@@ -117,15 +117,15 @@ fn a_pattern_has_the_kind_of_the_scrutinee_and_a_literal_fits() {
     assert_eq!(at("", "match (UInt[2](0)) { 4 => 2, _ => 3 }"), "S012 1:22");
     assert_eq!(
         message("", "match (UInt[2](0)) { 4 => 2, _ => 3 }"),
-        "4 does not fit UInt[2]"
+        "4 does not fit UInt[2]; use a value in the range of UInt[2]"
     );
     assert_eq!(
         message("", "match (UInt[2](0)) { -1 => 2, _ => 3 }"),
-        "-1 does not fit UInt[2]"
+        "-1 does not fit UInt[2]; use a value in the range of UInt[2]"
     );
     assert_eq!(
         message("", "match (SInt[2](0)) { 2 => 2, _ => 3 }"),
-        "2 does not fit SInt[2]"
+        "2 does not fit SInt[2]; use a value in the range of SInt[2]"
     );
     assert_eq!(at("", "match (SInt[2](0)) { -2 => 2, _ => 3 }"), "(int 3)");
 }

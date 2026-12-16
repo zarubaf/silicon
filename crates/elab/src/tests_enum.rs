@@ -274,13 +274,13 @@ fn the_errors_of_a_constructor_come_in_their_order() {
     assert_eq!(at("Op::Pair(true, 16)", 1 << 20), "S012 1:1");
     assert_eq!(
         message(OPS, "Op::Pair(true, 16)"),
-        "16 does not fit UInt[4]"
+        "16 does not fit UInt[4]; use a value in the range of UInt[4]"
     );
     assert_eq!(at("Op::Load(5)", 1 + 68 + 2 + 1), "S015 1:1");
     let fuel = 1 + 68 + 2 + 1 + 2;
     assert_eq!(
         message_fuel(OPS, "Op::Load(256)", fuel),
-        "256 does not fit UInt[8]"
+        "256 does not fit UInt[8]; use a value in the range of UInt[8]"
     );
     let call = format!("{OPS}fn f(x: UInt[8]) -> Op {{ return Op::Load(x); }}\n");
     assert_eq!(
