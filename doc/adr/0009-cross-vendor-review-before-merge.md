@@ -1,6 +1,6 @@
 # 9. Agents merge after a review by a model from a different vendor
 
-- Status: accepted
+- Status: superseded by ADR 0033
 - Date: 2026-10-08
 
 ## Context
