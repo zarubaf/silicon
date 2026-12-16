@@ -1416,9 +1416,13 @@ def fits (t : Ty) (n : Int) : Bool :=
   | .nat => 0 ≤ n
   | _ => true
 
-/-! The `S012` text of the static integer `n` that does not fit the type `t`. -/
+/-!
+The `S012` texts "Negative integer at `Nat`" and "Fit of a static integer" of section 6.2, for the
+static integer `n` that does not fit the type `t`.
+-/
 def fitText (t : Ty) (n : Int) : String :=
-  if t matches .nat then s!"{intText n} is not a Nat" else s!"{intText n} does not fit {t.text}"
+  if t matches .nat then s!"{intText n} is not a Nat; use an integer that is 0 or more"
+  else s!"{intText n} does not fit {t.text}; use a value in the range of {t.text}"
 
 /-!
 A typed use of a scalar, `()`, a record, an enum value, or a function at `t`. Only a static

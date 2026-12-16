@@ -2176,7 +2176,8 @@ at a data leaf", and `read` in the literal is the fix.
   typedText "Reg[UInt[8]]" "a handle of `Reg[UInt[4]]`"
 #guard cost (handleFormals "  let a = k((300, s));\n") "M" (fuel := 196) == "S010 34:11"
 #guard cost (handleFormals "  let a = k((300, s));\n") "M" (fuel := 195) == "S015 34:11"
-#guard said (handleFormals "  let a = k((300, r));\n") == "300 does not fit UInt[8]"
+#guard said (handleFormals "  let a = k((300, r));\n") ==
+  "300 does not fit UInt[8]; use a value in the range of UInt[8]"
 #guard cost (handleFormals "  let a = k((300, r));\n") "M" (fuel := 202) == "S012 34:11"
 #guard cost (handleFormals "  let a = k((300, r));\n") "M" (fuel := 201) == "S015 34:11"
 #guard said (handleFormals "  let a = k((r, r));\n") ==
@@ -4125,7 +4126,7 @@ walk wins.
 #guard ftRun (ftBody 6 "  let rs = [r, s];\n  @field(rs, 2) := x;\n") ==
   "S013 25:14 the index 2 is out of range for 2 element(s)"
 #guard ftRun (ftBody 6 "  let rs = [r, s];\n  @field(rs, 0 - 1) := x;\n") ==
-  "S012 25:14 -1 is not a Nat"
+  "S012 25:14 -1 is not a Nat; use an integer that is 0 or more"
 -- Pass 4 finds a register key in a module body (`S005`), so a function parameter carries it.
 #guard match Cli.load 4096 (ftMod (ftBody 7 "  let rs = [s];\n  @field(rs, r) := x;\n")) with
   | .error e => (e.code, e.pos.line, e.pos.col) == (.S005, 26, 14)
