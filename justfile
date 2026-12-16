@@ -74,9 +74,6 @@ ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec 
 setup:
     lefthook install
 
-review base="main":
-    cargo xtask review --base {{ base }}
-
 review-scope base="origin/main":
     cargo xtask review-scope --base {{ base }}
 

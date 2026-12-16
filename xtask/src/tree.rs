@@ -41,7 +41,6 @@ pub const ROOT_ALLOWLIST: &[&str] = &[
     "doc",
     "tests",
     ".claude",
-    ".codex",
     ".github",
 ];
 

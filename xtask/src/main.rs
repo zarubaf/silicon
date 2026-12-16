@@ -19,7 +19,6 @@ mod lec;
 mod paths;
 mod prose;
 mod repo;
-mod review;
 mod silicon;
 mod skips;
 mod spec_texts;
@@ -144,12 +143,6 @@ enum Command {
     ApiList,
     /// Print the facts for an architecture reviewer: crate graph, layers, public items, line counts, trust table, and error codes.
     ArchSummary,
-    /// Run the Codex adversarial review of the current branch.
-    Review {
-        /// Git ref to review against.
-        #[arg(long, default_value = "main")]
-        base: String,
-    },
 }
 
 fn main() -> Result<ExitCode> {
@@ -213,10 +206,6 @@ fn main() -> Result<ExitCode> {
         }
         Command::ArchSummary => {
             arch_review::arch_summary()?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Review { base } => {
-            review::run(&Repo::discover()?.root, &base)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::CommitCheck { base } => {
