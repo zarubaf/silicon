@@ -3050,9 +3050,11 @@ of the node, the use, the values, and the copies reaches the conversion charge.
 #guard out ops "Op::Pair(1 / 0, 16)" == "S013 1:10"
 #guard out ops "Op::Pair(1, 16)" == "S010 1:1"
 #guard out ops "Op::Pair(true, 16)" == "S012 1:1"
-#guard msg ops "Op::Pair(true, 16)" == "16 does not fit UInt[4]"
+#guard msg ops "Op::Pair(true, 16)" ==
+  "16 does not fit UInt[4]; use a value in the range of UInt[4]"
 #guard out ops "Op::Load(5)" (1 + 68 + 2 + 1) == "S015 1:1"
-#guard msg ops "Op::Load(256)" (1 + 68 + 2 + 1 + 2) == "256 does not fit UInt[8]"
+#guard msg ops "Op::Load(256)" (1 + 68 + 2 + 1 + 2) ==
+  "256 does not fit UInt[8]; use a value in the range of UInt[8]"
 #guard out (ops ++ "fn f(x: UInt[8]) -> Op { return Op::Load(x); }\n") "f(7)" ==
   "(enum (enum root Op ()) 1 (uint 8 7))"
 
@@ -3186,9 +3188,12 @@ A pattern has the kind of the scrutinee type (`S010` at the pattern), and a lite
 #guard msg (ops ++ "enum E: UInt[1] { A = 0, B = 0 }\n") "match (Op::Add) { E::A => 1, _ => 2 }" ==
   "a pattern of `Op` is a variant of `Op`, not `E::A`; write a variant of `Op`, or `_`"
 #guard out "" "match (UInt[2](0)) { 4 => 2, _ => 3 }" == "S012 1:22"
-#guard msg "" "match (UInt[2](0)) { 4 => 2, _ => 3 }" == "4 does not fit UInt[2]"
-#guard msg "" "match (UInt[2](0)) { -1 => 2, _ => 3 }" == "-1 does not fit UInt[2]"
-#guard msg "" "match (SInt[2](0)) { 2 => 2, _ => 3 }" == "2 does not fit SInt[2]"
+#guard msg "" "match (UInt[2](0)) { 4 => 2, _ => 3 }" ==
+  "4 does not fit UInt[2]; use a value in the range of UInt[2]"
+#guard msg "" "match (UInt[2](0)) { -1 => 2, _ => 3 }" ==
+  "-1 does not fit UInt[2]; use a value in the range of UInt[2]"
+#guard msg "" "match (SInt[2](0)) { 2 => 2, _ => 3 }" ==
+  "2 does not fit SInt[2]; use a value in the range of SInt[2]"
 #guard out "" "match (SInt[2](0)) { -2 => 2, _ => 3 }" == "(int 3)"
 
 /-!
