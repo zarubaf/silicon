@@ -6,7 +6,9 @@
 #   row    the code and the case of a row of a message table of section 6.2, as the
 #          rule prints it, for example `S021 Uncovered value`. For `unlisted`, the code and the
 #          first 48 characters of the text, or `<code> unscannable <file>` for an error site that
-#          builds its message in a helper.
+#          builds its message in a way that the scanner cannot read: with no literal and not in
+#          exactly one message helper (`…Text` in Lean, `…_text` in Rust). See
+#          `xtask/src/spec_texts/sites.rs`.
 #   issue  the number of the issue that closes the gap, with no `#`.
 # A row with a closed placeholder needs a pin for each value of each placeholder. The `pin` line of
 # a missing value ends the row with the placeholder and the value: `pin | S010 Builtin as a type
@@ -210,7 +212,6 @@ unlisted | S010 the variant has no entry | 354
 unlisted | S010 the variant has {} payload type(s) here | 354
 unlisted | S010 the variant path has no target | 354
 unlisted | S010 unscannable crates/elab/src/eval/agg.rs | 354
-unlisted | S010 unscannable crates/elab/src/eval/data.rs | 354
 unlisted | S010 unscannable crates/elab/src/eval/handle.rs | 354
 unlisted | S010 unscannable crates/elab/src/eval/hwops.rs | 354
 unlisted | S010 unscannable crates/elab/src/eval/matching.rs | 354
@@ -218,10 +219,8 @@ unlisted | S010 unscannable crates/elab/src/eval/mem.rs | 354
 unlisted | S010 unscannable crates/elab/src/eval/string.rs | 354
 unlisted | S010 unscannable crates/elab/src/eval/types.rs | 354
 unlisted | S010 unscannable crates/elab/src/ops.rs | 354
+unlisted | S010 unscannable lean/Silicon/Source/Eval/Reflect.lean | 354
 unlisted | S010 unscannable lean/Silicon/Source/Eval.lean | 354
-unlisted | S010 unscannable lean/Silicon/Source/Eval/Field.lean | 354
-unlisted | S010 unscannable lean/Silicon/Source/Eval/Inst.lean | 354
-unlisted | S010 unscannable lean/Silicon/Source/Eval/Container.lean | 354
 unlisted | S010 unscannable lean/Silicon/Source/Eval/Types.lean | 354
 unlisted | S010 variant {} has {} payload type(s) here | 354
 unlisted | S010 {} has no entry | 354
@@ -251,9 +250,7 @@ unlisted | S011 the arms of a hardware `{}` differ in a static p | 354
 unlisted | S011 the message of `{}` is a static String, not hard | 354
 unlisted | S011 the message of `{}` is a static String, not {} | 354
 unlisted | S011 unscannable crates/elab/src/eval/typed.rs | 354
-unlisted | S011 unscannable crates/elab/src/eval/types.rs | 354
 unlisted | S011 unscannable lean/Silicon/Source/Eval.lean | 354
-unlisted | S011 unscannable lean/Silicon/Source/Eval/Types.lean | 354
 unlisted | S012 a memory depth is 1 to {}, not {}; use a depth i | 354
 unlisted | S012 a memory word has at most {} bits, not {}; split | 354
 unlisted | S012 no value of {} bits | 354
@@ -261,12 +258,8 @@ unlisted | S012 the length {} is not a Nat | 354
 unlisted | S012 the payload of `{}` has {} bits, above 65536; us | 354
 unlisted | S012 the payload of `{}` has {} bits, above {}; use s | 354
 unlisted | S012 the width {} is not 1 to 65536 | 354
-unlisted | S012 unscannable crates/elab/src/eval/field.rs | 354
-unlisted | S012 unscannable crates/elab/src/eval/matching.rs | 354
-unlisted | S012 unscannable crates/elab/src/ops/container.rs | 354
-unlisted | S012 unscannable lean/Silicon/Source/Eval.lean | 354
-unlisted | S012 unscannable lean/Silicon/Source/Eval/Field.lean | 354
-unlisted | S012 unscannable lean/Silicon/Source/Eval/Inst.lean | 354
+unlisted | S012 {} does not fit {} | 354
+unlisted | S012 {} is not a Nat | 354
 unlisted | S013 `pop` of an empty list | 354
 unlisted | S013 division by zero | 354
 unlisted | S013 remainder by zero | 354
@@ -274,7 +267,7 @@ unlisted | S013 the index {} is out of range for {} element(s) | 354
 unlisted | S013 the index {} is out of range for {} scalar(s) | 354
 unlisted | S013 the selector {} is out of range for {} | 354
 unlisted | S013 the shift count {} is negative | 354
-unlisted | S013 unscannable lean/Silicon/Source/Eval.lean | 354
+unlisted | S013 unscannable lean/Silicon/Source/Eval/Reflect.lean | 354
 unlisted | S014 static assertion failed: {} | 354
 unlisted | S014 unscannable crates/elab/src/eval/call.rs | 354
 unlisted | S014 unscannable lean/Silicon/Source/Eval.lean | 354
@@ -286,12 +279,14 @@ unlisted | S015 the fuel cannot pay {} unit(s) of the result; {} | 354
 unlisted | S015 the fuel is exhausted; raise --fuel | 354
 unlisted | S015 the nesting depth goes above {}; raise --depth | 354
 unlisted | S015 unscannable crates/elab/src/limit.rs | 354
-unlisted | S015 unscannable crates/elab/src/ops.rs | 354
-unlisted | S015 unscannable lean/Silicon/Source/Eval.lean | 354
 unlisted | S015 unscannable lean/Silicon/Source/Eval/Basic.lean | 354
-unlisted | S015 unscannable lean/Silicon/Source/Eval/Container.lean | 354
-unlisted | S015 unscannable lean/Silicon/Source/Eval/Reflect.lean | 354
-unlisted | S015 unscannable lean/Silicon/Source/Eval/Types.lean | 354
+unlisted | S015 the string has more than 2^32 bytes, the limit o | 354
+unlisted | S015 the value of the type has a size above 2^32, the | 354
+unlisted | S015 the list has more than 2^32 elements, the limit | 354
+unlisted | S015 the recorded value has a size above 2^32, the li | 354
+unlisted | S015 the metadata of the type can have more than 2^32 | 354
+unlisted | S015 the result can have more than 2^32 bits, the lim | 354
+unlisted | S015 the fuel cannot pay {} unit(s); {} remain; raise | 354
 unlisted | S016 unscannable crates/elab/src/eval/inst/stmt.rs | 354
 unlisted | S016 unscannable crates/elab/src/eval/mem.rs | 354
 unlisted | S016 unscannable crates/elab/src/eval/observe.rs | 354
@@ -302,19 +297,19 @@ unlisted | S017 unscannable crates/elab/src/eval/data.rs | 354
 unlisted | S017 unscannable crates/elab/src/eval/inst/stmt.rs | 354
 unlisted | S017 unscannable crates/elab/src/eval/target.rs | 354
 unlisted | S017 unscannable lean/Silicon/Source/Eval.lean | 354
-unlisted | S017 unscannable lean/Silicon/Source/Eval/Container.lean | 354
-unlisted | S018 unscannable crates/elab/src/eval/inst/bind.rs | 354
+unlisted | S018 the input `{}` of the instance `{}` has no bindi | 354
 unlisted | S018 unscannable lean/Silicon/Source/Eval/Inst.lean | 354
 unlisted | S019 the enum `{}` depends on itself | 354
 unlisted | S019 the instantiation of `{}` is not in the table | 354
 unlisted | S019 the parameter types of `{}` depend on `{}` | 354
 unlisted | S019 the specialization {} is in progress | 354
 unlisted | S019 two instantiations have the emitted name `{}` | 354
-unlisted | S019 unscannable lean/Silicon/Source/Eval/Inst.lean | 354
 unlisted | S020 the lowered design has a combinational cycle | 354
 unlisted | S021 the `match` has no arm | 354
 unlisted | S021 the `match` has no arm for its value | 354
 unlisted | S021 the `match` has no arm {} | 354
 unlisted | S001 brackets nest deeper than {} levels; raise --syn | 354
 unlisted | S001 invalid character in string | 354
-unlisted | S022 unscannable lean/Silicon/Source/Eval/Basic.lean | 354
+unlisted | S001 `@{}` takes {} argument(s), but it has {}; write | 354
+unlisted | S001 unscannable lean/Silicon/Source/Parse.lean | 354
+unlisted | S001 an expression or a type is higher than {} levels | 354
