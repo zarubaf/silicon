@@ -1,6 +1,6 @@
 # 13. Continuous architecture review
 
-- Status: accepted, partly superseded by ADR 0016
+- Status: accepted, partly superseded by ADR 0016 and ADR 0033
 - Date: 2026-10-10
 
 ## Context

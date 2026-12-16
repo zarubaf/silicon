@@ -1,6 +1,6 @@
 # 8. A Nix flake pins the toolchain
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0033
 - Date: 2026-10-08
 
 ## Context
