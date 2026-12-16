@@ -208,13 +208,20 @@ pub(crate) fn fits(t: &Ty, n: &Int) -> bool {
     }
 }
 
-/// The `S012` text of the static integer `n` that does not fit the type `t`. A typed use and a
-/// pattern share it.
+/// The `S012` texts "Negative integer at `Nat`" and "Fit of a static integer" of section 6.2, for
+/// the static integer `n` that does not fit the type `t`. A typed use and a pattern share them.
 pub(crate) fn fit_text(t: &Ty, n: &Int, tys: &Types) -> String {
     if matches!(t, Ty::Nat) {
-        format!("{} is not a Nat", int_text(n))
+        format!(
+            "{} is not a Nat; use an integer that is 0 or more",
+            int_text(n)
+        )
     } else {
-        format!("{} does not fit {}", int_text(n), tys.text_of(t))
+        let t = tys.text_of(t);
+        format!(
+            "{} does not fit {t}; use a value in the range of {t}",
+            int_text(n)
+        )
     }
 }
 
