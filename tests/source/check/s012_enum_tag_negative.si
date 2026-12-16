@@ -2,7 +2,7 @@
 // TOP M()
 enum Op: UInt[2] {
     // expected-error S012 @+2
-    // expected-message: -1 does not fit UInt[2]
+    // expected-message: -1 does not fit UInt[2]; use a value in the range of UInt[2]
     Add = -1,
     Sub = 1,
 }

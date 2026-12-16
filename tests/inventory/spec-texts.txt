@@ -258,8 +258,6 @@ unlisted | S012 the length {} is not a Nat | 354
 unlisted | S012 the payload of `{}` has {} bits, above 65536; us | 354
 unlisted | S012 the payload of `{}` has {} bits, above {}; use s | 354
 unlisted | S012 the width {} is not 1 to 65536 | 354
-unlisted | S012 {} does not fit {} | 354
-unlisted | S012 {} is not a Nat | 354
 unlisted | S013 `pop` of an empty list | 354
 unlisted | S013 division by zero | 354
 unlisted | S013 remainder by zero | 354

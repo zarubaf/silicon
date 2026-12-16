@@ -4,6 +4,6 @@ module M() domains() {
     output o: Bool;
     let a = [true, false];
     // expected-error S012 @+2
-    // expected-message: -1 is not a Nat
+    // expected-message: -1 is not a Nat; use an integer that is 0 or more
     o := @field(a, 0 - 1);
 }
