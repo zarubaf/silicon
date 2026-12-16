@@ -104,6 +104,19 @@ fn string_index_hint(q: Builtin) -> &'static str {
     }
 }
 
+/// The static position `{s}` of a key in an operand of the query `q`, also of the key of an
+/// `@field` step there (section 6.2, Lean `queryKey`). Only `@TypeOf` and `@ports` take a query
+/// operand, so only they reach this function; the other arms exist because the `match` must be
+/// total over `Builtin`.
+pub(super) fn key_position(q: Builtin) -> &'static str {
+    match q {
+        Builtin::Ports => "a key of `@ports`",
+        Builtin::TypeOf | Builtin::TypeInfo | Builtin::Struct | Builtin::Field => {
+            "a key of `@TypeOf`"
+        }
+    }
+}
+
 impl Known {
     /// The knowledge about the part reached from a part that has `self`, by the step `key`.
     fn after(self, ev: &Evaluator<'_>, key: &Key<'_>) -> Known {
@@ -486,7 +499,7 @@ impl Evaluator<'_> {
             let out = ev.eval(key)?;
             need(key, out)
         })?;
-        self.static_position(key.pos(), &format!("a key of `@{}`", q.name()), &out)?;
+        self.static_position(key.pos(), key_position(q), &out)?;
         self.check_static(key.pos(), &out)?;
         Ok(self.index_of(&out))
     }
