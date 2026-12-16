@@ -76,7 +76,7 @@ A Lean proof shows that a theorem holds in the encoded model under its assumptio
 
 ## Architecture review
 
-A continuous architecture review keeps the code and this file in agreement. [ADR 0013](adr/0013-continuous-architecture-review.md) defines the triggers, the reviewers, and the records of the findings:
+A continuous architecture review keeps the code and this file in agreement. [ADR 0013](adr/0013-continuous-architecture-review.md) defines the triggers and the records of the findings. [ADR 0033](adr/0033-one-vendor-review-before-merge.md) defines the reviewer. The triggers are:
 
 - A review of each pull request that touches an architecture path.
 - A drift review after 15 merged pull requests or after one week.

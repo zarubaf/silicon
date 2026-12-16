@@ -344,7 +344,7 @@ The confidence of a suggested edit in a diagnostic: machine-applicable or maybe-
 
 ### architecture review
 
-A review of the whole system against `doc/architecture.md`, the ADRs, and `doc/trust.md`. A reviewer from a different vendor with fresh context does it. It is separate from the review of a diff.
+A review of the whole system against `doc/architecture.md`, the ADRs, and `doc/trust.md`. A fresh Opus reviewer subagent does it. It is separate from the review of a diff.
 
 ### architecture path
 
@@ -356,7 +356,7 @@ A periodic architecture review. It runs after 15 merged pull requests or after o
 
 ### milestone review
 
-A full architecture review at each milestone, for example at the end of a build step. Two reviewers from different vendors do it independently.
+A full architecture review at each milestone, for example at the end of a build step. A fresh Opus reviewer subagent does it.
 
 ### human gate
 

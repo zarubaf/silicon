@@ -50,7 +50,6 @@ silicon/
 ├── .claude/
 │   ├── settings.json
 │   └── output-styles/ste.md
-├── .codex/config.toml
 └── .github/
     ├── workflows/ci.yml
     ├── ISSUE_TEMPLATE/task.yml
@@ -78,7 +77,7 @@ The two existing notes change as follows:
 | L1    | `AGENTS.md` in a crate or in `lean/` | When an agent works in that directory   | 60 lines  |
 | L2    | `doc/**`                             | On demand, through a link from L0 or L1 | None      |
 
-Each directory with an `AGENTS.md` also has `CLAUDE.md` as a symlink to it. Claude Code and Codex thus read one source.
+Each directory with an `AGENTS.md` also has `CLAUDE.md` as a symlink to it. Each agent thus reads one source.
 
 ### 4.1 Root `AGENTS.md`
 
@@ -174,27 +173,23 @@ The repository defines no custom agent roles at the start. A role file in `.clau
 The repository adds three rules:
 
 1. **Lean goes to a fresh Opus subagent.** [The agents guide](../guide/agents.md) is the authority for this rule and for the model choice.
-2. **Cross-vendor review before merge.** A Codex adversarial review (`adversarial-review --base main`) must pass on a branch that Claude wrote. It challenges the design, the assumptions, and the tradeoffs. Superpowers' own review covers defects. An Opus review must pass on a branch that Codex wrote. The reviewer gets the diff and the spec, not the reasoning of the author.
+2. **Review before merge.** [ADR 0033](../adr/0033-one-vendor-review-before-merge.md) gives the rule. It replaces the cross-vendor review of ADR 0009.
 3. **Superpowers paths are overridden.** Specs go to `doc/design/`. Plans go to `.scratch/` in the worktree.
 
-Codex runs inside the development shell:
-
-- Start Claude Code from a direnv-enabled shell in the repository. Codex then inherits the pinned toolchain.
-- Codex never runs `nix develop`. Its sandbox cannot reach the Nix daemon.
-- Codex cannot commit inside a git worktree. The orchestrator commits the Codex output after `just ci` passes.
+Start Claude Code from a direnv-enabled shell in the repository. Its subagents then inherit the pinned toolchain.
 
 Model choice is advisory: Opus for design, proofs, and hard bugs. Sonnet for implementation. Haiku for search.
 
 A subagent gets the task, the root `AGENTS.md`, and the L1 file of its area. It gets no chat history. A subagent returns a report of 20 lines or fewer: what changed, how it was verified, and open questions.
 
-`.claude/settings.json` pins the plugins through `extraKnownMarketplaces` and `enabledPlugins`. A fresh clone thus gets Superpowers and the Codex plugin. The same file disables commit attribution.
+`.claude/settings.json` pins the plugins through `enabledPlugins`. A fresh clone thus gets Superpowers. The same file disables commit attribution.
 
 ## 7. Task and commit lifecycle
 
 1. **Issue.** The issue template has three fields: Goal, Done criteria (mechanical), and Area.
 2. **Worktree.** Claude Code creates it at `.claude/worktrees/<branch>`. The branch name is `<type>/<issue>-<slug>`, for example `feat/42-core-ir-memories`.
 3. **Work.** Hand-off notes and plans go to `.scratch/`. Git ignores this directory, and it dies with the worktree.
-4. **Pull request.** The pull request must pass `just ci` and the cross-vendor review. The orchestrator then rebase-merges it. History stays linear, and each commit stays separate.
+4. **Pull request.** The pull request must pass `just ci` and the review before merge. The orchestrator then rebase-merges it. History stays linear, and each commit stays separate.
 5. **Cleanup.** The worktree and the branch are deleted.
 
 Worktree hygiene:
@@ -300,7 +295,7 @@ The tree check is part of `cargo xtask check`. It has no subcommand of its own. 
 4. A `TODO` or `FIXME` comment without an issue reference in the form `TODO(#123): ...`. Rule `tree-todo`.
 5. A multi-line `justfile` recipe, or a recipe line with `&&`, `||`, `|`, `;`, `$(`, or a backtick. Rule `tree-justfile`.
 
-Review rules (the cross-vendor reviewer enforces them):
+Review rules (the reviewer before merge enforces them):
 
 - A comment explains why. It does not narrate history, for example "changed X to Y".
 - No unused abstraction, no fallback layer, no code for later.
@@ -327,7 +322,7 @@ Agent context:
 | Formatting                                          | `just check` (section 8)                                                                  |
 | STE prose and vocabulary                            | `vale`                                                                                    |
 | No unproven Lean                                    | `lake build` and `xtask` Lean scan                                                        |
-| Cross-vendor review                                 | Pull request template checkbox and reviewer verdict; advisory until a GitHub check exists |
+| Review before merge                                 | Pull request template checkbox and reviewer verdict; advisory until a GitHub check exists |
 | Comment and abstraction hygiene                     | Reviewer; advisory                                                                        |
 
 ## 13. Items to verify during implementation
@@ -340,8 +335,8 @@ Agent context:
 
 Resolution:
 
-1. Resolved. Codex reads the project `.codex/config.toml` for a trusted project. The model pin stays there.
+1. Resolved. Codex reads the project `.codex/config.toml` for a trusted project. The model pin stays there. ADR 0033 removes it.
 2. Resolved. nixpkgs has every tool. The flake needs no overlay.
 3. Resolved as section 5.1 states. The output style keeps the rules that `vale` does not check.
-4. Resolved. `cargo xtask review` is the entry point for the review. Plan task 11 adds it.
+4. Resolved. `cargo xtask review` is the entry point for the review. Plan task 11 adds it. ADR 0033 removes it.
 5. Resolved. The settings keys match the Claude Code documentation.
