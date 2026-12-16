@@ -1,16 +1,7 @@
 {
   "outputStyle": "ASD-STE100",
-  "extraKnownMarketplaces": {
-    "openai-codex": {
-      "source": {
-        "source": "github",
-        "repo": "openai/codex-plugin-cc"
-      }
-    }
-  },
   "enabledPlugins": {
-    "superpowers@anthropic-plugin-directory": true,
-    "codex@openai-codex": true
+    "superpowers@anthropic-plugin-directory": true
   },
   "attribution": {
     "commit": "",
