@@ -8,5 +8,5 @@ Link the spec or ADR for this change.
 
 ## Checklist
 
-- [ ] Cross-vendor review passed (`just review`)
+- [ ] Review before merge passed (ADR 0033)
 - [ ] Spec, implementation, and test expectations change in separate commits
