@@ -24,8 +24,9 @@
 //! of a value as `pin | <row> {p}=<value> | <issue>`.
 //!
 //! The rule also reads the other direction. Each message literal at an error site of a front end
-//! (see `sites`) must be in a row, or `ALLOW_FILE` lists it as `unlisted`. A site that builds its
-//! message in a helper is unscannable, and `ALLOW_FILE` lists it by its file.
+//! (see `sites`) must be in a row, or `ALLOW_FILE` lists it as `unlisted`. A site with no literal
+//! can have the texts of its message helper. `sites` gives the rule. Each other site with no
+//! scannable literal is unscannable, and `ALLOW_FILE` lists it by its file.
 
 mod scan;
 mod sites;
@@ -41,7 +42,7 @@ use testkit::{Marker, expected_error};
 use crate::repo::Repo;
 use crate::violation::{Severity, Violation};
 use scan::{Lang, lean_non_test, runs, rust_non_test};
-use sites::{Site, lean_sites, rust_sites};
+use sites::{Helpers, Site, lean_helpers, lean_sites, resolve, rust_helpers, rust_sites};
 
 const ALLOW_FILE: &str = "tests/inventory/spec-texts.txt";
 const SPEC: &str = "doc/design/2026-10-09-frontend.md";
@@ -599,8 +600,10 @@ fn unlisted(
             if !gap {
                 let what = match site.text {
                     Some(_) => "has no row in section 6.2; add a row, or list it".to_owned(),
-                    None => "builds its message in a helper that the scanner cannot see; \
-                             write the text as a literal at the site, or list it"
+                    None => "builds its message in a way that the scanner cannot see; \
+                             write the text as a literal at the site, or in the one message \
+                             helper (`…Text` in Lean, `…_text` in Rust) that the site names, or \
+                             list it"
                         .to_owned(),
                 };
                 out.push(finding(
@@ -688,6 +691,8 @@ pub fn run(repo: &Repo, strict: bool) -> Result<Vec<Violation>> {
         lean_sites: Vec::new(),
         rust_sites: Vec::new(),
     };
+    let mut lean_help = Helpers::new();
+    let mut rust_help = Helpers::new();
     for f in &repo.files {
         let Some(path) = f.path.to_str() else {
             continue;
@@ -696,6 +701,7 @@ pub fn run(repo: &Repo, strict: bool) -> Result<Vec<Violation>> {
             let text = repo.read(&f.path)?;
             src.lean.extend(runs(&text, Lang::Lean));
             src.lean_sites.extend(lean_sites(path, &text)?);
+            lean_helpers(&text, &mut lean_help)?;
         } else if path.starts_with(RUST_DIR) {
             if let Some(text) = rust_non_test(path, &repo.read(&f.path).unwrap_or_default()) {
                 src.rust.extend(runs(&text, Lang::Rust));
@@ -704,6 +710,7 @@ pub fn run(repo: &Repo, strict: bool) -> Result<Vec<Violation>> {
                     .any(|c| path.starts_with(&format!("{RUST_DIR}{c}/")))
                 {
                     src.rust_sites.extend(rust_sites(path, &text));
+                    rust_helpers(&text, &mut rust_help)?;
                 }
             }
             if path == CLI_PINS {
@@ -717,6 +724,8 @@ pub fn run(repo: &Repo, strict: bool) -> Result<Vec<Violation>> {
             src.pins.extend(pin_of(&text?));
         }
     }
+    src.lean_sites = resolve(src.lean_sites, &lean_help);
+    src.rust_sites = resolve(src.rust_sites, &rust_help);
     let (allow, problems) = parse_allow(&repo.read(Path::new(ALLOW_FILE))?);
     violations(&rows, &src, &allow, &problems, strict)
 }
@@ -962,6 +971,7 @@ mod tests {
             line: 7,
             code: code.to_owned(),
             text: text.map(str::to_owned),
+            helpers: Vec::new(),
         }
     }
 
