@@ -5,13 +5,47 @@
 //! or a lexer `⟨pos, .error "..."⟩` token. A Rust site is a `type_error(...)`, `syntax_error(...)`
 //! or `syntax_error_at(...)` call, the message of a lexer `SyntaxKind::Error`, or the bracket
 //! group that holds a `Code::Sxxx,` argument or field.
-//! The message literals of a site are the string literals in its span. A site with no literal
-//! builds its message in a helper, which the scanner cannot see: it is unscannable.
+//! The message literals of a site are the string literals in its span.
+//!
+//! A message helper is a function named `…Text` in Lean or `…_text` in Rust that `VALUES` does not
+//! list. The scanner finds a helper by its name anywhere in a span, also in a comment or a string:
+//! such a name can only make a site unscannable. `resolve` gives a site with no literal the texts
+//! of a helper when the span names exactly one message helper, the front end has exactly one
+//! definition of it, and its body has a message literal. Each message helper that the body names
+//! must have exactly one definition and a message literal, and must name no message helper. Then
+//! the texts are the message literals of these bodies. Each other site with a message helper is
+//! unscannable, also a site with a literal.
+
+use std::collections::BTreeMap;
 
 use anyhow::Result;
 use regex::Regex;
 
 use super::scan::{Lang, runs};
+
+/// A name alone cannot tell a helper that formats a value for a message from a message helper.
+const VALUES: [(Lang, &str); 20] = [
+    (Lang::Lean, "strText"),
+    (Lang::Lean, "intText"),
+    (Lang::Lean, "entryText"),
+    (Lang::Lean, "atText"),
+    (Lang::Lean, "keyText"),
+    (Lang::Rust, "str_text"),
+    (Lang::Rust, "int_text"),
+    (Lang::Rust, "entry_text"),
+    (Lang::Rust, "at_text"),
+    (Lang::Rust, "key_text"),
+    (Lang::Rust, "name_text"),
+    (Lang::Rust, "sym_text"),
+    (Lang::Rust, "port_text"),
+    (Lang::Rust, "selector_text"),
+    (Lang::Rust, "side_text"),
+    (Lang::Rust, "type_text"),
+    (Lang::Rust, "opnd_text"),
+    (Lang::Rust, "query_part_text"),
+    (Lang::Rust, "unop_text"),
+    (Lang::Rust, "binop_text"),
+];
 
 /// A message literal at an error site, or the site itself when it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +55,51 @@ pub struct Site {
     pub code: String,
     /// The text with `{}` for each hole, or `None` when the site has no scannable literal.
     pub text: Option<String>,
+    /// The message helpers that a site with no literal names.
+    pub helpers: Vec<String>,
+}
+
+/// The body of a definition of a message helper: its message literals and the message helpers
+/// that it names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Helper {
+    pub texts: Vec<String>,
+    pub helpers: Vec<String>,
+}
+
+/// The message helpers of one front end, by name: one entry for each definition of the name.
+pub type Helpers = BTreeMap<String, Vec<Helper>>;
+
+/// True when `name` is the name of a helper, of a message or of a value.
+fn is_helper(name: &str, lang: Lang) -> bool {
+    let suffix = match lang {
+        Lang::Lean => "Text",
+        Lang::Rust => "_text",
+    };
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.len() > suffix.len()
+        && name.ends_with(suffix)
+}
+
+/// The message helpers that `span` names, each once, in order, without `own`.
+fn helper_names(span: &str, lang: Lang, own: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in span.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+        if is_helper(name, lang)
+            && name != own
+            && !VALUES.contains(&(lang, name))
+            && !out.iter().any(|n| n == name)
+        {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
+/// True when `span` names a helper, of a message or of a value.
+fn names_a_helper(span: &str, lang: Lang) -> bool {
+    span.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|name| is_helper(name, lang))
 }
 
 /// The texts of a span that read as a message: at least two words, not counting the holes.
@@ -40,28 +119,174 @@ fn sites_of(
     report_bare: bool,
 ) -> Vec<Site> {
     let found = messages(span, lang);
-    let make = |text| Site {
+    let helpers = helper_names(span, lang, "");
+    let make = |text, helpers| Site {
         path: path.to_owned(),
         line,
         code: code.to_owned(),
         text,
+        helpers,
     };
-    if found.is_empty() {
-        return if report_bare {
-            vec![make(None)]
+    if found.is_empty() || !helpers.is_empty() {
+        // Only a site with no literal can take the texts of a helper.
+        let helpers = if runs(span, lang).is_empty() {
+            helpers
+        } else {
+            Vec::new()
+        };
+        return if report_bare || names_a_helper(span, lang) {
+            vec![make(None, helpers)]
         } else {
             vec![]
         };
     }
-    found.into_iter().map(|t| make(Some(t))).collect()
+    found
+        .into_iter()
+        .map(|t| make(Some(t), Vec::new()))
+        .collect()
+}
+
+/// The texts of a site with no literal, or `None` when the site is unscannable.
+fn texts_of(site: &Site, helpers: &Helpers) -> Option<Vec<String>> {
+    // The one definition of `name`, when it has a message literal.
+    let read = |name: &String| match helpers.get(name).map(Vec::as_slice) {
+        Some([h]) if !h.texts.is_empty() => Some(h),
+        _ => None,
+    };
+    let [name] = site.helpers.as_slice() else {
+        return None;
+    };
+    let helper = read(name)?;
+    let mut texts = helper.texts.clone();
+    for inner in &helper.helpers {
+        let callee = read(inner)?;
+        if !callee.helpers.is_empty() {
+            return None;
+        }
+        texts.extend(callee.texts.iter().cloned());
+    }
+    Some(texts)
+}
+
+/// Replaces each site with no literal that `texts_of` reads with one site for each of its texts.
+pub fn resolve(sites: Vec<Site>, helpers: &Helpers) -> Vec<Site> {
+    let mut out = Vec::new();
+    for site in sites {
+        match texts_of(&site, helpers) {
+            Some(texts) => out.extend(texts.into_iter().map(|t| Site {
+                text: Some(t),
+                helpers: Vec::new(),
+                ..site.clone()
+            })),
+            None => out.push(site),
+        }
+    }
+    out
 }
 
 fn indent(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
-/// The sites of a Lean file. A site spans its line from the trigger and the lines below with a
-/// deeper indent.
+/// The span of a Lean construct that starts at the byte `at` of the line `i`: the line from `at`,
+/// and the lines below up to the next line that is not blank and not deeper.
+fn lean_span(src: &str, lines: &[&str], i: usize, at: usize) -> String {
+    let line = lines[i];
+    let from = src[..at].rfind('\n').map_or(0, |n| n + 1);
+    let mut span = line[at - from..].to_owned();
+    let floor = indent(line);
+    for next in &lines[i + 1..] {
+        if !next.trim().is_empty() && indent(next) <= floor {
+            break;
+        }
+        span.push('\n');
+        span.push_str(next);
+    }
+    span.truncate(span.trim_end().len());
+    span
+}
+
+/// The message helpers that a Lean file defines. The body of each has its `where` block.
+pub fn lean_helpers(src: &str, out: &mut Helpers) -> Result<()> {
+    let def = Regex::new(r"\bdef\s+(?:[\w.']*\.)?(\w+)")?;
+    let lines: Vec<&str> = src.lines().collect();
+    for m in def.captures_iter(src) {
+        let name = &m[1];
+        let at = m.get(0).map_or(0, |x| x.start());
+        let i = src[..at].matches('\n').count();
+        if !is_helper(name, Lang::Lean) || lines[i].trim_start().starts_with("--") {
+            continue;
+        }
+        let mut span = lean_span(src, &lines, i, at);
+        // A `where` block below the body defines local functions of the body.
+        let below = (i + span.lines().count()..lines.len()).find(|&k| !lines[k].trim().is_empty());
+        if let Some(k) = below.filter(|&k| {
+            lines[k].trim_start().starts_with("where") && indent(lines[k]) == indent(lines[i])
+        }) {
+            span.push('\n');
+            span.push_str(&lean_span(src, &lines, k, line_start(src, k)));
+        }
+        out.entry(name.to_owned()).or_default().push(Helper {
+            texts: messages(&span, Lang::Lean),
+            helpers: helper_names(&span, Lang::Lean, name),
+        });
+    }
+    Ok(())
+}
+
+/// The byte where the line `i` of `src` starts.
+fn line_start(src: &str, i: usize) -> usize {
+    src.split_inclusive('\n').take(i).map(str::len).sum()
+}
+
+/// The message helpers that a Rust file defines. A declaration with no body has no text.
+pub fn rust_helpers(src: &str, out: &mut Helpers) -> Result<()> {
+    let def = Regex::new(r"\bfn\s+(\w+)")?;
+    let c: Vec<char> = src.chars().collect();
+    let (_, ends) = rust_triggers(&c);
+    for m in def.captures_iter(src) {
+        let name = &m[1];
+        let start = m.get(0).map_or(0, |x| x.start());
+        let line = &src[src[..start].rfind('\n').map_or(0, |n| n + 1)..start];
+        if !is_helper(name, Lang::Rust) || line.contains("//") {
+            continue;
+        }
+        let at = src[..m.get(0).map_or(0, |x| x.end())].chars().count();
+        let helper = match body_open(&c, at).and_then(|open| Some((open, *ends.get(&open)?))) {
+            Some((open, end)) => {
+                let body: String = c[open..=end].iter().collect();
+                Helper {
+                    texts: messages(&body, Lang::Rust),
+                    helpers: helper_names(&body, Lang::Rust, name),
+                }
+            }
+            None => Helper::default(),
+        };
+        out.entry(name.to_owned()).or_default().push(helper);
+    }
+    Ok(())
+}
+
+/// The `{` of the body of the Rust function whose signature starts at `at`, or `None` for a
+/// declaration with no body, which a `;` ends. A `;` or `{` in brackets, as in `[u8; 4]`, is part
+/// of the signature.
+fn body_open(c: &[char], at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (k, ch) in c.iter().enumerate().skip(at) {
+        match ch {
+            '(' | '[' | '<' => depth += 1,
+            ')' | ']' | '>' if c.get(k.wrapping_sub(1)) != Some(&'-') => {
+                depth = depth.saturating_sub(1);
+            }
+            '{' if depth == 0 => return Some(k),
+            ';' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The sites of a Lean file. A site spans its `lean_span` from the trigger.
 pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
     let fail = Regex::new(r"\bfail\s+\.(S\d{3})\b")?;
     let pair = Regex::new(r"[(⟨]\.(S\d{3}),")?;
@@ -91,16 +316,7 @@ pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
         if trimmed.starts_with("--") || trimmed.starts_with("def typeError") || !done.insert(i) {
             continue;
         }
-        let from = src[..at].rfind('\n').map_or(0, |n| n + 1);
-        let mut span = line[at - from..].to_owned();
-        let floor = indent(line);
-        for next in &lines[i + 1..] {
-            if next.trim().is_empty() || indent(next) <= floor {
-                break;
-            }
-            span.push('\n');
-            span.push_str(next);
-        }
+        let span = lean_span(src, &lines, i, at);
         out.extend(sites_of(path, i + 1, &code, &span, Lang::Lean, bare));
     }
     Ok(out)
@@ -323,6 +539,323 @@ mod tests {
             texts(&lean_sites("a.lean", lean).unwrap()),
             [("S010".to_owned(), Some("two words here".to_owned()))]
         );
+    }
+
+    #[test]
+    fn a_site_has_the_texts_of_its_message_helper() {
+        let defs = "def nameText (s : String) : String :=\n  s!\"`{strText s}` is bad; \" ++\n    \"rename it\"\n\ndef strText (s : String) : String :=\n  s!\"{s.take 64}...\"\n";
+        let mut helpers = Helpers::new();
+        lean_helpers(defs, &mut helpers).unwrap();
+        let twice = "def twoText := \"one text\"\ndef twoText := \"another text\"\n";
+        lean_helpers(twice, &mut helpers).unwrap();
+        let src = "def f :=\n  fail .S022 p (nameText (strText x))\n  else fail .S016 p (g.change x)\n  .error (.S015, otherText)\n  fail .S014 p s!\"error: {strText m}\"\n  fail .S017 p (A.twoText x)\n";
+        let got = resolve(lean_sites("a.lean", src).unwrap(), &helpers);
+        assert_eq!(
+            texts(&got),
+            [
+                ("S022".to_owned(), Some("`{}` is bad; rename it".to_owned())),
+                ("S016".to_owned(), None),
+                ("S015".to_owned(), None),
+                ("S014".to_owned(), None),
+                ("S017".to_owned(), None),
+            ]
+        );
+        assert_eq!(got[2].helpers, ["otherText"]);
+        assert!(got[3].helpers.is_empty());
+        assert_eq!(got[4].helpers, ["twoText"]);
+        let rs = "pub(crate) fn fit_text(t: &Ty, n: &Int) -> String {\n    if t.nat() {\n        format!(\"{} is not a Nat\", int_text(n))\n    } else {\n        format!(\"{n} does not fit {t}\")\n    }\n}\n";
+        let mut helpers = Helpers::new();
+        rust_helpers(rs, &mut helpers).unwrap();
+        let src = "fn f() {\n    fail(Code::S012, kp, ops::fit_text(&Ty::Nat, i))\n}\n";
+        let got = resolve(rust_sites("b.rs", src), &helpers);
+        assert_eq!(
+            texts(&got),
+            [
+                ("S012".to_owned(), Some("{} is not a Nat".to_owned())),
+                ("S012".to_owned(), Some("{} does not fit {}".to_owned())),
+            ]
+        );
+        assert_eq!(got[1].line, 2);
+    }
+
+    fn rust_resolved(defs: &str, site: &str) -> Vec<(String, Option<String>)> {
+        let mut helpers = Helpers::new();
+        rust_helpers(defs, &mut helpers).unwrap();
+        texts(&resolve(rust_sites("s.rs", site), &helpers))
+    }
+
+    fn lean_resolved(defs: &str, site: &str) -> Vec<(String, Option<String>)> {
+        let mut helpers = Helpers::new();
+        lean_helpers(defs, &mut helpers).unwrap();
+        texts(&resolve(lean_sites("s.lean", site).unwrap(), &helpers))
+    }
+
+    fn unscannable(code: &str) -> Vec<(String, Option<String>)> {
+        vec![(code.to_owned(), None)]
+    }
+
+    const RUST_VALUES: &str = "fn str_text(m: &str) -> String {\n    format!(\"{}... ({} characters)\", m, 1)\n}\nfn entry_text(x: &str, k: u32) -> String {\n    format!(\"{x}[{k}]\")\n}\n";
+
+    #[test]
+    fn a_helper_has_the_texts_of_a_helper_that_gives_its_message() {
+        let rs = format!(
+            "{RUST_VALUES}fn breach_text(&self, x: B) -> String {{\n    let subject = |r| match r {{\n        S::Own(s) => str_text(&entry_text(sym_text(s), 1)),\n        S::Key(s) => entry_text(sym_text(s), 2),\n    }};\n    let text = match x {{\n        B::Second(r) => format!(\"`{{}}` has a second binding; remove one\", subject(r)),\n        B::Input(k) => self.free_input_text(k),\n    }};\n    text\n}}\nfn free_input_text(&self, k: usize) -> String {{\n    let name = port.map_or_else(String::new, |q| str_text(&entry_text(q, 1)));\n    format!(\"the input `{{name}}` has no binding; bind it\")\n}}\n"
+        );
+        let site = "fn f() {\n    fail(Code::S018, pos, self.breach_text(x))\n}\n";
+        let both = vec![
+            (
+                "S018".to_owned(),
+                Some("`{}` has a second binding; remove one".to_owned()),
+            ),
+            (
+                "S018".to_owned(),
+                Some("the input `{}` has no binding; bind it".to_owned()),
+            ),
+        ];
+        assert_eq!(rust_resolved(&rs, site), both);
+        let lean = "def strText (m : String) : String :=\n  s!\"{m.take 64}... ({m.length} characters)\"\n\ndef breachText : Breach → String\n  | .second r => s!\"`{strText r}` has a second binding; remove one\"\n  | .input k => freeInputText k\n\ndef freeInputText (k : String) : String :=\n  let k := strText k\n  s!\"the input `{k}` has no binding; bind it\"\n";
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S018 p (breachText x)\n"),
+            both
+        );
+    }
+
+    #[test]
+    fn a_helper_that_gives_an_unread_message_is_unscannable() {
+        // The helper gives the text of a helper that gives the text of a third helper.
+        let rs = format!(
+            "{RUST_VALUES}fn a_text() -> String {{\n    match x {{\n        0 => \"one message text\".into(),\n        _ => b_text(),\n    }}\n}}\nfn b_text() -> String {{\n    if y {{ \"two message text\".into() }} else {{ c_text() }}\n}}\nfn c_text() -> String {{\n    \"three message text\".into()\n}}\n"
+        );
+        let site = "fn f() {\n    fail(Code::S010, pos, a_text())\n}\n";
+        assert_eq!(rust_resolved(&rs, site), unscannable("S010"));
+        // The helper gives the text of a helper of two definitions, or of no definition.
+        let twice = "fn a_text() -> String {\n    if y { \"one message text\".into() } else { b_text() }\n}\nfn b_text() -> String {\n    \"two message text\".into()\n}\nmod m {\n    fn b_text() -> String {\n        \"another message text\".into()\n    }\n}\n";
+        assert_eq!(rust_resolved(twice, site), unscannable("S010"));
+        let unknown = "fn a_text() -> String {\n    if y { \"one message text\".into() } else { b_text() }\n}\n";
+        assert_eq!(rust_resolved(unknown, site), unscannable("S010"));
+        let lean = "def aText : Nat → String\n  | 0 => \"one message text\"\n  | _ => bText\n\ndef bText : String := if y then \"two message text\" else cText\n\ndef cText : String := \"three message text\"\n";
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S010 p aText\n"),
+            unscannable("S010")
+        );
+    }
+
+    #[test]
+    fn a_rust_helper_of_two_definitions_or_no_message_is_unscannable() {
+        let site = "fn f() {\n    fail(Code::S010, pos, self.a_text())\n}\n";
+        let twice = "fn a_text() -> String {\n    \"one message text\".into()\n}\nmod m {\n    fn a_text() -> String {\n        \"another message text\".into()\n    }\n}\n";
+        assert_eq!(rust_resolved(twice, site), unscannable("S010"));
+        let bare = "fn a_text() -> String {\n    self.describe(\"word\")\n}\n";
+        assert_eq!(rust_resolved(bare, site), unscannable("S010"));
+    }
+
+    #[test]
+    fn a_site_that_names_two_message_helpers_is_unscannable() {
+        let defs = "def aText (x : String) : String := s!\"`{x}` is one message\"\n\ndef bText (x : String) : String := s!\"`{x}` is another message\"\n\ndef entryText (x : String) : Nat → String\n  | k => s!\"{x}[{k}]\"\n";
+        let src = "def f :=\n  if c then fail .S010 p (if d then aText x else bText x)\n  else fail .S011 p (bText (aText x))\n";
+        assert_eq!(
+            lean_resolved(defs, src),
+            [("S010".to_owned(), None), ("S011".to_owned(), None)]
+        );
+        // A value helper is no second one, but a name in a comment is.
+        let src = "def f :=\n  fail .S012 p\n    (bText (entryText x 1))\n";
+        assert_eq!(
+            lean_resolved(defs, src),
+            found(&["`{}` is another message"], "S012")
+        );
+        let src = "def f :=\n  fail .S012 p\n    -- not aText\n    (bText (entryText x 1))\n";
+        assert_eq!(lean_resolved(defs, src), unscannable("S012"));
+        let rs = "fn a_text() -> String {\n    \"one message text\".into()\n}\nfn b_text() -> String {\n    \"two message text\".into()\n}\n";
+        let site = "fn f() {\n    fail(Code::S010, pos, if c { a_text() } else { b_text() })\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
+        let site = "fn f() {\n    fail(\n        Code::S010,\n        pos,\n        // not a_text()\n        b_text(),\n    )\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
+    }
+
+    #[test]
+    fn a_rust_declaration_with_no_body_has_no_text() {
+        let rs = "trait T {\n    fn a_text(&self) -> String;\n}\nfn other() -> String {\n    \"an unrelated text\".into()\n}\nfn b_text(a: [u8; 4]) -> String {\n    \"an array text\".into()\n}\n";
+        let site = "fn f() {\n    fail(Code::S010, pos, self.a_text())\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
+        let site = "fn f() {\n    fail(Code::S010, pos, b_text(a))\n}\n";
+        assert_eq!(
+            rust_resolved(rs, site),
+            [("S010".to_owned(), Some("an array text".to_owned()))]
+        );
+    }
+
+    fn found(texts: &[&str], code: &str) -> Vec<(String, Option<String>)> {
+        texts
+            .iter()
+            .map(|t| (code.to_owned(), Some((*t).to_owned())))
+            .collect()
+    }
+
+    #[test]
+    fn a_callee_with_no_message_literal_is_unscannable() {
+        let rs = r#"fn a_text() -> String {
+    if y { "one message text".into() } else { b_text() }
+}
+fn b_text() -> String {
+    self.describe(x)
+}
+"#;
+        let site = "fn f() {\n    fail(Code::S010, pos, a_text())\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
+        let lean = "def aText : String := if y then \"one message text\" else bText\n\ndef bText : String := describe x\n";
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S010 p aText\n"),
+            unscannable("S010")
+        );
+    }
+
+    #[test]
+    fn an_unknown_helper_next_to_a_known_one_is_unscannable() {
+        let rs = r#"trait T {
+    fn z_text(&self) -> String;
+}
+fn a_text() -> String {
+    "one message text".into()
+}
+"#;
+        for other in ["y_text", "z_text"] {
+            let site = format!(
+                "fn f() {{\n    fail(Code::S010, pos, if c {{ a_text() }} else {{ self.{other}() }})\n}}\n"
+            );
+            assert_eq!(rust_resolved(rs, &site), unscannable("S010"));
+        }
+        let lean = "def aText : String := \"one message text\"\n";
+        assert_eq!(
+            lean_resolved(
+                lean,
+                "def f :=\n  fail .S010 p (if c then aText else yText)\n"
+            ),
+            unscannable("S010")
+        );
+    }
+
+    #[test]
+    fn a_site_with_only_value_helpers_and_no_literal_is_unscannable() {
+        let rs = r#"fn int_text(n: &Int) -> String {
+    if n.small() { n.to_string() } else { format!("an integer of {} bits", n.bits()) }
+}
+"#;
+        let site = "fn f() {\n    fail(Code::S012, pos, self.describe(int_text(n)))\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S012"));
+        let lean = "def intText (n : Int) : String :=\n  if n < 9 then toString n else s!\"an integer of {n.log2} bits\"\n";
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S012 p (describe (intText n))\n"),
+            unscannable("S012")
+        );
+    }
+
+    #[test]
+    fn a_helper_in_any_position_of_a_body_is_a_message_call() {
+        let rs = r#"fn a_text(k: u8) -> String {
+    match k {
+        0 => "one message text".into(),
+        1 => format!("{}", b_text()),
+        2 => String::from(c_text()),
+        3 => x.map_or_else(String::new, |k| d_text(k)),
+        _ => {
+            let m = e_text();
+            if c { m } else { format!("{m}") }
+        }
+    }
+}
+fn b_text() -> String { "the b text".into() }
+fn c_text() -> String { "the c text".into() }
+fn d_text(k: u8) -> String { "the d text".into() }
+fn e_text() -> String { "the e text".into() }
+"#;
+        let site = "fn f() {\n    fail(Code::S010, pos, a_text(k))\n}\n";
+        let all = [
+            "one message text",
+            "the b text",
+            "the c text",
+            "the d text",
+            "the e text",
+        ];
+        assert_eq!(rust_resolved(rs, site), found(&all, "S010"));
+        let lean = r#"def aText (k : Nat) : String :=
+  match k with
+  | 0 => "one message text"
+  | 1 => s!"{bText}"
+  | _ => (some (cText k)).getD ""
+
+def bText : String := "the b text"
+
+def cText (k : Nat) : String := "the c text"
+"#;
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S010 p (aText k)\n"),
+            found(&all[..3], "S010")
+        );
+    }
+
+    #[test]
+    fn a_lean_helper_spans_a_blank_line() {
+        let lean = "def aText (c : Bool) : String :=\n  if c then \"one message text\"\n\n  else \"two message text\"\n\ndef g := 1\n";
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S010 p (aText c)\n"),
+            found(&["one message text", "two message text"], "S010")
+        );
+    }
+
+    #[test]
+    fn a_lean_helper_has_the_texts_of_its_where_block() {
+        let lean = r#"def Handle.aText (s : String) : Handle → String
+  | .reg path => held "register" (sourceOf path)
+  | .domain x =>
+    s!"{s} holds the domain `{x}`, but a domain is never static; remove it from this static " ++
+      "position"
+where held (k r : String) : String :=
+  s!"{s} holds the {k} `{r}`, but it takes only static values; pass the data through a port, " ++
+    "or use it in the module that declares it"
+"#;
+        let site = "def f :=\n  fail .S011 p (h.aText s)\n";
+        assert_eq!(
+            lean_resolved(lean, site),
+            found(
+                &[
+                    "{} holds the domain `{}`, but a domain is never static; remove it from this static position",
+                    "{} holds the {} `{}`, but it takes only static values; pass the data through a port, or use it in the module that declares it",
+                ],
+                "S011"
+            )
+        );
+        let other = "def aText (c : Bool) : String :=\n  if c then \"one message text\" else held\n\ndef g := held\nwhere held : String := \"two message text\"\n";
+        assert_eq!(
+            lean_resolved(other, site),
+            found(&["one message text"], "S011")
+        );
+    }
+
+    #[test]
+    fn a_site_with_a_literal_and_a_message_helper_is_unscannable() {
+        let rs = "fn a_text() -> String {\n    \"one message text\".into()\n}\n";
+        let site = "fn f() {\n    fail(Code::S010, pos, format!(\"two words {}\", a_text()))\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
+        let lean = "def aText : String := \"one message text\"\n";
+        assert_eq!(
+            lean_resolved(lean, "def f :=\n  fail .S010 p (\"two words \" ++ aText)\n"),
+            unscannable("S010")
+        );
+    }
+
+    #[test]
+    fn a_declaration_with_no_body_counts_as_a_definition() {
+        let rs = r#"trait T {
+    fn a_text(&self) -> String;
+}
+impl T for X {
+    fn a_text(&self) -> String {
+        "one message text".into()
+    }
+}
+"#;
+        let site = "fn f() {\n    fail(Code::S010, pos, self.a_text())\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
     }
 
     #[test]
