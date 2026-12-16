@@ -15,6 +15,7 @@
 use super::inst::{child_key, no_port};
 use super::place::{Index, Key, Named, elem};
 use super::record::FieldName;
+use super::reflect::key_position;
 use super::source;
 use super::{Evaluator, GuardKind, Opnd, Out, Res, at, fail, need};
 use crate::Code;
@@ -134,10 +135,9 @@ impl Evaluator<'_> {
             need(key, o)?
         };
         let kp = key.pos();
-        let position = if matches!(guard, Some(GuardKind::Query(_))) {
-            "a key of `@TypeOf`"
-        } else {
-            "a key of `@field`"
+        let position = match guard {
+            Some(GuardKind::Query(q)) => key_position(q),
+            _ => "a key of `@field`",
         };
         self.static_position(kp, position, &o)?;
         self.check_static(kp, &o)?;
