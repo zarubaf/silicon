@@ -1761,8 +1761,8 @@ def windows (s : String) : String :=
 def late (src : String) : String :=
   let r : Except Error (Value × Nat) := do
     let items ← Parse.parseSource Lex.maxSyntaxDepth src
-    let e ← Resolve.resolveExpr items (← Parse.parseExpr Lex.maxSyntaxDepth "f()")
-    Eval.evalExpr {} (← Resolve.resolve items) e
+    let e ← Resolve.resolveExpr ⟨items⟩ (← Parse.parseExpr Lex.maxSyntaxDepth "f()")
+    Eval.evalExpr {} (← Resolve.resolve ⟨items⟩) e
   match r with
   | .ok (v, _) => v.serialize
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
@@ -1983,7 +1983,7 @@ def sel (src ty : String) (base : Eval.Ctx → Ty → Eval.Val) (steps : List St
   let e := chainOf steps
   let r : Except Error (String × Nat) := do
     let (items, checked) ← Cli.load 4096 src
-    let te ← Resolve.resolveExpr items (← Parse.parseExpr 4096 ty)
+    let te ← Resolve.resolveExpr ⟨items⟩ (← Parse.parseExpr 4096 ty)
     let ((d, used), _) ← Eval.run { fuel } checked (top := { fields := fieldsOf steps }) fun n =>
       withReader (fun c => { c with item := checked.size }) do
         let t ← match ← Eval.eval n te with
@@ -2144,7 +2144,7 @@ value and the units of the typed use alone, with the fuel `fuel` for it.
 def typedUse (src ty : String) (v : Ty → Eval.Val) (fuel : Nat := 1000) : String :=
   let r : Except Error String := do
     let (items, checked) ← Cli.load 4096 src
-    let te ← Resolve.resolveExpr items (← Parse.parseExpr 4096 ty)
+    let te ← Resolve.resolveExpr ⟨items⟩ (← Parse.parseExpr 4096 ty)
     let ((d, used), _) ← Eval.run { fuel := fuel + 100 } checked fun n =>
       withReader (fun c => { c with item := checked.size }) do
         let t ← match ← Eval.eval n te with
@@ -2846,7 +2846,7 @@ def wordS : String := "struct S { a: UInt[8], u: (), b: (Bool, [UInt[4]; 2]) }\n
 def records (src expr : String) : List String :=
   match (do
       let (items, checked) ← Cli.load 4096 src
-      let e ← Resolve.resolveExpr items (← Parse.parseExpr 4096 expr)
+      let e ← Resolve.resolveExpr ⟨items⟩ (← Parse.parseExpr 4096 expr)
       Check.checkExpr checked e
       return (checked, e) : Except Error _) with
   | .ok (checked, e) => (Eval.observeExpr {} checked e).1.toList

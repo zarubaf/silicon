@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Std.Data.TreeMap
 import Silicon.Source.Syntax
+import Silicon.Source.Package
 
 /-!
 The resolver of slice 1, of the containers and the types of slice 2, and of the enums of slice 3.
@@ -1112,14 +1113,20 @@ def inFile (items : List Source.Item) (act : M α) : Except Error α :=
   | none, none => .ok out
 
 /-!
-The resolved items of a file, or the first error. The index of an item in the result is its
-index in `items`. The prelude structs follow the user items, so they change no index.
+The resolved items of the root file of the workspace `w`, or the first error. The index of an
+item in the result is its index in the root file. The prelude structs follow the user items, so
+they change no index.
 -/
-def resolve (items : List Source.Item) : Except Error (Array Item) :=
+def resolve (w : Package.Workspace (List Source.Item)) : Except Error (Array Item) :=
+  let items := w.root
   inFile items (return (← items.toArray.mapM item) ++ (preludeStructs items.length).toArray)
 
-/-! An expression in the file scope, such as the `EXPR` of `eval`, or its first `S003`. -/
-def resolveExpr (items : List Source.Item) (e : Source.Expr) : Except Error Expr :=
-  inFile items (expr e)
+/-!
+An expression in the scope of the root file of the workspace `w`, such as the `EXPR` of `eval`,
+or its first `S003`.
+-/
+def resolveExpr (w : Package.Workspace (List Source.Item)) (e : Source.Expr) :
+    Except Error Expr :=
+  inFile w.root (expr e)
 
 end Silicon.Source.Resolve
