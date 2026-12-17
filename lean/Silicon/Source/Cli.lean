@@ -236,7 +236,7 @@ def evalOutcome (o : Opts) (source expr : String) : Outcome :=
     let left := o.budget.fuel - used
     if left < text.utf8ByteSize then
       let units := text.utf8ByteSize
-      .error ⟨.S015, ⟨0, 1, 1⟩, s!"the fuel cannot pay {units} unit(s) of the result; {left} " ++
+      .error ⟨.S015, Pos.root 1 1, s!"the fuel cannot pay {units} unit(s) of the result; {left} " ++
         s!"remain; raise --fuel to at least {used + units}"⟩
     else .ok (text ++ "\n")
   | .error e => .error e

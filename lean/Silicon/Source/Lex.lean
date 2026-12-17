@@ -240,10 +240,12 @@ def run (depth : Nat) : Nat → Mode → Pos → List Token → List Char → Li
       else run depth d (.blockComment s (c == '*')) q tokens cs
 
 /-!
-The tokens of a source text with the syntax depth `depth`. The last token is `eof`, or `error`
+The tokens of the source text `s` of the file `file` (section 9.7) with the syntax depth `depth`.
+Each position holds `file`, and the root file is the default. The last token is `eof`, or `error`
 for `S001`. The lexer stops at its first error, so that error is the first in position order.
 -/
-def lex (depth : Nat) (s : String) : List Token := (run depth 0 .top ⟨0, 1, 1⟩ [] s.toList).reverse
+def lex (depth : Nat) (s : String) (file : Nat := 0) : List Token :=
+  (run depth 0 .top ⟨file, 1, 1⟩ [] s.toList).reverse
 
 /-! The `S001` error of a token list, if the lexer stopped at an error. -/
 def error? (tokens : List Token) : Option Error :=
