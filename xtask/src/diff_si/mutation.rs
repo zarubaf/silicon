@@ -205,6 +205,7 @@ mod tests {
         let text = "module M0() domains() {\n    output o0: Bool;\n}\n";
         let lean = Report {
             code: "S018".into(),
+            file: None,
             line: 1,
             col: 1,
         };
