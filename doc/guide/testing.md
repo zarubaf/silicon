@@ -79,6 +79,7 @@ A directive is a comment line that gives the expectation of a test file. Both la
 | `FUEL N`                                                                              | The file elaborates with the fuel N. With the fuel N - 1, it fails with `S015`.           |
 | `DEPTH N`                                                                             | The file elaborates with the nesting depth N. With the depth N - 1, it fails with `S015`. |
 | `SYNTAX-DEPTH N`                                                                      | The file parses with the syntax depth N. With the depth N - 1, it fails with `S001`.      |
+| `DEPS PATH`                                                                           | The dependency map of a source file, relative to the file (slice 5)                       |
 
 A budget file passes only when both front ends meet both conditions. A budget file has no `expected-error`. At N, both front ends succeed with the same design. The `cost` command with the default budgets exits 0 in both and gives the same output. At N - 1, each front end gives the exact code with the error exit code 1: `S015` for `FUEL` and `DEPTH`, `S001` for `SYNTAX-DEPTH`. A crash, a signal, a timeout, or a usage error with exit code 2 fails the test and covers nothing.
 
@@ -87,6 +88,7 @@ Examples: `; expected-error E004 @+1`, `// expected-error S010 @+1`, and `; STEP
 - `@+1` means the next line. A `parse` or `check` file without `expected-error` must pass. A `run` file can also have `expected-error`, for an error that only `run` reports. An `llm` file has `expected-error` for its first error.
 - `expected-message` comes on the line directly after `expected-error`. The directive pins the message. A code can have a row in a message table of section 6.2 of the front-end spec. For such a code, the `parse`, `check`, `run`, and `budget` runners compare the full report of both front ends. They do this also without the directive. A second directive, or a directive without `expected-error`, is an error of the file.
 - Write each `OBSERVE` line by hand from the front-end spec, section 8.2. Do not copy it from an output. Use the `{{...}}` patterns of `FileCheck` for a digest name and an encoded core name. For an exact count, write `OBSERVE-COUNT-<n>:`, then `OBSERVE-NOT:`.
+- `DEPS` gives the flag `--deps` to each command of both front ends. A position in a dependency file prints its file, and the runners compare the file too. An `expected-error` names a line of the file itself, so its error must be in that file. A file has at most one `DEPS` line.
 - The harness uses the real LLVM `FileCheck` from Nix.
 
 ## Measures
