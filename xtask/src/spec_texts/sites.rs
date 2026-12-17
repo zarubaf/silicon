@@ -33,12 +33,20 @@ use regex::Regex;
 use super::scan::{Lang, runs};
 
 /// A name alone cannot tell a helper that formats a value for a message from a message helper.
-const VALUES: [(Lang, &str); 20] = [
+/// Lean `partText`, `kindText`, and `patternText` each also name a message helper in another
+/// namespace (`Elab.partText`, `Elab.kindText`, `Parse.patternText`). A site with only such a name
+/// and no literal stays unscannable, and a site with a literal reads the literal.
+const VALUES: [(Lang, &str); 25] = [
     (Lang::Lean, "strText"),
     (Lang::Lean, "intText"),
     (Lang::Lean, "entryText"),
     (Lang::Lean, "atText"),
     (Lang::Lean, "keyText"),
+    (Lang::Lean, "sideText"),
+    (Lang::Lean, "partText"),
+    (Lang::Lean, "kindText"),
+    (Lang::Lean, "patternText"),
+    (Lang::Rust, "pattern_text"),
     (Lang::Rust, "str_text"),
     (Lang::Rust, "int_text"),
     (Lang::Rust, "entry_text"),
@@ -1178,6 +1186,38 @@ mod tests {
                 ("S010".to_owned(), Some("two words here".to_owned())),
             ]
         );
+    }
+
+    #[test]
+    fn a_site_with_a_literal_reads_it_past_the_value_helpers_of_parts_and_patterns() {
+        let lean = "def partText (t : Ty) : String := if c then t.text else s!\"hardware {t.text}\"\n\nnamespace Elab\ndef partText : String := \"a target is a whole resource; bind it\"\nend Elab\n";
+        let src = "def f :=\n  fail .S010 q s!\"{partText t} has no field `{x}`\"\n  fail .S011 p (s!\"a static part: {sideText x} and \" ++\n    s!\"{sideText y}; give the part one value\")\n  fail .S010 qp s!\"a pattern is {kindText t}, not `{patternText q}`; write it\"\n";
+        assert_eq!(
+            lean_resolved(lean, src),
+            [
+                ("S010".to_owned(), Some("{} has no field `{}`".to_owned())),
+                (
+                    "S011".to_owned(),
+                    Some("a static part: {} and {}; give the part one value".to_owned())
+                ),
+                (
+                    "S010".to_owned(),
+                    Some("a pattern is {}, not `{}`; write it".to_owned())
+                ),
+            ]
+        );
+        // A value name is never the message: a site with only the name stays unscannable, also
+        // when one definition of the name gives a whole message.
+        let src = "def f :=\n  unless t do fail .S017 s Elab.partText\n";
+        assert_eq!(lean_resolved(lean, src), unscannable("S017"));
+        let rs = "fn pattern_text(p: &Pattern) -> String {\n    format!(\"the pattern {p}\")\n}\n";
+        let site = "fn f() {\n    fail(Code::S010, qp, format!(\"a pattern is {kind}, not `{}`; write it\", pattern_text(p)))\n}\n";
+        assert_eq!(
+            rust_resolved(rs, site),
+            found(&["a pattern is {}, not `{}`; write it"], "S010")
+        );
+        let site = "fn f() {\n    fail(Code::S010, qp, pattern_text(p))\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
     }
 
     const CONSTANTS: &str = "/// The part text.\nconst PART_TEXT: &str = \"a target is a whole resource; bind the \\\n    whole resource\";\npub(crate) static WORD: &'static str = \"one; two words\";\nconst LIMIT: u32 = 4;\nconst SHORT: &str = \"word\";\n";
