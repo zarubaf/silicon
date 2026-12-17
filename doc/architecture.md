@@ -26,8 +26,8 @@ Silicon is a standalone hardware description language. It is not a domain-specif
 ## Pipeline
 
 ```text
-source → syntax → parse → resolve → typeck → elab → core IR ─┬→ backend-circt → Verilog
-                                                             └→ .sil file → silicon-check validate
+source, dependency map → package → syntax → parse → resolve → typeck → elab → core IR ─┬→ backend-circt → Verilog
+                                                                                       └→ .sil file → silicon-check validate
 ```
 
 A Lean reference elaborator defines the meaning of a source design. `silicon-check validate` compares the `.sil` file of each Rust elaboration with its output, byte for byte after `canonicalize`. [ADR 0011](adr/0011-lean-reference-elaborator.md) gives the reasons. [The front-end spec](design/2026-10-09-frontend.md) gives the stages and their oracles.
@@ -40,12 +40,13 @@ The Rust workspace has one crate per pipeline stage. A crate comes into existenc
 
 1. `core-ir`: the core IR, its parser, its printer, its checker, and its interpreter. Each later layer uses it.
 2. `syntax`: the lexer and the types of the lossless syntax tree, with `rowan` from its first commit.
-3. `parse`: the parser with recovery. It makes the lossless syntax tree and the AST.
-4. `resolve`: the item table, the scopes, and the resolved AST.
-5. `typeck`: the generic pre-check. It needs no static values and checks each item.
-6. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR.
-7. `backend-circt`: lowers the core IR to the CIRCT dialects `hw`, `comb`, and `seq`.
-8. `driver`: the `silicon` CLI.
+3. `package` (planned, phase 1 of slice 5, #433): the dependency map, its checks before the parse, the `PackageId`, and SHA-256. It comes after the dev-only `srcgen`, so the generator cannot use it. See [ADR 0034](adr/0034-packages-reach-the-compiler-as-a-dependency-map.md).
+4. `parse`: the parser with recovery. It makes the lossless syntax tree and the AST.
+5. `resolve`: the item table, the scopes, and the resolved AST. From slice 5 on, it resolves each file of a workspace and the paths across packages.
+6. `typeck`: the generic pre-check. It needs no static values and checks each item.
+7. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR.
+8. `backend-circt`: lowers the core IR to the CIRCT dialects `hw`, `comb`, and `seq`.
+9. `driver`: the `silicon` CLI.
 
 [ADR 0012](adr/0012-front-end-layer-order.md) gives the reasons for this order and for the split of the type checks. Two planned crates will support the stages: `diagnostics` (front-end spec, section 6.3) and `lsp`. They are not in the workspace yet. `driver` holds the `silicon` command-line interface (CLI). Two dev-only crates are not pipeline stages. `srcgen` is the source generator of `diff-si`, after `syntax` in the layer order. See [ADR 0018](adr/0018-source-generator-crate.md). `testkit` holds the shared test runners, after `backend-circt`. The list `[workspace.metadata.layers] dev-only` names both. Only `[dev-dependencies]` and the tool `xtask` name a dev-only crate. `cargo xtask check` enforces this (rule `workspace-dev-only`). The names `crates/fmt`, `crates/lint`, and `crates/lsp` are reserved for the Silicon tooling. A crate depends only on earlier layers. `cargo xtask check` enforces this order (rule `workspace-layers`).
 

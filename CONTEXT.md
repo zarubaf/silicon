@@ -156,13 +156,35 @@ _Avoid_: name mangling
 
 ### emitted name
 
-The globally unique name of a module in the output HDL. Uniquification makes it from a readable package prefix and an identity digest.
+The globally unique name of a module in the output HDL. Uniquification makes it from a readable package prefix and an identity digest. A module of the root package has no prefix.
 
 _Avoid_: mangled name
 
 ### name map
 
 A machine-readable map from source names to full identities, emitted names, and source locations. Tools use it to find a source name from an emitted name.
+
+### dependency map
+
+The resolved package graph that Silicon reads with the flag `--deps`: the packages, their alias tables, and the extern entries. Lattice writes it. Pass 0 of the front end checks it.
+
+_Avoid_: lock file
+
+### root package
+
+The package of the file on the command line. It has no entry in the dependency map, and its modules have bare emitted names.
+
+### package prefix
+
+The three fields before the module name of an emitted name of a dependency: the package name, the version, and a digest of the `PackageId`.
+
+### external name
+
+The emitted name of an extern module. The dependency map gives it. Uniquification does not change it.
+
+### import alias
+
+The name that `import ... as` binds in a file. It names one dependency of the package of the file.
 
 ### semantic artifact
 
