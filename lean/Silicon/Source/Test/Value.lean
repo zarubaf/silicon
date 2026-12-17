@@ -19,11 +19,12 @@ open Silicon.Source
 #guard (Value.str "a\"b").serialize == "(string \"a\\\"b\")"
 #guard (Value.str "\\\n\r\t").serialize == "(string \"\\\\\\n\\r\\t\")"
 #guard (Value.str "").serialize == "(string \"\")"
-#guard ({ module := "Counter", args := [.int 8] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Counter", args := [.int 8] } : InstantiationId).serialize ==
   "(instantiation root Counter ((int 8)))"
-#guard ({ module := "Fifo", args := [.int 16, .bool true] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Fifo", args := [.int 16, .bool true] } :
+    InstantiationId).serialize ==
   "(instantiation root Fifo ((int 16) (bool true)))"
-#guard ({ module := "Top", args := [] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Top", args := [] } : InstantiationId).serialize ==
   "(instantiation root Top ())"
 
 /-! Finite values and types. -/
@@ -70,7 +71,8 @@ open Silicon.Source
 #guard (Value.type .unit).serialize == "(type unit)"
 #guard (Value.array (.array .bool 2) #[.array .bool #[.bool true, .bool false]]).serialize ==
   "(array (array bool 2) ((array bool ((bool true) (bool false)))))"
-#guard ({ module := "Top", args := [.tuple #[.int 1], .unit] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Top", args := [.tuple #[.int 1], .unit] } :
+    InstantiationId).serialize ==
   "(instantiation root Top ((tuple ((int 1))) (unit)))"
 
 /-! The text of a type in a message. A tuple with one element keeps its comma. -/
@@ -353,7 +355,7 @@ def inc : Value := .function 0 "inc" #[.mk true (.uint 8), .mk false .bool] .uni
 #guard (Value.list pred #[.function 2 "yes" #[] .bool]).serialize ==
   "(list (fn () bool) ((function root yes)))"
 #guard (Value.list pred #[]).depth == 3
-#guard ({ module := "Map", args := [inc] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Map", args := [inc] } : InstantiationId).serialize ==
   "(instantiation root Map ((function root inc)))"
 
 /-!

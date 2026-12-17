@@ -974,23 +974,27 @@ mutual
 end
 
 /-!
-An `InstantiationId`: a module and its static arguments in order. Up to slice 5, the package of
-each module is the root package `root`.
+An `InstantiationId`: the package token of the module, the module, and its static arguments in
+order. Up to slice 5, the package of each module is the root package `root`.
 -/
 structure InstantiationId where
+  package : Package.Token
   module : String
   args : List Value
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-! The serialization of an `InstantiationId` from the serializations of its arguments. -/
-def InstantiationId.render (module : String) (args : List String) : String :=
-  Print.node "instantiation" [Package.Token.root.render, module, Print.list args]
+def InstantiationId.render (package : Package.Token) (module : String) (args : List String) :
+    String :=
+  Print.node "instantiation" [package.render, module, Print.list args]
 
-/-! The byte length of `render module args`, known before the text exists. -/
-def InstantiationId.renderSize (module : String) (args : List String) : Nat :=
-  24 + module.utf8ByteSize + (args.map String.utf8ByteSize).sum + (args.length - 1)
+/-! The byte length of `render package module args`, known before the text exists. -/
+def InstantiationId.renderSize (package : Package.Token) (module : String) (args : List String) :
+    Nat :=
+  20 + package.render.utf8ByteSize + module.utf8ByteSize + (args.map String.utf8ByteSize).sum +
+    (args.length - 1)
 
 def InstantiationId.serialize (id : InstantiationId) : String :=
-  InstantiationId.render id.module (id.args.map Value.serialize)
+  InstantiationId.render id.package id.module (id.args.map Value.serialize)
 
 end Silicon.Source
