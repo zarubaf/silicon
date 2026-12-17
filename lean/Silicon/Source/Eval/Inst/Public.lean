@@ -73,6 +73,19 @@ def takenText (x : String) : String :=
     "an instance of this module; rename that declaration or the port"
 
 /-!
+The value of the port `x` at `p` with the core path `path` and the type `t` (section 5.6). An
+output is a resource that needs one binding, with the key `key` of a family entry and its `binder`
+for its `S018` text. An input refers to its name: a scalar is hardware, and an aggregate a lazy
+reference. An empty input stays a reference too, so only a read of it pays its zero
+(`Eval.name`).
+-/
+def portValue (p : Pos) (input : Bool) (x : String) (path : Path) (t : Ty) (key : Option Nat)
+    (binder : Option String) : Eval.M Val :=
+  if !input then resource .output path t p x key binder
+  else if t.info.leaves = 0 then pure (.agg (.ref (.name path) t))
+  else normalize p (.ref (.name path) t)
+
+/-!
 The port at `p` with the public name `x` of the symbol `y` (section 6.2, steps 9 to 11 of the
 port order). The table of public names of the owner holds no other port of the name. A scalar
 port there is "Public name twice". When one statement of a function runs again in another call,
@@ -93,11 +106,7 @@ def port (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (binder : Opti
   | none => publish y .scalar p
   if ← reserve y then fail .S019 p (takenText x)
   modifyBody fun d => { d with ports := d.ports.push ⟨x, y, none, input, t, p⟩ }
-  -- An input refers to its name: a scalar is hardware, and an aggregate a lazy reference. An
-  -- empty input stays a reference too, so only a read of it pays its zero (`Eval.name`).
-  if !input then resource .output ⟨x, []⟩ t p x none binder
-  else if t.info.leaves = 0 then pure (.agg (.ref (.name ⟨x, []⟩) t))
-  else normalize p (.ref (.name ⟨x, []⟩) t)
+  portValue p input x ⟨x, []⟩ t none binder
 
 /-! The `S010` text "Port key type" of section 6.2, for the key `a`. -/
 def portKeyText (a : String) : String :=

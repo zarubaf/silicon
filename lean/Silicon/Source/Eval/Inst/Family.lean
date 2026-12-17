@@ -80,7 +80,7 @@ family enters the table. The entry is one whole port with the core name `<x>$<k>
 the table of entries (`Work.entries`) by its public identity, not into a frame slot. The field
 `<k>f` keeps its name apart from each other name (section 7.2), so it takes no version. An
 output with an `as` key has its `binder` for its `S018` text. The result is the value of the
-entry.
+entry (`portValue`).
 -/
 def entry (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (binder : Option String) :
     Eval.M Val := do
@@ -91,11 +91,7 @@ def entry (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (binder : O
   if let some (_, q) := (← get).inst.work.entries[(y, k)]? then
     fail .S019 p (keyTwiceText x k q)
   modifyBody fun d => { d with ports := d.ports.push ⟨x, y, some k, input, t, p⟩ }
-  let path : Path := ⟨x, [.family k]⟩
-  -- An input entry refers to its name as a scalar input does (`port`).
-  let v ← if !input then resource .output path t p x (some k) binder
-    else if t.info.leaves = 0 then pure (.agg (.ref (.name path) t))
-    else normalize p (.ref (.name path) t)
+  let v ← portValue p input x ⟨x, [.family k]⟩ t (some k) binder
   modify fun s => { s with inst.work.entries := s.inst.work.entries.insert (y, k) (v, p) }
   return v
 
