@@ -146,7 +146,7 @@ theorem run_length (D : Nat) (cs : List Char) : ∀ (d : Nat) (m : Mode) (p : Po
 
 /-! The lexer gives at most one token for each character, and then `eof`. -/
 theorem lex_length (D : Nat) (s : String) : (lex D s).length ≤ s.length + 1 := by
-  have := run_length D s.toList 0 .top ⟨1, 1⟩ []
+  have := run_length D s.toList 0 .top ⟨0, 1, 1⟩ []
   simp only [List.length_nil, owed, String.length_toList] at this
   simp only [lex, List.length_reverse]
   omega
