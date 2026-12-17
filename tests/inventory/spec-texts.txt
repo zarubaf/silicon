@@ -432,9 +432,12 @@ pin | S019 Two interfaces of one key | 442
 lean | S022 Keyword port of an extern | 442
 rust | S022 Keyword port of an extern | 442
 pin | S022 Keyword port of an extern | 442
-# Open text (#354): both front ends print it for the code of the caller (`S008` or `S010`), and
-# section 6.2 has no row for it. The coordinator decides on the row.
-unlisted | Sxxx the root of a place is a `let mut` local | 354
+# One text with the code of the caller (#354): section 6.2 has a row for each code, with no fix
+# yet, and no file pins the text.
+fix | S008 Root of a `mut` actual | 354
+pin | S008 Root of a `mut` actual | 354
+fix | S010 Root of an assignment | 354
+pin | S010 Root of an assignment | 354
 # Sites that the scanner cannot read (#429). The text is a pattern variable (`Lex.lean`), a name
 # that a `def` gives (`invalidChar`), a binding with a literal and a helper (`Resolve.lean`), a
 # call that is no message helper (`structArity`), or it passes through an adapter that has the
