@@ -1,0 +1,138 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Silicon.Source.Eval.Inst.Bind
+
+/-!
+The table of the public names of the owner, a scalar port, and the key of a port (section 5.6).
+The Rust front end holds them in `eval/inst/public.rs`.
+-/
+namespace Silicon.Source.Elab
+
+open Resolve Names Eval
+
+/-!
+Inserts the public name with the symbol `y` and the form `f` into the table of public names of
+the owner (section 5.6). The table keeps its position `p` and the current call frame.
+-/
+def publish (y : Nat) (f : Public) (p : Pos) : Eval.M Unit := do
+  let n := (← read).call
+  modify fun s => { s with inst.work.publics := s.inst.work.publics.insert y (f, p, n) }
+
+/-!
+The public name with the symbol `y` in the table of public names of the owner (section 5.6). It
+has its form, its first position, and the call frame of that declaration. The table holds each
+family of the module body from the start, at its first indexed declaration, in the frame 0.
+These families are in the static `Syms.families`. Thus the look-up reads `publics` and then
+them, with no copy for each instantiation. Each is one map operation.
+-/
+def publicOf (y : Nat) : Eval.M (Option (Public × Pos × Nat)) := do
+  let w := (← get).inst.work
+  if let some e := w.publics[y]? then return some e
+  let fams := (← read).syms.families[w.owner]?
+  return (fams.bind (·[y]?)).map fun (i, p) => (.family i, p, 0)
+
+/-!
+Reserves the core name with the symbol `y` in the root frame, as the bindings of the name count
+it. The result is `true` when a declaration took the name before.
+-/
+def reserve (y : Nat) : Eval.M Bool := do
+  let s ← get
+  let key := (0, Tag.sym y)
+  let v := s.naming.versions.getD key 0
+  set { s with naming.versions := s.naming.versions.insert key (v + 1) }
+  return v != 0
+
+/-! The position `b` of an earlier declaration in a message. -/
+def atText (b : Pos) : String := s!"{b.line}:{b.col}"
+
+/-! The `S019` text "Public name twice" of section 6.2, for the public name `x`. -/
+def publicTwiceText (x : String) (b : Pos) : String :=
+  s!"the port name `{strText x}` is declared here and at {atText b}; give one of them another " ++
+    "key with `as`, for example from a parameter"
+
+/-!
+The `S019` text "Public name twice in a helper" of section 6.2, for the public name `x` and the
+function `h`.
+-/
+def publicAgainText (h x : String) : String :=
+  s!"`{h}` declares the port `{strText x}` again in a second call; give each call its own port " ++
+    "name, for example from a parameter in the `as` key"
+
+/-! The `S019` text "Scalar port and port family" of section 6.2, for the public name `x`. -/
+def scalarFamilyText (x : String) (b : Pos) : String :=
+  s!"`{strText x}` names a scalar port and a port family, here and at {atText b}; give one of " ++
+    "them another key with `as`"
+
+/-! The `S019` text "Public family with two directions" of section 6.2, for the family `x`. -/
+def directionsText (x : String) (b : Pos) : String :=
+  s!"the port family `{strText x}` has an input entry and an output entry, here and at " ++
+    s!"{atText b}; give the entries of one direction another key with `as`"
+
+/-! The `S019` text "Port name taken" of section 6.2, for the public name `x`. -/
+def takenText (x : String) : String :=
+  s!"the port name `{strText x}` is already the core name of a hardware `let`, a resource, or " ++
+    "an instance of this module; rename that declaration or the port"
+
+/-!
+The port at `p` with the public name `x` of the symbol `y` (section 6.2, steps 9 to 11 of the
+port order). The table of public names of the owner holds no other port of the name. A scalar
+port there is "Public name twice". When one statement of a function runs again in another call,
+it is "Public name twice in a helper" (`again`). A family there is "Scalar port and port
+family". Then the name
+takes its core name in the root frame. An earlier binding of the module body with the name
+gives "Port name taken". The port has no call frame (section 7.3). An output with an `as` key
+has its `binder` for its `S018` text.
+-/
+def port (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (binder : Option String) :
+    Eval.M Val := do
+  match ← publicOf y with
+  | some (.scalar, b, n) =>
+    match ← again p (b, n) with
+    | some h => fail .S019 p (publicAgainText ((← read).itemName h) x)
+    | none => fail .S019 p (publicTwiceText x b)
+  | some (.family _, b, _) => fail .S019 p (scalarFamilyText x b)
+  | none => publish y .scalar p
+  if ← reserve y then fail .S019 p (takenText x)
+  modifyBody fun d => { d with ports := d.ports.push ⟨x, y, none, input, t, p⟩ }
+  -- An input refers to its name: a scalar is hardware, and an aggregate a lazy reference. An
+  -- empty input stays a reference too, so only a read of it pays its zero (`Eval.name`).
+  if !input then resource .output ⟨x, []⟩ t p x none binder
+  else if t.info.leaves = 0 then pure (.agg (.ref (.name ⟨x, []⟩) t))
+  else normalize p (.ref (.name ⟨x, []⟩) t)
+
+/-! The `S010` text "Port key type" of section 6.2, for the key `a`. -/
+def portKeyText (a : String) : String :=
+  s!"an `as` key is a static `String` or `PortKey`, not {a}; write the public name as a " ++
+    "string, for example `as \"req_0\"`"
+
+/-! The `S022` text "Scalar key index" of section 6.2, for the index `k`. -/
+def scalarIndexText (k : Int) : String :=
+  s!"a scalar `PortKey` has the index 0, but it has {intText k}; set `indexed` to `true`, or " ++
+    "the index to 0"
+
+/-! The `S012` text "Family key range" of section 6.2, for the key `i`. -/
+def keyRangeText (i : Int) : String :=
+  s!"a family key is 0 to 4294967295, not {intText i}; use a key in this range"
+
+/-!
+The public name and the family key of the static key `v` of a port, if `v` has the kind of a
+port key (section 6.2). A `String` is a scalar name. A record of the prelude struct `PortKey` is
+a scalar name with the index 0, or an entry with an index below 2^32. Its fields are read by
+their position. A user struct named `PortKey` is another type, so it has no such kind. The index
+check reads the bit length, so it takes constant work, and the index renders only in an error.
+-/
+def portKey? : Value → Option (Except Fault (String × Option Nat))
+  | .str x => some (.ok (x, none))
+  | .record (.struct _ "PortKey" _ _ .prelude) #[.str x, .bool false, .int k] =>
+    some (if k == 0 then .ok (x, none) else .error (.S022, scalarIndexText k))
+  | .record (.struct _ "PortKey" _ _ .prelude) #[.str x, .bool true, .int k] =>
+    some (if k < 2 ^ 32 then .ok (x, some k.toNat) else .error (.S012, keyRangeText k))
+  | _ => none
+
+/-!
+The public name and the family key of the static `as` key (section 6.2, steps 6 and 7 of the
+port order), by `portKey?`. Another value is `S010` "Port key type".
+-/
+def portKey (v : Value) : Except Fault (String × Option Nat) :=
+  (portKey? v).getD (.error (.S010, portKeyText (Val.static v).about))
+
+end Silicon.Source.Elab

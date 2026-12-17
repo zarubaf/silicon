@@ -122,6 +122,9 @@ import Silicon.Source.Test.Names
 import Silicon.Source.Eval.Basic
 import Silicon.Source.Eval.Types
 import Silicon.Source.Eval.Container
+import Silicon.Source.Eval.Inst.Bind
+import Silicon.Source.Eval.Inst.Public
+import Silicon.Source.Eval.Inst.Family
 import Silicon.Source.Eval.Inst
 import Silicon.Source.Eval.Reflect
 import Silicon.Source.Eval.Field
