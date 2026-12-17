@@ -949,7 +949,7 @@ mutual
       M (Iface × Nat) := do
     let some (.module mp m ps ds body) := (← read).items[i]?
       | fail .S010 pos "an instance needs a module"
-    let id : InstantiationId := ⟨m.name, tvs.map (·.2)⟩
+    let id : InstantiationId := ⟨.root, m.name, tvs.map (·.2)⟩
     let key ← Elab.serialize pos id
     let s := (← get).inst
     match s.table[key]? with
