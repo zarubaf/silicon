@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The runner of the `tests/source` suites.
+//! The runner of the `tests/source` suites. A file with a `DEPS` line passes its dependency map
+//! to each command of both front ends, and both must print the same name map (front-end spec
+//! section 11.3).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -8,8 +10,8 @@ use std::process::{Command, Output};
 use crate::bins::{self, silicon_check};
 use crate::core::{run_tool, smoke};
 use crate::directive::{
-    BudgetKind, Expectation, Expected, Marker, budgets, expectation, expected_error, has_check,
-    has_observe, top,
+    BudgetKind, Expectation, Expected, Marker, budgets, deps, expectation, expected_error,
+    has_check, has_observe, top,
 };
 use crate::outcome::{Outcome, classify};
 use crate::report::{message_matches, parse_report};
@@ -30,6 +32,35 @@ fn run_both(
         run(bins::silicon(binary))?,
         run(Command::new(silicon_check()))?,
     ))
+}
+
+/// The flags of the dependency map of `file` (front-end spec section 11.3): `--deps` with the
+/// path of its `DEPS` line, relative to the directory of the file, or no flag. Each command of
+/// both front ends gets them.
+fn deps_flags(file: &Path, source: &str) -> Result<Vec<String>, String> {
+    Ok(match deps(source)? {
+        Some(path) => {
+            let map = file.parent().unwrap_or(Path::new("")).join(path);
+            vec!["--deps".to_owned(), map.to_string_lossy().into_owned()]
+        }
+        None => Vec::new(),
+    })
+}
+
+/// The flags `flags` as string slices, for `run_both`.
+fn strs(flags: &[String]) -> Vec<&str> {
+    flags.iter().map(String::as_str).collect()
+}
+
+/// The compare of `names` in both front ends for a file with a `DEPS` line (front-end spec
+/// section 11.3): `deps` holds its flags. Both must print the same name map byte for byte, or
+/// the same first error, as `agree` says. A file without a `DEPS` line needs no compare.
+fn names_agree(binary: &Path, file: &Path, top: &str, deps: &[&str]) -> Result<(), String> {
+    if deps.is_empty() {
+        return Ok(());
+    }
+    let (rust, lean) = both(binary, "names", file, top, deps, "").map_err(|e| e.to_string())?;
+    agree("names", &rust, &lean).map(|_| ())
 }
 
 /// Runs `command` of the two front ends on `file` with the arguments `args`. They must give the
@@ -83,15 +114,16 @@ pub fn parse(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let source = std::fs::read_to_string(file)?;
     let in_file = |e: String| format!("{}: {e}", file.display());
     let want = expected_error(&source, Marker::Si).map_err(in_file)?;
-    let (rust, lean) = run_both(binary, "parse", file, &[], "")?;
+    let deps = deps_flags(file, &source).map_err(in_file)?;
+    let (rust, lean) = run_both(binary, "parse", file, &strs(&deps), "")?;
     Ok(compare_check("parse", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?)
 }
 
 /// Compares the runs of the command `name` in the two front ends with the expectation of the
 /// file. The two must agree as `agree` says. With an `expected-error`, the code and the line
-/// must also equal the directive, and for a code of `codes` both must print the same report;
-/// with an `expected-message` too, both front ends must print exactly that message. Without an
-/// `expected-error`, both must succeed.
+/// must also equal the directive, in the file itself and not in a dependency. For a code of
+/// `codes` both must print the same report; with an `expected-message` too, both front ends must
+/// print exactly that message. Without an `expected-error`, both must succeed.
 fn compare_check(
     name: &str,
     rust: &Output,
@@ -111,7 +143,12 @@ fn compare_check(
         None if r.code == 0 => Ok(()),
         None => Err(format!("expected success{}", outputs())),
         Some(want) => match parse_report(&String::from_utf8_lossy(&rust.stdout)) {
-            Some(got) if r.code == 1 && got.code == want.code && got.line == want.line => {
+            Some(got)
+                if r.code == 1
+                    && got.code == want.code
+                    && got.file.is_none()
+                    && got.line == want.line =>
+            {
                 compare_message(want, lean).map_err(|e| format!("{e}{}", outputs()))?;
                 compare_message(want, rust).map_err(|e| format!("{e}{}", outputs()))?;
                 same_text(codes, rust, lean)
@@ -303,9 +340,12 @@ pub fn check(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let in_file = |e: String| format!("{}: {e}", file.display());
     let top = top(&source).map_err(in_file)?;
     let want = expected_error(&source, Marker::Si).map_err(in_file)?;
-    let (rust, lean) = both(binary, "elab", file, &top, &[], "")?;
+    let deps = deps_flags(file, &source).map_err(in_file)?;
+    let deps = strs(&deps);
+    let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
     compare_check("elab", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?;
-    Ok(observed_agree(binary, file, &source, &top, &[], want.as_ref()).map_err(in_file)?)
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
+    Ok(observed_agree(binary, file, &source, &top, &deps, want.as_ref()).map_err(in_file)?)
 }
 
 /// Compares the `run` runs of the two front ends with the expectation of the file. With
@@ -352,13 +392,16 @@ pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
         Expectation::Steps { stdin, .. } => stdin.as_str(),
         Expectation::Error(_) => "",
     };
-    let (rust, lean) = both(binary, "run", file, &top, &[], stdin)?;
+    let deps = deps_flags(file, &source).map_err(in_file)?;
+    let deps = strs(&deps);
+    let (rust, lean) = both(binary, "run", file, &top, &deps, stdin)?;
     compare_run(&rust, &lean, &want, normative()?).map_err(in_file)?;
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
     let error = match &want {
         Expectation::Error(error) => Some(error),
         Expectation::Steps { .. } => None,
     };
-    Ok(observed_agree(binary, file, &source, &top, &[], error).map_err(in_file)?)
+    Ok(observed_agree(binary, file, &source, &top, &deps, error).map_err(in_file)?)
 }
 
 /// The `elab` suite (frontend spec section 11.3): the Rust `silicon elab` and the Lean
@@ -377,9 +420,12 @@ pub fn elab(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
         return Err(in_file("no `// CHECK:` line".to_owned()).into());
     }
     let top = top(&source).map_err(in_file)?;
-    let (rust, lean) = both(binary, "elab", file, &top, &[], "")?;
+    let deps = deps_flags(file, &source).map_err(in_file)?;
+    let deps = strs(&deps);
+    let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
     filecheck_agreed(file, &rust, &lean).map_err(in_file)?;
-    Ok(observed_agree(binary, file, &source, &top, &[], None).map_err(in_file)?)
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
+    Ok(observed_agree(binary, file, &source, &top, &deps, None).map_err(in_file)?)
 }
 
 /// Requires that the two outputs of `elab` agree as `agree` says, then runs `FileCheck` with
@@ -461,22 +507,26 @@ pub fn budget(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
         return Err(in_file("no budget line".to_owned()).into());
     }
     let codes = normative()?;
+    let deps = deps_flags(file, &source).map_err(in_file)?;
+    let deps = strs(&deps);
     for budget in budgets {
         let flag = budget.kind.flag();
         let at = budget.limit.to_string();
         let below = (budget.limit - 1).to_string();
-        let (rust, lean) = both(binary, "elab", file, &top, &[flag, &at], "")?;
+        let flags = [&deps[..], &[flag, at.as_str()]].concat();
+        let (rust, lean) = both(binary, "elab", file, &top, &flags, "")?;
         compare_check("elab", &rust, &lean, None, codes)
             .map_err(|e| in_file(format!("with `{flag} {at}`: {e}")))?;
-        observed_agree(binary, file, &source, &top, &[flag, &at], None)
+        observed_agree(binary, file, &source, &top, &flags, None)
             .map_err(|e| in_file(format!("with `{flag} {at}`: {e}")))?;
-        let (rust, lean) = both(binary, "elab", file, &top, &[flag, &below], "")?;
+        let flags = [&deps[..], &[flag, below.as_str()]].concat();
+        let (rust, lean) = both(binary, "elab", file, &top, &flags, "")?;
         compare_below(budget.kind, &rust, &lean, codes)
             .map_err(|e| in_file(format!("with `{flag} {below}`: {e}")))?;
     }
-    let (rust, lean) = both(binary, "cost", file, &top, &[], "")?;
+    let (rust, lean) = both(binary, "cost", file, &top, &deps, "")?;
     compare_cost(&rust, &lean).map_err(in_file)?;
-    Ok(())
+    Ok(names_agree(binary, file, &top, &deps).map_err(in_file)?)
 }
 
 /// Compares the `cost` runs of the two front ends. Both must exit 0, and print equal stdout.
@@ -514,12 +564,14 @@ pub fn corpus(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let source = std::fs::read_to_string(file)?;
     let in_file = |e: String| format!("{}: {e}", file.display());
     let top = top(&source).map_err(in_file)?;
+    let deps = deps_flags(file, &source).map_err(in_file)?;
     let elab = spawn(
         bins::silicon(binary)
             .arg("elab")
             .arg(file)
             .arg("--top")
-            .arg(&top),
+            .arg(&top)
+            .args(&deps),
         "",
     )?;
     if !elab.status.success() {
@@ -534,21 +586,30 @@ pub fn corpus(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let sil =
         std::env::temp_dir().join(format!("testkit-corpus-{}-{name}.sil", std::process::id()));
     std::fs::write(&sil, &elab.stdout)?;
-    let result = validate_and_smoke(binary, file, &top, &sil);
+    let result = validate_and_smoke(binary, file, &top, &deps, &sil)
+        .and_then(|()| names_agree(binary, file, &top, &strs(&deps)));
     // The file is a scratch copy; a failed removal must not hide the result.
     let _ = std::fs::remove_file(&sil);
     Ok(result.map_err(in_file)?)
 }
 
-/// Lean `validate` of the core IR `sil` of `file`, then the smoke checks on `sil`.
-fn validate_and_smoke(binary: &Path, file: &Path, top: &str, sil: &Path) -> Result<(), String> {
+/// Lean `validate` of the core IR `sil` of `file` with the flags `deps` of its dependency map,
+/// then the smoke checks on `sil`.
+fn validate_and_smoke(
+    binary: &Path,
+    file: &Path,
+    top: &str,
+    deps: &[String],
+    sil: &Path,
+) -> Result<(), String> {
     let validated = spawn(
         Command::new(silicon_check())
             .arg("validate")
             .arg(file)
             .arg(sil)
             .arg("--top")
-            .arg(top),
+            .arg(top)
+            .args(deps),
         "",
     )
     .map_err(|e| e.to_string())?;

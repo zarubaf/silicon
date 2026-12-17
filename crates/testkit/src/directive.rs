@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The directives of a test file: `expected-error XNNN @+N` (spec section 9), `TOP`, and the
-//! budgets `FUEL`, `DEPTH`, and `SYNTAX-DEPTH`.
+//! The directives of a test file: `expected-error XNNN @+N` (spec section 9), `TOP`, `DEPS`,
+//! and the budgets `FUEL`, `DEPTH`, and `SYNTAX-DEPTH`.
 
 /// The comment marker of a source language.
 #[derive(Clone, Copy)]
@@ -212,6 +212,32 @@ pub fn top(source: &str) -> Result<String, String> {
     found.ok_or_else(|| "no TOP line".to_owned())
 }
 
+const DEPS: &str = "// DEPS ";
+
+/// The dependency map of a `.si` file (front-end spec section 11.3): the path after `// DEPS `,
+/// relative to the file, or `None` for a file without a `DEPS` line.
+///
+/// # Errors
+///
+/// Returns a message when the file has a second `DEPS` line or a line without a path.
+pub(crate) fn deps(source: &str) -> Result<Option<String>, String> {
+    let mut found = None;
+    for (index, text) in source.lines().enumerate() {
+        let Some(rest) = text.trim_start().strip_prefix(DEPS) else {
+            continue;
+        };
+        let path = rest.trim();
+        if path.is_empty() {
+            return Err(format!("line {}: a DEPS line without a path", index + 1));
+        }
+        if found.is_some() {
+            return Err(format!("line {}: a second DEPS line", index + 1));
+        }
+        found = Some(path.to_owned());
+    }
+    Ok(found)
+}
+
 /// The kind of a budget directive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BudgetKind {
@@ -411,6 +437,22 @@ mod tests {
                 .unwrap_err()
                 .contains("line 2")
         );
+    }
+
+    #[test]
+    fn deps_reads_one_path() {
+        assert_eq!(
+            deps("// TOP M()\n// DEPS maps/axi.deps \nmodule ..."),
+            Ok(Some("maps/axi.deps".to_owned()))
+        );
+        assert_eq!(deps("// TOP M()\n"), Ok(None));
+    }
+
+    #[test]
+    fn deps_rejects_a_second_line_and_an_empty_path() {
+        for source in ["// DEPS a.deps\n// DEPS b.deps\n", "// DEPS  \n"] {
+            assert!(deps(source).is_err(), "{source:?}");
+        }
     }
 
     #[test]
