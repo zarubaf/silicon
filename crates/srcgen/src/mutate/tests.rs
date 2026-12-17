@@ -2294,25 +2294,29 @@ fn the_kinds_of_the_gaps_get_predictions() {
 }
 
 /// The builtin whose key reads `gp0` in `text`: `@field(base, gp0)`, or
-/// `@TypeOf(x[gp0])` and `@ports(x[gp0])` with a binding `x` that is no
-/// family. A type literal such as `UInt[gp0]` and a family entry give no key.
+/// `@TypeOf(x[gp0])` and `@ports(x[gp0])` where `x` is a static name or a
+/// local that is no family and no instance. A type literal such as
+/// `UInt[gp0]` and a family entry give no key.
 fn handle_key(text: &str) -> Option<&'static str> {
     if text.contains(", gp0)") {
         return Some("@field(");
     }
-    ["@TypeOf(", "@ports("].into_iter().find(|b| {
-        text.match_indices(b).any(|(at, _)| {
-            let rest = &text[at + b.len()..];
-            let root: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            let family = text.contains(&format!("put {root}["));
-            root.starts_with(|c: char| c.is_ascii_lowercase())
-                && rest[root.len()..].starts_with("[gp0]")
-                && !family
-        })
-    })
+    let at = text.find("[gp0]")?;
+    let (open, builtin) = ["@TypeOf(", "@ports("]
+        .into_iter()
+        .filter_map(|b| text[..at].rfind(b).map(|i| (i + b.len(), b)))
+        .max()?;
+    let path = text[open..at].trim_start_matches('(');
+    let root = path.split(['[', '.', '(', ')']).next()?;
+    let digits = &root[root.len().min(1)..];
+    let fixed = root.starts_with(['P', 'C', 's'])
+        && !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit());
+    let local = root.starts_with(|c: char| c.is_ascii_lowercase())
+        && !path.contains('.')
+        && !text.contains(&format!("put {root}["))
+        && !text.contains(&format!("instance {root} "));
+    (fixed || local).then_some(builtin)
 }
 
 /// `KeyHandle` puts the domain and a handle in a key of `@TypeOf`, of
