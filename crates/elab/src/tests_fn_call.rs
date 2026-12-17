@@ -7,6 +7,7 @@ use crate::counters::last;
 use crate::tests::{cost, out};
 use crate::tests_elab::{cost as elab_cost, names, total};
 use crate::{Budget, eval};
+use resolve::Workspace;
 
 fn o(src: &str, expr: &str) -> String {
     out(src, expr, 100_000_000, 1000)
@@ -209,7 +210,7 @@ fn late(src: &str) -> String {
         format!("{code} {}:{}", pos.line, pos.col)
     };
     let parsed = parse::parse_with_depth(src, depth_n).unwrap();
-    let Ok(file) = resolve::resolve(parsed) else {
+    let Ok(file) = resolve::resolve(Workspace { root: parsed }) else {
         panic!("the source must resolve")
     };
     let e = parse::parse_expr("f()", depth_n).unwrap().unwrap();
