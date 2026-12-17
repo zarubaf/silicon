@@ -311,3 +311,73 @@ unlisted | S001 invalid character in string | 354
 unlisted | S001 `@{}` takes {} argument(s), but it has {}; write | 354
 unlisted | S001 unscannable lean/Silicon/Source/Parse.lean | 354
 unlisted | S001 an expression or a type is higher than {} levels | 354
+# Slice 5 (#431): the texts enter Lean, Rust, and the pins in the phase of their feature.
+lean | S023 Map syntax | 434
+rust | S023 Map syntax | 434
+pin | S023 Map syntax | 434
+lean | S023 Digest of a file | 434
+rust | S023 Digest of a file | 434
+pin | S023 Digest of a file | 434
+lean | S023 Dependency cycle | 434
+rust | S023 Dependency cycle | 434
+pin | S023 Dependency cycle | 434
+lean | S023 Package name | 434
+rust | S023 Package name | 434
+pin | S023 Package name | 434
+lean | S023 Version form | 434
+rust | S023 Version form | 434
+pin | S023 Version form | 434
+lean | S023 Second alias | 434
+rust | S023 Second alias | 434
+pin | S023 Second alias | 434
+lean | S023 Path out of the root | 434
+rust | S023 Path out of the root | 434
+pin | S023 Path out of the root | 434
+lean | S023 Extern port in `deps` | 442
+rust | S023 Extern port in `deps` | 442
+pin | S023 Extern port in `deps` | 442
+lean | S023 Extern without clock | 442
+rust | S023 Extern without clock | 442
+pin | S023 Extern without clock | 442
+lean | S003 Unknown dependency | 435
+rust | S003 Unknown dependency | 435
+pin | S003 Unknown dependency | 435
+lean | S003 No item in the package | 435
+rust | S003 No item in the package | 435
+pin | S003 No item in the package | 435
+lean | S003 Private item | 435
+rust | S003 Private item | 435
+pin | S003 Private item | 435
+lean | S003 Unknown extern key | 442
+rust | S003 Unknown extern key | 442
+pin | S003 Unknown extern key | 442
+lean | S002 Second import alias | 435
+rust | S002 Second import alias | 435
+pin | S002 Second import alias | 435
+lean | S004 Import path | 435
+rust | S004 Import path | 435
+pin | S004 Import path | 435
+lean | S004 Path of four parts | 435
+rust | S004 Path of four parts | 435
+pin | S004 Path of four parts | 435
+lean | S004 Extern with parameters | 442
+rust | S004 Extern with parameters | 442
+pin | S004 Extern with parameters | 442
+lean | S004 Extern port form | 442
+rust | S004 Extern port form | 442
+pin | S004 Extern port form | 442
+lean | S006 Statement in an extern | 442
+rust | S006 Statement in an extern | 442
+pin | S006 Statement in an extern | 442
+lean | S011 Hardware in an extern module | 442
+rust | S011 Hardware in an extern module | 442
+pin | S011 Hardware in an extern module | 442
+lean | S019 External name taken | 442
+rust | S019 External name taken | 442
+pin | S019 External name taken | 442
+lean | S019 Two interfaces of one key | 442
+rust | S019 Two interfaces of one key | 442
+pin | S019 Two interfaces of one key | 442
+lean | S022 Keyword port of an extern | 442
+rust | S022 Keyword port of an extern | 442
+pin | S022 Keyword port of an extern | 442
