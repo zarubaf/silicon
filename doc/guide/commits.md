@@ -49,7 +49,15 @@ Write a revert as `revert: <subject>`. Squash the fixup commits before the push.
 | `commit-spec-impl`             | A commit that changes `lean/` and `crates/` together                                      |
 | `commit-expectations-code`     | A commit that changes test expectations and non-test code together                        |
 
-Test expectations are the files under `snapshots/` directories and every file of the shared test data directories `tests/core/`, `tests/source/`, and `tests/inventory/`. Each such file is an oracle: an input with its expectation. Adding, deleting, or editing one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
+Test expectations are the paths that match one of these patterns:
+
+- Any file with a path component `snapshots`.
+- A Rust file named `tests.rs`, wherever it is.
+- A Rust file whose name starts with `tests_`, wherever it is.
+- A Rust file below any `tests` directory.
+- Any file below `tests/core/`, `tests/source/`, or `tests/inventory/`.
+
+Each file of the shared test data directories is an oracle: an input with its expectation. Adding, deleting, or editing one of these files counts, whatever the line. A Rust test module inside a source file has no such path, so the rule does not see it. A fix and its change to a `tests.rs` file therefore go in two commits: the test commit has only test files. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
 
 ## Frozen ADRs and API lists
 
