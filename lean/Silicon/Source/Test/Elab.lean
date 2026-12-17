@@ -1617,7 +1617,7 @@ def observeOut (src : String) (fuel : Nat := 100000000) : String × UInt32 :=
   let (text, o) := Cli.observeText { budget := { fuel } } src "M"
   (text ++ (match o with
     | .ok t => t
-    | .error e => Cli.errorLine e ++ "\n"
+    | .error e => Cli.errorLine (fun _ => none) e ++ "\n"
     | .reject l => l ++ "\n"
     | .usage m => s!"usage: {m}\n"
     | .defect m => s!"defect: {m}\n"), Cli.exitCode o)

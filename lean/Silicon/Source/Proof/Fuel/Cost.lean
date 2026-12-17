@@ -20,7 +20,7 @@ command `observe`. `eval_cost` is the projection of `observe_cost` to the result
 namespace Silicon.Source.Cli.Fuel
 
 /-- The budget boundary of `observeRun` for one fuel `F`, with the records. -/
-theorem observeRun_budget {o : Opts} {src t : String} {dg : String → String}
+theorem observeRun_budget {o : Opts} {src : Files} {t : String} {dg : String → String}
     {rs : Array Eval.Record} {d : Elab.Design} {l : Flatten.Lowered} {used : Nat}
     (h : observeRun o src t dg = (rs, .ok (d, l, used))) (F : Nat) :
     (used ≤ F → observeRun { o with budget.fuel := F } src t dg = (rs, .ok (d, l, used))) ∧
@@ -70,16 +70,16 @@ records `rs` and a result that uses `used` units. Then each fuel from `used` giv
 records and result, and each fuel below gives `S015`. The lowering makes no records, so the
 records come from the elaboration only.
 -/
-theorem observe_cost (o : Opts) (src t : String) (dg : String → String) {rs d l used}
-    (h : observeRun o src t dg = (rs, .ok (d, l, used))) :
+theorem observe_cost (o : Opts) (src : Files) (t : String) (dg : String → String)
+    {rs d l used} (h : observeRun o src t dg = (rs, .ok (d, l, used))) :
     (∀ F, used ≤ F → observeRun { o with budget.fuel := F } src t dg = (rs, .ok (d, l, used))) ∧
     (∀ F, F < used → ∃ p m,
       (observeRun { o with budget.fuel := F } src t dg).2 = .error (.error ⟨.S015, p, m⟩)) :=
   ⟨fun F => (observeRun_budget h F).1, fun F => (observeRun_budget h F).2⟩
 
 /-- The output of the command `observe` is the same for each fuel from `used`. -/
-theorem observeText_cost (o : Opts) (src t : String) (dg : String → String) {rs d l used}
-    (h : observeRun o src t dg = (rs, .ok (d, l, used))) (F : Nat) (hu : used ≤ F) :
+theorem observeText_cost (o : Opts) (src : Files) (t : String) (dg : String → String)
+    {rs d l used} (h : observeRun o src t dg = (rs, .ok (d, l, used))) (F : Nat) (hu : used ≤ F) :
     observeText { o with budget.fuel := F } src t dg = observeText o src t dg := by
   unfold observeText
   rw [(observeRun_budget h F).1 hu, h]
@@ -89,8 +89,8 @@ The budget boundary of `elabRun` (spec 10.3, `eval_cost`). Let `elabRun` succeed
 `used` units. Then each fuel from `used` gives the same result, and each fuel below gives
 `S015`.
 -/
-theorem eval_cost (o : Opts) (src t : String) (dg : String → String) {d l used}
-    (h : elabRun o src t dg = .ok (d, l, used)) :
+theorem eval_cost (o : Opts) (src : Files) (t : String) (dg : String → String)
+    {d l used} (h : elabRun o src t dg = .ok (d, l, used)) :
     (∀ F, used ≤ F → elabRun { o with budget.fuel := F } src t dg = .ok (d, l, used)) ∧
     (∀ F, F < used → ∃ p m,
       elabRun { o with budget.fuel := F } src t dg = .error (.error ⟨.S015, p, m⟩)) :=
@@ -105,8 +105,8 @@ theorem foldl_prefix (g : β → String) :
     exact ⟨g x ++ rest, by rw [List.foldl_cons, h, String.append_assoc]⟩
 
 /-- The output of `cost` starts with the line `total {used}` of the fuel that `elabRun` used. -/
-theorem eval_cost_total (o : Opts) (src t : String) (dg : String → String) {d l used}
-    (h : elabRun o src t dg = .ok (d, l, used)) :
+theorem eval_cost_total (o : Opts) (src : Files) (t : String) (dg : String → String)
+    {d l used} (h : elabRun o src t dg = .ok (d, l, used)) :
     ∃ rest, costText o src t dg = .ok (s!"total {used}\n" ++ rest) := by
   unfold costText Elab.costLines
   rw [h]

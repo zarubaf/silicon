@@ -7,13 +7,26 @@ import Silicon.Core.Main
 /-! The `silicon-check` commands of the front end. The output follows the core IR spec. -/
 namespace Silicon.Source.Cli
 
-def errorLine (e : Error) : String :=
-  s!"error[{e.code}]: {e.pos.line}:{e.pos.col}: {e.msg}"
+/-!
+The line of the error `e` (section 6.2). `path?` gives the path in the map of a dependency file. A
+position of the root file and an `S023` of the map print without a file.
+-/
+def errorLine (path? : Nat → Option String) (e : Error) : String :=
+  let file := match path? e.pos.file with
+    | some f => s!"{f}:"
+    | none => ""
+  s!"error[{e.code}]: {file}{e.pos.line}:{e.pos.col}: {e.msg}"
 
 def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
   "observe FILE --top T|run FILE --top T|validate FILE --top T OUT} [--fuel N] [--depth N] " ++
   "[--syntax-depth N]"
+
+/-!
+The source files of a command: the workspace with the text of each file. A command without a
+dependency map has the root file only.
+-/
+abbrev Files := Package.Workspace String
 
 /-! The positional arguments and the flags of a command. -/
 structure Opts where
@@ -47,15 +60,21 @@ inductive Outcome where
   | usage (msg : String)
   | defect (msg : String)
 
-/-! The parsed items and the checked items of a source text. -/
-def load (depth : Nat) (source : String) : Except Error (List Item × Array Resolve.Item) := do
-  let items ← Parse.parseSource depth source
-  return (items, ← Check.check (← Resolve.resolve ⟨items⟩))
+/-!
+The parsed items and the checked items of the root of the workspace `w`. Each of the passes 1 to
+4 runs over all files in index order before the next pass (section 6.2).
+-/
+def load (depth : Nat) (w : Package.Workspace String) :
+    Except Error (List Item × Array Resolve.Item) := do
+  let parsed ← w.mapM fun file s => Parse.parseSource depth s file
+  let checked ← (← Resolve.resolve parsed).mapM fun _ items => Check.check items
+  return (parsed.root, checked.root)
 
 /-! `eval`: the value of `expr` in the file scope of `source`, and the used fuel. -/
-def evalText (o : Opts) (source expr : String) : Except Error (Value × Nat) := do
+def evalText (o : Opts) (source : Files) (expr : String) :
+    Except Error (Value × Nat) := do
   let (items, checked) ← load o.syntaxDepth source
-  let e ← Resolve.resolveExpr ⟨items⟩ (← Parse.parseExpr o.syntaxDepth expr)
+  let e ← Resolve.resolveExpr items (← Parse.parseExpr o.syntaxDepth expr)
   Check.checkExpr checked e
   Eval.evalExpr o.budget checked e
 
@@ -96,7 +115,7 @@ is the design, the lowered design, and the used fuel, or the outcome of the firs
 records of the elaboration come with both outcomes. Only the elaboration makes records
 (section 8). The core check of pass 6 is not part of it, because it charges no fuel.
 -/
-def observeRun (o : Opts) (source t : String) (digest : String → String) :
+def observeRun (o : Opts) (source : Files) (t : String) (digest : String → String) :
     Array Eval.Record × Except Outcome (Elab.Design × Flatten.Lowered × Nat) :=
   match load o.syntaxDepth source with
   | .error e => (#[], .error (.error e))
@@ -118,7 +137,7 @@ def observeRun (o : Opts) (source t : String) (digest : String → String) :
             | .error (.defect msg) => .error (.defect msg))
 
 /-! The elaboration of the top selection `t` and its lowering, without the records. -/
-def elabRun (o : Opts) (source t : String) (digest : String → String) :
+def elabRun (o : Opts) (source : Files) (t : String) (digest : String → String) :
     Except Outcome (Elab.Design × Flatten.Lowered × Nat) :=
   (observeRun o source t digest).2
 
@@ -126,7 +145,7 @@ def elabRun (o : Opts) (source t : String) (digest : String → String) :
 `cost`: the fuel that the elaboration of the top selection uses, with the lowering, and the
 units of each instantiation. It does not run the core check, so an `S020` design has a cost.
 -/
-def costText (o : Opts) (source t : String) (digest : String → String := Names.sha16) :
+def costText (o : Opts) (source : Files) (t : String) (digest : String → String := Names.sha16) :
     Outcome :=
   match elabRun o source t digest with
   | .ok (d, l, used) =>
@@ -151,7 +170,7 @@ def checkLowered : Except Outcome (Elab.Design × Flatten.Lowered × Nat) → Ex
   | .error out => .error out
 
 /-! The elaboration of the top selection `t`, its lowering, and the check of pass 6. -/
-def elabChecked (o : Opts) (source t : String) (digest : String → String) :
+def elabChecked (o : Opts) (source : Files) (t : String) (digest : String → String) :
     Except Outcome Checked :=
   checkLowered (elabRun o source t digest)
 
@@ -161,7 +180,7 @@ def elabChecked (o : Opts) (source t : String) (digest : String → String) :
 records, so a rejection at any stage keeps the records before its error. A success has no
 other output.
 -/
-def observeText (o : Opts) (source t : String) (digest : String → String := Names.sha16) :
+def observeText (o : Opts) (source : Files) (t : String) (digest : String → String := Names.sha16) :
     String × Outcome :=
   let (rs, r) := observeRun o source t digest
   let text := rs.foldl (fun s line => s ++ line ++ "\n") ""
@@ -173,7 +192,7 @@ def observeText (o : Opts) (source t : String) (digest : String → String := Na
 def canonicalText (d : Core.Design) : String := Core.print (Core.canonicalize d)
 
 /-! `elab`: the canonical text of the lowered design. -/
-def elabText (o : Opts) (source t : String) (digest : String → String := Names.sha16) :
+def elabText (o : Opts) (source : Files) (t : String) (digest : String → String := Names.sha16) :
     Outcome :=
   match elabChecked o source t digest with
   | .ok c => .ok (canonicalText c.design)
@@ -196,8 +215,8 @@ where
 `validate` (section 8) elaborates the source with the reference elaborator. It parses and checks
 the compiler output `out` with the core checker. Then it compares the canonical texts.
 -/
-def validateText (o : Opts) (source t out : String) (digest : String → String := Names.sha16) :
-    Outcome :=
+def validateText (o : Opts) (source : Files) (t out : String)
+    (digest : String → String := Names.sha16) : Outcome :=
   match elabChecked o source t digest with
   | .error r => r
   | .ok c =>
@@ -216,7 +235,7 @@ def validateText (o : Opts) (source t out : String) (digest : String → String 
 The setup of `run`: the port schema of the top and the checked design. A schema that does not
 fit the lowered design is a defect.
 -/
-def runSetup (o : Opts) (source t : String) (digest : String → String := Names.sha16) :
+def runSetup (o : Opts) (source : Files) (t : String) (digest : String → String := Names.sha16) :
     Except Outcome (Vectors.Schema × Core.Semantics.CertifiedDesign) := do
   let c ← elabChecked o source t digest
   let some s := Vectors.schema c.elaborated | throw (.defect "the top is not a done instantiation")
@@ -229,7 +248,8 @@ fuel that remains. When the fuel cannot pay it, the result is `S015` at `1:1` (s
 result is the last charge, so the fuel `used` plus the length suffices. Only the charge is
 normative, so the reference makes the text first.
 -/
-def evalOutcome (o : Opts) (source expr : String) : Outcome :=
+def evalOutcome (o : Opts) (source : Files) (expr : String) :
+    Outcome :=
   match evalText o source expr with
   | .ok (v, used) =>
     let text := v.serialize
@@ -241,10 +261,10 @@ def evalOutcome (o : Opts) (source expr : String) : Outcome :=
     else .ok (text ++ "\n")
   | .error e => .error e
 
-/-! The parse result of `parse`: the AST dump. -/
-def parseOutcome (o : Opts) (source : String) : Outcome :=
-  match Parse.parseSource o.syntaxDepth source with
-  | .ok items => .ok (Print.dump items)
+/-! The parse result of `parse`: pass 1 over all files, then the AST dump of the root. -/
+def parseOutcome (o : Opts) (source : Files) : Outcome :=
+  match source.mapM fun file s => Parse.parseSource o.syntaxDepth s file with
+  | .ok items => .ok (Print.dump items.root)
   | .error e => .error e
 
 /-!
@@ -257,35 +277,43 @@ def exitCode : Outcome → UInt32
   | .usage _ => 2
   | .defect _ => 3
 
-/-! Prints an outcome. The result is the exit code, or the message of a usage error. -/
-def emit (out : Outcome) : IO (Except String UInt32) := do
+/-!
+Prints an outcome of a command on the files `w`. The result is the exit code, or the message of a
+usage error.
+-/
+def emit (w : Files) (out : Outcome) : IO (Except String UInt32) := do
   match out with
   | .ok text => (← IO.getStdout).putStr text
-  | .error e => (← IO.getStdout).putStrLn (errorLine e)
+  | .error e => (← IO.getStdout).putStrLn (errorLine w.path? e)
   | .reject line => (← IO.getStdout).putStrLn line
   | .usage msg => return .error msg
   | .defect msg => (← IO.getStderr).putStrLn s!"defect of the reference elaborator: {msg}"
   return .ok (exitCode out)
 
+/-! Runs `k` on the source files of the root file `file`. -/
+def withFiles (file : String) (k : Files → IO (Except String UInt32)) :
+    IO (Except String UInt32) := do
+  k (← IO.FS.readFile file)
+
 /-! Runs the front-end command `cmd`. The result is the exit code, or a usage error. -/
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
   let some o := opts rest {} | return .error usage
   match cmd, o.args, o.top with
-  | "parse", [file], none => emit (parseOutcome o (← IO.FS.readFile file))
-  | "eval", [file, expr], none => emit (evalOutcome o (← IO.FS.readFile file) expr)
-  | "cost", [file], some t => emit (costText o (← IO.FS.readFile file) t)
-  | "elab", [file], some t => emit (elabText o (← IO.FS.readFile file) t)
-  | "observe", [file], some t =>
-    let (text, out) := observeText o (← IO.FS.readFile file) t
+  | "parse", [file], none => withFiles file fun w => emit w (parseOutcome o w)
+  | "eval", [file, expr], none => withFiles file fun w => emit w (evalOutcome o w expr)
+  | "cost", [file], some t => withFiles file fun w => emit w (costText o w t)
+  | "elab", [file], some t => withFiles file fun w => emit w (elabText o w t)
+  | "observe", [file], some t => withFiles file fun w => do
+    let (text, out) := observeText o w t
     (← IO.getStdout).putStr text
-    emit out
-  | "validate", [file, out], some t =>
-    emit (validateText o (← IO.FS.readFile file) t (← IO.FS.readFile out))
-  | "run", [file], some t =>
-    match runSetup o (← IO.FS.readFile file) t with
+    emit w out
+  | "validate", [file, out], some t => withFiles file fun w => do
+    emit w (validateText o w t (← IO.FS.readFile out))
+  | "run", [file], some t => withFiles file fun w => do
+    match runSetup o w t with
     | .ok (s, d) =>
       return .ok (← Core.Cli.runWith (fun _ => Vectors.parseLine s) (Vectors.printLine s) d)
-    | .error out => emit out
+    | .error out => emit w out
   | _, _, _ => return .error usage
 
 end Silicon.Source.Cli
