@@ -4,7 +4,7 @@
 use std::path::Path;
 
 /// The directory of the workspace, as a path that starts at this crate.
-const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+pub(crate) const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 /// The absolute path of the folder of the suite `suite` in the tree `tree`.
 #[must_use]
