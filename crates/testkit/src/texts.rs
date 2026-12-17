@@ -3,9 +3,12 @@
 //! table makes the text of its code normative: both front ends print it alike (section 11.4).
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::Output;
+use std::sync::OnceLock;
 
 use crate::report::parse_report;
+use crate::suite::WORKSPACE;
 
 /// The front-end spec, from the root of the workspace.
 pub const SPEC: &str = "doc/design/2026-10-09-frontend.md";
@@ -98,6 +101,20 @@ pub fn codes(spec: &str) -> Result<BTreeSet<String>, String> {
     Ok(rows(spec)?.into_iter().map(|row| row.code).collect())
 }
 
+/// The codes with a row in section 6.2 of the spec of this workspace. The spec is read once.
+pub(crate) fn normative() -> Result<&'static BTreeSet<String>, String> {
+    static CODES: OnceLock<Result<BTreeSet<String>, String>> = OnceLock::new();
+    CODES
+        .get_or_init(|| {
+            let path = Path::new(WORKSPACE).join(SPEC);
+            let spec = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            codes(&spec)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 /// `Ok` unless both front ends reject with a code of `codes` and print different reports. The
 /// caller has made them agree on the code, the line, and the column.
 ///
@@ -179,6 +196,15 @@ mod tests {
             let err = super::rows(&bad).unwrap_err();
             assert!(err.contains("has the header"), "{other}: {err}");
         }
+    }
+
+    #[test]
+    fn the_spec_of_the_workspace_has_normative_codes() {
+        let codes = normative().unwrap();
+        assert!(
+            codes.contains("S021") && !codes.contains("S015"),
+            "{codes:?}"
+        );
     }
 
     #[test]
