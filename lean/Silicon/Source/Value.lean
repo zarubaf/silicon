@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Core.Semantics.Value
 import Silicon.Source.Print
+import Silicon.Source.Package
 
 /-!
 The static values of slice 1 and the static containers, types, and records of slice 2, their
@@ -634,19 +635,20 @@ mutual
     | .array t n => Print.node "array" [t.serialize, toString n]
     | .tuple ⟨ts⟩ => Print.node "tuple" [Print.list (Ty.serializeAll ts)]
     | .struct _ i ⟨xs⟩ _ .user =>
-      Print.node "struct" ["root", i, Print.list (Value.serializeAll xs)]
+      Print.node "struct" [Package.Token.root.render, i, Print.list (Value.serializeAll xs)]
     | .struct _ i ⟨xs⟩ _ .prelude =>
-      Print.node "struct" ["prelude", i, Print.list (Value.serializeAll xs)]
+      Print.node "struct" [Package.Token.prelude.render, i, Print.list (Value.serializeAll xs)]
     | .struct _ _ _ _ (.gen fs) => Print.node "gstruct" [Print.list (Origin.serializeAll fs)]
     | .string => "string"
     | .list t => Print.node "list" [t.serialize]
     | .fn ⟨ps⟩ r => Print.node "fn" [Print.list (TyParam.serializeAll ps), r.serialize]
-    | .enum _ x _ => Print.node "enum" ["root", x, Print.list []]
+    | .enum _ x _ => Print.node "enum" [Package.Token.root.render, x, Print.list []]
     | .reg t => Print.node "reg" [t.serialize]
     | .wire t => Print.node "wire" [t.serialize]
     | .input t => Print.node "input" [t.serialize]
     | .mem t n => Print.node "mem" [t.serialize, toString n]
-    | .inst _ x ⟨xs⟩ => Print.node "instance" ["root", x, Print.list (Value.serializeAll xs)]
+    | .inst _ x ⟨xs⟩ =>
+      Print.node "instance" [Package.Token.root.render, x, Print.list (Value.serializeAll xs)]
 
   def Ty.serializeAll : List Ty → List String
     | [] => []
@@ -669,7 +671,7 @@ mutual
     | .tuple ⟨xs⟩ => Print.node "tuple" [Print.list (Value.serializeAll xs)]
     | .record t ⟨xs⟩ => Print.node "record" [t.serialize, Print.list (Value.serializeAll xs)]
     | .list t ⟨xs⟩ => Print.node "list" [t.serialize, Print.list (Value.serializeAll xs)]
-    | .function _ i _ _ => Print.node "function" ["root", i]
+    | .function _ i _ _ => Print.node "function" [Package.Token.root.render, i]
     | .enum t _ x p y =>
       Print.node "enum" ([t.serialize, toString x.toNat] ++
         if p = 0 then [] else [Print.node "uint" [toString p, toString y.toNat]])
@@ -982,7 +984,7 @@ structure InstantiationId where
 
 /-! The serialization of an `InstantiationId` from the serializations of its arguments. -/
 def InstantiationId.render (module : String) (args : List String) : String :=
-  Print.node "instantiation" ["root", module, Print.list args]
+  Print.node "instantiation" [Package.Token.root.render, module, Print.list args]
 
 /-! The byte length of `render module args`, known before the text exists. -/
 def InstantiationId.renderSize (module : String) (args : List String) : Nat :=
