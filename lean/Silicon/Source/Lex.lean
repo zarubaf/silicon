@@ -68,7 +68,7 @@ inductive Mode where
 
 /-! LF ends a line. Each other character counts as one column, also CR and tab. -/
 def advance (p : Pos) (c : Char) : Pos :=
-  if c == '\n' then ⟨p.line + 1, 1⟩ else ⟨p.line, p.col + 1⟩
+  if c == '\n' then { p with line := p.line + 1, col := 1 } else { p with col := p.col + 1 }
 
 def whitespace (c : Char) : Bool := c == ' ' || c == '\t' || c == '\r' || c == '\n'
 
@@ -243,7 +243,7 @@ def run (depth : Nat) : Nat → Mode → Pos → List Token → List Char → Li
 The tokens of a source text with the syntax depth `depth`. The last token is `eof`, or `error`
 for `S001`. The lexer stops at its first error, so that error is the first in position order.
 -/
-def lex (depth : Nat) (s : String) : List Token := (run depth 0 .top ⟨1, 1⟩ [] s.toList).reverse
+def lex (depth : Nat) (s : String) : List Token := (run depth 0 .top ⟨0, 1, 1⟩ [] s.toList).reverse
 
 /-! The `S001` error of a token list, if the lexer stopped at an error. -/
 def error? (tokens : List Token) : Option Error :=

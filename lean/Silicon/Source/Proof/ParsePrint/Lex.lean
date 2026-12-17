@@ -1151,7 +1151,7 @@ theorem lex_print (items : List Item) (h : Printable items) (N : Nat)
     (hN : (Print.print items).length ≤ N) :
     (Lex.lex N (Print.print items)).map Token.kind = Print.toks items ++ [.eof] := by
   obtain ⟨d', p', ts, -, hk, he⟩ :=
-    Lexes.print (D := N) items h 0 ⟨1, 1⟩ [] [] rfl (by rw [String.length_toList]; omega)
+    Lexes.print (D := N) items h 0 ⟨0, 1, 1⟩ [] [] rfl (by rw [String.length_toList]; omega)
   unfold Lex.lex
   rw [← List.append_nil (Print.print items).toList, he, List.append_nil, run_top_nil]
   simp [hk]

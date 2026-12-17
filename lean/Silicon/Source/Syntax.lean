@@ -7,8 +7,13 @@ same names. Each node keeps the position of the first token of its form.
 -/
 namespace Silicon.Source
 
-/-! A position is a line and a column. Both start at 1. A column counts characters. -/
+/-!
+A position is a file index, a line, and a column (section 9.7). The root file has the index 0.
+The line and the column start at 1. A column counts characters. The fields come in position
+order (section 6.2).
+-/
 structure Pos where
+  file : Nat
   line : Nat
   col : Nat
   deriving Repr, DecidableEq, BEq, Inhabited

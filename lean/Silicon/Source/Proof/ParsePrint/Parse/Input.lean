@@ -425,7 +425,7 @@ def stepT (t : Token) (i : Nat) (s : Array Nat × Array Bool × Array Bool × Li
 
 def stepB (ts : Array Token) (s : Array Nat × Array Bool × Array Bool × List Nat) (i : Nat) :
     Array Nat × Array Bool × Array Bool × List Nat :=
-  stepT (ts.getD i ⟨⟨0, 0⟩, .eof⟩) i s
+  stepT (ts.getD i ⟨⟨0, 0, 0⟩, .eof⟩) i s
 
 theorem forIn'_id_foldl {β : Type} {l : List Nat}
     (f : (a : Nat) → a ∈ l → β → Id (ForInStep β)) (g : β → Nat → β)
@@ -452,7 +452,7 @@ theorem Input.of_eq (ts : Array Token) :
   · rfl
   · intro a m s
     have ha : a < ts.size := by simpa using m
-    have : ts.getD a ⟨⟨0, 0⟩, .eof⟩ = ts[a] := by simp [Array.getD, ha]
+    have : ts.getD a ⟨⟨0, 0, 0⟩, .eof⟩ = ts[a] := by simp [Array.getD, ha]
     obtain ⟨c, cm, sm, o⟩ := s
     simp only [stepB, stepT, this]
     split
@@ -668,7 +668,7 @@ def stateAt (ts : Array Token) (k : Nat) : Array Nat × Array Bool × Array Bool
       Array.replicate ts.size false, [])
 
 theorem stateAt_succ (ts : Array Token) (k : Nat) :
-    stateAt ts (k + 1) = stepT (ts.getD k ⟨⟨0, 0⟩, .eof⟩) k (stateAt ts k) :=
+    stateAt ts (k + 1) = stepT (ts.getD k ⟨⟨0, 0, 0⟩, .eof⟩) k (stateAt ts k) :=
   foldl_range_succ _ _ k
 
 theorem stateAt_size (ts : Array Token) (k : Nat) :
@@ -700,16 +700,16 @@ theorem Input.of_open (toks : List Token) (a m b : List Kind) (o : Kind)
         (stateAt toks.toArray (a.length + 1 + m.length)).2.2.1.getD a.length false = false) := by
   let ts := toks.toArray
   let S := stateAt ts
-  have hS : ∀ k, S (k + 1) = stepT (ts.getD k ⟨⟨0, 0⟩, .eof⟩) k (S k) := stateAt_succ ts
+  have hS : ∀ k, S (k + 1) = stepT (ts.getD k ⟨⟨0, 0, 0⟩, .eof⟩) k (S k) := stateAt_succ ts
   have hn : toks.length = a.length + 1 + m.length + b.length := by
     have := congrArg List.length he; simp at this; omega
-  have hk? : ∀ i, i < toks.length → some (ts.getD i ⟨⟨0, 0⟩, .eof⟩).kind =
+  have hk? : ∀ i, i < toks.length → some (ts.getD i ⟨⟨0, 0, 0⟩, .eof⟩).kind =
       (a ++ o :: (m ++ b))[i]? := by
     intro i hi; rw [← he]; simp [ts, Array.getD, hi]
   let j := a.length
-  have hkj : (ts.getD j ⟨⟨0, 0⟩, .eof⟩).kind = o := by
+  have hkj : (ts.getD j ⟨⟨0, 0, 0⟩, .eof⟩).kind = o := by
     have := hk? j (by omega); simpa [j] using this
-  have hkm : ∀ r (hr : r < m.length), (ts.getD (j + 1 + r) ⟨⟨0, 0⟩, .eof⟩).kind = m[r] := by
+  have hkm : ∀ r (hr : r < m.length), (ts.getD (j + 1 + r) ⟨⟨0, 0, 0⟩, .eof⟩).kind = m[r] := by
     intro r hr
     have := hk? (j + 1 + r) (by omega)
     have e2 : (a ++ o :: (m ++ b))[j + 1 + r]? = some m[r] := by
@@ -760,7 +760,7 @@ theorem Input.of_open (toks : List Token) (a m b : List Kind) (o : Kind)
     induction r with
     | zero =>
       intro _
-      have hop : opening (ts.getD j ⟨⟨0, 0⟩, .eof⟩) = true := by
+      have hop : opening (ts.getD j ⟨⟨0, 0, 0⟩, .eof⟩) = true := by
         rw [opening_eq, hkj]; simpa using ho
       refine ⟨[], ?_, by simp, by simp [scan], ?_, fun _ => ?_, fun _ => ?_⟩
       · rw [Nat.add_zero, hS, stepT_stack]; simp only [hop, ite_true]; rfl
@@ -781,7 +781,7 @@ theorem Input.of_open (toks : List Token) (a m b : List Kind) (o : Kind)
       rw [hsc, hXs] at hne
       simp only [Option.bind_some] at hne
       rw [show j + 1 + (r + 1) = (j + 1 + r) + 1 by omega, hS]
-      generalize ts.getD (j + 1 + r) ⟨⟨0, 0⟩, .eof⟩ = t at hk
+      generalize ts.getD (j + 1 + r) ⟨⟨0, 0, 0⟩, .eof⟩ = t at hk
       rw [hsc, hXs, Option.bind_some]
       by_cases h1 : OpenK m[r]
       · have hop : opening t = true := by rw [opening_eq, hk]; simpa using h1
@@ -872,10 +872,10 @@ theorem Input.of_seg (toks : List Token) (a m b : List Kind) (o c : Kind)
   have hn : toks.length = a.length + 1 + m.length + 1 + b.length := by
     have := congrArg List.length he; simp at this; omega
   obtain ⟨hX, p1s, hXm, hXc, hXsm⟩ := Input.of_open toks a m (c :: b) o he ho hb
-  have hk? : ∀ i, i < toks.length → some (toks.toArray.getD i ⟨⟨0, 0⟩, .eof⟩).kind =
+  have hk? : ∀ i, i < toks.length → some (toks.toArray.getD i ⟨⟨0, 0, 0⟩, .eof⟩).kind =
       (a ++ o :: (m ++ c :: b))[i]? := by
     intro i hi; rw [← he]; simp [Array.getD, hi]
-  have hkc : (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩).kind = c := by
+  have hkc : (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩).kind = c := by
     have := hk? (a.length + 1 + m.length) (by omega)
     have e2 : (a ++ o :: (m ++ c :: b))[a.length + 1 + m.length]? = some c := by
       rw [show a.length + 1 + m.length = a.length + (m.length + 1) by omega,
@@ -885,9 +885,9 @@ theorem Input.of_seg (toks : List Token) (a m b : List Kind) (o c : Kind)
       simp
     rw [e2] at this
     exact Option.some.inj this
-  have hcl : closing (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩) = true := by
+  have hcl : closing (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩) = true := by
     rw [closing_eq, hkc]; simpa using hc
-  have hop : opening (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩) = false := by
+  have hop : opening (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩) = false := by
     rw [opening_eq, hkc]; simpa using hc.not_open
   -- After `c`, `a.length` is never on the stack.
   have p3 : ∀ d, a.length + 2 + m.length + d ≤ toks.length →
@@ -941,10 +941,10 @@ theorem Input.of_tuple (toks : List Token) (a m b : List Kind)
     have := congrArg List.length he; simp at this; omega
   obtain ⟨hX, -, -, -, -⟩ := Input.of_open toks a m (.symbol "," :: b) (.symbol "(") he
     (Or.inl rfl) hb
-  have hk? : ∀ i, i < toks.length → some (toks.toArray.getD i ⟨⟨0, 0⟩, .eof⟩).kind =
+  have hk? : ∀ i, i < toks.length → some (toks.toArray.getD i ⟨⟨0, 0, 0⟩, .eof⟩).kind =
       (a ++ .symbol "(" :: (m ++ .symbol "," :: b))[i]? := by
     intro i hi; rw [← he]; simp [Array.getD, hi]
-  have hkc : (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩).kind =
+  have hkc : (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩).kind =
       .symbol "," := by
     have := hk? (a.length + 1 + m.length) (by omega)
     have e2 : (a ++ .symbol "(" :: (m ++ .symbol "," :: b))[a.length + 1 + m.length]? =
@@ -962,7 +962,7 @@ theorem Input.of_tuple (toks : List Token) (a m b : List Kind)
       true := by
     rw [stateAt_succ]
     revert hX hsz hkc
-    generalize toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩ = t
+    generalize toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩ = t
     generalize stateAt toks.toArray (a.length + 1 + m.length) = s
     intro hX hkc hsz
     obtain ⟨c, cm, sm, o⟩ := s
@@ -1018,10 +1018,10 @@ theorem Input.of_semi (toks : List Token) (a m b : List Kind)
     have := congrArg List.length he; simp at this; omega
   obtain ⟨hX, -, -, -, -⟩ := Input.of_open toks a m (.symbol ";" :: b) (.symbol "[") he
     (Or.inr (Or.inl rfl)) hb
-  have hk? : ∀ i, i < toks.length → some (toks.toArray.getD i ⟨⟨0, 0⟩, .eof⟩).kind =
+  have hk? : ∀ i, i < toks.length → some (toks.toArray.getD i ⟨⟨0, 0, 0⟩, .eof⟩).kind =
       (a ++ .symbol "[" :: (m ++ .symbol ";" :: b))[i]? := by
     intro i hi; rw [← he]; simp [Array.getD, hi]
-  have hkc : (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩).kind =
+  have hkc : (toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩).kind =
       .symbol ";" := by
     have := hk? (a.length + 1 + m.length) (by omega)
     have e2 : (a ++ .symbol "[" :: (m ++ .symbol ";" :: b))[a.length + 1 + m.length]? =
@@ -1039,7 +1039,7 @@ theorem Input.of_semi (toks : List Token) (a m b : List Kind)
       true := by
     rw [stateAt_succ]
     revert hX hsz hkc
-    generalize toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0⟩, .eof⟩ = t
+    generalize toks.toArray.getD (a.length + 1 + m.length) ⟨⟨0, 0, 0⟩, .eof⟩ = t
     generalize stateAt toks.toArray (a.length + 1 + m.length) = s
     intro hX hkc hsz
     obtain ⟨c, cm, sm, o⟩ := s

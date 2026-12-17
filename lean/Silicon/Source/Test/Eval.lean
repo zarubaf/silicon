@@ -1498,7 +1498,7 @@ different items are `S011` at the `if`. The pair charges as a static equality, 1
 comparison. A function and another value are `S010`.
 -/
 def fnArms (v w : Value) (fuel : Nat := 100) : String :=
-  let p : Pos := ⟨1, 1⟩
+  let p : Pos := ⟨0, 1, 1⟩
   let c := Eval.Hw.mk p .bool (.lit (.bool true)) []
   match Eval.run { fuel } #[] (fun _ => Eval.mux p c (.static v) (.static w)) with
   | .ok (.static v, used) => s!"{v.serialize} {used}"
@@ -1860,7 +1860,7 @@ finite value of its type: 4 for `UInt[256]` and 1 for `Bool`. A node adds the si
 operands. A reference has the zero size of its type and the depth of its zero, from the
 metadata.
 -/
-def at1 : Pos := ⟨1, 1⟩
+def at1 : Pos := ⟨0, 1, 1⟩
 def wideRef : Eval.Hw := Eval.Hw.mk at1 (.uint 256) (.ref ⟨"p", []⟩) []
 #guard wideRef.size == 4
 #guard (Eval.Hw.mk at1 .bool (.out ⟨"u", []⟩ ⟨"q", []⟩) []).size == 1
@@ -1940,11 +1940,11 @@ inductive Step where
   | dot (k : Nat)
   | fld (f : String)
 
-def stepNode (k : Nat) : Pos := ⟨9, k + 2⟩
-def stepArg (k : Nat) : Pos := ⟨10, k + 2⟩
+def stepNode (k : Nat) : Pos := ⟨0, 9, k + 2⟩
+def stepArg (k : Nat) : Pos := ⟨0, 10, k + 2⟩
 
 def chainOf (steps : List Step) : Resolve.Expr :=
-  steps.zipIdx.foldl (init := .name ⟨9, 1⟩ "x" (.local 0)) fun b (s, k) =>
+  steps.zipIdx.foldl (init := .name ⟨0, 9, 1⟩ "x" (.local 0)) fun b (s, k) =>
     match s with
     | .idx i => .index (stepNode k) b [.num (stepArg k) i]
     | .hix => .index (stepNode k) b [.name (stepArg k) "h" (.local 1)]
@@ -1988,9 +1988,9 @@ def sel (src ty : String) (base : Eval.Ctx → Ty → Eval.Val) (steps : List St
       withReader (fun c => { c with item := checked.size }) do
         let t ← match ← Eval.eval n te with
           | some ⟨.static (.type t), _, _⟩ => pure t
-          | _ => Eval.fail .S010 ⟨0, 0⟩ "a type"
+          | _ => Eval.fail .S010 ⟨0, 0, 0⟩ "a type"
         Eval.bindLocal 0 ⟨none, false, base (← read) t, true⟩
-        Eval.bindLocal 1 ⟨none, false, .hw (.mk ⟨0, 0⟩ (.uint 2) (.ref ⟨"h", []⟩) []), true⟩
+        Eval.bindLocal 1 ⟨none, false, .hw (.mk ⟨0, 0, 0⟩ (.uint 2) (.ref ⟨"h", []⟩) []), true⟩
         let f0 := (← get).fuel
         let o ← Eval.need e (← Eval.eval n e)
         return (s!"{describe o.value} {o.ref}", f0 - (← get).fuel)
@@ -2063,7 +2063,7 @@ fields to the port name.
 -/
 def child (c : Eval.Ctx) (t : Ty) : Eval.Val :=
   let k := (c.field (stepArg 0)).getD 0
-  let q : Eval.Port := ⟨"q", k, none, false, t, ⟨1, 1⟩, 0⟩
+  let q : Eval.Port := ⟨"q", k, none, false, t, ⟨0, 1, 1⟩, 0⟩
   let ports := ({} : Std.HashMap Eval.PortId Eval.Port).insert (k, none) q
   .handle (.inst 0 ⟨"u", []⟩ ⟨⟨"C", []⟩, ports, #[q], 0, none, {}⟩ (.inst 0 "C" #[]))
 #guard sel shapes "P" child [.fld "q"] == "ref P u.q 1099511627789 true 2"
@@ -2149,7 +2149,7 @@ def typedUse (src ty : String) (v : Ty → Eval.Val) (fuel : Nat := 1000) : Stri
       withReader (fun c => { c with item := checked.size }) do
         let t ← match ← Eval.eval n te with
           | some ⟨.static (.type t), _, _⟩ => pure t
-          | _ => Eval.fail .S010 ⟨0, 0⟩ "a type"
+          | _ => Eval.fail .S010 ⟨0, 0, 0⟩ "a type"
         modify fun s => { s with fuel }
         let x ← Eval.conformVal at1 t (v t)
         return (valText x, fuel - (← get).fuel)
@@ -3419,7 +3419,7 @@ position 1 and its equality `1 + 1`, and the leaf position 1 and its `onehot` no
 static parts are `S011` with the text of section 6.2.
 -/
 def partArms (a b : Value) : String :=
-  let p : Pos := ⟨1, 1⟩
+  let p : Pos := ⟨0, 1, 1⟩
   let sel := Eval.Hw.mk p .bool (.ref ⟨"c", []⟩) []
   let h := Eval.Hw.mk p (.uint 8) (.ref ⟨"h", []⟩) []
   let arm (v : Value) : Eval.Val := .agg (.mkTuple #[.int, .uint 8] #[.static v, .hw h])
@@ -3433,7 +3433,7 @@ def partArms (a b : Value) : String :=
   "value and type in each arm, or move it out of the `match`"
 
 #guard
-  let p : Pos := ⟨1, 1⟩
+  let p : Pos := ⟨0, 1, 1⟩
   let sel := Eval.Hw.mk p .bool (.ref ⟨"c", []⟩) []
   let h := Eval.Hw.mk p (.uint 8) (.ref ⟨"h", []⟩) []
   match Eval.run { fuel := 1000 } #[]
@@ -3447,7 +3447,7 @@ The sides of the `S011` text of the arms (section 6.2). An integer is bounded as
 value has its type, and another value is its text. A hardware `if` prints the same sides.
 -/
 def sides (kw : String) (x y : Value) : String :=
-  match Eval.run { fuel := 1000 } #[] (fun _ => Eval.armStatic kw ⟨1, 1⟩ .int x [y]) with
+  match Eval.run { fuel := 1000 } #[] (fun _ => Eval.armStatic kw ⟨0, 1, 1⟩ .int x [y]) with
   | .ok (v, _) => v.text
   | .error e => e.msg
 #guard sides "if" (.int 3) (.int 4) == "the arms of a hardware `if` differ in a static part: " ++
