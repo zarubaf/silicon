@@ -18,7 +18,7 @@ use crate::{Budget, scan};
 use parse::ast::Pos;
 use parse::ast::UnOp;
 
-const AT: Pos = Pos { line: 1, col: 1 };
+const AT: Pos = Pos::root(1, 1);
 
 /// An evaluator over an empty file with the fuel `fuel`, for the function `act`.
 fn with<T>(fuel: u64, act: impl FnOnce(&mut Evaluator<'_>) -> T) -> T {

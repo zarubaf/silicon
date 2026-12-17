@@ -15,7 +15,7 @@ use crate::types::{Ty, TyId};
 use crate::value::Value;
 use parse::ast::Pos;
 
-const AT: Pos = Pos { line: 1, col: 1 };
+const AT: Pos = Pos::root(1, 1);
 const ALL: u64 = 1_000_000;
 
 /// A hardware value as its tree: a name, a constant, or an operator with its operands, also a

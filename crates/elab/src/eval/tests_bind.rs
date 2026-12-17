@@ -19,7 +19,7 @@ use crate::value::Value;
 use crate::{Budget, int::Int};
 use parse::ast::{Item, Pos};
 
-const AT: Pos = Pos { line: 1, col: 1 };
+const AT: Pos = Pos::root(1, 1);
 
 /// The core name of `p` as text.
 pub(super) fn name_of(ev: &Evaluator<'_>, p: PathId) -> String {
