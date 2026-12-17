@@ -54,6 +54,16 @@ The `corpus` suites keep their smoke checks: `silicon check` accepts each file, 
 
 A scaling template has the placeholder `{N}` for the size of the run, and `{N2}` for N times N. A block between `// REPEAT i COUNT` and `// END` repeats COUNT times, and `{i}` is the number of the copy. The text `NEST{open|core|close}` nests a construct to the depth N in one line. It writes `open` N times, then `core`, then `close` N times. For example, `NEST{[|r|]}` at N = 2 is `[[r]]`, and `NEST{|a|[z()]}` is `a[z()][z()]`. The three parts hold no `{`, `}`, or `|`. The build of a nested value costs fuel in its depth. Thus a template that tests a walk along a nest repeats the walk N times in a `REPEAT` block. Then the fuel of the build cannot hide a walk from the root at each step.
 
+## Budget checklist
+
+Each Rust task of a front-end phase that adds or changes evaluation work follows this list. The review checks each item.
+
+1. **Charge before work.** Each operation charges its cost before it does the work, as the front-end spec, section 5.4, gives. The charge reads stored numbers and walks no value.
+2. **Linear walks.** A walk goes once from the root. No step walks again from the root.
+3. **Indices, not copies.** A check stores an index or a symbol. It copies a name or a text only at the error that wins.
+4. **Work counters.** The module `counters` of the crate `elab` counts each new walk. A test of the crate checks the counts.
+5. **A scaling template for each new walk.** A template in `tests/source/scaling/` makes the extreme shape of the walk. A walk along a nest also gets a nested-depth template (#317).
+
 ## Directives
 
 A directive is a comment line that gives the expectation of a test file. Both languages use the same names. Only the comment marker differs: `;` in a `.sil` file, `//` in a `.si` file.
