@@ -6,20 +6,7 @@
 
 use std::fmt::Write;
 
-/// A position is a line and a column. Both start at 1. A column counts characters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Pos {
-    pub line: usize,
-    pub col: usize,
-}
-
-impl Pos {
-    /// The position at `line` and `col` in the root file, the only file up to slice 5.
-    #[must_use]
-    pub const fn root(line: usize, col: usize) -> Pos {
-        Pos { line, col }
-    }
-}
+pub use syntax::Pos;
 
 /// The id of a node: an `Ident`, an `Expr::Name`, a `TypeExpr::Name`, an `Expr::Num`, a
 /// `Pattern::Int`, an `Expr::Call`, or an `Expr::Method`. The lowering gives each such node of one parse its own id, in source order. A
