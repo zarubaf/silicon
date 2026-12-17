@@ -48,14 +48,20 @@ theorem reserve_f (y : Nat) : Follows cap (Elab.reserve y) (Elab.reserve y) := b
 theorem publicOf_f (y : Nat) : Follows cap (Elab.publicOf y) (Elab.publicOf y) := by
   unfold Elab.publicOf; follows
 
+theorem portValue_f (p : Pos) (input : Bool) (x : String) (path : Names.Path) (t : Ty)
+    (key : Option Nat) (b : Option String) :
+    Follows cap (Elab.portValue p input x path t key b)
+      (Elab.portValue p input x path t key b) := by
+  unfold Elab.portValue; follows [resource_f, normalize_f]
+
 theorem port_f (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (b : Option String) :
     Follows cap (Elab.port p input x y t b) (Elab.port p input x y t b) := by
   unfold Elab.port
-  follows [publicOf_f, again_f, publish_f, reserve_f, resource_f, modifyBody_f, normalize_f]
+  follows [publicOf_f, again_f, publish_f, reserve_f, modifyBody_f, portValue_f]
 
 theorem entry_f (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (b : Option String) :
     Follows cap (Elab.entry p input x y k t b) (Elab.entry p input x y k t b) := by
-  unfold Elab.entry; follows [publicOf_f, publish_f, resource_f, modifyBody_f, normalize_f]
+  unfold Elab.entry; follows [publicOf_f, publish_f, modifyBody_f, portValue_f]
 
 theorem symbolOf_f (x : String) : Follows cap (symbolOf x) (symbolOf x) := by
   unfold symbolOf; follows [symbolFind_f]
