@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The lexer and the lossless syntax tree types of the Silicon front end.
+//! The lexer, the lossless syntax tree types, and the source position of the Silicon front end.
 
 mod kind;
 mod lexer;
 mod number;
+mod pos;
 
 pub use kind::{SiliconLanguage, SyntaxKind, SyntaxNode, SyntaxToken};
 pub use lexer::{LexError, Lexed, Token, is_identifier, lex};
+pub use pos::Pos;
 
 #[cfg(test)]
 mod tests {
