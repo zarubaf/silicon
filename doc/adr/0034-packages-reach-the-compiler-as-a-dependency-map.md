@@ -24,7 +24,7 @@ The user delegated the decisions on 2026-12-17, and each question took its recom
 - A package has one source namespace, one file, in slice 5. `import a as b;` names one dependency. A longer path is `S004`.
 - A new pass 0 checks the map before the parse. A new code `S023` reports each rule of the map. The rules cover the syntax, the indices of the entries, one index for each `PackageId`, the aliases, and the cycles. They also cover the names, the versions, the paths, and the digests. The index order alone fixes the order of the files, so the entries need no sort. Pass 5 uses `S023` for the extern entries.
 - A missing file and a file that is not valid UTF-8 stay usage errors with exit code 2.
-- Pass 0 runs first. Each later pass runs over all files in index order before the next pass starts. Then the first file with an error wins.
+- Pass 0 runs first. Each of the passes 1 to 4 runs over all files in index order before the next pass starts. Then the first file with an error wins.
 - The cycle check is an iterative walk with its own stack, so a long chain of packages uses no call stack.
 - A new crate `package` owns the map parser, pass 0, the code type of `S023`, the `PackageId`, and SHA-256. SHA-256 moves from `elab`. The crate comes after `srcgen` and before `parse` in the layer order: `core-ir < syntax < srcgen < package < parse`. This adds a layer to the list of [ADR 0012](0012-front-end-layer-order.md), so this ADR partly supersedes it.
 - `Pos` with a file index moves from `parse` to `syntax`, so pass 0 has a position type.
