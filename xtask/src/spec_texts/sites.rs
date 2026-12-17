@@ -33,12 +33,19 @@ use regex::Regex;
 use super::scan::{Lang, runs};
 
 /// A name alone cannot tell a helper that formats a value for a message from a message helper.
-const VALUES: [(Lang, &str); 20] = [
+/// Lean `partText`, `kindText`, and `patternText` each also name a message helper in another
+/// namespace (`Elab.partText`, `Elab.kindText`, `Parse.patternText`), so they are in `SHARED`.
+const VALUES: [(Lang, &str); 25] = [
     (Lang::Lean, "strText"),
     (Lang::Lean, "intText"),
     (Lang::Lean, "entryText"),
     (Lang::Lean, "atText"),
     (Lang::Lean, "keyText"),
+    (Lang::Lean, "sideText"),
+    (Lang::Lean, "partText"),
+    (Lang::Lean, "kindText"),
+    (Lang::Lean, "patternText"),
+    (Lang::Rust, "pattern_text"),
     (Lang::Rust, "str_text"),
     (Lang::Rust, "int_text"),
     (Lang::Rust, "entry_text"),
@@ -55,6 +62,16 @@ const VALUES: [(Lang, &str); 20] = [
     (Lang::Rust, "unop_text"),
     (Lang::Rust, "binop_text"),
 ];
+
+/// The Lean value helpers of `VALUES` whose names a message helper of another namespace shares.
+/// The scanner takes each qualified use, as in `Elab.partText` (or `Reflect.partText`), for the
+/// message helper, and an unqualified use for the value helper. A site with a qualified use thus
+/// names a message helper of two definitions and stays unscannable, also with a literal. The
+/// residue: the text cannot tell an unqualified use of the message helper inside its own namespace
+/// (`partText` in `namespace Elab`) from the value helper. No such use exists now. A new one at a
+/// site with a literal reads only the literal, and one at a site with no literal stays
+/// unscannable.
+const SHARED: [&str; 3] = ["partText", "kindText", "patternText"];
 
 /// A message literal at an error site, or the site itself when it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,10 +111,16 @@ fn is_helper(name: &str, lang: Lang) -> bool {
 /// The message helpers that `span` names, each once, in order, without `own`.
 fn helper_names(span: &str, lang: Lang, own: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // A name after `X.` is qualified: a namespace, or a field of a structure.
+    let qualified = |name: &str| {
+        lang == Lang::Lean
+            && SHARED.contains(&name)
+            && Regex::new(&format!(r"[\w']\.{name}\b")).is_ok_and(|re| re.is_match(span))
+    };
     for name in span.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
         if is_helper(name, lang)
             && name != own
-            && !VALUES.contains(&(lang, name))
+            && (!VALUES.contains(&(lang, name)) || qualified(name))
             && !out.iter().any(|n| n == name)
         {
             out.push(name.to_owned());
@@ -1210,6 +1233,48 @@ mod tests {
                 ("S010".to_owned(), Some("two words here".to_owned())),
             ]
         );
+    }
+
+    #[test]
+    fn a_site_with_a_literal_reads_it_past_the_value_helpers_of_parts_and_patterns() {
+        let lean = "def partText (t : Ty) : String := if c then t.text else s!\"hardware {t.text}\"\n\nnamespace Elab\ndef partText : String := \"a target is a whole resource; bind it\"\nend Elab\n";
+        let src = "def f :=\n  fail .S010 q s!\"{partText t} has no field `{x}`\"\n  fail .S011 p (s!\"a static part: {sideText x} and \" ++\n    s!\"{sideText y}; give the part one value\")\n  fail .S010 qp s!\"a pattern is {kindText t}, not `{patternText q}`; write it\"\n";
+        assert_eq!(
+            lean_resolved(lean, src),
+            [
+                ("S010".to_owned(), Some("{} has no field `{}`".to_owned())),
+                (
+                    "S011".to_owned(),
+                    Some("a static part: {} and {}; give the part one value".to_owned())
+                ),
+                (
+                    "S010".to_owned(),
+                    Some("a pattern is {}, not `{}`; write it".to_owned())
+                ),
+            ]
+        );
+        // A value name is never the message: a site with only the name stays unscannable, also
+        // when one definition of the name gives a whole message.
+        let src = "def f :=\n  unless t do fail .S017 s Elab.partText\n";
+        assert_eq!(lean_resolved(lean, src), unscannable("S017"));
+        // A qualified name is the message helper, so a site with a literal and the qualified name,
+        // or with a message helper that names it, is unscannable.
+        let src = "def f :=\n  fail .S017 s (s!\"two words {x}; \" ++ Elab.partText)\n";
+        assert_eq!(lean_resolved(lean, src), unscannable("S017"));
+        let src = "def f :=\n  fail .S010 q s!\"{Reflect.partText t} has no field `{x}`\"\n";
+        assert_eq!(lean_resolved(lean, src), unscannable("S010"));
+        let defs = "def aText : String := if c then \"a b\" else Elab.partText\n";
+        let defs = format!("{lean}\n{defs}");
+        let src = "def f :=\n  fail .S017 s aText\n";
+        assert_eq!(lean_resolved(&defs, src), unscannable("S017"));
+        let rs = "fn pattern_text(p: &Pattern) -> String {\n    format!(\"the pattern {p}\")\n}\n";
+        let site = "fn f() {\n    fail(Code::S010, qp, format!(\"a pattern is {kind}, not `{}`; write it\", pattern_text(p)))\n}\n";
+        assert_eq!(
+            rust_resolved(rs, site),
+            found(&["a pattern is {}, not `{}`; write it"], "S010")
+        );
+        let site = "fn f() {\n    fail(Code::S010, qp, pattern_text(p))\n}\n";
+        assert_eq!(rust_resolved(rs, site), unscannable("S010"));
     }
 
     const CONSTANTS: &str = "/// The part text.\nconst PART_TEXT: &str = \"a target is a whole resource; bind the \\\n    whole resource\";\npub(crate) static WORD: &'static str = \"one; two words\";\nconst LIMIT: u32 = 4;\nconst SHORT: &str = \"word\";\n";
