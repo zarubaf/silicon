@@ -54,7 +54,6 @@ unlisted | S001 number literal is not below 2^65536 | 354
 unlisted | S001 parser fuel exhausted | 354
 unlisted | S001 the expression does not lower | 354
 unlisted | S001 unscannable crates/parse/src/parser.rs | 354 | 3
-unlisted | S001 unscannable crates/syntax/src/lexer.rs | 354 | 1
 unlisted | S001 unterminated comment | 354
 unlisted | S001 unterminated string | 354
 unlisted | S002 `{}` is already declared in this scope | 354
@@ -298,7 +297,6 @@ unlisted | S016 unscannable lean/Silicon/Source/Eval/Observe.lean | 354 | 1
 unlisted | S016 unscannable lean/Silicon/Source/Eval/Basic.lean | 354 | 1
 unlisted | S017 unscannable crates/elab/src/eval/data.rs | 354 | 1
 unlisted | S017 unscannable crates/elab/src/eval/inst/stmt.rs | 354 | 1
-unlisted | S017 unscannable crates/elab/src/eval/target.rs | 354 | 3
 unlisted | S017 unscannable lean/Silicon/Source/Eval/Target.lean | 354 | 4
 unlisted | S018 the input `{}` of the instance `{}` has no bindi | 354
 unlisted | S018 unscannable lean/Silicon/Source/Eval/Inst/Bind.lean | 354 | 1
