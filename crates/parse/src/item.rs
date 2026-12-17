@@ -145,7 +145,7 @@ impl Parser<'_> {
         self.expect(LBrace, "`{`")?;
         while !self.is(RBrace) {
             self.node(StructField, |p| {
-                p.expect(Ident, "a field name")?;
+                p.expect(Ident, "a name")?;
                 p.expect(Colon, "`:`")?;
                 p.type_expr()
             })?;
@@ -153,7 +153,7 @@ impl Parser<'_> {
                 break;
             }
         }
-        self.expect(RBrace, "`}`")
+        self.expect(RBrace, "`,` or `}`")
     }
 
     /// `enum E: T { A = 0, B(P, Q) = 1, }`. A `(` after the name is an enum with parameters.
@@ -173,12 +173,12 @@ impl Parser<'_> {
                 break;
             }
         }
-        self.expect(RBrace, "`}`")
+        self.expect(RBrace, "`,` or `}`")
     }
 
     /// `A = 0` or `B(P, Q,) = 1`. The tag value is required.
     fn variant(&mut self) -> Res {
-        self.expect(Ident, "a variant name")?;
+        self.expect(Ident, "a name")?;
         if self.eat(LParen) {
             while !self.is(RParen) {
                 self.type_expr()?;
@@ -211,7 +211,7 @@ impl Parser<'_> {
                     break;
                 }
             }
-            p.expect(RParen, "`)`")
+            p.expect(RParen, "`,` or `)`")
         })
     }
 
@@ -233,18 +233,18 @@ impl Parser<'_> {
         self.node(DomainsClause, |p| {
             p.bump();
             p.expect(LParen, "`(`")?;
-            let mut names = 0;
-            while !p.is(RParen) {
-                // Only a name after the comma is a second domain.
-                if names == 1 && p.is(Ident) {
-                    p.second_domain(p.offset());
-                    return None;
-                }
-                p.expect(Ident, "a domain name")?;
-                names += 1;
-                if !p.eat(Comma) {
-                    break;
-                }
+            if p.eat(RParen) {
+                return Some(());
+            }
+            p.expect(Ident, "a name")?;
+            if p.eat(RParen) {
+                return Some(());
+            }
+            p.expect(Comma, "`,` or `)`")?;
+            // Only a name after the comma is a second domain.
+            if p.is(Ident) {
+                p.second_domain(p.offset());
+                return None;
             }
             p.expect(RParen, "`)`")
         })

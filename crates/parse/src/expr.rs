@@ -510,7 +510,7 @@ impl Parser<'_> {
                 self.node(PathExpr, |p| {
                     p.bump();
                     p.bump();
-                    p.expect(Ident, "a variant name")?;
+                    p.expect(Ident, "a name")?;
                     if p.is(ColonColon) {
                         p.package_path(p.offset());
                         return None;
