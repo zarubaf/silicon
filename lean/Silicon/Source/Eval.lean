@@ -261,88 +261,6 @@ def sinkValue (p : Pos) (t : Ty) : Val → M Agg
   | v => fail .S010 p s!"{v.text} is not data"
 
 /-!
-The evaluator. `eval`, `typeExpr`, `stmt`, and `block` are the entry functions. Each charges
-one unit, then calls deeper with the bound `n`. The helpers `name`, `spec`, `index`,
-`indexBase`, `familySel`, `queryPart`, `params`, `placeAt`, `args`, `ctor`, `actuals`, `invoke`,
-`call`, `hwStmt`, `entryDecl`, and `instantiate` get the bound `n` of their caller after its
-charge.
-They call entry functions, `spec`, which a name of a struct item uses, and the helpers that
-`call` and `hwStmt` use.
--/
-/-!
-The kind of a declaration or a `:=` statement in the text "Hardware in a `comptime fn`"
-(section 6.2). A port is `input` or `output` (slice 4).
--/
-def stmtKind : Resolve.Stmt → String
-  | .input .. => "input"
-  | .output .. => "output"
-  | .reg .. => "register"
-  | .wire .. => "wire"
-  | .mem .. => "memory"
-  | .inst .. => "instance"
-  | _ => "`:=`"
-
-/-!
-The text "Hardware in a `comptime fn`" of `S011` (section 6.2): the `comptime fn` `g` of the
-mode reaches the statement of the kind `k` in the function `h`.
--/
-def staticHardware (g k h : String) : String :=
-  s!"the `comptime fn` `{g}` makes no hardware, but its call reaches this {k} in `{h}`; " ++
-    s!"call `{h}` from a `fn` or a module body"
-
-/-!
-The text "Hardware in `eval`" of `S011` (section 6.2): the expression of the `eval` command
-reaches the statement of the kind `k` in the function `h`.
--/
-def evalHardware (k h : String) : String :=
-  s!"the `eval` command makes no hardware, but its expression reaches this {k} in `{h}`; " ++
-    s!"evaluate an expression that makes no hardware, or elaborate a module that calls `{h}`"
-
-/-!
-The two checks of the hardware statement `s` at `p` (section 6.2, **Order of a hardware
-statement**). They have no charge. The effect rule (`S016`) comes first, then the static mode
-(`S011`). A statement reaches a guard only through a call, and the call records its item. Thus
-the current item stands in only for a guard without a call.
--/
-def hwCheck (p : Pos) (s : Resolve.Stmt) : M Unit := do
-  let c ← read
-  if let some g := c.guard then
-    fail .S016 p (g.effect (c.itemName (g.callee.getD c.item)))
-  match c.mode with
-  | some (.static m) =>
-    fail .S011 p (staticHardware (c.itemName m) (stmtKind s) (c.itemName c.item))
-  | some .eval => fail .S011 p (evalHardware (stmtKind s) (c.itemName c.item))
-  | none => pure ()
-
-/-!
-The node at `p` of an expression with the work `act` (section 9.4). In an open builtin argument,
-the value of the node gets the check `argHw`. The root and the steps of a place that is the whole
-argument read no value, so they skip the check. `act` then gets `true`, and it passes the record
-`place` on to the base of its step (`onPlace`). Each other part of the node, for example a key,
-has the record `node`.
--/
-def argNode (p : Pos) (act : Bool → M (Option Out)) : M (Option Out) := do
-  match (← read).arg with
-  | some .place => withReader (fun c => { c with arg := some .node }) (act true)
-  | _ => do
-    let o ← act false
-    if let some o := o then argHw p o.value
-    return o
-
-/-! Runs `act`, the base of a step of a place that is the whole argument when `place` holds. -/
-def onPlace (place : Bool) (act : M α) : M α :=
-  if place then withReader (fun c => { c with arg := some .place }) act else act
-
-/-!
-The data of the value `v` of the operand `x`, at a use of its node `p` that reads it (`data`). In
-an open builtin argument, a read that gives a hardware value is `S011` at `x` (section 9.4).
--/
-def operand (p : Pos) (x : Resolve.Expr) (v : Val) : M Val := do
-  let w ← data p v
-  argHw x.pos w
-  return w
-
-/-!
 An element of a literal at `pos` (`element`). In an open builtin argument, an element that reads
 an own output to a hardware value is `S011` at `pos` (section 9.4).
 -/
@@ -351,6 +269,15 @@ def argElement (pos : Pos) (v : Val) : M (Part × Option Pos) := do
   if let (.value a, _) := e then argHw pos a.val
   return e
 
+/-!
+The evaluator. `eval`, `typeExpr`, `stmt`, and `block` are the entry functions. Each charges
+one unit, then calls deeper with the bound `n`. The helpers `name`, `spec`, `index`,
+`indexBase`, `familySel`, `queryPart`, `params`, `placeAt`, `args`, `ctor`, `actuals`, `invoke`,
+`call`, `hwStmt`, `entryDecl`, and `instantiate` get the bound `n` of their caller after its
+charge.
+They call entry functions, `spec`, which a name of a struct item uses, and the helpers that
+`call` and `hwStmt` use.
+-/
 -- The code generator needs more than the default heartbeats for the cases of this block.
 set_option maxHeartbeats 400000 in
 mutual
