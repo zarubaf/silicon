@@ -9,4 +9,5 @@ publish = false
 workspace = true
 
 [dependencies]
+package = { path = "../package" }
 parse = { path = "../parse" }

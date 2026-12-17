@@ -36,3 +36,4 @@ struct resolve::Error
 struct resolve::Resolved
 struct resolve::ResolvedExpr
 struct resolve::VariantRef
+use package::Workspace as resolve::Workspace

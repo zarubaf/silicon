@@ -12,6 +12,7 @@ use parse::{Parse, ParsedExpr, StackError};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use package::Workspace;
 pub use prelude::{Prelude, RESPONSE, TYPE_NAMES};
 
 /// The codes of passes 2 and 3 of the front end (design section 6).
@@ -225,13 +226,15 @@ impl Resolved {
     }
 }
 
-/// Resolves the names of a parse. It reports the errors of the first pass with an error.
+/// Resolves the names of the root file of a workspace (section 9.7), as Lean `Resolve.resolve`.
+/// It reports the errors of the first pass with an error.
 ///
 /// # Errors
 /// Returns `Failed::Parse` if the parse has an error, `Failed::Names` for `S002` or `S003`,
 /// and `Failed::Stack` if the machine cannot give the stack for the syntax depth.
-pub fn resolve(parse: Parse) -> Result<Resolved, Failed> {
-    let (mut ast, depth) = parse.into_ast().map_err(Failed::Parse)?;
+pub fn resolve(workspace: impl Into<Workspace<Parse>>) -> Result<Resolved, Failed> {
+    let Workspace { root } = workspace.into();
+    let (mut ast, depth) = root.into_ast().map_err(Failed::Parse)?;
     let built = prelude::build();
     let table = parse::on_stack(depth, || walk::run(&ast, &built)).map_err(Failed::Stack)?;
     let table = table.map_err(Failed::Names)?;
