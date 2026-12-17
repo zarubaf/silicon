@@ -34,7 +34,7 @@ use super::program::{
     Program, Radix, SExpr, STy, Scalar, Stmt, StructDef, Ty, helper_of, is_resource_helper,
     render_items,
 };
-use super::public::Public;
+use super::public::{Public, sort_layout};
 use num_bigint::{BigInt, BigUint, Sign};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -122,7 +122,7 @@ impl Twin {
         };
         ports.sort_by(|a, b| a.name.cmp(&b.name));
         let twin_order = expand(&ports);
-        ports.sort_by(|a, b| a.public.cmp(&b.public));
+        sort_layout(&mut ports, |p| (p.output, &p.public));
         (twin_order, expand(&ports))
     }
 
@@ -252,7 +252,7 @@ pub(crate) fn ports(items: &[Item], top: &str, args: &[Value]) -> Result<Ports, 
     }
     let side = |output: bool| {
         let mut ports: Vec<&TwinPort> = w.ports.iter().filter(|p| p.output == output).collect();
-        ports.sort_by(|a, b| a.public.cmp(&b.public));
+        sort_layout(&mut ports, |p| (p.output, &p.public));
         ports
             .into_iter()
             .flat_map(|p| {
