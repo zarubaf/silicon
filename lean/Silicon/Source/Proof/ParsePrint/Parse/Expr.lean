@@ -1123,7 +1123,9 @@ theorem Runs.fnParams (ps : List FnParam)
       refine Runs.bind (Runs.acceptSym_false (by rw [hw2.head]; decide)) fun b hb => ?_
       subst hb
       simp only [Bool.false_eq_true, ite_false]
-      refine Runs.sym_bind hw2.head ?_
+      refine Runs.peek_bind ?_
+      simp only [isSym, hw2.head, beq_self_eq_true, ite_true]
+      refine Runs.bump_bind ?_
       refine Runs.idx (by omega) (Runs.mono (ih ctx _ f R ((.mk m ty, h) :: acc)
         hw2.tail (by omega)) ?_)
       rintro rs ⟨ms, rfl, hm, hh'⟩
