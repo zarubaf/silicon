@@ -8,6 +8,17 @@ import Silicon.Source.Eval.Field
 The static operators of the evaluator (section 5.4 of the front-end spec). They are `binary`,
 `resize`, `reinterpret`, the type families, and the check of `==` on a function or an enum. The
 Rust front end holds them in `ops.rs` and `eval.rs`.
+
+These rules settle open points of the front-end spec:
+
+- A string is a static sequence of Unicode scalars. `+` joins two strings and charges the sum
+  of their sizes. `==` and `!=` compare two strings, and no ordering takes them. Types compare
+  the same way.
+- `List[T]` charges its size after its depth check.
+- `==` and `!=` with an operand whose type holds a function type are `S010` at the operator.
+  The check reads the function flag of the type after both operands, before each join and each
+  charge.
+- `resize` keeps the signedness. `reinterpret` keeps the width.
 -/
 namespace Silicon.Source.Eval
 

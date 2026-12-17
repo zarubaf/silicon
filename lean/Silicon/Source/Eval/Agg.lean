@@ -5,6 +5,19 @@ import Silicon.Source.Eval.Typed
 The bindings of a value: the core names and the versions of section 7.3, and the binding of a
 hardware aggregate by leaf. It also holds the place update with its rebind (`store`). The Rust
 front end holds them in `eval/agg.rs` and `eval.rs`.
+
+Hardware values follow v0.1 sections 1 and 3:
+
+- A `let`, an assignment, and a hardware argument of a function bind a hardware value to a
+  core name of section 7.3. The hardware result of a function gets the role `0ret` in the call
+  frame, with no version. A static value and a handle alias get no core name.
+- A binding of a hardware aggregate takes one version, and each hardware leaf gets one core
+  `let` at the name with its leaf fields. A reference expands into its leaves there, after the
+  copy paid for them. An argument, a result, and a `mut` write-back bind the same way.
+- A place update whose new root has a hardware leaf binds each hardware leaf of the root again,
+  at the next version of the root. It charges the size of the new root from the stored sizes,
+  before the path copies and before a reference on the path expands. The held root then
+  charges, and the change and the core `let` statements follow (section 5.4).
 -/
 namespace Silicon.Source.Eval
 
