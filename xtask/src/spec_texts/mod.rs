@@ -28,7 +28,7 @@
 //! can have the texts of its message helper. `sites` gives the rule. Each other site with no
 //! scannable literal is unscannable, and `ALLOW_FILE` lists it by its file.
 
-mod scan;
+pub(crate) mod scan;
 mod sites;
 
 use std::collections::{BTreeMap, BTreeSet};
