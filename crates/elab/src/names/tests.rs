@@ -309,10 +309,7 @@ fn a_path_shares_its_frame() {
 }
 
 fn id(module: &str, args: Vec<Value>) -> InstantiationId {
-    InstantiationId {
-        module: module.to_owned(),
-        args,
-    }
+    InstantiationId::root(module.to_owned(), args)
 }
 
 fn emitted(i: &InstantiationId) -> String {
@@ -431,11 +428,7 @@ fn the_sizes_equal_the_lengths() {
         id("M", vec![Value::Type(uint8), uint(8, 3), sint(4, 15)]),
     ];
     for i in &ids {
-        let lens: Vec<u64> = i.args.iter().map(|a| a.serialized_len(&tys)).collect();
-        assert_eq!(
-            InstantiationId::render_size(&i.module, &lens),
-            i.serialize(&tys).len() as u64
-        );
+        assert_eq!(i.serialized_len(&tys), i.serialize(&tys).len() as u64);
         let n = module_name(sha16, i, &i.serialize(&tys));
         assert_eq!(n.byte_size(), encode(&n).len() as u64);
     }
