@@ -50,12 +50,12 @@ inductive Outcome where
 /-! The parsed items and the checked items of a source text. -/
 def load (depth : Nat) (source : String) : Except Error (List Item × Array Resolve.Item) := do
   let items ← Parse.parseSource depth source
-  return (items, ← Check.check (← Resolve.resolve items))
+  return (items, ← Check.check (← Resolve.resolve ⟨items⟩))
 
 /-! `eval`: the value of `expr` in the file scope of `source`, and the used fuel. -/
 def evalText (o : Opts) (source expr : String) : Except Error (Value × Nat) := do
   let (items, checked) ← load o.syntaxDepth source
-  let e ← Resolve.resolveExpr items (← Parse.parseExpr o.syntaxDepth expr)
+  let e ← Resolve.resolveExpr ⟨items⟩ (← Parse.parseExpr o.syntaxDepth expr)
   Check.checkExpr checked e
   Eval.evalExpr o.budget checked e
 
