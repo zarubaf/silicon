@@ -10,10 +10,3 @@ pub mod sha256;
 pub struct Workspace<T> {
     pub root: T,
 }
-
-impl<T> From<T> for Workspace<T> {
-    /// The workspace of the root file `root` alone.
-    fn from(root: T) -> Workspace<T> {
-        Workspace { root }
-    }
-}
