@@ -13,6 +13,9 @@ structure Pos where
   col : Nat
   deriving Repr, DecidableEq, BEq, Inhabited
 
+/-! The position at the line `line` and the column `col` of the root file. -/
+def Pos.root (line col : Nat) : Pos := ⟨line, col⟩
+
 /-! A name at a declaration or a selection keeps its own position for `S002` and `S003`. -/
 structure Ident where
   pos : Pos
