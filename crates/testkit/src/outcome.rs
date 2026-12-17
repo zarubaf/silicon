@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The result of one command that the two front ends must share.
 
+use crate::report::is_report_file;
 use std::process::Output;
 
 /// What a front end printed for one file: the full dump on success, as bytes (exit 0), or the prefix
-/// `error[S0xx]: LINE:COL:` of its diagnostic (exit 1).
+/// `error[S0xx]: LINE:COL:` of its diagnostic (exit 1). A position in a dependency file has the
+/// prefix `error[S0xx]: FILE:LINE:COL:`, so the file compares too (front-end spec 6.2).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub code: i32,
@@ -17,7 +19,15 @@ fn number(s: &str) -> Option<(&str, &str)> {
     (n > 0).then(|| s.split_at(n))
 }
 
-/// The prefix `error[S0xx]: LINE:COL:` of the first line of `stdout`.
+/// The text after `LINE:COL:` at the start of `s`.
+fn after_line_col(s: &str) -> Option<&str> {
+    let (_, rest) = number(s)?;
+    let (_, rest) = number(rest.strip_prefix(':')?)?;
+    rest.strip_prefix(':')
+}
+
+/// The prefix `error[S0xx]: LINE:COL:` or `error[S0xx]: FILE:LINE:COL:` of the first line of
+/// `stdout`. A file follows the rule of `is_report_file`.
 fn diagnostic_prefix(stdout: &str) -> Option<&str> {
     let rest = stdout.strip_prefix("error[S")?;
     let (digits, rest) = rest.split_at_checked(3)?;
@@ -25,9 +35,10 @@ fn diagnostic_prefix(stdout: &str) -> Option<&str> {
         return None;
     }
     let rest = rest.strip_prefix("]: ")?;
-    let (_, rest) = number(rest)?;
-    let (_, rest) = number(rest.strip_prefix(':')?)?;
-    let rest = rest.strip_prefix(':')?;
+    let rest = after_line_col(rest).or_else(|| {
+        let (_, rest) = rest.split_once(':').filter(|(f, _)| is_report_file(f))?;
+        after_line_col(rest)
+    })?;
     Some(&stdout[..stdout.len() - rest.len()])
 }
 
@@ -106,6 +117,18 @@ mod tests {
     }
 
     #[test]
+    fn exit_1_keeps_the_file_of_a_dependency() {
+        let out = classify(&exited(1, "error[S003]: axi-1.8.0/lib.si:3:5: x\n"));
+        assert_eq!(
+            out,
+            Ok(Outcome {
+                code: 1,
+                report: b"error[S003]: axi-1.8.0/lib.si:3:5:".to_vec()
+            })
+        );
+    }
+
+    #[test]
     fn exit_2_fails_and_reports_stderr() {
         let err = classify(&exited(2, "")).unwrap_err();
         assert!(
@@ -128,6 +151,8 @@ mod tests {
             "error[S01]: 1:1: x\n",
             "error[S001]: 1: x\n",
             "error[S001]: a:1: x\n",
+            "error[S001]: a b:1:1: x\n",
+            "error[S001]: :1:1: x\n",
         ] {
             assert!(classify(&exited(1, stdout)).is_err(), "{stdout:?}");
         }
