@@ -1,6 +1,6 @@
 # 7. Mandatory uniquification of emitted names by package identity
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0035
 - Date: 2026-10-08
 
 ## Context
