@@ -5,6 +5,18 @@ import Silicon.Source.Eval.Observe
 The calls: the callee, the actuals, the copy and the write-back of a `mut` actual, and the calls
 of the prelude functions with `read(h)`. The Rust front end holds them in `eval/call.rs` and
 `eval/data.rs`.
+
+These rules settle open points of the front-end spec:
+
+- `str(n)` charges the copy of `n`, the square of the size of `n`, and then the size of its
+  result.
+- `list(T)` charges the copy of `T`, checks the depth of the empty list, and charges 1 for
+  it.
+- The write-backs of a call run after its result, in the order of the parameters. Each checks
+  the mutation rule (`S016`). A static value then checks the new depth of the root from the
+  value and the number of steps of the place (`S015`). Each then charges the size of the final
+  value of the formal. Then it writes the value into the live root, by the steps that the place
+  got before the call. A hardware value thus gives the caller root its next version.
 -/
 namespace Silicon.Source.Eval
 

@@ -11,29 +11,13 @@ spec. It reads the resolved AST after the pre-check. It evaluates expressions, t
 (section 5.1). `Eval.stmt`, `hwStmt`, and `instantiate` run the module statements and the
 instantiations.
 `Source.Eval.Container` gives the rules of the static containers of slice 2, and
-`Source.Eval.Types` the rules of the types as values.
+`Source.Eval.Types` the rules of the types as values. Each other module under `Source.Eval`
+gives the rules of the code that it holds.
 
-The operators follow v0.1 section 3. These rules settle the open points of slice 1:
+The operators follow v0.1 section 3. These rules of the walk settle open points of slice 1:
 
-- A static `Int` or `Nat` value takes a finite type at a typed use, if it fits (`S012`). The
-  typed uses are an annotation, an assignment, an argument, a return, a constant, `T(n)`, and
-  an operand of `+%`, `-%`, `*%`, `&`, `|`, `^`, or a comparison with a finite operand.
 - A `Nat` is an `int` value. Only an annotation checks that it is not negative. A `let`
   without an annotation gets the type `Int` for an integer.
-- A string is a static sequence of Unicode scalars. `+` joins two strings and charges the sum
-  of their sizes. `==` and `!=` compare two strings, and no ordering takes them. Types compare
-  the same way.
-- `s[i]` and `len(s)` scan the string, so they charge its size (section 5.4). `str(n)` charges
-  the copy of `n`, the square of the size of `n`, and then the size of its result.
-- `List[T]` charges its size after its depth check. `list(T)` charges the copy of `T`, checks
-  the depth of the empty list, and charges 1 for it.
-- `push(xs, x)` and `pop(xs)` change the place `xs` directly, with no copy of the list. The
-  place resolves first, by the steps of an assignment target, and then `x` evaluates. The place
-  must hold a list (`S010`). `pop` of an empty list is `S013`. Then each checks the mutation
-  rule (`S016`). `push` then makes the typed use of `x` at the element type, and a hardware
-  element is `S011`. It checks the new depth of the root from the element and the number of
-  steps of the place (`S015`). Each charges the
-  size of the element before the change. `push` gives `()`, and `pop` gives the element.
 - The result of an operand waits while the later operands of its node evaluate. The left
   operand of a binary operator other than `&&` and `||` waits, and so does the first arm of a
   hardware `if`. Each argument of a call, of an instance, of a type family, and of a struct use
@@ -68,18 +52,10 @@ The operators follow v0.1 section 3. These rules settle the open points of slice
   after its right side, and the window of a `mut` actual after the last argument of its call.
   Pass 4 rejects each conflict that the syntax shows, so only a call through a function value
   gives this error.
-- The write-backs of a call run after its result, in the order of the parameters. Each checks
-  the mutation rule (`S016`). A static value then checks the new depth of the root from the
-  value and the number of steps of the place (`S015`). Each then charges the size of the final
-  value of the formal. Then it writes the value into the live root, by the steps that the place
-  got before the call. A hardware value thus gives the caller root its next version.
 - A function name that is not a callee gives a function value (section 5.1). A generic
   function or a builtin is `S010` at the name, after the charge of its node. The signature then
   evaluates in the scope of the function, and the function type checks its depth and charges its
   size at the name (`fnTy`).
-- `==` and `!=` with an operand whose type holds a function type are `S010` at the operator.
-  The check reads the function flag of the type after both operands, before each join and each
-  charge.
 - A constructor call of a function type is `S010` at the call, before its arguments, because
   a constructor needs a hardware data type.
 - An enum (slice 3) is a nominal type in the table of enums. Its first use runs the checks of
@@ -88,37 +64,12 @@ The operators follow v0.1 section 3. These rules settle the open points of slice
   holds an enum are `S010` by the enum flag, after the function flag. A field or a selector of an
   enum is `S010` (`noEnumField`), and so is a call of an enum type with arguments, before they
   evaluate. Each of these texts is normative (section 6.2).
-- A variant constructor `E::V(a, b)` is one node. It uses the enum, evaluates its payload values,
-  charges their copies and their typed uses, then the size of its result, then packs
-  (`variantOf`). A static payload packs into one bit buffer. A hardware payload is one `pack`
-  node of its leaves, and a static tag stays a static part of the enum node. A node of an enum
-  with only static parts is a static enum value (`Agg.mkRecord`).
-- `reinterpret` converts between an enum and exactly `UInt[W + P]` (`recast`). A static
-  conversion charges the size of its result. A hardware unpack makes two `extract` nodes of a
-  shared operand, and the mark charges the size of the operand once. A hardware pack makes one
-  `pack` node. With `P` 0, neither makes a node.
-- A `match` evaluates its scrutinee in a `data` context and checks its type (`scrutTy`). Then
-  each arm runs its pattern charge, its kind and fit checks, its coverage share, and its insert
-  into one ordered map, in arm order. The coverage check follows, with no walk over the values
-  of the type (`matchArms`). A static scrutinee then selects one arm by the map. Its binders
-  get a static unpack of the payload (`bindArm`). Then only that arm evaluates. A hardware
-  enum with a static tag is a hardware scrutinee.
-- A hardware scrutinee marks its selector leaf, the scalar or the `tag`, when two or more arms
-  are not `_`. It marks a hardware `payload` leaf when the binders of all arms have two or more
-  leaves. Then each arm evaluates in source order under the guard `arm`, its binders first. A
-  binder is a hardware unpack of the payload with one `extract` for each leaf. It gets a core
-  name as a `let` does. The arms join as the elements of an array literal (`matchHw`). The
-  selects `icmp eq` and the select `rest` of `_` get their marks by their use counts. The walk
-  of the arms (`armWalk`) makes one `onehot` node for each leaf. One arm `_` gives its value.
 - Another callee than the name of a function item or of a prelude function evaluates once,
   before the arguments. Its result waits while they evaluate. A type gives a constructor
   call. A function value checks the number of its arguments first (`S007` at the call). Then
   the marks of its type select the `mut` actuals, and it runs as a call of its item, found by
   its index. Its callee charges as an expression, and no function name charges. A `comptime fn`
   thus runs in the static mode, and a hardware argument is `S011`. Another value is `S010`.
-- `resize` keeps the signedness. `reinterpret` keeps the width.
-- A typed-use error is at the node of the typed use: the statement, the call, or the operator.
-  A function without `return` at its end is `S010` at the call.
 - A port, a resource, an instance, or a `:=` in a helper runs as in a module body. Two checks
   with no charge come first (section 6.2). Under a guard, it is `S016`, and the text names the
   function of the outermost call under the guard. In the mode of a `comptime fn` or of the
@@ -133,57 +84,7 @@ Hardware values follow v0.1 sections 1 and 3:
 
 - A use that reads a value reads a register, a wire, or an own output by its name. An input of
   a child is never read (`S017`). A memory, an instance, and a domain are not data (`S010`).
-- A use that reads a container of a type with the handle flag charges its recursive size first.
-  Then it reads each handle leaf in packing order, with a depth check of the result for each
-  register and wire leaf (`data`). A record of handles and a list of handles are `S010`. The
-  base of a selection and the argument of `len` read only a handle, so `rs[0] + 1` reads only
-  `rs[0]` (`baseData`). A position of a type with the handle flag reads no container (`dataAt`).
-- An operator with a hardware operand makes a hardware node. A static operand becomes a
-  constant node: a static integer first takes the finite type of the other operand.
 - A static `&&` or `||` that does not decide gives its right operand, also a hardware one.
-- A hardware condition makes a mux of both arms. A static arm takes the type of the other arm.
-  Arms of a container type or of an enum type join with the join charge. Then the walk of
-  section 7.4 makes one `mux` for each leaf pair. Two scalar arms such as `3` and `3` are a static
-  pair too. Equal sides of a static pair give the value. The first difference is `S011` at the
-  `if` (F19). A walk with two or more `mux` nodes marks the condition once with `Op.share`. A core
-  name and a constant get no mark. The mark charges the size of the condition once, and a value
-  that holds it counts it as a core name (`shared`).
-- A shift count is a hardware `UInt`, or a static count that becomes an `Int` constant node.
-- A `let`, an assignment, and a hardware argument of a function bind a hardware value to a
-  core name of section 7.3. The hardware result of a function gets the role `0ret` in the call
-  frame, with no version. A static value and a handle alias get no core name.
-- A binding of a hardware aggregate takes one version, and each hardware leaf gets one core
-  `let` at the name with its leaf fields. A reference expands into its leaves there, after the
-  copy paid for them. An argument, a result, and a `mut` write-back bind the same way.
-- `==` and `!=` with a hardware aggregate operand check the function flag, then join the two
-  types with the join charge (`S010` without a join). Then the walk of section 7.4 visits the
-  pairs in packing order, and it charges 1 before each pair, the root pair included. A
-  reference pairs part by part through its type, so it never expands. A static pair charges as a
-  static equality. A leaf pair keeps the scalar rule of slice 1 with its conversion charge. After
-  the walk, the chain of `and` nodes charges from `(const 1 s)` when static pairs exist, and `!=`
-  adds an `xor` node last (`aggEq`).
-- A place update whose new root has a hardware leaf binds each hardware leaf of the root again,
-  at the next version of the root. It charges the size of the new root from the stored sizes,
-  before the path copies and before a reference on the path expands. The held root then
-  charges, and the change and the core `let` statements follow (section 5.4).
-- A memory port call `read_port(m, addr, en)` or `write_port(m, addr, data, en)` runs in the
-  order of section 6.2, each error at the call (`portCall`). The copies of the arguments charge
-  first, and the memory handle has the size 1. The first argument is a raw context: a memory,
-  else `S010`. An enclosing guard is `S016`. Then `addr` takes `UInt[A]`, `en` takes
-  `Bool`, and `data` takes the word type, each as a typed use. The memory records the first
-  request of each kind. A second call runs the same steps and charges, keeps the first request,
-  and records its `S018`, which waits for the end of the body. `read_port` then charges the
-  struct use of `ReadResponse[T]`, checks the depth of the response, and charges its zero size.
-  The response refers to the word and to `m$0rvalid`, so it has no other charge.
-- `diagnostic(message, value)` runs in the order of section 6.2, each error at the call
-  (`diagnose`). The copies of the arguments charge first. An enclosing guard is `S016`. The
-  message takes the `data` context and is a static `String`. A value that waits for its type is
-  `S010`. Then the measure charge of the value and the length of the record in bytes come
-  before the record goes into `St.records`. A static part charges `Value.measureCharge`, and each
-  rendered container node charges 1. A reference renders from its type metadata, and a part of
-  it without a hardware leaf is its static zero with no charge. `render` is pure.
-  A record names the emitted name of its instantiation (`Ctx.inst`) and its call frames
-  (`Ctx.calls`). `invoke` adds a frame in one step, so the records share the frame list.
 - `Source.Resolve` gives each call node its call site `k`: its number in the pre-order of the
   body of the enclosing item. The call frame is `<fn>$<k>c`. A call outside a body has only
   static values, so it never names hardware.
