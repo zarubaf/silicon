@@ -498,10 +498,8 @@ def generic (ps : List Param) (ret : TypeExpr) : Bool :=
   let ids : Ids := ps.foldl (fun m q => m.insert q.name.id ()) {}
   ps.any (fun q => q.mode == .comptime || q.ty.namesLocal ids) || ret.namesLocal ids
 
-/-! Position order: the lower file index, then the lower line, then the lower column. -/
-def before (a b : Pos) : Bool :=
-  a.file < b.file || (a.file == b.file &&
-    (a.line < b.line || (a.line == b.line && a.col < b.col)))
+/-! `a` comes before `b` in position order (`Pos.compare`). -/
+def before (a b : Pos) : Bool := Pos.compare a b == .lt
 
 /-! The earlier of two errors by position. -/
 def earlier (old : Option Error) (e : Error) : Option Error :=

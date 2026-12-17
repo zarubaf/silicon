@@ -21,6 +21,13 @@ structure Pos where
 /-! The position at the line `line` and the column `col` of the root file. -/
 def Pos.root (line col : Nat) : Pos := ⟨0, line, col⟩
 
+/-!
+Position order (section 6.2): the lower file index, then the lower line, then the lower column.
+This is the one definition of the order.
+-/
+def Pos.compare (a b : Pos) : Ordering :=
+  (Ord.compare a.file b.file).then ((Ord.compare a.line b.line).then (Ord.compare a.col b.col))
+
 /-! A name at a declaration or a selection keeps its own position for `S002` and `S003`. -/
 structure Ident where
   pos : Pos
