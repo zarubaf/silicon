@@ -107,8 +107,8 @@ theorem bindTarget_f (p : Pos) (t : Elab.Target) (h : Agg) :
     Follows cap (Elab.bindTarget p t h) (Elab.bindTarget p t h) := by
   unfold Elab.bindTarget; follows [modifyBody_f, breach_f, second_f]
 
-theorem serialize_f (p : Pos) (m : String) (vs : List Value) :
-    Follows cap (Elab.serialize p m vs) (Elab.serialize p m vs) := by
+theorem serialize_f (p : Pos) (id : InstantiationId) :
+    Follows cap (Elab.serialize p id) (Elab.serialize p id) := by
   unfold Elab.serialize; follows
 
 theorem targetPort_f (s : Pos) (id : Nat) (path : Names.Path) (q : Port) :
