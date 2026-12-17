@@ -1,5 +1,7 @@
 const testkit::bins::CHECK_VARIABLE
 const testkit::source::MESSAGE_SUITES
+const testkit::texts::SECTION
+const testkit::texts::SPEC
 enum testkit::Marker
 fn testkit::bins::silicon
 fn testkit::bins::silicon_check
@@ -24,6 +26,8 @@ fn testkit::source::run
 fn testkit::source::split_observed
 fn testkit::spawn::spawn
 fn testkit::suite::root
+fn testkit::texts::rows
+fn testkit::texts::same_text
 fn testkit::top
 method testkit::Marker::prefix
 mod testkit::bins
@@ -31,7 +35,9 @@ mod testkit::core
 mod testkit::source
 mod testkit::spawn
 mod testkit::suite
+mod testkit::texts
 struct testkit::Expected
 struct testkit::Outcome
 struct testkit::Report
 struct testkit::source::Observed
+struct testkit::texts::Row

@@ -34,7 +34,7 @@
             taplo
             nixfmt
             yamlfmt
-            gh
+            nodejs
             git
             circt
             z3

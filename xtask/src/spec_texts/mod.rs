@@ -37,6 +37,7 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use regex::Regex;
 use testkit::source::MESSAGE_SUITES;
+use testkit::texts::{self, SECTION, SPEC};
 use testkit::{Marker, expected_error};
 
 use crate::repo::Repo;
@@ -45,8 +46,6 @@ use scan::{Lang, lean_non_test, runs, rust_non_test};
 use sites::{Helpers, Site, lean_helpers, lean_sites, resolve, rust_helpers, rust_sites};
 
 const ALLOW_FILE: &str = "tests/inventory/spec-texts.txt";
-const SPEC: &str = "doc/design/2026-10-09-frontend.md";
-const SECTION: &str = "### 6.2 ";
 const RULE: &str = "spec-texts";
 const LEAN_DIR: &str = "lean/Silicon/Source/";
 const RUST_DIR: &str = "crates/";
@@ -147,46 +146,19 @@ impl Row {
     }
 }
 
-fn cells(line: &str) -> Vec<&str> {
-    line.trim()
-        .trim_matches('|')
-        .split('|')
-        .map(str::trim)
-        .collect()
-}
-
 /// The rows of each `Code | Case | Message` table in section 6.2.
 fn spec_rows(spec: &str) -> Result<Vec<Row>> {
-    let mut rows = Vec::new();
-    let mut in_section = false;
-    let mut in_table = false;
-    for (i, line) in spec.lines().enumerate() {
-        if line.starts_with("### ") || line.starts_with("## ") {
-            in_section = line.starts_with(SECTION);
-        }
-        if !in_section || !line.starts_with('|') {
-            in_table = false;
-            continue;
-        }
-        let c = cells(line);
-        if c == ["Code", "Case", "Message"] {
-            in_table = true;
-        } else if in_table && !c[0].starts_with('-') {
-            if c.len() != 3 {
-                bail!("{SPEC}:{}: a row of a message table has 3 cells", i + 1);
-            }
-            rows.push(Row {
-                line: i + 1,
-                code: c[0].trim_matches('`').to_owned(),
-                case: c[1].to_owned(),
-                text: c[2].to_owned(),
-                closed: BTreeMap::new(),
-            });
-        }
-    }
-    if rows.is_empty() {
-        bail!("{SPEC} has no `Code | Case | Message` table in section 6.2");
-    }
+    let mut rows: Vec<Row> = texts::rows(spec)
+        .map_err(anyhow::Error::msg)?
+        .into_iter()
+        .map(|r| Row {
+            line: r.line,
+            code: r.code,
+            case: r.case,
+            text: r.text,
+            closed: BTreeMap::new(),
+        })
+        .collect();
     close_placeholders(spec, &mut rows)?;
     Ok(rows)
 }
