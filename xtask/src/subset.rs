@@ -380,34 +380,25 @@ fn module_dir(file: &Path) -> PathBuf {
     }
 }
 
-pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
+/// Scans `root` and each file module that it reaches without a `#[cfg(test)]` gate, and passes
+/// each file and what the scan found to `visit`. The result holds what `visit` returned and a
+/// violation of `rule` for each module without a tracked file, in the order of the walk.
+pub fn walk_crate(
+    repo: &Repo,
+    root: &str,
+    rule: &'static str,
+    mut visit: impl FnMut(&Path, Found) -> Vec<Violation>,
+) -> Result<Vec<Violation>> {
     let mut out = Vec::new();
     let tracked = |p: &Path| repo.files.iter().any(|f| f.path == p && !f.is_symlink);
-    let mut work = vec![PathBuf::from(ROOT_FILE)];
+    let mut work = vec![PathBuf::from(root)];
     while let Some(file) = work.pop() {
-        let name = file.to_string_lossy().into_owned();
-        let found = scan_source(&repo.read(&file)?)
+        let mut found = scan_source(&repo.read(&file)?)
             .with_context(|| format!("scanning {}", file.display()))?;
-        for (line, construct) in found.constructs {
-            if ALLOWED
-                .iter()
-                .any(|(path, token, _)| *path == name && *token == construct)
-            {
-                continue;
-            }
-            out.push(Violation {
-                path: file.clone(),
-                line: Some(line),
-                rule: "elab-subset",
-                severity: Severity::Error,
-                message: format!(
-                    "`{construct}` is outside the Rust subset of the elaborator core \
-                     (front-end spec, section 4.5); pass state as a parameter and use owned data"
-                ),
-            });
-        }
+        let modules = std::mem::take(&mut found.modules);
+        out.extend(visit(&file, found));
         let dir = module_dir(&file);
-        for module in found.modules.into_iter().rev() {
+        for module in modules.into_iter().rev() {
             let Some((last, inline)) = module.split_last() else {
                 continue;
             };
@@ -420,7 +411,7 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
                 out.push(Violation {
                     path: file.clone(),
                     line: None,
-                    rule: "elab-subset",
+                    rule,
                     severity: Severity::Error,
                     message: format!("the file of the module `{last}` is not in the repository"),
                 });
@@ -428,6 +419,31 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
         }
     }
     Ok(out)
+}
+
+pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
+    walk_crate(repo, ROOT_FILE, "elab-subset", |file, found| {
+        let name = file.to_string_lossy();
+        found
+            .constructs
+            .into_iter()
+            .filter(|(_, construct)| {
+                !ALLOWED
+                    .iter()
+                    .any(|(path, token, _)| *path == name && token == construct)
+            })
+            .map(|(line, construct)| Violation {
+                path: file.to_path_buf(),
+                line: Some(line),
+                rule: "elab-subset",
+                severity: Severity::Error,
+                message: format!(
+                    "`{construct}` is outside the Rust subset of the elaborator core \
+                     (front-end spec, section 4.5); pass state as a parameter and use owned data"
+                ),
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]
