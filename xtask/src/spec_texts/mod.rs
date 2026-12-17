@@ -970,6 +970,30 @@ mod tests {
     }
 
     #[test]
+    fn a_lean_site_that_the_scanner_cannot_follow_needs_an_inventory_line() {
+        let rows = spec_rows(TABLE).unwrap();
+        let mut s = complete();
+        let lean = "def a (msg : String) :=\n  recordUnknown ⟨.S003, pos, msg⟩\ndef b :=\n  report .S007 pos (structArity k got)\n";
+        s.lean_sites = lean_sites("lean/Silicon/Source/R.lean", lean).unwrap();
+        let got = messages(&rows, &s, &[]);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got[0].contains("`S003 unscannable lean/Silicon/Source/R.lean`"));
+        assert!(got[1].contains("`S007 unscannable lean/Silicon/Source/R.lean`"));
+        let gap = |row: &str| Gap {
+            row: row.to_owned(),
+            part: Part::Unlisted,
+            issue: 354,
+        };
+        let both = [
+            gap("S003 unscannable lean/Silicon/Source/R.lean"),
+            gap("S007 unscannable lean/Silicon/Source/R.lean"),
+        ];
+        assert!(messages(&rows, &s, &both).is_empty());
+        let one = messages(&rows, &s, &both[..1]);
+        assert_eq!(one.len(), 1, "{one:?}");
+    }
+
+    #[test]
     fn the_inventory_excuses_an_unlisted_text_and_goes_stale() {
         let rows = spec_rows(TABLE).unwrap();
         let mut s = complete();

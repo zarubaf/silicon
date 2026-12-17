@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The error sites of the front ends: the places that build a diagnostic with a code.
 //!
-//! A Lean site is a `fail .Sxxx` call, a `typeError` call, a `(.Sxxx, "...")` pair, `⟨.Sxxx, ...⟩`,
-//! or a lexer `⟨pos, .error "..."⟩` token. A Rust site is a `type_error(...)`, `syntax_error(...)`
+//! A Lean site is a `fail .Sxxx` call, a `report .Sxxx` call, a `typeError` call, a
+//! `(.Sxxx, "...")` pair, `⟨.Sxxx, ...⟩`, or a lexer `⟨pos, .error "..."⟩` token. A site that names
+//! a local `let` binding has the span of that binding too. A site with no literal and no message
+//! helper is reported: only an inventory line silences it. A Rust site is a `type_error(...)`, `syntax_error(...)`
 //! or `syntax_error_at(...)` call, the message of a lexer `SyntaxKind::Error`, or the bracket
 //! group that holds a `Code::Sxxx,` argument or field.
 //! The message literals of a site are the string literals in its span.
@@ -286,9 +288,38 @@ fn body_open(c: &[char], at: usize) -> Option<usize> {
     None
 }
 
+/// The spans of the `let` bindings above the line `i` that bind a name of `span`. The nearest
+/// binding of a name counts, and the search ends at the definition that holds the line.
+fn bound_spans(src: &str, lines: &[&str], i: usize, span: &str) -> Result<String> {
+    let mut out = String::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for name in span.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '\'')) {
+        if !name.starts_with(|c: char| c.is_ascii_lowercase()) || seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        let bind = Regex::new(&format!(
+            r"^\s*let\s+(?:mut\s+)?{}(?:\s*:[^=]*)?\s*:=",
+            regex::escape(name)
+        ))?;
+        for k in (0..i).rev() {
+            if bind.is_match(lines[k]) {
+                out.push('\n');
+                out.push_str(&lean_span(src, lines, k, line_start(src, k)));
+                break;
+            }
+            if !lines[k].trim().is_empty() && indent(lines[k]) == 0 {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The sites of a Lean file. A site spans its `lean_span` from the trigger.
 pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
     let fail = Regex::new(r"\bfail\s+\.(S\d{3})\b")?;
+    let report = Regex::new(r"\breport\s+\.(S\d{3})\b")?;
     let pair = Regex::new(r"[(⟨]\.(S\d{3}),")?;
     let token = Regex::new(r#"⟨[^⟨⟩]*,\s*\.error\s+""#)?;
     let type_error = Regex::new(r"\btypeError\b")?;
@@ -297,8 +328,11 @@ pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
     for m in fail.captures_iter(src) {
         starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), true));
     }
+    for m in report.captures_iter(src) {
+        starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), true));
+    }
     for m in pair.captures_iter(src) {
-        starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), false));
+        starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), true));
     }
     for m in token.find_iter(src) {
         starts.push((m.start(), "S001".to_owned(), false));
@@ -316,7 +350,10 @@ pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
         if trimmed.starts_with("--") || trimmed.starts_with("def typeError") || !done.insert(i) {
             continue;
         }
-        let span = lean_span(src, &lines, i, at);
+        let mut span = lean_span(src, &lines, i, at);
+        if runs(&span, Lang::Lean).is_empty() && helper_names(&span, Lang::Lean, "").is_empty() {
+            span.push_str(&bound_spans(src, &lines, i, &span)?);
+        }
         out.extend(sites_of(path, i + 1, &code, &span, Lang::Lean, bare));
     }
     Ok(out)
@@ -576,6 +613,55 @@ mod tests {
             ]
         );
         assert_eq!(got[1].line, 2);
+    }
+
+    #[test]
+    fn a_bare_pair_or_report_site_reads_its_let_binding() {
+        let src = "def a :=\n  let msg := s!\"the top takes {n} argument(s), but it has {m}\"\n  (#[], .error ⟨.S007, p, msg⟩)\n\ndef b :=\n  let text : String :=\n    s!\"`{n}` is not declared; \" ++\n      \"declare it\"\n  recordUnknown ⟨.S003, pos, text⟩\n\ndef c (pos : Pos) : M Unit :=\n  let msg := \"a `comptime fn` has no port\"\n  report .S006 pos msg\n";
+        assert_eq!(
+            texts(&lean_sites("a.lean", src).unwrap()),
+            [
+                (
+                    "S007".to_owned(),
+                    Some("the top takes {} argument(s), but it has {}".to_owned())
+                ),
+                (
+                    "S003".to_owned(),
+                    Some("`{}` is not declared; declare it".to_owned())
+                ),
+                (
+                    "S006".to_owned(),
+                    Some("a `comptime fn` has no port".to_owned())
+                ),
+            ]
+        );
+        let helper = "def domainText : String := \"the domain is not a value; name a type\"\n";
+        let src = "def a :=\n  let msg := domainText\n  recordUnknown ⟨.S003, pos, msg⟩\n";
+        assert_eq!(
+            lean_resolved(helper, src),
+            found(&["the domain is not a value; name a type"], "S003")
+        );
+    }
+
+    #[test]
+    fn a_bare_pair_or_report_site_that_the_scanner_cannot_follow_is_reported() {
+        // The text is a parameter, a call, a binding of another definition, a binding that is a
+        // call, or a binding with a literal and a helper.
+        let sites = [
+            "def a (msg : String) :=\n  recordUnknown ⟨.S003, pos, msg⟩\n",
+            "def a :=\n  report .S007 pos (structArity k got)\n",
+            "def a :=\n  let msg := \"two words here\"\n  msg\n\ndef b (msg : String) :=\n  recordUnknown ⟨.S003, pos, msg⟩\n",
+            "def a :=\n  let msg := describe x\n  report .S008 pos msg\n",
+            "def a :=\n  let msg := if c then domainText else \"two words here\"\n  recordUnknown ⟨.S003, pos, msg⟩\n",
+            "def a :=\n  | some ⟨p, .error msg⟩ => some ⟨.S001, p, msg⟩\n",
+        ];
+        for (n, src) in sites.iter().enumerate() {
+            let got = lean_sites("a.lean", src).unwrap();
+            assert_eq!(got.len(), 1, "{n}: {got:?}");
+            assert_eq!(got[0].text, None, "{n}");
+        }
+        let helper = "def domainText : String := \"the domain is not a value; name a type\"\n";
+        assert_eq!(lean_resolved(helper, sites[4]), unscannable("S003"));
     }
 
     fn rust_resolved(defs: &str, site: &str) -> Vec<(String, Option<String>)> {
