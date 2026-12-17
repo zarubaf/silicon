@@ -95,8 +95,6 @@ unlisted | S007 unscannable lean/Silicon/Source/Eval.lean | 354 | 1
 unlisted | S007 unscannable lean/Silicon/Source/Eval/Spec.lean | 354 | 1
 unlisted | S008 a `mut` actual has a `let mut` local or a `mut` | 354
 unlisted | S008 a `mut` actual is a place | 354
-unlisted | S008 the root `{}` is pending in a window | 354
-unlisted | S008 the root of the place is pending in a window | 354
 unlisted | S008 the root of this `mut` actual is pending in its | 354
 unlisted | S010 `==` compares values of one type, not {} and {} | 354
 unlisted | S010 `==` does not accept {} and {} | 354
@@ -439,6 +437,10 @@ fix | S008 Root of a `mut` actual | 354
 pin | S008 Root of a `mut` actual | 354
 fix | S010 Root of an assignment | 354
 pin | S010 Root of an assignment | 354
+# The text of a pending root (#354): section 6.2 has its row with no fix yet, and no file pins
+# the text.
+fix | S008 Pending root of a place | 354
+pin | S008 Pending root of a place | 354
 # Sites that the scanner cannot read (#429). The text is a pattern variable (`Lex.lean`), a name
 # that a `def` gives (`invalidChar`), a binding with a literal and a helper (`Resolve.lean`), a
 # call that is no message helper (`structArity`), or it passes through an adapter that has the
