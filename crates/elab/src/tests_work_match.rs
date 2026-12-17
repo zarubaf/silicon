@@ -131,7 +131,7 @@ fn elaborated(key: u64, depth: u64, src: &str) -> (Counts, u64) {
         Ok(Ok(design)) => (last(), design.used()),
         Ok(Err(e)) => panic!("{} {}:{} {}", e.code, e.pos.line, e.pos.col, e.message),
         Err(Abort::Usage(m)) => panic!("{m}"),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     }
 }
 

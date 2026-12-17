@@ -20,7 +20,7 @@ pub(crate) fn lowered(src: &str, top: &str, fuel: u64) -> Result<(Design, Lowere
         Ok(Ok(d)) => d,
         Ok(Err(e)) => return Err(at(e)),
         Err(Abort::Usage(_)) => return Err("usage".to_owned()),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     };
     match design.lower().unwrap() {
         Ok(l) => Ok((design, l)),

@@ -27,7 +27,7 @@ fn run(key: u64, depth: u64, src: &str) -> Run {
         Ok(Ok(design)) => design,
         Ok(Err(e)) => panic!("{} {}:{} {}", e.code, e.pos.line, e.pos.col, e.message),
         Err(Abort::Usage(m)) => panic!("{m}"),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     };
     let lowered = design.lower().unwrap().ok().unwrap();
     Run {

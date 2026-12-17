@@ -395,7 +395,7 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
                 let (code, p) = (error.code, error.pos);
                 format!("{code} {}:{} {}", p.line, p.col, error.message)
             }
-            Err(super::Stop::Stack(_)) => "stack".to_owned(),
+            Err(_) => "stop".to_owned(),
         }
     };
     assert_eq!(

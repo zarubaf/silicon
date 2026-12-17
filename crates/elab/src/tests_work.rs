@@ -136,7 +136,7 @@ fn lowering(family: u64, ports: &str, n: usize) -> (u64, u64, u64) {
         Ok(Ok(design)) => design,
         Ok(Err(e)) => panic!("{} {}:{} at {n}", e.code, e.pos.line, e.pos.col),
         Err(Abort::Usage(m)) => panic!("{m}"),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     };
     let elaborated = last().leaves;
     let lowered = design.lower().unwrap().ok().unwrap();
@@ -213,7 +213,7 @@ fn mem_run(key: u64, src: &str) -> Result<MemRun, String> {
         Ok(Ok(d)) => d,
         Ok(Err(e)) => return Err(format!("{} {}:{}", e.code, e.pos.line, e.pos.col)),
         Err(Abort::Usage(m)) => return Err(m),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     };
     let elab = last();
     let units = design.lower().unwrap().ok().unwrap().used();
