@@ -359,6 +359,18 @@ pin | S023 Clock and reset with one name | 442
 lean | S023 Extern port in `deps` | 442
 rust | S023 Extern port in `deps` | 442
 pin | S023 Extern port in `deps` | 442
+lean | S023 Input as an output | 442
+rust | S023 Input as an output | 442
+pin | S023 Input as an output | 442
+lean | S023 Output as an input | 442
+rust | S023 Output as an input | 442
+pin | S023 Output as an input | 442
+lean | S023 Output listed twice | 442
+rust | S023 Output listed twice | 442
+pin | S023 Output listed twice | 442
+lean | S023 Input listed twice | 442
+rust | S023 Input listed twice | 442
+pin | S023 Input listed twice | 442
 lean | S023 Extern without clock | 442
 rust | S023 Extern without clock | 442
 pin | S023 Extern without clock | 442
