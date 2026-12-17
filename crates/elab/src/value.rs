@@ -698,6 +698,12 @@ pub struct InstantiationId {
 }
 
 impl InstantiationId {
+    /// The identity of the module `module` of the root package with the arguments `args`.
+    #[must_use]
+    pub fn root(module: String, args: Vec<Value>) -> InstantiationId {
+        InstantiationId { module, args }
+    }
+
     /// The serialization from the serializations of the arguments.
     #[must_use]
     pub fn render(module: &str, args: &[String]) -> String {
@@ -720,6 +726,13 @@ impl InstantiationId {
     pub fn serialize(&self, tys: &Types) -> String {
         let args: Vec<String> = self.args.iter().map(|a| a.serialize(tys)).collect();
         InstantiationId::render(&self.module, &args)
+    }
+
+    /// The length in bytes of `serialize`, without the text.
+    #[must_use]
+    pub fn serialized_len(&self, tys: &Types) -> u64 {
+        let lens: Vec<u64> = self.args.iter().map(|a| a.serialized_len(tys)).collect();
+        InstantiationId::render_size(&self.module, &lens)
     }
 }
 
