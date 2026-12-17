@@ -1,0 +1,4 @@
+// S001: a backslash before a line feed is an invalid escape.
+// expected-error S001 @+1
+const A: Str = "a\
+b";
