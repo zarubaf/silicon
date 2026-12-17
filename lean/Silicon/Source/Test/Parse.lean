@@ -419,6 +419,9 @@ def message (s : String) : String :=
   | .error e => e.msg
   | .ok _ => ""
 
+/-! A function type is a list that closes with `)`, so its text names both tokens. -/
+#guard message "fn f(g: fn (x: Nat) -> Nat) -> Nat {}" == "expected `,` or `)`"
+
 /-! The text "`as` on an indexed port" names the family in its fix. -/
 #guard message (ctBody "output o[0]: T as k;") == Parse.asIndexedText "o"
 #guard Parse.asIndexedText "o" == "an indexed port takes no `as` key; declare a scalar port " ++

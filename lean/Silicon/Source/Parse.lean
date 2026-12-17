@@ -717,8 +717,11 @@ mutual
       let (ty, h) ← typeExpr f
       let acc := (.mk m ty, h) :: acc
       if ← acceptSym ")" then return acc.reverse
-      sym ","
-      fnParams f acc
+      let t ← peek
+      if isSym "," t then
+        bump
+        fnParams f acc
+      else unexpected t "`,` or `)`"
 
   /--
   A chain of function types `fn (A) -> fn (B) -> T` in a loop, then the result type `T` of the
