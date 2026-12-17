@@ -1,0 +1,87 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Silicon.Source.Eval.Arms
+
+/-!
+The conversions of a hardware value: `resize` and `reinterpret`, the pack of the leaves of a
+value, and `reinterpret` between an enum and its bits. The Rust front end holds them in
+`eval/pack.rs`.
+-/
+namespace Silicon.Source.Eval
+
+open Resolve Names
+
+def hwConvert (pos : Pos) (f : PrimFn) (t : Ty) (x : Hw) : M Val :=
+  let bad : M Val := fail .S010 pos s!"no conversion of {x.ty.text} to {t.text} here"
+  match f, t, x.ty with
+  | .resize, .uint _, .uint _ | .resize, .sint _, .sint _ => node pos t .resize [x]
+  | .reinterpret, .uint w, .uint u | .reinterpret, .uint w, .sint u
+  | .reinterpret, .sint w, .uint u | .reinterpret, .sint w, .sint u =>
+    if u == w then node pos t .reinterpret [x] else bad
+  | _, _, _ => bad
+
+/-!
+The hardware pack at `pos` into `UInt[w]` of the leaves of the parts `ps`, each with its type,
+in packing order (`Op.pack`, section 7.4). The node has no charge here: the lowering charges each
+core node of a pack.
+-/
+def packHw (pos : Pos) (w : Nat) (ps : List (Ty × Agg)) : M Hw := do
+  let fs := (← get).specs.parts
+  let some ls := ps.foldlM (fun acc (t, a) => Agg.packLeaves fs pos t.depth t a acc) #[]
+    | fail .S010 pos s!"a part of UInt[{w}] has no leaves"
+  return .mk pos (.uint w) (.pack w) ls.toList
+
+/-!
+`reinterpret` at `p` between an enum and its bits (F26), after the copies of its arguments. The
+other side has exactly the type `UInt[W + P]`, else `S010` at the call. The tag is in the low `W`
+bits, and the payload in the next `P` bits.
+
+- An unpack checks the depth of the new enum value after the type check (`S015`, section 5.5).
+- A static unpack or pack charges the size of its result, as a conversion does (section 5.4).
+  It splits or joins the bits with no loop over the bits.
+- A hardware unpack of `b` gives an enum node with `(extract b 0 W)` and `(extract b W P)`. Both
+  leaves read `b`, so `b` gets one mark of a shared operand (`shared`). The mark charges the size
+  of `b` after the type check. With `P` 0, the tag is `b`.
+- A hardware pack gives `(pack (W + P) tag payload)`. With `P` 0, it gives the tag leaf.
+- A hardware node has no charge here: the lowering charges each core node (section 7.4).
+-/
+def recast (p : Pos) (t : Ty) (v : Val) : M Val := do
+  let specs := (← get).specs
+  match t, v.ty? with
+  | .enum .., _ =>
+    let some (w, pw) := specs.widths t | fail .S010 p s!"{t.text} has no entry"
+    let bad : M Val :=
+      fail .S010 p s!"`reinterpret` makes {t.text} only from UInt[{w + pw}], not {v.text}"
+    match v with
+    | .static (.uint n x) =>
+      if n != w + pw then bad else
+      bounded p (Value.enum t w 0 pw 0).depth
+      -- The size does not read the bits, so the charge comes before the split.
+      charge p (Value.enum t w 0 pw 0).size
+      return .static (.enum t w (BitVec.ofNat w x.toNat) pw (BitVec.ofNat pw (x.toNat >>> w)))
+    | .hw b =>
+      if !b.ty.same (.uint (w + pw)) then bad else
+      bounded p (Value.enum t w 0 pw 0).depth
+      if pw = 0 then return .agg (.mkRecord t #[.hw b])
+      else
+        let b ← shared p b 2
+        return .agg (.mkRecord t #[.hw (.mk p (.uint w) (.extract 0 w) [b]),
+          .hw (.mk p (.uint pw) (.extract w pw) [b])])
+    | _ => bad
+  | t, some u@(.enum ..) =>
+    let some (w, pw) := specs.widths u | fail .S010 p s!"{u.text} has no entry"
+    if !t.same (.uint (w + pw)) then
+      fail .S010 p s!"`reinterpret` gives the bits of {u.text} only as UInt[{w + pw}], not {t.text}"
+    match v with
+    | .static (.enum _ _ x _ y) =>
+      let r : Value := .uint (w + pw) 0
+      charge p r.size
+      return .static (.uint (w + pw) (BitVec.ofNat (w + pw) (x.toNat ||| (y.toNat <<< w))))
+    | v =>
+      let some a := v.agg? | fail .S010 p s!"{v.text} is not data"
+      let h ← packHw p (w + pw) [(u, a)]
+      match pw, h with
+      | 0, .node _ _ _ _ [tag] => return .hw tag
+      | _, h => return .hw h
+  | _, _ => fail .S010 p s!"`reinterpret` needs an enum here, not {v.text}"
+
+end Silicon.Source.Eval
