@@ -54,27 +54,46 @@ fn a_failed_check_drops_only_the_pending_records_after_it() {
     records.push("spin".to_owned());
     let failed: Res<()> = fail(Code::S013, pos, "out of range".to_owned());
     records.close(failed.as_ref().err().map(|e| (mark, e)));
-    assert_eq!(records.finish(&failed), ["one", "inner"]);
+    assert_eq!(records.finish(&failed).unwrap(), ["one", "inner"]);
     let failed: Res<()> = fail(Code::S013, pos, "out of range".to_owned());
-    assert_eq!(dropped_at(pos).finish(&failed), ["kept"]);
+    assert_eq!(dropped_at(pos).finish(&failed).unwrap(), ["kept"]);
 }
+
+/// The defect of a run that did not end with the check that dropped an early key.
+const NOT_ENDED: &str = "a failed check after an early key did not end the run";
 
 /// A run that goes on after the failed check, as after an error that a later rule recovers
-/// from, would show the early key. The assertion at the end of the run fires.
+/// from, would show the early key. The check at the end of the run gives a defect, in each
+/// build profile.
 #[test]
-#[cfg(debug_assertions)]
-#[should_panic(expected = "a failed check after an early key did not end the run")]
-fn a_run_that_goes_on_after_a_dropped_record_fails_the_assertion() {
-    dropped_at(Pos { line: 3, col: 7 }).finish(&Ok(()));
+fn a_run_that_goes_on_after_a_dropped_record_is_a_defect() {
+    let records = dropped_at(Pos { line: 3, col: 7 }).finish(&Ok(()));
+    assert_eq!(records, Err(NOT_ENDED.to_owned()));
 }
 
-/// A run that ends with another error than the check also fires the assertion.
+/// A run that ends with another error than the check is also a defect.
 #[test]
-#[cfg(debug_assertions)]
-#[should_panic(expected = "a failed check after an early key did not end the run")]
-fn a_run_that_ends_with_another_error_fails_the_assertion() {
+fn a_run_that_ends_with_another_error_is_a_defect() {
     let other: Res<()> = fail(Code::S015, Pos { line: 4, col: 1 }, "fuel".to_owned());
-    dropped_at(Pos { line: 3, col: 7 }).finish(&other);
+    let records = dropped_at(Pos { line: 3, col: 7 }).finish(&other);
+    assert_eq!(records, Err(NOT_ENDED.to_owned()));
+}
+
+/// A walk that is still open at the end of the run would lose its pending records.
+#[test]
+fn a_walk_that_is_open_at_the_end_is_a_defect() {
+    let mut records = Records::default();
+    records.open();
+    records.push("early".to_owned());
+    let defect = "a walk with an early key is still open at the end of the run";
+    assert_eq!(records.finish(&Ok(())), Err(defect.to_owned()));
+}
+
+/// The public entries give the defect of the run as `Abort::Defect`, not as a source error.
+#[test]
+fn the_defect_of_a_run_is_an_abort() {
+    let stop: Res<()> = Err(super::Stop::Defect(NOT_ENDED.to_owned()));
+    assert!(matches!(crate::finish(stop), Err(crate::Abort::Defect(m)) if m == NOT_ENDED));
 }
 
 /// A failed check inside an early key that an outer failed check then drops never ran in Lean.
@@ -93,13 +112,11 @@ fn an_outer_cut_replaces_a_drop_inside_its_early_key() {
     records.close(failed.as_ref().err().map(|e| (inner_mark, e)));
     let failed: Res<()> = fail(Code::S013, outer, "out of range".to_owned());
     records.close(failed.as_ref().err().map(|e| (mark, e)));
-    assert!(records.finish(&failed).is_empty());
+    assert!(records.finish(&failed).unwrap().is_empty());
 }
 
 /// Once the walk of a drop ended, its records are kept, so a later cut does not replace it.
 #[test]
-#[cfg(debug_assertions)]
-#[should_panic(expected = "a failed check after an early key did not end the run")]
 fn a_later_cut_keeps_a_drop_whose_walk_ended() {
     let mut records = dropped_at(Pos { line: 3, col: 7 });
     records.open();
@@ -110,5 +127,5 @@ fn a_later_cut_keeps_a_drop_whose_walk_ended() {
         "out of range".to_owned(),
     );
     records.close(later.as_ref().err().map(|e| (mark, e)));
-    records.finish(&later);
+    assert_eq!(records.finish(&later), Err(NOT_ENDED.to_owned()));
 }
