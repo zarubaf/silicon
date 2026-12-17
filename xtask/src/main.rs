@@ -22,6 +22,7 @@ mod repo;
 mod silicon;
 mod skips;
 mod spec_texts;
+mod srcgen_size;
 mod subset;
 #[cfg(test)]
 mod testgit;
@@ -52,6 +53,7 @@ const CHECKS: &[Check] = &[
     adr::check,
     api::check,
     spec_texts::check,
+    srcgen_size::check,
 ];
 
 #[derive(Parser)]
