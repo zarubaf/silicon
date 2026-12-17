@@ -34,9 +34,9 @@ lean | S007 Arity of `read` | 314
 rust | S007 Arity of `read` | 314
 rust | S012 Width of a memory word | 314
 rust | S012 Memory depth out of range | 314
-unlisted | S001 a comparison does not chain | 354
 unlisted | S001 a comparison does not chain; use parentheses | 354
 unlisted | S001 a parameter of a function type has no `comptime` | 354
+unlisted | S001 control character | 354
 unlisted | S001 expected `;` | 354
 unlisted | S001 expected `fn` | 354
 unlisted | S001 expected `if` or `for` | 354
@@ -142,7 +142,6 @@ unlisted | S010 `{}` orders integers of one type, not {} and {} | 354
 unlisted | S010 `{}` selects; it has no step | 354
 unlisted | S010 `{}` takes a register or a wire, not {}; {} | 354
 unlisted | S010 `{}` takes no container | 354
-unlisted | S010 `{}` takes no function | 354
 unlisted | S010 `{}` takes no function, here {} and {} | 354
 unlisted | S010 a `mut` actual has the type {}, but its formal h | 354
 unlisted | S010 a condition is a Bool, not {} | 354
@@ -307,7 +306,6 @@ unlisted | S021 the `match` has no arm | 354
 unlisted | S021 the `match` has no arm for its value | 354
 unlisted | S021 the `match` has no arm {} | 354
 unlisted | S001 brackets nest deeper than {} levels; raise --syn | 354
-unlisted | S001 invalid character in string | 354
 unlisted | S001 `@{}` takes {} argument(s), but it has {}; write | 354
 unlisted | S001 unscannable lean/Silicon/Source/Parse.lean | 354
 unlisted | S001 an expression or a type is higher than {} levels | 354
