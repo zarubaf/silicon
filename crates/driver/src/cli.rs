@@ -415,27 +415,27 @@ fn eval_source(source: &str, expr: &str, budget: &Budgets) -> Result<Output, Usa
         }
         Err(typeck::Failed::Stack(e)) => return Err(stack(e)),
     };
-    Ok(
-        match elab::eval(&file, &expr, budget.elab()).map_err(stack)? {
-            Ok((mut value, used)) => {
-                // The result pays its length in bytes from the fuel that remains, before the
-                // text exists (design section 8).
-                let len = value.serialized_len();
-                let left = budget.fuel.saturating_sub(used);
-                if left < len {
-                    let need = used.saturating_add(len);
-                    let message = format!(
-                        "the fuel cannot pay {len} unit(s) of the result; {left} remain; \
-                         raise --fuel to at least {need}"
-                    );
-                    error_line(elab::Code::S015, Pos { line: 1, col: 1 }, &message)
-                } else {
-                    (value.serialize() + "\n", Exit::Success)
-                }
-            }
-            Err(e) => error_line(e.code, e.pos, &e.message),
-        },
-    )
+    let (mut value, used) = match elab::eval(&file, &expr, budget.elab()).map_err(stack)? {
+        Ok(done) => done,
+        Err(e) => return Ok(error_line(e.code, e.pos, &e.message)),
+    };
+    // The result pays its length in bytes from the fuel that remains, before the text exists
+    // (design section 8).
+    let len = value.serialized_len();
+    let left = budget.fuel.saturating_sub(used);
+    if left < len {
+        let need = used.saturating_add(len);
+        let message = format!(
+            "the fuel cannot pay {len} unit(s) of the result; {left} remain; \
+             raise --fuel to at least {need}"
+        );
+        return Ok(error_line(
+            elab::Code::S015,
+            Pos { line: 1, col: 1 },
+            &message,
+        ));
+    }
+    Ok((value.serialize() + "\n", Exit::Success))
 }
 
 /// The records of an elaboration with its outcome, in the order of the stages: an error keeps
