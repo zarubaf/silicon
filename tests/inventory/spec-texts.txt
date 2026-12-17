@@ -213,13 +213,11 @@ unlisted | S010 the variant path has no target | 354
 unlisted | S010 unscannable crates/elab/src/eval/agg.rs | 354 | 1
 unlisted | S010 unscannable crates/elab/src/eval/handle.rs | 354 | 1
 unlisted | S010 unscannable crates/elab/src/eval/hwops.rs | 354 | 4
-unlisted | S010 unscannable crates/elab/src/eval/matching.rs | 354 | 5
+unlisted | S010 unscannable crates/elab/src/eval/matching.rs | 354 | 4
 unlisted | S010 unscannable crates/elab/src/eval/mem.rs | 354 | 3
 unlisted | S010 unscannable crates/elab/src/eval/string.rs | 354 | 1
 unlisted | S010 unscannable crates/elab/src/eval/types.rs | 354 | 1
 unlisted | S010 unscannable crates/elab/src/ops.rs | 354 | 1
-unlisted | S010 unscannable lean/Silicon/Source/Eval/Reflect.lean | 354 | 3
-unlisted | S010 unscannable lean/Silicon/Source/Eval/Match.lean | 354 | 1
 unlisted | S010 unscannable lean/Silicon/Source/Eval/Types.lean | 354 | 1
 unlisted | S010 variant {} has {} payload type(s) here | 354
 unlisted | S010 {} has no entry | 354
@@ -250,7 +248,6 @@ unlisted | S011 the message of `{}` is a static String, not hard | 354
 unlisted | S011 the message of `{}` is a static String, not {} | 354
 unlisted | S011 unscannable crates/elab/src/eval/typed.rs | 354 | 4
 unlisted | S011 unscannable lean/Silicon/Source/Eval/Inst.lean | 354 | 2
-unlisted | S011 unscannable lean/Silicon/Source/Eval/Arms.lean | 354 | 1
 unlisted | S012 a memory depth is 1 to {}, not {}; use a depth i | 354
 unlisted | S012 a memory word has at most {} bits, not {}; split | 354
 unlisted | S012 no value of {} bits | 354
@@ -265,7 +262,6 @@ unlisted | S013 the index {} is out of range for {} element(s) | 354
 unlisted | S013 the index {} is out of range for {} scalar(s) | 354
 unlisted | S013 the selector {} is out of range for {} | 354
 unlisted | S013 the shift count {} is negative | 354
-unlisted | S013 unscannable lean/Silicon/Source/Eval/Reflect.lean | 354 | 1
 unlisted | S014 static assertion failed: {} | 354
 unlisted | S014 unscannable crates/elab/src/eval/call.rs | 354 | 1
 unlisted | S014 unscannable lean/Silicon/Source/Eval/Call.lean | 354 | 1
