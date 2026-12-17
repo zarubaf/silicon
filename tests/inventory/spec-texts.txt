@@ -313,3 +313,9 @@ unlisted | S001 brackets nest deeper than {} levels; raise --syn | 354
 unlisted | S001 `@{}` takes {} argument(s), but it has {}; write | 354
 unlisted | S001 unscannable lean/Silicon/Source/Parse.lean | 354
 unlisted | S001 an expression or a type is higher than {} levels | 354
+# Lean sites that take their text from a name that the scanner cannot follow (#429): the text is
+# a parameter or a pattern variable (`Lex.lean`), a call that is no message helper
+# (`structArity` in `Check.lean`), or a binding with a literal and a helper (`Resolve.lean`).
+unlisted | S001 unscannable lean/Silicon/Source/Lex.lean | 354
+unlisted | S003 unscannable lean/Silicon/Source/Resolve.lean | 354
+unlisted | S007 unscannable lean/Silicon/Source/Check.lean | 354
