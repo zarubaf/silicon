@@ -55,9 +55,11 @@ Test expectations are the paths that match one of these patterns:
 - A Rust file named `tests.rs`, wherever it is.
 - A Rust file whose name starts with `tests_`, wherever it is.
 - A Rust file below any `tests` directory.
-- Any file below `tests/core/`, `tests/source/`, or `tests/inventory/`.
+- Any file below a `tests/core/`, `tests/source/`, or `tests/inventory/` directory, at any depth.
 
-Each file of the shared test data directories is an oracle: an input with its expectation. Adding, deleting, or editing one of these files counts, whatever the line. A Rust test module inside a source file has no such path, so the rule does not see it. A fix and its change to a `tests.rs` file therefore go in two commits: the test commit has only test files. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
+A fix and its change to a `tests.rs` file go in two commits: the test commit has only test files. A `refactor` commit cannot change these files either. Other files below a `tests` directory are test code. They are not expectations, and they can go in either commit. A Rust test module inside a source file has no such path, so the rule does not see it.
+
+Each file below `tests/core/`, `tests/source/`, or `tests/inventory/` is an oracle: an input with its expectation. An addition, a deletion, or an edit of one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
 
 ## Frozen ADRs and API lists
 
