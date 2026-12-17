@@ -105,6 +105,8 @@ import Silicon.Core.Test.Vectors
 import Silicon.Source.Syntax
 import Silicon.Source.Lex
 import Silicon.Source.Test.Lex
+import Silicon.Source.Sha256
+import Silicon.Source.Test.Sha256
 import Silicon.Source.Print
 import Silicon.Source.Test.Print
 import Silicon.Source.Parse
@@ -115,8 +117,6 @@ import Silicon.Source.Check
 import Silicon.Source.Test.Check
 import Silicon.Source.Value
 import Silicon.Source.Test.Value
-import Silicon.Source.Sha256
-import Silicon.Source.Test.Sha256
 import Silicon.Source.Names
 import Silicon.Source.Test.Names
 import Silicon.Source.Eval.Basic
