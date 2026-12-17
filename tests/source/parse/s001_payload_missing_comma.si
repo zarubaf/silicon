@@ -1,0 +1,4 @@
+// S001: two payload types of a variant need a `,` between them.
+// expected-error S001 @+2
+// expected-message: expected `,` or `)`
+enum E: UInt[1] { A(Bool Bool) = 0 }

@@ -1,0 +1,4 @@
+// S001: a struct field starts with its name.
+// expected-error S001 @+2
+// expected-message: expected a name
+struct P { 1: Bool }
