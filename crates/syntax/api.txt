@@ -2,10 +2,12 @@ enum syntax::SiliconLanguage
 enum syntax::SyntaxKind
 fn syntax::is_identifier
 fn syntax::lex
+method syntax::Pos::root
 method syntax::SyntaxKind::is_trivia
 method syntax::SyntaxKind::keyword
 struct syntax::LexError
 struct syntax::Lexed
+struct syntax::Pos
 struct syntax::Token
 type syntax::SyntaxNode
 type syntax::SyntaxToken

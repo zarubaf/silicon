@@ -27,7 +27,7 @@ This crate owns the grammar of the current slice, the error recovery, and the ty
 
 ## Dependencies
 
-This crate uses `syntax` for the tokens and the node kinds, and `rowan` for the tree. The tests use `proptest`. The later crate `resolve` reads the AST.
+This crate uses `syntax` for the tokens, the node kinds, and the position `Pos`, which the AST holds, and `rowan` for the tree. The tests use `proptest`. The later crate `resolve` reads the AST.
 
 ## How to test
 
