@@ -671,6 +671,25 @@ impl Evaluated {
     }
 }
 
+/// The package token of a serialization (section 7.1), as Lean `PackageToken.Token`: the root
+/// package or the prelude. The root has no `PackageId`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageToken {
+    Root,
+    Prelude,
+}
+
+impl PackageToken {
+    /// The text of the token in a serialization.
+    #[must_use]
+    pub fn token(self) -> &'static str {
+        match self {
+            PackageToken::Root => "root",
+            PackageToken::Prelude => "prelude",
+        }
+    }
+}
+
 /// An `InstantiationId`: a module and its static arguments in order. Up to slice 5, the
 /// package of each module is the root package `root`.
 pub struct InstantiationId {
@@ -682,14 +701,15 @@ impl InstantiationId {
     /// The serialization from the serializations of the arguments.
     #[must_use]
     pub fn render(module: &str, args: &[String]) -> String {
-        format!("(instantiation root {module} ({}))", args.join(" "))
+        let package = PackageToken::Root.token();
+        format!("(instantiation {package} {module} ({}))", args.join(" "))
     }
 
     /// The byte length of `render(module, args)` from the byte lengths `lens` of the
     /// arguments, known before the text exists.
     #[must_use]
     pub fn render_size(module: &str, lens: &[u64]) -> u64 {
-        let mut bytes = 24 + module.len() as u64;
+        let mut bytes = 20 + (PackageToken::Root.token().len() + module.len()) as u64;
         for len in lens {
             bytes = bytes.saturating_add(*len);
         }
