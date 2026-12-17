@@ -132,14 +132,9 @@ impl Walk<'_> {
             self.query_hit("give a key of a query a port", "S005", true);
             return true;
         }
-        // Only the index of a binding is a key with the text of a query key.
-        // A type literal such as `UInt[5]` and a family entry such as
-        // `req[3]` follow other orders, with the text "Value not static".
-        let root = text.get(..start.saturating_sub(1)).unwrap_or_default();
-        let binding = root.starts_with(|c: char| c.is_ascii_lowercase())
-            && root.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            && !self.indexed.contains_key(root);
-        if binding && let Some(what) = self.key_handle() {
+        if self.binding_key(text, start)
+            && let Some(what) = self.key_handle()
+        {
             text.replace_range(start..end, LOCAL);
             self.query_hit(what, "S011", false);
             return true;
@@ -161,6 +156,25 @@ impl Walk<'_> {
             return true;
         }
         false
+    }
+
+    /// Whether the index that starts at `start` in the operand `text` is a key
+    /// of the query, with the text of a query key (spec 6.2). A type literal
+    /// such as `UInt[5]`, a family entry such as `req[3]`, and an entry of a
+    /// child follow other orders, with the text "Value not static". So the
+    /// root is a static name (`P0`, `C0`, `s0`), or a local that is no family
+    /// and no instance, indexed with no field step before the index.
+    fn binding_key(&self, text: &str, start: usize) -> bool {
+        let path = text.get(..start.saturating_sub(1)).unwrap_or_default();
+        let path = path.trim_start_matches('(');
+        let root = path.split(['[', '.', '(', ')']).next().unwrap_or_default();
+        let digits = root.get(1..).unwrap_or_default();
+        let fixed = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+        let local = root.starts_with(|c: char| c.is_ascii_lowercase())
+            && !path.contains('.')
+            && !self.indexed.contains_key(root)
+            && !self.children.contains_key(root);
+        (fixed && root.starts_with(['P', 'C', 's'])) || local
     }
 
     /// The sites of the argument of `@typeInfo`.
