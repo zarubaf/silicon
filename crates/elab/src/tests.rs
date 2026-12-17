@@ -21,7 +21,7 @@ fn evaluated(src: &str, expr: &str, fuel: u64, depth: u64) -> Result<(Evaluated,
     if let Some(e) = parsed.errors().first() {
         return at(&e.code, e.pos);
     }
-    let file = match resolve::resolve(Workspace { root: parsed }) {
+    let file = match resolve::resolve_files(Workspace::from(parsed)).map(|w| w.root) {
         Ok(file) => file,
         Err(resolve::Failed::Names(e)) => return at(&e[0].code, e[0].pos),
         Err(resolve::Failed::Parse(_)) => panic!("the source must parse"),
@@ -61,7 +61,7 @@ pub(crate) fn message(src: &str, expr: &str) -> String {
 pub(crate) fn message_with(src: &str, expr: &str, budget: Budget) -> String {
     let depth_n = parse::DEFAULT_SYNTAX_DEPTH;
     let parsed = parse::parse_with_depth(src, depth_n).unwrap();
-    let Ok(file) = resolve::resolve(Workspace { root: parsed }) else {
+    let Ok(file) = resolve::resolve_files(Workspace::from(parsed)).map(|w| w.root) else {
         panic!("the source must resolve")
     };
     let Ok(file) = typeck::check(file) else {
@@ -744,7 +744,10 @@ fn arguments_bind_in_the_caller_frame() {
 #[test]
 fn a_deep_expression_keeps_the_depth_of_its_parse() {
     let root = parse::parse_with_depth("", 1).unwrap();
-    let file = resolve::resolve(Workspace { root }).ok().unwrap();
+    let file = resolve::resolve_files(Workspace::from(root))
+        .map(|w| w.root)
+        .ok()
+        .unwrap();
     let file = typeck::check(file).ok().unwrap();
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
     for (text, value) in [

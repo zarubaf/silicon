@@ -210,7 +210,7 @@ fn late(src: &str) -> String {
         format!("{code} {}:{}", pos.line, pos.col)
     };
     let parsed = parse::parse_with_depth(src, depth_n).unwrap();
-    let Ok(file) = resolve::resolve(Workspace { root: parsed }) else {
+    let Ok(file) = resolve::resolve_files(Workspace::from(parsed)).map(|w| w.root) else {
         panic!("the source must resolve")
     };
     let e = parse::parse_expr("f()", depth_n).unwrap().unwrap();
