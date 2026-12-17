@@ -4,6 +4,18 @@ import Silicon.Source.Eval.Spec
 /-!
 The memory port calls `read_port` and `write_port` (sections 6.2 and 7.6). The Rust front end
 holds them in `eval/mem.rs`.
+
+Hardware values follow v0.1 sections 1 and 3:
+
+- A memory port call `read_port(m, addr, en)` or `write_port(m, addr, data, en)` runs in the
+  order of section 6.2, each error at the call (`portCall`). The copies of the arguments charge
+  first, and the memory handle has the size 1. The first argument is a raw context: a memory,
+  else `S010`. An enclosing guard is `S016`. Then `addr` takes `UInt[A]`, `en` takes
+  `Bool`, and `data` takes the word type, each as a typed use. The memory records the first
+  request of each kind. A second call runs the same steps and charges, keeps the first request,
+  and records its `S018`, which waits for the end of the body. `read_port` then charges the
+  struct use of `ReadResponse[T]`, checks the depth of the response, and charges its zero size.
+  The response refers to the word and to `m$0rvalid`, so it has no other charge.
 -/
 namespace Silicon.Source.Eval
 

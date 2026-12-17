@@ -5,6 +5,13 @@ import Silicon.Source.Eval.Arms
 The conversions of a hardware value: `resize` and `reinterpret`, the pack of the leaves of a
 value, and `reinterpret` between an enum and its bits. The Rust front end holds them in
 `eval/pack.rs`.
+
+These rules settle open points of the front-end spec:
+
+- `reinterpret` converts between an enum and exactly `UInt[W + P]` (`recast`). A static
+  conversion charges the size of its result. A hardware unpack makes two `extract` nodes of a
+  shared operand, and the mark charges the size of the operand once. A hardware pack makes one
+  `pack` node. With `P` 0, neither makes a node.
 -/
 namespace Silicon.Source.Eval
 

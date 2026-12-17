@@ -5,6 +5,22 @@ import Silicon.Source.Eval.Mem
 The `match` expression (sections 5.4, 5.6, and 7.4). It holds the check of the scrutinee, the
 patterns, and the coverage check. It also holds the selection of a static scrutinee and the
 hardware arms. The Rust front end holds them in `eval/matching.rs`.
+
+These rules settle open points of the front-end spec:
+
+- A `match` evaluates its scrutinee in a `data` context and checks its type (`scrutTy`). Then
+  each arm runs its pattern charge, its kind and fit checks, its coverage share, and its insert
+  into one ordered map, in arm order. The coverage check follows, with no walk over the values
+  of the type (`matchArms`). A static scrutinee then selects one arm by the map. Its binders
+  get a static unpack of the payload (`bindArm`). Then only that arm evaluates. A hardware
+  enum with a static tag is a hardware scrutinee.
+- A hardware scrutinee marks its selector leaf, the scalar or the `tag`, when two or more arms
+  are not `_`. It marks a hardware `payload` leaf when the binders of all arms have two or more
+  leaves. Then each arm evaluates in source order under the guard `arm`, its binders first. A
+  binder is a hardware unpack of the payload with one `extract` for each leaf. It gets a core
+  name as a `let` does. The arms join as the elements of an array literal (`matchHw`). The
+  selects `icmp eq` and the select `rest` of `_` get their marks by their use counts. The walk
+  of the arms (`armWalk`) makes one `onehot` node for each leaf. One arm `_` gives its value.
 -/
 namespace Silicon.Source.Eval
 

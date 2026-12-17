@@ -4,6 +4,16 @@ import Silicon.Source.Eval.Agg
 /-!
 The list operations `push` and `pop` on a place (section 5.4). The Rust front end holds them in
 `eval/list.rs`.
+
+These rules settle open points of the front-end spec:
+
+- `push(xs, x)` and `pop(xs)` change the place `xs` directly, with no copy of the list. The
+  place resolves first, by the steps of an assignment target, and then `x` evaluates. The place
+  must hold a list (`S010`). `pop` of an empty list is `S013`. Then each checks the mutation
+  rule (`S016`). `push` then makes the typed use of `x` at the element type, and a hardware
+  element is `S011`. It checks the new depth of the root from the element and the number of
+  steps of the place (`S015`). Each charges the
+  size of the element before the change. `push` gives `()`, and `pop` gives the element.
 -/
 namespace Silicon.Source.Eval
 

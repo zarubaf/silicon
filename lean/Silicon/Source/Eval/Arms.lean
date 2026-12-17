@@ -4,6 +4,16 @@ import Silicon.Source.Eval.HwOps
 /-!
 The arm walk of a hardware `if` and of a hardware `match`, and the `mux` of an `if` (section
 7.4). The Rust front end holds them in `eval/arms.rs`.
+
+Hardware values follow v0.1 sections 1 and 3:
+
+- A hardware condition makes a mux of both arms. A static arm takes the type of the other arm.
+  Arms of a container type or of an enum type join with the join charge. Then the walk of
+  section 7.4 makes one `mux` for each leaf pair. Two scalar arms such as `3` and `3` are a static
+  pair too. Equal sides of a static pair give the value. The first difference is `S011` at the
+  `if` (F19). A walk with two or more `mux` nodes marks the condition once with `Op.share`. A core
+  name and a constant get no mark. The mark charges the size of the condition once, and a value
+  that holds it counts it as a core name (`shared`).
 -/
 namespace Silicon.Source.Eval
 

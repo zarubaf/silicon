@@ -5,6 +5,18 @@ import Silicon.Source.Eval.List
 The records of `diagnostic` (sections 5.4, 6.2, and 8.2): the message, the text of the value
 (`render`), and the record line. It also holds `data_bits(T)`. The Rust front end holds them in
 `eval/observe.rs`.
+
+Hardware values follow v0.1 sections 1 and 3:
+
+- `diagnostic(message, value)` runs in the order of section 6.2, each error at the call
+  (`diagnose`). The copies of the arguments charge first. An enclosing guard is `S016`. The
+  message takes the `data` context and is a static `String`. A value that waits for its type is
+  `S010`. Then the measure charge of the value and the length of the record in bytes come
+  before the record goes into `St.records`. A static part charges `Value.measureCharge`, and each
+  rendered container node charges 1. A reference renders from its type metadata, and a part of
+  it without a hardware leaf is its static zero with no charge. `render` is pure.
+  A record names the emitted name of its instantiation (`Ctx.inst`) and its call frames
+  (`Ctx.calls`). `invoke` adds a frame in one step, so the records share the frame list.
 -/
 namespace Silicon.Source.Eval
 

@@ -5,6 +5,18 @@ import Silicon.Source.Eval.Pack
 The typed use of a value at a type (`typedUse`, section 5.4). It also holds the handle checks of
 a typed use and the variant constructor of an enum (`variantOf`). The Rust front end holds them
 in `eval/typed.rs`, `eval/handle.rs`, and `eval/record.rs`.
+
+These rules settle open points of the front-end spec:
+
+- A static `Int` or `Nat` value takes a finite type at a typed use, if it fits (`S012`). The
+  typed uses are an annotation, an assignment, an argument, a return, a constant, `T(n)`, and
+  an operand of `+%`, `-%`, `*%`, `&`, `|`, `^`, or a comparison with a finite operand.
+- A variant constructor `E::V(a, b)` is one node. It uses the enum, evaluates its payload values,
+  charges their copies and their typed uses, then the size of its result, then packs
+  (`variantOf`). A static payload packs into one bit buffer. A hardware payload is one `pack`
+  node of its leaves, and a static tag stays a static part of the enum node. A node of an enum
+  with only static parts is a static enum value (`Agg.mkRecord`).
+- A typed-use error is at the node of the typed use: the statement, the call, or the operator.
 -/
 namespace Silicon.Source.Eval
 

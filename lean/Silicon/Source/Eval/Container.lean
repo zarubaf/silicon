@@ -66,6 +66,14 @@ The static containers of slice 2 follow section 5.1. These rules settle its open
   type (`S010`), then its range (`S013`). Then the right side evaluates, with the element type
   as its type. The update copies only the containers on the path of the place, so it charges
   nothing more. A binding that shares a container paid its copy before.
+
+Hardware values follow v0.1 sections 1 and 3:
+
+- A use that reads a container of a type with the handle flag charges its recursive size first.
+  Then it reads each handle leaf in packing order, with a depth check of the result for each
+  register and wire leaf (`data`). A record of handles and a list of handles are `S010`. The
+  base of a selection and the argument of `len` read only a handle, so `rs[0] + 1` reads only
+  `rs[0]` (`baseData`). A position of a type with the handle flag reads no container (`dataAt`).
 -/
 namespace Silicon.Source.Eval
 

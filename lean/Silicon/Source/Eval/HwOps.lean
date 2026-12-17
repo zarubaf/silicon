@@ -5,6 +5,19 @@ import Silicon.Source.Eval.Store
 The hardware operations of the evaluator (sections 5.4 and 7.4). They are a node, a constant, the
 unary, binary, and shift operators, and the equality walk of an aggregate. The Rust front end
 holds them in `eval/hwops.rs`.
+
+Hardware values follow v0.1 sections 1 and 3:
+
+- An operator with a hardware operand makes a hardware node. A static operand becomes a
+  constant node: a static integer first takes the finite type of the other operand.
+- A shift count is a hardware `UInt`, or a static count that becomes an `Int` constant node.
+- `==` and `!=` with a hardware aggregate operand check the function flag, then join the two
+  types with the join charge (`S010` without a join). Then the walk of section 7.4 visits the
+  pairs in packing order, and it charges 1 before each pair, the root pair included. A
+  reference pairs part by part through its type, so it never expands. A static pair charges as a
+  static equality. A leaf pair keeps the scalar rule of slice 1 with its conversion charge. After
+  the walk, the chain of `and` nodes charges from `(const 1 s)` when static pairs exist, and `!=`
+  adds an `xor` node last (`aggEq`).
 -/
 namespace Silicon.Source.Eval
 
