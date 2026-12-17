@@ -1,0 +1,4 @@
+// S001: two variants of an enum need a `,` between them.
+// expected-error S001 @+2
+// expected-message: expected `,` or `}`
+enum E: UInt[1] { A = 0 B = 1 }

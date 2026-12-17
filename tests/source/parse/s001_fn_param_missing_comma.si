@@ -1,0 +1,4 @@
+// S001: two parameters of a function need a `,` between them.
+// expected-error S001 @+2
+// expected-message: expected `,` or `)`
+fn f(a: Bool b: Bool) -> Bool { return a; }
