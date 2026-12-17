@@ -60,7 +60,7 @@ pub(super) fn verdict(
         return Ok(Some("gen: the mutant equals the program".to_owned()));
     }
     let file = write(dir, "mutant.si", &mutant.text)?;
-    let agreed = match outcome(tools, "elab", &file, &program.top(), &[])? {
+    let agreed = match outcome(tools, &tools.texts, "elab", &file, &program.top(), &[])? {
         Ok(agreed) => agreed,
         Err(message) => return Ok(Some(message)),
     };

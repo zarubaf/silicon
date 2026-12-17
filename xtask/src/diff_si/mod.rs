@@ -211,10 +211,12 @@ fn verdict_of(result: Result<Option<String>>) -> Result<Option<String>> {
 
 /// The outcome of `command` on `file` with the top selection `top` and the
 /// further `flags` in both front ends: the common outcome, or the message
-/// of the disagreement or of a front end that misbehaves. A spawn error is
-/// the outer `Err`.
+/// of the disagreement or of a front end that misbehaves. A rejection with
+/// a code of `texts` needs the same report in both. A spawn error is the
+/// outer `Err`.
 fn outcome(
     tools: &Tools,
+    texts: &BTreeSet<String>,
     command: &str,
     file: &Path,
     top: &str,
@@ -232,7 +234,7 @@ fn outcome(
     let rust = run(&tools.silicon)?;
     let lean = run(&tools.lean)?;
     Ok(agree(command, &rust, &lean).and_then(|agreed| {
-        same_text(&tools.texts, &rust, &lean)?;
+        same_text(texts, &rust, &lean)?;
         Ok(agreed)
     }))
 }
