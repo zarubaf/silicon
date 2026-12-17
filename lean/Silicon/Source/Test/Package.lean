@@ -1,0 +1,608 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Silicon.Source.Package
+
+/-!
+These tests check the map parser (front-end spec, section 11.6) and pass 0 (section 6.2).
+`run` gives the first `S023` of steps 2 to 5, or `ok`. An error shows its file, line, and column.
+A pair of faults shows the order of the checks. The expected positions come from the text of
+each map.
+-/
+
+namespace Silicon.Source.Test.Package
+
+open Silicon.Source Package
+
+def run (text : String) : String :=
+  match check text with
+  | .ok _ => "ok"
+  | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col} {e.msg}"
+
+/-! The line of the package `i` of the chain of `n` packages: an alias of the next package. -/
+def chainLine (n i : Nat) : String :=
+  s!"\n(package {i} \"p{i}\" \"1.0.0\" \"path+x\" {String.ofList (List.replicate 64 'a')} " ++
+    s!"\"p{i}/lib.si\" (aliases (n {(i + 1) % n})))"
+
+def chain (n : Nat) : String :=
+  "(deps (root (aliases (p 0)))" ++ String.join ((List.range n).map (chainLine n)) ++ ")"
+
+/-! An empty map: "Map syntax" at the end of the file. -/
+def map0 : String :=
+  ""
+#guard run map0 ==
+  "S023 0:1:1 expected `(` in the dependency map; write each entry in the form of section 11.6"
+
+/-! A map with a root table and no package. -/
+def map1 : String :=
+  "(deps (root (aliases)))"
+#guard run map1 == "ok"
+
+/-! A map that ends after its root entry (section 11.6). -/
+def map2 : String :=
+  "(deps (root (aliases))"
+#guard run map2 ==
+  "S023 0:1:23 expected `(` or `)` in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! Slice 5a has no extern entries: "Map syntax" at the keyword. -/
+def map3 : String :=
+  "(deps (root (aliases)) (extern \"k\" x (clock) (reset) (deps)))"
+#guard run map3 ==
+  "S023 0:1:25 expected `package` in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! A token after the map expects the end of the file. -/
+def map4 : String :=
+  "(deps (root (aliases)))\nx"
+#guard run map4 ==
+  "S023 0:2:1 expected the end of the file in the dependency map; write each entry in the " ++
+  "form of section 11.6"
+
+/-! A string without an end on its line: at its `"`. -/
+def map5 : String :=
+  "(deps (root (aliases)) (package 0 \"abc"
+#guard run map5 ==
+  "S023 0:1:35 expected a string in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! An LF ends no string. -/
+def map6 : String :=
+  "(deps (root (aliases)) (package 0 \"a\nb\""
+#guard run map6 ==
+  "S023 0:1:35 expected a string in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! A string holds no backslash. -/
+def map7 : String :=
+  "(deps (root (aliases)) (package 0 \"a\\b\" "
+#guard run map7 ==
+  "S023 0:1:35 expected a string in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! A string without an end expects a string, also where the grammar expects another token. -/
+def map8 : String :=
+  "(deps \"x"
+#guard run map8 ==
+  "S023 0:1:7 expected a string in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! An uppercase digit is no digest. -/
+def map9 : String :=
+  "(deps (root (aliases)) (package 0 \"a\" \"1.0.0\" \"s\" " ++
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \"a.si\" (aliases)))"
+#guard run map9 ==
+  "S023 0:1:51 expected a digest in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! A digest has 64 digits. -/
+def map10 : String :=
+  "(deps (root (aliases)) (package 0 \"a\" \"1.0.0\" \"s\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a.si\" (aliases)))"
+#guard run map10 ==
+  "S023 0:1:51 expected a digest in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! An index has no leading zero. -/
+def map11 : String :=
+  "(deps (root (aliases)) (package 01 \"a\""
+#guard run map11 ==
+  "S023 0:1:33 expected an index in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! An index is at most 4294967295. -/
+def map12 : String :=
+  "(deps (root (aliases)) (package 4294967296 \"a\""
+#guard run map12 ==
+  "S023 0:1:33 expected an index in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! An alias is a name. -/
+def map13 : String :=
+  "(deps (root (aliases (1a 0))))"
+#guard run map13 ==
+  "S023 0:1:23 expected a name in the dependency map; write each entry in the form of section " ++
+  "11.6"
+
+/-! An alias table holds aliases. -/
+def map14 : String :=
+  "(deps (root (aliases (a 0) x)))"
+#guard run map14 ==
+  "S023 0:1:28 expected `(` or `)` in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! An alias has one index. -/
+def map15 : String :=
+  "(deps (root (aliases (a 0 1))))"
+#guard run map15 ==
+  "S023 0:1:27 expected `)` in the dependency map; write each entry in the form of section " ++
+  "11.6"
+
+/-! A string is no index. -/
+def map16 : String :=
+  "(deps (root (aliases (a \"0\"))))"
+#guard run map16 ==
+  "S023 0:1:25 expected an index in the dependency map; write each entry in the form of " ++
+  "section 11.6"
+
+/-! The root entry comes first. -/
+def map17 : String :=
+  "(deps (rot (aliases)))"
+#guard run map17 ==
+  "S023 0:1:8 expected `root` in the dependency map; write each entry in the form of section " ++
+  "11.6"
+
+/-! Comments and whitespace separate tokens. -/
+def map18 : String :=
+  "; a comment (deps\n(deps (root ; x\n (aliases)))\t\r\n"
+#guard run map18 == "ok"
+
+/-! The keywords are keywords only at their place. -/
+def map19 : String :=
+  "(deps (root (aliases))\n(package 0 \"deps\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"deps/lib.si\" (aliases " ++
+  "(deps 1) (root 1)))\n(package 1 \"root\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"root/lib.si\" " ++
+  "(aliases)))"
+#guard run map19 == "ok"
+
+/-! "Index order" at the index. -/
+def map20 : String :=
+  "(deps (root (aliases))\n(package 1 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map20 ==
+  "S023 0:2:10 the entry has the index 1, but the next index is 0; number the entries 0, 1, " ++
+  "2, and so on, in file order"
+
+/-! "Index order" at the index of the later entry. -/
+def map21 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" " ++
+  "(aliases))\n(package 0 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases)))"
+#guard run map21 ==
+  "S023 0:3:10 the entry has the index 0, but the next index is 1; number the entries 0, 1, " ++
+  "2, and so on, in file order"
+
+/-! "Package name" at the name. -/
+def map22 : String :=
+  "(deps (root (aliases))\n(package 0 \"axi-lite\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi-lite/lib.si\" " ++
+  "(aliases)))"
+#guard run map22 ==
+  "S023 0:2:12 the package name `axi-lite` is not an ASCII identifier of at most 64 bytes, or " ++
+  "it is a keyword; rename the package to an identifier that is not a keyword"
+
+/-! A keyword is no package name. -/
+def map23 : String :=
+  "(deps (root (aliases))\n(package 0 \"module\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"module/lib.si\" " ++
+  "(aliases)))"
+#guard run map23 ==
+  "S023 0:2:12 the package name `module` is not an ASCII identifier of at most 64 bytes, or " ++
+  "it is a keyword; rename the package to an identifier that is not a keyword"
+
+/-! A package name has at most 64 bytes. -/
+def map24 : String :=
+  "(deps (root (aliases))\n(package 0 " ++
+  "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa " ++
+  "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/lib.si\" (aliases)))"
+#guard run map24 ==
+  "S023 0:2:12 the package name " ++
+  "`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` is not an ASCII " ++
+  "identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier " ++
+  "that is not a keyword"
+
+/-! A package name of 64 bytes. -/
+def map25 : String :=
+  "(deps (root (aliases))\n(package 0 " ++
+  "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa " ++
+  "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/lib.si\" (aliases)))"
+#guard run map25 == "ok"
+
+/-! An empty package name. -/
+def map26 : String :=
+  "(deps (root (aliases))\n(package 0 \"\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/lib.si\" (aliases)))"
+#guard run map26 ==
+  "S023 0:2:12 the package name `` is not an ASCII identifier of at most 64 bytes, or it is a " ++
+  "keyword; rename the package to an identifier that is not a keyword"
+
+/-! "Version form": `1.0`. -/
+def map27 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map27 ==
+  "S023 0:2:16 the version `1.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, " ++
+  "each part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Version form": `01.0.0`. -/
+def map28 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"01.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map28 ==
+  "S023 0:2:16 the version `01.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, " ++
+  "each part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Version form": `1.0.0_x`. -/
+def map29 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0_x\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map29 ==
+  "S023 0:2:16 the version `1.0.0_x` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, " ++
+  "each part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Version form": `18446744073709551616.0.0`. -/
+def map30 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"18446744073709551616.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map30 ==
+  "S023 0:2:16 the version `18446744073709551616.0.0` of `a` is not MAJOR.MINOR.PATCH with an " ++
+  "optional suffix, each part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Version form": `1.0.0.0`. -/
+def map31 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map31 ==
+  "S023 0:2:16 the version `1.0.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, " ++
+  "each part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Version form": `v1.0.0`. -/
+def map32 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"v1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map32 ==
+  "S023 0:2:16 the version `v1.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, " ++
+  "each part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Version form": ``. -/
+def map33 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map33 ==
+  "S023 0:2:16 the version `` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each " ++
+  "part below 2^64; give the package a version such as `1.0.0`"
+
+/-! A version `0.0.0`. -/
+def map34 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"0.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map34 == "ok"
+
+/-! A version `1.0.0-rc.1`. -/
+def map35 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0-rc.1\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map35 == "ok"
+
+/-! A version `1.0.0+build-7`. -/
+def map36 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0+build-7\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map36 == "ok"
+
+/-! A version `18446744073709551615.0.0`. -/
+def map37 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"18446744073709551615.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map37 == "ok"
+
+/-! A version `1.2.3-`. -/
+def map38 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.2.3-\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map38 == "ok"
+
+/-! "Path out of the root": `/abs/lib.si`. -/
+def map39 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/abs/lib.si\" " ++
+  "(aliases)))"
+#guard run map39 ==
+  "S023 0:2:98 the path `/abs/lib.si` is absolute or leaves the directory of the map; give a " ++
+  "relative path under that directory, without `..`"
+
+/-! "Path out of the root": `a/../lib.si`. -/
+def map40 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/../lib.si\" " ++
+  "(aliases)))"
+#guard run map40 ==
+  "S023 0:2:98 the path `a/../lib.si` is absolute or leaves the directory of the map; give a " ++
+  "relative path under that directory, without `..`"
+
+/-! "Path out of the root": `..`. -/
+def map41 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"..\" (aliases)))"
+#guard run map41 ==
+  "S023 0:2:98 the path `..` is absolute or leaves the directory of the map; give a relative " ++
+  "path under that directory, without `..`"
+
+/-! A path `a/./lib.si`. -/
+def map42 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/./lib.si\" (aliases)))"
+#guard run map42 == "ok"
+
+/-! A path `..a/lib.si`. -/
+def map43 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"..a/lib.si\" (aliases)))"
+#guard run map43 == "ok"
+
+/-! A path `a..b/c`. -/
+def map44 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a..b/c\" (aliases)))"
+#guard run map44 == "ok"
+
+/-! "Second package entry" at the index of the later entry. -/
+def map45 : String :=
+  "(deps (root (aliases))\n(package 0 \"axi\" \"1.0.0\" \"registry+main\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" " ++
+  "(aliases))\n(package 1 \"axi\" \"1.0.0\" \"registry+main\" " ++
+  "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \"b.si\" (aliases)))"
+#guard run map45 ==
+  "S023 0:3:10 the entries 0 and 1 both give the package `axi@1.0.0` from `registry+main`; " ++
+  "keep one entry, and point each alias at its index"
+
+/-! One name with two sources or two versions. -/
+def map46 : String :=
+  "(deps (root (aliases))\n(package 0 \"axi\" \"1.0.0\" \"registry+main\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" " ++
+  "(aliases))\n(package 1 \"axi\" \"1.0.0\" \"path+axi\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" " ++
+  "(aliases))\n(package 2 \"axi\" \"1.0.1\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases)))"
+#guard run map46 == "ok"
+
+/-! An entry checks "Index order" before "Package name". -/
+def map47 : String :=
+  "(deps (root (aliases))\n(package 1 \"a-b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a-b/lib.si\" (aliases)))"
+#guard run map47 ==
+  "S023 0:2:10 the entry has the index 1, but the next index is 0; number the entries 0, 1, " ++
+  "2, and so on, in file order"
+
+/-! "Package name" before "Version form" and "Path out of the root". -/
+def map48 : String :=
+  "(deps (root (aliases))\n(package 0 \"a-b\" \"x\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/p\" (aliases)))"
+#guard run map48 ==
+  "S023 0:2:12 the package name `a-b` is not an ASCII identifier of at most 64 bytes, or it " ++
+  "is a keyword; rename the package to an identifier that is not a keyword"
+
+/-! "Version form" before "Path out of the root". -/
+def map49 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"x\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/p\" (aliases)))"
+#guard run map49 ==
+  "S023 0:2:16 the version `x` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each " ++
+  "part below 2^64; give the package a version such as `1.0.0`"
+
+/-! "Path out of the root" before "Second package entry". -/
+def map50 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" " ++
+  "(aliases))\n(package 1 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/p\" (aliases)))"
+#guard run map50 ==
+  "S023 0:3:98 the path `/p` is absolute or leaves the directory of the map; give a relative " ++
+  "path under that directory, without `..`"
+
+/-! The entries come in file order. -/
+def map51 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"x\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" " ++
+  "(aliases))\n(package 0 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases)))"
+#guard run map51 ==
+  "S023 0:2:16 the version `x` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each " ++
+  "part below 2^64; give the package a version such as `1.0.0`"
+
+/-! The entries come before the alias tables. -/
+def map52 : String :=
+  "(deps (root (aliases (a 0) (a 0)))\n(package 0 \"a-b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a-b/lib.si\" (aliases)))"
+#guard run map52 ==
+  "S023 0:2:12 the package name `a-b` is not an ASCII identifier of at most 64 bytes, or it " ++
+  "is a keyword; rename the package to an identifier that is not a keyword"
+
+/-! "Second alias" at the later alias of the root table. -/
+def map53 : String :=
+  "(deps (root (aliases (a 0) (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map53 ==
+  "S023 0:1:29 the package `root` has the alias `a` twice; give each dependency its own alias"
+
+/-! "Second alias" of a package table. -/
+def map54 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (x " ++
+  "1) (y 1) (x 1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases)))"
+#guard run map54 ==
+  "S023 0:2:131 the package `a` has the alias `x` twice; give each dependency its own alias"
+
+/-! "Unknown index" at the index of the alias. -/
+def map55 : String :=
+  "(deps (root (aliases (a 5)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map55 ==
+  "S023 0:1:25 the alias `a` of `root` names the index 5, but the map has no such entry; give " ++
+  "the alias the index of a package entry"
+
+/-! An alias checks "Second alias" before "Unknown index". -/
+def map56 : String :=
+  "(deps (root (aliases (a 0) (a 7)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map56 ==
+  "S023 0:1:29 the package `root` has the alias `a` twice; give each dependency its own alias"
+
+/-! The aliases come in file order. -/
+def map57 : String :=
+  "(deps (root (aliases (a 7) (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))"
+#guard run map57 ==
+  "S023 0:1:25 the alias `a` of `root` names the index 7, but the map has no such entry; give " ++
+  "the alias the index of a package entry"
+
+/-! An alias error of a package table. -/
+def map58 : String :=
+  "(deps (root (aliases (b 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (c " ++
+  "9))))"
+#guard run map58 ==
+  "S023 0:2:121 the alias `c` of `a` names the index 9, but the map has no such entry; give " ++
+  "the alias the index of a package entry"
+
+/-! The alias tables come before the cycle check. -/
+def map59 : String :=
+  "(deps (root (aliases (b 3)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (a " ++
+  "0))))"
+#guard run map59 ==
+  "S023 0:1:25 the alias `b` of `root` names the index 3, but the map has no such entry; give " ++
+  "the alias the index of a package entry"
+
+/-! A package that names itself. -/
+def map60 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (me " ++
+  "0))))"
+#guard run map60 ==
+  "S023 0:2:119 the package `a` depends on itself through `a`; remove one dependency of the " ++
+  "cycle"
+
+/-! "Dependency cycle" at the alias of the back edge. -/
+def map61 : String :=
+  "(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b " ++
+  "1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (a " ++
+  "0))))"
+#guard run map61 ==
+  "S023 0:3:119 the package `a` depends on itself through `b`; remove one dependency of the " ++
+  "cycle"
+
+/-! The walk starts at each package that it did not visit yet. -/
+def map62 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b " ++
+  "1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (a " ++
+  "0))))"
+#guard run map62 ==
+  "S023 0:3:119 the package `a` depends on itself through `b`; remove one dependency of the " ++
+  "cycle"
+
+/-! The walk starts at the root table: its cycle comes first. -/
+def map63 : String :=
+  "(deps (root (aliases (c 2)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b " ++
+  "1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (a " ++
+  "0)))\n(package 2 \"c\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"c/lib.si\" (aliases (z " ++
+  "2))))"
+#guard run map63 ==
+  "S023 0:4:119 the package `c` depends on itself through `c`; remove one dependency of the " ++
+  "cycle"
+
+/-! A diamond has no cycle. -/
+def map64 : String :=
+  "(deps (root (aliases (d 0) (g 1)))\n(package 0 \"dma\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"dma/lib.si\" (aliases " ++
+  "(axi 2)))\n(package 1 \"gpu\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"gpu/lib.si\" (aliases " ++
+  "(axi 2)))\n(package 2 \"axi\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases)))"
+#guard run map64 == "ok"
+
+/-! The walk follows the aliases in file order. -/
+def map65 : String :=
+  "(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b " ++
+  "1) (c 2)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (c " ++
+  "2)))\n(package 2 \"c\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"c/lib.si\" (aliases (b " ++
+  "1))))"
+#guard run map65 ==
+  "S023 0:4:119 the package `b` depends on itself through `c`; remove one dependency of the " ++
+  "cycle"
+
+/-! A long chain back to its start. -/
+def map66 : String :=
+  chain 200
+#guard run map66 ==
+  "S023 0:201:127 the package `p0` depends on itself through `p199`; remove one dependency of " ++
+  "the cycle"
+
+/-! A map of two packages with the digests `d0` and `d1`. -/
+def digestMap (d0 d1 : String) : String :=
+  s!"(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"s\" {d0} \"a.si\" " ++
+    s!"(aliases (x 1)))\n(package 1 \"b\" \"1.0.0\" \"s\" {d1} \"b.si\" (aliases)))"
+
+/-! The SHA-256 of the bytes `abc`. -/
+def abc : String := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+def zeros (c : Char) : String := String.ofList (List.replicate 64 c)
+
+/-! Step 7 on two files with the bytes `abc`. -/
+def digestRun (d0 d1 : String) : String :=
+  match check (digestMap d0 d1) >>= fun m => checkDigests m #["abc".toUTF8, "abc".toUTF8] with
+  | .ok _ => "ok"
+  | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col} {e.msg}"
+
+#guard digestRun abc abc == "ok"
+/-! "Digest of a file" at the digest of the entry. -/
+#guard digestRun abc (zeros '0') ==
+  s!"S023 0:3:28 the bytes of `b.si` have the digest {abc}, but the map gives {zeros '0'}; " ++
+    "lock the packages again, or restore the file"
+/-! The digests come in index order. -/
+#guard digestRun (zeros '1') (zeros '0') ==
+  s!"S023 0:2:28 the bytes of `a.si` have the digest {abc}, but the map gives {zeros '1'}; " ++
+    "lock the packages again, or restore the file"
+
+/-!
+The workspace of a checked map: the files in index order, the paths of the dependency files, and
+the alias tables.
+-/
+#guard match check (digestMap abc abc) with
+  | .ok m =>
+    let w := workspace m "r" #["f0", "f1"]
+    w.files == ["r", "f0", "f1"] && w.path? 0 == none && w.path? 1 == some "a.si" &&
+      w.path? 2 == some "b.si" && w.path? 3 == none &&
+      w.packages.map (·.id.name) == #["a", "b"] && w.aliases.get? "a" == some 0 &&
+      (w.packages[0]?.bind (·.aliases.get? "x")) == some 1 &&
+      (w.packages[1]?.map (·.aliases.isEmpty)) == some true
+  | .error _ => false
+
+/-! A single file is the workspace of its root: no package and no alias. -/
+#guard let w : Workspace String := "r"
+  w.files == ["r"] && w.packages.isEmpty && w.aliases.isEmpty
+
+end Silicon.Source.Test.Package

@@ -108,6 +108,7 @@ import Silicon.Source.Test.Lex
 import Silicon.Source.Sha256
 import Silicon.Source.Test.Sha256
 import Silicon.Source.Package
+import Silicon.Source.Test.Package
 import Silicon.Source.Print
 import Silicon.Source.Test.Print
 import Silicon.Source.Parse
