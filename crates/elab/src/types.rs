@@ -11,7 +11,7 @@ use crate::int::Int;
 use crate::names::Sym;
 use crate::serial::{self, Item, Len};
 use crate::text::Text;
-use crate::value::{Value, int_size, width_int, width_size};
+use crate::value::{Package, Value, int_size, width_int, width_size};
 use core_ir::Bits;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -354,8 +354,8 @@ impl Origin {
     #[must_use]
     pub fn token(self) -> &'static str {
         match self {
-            Origin::User => "root",
-            Origin::Prelude => "prelude",
+            Origin::User => Package::Root.token(),
+            Origin::Prelude => Package::Prelude.token(),
             Origin::Generated => "gstruct",
         }
     }

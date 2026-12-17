@@ -3,6 +3,7 @@ enum elab::Code
 enum elab::Failure
 enum elab::names::Field
 enum elab::names::Role
+enum elab::value::Package
 enum elab::value::Value
 fn elab::check
 fn elab::elaborate
@@ -68,6 +69,7 @@ method elab::value::Evaluated::serialized_len
 method elab::value::InstantiationId::render
 method elab::value::InstantiationId::render_size
 method elab::value::InstantiationId::serialize
+method elab::value::Package::token
 method elab::value::Value::depth
 method elab::value::Value::finite_ty
 method elab::value::Value::hash_into
