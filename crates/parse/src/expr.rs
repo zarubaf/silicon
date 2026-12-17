@@ -347,7 +347,7 @@ impl Parser<'_> {
             self.ast_place = false;
             height = height.max(self.height) + 1;
             if power == COMPARISON && self.cur().and_then(binding_power) == Some(COMPARISON) {
-                self.syntax_error("a comparison does not chain");
+                self.syntax_error("a comparison does not chain; use parentheses");
                 return None;
             }
         }
