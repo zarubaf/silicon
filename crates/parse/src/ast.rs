@@ -13,6 +13,14 @@ pub struct Pos {
     pub col: usize,
 }
 
+impl Pos {
+    /// The position at `line` and `col` in the root file, the only file up to slice 5.
+    #[must_use]
+    pub const fn root(line: usize, col: usize) -> Pos {
+        Pos { line, col }
+    }
+}
+
 /// The id of a node: an `Ident`, an `Expr::Name`, a `TypeExpr::Name`, an `Expr::Num`, a
 /// `Pattern::Int`, an `Expr::Call`, or an `Expr::Method`. The lowering gives each such node of one parse its own id, in source order. A
 /// later pass keys its facts about a node by the id and not by the position, because two nodes
@@ -714,7 +722,7 @@ impl Expr {
 
     fn leaf() -> Expr {
         Expr::Bool {
-            pos: Pos { line: 0, col: 0 },
+            pos: Pos::root(0, 0),
             value: false,
         }
     }
@@ -779,7 +787,7 @@ impl Drop for Expr {
 impl TypeExpr {
     fn leaf() -> TypeExpr {
         TypeExpr::Name {
-            pos: Pos { line: 0, col: 0 },
+            pos: Pos::root(0, 0),
             id: NodeId::DROPPED,
             name: String::new(),
         }
