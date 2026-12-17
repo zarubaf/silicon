@@ -10,7 +10,7 @@
 //! first error, and on its text.
 
 use super::super::{EFFECT_FN, Effect, KEEP_FN, Kind};
-use super::{Domain, Walk};
+use super::{Domain, LOCAL, Walk};
 use crate::program::{FieldTy, Item, QExpr, Query, SExpr, STy, StructDef, list_text};
 
 /// The name of 70 characters that a message cuts at 64 (section 5.5).
@@ -130,6 +130,11 @@ impl Walk<'_> {
             text.replace_range(start..end, &input);
             // Pass 4 sees the name of a port in a key on all code (`S005`).
             self.query_hit("give a key of a query a port", "S005", true);
+            return true;
+        }
+        if let Some(what) = self.key_handle() {
+            text.replace_range(start..end, LOCAL);
+            self.query_hit(what, "S011", false);
             return true;
         }
         if self.site(Kind::KeyEffect) {

@@ -139,7 +139,10 @@
 //! call that changes a root in the key of a target is `S016`. A target that
 //! selects in an integer is `S017`. An assignment to a port through a local
 //! container is `S010`, Port in a place. A read of a child as data through a
-//! container is `S010`, Instance as data.
+//! container is `S010`, Instance as data. Another kind puts a local that holds
+//! the domain, a register, or a wire in a key of a query or of `@field`. A key
+//! is static, so this is `S011`, with the texts "Domain at a static position"
+//! and "Handle at a static position" (#424).
 //!
 //! Slice 4b part 2 adds the queries `@TypeOf`, `@typeInfo`, `@Struct`, and
 //! `@ports` to the typed mode and the mutation mode (ADR 0032). The builder
