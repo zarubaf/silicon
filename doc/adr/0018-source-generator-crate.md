@@ -1,6 +1,6 @@
 # 18. The source generator is a dev-only crate with a bounded evaluator
 
-- Status: accepted, partly superseded by ADR 0023 and ADR 0032
+- Status: accepted, partly superseded by ADR 0023, ADR 0032, and ADR 0035
 - Date: 2026-10-11
 
 ## Context

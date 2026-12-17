@@ -1,6 +1,6 @@
 # 12. The core IR is the first layer, and type checks split in two
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0034
 - Date: 2026-10-09
 
 ## Context
