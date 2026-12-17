@@ -9,6 +9,7 @@ pub(crate) mod report;
 pub mod source;
 pub mod spawn;
 pub mod suite;
+pub mod texts;
 
 pub use directive::{Expected, Marker, expected_error, top};
 pub use outcome::Outcome;
