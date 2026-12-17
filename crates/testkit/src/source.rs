@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The runner of the `tests/source` suites.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -13,6 +14,7 @@ use crate::directive::{
 use crate::outcome::{Outcome, classify};
 use crate::report::{message_matches, parse_report};
 use crate::spawn::spawn;
+use crate::texts::{normative, same_text};
 
 /// Runs `command` of the two front ends on `file` with the further arguments `args` and `stdin`.
 /// Returns the Rust output, then the Lean output.
@@ -69,7 +71,8 @@ pub const MESSAGE_SUITES: [&str; 3] = ["parse", "check", "run"];
 /// The `parse` suite (frontend spec sections 8 and 11.3): the Lean
 /// `silicon-check parse` and the Rust `silicon parse` run on each `.si` file.
 /// They must agree as `agree` says. A file with `// expected-error SXXX @+N` (or `@-N`) expects
-/// that code on that line in both, as `check` does. A file without it expects both to succeed
+/// that code on that line in both, and the same report for a code with a row in section 6.2,
+/// as `check` does. A file without it expects both to succeed
 /// with the same dump.
 ///
 /// # Errors
@@ -81,18 +84,20 @@ pub fn parse(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let in_file = |e: String| format!("{}: {e}", file.display());
     let want = expected_error(&source, Marker::Si).map_err(in_file)?;
     let (rust, lean) = run_both(binary, "parse", file, &[], "")?;
-    Ok(compare_check("parse", &rust, &lean, want.as_ref()).map_err(in_file)?)
+    Ok(compare_check("parse", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?)
 }
 
 /// Compares the runs of the command `name` in the two front ends with the expectation of the
 /// file. The two must agree as `agree` says. With an `expected-error`, the code and the line
-/// must also equal the directive; with an `expected-message` too, both front ends must print
-/// exactly that message. Without an `expected-error`, both must succeed.
+/// must also equal the directive, and for a code of `codes` both must print the same report;
+/// with an `expected-message` too, both front ends must print exactly that message. Without an
+/// `expected-error`, both must succeed.
 fn compare_check(
     name: &str,
     rust: &Output,
     lean: &Output,
     want: Option<&Expected>,
+    codes: &BTreeSet<String>,
 ) -> Result<(), String> {
     let outputs = || {
         format!(
@@ -108,7 +113,8 @@ fn compare_check(
         Some(want) => match parse_report(&String::from_utf8_lossy(&rust.stdout)) {
             Some(got) if r.code == 1 && got.code == want.code && got.line == want.line => {
                 compare_message(want, lean).map_err(|e| format!("{e}{}", outputs()))?;
-                compare_message(want, rust).map_err(|e| format!("{e}{}", outputs()))
+                compare_message(want, rust).map_err(|e| format!("{e}{}", outputs()))?;
+                same_text(codes, rust, lean)
             }
             _ => Err(format!(
                 "expected error[{}] on line {}{}",
@@ -284,7 +290,8 @@ fn both(
 /// `silicon-check elab` run on each `.si` file with the top selection of its `// TOP` line.
 /// A file with `// expected-error SXXX @+N` (or `@-N`) expects that code on that line in
 /// both, at the same column; a following `// expected-message: TEXT` pins the exact message.
-/// A file without it expects the same design from both. A file that calls `diagnostic` also
+/// For a code with a row in section 6.2, both front ends print the same report, also without
+/// `expected-message`. A file without it expects the same design from both. A file that calls `diagnostic` also
 /// gets the compare of `observe`.
 ///
 /// # Errors
@@ -297,18 +304,23 @@ pub fn check(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let top = top(&source).map_err(in_file)?;
     let want = expected_error(&source, Marker::Si).map_err(in_file)?;
     let (rust, lean) = both(binary, "elab", file, &top, &[], "")?;
-    compare_check("elab", &rust, &lean, want.as_ref()).map_err(in_file)?;
+    compare_check("elab", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?;
     Ok(observed_agree(binary, file, &source, &top, &[], want.as_ref()).map_err(in_file)?)
 }
 
 /// Compares the `run` runs of the two front ends with the expectation of the file. With
 /// STEP lines, both must exit 0 and print the `out=` lines byte for byte. With an
 /// `expected-error`, both must report it as `compare_check` says.
-fn compare_run(rust: &Output, lean: &Output, want: &Expectation) -> Result<(), String> {
+fn compare_run(
+    rust: &Output,
+    lean: &Output,
+    want: &Expectation,
+    codes: &BTreeSet<String>,
+) -> Result<(), String> {
     match want {
-        Expectation::Error(error) => compare_check("run", rust, lean, Some(error)),
+        Expectation::Error(error) => compare_check("run", rust, lean, Some(error), codes),
         Expectation::Steps { stdout, .. } => {
-            compare_check("run", rust, lean, None)?;
+            compare_check("run", rust, lean, None, codes)?;
             if rust.stdout == stdout.as_bytes() {
                 return Ok(());
             }
@@ -341,7 +353,7 @@ pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
         Expectation::Error(_) => "",
     };
     let (rust, lean) = both(binary, "run", file, &top, &[], stdin)?;
-    compare_run(&rust, &lean, &want).map_err(in_file)?;
+    compare_run(&rust, &lean, &want, normative()?).map_err(in_file)?;
     let error = match &want {
         Expectation::Error(error) => Some(error),
         Expectation::Steps { .. } => None,
@@ -394,8 +406,14 @@ fn filecheck_agreed(file: &Path, rust: &Output, lean: &Output) -> Result<(), Str
 }
 
 /// Compares the `elab` runs of the two front ends one unit below a budget of kind `kind`. Both
-/// must exit 1 with the code of `kind`, at the same line and column.
-fn compare_below(kind: BudgetKind, rust: &Output, lean: &Output) -> Result<(), String> {
+/// must exit 1 with the code of `kind`, at the same line and column, and print the same report
+/// for a code of `codes`.
+fn compare_below(
+    kind: BudgetKind,
+    rust: &Output,
+    lean: &Output,
+    codes: &BTreeSet<String>,
+) -> Result<(), String> {
     let code = kind.code();
     match parse_report(&String::from_utf8_lossy(&rust.stdout)) {
         // The budget fixes only the code. `compare_check` makes the Lean report agree with the
@@ -409,8 +427,9 @@ fn compare_below(kind: BudgetKind, rust: &Output, lean: &Output) -> Result<(), S
                 line: got.line,
                 message: None,
             }),
+            codes,
         ),
-        None => compare_check("elab", rust, lean, None)
+        None => compare_check("elab", rust, lean, None, codes)
             .and_then(|()| Err(format!("expected error[{code}], got a success"))),
     }
 }
@@ -441,17 +460,18 @@ pub fn budget(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     if budgets.is_empty() {
         return Err(in_file("no budget line".to_owned()).into());
     }
+    let codes = normative()?;
     for budget in budgets {
         let flag = budget.kind.flag();
         let at = budget.limit.to_string();
         let below = (budget.limit - 1).to_string();
         let (rust, lean) = both(binary, "elab", file, &top, &[flag, &at], "")?;
-        compare_check("elab", &rust, &lean, None)
+        compare_check("elab", &rust, &lean, None, codes)
             .map_err(|e| in_file(format!("with `{flag} {at}`: {e}")))?;
         observed_agree(binary, file, &source, &top, &[flag, &at], None)
             .map_err(|e| in_file(format!("with `{flag} {at}`: {e}")))?;
         let (rust, lean) = both(binary, "elab", file, &top, &[flag, &below], "")?;
-        compare_below(budget.kind, &rust, &lean)
+        compare_below(budget.kind, &rust, &lean, codes)
             .map_err(|e| in_file(format!("with `{flag} {below}`: {e}")))?;
     }
     let (rust, lean) = both(binary, "cost", file, &top, &[], "")?;
@@ -549,6 +569,10 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
     use std::process::ExitStatus;
 
+    fn none() -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
     fn exited(code: i32, stdout: &str) -> Output {
         Output {
             status: ExitStatus::from_raw(code << 8),
@@ -637,7 +661,26 @@ mod tests {
         let rust = exited(1, "error[S010]: 4:8: one text\n");
         let lean = exited(1, "error[S010]: 4:8: another text\n");
         assert_eq!(
-            compare_check("elab", &rust, &lean, Some(&s010_on(4))),
+            compare_check("elab", &rust, &lean, Some(&s010_on(4)), &none()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_code_with_a_row_in_6_2_needs_the_same_text_without_a_message_line() {
+        let codes: BTreeSet<String> = ["S010".to_owned()].into();
+        let rust = exited(1, "error[S010]: 4:8: one text\n");
+        let lean = exited(1, "error[S010]: 4:8: another text\n");
+        let err = compare_check("elab", &rust, &lean, Some(&s010_on(4)), &codes).unwrap_err();
+        assert!(err.contains("different texts for S010"), "{err}");
+        assert_eq!(
+            compare_check("elab", &rust, &rust, Some(&s010_on(4)), &codes),
+            Ok(())
+        );
+        let s015 = exited(1, "error[S015]: 4:8: one text\n");
+        let other = exited(1, "error[S015]: 4:8: another text\n");
+        assert_eq!(
+            compare_below(BudgetKind::Fuel, &s015, &other, &codes),
             Ok(())
         );
     }
@@ -650,13 +693,15 @@ mod tests {
             ..s010_on(4)
         };
         assert_eq!(
-            compare_check("elab", &out, &out, Some(&want("the text: here"))),
+            compare_check("elab", &out, &out, Some(&want("the text: here")), &none()),
             Ok(())
         );
-        let err = compare_check("elab", &out, &out, Some(&want("other"))).unwrap_err();
+        let err = compare_check("elab", &out, &out, Some(&want("other")), &none()).unwrap_err();
         assert!(err.contains("expected the message `other`"), "{err}");
         let lean = exited(1, "error[S010]: 4:8: another\n");
-        assert!(compare_check("elab", &out, &lean, Some(&want("the text: here"))).is_err());
+        assert!(
+            compare_check("elab", &out, &lean, Some(&want("the text: here")), &none()).is_err()
+        );
     }
 
     const RECORD: &str = "(record 4 3 M () (string \"a\") (int 1))\n";
@@ -772,40 +817,40 @@ mod tests {
     fn a_column_difference_fails() {
         let rust = exited(1, "error[S010]: 4:8: x\n");
         let lean = exited(1, "error[S010]: 4:9: x\n");
-        assert!(compare_check("elab", &rust, &lean, Some(&s010_on(4))).is_err());
+        assert!(compare_check("elab", &rust, &lean, Some(&s010_on(4)), &none()).is_err());
     }
 
     #[test]
     fn an_error_on_another_line_fails() {
         let out = exited(1, "error[S010]: 5:8: x\n");
-        assert!(compare_check("elab", &out, &out, Some(&s010_on(4))).is_err());
+        assert!(compare_check("elab", &out, &out, Some(&s010_on(4)), &none()).is_err());
     }
 
     #[test]
     fn an_expected_error_needs_exit_1() {
         let ok = exited(0, "error[S010]: 4:8: x\n");
-        assert!(compare_check("elab", &ok, &ok, Some(&s010_on(4))).is_err());
+        assert!(compare_check("elab", &ok, &ok, Some(&s010_on(4)), &none()).is_err());
     }
 
     #[test]
     fn below_a_budget_needs_exit_1() {
         let ok = exited(0, "error[S015]: 4:8: x\n");
-        assert!(compare_below(BudgetKind::Fuel, &ok, &ok).is_err());
+        assert!(compare_below(BudgetKind::Fuel, &ok, &ok, &none()).is_err());
     }
 
     #[test]
     fn exit_2_fails_with_the_expected_text() {
         let rust = exited(2, "error[S010]: 4:8: x\n");
         let lean = exited(1, "error[S010]: 4:8: x\n");
-        assert!(compare_check("elab", &rust, &lean, Some(&s010_on(4))).is_err());
-        assert!(compare_check("elab", &lean, &rust, Some(&s010_on(4))).is_err());
+        assert!(compare_check("elab", &rust, &lean, Some(&s010_on(4)), &none()).is_err());
+        assert!(compare_check("elab", &lean, &rust, Some(&s010_on(4)), &none()).is_err());
     }
 
     #[test]
     fn different_designs_fail_and_show_both() {
         let rust = exited(0, "(design A)\n");
         let lean = exited(0, "(design B)\n");
-        let err = compare_check("elab", &rust, &lean, None).unwrap_err();
+        let err = compare_check("elab", &rust, &lean, None, &none()).unwrap_err();
         assert!(
             err.contains("(design A)") && err.contains("(design B)"),
             "{err}"
@@ -815,9 +860,9 @@ mod tests {
     #[test]
     fn equal_designs_pass_and_an_error_fails_without_a_directive() {
         let ok = exited(0, "(design A)\n");
-        assert_eq!(compare_check("elab", &ok, &ok, None), Ok(()));
+        assert_eq!(compare_check("elab", &ok, &ok, None, &none()), Ok(()));
         let err = exited(1, "error[S010]: 4:8: x\n");
-        assert!(compare_check("elab", &err, &err, None).is_err());
+        assert!(compare_check("elab", &err, &err, None, &none()).is_err());
     }
 
     fn steps_of(stdout: &str) -> Expectation {
@@ -830,13 +875,16 @@ mod tests {
     #[test]
     fn equal_steps_pass() {
         let ok = exited(0, "out=(q 1)\n");
-        assert_eq!(compare_run(&ok, &ok, &steps_of("out=(q 1)\n")), Ok(()));
+        assert_eq!(
+            compare_run(&ok, &ok, &steps_of("out=(q 1)\n"), &none()),
+            Ok(())
+        );
     }
 
     #[test]
     fn other_steps_fail_and_show_both() {
         let ok = exited(0, "out=(q 2)\n");
-        let err = compare_run(&ok, &ok, &steps_of("out=(q 1)\n")).unwrap_err();
+        let err = compare_run(&ok, &ok, &steps_of("out=(q 1)\n"), &none()).unwrap_err();
         assert!(
             err.contains("out=(q 1)") && err.contains("out=(q 2)"),
             "{err}"
@@ -847,23 +895,29 @@ mod tests {
     fn steps_that_the_front_ends_disagree_on_fail() {
         let rust = exited(0, "out=(q 1)\n");
         let lean = exited(0, "out=(q 2)\n");
-        assert!(compare_run(&rust, &lean, &steps_of("out=(q 1)\n")).is_err());
+        assert!(compare_run(&rust, &lean, &steps_of("out=(q 1)\n"), &none()).is_err());
     }
 
     #[test]
     fn budget_needs_the_exact_code_one_below() {
         let s015 = exited(1, "error[S015]: 4:8: x\n");
-        assert_eq!(compare_below(BudgetKind::Fuel, &s015, &s015), Ok(()));
+        assert_eq!(
+            compare_below(BudgetKind::Fuel, &s015, &s015, &none()),
+            Ok(())
+        );
         let s001 = exited(1, "error[S001]: 4:8: x\n");
-        assert!(compare_below(BudgetKind::Fuel, &s001, &s001).is_err());
-        assert_eq!(compare_below(BudgetKind::SyntaxDepth, &s001, &s001), Ok(()));
+        assert!(compare_below(BudgetKind::Fuel, &s001, &s001, &none()).is_err());
+        assert_eq!(
+            compare_below(BudgetKind::SyntaxDepth, &s001, &s001, &none()),
+            Ok(())
+        );
         let usage = exited(2, "error[S015]: 4:8: x\n");
-        assert!(compare_below(BudgetKind::Fuel, &usage, &s015).is_err());
-        assert!(compare_below(BudgetKind::Fuel, &s015, &usage).is_err());
+        assert!(compare_below(BudgetKind::Fuel, &usage, &s015, &none()).is_err());
+        assert!(compare_below(BudgetKind::Fuel, &s015, &usage, &none()).is_err());
         let ok = exited(0, "(design A)\n");
-        assert!(compare_below(BudgetKind::Depth, &ok, &ok).is_err());
+        assert!(compare_below(BudgetKind::Depth, &ok, &ok, &none()).is_err());
         let other_column = exited(1, "error[S015]: 4:9: x\n");
-        assert!(compare_below(BudgetKind::Depth, &s015, &other_column).is_err());
+        assert!(compare_below(BudgetKind::Depth, &s015, &other_column, &none()).is_err());
     }
 
     #[test]
@@ -891,9 +945,9 @@ mod tests {
     fn a_run_error_matches_code_and_line() {
         let out = exited(1, "error[S010]: 4:8: x\n");
         assert_eq!(
-            compare_run(&out, &out, &Expectation::Error(s010_on(4))),
+            compare_run(&out, &out, &Expectation::Error(s010_on(4)), &none()),
             Ok(())
         );
-        assert!(compare_run(&out, &out, &Expectation::Error(s010_on(5))).is_err());
+        assert!(compare_run(&out, &out, &Expectation::Error(s010_on(5)), &none()).is_err());
     }
 }
