@@ -446,20 +446,23 @@ impl Evaluator<'_> {
                 let (outs, waiting) = self.elements(elems)?;
                 if let Some(q) = waiting {
                     let parts = outs.into_iter().map(|o| self.store.part(o)).collect();
-                    return Ok(Some(Out::Made(Val::Pending(q, Part::Tuple(*pos, parts)))));
+                    let part = Box::new(Part::Tuple(*pos, parts));
+                    return Ok(Some(Out::Made(Val::Pending(q, part))));
                 }
                 let a = self.tuple_piece(*pos, Piece::of_outs(outs))?;
                 Ok(Some(Out::Made(a.into_val())))
             }
             Expr::Array { pos, elems } if elems.is_empty() => {
                 self.charge(*pos, 1)?;
-                Ok(Some(Out::Made(Val::Pending(*pos, Part::Empty(*pos)))))
+                let part = Box::new(Part::Empty(*pos));
+                Ok(Some(Out::Made(Val::Pending(*pos, part))))
             }
             Expr::Array { pos, elems } => {
                 let (outs, waiting) = self.elements(elems)?;
                 if let Some(q) = waiting {
                     let parts = outs.into_iter().map(|o| self.store.part(o)).collect();
-                    return Ok(Some(Out::Made(Val::Pending(q, Part::Array(*pos, parts)))));
+                    let part = Box::new(Part::Array(*pos, parts));
+                    return Ok(Some(Out::Made(Val::Pending(q, part))));
                 }
                 let a = self.array_piece(*pos, Piece::of_outs(outs))?;
                 Ok(Some(Out::Made(a.into_val())))
