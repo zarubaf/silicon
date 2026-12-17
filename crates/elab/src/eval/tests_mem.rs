@@ -43,7 +43,7 @@ fn dropped_at(pos: Pos) -> Records {
 /// drops those after the failed check. The run ends with that check, so the assertion holds.
 #[test]
 fn a_failed_check_drops_only_the_pending_records_after_it() {
-    let pos = Pos { line: 3, col: 7 };
+    let pos = Pos::root(3, 7);
     let mut records = Records::default();
     records.open();
     records.push("one".to_owned());
@@ -67,15 +67,15 @@ const NOT_ENDED: &str = "a failed check after an early key did not end the run";
 /// build profile.
 #[test]
 fn a_run_that_goes_on_after_a_dropped_record_is_a_defect() {
-    let records = dropped_at(Pos { line: 3, col: 7 }).finish(&Ok(()));
+    let records = dropped_at(Pos::root(3, 7)).finish(&Ok(()));
     assert_eq!(records, Err(NOT_ENDED.to_owned()));
 }
 
 /// A run that ends with another error than the check is also a defect.
 #[test]
 fn a_run_that_ends_with_another_error_is_a_defect() {
-    let other: Res<()> = fail(Code::S015, Pos { line: 4, col: 1 }, "fuel".to_owned());
-    let records = dropped_at(Pos { line: 3, col: 7 }).finish(&other);
+    let other: Res<()> = fail(Code::S015, Pos::root(4, 1), "fuel".to_owned());
+    let records = dropped_at(Pos::root(3, 7)).finish(&other);
     assert_eq!(records, Err(NOT_ENDED.to_owned()));
 }
 
@@ -100,7 +100,7 @@ fn the_defect_of_a_run_is_an_abort() {
 /// The run ends with the outer check, so the assertion holds for it and not for the inner one.
 #[test]
 fn an_outer_cut_replaces_a_drop_inside_its_early_key() {
-    let (inner, outer) = (Pos { line: 9, col: 2 }, Pos { line: 3, col: 7 });
+    let (inner, outer) = (Pos::root(9, 2), Pos::root(3, 7));
     let mut records = Records::default();
     records.open();
     let mark = records.mark();
@@ -118,14 +118,10 @@ fn an_outer_cut_replaces_a_drop_inside_its_early_key() {
 /// Once the walk of a drop ended, its records are kept, so a later cut does not replace it.
 #[test]
 fn a_later_cut_keeps_a_drop_whose_walk_ended() {
-    let mut records = dropped_at(Pos { line: 3, col: 7 });
+    let mut records = dropped_at(Pos::root(3, 7));
     records.open();
     let mark = records.mark();
-    let later: Res<()> = fail(
-        Code::S013,
-        Pos { line: 5, col: 1 },
-        "out of range".to_owned(),
-    );
+    let later: Res<()> = fail(Code::S013, Pos::root(5, 1), "out of range".to_owned());
     records.close(later.as_ref().err().map(|e| (mark, e)));
     assert_eq!(records.finish(&later), Err(NOT_ENDED.to_owned()));
 }

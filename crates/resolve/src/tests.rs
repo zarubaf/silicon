@@ -6,7 +6,7 @@ use parse::ast::{
 use std::collections::BTreeMap;
 
 fn pos(line: usize, col: usize) -> Pos {
-    Pos { line, col }
+    Pos::root(line, col)
 }
 
 /// The id of each name node by its position, so that a test names a node by its position.

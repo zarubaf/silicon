@@ -364,7 +364,7 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
     use crate::tests_elab::load;
     use crate::value::Value;
     use parse::ast::Pos;
-    let at = Pos { line: 1, col: 1 };
+    let at = Pos::root(1, 1);
     let parts = |a: u64, b: u64, run: u64| {
         let file = load("").unwrap();
         let mut ev = evaluator(&file, run);
