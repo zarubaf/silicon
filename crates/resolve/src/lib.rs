@@ -232,8 +232,8 @@ impl Resolved {
 /// # Errors
 /// Returns `Failed::Parse` if the parse has an error, `Failed::Names` for `S002` or `S003`,
 /// and `Failed::Stack` if the machine cannot give the stack for the syntax depth.
-pub fn resolve(workspace: impl Into<Workspace<Parse>>) -> Result<Resolved, Failed> {
-    let Workspace { root } = workspace.into();
+pub fn resolve(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
+    let Workspace { root } = workspace;
     let (mut ast, depth) = root.into_ast().map_err(Failed::Parse)?;
     let built = prelude::build();
     let table = parse::on_stack(depth, || walk::run(&ast, &built)).map_err(Failed::Stack)?;
