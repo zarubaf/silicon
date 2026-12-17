@@ -6,7 +6,7 @@ The `package` crate holds the packages of the Rust front end. It comes after `sr
 
 ## Owns
 
-This crate owns SHA-256 for the digest names of section 7.1. The Lean module `Source.Sha256` is the normative definition.
+This crate owns SHA-256 for the digest names of section 7.1 and the workspace of section 9.7. The Lean modules `Source.Sha256` and `Source.Package` are the normative definitions. A workspace holds only the root file until the dependency map comes (phase 2 of slice 5).
 
 ## Invariants
 
@@ -16,7 +16,7 @@ This crate owns SHA-256 for the digest names of section 7.1. The Lean module `So
 
 ## Dependencies
 
-This crate depends on the standard library only. `elab` uses it for the digest names.
+This crate depends on the standard library only. `elab` uses it for the digest names, and `resolve` for the workspace.
 
 ## How to test
 

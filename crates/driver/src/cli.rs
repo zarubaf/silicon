@@ -368,7 +368,7 @@ fn parse_source(source: &str, depth: usize) -> Result<Output, Usage> {
 /// pass runs on the front-end thread. If the machine cannot give a stack, the command fails.
 fn load(source: &str, depth: usize) -> Result<Result<resolve::Resolved, Output>, Usage> {
     let parsed = parse::parse_with_depth(source, depth).map_err(|e| Usage(e.to_string()))?;
-    let file = match resolve::resolve(parsed) {
+    let file = match resolve::resolve(resolve::Workspace { root: parsed }) {
         Ok(file) => file,
         Err(resolve::Failed::Parse(parsed)) => {
             return Ok(Err(match parsed.errors().first() {
