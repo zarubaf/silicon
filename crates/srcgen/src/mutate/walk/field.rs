@@ -6,7 +6,7 @@
 //! program has no other error.
 
 use super::super::{EFFECT_FN, Effect, KEEP_FN, Kind};
-use super::{LOCAL, Spot, Walk, zero};
+use super::{Domain, LOCAL, Spot, Walk, zero};
 use crate::program::{HExpr, Place, SBin, SExpr, STy, Stmt, Ty};
 use num_bigint::BigInt;
 
@@ -105,6 +105,9 @@ impl Walk<'_> {
             **key = SExpr::Name(LOCAL.to_owned());
             self.local_of(HExpr::Name(input), false);
             self.found("give @field a hardware value as its key", "S011");
+        } else if let Some(what) = self.key_handle() {
+            **key = SExpr::Name(LOCAL.to_owned());
+            self.found(what, "S011");
         } else {
             return false;
         }
@@ -123,6 +126,33 @@ impl Walk<'_> {
             .iter()
             .find(|(n, t)| self.inputs.contains(n) && finite(t))
             .map(|(n, _)| n.clone())
+    }
+
+    /// `KeyHandle`: a local before the statement holds the domain `clock` or
+    /// a register or a wire in scope, by the site, and the key reads it. A key
+    /// is static, so this is `S011`, with the text of the domain or of a
+    /// handle (spec 6.2). A helper has no domain. The last declaration can be
+    /// the statement of the site, and an own input is a value, not a handle.
+    /// Gives what the mutant does.
+    pub(super) fn key_handle(&mut self) -> Option<&'static str> {
+        let domain = (self.reach && self.domain == Domain::Clocked).then(|| "clock".to_owned());
+        let earlier = self.typed.split_last().map_or(&[][..], |(_, e)| e);
+        let handle = earlier
+            .iter()
+            .map(|(n, _)| n)
+            .find(|n| !self.inputs.contains(n));
+        let held: Vec<String> = domain.into_iter().chain(handle.cloned()).collect();
+        if self.before.is_none() || held.is_empty() || !self.site(Kind::KeyHandle) {
+            return None;
+        }
+        let name = held.get(self.seen % held.len())?.clone();
+        let what = if name == "clock" {
+            "put the domain in a key"
+        } else {
+            "put a handle in a key"
+        };
+        self.local_of(HExpr::Name(name), false);
+        Some(what)
     }
 
     /// The statement `let gp0 = value;` before the statement of the site: a
@@ -223,6 +253,9 @@ impl Walk<'_> {
             *key = SExpr::Name(LOCAL.to_owned());
             self.local_of(HExpr::Name(input), false);
             Some(("give @field a hardware value as its key", "S011"))
+        } else if let Some(what) = self.key_handle() {
+            *key = SExpr::Name(LOCAL.to_owned());
+            Some((what, "S011"))
         } else if target && class != Key::Text {
             self.target_key(key)
         } else {

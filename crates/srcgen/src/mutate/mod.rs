@@ -100,8 +100,10 @@
 //!   there (`TypeInfoValue`), an own port as the operand of `@ports`
 //!   (`PortsValue`), the `TypeInfo` of a type in a type position
 //!   (`BuiltinType`), a call with an effect or a mutation in a key of a query
-//!   (`KeyEffect` and `KeyMutation`, `S016`), a field more or less in a
-//!   constructor of a generated record type (`ConstructorArity`, `S007`), and
+//!   (`KeyEffect` and `KeyMutation`, `S016`), a local that holds the domain
+//!   or a handle in a key of a query or of `@field` (`KeyHandle`, `S011`),
+//!   a field more or less in a constructor of a generated record type
+//!   (`ConstructorArity`, `S007`), and
 //!   its zero when it is no hardware data (`ZeroNonData`, `S010`). A generated
 //!   record type is elaborated at its first use, so a change in the argument
 //!   of `@Struct`, in a field name, in a field type that is the alias itself,
@@ -247,6 +249,9 @@ enum Kind {
     /// A constructor of a generated record type that comes from a declared
     /// struct becomes the constructor of that struct.
     NominalStruct,
+    /// A key of a query or of an `@field` reads a local that holds the domain
+    /// or a register or a wire.
+    KeyHandle,
     /// A builtin gets a name that is no builtin.
     BuiltinName,
     /// A builtin gets one operand more or less.
@@ -288,7 +293,7 @@ enum Kind {
     ZeroNonData,
 }
 
-const KINDS: [Kind; 70] = [
+const KINDS: [Kind; 71] = [
     Kind::Delete,
     Kind::Duplicate,
     Kind::Rename,
@@ -340,6 +345,7 @@ const KINDS: [Kind; 70] = [
     Kind::InstanceData,
     Kind::FieldSwap,
     Kind::NominalStruct,
+    Kind::KeyHandle,
     Kind::BuiltinName,
     Kind::BuiltinArity,
     Kind::QueryOperand,
@@ -388,7 +394,7 @@ const QUERY_SPLIT: usize = EARLY_SPLIT * EARLY_ODDS;
 /// of queries. A draw in `GAP_ODDS`, read from the digits above those of the
 /// queries, picks one of them, if the program has a site of one. The other
 /// draws keep the kinds that they had before.
-const GAP_KINDS: usize = 7;
+const GAP_KINDS: usize = 8;
 const GAP_ODDS: usize = 6;
 const GAP_SPLIT: usize = QUERY_SPLIT * QUERY_ODDS * QUERY_KINDS;
 
