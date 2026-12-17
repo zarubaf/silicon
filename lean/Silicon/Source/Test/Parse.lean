@@ -22,14 +22,14 @@ def dump (s : String) : String :=
 def fails (s : String) (code : ErrorCode) (line col : Nat)
     (depth : Nat := defaultSyntaxDepth) : Bool :=
   match parseSource depth s with
-  | .error e => e.code == code && e.pos == ⟨line, col⟩
+  | .error e => e.code == code && e.pos == Pos.root line col
   | .ok _ => false
 
 /-! The value of `const X: T = <s>;`. Its first token is at column 14. -/
 def constValue (s : String) (depth : Nat := defaultSyntaxDepth) : Except Error Expr :=
   match parseSource depth ("const X: T = " ++ s ++ ";") with
   | .ok [.const _ _ _ v] => .ok v
-  | .ok _ => .error ⟨.S001, ⟨0, 0⟩, "not one const"⟩
+  | .ok _ => .error ⟨.S001, Pos.root 0 0, "not one const"⟩
   | .error e => .error e
 
 def ex (s : String) (depth : Nat := defaultSyntaxDepth) : String :=
@@ -154,7 +154,7 @@ index with two arguments parses: the type rules reject it.
 #guard stFails "[T; 4] = 1;" .S001 8
 #guard match parseSource defaultSyntaxDepth (ctBody "a.1[0] = x;") with
   | .ok [.fn _ _ _ _ _ [.assign p (.index q (.select r _ l 1) _) _]] =>
-    p == ⟨2, 1⟩ && q == ⟨2, 1⟩ && r == ⟨2, 1⟩ && l == ⟨2, 3⟩
+    p == Pos.root 2 1 && q == Pos.root 2 1 && r == Pos.root 2 1 && l == Pos.root 2 3
   | _ => false
 
 /-! A statement that starts with `if` is an expression statement, and needs its `;`. -/
@@ -197,10 +197,11 @@ literal. `t.0(x)` calls the element `t.0`.
 #guard ex "a[0].1.f" == "(field (select (index (name \"a\") ((num 0))) 1) \"f\")"
 #guard ex "-t.1" == "(unary neg (select (name \"t\") 1))"
 #guard match constValue "(a, b).0x1" with
-  | .ok (.select p (.tuple q _) l 1) => p == ⟨1, 14⟩ && q == ⟨1, 14⟩ && l == ⟨1, 21⟩
+  | .ok (.select p (.tuple q _) l 1) =>
+    p == Pos.root 1 14 && q == Pos.root 1 14 && l == Pos.root 1 21
   | _ => false
 #guard match constValue "[()]" with
-  | .ok (.array p [.unit q]) => p == ⟨1, 14⟩ && q == ⟨1, 15⟩
+  | .ok (.array p [.unit q]) => p == Pos.root 1 14 && q == Pos.root 1 15
   | _ => false
 
 /-!
@@ -219,7 +220,8 @@ expression. A suffix can follow it.
   "(array ((arraytype (name \"T\") (num 2)) (arraytype (name \"U\") (num 3))))"
 #guard match constValue "[UInt[8]; (n)]" with
   | .ok (.arrayType p (.index q (.name r _) [.num s 8]) (.name u _)) =>
-    p == ⟨1, 14⟩ && q == ⟨1, 15⟩ && r == ⟨1, 15⟩ && s == ⟨1, 20⟩ && u == ⟨1, 25⟩
+    p == Pos.root 1 14 && q == Pos.root 1 15 && r == Pos.root 1 15 && s == Pos.root 1 20 &&
+      u == Pos.root 1 25
   | _ => false
 
 /-!
@@ -272,10 +274,11 @@ follow it. `(x.m)(args)` calls the field `x.m`, and `t.0(x)` calls the element `
   "(method (binary add (name \"a\") (name \"b\")) \"f\" ((name \"c\")))"
 #guard match constValue "(a).f(x)" with
   | .ok (.method p (.name q _) m [.name r _]) =>
-    p == ⟨1, 14⟩ && q == ⟨1, 15⟩ && m.pos == ⟨1, 18⟩ && r == ⟨1, 20⟩
+    p == Pos.root 1 14 && q == Pos.root 1 15 && m.pos == Pos.root 1 18 && r == Pos.root 1 20
   | _ => false
 #guard match constValue "x.f().g()" with
-  | .ok (.method p (.method q _ _ _) m []) => p == ⟨1, 14⟩ && q == ⟨1, 14⟩ && m.pos == ⟨1, 20⟩
+  | .ok (.method p (.method q _ _ _) m []) =>
+    p == Pos.root 1 14 && q == Pos.root 1 14 && m.pos == Pos.root 1 20
   | _ => false
 #guard st "xs.push(x);" == "(expr (method (name \"xs\") \"push\" ((name \"x\"))))"
 #guard ex "x.f(" == "error S001 1:18"
@@ -301,7 +304,7 @@ type: the parser accepts it, and pass 4 rejects it.
   "(const \"A\" (index (fn () (name \"UInt\")) ((num 8))) (num 0))\n"
 #guard match parseSource defaultSyntaxDepth "const A: (fn (B) -> C)[8] = 0;" with
   | .ok [.const _ _ (.index p (.fn q [.mk false (.name r _)] _) _) _] =>
-    p == ⟨1, 10⟩ && q == ⟨1, 11⟩ && r == ⟨1, 15⟩
+    p == Pos.root 1 10 && q == Pos.root 1 11 && r == Pos.root 1 15
   | _ => false
 
 /-! In an expression, a function type is a unary operand. A suffix after it is on its result. -/
@@ -314,7 +317,7 @@ type: the parser accepts it, and pass 4 rejects it.
 #guard st "fn () -> T;" == "(expr (fntype () (name \"T\")))"
 #guard match constValue "fn (mut A) -> B" with
   | .ok (.fnType p [.mk true (.name q _)] (.name r _)) =>
-    p == ⟨1, 14⟩ && q == ⟨1, 22⟩ && r == ⟨1, 28⟩
+    p == Pos.root 1 14 && q == Pos.root 1 22 && r == Pos.root 1 28
   | _ => false
 
 /-! `S001` at a function type, and at a `comptime` mark on a parameter type. -/
@@ -382,10 +385,11 @@ type: the parser accepts it, and pass 4 rejects it.
 
 /-! A node is at its first token, also at a `(`. -/
 #guard match constValue "(a + b) * c" with
-  | .ok (.binary p .mul (.binary q .add ..) _) => p == ⟨1, 14⟩ && q == ⟨1, 15⟩
+  | .ok (.binary p .mul (.binary q .add ..) _) => p == Pos.root 1 14 && q == Pos.root 1 15
   | _ => false
 #guard match constValue "x.f[1]" with
-  | .ok (.index p (.field q _ f) _) => p == ⟨1, 14⟩ && q == ⟨1, 14⟩ && f.pos == ⟨1, 16⟩
+  | .ok (.index p (.field q _ f) _) =>
+    p == Pos.root 1 14 && q == Pos.root 1 14 && f.pos == Pos.root 1 16
   | _ => false
 
 /-! `S004`: the syntax of a later slice, at the token of the module documentation. -/
@@ -609,14 +613,14 @@ struct without parentheses and a struct with `()` have no parameters. A `,` can 
   "(fn false \"f\" () (name \"T\") ((alias \"A\" (name \"T\"))))\n"
 #guard match parseSource defaultSyntaxDepth "struct P(comptime W: Nat) {\n  a: T,\n}" with
   | .ok [.struct p n [q] [f]] =>
-    p == ⟨1, 1⟩ && n.pos == ⟨1, 8⟩ && q.pos == ⟨1, 10⟩ && q.name.pos == ⟨1, 19⟩ &&
-      f.name.pos == ⟨2, 3⟩
+    p == Pos.root 1 1 && n.pos == Pos.root 1 8 && q.pos == Pos.root 1 10 &&
+      q.name.pos == Pos.root 1 19 && f.name.pos == Pos.root 2 3
   | _ => false
 #guard match parseSource defaultSyntaxDepth "\ntype A = T;" with
-  | .ok [.alias p n (.name q _)] => p == ⟨2, 1⟩ && n.pos == ⟨2, 6⟩ && q == ⟨2, 10⟩
+  | .ok [.alias p n (.name q _)] => p == Pos.root 2 1 && n.pos == Pos.root 2 6 && q == Pos.root 2 10
   | _ => false
 #guard match parseSource defaultSyntaxDepth (ctBody "  type A = T;") with
-  | .ok [.fn _ _ _ _ _ [.alias p n _]] => p == ⟨2, 3⟩ && n.pos == ⟨2, 8⟩
+  | .ok [.fn _ _ _ _ _ [.alias p n _]] => p == Pos.root 2 3 && n.pos == Pos.root 2 8
   | _ => false
 
 /-!
@@ -629,7 +633,7 @@ parameter.
 #guard dump "comptime fn g(mut n: Nat) -> () {}" ==
   "(fn true \"g\" ((param mut \"n\" (name \"Nat\"))) (unit) ())\n"
 #guard match parseSource defaultSyntaxDepth "fn f(x: T,\n  mut y: T) -> T {}" with
-  | .ok [.fn _ _ _ [_, q] _ _] => q.pos == ⟨2, 3⟩ && q.name.pos == ⟨2, 7⟩
+  | .ok [.fn _ _ _ [_, q] _ _] => q.pos == Pos.root 2 3 && q.name.pos == Pos.root 2 7
   | _ => false
 
 /-!
@@ -805,7 +809,7 @@ def body (n : Nat) (s : String) : String :=
   "error S001 1:4014"
 
 /-! The parser reads the text of the printer back to the same AST. -/
-def p : Pos := ⟨1, 1⟩
+def p : Pos := Pos.root 1 1
 def nm (s : String) : Ident := ⟨p, s⟩
 def n (v : Nat) : Expr := .num p v
 def v (s : String) : Expr := .name p s
@@ -982,7 +986,7 @@ selection of a place, at any depth.
 #guard ex "-@TypeOf(x)" == "(unary neg (builtin TypeOf ((name \"x\"))))"
 #guard ex "@ field (x, 0,)" == "(builtin field ((name \"x\") (num 0)))"
 #guard match constValue "@TypeOf(x)" with
-  | .ok (.builtin q (.typeOf (.name r "x"))) => q == ⟨1, 14⟩ && r == ⟨1, 22⟩
+  | .ok (.builtin q (.typeOf (.name r "x"))) => q == Pos.root 1 14 && r == Pos.root 1 22
   | _ => false
 
 /-! Each other form of the operand of `@TypeOf` is `S001` "Query operand" at its first token. -/
@@ -1018,7 +1022,7 @@ place, as for `@TypeOf` (F32). Each other form is `S001` "Query operand" with th
   "(local false \"y\" (some (builtin ports ((name \"u\")))) (name \"x\"))"
 #guard st "@ports(u);" == "(expr (builtin ports ((name \"u\"))))"
 #guard match constValue "@ports(u)" with
-  | .ok (.builtin q (.ports (.name r "u"))) => q == ⟨1, 14⟩ && r == ⟨1, 21⟩
+  | .ok (.builtin q (.ports (.name r "u"))) => q == Pos.root 1 14 && r == Pos.root 1 21
   | _ => false
 #guard ex "@ports(f(u))" == "error S001 1:21"
 #guard ex "@ports((a + b))" == "error S001 1:21"

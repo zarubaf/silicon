@@ -355,7 +355,7 @@ negation that the `resize` of `SInt` uses twice, so the condition is `y$0e$1t`. 
 statement refers to it.
 -/
 def shared : String :=
-  let p : Pos := ⟨1, 1⟩
+  let p : Pos := Pos.root 1 1
   let r (x : String) (t : Ty) : Eval.Hw := .mk p t (.ref ⟨x, []⟩) []
   let neg := Eval.Hw.mk p (.sint 4) (.un .neg) [r "s" (.sint 4)]
   let c := Eval.Hw.mk p .bool (.bin .eq) [.mk p (.sint 8) .resize [neg], r "t" (.sint 8)]
@@ -535,7 +535,7 @@ def eqLeaves (n : Nat) : String :=
   "  output y: Bool;\n  y := a == b;\n}\n"
 #guard valid (sil (eqLeaves 2048) "M")
 def andChain (n : Nat) : String :=
-  let p : Pos := ⟨1, 1⟩
+  let p : Pos := Pos.root 1 1
   let r (x : String) : Eval.Hw := .mk p .bool (.ref ⟨x, []⟩) []
   let h := (List.range n).foldl (fun e _ => Eval.Hw.mk p .bool (.bin .and) [e, r "b"]) (r "a")
   match (Flatten.lower ⟨"y", []⟩ true h).run { fuel := 100000000 } with

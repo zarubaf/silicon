@@ -22,7 +22,7 @@ def ok (s : String) : Bool := (run s).toBool
 
 def fails (s : String) (code : ErrorCode) (line col : Nat) : Bool :=
   match run s with
-  | .error e => e.code == code && e.pos == ⟨line, col⟩
+  | .error e => e.code == code && e.pos == Pos.root line col
   | .ok _ => false
 
 def message (s : String) : String :=
@@ -611,11 +611,11 @@ The walk skips the prelude struct, because it has no source position. Its errors
 `0:0` and win over each user error. A user struct with the same forms gets the error.
 -/
 def badStruct (pre : Bool) : Resolve.Item :=
-  .struct ⟨0, 0⟩ ⟨⟨0, 0⟩, "ReadResponse"⟩ [] [⟨⟨⟨0, 0⟩, "data"⟩, .name ⟨0, 0⟩ "UInt" (.type .uint)⟩]
-    pre
+  .struct (Pos.root 0 0) ⟨Pos.root 0 0, "ReadResponse"⟩ []
+    [⟨⟨Pos.root 0 0, "data"⟩, .name (Pos.root 0 0) "UInt" (.type .uint)⟩] pre
 #guard (Check.check #[badStruct true]).toBool
 #guard match Check.check #[badStruct false] with
-  | .error e => e.code == .S007 && e.pos == ⟨0, 0⟩
+  | .error e => e.code == .S007 && e.pos == Pos.root 0 0
   | .ok _ => false
 #guard (Check.check (Resolve.preludeStructs 0).toArray).toBool
 
