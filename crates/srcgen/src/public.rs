@@ -23,6 +23,13 @@ impl Public {
     }
 }
 
+/// Sorts `ports` in the port layout of spec 7.5: the inputs by public name,
+/// then the outputs in the same way. `face` gives the direction (`true` for
+/// an output) and the public name of a port. The sort is stable.
+pub(crate) fn sort_layout<T>(ports: &mut [T], face: impl Fn(&T) -> (bool, &Public)) {
+    ports.sort_by(|a, b| face(a).cmp(&face(b)));
+}
+
 impl fmt::Display for Public {
     /// The name of the vector entry: `pin` or `req[3]`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

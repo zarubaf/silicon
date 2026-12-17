@@ -13,7 +13,7 @@ use super::query::{builtin, is, read};
 use super::reflect::RTy;
 use super::{Builder, Sig};
 use crate::program::{PTy, QExpr, SExpr, STy, Ty, string};
-use crate::public::Public;
+use crate::public::{Public, sort_layout};
 use num_bigint::BigInt;
 
 /// One `PortInfo` of a child.
@@ -92,9 +92,7 @@ pub(super) fn rows(sig: &Sig, helpers: &[PortHelper], ty: impl Fn(&Ty) -> Option
         .chain(enums(&sig.enum_outputs, false))
         .chain(declared)
         .collect();
-    // Section 7.5: "The port layout sorts the inputs by public basename, then
-    // by the numeric key, and then the outputs in the same way."
-    out.sort_by(|a, b| (!a.input, &a.public).cmp(&(!b.input, &b.public)));
+    sort_layout(&mut out, |r| (!r.input, &r.public));
     out
 }
 
