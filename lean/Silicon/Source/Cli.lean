@@ -20,7 +20,7 @@ def errorLine (path? : Nat → Option String) (e : Error) : String :=
 def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
   "observe FILE --top T|run FILE --top T|validate FILE --top T OUT} [--fuel N] [--depth N] " ++
-  "[--syntax-depth N]"
+  "[--syntax-depth N] [--deps MAP]"
 
 /-!
 The source files of a command: the workspace with the text of each file. A command without a
@@ -34,6 +34,7 @@ structure Opts where
   syntaxDepth : Nat := Lex.defaultSyntaxDepth
   budget : Eval.Budget := {}
   top : Option String := none
+  deps : Option String := none
 
 /-!
 The arguments and the flags, in any order. `--syntax-depth N` takes a number from 1 to
@@ -47,6 +48,7 @@ def opts : List String → Opts → Option Opts
   | "--fuel" :: n :: rest, o => do opts rest { o with budget.fuel := ← n.toNat? }
   | "--depth" :: n :: rest, o => do opts rest { o with budget.depth := ← n.toNat? }
   | "--top" :: t :: rest, o => opts rest { o with top := some t }
+  | "--deps" :: m :: rest, o => opts rest { o with deps := some m }
   | a :: rest, o => if a.startsWith "--" then none else opts rest { o with args := a :: o.args }
 
 /-!
@@ -278,42 +280,77 @@ def exitCode : Outcome → UInt32
   | .defect _ => 3
 
 /-!
-Prints an outcome of a command on the files `w`. The result is the exit code, or the message of a
-usage error.
+Prints an outcome. `path?` gives the path in the map of a dependency file. The result is the exit
+code, or the message of a usage error.
 -/
-def emit (w : Files) (out : Outcome) : IO (Except String UInt32) := do
+def emit (path? : Nat → Option String) (out : Outcome) : IO (Except String UInt32) := do
   match out with
   | .ok text => (← IO.getStdout).putStr text
-  | .error e => (← IO.getStdout).putStrLn (errorLine w.path? e)
+  | .error e => (← IO.getStdout).putStrLn (errorLine path? e)
   | .reject line => (← IO.getStdout).putStrLn line
   | .usage msg => return .error msg
   | .defect msg => (← IO.getStderr).putStrLn s!"defect of the reference elaborator: {msg}"
   return .ok (exitCode out)
 
-/-! Runs `k` on the source files of the root file `file`. -/
-def withFiles (file : String) (k : Files → IO (Except String UInt32)) :
+/-! The host path of the path `f` of the map at the host path `map`, relative to its directory. -/
+def underMap (map f : String) : String :=
+  match (map : System.FilePath).parent with
+  | some d => (d / f).toString
+  | none => f
+
+/-!
+Pass 0 (section 6.2) on the map at the host path `map` and the root file `file`. An IO error is a
+usage error with exit code 2: a missing file or a file that is not valid UTF-8. The steps come in
+order: the map file, the checks of the map (`Package.check`), the root file, the package files in
+index order, and the digests.
+-/
+def loadFiles (file map : String) : IO (Except Error Files) := do
+  match Package.check (← IO.FS.readFile map) with
+  | .error e => return .error e
+  | .ok m =>
+    let root ← IO.FS.readFile file
+    let mut bytes : Array ByteArray := #[]
+    let mut texts : Array String := #[]
+    for e in m.entries do
+      let b ← IO.FS.readBinFile (underMap map e.path)
+      let some t := String.fromUTF8? b
+        | throw (IO.userError s!"the file `{e.path}` of the map is not valid UTF-8")
+      bytes := bytes.push b
+      texts := texts.push t
+    return (Package.checkDigests m bytes).map fun _ => Package.workspace m root texts
+
+/-!
+Runs `k` on the source files of the root file `file`: the root only, or the workspace of the map
+of `--deps`. An `S023` of pass 0 prints without a file.
+-/
+def withFiles (o : Opts) (file : String) (k : Files → IO (Except String UInt32)) :
     IO (Except String UInt32) := do
-  k (← IO.FS.readFile file)
+  match o.deps with
+  | none => k (← IO.FS.readFile file)
+  | some map =>
+    match ← loadFiles file map with
+    | .ok w => k w
+    | .error e => emit (fun _ => none) (.error e)
 
 /-! Runs the front-end command `cmd`. The result is the exit code, or a usage error. -/
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
   let some o := opts rest {} | return .error usage
   match cmd, o.args, o.top with
-  | "parse", [file], none => withFiles file fun w => emit w (parseOutcome o w)
-  | "eval", [file, expr], none => withFiles file fun w => emit w (evalOutcome o w expr)
-  | "cost", [file], some t => withFiles file fun w => emit w (costText o w t)
-  | "elab", [file], some t => withFiles file fun w => emit w (elabText o w t)
-  | "observe", [file], some t => withFiles file fun w => do
+  | "parse", [file], none => withFiles o file fun w => emit w.path? (parseOutcome o w)
+  | "eval", [file, expr], none => withFiles o file fun w => emit w.path? (evalOutcome o w expr)
+  | "cost", [file], some t => withFiles o file fun w => emit w.path? (costText o w t)
+  | "elab", [file], some t => withFiles o file fun w => emit w.path? (elabText o w t)
+  | "observe", [file], some t => withFiles o file fun w => do
     let (text, out) := observeText o w t
     (← IO.getStdout).putStr text
-    emit w out
-  | "validate", [file, out], some t => withFiles file fun w => do
-    emit w (validateText o w t (← IO.FS.readFile out))
-  | "run", [file], some t => withFiles file fun w => do
+    emit w.path? out
+  | "validate", [file, out], some t => withFiles o file fun w => do
+    emit w.path? (validateText o w t (← IO.FS.readFile out))
+  | "run", [file], some t => withFiles o file fun w => do
     match runSetup o w t with
     | .ok (s, d) =>
       return .ok (← Core.Cli.runWith (fun _ => Vectors.parseLine s) (Vectors.printLine s) d)
-    | .error out => emit w out
+    | .error out => emit w.path? out
   | _, _, _ => return .error usage
 
 end Silicon.Source.Cli
