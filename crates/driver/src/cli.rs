@@ -392,6 +392,15 @@ fn stack(e: parse::StackError) -> Usage {
     Usage(e.to_string())
 }
 
+/// The output of an evaluation or an elaboration that did not end: a usage error, or a defect.
+fn abort(a: elab::Abort) -> Result<Output, Usage> {
+    match a {
+        elab::Abort::Usage(message) => Err(Usage(message)),
+        elab::Abort::Stack(e) => Err(stack(e)),
+        elab::Abort::Defect(message) => Ok(defect(&message)),
+    }
+}
+
 /// The output and the exit code of `eval`: the serialization of the value of `expr` in the
 /// file scope of `source`, or the first error of the file, then of the expression.
 fn eval_source(source: &str, expr: &str, budget: &Budgets) -> Result<Output, Usage> {
@@ -415,9 +424,10 @@ fn eval_source(source: &str, expr: &str, budget: &Budgets) -> Result<Output, Usa
         }
         Err(typeck::Failed::Stack(e)) => return Err(stack(e)),
     };
-    let (mut value, used) = match elab::eval(&file, &expr, budget.elab()).map_err(stack)? {
-        Ok(done) => done,
-        Err(e) => return Ok(error_line(e.code, e.pos, &e.message)),
+    let (mut value, used) = match elab::eval(&file, &expr, budget.elab()) {
+        Ok(Ok(done)) => done,
+        Ok(Err(e)) => return Ok(error_line(e.code, e.pos, &e.message)),
+        Err(a) => return abort(a),
     };
     // The result pays its length in bytes from the fuel that remains, before the text exists
     // (design section 8).
@@ -456,8 +466,7 @@ fn observed_lowered(
     };
     let observed = match elab::observe(&file, top, budget.syntax_depth, budget.elab()) {
         Ok(observed) => observed,
-        Err(elab::Abort::Usage(message)) => return Err(Usage(message)),
-        Err(elab::Abort::Stack(e)) => return Err(stack(e)),
+        Err(a) => return Ok((Vec::new(), Err(abort(a)?))),
     };
     let records = observed.records;
     let design = match observed.outcome {
@@ -970,6 +979,12 @@ mod tests {
         };
         let flags = ["--syntax-depth", "100", "--fuel", "161", "--depth", "50"];
         assert_eq!(budgets.flags(), flags.map(String::from));
+    }
+
+    #[test]
+    fn a_defect_of_the_evaluator_is_a_defect_without_output() {
+        let output = abort(elab::Abort::Defect("a walk is still open".to_owned()));
+        assert!(matches!(output, Ok((out, Exit::Defect)) if out.is_empty()));
     }
 
     #[test]

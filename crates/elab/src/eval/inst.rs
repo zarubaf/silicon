@@ -36,7 +36,7 @@
 //! child module `bind` holds the texts of `S018`. The child module `stmt` runs the statements of
 //! a module body.
 
-use super::{Evaluator, Out, ROOT, Res, Slot, fail};
+use super::{Evaluator, Out, ROOT, Res, Slot, Stop, fail};
 use crate::hw::{Port, PortId, Val};
 use crate::int::Int;
 pub(super) use crate::names::entry_text;
@@ -160,7 +160,10 @@ pub(crate) fn elaborate(
         field_order: std::mem::take(&mut ev.syms.field_order),
         texts: std::mem::take(&mut ev.syms.texts),
     });
-    (ev.records.finish(&design), design)
+    match ev.records.finish(&design) {
+        Ok(records) => (records, design),
+        Err(defect) => (Vec::new(), Err(Stop::Defect(defect))),
+    }
 }
 
 impl Evaluator<'_> {

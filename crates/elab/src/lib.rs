@@ -128,23 +128,28 @@ impl Default for Budget {
 /// of nesting levels runs on each thread.
 ///
 /// # Errors
-/// Returns an error if the machine cannot give a stack.
+/// Returns `Abort::Stack` if the machine cannot give a stack, and `Abort::Defect` for a defect
+/// of the evaluator.
 pub fn eval(
     file: &Resolved,
     expr: &ResolvedExpr,
     budget: Budget,
-) -> Result<Result<(Evaluated, u64), Error>, StackError> {
-    let scan = parse::on_stack(expr.depth_with(file), || scan::of(file, Some(expr)))?;
+) -> Result<Result<(Evaluated, u64), Error>, Abort> {
+    let scan = parse::on_stack(expr.depth_with(file), || scan::of(file, Some(expr)))
+        .map_err(Abort::Stack)?;
     let stack = scan.stack;
-    finish(run_on(&stack, || eval::run(file, expr, budget, scan))?)
+    finish(run_on(&stack, || eval::run(file, expr, budget, scan)).map_err(Abort::Stack)?)
 }
 
-/// Why an elaboration does not start or does not end: a top selection that is not a module
-/// name with literal arguments, or a stack that the machine cannot give.
+/// Why an evaluation or an elaboration does not start or does not end: a top selection that is
+/// not a module name with literal arguments, a stack that the machine cannot give, or a defect
+/// of the evaluator. A defect is a bug of this crate, never an input of the user: the run found
+/// that its output can differ from Lean, so it gives no output.
 #[derive(Debug)]
 pub enum Abort {
     Usage(String),
     Stack(StackError),
+    Defect(String),
 }
 
 /// What an elaboration made: the records of `diagnostic` in evaluation order, and its outcome.
@@ -160,8 +165,8 @@ pub struct Observed {
 /// `syntax_depth`. The file passed the pre-check.
 ///
 /// # Errors
-/// Returns `Abort::Usage` for a bad top selection, and `Abort::Stack` if the machine cannot
-/// give a stack.
+/// Returns `Abort::Usage` for a bad top selection, `Abort::Stack` if the machine cannot give a
+/// stack, and `Abort::Defect` for a defect of the evaluator.
 pub fn observe(
     file: &Resolved,
     top: &str,
@@ -175,8 +180,8 @@ pub fn observe(
 /// top selection of `silicon-check` give it: the outcome of `observe`.
 ///
 /// # Errors
-/// Returns `Abort::Usage` for a bad top selection, and `Abort::Stack` if the machine cannot
-/// give a stack.
+/// Returns `Abort::Usage` for a bad top selection, `Abort::Stack` if the machine cannot give a
+/// stack, and `Abort::Defect` for a defect of the evaluator.
 pub fn elaborate(
     file: &Resolved,
     top: &str,
@@ -226,7 +231,7 @@ fn observe_with(
         eval::elaborate(file, budget, scan, digest, pos, item, xs)
     })
     .map_err(Abort::Stack)?;
-    let outcome = finish(run).map_err(Abort::Stack)?;
+    let outcome = finish(run)?;
     Ok(Observed { records, outcome })
 }
 
@@ -251,12 +256,13 @@ fn run_on<T: Send>(
     stack.run(f)
 }
 
-/// The result of an evaluation, or the stack error that stopped it.
-fn finish<T>(r: Result<T, eval::Stop>) -> Result<Result<T, Error>, StackError> {
+/// The result of an evaluation, or the stack error or the defect that stopped it.
+fn finish<T>(r: Result<T, eval::Stop>) -> Result<Result<T, Error>, Abort> {
     match r {
         Ok(done) => Ok(Ok(done)),
         Err(eval::Stop::Error(e)) => Ok(Err(e)),
-        Err(eval::Stop::Stack(e)) => Err(e),
+        Err(eval::Stop::Stack(e)) => Err(Abort::Stack(e)),
+        Err(eval::Stop::Defect(m)) => Err(Abort::Defect(m)),
     }
 }
 

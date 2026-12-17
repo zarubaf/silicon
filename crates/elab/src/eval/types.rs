@@ -119,7 +119,7 @@ pub(super) fn family_signature(k: Prelude) -> (usize, &'static str) {
 pub(super) fn at_use<T>(pos: Pos, work: Res<T>) -> Res<T> {
     work.map_err(|stop| match stop {
         Stop::Error(e) => Stop::Error(Error { pos, ..e }),
-        Stop::Stack(e) => Stop::Stack(e),
+        other => other,
     })
 }
 
