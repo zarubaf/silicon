@@ -13,7 +13,7 @@ fn parse_with_depth(input: &str, depth: usize) -> Parse {
 }
 
 fn pos(line: usize, col: usize) -> Pos {
-    Pos { line, col }
+    Pos::root(line, col)
 }
 
 /// The first error as code, line, and column.
