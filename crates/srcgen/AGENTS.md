@@ -17,6 +17,7 @@ The evaluator models only the programs that the builder makes. It never works on
 ## Invariants
 
 - Only `[dev-dependencies]` and `xtask` name this crate. Check: `cargo xtask check` (rule `workspace-dev-only`).
+- The non-test code of this crate has at most 83% of the lines of the non-test code of `elab` (issue #413). Shrink this crate before you add code to it. Check: `cargo xtask check` (rule `srcgen-size`).
 - This crate does not depend on `parse`, `resolve`, `typeck`, or `elab`. Check: `cargo xtask check` (rule `workspace-layers`).
 - Each design of `Config::source()` lifts to a program that lexes with no error. A core memory lifts only with the exact block of section 7.6, else `Unsupported::Memory`. Check: `cargo nextest run -p srcgen`.
 - The builder of `typed()` gives no fault on the tested tapes. Each program, twin, and mutant lexes with no error, and each form occurs at its floor in 256 programs (`//!` of `src/lib.rs`). Check: `cargo nextest run -p srcgen`.
