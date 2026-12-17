@@ -36,6 +36,7 @@ method parse::ast::Expr::pos
 method parse::ast::Item::name
 method parse::ast::Nat::as_str
 method parse::ast::NodeId::prelude
+method parse::ast::Pos::root
 mod parse::ast
 struct parse::Error
 struct parse::NestedStack

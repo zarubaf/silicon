@@ -133,10 +133,10 @@ pub fn check(design: &CDesign) -> Result<core_ir::typed::Design, Failure> {
         if e.code == ErrorCode::E008 {
             Failure::Source(Error {
                 code: Code::S020,
-                pos: Pos {
-                    line: usize::try_from(e.span.line).unwrap_or(usize::MAX),
-                    col: usize::try_from(e.span.col).unwrap_or(usize::MAX),
-                },
+                pos: Pos::root(
+                    usize::try_from(e.span.line).unwrap_or(usize::MAX),
+                    usize::try_from(e.span.col).unwrap_or(usize::MAX),
+                ),
                 message: "the lowered design has a combinational cycle".to_owned(),
             })
         } else {

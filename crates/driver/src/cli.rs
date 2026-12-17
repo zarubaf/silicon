@@ -439,11 +439,7 @@ fn eval_source(source: &str, expr: &str, budget: &Budgets) -> Result<Output, Usa
             "the fuel cannot pay {len} unit(s) of the result; {left} remain; \
              raise --fuel to at least {need}"
         );
-        return Ok(error_line(
-            elab::Code::S015,
-            Pos { line: 1, col: 1 },
-            &message,
-        ));
+        return Ok(error_line(elab::Code::S015, Pos::root(1, 1), &message));
     }
     Ok((value.serialize() + "\n", Exit::Success))
 }

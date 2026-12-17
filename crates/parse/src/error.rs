@@ -114,9 +114,6 @@ impl<'a> LineIndex<'a> {
                 .get(from..offset)
                 .map_or(0, |s| s.chars().count());
         self.last.set((offset, cols));
-        Pos {
-            line: line + 1,
-            col: cols + 1,
-        }
+        Pos::root(line + 1, cols + 1)
     }
 }

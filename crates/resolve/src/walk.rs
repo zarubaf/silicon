@@ -227,7 +227,7 @@ impl Walker {
             kind,
             receiver: None,
             name: name.name.clone(),
-            pos: Pos { line: 0, col: 0 },
+            pos: Pos::root(0, 0),
             generic: false,
         });
         self.names.insert(name.id, Target::Decl(id));

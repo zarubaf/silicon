@@ -293,7 +293,7 @@ struct Builder {
 }
 
 impl Builder {
-    const POS: Pos = Pos { line: 0, col: 0 };
+    const POS: Pos = Pos::root(0, 0);
 
     fn id(&mut self) -> NodeId {
         self.next += 1;
