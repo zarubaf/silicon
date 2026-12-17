@@ -26,7 +26,8 @@
 //! The rule also reads the other direction. Each message literal at an error site of a front end
 //! (see `sites`) must be in a row, or `ALLOW_FILE` lists it as `unlisted`. A site with no literal
 //! can have the texts of its message helper. `sites` gives the rule. Each other site with no
-//! scannable literal is unscannable, and `ALLOW_FILE` lists it by its file.
+//! scannable literal is unscannable, and `ALLOW_FILE` lists it by its file, with the number of such
+//! sites of the file as a fourth value. A new unreadable site changes the count, which needs a review.
 
 mod scan;
 mod sites;
@@ -82,6 +83,8 @@ struct Gap {
     row: String,
     part: Part,
     issue: u32,
+    /// For an `unlisted` line of an unscannable site: the number of such sites in the file.
+    count: Option<usize>,
 }
 
 /// Reads the known gaps from the inventory, which `ALLOW_FILE` names and documents. A malformed
@@ -96,11 +99,25 @@ fn parse_allow(text: &str) -> (Vec<Gap>, Vec<String>) {
         }
         let at = i + 1;
         let cells: Vec<&str> = line.split(" | ").map(str::trim).collect();
-        let [part, row, issue] = cells[..] else {
-            problems.push(format!(
-                "{ALLOW_FILE}:{at}: write `<part> | <row> | <issue>`"
-            ));
-            continue;
+        let (part, row, issue, count) = match cells[..] {
+            [part, row, issue] => (part, row, issue, None),
+            [part, row, issue, count] => (part, row, issue, Some(count)),
+            _ => {
+                problems.push(format!(
+                    "{ALLOW_FILE}:{at}: write `<part> | <row> | <issue>`, and for an unscannable site `| <count>`"
+                ));
+                continue;
+            }
+        };
+        let count = match count.map(str::parse) {
+            None => None,
+            Some(Ok(n)) if part == "unlisted" && row.contains(" unscannable ") => Some(n),
+            Some(_) => {
+                problems.push(format!(
+                    "{ALLOW_FILE}:{at}: the fourth value is the site count of an `unlisted` line with `unscannable`"
+                ));
+                continue;
+            }
         };
         let part = match part {
             "fix" => Part::Fix,
@@ -125,6 +142,7 @@ fn parse_allow(text: &str) -> (Vec<Gap>, Vec<String>) {
             row: row.to_owned(),
             part,
             issue,
+            count,
         });
     }
     (gaps, problems)
@@ -558,6 +576,7 @@ fn unlisted(
             .any(|(row, form)| belongs(row, form, t))
     };
     let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut unreadable: BTreeMap<String, usize> = BTreeMap::new();
     let sides = [("Lean", &src.lean_sites), ("Rust", &src.rust_sites)];
     for (side, sites) in sides {
         for site in sites {
@@ -566,6 +585,9 @@ fn unlisted(
             }
             let key = unlisted_key(site);
             seen.insert(key.clone());
+            if site.text.is_none() {
+                *unreadable.entry(key.clone()).or_default() += 1;
+            }
             let gap = allow
                 .iter()
                 .any(|g| g.part == Part::Unlisted && g.row == key);
@@ -588,6 +610,22 @@ fn unlisted(
         }
     }
     for g in allow.iter().filter(|g| g.part == Part::Unlisted) {
+        if let Some(&found) = unreadable.get(&g.row)
+            && g.count != Some(found)
+        {
+            out.push(finding(
+                strict,
+                ALLOW_FILE,
+                None,
+                format!(
+                    "`{}` has {found} sites that the scanner cannot read, but `{ALLOW_FILE}` says {}: review the sites, then write `unlisted | {} | {} | {found}`",
+                    g.row,
+                    g.count.map_or("no count".to_owned(), |n| n.to_string()),
+                    g.row,
+                    g.issue
+                ),
+            ));
+        }
         if !seen.contains(&g.row) {
             out.push(finding(
                 strict,
@@ -848,6 +886,7 @@ mod tests {
             row: "S010 Kind".to_owned(),
             part: Part::Pin,
             issue: 1,
+            count: None,
         }];
         assert!(messages(&rows, &s, &gap).is_empty());
         let stale = messages(&rows, &complete(), &gap);
@@ -861,6 +900,7 @@ mod tests {
             row: "S999 Gone".to_owned(),
             part: Part::Pin,
             issue: 1,
+            count: None,
         }];
         assert!(messages(&rows, &complete(), &unknown)[0].contains("not a row"));
     }
@@ -875,6 +915,7 @@ mod tests {
             row: "S999 Gone".to_owned(),
             part: Part::Pin,
             issue: 1,
+            count: None,
         }];
         let bad = ["ALLOW:1: malformed".to_owned()];
         for strict in [false, true] {
@@ -970,6 +1011,56 @@ mod tests {
     }
 
     #[test]
+    fn a_lean_site_that_the_scanner_cannot_follow_needs_a_counted_inventory_line() {
+        let rows = spec_rows(TABLE).unwrap();
+        let mut s = complete();
+        let lean = "def a (msg : String) :=\n  recordUnknown ⟨.S003, pos, msg⟩\ndef b :=\n  recordUnknown ⟨.S003, pos, msg⟩\ndef c :=\n  report .S007 pos (structArity k got)\n";
+        s.lean_sites = lean_sites("lean/Silicon/Source/R.lean", lean).unwrap();
+        let got = messages(&rows, &s, &[]);
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(got[0].contains("`S003 unscannable lean/Silicon/Source/R.lean`"));
+        assert!(got[2].contains("`S007 unscannable lean/Silicon/Source/R.lean`"));
+        let gap = |row: &str, count| Gap {
+            row: format!("{row} unscannable lean/Silicon/Source/R.lean"),
+            part: Part::Unlisted,
+            issue: 354,
+            count,
+        };
+        let both = [gap("S003", Some(2)), gap("S007", Some(1))];
+        assert!(messages(&rows, &s, &both).is_empty());
+        // A new unreadable site in the file, or a line with no count, needs a reviewed change.
+        for wrong in [Some(1), Some(3), None] {
+            let got = messages(&rows, &s, &[gap("S003", wrong), gap("S007", Some(1))]);
+            assert_eq!(got.len(), 1, "{got:?}");
+            assert!(
+                got[0].contains("has 2 sites that the scanner cannot read"),
+                "{got:?}"
+            );
+            assert!(
+                got[0].contains("unlisted | S003 unscannable lean/Silicon/Source/R.lean | 354 | 2")
+            );
+        }
+        let one = messages(&rows, &s, &both[..1]);
+        assert_eq!(one.len(), 1, "{one:?}");
+    }
+
+    #[test]
+    fn the_site_count_of_an_inventory_line_parses() {
+        let (ok, problems) = parse_allow("unlisted | S003 unscannable a.lean | 354 | 2\n");
+        assert!(problems.is_empty());
+        assert_eq!((ok[0].issue, ok[0].count), (354, Some(2)));
+        for bad in [
+            "lean | S021 X | 3 | 2",
+            "unlisted | S010 some text | 3 | 2",
+            "unlisted | S003 unscannable a.lean | 354 | x",
+            "unlisted | S003 unscannable a.lean | 354 | 2 | 1",
+        ] {
+            let (gaps, problems) = parse_allow(bad);
+            assert!(gaps.is_empty() && problems.len() == 1, "{bad}");
+        }
+    }
+
+    #[test]
     fn the_inventory_excuses_an_unlisted_text_and_goes_stale() {
         let rows = spec_rows(TABLE).unwrap();
         let mut s = complete();
@@ -978,6 +1069,7 @@ mod tests {
             row: row.to_owned(),
             part: Part::Unlisted,
             issue: 9,
+            count: None,
         };
         assert!(messages(&rows, &s, &[gap("S010 the part does not exist")]).is_empty());
         let stale = messages(&rows, &complete(), &[gap("S010 the part does not exist")]);
@@ -1049,6 +1141,7 @@ mod tests {
             row: row.to_owned(),
             part: Part::Pin,
             issue: 405,
+            count: None,
         };
         assert_eq!(pin_gaps(&pins, &[gap("S001 Operand {g}=@ports")]).len(), 0);
         // One line for the family excuses no value.
