@@ -1202,7 +1202,12 @@ impl Evaluator<'_> {
             fail(
                 Code::S010,
                 pos,
-                format!("`{}` takes no function", ops::binop_text(op)),
+                format!(
+                    "`{}` takes no function, here {} and {}",
+                    ops::binop_text(op),
+                    self.opnd_text(a),
+                    self.opnd_text(b)
+                ),
             )
         };
         let (a_funcs, a_enums) = flags(a);
