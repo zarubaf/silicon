@@ -10,3 +10,10 @@ pub mod sha256;
 pub struct Workspace<T> {
     pub root: T,
 }
+
+/// A single file is the workspace of its root, as the Lean coercion gives it.
+impl<T> From<T> for Workspace<T> {
+    fn from(root: T) -> Workspace<T> {
+        Workspace { root }
+    }
+}

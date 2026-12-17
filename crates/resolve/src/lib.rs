@@ -226,13 +226,22 @@ impl Resolved {
     }
 }
 
-/// Resolves the names of the root file of a workspace (section 9.7), as Lean `Resolve.resolve`.
+/// Resolves the names of the root file of a workspace (section 9.7). The tests move to
+/// `resolve_files`, and then this function goes.
+///
+/// # Errors
+/// Returns the errors of `resolve_files`.
+pub fn resolve(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
+    resolve_files(workspace).map(|w| w.root)
+}
+
+/// Resolves the names of each file of a workspace (section 9.7), as Lean `Resolve.resolve`.
 /// It reports the errors of the first pass with an error.
 ///
 /// # Errors
 /// Returns `Failed::Parse` if the parse has an error, `Failed::Names` for `S002` or `S003`,
 /// and `Failed::Stack` if the machine cannot give the stack for the syntax depth.
-pub fn resolve(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
+pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Workspace<Resolved>, Failed> {
     let Workspace { root } = workspace;
     let (mut ast, depth) = root.into_ast().map_err(Failed::Parse)?;
     let built = prelude::build();
@@ -240,7 +249,7 @@ pub fn resolve(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let table = table.map_err(Failed::Names)?;
     let users = ast.len();
     ast.extend(built.into_iter().map(|b| b.item));
-    Ok(Resolved {
+    Ok(Workspace::from(Resolved {
         ast,
         depth,
         decls: table.decls,
@@ -251,7 +260,7 @@ pub fn resolve(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         variant_names: table.variant_names,
         users,
         prelude: table.prelude,
-    })
+    }))
 }
 
 /// An expression in the file scope, such as the `EXPR` of `eval`, with its names resolved.
