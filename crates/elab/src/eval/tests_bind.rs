@@ -73,7 +73,7 @@ pub(super) fn error_text<T>(r: Result<T, Stop>) -> Result<T, String> {
     match r {
         Ok(v) => Ok(v),
         Err(Stop::Error(e)) => Err(format!("{} {}:{}", e.code, e.pos.line, e.pos.col)),
-        Err(Stop::Stack(_)) => Err("stack".to_owned()),
+        Err(_) => Err("stop".to_owned()),
     }
 }
 

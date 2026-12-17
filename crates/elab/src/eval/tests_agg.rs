@@ -63,7 +63,7 @@ fn normal(fuel: u64, make: impl FnOnce(&mut Evaluator<'_>) -> Agg) -> String {
             Ok(Val::Agg(a)) => format!("agg {} {used}", a.size(&ev.graph, &ev.tys)),
             Ok(_) => "other".to_owned(),
             Err(Stop::Error(e)) => format!("{} {}:{}", e.code, e.pos.line, e.pos.col),
-            Err(Stop::Stack(_)) => "stack".to_owned(),
+            Err(_) => "stop".to_owned(),
         }
     })
 }
@@ -337,7 +337,7 @@ fn sel_counted(
             eprintln!("{}", e.message);
             format!("{} {}:{}", e.code, e.pos.line, e.pos.col)
         }
-        Err(Stop::Stack(_)) => "stack".to_owned(),
+        Err(_) => "stop".to_owned(),
     };
     (text, counters::last().selected)
 }
@@ -553,7 +553,7 @@ fn len_of_a_reference_reads_its_type() {
         Ok(Some(o)) => ev.store.value(&o).serialize(&ev.tys),
         Ok(None) => "none".to_owned(),
         Err(Stop::Error(e)) => format!("{} {}:{}", e.code, e.pos.line, e.pos.col),
-        Err(Stop::Stack(_)) => "stack".to_owned(),
+        Err(_) => "stop".to_owned(),
     };
     with(f, |ev| {
         let t = bytes(ev, 1 << 40);

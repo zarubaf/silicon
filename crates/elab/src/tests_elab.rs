@@ -53,7 +53,7 @@ fn run(
         Ok(Ok(d)) => Ok(d),
         Ok(Err(e)) => Err(format!("{} {}:{}", e.code, e.pos.line, e.pos.col)),
         Err(Abort::Usage(_)) => Err("usage".to_owned()),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     }
 }
 

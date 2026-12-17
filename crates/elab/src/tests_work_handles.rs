@@ -41,7 +41,7 @@ pub(crate) fn run_with(fuel: u64, depth: u64, src: &str) -> Run {
             error: Some((e.code.to_string(), e.message)),
         },
         Err(Abort::Usage(m)) => panic!("{m}"),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     }
 }
 
@@ -205,7 +205,7 @@ fn run_fuel(fuel: u64, depth: u64, src: &str) -> Run {
             error: Some((e.code.to_string(), e.message)),
         },
         Err(Abort::Usage(m)) => panic!("{m}"),
-        Err(Abort::Stack(e)) => panic!("{e}"),
+        Err(e) => panic!("{e:?}"),
     }
 }
 
