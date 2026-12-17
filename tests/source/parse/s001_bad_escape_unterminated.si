@@ -1,0 +1,4 @@
+// S001: the first fault of a string decides its text, here the escape before the line end.
+// expected-error S001 @+1
+const A: Str = "a\qb
+;
