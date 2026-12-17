@@ -222,8 +222,8 @@ struct Family {
 }
 
 /// The codes of later slices that the Rust front end does not report yet; front-end spec,
-/// section 12. No code is later now.
-const LATER: &[&str] = &[];
+/// section 12. `S023` waits for the crate `package` (phase 2 of section 14.5, #434).
+const LATER: &[&str] = &["S023"];
 
 const FAMILIES: &[Family] = &[
     Family {
