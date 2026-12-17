@@ -422,6 +422,19 @@ def message (s : String) : String :=
 /-! A function type is a list that closes with `)`, so its text names both tokens. -/
 #guard message "fn f(g: fn (x: Nat) -> Nat) -> Nat {}" == "expected `,` or `)`"
 
+/-!
+The parameters, the `domains` clause, and the payload types are lists that close with `)`, and
+the fields and the variants are lists that close with `}`. After an element, each text names both
+tokens.
+-/
+#guard message "fn f(a: Nat b: Nat) -> Nat {}" == "expected `,` or `)`"
+#guard message "module M(comptime a: Nat comptime b: Nat) {}" == "expected `,` or `)`"
+#guard message "struct P(comptime a: Nat;) {}" == "expected `,` or `)`"
+#guard message "module M() domains(a b) {}" == "expected `,` or `)`"
+#guard message "enum E: T { A(Nat Nat) = 0 }" == "expected `,` or `)`"
+#guard message "struct P { a: Nat b: Nat }" == "expected `,` or `}`"
+#guard message "enum E: T { A = 0 B = 1 }" == "expected `,` or `}`"
+
 /-! The text "`as` on an indexed port" names the family in its fix. -/
 #guard message (ctBody "output o[0]: T as k;") == Parse.asIndexedText "o"
 #guard Parse.asIndexedText "o" == "an indexed port takes no `as` key; declare a scalar port " ++

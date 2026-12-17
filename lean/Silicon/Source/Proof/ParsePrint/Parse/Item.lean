@@ -184,7 +184,7 @@ theorem Runs.params (static : Bool) (ps : List Param) : ∀ (ctx : Ctx) (i f : N
       refine Runs.bind (Runs.acceptSym_false (by rw [w.head]; decide)) fun b hb => ?_
       subst b
       reduce_checks
-      refine Runs.sym_bind w.head ?_
+      refine Runs.listComma_bind w.head ?_
       have := ih ctx _ f R (q' :: acc) hp.2 w.tail (by simp; omega) (by simp; omega)
       refine Runs.idx (by simp; omega) (Runs.mono this ?_)
       rintro r ⟨ms, rfl, hms⟩
@@ -368,7 +368,7 @@ theorem Runs.fields (fs : List StructField)
     refine Runs.bind (Runs.acceptSym_false (by rw [w.head]; decide)) fun b hb => ?_
     subst b
     reduce_checks
-    refine Runs.sym_bind w.head ?_
+    refine Runs.listComma_bind w.head ?_
     refine Runs.idx (by omega) (Runs.mono (ih hxs ctx _ f R (⟨id, ty'⟩ :: acc) w.tail
       (by omega) (by omega)) ?_)
     rintro r ⟨ms, rfl, hms⟩
@@ -493,7 +493,7 @@ theorem Runs.payload (ts : List TypeExpr) : ∀ (ctx : Ctx) (i f : Nat) (R : Lis
       refine Runs.bind (Runs.acceptSym_false (by rw [w.head]; decide)) fun b hb => ?_
       subst b
       reduce_checks
-      refine Runs.sym_bind w.head ?_
+      refine Runs.listComma_bind w.head ?_
       have := ih ctx _ f R (q' :: acc) hp.2 w.tail (by simp; omega) (by simp; omega)
       refine Runs.idx (by simp; omega) (Runs.mono this ?_)
       rintro r ⟨ms, rfl, hms⟩
@@ -586,7 +586,7 @@ theorem Runs.variants (vs : List Variant) (hp : vs.all Variant.printable = true)
     refine Runs.bind (Runs.acceptSym_false (by rw [w.head]; decide)) fun b hb => ?_
     subst b
     reduce_checks
-    refine Runs.sym_bind w.head ?_
+    refine Runs.listComma_bind w.head ?_
     refine Runs.idx (by omega) (Runs.mono (ih hp.2 ctx _ f R (v :: acc) w.tail
       (by omega) (by omega)) ?_)
     rintro r ⟨ms, rfl, hms⟩

@@ -64,6 +64,15 @@ theorem Runs.sym_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : Nat} {R
   simp only [isSym, hs, beq_self_eq_true, ite_true]
   exact Runs.bump
 
+theorem Runs.listComma_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : Nat}
+    {R : β → Prop} {c : String} (hs : (tokenAt ctx.input i).kind = .symbol ",")
+    (hk : Runs (k ()) ctx (i + 1) l R) : Runs (Parse.listComma c >>= k) ctx i l R := by
+  refine Runs.bind (Q := fun _ => True) ?_ fun _ _ => hk
+  unfold Parse.listComma
+  refine Runs.peek_bind ?_
+  simp only [isSym, hs, beq_self_eq_true, ite_true]
+  exact Runs.bump
+
 theorem Runs.kw_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : Nat} {R : β → Prop}
     {s : String} (hs : (tokenAt ctx.input i).kind = .keyword s)
     (hk : Runs (k ()) ctx (i + 1) l R) : Runs (Parse.kw s >>= k) ctx i l R := by
