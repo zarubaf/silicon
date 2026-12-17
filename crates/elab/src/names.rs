@@ -14,8 +14,8 @@
 //! a larger key with `S012`, so `decode` gives `None` for a larger number.
 
 use crate::int::Int;
-use crate::sha256;
 use crate::value::{InstantiationId, Value};
+use package::sha256;
 
 /// The roles of section 7.2: clock, reset, call result, memory response, and memory request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

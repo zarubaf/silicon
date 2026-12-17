@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 core-ir = { path = "../core-ir" }
 num-bigint = "0.4.6"
+package = { path = "../package" }
 parse = { path = "../parse" }
 resolve = { path = "../resolve" }
 syntax = { path = "../syntax" }
