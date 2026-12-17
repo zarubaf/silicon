@@ -690,9 +690,10 @@ impl PackageToken {
     }
 }
 
-/// An `InstantiationId`: a module and its static arguments in order. Up to slice 5, the
-/// package of each module is the root package `root`.
+/// An `InstantiationId`: the package token of the module, the module, and its static arguments
+/// in order. Up to slice 5, the package of each module is the root package `root`.
 pub struct InstantiationId {
+    pub package: PackageToken,
     pub module: String,
     pub args: Vec<Value>,
 }
@@ -701,21 +702,25 @@ impl InstantiationId {
     /// The identity of the module `module` of the root package with the arguments `args`.
     #[must_use]
     pub fn root(module: String, args: Vec<Value>) -> InstantiationId {
-        InstantiationId { module, args }
+        InstantiationId {
+            package: PackageToken::Root,
+            module,
+            args,
+        }
     }
 
     /// The serialization from the serializations of the arguments.
     #[must_use]
-    pub fn render(module: &str, args: &[String]) -> String {
-        let package = PackageToken::Root.token();
+    pub fn render(package: PackageToken, module: &str, args: &[String]) -> String {
+        let package = package.token();
         format!("(instantiation {package} {module} ({}))", args.join(" "))
     }
 
-    /// The byte length of `render(module, args)` from the byte lengths `lens` of the
+    /// The byte length of `render(package, module, args)` from the byte lengths `lens` of the
     /// arguments, known before the text exists.
     #[must_use]
-    pub fn render_size(module: &str, lens: &[u64]) -> u64 {
-        let mut bytes = 20 + (PackageToken::Root.token().len() + module.len()) as u64;
+    pub fn render_size(package: PackageToken, module: &str, lens: &[u64]) -> u64 {
+        let mut bytes = 20 + (package.token().len() + module.len()) as u64;
         for len in lens {
             bytes = bytes.saturating_add(*len);
         }
@@ -725,14 +730,14 @@ impl InstantiationId {
     #[must_use]
     pub fn serialize(&self, tys: &Types) -> String {
         let args: Vec<String> = self.args.iter().map(|a| a.serialize(tys)).collect();
-        InstantiationId::render(&self.module, &args)
+        InstantiationId::render(self.package, &self.module, &args)
     }
 
     /// The length in bytes of `serialize`, without the text.
     #[must_use]
     pub fn serialized_len(&self, tys: &Types) -> u64 {
         let lens: Vec<u64> = self.args.iter().map(|a| a.serialized_len(tys)).collect();
-        InstantiationId::render_size(&self.module, &lens)
+        InstantiationId::render_size(self.package, &self.module, &lens)
     }
 }
 
@@ -760,10 +765,7 @@ mod tests {
     }
 
     fn id(module: &str, args: Vec<Value>) -> InstantiationId {
-        InstantiationId {
-            module: module.to_owned(),
-            args,
-        }
+        InstantiationId::root(module.to_owned(), args)
     }
 
     fn array_ty(tys: &mut Types, elem: TyId, len: u64) -> TyId {
@@ -802,15 +804,20 @@ mod tests {
             id("Top", vec![]).serialize(&tys),
             "(instantiation root Top ())"
         );
-        for (module, args) in [
-            ("Top", vec![]),
-            ("Fifo", vec![int("16"), Value::Bool(true)]),
+        for (package, module, args) in [
+            (PackageToken::Root, "Top", vec![]),
+            (
+                PackageToken::Root,
+                "Fifo",
+                vec![int("16"), Value::Bool(true)],
+            ),
+            (PackageToken::Prelude, "P", vec![int("1")]),
         ] {
             let parts: Vec<String> = args.iter().map(|a| a.serialize(&tys)).collect();
             let lens: Vec<u64> = args.iter().map(|a| a.serialized_len(&tys)).collect();
-            let text = InstantiationId::render(module, &parts);
+            let text = InstantiationId::render(package, module, &parts);
             assert_eq!(
-                InstantiationId::render_size(module, &lens),
+                InstantiationId::render_size(package, module, &lens),
                 text.len() as u64
             );
         }
