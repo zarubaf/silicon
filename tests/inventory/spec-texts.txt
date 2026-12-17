@@ -250,7 +250,7 @@ unlisted | S011 the arms of a hardware `{}` differ in a static p | 354
 unlisted | S011 the message of `{}` is a static String, not hard | 354
 unlisted | S011 the message of `{}` is a static String, not {} | 354
 unlisted | S011 unscannable crates/elab/src/eval/typed.rs | 354
-unlisted | S011 unscannable lean/Silicon/Source/Eval.lean | 354
+unlisted | S011 unscannable lean/Silicon/Source/Eval/Inst.lean | 354
 unlisted | S011 unscannable lean/Silicon/Source/Eval/Arms.lean | 354
 unlisted | S012 a memory depth is 1 to {}, not {}; use a depth i | 354
 unlisted | S012 a memory word has at most {} bits, not {}; split | 354
@@ -290,7 +290,7 @@ unlisted | S016 unscannable crates/elab/src/eval/inst/stmt.rs | 354
 unlisted | S016 unscannable crates/elab/src/eval/mem.rs | 354
 unlisted | S016 unscannable crates/elab/src/eval/observe.rs | 354
 unlisted | S016 unscannable crates/elab/src/eval/place.rs | 354
-unlisted | S016 unscannable lean/Silicon/Source/Eval.lean | 354
+unlisted | S016 unscannable lean/Silicon/Source/Eval/Inst.lean | 354
 unlisted | S016 unscannable lean/Silicon/Source/Eval/Mem.lean | 354
 unlisted | S016 unscannable lean/Silicon/Source/Eval/Observe.lean | 354
 unlisted | S016 unscannable lean/Silicon/Source/Eval/Basic.lean | 354
