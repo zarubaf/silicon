@@ -671,7 +671,7 @@ impl Evaluated {
     }
 }
 
-/// The package token of a serialization (section 7.1), as Lean `PackageToken.Token`: the root
+/// The package token of a serialization (section 7.1), as Lean `Package.Token`: the root
 /// package or the prelude. The root has no `PackageId`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageToken {
