@@ -272,7 +272,7 @@ pub(crate) enum Val {
     Static(Value),
     Hw(HwId),
     Handle(Handle),
-    Pending(Pos, Part),
+    Pending(Pos, Box<Part>),
     /// A hardware aggregate: a tree with at least one hardware leaf.
     Agg(Box<Agg>),
 }

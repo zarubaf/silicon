@@ -458,7 +458,7 @@ impl Store {
     /// charges the size of each part.
     pub(super) fn part(&self, o: Out) -> Part {
         match self.take(o) {
-            Val::Pending(_, part) => part,
+            Val::Pending(_, part) => *part,
             Val::Static(v) => Part::Value(Agg::Static(v)),
             Val::Hw(h) => Part::Value(Agg::Hw(h)),
             Val::Agg(a) => Part::Value(*a),
@@ -501,7 +501,7 @@ impl Store {
             }
             Seen::Hw(h) => Val::Hw(h),
             Seen::Handle(h) => Val::Handle(h.clone()),
-            Seen::Pending(q, p) => Val::Pending(q, p.clone()),
+            Seen::Pending(q, p) => Val::Pending(q, Box::new(p.clone())),
             Seen::Agg(a) => {
                 #[cfg(test)]
                 crate::counters::add(crate::counters::Count::Copies, static_size(a));
