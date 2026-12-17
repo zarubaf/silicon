@@ -2293,30 +2293,47 @@ fn the_kinds_of_the_gaps_get_predictions() {
     }
 }
 
+/// The builtin whose key reads `gp0` in `text`: `@field(base, gp0)`, or
+/// `@TypeOf(x[gp0])` and `@ports(x[gp0])` with a binding `x` that is no
+/// family. A type literal such as `UInt[gp0]` and a family entry give no key.
+fn handle_key(text: &str) -> Option<&'static str> {
+    if text.contains(", gp0)") {
+        return Some("@field(");
+    }
+    ["@TypeOf(", "@ports("].into_iter().find(|b| {
+        text.match_indices(b).any(|(at, _)| {
+            let rest = &text[at + b.len()..];
+            let root: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let family = text.contains(&format!("put {root}["));
+            root.starts_with(|c: char| c.is_ascii_lowercase())
+                && rest[root.len()..].starts_with("[gp0]")
+                && !family
+        })
+    })
+}
+
 /// `KeyHandle` puts the domain and a handle in a key of `@TypeOf`, of
-/// `@ports`, and of `@field` over the fixed programs (#424). Each pair of a
-/// value and a key gives its own `S011` text in section 6.2.
+/// `@ports`, and of `@field` over the fixed programs (#424). Each of the six
+/// pairs has a mutant that predicts `S011`, with its own text in section 6.2.
 #[test]
 fn key_handle_puts_the_domain_and_a_handle_in_each_kind_of_key() {
     let mut seen = std::collections::BTreeSet::new();
     for p in programs() {
         for site in 0..sites(Kind::KeyHandle, &p.items, &p.top).min(8) {
             let m = mutate(&p, index(Kind::KeyHandle), u32::try_from(site).unwrap());
-            let held = if m.what.starts_with("put the domain") {
+            let held = if m.text.contains("let gp0 = clock;") {
                 "domain"
             } else {
                 "handle"
             };
-            let line = m
-                .text
-                .lines()
-                .find(|l| l.contains("gp0") && !l.contains("let gp0"))
-                .unwrap();
-            let key = ["@TypeOf(", "@ports(", "@field("]
-                .into_iter()
-                .find(|k| line.contains(k))
-                .unwrap();
-            seen.insert((held, key));
+            let key = handle_key(&m.text);
+            assert!(key.is_some(), "{}: no key reads gp0 in\n{}", m.what, m.text);
+            if let (Some(key), Some("S011")) = (key, m.expect) {
+                seen.insert((held, key));
+            }
         }
     }
     assert_eq!(seen.len(), 6, "{seen:?}");
