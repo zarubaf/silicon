@@ -12,6 +12,10 @@ use super::eval::Value;
 use num_bigint::Sign;
 use sha2::{Digest, Sha256};
 
+/// The package token of a serialization (front-end spec 7.1). Each
+/// generated module is in the root package.
+pub(crate) const ROOT: &str = "root";
+
 /// The longest readable name, in bytes.
 const READABLE: usize = 64;
 
@@ -27,7 +31,7 @@ pub(crate) fn emitted(module: &str, args: &[Value]) -> String {
         }
     }
     let serial: Vec<String> = args.iter().map(Value::serialize).collect();
-    let text = format!("(instantiation root {module} ({}))", serial.join(" "));
+    let text = format!("(instantiation {ROOT} {module} ({}))", serial.join(" "));
     let digest = Sha256::digest(text.as_bytes());
     let head = digest.first_chunk::<8>().copied().unwrap_or_default();
     format!("{module}$0h{:016x}", u64::from_be_bytes(head))
