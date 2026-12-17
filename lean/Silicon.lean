@@ -142,6 +142,10 @@ import Silicon.Source.Eval.Call
 import Silicon.Source.Eval.Spec
 import Silicon.Source.Eval.Mem
 import Silicon.Source.Eval.Match
+import Silicon.Source.Eval.Family
+import Silicon.Source.Eval.Target
+import Silicon.Source.Eval.Query
+import Silicon.Source.Eval.Place
 import Silicon.Source.Eval
 import Silicon.Source.Test.Eval
 import Silicon.Source.Elab
