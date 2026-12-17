@@ -225,18 +225,17 @@ impl Evaluator<'_> {
         self.elab.work.mem_mut(id)
     }
 
-    /// The serialization of an `InstantiationId` at the statement `pos`. It charges the walk
-    /// that measures it, then its length in bytes, before it makes the text.
-    fn serialize(&mut self, pos: Pos, module: &str, vs: &[Value]) -> Res<String> {
+    /// The serialization of the `InstantiationId` `id` at the statement `pos`, as Lean
+    /// `Elab.serialize`. It charges the walk that measures it, then its length in bytes, before
+    /// it makes the text.
+    fn serialize(&mut self, pos: Pos, id: &InstantiationId) -> Res<String> {
         let mut measure = 0u128;
-        for v in vs {
+        for v in &id.args {
             measure += v.measure_charge();
         }
         self.charge(pos, measure)?;
-        let lens: Vec<u64> = vs.iter().map(|v| v.serialized_len(&self.tys)).collect();
-        self.charge(pos, u128::from(InstantiationId::render_size(module, &lens)))?;
-        let parts: Vec<String> = vs.iter().map(|v| v.serialize(&self.tys)).collect();
-        Ok(InstantiationId::render(module, &parts))
+        self.charge(pos, u128::from(id.serialized_len(&self.tys)))?;
+        Ok(id.serialize(&self.tys))
     }
 
     /// The instantiation of the module item `i` with the converted arguments `args` and their
@@ -255,7 +254,8 @@ impl Evaluator<'_> {
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
         };
-        let key = self.serialize(pos, &m.name, &vs)?;
+        let id = InstantiationId::root(m.name.clone(), vs);
+        let key = self.serialize(pos, &id)?;
         match self.elab.table.get(&key) {
             Some(Status::InProgress) => {
                 return fail(
@@ -272,10 +272,6 @@ impl Evaluator<'_> {
             Some(Status::Done(k)) => return Ok(*k),
             None => {}
         }
-        let id = InstantiationId {
-            module: m.name.clone(),
-            args: vs,
-        };
         let domain = match domains {
             None => Some(self.syms.clock),
             Some(ds) => match ds.first() {
