@@ -11,7 +11,8 @@ gives. Each instantiation gives a hardware description: its ports, registers, wi
 bindings, child instances, and `:=` bindings.
 `Source.Flatten` lowers the descriptions to core IR.
 `Eval.Inst.Bind` holds the bindings, `Eval.Inst.Public` the public names, and
-`Eval.Inst.Family` the port families.
+`Eval.Inst.Family` the port families. `Eval.hwCheck` holds the two checks of a hardware
+statement, as `eval/inst/stmt.rs` does in the Rust front end.
 
 The table of instantiations is normative. An `instance` statement works in these steps:
 
@@ -158,3 +159,52 @@ def serialize (pos : Pos) (id : InstantiationId) : Eval.M String := do
   return InstantiationId.render id.module parts
 
 end Silicon.Source.Elab
+
+namespace Silicon.Source.Eval
+
+/-!
+The kind of a declaration or a `:=` statement in the text "Hardware in a `comptime fn`"
+(section 6.2). A port is `input` or `output` (slice 4).
+-/
+def stmtKind : Resolve.Stmt → String
+  | .input .. => "input"
+  | .output .. => "output"
+  | .reg .. => "register"
+  | .wire .. => "wire"
+  | .mem .. => "memory"
+  | .inst .. => "instance"
+  | _ => "`:=`"
+
+/-!
+The text "Hardware in a `comptime fn`" of `S011` (section 6.2): the `comptime fn` `g` of the
+mode reaches the statement of the kind `k` in the function `h`.
+-/
+def staticHardware (g k h : String) : String :=
+  s!"the `comptime fn` `{g}` makes no hardware, but its call reaches this {k} in `{h}`; " ++
+    s!"call `{h}` from a `fn` or a module body"
+
+/-!
+The text "Hardware in `eval`" of `S011` (section 6.2): the expression of the `eval` command
+reaches the statement of the kind `k` in the function `h`.
+-/
+def evalHardware (k h : String) : String :=
+  s!"the `eval` command makes no hardware, but its expression reaches this {k} in `{h}`; " ++
+    s!"evaluate an expression that makes no hardware, or elaborate a module that calls `{h}`"
+
+/-!
+The two checks of the hardware statement `s` at `p` (section 6.2, **Order of a hardware
+statement**). They have no charge. The effect rule (`S016`) comes first, then the static mode
+(`S011`). A statement reaches a guard only through a call, and the call records its item. Thus
+the current item stands in only for a guard without a call.
+-/
+def hwCheck (p : Pos) (s : Resolve.Stmt) : M Unit := do
+  let c ← read
+  if let some g := c.guard then
+    fail .S016 p (g.effect (c.itemName (g.callee.getD c.item)))
+  match c.mode with
+  | some (.static m) =>
+    fail .S011 p (staticHardware (c.itemName m) (stmtKind s) (c.itemName c.item))
+  | some .eval => fail .S011 p (evalHardware (stmtKind s) (c.itemName c.item))
+  | none => pure ()
+
+end Silicon.Source.Eval

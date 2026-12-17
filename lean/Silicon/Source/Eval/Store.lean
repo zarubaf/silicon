@@ -4,8 +4,8 @@ import Silicon.Source.Eval.Ops
 /-!
 The result of an expression (`Out`) and the state that a result refers to (sections 5.4 and
 9.1). This state is the holds of a result that waits, the count of the changes of a local, and
-the windows of a root. It also holds the checks of a static position. The Rust front end holds
-them in `eval/store.rs` and `eval.rs`.
+the windows of a root. It also holds the checks of a static position and of an open builtin
+argument (section 9.4). The Rust front end holds them in `eval/store.rs` and `eval.rs`.
 -/
 namespace Silicon.Source.Eval
 
@@ -91,6 +91,34 @@ value with a hardware leaf is `S011` "Value not static" at `p`. Another value pa
 -/
 def argHw (p : Pos) (v : Val) : M Unit := do
   if (← read).arg == some .node && v.hasHw then fail .S011 p (notStaticText v)
+
+/-!
+The node at `p` of an expression with the work `act` (section 9.4). In an open builtin argument,
+the value of the node gets the check `argHw`. The root and the steps of a place that is the whole
+argument read no value, so they skip the check. `act` then gets `true`, and it passes the record
+`place` on to the base of its step (`onPlace`). Each other part of the node, for example a key,
+has the record `node`.
+-/
+def argNode (p : Pos) (act : Bool → M (Option Out)) : M (Option Out) := do
+  match (← read).arg with
+  | some .place => withReader (fun c => { c with arg := some .node }) (act true)
+  | _ => do
+    let o ← act false
+    if let some o := o then argHw p o.value
+    return o
+
+/-! Runs `act`, the base of a step of a place that is the whole argument when `place` holds. -/
+def onPlace (place : Bool) (act : M α) : M α :=
+  if place then withReader (fun c => { c with arg := some .place }) act else act
+
+/-!
+The data of the value `v` of the operand `x`, at a use of its node `p` that reads it (`data`). In
+an open builtin argument, a read that gives a hardware value is `S011` at `x` (section 9.4).
+-/
+def operand (p : Pos) (x : Resolve.Expr) (v : Val) : M Val := do
+  let w ← data p v
+  argHw x.pos w
+  return w
 
 /-! The value of a static position at the node `pos`. Another value there is `S011`. -/
 def static (pos : Pos) : Val → M Value
