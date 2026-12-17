@@ -249,8 +249,8 @@ enum Kind {
     /// A constructor of a generated record type that comes from a declared
     /// struct becomes the constructor of that struct.
     NominalStruct,
-    /// A key of a query or of an `@field` reads a local that holds the domain
-    /// or a register or a wire.
+    /// A key of an `@field`, or the index of a binding in a query operand,
+    /// reads a local that holds the domain or a register or a wire.
     KeyHandle,
     /// A builtin gets a name that is no builtin.
     BuiltinName,
