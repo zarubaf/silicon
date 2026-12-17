@@ -295,7 +295,7 @@ fn parse_expr_here(input: &str, depth: usize) -> Result<ast::Expr, Vec<Error>> {
     lowered.ok_or_else(|| {
         vec![Error {
             code: Code::S001,
-            pos: ast::Pos { line: 1, col: 1 },
+            pos: ast::Pos::root(1, 1),
             message: "the expression does not lower".to_owned(),
         }]
     })
