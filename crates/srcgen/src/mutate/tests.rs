@@ -2254,8 +2254,9 @@ fn the_kinds_of_queries_get_predictions() {
 
 /// The kinds of the gaps of `@field`, with the code that their mutants
 /// predict.
-const GAP_CODES: [(Kind, &[&str]); 7] = [
+const GAP_CODES: [(Kind, &[&str]); 8] = [
     (Kind::KeyValue, &["S011"]),
+    (Kind::KeyHandle, &["S011"]),
     (Kind::TargetMutation, &["S016"]),
     (Kind::TargetBase, &["S017"]),
     (Kind::PortPlace, &["S010"]),
@@ -2290,6 +2291,35 @@ fn the_kinds_of_the_gaps_get_predictions() {
             "{kind:?} predicted {predicted} mutants"
         );
     }
+}
+
+/// `KeyHandle` puts the domain and a handle in a key of `@TypeOf`, of
+/// `@ports`, and of `@field` over the fixed programs (#424). Each pair of a
+/// value and a key gives its own `S011` text in section 6.2.
+#[test]
+fn key_handle_puts_the_domain_and_a_handle_in_each_kind_of_key() {
+    let mut seen = std::collections::BTreeSet::new();
+    for p in programs() {
+        for site in 0..sites(Kind::KeyHandle, &p.items, &p.top).min(8) {
+            let m = mutate(&p, index(Kind::KeyHandle), u32::try_from(site).unwrap());
+            let held = if m.what.starts_with("put the domain") {
+                "domain"
+            } else {
+                "handle"
+            };
+            let line = m
+                .text
+                .lines()
+                .find(|l| l.contains("gp0") && !l.contains("let gp0"))
+                .unwrap();
+            let key = ["@TypeOf(", "@ports(", "@field("]
+                .into_iter()
+                .find(|k| line.contains(k))
+                .unwrap();
+            seen.insert((held, key));
+        }
+    }
+    assert_eq!(seen.len(), 6, "{seen:?}");
 }
 
 /// A `mut` actual whose root is a record that is no longer a `let mut` is
