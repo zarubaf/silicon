@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The error sites of the front ends: the places that build a diagnostic with a code.
 //!
-//! A Lean site is a `fail .Sxxx` call, a `typeError` call, a `(.Sxxx, "...")` pair, `⟨.Sxxx, ...⟩`,
-//! or a lexer `⟨pos, .error "..."⟩` token. A Rust site is a `type_error(...)`, `syntax_error(...)`
-//! or `syntax_error_at(...)` call, the message of a lexer `SyntaxKind::Error`, or the bracket
-//! group that holds a `Code::Sxxx,` argument or field.
+//! A Lean site is a `fail` or `report` call, a `typeError` call, a `(.Sxxx, "...")` pair,
+//! `⟨.Sxxx, ...⟩`, a `code := ...` field, an `Error.mk` call, or a lexer `⟨pos, .error ...⟩` token.
+//! A Rust site is a `type_error(...)`, `syntax_error(...)` or `syntax_error_at(...)` call, a
+//! `fail(...)` or `report(...)` call, the message of a lexer `SyntaxKind::Error`, an `Error { ... }`
+//! literal, or the bracket group that holds a `Code::Sxxx,` argument or field. A site whose code is
+//! a variable has the code `Sxxx`.
+//!
+//! A site that has no literal and no message helper is reported: only an inventory line silences
+//! it. The text of such a site is read only when its message argument is one plain name that a
+//! `let` of the same block binds just above the site (`bound_span`). Each doubt reports the site.
 //! The message literals of a site are the string literals in its span.
 //!
 //! A message helper is a function named `…Text` in Lean or `…_text` in Rust that `VALUES` does not
@@ -286,38 +292,177 @@ fn body_open(c: &[char], at: usize) -> Option<usize> {
     None
 }
 
-/// The sites of a Lean file. A site spans its `lean_span` from the trigger.
-pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
-    let fail = Regex::new(r"\bfail\s+\.(S\d{3})\b")?;
-    let pair = Regex::new(r"[(⟨]\.(S\d{3}),")?;
-    let token = Regex::new(r#"⟨[^⟨⟩]*,\s*\.error\s+""#)?;
-    let type_error = Regex::new(r"\btypeError\b")?;
-    let lines: Vec<&str> = src.lines().collect();
-    let mut starts: Vec<(usize, String, bool)> = Vec::new();
-    for m in fail.captures_iter(src) {
-        starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), true));
+/// True when `text` has `name` as a whole identifier.
+fn has_token(text: &str, name: &str) -> bool {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '\''))
+        .any(|t| t == name)
+}
+
+/// The name that is the message argument of a Lean site, when the argument is one plain name.
+/// `span` starts at the trigger, and only its first line counts.
+fn message_name(span: &str) -> Result<Option<String>> {
+    let first = span.lines().next().unwrap_or_default();
+    let name = r"([a-z][\w']*)";
+    let forms = [
+        // `fail code pos msg`, `report code pos msg`
+        format!(r"^(?:fail|report)\s+\S+\s+(?:[\w.']+|\([^()]*\))\s+{name}\s*(?:$|[)⟩,])"),
+        // `(.Sxxx, msg)`, `⟨.Sxxx, pos, msg⟩`
+        format!(r"^[(⟨]\s*\.S\d{{3}}\s*,\s*(?:(?:⟨[^⟨⟩]*⟩|[^,⟨⟩()]*),\s*)?{name}\s*[⟩)]"),
+        // `⟨pos, .error msg⟩`
+        format!(r"^⟨[^⟨⟩,]*,\s*\.error\s+{name}\s*⟩"),
+        format!(r"^typeError\s+{name}\s*(?:$|\))"),
+    ];
+    for form in forms {
+        if let Some(m) = Regex::new(&form)?.captures(first) {
+            return Ok(Some(m[1].to_owned()));
+        }
     }
-    for m in pair.captures_iter(src) {
-        starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), false));
+    Ok(None)
+}
+
+/// The span of the `let name := ...` that binds the message `name` of the site on the line `i`, or
+/// `None` when the scanner cannot be sure of it. The binding must be the nearest mention of the
+/// name above the site, in the same block (the same indent, no line between that is less deep),
+/// and no definition, `where`, match arm, or block comment may lie between. A `let mut` is no binding, so a
+/// later assignment cannot change the text. The name must not occur in the line of the site
+/// before the trigger, as in `fun name =>`.
+fn bound_span(
+    src: &str,
+    lines: &[&str],
+    comment: &[bool],
+    i: usize,
+    at: usize,
+    name: &str,
+) -> Result<Option<String>> {
+    let prefix = &lines[i][..at - line_start(src, i)];
+    if has_token(prefix, name) {
+        return Ok(None);
+    }
+    let stop = Regex::new(
+        r"^(?:\||@\[|(?:(?:private|protected|partial|unsafe|noncomputable|nonrec)\s+)*(?:def|theorem|lemma|instance|abbrev|example|mutual|end|namespace|section|where|structure|inductive|class|opaque|termination_by|decreasing_by)\b)",
+    )?;
+    let bind = Regex::new(&format!(
+        r"^\s*let\s+{}(?:\s*:[^=]*)?\s*:=(.*)$",
+        regex::escape(name)
+    ))?;
+    let floor = indent(lines[i]);
+    for k in (0..i).rev() {
+        let (line, trimmed) = (lines[k], lines[k].trim());
+        if trimmed.is_empty() || trimmed.starts_with("--") {
+            continue;
+        }
+        if comment[k] || stop.is_match(trimmed) || indent(line) < floor {
+            return Ok(None);
+        }
+        if has_token(line, name) {
+            let Some(m) = bind.captures(line) else {
+                return Ok(None);
+            };
+            if indent(line) != floor || has_token(&m[1], name) {
+                return Ok(None);
+            }
+            return Ok(Some(lean_span(src, lines, k, line_start(src, k))));
+        }
+    }
+    Ok(None)
+}
+
+/// The lines of a Lean file that a block comment `/- ... -/` holds.
+fn comment_lines(lines: &[&str]) -> Vec<bool> {
+    let mut depth = 0usize;
+    lines
+        .iter()
+        .map(|line| {
+            let inside = depth > 0 || line.trim_start().starts_with("/-");
+            depth = (depth + line.matches("/-").count()).saturating_sub(line.matches("-/").count());
+            inside
+        })
+        .collect()
+}
+
+/// The triggers of the Lean sites in `src`: the byte, the code, and whether the site is reported
+/// when it has no literal. A trigger of a comment line or of `def typeError` is no site.
+fn lean_starts(src: &str, lines: &[&str]) -> Result<Vec<(usize, String, bool)>> {
+    let fail = Regex::new(r"\b(?:fail|report)\s+\.(S\d{3})\b")?;
+    let fail_var = Regex::new(r"\b(?:fail|report)\s+[a-z][\w']*\b")?;
+    let ctor = Regex::new(r"\b(?:code\s*:=|Error\.mk)\s*\.(S\d{3})\b")?;
+    let ctor_var = Regex::new(r"\b(?:code\s*:=|Error\.mk)\s*[a-z][\w']*\b")?;
+    let pair = Regex::new(r"[(⟨]\s*\.(S\d{3})\s*,")?;
+    let pair_var = Regex::new(r"[(⟨]\s*code\s*,")?;
+    let token = Regex::new(r#"⟨[^⟨⟩]*,\s*\.error\s+""#)?;
+    let token_name = Regex::new(r#"⟨[^⟨⟩\n]*,\s*\.error\s+([^\s"][^\s⟩]*)"#)?;
+    let type_error = Regex::new(r"\btypeError\b")?;
+    let comment = comment_lines(lines);
+    let line_of = |at: usize| src[..at].matches('\n').count();
+    let mut starts: Vec<(usize, String, bool)> = Vec::new();
+    for re in [&fail, &ctor, &pair] {
+        for m in re.captures_iter(src) {
+            starts.push((m.get(0).map_or(0, |x| x.start()), m[1].to_owned(), true));
+        }
+    }
+    for re in [&fail_var, &ctor_var] {
+        for m in re.find_iter(src) {
+            // A definition and a word of a comment are no call.
+            let head = &src[src[..m.start()].rfind('\n').map_or(0, |n| n + 1)..m.start()];
+            if !comment[line_of(m.start())] && !head.trim_end().ends_with("def") {
+                starts.push((m.start(), "Sxxx".to_owned(), true));
+            }
+        }
+    }
+    for m in pair_var.find_iter(src) {
+        starts.push((m.start(), "Sxxx".to_owned(), true));
     }
     for m in token.find_iter(src) {
         starts.push((m.start(), "S001".to_owned(), false));
+    }
+    for m in token_name.captures_iter(src) {
+        // `.error _` and a match arm `⟨p, .error msg⟩ => ...` are patterns.
+        let rest = src[m.get(0).map_or(0, |x| x.end())..].trim_start();
+        let arm = rest
+            .strip_prefix('⟩')
+            .is_some_and(|r| r.trim_start().starts_with("=>"));
+        if &m[1] != "_" && !arm {
+            starts.push((m.get(0).map_or(0, |x| x.start()), "S001".to_owned(), true));
+        }
     }
     for m in type_error.find_iter(src) {
         starts.push((m.start(), "S010".to_owned(), true));
     }
     starts.sort();
+    starts.dedup_by_key(|s| s.0);
+    starts.retain(|(at, ..)| {
+        let line = lines[line_of(*at)].trim_start();
+        !(line.starts_with("--") || line.starts_with("def typeError"))
+    });
+    Ok(starts)
+}
+
+/// The sites of a Lean file. A site spans its `lean_span` from the trigger, up to the next trigger.
+pub fn lean_sites(path: &str, src: &str) -> Result<Vec<Site>> {
+    let lines: Vec<&str> = src.lines().collect();
+    let comment = comment_lines(&lines);
+    let starts = lean_starts(src, &lines)?;
     let mut out = Vec::new();
-    let mut done = std::collections::HashSet::new();
-    for (at, code, bare) in starts {
-        let i = src[..at].matches('\n').count();
-        let line = lines[i];
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("--") || trimmed.starts_with("def typeError") || !done.insert(i) {
-            continue;
+    for (k, (at, code, bare)) in starts.iter().enumerate() {
+        let i = src[..*at].matches('\n').count();
+        let mut span = lean_span(src, &lines, i, *at);
+        if let Some((next, ..)) = starts.get(k + 1)
+            && next - at < span.len()
+        {
+            span.truncate(next - at);
+            span.truncate(span.trim_end().len());
         }
-        let span = lean_span(src, &lines, i, at);
-        out.extend(sites_of(path, i + 1, &code, &span, Lang::Lean, bare));
+        if runs(&span, Lang::Lean).is_empty() && helper_names(&span, Lang::Lean, "").is_empty() {
+            let bound = match message_name(&span)? {
+                Some(name) => bound_span(src, &lines, &comment, i, *at, &name)?,
+                None => None,
+            };
+            if let Some(bound) = bound {
+                span.push('\n');
+                span.push_str(&bound);
+            }
+        }
+        out.extend(sites_of(path, i + 1, code, &span, Lang::Lean, *bare));
     }
     Ok(out)
 }
@@ -381,6 +526,73 @@ fn lexer_error_message(c: &[char], i: usize) -> bool {
     !tail.is_empty() && tail != "None"
 }
 
+/// True when the word before `i` is `word`.
+fn after_word(c: &[char], i: usize, word: &str) -> bool {
+    let before: String = c[..i].iter().collect();
+    let before = before.trim_end();
+    before.ends_with(word)
+        && !before[..before.len() - word.len()]
+            .chars()
+            .next_back()
+            .is_some_and(ident_char)
+}
+
+/// The code of the `Error { ... }` literal that `span` is, when it is no literal `Code::Sxxx`. A
+/// `code` field with no value, or with a value that is not `Code::...`, is a variable code.
+fn variable_code_field(span: &str) -> Result<bool> {
+    let field = Regex::new(r"\bcode\b\s*(?:(,|\})|:\s*(\S+))")?;
+    Ok(field
+        .captures_iter(span)
+        .any(|m| m.get(1).is_some() || m.get(2).is_some_and(|v| !v.as_str().starts_with("Code::"))))
+}
+
+/// True when the text from `i` starts with `Code::`, after any whitespace.
+fn starts_with_code(c: &[char], i: usize) -> bool {
+    let skip = c[i..].iter().take_while(|x| x.is_whitespace()).count();
+    starts(c, i + skip, "Code::")
+}
+
+/// True when the `Code::Sxxx` at `i` is an argument or a field of the group at `open`: after `(` or
+/// `:`, or after `,` in a tuple. A call with the code as an argument, such as `place_at(pos,
+/// Code::S008, x)`, passes the code on and is no site.
+fn code_in_group(c: &[char], i: usize, open: usize) -> bool {
+    match prev_char(c, i) {
+        Some('(' | ':') => true,
+        Some(',') => {
+            c[open] == '('
+                && !prev_char(c, open).is_some_and(|p| ident_char(p) || p == '>' || p == '!')
+        }
+        _ => false,
+    }
+}
+
+/// A `fail(...)` or `report(...)` call, or an `Error { ... }` literal, at `i`, and the index where
+/// the scan goes on. `rust_sites` keeps a literal only when its code is a variable. The call of a
+/// `Code::Sxxx` argument is a trigger of its own, and a definition is no call.
+fn variable_code_trigger(c: &[char], i: usize) -> Option<(Trigger, usize)> {
+    if let Some(open) = call_open(c, i, "fail").or_else(|| call_open(c, i, "report"))
+        && !after_word(c, i, "fn")
+        && !starts_with_code(c, open + 1)
+    {
+        let code = "Sxxx".to_owned();
+        return Some((Trigger { at: i, open, code }, open));
+    }
+    let literal = starts(c, i, "Error")
+        && (i == 0 || !ident_char(c[i - 1]))
+        && !c.get(i + 5).copied().is_some_and(ident_char)
+        && next_char(c, i + 5) == Some('{')
+        && ![
+            "struct", "enum", "impl", "for", "trait", "type", "use", "->",
+        ]
+        .iter()
+        .any(|w| after_word(c, i, w));
+    literal.then(|| {
+        let open = i + 5 + c[i + 5..].iter().take_while(|x| x.is_whitespace()).count();
+        let code = "?".to_owned();
+        (Trigger { at: i, open, code }, i + 5)
+    })
+}
+
 /// The triggers of a Rust file, and the end of each bracket that is open at a trigger.
 fn rust_triggers(c: &[char]) -> (Vec<Trigger>, std::collections::HashMap<usize, usize>) {
     let mut triggers = Vec::new();
@@ -419,6 +631,9 @@ fn rust_triggers(c: &[char]) -> (Vec<Trigger>, std::collections::HashMap<usize, 
                 ends.insert(open, i);
             }
             i += 1;
+        } else if let Some((trigger, next)) = variable_code_trigger(c, i) {
+            triggers.push(trigger);
+            i = next;
         } else if let Some(open) = call_open(c, i, "type_error") {
             triggers.push(Trigger {
                 at: i,
@@ -449,9 +664,9 @@ fn rust_triggers(c: &[char]) -> (Vec<Trigger>, std::collections::HashMap<usize, 
             let after = i + 7 + 3;
             if digits.len() == 3
                 && digits.chars().all(|d| d.is_ascii_digit())
-                && matches!(prev_char(c, i), Some('(' | ':'))
-                && next_char(c, after) == Some(',')
+                && matches!(next_char(c, after), Some(',' | '}' | ')'))
                 && let Some(&open) = stack.last()
+                && code_in_group(c, i, open)
             {
                 triggers.push(Trigger {
                     at: i,
@@ -467,20 +682,38 @@ fn rust_triggers(c: &[char]) -> (Vec<Trigger>, std::collections::HashMap<usize, 
     (triggers, ends)
 }
 
-/// The sites of the non-test code of a Rust file.
+/// The sites of the non-test code of a Rust file. The span of a site leaves out the bracket group
+/// of each site inside it, so that a site never takes the literal of another one.
 pub fn rust_sites(path: &str, src: &str) -> Vec<Site> {
     let c: Vec<char> = src.chars().collect();
     let (triggers, ends) = rust_triggers(&c);
     let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for t in triggers {
+    let mut kept: Vec<(Trigger, usize)> = Vec::new();
+    for mut t in triggers {
         let Some(&end) = ends.get(&t.open) else {
             continue;
         };
-        if !seen.insert(t.open) {
-            continue;
+        if t.code == "?" {
+            let span: String = c[t.open..=end].iter().collect();
+            if !variable_code_field(&span).unwrap_or(true) {
+                continue;
+            }
+            "Sxxx".clone_into(&mut t.code);
         }
-        let span: String = c[t.open..=end].iter().collect();
+        if seen.insert(t.open) {
+            kept.push((t, end));
+        }
+    }
+    let mut out = Vec::new();
+    for (t, end) in &kept {
+        let span: String = (t.open..=*end)
+            .map(|k| {
+                let inside = kept
+                    .iter()
+                    .any(|(o, e)| o.open > t.open && k >= o.open && k <= *e);
+                if inside && c[k] != '\n' { ' ' } else { c[k] }
+            })
+            .collect();
         let line = 1 + c[..t.at].iter().filter(|x| **x == '\n').count();
         out.extend(sites_of(path, line, &t.code, &span, Lang::Rust, true));
     }
@@ -576,6 +809,246 @@ mod tests {
             ]
         );
         assert_eq!(got[1].line, 2);
+    }
+
+    fn lean_texts(src: &str) -> Vec<(String, Option<String>)> {
+        texts(&lean_sites("a.lean", src).unwrap())
+    }
+
+    #[test]
+    fn a_bare_site_reads_the_let_binding_just_above_it() {
+        let src = "def a :=\n  let msg := s!\"the top takes {n} argument(s), but it has {m}\"\n  (#[], .error ⟨.S007, p, msg⟩)\n\ndef b :=\n  let text : String :=\n    s!\"`{n}` is not declared; \" ++\n      \"declare it\"\n  recordUnknown ⟨.S003, pos, text⟩\n\ndef c (pos : Pos) : M Unit :=\n  let msg := \"a `comptime fn` has no port\"\n  report .S006 pos msg\n\ndef d (t : Token) :=\n  let msg := \"brackets nest too deep\"\n  (some ⟨t.pos, .error msg⟩, d)\n\ndef e :=\n  let msg := \"the name is bad\"\n  typeError msg\n\ndef f :=\n  let msg := \"the design is cyclic\"\n  .error (.source ⟨.S020, ⟨e.pos.line, e.pos.col⟩, msg⟩)\n";
+        assert_eq!(
+            lean_texts(src),
+            [
+                (
+                    "S007".to_owned(),
+                    Some("the top takes {} argument(s), but it has {}".to_owned())
+                ),
+                (
+                    "S003".to_owned(),
+                    Some("`{}` is not declared; declare it".to_owned())
+                ),
+                (
+                    "S006".to_owned(),
+                    Some("a `comptime fn` has no port".to_owned())
+                ),
+                ("S001".to_owned(), Some("brackets nest too deep".to_owned())),
+                ("S010".to_owned(), Some("the name is bad".to_owned())),
+                ("S020".to_owned(), Some("the design is cyclic".to_owned())),
+            ]
+        );
+        let helper = "def domainText : String := \"the domain is not a value; name a type\"\n";
+        let src = "def a :=\n  let msg := domainText\n  recordUnknown ⟨.S003, pos, msg⟩\n";
+        assert_eq!(
+            lean_resolved(helper, src),
+            found(&["the domain is not a value; name a type"], "S003")
+        );
+    }
+
+    /// Each source has a binding with a literal that the site must not take.
+    fn assert_reported(sources: &[&str]) {
+        for (n, src) in sources.iter().enumerate() {
+            let got = lean_texts(src);
+            assert_eq!(got.len(), 1, "{n}: {got:?}");
+            assert_eq!(got[0].1, None, "{n}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_binding_in_another_match_arm_is_no_binding() {
+        assert_reported(&[
+            "def f :=\n  match x with\n  | .a =>\n    let msg := \"two words here\"\n    g msg\n  | .b msg =>\n    report .S003 pos msg\n",
+            "def f :=\n  match x with\n  | .a =>\n    let msg := \"two words here\"\n    g msg\n  | .b msg => report .S003 pos msg\n",
+        ]);
+    }
+
+    #[test]
+    fn a_name_that_a_binder_shadows_is_no_binding() {
+        assert_reported(&[
+            "def f :=\n  let msg := \"two words here\"\n  xs.map fun msg => report .S003 pos msg\n",
+            "def f :=\n  let msg := \"two words here\"\n  xs.map fun msg =>\n    report .S003 pos msg\n",
+            "def f :=\n  let msg := \"two words here\"\n  let msg := describe msg\n  report .S003 pos msg\n",
+            "def f :=\n  let msg := \"two words here\"\n  let ⟨msg, _⟩ := g x\n  report .S003 pos msg\n",
+        ]);
+    }
+
+    #[test]
+    fn a_let_mut_is_no_binding() {
+        assert_reported(&[
+            "def f :=\n  let mut msg := \"one text here\"\n  if c then\n    msg := s!\"{x} is another text\"\n  report .S003 pos msg\n",
+            "def f :=\n  let mut msg := \"one text here\"\n  report .S003 pos msg\n",
+        ]);
+    }
+
+    #[test]
+    fn a_binding_of_a_neighbour_definition_is_no_binding() {
+        assert_reported(&[
+            "mutual\n  def a :=\n    let msg := \"two words here\"\n    msg\n  def b (msg : String) :=\n    report .S003 pos msg\nend\n",
+            "mutual\n  def a :=\n    let msg := \"two words here\"\n    msg\n  def b (msg : String) := report .S003 pos msg\nend\n",
+            "def a :=\n  let msg := \"two words here\"\n  g msg\nwhere h (msg : String) :=\n  report .S003 pos msg\n",
+        ]);
+    }
+
+    #[test]
+    fn a_binding_of_a_closed_block_is_no_binding() {
+        assert_reported(&[
+            "def f :=\n  if c then\n    let msg := \"two words here\"\n    g msg\n  else\n    report .S003 pos msg\n",
+            "def f :=\n  if c then\n    let msg := \"two words here\"\n    g msg\n  else report .S003 pos msg\n",
+        ]);
+    }
+
+    #[test]
+    fn a_site_reads_only_the_binding_of_its_message() {
+        assert_reported(&[
+            "def f (msg : String) :=\n  let note := \"two words here\"\n  report .S003 pos msg\n",
+            "def f (msg : String) :=\n  let pos := mk \"two words here\"\n  recordUnknown ⟨.S003, pos, msg⟩\n",
+            "def f (msg : String) :=\n  let pos := mk \"two words here\"\n  fail .S003 pos msg\n",
+            "def f :=\n  let msg := \"two words here\"\n  report .S003 pos (g msg)\n",
+        ]);
+        let src = "def f :=\n  let msg := \"two words here\"\n  let pos := g x\n  recordUnknown ⟨.S003, pos, msg⟩\n";
+        assert_eq!(
+            lean_texts(src),
+            [("S003".to_owned(), Some("two words here".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn a_bare_site_that_the_scanner_cannot_follow_is_reported() {
+        assert_reported(&[
+            "def a (msg : String) :=\n  recordUnknown ⟨.S003, pos, msg⟩\n",
+            "def a :=\n  report .S007 pos (structArity k got)\n",
+            "def a :=\n  let msg := describe x\n  report .S008 pos msg\n",
+            "def a :=\n  let msg := if c then domainText else \"two words here\"\n  recordUnknown ⟨.S003, pos, msg⟩\n",
+            "def a :=\n  | some ⟨p, .error msg⟩ => some ⟨.S001, p, msg⟩\n",
+        ]);
+    }
+
+    #[test]
+    fn a_site_with_a_variable_code_is_reported_or_read() {
+        let src = "def f :=\n  fail code p \"the root of a place is a `let mut` local\"\n  report c p msg\n  fail .S010 p \"two words here\"\n";
+        assert_eq!(
+            lean_texts(src),
+            [
+                (
+                    "Sxxx".to_owned(),
+                    Some("the root of a place is a `let mut` local".to_owned())
+                ),
+                ("Sxxx".to_owned(), None),
+                ("S010".to_owned(), Some("two words here".to_owned())),
+            ]
+        );
+        // A definition, a comment, and a docstring are no call.
+        let src = "def fail (code : ErrorCode) (pos : Pos) (msg : String) : M α := x\n-- fail code p msg\n/-! A call `fail code p msg` stops.\nit does fail code here -/\ndef g := 1\n";
+        assert!(lean_texts(src).is_empty());
+    }
+
+    #[test]
+    fn a_site_with_a_break_or_a_field_form_is_visible() {
+        let src = "def f :=\n  .error ⟨\n    .S010, p, \"two words here\"⟩\n  .error (\n    .S011, \"three words here\")\n  .error ⟨ .S012, p, \"four words here\"⟩\n  { e with code := .S013, msg := \"five words here\" }\n  Error.mk .S014 p \"six words here\"\n  { e with code := c, msg := m }\n  Error.mk c p m\n";
+        assert_eq!(
+            lean_texts(src),
+            [
+                ("S010".to_owned(), Some("two words here".to_owned())),
+                ("S011".to_owned(), Some("three words here".to_owned())),
+                ("S012".to_owned(), Some("four words here".to_owned())),
+                ("S013".to_owned(), Some("five words here".to_owned())),
+                ("S014".to_owned(), Some("six words here".to_owned())),
+                ("Sxxx".to_owned(), None),
+                ("Sxxx".to_owned(), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lexer_token_with_a_name_or_an_expression_is_visible() {
+        let src = "def f :=\n  some ⟨p, .error invalidChar⟩\n  ⟨s, .error (if c then \"unterminated string\" else \"control character\")⟩\n  | some t@⟨_, .error _⟩ => t\n";
+        assert_eq!(
+            lean_texts(src),
+            [
+                ("S001".to_owned(), None),
+                ("S001".to_owned(), Some("unterminated string".to_owned())),
+                ("S001".to_owned(), Some("control character".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rust_site_with_a_variable_code_is_visible() {
+        let rs = "fn place_at(code: Code) -> Res {\n    let bad = || fail(code, pos, \"the root of a place is a `let mut` local\".to_owned());\n    self.report(c, off, msg);\n    fail(Code::S010, pos, \"two words here\".into());\n    Err(Error { code, pos, message })\n    Err(Error { code: Code::S011, pos, message: \"three words here\".into() })\n    Err(Error { pos, code: kind, message })\n}\nfn fail(code: Code, pos: Pos) -> Res {}\nfn report(&mut self, code: Code) {}\npub struct Error {\n    pub code: Code,\n}\nimpl Error {\n    fn new() {}\n}\n";
+        let got = rust_sites("a.rs", rs);
+        assert_eq!(
+            texts(&got),
+            [
+                (
+                    "Sxxx".to_owned(),
+                    Some("the root of a place is a `let mut` local".to_owned())
+                ),
+                ("Sxxx".to_owned(), None),
+                ("S010".to_owned(), Some("two words here".to_owned())),
+                ("Sxxx".to_owned(), None),
+                ("S011".to_owned(), Some("three words here".to_owned())),
+                ("Sxxx".to_owned(), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn two_sites_on_one_line_each_have_their_own_span() {
+        let src = "def f :=\n  if a then report .S003 p msg else report .S007 p \"two words here\"\n  if a then fail .S003 p msg else fail .S004 p \"three words here\"\n  if a then (.S003, msg) else (.S005, \"four words here\")\n  if a then ⟨.S003, p, msg⟩ else ⟨.S006, p, \"five words here\"⟩\n";
+        assert_eq!(
+            lean_texts(src),
+            [
+                ("S003".to_owned(), None),
+                ("S007".to_owned(), Some("two words here".to_owned())),
+                ("S003".to_owned(), None),
+                ("S004".to_owned(), Some("three words here".to_owned())),
+                ("S003".to_owned(), None),
+                ("S005".to_owned(), Some("four words here".to_owned())),
+                ("S003".to_owned(), None),
+                ("S006".to_owned(), Some("five words here".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_binding_in_a_block_comment_is_no_binding() {
+        assert_reported(&[
+            "def f :=\n  /- let msg := \"old text here\" -/\n  report .S003 pos msg\n",
+            "def f :=\n  /-\n  let msg := \"old text here\"\n  -/\n  report .S003 pos msg\n",
+        ]);
+    }
+
+    #[test]
+    fn an_anonymous_constructor_with_a_variable_code_is_reported() {
+        let src = "def report (code : ErrorCode) (pos : Pos) (msg : String) : M Unit :=\n  modify fun s => { s with err := earlier s.err ⟨code, pos, msg⟩ }\n";
+        assert_eq!(lean_texts(src), [("Sxxx".to_owned(), None)]);
+    }
+
+    #[test]
+    fn a_rust_error_literal_that_ends_with_its_code_and_a_tuple_with_a_code_are_sites() {
+        let rs = "fn f() {\n    Err(Error { pos, message: m, code: Code::S011 })\n    raw.push((offset, Code::S001, message));\n    raw.map(|e| (e.offset, Code::S002, \"two words here\".to_owned()));\n    self.place_at(pos, Code::S008, x);\n}\n";
+        assert_eq!(
+            texts(&rust_sites("a.rs", rs)),
+            [
+                ("S011".to_owned(), None),
+                ("S001".to_owned(), None),
+                ("S002".to_owned(), Some("two words here".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rust_site_never_takes_the_literal_of_a_site_inside_it() {
+        let rs =
+            "fn f() {\n    syntax_error(self.describe(fail(code, p, \"two words here\")))\n}\n";
+        assert_eq!(
+            texts(&rust_sites("a.rs", rs)),
+            [
+                ("S001".to_owned(), None),
+                ("Sxxx".to_owned(), Some("two words here".to_owned())),
+            ]
+        );
     }
 
     fn rust_resolved(defs: &str, site: &str) -> Vec<(String, Option<String>)> {
