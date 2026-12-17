@@ -10,7 +10,7 @@ namespace Silicon.Source.Proof
 open Silicon.Core
 
 /-! A successful checked elaboration gives a design that the core check accepts. -/
-theorem elab_wellFormed (o : Cli.Opts) (src t : String) (dg : String → String)
+theorem elab_wellFormed (o : Cli.Opts) (src : Cli.Files) (t : String) (dg : String → String)
     (c : Cli.Checked) (_h : Cli.elabChecked o src t dg = .ok c) :
     ∃ t, Core.check c.design = .ok t ∧ Core.WellFormed c.design :=
   ⟨c.typed, c.accepted, (check_sound c.design c.typed c.accepted).1⟩

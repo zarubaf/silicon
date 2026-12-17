@@ -1096,8 +1096,11 @@ def itemName : Source.Item → Ident
   | .const _ n .. | .fn _ _ n .. | .module _ n .. | .struct _ n .. | .alias _ n ..
   | .enum _ n .. => n
 
-/-! Runs `act` in the item scope of `items`. The result is the first error, if one occurs. -/
-def inFile (items : List Source.Item) (act : M α) : Except Error α :=
+/-!
+Runs `act` in the item scope of `items`. The result is the first `S002` (pass 2), the first `S003`
+(pass 3), and the result of `act`.
+-/
+def scope (items : List Source.Item) (act : M α) : Option Error × Option Error × α :=
   let walk : M α := do
     for (it, i) in items.zipIdx do
       bind (itemName it) (.item i)
@@ -1105,19 +1108,29 @@ def inFile (items : List Source.Item) (act : M α) : Except Error α :=
     act
   let names := items.zipIdx.foldl (fun m (it, i) => m.insert (itemName it).name i) {}
   let (out, s) := (walk.run ⟨items.toArray, names⟩).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
-  match s.dup, s.unknown with
-  | some e, _ => .error e
-  | none, some e => .error e
-  | none, none => .ok out
+  (s.dup, s.unknown, out)
+
+/-! Runs `act` in the item scope of `items`. The result is the first error, if one occurs. -/
+def inFile (items : List Source.Item) (act : M α) : Except Error α :=
+  match scope items act with
+  | (some e, _, _) => .error e
+  | (none, some e, _) => .error e
+  | (none, none, out) => .ok out
 
 /-!
-The resolved items of the root file of the workspace `w`, or the first error. The index of an
-item in the result is its index in the root file. The prelude structs follow the user items, so
-they change no index.
+The resolved items of each file of the workspace `w`, or the first error. Pass 2 runs over all
+files in index order before pass 3 (section 6.2). Thus an `S002` of a later file comes before an
+`S003` of an earlier file. The index of an item in the result is its index in its file. The
+prelude structs follow the user items, so they change no index.
 -/
-def resolve (w : Package.Workspace (List Source.Item)) : Except Error (Array Item) :=
-  let items := w.root
-  inFile items (return (← items.toArray.mapM item) ++ (preludeStructs items.length).toArray)
+def resolve (w : Package.Workspace (List Source.Item)) :
+    Except Error (Package.Workspace (Array Item)) :=
+  let r := w.map fun items =>
+    scope items (return (← items.toArray.mapM item) ++ (preludeStructs items.length).toArray)
+  match r.files.findSome? (·.1), r.files.findSome? (·.2.1) with
+  | some e, _ => .error e
+  | none, some e => .error e
+  | none, none => .ok (r.map (·.2.2))
 
 /-!
 An expression in the scope of the root file of the workspace `w`, such as the `EXPR` of `eval`,
