@@ -134,6 +134,11 @@ import Silicon.Source.Eval.Store
 import Silicon.Source.Eval.HwOps
 import Silicon.Source.Eval.Arms
 import Silicon.Source.Eval.Pack
+import Silicon.Source.Eval.Typed
+import Silicon.Source.Eval.Agg
+import Silicon.Source.Eval.List
+import Silicon.Source.Eval.Observe
+import Silicon.Source.Eval.Call
 import Silicon.Source.Eval
 import Silicon.Source.Test.Eval
 import Silicon.Source.Elab
