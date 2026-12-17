@@ -220,6 +220,11 @@ def kw (w : String) : P Unit := do
   let t ← peek
   if isKw w t then bump else unexpected t s!"`{w}`"
 
+/-! The `,` after an element of a list that closes with `close`. The text names both tokens. -/
+def listComma (close : String) : P Unit := do
+  let t ← peek
+  if isSym "," t then bump else unexpected t s!"`,` or `{close}`"
+
 def acceptSym (s : String) : P Bool := do
   if isSym s (← peek) then bump; return true else return false
 
@@ -953,7 +958,7 @@ def params : Nat → Bool → List Param → P (List Param)
     if ← acceptSym ")" then return acc.reverse
     let p ← param f static
     if ← acceptSym ")" then return (p :: acc).reverse
-    sym ","
+    listComma ")"
     params f static (p :: acc)
 
 /-! The names of a `domains` clause after its `(`. A second name is a later slice. -/
@@ -961,7 +966,7 @@ def domainNames : P (List Ident) := do
   if ← acceptSym ")" then return []
   let n ← ident
   if ← acceptSym ")" then return [n]
-  sym ","
+  listComma ")"
   let t ← peek
   if t.kind matches .ident _ then throw ⟨.S004, t.pos, secondDomainText⟩
   sym ")"
@@ -995,7 +1000,7 @@ def fields : Nat → List StructField → P (List StructField)
     let n ← ident
     let acc := ⟨n, ← typeAnnotation f⟩ :: acc
     if ← acceptSym "}" then return acc.reverse
-    sym ","
+    listComma "}"
     fields f acc
 
 /-! A struct. Without parentheses and with `()`, it has no parameters. -/
@@ -1013,7 +1018,7 @@ def payload : Nat → List TypeExpr → P (List TypeExpr)
     if ← acceptSym ")" then return acc.reverse
     let acc := (← typeTop f) :: acc
     if ← acceptSym ")" then return acc.reverse
-    sym ","
+    listComma ")"
     payload f acc
 
 /-! A variant: its name, its payload types in parentheses, `=`, and its tag value. -/
@@ -1030,7 +1035,7 @@ def variants : Nat → List Variant → P (List Variant)
     if ← acceptSym "}" then return acc.reverse
     let acc := (← variant f) :: acc
     if ← acceptSym "}" then return acc.reverse
-    sym ","
+    listComma "}"
     variants f acc
 
 /-! An enum. A `(` after its name is an enum with parameters, a later slice. -/
