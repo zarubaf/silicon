@@ -6,7 +6,8 @@
 //! A Rust site is a `type_error(...)`, `syntax_error(...)` or `syntax_error_at(...)` call, a
 //! `fail(...)` or `report(...)` call, the message of a lexer `SyntaxKind::Error`, an
 //! `Error { ... }` literal, or the bracket group that holds a `Code::Sxxx,` argument or field. A
-//! site whose code is a variable has the code `Sxxx`.
+//! `fn` definition of one of these names is no call. A site whose code is a variable has the code
+//! `Sxxx`.
 //!
 //! A site that has no literal and no message helper is reported: only an inventory line silences
 //! it. The text of such a site is read only when its message argument is one plain name that a
@@ -659,15 +660,17 @@ fn rust_triggers(c: &[char]) -> (Vec<Trigger>, std::collections::HashMap<usize, 
         } else if let Some((trigger, next)) = variable_code_trigger(c, i) {
             triggers.push(trigger);
             i = next;
-        } else if let Some(open) = call_open(c, i, "type_error") {
+        } else if let Some(open) = call_open(c, i, "type_error").filter(|_| !after_word(c, i, "fn"))
+        {
             triggers.push(Trigger {
                 at: i,
                 open,
                 code: "S010".to_owned(),
             });
             i = open;
-        } else if let Some(open) =
-            call_open(c, i, "syntax_error_at").or_else(|| call_open(c, i, "syntax_error"))
+        } else if let Some(open) = call_open(c, i, "syntax_error_at")
+            .or_else(|| call_open(c, i, "syntax_error"))
+            .filter(|_| !after_word(c, i, "fn"))
         {
             triggers.push(Trigger {
                 at: i,
@@ -1059,6 +1062,21 @@ mod tests {
                 ("S011".to_owned(), None),
                 ("S001".to_owned(), None),
                 ("S002".to_owned(), Some("two words here".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rust_definition_of_a_reporter_is_no_call() {
+        let rs = "pub(crate) fn syntax_error(&mut self, message: &str) {\n    self.report(Code::S001, self.offset(), message.to_owned());\n}\nfn syntax_error_at(&mut self, offset: usize, message: &str) {}\nfn type_error(message: String) -> R {}\n";
+        assert_eq!(texts(&rust_sites("p.rs", rs)), unscannable("S001"));
+        // A call in the body of a `fn`, also on the line of its signature, is still a site.
+        let rs = "fn f() -> u8 {\n    syntax_error(\"expected a type here\")\n}\nfn g() { type_error(\"two words here\".into()) }\n";
+        assert_eq!(
+            texts(&rust_sites("p.rs", rs)),
+            [
+                ("S001".to_owned(), Some("expected a type here".to_owned())),
+                ("S010".to_owned(), Some("two words here".to_owned())),
             ]
         );
     }
