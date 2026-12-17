@@ -5,6 +5,7 @@
 //! charges, which `cost` does not show. A random depth must give the same
 //! outcome in both front ends, and only `S015` may reject.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -41,6 +42,15 @@ fn fuel_below(total: u64, pick: u32) -> Option<u64> {
 /// about ten levels.
 fn depth_of(pick: u32) -> u64 {
     1 + u64::from(pick) % 8
+}
+
+/// The codes whose texts the budget runs compare: the codes with a row in
+/// section 6.2, and `S015`. The `S015` texts are bullet texts of section
+/// 6.2 with no row, and each budget case reaches them.
+fn budget_texts(rows: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut texts = rows.clone();
+    texts.insert("S015".to_owned());
+    texts
 }
 
 /// Whether `outcome` is a rejection with the code `S015`.
@@ -116,7 +126,7 @@ pub(super) fn verdict(
         .map_err(|e| anyhow::Error::new(e.clone()))?;
     let file = write(dir, "budget.si", &program.text())?;
     let top = program.top();
-    let texts = &tools.texts;
+    let texts = &budget_texts(&tools.texts);
     let at_cost = |message: String| Failure {
         message,
         total: None,
@@ -320,6 +330,16 @@ mod tests {
             code,
             report: report.as_bytes().to_vec(),
         }
+    }
+
+    #[test]
+    fn the_budget_runs_compare_the_s015_texts() {
+        let rows: BTreeSet<String> = ["S010".to_owned()].into();
+        let texts = budget_texts(&rows);
+        assert!(
+            texts.contains("S015") && texts.contains("S010"),
+            "{texts:?}"
+        );
     }
 
     #[test]
