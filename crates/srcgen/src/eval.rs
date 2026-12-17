@@ -3,6 +3,7 @@
 //! semantics of v0.1 section 3. It is a third implementation of these
 //! rules, next to the two front ends, so the `eval` probe compares it.
 
+use super::emitted::ROOT;
 use super::program::{
     ComptimeFn, EnumDef, FieldTy, FnTy, Item, ListFn, Match, MutFn, Pattern, RecTy, SBin, SExpr,
     STy, Scalar, Stmt, StructDef, Ty, Un, string,
@@ -45,7 +46,7 @@ impl Value {
                 let elem = xs.first().map_or_else(String::new, |x| x.ty().serialize());
                 format!("(array {elem} ({}))", serialized(xs))
             }
-            Value::Function(item, _) => format!("(function root {item})"),
+            Value::Function(item, _) => format!("(function {ROOT} {item})"),
             Value::Str(s) => format!("(string {})", string(s)),
             Value::List(t, xs) => format!("(list {} ({}))", t.serialize(), serialized(xs)),
             Value::UInt(w, n) => format!("(uint {w} {n})"),
@@ -234,8 +235,8 @@ impl STy {
                     .collect();
                 format!("(fn ({}) {})", params.join(" "), f.ret.serialize())
             }
-            STy::Record(r) => format!("(struct root {} ({}))", r.name, serialized(&r.args)),
-            STy::Enum(d) => format!("(enum root {} ())", d.name),
+            STy::Record(r) => format!("(struct {ROOT} {} ({}))", r.name, serialized(&r.args)),
+            STy::Enum(d) => format!("(enum {ROOT} {} ())", d.name),
         }
     }
 }
