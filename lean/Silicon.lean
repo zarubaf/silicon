@@ -139,6 +139,9 @@ import Silicon.Source.Eval.Agg
 import Silicon.Source.Eval.List
 import Silicon.Source.Eval.Observe
 import Silicon.Source.Eval.Call
+import Silicon.Source.Eval.Spec
+import Silicon.Source.Eval.Mem
+import Silicon.Source.Eval.Match
 import Silicon.Source.Eval
 import Silicon.Source.Test.Eval
 import Silicon.Source.Elab
