@@ -12,7 +12,7 @@ namespace Silicon.Source.Test.Print
 open Silicon.Source
 
 /-! The dump and the printer ignore positions, so one position serves each node. -/
-def p : Pos := ⟨1, 1⟩
+def p : Pos := Pos.root 1 1
 def nm (s : String) : Ident := ⟨p, s⟩
 def n (v : Nat) : Expr := .num p v
 def v (s : String) : Expr := .name p s

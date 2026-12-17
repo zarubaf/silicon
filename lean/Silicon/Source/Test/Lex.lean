@@ -17,7 +17,7 @@ def positions (s : String) : List (Nat × Nat) :=
 
 def failsAt (s : String) (line col : Nat) (depth : Nat := defaultSyntaxDepth) : Bool :=
   match error? (lex depth s) with
-  | some e => e.code == .S001 && e.pos == ⟨line, col⟩
+  | some e => e.code == .S001 && e.pos == Pos.root line col
   | none => false
 
 /-! Each token class. -/
@@ -100,7 +100,8 @@ def failsAt (s : String) (line col : Nat) (depth : Nat := defaultSyntaxDepth) : 
 
 /-! The text of an invalid character (section 6.2), in full, at its position. -/
 #guard (error? (lex defaultSyntaxDepth "let a$b = 1;")).map (fun e => (e.code, e.pos, e.msg)) ==
-  some (.S001, ⟨1, 6⟩, "invalid character; outside a string or a comment, the source has only " ++
+  some (.S001, Pos.root 1 6,
+    "invalid character; outside a string or a comment, the source has only " ++
     "names, numbers, and symbols, and a name has only ASCII letters, digits, and `_`; remove " ++
     "the character")
 
