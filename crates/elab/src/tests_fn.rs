@@ -128,10 +128,7 @@ fn the_function_value() {
         "(list (fn () bool) ((function root yes)))"
     );
     assert_eq!(Value::List(pred, Vec::new()).depth(), 3);
-    let id = InstantiationId {
-        module: "Map".to_owned(),
-        args: vec![inc.clone()],
-    };
+    let id = InstantiationId::root("Map".to_owned(), vec![inc.clone()]);
     assert_eq!(
         id.serialize(&tys),
         "(instantiation root Map ((function root inc)))"
