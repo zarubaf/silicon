@@ -279,41 +279,69 @@ impl Lexer<'_> {
     }
 
     /// A string ends at its closing quote. An invalid escape or a control character makes
-    /// the token an error. A string stops at a line feed, which no string can contain.
+    /// the token an error. A string stops at a line feed, which no string can contain. The first
+    /// fault gives the text, as in the Lean lexer, which stops there.
     fn string(&mut self) -> Scanned {
         let mut chars = self.rest().char_indices().skip(1);
-        let mut bad = false;
+        let mut fault = None;
         while let Some((i, c)) = chars.next() {
             match c {
                 '"' => {
                     self.pos += i + 1;
-                    return if bad {
-                        (
-                            SyntaxKind::Error,
-                            Some("invalid character in string".into()),
-                        )
-                    } else {
-                        (SyntaxKind::Str, None)
+                    return match fault {
+                        None => (SyntaxKind::Str, None),
+                        Some(f) => (SyntaxKind::Error, Some(fault_text(f).into())),
                     };
                 }
                 '\\' => match chars.next() {
                     Some((_, '"' | '\\' | 'n' | 'r' | 't')) => {}
-                    Some((_, '\n')) | None => {
+                    Some((_, '\n')) => {
                         self.pos += i + 1;
-                        return (SyntaxKind::Error, Some("unterminated string".into()));
+                        let f = *fault.get_or_insert(Fault::Escape);
+                        return (SyntaxKind::Error, Some(fault_text(f).into()));
                     }
-                    Some(_) => bad = true,
+                    None => {
+                        self.pos += i + 1;
+                        return unterminated(fault);
+                    }
+                    Some(_) => {
+                        fault.get_or_insert(Fault::Escape);
+                    }
                 },
                 '\n' => {
                     self.pos += i;
-                    return (SyntaxKind::Error, Some("unterminated string".into()));
+                    return unterminated(fault);
                 }
-                c if c.is_control() => bad = true,
+                c if c.is_control() => {
+                    fault.get_or_insert(Fault::Control);
+                }
                 _ => {}
             }
         }
         self.pos = self.input.len();
-        (SyntaxKind::Error, Some("unterminated string".into()))
+        unterminated(fault)
+    }
+}
+
+/// A fault inside a string.
+#[derive(Clone, Copy)]
+enum Fault {
+    Escape,
+    Control,
+}
+
+fn fault_text(fault: Fault) -> &'static str {
+    match fault {
+        Fault::Escape => "invalid escape",
+        Fault::Control => "control character",
+    }
+}
+
+/// A string with no closing quote: its first fault, else the missing quote.
+fn unterminated(fault: Option<Fault>) -> Scanned {
+    match fault {
+        Some(f) => (SyntaxKind::Error, Some(fault_text(f).into())),
+        None => (SyntaxKind::Error, Some("unterminated string".into())),
     }
 }
 
@@ -397,6 +425,20 @@ mod tests {
         let bad = lex(r#""a\qb""#, DEPTH);
         assert_eq!(bad.tokens.len(), 1);
         assert_eq!(bad.tokens[0].kind, SyntaxKind::Error);
+    }
+
+    #[test]
+    fn the_first_fault_of_a_string_gives_its_text() {
+        let text = |input: &str| lex(input, DEPTH).errors[0].message.to_string();
+        assert_eq!(text("\"a\\qb\""), "invalid escape");
+        assert_eq!(text("\"a\tb\""), "control character");
+        assert_eq!(text("\"a\t\\qb\""), "control character");
+        assert_eq!(text("\"a\\q\t\""), "invalid escape");
+        assert_eq!(text("\"a\\qb\n\""), "invalid escape");
+        assert_eq!(text("\"a\\\nb\""), "invalid escape");
+        assert_eq!(text("\"ab\n\""), "unterminated string");
+        assert_eq!(text("\"ab\\"), "unterminated string");
+        assert_eq!(text("\"a\tb"), "control character");
     }
 
     #[test]
