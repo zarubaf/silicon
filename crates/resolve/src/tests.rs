@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{Code, Decl, Failed, Kind, Prelude, Resolved, Target, VariantRef, Workspace, resolve};
+use crate::{
+    Code, Decl, Failed, Kind, Prelude, Resolved, Target, VariantRef, Workspace, resolve_files,
+};
 use parse::ast::{
     Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, TypeExpr,
 };
@@ -294,7 +296,7 @@ fn not_a_function(n: &str) -> String {
 
 fn run(src: &str) -> Result<Resolved, Failed> {
     let root = parse::parse(src).unwrap_or_else(|e| panic!("{e}"));
-    resolve(Workspace { root })
+    resolve_files(Workspace::from(root)).map(|w| w.root)
 }
 
 fn ok(src: &str) -> Resolved {
