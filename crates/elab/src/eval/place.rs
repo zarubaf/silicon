@@ -1442,10 +1442,10 @@ impl Evaluator<'_> {
                 "the root of a place is a `let mut` local".to_owned(),
             )
         };
-        let Some((Expr::Name { id: root_id, .. }, steps)) = chain(target) else {
+        let Some((Expr::Name { id, name, .. }, steps)) = chain(target) else {
             return bad();
         };
-        let found = match self.target(*root_id) {
+        let found = match self.target(*id) {
             Some(Target::Decl(id)) => self
                 .store
                 .slot(id)
@@ -1462,7 +1462,7 @@ impl Evaluator<'_> {
             return fail(
                 Code::S008,
                 pos,
-                "the root of the place is pending in a window".to_owned(),
+                format!("the root `{name}` is pending in a window"),
             );
         }
         let aggregate = matches!(self.store.root(&root), Val::Agg(_));
