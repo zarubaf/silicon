@@ -48,7 +48,7 @@ target.
 namespace Silicon.Source
 
 /-! The erased position. -/
-def Pos.zero : Pos := ⟨0, 0⟩
+def Pos.zero : Pos := ⟨0, 0, 0⟩
 
 def Ident.erase (i : Ident) : Ident := ⟨Pos.zero, i.name⟩
 

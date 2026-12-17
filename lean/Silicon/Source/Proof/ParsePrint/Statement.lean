@@ -46,7 +46,7 @@ theorem Statement.of_erased
 
 /-! Examples: the precondition holds for a small AST, and it fails for each kind of defect. -/
 
-private def p : Pos := ⟨1, 1⟩
+private def p : Pos := ⟨0, 1, 1⟩
 private def nm (s : String) : Ident := ⟨p, s⟩
 private def v (s : String) : Expr := .name p s
 private def t (s : String) : TypeExpr := .name p s

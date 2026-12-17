@@ -13,9 +13,9 @@ namespace Silicon.Source.Eval
 
 open Resolve Names
 
-/-! Position order: the lower line, then the lower column. -/
+/-! Position order: the lower file index, then the lower line, then the lower column. -/
 def Pos.compare (a b : Pos) : Ordering :=
-  (Ord.compare a.line b.line).then (Ord.compare a.col b.col)
+  (Ord.compare a.file b.file).then ((Ord.compare a.line b.line).then (Ord.compare a.col b.col))
 
 /-! The budgets of section 5.4 with their normative defaults. -/
 structure Budget where
