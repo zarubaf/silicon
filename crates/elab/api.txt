@@ -20,8 +20,6 @@ fn elab::names::module_name
 fn elab::names::sha16
 fn elab::names::user_field
 fn elab::observe
-fn elab::sha256::hash
-fn elab::sha256::hex
 fn elab::value::int_size
 fn elab::value::width_size
 method elab::Design::lower
@@ -90,7 +88,6 @@ method elab::vectors::Schema::parse_line
 method elab::vectors::Schema::print_line
 mod elab::int
 mod elab::names
-mod elab::sha256
 mod elab::value
 mod elab::vectors
 struct elab::Budget
