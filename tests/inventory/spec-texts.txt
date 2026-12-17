@@ -53,7 +53,7 @@ unlisted | S001 invalid escape | 354
 unlisted | S001 number literal is not below 2^65536 | 354
 unlisted | S001 parser fuel exhausted | 354
 unlisted | S001 the expression does not lower | 354
-unlisted | S001 unscannable crates/parse/src/parser.rs | 354 | 5
+unlisted | S001 unscannable crates/parse/src/parser.rs | 354 | 3
 unlisted | S001 unscannable crates/syntax/src/lexer.rs | 354 | 1
 unlisted | S001 unterminated comment | 354
 unlisted | S001 unterminated string | 354
