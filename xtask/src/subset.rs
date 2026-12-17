@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::ext::IdentExt;
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Meta, StaticMutability};
 
@@ -55,6 +56,8 @@ pub struct Found {
     pub constructs: Vec<(usize, String)>,
     /// The modules that the file declares in files, outermost inline module first.
     pub modules: Vec<Vec<String>>,
+    /// The lines of the file outside the items with `#[cfg(test)]`.
+    pub non_test_lines: usize,
 }
 
 /// The name of an identifier without the `r#` of a raw identifier.
@@ -89,9 +92,17 @@ fn test_only(attrs: &[Attribute]) -> bool {
 struct Scan {
     found: Found,
     inline: Vec<String>,
+    /// The lines of the items that the scan skipped as test code.
+    test_lines: usize,
 }
 
 impl Scan {
+    /// Counts the lines of a node that the scan skips as test code.
+    fn skip(&mut self, node: &impl Spanned) {
+        let span = node.span();
+        self.test_lines += span.end().line + 1 - span.start().line;
+    }
+
     fn hit(&mut self, line: usize, construct: &str) {
         self.found.constructs.push((line, construct.to_owned()));
     }
@@ -196,7 +207,9 @@ fn flatten(stream: TokenStream, out: &mut Vec<Flat>) {
 macro_rules! gated {
     ($($method:ident($ty:ty) => $walk:path),* $(,)?) => {
         $(fn $method(&mut self, node: &'ast $ty) {
-            if !test_only(&node.attrs) {
+            if test_only(&node.attrs) {
+                self.skip(node);
+            } else {
                 $walk(self, node);
             }
         })*
@@ -237,6 +250,7 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         if test_only(&node.attrs) {
+            self.skip(node);
             return;
         }
         for attr in &node.attrs {
@@ -259,7 +273,9 @@ impl<'ast> Visit<'ast> for Scan {
     }
 
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        if !test_only(&node.attrs) {
+        if test_only(&node.attrs) {
+            self.skip(node);
+        } else {
             self.use_tree(&node.tree, &mut Vec::new());
         }
     }
@@ -313,6 +329,7 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
         if test_only(&node.attrs) {
+            self.skip(node);
             return;
         }
         if let Some(token) = &node.unsafety {
@@ -323,6 +340,7 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
         if test_only(&node.attrs) {
+            self.skip(node);
             return;
         }
         if let Some(token) = &node.unsafety {
@@ -333,6 +351,7 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_item_foreign_mod(&mut self, node: &'ast syn::ItemForeignMod) {
         if test_only(&node.attrs) {
+            self.skip(node);
             return;
         }
         if let Some(token) = &node.unsafety {
@@ -342,13 +361,16 @@ impl<'ast> Visit<'ast> for Scan {
     }
 
     fn visit_item_extern_crate(&mut self, node: &'ast syn::ItemExternCrate) {
-        if !test_only(&node.attrs) && node.rename.is_some() {
+        if test_only(&node.attrs) {
+            self.skip(node);
+        } else if node.rename.is_some() {
             self.hit(node.crate_token.span.start().line, "an alias of a crate");
         }
     }
 
     fn visit_item_static(&mut self, node: &'ast syn::ItemStatic) {
         if test_only(&node.attrs) {
+            self.skip(node);
             return;
         }
         if let StaticMutability::Mut(token) = &node.mutability {
@@ -364,10 +386,14 @@ pub fn scan_source(text: &str) -> Result<Found> {
     let mut scan = Scan {
         found: Found::default(),
         inline: Vec::new(),
+        test_lines: 0,
     };
-    if !test_only(&file.attrs) {
+    if test_only(&file.attrs) {
+        scan.test_lines = text.lines().count();
+    } else {
         scan.visit_file(&file);
     }
+    scan.found.non_test_lines = text.lines().count().saturating_sub(scan.test_lines);
     Ok(scan.found)
 }
 
@@ -656,6 +682,18 @@ mod tests {
         assert_eq!(
             modules,
             [vec!["a".to_owned()], vec!["b".to_owned(), "c".to_owned()]]
+        );
+    }
+
+    #[test]
+    fn counts_the_lines_outside_test_items() {
+        let text = "fn a() {}\n\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nstruct S {\n    #[cfg(test)]\n    x: u8,\n    y: u8,\n}\n#[cfg(test)]\nmod ext;\n";
+        assert_eq!(scan_source(text).unwrap().non_test_lines, 5);
+        assert_eq!(
+            scan_source("#![cfg(test)]\nfn a() {}\n")
+                .unwrap()
+                .non_test_lines,
+            0
         );
     }
 
