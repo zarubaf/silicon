@@ -10,9 +10,11 @@
 //! `Sxxx`.
 //!
 //! A site that has no literal and no message helper is reported: only an inventory line silences
-//! it. The text of such a site is read only when its message argument is one plain name that a
-//! `let` of the same block binds just above the site (`bound_span`). Each doubt reports the site.
-//! The message literals of a site are the string literals in its span.
+//! it. The text of such a Lean site is read only when its message argument is one plain name that
+//! a `let` of the same block binds just above the site (`bound_span`). A Rust site whose message
+//! argument is a constant (`constant_name`) takes the constant as its one message helper: a
+//! `const` or `static` in upper case, which the compiler keeps apart from the local names. Each
+//! doubt reports the site. The message literals of a site are the string literals in its span.
 //!
 //! A message helper is a function named `…Text` in Lean or `…_text` in Rust that `VALUES` does not
 //! list. The scanner finds a helper by its name anywhere in a span, also in a comment or a string:
@@ -62,7 +64,7 @@ pub struct Site {
     pub code: String,
     /// The text with `{}` for each hole, or `None` when the site has no scannable literal.
     pub text: Option<String>,
-    /// The message helpers that a site with no literal names.
+    /// The message helpers that a site with no literal names, or the constant that is its message.
     pub helpers: Vec<String>,
 }
 
@@ -74,7 +76,8 @@ pub struct Helper {
     pub helpers: Vec<String>,
 }
 
-/// The message helpers of one front end, by name: one entry for each definition of the name.
+/// The message helpers and the Rust constants of one front end, by name: one entry for each
+/// definition of the name.
 pub type Helpers = BTreeMap<String, Vec<Helper>>;
 
 /// True when `name` is the name of a helper, of a message or of a value.
@@ -271,7 +274,125 @@ pub fn rust_helpers(src: &str, out: &mut Helpers) -> Result<()> {
         };
         out.entry(name.to_owned()).or_default().push(helper);
     }
+    rust_constants(src, out)
+}
+
+/// The constants of a Rust file, by name, as message helpers. A `const` or `static` of the type
+/// `&str` has the message literals of its value. One of another type has no text, so a site that
+/// names it stays unscannable.
+fn rust_constants(src: &str, out: &mut Helpers) -> Result<()> {
+    let def = Regex::new(r"\b(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:\s*([^=;]+?)\s*=")?;
+    let c: Vec<char> = src.chars().collect();
+    for m in def.captures_iter(src) {
+        let start = m.get(0).map_or(0, |x| x.start());
+        if src[src[..start].rfind('\n').map_or(0, |n| n + 1)..start].contains("//") {
+            continue;
+        }
+        let helper = if matches!(&m[2], "&str" | "&'static str") {
+            let from = src[..m.get(0).map_or(0, |x| x.end())].chars().count();
+            let value: String = c[from..value_end(&c, from)].iter().collect();
+            Helper {
+                texts: messages(&value, Lang::Rust),
+                helpers: helper_names(&value, Lang::Rust, ""),
+            }
+        } else {
+            Helper::default()
+        };
+        out.entry(m[1].to_owned()).or_default().push(helper);
+    }
     Ok(())
+}
+
+/// The index of the `;` that ends the Rust item whose value starts at `from`, outside strings and
+/// brackets, or the end of `c`.
+fn value_end(c: &[char], from: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = from;
+    while i < c.len() {
+        match c[i] {
+            '"' => {
+                i = skip_quoted(c, i);
+                continue;
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ';' if depth == 0 => return i,
+            _ => {}
+        }
+        i += 1;
+    }
+    c.len()
+}
+
+/// The name of the call whose bracket opens at `open`, `Some("")` for a bracket that is a tuple,
+/// or `None` for another bracket, such as a generic call `f::<T>(` or a macro `m!(`.
+fn callee(c: &[char], open: usize) -> Option<String> {
+    let end = c[..open]
+        .iter()
+        .rposition(|ch| !ch.is_whitespace())
+        .map_or(0, |k| k + 1);
+    let start = c[..end]
+        .iter()
+        .rposition(|ch| !ident_char(*ch))
+        .map_or(0, |k| k + 1);
+    if start < end {
+        return Some(c[start..end].iter().collect());
+    }
+    let arm = end >= 2 && c[end - 2] == '=' && c[end - 1] == '>';
+    match end.checked_sub(1).map(|k| c[k]) {
+        Some('>' | '!' | ')' | ']') if !arm => None,
+        _ => Some(String::new()),
+    }
+}
+
+/// The constant that is the message of a Rust site with no literal. The message slot depends on
+/// the reporter that the bracket group belongs to (`callee`): the third value of `fail(...)` and
+/// `report(...)`, the one value of `syntax_error(...)` and `type_error(...)`, the second value of
+/// `syntax_error_at(...)`, and the second value of a tuple `(Code::Sxxx, ...)` or
+/// `(SyntaxKind::Error, ...)`. A bracket of another call, as in `reject_with(Code::S003, msg,
+/// HINT)`, has no message slot. The value in the slot is a name in upper case, alone or in
+/// `Some(...)`, with at most one `.to_owned()`, `.to_string()`, or `.into()`. So
+/// `fail(Code::S017, pos, PART_TEXT.to_owned())` and `(SyntaxKind::Error,
+/// Some(INVALID_CHAR.into()))` name a constant.
+fn constant_name(span: &str, callee: &str) -> Option<String> {
+    let inner = span.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let mut depth = 0usize;
+    let mut cut = 0;
+    let mut values = Vec::new();
+    for (k, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                values.push(&inner[cut..k]);
+                cut = k + 1;
+            }
+            _ => {}
+        }
+    }
+    values.push(&inner[cut..]);
+    let mut values: Vec<&str> = values.into_iter().map(str::trim).collect();
+    if values.len() > 1 && values.last() == Some(&"") {
+        values.pop();
+    }
+    let last = match (callee, values.as_slice()) {
+        ("fail" | "report", [_, _, m])
+        | ("syntax_error" | "type_error", [m])
+        | ("syntax_error_at", [_, m]) => *m,
+        ("", [code, m]) if code.starts_with("Code::S") || *code == "SyntaxKind::Error" => *m,
+        _ => return None,
+    };
+    let last = last
+        .strip_prefix("Some(")
+        .and_then(|v| v.strip_suffix(')'))
+        .map_or(last, str::trim);
+    let name = [".to_owned()", ".to_string()", ".into()"]
+        .iter()
+        .find_map(|s| last.strip_suffix(s))
+        .unwrap_or(last);
+    let upper = |ch: char| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_';
+    (name.starts_with(|ch: char| ch.is_ascii_uppercase()) && name.chars().all(upper))
+        .then(|| name.to_owned())
 }
 
 /// The `{` of the body of the Rust function whose signature starts at `at`, or `None` for a
@@ -743,7 +864,17 @@ pub fn rust_sites(path: &str, src: &str) -> Vec<Site> {
             })
             .collect();
         let line = 1 + c[..t.at].iter().filter(|x| **x == '\n').count();
-        out.extend(sites_of(path, line, &t.code, &span, Lang::Rust, true));
+        let mut found = sites_of(path, line, &t.code, &span, Lang::Rust, true);
+        if let [site] = found.as_mut_slice()
+            && site.text.is_none()
+            && site.helpers.is_empty()
+            && runs(&span, Lang::Rust).is_empty()
+            && !names_a_helper(&span, Lang::Rust)
+            && let Some(name) = callee(&c, t.open).and_then(|f| constant_name(&span, &f))
+        {
+            site.helpers = vec![name];
+        }
+        out.extend(found);
     }
     out
 }
@@ -1079,6 +1210,91 @@ mod tests {
                 ("S010".to_owned(), Some("two words here".to_owned())),
             ]
         );
+    }
+
+    const CONSTANTS: &str = "/// The part text.\nconst PART_TEXT: &str = \"a target is a whole resource; bind the \\\n    whole resource\";\npub(crate) static WORD: &'static str = \"one; two words\";\nconst LIMIT: u32 = 4;\nconst SHORT: &str = \"word\";\n";
+
+    #[test]
+    fn a_rust_site_reads_the_string_constant_that_is_its_message() {
+        let part = "a target is a whole resource; bind the whole resource";
+        for site in [
+            "fn f() {\n    fail(Code::S017, start, PART_TEXT.to_owned())\n}\n",
+            "fn f() {\n    fail(\n        Code::S017,\n        start,\n        PART_TEXT.into(),\n    )\n}\n",
+            "fn f() {\n    Err((Code::S017, PART_TEXT.to_string()))\n}\n",
+        ] {
+            assert_eq!(rust_resolved(CONSTANTS, site), found(&[part], "S017"));
+        }
+        let site = "fn f() {\n    (SyntaxKind::Error, Some(WORD.into()))\n}\n";
+        assert_eq!(
+            rust_resolved(CONSTANTS, site),
+            found(&["one; two words"], "S001")
+        );
+        let site = "fn f() {\n    self.syntax_error(WORD)\n}\n";
+        assert_eq!(
+            rust_resolved(CONSTANTS, site),
+            found(&["one; two words"], "S001")
+        );
+    }
+
+    #[test]
+    fn a_rust_constant_that_the_scanner_cannot_read_is_unscannable() {
+        let site = |m: &str| format!("fn f() {{\n    fail(Code::S010, pos, {m})\n}}\n");
+        for m in [
+            // Not a `&str`, no message literal, defined nowhere.
+            "LIMIT.to_string()",
+            "SHORT.to_owned()",
+            "OTHER.to_owned()",
+            // Not the whole message: a call, a method, a field, a lower case name.
+            "describe(PART_TEXT)",
+            "PART_TEXT.to_uppercase()",
+            "self.PART_TEXT.into()",
+            "part_text_value",
+        ] {
+            assert_eq!(
+                rust_resolved(CONSTANTS, &site(m)),
+                unscannable("S010"),
+                "{m}"
+            );
+        }
+        // A constant of two definitions, and a definition in a comment that hides none.
+        let twice = format!(
+            "{CONSTANTS}mod m {{\n    const PART_TEXT: &str = \"another text here\";\n}}\n"
+        );
+        let part = site("PART_TEXT.to_owned()");
+        assert_eq!(rust_resolved(&twice, &part), unscannable("S010"));
+        let commented = format!("{CONSTANTS}// const PART_TEXT: &str = \"another text here\";\n");
+        assert_eq!(
+            rust_resolved(&commented, &part),
+            found(
+                &["a target is a whole resource; bind the whole resource"],
+                "S010"
+            )
+        );
+        // A constant outside the message slot of a reporter is no message.
+        for other in [
+            "fn f() {\n    self.reject_with(Code::S010, msg, PART_TEXT)\n}\n",
+            "fn f() {\n    fail(Code::S010, PART_TEXT, msg)\n}\n",
+            "fn f() {\n    Err((Code::S010, msg, PART_TEXT))\n}\n",
+            "fn f() {\n    Err(wrap::<T>(Code::S010, PART_TEXT))\n}\n",
+        ] {
+            assert_eq!(
+                rust_resolved(CONSTANTS, other),
+                unscannable("S010"),
+                "{other}"
+            );
+        }
+        let arm =
+            "fn f() {\n    match x {\n        _ => (Code::S010, PART_TEXT.into()),\n    }\n}\n";
+        assert_eq!(
+            rust_resolved(CONSTANTS, arm),
+            found(
+                &["a target is a whole resource; bind the whole resource"],
+                "S010"
+            )
+        );
+        // A constant in a bracket of its own is no plain message argument.
+        let inner = "fn f() {\n    fail(Code::S010, pos, (PART_TEXT))\n}\n";
+        assert_eq!(rust_resolved(CONSTANTS, inner), unscannable("S010"));
     }
 
     #[test]
