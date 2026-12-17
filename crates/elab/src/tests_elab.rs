@@ -9,6 +9,7 @@
 
 use crate::names::sha16;
 use crate::{Abort, Budget, Design, elaborate_with};
+use resolve::Workspace;
 use std::fmt::Write;
 
 /// A test digest function that maps each serialization to one digest.
@@ -26,7 +27,7 @@ pub(crate) fn load(src: &str) -> Result<resolve::Resolved, String> {
     if let Some(e) = parsed.errors().first() {
         return Err(at(&e.code, e.pos));
     }
-    let file = match resolve::resolve(parsed) {
+    let file = match resolve::resolve(Workspace { root: parsed }) {
         Ok(file) => file,
         Err(resolve::Failed::Names(e)) => return Err(at(&e[0].code, e[0].pos)),
         Err(resolve::Failed::Parse(_) | resolve::Failed::Stack(_)) => panic!("no resolve"),
