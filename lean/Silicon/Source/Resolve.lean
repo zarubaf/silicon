@@ -497,8 +497,10 @@ def generic (ps : List Param) (ret : TypeExpr) : Bool :=
   let ids : Ids := ps.foldl (fun m q => m.insert q.name.id ()) {}
   ps.any (fun q => q.mode == .comptime || q.ty.namesLocal ids) || ret.namesLocal ids
 
-/-! Position order: the lower line, then the lower column. -/
-def before (a b : Pos) : Bool := a.line < b.line || (a.line == b.line && a.col < b.col)
+/-! Position order: the lower file index, then the lower line, then the lower column. -/
+def before (a b : Pos) : Bool :=
+  a.file < b.file || (a.file == b.file &&
+    (a.line < b.line || (a.line == b.line && a.col < b.col)))
 
 /-! The earlier of two errors by position. -/
 def earlier (old : Option Error) (e : Error) : Option Error :=
@@ -513,7 +515,7 @@ The prelude struct `ReadResponse`: the item
 source position, so each of its forms has the position `0:0`. Its errors report at its use.
 -/
 def response : Item :=
-  let p : Pos := ⟨0, 0⟩
+  let p : Pos := ⟨0, 0, 0⟩
   .struct p ⟨p, "ReadResponse"⟩ [⟨p, .comptime, ⟨⟨p, "T"⟩, 0⟩, .name p "Type" (.type .type)⟩]
     [⟨⟨p, "data"⟩, .name p "T" (.local 0)⟩, ⟨⟨p, "valid"⟩, .name p "Bool" (.type .bool)⟩] true
 
@@ -522,7 +524,7 @@ A prelude struct of slice 4 (section 5.6) with the name `x` and the resolved fie
 no parameters. Each form has the position `0:0`.
 -/
 def preludeStruct4 (x : String) (fs : List (String × TypeExpr)) : Item :=
-  let p : Pos := ⟨0, 0⟩
+  let p : Pos := ⟨0, 0, 0⟩
   .struct p ⟨p, x⟩ [] (fs.map fun (f, t) => ⟨⟨p, f⟩, t⟩) true
 
 /-!
@@ -532,7 +534,7 @@ the index of the first one. `ReadResponse` comes first. `String`, `Type`, `Nat`,
 never by a lookup in the item scope.
 -/
 def preludeStructs (base : Nat) : List Item :=
-  let p : Pos := ⟨0, 0⟩
+  let p : Pos := ⟨0, 0, 0⟩
   let prim (x : String) (t : PrimType) : TypeExpr := .name p x (.type t)
   let item (x : String) (k : Nat) : Expr := .name p x (.item (base + k))
   let list (x : Expr) : TypeExpr := .index p (prim "List" .list) [x]

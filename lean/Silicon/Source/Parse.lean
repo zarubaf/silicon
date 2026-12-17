@@ -180,7 +180,7 @@ def allBinOps : List BinOp :=
 
 /-! The lexer ends the tokens with `eof` or `error`. The parser never reads past that token. -/
 def tokenAt (inp : Input) (i : Nat) : Token :=
-  inp.tokens.getD i (inp.tokens.getD (inp.tokens.size - 1) ⟨⟨1, 1⟩, .eof⟩)
+  inp.tokens.getD i (inp.tokens.getD (inp.tokens.size - 1) ⟨⟨0, 1, 1⟩, .eof⟩)
 
 def peekAt (k : Nat) : P Token := return tokenAt (← read).input ((← get).next + k)
 

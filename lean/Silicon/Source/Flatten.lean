@@ -751,7 +751,7 @@ where
   | .error e, _ =>
     if e.code == .E008 then
       let msg := "the lowered design has a combinational cycle"
-      .error (.source ⟨.S020, ⟨e.pos.line, e.pos.col⟩, msg⟩)
+      .error (.source ⟨.S020, ⟨0, e.pos.line, e.pos.col⟩, msg⟩)
     else .error (.defect s!"error[{e.code}]: {e.pos.line}:{e.pos.col}: {e.msg}")
 
 /-! Lowers `d` with the fuel `fuel`. The result has the used fuel. -/
