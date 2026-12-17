@@ -1116,8 +1116,11 @@ def parseExpr (depth : Nat) (s : String) : Except Error Expr := do
   | some p => throw ⟨.S001, p, heightText depth⟩
   | none => return e
 
-/-! The items of a source text, with the syntax depth `depth`. -/
-def parseSource (depth : Nat) (s : String) : Except Error (List Item) :=
-  parse depth (lex depth s)
+/-!
+The items of the source text `s` of the file `file`, with the syntax depth `depth`. The root file
+is the default.
+-/
+def parseSource (depth : Nat) (s : String) (file : Nat := 0) : Except Error (List Item) :=
+  parse depth (lex depth s file)
 
 end Silicon.Source.Parse
