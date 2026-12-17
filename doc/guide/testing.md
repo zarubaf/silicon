@@ -58,7 +58,7 @@ A scaling template has the placeholder `{N}` for the size of the run, and `{N2}`
 
 Each Rust task of a front-end phase that adds or changes evaluation work follows this list. The review checks each item.
 
-1. **Charge before work.** Each operation charges its cost before it does the work, as the front-end spec, section 5.4, gives. The charge reads stored numbers and walks no value.
+1. **Charge before work.** Each operation charges its cost before it does the work, as the front-end spec, section 5.4, gives. The charge is known before the work. The work of the charge itself stays within the charge.
 2. **Linear walks.** A walk goes once from the root. No step walks again from the root.
 3. **Indices, not copies.** A check stores an index or a symbol. It copies a name or a text only at the error that wins.
 4. **Work counters.** The module `counters` of the crate `elab` counts each new walk. A test of the crate checks the counts.
