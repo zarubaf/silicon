@@ -42,7 +42,7 @@ The Rust workspace has one crate per pipeline stage. A crate comes into existenc
 
 1. `core-ir`: the core IR, its parser, its printer, its checker, and its interpreter. Each later layer uses it.
 2. `syntax`: the lexer and the types of the lossless syntax tree, with `rowan` from its first commit.
-3. `package` (planned, phase 1 of slice 5, #433): the dependency map, its checks before the parse, the `PackageId`, and SHA-256. It comes after the dev-only `srcgen`, so the generator cannot use it. See [ADR 0034](adr/0034-packages-reach-the-compiler-as-a-dependency-map.md).
+3. `package`: SHA-256 for the digest names. From phase 2 of slice 5 on (#434), it also holds the dependency map, its checks before the parse, and the `PackageId`. It comes after the dev-only `srcgen`, so the generator cannot use it. See [ADR 0034](adr/0034-packages-reach-the-compiler-as-a-dependency-map.md).
 4. `parse`: the parser with recovery. It makes the lossless syntax tree and the AST.
 5. `resolve`: the item table, the scopes, and the resolved AST. From slice 5 on, it resolves each file of a workspace and the paths across packages.
 6. `typeck`: the generic pre-check. It needs no static values and checks each item.
