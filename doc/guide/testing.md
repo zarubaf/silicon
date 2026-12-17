@@ -85,7 +85,7 @@ A budget file passes only when both front ends meet both conditions. A budget fi
 Examples: `; expected-error E004 @+1`, `// expected-error S010 @+1`, and `; STEP in=(en 1 rst 0) out=(q 3)`.
 
 - `@+1` means the next line. A `parse` or `check` file without `expected-error` must pass. A `run` file can also have `expected-error`, for an error that only `run` reports. An `llm` file has `expected-error` for its first error.
-- `expected-message` comes on the line directly after `expected-error`. Only a file with this directive compares the message. A second directive, or a directive without `expected-error`, is an error of the file.
+- `expected-message` comes on the line directly after `expected-error`. The directive pins the message. A code can have a row in a message table of section 6.2 of the front-end spec. For such a code, the `parse`, `check`, `run`, and `budget` runners compare the full report of both front ends. They do this also without the directive. A second directive, or a directive without `expected-error`, is an error of the file.
 - Write each `OBSERVE` line by hand from the front-end spec, section 8.2. Do not copy it from an output. Use the `{{...}}` patterns of `FileCheck` for a digest name and an encoded core name. For an exact count, write `OBSERVE-COUNT-<n>:`, then `OBSERVE-NOT:`.
 - The harness uses the real LLVM `FileCheck` from Nix.
 
@@ -241,6 +241,7 @@ The budget mode checks the fuel and the depth on a typed program. `silicon cost`
 
 - `--fuel N` must succeed.
 - `--fuel N - 1` must give `S015`.
+- Each run compares the full report of the two front ends for `S015`. It also compares it for each code with a row in a message table of section 6.2.
 - A random fuel from 1 to `N - 1` must give `S015`. It tests the order of the charges, which `cost` does not show.
 - A random `--depth` from 1 to 8 must give the same outcome in both front ends. Success and `S015` are the only allowed outcomes. The success line counts both outcomes, for example `diff-si: 100 budgets agree (seeds 1 to 100): depth success 53, depth S015 47`. The tally counts outcomes only, and `S015` also comes from call depth and instantiation depth. The coverage test of `srcgen` shows that programs with containers have a value depth of 2 or more.
 
