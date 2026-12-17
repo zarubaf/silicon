@@ -1,7 +1,7 @@
 {
   "outputStyle": "ASD-STE100",
   "enabledPlugins": {
-    "superpowers@anthropic-plugin-directory": true
+    "superpowers@claude-plugins-official": true
   },
   "attribution": {
     "commit": "",
