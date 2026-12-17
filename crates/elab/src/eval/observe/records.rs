@@ -80,18 +80,17 @@ impl Records {
     /// The kept records at the end of the run with the result `outcome`. A check that dropped
     /// the records of an early key ends the run with its error. A run that went on after it, for
     /// example after an error that a later rule recovers from, would show the early key: its
-    /// fuel, its changes, or its records. The assertion then fails, and the early key must wait
-    /// for the check.
-    pub(in crate::eval) fn finish<T>(&mut self, outcome: &Res<T>) -> Vec<String> {
-        debug_assert!(
-            ended(self.dropped, outcome),
-            "a failed check after an early key did not end the run"
-        );
-        debug_assert!(
-            self.open == 0 && self.pending.is_empty(),
-            "a walk is still open"
-        );
-        std::mem::take(&mut self.kept)
+    /// fuel, its changes, or its records. The output would then differ from Lean, so the run ends
+    /// with a defect of the evaluator, in each build profile. A walk that is still open at the
+    /// end would lose its pending records, so it is a defect too.
+    pub(in crate::eval) fn finish<T>(&mut self, outcome: &Res<T>) -> Result<Vec<String>, String> {
+        if !ended(self.dropped, outcome) {
+            return Err("a failed check after an early key did not end the run".to_owned());
+        }
+        if self.open > 0 || !self.pending.is_empty() {
+            return Err("a walk with an early key is still open at the end of the run".to_owned());
+        }
+        Ok(std::mem::take(&mut self.kept))
     }
 }
 

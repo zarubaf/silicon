@@ -363,11 +363,12 @@ impl Guard {
     }
 }
 
-/// Why an evaluation stops: its first error, or a deeper level for which the machine cannot
-/// give the stack.
+/// Why an evaluation stops: its first error, a deeper level for which the machine cannot give
+/// the stack, or a defect of the evaluator that the end of the run finds (`Records::finish`).
 pub(crate) enum Stop {
     Error(Error),
     Stack(StackError),
+    Defect(String),
 }
 
 type Res<T> = Result<T, Stop>;
@@ -492,7 +493,7 @@ pub(crate) fn run(
         Elab::new(crate::names::sha16),
     );
     let value = ev.top_value(top.expr());
-    ev.records.finish(&value);
+    ev.records.finish(&value).map_err(Stop::Defect)?;
     let value = value?;
     let used = budget.fuel - ev.fuel.left();
     #[cfg_attr(not(test), allow(unused_mut))]
