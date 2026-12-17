@@ -148,13 +148,13 @@ def iface (name : Name) (b : Body) (fams : Std.HashMap Nat (Bool × Pos))
      | .scalar => m⟩
 
 /-!
-The serialization of an `InstantiationId` at the statement `pos`. It charges the walk that
+The serialization of the `InstantiationId` `id` at the statement `pos`. It charges the walk that
 measures it, then its length in bytes, before it makes the text (section 5.4).
 -/
-def serialize (pos : Pos) (m : String) (vs : List Value) : Eval.M String := do
-  charge pos (vs.map Value.measureCharge).sum
-  let parts := vs.map Value.serialize
-  charge pos (InstantiationId.renderSize m parts)
-  return InstantiationId.render m parts
+def serialize (pos : Pos) (id : InstantiationId) : Eval.M String := do
+  charge pos (id.args.map Value.measureCharge).sum
+  let parts := id.args.map Value.serialize
+  charge pos (InstantiationId.renderSize id.module parts)
+  return InstantiationId.render id.module parts
 
 end Silicon.Source.Elab
