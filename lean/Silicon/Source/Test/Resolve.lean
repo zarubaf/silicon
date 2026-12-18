@@ -646,10 +646,10 @@ def ops : String := "enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1 }\n"
 text of section 6.2. This holds for a struct, a function, a module, a prelude name, and a name
 with no declaration. A `type` alias of an enum is not an enum item (U2).
 -/
-#guard message (ops ++ "fn f() -> Op { return std::x; }") ==
-  "`std` is not an enum or an import, so `std::x` names nothing; " ++
+#guard message (ops ++ "fn f() -> Op { return foo::x; }") ==
+  "`foo` is not an enum or an import, so `foo::x` names nothing; " ++
     "use the name of an enum or of an import"
-#guard fails (ops ++ "fn f() -> Op { return std::x; }") .S003 2 23
+#guard fails (ops ++ "fn f() -> Op { return foo::x; }") .S003 2 23
 #guard fails "struct S { a: Bool }\nfn f() -> S { return S::a; }" .S003 2 22
 #guard fails "fn f() -> Bool { return f::a; }" .S003 1 25
 #guard fails "module M() {}\nfn f() -> Bool { return M::a; }" .S003 2 25
@@ -1045,5 +1045,145 @@ def axi : Package.Pkg String :=
 /-! An import alias is no value and no type. -/
 #guard messageW (ws "import axi as a;\nfn f() -> Bool { return a; }" [axi]) ==
   "`a` is not a value; an import alias names a package, so use it in a path `a::x`"
+
+/-!
+`std::prelude` (section 5.6, #208). Without a declaration of `std`, the path `std::prelude::x`
+gives the prelude declaration of `x` in an expression, a call, a type, and an `Instance`. The node
+prints as the whole path.
+-/
+
+#guard retRef "fn f() -> Bool { return std::prelude::read; }" == some (.fn .read)
+
+#guard ok "fn f() -> UInt[8] { return std::prelude::resize(std::prelude::UInt[8], 3); }"
+
+#guard ok
+  "fn f(x: std::prelude::ReadResponse[UInt[8]]) -> std::prelude::Bool { return true; }"
+
+#guard ok "module C() {}\nfn f(x: std::prelude::Instance[C]) -> Bool { return true; }"
+
+#guard match run "fn f(x: std::prelude::FieldInfo) -> Bool { return true; }" with
+  | .ok items => match items[0]? with
+    | some (Resolve.Item.fn _ _ _ [p] _ _) =>
+      p.ty == .name (Pos.root 1 9) "std::prelude::FieldInfo" (.item 2)
+    | _ => false
+  | .error _ => false
+
+#guard match run "fn f() -> Bool { return std::prelude::len([true]) == 1; }" with
+  | .ok items => match items[0]? with
+    | some (Resolve.Item.fn _ _ _ _ _
+        [.ret _ (some (.binary _ _ (.call _ (.name _ "std::prelude::len" (.fn .len)) _ _) _))]) =>
+      true
+    | _ => false
+  | .error _ => false
+
+/-!
+A declaration of `std` shadows the package: a local, a parameter, an item, and an import alias.
+The path then gets the rules of that declaration. The prelude names without a path stay visible.
+-/
+
+#guard fails "fn f(std: Bool) -> Bool { return std::prelude::read; }" .S003 1 34
+
+#guard message "fn f(std: Bool) -> Bool { return std::prelude::read; }" ==
+  "`std` is not an enum or an import, so `std::prelude` names nothing; use the name of an " ++
+    "enum or of an import"
+
+#guard fails "struct std { a: Bool }\nfn f() -> Bool { return std::prelude::read; }" .S003 2 25
+
+#guard ok "enum std: UInt[1] { prelude = 0 }\nfn f() -> std { return std::prelude; }"
+
+#guard ok "fn std() -> Bool { return true; }\nfn f() -> Bool { return len([std()]) == 1; }"
+
+#guard okW (ws "import axi as std;\nfn f() -> Bool { return std::g(); }" [axi])
+#guard failsW (ws "import axi as std;\nfn f() -> Bool { return std::prelude::read; }" [axi])
+  .S003 0 2 30
+
+/-!
+`S003` "No item in the package" with `{p}` = `std` at the second part: `std::x`, `std::y::x` with
+`y` not `prelude`, and `std::prelude`. A name that is no item of `std::prelude` has it at that
+name. `std` and `Domain` are no items of it.
+-/
+
+#guard fails "fn f() -> Bool { return std::x; }" .S003 1 30
+
+#guard message "fn f() -> Bool { return std::x; }" ==
+  "the package `std` has no item `x`; use an item that `std` declares"
+
+#guard fails "fn f() -> Bool { return std::foo::x; }" .S003 1 30
+
+#guard message "fn f() -> Bool { return std::foo::x; }" ==
+  "the package `std` has no item `foo`; use an item that `std` declares"
+
+#guard fails "fn f() -> Bool { return std::prelude; }" .S003 1 30
+
+#guard message "fn f() -> Bool { return std::prelude; }" ==
+  "the package `std` has no item `prelude`; use an item that `std` declares"
+
+#guard fails "fn f() -> Bool { return std::prelude::foo; }" .S003 1 39
+
+#guard message "fn f() -> Bool { return std::prelude::foo; }" ==
+  "the package `std` has no item `foo`; use an item that `std` declares"
+
+#guard fails "fn f() -> Bool { return std::prelude::std; }" .S003 1 39
+
+#guard message "fn f() -> Bool { return std::prelude::std; }" ==
+  "the package `std` has no item `std`; use an item that `std` declares"
+
+#guard fails "fn f() -> Bool { return std::ReadResponse(); }" .S003 1 30
+
+#guard message "fn f() -> Bool { return std::ReadResponse(); }" ==
+  "the package `std` has no item `ReadResponse`; use an item that `std` declares"
+
+#guard fails "fn f(x: std::prelude::Domain) -> Bool { return true; }" .S003 1 23
+
+#guard fails "fn f(x: std::Bool) -> Bool { return true; }" .S003 1 14
+
+#guard fails "fn f(x: Bool) -> Bool {\nreturn match (x) { std::foo::V => true };\n}" .S003 2 25
+
+#guard fails "module Top() {\ninstance u = std::foo::M();\n}" .S003 2 19
+
+/-!
+A prelude declaration through `std::prelude` keeps its kind. A function is no type, a type is no
+module, and no path of `std` is a variant of a pattern.
+-/
+
+#guard fails "fn f(x: std::prelude::len) -> Bool { return true; }" .S003 1 9
+
+#guard message "fn f(x: std::prelude::len) -> Bool { return true; }" ==
+  "`std::prelude::len` is not a type"
+
+#guard fails "module Top() {\ninstance u = std::prelude::Bool();\n}" .S003 2 14
+
+#guard message "module Top() {\ninstance u = std::prelude::Bool();\n}" ==
+  "`std::prelude::Bool` is not a module"
+
+#guard fails "fn f(x: Bool) -> Bool {\nreturn match (x) { std::prelude::read => true };\n}"
+  .S003 2 20
+
+#guard message
+    "fn f(x: Bool) -> Bool {\nreturn match (x) { std::prelude::read => true };\n}" ==
+  "`std::prelude::read` is not a variant; a pattern names a variant, for example `E::V`"
+
+/-! Outside a path, the name `std` gets the texts of an import alias. -/
+
+#guard fails "fn f() -> Bool { return std; }" .S003 1 25
+
+#guard message "fn f() -> Bool { return std; }" ==
+  "`std` is not a value; an import alias names a package, so use it in a path `std::x`"
+
+#guard fails "fn f(x: std) -> Bool { return true; }" .S003 1 9
+
+#guard message "fn f(x: std) -> Bool { return true; }" == "`std` is not a type"
+
+#guard fails "module Top() {\ninstance u = std();\n}" .S003 2 14
+
+#guard message "module Top() {\ninstance u = std();\n}" == "`std` is not a module"
+
+#guard fails "fn f(x: Bool) -> Bool { return x.std(); }" .S003 1 34
+
+#guard message "fn f(x: Bool) -> Bool { return x.std(); }" ==
+  "`std` is not a function; a receiver call `a.f()` needs a function `f`, so write `std(a)` " ++
+    "to call a type or a function value"
+
+#guard ok "const std: Bool = true;\nfn f() -> Bool { return std; }"
 
 end Silicon.Source.Test.Resolve

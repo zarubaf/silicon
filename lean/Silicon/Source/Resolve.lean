@@ -103,7 +103,12 @@ Section 5.6 gives the rules of a variant path `X::Y`:
   shadows an enum item `X`.
 - When `X` is an enum item, `Y` names one of its variants, else `S003` at `Y`.
 - Else the path is `S003` at its start. This holds also for a `type` alias of an enum and for a
-  name with no declaration.
+  name with no declaration other than `std`.
+
+The built-in package `std` has the namespace `prelude` (section 5.6, F46). A first part `std`
+without a declaration names it, so each declaration of `std` shadows it. `std::prelude::x` gives
+the prelude declaration of `x` (`stdPath`). Each other path of `std` is `S003` "No item in the
+package". Outside a path, the name `std` gets the texts of an import alias.
 
 A path and a call of a path are one `variant` node. It holds the enum item, the index of the
 variant, the payload values, and whether a call holds it. A call of a path still takes a call
@@ -194,6 +199,9 @@ def prelude : List (String × Ref) :=
    ("write_port", .fn .writePort), ("diagnostic", .fn .diagnostic), ("Reg", .type .reg),
    ("Wire", .type .wire), ("Input", .type .input), ("Mem", .type .mem),
    ("Instance", .type .instance), ("read", .fn .read)]
+
+/-! The name of the built-in package `std` of the prelude, with the namespace `prelude` (F46). -/
+def stdName : String := "std"
 
 /-! `Domain` waits for more domains (#11), so its `S003` has its own text. -/
 def domainText : String :=
@@ -805,7 +813,7 @@ def site : M Nat := modifyGet fun s => (s.sites, { s with sites := s.sites + 1 }
 
 /-!
 The function `m` of a receiver call: a `fn` item of the item scope, else a prelude function. A
-local does not hide it. Another name is `S003` at `m`.
+local does not hide it. Another name is `S003` at `m`. The package `std` is no function.
 -/
 def method (m : Ident) : M Ref := do
   let notFn : M Ref := do
@@ -818,7 +826,9 @@ def method (m : Ident) : M Ref := do
     match ← inPrelude m.name with
     | some (.fn f) => return .fn f
     | some _ => notFn
-    | none => missing m.pos m.name; return default
+    | none =>
+      if m.name == stdName then return ← notFn
+      missing m.pos m.name; return default
 
 /-!
 The parameter of the function `f` that the receiver of a receiver call binds to. It is the first
@@ -864,12 +874,38 @@ def pathPrefix (h : Option Ident) (x : Ident) : String :=
 def pathName (h : Option Ident) (x y : Ident) : String := pathPrefix h x ++ "::" ++ y.name
 
 /-!
-The target of a path: a variant of an enum item, an item of a package, or none after an error.
+The target of a path: a variant of an enum item, an item of a package, a prelude declaration of
+`std::prelude`, or none after an error.
 -/
 inductive Target where
   | variant (item index : Nat)
   | item (index : Nat)
+  | prelude (ref : Ref)
   | none
+
+/-! True when the name `n` is the built-in package: `std` with no declaration in scope. -/
+def isStd (n : String) : M Bool := return n == stdName && !(← get).env.contains n
+
+/-! The `S003` text "Import alias as a value" of section 6.2 for the name `z`. -/
+def aliasValueText (z : String) : String :=
+  s!"a value; an import alias names a package, so use it in a path `{z}::x`"
+
+/-!
+The target of a path of the built-in package `std`, with the parts after `std` (section 5.6). Only
+`std::prelude::y` with a prelude name `y` has a target. Each other path is `S003` "No item in the
+package" at its second part, and at `y` when only `y` is no prelude name.
+-/
+def stdPath (h : Option Ident) (x y : Ident) : M Target := do
+  let noItem (n : Ident) : M Target := do
+    recordUnknown ⟨.S003, n.pos, noItemText stdName n.name⟩
+    return .none
+  match h with
+  | none => noItem y
+  | some _ =>
+    if x.name != "prelude" then return ← noItem x
+    match ← inPrelude y.name with
+    | some r => return .prelude r
+    | none => noItem y
 
 /-!
 The item `x` of the package of the import item `i` (section 5.6). A name that the package does
@@ -905,9 +941,10 @@ def variantOf (i : Nat) (shown : String) (vs : List Source.Variant) (y : Ident) 
 The target of the path `x::y`, or `h::x::y` with the first part `h`, at `pos` (section 5.6). The
 first part resolves by the ordinary scoping, so a local shadows an item. An enum `E` gives the
 variant of `E::V`. An import alias `a` gives the item of `a::x` (`pkgItem`), and in a path of
-three parts that item must be an enum, with the variant of `a::E::V`. Each other prefix is `S003`
-"Path without an enum" at `pos`. Its `{x}` is the first part, or the first two parts when the
-first part is an enum or an import.
+three parts that item must be an enum, with the variant of `a::E::V`. A first part `std` without
+a declaration is the built-in package (`stdPath`). Each other prefix is `S003` "Path without an
+enum" at `pos`. Its `{x}` is the first part, or the first two parts when the first part is an enum
+or an import.
 -/
 def pathRef (pos : Pos) (h : Option Ident) (x y : Ident) : M Target := do
   let c ← read
@@ -915,6 +952,7 @@ def pathRef (pos : Pos) (h : Option Ident) (x y : Ident) : M Target := do
     recordUnknown ⟨.S003, pos, notEnumText a b⟩
     return .none
   let first := h.getD x
+  if ← isStd first.name then return ← stdPath h x y
   let decl := match (← get).env.get? first.name with
     | some ⟨.item i, _, _⟩ => (c.items[i]?).map (i, ·)
     | _ => none
@@ -941,13 +979,14 @@ def notVariantText (x : String) : String :=
 
 /--
 The value of the path `h::x::y` at `p` with the target `t` that is not a variant: an item of a
-package. A module is no value, as for a name. The node prints as the path.
+package or a prelude declaration. A module is no value, as for a name. The node prints as the path.
 -/
 def pathItem (p : Pos) (h : Option Ident) (x y : Ident) : Target → M Expr
   | .item j => do
     if ← isModule j then
       wrongKind p (pathName h x y) "a value; a module is used only in an `instance`"
     return .name p (pathName h x y) (.item j)
+  | .prelude r => return .name p (pathName h x y) r
   | _ => return .name p (pathName h x y) default
 
 mutual
@@ -956,11 +995,13 @@ mutual
     | .bool p v => return .bool p v
     | .str p v => return .str p v
     | .name p n => do
+      if ← isStd n then
+        wrongKind p n (aliasValueText n)
+        return .name p n default
       let r ← lookup p n
       if let some (.item i) := r then
         if ← isModule i then wrongKind p n "a value; a module is used only in an `instance`"
-        if (← read).items[i]? matches some (.«import» ..) then
-          wrongKind p n s!"a value; an import alias names a package, so use it in a path `{n}::x`"
+        if (← read).items[i]? matches some (.«import» ..) then wrongKind p n (aliasValueText n)
       return .name p n (r.getD default)
     | .unary p op a => return .unary p op (← expr a)
     | .binary p op l r => return .binary p op (← expr l) (← expr r)
@@ -1010,6 +1051,9 @@ mutual
 
   def typeExpr : Source.TypeExpr → M TypeExpr
     | .name p n => do
+      if ← isStd n then
+        wrongKind p n "a type"
+        return .name p n default
       match ← lookup p n with
       | some r =>
         unless ← isType r do wrongKind p n "a type"
@@ -1031,6 +1075,9 @@ mutual
       | .item j =>
         unless ← isType (.item j) do wrongKind p x "a type"
         return .name p x (.item j)
+      | .prelude r =>
+        unless ← isType r do wrongKind p x "a type"
+        return .name p x r
       | .variant .. => wrongKind p x "a type"; return .name p x default
       | .none => return .name p x default
 
@@ -1052,7 +1099,7 @@ mutual
         match ← pathRef p h q n with
         | .item j => if ← isModule j then return ← rest (.name p (pathName h q n) (.item j))
         | .none => return ← rest (.name p (pathName h q n) default)
-        | .variant .. => pure ()
+        | .variant .. | .prelude _ => pure ()
       let m ← match x with
         | .name p n => pure (Expr.name p n default)
         | .path p h q n => pure (Expr.name p (pathName h q n) default)
@@ -1075,7 +1122,7 @@ mutual
       | .variant p h x y bs =>
         let (i, j) ← match ← pathRef p h x y with
           | .variant i j => pure (i, j)
-          | .item _ =>
+          | .item _ | .prelude _ =>
             recordUnknown ⟨.S003, p, notVariantText (pathName h x y)⟩
             pure (0, 0)
           | .none => pure (0, 0)
@@ -1091,6 +1138,9 @@ The module item of an `instance` with the module path `qs::m`. A path of more th
 def moduleRef (qs : List Ident) (m : Ident) : M Nat := do
   match qs with
   | [] =>
+    if ← isStd m.name then
+      wrongKind m.pos m.name "a module"
+      return 0
     match ← lookup m.pos m.name with
     | some (.item i) => if ← isModule i then return i
     | some _ => pure ()
@@ -1103,7 +1153,7 @@ def moduleRef (qs : List Ident) (m : Ident) : M Nat := do
       | [] => (none, a)
     match ← pathRef a.pos h x m with
     | .item j => if ← isModule j then return j
-    | .variant .. => pure ()
+    | .variant .. | .prelude _ => pure ()
     | .none => return 0
     wrongKind a.pos (pathName h x m) "a module"
     return 0
