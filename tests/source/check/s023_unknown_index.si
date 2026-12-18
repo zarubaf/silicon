@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_unknown_index.deps
+// expected-error S023 @-1
+// expected-message: the alias `f` of `root` names the index 5, but the map has no such entry; give the alias the index of a package entry
+// S023 at 2:4 of the map: an alias names an index without an entry. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

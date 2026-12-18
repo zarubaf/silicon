@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; a wrong digest
+(package 0 "fifo" "1.0.0" "path+fifo" 0000000000000000000000000000000000000000000000000000000000000000 "fifo/lib.si" (aliases)))

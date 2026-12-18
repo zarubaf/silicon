@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/two_unknown_names.deps
+// expected-error S003 @unknown_name/lib.si:3
+// The packages come in index order: the S003 of package 0 on line 3 wins over the S003 of package 1 on line 2.
+module M() domains() {
+}

@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/syntax_error.deps
+// expected-error S001 @syntax_error/lib.si:2
+// An S001 in a dependency file: pass 1 runs over each file.
+module M() domains() {
+}

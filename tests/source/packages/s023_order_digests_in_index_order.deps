@@ -1,0 +1,3 @@
+(deps (root (aliases)) ; two wrong digests
+(package 0 "fifo" "1.0.0" "path+fifo" 0000000000000000000000000000000000000000000000000000000000000000 "fifo/lib.si" (aliases))
+(package 1 "axi" "1.0.0" "path+axi" 0000000000000000000000000000000000000000000000000000000000000000 "axi/lib.si" (aliases)))

@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/second_name.deps
+// expected-error S002 @second_name/lib.si:4
+// Pass 2 runs over all files before pass 3: the S002 of the package wins over the S003 of the root below.
+module M() domains() {
+    let x = missing;
+}

@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_order_path_before_second_entry.deps
+// expected-error S023 @-1
+// expected-message: the path `/fifo/lib.si` is absolute or leaves the directory of the map; give a relative path under that directory, without `..`
+// S023 at 2:104 of the map: an entry checks "Path out of the root" before "Second package entry". An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

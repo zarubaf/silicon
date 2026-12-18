@@ -1,0 +1,5 @@
+// DEPS ../packages/syntax_error.deps
+// expected-error S001 @syntax_error/lib.si:2
+// parse runs pass 1 over each file of the workspace, then prints the AST of the root.
+module M() domains() {
+}

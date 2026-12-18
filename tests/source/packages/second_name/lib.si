@@ -1,0 +1,5 @@
+// A package with an S002 on line 4.
+module D() {
+    input req: Bool;
+    input req[0]: Bool;
+}
