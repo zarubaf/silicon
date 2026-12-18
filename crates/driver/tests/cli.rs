@@ -2039,3 +2039,63 @@ fn a_failed_build_removes_the_name_map() -> Test {
     assert_eq!(std::fs::read_to_string(&input)?, COUNTER_SI);
     Ok(())
 }
+
+/// A `diagnostic` of a dependency value under `eval` charges the record with the full package
+/// token (front-end spec, section 8.2). Both front ends print the same bytes at the smallest
+/// fuel that passes, and one unit on each side of it.
+#[test]
+fn eval_charges_the_token_of_a_record_of_a_dependency() -> Test {
+    let lib: &[u8] = b"pub struct P { x: Bool }\n";
+    let digest = package::sha256::hex(&package::sha256::hash(lib));
+    let map = format!(
+        "(deps\n  (root (aliases (one 0)))\n  (package 0 \"dup\" \"1.0.0\" \"path+one\" {digest} \"p/lib.si\" (aliases)))\n"
+    );
+    let dir = deps_dir(
+        "eval-record",
+        &[
+            ("deps.map", map.as_bytes()),
+            ("root.si", b"import one as a;\n"),
+            ("p/lib.si", lib),
+        ],
+    )?;
+    let run = |mut front_end: Command, fuel: u64| {
+        front_end
+            .arg("eval")
+            .arg(dir.join("root.si"))
+            .arg("diagnostic(\"x\", a::P(true))")
+            .arg("--deps")
+            .arg(dir.join("deps.map"))
+            .arg("--fuel")
+            .arg(fuel.to_string());
+        spawn(&mut front_end, "")
+    };
+    let passes = |fuel: u64| -> std::io::Result<bool> {
+        Ok(run(silicon_command(), fuel)?.status.code() == Some(0))
+    };
+    let (mut low, mut high) = (0u64, 100_000u64);
+    assert!(passes(high)?);
+    while high - low > 1 {
+        let mid = low + (high - low) / 2;
+        if passes(mid)? {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    for fuel in [high - 1, high, high + 1] {
+        let rust = run(silicon_command(), fuel)?;
+        let lean = run(Command::new(bins::silicon_check()), fuel)?;
+        assert_eq!(
+            (text(&rust), rust.status.code()),
+            (text(&lean), lean.status.code()),
+            "--fuel {fuel}"
+        );
+    }
+    assert_eq!(text(&run(silicon_command(), high)?), "(unit)\n");
+    let below = text(&run(silicon_command(), high - 1)?);
+    assert!(
+        below.starts_with("error[S015]: 1:1: the fuel cannot pay 6 unit(s) of the result"),
+        "{below}"
+    );
+    Ok(())
+}
