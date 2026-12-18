@@ -296,6 +296,16 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             out.write_all(print(&canonicalize(&ast)).as_bytes())?;
             Ok(Exit::Success)
         }),
+        // Without `--top`, the file is core IR, which has no dependency map. Lean also gives a
+        // usage error here.
+        Command::Run {
+            deps: Deps { deps: Some(_) },
+            top: None,
+            ..
+        } => Err(Usage(
+            "the flag `--deps` needs `--top`: `run` without `--top` reads a core IR file"
+                .to_owned(),
+        )),
         Command::Run {
             file, top: None, ..
         } => with_design(file, out, |_, design, out| simulate(&design, input, out)),
