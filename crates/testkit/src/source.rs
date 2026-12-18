@@ -108,8 +108,9 @@ pub fn parse(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
 }
 
 /// Compares the runs of the command `name` in the two front ends with the expectation of the
-/// file. The two must agree as `agree` says. With an `expected-error`, the code and the line
-/// must also equal the directive, in the file itself and not in a dependency. For a code of
+/// file. The two must agree as `agree` says. With an `expected-error`, the code, the line, and
+/// the file must also equal the directive: the file itself for `@+N` or `@-N`, or the dependency
+/// file `PATH` for `@PATH:N`. An `S023` of pass 0 has no file, as the file itself. For a code of
 /// `codes` both must print the same report; with an `expected-message` too, both front ends must
 /// print exactly that message. Without an `expected-error`, both must succeed.
 fn compare_check(
