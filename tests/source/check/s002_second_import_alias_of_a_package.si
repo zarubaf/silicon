@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/two_bufs.deps
+// S002: two import aliases `x` share the item scope. The error is at the later name.
+import blocks as x;
+// expected-error S002 @+2
+// expected-message: `x` is declared here and at 4:18; rename the import alias or the item
+import other as x;
+module M() domains() {
+}

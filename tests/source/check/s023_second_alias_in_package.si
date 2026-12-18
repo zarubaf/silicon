@@ -1,6 +1,7 @@
 // TOP M()
 // DEPS ../packages/s023_second_alias_in_package.deps
 // expected-error S023 @-1
+// expected-message: the package `fifo` has the alias `a` twice; give each dependency its own alias
 // S023 on line 2 of the map: a second alias a in the table of a package. An S023 prints without a file, so the directive names line 2, the line of the map.
 module M() domains() {
 }

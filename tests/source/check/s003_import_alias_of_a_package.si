@@ -1,7 +1,8 @@
 // TOP M()
 // DEPS ../packages/chain.deps
 // S003: the alias `leaf` is in the table of `mid`, not in the table of the root. The error is at the dependency.
-// expected-error S003 @+1
+// expected-error S003 @+2
+// expected-message: `leaf` is not a dependency of this package; add it to the aliases of the package in the dependency map
 import leaf as l;
 module M() domains() {
 }

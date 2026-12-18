@@ -1,6 +1,7 @@
 // TOP M()
 // DEPS ../packages/reach_root.deps
 // expected-error S003 @reach_root/lib.si:2
+// expected-message: `lib` is not a dependency of this package; add it to the aliases of the package in the dependency map
 // An S003 in a dependency file: the alias `lib` is in the table of the root, not in the table of the package.
 module M() domains() {
 }

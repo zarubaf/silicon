@@ -1,6 +1,7 @@
 // TOP M()
 // DEPS ../packages/s023_version_integer.deps
 // expected-error S023 @-1
+// expected-message: the version `18446744073709551616.0.0` of `fifo` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`
 // S023 on line 2 of the map: a version integer of 2^64. An S023 prints without a file, so the directive names line 2, the line of the map.
 module M() domains() {
 }
