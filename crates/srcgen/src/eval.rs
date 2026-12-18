@@ -6,7 +6,7 @@
 use super::emitted::ROOT;
 use super::program::{
     ComptimeFn, EnumDef, FieldTy, FnTy, Item, ListFn, Match, MutFn, Pattern, RecTy, SBin, SExpr,
-    STy, Scalar, Stmt, StructDef, Ty, Un, string,
+    STy, Scalar, Stmt, StructDef, Ty, Un, list, string,
 };
 use num_bigint::{BigInt, BigUint, Sign};
 use std::collections::BTreeMap;
@@ -78,14 +78,18 @@ impl Value {
     pub(crate) fn spelling(&self) -> String {
         match self {
             Value::Bool(b) => b.to_string(),
-            Value::Tuple(xs) if xs.len() == 1 => format!("({},)", spelled(xs)),
-            Value::Tuple(xs) => format!("({})", spelled(xs)),
-            Value::Array(xs) => format!("[{}]", spelled(xs)),
+            Value::Tuple(xs) if xs.len() == 1 => format!("({},)", list(xs, Value::spelling)),
+            Value::Tuple(xs) => format!("({})", list(xs, Value::spelling)),
+            Value::Array(xs) => format!("[{}]", list(xs, Value::spelling)),
             Value::Int(n) | Value::UInt(_, n) | Value::SInt(_, n) => n.to_string(),
             Value::Function(item, _) => item.clone(),
             Value::Str(s) => string(s),
             Value::List(t, _) => format!("list({})", t.text()),
-            Value::Record(t, xs) => format!("{}({})", STy::Record(t.clone()).text(), spelled(xs)),
+            Value::Record(t, xs) => format!(
+                "{}({})",
+                STy::Record(t.clone()).text(),
+                list(xs, Value::spelling)
+            ),
             Value::Enum(def, ..) => format!(
                 "reinterpret({}, UInt[{}]({}))",
                 def.name,
@@ -204,13 +208,6 @@ fn serialized(xs: &[Value], token: &str) -> String {
         .map(|x| x.serial(token))
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn spelled(xs: &[Value]) -> String {
-    xs.iter()
-        .map(Value::spelling)
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 impl STy {

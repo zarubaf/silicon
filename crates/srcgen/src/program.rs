@@ -157,29 +157,21 @@ impl STy {
             STy::Int => "Int".to_owned(),
             STy::Bool => "Bool".to_owned(),
             STy::Tuple(ts) if ts.len() == 1 => format!("({},)", ts[0].text()),
-            STy::Tuple(ts) => format!(
-                "({})",
-                ts.iter().map(STy::text).collect::<Vec<_>>().join(", ")
-            ),
+            STy::Tuple(ts) => format!("({})", list(ts, STy::text)),
             STy::Array(t, n) => format!("[{}; {n}]", t.text()),
             STy::UInt(w) => format!("UInt[{w}]"),
             STy::SInt(w) => format!("SInt[{w}]"),
             STy::Str => "String".to_owned(),
             STy::List(t) => format!("List[{}]", t.text()),
             STy::Fn(f) => {
-                let params: Vec<String> = f
-                    .params
-                    .iter()
-                    .map(|(m, t)| format!("{}{}", if *m { "mut " } else { "" }, t.text()))
-                    .collect();
-                format!("fn ({}) -> {}", params.join(", "), f.ret.text())
+                let params = list(&f.params, |(m, t)| {
+                    (if *m { "mut " } else { "" }).to_owned() + &t.text()
+                });
+                format!("fn ({params}) -> {}", f.ret.text())
             }
             STy::Enum(d) => d.name.clone(),
             STy::Record(r) if r.args.is_empty() => r.name.clone(),
-            STy::Record(r) => {
-                let args: Vec<String> = r.args.iter().map(Value::spelling).collect();
-                format!("{}[{}]", r.name, args.join(", "))
-            }
+            STy::Record(r) => format!("{}[{}]", r.name, list(&r.args, Value::spelling)),
         }
     }
 
@@ -804,8 +796,7 @@ impl Program {
     /// The top selection, for example `M0(3, -5, true)`.
     #[must_use]
     pub fn top(&self) -> String {
-        let args: Vec<String> = self.args.iter().map(Value::spelling).collect();
-        format!("{}({})", self.top, args.join(", "))
+        format!("{}({})", self.top, list(&self.args, Value::spelling))
     }
 
     #[must_use]
@@ -849,7 +840,7 @@ fn render_item(out: &mut String, item: &Item) {
             );
         }
         Item::ComptimeFn(f) => {
-            let params = formals(f.params.iter().map(|(n, t)| (n, t.text())));
+            let params = list(&f.params, |(n, t)| format!("{n}: {}", t.text()));
             let first = f.params.first().map_or("", |(n, _)| n.as_str());
             line(
                 out,
@@ -868,15 +859,11 @@ fn render_item(out: &mut String, item: &Item) {
             params,
             ret,
         } => {
-            let params: Vec<String> = params.iter().map(ty).collect();
+            let params = list(params, ty);
             line(
                 out,
                 0,
-                &format!(
-                    "const {name}: fn ({}) -> {} = {target};",
-                    params.join(", "),
-                    ty(ret)
-                ),
+                &format!("const {name}: fn ({params}) -> {} = {target};", ty(ret)),
             );
         }
         Item::ListFn(f) => render_list_fn(out, f),
@@ -899,19 +886,14 @@ fn render_item(out: &mut String, item: &Item) {
             body,
             result,
         } => {
-            let params = params
-                .iter()
-                .enumerate()
-                .map(|(i, (n, t))| {
-                    let mark = match t {
-                        FTy::Static(_) => "comptime ",
-                        _ if i == 0 && *mut_first => "mut ",
-                        _ => "",
-                    };
-                    format!("{mark}{n}: {}", fty(t))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
+            let params = list(params.iter().enumerate(), |(i, (n, t))| {
+                let mark = match t {
+                    FTy::Static(_) => "comptime ",
+                    _ if i == 0 && *mut_first => "mut ",
+                    _ => "",
+                };
+                format!("{mark}{n}: {}", fty(t))
+            });
             line(out, 0, &format!("fn {name}({params}) -> {} {{", fty(ret)));
             stmts(out, 1, body);
             line(out, 1, &format!("return {};", hexpr(result)));
@@ -923,16 +905,9 @@ fn render_item(out: &mut String, item: &Item) {
             clocked,
             body,
         } => {
-            let params: Vec<String> = params
-                .iter()
-                .map(|(n, t)| format!("comptime {n}: {}", t.text()))
-                .collect();
+            let params = list(params, |(n, t)| format!("comptime {n}: {}", t.text()));
             let domains = if *clocked { "" } else { " domains()" };
-            line(
-                out,
-                0,
-                &format!("module {name}({}){domains} {{", params.join(", ")),
-            );
+            line(out, 0, &format!("module {name}({params}){domains} {{"));
             stmts(out, 1, body);
             line(out, 0, "}");
         }
@@ -940,7 +915,7 @@ fn render_item(out: &mut String, item: &Item) {
 }
 
 fn render_list_fn(out: &mut String, f: &ListFn) {
-    let params = formals(f.params.iter().map(|(n, t)| (n, t.text())));
+    let params = list(&f.params, |(n, t)| format!("{n}: {}", t.text()));
     let count = f.params.first().map_or("0", |(n, _)| n.as_str());
     let elem = f.elem.text();
     line(
@@ -980,15 +955,11 @@ fn render_mut_fn(out: &mut String, f: &MutFn) {
 }
 
 fn render_struct(out: &mut String, def: &StructDef) {
-    let params: Vec<String> = def
-        .params
-        .iter()
-        .map(|p| format!("comptime {p}: Nat"))
-        .collect();
-    let head = if params.is_empty() {
+    let head = if def.params.is_empty() {
         def.name.clone()
     } else {
-        format!("{}({})", def.name, params.join(", "))
+        let params = list(&def.params, |p| format!("comptime {p}: Nat"));
+        format!("{}({params})", def.name)
     };
     line(out, 0, &format!("struct {head} {{"));
     for (f, t) in &def.fields {
@@ -1015,8 +986,7 @@ pub(crate) fn field_info((name, t): &(String, FieldTy)) -> String {
 
 /// The text of a list of `FieldInfo`.
 pub(crate) fn list_text(fields: &[(String, FieldTy)]) -> String {
-    let items: Vec<String> = fields.iter().map(field_info).collect();
-    format!("[{}]", items.join(", "))
+    format!("[{}]", list(fields, field_info))
 }
 
 fn render_enum(out: &mut String, def: &EnumDef) {
@@ -1029,19 +999,11 @@ fn render_enum(out: &mut String, def: &EnumDef) {
         let payload = if v.payload.is_empty() {
             String::new()
         } else {
-            let types: Vec<String> = v.payload.iter().map(|t| t.text()).collect();
-            format!("({})", types.join(", "))
+            format!("({})", list(&v.payload, |t| t.text()))
         };
         line(out, 1, &format!("{}{payload} = {},", v.name, v.tag));
     }
     line(out, 0, "}");
-}
-
-fn formals<'a>(params: impl Iterator<Item = (&'a String, String)>) -> String {
-    params
-        .map(|(n, t)| format!("{n}: {t}"))
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 fn line(out: &mut String, depth: usize, text: &str) {
@@ -1103,10 +1065,8 @@ fn stmt(out: &mut String, depth: usize, s: &Stmt) {
             args,
             receiver: false,
         } => {
-            let all: Vec<String> = std::iter::once(root.clone())
-                .chain(args.iter().map(sexpr))
-                .collect();
-            format!("let {name}: Int = {f}({});", all.join(", "))
+            let all = std::iter::once(root.clone()).chain(args.iter().map(sexpr));
+            format!("let {name}: Int = {f}({});", list(all, |s| s))
         }
         Stmt::PlaceCall {
             name,
@@ -1247,8 +1207,9 @@ fn ty(t: &Ty) -> String {
     }
 }
 
-fn list<T>(xs: &[T], f: fn(&T) -> String) -> String {
-    xs.iter().map(f).collect::<Vec<_>>().join(", ")
+/// The texts of `xs` by `f`, joined by `, `.
+pub(crate) fn list<T>(xs: impl IntoIterator<Item = T>, f: impl FnMut(T) -> String) -> String {
+    xs.into_iter().map(f).collect::<Vec<_>>().join(", ")
 }
 
 /// A string literal with the escapes of the grammar. The lexer has no escape
@@ -1389,8 +1350,7 @@ pub(crate) fn qexpr(e: &QExpr) -> String {
     match e {
         QExpr::Text(t) => t.clone(),
         QExpr::Builtin(name, args) => {
-            let args: Vec<String> = args.iter().map(qexpr).collect();
-            format!("@{name}({})", args.join(", "))
+            format!("@{name}({})", list(args, qexpr))
         }
         QExpr::Call(f, a) => format!("{f}({})", qexpr(a)),
         QExpr::Read(b, suffix) => format!("{}{suffix}", qexpr(b)),
@@ -1404,16 +1364,8 @@ pub(crate) fn matched<S, E>(
     scrutinee: fn(&S) -> String,
     arm: fn(&E) -> String,
 ) -> String {
-    let arms: Vec<String> = m
-        .arms
-        .iter()
-        .map(|(p, e)| format!("{} => {}", pattern(p), arm(e)))
-        .collect();
-    format!(
-        "(match ({}) {{ {} }})",
-        scrutinee(&m.scrutinee),
-        arms.join(", ")
-    )
+    let arms = list(&m.arms, |(p, e)| format!("{} => {}", pattern(p), arm(e)));
+    format!("(match ({}) {{ {arms} }})", scrutinee(&m.scrutinee))
 }
 
 fn pattern(p: &Pattern) -> String {
@@ -1429,11 +1381,8 @@ fn pattern(p: &Pattern) -> String {
         Pattern::Bool(b) => b.to_string(),
         Pattern::Variant(e, v, binders) if binders.is_empty() => format!("{e}::{v}"),
         Pattern::Variant(e, v, binders) => {
-            let names: Vec<&str> = binders
-                .iter()
-                .map(|b| b.as_deref().unwrap_or("_"))
-                .collect();
-            format!("{e}::{v}({})", names.join(", "))
+            let names = list(binders, |b| b.as_deref().unwrap_or("_").to_owned());
+            format!("{e}::{v}({names})")
         }
         Pattern::Wild => "_".to_owned(),
     }
