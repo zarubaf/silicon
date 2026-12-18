@@ -181,7 +181,7 @@ fn sigs(resolved: &Resolved) -> BTreeMap<DeclId, Sig> {
     let mut sigs = BTreeMap::new();
     for item in resolved.ast() {
         let (name, sig) = match item {
-            Item::Const { .. } => continue,
+            Item::Const { .. } | Item::Import { .. } | Item::Pub { .. } => continue,
             Item::Fn {
                 comptime,
                 name,
@@ -652,7 +652,9 @@ impl<'a> Walker<'a> {
     fn visit(&mut self, is_static: bool, base: bool, expr: &Expr) -> Option<Head> {
         match expr {
             Expr::Num { .. } | Expr::Bool { .. } | Expr::Str { .. } | Expr::Unit { .. } => None,
-            Expr::Path { pos, ty, variant } => {
+            Expr::Path {
+                pos, ty, variant, ..
+            } => {
                 self.constructor(*pos, ty, variant, &[], is_static);
                 None
             }
@@ -810,6 +812,7 @@ impl<'a> Walker<'a> {
             ty,
             variant,
             binders,
+            ..
         } = pat
         else {
             return;
@@ -886,7 +889,8 @@ impl<'a> Walker<'a> {
                     self.expr(true, arg);
                 }
             }
-            TypeExpr::Unit { .. } => {}
+            // The resolver makes each path type a name.
+            TypeExpr::Unit { .. } | TypeExpr::Path { .. } => {}
             TypeExpr::Tuple { elems, .. } => {
                 for elem in elems {
                     self.type_expr(elem);
@@ -1073,6 +1077,8 @@ impl<'a> Walker<'a> {
                     self.expr(true, &variant.tag);
                 }
             }
+            // An import has no type, and the resolver removes each `pub` mark.
+            Item::Import { .. } | Item::Pub { .. } => {}
         }
     }
 }

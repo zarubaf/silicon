@@ -187,6 +187,8 @@ impl Evaluator<'_> {
             TypeExpr::Array { pos, elem, len } => self.array_type(*pos, elem, len),
             TypeExpr::Fn { pos, params, ret } => self.fn_type(*pos, params, ret),
             TypeExpr::Builtin { pos, args } => self.builtin_type(*pos, args),
+            // The resolver makes each path type a name.
+            TypeExpr::Path { .. } => Err(Stop::Defect("a path type is not resolved".to_owned())),
         }
     }
 

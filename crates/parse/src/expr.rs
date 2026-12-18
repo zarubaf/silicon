@@ -36,15 +36,19 @@ impl Parser<'_> {
     fn type_form(&mut self) -> Res {
         let checkpoint = self.checkpoint();
         match self.cur() {
+            Some(Ident) if self.next() == Some(ColonColon) => {
+                self.node(PathType, |p| {
+                    p.bump();
+                    p.bump();
+                    p.path_rest()
+                })?;
+                self.height = 1;
+            }
             Some(Ident) => {
                 self.node(NameType, |p| {
                     p.bump();
                     Some(())
                 })?;
-                if self.is(ColonColon) {
-                    self.package_path(self.offset());
-                    return None;
-                }
                 self.height = 1;
             }
             Some(LParen) => self.paren_type()?,
@@ -267,25 +271,20 @@ impl Parser<'_> {
         }
     }
 
-    /// `E::V` and its binders: a name or `_` for each payload value.
+    /// `E::V` or `a::E::V` and its binders: a name or `_` for each payload value. A part after
+    /// a `::` that is `_` is `S001`, and a third `::` is `S004`, as in an expression.
     fn variant_pattern(&mut self) -> Res {
         self.bump();
         if !self.eat(ColonColon) {
             return self.bad_pattern();
         }
-        if self.is(Ident) && self.cur_text() == "_" {
-            self.syntax_error(
-                "a variant pattern names a variant, not `_`; write `_` alone to match each \
-                 other value",
-            );
-            return None;
-        }
-        if !self.eat(Ident) {
-            return self.bad_pattern();
-        }
-        if self.is(ColonColon) {
-            self.package_path(self.offset());
-            return None;
+        self.variant_part()?;
+        if self.eat(ColonColon) {
+            self.variant_part()?;
+            if self.is(ColonColon) {
+                self.four_parts(self.offset());
+                return None;
+            }
         }
         if !self.eat(LParen) {
             return Some(());
@@ -498,6 +497,21 @@ impl Parser<'_> {
         Some(())
     }
 
+    /// A part after a `::` of a variant pattern: a name that is not `_`.
+    fn variant_part(&mut self) -> Res {
+        if self.is(Ident) && self.cur_text() == "_" {
+            self.syntax_error(
+                "a variant pattern names a variant, not `_`; write `_` alone to match each \
+                 other value",
+            );
+            return None;
+        }
+        if !self.eat(Ident) {
+            return self.bad_pattern();
+        }
+        Some(())
+    }
+
     fn primary_form(&mut self) -> Res {
         match self.cur() {
             Some(Dec | Hex | Bin | Str | TrueKw | FalseKw) => {
@@ -510,12 +524,7 @@ impl Parser<'_> {
                 self.node(PathExpr, |p| {
                     p.bump();
                     p.bump();
-                    p.expect(Ident, "a name")?;
-                    if p.is(ColonColon) {
-                        p.package_path(p.offset());
-                        return None;
-                    }
-                    Some(())
+                    p.path_rest()
                 })?;
             }
             Some(Ident) => {

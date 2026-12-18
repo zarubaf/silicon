@@ -33,8 +33,10 @@ method parse::ParsedExpr::into_parts
 method parse::ast::Builtin::name
 method parse::ast::BuiltinArgs::builtin
 method parse::ast::BuiltinArgs::operands
+method parse::ast::BuiltinArgs::operands_mut
 method parse::ast::Expr::pos
 method parse::ast::Item::name
+method parse::ast::Item::unpub
 method parse::ast::Nat::as_str
 method parse::ast::NodeId::prelude
 mod parse::ast

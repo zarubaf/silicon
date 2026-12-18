@@ -178,8 +178,11 @@ fn expr(e: &Expr, out: &mut String) {
             sp(out);
             out.push_str(index.as_str());
         }),
-        Expr::Path { ty, variant, .. } => node("path", out, |out| {
+        Expr::Path {
+            head, ty, variant, ..
+        } => node("path", out, |out| {
             sp(out);
+            head_dump(head.as_ref(), out);
             ident(ty, out);
             sp(out);
             ident(variant, out);
@@ -244,12 +247,14 @@ fn pattern(p: &Pattern, out: &mut String) {
             boolean(*value, out);
         }),
         Pattern::Variant {
+            head,
             ty,
             variant,
             binders,
             ..
         } => node("variant", out, |out| {
             out.push(' ');
+            head_dump(head.as_ref(), out);
             ident(ty, out);
             out.push(' ');
             ident(variant, out);
@@ -277,8 +282,41 @@ fn fn_param(p: &FnParam, out: &mut String) {
     });
 }
 
+/// The first name of a path of three parts with its space, or nothing.
+fn head_dump(head: Option<&Ident>, out: &mut String) {
+    if let Some(h) = head {
+        ident(h, out);
+        out.push(' ');
+    }
+}
+
+/// The module of an `inst`: its name, or `(path <quals> <module>)`.
+fn module_dump(quals: &[Ident], module: &Ident, out: &mut String) {
+    if quals.is_empty() {
+        ident(module, out);
+        return;
+    }
+    node("path", out, |out| {
+        for q in quals {
+            out.push(' ');
+            ident(q, out);
+        }
+        out.push(' ');
+        ident(module, out);
+    });
+}
+
 fn type_expr(t: &TypeExpr, out: &mut String) {
     match t {
+        TypeExpr::Path {
+            head, qual, name, ..
+        } => node("path", out, |out| {
+            out.push(' ');
+            head_dump(head.as_ref(), out);
+            ident(qual, out);
+            out.push(' ');
+            ident(name, out);
+        }),
         TypeExpr::Name { name, .. } => node("name", out, |out| {
             out.push(' ');
             quote(name, out);
@@ -353,9 +391,14 @@ fn stmt(s: &Stmt, out: &mut String) {
             fields!(out; ident(name, out), port_form(form, out), type_expr(ty, out));
         }),
         Stmt::Inst {
-            name, module, args, ..
+            name,
+            quals,
+            module,
+            args,
+            ..
         } => node("inst", out, |out| {
-            fields!(out; ident(name, out), ident(module, out), list(args, out, expr));
+            fields!(out; ident(name, out), module_dump(quals, module, out),
+                list(args, out, expr));
         }),
         Stmt::Ret { value, .. } => node("ret", out, |out| {
             fields!(out; option(value.as_ref(), out, expr));
@@ -401,6 +444,13 @@ fn variant(v: &Variant, out: &mut String) {
 
 fn item_dump(item: &Item, out: &mut String) {
     match item {
+        Item::Import { dep, name, .. } => node("import", out, |out| {
+            fields!(out; ident(dep, out), ident(name, out));
+        }),
+        Item::Pub { item, .. } => node("pub", out, |out| {
+            out.push(' ');
+            item_dump(item, out);
+        }),
         Item::Const {
             name, ty, value, ..
         } => node("const", out, |out| {

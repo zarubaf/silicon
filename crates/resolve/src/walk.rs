@@ -6,7 +6,7 @@
 use crate::prelude::{Built, DOMAIN_TEXT, INSTANCE_TEXT, Leaf, Prelude, STRUCTS};
 use crate::scope::Scopes;
 use crate::{
-    Call, Code, Decl, DeclId, Error, Kind, Resolved, Table, Target, VariantNames, VariantRef,
+    Call, Code, Decl, DeclId, Error, Kind, Paths, Resolved, Table, Target, VariantNames, VariantRef,
 };
 use parse::ast::{
     Arm, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt,
@@ -16,22 +16,37 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Resolves the names of the items of each file of a workspace, in index order, as Lean
 /// `Resolve.resolve`. The items of all files take one array: the root first, then each package
-/// in index order. Each file has its own item scope. Returns the table with the item scope of the
-/// root, or the errors of the first pass with an error over all files.
-pub(crate) fn run(files: &[&[Item]], built: &[Built]) -> Result<Table, Vec<Error>> {
-    let mut walker = Walker::default();
+/// in index order. Each file has its own item scope. The items have no `pub` mark: `paths` holds
+/// the marks, the alias tables, and the package names. Returns the table with the item scope of
+/// the root, or the errors of the first pass with an error over all files.
+pub(crate) fn run(
+    files: &mut [&mut [Item]],
+    paths: Paths,
+    built: &[Built],
+) -> Result<Table, Vec<Error>> {
+    let mut walker = Walker {
+        paths,
+        ..Walker::default()
+    };
     let ids: Vec<Vec<DeclId>> = files
         .iter()
-        .map(|items| items.iter().map(|item| walker.declare_item(item)).collect())
+        .map(|items| {
+            let ids: Vec<DeclId> = items.iter().map(|item| walker.declare_item(item)).collect();
+            let table = items.iter().zip(&ids);
+            let table = table.map(|(item, &id)| (item.name().name.clone(), id));
+            walker.paths.tables.push(table.collect());
+            ids
+        })
         .collect();
     walker.declare_prelude(built);
     let mut root = None;
-    for (items, ids) in files.iter().zip(&ids) {
+    for (file, (items, ids)) in files.iter_mut().zip(&ids).enumerate() {
         walker.scopes = Scopes::default();
+        walker.file = file;
         for (item, &id) in items.iter().zip(ids) {
             walker.bind_item(item.name(), id);
         }
-        for item in *items {
+        for item in items.iter_mut() {
             walker.item(item);
         }
         let scopes = std::mem::take(&mut walker.scopes);
@@ -46,6 +61,7 @@ pub(crate) fn run(files: &[&[Item]], built: &[Built]) -> Result<Table, Vec<Error
         variants,
         variant_names,
         prelude,
+        paths,
         ..
     } = walker;
     let mut errors = if duplicates.is_empty() {
@@ -62,6 +78,7 @@ pub(crate) fn run(files: &[&[Item]], built: &[Built]) -> Result<Table, Vec<Error
             variants,
             variant_names,
             prelude,
+            paths,
         });
     }
     errors.sort_by_key(|e| e.pos);
@@ -71,12 +88,13 @@ pub(crate) fn run(files: &[&[Item]], built: &[Built]) -> Result<Table, Vec<Error
 /// Resolves the names of an expression in the file scope of `resolved`. Returns the map from
 /// the id of each name node of the expression to its target and the id of each call node to
 /// its call site, or the errors of the first pass with an error.
-pub(crate) fn run_expr(resolved: &Resolved, expr: &Expr) -> Result<ExprTable, Vec<Error>> {
+pub(crate) fn run_expr(resolved: &Resolved, expr: &mut Expr) -> Result<ExprTable, Vec<Error>> {
     let mut walker = Walker {
         decls: resolved.decls.clone(),
         scopes: Scopes::of_items(resolved.items.clone()),
         variant_names: resolved.variant_names.clone(),
         prelude: resolved.prelude.clone(),
+        paths: resolved.paths.clone(),
         ..Walker::default()
     };
     walker.expr(expr);
@@ -127,6 +145,26 @@ struct Walker {
     /// The port names of the module body or the `fn` body that the walk is in (`families`). A
     /// `comptime fn` has none.
     ports: BTreeMap<String, PortName>,
+    /// What a path through an import needs.
+    paths: Paths,
+    /// The index of the file that the walk is in: 0 for the root.
+    file: usize,
+}
+
+/// The target of a path: a variant of an enum item, an item of a package, or none after an
+/// error.
+enum Path {
+    Variant(usize, usize),
+    Item(DeclId),
+    None,
+}
+
+/// The text of the path `h::x::y`, or `x::y` without `h`.
+fn path_name(head: Option<&Ident>, x: &Ident, y: &Ident) -> String {
+    match head {
+        Some(h) => format!("{}::{}::{}", h.name, x.name, y.name),
+        None => format!("{}::{}", x.name, y.name),
+    }
 }
 
 /// What the family walk of a module body knows of one port name: its family, as the position
@@ -191,8 +229,13 @@ impl Walker {
             Item::Struct { name, .. } => (name, Kind::Struct, None),
             Item::Alias { name, .. } => (name, Kind::Alias, None),
             Item::Enum { name, .. } => (name, Kind::Enum, None),
+            Item::Import { name, .. } => (name, Kind::Import, None),
+            Item::Pub { item, .. } => return self.declare_item(item),
         };
         let id = self.new_decl(name, kind, receiver);
+        if let Item::Import { dep, .. } = item {
+            self.paths.deps.insert(id, dep.name.clone());
+        }
         if let Item::Enum { variants, .. } = item {
             let mut names = BTreeMap::new();
             for (j, v) in variants.iter().enumerate() {
@@ -204,11 +247,29 @@ impl Walker {
     }
 
     /// Binds the name of the item `id` in the item scope of its file. A second item of one name
-    /// is `S002` at the later name.
+    /// is `S002` at the later name. When one of the two is an import, the error has the text
+    /// "Second import alias", and the later item takes the name, as in Lean `bindItem`.
     fn bind_item(&mut self, name: &Ident, id: DeclId) {
-        if !self.scopes.declare_item(&name.name, id) {
+        let Some(other) = self.scopes.item(&name.name) else {
+            let _ = self.scopes.declare_item(&name.name, id);
+            return;
+        };
+        let import = |d: DeclId| self.decls[d.0].kind == Kind::Import;
+        if !import(id) && !import(other) {
             self.duplicate(name);
+            return;
         }
+        let b = self.decls[other.0].pos;
+        let z = &name.name;
+        self.duplicates.push(Error {
+            code: Code::S002,
+            pos: name.pos,
+            message: format!(
+                "`{z}` is declared here and at {}:{}; rename the import alias or the item",
+                b.line, b.col
+            ),
+        });
+        self.scopes.rebind_item(&name.name, id);
     }
 
     /// Declares the prelude structs and gives the names of their items their targets, past the
@@ -275,7 +336,7 @@ impl Walker {
         let _ = self.scopes.declare_local(name, id);
     }
 
-    fn item(&mut self, item: &Item) {
+    fn item(&mut self, item: &mut Item) {
         match item {
             Item::Const { ty, value, .. } => {
                 self.ty(ty);
@@ -305,7 +366,7 @@ impl Walker {
                 self.ports.clear();
                 // A helper has the scope of its own family names, as a module body has. In a
                 // `comptime fn`, `typeck` rejects a port (`S006`).
-                if !comptime {
+                if !*comptime {
                     self.families(body);
                 }
                 self.stmts(body);
@@ -346,11 +407,29 @@ impl Walker {
                 self.ty(tag);
                 self.variants(variants);
             }
+            Item::Import { dep, .. } => {
+                let known = self
+                    .paths
+                    .aliases
+                    .get(self.file)
+                    .is_some_and(|a| a.contains_key(&dep.name));
+                if !known {
+                    self.reject(
+                        dep.pos,
+                        format!(
+                            "`{}` is not a dependency of this package; add it to the aliases of \
+                             the package in the dependency map",
+                            dep.name
+                        ),
+                    );
+                }
+            }
+            Item::Pub { item, .. } => self.item(item),
         }
     }
 
     /// A variant name is in no scope: only a second variant with the name is an error.
-    fn variants(&mut self, variants: &[Variant]) {
+    fn variants(&mut self, variants: &mut [Variant]) {
         let mut seen = BTreeSet::new();
         for variant in variants {
             if !seen.insert(variant.name.name.as_str()) {
@@ -364,23 +443,23 @@ impl Walker {
                     ),
                 });
             }
-            for ty in &variant.payload {
+            for ty in &mut variant.payload {
                 self.ty(ty);
             }
-            self.expr(&variant.tag);
+            self.expr(&mut variant.tag);
         }
     }
 
     /// A parameter type can use the parameters before it.
-    fn params(&mut self, params: &[Param]) {
+    fn params(&mut self, params: &mut [Param]) {
         for param in params {
-            self.ty(&param.ty);
+            self.ty(&mut param.ty);
             self.declare(&param.name, Kind::Param);
         }
     }
 
     /// A field name is in no scope: only a second field with the name is an error.
-    fn fields(&mut self, fields: &[StructField]) {
+    fn fields(&mut self, fields: &mut [StructField]) {
         let mut seen = BTreeSet::new();
         for field in fields {
             if !seen.insert(field.name.name.as_str()) {
@@ -390,7 +469,7 @@ impl Walker {
                     message: format!("the field `{}` is already declared", field.name.name),
                 });
             }
-            self.ty(&field.ty);
+            self.ty(&mut field.ty);
         }
     }
 
@@ -496,7 +575,7 @@ impl Walker {
     /// The statement `input name[k]: T;` or `output name[k]: T;`, and the same without a key.
     /// An indexed declaration of a module body takes its family, and binds the name in its own
     /// block too (section 5.6). Another port declares a local.
-    fn port(&mut self, name: &Ident, form: &PortForm, ty: &TypeExpr, kind: Kind) {
+    fn port(&mut self, name: &Ident, form: &mut PortForm, ty: &mut TypeExpr, kind: Kind) {
         if let PortForm::Indexed(key) = form {
             self.expr(key);
         }
@@ -522,20 +601,20 @@ impl Walker {
         }
     }
 
-    fn stmts(&mut self, stmts: &[Stmt]) {
+    fn stmts(&mut self, stmts: &mut [Stmt]) {
         for stmt in stmts {
             self.stmt(stmt);
         }
     }
 
-    fn block(&mut self, stmts: &[Stmt]) {
+    fn block(&mut self, stmts: &mut [Stmt]) {
         self.scopes.open();
         self.stmts(stmts);
         self.scopes.close();
     }
 
     /// A name is in scope after its statement, so the type and the value cannot use it.
-    fn stmt(&mut self, stmt: &Stmt) {
+    fn stmt(&mut self, stmt: &mut Stmt) {
         match stmt {
             Stmt::Local {
                 name, ty, value, ..
@@ -569,9 +648,17 @@ impl Walker {
             Stmt::Input { name, form, ty, .. } => self.port(name, form, ty, Kind::Input),
             Stmt::Output { name, form, ty, .. } => self.port(name, form, ty, Kind::Output),
             Stmt::Inst {
-                name, module, args, ..
+                name,
+                quals,
+                module,
+                args,
+                ..
             } => {
-                self.module_name(module.pos, module.id, &module.name);
+                if quals.is_empty() {
+                    self.module_name(module.pos, module.id, &module.name);
+                } else {
+                    self.module_path(quals, module);
+                }
                 for arg in args {
                     self.expr(arg);
                 }
@@ -609,9 +696,28 @@ impl Walker {
         }
     }
 
-    fn ty(&mut self, ty: &TypeExpr) {
+    fn ty(&mut self, ty: &mut TypeExpr) {
         match ty {
             TypeExpr::Name { pos, id, name } => self.type_name(*pos, *id, name),
+            TypeExpr::Path {
+                pos,
+                head,
+                qual,
+                name,
+            } => {
+                let (pos, x, id) = (*pos, path_name(head.as_ref(), qual, name), qual.id);
+                match self.path_ref(pos, head.as_ref(), qual, name) {
+                    Path::Item(j) => {
+                        if !self.is_type(Target::Decl(j)) {
+                            self.reject(pos, format!("`{x}` is not a type"));
+                        }
+                        self.names.insert(id, Target::Decl(j));
+                    }
+                    Path::Variant(..) => self.reject(pos, format!("`{x}` is not a type")),
+                    Path::None => {}
+                }
+                *ty = TypeExpr::Name { pos, id, name: x };
+            }
             TypeExpr::Index { base, args, .. } => {
                 self.ty(base);
                 let inst = matches!(&**base, TypeExpr::Name { id, .. }
@@ -632,7 +738,7 @@ impl Walker {
             // The operands resolve as in an expression, so a parameter in them makes a `fn`
             // generic: `fn f(x: UInt[8]) -> @TypeOf(x)`.
             TypeExpr::Builtin { args, .. } => {
-                for operand in args.operands() {
+                for operand in args.operands_mut() {
                     self.expr(operand);
                 }
             }
@@ -640,14 +746,14 @@ impl Walker {
     }
 
     /// The parameter types and the result type of a function type. They declare no name.
-    fn fn_type(&mut self, params: &[FnParam], ret: &TypeExpr) {
+    fn fn_type(&mut self, params: &mut [FnParam], ret: &mut TypeExpr) {
         for param in params {
-            self.ty(&param.ty);
+            self.ty(&mut param.ty);
         }
         self.ty(ret);
     }
 
-    fn expr(&mut self, expr: &Expr) {
+    fn expr(&mut self, expr: &mut Expr) {
         match expr {
             Expr::Num { .. } | Expr::Bool { .. } | Expr::Str { .. } | Expr::Unit { .. } => {}
             Expr::Name { pos, id, name } => self.value_name(*pos, *id, name),
@@ -703,11 +809,11 @@ impl Walker {
                 }
             }
             Expr::Builtin { args, .. } => {
-                for operand in args.operands() {
+                for operand in args.operands_mut() {
                     self.expr(operand);
                 }
             }
-            Expr::Path { pos, ty, variant } => self.variant_path(*pos, ty, variant),
+            Expr::Path { .. } => self.value_path(expr),
             Expr::Match { scrut, arms, .. } => {
                 self.expr(scrut);
                 for arm in arms {
@@ -717,11 +823,52 @@ impl Walker {
         }
     }
 
+    /// A path in an expression. A variant keeps its path node, with the first two parts of a
+    /// path of three parts in its `ty`. An item of a package becomes a name node with the text of
+    /// the path, as the resolved form of Lean has it.
+    fn value_path(&mut self, expr: &mut Expr) {
+        let Expr::Path {
+            pos,
+            head,
+            ty,
+            variant,
+        } = expr
+        else {
+            return;
+        };
+        let pos = *pos;
+        match self.path_ref(pos, head.as_ref(), ty, variant) {
+            Path::Variant(item, index) => {
+                self.variants.insert(ty.id, VariantRef { item, index });
+                if let Some(h) = head.take() {
+                    ty.name = format!("{}::{}", h.name, ty.name);
+                }
+            }
+            target => {
+                let x = path_name(head.as_ref(), ty, variant);
+                if let Path::Item(j) = target {
+                    if self.is_module(Target::Decl(j)) {
+                        self.reject(
+                            pos,
+                            format!("`{x}` is not a value; a module is used only in an `instance`"),
+                        );
+                    }
+                    self.bind(ty.id, Target::Decl(j));
+                }
+                *expr = Expr::Name {
+                    pos,
+                    id: ty.id,
+                    name: x,
+                };
+            }
+        }
+    }
+
     /// The arguments of an index. The first argument of the prelude `Instance` (`inst`) resolves
     /// by the ordinary scoping to a module item. Another first argument is `S003` at its start.
     /// That error replaces each `S003` in the argument, as Lean `indexArgs` does.
-    fn index_args(&mut self, inst: bool, args: &[Expr]) {
-        let Some((first, rest)) = args.split_first() else {
+    fn index_args(&mut self, inst: bool, args: &mut [Expr]) {
+        let Some((first, rest)) = args.split_first_mut() else {
             return;
         };
         if inst {
@@ -734,7 +881,7 @@ impl Walker {
         }
     }
 
-    fn module_argument(&mut self, arg: &Expr) {
+    fn module_argument(&mut self, arg: &mut Expr) {
         if let Expr::Name { id, name, .. } = arg
             && let Some(module) = self.scopes.lookup(name)
             && self.decls[module.0].kind == Kind::Module
@@ -743,8 +890,33 @@ impl Walker {
             return;
         }
         let before = self.unresolved.len();
+        // A path to a module item of a package is a module. A path with its own `S003` keeps
+        // it.
+        if let Expr::Path {
+            pos,
+            head,
+            ty,
+            variant,
+        } = arg
+        {
+            let pos = *pos;
+            match self.path_ref(pos, head.as_ref(), ty, variant) {
+                Path::Item(j) if self.is_module(Target::Decl(j)) => {
+                    self.names.insert(ty.id, Target::Decl(j));
+                    let name = path_name(head.as_ref(), ty, variant);
+                    *arg = Expr::Name {
+                        pos,
+                        id: ty.id,
+                        name,
+                    };
+                    return;
+                }
+                Path::None => return,
+                _ => {}
+            }
+        }
         // A name stays unresolved: it is the placeholder of Lean.
-        if !matches!(arg, Expr::Name { .. }) {
+        if !matches!(arg, Expr::Name { .. } | Expr::Path { .. }) {
             self.expr(arg);
         }
         self.unresolved.truncate(before);
@@ -754,68 +926,171 @@ impl Walker {
     /// An arm. The path of a variant pattern resolves as a variant path in an expression. The
     /// binders are locals of a new scope that holds only the value of the arm, so a binder
     /// shadows an outer name, and a second binder with one name is `S002`.
-    fn arm(&mut self, arm: &Arm) {
-        match &arm.pat {
+    fn arm(&mut self, arm: &mut Arm) {
+        match &mut arm.pat {
             Pattern::Variant {
                 pos,
+                head,
                 ty,
                 variant,
                 binders,
             } => {
-                self.variant_path(*pos, ty, variant);
+                let pos = *pos;
+                match self.path_ref(pos, head.as_ref(), ty, variant) {
+                    Path::Variant(item, index) => {
+                        self.variants.insert(ty.id, VariantRef { item, index });
+                    }
+                    Path::Item(_) => {
+                        let x = path_name(head.as_ref(), ty, variant);
+                        self.reject(
+                            pos,
+                            format!("`{x}` is not a variant; a pattern names a variant, for example `E::V`"),
+                        );
+                    }
+                    Path::None => {}
+                }
+                if let Some(h) = head.take() {
+                    ty.name = format!("{}::{}", h.name, ty.name);
+                }
                 self.scopes.open();
                 for binder in binders.iter().flatten() {
                     self.declare(binder, Kind::Local);
                 }
-                self.expr(&arm.value);
+                self.expr(&mut arm.value);
                 self.scopes.close();
             }
             Pattern::Wild { .. } | Pattern::Int { .. } | Pattern::Bool { .. } => {
-                self.expr(&arm.value);
+                self.expr(&mut arm.value);
             }
         }
     }
 
-    /// The variant path `ty::variant`. The first part resolves by the ordinary scoping, so a
-    /// local shadows an enum item. A first part that is no enum item is `S003` at the path, and
-    /// a second part that names no variant is `S003` at that part.
-    fn variant_path(&mut self, pos: Pos, ty: &Ident, variant: &Ident) {
+    /// The target of the path `x::y`, or `h::x::y` with the first part `h`, at `pos`, as Lean
+    /// `pathRef` (section 5.6). The first part resolves by the ordinary scoping, so a local
+    /// shadows an item. An enum `E` gives the variant of `E::V`. An import alias `a` gives the
+    /// item of `a::x` (`package_item`), and in a path of three parts that item must be an enum,
+    /// with the variant of `a::E::V`. Each other prefix is `S003` "Path without an enum" at
+    /// `pos`. Its `{x}` is the first part, or the first two parts when the first part is an enum
+    /// or an import. Each step is one look-up in a map, so a path takes work in its length.
+    fn path_ref(&mut self, pos: Pos, head: Option<&Ident>, x: &Ident, y: &Ident) -> Path {
+        let first = head.unwrap_or(x);
         let item = self
             .scopes
-            .lookup(&ty.name)
-            .filter(|id| self.decls[id.0].kind == Kind::Enum);
-        let Some(item) = item else {
-            self.reject(
-                pos,
-                format!(
-                    "`{}` is not an enum, so `{}::{}` names no variant; use the name of an enum",
-                    ty.name, ty.name, variant.name
-                ),
-            );
-            return;
+            .lookup(&first.name)
+            .filter(|id| id.0 < self.paths.pubs.len());
+        let kind = item.map(|id| self.decls[id.0].kind);
+        let prefix = || match head {
+            Some(h) => format!("{}::{}", h.name, x.name),
+            None => x.name.clone(),
         };
+        match (item, kind, head) {
+            (Some(i), Some(Kind::Enum), None) => self.variant_of(i, &x.name, y),
+            (Some(i), Some(Kind::Import), None) => match self.package_item(i, y) {
+                Some(j) => Path::Item(j),
+                None => Path::None,
+            },
+            (Some(i), Some(Kind::Import), Some(_)) => match self.package_item(i, x) {
+                Some(j) if self.decls[j.0].kind == Kind::Enum => self.variant_of(j, &prefix(), y),
+                Some(_) => self.not_enum(pos, &prefix(), &y.name),
+                None => Path::None,
+            },
+            (Some(_), Some(Kind::Enum), Some(_)) => self.not_enum(pos, &prefix(), &y.name),
+            (_, _, None) => self.not_enum(pos, &x.name, &y.name),
+            (_, _, Some(a)) => self.not_enum(pos, &a.name, &x.name),
+        }
+    }
+
+    /// `S003` "Path without an enum" at `pos` for the path `x::y`.
+    fn not_enum(&mut self, pos: Pos, x: &str, y: &str) -> Path {
+        self.reject(
+            pos,
+            format!(
+                "`{x}` is not an enum or an import, so `{x}::{y}` names nothing; use the name of an \
+                 enum or of an import"
+            ),
+        );
+        Path::None
+    }
+
+    /// The variant `y` of the enum item `item`, which prints as `shown`. A name that is no
+    /// variant is `S003` at `y`, and the result is then the variant 0.
+    fn variant_of(&mut self, item: DeclId, shown: &str, y: &Ident) -> Path {
         let index = self
             .variant_names
             .get(&item)
-            .and_then(|names| names.get(&variant.name));
-        match index {
-            Some(&index) => {
-                self.variants.insert(
-                    ty.id,
-                    VariantRef {
-                        item: item.0,
-                        index,
-                    },
-                );
-            }
-            None => self.reject(
-                variant.pos,
+            .and_then(|names| names.get(&y.name))
+            .copied();
+        if index.is_none() {
+            self.reject(
+                y.pos,
                 format!(
-                    "`{}` has no variant `{}`; use a variant that `{}` declares",
-                    ty.name, variant.name, ty.name
+                    "`{shown}` has no variant `{}`; use a variant that `{shown}` declares",
+                    y.name
                 ),
-            ),
+            );
         }
+        Path::Variant(item.0, index.unwrap_or(0))
+    }
+
+    /// The item `x` of the package of the import item `i` (section 5.6), as Lean `pkgItem`. A
+    /// name that the package does not declare is `S003` "No item in the package" at `x`. An item
+    /// without `pub` is `S003` "Private item" at `x`; an import alias is never `pub`, so there is
+    /// no re-export. An import of an unknown dependency has its own `S003` at the import, so its
+    /// paths add none.
+    fn package_item(&mut self, import: DeclId, name: &Ident) -> Option<DeclId> {
+        let dep = self.paths.deps.get(&import)?;
+        let index = *self.paths.aliases.get(self.file)?.get(dep)?;
+        let package = self.paths.packages.get(index).cloned().unwrap_or_default();
+        let found = self
+            .paths
+            .tables
+            .get(index + 1)
+            .and_then(|table| table.get(&name.name))
+            .copied();
+        let x = &name.name;
+        let Some(item) = found else {
+            self.reject(
+                name.pos,
+                format!("the package `{package}` has no item `{x}`; use an item that `{package}` declares"),
+            );
+            return None;
+        };
+        if self.paths.pubs.get(item.0).copied().unwrap_or(false) {
+            return Some(item);
+        }
+        self.reject(
+            name.pos,
+            format!(
+                "`{x}` is private to the package `{package}`; mark it `pub` in `{package}`, or use \
+                 a `pub` item"
+            ),
+        );
+        None
+    }
+
+    /// The module path `quals::module` of an `instance`, as Lean `moduleRef`. A path that names
+    /// no module item of a package is `S003` at its first part. The module then holds the whole
+    /// path at the position of its first part, as the resolved form of Lean does.
+    fn module_path(&mut self, quals: &mut Vec<Ident>, module: &mut Ident) {
+        let Some(a) = quals.first() else {
+            return;
+        };
+        let (head, x) = match quals.get(1) {
+            Some(b) => (Some(a), b),
+            None => (None, a),
+        };
+        let pos = a.pos;
+        let text = path_name(head, x, module);
+        match self.path_ref(pos, head, x, module) {
+            Path::Item(j) if self.is_module(Target::Decl(j)) => {
+                self.names.insert(module.id, Target::Decl(j));
+            }
+            Path::None => {}
+            _ => self.reject(pos, format!("`{text}` is not a module")),
+        }
+        module.name = text;
+        module.pos = pos;
+        quals.clear();
     }
 
     /// Gives the call node or the method node with the id the next call site of the body.
@@ -916,6 +1191,13 @@ impl Walker {
                 pos,
                 format!("`{name}` is not a value; a module is used only in an `instance`"),
             ),
+            Some(Target::Decl(d)) if self.decls[d.0].kind == Kind::Import => self.reject(
+                pos,
+                format!(
+                    "`{name}` is not a value; an import alias names a package, so use it in a \
+                     path `{name}::x`"
+                ),
+            ),
             Some(target) => self.bind(id, target),
             None => self.unknown(pos, name),
         }
@@ -934,9 +1216,10 @@ impl Walker {
     fn is_type(&self, target: Target) -> bool {
         match target {
             Target::Prelude(p) => p.is_type(),
-            Target::Decl(id) => {
-                !matches!(self.decls[id.0].kind, Kind::Const | Kind::Fn | Kind::Module)
-            }
+            Target::Decl(id) => !matches!(
+                self.decls[id.0].kind,
+                Kind::Const | Kind::Fn | Kind::Module | Kind::Import
+            ),
         }
     }
 

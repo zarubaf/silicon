@@ -126,11 +126,17 @@ kinds! {
     EnumItem,
     /// `A(P, Q) = e` in an enum: the name, the payload types, then the tag value.
     EnumVariant,
+    /// `import a as b;`: the dependency, then the import alias.
+    ImportItem,
+    /// `pub` and the item node after it.
+    PubItem,
     ParamList,
     Param,
     DomainsClause,
     Block,
     NameType,
+    /// `a::T` or `a::E::V` in a type: two or three names.
+    PathType,
     IndexType,
     /// `()`.
     UnitType,
@@ -162,7 +168,7 @@ kinds! {
     CallExpr,
     IndexExpr,
     FieldExpr,
-    /// `E::V`: two names.
+    /// `E::V` or `a::E::V`: two or three names.
     PathExpr,
     /// `match (x) { p => e, }`: the scrutinee, then the `MatchArm` children.
     MatchExpr,

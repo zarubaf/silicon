@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The grammar of items: constants, functions, modules, structs, enums, and type aliases.
+//! The grammar of items: imports, `pub`, constants, functions, modules, structs, enums, and
+//! type aliases.
 #![allow(clippy::enum_glob_use)] // The grammar names token kinds on almost every line.
 
 use crate::parser::{Parser, Res};
@@ -37,8 +38,58 @@ impl Parser<'_> {
         }
     }
 
+    /// An item: an import, `pub` and an item that can follow it, or such an item.
     fn item(&mut self, kind: SyntaxKind) {
         let res = match kind {
+            ImportKw => self.node(ImportItem, Self::import_item),
+            PubKw => self.node(PubItem, Self::pub_item),
+            _ => self.decl_item(kind),
+        };
+        if res.is_none() {
+            self.start(ErrorNode);
+            self.skip_item();
+            self.finish_node();
+        }
+    }
+
+    /// `pub` and an item. `pub` before an import or a second `pub` is `S001` at that keyword.
+    fn pub_item(&mut self) -> Res {
+        self.bump();
+        match self.cur() {
+            Some(kind) if kind != ImportKw && kind != PubKw => self.decl_item(kind),
+            _ => {
+                self.syntax_error("expected an item");
+                None
+            }
+        }
+    }
+
+    /// An import: `import`, a path, `as`, the import alias, and `;`. A path of more than one
+    /// part is `S004` "Import path" at its first `::`. Its text names the alias, so the parser
+    /// reads the alias first, and a syntax error before the alias wins (design section 6.2).
+    fn import_item(&mut self) -> Res {
+        self.bump();
+        let dep = self.cur_text();
+        self.expect(Ident, "a name")?;
+        let mut first = None;
+        while self.is(ColonColon) {
+            first.get_or_insert(self.offset());
+            self.bump();
+            self.expect(Ident, "a name")?;
+        }
+        self.expect(AsKw, "`as`")?;
+        let alias = self.cur_text();
+        self.expect(Ident, "a name")?;
+        if let Some(at) = first {
+            self.import_path(at, dep, alias);
+            return None;
+        }
+        self.expect(Semi, "`;`")
+    }
+
+    /// An item that can follow `pub`: each item but an import.
+    fn decl_item(&mut self, kind: SyntaxKind) -> Res {
+        match kind {
             ConstKw => self.node(ConstItem, Self::const_item),
             FnKw => self.node(FnItem, Self::fn_item),
             ComptimeKw if self.next() == Some(FnKw) => self.node(FnItem, Self::fn_item),
@@ -49,14 +100,6 @@ impl Parser<'_> {
             ModuleKw => self.node(ModuleItem, Self::module_item),
             StructKw => self.node(StructItem, Self::struct_item),
             TypeKw => self.node(AliasItem, Self::alias_item),
-            ImportKw => {
-                self.later_slice(self.offset(), "an import");
-                None
-            }
-            PubKw => {
-                self.later_slice(self.offset(), "`pub`");
-                None
-            }
             ExternKw => {
                 self.later_slice(self.offset(), "an extern module");
                 None
@@ -66,11 +109,6 @@ impl Parser<'_> {
                 self.syntax_error("expected an item");
                 None
             }
-        };
-        if res.is_none() {
-            self.start(ErrorNode);
-            self.skip_item();
-            self.finish_node();
         }
     }
 
