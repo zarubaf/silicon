@@ -46,7 +46,7 @@ of slice 4 in an expression and in a type position, also an `@field` selection o
 target. It covers the forms of slice 5: an `import`, a `pub` item, and a path of two or three
 parts. Such a path is in an expression, a pattern, a type, or the module of an `instance`. A
 `pub` item is no import and no `pub` item: `Item.plain`. Each part of a pattern path is no `_`:
-`partOk`.
+`partOk`. The module of an `instance` has at most three parts: `Stmt.printable` at `inst`.
 -/
 namespace Silicon.Source
 
