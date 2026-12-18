@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::ast::{BuiltinArgs, Expr, FnParam, Item, ParamMode, PortForm, Pos, Stmt, TypeExpr};
+use crate::ast::{
+    BuiltinArgs, Expr, FnParam, Ident, Item, ParamMode, PortForm, Pos, Stmt, TypeExpr,
+};
 use crate::{Code, DEFAULT_SYNTAX_DEPTH, Parse};
 use proptest::prelude::*;
 
@@ -62,7 +64,14 @@ fn sx(e: &Expr) -> String {
         Expr::Tuple { elems, .. } => format!("(tuple {})", list(elems)),
         Expr::Array { elems, .. } => format!("(array {})", list(elems)),
         Expr::Select { base, index, .. } => format!("(select {} {})", sx(base), index.as_str()),
-        Expr::Path { ty, variant, .. } => format!("(path {} {})", ty.name, variant.name),
+        Expr::Path {
+            head, ty, variant, ..
+        } => format!(
+            "(path {}{} {})",
+            head_sx(head.as_ref()),
+            ty.name,
+            variant.name
+        ),
         Expr::Match { scrut, arms, .. } => format!(
             "(match {} {})",
             sx(scrut),
@@ -111,7 +120,20 @@ fn tx(t: &TypeExpr) -> String {
         TypeExpr::Array { elem, len, .. } => format!("(array {} {})", tx(elem), sx(len)),
         TypeExpr::Fn { params, ret, .. } => format!("(fn {})", fx(params, ret)),
         TypeExpr::Builtin { args, .. } => bx(args),
+        TypeExpr::Path {
+            head, qual, name, ..
+        } => format!(
+            "(path {}{} {})",
+            head_sx(head.as_ref()),
+            qual.name,
+            name.name
+        ),
     }
+}
+
+/// The first part of a path of three parts with a space, or nothing.
+fn head_sx(head: Option<&Ident>) -> String {
+    head.map_or_else(String::new, |h| format!("{} ", h.name))
 }
 
 /// The AST of `const X: T = <expr>;` as the shape of the expression.
@@ -503,22 +525,21 @@ fn field_name_has_its_own_position() {
 #[test]
 fn later_slice_syntax_is_s004() {
     let cases = [
-        ("import a::b as c;", 1, 1),
-        ("pub fn f() -> T { }", 1, 1),
-        ("import a;", 1, 1),
-        ("pub module M() { }", 1, 1),
+        ("import a::b as c;", 1, 9),
+        ("import a::b::c as d;", 1, 9),
+        ("import a::b as c", 1, 9),
+        ("pub extern module M() = \"m\" { }", 1, 5),
         ("extern module M() = \"m\" { }", 1, 1),
         ("module M() conforms A() using B() { }", 1, 12),
         ("module M() domains(a, b) { }", 1, 23),
         ("module M(x: Nat) { }", 1, 10), // S001: a module parameter needs comptime
-        ("fn f(x: a::T) -> T { }", 1, 10),
+        ("fn f(x: a::b::c::T) -> T { }", 1, 16),
         ("module M() { reg r: T in d = 0; }", 1, 23),
         ("module M() { wire w: T in d; }", 1, 24),
         ("module M() { instance u = A() with { }; }", 1, 31),
-        ("module M() { instance u = a::A(); }", 1, 28),
-        ("const X: T = a::b::c;", 1, 18),
-        ("const X: T::U = f;", 1, 11),
-        ("const X: a::T = f;", 1, 11),
+        ("module M() { instance u = a::b::c::A(); }", 1, 34),
+        ("const X: T = a::b::c::d;", 1, 21),
+        ("const X: T::U::V::W = f;", 1, 17),
         ("enum E(T): U {}", 1, 7),
     ];
     let wrong: Vec<_> = cases
@@ -579,7 +600,7 @@ fn the_first_error_is_the_first_in_position_order() {
     // A lexical error before the syntax error comes first.
     assert_eq!(first_error("const X $ ; import"), Some((Code::S001, 1, 9)));
     // S004 and S001 compete by position only.
-    assert_eq!(first_error("import x; $"), Some((Code::S004, 1, 1)));
+    assert_eq!(first_error("import a::b as c; $"), Some((Code::S004, 1, 9)));
     assert_eq!(first_error("$ import x;"), Some((Code::S001, 1, 1)));
 }
 
@@ -614,7 +635,7 @@ fn a_plain_fn_has_resource_statements() {
 
 #[test]
 fn recovery_reports_later_errors() {
-    let input = "const A: T = ;\ncomptime fn f() -> T { let = 1; reg r: T = 0; x +; }\nimport x;\nconst B: T = 1;\nconst C: T = ;";
+    let input = "const A: T = ;\ncomptime fn f() -> T { let = 1; reg r: T = 0; x +; }\nimport a::b as c;\nconst B: T = 1;\nconst C: T = ;";
     let parsed = parse(input);
     let found: Vec<_> = parsed.errors.iter().map(|e| (e.code, e.pos.line)).collect();
     assert_eq!(
@@ -634,7 +655,7 @@ fn recovery_reports_later_errors() {
 
 #[test]
 fn recovery_keeps_the_items_after_an_error() {
-    let parsed = parse("pub fn f() -> T { }\nmodule M() { let = ; wire w: T; }\nconst C: T = ;");
+    let parsed = parse("import a::b as c;\nmodule M() { let = ; wire w: T; }\nconst C: T = ;");
     let lines: Vec<_> = parsed.errors.iter().map(|e| (e.code, e.pos.line)).collect();
     assert_eq!(lines, [(Code::S004, 1), (Code::S001, 2), (Code::S001, 3)]);
 }
@@ -723,8 +744,8 @@ fn a_height_error_loses_to_any_other_error() {
     );
     // So does a later slice error, and a lexical error.
     assert_eq!(
-        first("const X: T = a + a + a + a;\nimport x;", 3),
-        Some((Code::S004, 2, 1))
+        first("const X: T = a + a + a + a;\nimport a::b as c;", 3),
+        Some((Code::S004, 2, 9))
     );
     assert_eq!(
         first("const X: T = a + a + a + a; $", 3),
@@ -832,9 +853,9 @@ fn many_errors_on_one_line_scale_linearly() {
 #[test]
 fn rules_of_the_lean_parser() {
     let cases = [
-        // A path in an operand has two parts: a third part is S004 at the second `::`.
-        ("const X: T = x+a::f::h(1);", Code::S004, 1, 20),
-        ("const X: T = x.f+a::g::h(1);", Code::S004, 1, 22),
+        // A path in an operand has two or three parts: a fourth part is S004 at the third `::`.
+        ("const X: T = x+a::f::h::g(1);", Code::S004, 1, 23),
+        ("const X: T = x.f+a::g::h::i(1);", Code::S004, 1, 25),
         // `mut`: S001 at a module parameter. A path in a function parameter is S004.
         ("module M(mut x: T) { }", Code::S001, 1, 10),
         ("module M(comptime mut x: T) { }", Code::S001, 1, 19),
@@ -852,7 +873,7 @@ fn rules_of_the_lean_parser() {
             1,
             24,
         ),
-        ("fn f(x: a::T) -> T { }", Code::S004, 1, 10),
+        ("fn f(x: a::b::c::T) -> T { }", Code::S004, 1, 16),
         // The arity of a builtin is S001 at its name, after all operands. A syntax error in an
         // operand comes first.
         ("const X: T = @TypeOf(a.b, c);", Code::S001, 1, 15),
@@ -883,22 +904,23 @@ fn rules_of_the_lean_parser() {
         ("module M() { @x(y); }", Code::S001, 1, 15),
         ("module M() { f(x)[0] = e; }", Code::S001, 1, 22),
         ("module M() { f(x) = e; }", Code::S001, 1, 19),
-        // A third part of a path, also in parentheses: S004 at the second `::`.
-        ("const X: T = (a::b::c);", Code::S004, 1, 19),
-        ("const X: T = ab::c::d;", Code::S004, 1, 19),
+        // A fourth part of a path, also in parentheses: S004 at the third `::`.
+        ("const X: T = (a::b::c::d);", Code::S004, 1, 22),
+        ("const X: T = ab::c::d::e;", Code::S004, 1, 22),
         // A statement with `if` is an expression statement and needs a `;`.
         ("module M() { if (a) { 1 } else { 2 } }", Code::S001, 1, 38),
-        // The path of a type and of a module is one name.
-        ("module M() { instance u = a::B(); }", Code::S004, 1, 28),
-        ("const X: a::T = 1;", Code::S004, 1, 11),
+        // The path of a type and of a module has at most three parts too.
+        (
+            "module M() { instance u = a::b::c::B(); }",
+            Code::S004,
+            1,
+            34,
+        ),
+        ("const X: a::b::c::T = 1;", Code::S004, 1, 17),
         // A builtin in a type reads as in an expression. Another name is S001.
         ("const X: @TypeOf(1) = 1;", Code::S001, 1, 18),
         ("const X: @foo(1) = 1;", Code::S001, 1, 11),
         ("const X: @ = 1;", Code::S001, 1, 12),
-        // A second domain needs a name after the comma.
-        ("module M() domains(a, b) { }", Code::S004, 1, 23),
-        ("module M() domains(a, 1) { }", Code::S001, 1, 23),
-        ("module M() domains(a b) { }", Code::S001, 1, 22),
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -939,6 +961,18 @@ fn rules_of_the_lean_parser() {
         "module M() { @field(a, 0)[1].0 = e; }",
     ] {
         assert_eq!(first_error(ok), None, "{ok}");
+    }
+}
+
+#[test]
+fn a_second_domain_needs_a_name_after_the_comma() {
+    let cases = [
+        ("module M() domains(a, b) { }", Code::S004, 1, 23),
+        ("module M() domains(a, 1) { }", Code::S001, 1, 23),
+        ("module M() domains(a b) { }", Code::S001, 1, 22),
+    ];
+    for (input, code, line, col) in cases {
+        assert_eq!(first_error(input), Some((code, line, col)), "{input}");
     }
 }
 
@@ -992,6 +1026,17 @@ fn enums_and_paths_dump_like_lean() {
         "(call (path \"Op\" \"Load\") ((name \"x\") (num 1)))"
     );
     assert_eq!(e("a::b.c"), "(field (path \"a\" \"b\") \"c\")");
+    assert_eq!(e("a::b::c"), "(path \"a\" \"b\" \"c\")");
+    assert_eq!(e("a::b::c(1)"), "(call (path \"a\" \"b\" \"c\") ((num 1)))");
+    assert_eq!(
+        dump("import axi as a;\npub type A = a::T;\npub struct P {}"),
+        "(import \"axi\" \"a\")\n(pub (alias \"A\" (path \"a\" \"T\")))\n(pub (struct \"P\" () ()))\n"
+    );
+    assert_eq!(
+        dump("module M() { instance u = a::b::M(1); instance v = p::M(); }"),
+        "(module \"M\" () none ((inst \"u\" (path \"a\" \"b\" \"M\") ((num 1))) \
+         (inst \"v\" (path \"p\" \"M\") ())))\n"
+    );
     assert_eq!(
         dump("enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1, Pair(Bool, UInt[4],) = 2, }"),
         "(enum \"Op\" (index (name \"UInt\") ((num 2))) ((variant \"Add\" () (num 0)) \
@@ -1018,7 +1063,8 @@ fn enum_and_path_errors_have_the_lean_positions() {
         ("module M() {}\nenum E(): T {}", Code::S004, 2, 7),
         ("const X: T = a::;", Code::S001, 1, 17),
         ("const X: T = a::1;", Code::S001, 1, 17),
-        ("const X: T = a::b::;", Code::S004, 1, 18),
+        ("const X: T = a::b::;", Code::S001, 1, 20),
+        ("const X: T = a::b::c::;", Code::S004, 1, 21),
         ("fn f() -> T { Op::Add = 1; }", Code::S001, 1, 23),
     ];
     for (input, code, line, col) in cases {
@@ -1030,9 +1076,14 @@ fn enum_and_path_errors_have_the_lean_positions() {
          payload a fixed type"
     );
     assert_eq!(
-        parse("const X: a::T = 1;").errors[0].message,
-        "a package path is not supported yet; in this slice, a path is a variant `E::V` of an \
-         enum `E`, in an expression or a pattern"
+        parse("const X: a::b::c::T = 1;").errors[0].message,
+        "a path has at most three parts in this slice, for example `a::E::V`; name the item \
+         through its import"
+    );
+    assert_eq!(
+        parse("import a::b as c;").errors[0].message,
+        "an import names one dependency in this slice, not a path; write the alias of the \
+         dependency, as in `import a as c;`"
     );
     assert_eq!(
         parse("struct S { a: T(1) }").errors[0].message,
@@ -1143,10 +1194,16 @@ fn match_errors_are_at_the_first_bad_token() {
             29,
         ),
         (
-            "const X: T = match (x) { E::V::W => 1 };",
+            "const X: T = match (x) { E::V::W::X => 1 };",
             Code::S004,
             1,
-            30,
+            33,
+        ),
+        (
+            "const X: T = match (x) { E::V::_ => 1 };",
+            Code::S001,
+            1,
+            32,
         ),
         ("const X: T = match x { _ => 1 };", Code::S001, 1, 20),
         (
@@ -1334,13 +1391,16 @@ fn array_types_in_expressions_give_s001_at_the_first_non_type_token() {
         ("const X: T = [(a; b)];", Code::S001, 1, 17),
         ("const X: T = [f(x); 4];", Code::S004, 1, 16),
         ("const X: T = [a.f(x); 4];", Code::S001, 1, 16),
-        ("const X: T = [a::T; 4];", Code::S004, 1, 16),
         ("struct P(W: Nat) { }", Code::S001, 1, 10),
         ("struct P(mut comptime W: Nat) { }", Code::S001, 1, 10),
         ("struct P { a }", Code::S001, 1, 14),
         ("struct P { a: T(x) }", Code::S004, 1, 16),
         ("type A = ;", Code::S001, 1, 10),
-        ("pub struct P { }", Code::S004, 1, 1),
+        ("pub import a as b;", Code::S001, 1, 5),
+        ("pub pub type A = T;", Code::S001, 1, 5),
+        ("import a;", Code::S001, 1, 9),
+        ("import a as b::c;", Code::S001, 1, 14),
+        ("import a::b;", Code::S001, 1, 12),
     ];
     let wrong: Vec<_> = cases
         .iter()

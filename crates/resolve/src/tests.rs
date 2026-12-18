@@ -70,7 +70,9 @@ impl Ids {
                     ids.ident(name);
                     ids.ty(ty);
                 }
-                Item::Enum { name, .. } => ids.ident(name),
+                Item::Enum { name, .. } | Item::Import { name, .. } => ids.ident(name),
+                // The resolver removes each `pub` mark.
+                Item::Pub { .. } => {}
             }
         }
         ids
@@ -184,7 +186,8 @@ impl Ids {
                 self.ty(base);
                 self.exprs(args);
             }
-            TypeExpr::Unit { .. } => {}
+            // The resolver makes each path type a name.
+            TypeExpr::Unit { .. } | TypeExpr::Path { .. } => {}
             TypeExpr::Tuple { elems, .. } => {
                 for elem in elems {
                     self.ty(elem);
@@ -532,12 +535,19 @@ fn the_first_argument_of_instance_is_a_module_item() {
             18,
         ),
         ("const T: Type = Instance[1 + 2];\n", 2, 26),
-        ("const T: Type = Instance[q::A];\n", 2, 26),
     ] {
         let src = format!("{counter}{src}");
         assert_eq!(errors(&src), [(S003, line, col)], "{src}");
         assert_eq!(message(&src), text, "{src}");
     }
+    // A path with its own `S003` keeps it, as Lean `indexArgs` does.
+    let src = format!("{counter}const T: Type = Instance[q::A];\n");
+    assert_eq!(errors(&src), [(S003, 2, 26)]);
+    assert_eq!(
+        message(&src),
+        "`q` is not an enum or an import, so `q::A` names nothing; use the name of an enum or \
+         of an import"
+    );
     // The error replaces each `S003` of the argument; an error of another argument stays.
     let src = format!("{counter}const T: Type = (z, Instance[N]);\n");
     assert_eq!(message(&src), "`z` is not declared");
@@ -1905,7 +1915,8 @@ fn a_first_part_that_is_no_enum_is_s003_at_the_path() {
     assert_eq!(errors(&src), [(S003, 2, 23)]);
     assert_eq!(
         first_message(&src),
-        "`std` is not an enum, so `std::x` names no variant; use the name of an enum"
+        "`std` is not an enum or an import, so `std::x` names nothing; use the name of an \
+         enum or of an import"
     );
     assert_eq!(
         errors("struct S { a: Bool }\nfn f() -> S { return S::a; }"),
@@ -2049,7 +2060,8 @@ fn a_pattern_path_has_the_s003_texts_of_a_variant_path() {
     assert_eq!(errors(&src), [(S003, 3, 20)]);
     assert_eq!(
         first_message(&src),
-        "`p` is not an enum, so `p::Add` names no variant; use the name of an enum"
+        "`p` is not an enum or an import, so `p::Add` names nothing; use the name of an \
+         enum or of an import"
     );
     assert_eq!(
         errors(&format!(
