@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: a path in a type position names a type, not a constant of a package. The error is at the start of the path.
+import lib as a;
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: `a::K` is not a type
+    input x: a::K;
+}

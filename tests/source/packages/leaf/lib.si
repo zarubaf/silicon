@@ -1,0 +1,2 @@
+// A package that the package `mid` names.
+pub const K: UInt[4] = 3;

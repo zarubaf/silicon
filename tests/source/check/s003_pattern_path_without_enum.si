@@ -6,6 +6,6 @@ module M() {
     input a: UInt[4];
     output y: UInt[4];
     // expected-error S003 @+2
-    // expected-message: `Foo` is not an enum, so `Foo::Add` names no variant; use the name of an enum
+    // expected-message: `Foo` is not an enum or an import, so `Foo::Add` names nothing; use the name of an enum or of an import
     y := match (x) { Foo::Add => a, _ => 2 };
 }

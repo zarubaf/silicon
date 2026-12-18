@@ -6,6 +6,6 @@ module M() {
     output y: Bool;
     let Op = x;
     // expected-error S003 @+2
-    // expected-message: `Op` is not an enum, so `Op::Add` names no variant; use the name of an enum
+    // expected-message: `Op` is not an enum or an import, so `Op::Add` names nothing; use the name of an enum or of an import
     y := Op::Add;
 }

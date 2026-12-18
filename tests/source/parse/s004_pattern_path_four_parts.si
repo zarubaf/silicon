@@ -1,0 +1,4 @@
+// S004: a path in a pattern has at most three parts, as in an expression. The error is at the third `::`.
+// expected-error S004 @+2
+// expected-message: a path has at most three parts in this slice, for example `a::E::V`; name the item through its import
+const A: T = match (x) { a::b::c::d => 1, _ => 2 };

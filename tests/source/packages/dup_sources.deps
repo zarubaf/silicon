@@ -1,0 +1,5 @@
+; Two packages with the name `dup`, one version, and two sources.
+(deps
+  (root (aliases (one 0) (two 1)))
+  (package 0 "dup" "1.0.0" "path+dup1" 01dcf0a714065496a18a3a4d83355f7eed77322693bc2786978588cc0582b7c6 "dup1/lib.si" (aliases))
+  (package 1 "dup" "1.0.0" "path+dup2" 01dcf0a714065496a18a3a4d83355f7eed77322693bc2786978588cc0582b7c6 "dup2/lib.si" (aliases)))

@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/chain.deps
+// S003: an import alias is never `pub`, so `m::l` is no re-export of `leaf`. The error is at the second part.
+import mid as m;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `l` is private to the package `mid`; mark it `pub` in `mid`, or use a `pub` item
+    y := m::l::K;
+}

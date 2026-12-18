@@ -1,0 +1,2 @@
+// One of two packages with the name `dup` and one enum `E`.
+pub enum E: UInt[1] { A = 0, B = 1 }

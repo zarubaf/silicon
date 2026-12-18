@@ -1,0 +1,8 @@
+// `pub` comes before each item but an import.
+pub fn f() -> T { }
+pub const A: T = 1;
+pub struct P {}
+pub type B = T;
+pub enum E: T { V = 0 }
+pub comptime fn g() -> T { }
+pub module M() { }

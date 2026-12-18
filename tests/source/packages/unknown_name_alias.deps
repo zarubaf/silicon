@@ -1,0 +1,4 @@
+; The root names the package `unknown_name` with the alias `u`.
+(deps
+  (root (aliases (u 0)))
+  (package 0 "unknown_name" "1.0.0" "path+unknown_name" e1f2a554e0b02f6511421dbcfa5cb34f40ef7398220b4a71106ba0cd5637a0c6 "unknown_name/lib.si" (aliases)))

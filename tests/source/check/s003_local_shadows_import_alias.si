@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: a local `a` shadows the import alias `a`, so `a::K` has no enum and no import. The error is at the start of the path.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    let a = 1;
+    // expected-error S003 @+2
+    // expected-message: `a` is not an enum or an import, so `a::K` names nothing; use the name of an enum or of an import
+    y := a::K;
+}

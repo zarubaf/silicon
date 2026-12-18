@@ -1,0 +1,3 @@
+// A package that names the package `leaf` through its own alias table.
+import leaf as l;
+pub const K: UInt[4] = l::K;

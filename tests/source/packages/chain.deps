@@ -1,0 +1,5 @@
+; The root names `mid`, and `mid` names `leaf` with the alias `leaf`.
+(deps
+  (root (aliases (mid 0)))
+  (package 0 "mid" "1.0.0" "path+mid" e2ae43d53d3b78bf5a5184be4a623720b5be73d421831bb41151f5145f5590fb "mid/lib.si" (aliases (leaf 1)))
+  (package 1 "leaf" "1.0.0" "path+leaf" c8b0984dcb319bb2de863c08c6f75ef462b900aaa63d8f2df31e9e5dc716c4d8 "leaf/lib.si" (aliases)))

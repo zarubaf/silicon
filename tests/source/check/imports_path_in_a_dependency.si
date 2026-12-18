@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/chain.deps
+// A path in a dependency resolves through the alias table of that package: `mid` names `leaf::K` as `l::K`.
+import mid as m;
+module M() domains() {
+    output y: UInt[4];
+    y := m::K;
+}

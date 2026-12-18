@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: an import alias names a package, not a value.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `a` is not a value; an import alias names a package, so use it in a path `a::x`
+    y := a;
+}

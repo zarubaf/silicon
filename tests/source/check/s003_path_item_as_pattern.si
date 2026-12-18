@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: a path in a pattern names a variant, not a constant of a package. The error is at the start of the path.
+import lib as a;
+module M() domains() {
+    input x: UInt[4];
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: `a::K` is not a variant; a pattern names a variant, for example `E::V`
+    y := match (x) { a::K => true, _ => false };
+}

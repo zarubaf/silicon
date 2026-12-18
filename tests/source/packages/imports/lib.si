@@ -1,0 +1,9 @@
+// A package with `pub` and private items for the import tests.
+pub const K: UInt[4] = 5;
+const HIDDEN: UInt[4] = 1;
+pub enum E: UInt[2] { A = 0, B = 1 }
+pub fn same(x: UInt[4]) -> UInt[4] {
+    return x;
+}
+pub module N() domains() {
+}
