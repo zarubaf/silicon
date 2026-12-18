@@ -707,6 +707,23 @@ pub(crate) fn helper_of<'a>(items: &'a [Item], name: &str) -> Option<HelperParts
     })
 }
 
+/// The parts of a module: its parameters, whether it has the domain of the
+/// clock, and its body.
+pub(crate) type ModuleParts<'a> = (&'a [(String, STy)], bool, &'a [Stmt]);
+
+/// The module `name` among `items`.
+pub(crate) fn module_of<'a>(items: &'a [Item], name: &str) -> Option<ModuleParts<'a>> {
+    items.iter().find_map(|item| match item {
+        Item::Module {
+            name: n,
+            params,
+            clocked,
+            body,
+        } if n == name => Some((params.as_slice(), *clocked, body.as_slice())),
+        _ => None,
+    })
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Item {
     Const {
