@@ -1453,5 +1453,8 @@ fn the_file_field_pays_its_bytes() {
     assert_eq!(rec_eval("lib.siXY"), rec_eval("lib.si") + 4);
     let escaped = used("lib\"si");
     assert_eq!(rec_observe("lib\"si", escaped).1, Ok(escaped));
-    assert_eq!(rec_observe("lib\"si", escaped - 1).1, Err("S015".to_owned()));
+    assert_eq!(
+        rec_observe("lib\"si", escaped - 1).1,
+        Err("S015".to_owned())
+    );
 }
