@@ -19,7 +19,7 @@ use super::build::BuildFault;
 use super::emitted::{ROOT, digest16};
 use super::eval::Fault;
 use super::mutate::Mutant;
-use super::program::{Item, Program, SExpr, STy, Stmt, int, render_items};
+use super::program::{Item, Program, SExpr, STy, Stmt, int, module_of, render_items};
 use super::records::records;
 
 /// The alias of the package in the root file.
@@ -88,35 +88,10 @@ impl Program {
     /// else the package name.
     fn workspace_of(&self, public: bool, import: Option<&str>) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
-        let top = self.items.iter().find_map(|item| match item {
-            Item::Module {
-                name,
-                params,
-                clocked,
-                ..
-            } if *name == self.top => Some((params.clone(), *clocked)),
-            _ => None,
-        });
-        let (params, clocked) = top.ok_or(BuildFault(Fault::Type))?;
-        // The root calls the first function of the package with a `mut`
-        // formal of type `Int` that runs a `diagnostic`, at the sample
-        // (0, 0) of the builder. Its record thus has a frame in the root.
-        let callee = self.items.iter().find_map(|item| match item {
-            Item::MutFn(f) if f.root == STy::Int && f.diag.is_some() => Some(f.name.clone()),
-            _ => None,
-        });
-        let calls: Vec<Stmt> = (callee.iter())
-            .flat_map(|f| {
-                let call = Stmt::MutCall {
-                    name: "q2".to_owned(),
-                    root: "q1".to_owned(),
-                    f: f.clone(),
-                    args: vec![int(0)],
-                    receiver: false,
-                };
-                [Stmt::MutLet("q1".to_owned(), STy::Int, int(0)), call]
-            })
-            .collect();
+        let (params, clocked, _) =
+            module_of(&self.items, &self.top).ok_or(BuildFault(Fault::Type))?;
+        let (callee, calls) =
+            root_calls(&self.items).map_or((None, Vec::new()), |(f, c)| (Some(f), c));
         let mark = |item: &Item| match item {
             Item::Module { name, .. } if public && *name == self.top => "pub ",
             Item::MutFn(f) if callee.as_ref() == Some(&f.name) => "pub ",
@@ -144,45 +119,47 @@ impl Program {
         let args: Vec<SExpr> = params.iter().map(|(n, _)| SExpr::Name(n.clone())).collect();
         let module = |body| Item::Module {
             name: self.top.clone(),
-            params: params.clone(),
+            params: params.to_vec(),
             clocked,
             body,
         };
         let forward = |alias: &str| {
             let top = format!("{alias}::{}", self.top);
             let ports = Vec::new();
-            [
-                Stmt::Instance("u0".to_owned(), top, args.clone()),
-                Stmt::Forward { inst: "u0".to_owned(), ports },
+            let inst = "u0".to_owned();
+            vec![
+                Stmt::Instance(inst.clone(), top, args.clone()),
+                Stmt::Forward { inst, ports },
             ]
         };
         // A chain: the root instantiates the top of `mid`, which forwards
         // the top of the package.
-        let (via, mid) = if chain { ("m", "import mid as m;\n") } else { (ALIAS, "") };
-        let wrapper = module(calls.iter().cloned().chain(forward(via)).collect());
+        let via = if chain { "m" } else { ALIAS };
         let mut root = format!(
-            "// DEPS {MAP}\nimport {} as {ALIAS};\n{mid}{}",
+            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}",
             import.unwrap_or(name),
-            render_items(&[wrapper])
+            if chain { "import mid as m;\n" } else { "" },
+            render_items(&[module([calls.clone(), forward(via)].concat())])
         );
-        let mut map = format!(
-            "(deps\n  (root (aliases ({name} 0){})))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases))",
-            if chain { " (mid 1)" } else { "" }
-        );
-        let mut files = vec![(file, package)];
-        if chain {
-            let mid = format!(
-                "import {name} as {ALIAS};\npub {}",
-                render_items(&[module(forward(ALIAS).into())])
-            );
-            let digest = Sha256::digest(mid.as_bytes());
-            map += &format!("\n  (package 1 \"mid\" \"1.0.0\" \"path+mid\" {digest:x} \"mid/lib.si\" (aliases ({name} 0)))");
-            files.push(("mid/lib.si".to_owned(), mid));
-        }
-        files.push((MAP.to_owned(), map + ")\n"));
         if let Some(f) = &callee {
             root = root.replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("));
         }
+        let mid = chain.then(|| {
+            format!(
+                "import {name} as {ALIAS};\npub {}",
+                render_items(&[module(forward(ALIAS))])
+            )
+        });
+        let mid_entry = mid.as_ref().map_or(String::new(), |mid| {
+            let digest = Sha256::digest(mid.as_bytes());
+            format!("\n  (package 1 \"mid\" \"1.0.0\" \"path+mid\" {digest:x} \"mid/lib.si\" (aliases ({name} 0)))")
+        });
+        let map = format!(
+            "(deps\n  (root (aliases ({name} 0){})))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry})\n",
+            if chain { " (mid 1)" } else { "" }
+        );
+        let mid = mid.map(|mid| ("mid/lib.si".to_owned(), mid));
+        let files = [(file, package)].into_iter().chain(mid);
         let top = (self.top.as_str(), self.args.as_slice());
         let text = self.text();
         // The calls of the root run before its instance. The walk of the
@@ -203,10 +180,30 @@ impl Program {
         lines.extend(package.map_err(BuildFault)?);
         Ok(Workspace {
             root,
-            files,
+            files: files.chain([(MAP.to_owned(), map)]).collect(),
             records: lines,
         })
     }
+}
+
+/// The name of the first function of `items` with a `mut` formal of type
+/// `Int` that runs a `diagnostic`, and the statements of the root that call
+/// it at the sample (0, 0) of the builder. The record of the call thus has
+/// a frame in the root.
+fn root_calls(items: &[Item]) -> Option<(String, Vec<Stmt>)> {
+    let f = items.iter().find_map(|item| match item {
+        Item::MutFn(f) if f.root == STy::Int && f.diag.is_some() => Some(f.name.clone()),
+        _ => None,
+    })?;
+    let call = Stmt::MutCall {
+        name: "q2".to_owned(),
+        root: "q1".to_owned(),
+        f: f.clone(),
+        args: vec![int(0)],
+        receiver: false,
+    };
+    let root = Stmt::MutLet("q1".to_owned(), STy::Int, int(0));
+    Some((f, vec![root, call]))
 }
 
 /// A mutation of a workspace. Each is `S003` of the first file of pass 3
@@ -312,9 +309,15 @@ mod tests {
                 chains += 1;
                 let digest = format!("{:x}", Sha256::digest(mid.as_bytes()));
                 let map = &w.files.last().unwrap().1;
-                assert!(map.contains(&format!(" {digest} \"mid/lib.si\" (aliases (")), "{map}");
+                assert!(
+                    map.contains(&format!(" {digest} \"mid/lib.si\" (aliases (")),
+                    "{map}"
+                );
                 assert!(w.root.contains("import mid as m;\n") && w.root.contains("= m::M0("));
-                assert!(mid.contains("pub module M0(") && mid.contains("= a::M0("), "{mid}");
+                assert!(
+                    mid.contains("pub module M0(") && mid.contains("= a::M0("),
+                    "{mid}"
+                );
             }
             let Some((n, line)) = (w.root.lines().enumerate()).find(|(_, l)| l.contains("= a::k"))
             else {
@@ -325,8 +328,9 @@ mod tests {
             let f = line[col + 2..].split('(').next().unwrap();
             let frame = format!("((call {f} {} {col}", n + 1);
             assert!(
-                (w.records.iter())
-                    .any(|r| r.starts_with(&format!("(record (file \"{}\") ", p.naming().1)) && r.contains(&frame)),
+                (w.records.iter()).any(|r| r
+                    .starts_with(&format!("(record (file \"{}\") ", p.naming().1))
+                    && r.contains(&frame)),
                 "{frame} in {:?}",
                 w.records
             );
@@ -335,7 +339,14 @@ mod tests {
         assert!(chains >= 2, "{chains} programs reach the top through `mid`");
         // Each name and each form of the path occurs, also a path with a
         // space.
-        assert_eq!(names.iter().map(|n| n.0).collect::<std::collections::BTreeSet<_>>().len(), 3);
+        assert_eq!(
+            names
+                .iter()
+                .map(|n| n.0)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            3
+        );
         assert!(names.iter().any(|n| n.1.contains(' ')), "{names:?}");
         assert!(names.iter().any(|n| n.1.contains("-1/")), "{names:?}");
     }
@@ -352,12 +363,18 @@ mod tests {
             Some(path) => &w.files.iter().find(|(p, _)| p == path).unwrap().1,
             None => &private.text,
         };
-        let line = source.lines().nth(line.parse::<usize>().unwrap() - 1).unwrap();
+        let line = source
+            .lines()
+            .nth(line.parse::<usize>().unwrap() - 1)
+            .unwrap();
         let col: usize = col.parse().unwrap();
         assert!(line[..col - 1].ends_with("instance u0 = a::"), "{line}");
         assert_eq!(
             text,
-            &format!("`M0` is private to the package `{n}`; mark it `pub` in `{n}`, or use a `pub` item", n = p.naming().0)
+            &format!(
+                "`M0` is private to the package `{n}`; mark it `pub` in `{n}`, or use a `pub` item",
+                n = p.naming().0
+            )
         );
         let (unknown, _, report) = mutate_workspace(&p, WorkspaceMutation::Unknown).unwrap();
         assert!(unknown.text.contains("import q0 as a;"), "{}", unknown.text);
