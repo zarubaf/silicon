@@ -129,7 +129,7 @@ def scanItem (it : Resolve.Item) : Scan :=
       for q in ps do
         scanBinder q.name
         scanType q.ty
-    | .module _ _ ps ds b => do
+    | .module _ _ ps ds b _ => do
       scanStmts b
       for q in ps do
         scanBinder q.name
