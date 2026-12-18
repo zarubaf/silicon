@@ -141,7 +141,7 @@ name. A negative `SInt` value gets `n`. A magnitude of `2^256` or more has no to
 /-! The sizes that the charges read equal the lengths of the texts. -/
 def ids : List InstantiationId :=
   [id "C" [], id "Counter" [.int 8, .bool true], id "M" [.str "a\"b\n", .int (-5)],
-   id "M" [.type (.uint 8), .uint 8 3, .sint 4 (-1)], { id "P" [.int 1] with package := .prelude }]
+   id "M" [.type (.uint 8), .uint 8 3, .sint 4 (-1)], { id "P" [.int 1] with package := .std }]
 #guard ids.all fun i =>
   InstantiationId.renderSize (i.package.render #[]) i.module (i.args.map (Value.serialize #[])) ==
     (i.serialize #[]).utf8ByteSize

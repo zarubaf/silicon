@@ -637,7 +637,7 @@ def axi2Token : String :=
 #guard (Package.Token.package 1).render #[axi, axi2] == axiToken
 #guard (Package.Token.package 2).render #[axi, axi2] == axi2Token
 #guard Package.Token.root.render #[axi] == "root"
-#guard Package.Token.prelude.render #[axi] == "prelude"
+#guard Package.Token.std.render #[axi] == "prelude"
 #guard (Value.type (.struct 0 (Package.mark 1 "Packet") #[.int 8]
     (Meta.struct [Meta.finite 8] []) .user)).serialize #[axi] ==
   "(type (struct " ++ axiToken ++ " Packet ((int 8))))"

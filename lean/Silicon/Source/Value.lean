@@ -649,7 +649,7 @@ mutual
       Print.node "struct" (itemToken ids i ++ [Print.list (Value.serializeAll ids xs)])
     | .struct _ i ⟨xs⟩ _ .prelude =>
       Print.node "struct"
-        [Package.Token.prelude.render ids, i, Print.list (Value.serializeAll ids xs)]
+        [Package.Token.std.render ids, i, Print.list (Value.serializeAll ids xs)]
     | .struct _ _ _ _ (.gen fs) => Print.node "gstruct" [Print.list (Origin.serializeAll ids fs)]
     | .string => "string"
     | .list t => Print.node "list" [t.serialize ids]
