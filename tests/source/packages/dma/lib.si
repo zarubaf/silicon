@@ -1,0 +1,13 @@
+// A DMA engine that buffers its words in the `Fifo` of the package `axi`.
+import axi as a;
+pub module Dma(comptime W: Nat) {
+    input push: Bool;
+    input din: UInt[W];
+    output done: Bool;
+    output data: UInt[W];
+    instance f = a::Fifo(W);
+    f.push := push;
+    f.din := din;
+    done := f.valid;
+    data := f.dout;
+}

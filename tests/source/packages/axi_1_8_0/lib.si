@@ -1,0 +1,13 @@
+// The module `Fifo` of `axi` 1.8.0: one register stage.
+pub module Fifo(comptime W: Nat) {
+    input push: Bool;
+    input din: UInt[W];
+    output valid: Bool;
+    output dout: UInt[W];
+    reg v: Bool = false;
+    reg d: UInt[W] = 0;
+    v := push;
+    d := if (push) { din } else { d };
+    valid := v;
+    dout := d;
+}

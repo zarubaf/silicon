@@ -1,0 +1,6 @@
+; A diamond: a DMA and a GPU name one entry of `axi` 1.8.0.
+(deps
+  (root (aliases (dma 0) (gpu 1)))
+  (package 0 "dma" "1.0.0" "path+dma" f37fe044eb1091a2297a2d32a109e1a2dc4f3c0f7faf0173bca228f435dfdb2d "dma/lib.si" (aliases (axi 2)))
+  (package 1 "gpu" "2.0.0" "path+gpu" cd9c6d2e150fb3498d3290602774567d66792a628a7d8caf9c5accb136e07bef "gpu/lib.si" (aliases (axi 2)))
+  (package 2 "axi" "1.8.0" "registry+main" 0c232f7a7c5aef7cd1eb90259ac5ac79e430838f547d1b93c752aee41bf38f10 "axi_1_8_0/lib.si" (aliases)))
