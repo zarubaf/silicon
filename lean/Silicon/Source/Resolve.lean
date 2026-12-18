@@ -407,10 +407,14 @@ structure StructField where
   ty : TypeExpr
   deriving Repr, BEq, Inhabited
 
-/-! The key of an `extern module`: the string of its artifact key and the position of the string. -/
+/-!
+The key of an `extern module`: the string of its artifact key, the position of the string, and its
+extern entry in the map. A key without an entry fails in pass 3, so the evaluator sees each entry.
+-/
 structure Key where
   pos : Pos
   key : String
+  entry : Package.Extern := default
   deriving Repr, BEq, Inhabited
 
 /-! A resolved variant of an enum: its name, its payload types, and its tag value. -/
@@ -1295,9 +1299,12 @@ entry in the map is `S003` at the string.
 -/
 def moduleItem (p : Pos) (n : Ident) (ps : List Source.Param) (ds : Option (List Ident))
     (b : List Source.Stmt) (ext : Option Key) : M Item := body do
-  if let some x := ext then
-    unless (← read).externs.contains x.key do
+  let ext ← ext.mapM fun x => do
+    match (← read).externs.get? x.key with
+    | some e => pure { x with entry := e }
+    | none =>
       recordUnknown ⟨.S003, x.pos, unknownExternText x.key⟩
+      pure x
   -- The implicit `clock` has no token, so it comes before the parameters.
   let clock ← if ds.isNone then some <$> declare ⟨p, "clock"⟩ else pure none
   let ps ← ps.mapM param
@@ -1320,7 +1327,7 @@ def item : Source.Item → M Item
     unless c do famStmts b
     return .fn p c n ps r (← bodyStmts b)
   | .module p n ps ds b => moduleItem p n ps ds b none
-  | .extern p n ds kp k b => moduleItem p n [] ds b (some ⟨kp, k⟩)
+  | .extern p n ds kp k b => moduleItem p n [] ds b (some { pos := kp, key := k })
   | .struct p n ps fs => body do
     let ps ← ps.mapM param
     return .struct p n ps (← fields fs) false

@@ -2065,7 +2065,7 @@ def child (c : Eval.Ctx) (t : Ty) : Eval.Val :=
   let k := (c.field (stepArg 0)).getD 0
   let q : Eval.Port := ⟨"q", k, none, false, t, Pos.root 1 1, 0⟩
   let ports := ({} : Std.HashMap Eval.PortId Eval.Port).insert (k, none) q
-  .handle (.inst 0 ⟨"u", []⟩ ⟨⟨"C", []⟩, ports, #[q], 0, none, {}⟩ (.inst 0 "C" #[]))
+  .handle (.inst 0 ⟨"u", []⟩ ⟨⟨"C", []⟩, ports, #[q], 0, none, {}, none⟩ (.inst 0 "C" #[]))
 #guard sel shapes "P" child [.fld "q"] == "ref P u.q 1099511627789 true 2"
 #guard sel shapes "P" child [.fld "q", .fld "t", .dot 1, .idx 2] ==
   "hw UInt[4] u.q$t$1e$2e 1 true 7"

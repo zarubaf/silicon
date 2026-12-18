@@ -144,9 +144,123 @@ def iface (name : Name) (b : Body) (fams : Std.HashMap Nat (Bool × Pos))
   let (ins, outs) := layoutOrder ps (·.1)
   ⟨name, ps.foldl (fun m (_, q) => m.insert q.id q) {}, ((ins ++ outs).map (·.2)).toArray,
    (b.ports.filter (·.input)).size, b.domain,
-   pub.fold (init := fams) fun m y (f, p, _) => match f with
+   pub.fold (init := fams) (fun m y (f, p, _) => match f with
      | .family i => m.insert y (i, p)
-     | .scalar => m⟩
+     | .scalar => m), none⟩
+
+/-! The `S010` text "Extern port type" and the `S022` text "Keyword port of an extern". -/
+def externTypeText (x t : String) : String :=
+  s!"the port `{x}` of an extern module has the type `{t}`; give it the type `Bool`, " ++
+    "`UInt[N]`, or `SInt[N]` in this slice"
+
+def keywordPortText (x : String) : String :=
+  s!"the port `{x}` of an extern module is a core keyword, so its core name changes; choose a " ++
+    "port name that is not a core keyword"
+
+/-!
+The checks of a port `x` of an extern body with the type `t` at `tp` (section 5.6). In statement
+order, they are a scalar type (`S010`), then a name that is no core keyword (`S022`).
+-/
+def externPort (tp : Pos) (x : Ident) (t : Ty) : Eval.M Unit := do
+  unless t matches .bool | .uint _ | .sint _ do fail .S010 tp (externTypeText x.name t.text)
+  if Core.keywords.contains x.name then fail .S022 x.pos (keywordPortText x.name)
+
+/-! The `S023` texts of an extern entry in pass 5 (section 6.2). -/
+def depsPortText (k u m : String) : String :=
+  s!"the extern `\"{k}\"` lists `{u}` in its dependencies, but `{m}` has no such port; fix the " ++
+    "map entry, or declare the port"
+
+def inputAsOutputText (k u m : String) : String :=
+  s!"the extern `\"{k}\"` lists the input `{u}` of `{m}` as an output in its dependencies; list " ++
+    "each output once, with its inputs after it"
+
+def outputAsInputText (k u m : String) : String :=
+  s!"the extern `\"{k}\"` lists the output `{u}` of `{m}` as an input in its dependencies; list " ++
+    "only inputs in the inner list of an output"
+
+def outputTwiceText (k u : String) : String :=
+  s!"the extern `\"{k}\"` lists the output `{u}` twice in its dependencies; give each output " ++
+    "one list"
+
+def inputTwiceText (k u : String) : String :=
+  s!"the extern `\"{k}\"` lists the input `{u}` twice for one output; list each input once"
+
+def noClockText (m d k : String) : String :=
+  s!"the extern module `{m}` has the domain `{d}`, but the entry of `\"{k}\"` has no clock " ++
+    "port; add `(clock NAME)` to the entry"
+
+def clockNoDomainText (m k : String) : String :=
+  s!"the extern module `{m}` has no domain, but the entry of `\"{k}\"` names a clock or a reset " ++
+    "port; empty `(clock)` and `(reset)`, or give the extern a domain"
+
+/-! The `S019` texts of an extern (section 6.2). -/
+def externalTakenText (n k x : String) (b : Pos) : String :=
+  s!"the external name `{n}` of `\"{k}\"` is also the emitted name of `{x}` at {atText b}; give " ++
+    "the extern another name in the map, or rename the module"
+
+def moduleOfExternText (n x k : String) (b : Pos) : String :=
+  s!"the emitted name `{n}` of `{x}` is also the external name of `\"{k}\"` at {atText b}; " ++
+    "rename the module, or give the extern another name in the map"
+
+def portTakenText (r n k m : String) : String :=
+  s!"the {r} name `{n}` in the entry of `\"{k}\"` is also a port of `{m}`; rename the port, or " ++
+    "change the name in the map"
+
+def twoIfacesText (k : String) (b : Pos) : String :=
+  s!"the extern `\"{k}\"` has other ports here than at {atText b}; declare one interface for " ++
+    "each key"
+
+/-! The ports of the extern body `b` by their public names, `true` for an input. -/
+def externDirs (b : Body) : Std.TreeMap String Bool compare :=
+  b.ports.foldl (fun t q => t.insert q.name q.input) {}
+
+/-!
+The `deps` field of the extern entry `x` of the extern module `m` with the ports `dirs`, in the
+order of the entry (section 5.6, step 3). Each output name comes before its inner list. Each
+name charges 1 at the `instance` statement `pos`.
+-/
+def externDeps (pos : Pos) (m : String) (x : Package.Extern)
+    (dirs : Std.TreeMap String Bool compare) : Eval.M Unit := do
+  let mut outs : Std.TreeMap String Unit compare := {}
+  for d in x.deps do
+    charge pos 1
+    match dirs.get? d.output with
+    | none => fail .S023 pos (depsPortText x.key d.output m)
+    | some true => fail .S023 pos (inputAsOutputText x.key d.output m)
+    | some false => pure ()
+    if outs.contains d.output then fail .S023 pos (outputTwiceText x.key d.output)
+    outs := outs.insert d.output ()
+    let mut ins : Std.TreeMap String Unit compare := {}
+    for (u, _) in d.inputs do
+      charge pos 1
+      match dirs.get? u with
+      | none => fail .S023 pos (depsPortText x.key u m)
+      | some false => fail .S023 pos (outputAsInputText x.key u m)
+      | some true => pure ()
+      if ins.contains u then fail .S023 pos (inputTwiceText x.key u)
+      ins := ins.insert u ()
+
+/-!
+Steps 2 to 4 of the checks of an extern run at the `instance` statement `pos` (section 5.6). They
+check the clock and the domain `d`, then the `deps` field. Then they check the clock name and the
+reset name against the ports of the body `b`. A port name taken is at the port declaration.
+-/
+def externChecks (pos : Pos) (m : String) (d : Option String) (x : Package.Extern) (b : Body) :
+    Eval.M Unit := do
+  match d, x.clock with
+  | some d, none => fail .S023 pos (noClockText m d x.key)
+  | none, some _ => fail .S023 pos (clockNoDomainText m x.key)
+  | none, none => if x.reset.isSome then fail .S023 pos (clockNoDomainText m x.key)
+  | some _, some _ => pure ()
+  externDeps pos m x (externDirs b)
+  for (r, c) in [("clock", x.clock), ("reset", x.reset)] do
+    if let some (n, _) := c then
+      if let some q := b.ports.find? (·.name == n) then
+        fail .S019 q.pos (portTakenText r n x.key m)
+
+/-! The interface of an extern for "Two interfaces of one key": each port in layout order. -/
+def externSig (c : Iface) : Array (String × Bool × String) :=
+  c.schema.map fun q => (q.name, q.input, q.ty.text)
 
 /-!
 The serialization of the `InstantiationId` `id` at the statement `pos`. It charges the walk that
@@ -194,6 +308,27 @@ def evalHardware (k h : String) : String :=
     s!"evaluate an expression that makes no hardware, or elaborate a module that calls `{h}`"
 
 /-!
+The keyword of a declaration or a `:=` statement in the text "Hardware in an extern module"
+(section 6.2).
+-/
+def stmtKeyword : Resolve.Stmt → String
+  | .input .. => "input"
+  | .output .. => "output"
+  | .reg .. => "reg"
+  | .wire .. => "wire"
+  | .mem .. => "mem"
+  | .inst .. => "instance"
+  | _ => "`:=`"
+
+/-!
+The text "Hardware in an extern module" of `S011` (section 6.2). The body of the extern module
+`m` reaches the statement of the keyword `s` in the helper `h`.
+-/
+def externHardwareText (m s h : String) : String :=
+  s!"the extern module `{m}` makes no hardware, but its body reaches this {s} in `{h}`; " ++
+    "declare only ports and static values in an extern module"
+
+/-!
 The two checks of the hardware statement `s` at `p` (section 6.2, **Order of a hardware
 statement**). They have no charge. The effect rule (`S016`) comes first, then the static mode
 (`S011`). A statement reaches a guard only through a call, and the call records its item. Thus
@@ -207,6 +342,9 @@ def hwCheck (p : Pos) (s : Resolve.Stmt) : M Unit := do
   | some (.static m) =>
     fail .S011 p (staticHardware (c.itemName m) (stmtKind s) (c.itemName c.item))
   | some .eval => fail .S011 p (evalHardware (stmtKind s) (c.itemName c.item))
+  | some (.ext m) =>
+    if c.item != m then
+      fail .S011 p (externHardwareText (c.itemName m) (stmtKeyword s) (c.itemName c.item))
   | none => pure ()
 
 end Silicon.Source.Eval

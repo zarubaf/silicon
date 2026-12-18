@@ -22,6 +22,20 @@ variable {cap : Nat}
 theorem bindings_f : Follows cap Elab.bindings Elab.bindings := by
   unfold Elab.bindings; follows [Follows.forInArray]
 
+theorem externPort_f (tp : Pos) (x : Ident) (t : Ty) :
+    Follows cap (Elab.externPort tp x t) (Elab.externPort tp x t) := by
+  unfold Elab.externPort; follows
+
+theorem externDeps_f (pos : Pos) (m : String) (x : Package.Extern)
+    (dirs : Std.TreeMap String Bool compare) :
+    Follows cap (Elab.externDeps pos m x dirs) (Elab.externDeps pos m x dirs) := by
+  unfold Elab.externDeps; follows [Follows.forInArray]
+
+theorem externChecks_f (pos : Pos) (m : String) (d : Option String) (x : Package.Extern)
+    (b : Elab.Body) :
+    Follows cap (Elab.externChecks pos m d x b) (Elab.externChecks pos m d x b) := by
+  unfold Elab.externChecks; follows [externDeps_f]
+
 theorem modifyBody_f (f : Elab.Body → Elab.Body) :
     Follows cap (Elab.modifyBody f) (Elab.modifyBody f) := by
   unfold Elab.modifyBody; follows
@@ -201,7 +215,8 @@ theorem instantiate_f (hb : ∀ p ss, Follows m (block k p ss) (block m p ss)) (
     (i : Nat) (tvs : List (Ty × Value)) :
     Follows m (instantiate k pos i tvs) (instantiate m pos i tvs) := by
   rw [instantiate.eq_def k, instantiate.eq_def m]
-  follows [hb, serialize_f, bindings_f, nested_f, inFrame_f, Follows.measure, bindLocal_f]
+  follows [hb, serialize_f, bindings_f, nested_f, inFrame_f, Follows.measure, bindLocal_f,
+    externChecks_f]
 
 theorem childSel_f {ev ev' : Resolve.Expr → M (Option Out)}
     (he : ∀ e, Follows m (ev e) (ev' e)) (p q : Pos) (o : Out) (f : Ident) (x : Resolve.Expr) :
@@ -241,7 +256,7 @@ theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
   follows [he, ht, instantiate_f hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
     lit_f, fresh_f, bindLocal_f, dataType_f, memWord_f, memDepth_f, port_f, resource_f,
     modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, settle_f, structural_f,
-    entryDecl_f he ht, guardedBy_f, keyed_f]
+    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f]
 
 end walk
 
