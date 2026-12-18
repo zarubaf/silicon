@@ -182,6 +182,13 @@
 //! (F32). A temporary container is a tuple, an array, a struct literal, or a
 //! call of `HT<n>`.
 //!
+//! Slice 5a adds `Program::workspace()` (ADR 0035). Each item moves into one
+//! package with a map and a content digest. The root file forwards the ports
+//! of the top of the package, so the twin stays the program in one file. The
+//! records get the package prefix and the
+//! package token. `mutate_workspace` makes the top private or imports an
+//! unknown name, and both predict `S003`.
+//!
 //! The static evaluator models only the programs that the builder makes. It
 //! works on the typed program, never on source text or on a syntax tree. It can
 //! reject a program that the language accepts, but it must never give a value
@@ -307,6 +314,7 @@ mod expr;
 mod lift;
 mod memory;
 mod mutate;
+mod package;
 mod program;
 mod public;
 mod records;
@@ -316,6 +324,7 @@ mod twin;
 pub use build::{BuildFault, lines, typed};
 pub use lift::{Lifted, Unsupported, VectorLen, lift};
 pub use mutate::{Mutant, mutate};
+pub use package::{Workspace, mutate_workspace};
 pub use program::{Ports, Program, Scalar};
 pub use twin::{LineError, Twin, twin};
 

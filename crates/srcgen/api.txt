@@ -3,6 +3,7 @@ enum srcgen::Unsupported
 fn srcgen::lift
 fn srcgen::lines::lines
 fn srcgen::mutate
+fn srcgen::mutate_workspace
 fn srcgen::twin
 fn srcgen::typed
 method srcgen::Lifted::vector_in
@@ -12,6 +13,7 @@ method srcgen::Program::probe
 method srcgen::Program::records
 method srcgen::Program::text
 method srcgen::Program::top
+method srcgen::Program::workspace
 method srcgen::Twin::input_line
 method srcgen::Twin::output_line
 method srcgen::Twin::static_names
@@ -24,3 +26,4 @@ struct srcgen::Ports
 struct srcgen::Program
 struct srcgen::Twin
 struct srcgen::VectorLen
+struct srcgen::Workspace

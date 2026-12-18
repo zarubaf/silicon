@@ -8,7 +8,7 @@ The `srcgen` crate is the source generator of `cargo xtask diff-si`. It is a dev
 
 This crate owns the lift of a core design to a source program, and the map from core vectors to source vectors. The lift groups adjacent ports, registers, and `let` values into a tuple, an array, or a record. It makes a source memory from the core block of a registered read. The vector map lists the leaves in the port layout, not in byte order.
 
-It also owns the typed form of a generated program, its printer, and its static evaluator. The builder makes random typed programs and their input lines from tapes, one tape for each family of forms. The `twin` writes out each comptime construct. `mutate` changes one site and predicts the first error code where the pass order makes it certain.
+It also owns the typed form of a generated program, its printer, and its static evaluator. The builder makes random typed programs and their input lines from tapes, one tape for each family of forms. The `twin` writes out each comptime construct. `mutate` changes one site and predicts the first error code where the pass order makes it certain. `Program::workspace()` moves each item into one package with a dependency map, and `mutate_workspace` makes its top private or imports an unknown name (ADR 0035).
 
 A `let` that holds a type or a `PortInfo` list is a `Stmt::TypeLet`. `eval` and the twin ignore it, so no opaque type token exists. ADR 0032 allows one, and the code does not need it. The forms of each slice and the test floors are in the `//!` docs of `src/lib.rs`.
 
@@ -23,7 +23,7 @@ The evaluator models only the programs that the builder makes. It never works on
 - The builder of `typed()` gives no fault on the tested tapes. Each program, twin, and mutant lexes with no error, and each form occurs at its floor in 256 programs (`//!` of `src/lib.rs`). Check: `cargo nextest run -p srcgen`.
 - A program with no form of a later tape (`@field`, query, record, port, handle) has the text that it had before the form. A draw stays on its tape. Check: `cargo nextest run -p srcgen`.
 - The builder calls no function that runs a `diagnostic` in a width, a `const`, a struct argument, a parameter type, or a hardware arm. A type expression that reads a mutable root is not reused after a write. Check: `cargo nextest run -p srcgen`.
-- The records of `Program::records()` follow the contexts of the builder, with no second identity rule (ADR 0018). The emitted names follow section 7.1. Check: `cargo nextest run -p srcgen`.
+- The records of `Program::records()` follow the contexts of the builder, with no second identity rule (ADR 0018). The emitted names follow section 7.1, with the package prefix in a workspace. Check: `cargo nextest run -p srcgen`.
 - Each twin has no comptime construct, no `match`, no `@`, and no static name. Each register, wire, output, and child input has one `:=`, and each memory has one `read_port` and one `write_port`. Check: `cargo nextest run -p srcgen`.
 - A prediction holds only at a site that always runs, else it is `None`. A fixed set of 256 programs has at least 5 predictions of each kind that predicts. Check: `cargo nextest run -p srcgen`.
 - A plan draws each public name once, within the caps of the builder (`RES_HELPERS`, `HANDLE_STMTS`, 24 resources and 24 ports in a program). Check: `cargo nextest run -p srcgen`.
