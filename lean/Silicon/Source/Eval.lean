@@ -872,6 +872,7 @@ mutual
       Elab.keyed p (s matches .input ..) x t k.pos (← static k.pos v)
     | .input p x .scalar ty | .output p x .scalar ty => do
       let t ← Elab.dataType p (← typeExpr n ty)
+      if (← read).mode matches some (.ext _) then Elab.externPort ty.pos x.name t
       let v ← Elab.port p (s matches .input ..) x.name.name ((← read).binder x.id) t none
       bindLocal x.id ⟨some t, false, v, true⟩
     | .reg p x ty init => do
@@ -944,11 +945,53 @@ mutual
   The instantiation of the module item `i` with the converted arguments `tvs` and their
   parameter types, for the statement at `pos`. The parameters bind to them with no charge. The
   result is its interface and its index among the done instantiations.
+
+  An extern runs its body at each `instance`, in the mode `static` of the extern, with its
+  external name as the emitted name (section 5.6). Its outputs need no binding. Then come the
+  checks of its entry (`Elab.externChecks`), the charge of the external name, the ports against
+  an earlier extern of the key, and the emission.
   -/
   def instantiate (n : Nat) (pos : Pos) (i : Nat) (tvs : List (Ty × Value)) :
       M (Iface × Nat) := do
-    let some (.module mp m ps ds body _) := (← read).items[i]?
+    let some (.module mp m ps ds body ext) := (← read).items[i]?
       | fail .S010 pos "an instance needs a module"
+    if let some key := ext then
+      let x := key.entry
+      let parent := (← get).inst.work
+      let naming := (← get).naming
+      modify fun t => { t with
+        inst.work := { body := { domain := ds.head?.map fun (d : Binder) => d.name.name },
+                       owner := i },
+        naming := {} }
+      let (_, used) ← measure do
+        nested pos <| inFrame none <| withTheReader Ctx (fun c =>
+            { c with item := i, frame := ⟨none, 0⟩, inst := x.name, calls := [], call := 0,
+                     mode := some (.ext i) }) do
+          for d in ds do
+            bindLocal d.id ⟨none, false, .handle (.domain d.name.name), true⟩
+          let _ ← block n mp body
+        modify fun t => { t with naming }
+      let w := (← get).inst.work
+      modify fun t => { t with inst.work := { parent with spent := parent.spent + used } }
+      Elab.externChecks pos m.name (ds.head?.map (·.name.name)) x w.body
+      charge pos x.name.utf8ByteSize
+      let c := { Elab.iface ⟨x.name, []⟩ w.body {} w.publics with ext := some x }
+      let s := (← get).inst
+      match s.externs[x.key]? with
+      | some (k, b, sig) =>
+        unless sig == Elab.externSig c do fail .S019 pos (Elab.twoIfacesText x.key b)
+        match s.done[k]? with
+        | some d => return (d.iface, k)
+        | none => fail .S019 pos s!"the extern `{m.name}` is not in the table"
+      | none =>
+        if let some (.module y b) := s.names[x.name]? then
+          fail .S019 pos (Elab.externalTakenText x.name x.key y b)
+        let k := s.done.size
+        modify fun t => { t with
+          inst.names := t.inst.names.insert x.name (.extern x.key pos),
+          inst.externs := t.inst.externs.insert x.key (k, pos, Elab.externSig c),
+          inst.done := t.inst.done.push ⟨⟨.ofFile m.pos.file, m.name, []⟩, c, w.body, used, mp⟩ }
+        return (c, k)
     let id : InstantiationId := ⟨.ofFile m.pos.file, m.name, tvs.map (·.2)⟩
     let key ← Elab.serialize pos id
     let s := (← get).inst
@@ -966,8 +1009,11 @@ mutual
       let name := moduleName ctx.digest id pre key
       charge pos (byteSize name)
       let text := encode name
-      if s.names.contains text then
+      match s.names[text]? with
+      | some (.extern k b) => fail .S019 pos (Elab.moduleOfExternText text m.name k b)
+      | some (.module ..) =>
         fail .S019 pos s!"two instantiations have the emitted name `{text}`"
+      | none => pure ()
       let parent := s.work
       let naming := (← get).naming
       modify fun t => { t with

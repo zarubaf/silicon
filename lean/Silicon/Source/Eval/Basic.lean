@@ -289,9 +289,9 @@ def Port.core (q : Port) : Name :=
 
 /-!
 The interface of a done instantiation: its emitted name, its ports by their identity, its
-number of inputs, and its domain. A combinational module has no domain. `schema` holds each
-port in the order of the port layout (section 7.5), also an empty port. The interface fills it
-once, so no query sorts. `families` gives the
+number of inputs, and its domain. An extern has its entry in the map (`ext`). A combinational
+module has no domain. `schema` holds each port in the order of the port layout (section 7.5),
+also an empty port. The interface fills it once, so no query sorts. `families` gives the
 direction of each port family by the symbol of its name, `true` for an input. It also gives the
 position of the first declaration. It holds each family that the resolver found in the module,
 also without an entry. It holds a family of a helper or a `PortKey` only with an entry (section
@@ -304,6 +304,7 @@ structure Iface where
   inputs : Nat
   domain : Option String
   families : Std.HashMap Nat (Bool × Pos)
+  ext : Option Package.Extern := none
 
 /-! The resources that need one binding with `:=`. -/
 inductive Kind where
@@ -768,12 +769,13 @@ def Guard.effect (g : Guard) (f : String) : String :=
     s!"before `@{q.name}`, keep the result in a `let`, and use that name in the argument"
 
 /-!
-The static mode (section 9.4): the `eval` command, or the item of the outermost `comptime fn`
-of the call chain.
+The static mode (section 9.4). It is the `eval` command or the item of the outermost
+`comptime fn` of the call chain. In an extern body (slice 5b), it is the extern module item.
 -/
 inductive Mode where
   | eval
   | static (i : Nat)
+  | ext (i : Nat)
 
 /-!
 The record of an open argument of `@typeInfo` (section 9.4). Under it, a node with a hardware
@@ -1126,12 +1128,15 @@ inductive Emission where
 
 /-!
 The tables of the instantiations. `table` maps the serialization of each `InstantiationId` to
-its state, and `names` maps the emitted name of each instantiation that is in progress or done to
-its first emission. `work` is the work of the current instantiation.
+its state. `names` maps the emitted name of each instantiation that is in progress or done to
+its first emission. `externs` maps the key of each emitted extern to its done index, the
+position of its first `instance`, and its ports (`externSig`). `work` is the work of the current
+instantiation.
 -/
 structure Insts where
   table : Std.HashMap String Status := {}
   names : Std.HashMap String Emission := {}
+  externs : Std.HashMap String (Nat × Pos × Array (String × Bool × String)) := {}
   done : Array Inst := #[]
   work : Work := { body := { domain := none } }
 
