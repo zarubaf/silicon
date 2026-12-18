@@ -1695,6 +1695,7 @@ mod tests {
             },
             probe: (int(0), Value::Int(BigInt::ZERO)),
             records: Vec::new(),
+            contexts: Vec::new(),
         }
     }
 

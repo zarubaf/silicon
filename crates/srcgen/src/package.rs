@@ -128,7 +128,7 @@ impl Program {
                 render_items(&[wrapper])
             ),
             files: vec![(FILE.to_owned(), package), (MAP.to_owned(), map)],
-            records: records(&self.items, &self.text(), top, &[], &origin).map_err(BuildFault)?,
+            records: records(&self.items, &self.text(), top, &self.contexts, &origin).map_err(BuildFault)?,
         })
     }
 }

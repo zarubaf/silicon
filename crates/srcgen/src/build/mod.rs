@@ -913,6 +913,7 @@ impl Builder {
             ports,
             probe,
             records,
+            contexts: named,
         })
     }
 
