@@ -296,7 +296,8 @@ fn top_selection(
     for a in args {
         xs.push(Literal::of(a).ok_or_else(bad)?);
     }
-    for (i, item) in file.ast().iter().enumerate() {
+    // The top is a module of the root file, which comes first in the items.
+    for (i, item) in file.root_items().iter().enumerate() {
         if let Item::Module { name, params, .. } = item
             && name.name == m
         {

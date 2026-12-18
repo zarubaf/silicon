@@ -14,21 +14,32 @@ use parse::ast::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Resolves the names of the items. Returns the table, or the errors of the first pass with
-/// an error.
-pub(crate) fn run(items: &[Item], built: &[Built]) -> Result<Table, Vec<Error>> {
+/// Resolves the names of the items of each file of a workspace, in index order, as Lean
+/// `Resolve.resolve`. The items of all files take one array: the root first, then each package
+/// in index order. Each file has its own item scope. Returns the table with the item scope of the
+/// root, or the errors of the first pass with an error over all files.
+pub(crate) fn run(files: &[&[Item]], built: &[Built]) -> Result<Table, Vec<Error>> {
     let mut walker = Walker::default();
-    for item in items {
-        walker.declare_item(item);
-    }
+    let ids: Vec<Vec<DeclId>> = files
+        .iter()
+        .map(|items| items.iter().map(|item| walker.declare_item(item)).collect())
+        .collect();
     walker.declare_prelude(built);
-    for item in items {
-        walker.item(item);
+    let mut root = None;
+    for (items, ids) in files.iter().zip(&ids) {
+        walker.scopes = Scopes::default();
+        for (item, &id) in items.iter().zip(ids) {
+            walker.bind_item(item.name(), id);
+        }
+        for item in *items {
+            walker.item(item);
+        }
+        let scopes = std::mem::take(&mut walker.scopes);
+        root.get_or_insert_with(|| scopes.into_items());
     }
     let Walker {
         decls,
         names,
-        scopes,
         duplicates,
         unresolved,
         calls,
@@ -45,7 +56,7 @@ pub(crate) fn run(items: &[Item], built: &[Built]) -> Result<Table, Vec<Error>> 
     if errors.is_empty() {
         return Ok(Table {
             decls,
-            items: scopes.into_items(),
+            items: root.unwrap_or_default(),
             names,
             calls,
             variants,
@@ -166,7 +177,9 @@ impl Walker {
         self.duplicate_at(name, at);
     }
 
-    fn declare_item(&mut self, item: &Item) {
+    /// Declares an item. The items of all files take their declarations first, in index order,
+    /// so the declaration of an item has the index of the item in the workspace.
+    fn declare_item(&mut self, item: &Item) -> DeclId {
         let (name, kind, receiver) = match item {
             Item::Const { name, .. } => (name, Kind::Const, None),
             Item::Fn { name, params, .. } => (
@@ -180,15 +193,21 @@ impl Walker {
             Item::Enum { name, .. } => (name, Kind::Enum, None),
         };
         let id = self.new_decl(name, kind, receiver);
-        if !self.scopes.declare_item(&name.name, id) {
-            self.duplicate(name);
-        }
         if let Item::Enum { variants, .. } = item {
             let mut names = BTreeMap::new();
             for (j, v) in variants.iter().enumerate() {
                 names.entry(v.name.name.clone()).or_insert(j);
             }
             self.variant_names.insert(id, names);
+        }
+        id
+    }
+
+    /// Binds the name of the item `id` in the item scope of its file. A second item of one name
+    /// is `S002` at the later name.
+    fn bind_item(&mut self, name: &Ident, id: DeclId) {
+        if !self.scopes.declare_item(&name.name, id) {
+            self.duplicate(name);
         }
     }
 
