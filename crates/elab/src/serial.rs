@@ -278,7 +278,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Instance(i) => {
             let inst = tys.inst(*i);
             let (package, name) = PackageToken::of_item(inst.name());
-            write!(out, "(instance {} ", package.token()).unwrap_or_default();
+            write!(out, "(instance {} ", tys.token(package)).unwrap_or_default();
             work.push(Item::Text("))"));
             push_list(work, inst.args().iter().map(Item::Value));
             work.push(Item::Text(" ("));
@@ -286,7 +286,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         }
         Ty::Enum(e) => {
             let (package, name) = PackageToken::of_item(tys.enum_name(*e));
-            write!(out, "(enum {} ", package.token()).unwrap_or_default();
+            write!(out, "(enum {} ", tys.token(package)).unwrap_or_default();
             out.write_str(name).unwrap_or_default();
             out.write_str(" ())").unwrap_or_default();
         }
@@ -317,7 +317,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
                 Origin::Prelude => (PackageToken::Prelude, spec.name()),
                 _ => PackageToken::of_item(spec.name()),
             };
-            write!(out, "(struct {} ", package.token()).unwrap_or_default();
+            write!(out, "(struct {} ", tys.token(package)).unwrap_or_default();
             work.push(Item::Text("))"));
             push_list(work, spec.args().iter().map(Item::Value));
             work.push(Item::Text(" ("));
@@ -369,7 +369,7 @@ fn value_node<'a, S: Sink>(tys: &Types, v: &'a Value, out: &mut S, work: &mut Ve
         Value::Tuple(_, xs) => container(out, work, "(tuple ", None, xs),
         Value::Function(item, _) => {
             let (package, name) = PackageToken::of_item(tys.fn_name(*item));
-            write!(out, "(function {} {name})", package.token()).unwrap_or_default();
+            write!(out, "(function {} {name})", tys.token(package)).unwrap_or_default();
         }
         Value::Enum(t, tag, payload) => {
             out.write_str("(enum ").unwrap_or_default();
