@@ -416,13 +416,13 @@ fn stmt_pos(s: &Stmt) -> Pos {
 
 impl<'a> Evaluator<'a> {
     /// The evaluator of the file `file` with the budget `budget`. A top expression `top` has
-    /// its own map of targets.
+    /// its own map of targets. `digest` makes the digests of the emitted names (section 7.1).
     fn new(
         file: &'a Resolved,
         top: Option<&'a ResolvedExpr>,
         budget: Budget,
         scan: Scan,
-        elab: Elab,
+        digest: fn(&str) -> String,
     ) -> Evaluator<'a> {
         let mut items = BTreeMap::new();
         for (i, item) in file.ast().iter().enumerate() {
@@ -461,7 +461,7 @@ impl<'a> Evaluator<'a> {
             binding: Vec::new(),
             item: 0,
             frame: ROOT,
-            elab,
+            elab: Elab::new(digest, file.ids()),
             guard: None,
             mode: top.map(|_| Mode::Eval),
             arg: None,
@@ -486,13 +486,7 @@ pub(crate) fn run(
     budget: Budget,
     scan: Scan,
 ) -> Res<(Evaluated, u64)> {
-    let mut ev = Evaluator::new(
-        file,
-        Some(top),
-        budget,
-        scan,
-        Elab::new(crate::names::sha16),
-    );
+    let mut ev = Evaluator::new(file, Some(top), budget, scan, crate::names::sha16);
     let value = ev.top_value(top.expr());
     ev.records.finish(&value).map_err(Stop::Defect)?;
     let value = value?;
