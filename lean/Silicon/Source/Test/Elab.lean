@@ -4549,4 +4549,27 @@ def diamond : Cli.Files :=
   | .ok text => text == s!"(record (struct {token "path+one"} P ()) ((bool true)))\n"
   | _ => false
 
+/-! The fuel that `eval` uses on the workspace `w`, else 0. -/
+def usedW (w : Cli.Files) (expr : String) : Nat :=
+  match Cli.evalText {} w expr with
+  | .ok (_, used) => used
+  | .error _ => 0
+
+/-! The package `one` of the source `source`, with the struct `P`. -/
+def depP (source : String) : Cli.Files :=
+  pws "import one as a;\n" [dep source "pub struct P { x: Bool }\n"]
+
+/-!
+A record of `diagnostic` under `eval` charges the full package token of a dependency type
+(sections 7.1 and 8.2). The source `path+three` is 2 bytes longer than `path+one`, so its token
+is 2 bytes longer. The value alone charges no token, and the record charges the difference once.
+-/
+#guard usedW (depP "path+three") "a::P(true)" == usedW (depP "path+one") "a::P(true)"
+#guard usedW (depP "path+one") "a::P(true)" > 0
+#guard usedW (depP "path+three") "diagnostic(\"x\", a::P(true))" ==
+  usedW (depP "path+one") "diagnostic(\"x\", a::P(true))" + 2
+#guard usedW (depP "path+one") "diagnostic(\"x\", a::P(true))" == 194
+#guard Cli.evalOutcome {} (depP "path+one") "diagnostic(\"x\", a::P(true))" matches
+  .ok "(unit)\n"
+
 end Silicon.Source.Test.Elab
