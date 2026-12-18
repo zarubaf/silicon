@@ -910,7 +910,7 @@ mutual
       Elab.bindTarget p t (← sinkValue p ty (← typedUse p ty o.ref o.value .value))
     | .inst p u _ i xs => do
       let tvs ← arguments (eval n) (typeExpr n) p i xs
-      let some (.module _ m _ ds _) := (← read).items[i]?
+      let some (.module _ m _ ds _ _) := (← read).items[i]?
         | fail .S010 p "an instance needs a module"
       if (← get).inst.work.body.domain.isNone && !ds.isEmpty then
         fail .S017 p (s!"a combinational module has no clocked child `{m.name}`; remove " ++
@@ -947,7 +947,7 @@ mutual
   -/
   def instantiate (n : Nat) (pos : Pos) (i : Nat) (tvs : List (Ty × Value)) :
       M (Iface × Nat) := do
-    let some (.module mp m ps ds body) := (← read).items[i]?
+    let some (.module mp m ps ds body _) := (← read).items[i]?
       | fail .S010 pos "an instance needs a module"
     let id : InstantiationId := ⟨.ofFile m.pos.file, m.name, tvs.map (·.2)⟩
     let key ← Elab.serialize pos id

@@ -186,7 +186,7 @@ inductive Sig where
 def sig : Resolve.Item → Sig
   | .const .. => .const
   | .fn _ c _ ps _ _ => .fn c (ps.map (·.mode)).toArray
-  | .module _ _ ps _ _ => .module ps.length
+  | .module _ _ ps _ _ _ => .module ps.length
   | .struct _ _ ps fs _ => .struct ps.length fs.length
   | .alias .. => .alias
   | .enum _ _ _ vs => .enum (vs.map (·.payload.length)).toArray
@@ -688,7 +688,7 @@ def item : Resolve.Item → M Unit
     modify fun s => { s with comptime := c }
     stmts (if c then .comptimeFn else .fn) b
     modify fun s => { s with comptime := false }
-  | .module _ _ ps _ b => do
+  | .module _ _ ps _ b _ => do
     for p in ps do typeExpr p.ty
     stmts .module b
   | .struct _ _ _ _ true => pure ()

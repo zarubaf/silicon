@@ -426,7 +426,7 @@ def body (s : String) : List Resolve.Stmt :=
   match run s with
   | .ok items =>
     match items[0]? with
-    | some (Resolve.Item.fn _ _ _ _ _ b) | some (Resolve.Item.module _ _ _ _ b) => b
+    | some (Resolve.Item.fn _ _ _ _ _ b) | some (Resolve.Item.module _ _ _ _ b _) => b
     | _ => []
   | .error _ => []
 
@@ -510,7 +510,7 @@ def firstStmt (s : String) : Option Resolve.Stmt :=
   match run s with
   | .ok items =>
     match items[0]? with
-    | some (Resolve.Item.module _ _ _ _ b) => b.head?
+    | some (Resolve.Item.module _ _ _ _ b _) => b.head?
     | _ => none
   | .error _ => none
 
@@ -804,18 +804,18 @@ def familyLoops : String :=
   | some #[.module _ _ _ _
       [.ctFor _ ⟨_, 3⟩ _ _ [.input _ ⟨_, 2⟩ (.indexed (.name _ _ (.local 3))) _],
       .output _ ⟨_, 4⟩ .scalar _,
-      .ctFor _ ⟨_, 5⟩ _ _ [.connect _ _ (.index _ (.name _ _ (.family 2 true)) _)]]] => true
+      .ctFor _ ⟨_, 5⟩ _ _ [.connect _ _ (.index _ (.name _ _ (.family 2 true)) _)]] _] => true
   | _ => false
 
 /-! Each indexed declaration of a name, at each depth, takes the one family binder. -/
 #guard match users (modBody "output g[0]: Bool;\n{\noutput g[1]: Bool;\n}\noutput g[2]: Bool;") with
   | some #[.module _ _ _ _ [.output _ ⟨_, 2⟩ _ _, .block _ [.output _ ⟨_, 2⟩ _ _],
-      .output _ ⟨_, 2⟩ _ _]] => true
+      .output _ ⟨_, 2⟩ _ _] _] => true
   | _ => false
 
 /-! A use before the first declaration resolves. Its key is `S013` at run time. -/
 #guard match users (modBody "output o: Bool;\no := req[0];\ninput req[0]: Bool;") with
-  | some #[.module _ _ _ _ [_, .connect _ _ (.index _ (.name _ _ (.family 2 true)) _), _]] => true
+  | some #[.module _ _ _ _ [_, .connect _ _ (.index _ (.name _ _ (.family 2 true)) _), _] _] => true
   | _ => false
 
 /-! Two entries of one family in one block are no second declaration. -/
@@ -823,7 +823,7 @@ def familyLoops : String :=
 
 /-! A `let` in a nested block without an indexed declaration of the name shadows the family. -/
 #guard match users (modBody "input req[0]: Bool;\n{\nlet req = 1;\nlet y = req;\n}") with
-  | some #[.module _ _ _ _ [_, .block _ [_, .local _ _ _ _ (.name _ _ (.local 3))]]] => true
+  | some #[.module _ _ _ _ [_, .block _ [_, .local _ _ _ _ (.name _ _ (.local 3))]] _] => true
   | _ => false
 
 /-!

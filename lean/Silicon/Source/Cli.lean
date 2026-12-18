@@ -113,7 +113,7 @@ def topSelection (depth : Nat) (items : Package.Workspace (List Item))
   match items.root.findIdx? isTop with
   | some i =>
     match checked[i]? with
-    | some (.module _ _ ps _ _) => return (p, i, ps, xs)
+    | some (.module _ _ ps _ _ _) => return (p, i, ps, xs)
     | _ => throw s!"`{m}` is not a module of the file"
   | none => throw s!"`{m}` is not a module of the file"
 

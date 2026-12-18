@@ -407,6 +407,12 @@ structure StructField where
   ty : TypeExpr
   deriving Repr, BEq, Inhabited
 
+/-! The key of an `extern module`: the string of its artifact key and the position of the string. -/
+structure Key where
+  pos : Pos
+  key : String
+  deriving Repr, BEq, Inhabited
+
 /-! A resolved variant of an enum: its name, its payload types, and its tag value. -/
 structure Variant where
   name : Ident
@@ -420,13 +426,14 @@ of a module without a clause hold the one default domain `clock`. A struct has t
 flag when it is a prelude struct (`preludeStructs`). An enum has its tag type and its variants.
 An `import` keeps its dependency and its import alias. A `pub` item is the item after `pub`: the
 mark matters only to a path from another package, so the context of the walk holds it (`File`).
+An `extern module` is a module with its key (`ext`), because its body runs as a module body.
 -/
 inductive Item where
   | const (pos : Pos) (name : Ident) (ty : TypeExpr) (value : Expr)
   | fn (pos : Pos) (comptime : Bool) (name : Ident) (params : List Param) (ret : TypeExpr)
       (body : List Stmt)
   | module (pos : Pos) (name : Ident) (params : List Param) (domains : List Binder)
-      (body : List Stmt)
+      (body : List Stmt) (ext : Option Key)
   | struct (pos : Pos) (name : Ident) (params : List Param) (fields : List StructField)
       (prelude : Bool)
   | alias (pos : Pos) (name : Ident) (ty : TypeExpr)
@@ -1294,7 +1301,7 @@ def item : Source.Item → M Item
       | some c => pure [c]
       | none => (ds.getD []).mapM declare
     famStmts b
-    return .module p n ps ds (← bodyStmts b)
+    return .module p n ps ds (← bodyStmts b) none
   | .struct p n ps fs => body do
     let ps ← ps.mapM param
     return .struct p n ps (← fields fs) false

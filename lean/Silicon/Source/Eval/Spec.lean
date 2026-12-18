@@ -51,7 +51,7 @@ def arguments (ev : Resolve.Expr → M (Option Out)) (ty : Resolve.TypeExpr → 
     hold o
     return (v, o)
   for (_, o) in os do release o
-  let some (.module _ _ ps _ _) := (← read).items[i]?
+  let some (.module _ _ ps _ _ _) := (← read).items[i]?
     | fail .S010 p "an instance needs a module"
   nested p <| inFrame none <|
       withReader (fun c => { c with item := i, frame := ⟨none, 0⟩ }) do
@@ -66,7 +66,7 @@ module.
 -/
 def instanceTy (ev : Resolve.Expr → M (Option Out)) (ty : Resolve.TypeExpr → M Ty) (p : Pos)
     (i : Nat) (xs : List Resolve.Expr) : M Ty := do
-  let some (.module _ x ps _ _) := (← read).items[i]?
+  let some (.module _ x ps _ _ _) := (← read).items[i]?
     | fail .S010 p "`Instance` needs a module"
   if ps.length != xs.length then
     fail .S007 p (familyArity "Instance" "Instance[M, args]" (1 + ps.length) (1 + xs.length))
