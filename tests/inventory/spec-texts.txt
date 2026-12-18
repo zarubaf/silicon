@@ -345,7 +345,6 @@ rust | S004 Extern with parameters | 442
 pin | S004 Extern with parameters | 442
 rust | S004 Extern port form | 442
 pin | S004 Extern port form | 442
-lean | S006 Statement in an extern | 442
 rust | S006 Statement in an extern | 442
 pin | S006 Statement in an extern | 442
 lean | S010 Extern port type | 442
