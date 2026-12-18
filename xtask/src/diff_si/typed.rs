@@ -62,6 +62,27 @@ fn source(dir: &Path, case: &Case) -> Result<(PathBuf, Vec<String>)> {
     }
 }
 
+/// Whether `case` runs as a workspace with a record of the package that has
+/// a frame in the root: a frame without the file field (front-end spec 8.2).
+pub(super) fn root_frame(case: &Case) -> bool {
+    let (Ok(program), _, true) = case else {
+        return false;
+    };
+    let records = program.workspace().map(|w| w.records).unwrap_or_default();
+    records.iter().any(|r| frame_in_root(r))
+}
+
+/// Whether the record line `record` is in a dependency and has a frame of a
+/// call in the root.
+fn frame_in_root(record: &str) -> bool {
+    record.starts_with("(record (file ")
+        && record.split("(call ").skip(1).any(|frame| {
+            frame
+                .split_once(' ')
+                .is_some_and(|(_, at)| at.starts_with(|c: char| c.is_ascii_digit()))
+        })
+}
+
 /// `None` if the front ends agree on `case` and the generator, else the
 /// message of the disagreement or of a tool failure. A tooling error, and
 /// a fault of the builder, is an `Err`.
@@ -314,6 +335,20 @@ mod tests {
 
     fn case(seed: u64) -> Case {
         cases().new_tree(&mut runner(seed)).unwrap().current()
+    }
+
+    #[test]
+    fn a_frame_in_the_root_has_no_file_field() {
+        let file = "(file \"lib/lib.si\") ";
+        let record =
+            |frames: &str| format!("(record {file}4 5 M0 ({frames}) (string \"d0\") (int 1))");
+        assert!(frame_in_root(&record("(call k0 7 14)")));
+        let nested = format!("(call k1 7 14) (call k0 {file}3 9)");
+        assert!(frame_in_root(&record(&nested)));
+        assert!(!frame_in_root(&record(&format!("(call k0 {file}3 9)"))));
+        assert!(!frame_in_root(&record("")));
+        let root = "(record 4 5 M0 ((call k0 7 14)) (string \"d0\") (int 1))";
+        assert!(!frame_in_root(root));
     }
 
     #[test]
