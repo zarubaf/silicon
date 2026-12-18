@@ -301,6 +301,23 @@ fn observed_agree(
     Ok(())
 }
 
+/// The compare of `names` (section 8) on `file` with the top selection `top` and the flags
+/// `deps` of its dependency map, if the file has a `DEPS` line. The two front ends must agree as
+/// `agree` says, so on success they print the same name map byte for byte.
+fn names_agree(binary: &Path, file: &Path, top: &str, deps: &[&str]) -> Result<(), String> {
+    if deps.is_empty() {
+        return Ok(());
+    }
+    let (rust, lean) = both(binary, "names", file, top, deps, "").map_err(|e| e.to_string())?;
+    agree("names", &rust, &lean).map(|_| ()).map_err(|e| {
+        format!(
+            "`names`: {e}\nRust stdout:\n{}\nLean stdout:\n{}",
+            String::from_utf8_lossy(&rust.stdout),
+            String::from_utf8_lossy(&lean.stdout)
+        )
+    })
+}
+
 /// Runs `command` of the two front ends on `file` with the top selection `top`, the further
 /// arguments `flags`, and `stdin`. Returns the Rust output, then the Lean output.
 fn both(
@@ -336,6 +353,7 @@ pub fn check(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let deps = strs(&deps);
     let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
     compare_check("elab", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?;
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
     Ok(observed_agree(binary, file, &source, &top, &deps, want.as_ref()).map_err(in_file)?)
 }
 
@@ -387,6 +405,7 @@ pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let deps = strs(&deps);
     let (rust, lean) = both(binary, "run", file, &top, &deps, stdin)?;
     compare_run(&rust, &lean, &want, normative()?).map_err(in_file)?;
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
     let error = match &want {
         Expectation::Error(error) => Some(error),
         Expectation::Steps { .. } => None,
@@ -414,6 +433,7 @@ pub fn elab(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let deps = strs(&deps);
     let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
     filecheck_agreed(file, &rust, &lean).map_err(in_file)?;
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
     Ok(observed_agree(binary, file, &source, &top, &deps, None).map_err(in_file)?)
 }
 
@@ -516,7 +536,7 @@ pub fn budget(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     }
     let (rust, lean) = both(binary, "cost", file, &top, &deps, "")?;
     compare_cost(&rust, &lean).map_err(in_file)?;
-    Ok(())
+    Ok(names_agree(binary, file, &top, &deps).map_err(in_file)?)
 }
 
 /// Compares the `cost` runs of the two front ends. Both must exit 0, and print equal stdout.
@@ -542,9 +562,10 @@ fn compare_cost(rust: &Output, lean: &Output) -> Result<(), String> {
 }
 
 /// The `corpus` suite (frontend spec section 8): the Rust `silicon elab` writes the core IR of
-/// each `.si` file, with the top selection of its `// TOP` line, to a temporary `.sil` file.
-/// The Lean `silicon-check validate` must accept it. Then the smoke checks of the `corpus`
-/// suite of `tests/core` run on it. The files carry no other expectations.
+/// each `.si` file, with the top selection of its `// TOP` line, to a temporary `.sil` file,
+/// and the Rust `silicon names` writes its name map to a temporary `.names` file. The Lean
+/// `silicon-check validate --names` must accept both. Then the smoke checks of the `corpus`
+/// suite of `tests/core` run on the core IR. The files carry no other expectations.
 ///
 /// # Errors
 ///
@@ -555,41 +576,53 @@ pub fn corpus(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let in_file = |e: String| format!("{}: {e}", file.display());
     let top = top(&source).map_err(in_file)?;
     let deps = deps_flags(file, &source).map_err(in_file)?;
-    let elab = spawn(
-        bins::silicon(binary)
-            .arg("elab")
-            .arg(file)
-            .arg("--top")
-            .arg(&top)
-            .args(&deps),
-        "",
-    )?;
-    if !elab.status.success() {
-        return Err(in_file(format!(
-            "Rust `silicon elab` failed: {}{}",
-            String::from_utf8_lossy(&elab.stdout),
-            String::from_utf8_lossy(&elab.stderr)
+    let rust = |command: &str| -> datatest_stable::Result<Vec<u8>> {
+        let out = spawn(
+            bins::silicon(binary)
+                .arg(command)
+                .arg(file)
+                .arg("--top")
+                .arg(&top)
+                .args(&deps),
+            "",
+        )?;
+        if out.status.success() {
+            return Ok(out.stdout);
+        }
+        Err(in_file(format!(
+            "Rust `silicon {command}` failed: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         ))
-        .into());
-    }
+        .into())
+    };
+    let (core, map) = (rust("elab")?, rust("names")?);
     let name = file.file_stem().unwrap_or_default().to_string_lossy();
-    let sil =
-        std::env::temp_dir().join(format!("testkit-corpus-{}-{name}.sil", std::process::id()));
-    std::fs::write(&sil, &elab.stdout)?;
-    let result = validate_and_smoke(binary, file, &top, &deps, &sil);
-    // The file is a scratch copy; a failed removal must not hide the result.
+    let scratch = |ext: &str| {
+        std::env::temp_dir().join(format!(
+            "testkit-corpus-{}-{name}.{ext}",
+            std::process::id()
+        ))
+    };
+    let (sil, names) = (scratch("sil"), scratch("names"));
+    std::fs::write(&sil, core)?;
+    std::fs::write(&names, map)?;
+    let result = validate_and_smoke(binary, file, &top, &deps, &sil, &names);
+    // The files are scratch copies; a failed removal must not hide the result.
     let _ = std::fs::remove_file(&sil);
+    let _ = std::fs::remove_file(&names);
     Ok(result.map_err(in_file)?)
 }
 
-/// Lean `validate` of the core IR `sil` of `file` with the flags `deps` of its dependency map,
-/// then the smoke checks on `sil`.
+/// Lean `validate --names` of the core IR `sil` and the name map `names` of `file` with the
+/// flags `deps` of its dependency map, then the smoke checks on `sil`.
 fn validate_and_smoke(
     binary: &Path,
     file: &Path,
     top: &str,
     deps: &[String],
     sil: &Path,
+    names: &Path,
 ) -> Result<(), String> {
     let validated = spawn(
         Command::new(silicon_check())
@@ -598,6 +631,8 @@ fn validate_and_smoke(
             .arg(sil)
             .arg("--top")
             .arg(top)
+            .arg("--names")
+            .arg(names)
             .args(deps),
         "",
     )
