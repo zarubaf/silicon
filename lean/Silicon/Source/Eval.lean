@@ -972,7 +972,7 @@ mutual
       let naming := (← get).naming
       modify fun t => { t with
         inst.table := t.inst.table.insert key .inProgress,
-        inst.names := t.inst.names.insert text,
+        inst.names := t.inst.names.insert text (.module m.name pos),
         inst.work := { body := { domain := ds.head?.map fun (d : Binder) => d.name.name },
                        owner := i },
         naming := {} }
