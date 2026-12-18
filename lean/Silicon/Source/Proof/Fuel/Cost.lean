@@ -37,7 +37,7 @@ theorem observeRun_budget {o : Opts} {src : Files} {t : String} {dg : String →
   · cases h
   rename_i hlen
   simp only [hl, ht, hlen, Bool.false_eq_true, ↓reduceIte]
-  generalize hr : Elab.observe o.budget checked dg p i xs = r at h
+  generalize hr : Elab.observe o.budget checked dg src.ids p i xs = r at h
   obtain ⟨rs', res⟩ := r
   simp only [Prod.mk.injEq] at h
   obtain ⟨hrs, h⟩ := h

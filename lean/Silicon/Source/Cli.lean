@@ -132,7 +132,7 @@ def observeRun (o : Opts) (source : Files) (t : String) (digest : String → Str
         let msg := s!"the top takes {ps.length} argument(s), but it has {xs.length}"
         (#[], .error (.error ⟨.S007, p, msg⟩))
       else
-        let r := Elab.observe o.budget checked digest p i xs
+        let r := Elab.observe o.budget checked digest source.ids p i xs
         (r.1, match r.2 with
           | .error e => .error (.error e)
           | .ok (d, used) =>
@@ -257,7 +257,7 @@ def evalOutcome (o : Opts) (source : Files) (expr : String) :
     Outcome :=
   match evalText o source expr with
   | .ok (v, used) =>
-    let text := v.serialize
+    let text := v.serialize source.ids
     let left := o.budget.fuel - used
     if left < text.utf8ByteSize then
       let units := text.utf8ByteSize

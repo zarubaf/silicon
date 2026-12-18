@@ -21,12 +21,13 @@ The budget boundary of `observe`. If the elaboration uses `u` units, each fuel f
 the same records, design, and units, and each fuel below `u` gives `S015`.
 -/
 theorem observe_budget {budget : Budget} {items : Array Resolve.Item}
-    {digest : String → String} {pos : Pos} {top : Nat} {xs : List Resolve.Expr}
-    {rs : Array Record} {d : Design} {u : Nat}
-    (h : observe budget items digest pos top xs = (rs, .ok (d, u))) (F : Nat) :
-    (u ≤ F → observe { budget with fuel := F } items digest pos top xs = (rs, .ok (d, u))) ∧
+    {digest : String → String} {ids : Array Package.Id} {pos : Pos} {top : Nat}
+    {xs : List Resolve.Expr} {rs : Array Record} {d : Design} {u : Nat}
+    (h : observe budget items digest ids pos top xs = (rs, .ok (d, u))) (F : Nat) :
+    (u ≤ F → observe { budget with fuel := F } items digest ids pos top xs = (rs, .ok (d, u))) ∧
     (F < u → ∃ p m,
-      (observe { budget with fuel := F } items digest pos top xs).2 = .error ⟨.S015, p, m⟩) := by
+      (observe { budget with fuel := F } items digest ids pos top xs).2 =
+        .error ⟨.S015, p, m⟩) := by
   refine Eval.Fuel.observe_budget (fun n n' => ?_) h F
   follows [(follows_all n).1 n', static_f, need_f, instantiate_f ((follows_all n).2.2.2 n'),
     arguments_f ((follows_all n).1 n') ((follows_all n).2.1 n')]
@@ -36,13 +37,14 @@ The budget boundary of `elaborate`. If the elaboration uses `u` units, each fuel
 the same design and units, and each fuel below `u` gives `S015`.
 -/
 theorem elaborate_budget {budget : Budget} {items : Array Resolve.Item}
-    {digest : String → String} {pos : Pos} {top : Nat} {xs : List Resolve.Expr} {d : Design}
-    {u : Nat} (h : elaborate budget items digest pos top xs = .ok (d, u)) (F : Nat) :
-    (u ≤ F → elaborate { budget with fuel := F } items digest pos top xs = .ok (d, u)) ∧
+    {digest : String → String} {ids : Array Package.Id} {pos : Pos} {top : Nat}
+    {xs : List Resolve.Expr} {d : Design} {u : Nat}
+    (h : elaborate budget items digest ids pos top xs = .ok (d, u)) (F : Nat) :
+    (u ≤ F → elaborate { budget with fuel := F } items digest ids pos top xs = .ok (d, u)) ∧
     (F < u → ∃ p m,
-      elaborate { budget with fuel := F } items digest pos top xs = .error ⟨.S015, p, m⟩) :=
+      elaborate { budget with fuel := F } items digest ids pos top xs = .error ⟨.S015, p, m⟩) :=
   have r := observe_budget
-    (Prod.ext rfl h : observe budget items digest pos top xs = (_, .ok (d, u))) F
+    (Prod.ext rfl h : observe budget items digest ids pos top xs = (_, .ok (d, u))) F
   ⟨fun hu => congrArg Prod.snd (r.1 hu), r.2⟩
 
 end Silicon.Source.Elab.Fuel

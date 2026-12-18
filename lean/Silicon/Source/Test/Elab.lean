@@ -36,7 +36,7 @@ def elaborated (src t : String) : Except String (Elab.Design × Nat) :=
     match Cli.topSelection 4096 items checked t with
     | .error _ => .error "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate {} checked Names.sha16 p i xs with
+      match Elab.elaborate {} checked Names.sha16 #[] p i xs with
       | .ok r => .ok r
       | .error e => .error s!"{e.code} {e.pos.line}:{e.pos.col}"
 
@@ -566,7 +566,7 @@ statement, and another type is `S010`.
 -/
 def regInit (ty v : String) : String := s!"module M() \{\n  reg r: {ty} = {v};\n  r := r;\n}\n"
 #guard ((topBody (regInit "[UInt[4]; 2]" "[1, 2]") "M").map
-  (·.regs.toList.map (·.init.serialize))) == some ["(array (uint 4) ((uint 4 1) (uint 4 2)))"]
+  (·.regs.toList.map (·.init.serialize #[]))) == some ["(array (uint 4) ((uint 4 1) (uint 4 2)))"]
 #guard elabOnly (regInit "[UInt[4]; 2]" "[1, 16]") "M" == "S012 2:3"
 #guard elabOnly (ps ++ regInit "P[8]" "1") "M" == "S010 3:3"
 #guard (elabOnly (regInit "[Bool; 0]" "[]") "M").startsWith "ok"
@@ -672,7 +672,7 @@ def limited (src : String) : String :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel := 2 ^ 64 - 1 } checked Names.sha16 p i xs with
+      match Elab.elaborate { fuel := 2 ^ 64 - 1 } checked Names.sha16 #[] p i xs with
       | .ok (_, u) => s!"ok {u}"
       | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 
@@ -1006,7 +1006,7 @@ def elabAt (src t : String) (fuel : Nat) (depth : Nat := 1000) : String :=
     match Cli.topSelection 4096 items checked t with
     | .error _ => "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel, depth } checked Names.sha16 p i xs with
+      match Elab.elaborate { fuel, depth } checked Names.sha16 #[] p i xs with
       | .ok (_, u) => s!"ok {u}"
       | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
 
@@ -1159,7 +1159,7 @@ def said (src : String) : String :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate {} checked Names.sha16 p i xs with
+      match Elab.elaborate {} checked Names.sha16 #[] p i xs with
       | .ok _ => "ok"
       | .error e => e.msg
 
@@ -1286,7 +1286,7 @@ def pays (src : String) (fuel : Nat) (pos : String) (units : Nat) : Bool :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => false
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 p i xs with
+      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 #[] p i xs with
       | .ok _ => false
       | .error e =>
         s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}" ==
@@ -1300,7 +1300,7 @@ def failure (src : String) (fuel : Nat) : String :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => "top"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 p i xs with
+      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 #[] p i xs with
       | .ok _ => "ok"
       | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 
@@ -1458,8 +1458,8 @@ without a hardware leaf is its static zero, with no charge. Each container part 
 leaf charges 1. A handle renders by its kind and has no measure charge.
 -/
 -- A type value renders in its serialization form, also a handle type (section 7.1).
-#guard Eval.Agg.render {} (.static (.type (.reg (.uint 8)))) == "(type (reg (uint 8)))"
-#guard Eval.Agg.render {} (.static (.type (.inst 0 "C" #[.int 8]))) ==
+#guard Eval.Agg.render #[] {} (.static (.type (.reg (.uint 8)))) == "(type (reg (uint 8)))"
+#guard Eval.Agg.render #[] {} (.static (.type (.inst 0 "C" #[.int 8]))) ==
   "(type (instance root C ((int 8))))"
 #guard Eval.Agg.renderCharge {} (.static (.type (.mem .bool 4))) == 0
 
@@ -1679,7 +1679,7 @@ def opText : Eval.Op → String
 
 mutual
   def hwText : Eval.Hw → String
-    | .node _ _ _ (.lit v) _ => v.serialize
+    | .node _ _ _ (.lit v) _ => v.serialize #[]
     | .node _ _ _ op args => "(" ++ " ".intercalate (opText op :: hwTexts args) ++ ")"
 
   def hwTexts : List Eval.Hw → List String
@@ -1924,7 +1924,7 @@ A register of an enum type takes a static enum as its reset value, and a `:=` bi
 hardware enum. A wire of an enum type reads as a reference to its leaves.
 -/
 #guard ((topBody (hwEnum "  reg r: Op = Op::Pair(true, 3);\n  r := Op::Load(x);\n") "M").map
-  (·.regs.toList.map (·.init.serialize))) == some ["(enum (enum root Op ()) 2 (uint 8 7))"]
+  (·.regs.toList.map (·.init.serialize #[]))) == some ["(enum (enum root Op ()) 2 (uint 8 7))"]
 #guard hwLets
   (hwEnum "  wire w: Op;\n  w := Op::Pair(c, y);\n  let a = reinterpret(UInt[10], w);\n") ==
   ["a = (pack 10 (ref w$tag) (ref w$payload))"]
@@ -4184,7 +4184,7 @@ def genTwice : Eval.Specs × Ty × Ty :=
 def genOther : Eval.Specs × Ty := genOnce.1.generate [("b", .bool), ("a", .uint 8)] {}
 #guard genOther.1.entries.size == 2 && genOther.2 matches .struct 1 _ _ _ (.gen _)
 #guard !genOther.2.same genOnce.2
-#guard genOnce.2.serialize == "(gstruct ((\"a\" (uint 8)) (\"b\" bool)))"
+#guard genOnce.2.serialize #[] == "(gstruct ((\"a\" (uint 8)) (\"b\" bool)))"
 #guard genOnce.2.depth == 2 && genOnce.2.size == 8
 #guard (({} : Eval.Specs).generate [] {}).2.text == "@Struct {}"
 #guard (genOnce.1.parts genOnce.2).map (·.toList) == some ab
