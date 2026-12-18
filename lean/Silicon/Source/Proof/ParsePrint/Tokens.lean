@@ -203,6 +203,14 @@ def Item.toks : Item → List Kind
           ++ [.symbol ")"]
     [.keyword "module", .ident n.name, .symbol "("] ++ argToks (ps.map Param.toks)
       ++ .symbol ")" :: domains ++ Stmt.bodyToks b
+  | .extern _ n ds _ k b =>
+    let domains := match ds with
+      | none => []
+      | some ds =>
+        [.keyword "domains", .symbol "("] ++ argToks (ds.map fun d => [.ident d.name])
+          ++ [.symbol ")"]
+    [.keyword "extern", .keyword "module", .ident n.name, .symbol "(", .symbol ")"] ++ domains
+      ++ .symbol "=" :: .string k :: Stmt.bodyToks b
   | .struct _ n ps fs =>
     let params :=
       if ps.isEmpty then [] else .symbol "(" :: argToks (ps.map Param.toks) ++ [.symbol ")"]

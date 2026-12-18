@@ -13,7 +13,7 @@ position order, and it reports the first. This rule also orders a lexical error 
 `S004`. The lexer ends the tokens with an `error` token. The parser reports that token only
 if it gets to it. `S004` is at these tokens:
 
-- The keyword: `extern` at an item. `in`, `with`, and `conforms` after their forms.
+- The keyword: `extern` before `fn`. `in`, `with`, and `conforms` after their forms.
 - A later token of the construct. These are the third `::` of a path and the first `::` of the
   path of an import. They are also the `(` after a type, which is a type function call, and the
   second name in a `domains` clause. The last is the `(` after the name of an enum, which is an
@@ -68,8 +68,8 @@ These rules settle the open points of the grammar:
   (`pathRest`). The resolver gives the kind of the path. A third `::` is `S004` "Path of four
   parts" at it.
 - An item is an import, `pub` and an item, or an item. `pub` comes before `const`, `type`,
-  `struct`, `enum`, `fn`, `comptime fn`, and `module`. `pub` before `import` or `pub` is `S001` at
-  that keyword, and `pub extern` is the `S004` of `extern`. An import needs `as` and the alias:
+  `struct`, `enum`, `fn`, `comptime fn`, `module`, and `extern module`. `pub` before `import` or
+  `pub` is `S001` at that keyword. An import needs `as` and the alias:
   `import a;` is `S001` at `;`.
 - A `match` is an expression at the level of `if`: `match (x) { p => e, ... }`. Its scrutinee
   is in parentheses. Each arm has a pattern, `=>`, and one expression. A `,` separates two arms,
@@ -222,6 +222,15 @@ def enumParamsText : String :=
 def secondDomainText : String :=
   "a second clock domain is not supported yet; it comes with more domains (#11); a module has " ++
     "one domain or none, so keep one name in the `domains` clause"
+
+/-! The `S004` texts "Extern with parameters" and "Extern port form" (slice 5b). -/
+def externParamsText : String :=
+  "an extern module with parameters is not supported yet; remove the parameters, and give each " ++
+    "port a fixed type"
+
+def externPortText : String :=
+  "a port of an extern module has a scalar type and no index in this slice; split the port " ++
+    "into scalar ports"
 
 /-! `S004` "Path of four parts" at the third `::` `t` of a path. -/
 def fourParts (t : Token) : P α := throw ⟨.S004, t.pos, fourPartsText⟩
@@ -1128,7 +1137,62 @@ def importItem (f : Nat) (start : Pos) : P Item := do
   sym ";"
   return .«import» start a z
 
-/-! An item that can follow `pub`: each item but an import. `extern` is a later phase. -/
+/-! A port form and a type that an extern can have: a scalar port, and no array or tuple type. -/
+def externPortOk (k : PortForm Expr) (t : TypeExpr) : Bool :=
+  (k matches .scalar) && !(t matches .array .. | .tuple ..)
+
+mutual
+  /-- The position of the first port of `s` that an extern cannot have, in source order. -/
+  def externPort : Stmt → Option Pos
+    | .input p _ k t | .output p _ k t => if externPortOk k t then none else some p
+    | .ctIf _ _ y none => externPorts y
+    | .ctIf _ _ y (some n) =>
+      match externPorts y with
+      | some p => some p
+      | none => externPorts n
+    | .ctFor _ _ _ _ b | .block _ b => externPorts b
+    | _ => none
+
+  def externPorts : List Stmt → Option Pos
+    | [] => none
+    | s :: ss =>
+      match externPort s with
+      | some p => some p
+      | none => externPorts ss
+end
+
+/-!
+An extern module after `extern` (slice 5b). `externRest` reads the `=`, the key, and the body. A
+token other than `)` after its `(` is `S004` "Extern with parameters" at the `(`. After the body,
+the first port with an index, an `as` key, an array type, or a tuple type is `S004` "Extern port
+form" (section 5.6). `extern fn` is a later slice.
+-/
+def externRest (f : Nat) (start : Pos) (n : Ident) (ds : Option (List Ident)) : P Item := do
+  sym "="
+  let k ← peek
+  let key ← match k.kind with
+    | .string s => bump *> pure s
+    | _ => unexpected k "a string"
+  let b ← block f
+  match externPorts b with
+  | some p => throw ⟨.S004, p, externPortText⟩
+  | none => return .extern start n ds k.pos key b
+
+def externItem (f : Nat) (start : Pos) : P Item := do
+  let t ← peek
+  kw "extern"
+  let u ← peek
+  if isKw "fn" u then later t "an extern function"
+  kw "module"
+  let n ← ident
+  let lp ← peek
+  sym "("
+  let close ← acceptSym ")"
+  unless close do throw ⟨.S004, lp.pos, externParamsText⟩
+  let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames else pure none
+  externRest f start n ds
+
+/-! An item that can follow `pub`: each item but an import. -/
 def declItem (f : Nat) : P Item := do
   let t ← peek
   match t.kind with
@@ -1146,7 +1210,7 @@ def declItem (f : Nat) : P Item := do
   | .keyword "struct" => structItem f t.pos
   | .keyword "type" => aliasDecl f t.pos .alias
   | .keyword "enum" => enumItem f t.pos
-  | .keyword "extern" => later t "an extern module"
+  | .keyword "extern" => externItem f t.pos
   | _ => unexpected t "an item"
 
 /-!

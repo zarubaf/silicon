@@ -393,7 +393,7 @@ type: the parser accepts it, and pass 4 rejects it.
   | _ => false
 
 /-! `S004`: the syntax of a later slice, at the token of the module documentation. -/
-#guard fails "extern module M() = \"m\" {}" .S004 1 1
+#guard fails "extern fn f() -> T;" .S004 1 1
 #guard fails "module M() conforms C() using D() {}" .S004 1 12
 #guard fails "module M() domains(a, b) {}" .S004 1 23
 #guard st "@TypeOf(x);" == "(expr (builtin TypeOf ((name \"x\"))))"
@@ -425,7 +425,30 @@ parser checks it after the alias, so a syntax error before the alias wins. The `
 #guard dump "pub struct P {}" == "(pub (struct \"P\" () ()))\n"
 #guard fails "pub import a as b;" .S001 1 5
 #guard fails "pub pub type A = T;" .S001 1 5
-#guard fails "pub extern module M() = \"m\" {}" .S004 1 5
+#guard dump "pub extern module M() = \"m\" {}" == "(pub (extern \"M\" none \"m\" ()))\n"
+
+/-! An extern module (slice 5b): no parameters, a `domains` clause, a key, and a body. -/
+#guard dump "extern module M() domains(clk) = \"v::m\" {\ninput a: Bool;\n}" ==
+  "(extern \"M\" (some (\"clk\")) \"v::m\" ((input \"a\" none (name \"Bool\"))))\n"
+#guard dump "extern module M() domains() = \"m\" {}" == "(extern \"M\" (some ()) \"m\" ())\n"
+#guard fails "extern module M(comptime N: Nat) = \"m\" {}" .S004 1 16
+#guard fails "extern module M(" .S004 1 16
+#guard fails "extern module M() = m {}" .S001 1 21
+#guard fails "extern module M() {}" .S001 1 19
+#guard fails "extern x;" .S001 1 8
+#guard fails "pub extern fn f() -> T;" .S004 1 5
+/-! "Extern port form": an index, an `as` key, an array type, or a tuple type, also nested. -/
+#guard fails "extern module M() = \"m\" {\ninput a[0]: Bool;\n}" .S004 2 1
+#guard fails "extern module M() = \"m\" {\noutput a: Bool as \"b\";\n}" .S004 2 1
+#guard fails "extern module M() = \"m\" {\ninput a: Bool;\ninput b: [Bool; 2];\n}" .S004 3 1
+#guard fails "extern module M() = \"m\" {\ncomptime if (c) {} else {\noutput b: (Bool, Bool);\n}\n}"
+  .S004 3 1
+#guard fails "extern module M() = \"m\" {\n{\ncomptime for i in 0..2 {\ninput q: [T; 1];\n}\n}\n}"
+  .S004 4 1
+#guard (parseSource defaultSyntaxDepth
+  "extern module M() = \"m\" {\ninput a: (Bool);\ninput b: UInt[8];\n}").toBool
+/-! A syntax error in the body comes before "Extern port form". -/
+#guard fails "extern module M() = \"m\" {\ninput a[0]: Bool;\nx $;\n}" .S001 3 3
 #guard fails "import a;" .S001 1 9
 #guard fails "import a as b" .S001 1 14
 #guard fails "import a as b::c;" .S001 1 14
@@ -723,11 +746,11 @@ name, and with `mut` it is `S001` at `mut`, as at a module.
 #guard stFails "comptime if (c) {} else comptime if (d) {}" .S001 25
 
 /-! The first error in position order: an `S004` before a lexical error, and back. -/
-#guard fails "extern x $" .S004 1 1
-#guard fails "extern \"open" .S004 1 1
+#guard fails "extern fn $" .S004 1 1
+#guard fails "extern fn \"open" .S004 1 1
 #guard fails "const N: T = $; extern x;" .S001 1 14
 #guard ex "@ports(a, $)" == "error S001 1:24"
-#guard fails ("extern x " ++ "".pushn '9' 20000) .S004 1 1
+#guard fails ("extern fn " ++ "".pushn '9' 20000) .S004 1 1
 #guard fails ("const N: T = " ++ "".pushn '9' 20000 ++ " 1;") .S001 1 14
 
 /-!
@@ -783,7 +806,7 @@ def high : String := "const B: T = " ++ chain 65 ++ ";"
 #guard fails (high ++ "\nconst A: T = ;") .S001 2 14 64
 #guard fails (high ++ "\nconst A: T = $;") .S001 2 14 64
 #guard fails (high ++ "\nconst A: T = " ++ parens 65 ++ ";") .S001 2 78 64
-#guard fails (high ++ "\nextern x;") .S004 2 1 64
+#guard fails (high ++ "\nextern fn x;") .S004 2 1 64
 #guard fails (high ++ "\n" ++ high) .S001 1 14 64
 
 /-! The message of the first parse error. A message of the syntax depth names its flag. -/

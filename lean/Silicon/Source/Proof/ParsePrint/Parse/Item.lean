@@ -324,6 +324,116 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
     refine Runs.idx (by omega) (Runs.pure ?_)
     simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hb', hds']
 
+theorem Item.toks_extern (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : Pos) (k : String)
+    (b : List Stmt) : (Item.extern p n ds kp k b).toks = .keyword "extern" :: .keyword "module" ::
+      .ident n.name :: .symbol "(" :: .symbol ")" :: (domToks ds ++ .symbol "=" :: .string k ::
+      Stmt.bodyToks b) := by
+  cases ds <;> simp [Item.toks, domToks]
+
+/-! The `=`, the key, the body, and the port check of an extern, after its `domains` clause. -/
+theorem Runs.externTail (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : Pos) (k : String)
+    (b : List Stmt) (hb : Stmt.printableAll b = true) (hx : (Parse.externPorts b).isNone = true)
+    (ctx : Ctx) (j f : Nat) (R : List Kind) (start : Pos) (id : Ident) (hid : id.name = n.name)
+    (ds' : Option (List Ident)) (hds : ds'.map (·.map Ident.erase) = ds.map (·.map Ident.erase))
+    (hw : Win ctx.input j (.symbol "=" :: .string k :: (Stmt.bodyToks b ++ R)))
+    (hf : 4 * (Stmt.bodyToks b).length ≤ f)
+    (hd : j + 2 + (Stmt.bodyToks b).length ≤ ctx.depth + j) :
+    Runs (Parse.externRest f start id ds') ctx j (j + 2 + (Stmt.bodyToks b).length)
+      (fun it => it.erase = (Item.extern p n ds kp k b).erase) := by
+  unfold Parse.externRest
+  refine Runs.sym_bind hw.head ?_
+  refine Runs.peek_bind ?_
+  simp only [hw.tail.head]
+  refine Runs.bind (Runs.seqRight Runs.bump (Runs.pure (Q := (· = k)) rfl)) fun key hkey => ?_
+  subst hkey
+  refine Runs.bind (Runs.block_print b ctx _ f R hb hw.tail.tail (by omega) (by omega))
+    fun b' hb' => ?_
+  have hn : Parse.externPorts b' = none := by
+    have e1 := Stmt.externPorts_erase b'
+    have e2 := Stmt.externPorts_erase b
+    rw [hb'] at e1
+    rw [← Option.isNone_iff_eq_none, ← e1, e2, hx]
+  simp only [hn]
+  refine Runs.idx (by omega) (Runs.pure ?_)
+  simp [Item.erase, Ident.erase_of_name (b := n) hid, hds, hb']
+
+/-! `externItem` reads a printable extern module back to it, up to positions. -/
+theorem Runs.externItem (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : Pos) (k : String)
+    (b : List Stmt) (hp : (Item.extern p n ds kp k b).printable = true) (ctx : Ctx) (i f : Nat)
+    (R : List Kind) (start : Pos)
+    (hw : Win ctx.input i ((Item.extern p n ds kp k b).toks ++ R))
+    (hf : 4 * (Item.extern p n ds kp k b).toks.length + 5 ≤ f)
+    (hd : (Item.extern p n ds kp k b).toks.length ≤ ctx.depth) :
+    Runs (externItem f start) ctx i (i + (Item.extern p n ds kp k b).toks.length)
+      (fun it => it.erase = (Item.extern p n ds kp k b).erase) := by
+  simp only [Item.printable, Bool.and_eq_true] at hp
+  obtain ⟨⟨⟨⟨hn, hds⟩, -⟩, hb⟩, hx⟩ := hp
+  rw [Item.toks_extern] at hw hf hd ⊢
+  simp only [List.cons_append, List.append_assoc, List.length_cons, List.length_append]
+    at hw hf hd ⊢
+  unfold Parse.externItem
+  refine Runs.peek_bind ?_
+  refine Runs.kw_bind hw.head ?_
+  refine Runs.peek_bind ?_
+  simp only [isKw_of hw.tail.head]
+  reduce_checks
+  refine Runs.kw_bind hw.tail.head ?_
+  refine Runs.bind (Runs.ident hw.tail.tail.head) fun id hid => ?_
+  refine Runs.peek_bind ?_
+  refine Runs.sym_bind hw.tail.tail.tail.head ?_
+  refine Runs.bind (Runs.acceptSym_true hw.tail.tail.tail.tail.head) fun x hx' => ?_
+  subst x
+  reduce_checks
+  have w2 := hw.tail.tail.tail.tail.tail
+  cases ds with
+  | none =>
+    simp only [domToks, List.nil_append, List.length_nil] at w2 hf hd ⊢
+    refine Runs.bind (Runs.acceptKw_false (by rw [w2.head]; decide)) fun x hx' => ?_
+    subst x
+    reduce_checks
+    refine Runs.bind (Runs.pure (Q := (· = none)) rfl) fun o ho => ?_
+    subst o
+    exact Runs.idx (by omega) (Runs.externTail p n none kp k b hb hx ctx _ f R start id hid none
+      rfl w2 (by omega) (by omega))
+  | some ds =>
+    simp only [Option.all, Bool.and_eq_true, decide_eq_true_eq] at hds
+    obtain ⟨hlen, -⟩ := hds
+    simp only [domToks, List.cons_append, List.append_assoc, List.nil_append, List.length_cons,
+      List.length_append, List.length_nil] at w2 hf hd ⊢
+    refine Runs.bind (Runs.acceptKw_true w2.head) fun x hx' => ?_
+    subst x
+    reduce_checks
+    have w3 := w2.tail
+    have hdn : Runs domainNames ctx (i + 1 + 1 + 1 + 1 + 1 + 1 + 1)
+        (i + 1 + 1 + 1 + 1 + 1 + 1 + 1 + (argToks (ds.map fun d => [Kind.ident d.name])).length
+          + 1)
+        (fun r => r.map Ident.erase = ds.map Ident.erase) := by
+      have w4 := w3.tail
+      unfold Parse.domainNames
+      match ds, hlen with
+      | [], _ =>
+        simp only [List.map_nil, Print.argToks, List.intercalate_nil, List.nil_append,
+          List.length_nil] at w4 ⊢
+        refine Runs.bind (Runs.acceptSym_true w4.head) fun x hx => ?_
+        subst x
+        exact Runs.idx (by omega) (Runs.pure rfl)
+      | [d], _ =>
+        simp only [List.map_cons, List.map_nil, argToks_single, List.length_singleton,
+          List.cons_append, List.nil_append] at w4 ⊢
+        refine Runs.bind (Runs.acceptSym_false (by rw [w4.head]; simp)) fun x hx => ?_
+        subst x
+        reduce_checks
+        refine Runs.bind (Runs.ident w4.head) fun d' hd' => ?_
+        refine Runs.bind (Runs.acceptSym_true w4.tail.head) fun x hx => ?_
+        subst x
+        reduce_checks
+        exact Runs.idx (by omega) (Runs.pure (by simp [Ident.erase_of_name (b := d) hd']))
+    have w5 := w3.tail.drop.tail
+    refine Runs.bind (Runs.seqRight (Runs.sym w3.head) (Runs.map (g := some) hdn)) ?_
+    rintro _ ⟨ds', hds', rfl⟩
+    exact Runs.idx (by omega) (Runs.externTail p n (some ds) kp k b hb hx ctx _ f R start id hid
+      (some ds') (by simp [hds']) w5 (by omega) (by omega))
+
 /-! `fields` reads the fields of a struct after its `{`, up to its `}`. -/
 theorem Runs.fields (fs : List StructField)
     (hp : fs.all (fun f => validName f.name.name && f.ty.printable) = true) :
@@ -711,6 +821,12 @@ theorem Runs.declItem (it : Item) (hpl : it.plain = true) (hp : it.printable = t
     refine Runs.peek_bind ?_
     simp only [hk]
     exact Runs.moduleItem p n ps ds b hp ctx i f R _ hw hf hd
+  | extern p n ds kp k b =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "extern" :=
+      hw.head' (by simp [Item.toks_extern])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.externItem p n ds kp k b hp ctx i f R _ hw hf hd
 
 /-! The parts of an import path after its first part: none, before `as`. -/
 theorem Runs.importParts_end {ctx : Ctx} {i f : Nat} {first : Option Pos}
@@ -812,12 +928,19 @@ theorem Runs.item (it : Item) (hp : it.printable = true) (ctx : Ctx) (i f : Nat)
     refine Runs.peek_bind ?_
     simp only [hk]
     exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+  | extern p n ds kp k b =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "extern" :=
+      hw.head' (by simp [Item.toks_extern])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.declItem _ rfl hp ctx i f R hw hf hd
 
 theorem Item.headKind (it : Item) : ∃ k ks, it.toks = k :: ks ∧ k ≠ .eof := by
   have : ∃ k, it.toks.head? = some k ∧ k ≠ .eof := by
     cases it with
     | fn p c => cases c <;> simp [Item.toks]
     | module => simp [Item.toks_module]
+    | extern => simp [Item.toks_extern]
     | const | struct | alias | enum | «import» | pub => simp [Item.toks]
   obtain ⟨k, hk, hne⟩ := this
   obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk

@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Source.Print
 import Silicon.Source.Lex
+import Silicon.Source.Parse
 
 /-!
 The position erasure and the precondition of `parse_print` (section 10.3 of the front-end
@@ -141,6 +142,8 @@ def Item.erase : Item → Item
   | .module _ n ps ds b =>
     .module Pos.zero n.erase (ps.map Param.erase) (ds.map (·.map Ident.erase))
       (b.map Stmt.erase)
+  | .extern _ n ds _ k b =>
+    .extern Pos.zero n.erase (ds.map (·.map Ident.erase)) Pos.zero k (b.map Stmt.erase)
   | .struct _ n ps fs => .struct Pos.zero n.erase (ps.map Param.erase) (fs.map StructField.erase)
   | .alias _ n ty => .alias Pos.zero n.erase ty.erase
   | .enum _ n ty vs => .enum Pos.zero n.erase ty.erase (vs.map Variant.erase)
@@ -313,6 +316,9 @@ def Item.printable : Item → Bool
   | .module _ n ps ds b => validName n.name && ps.all (Param.printable true)
       && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
       && Stmt.printableAll b
+  | .extern _ n ds _ k b => validName n.name
+      && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
+      && k.toList.all printableChar && Stmt.printableAll b && (Parse.externPorts b).isNone
   | .struct _ n ps fs => validName n.name && ps.all (Param.printable true)
       && fs.all (fun f => validName f.name.name && f.ty.printable)
   | .alias _ n ty => validName n.name && ty.printable
@@ -632,6 +638,9 @@ theorem Item.print_erase (i : Item) : i.erase.print = i.print := by
   | module _ _ _ ds _ =>
     cases ds <;> simp [Item.erase, Item.print, Param.print_erase, List.map_map,
       Function.comp_def, Stmt.body_erase, Stmt.print_erase]
+  | extern _ _ ds _ _ _ =>
+    cases ds <;> simp [Item.erase, Item.print, List.map_map, Function.comp_def, Stmt.body_erase,
+      Stmt.print_erase]
   | pub _ i ih => simp [Item.erase, Item.print, ih]
   | _ =>
     simp [Item.erase, Item.print, Expr.print_erase, TypeExpr.print_erase,
@@ -811,11 +820,51 @@ private theorem printable_erase_all :
 @[simp] theorem Item.plain_erase (i : Item) : i.erase.plain = i.plain := by
   cases i <;> rfl
 
+/-!
+The check of the extern ports gives no position for an erased body exactly when it gives none.
+-/
+mutual
+  theorem Stmt.externPort_erase : (s : Stmt) →
+      (Parse.externPort s.erase).isNone = (Parse.externPort s).isNone
+    | .local .. | .assign .. | .connect .. | .reg .. | .wire .. | .mem .. | .inst ..
+    | .ret .. | .expr .. | .alias .. => by simp [Stmt.erase, Parse.externPort]
+    | .input _ _ k t | .output _ _ k t => by
+      cases k <;> cases t <;>
+        simp [Stmt.erase, Parse.externPort, Parse.externPortOk, PortForm.map, TypeExpr.erase]
+    | .ctIf _ _ y none => by
+      simp only [Stmt.erase, Parse.externPort]
+      exact Stmt.externPorts_erase y
+    | .ctIf _ _ y (some n) => by
+      simp only [Stmt.erase, Parse.externPort]
+      have h1 := Stmt.externPorts_erase y
+      have h2 := Stmt.externPorts_erase n
+      cases hy : Parse.externPorts y <;> cases hy' : Parse.externPorts (y.map Stmt.erase) <;>
+        simp_all
+    | .ctFor _ _ _ _ b => by
+      simp only [Stmt.erase, Parse.externPort]
+      exact Stmt.externPorts_erase b
+    | .block _ b => by
+      simp only [Stmt.erase, Parse.externPort]
+      exact Stmt.externPorts_erase b
+
+  theorem Stmt.externPorts_erase : (ss : List Stmt) →
+      (Parse.externPorts (ss.map Stmt.erase)).isNone = (Parse.externPorts ss).isNone
+    | [] => by simp [Parse.externPorts]
+    | s :: ss => by
+      simp only [List.map_cons, Parse.externPorts]
+      have h1 := Stmt.externPort_erase s
+      have h2 := Stmt.externPorts_erase ss
+      cases hs : Parse.externPort s <;> cases hs' : Parse.externPort s.erase <;> simp_all
+end
+
 @[simp] theorem Item.printable_erase (i : Item) : i.erase.printable = i.printable := by
   induction i with
   | module _ _ _ ds _ =>
     cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
       Function.comp_def]
+  | extern _ _ ds _ _ b =>
+    cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
+      Function.comp_def, Stmt.externPorts_erase b]
   | pub _ i ih => simp [Item.erase, Item.printable, ih]
   | _ =>
     simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map, Function.comp_def,
