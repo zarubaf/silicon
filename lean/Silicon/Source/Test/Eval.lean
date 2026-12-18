@@ -34,7 +34,7 @@ open Silicon.Source
 /-! The result of `eval`: the serialization, or the code and the position of the error. -/
 def out (src expr : String) (fuel : Nat := 100000000) (depth : Nat := 1000) : String :=
   match Cli.evalText { budget := { fuel, depth } } src expr with
-  | .ok (v, _) => v.serialize
+  | .ok (v, _) => v.serialize #[]
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
 
 /-! The fuel that `eval` uses with the default budgets. -/
@@ -352,7 +352,7 @@ check, so a small fuel then fails at the charge.
 -/
 def said (src expr : String) (fuel : Nat) : String :=
   match Cli.evalText { budget := { fuel, depth := 1000 } } src expr with
-  | .ok (v, _) => v.serialize
+  | .ok (v, _) => v.serialize #[]
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 
 def maxFuel : Nat := 2 ^ 64 - 1
@@ -1430,7 +1430,7 @@ def fnG : Value := .function 0 "g" #[] .bool
 def typedFn (t : Ty) (v : Value) : String :=
   match Eval.convertLeaf t v with
   | .ok s => match s.run () with
-    | .ok w => s!"{w.serialize} {s.charge}"
+    | .ok w => s!"{w.serialize #[]} {s.charge}"
     | .error (c, _) => s!"{c}"
   | .error (c, _) => s!"{c}"
 #guard typedFn (.fn #[] .bool) fnG == "(function root g) 0"
@@ -1501,7 +1501,7 @@ def fnArms (v w : Value) (fuel : Nat := 100) : String :=
   let p : Pos := Pos.root 1 1
   let c := Eval.Hw.mk p .bool (.lit (.bool true)) []
   match Eval.run { fuel } #[] (fun _ => Eval.mux p c (.static v) (.static w)) with
-  | .ok (.static v, used) => s!"{v.serialize} {used}"
+  | .ok (.static v, used) => s!"{v.serialize #[]} {used}"
   | .ok _ => "hardware"
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
 #guard fnArms fnG fnG == "(function root g) 2"
@@ -1764,7 +1764,7 @@ def late (src : String) : String :=
     let e ← Resolve.resolveExpr items (← Parse.parseExpr Lex.maxSyntaxDepth "f()")
     Eval.evalExpr {} (← Resolve.resolve items) e
   match r with
-  | .ok (v, _) => v.serialize
+  | .ok (v, _) => v.serialize #[]
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
 
 /-! `g(xs, xs.pop())` with `g` a value: the receiver of `pop` is the second `mut` actual. -/
@@ -1880,7 +1880,7 @@ def mixed : Eval.Agg :=
 #guard (Eval.Agg.mkRecord (.struct 0 "P" #[] ⟨8, 1, 2, 5, true, false, false, false⟩ .user)
   #[boolLeaf]).depth == 6
 #guard match Eval.Agg.mkArray .int #[.static (.int 1), .static (.int 2)] with
-  | .static v => v.serialize == "(array int ((int 1) (int 2)))"
+  | .static v => v.serialize #[] == "(array int ((int 1) (int 2)))"
   | _ => false
 
 /-!
@@ -1906,7 +1906,7 @@ def regs : Eval.Agg := .mkArray (.reg .bool) #[regLeaf, regLeaf]
   | .list n e _ => n.size == 2 && n.depth == 3 && e == .reg .bool
   | _ => false
 #guard match Eval.Agg.mkList .bool #[.static (.bool true)] with
-  | .static v => v.serialize == "(list bool ((bool true)))"
+  | .static v => v.serialize #[] == "(list bool ((bool true)))"
   | _ => false
 
 /-!
@@ -1916,7 +1916,7 @@ reference of a scalar type is a hardware value, and another reference stays lazy
 -/
 def normal (a : Eval.Agg) (fuel : Nat := 100) : String :=
   match Eval.run { fuel } #[] (fun _ => Eval.normalize at1 a) with
-  | .ok (.static v, used) => s!"{v.serialize} {used}"
+  | .ok (.static v, used) => s!"{v.serialize #[]} {used}"
   | .ok (.hw h, used) => s!"hardware {h.ty.text} {h.size} {used}"
   | .ok (v, used) => s!"{v.text} {v.size} {used}"
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
@@ -1969,7 +1969,7 @@ the leaf of `u.q[1].a[0]` has the core name `u.q$1e$a$0e`.
   "u.q$1e$a$0e"
 
 def describe : Eval.Val → String
-  | .static v => v.serialize
+  | .static v => v.serialize #[]
   | .hw (.node _ t s op []) => s!"hw {t.text} {opText op} {s}"
   | .agg a@(.ref b t) => s!"ref {t.text} {opText b.op} {a.size}"
   | v => v.text
@@ -2092,7 +2092,7 @@ def node (_ : Eval.Ctx) (t : Ty) : Eval.Val :=
 /-! `len` of a reference reads its type, so a huge array charges nothing. -/
 def lenText (v : Eval.Val) : String :=
   match Eval.run {} #[] (fun _ => Eval.lenOf at1 [v]) with
-  | .ok (v, used) => s!"{v.serialize} {used}"
+  | .ok (v, used) => s!"{v.serialize #[]} {used}"
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
 #guard lenText (regOf (.array (.uint 8) (2 ^ 40))) == "(int 1099511627776) 0"
 #guard lenText (.agg (.mkArray .bool #[boolLeaf, .static (.bool true)])) == "(int 2) 0"
@@ -2105,15 +2105,15 @@ part of a node prints in brackets.
 def nameText : Eval.Hw → String
   | .node _ _ _ (.ref p) [] => Names.encode p.name
   | .node _ t _ (.word m o) [] => s!"{opText (.word m o)}:{t.info.width}"
-  | .node _ _ _ (.lit v) [] => v.serialize
+  | .node _ _ _ (.lit v) [] => v.serialize #[]
   | .node _ t _ _ _ => s!"hardware {t.text}"
 
 mutual
   def aggText : Eval.Agg → String
-    | .static v => v.serialize
+    | .static v => v.serialize #[]
     | .hw h => nameText h
     | .ref b _ => s!"ref {opText b.op}"
-    | .handle h => Eval.Handle.render h
+    | .handle h => Eval.Handle.render #[] h
     | .array _ ⟨xs⟩ | .tuple _ ⟨xs⟩ | .record _ ⟨xs⟩ | .list _ _ ⟨xs⟩ => s!"[{aggTexts xs}]"
 
   def aggTexts : List Eval.Agg → String

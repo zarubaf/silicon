@@ -141,8 +141,8 @@ def ids : List InstantiationId :=
   [id "C" [], id "Counter" [.int 8, .bool true], id "M" [.str "a\"b\n", .int (-5)],
    id "M" [.type (.uint 8), .uint 8 3, .sint 4 (-1)], { id "P" [.int 1] with package := .prelude }]
 #guard ids.all fun i =>
-  InstantiationId.renderSize i.package i.module (i.args.map Value.serialize) ==
-    i.serialize.utf8ByteSize
+  InstantiationId.renderSize (i.package.render #[]) i.module (i.args.map (Value.serialize #[])) ==
+    (i.serialize #[]).utf8ByteSize
 #guard ids.all fun i => byteSize (moduleName sha16 i) == (encode (moduleName sha16 i)).utf8ByteSize
 #guard names.all fun p => byteSize p == (encode p).utf8ByteSize
 

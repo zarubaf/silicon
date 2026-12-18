@@ -1123,22 +1123,23 @@ The text of a part of the type `t` of a reference in a record (section 8.2): the
 stands for. A part without a hardware leaf is the static zero of its type, and a part of a scalar
 type is a hardware leaf `(hw <type>)`. Another part is its container form with each part
 rendered. An enum is `(enum <type> <tag> <payload>)`. The metadata and the done entries of
-`specs` give it, so it reads no base and has no charge. The bound `b` is the depth of `t`,
-because each part is less deep than its type.
+`specs` give it, and `ids` gives the package tokens, so it reads no base and has no charge. The
+bound `b` is the depth of `t`, because each part is less deep than its type.
 -/
-def Ty.render (specs : Specs) : Nat → Ty → String
+def Ty.render (ids : Array Package.Id) (specs : Specs) : Nat → Ty → String
   | 0, _ => "-"
   | b + 1, t =>
-    if t.info.leaves = 0 then ((zeroOf specs t.depth t).map Value.serialize).getD "-"
+    if t.info.leaves = 0 then ((zeroOf specs t.depth t).map (Value.serialize ids)).getD "-"
     else
-      let parts (ts : List Ty) := Print.list (ts.map (Ty.render specs b))
+      let parts (ts : List Ty) := Print.list (ts.map (Ty.render ids specs b))
       match t with
       | .array e n =>
-        Print.node "array" [e.serialize, Print.list (.replicate n (Ty.render specs b e))]
+        Print.node "array" [e.serialize ids, Print.list (.replicate n (Ty.render ids specs b e))]
       | .tuple ⟨ts⟩ => Print.node "tuple" [parts ts]
-      | .struct .. => Print.node "record" [t.serialize, parts (fieldTys specs t)]
-      | .enum .. => Print.node "enum" (t.serialize :: (fieldTys specs t).map (Ty.render specs b))
-      | t => Print.node "hw" [t.serialize]
+      | .struct .. => Print.node "record" [t.serialize ids, parts (fieldTys specs t)]
+      | .enum .. =>
+        Print.node "enum" (t.serialize ids :: (fieldTys specs t).map (Ty.render ids specs b))
+      | t => Print.node "hw" [t.serialize ids]
 
 /-!
 The charge of the rendering of a part of the type `t` of a reference (section 5.4). Each
@@ -1160,10 +1161,10 @@ def Ty.renderCharge (specs : Specs) : Nat → Ty → Nat
       | _ => 0
 
 /-! The element type text of a container node: the element type of an array, the record type. -/
-def Node.tyText (n : Node) : String :=
+def Node.tyText (ids : Array Package.Id) (n : Node) : String :=
   match n.ty with
-  | .array e _ => e.serialize
-  | t => t.serialize
+  | .array e _ => e.serialize ids
+  | t => t.serialize ids
 
 /-!
 The texts `ys` of the parts `xs` of an enum node, with a static tag as an integer (section 8.2).
@@ -1178,13 +1179,13 @@ The text of the handle `h` in a record (section 8.2), by its kind. A resource an
 their type and their core name. An instance names its emitted module name and its core name, and
 a child input the core name of its instance and its port name. A domain names itself.
 -/
-def Handle.render : Handle → String
+def Handle.render (ids : Array Package.Id) : Handle → String
   | .res k _ t path =>
     let kind := match k with | .reg => "reg" | .wire => "wire" | .output => "output"
-    Print.node kind [t.serialize, encode path.name]
-  | .mem _ path t k => Print.node "mem" [(Ty.array t k).serialize, encode path.name]
+    Print.node kind [t.serialize ids, encode path.name]
+  | .mem _ path t k => Print.node "mem" [(Ty.array t k).serialize ids, encode path.name]
   | .inst _ path i _ => Print.node "instance" [encode i.name, encode path.name]
-  | .input _ path q => Print.node "input" [q.ty.serialize, encode path.name, q.text]
+  | .input _ path q => Print.node "input" [q.ty.serialize ids, encode path.name, q.text]
   | .domain d => Print.node "domain" [d]
 
 /-!
@@ -1196,22 +1197,23 @@ tag is an integer (`Agg.tagFirst`). A handle leaf renders by its kind (`Handle.r
 list node as a static list does. The text is pure.
 -/
 mutual
-  def Agg.render (specs : Specs) : Agg → String
-    | .static v => v.serialize
-    | .hw h => Print.node "hw" [h.ty.serialize]
-    | .ref _ t => Ty.render specs t.depth t
-    | .handle h => h.render
-    | .list _ e ⟨xs⟩ => Print.node "list" [e.serialize, Print.list (Agg.renderAll specs xs)]
-    | .array n ⟨xs⟩ => Print.node "array" [n.tyText, Print.list (Agg.renderAll specs xs)]
-    | .tuple _ ⟨xs⟩ => Print.node "tuple" [Print.list (Agg.renderAll specs xs)]
+  def Agg.render (ids : Array Package.Id) (specs : Specs) : Agg → String
+    | .static v => v.serialize ids
+    | .hw h => Print.node "hw" [h.ty.serialize ids]
+    | .ref _ t => Ty.render ids specs t.depth t
+    | .handle h => h.render ids
+    | .list _ e ⟨xs⟩ =>
+      Print.node "list" [e.serialize ids, Print.list (Agg.renderAll ids specs xs)]
+    | .array n ⟨xs⟩ => Print.node "array" [n.tyText ids, Print.list (Agg.renderAll ids specs xs)]
+    | .tuple _ ⟨xs⟩ => Print.node "tuple" [Print.list (Agg.renderAll ids specs xs)]
     | .record n ⟨xs⟩ =>
       if n.ty matches .enum .. then
-        Print.node "enum" (n.ty.serialize :: Agg.tagFirst xs (Agg.renderAll specs xs))
-      else Print.node "record" [n.tyText, Print.list (Agg.renderAll specs xs)]
+        Print.node "enum" (n.ty.serialize ids :: Agg.tagFirst xs (Agg.renderAll ids specs xs))
+      else Print.node "record" [n.tyText ids, Print.list (Agg.renderAll ids specs xs)]
 
-  def Agg.renderAll (specs : Specs) : List Agg → List String
+  def Agg.renderAll (ids : Array Package.Id) (specs : Specs) : List Agg → List String
     | [] => []
-    | x :: xs => Agg.render specs x :: Agg.renderAll specs xs
+    | x :: xs => Agg.render ids specs x :: Agg.renderAll ids specs xs
 end
 
 /-!

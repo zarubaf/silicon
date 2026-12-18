@@ -11,31 +11,32 @@ namespace Silicon.Source.Test.Value
 open Silicon.Source
 
 /-! The forms of section 7.1. -/
-#guard (Value.int (-5)).serialize == "(int -5)"
-#guard (Value.int 0).serialize == "(int 0)"
-#guard (Value.int 18446744073709551616).serialize == "(int 18446744073709551616)"
-#guard (Value.bool true).serialize == "(bool true)"
-#guard (Value.bool false).serialize == "(bool false)"
-#guard (Value.str "a\"b").serialize == "(string \"a\\\"b\")"
-#guard (Value.str "\\\n\r\t").serialize == "(string \"\\\\\\n\\r\\t\")"
-#guard (Value.str "").serialize == "(string \"\")"
-#guard ({ package := .root, module := "Counter", args := [.int 8] } : InstantiationId).serialize ==
+#guard (Value.int (-5)).serialize #[] == "(int -5)"
+#guard (Value.int 0).serialize #[] == "(int 0)"
+#guard (Value.int 18446744073709551616).serialize #[] == "(int 18446744073709551616)"
+#guard (Value.bool true).serialize #[] == "(bool true)"
+#guard (Value.bool false).serialize #[] == "(bool false)"
+#guard (Value.str "a\"b").serialize #[] == "(string \"a\\\"b\")"
+#guard (Value.str "\\\n\r\t").serialize #[] == "(string \"\\\\\\n\\r\\t\")"
+#guard (Value.str "").serialize #[] == "(string \"\")"
+#guard ({ package := .root, module := "Counter", args := [.int 8] } :
+    InstantiationId).serialize #[] ==
   "(instantiation root Counter ((int 8)))"
 #guard ({ package := .root, module := "Fifo", args := [.int 16, .bool true] } :
-    InstantiationId).serialize ==
+    InstantiationId).serialize #[] ==
   "(instantiation root Fifo ((int 16) (bool true)))"
-#guard ({ package := .root, module := "Top", args := [] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Top", args := [] } : InstantiationId).serialize #[] ==
   "(instantiation root Top ())"
 
 /-! Finite values and types. -/
-#guard (Value.uint 8 255).serialize == "(uint 8 255)"
-#guard (Value.sint 8 255).serialize == "(sint 8 -1)"
-#guard (Value.sint 8 127).serialize == "(sint 8 127)"
-#guard (Value.type .bool).serialize == "(type bool)"
-#guard (Value.type .nat).serialize == "(type nat)"
-#guard (Value.type .int).serialize == "(type int)"
-#guard (Value.type (.uint 8)).serialize == "(type (uint 8))"
-#guard (Value.type (.sint 16)).serialize == "(type (sint 16))"
+#guard (Value.uint 8 255).serialize #[] == "(uint 8 255)"
+#guard (Value.sint 8 255).serialize #[] == "(sint 8 -1)"
+#guard (Value.sint 8 127).serialize #[] == "(sint 8 127)"
+#guard (Value.type .bool).serialize #[] == "(type bool)"
+#guard (Value.type .nat).serialize #[] == "(type nat)"
+#guard (Value.type .int).serialize #[] == "(type int)"
+#guard (Value.type (.uint 8)).serialize #[] == "(type (uint 8))"
+#guard (Value.type (.sint 16)).serialize #[] == "(type (sint 16))"
 
 /-! The size of an integer at the 64-bit word limits, for both signs. -/
 #guard (Value.int 0).size == 1
@@ -60,19 +61,19 @@ open Silicon.Source
 #guard (Value.type (.uint 18446744073709551616)).size == 3
 
 /-! The container forms of section 7.1. -/
-#guard Value.unit.serialize == "(unit)"
-#guard (Value.array (.uint 8) #[.uint 8 1, .uint 8 2]).serialize ==
+#guard Value.unit.serialize #[] == "(unit)"
+#guard (Value.array (.uint 8) #[.uint 8 1, .uint 8 2]).serialize #[] ==
   "(array (uint 8) ((uint 8 1) (uint 8 2)))"
-#guard (Value.array .bool #[]).serialize == "(array bool ())"
-#guard (Value.tuple #[.int 1, .bool true]).serialize == "(tuple ((int 1) (bool true)))"
-#guard (Value.tuple #[.unit]).serialize == "(tuple ((unit)))"
-#guard (Value.type (.array (.uint 8) 4)).serialize == "(type (array (uint 8) 4))"
-#guard (Value.type (.tuple #[.bool, .uint 8])).serialize == "(type (tuple (bool (uint 8))))"
-#guard (Value.type .unit).serialize == "(type unit)"
-#guard (Value.array (.array .bool 2) #[.array .bool #[.bool true, .bool false]]).serialize ==
+#guard (Value.array .bool #[]).serialize #[] == "(array bool ())"
+#guard (Value.tuple #[.int 1, .bool true]).serialize #[] == "(tuple ((int 1) (bool true)))"
+#guard (Value.tuple #[.unit]).serialize #[] == "(tuple ((unit)))"
+#guard (Value.type (.array (.uint 8) 4)).serialize #[] == "(type (array (uint 8) 4))"
+#guard (Value.type (.tuple #[.bool, .uint 8])).serialize #[] == "(type (tuple (bool (uint 8))))"
+#guard (Value.type .unit).serialize #[] == "(type unit)"
+#guard (Value.array (.array .bool 2) #[.array .bool #[.bool true, .bool false]]).serialize #[] ==
   "(array (array bool 2) ((array bool ((bool true) (bool false)))))"
 #guard ({ package := .root, module := "Top", args := [.tuple #[.int 1], .unit] } :
-    InstantiationId).serialize ==
+    InstantiationId).serialize #[] ==
   "(instantiation root Top ((tuple ((int 1))) (unit)))"
 
 /-! The text of a type in a message. A tuple with one element keeps its comma. -/
@@ -140,13 +141,13 @@ def wrap : Ty := .struct 101 "Wrap" #[.type (.array (.array .bool 1) 1)] (Meta.s
   .user
 
 /-! The forms of section 7.1 for types and records. -/
-#guard (Value.type .type).serialize == "(type type)"
-#guard (Value.type (packet 8)).serialize == "(type (struct root Packet ((int 8))))"
-#guard (Value.record (packet 8) #[.uint 8 3, .bool false]).serialize ==
+#guard (Value.type .type).serialize #[] == "(type type)"
+#guard (Value.type (packet 8)).serialize #[] == "(type (struct root Packet ((int 8))))"
+#guard (Value.record (packet 8) #[.uint 8 3, .bool false]).serialize #[] ==
   "(record (struct root Packet ((int 8))) ((uint 8 3) (bool false)))"
-#guard (Value.record empty #[]).serialize == "(record (struct root Empty ()) ())"
-#guard wrap.serialize == "(struct root Wrap ((type (array (array bool 1) 1))))"
-#guard (Value.type (.tuple #[.type, .array empty 2])).serialize ==
+#guard (Value.record empty #[]).serialize #[] == "(record (struct root Empty ()) ())"
+#guard wrap.serialize #[] == "(struct root Wrap ((type (array (array bool 1) 1))))"
+#guard (Value.type (.tuple #[.type, .array empty 2])).serialize #[] ==
   "(type (tuple (type (array (struct root Empty ()) 2))))"
 
 /-! The text of a struct type names its item and its arguments. -/
@@ -215,19 +216,19 @@ def chain : Nat → Ty
 #guard (chain 200).depth == 202
 #guard Meta.readCharge [(chain 199).info, (chain 199).info] == 26
 #guard (chain 200).info.intCharge == 13
-#guard (Value.type (chain 200)).serialize == "(type (struct root S200 ()))"
+#guard (Value.type (chain 200)).serialize #[] == "(type (struct root S200 ()))"
 
 /-! The walk that measures a record charges 1 for its node, and nothing for its type. -/
 #guard (Value.record (packet 8) #[.uint 8 3, .bool false]).measureCharge == 2
 #guard (Value.type (packet 8)).measureCharge == 0
 
 /-! The forms of section 7.1 for strings and lists. A list keeps its element type. -/
-#guard (Value.list .int #[.int 1, .int 2]).serialize == "(list int ((int 1) (int 2)))"
-#guard (Value.list .int #[]).serialize == "(list int ())"
-#guard (Value.type (.list .int)).serialize == "(type (list int))"
-#guard (Value.type .string).serialize == "(type string)"
-#guard (Value.list .string #[.str "a"]).serialize == "(list string ((string \"a\")))"
-#guard (Value.type (.list (.list (.uint 8)))).serialize == "(type (list (list (uint 8))))"
+#guard (Value.list .int #[.int 1, .int 2]).serialize #[] == "(list int ((int 1) (int 2)))"
+#guard (Value.list .int #[]).serialize #[] == "(list int ())"
+#guard (Value.type (.list .int)).serialize #[] == "(type (list int))"
+#guard (Value.type .string).serialize #[] == "(type string)"
+#guard (Value.list .string #[.str "a"]).serialize #[] == "(list string ((string \"a\")))"
+#guard (Value.type (.list (.list (.uint 8)))).serialize #[] == "(type (list (list (uint 8))))"
 
 /-! The type and the text of a string and a list. -/
 #guard (Value.str "a").ty? == some .string
@@ -281,9 +282,9 @@ def incTy : Ty := .fn #[.mk true (.uint 8), .mk false .bool] .unit
 def pred : Ty := .fn #[] .bool
 def higher : Ty := .fn #[.mk false pred] (.array (.uint 8) 4)
 
-#guard (Value.type incTy).serialize == "(type (fn ((mut (uint 8)) bool) unit))"
-#guard pred.serialize == "(fn () bool)"
-#guard higher.serialize == "(fn ((fn () bool)) (array (uint 8) 4))"
+#guard (Value.type incTy).serialize #[] == "(type (fn ((mut (uint 8)) bool) unit))"
+#guard pred.serialize #[] == "(fn () bool)"
+#guard higher.serialize #[] == "(fn ((fn () bool)) (array (uint 8) 4))"
 #guard incTy.text == "fn (mut UInt[8], Bool) -> Unit"
 #guard pred.text == "fn () -> Bool"
 #guard higher.text == "fn (fn () -> Bool) -> [UInt[8]; 4]"
@@ -338,7 +339,7 @@ size 1 and the depth 1, and its type is its signature.
 -/
 def inc : Value := .function 0 "inc" #[.mk true (.uint 8), .mk false .bool] .unit
 
-#guard inc.serialize == "(function root inc)"
+#guard inc.serialize #[] == "(function root inc)"
 #guard inc.size == 1
 #guard inc.depth == 1
 #guard inc.ty? == some incTy
@@ -349,13 +350,13 @@ def inc : Value := .function 0 "inc" #[.mk true (.uint 8), .mk false .bool] .uni
 #guard inc == .function 0 "inc" #[.mk true (.uint 8), .mk false .bool] .unit
 #guard inc != .function 1 "dec" #[.mk true (.uint 8), .mk false .bool] .unit
 #guard (Value.tuple #[inc]).ty? == some (.tuple #[incTy])
-#guard (Value.tuple #[inc]).serialize == "(tuple ((function root inc)))"
+#guard (Value.tuple #[inc]).serialize #[] == "(tuple ((function root inc)))"
 #guard (Value.tuple #[inc]).size == 2
 #guard (Value.tuple #[inc]).depth == 2
-#guard (Value.list pred #[.function 2 "yes" #[] .bool]).serialize ==
+#guard (Value.list pred #[.function 2 "yes" #[] .bool]).serialize #[] ==
   "(list (fn () bool) ((function root yes)))"
 #guard (Value.list pred #[]).depth == 3
-#guard ({ package := .root, module := "Map", args := [inc] } : InstantiationId).serialize ==
+#guard ({ package := .root, module := "Map", args := [inc] } : InstantiationId).serialize #[] ==
   "(instantiation root Map ((function root inc)))"
 
 /-!
@@ -367,13 +368,13 @@ identity. A message names the prelude struct in its source form and the user str
 def response (pre : Bool) : Ty :=
   .struct 4 "ReadResponse" #[.type (.uint 8)] (Meta.struct [(Ty.uint 8).info, Ty.bool.info] [2])
     (if pre then .prelude else .user)
-#guard (response true).serialize == "(struct prelude ReadResponse ((type (uint 8))))"
-#guard (response false).serialize == "(struct root ReadResponse ((type (uint 8))))"
+#guard (response true).serialize #[] == "(struct prelude ReadResponse ((type (uint 8))))"
+#guard (response false).serialize #[] == "(struct root ReadResponse ((type (uint 8))))"
 #guard (response true).text == "ReadResponse[UInt[8]]"
 #guard (response false).text == "crate::ReadResponse[UInt[8]]"
 #guard (response true) != (response false)
 #guard (response true).size == (response false).size
-#guard (Value.record (response true) #[.uint 8 3, .bool true]).serialize ==
+#guard (Value.record (response true) #[.uint 8 3, .bool true]).serialize #[] ==
   "(record (struct prelude ReadResponse ((type (uint 8)))) ((uint 8 3) (bool true)))"
 
 /-!
@@ -390,7 +391,7 @@ def flag : Ty := .enum 8 "Flag" (Meta.enum 1 0)
 #guard op.info == ⟨10, 2, 3, 2, true, false, true, false⟩
 #guard flag.info == ⟨1, 1, 2, 2, true, false, true, false⟩
 #guard op.size == 1 && op.depth == 2 && op.zeroDepth == 3
-#guard op.serialize == "(enum root Op ())"
+#guard op.serialize #[] == "(enum root Op ())"
 #guard op.text == "Op"
 #guard op != .enum 7 "Op" (Meta.enum 2 9)
 #guard op.same (.enum 7 "Other" (Meta.enum 2 9)) && !op.same flag
@@ -398,8 +399,8 @@ def flag : Ty := .enum 8 "Flag" (Meta.enum 1 0)
 #guard (Ty.list op).info.enums && (Ty.fn #[.mk false op] .bool).info.enums
 #guard (Ty.struct 9 "H" #[] (Meta.struct [op.info] []) .user).info.enums
 #guard !(packet 8).info.enums && !(Ty.array (.list .bool) 2).info.enums
-#guard (Value.enum op 2 1 8 3).serialize == "(enum (enum root Op ()) 1 (uint 8 3))"
-#guard (Value.enum flag 1 0 0 0).serialize == "(enum (enum root Flag ()) 0)"
+#guard (Value.enum op 2 1 8 3).serialize #[] == "(enum (enum root Op ()) 1 (uint 8 3))"
+#guard (Value.enum flag 1 0 0 0).serialize #[] == "(enum (enum root Flag ()) 0)"
 #guard (Value.enum op 2 1 8 3).size == 3 && (Value.enum flag 1 0 0 0).size == 2
 #guard (Value.enum op 2 1 8 3).size == op.info.zeroSize
 #guard (Value.enum op 2 1 8 3).depth == 3 && (Value.enum op 2 1 8 3).depth == op.zeroDepth
@@ -420,13 +421,13 @@ a struct type does. The metadata is that of `List[T]`: not hardware data, with t
 compare by their parts. A handle type is never a zero.
 -/
 def counter : Ty := .inst 3 "Counter" #[.int 8]
-#guard (Value.type (.reg (.uint 8))).serialize == "(type (reg (uint 8)))"
-#guard (Value.type (.wire .bool)).serialize == "(type (wire bool))"
-#guard (Value.type (.mem (.uint 8) 16)).serialize == "(type (mem (uint 8) 16))"
-#guard (Value.type (.input (.uint 8))).serialize == "(type (input (uint 8)))"
-#guard (Value.type counter).serialize == "(type (instance root Counter ((int 8))))"
-#guard (Value.type (.inst 3 "Top" #[])).serialize == "(type (instance root Top ()))"
-#guard (Value.type (.reg (packet 8))).serialize == "(type (reg (struct root Packet ((int 8)))))"
+#guard (Value.type (.reg (.uint 8))).serialize #[] == "(type (reg (uint 8)))"
+#guard (Value.type (.wire .bool)).serialize #[] == "(type (wire bool))"
+#guard (Value.type (.mem (.uint 8) 16)).serialize #[] == "(type (mem (uint 8) 16))"
+#guard (Value.type (.input (.uint 8))).serialize #[] == "(type (input (uint 8)))"
+#guard (Value.type counter).serialize #[] == "(type (instance root Counter ((int 8))))"
+#guard (Value.type (.inst 3 "Top" #[])).serialize #[] == "(type (instance root Top ()))"
+#guard (Value.type (.reg (packet 8))).serialize #[] == "(type (reg (struct root Packet ((int 8)))))"
 #guard (Ty.reg (.uint 8)).size == 3 && (Ty.wire .bool).size == 2 && (Ty.input .bool).size == 2
 #guard (Ty.mem (.uint 8) 16).size == 4 && (Ty.mem .bool (2 ^ 64)).size == 4
 #guard counter.size == 2 && (Ty.inst 3 "Top" #[]).size == 1
@@ -576,15 +577,15 @@ def gen (k : Nat) (fs : List (String × Ty)) : Ty :=
 A generated record type serializes each name and field type in order, and `(gstruct ())`
 without fields (section 7.1). A record of it keeps the type, as a record of a struct does.
 -/
-#guard (gen 0 [("a", .uint 8), ("b", .bool)]).serialize ==
+#guard (gen 0 [("a", .uint 8), ("b", .bool)]).serialize #[] ==
   "(gstruct ((\"a\" (uint 8)) (\"b\" bool)))"
-#guard (Value.type (gen 0 [])).serialize == "(type (gstruct ()))"
-#guard (Value.type (gen 0 [("a", .uint 8)])).serialize == "(type (gstruct ((\"a\" (uint 8)))))"
-#guard (Value.record (gen 0 [("a", .uint 8), ("b", .bool)]) #[.uint 8 3, .bool false]).serialize
+#guard (Value.type (gen 0 [])).serialize #[] == "(type (gstruct ()))"
+#guard (Value.type (gen 0 [("a", .uint 8)])).serialize #[] == "(type (gstruct ((\"a\" (uint 8)))))"
+#guard (Value.record (gen 0 [("a", .uint 8), ("b", .bool)]) #[.uint 8 3, .bool false]).serialize #[]
   == "(record (gstruct ((\"a\" (uint 8)) (\"b\" bool))) ((uint 8 3) (bool false)))"
-#guard (gen 0 [("a\"", .bool)]).serialize == "(gstruct ((\"a\\\"\" bool)))"
-#guard (gen 3 [("a", .bool)]).serialize != (Ty.struct 3 "" #[.str "a", .type .bool]
-  (Meta.struct [Meta.bool] []) .user).serialize
+#guard (gen 0 [("a\"", .bool)]).serialize #[] == "(gstruct ((\"a\\\"\" bool)))"
+#guard (gen 3 [("a", .bool)]).serialize #[] != (Ty.struct 3 "" #[.str "a", .type .bool]
+  (Meta.struct [Meta.bool] []) .user).serialize #[]
 
 /-!
 A message prints a generated record type as `@Struct { a: UInt[8], b: Bool }`, and as

@@ -18,6 +18,17 @@ and each alias once.
 namespace Silicon.Source.Package
 
 /-!
+The `PackageId` of a package entry (section 7.1): the name, the version, the canonical source
+identity, and the content digest.
+-/
+structure Id where
+  name : String
+  version : String
+  source : String
+  digest : String
+  deriving Repr, DecidableEq, BEq, Inhabited
+
+/-!
 The package token of a serialization (section 7.1): the root package (`root`), the prelude
 (`prelude`), or the package with the file index `file`. The root has no `PackageId`.
 -/
@@ -28,10 +39,11 @@ inductive Token where
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
-The text of a token in a serialization. The text of a package is a placeholder until the full
-`PackageId` comes (#436). No serialization of this slice names an item of a package yet.
+The text of a token in a serialization. `ids` holds the `PackageId` of each package in index
+order. The text of a package is a placeholder until the full `PackageId` comes (#436). No
+serialization of this slice names an item of a package yet.
 -/
-def Token.render : Token → String
+def Token.render (_ids : Array Id) : Token → String
   | .root => "root"
   | .prelude => "prelude"
   | .package f => s!"(package {f})"
@@ -59,17 +71,6 @@ def unmark (x : String) : Nat × String :=
       | none => (0, x)
     | _ => (0, x)
   | _ => (0, x)
-
-/-!
-The `PackageId` of a package entry (section 7.1): the name, the version, the canonical source
-identity, and the content digest.
--/
-structure Id where
-  name : String
-  version : String
-  source : String
-  digest : String
-  deriving Repr, DecidableEq, BEq, Inhabited
 
 /-! An alias table (section 9.7): an ordered map from an alias to a package index. -/
 abbrev Aliases := Std.TreeMap String Nat compare
@@ -99,6 +100,9 @@ instance : Coe α (Workspace α) := ⟨fun root => { root }⟩
 
 /-! The content of each file in index order: the root, then the packages. -/
 def Workspace.files (w : Workspace α) : List α := w.root :: w.packages.toList.map (·.file)
+
+/-! The `PackageId` of each package in index order: the package tokens of a serialization. -/
+def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
 /-! The path in the map of the file `file`. The root has no path in the map. -/
 def Workspace.path? (w : Workspace α) (file : Nat) : Option String :=

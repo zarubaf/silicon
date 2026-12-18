@@ -624,15 +624,18 @@ end
 
 /-!
 The package token and the name of the item `x` in a serialization. The mark of a package item
-(`Package.mark`) gives its token.
+(`Package.mark`) gives its token. `ids` holds the `PackageId` of each package in index order.
 -/
-def itemToken (x : String) : List String :=
+def itemToken (ids : Array Package.Id) (x : String) : List String :=
   let (f, y) := Package.unmark x
-  [(Package.Token.ofFile f).render, y]
+  [(Package.Token.ofFile f).render ids, y]
 
-/-! The canonical serialization of section 7.1. -/
+/-!
+The canonical serialization of section 7.1. `ids` holds the `PackageId` of each package in index
+order, so a package token renders in full.
+-/
 mutual
-  def Ty.serialize : Ty → String
+  def Ty.serialize (ids : Array Package.Id) : Ty → String
     | .bool => "bool"
     | .nat => "nat"
     | .int => "int"
@@ -640,57 +643,62 @@ mutual
     | .sint w => Print.node "sint" [toString w]
     | .unit => "unit"
     | .type => "type"
-    | .array t n => Print.node "array" [t.serialize, toString n]
-    | .tuple ⟨ts⟩ => Print.node "tuple" [Print.list (Ty.serializeAll ts)]
+    | .array t n => Print.node "array" [t.serialize ids, toString n]
+    | .tuple ⟨ts⟩ => Print.node "tuple" [Print.list (Ty.serializeAll ids ts)]
     | .struct _ i ⟨xs⟩ _ .user =>
-      Print.node "struct" (itemToken i ++ [Print.list (Value.serializeAll xs)])
+      Print.node "struct" (itemToken ids i ++ [Print.list (Value.serializeAll ids xs)])
     | .struct _ i ⟨xs⟩ _ .prelude =>
-      Print.node "struct" [Package.Token.prelude.render, i, Print.list (Value.serializeAll xs)]
-    | .struct _ _ _ _ (.gen fs) => Print.node "gstruct" [Print.list (Origin.serializeAll fs)]
+      Print.node "struct"
+        [Package.Token.prelude.render ids, i, Print.list (Value.serializeAll ids xs)]
+    | .struct _ _ _ _ (.gen fs) => Print.node "gstruct" [Print.list (Origin.serializeAll ids fs)]
     | .string => "string"
-    | .list t => Print.node "list" [t.serialize]
-    | .fn ⟨ps⟩ r => Print.node "fn" [Print.list (TyParam.serializeAll ps), r.serialize]
-    | .enum _ x _ => Print.node "enum" (itemToken x ++ [Print.list []])
-    | .reg t => Print.node "reg" [t.serialize]
-    | .wire t => Print.node "wire" [t.serialize]
-    | .input t => Print.node "input" [t.serialize]
-    | .mem t n => Print.node "mem" [t.serialize, toString n]
-    | .inst _ x ⟨xs⟩ => Print.node "instance" (itemToken x ++ [Print.list (Value.serializeAll xs)])
+    | .list t => Print.node "list" [t.serialize ids]
+    | .fn ⟨ps⟩ r => Print.node "fn" [Print.list (TyParam.serializeAll ids ps), r.serialize ids]
+    | .enum _ x _ => Print.node "enum" (itemToken ids x ++ [Print.list []])
+    | .reg t => Print.node "reg" [t.serialize ids]
+    | .wire t => Print.node "wire" [t.serialize ids]
+    | .input t => Print.node "input" [t.serialize ids]
+    | .mem t n => Print.node "mem" [t.serialize ids, toString n]
+    | .inst _ x ⟨xs⟩ =>
+      Print.node "instance" (itemToken ids x ++ [Print.list (Value.serializeAll ids xs)])
 
-  def Ty.serializeAll : List Ty → List String
+  def Ty.serializeAll (ids : Array Package.Id) : List Ty → List String
     | [] => []
-    | t :: ts => t.serialize :: Ty.serializeAll ts
+    | t :: ts => t.serialize ids :: Ty.serializeAll ids ts
 
-  def TyParam.serializeAll : List TyParam → List String
+  def TyParam.serializeAll (ids : Array Package.Id) : List TyParam → List String
     | [] => []
     | .mk m t :: ps =>
-      (if m then Print.node "mut" [t.serialize] else t.serialize) :: TyParam.serializeAll ps
+      (if m then Print.node "mut" [t.serialize ids] else t.serialize ids) ::
+        TyParam.serializeAll ids ps
 
-  def Value.serialize : Value → String
+  def Value.serialize (ids : Array Package.Id) : Value → String
     | .int n => Print.node "int" [toString n]
     | .bool b => Print.node "bool" [Print.boolean b]
     | .str s => Print.node "string" [Print.quote s]
     | .uint w v => Print.node "uint" [toString w, toString v.toNat]
     | .sint w v => Print.node "sint" [toString w, toString v.toInt]
-    | .type t => Print.node "type" [t.serialize]
+    | .type t => Print.node "type" [t.serialize ids]
     | .unit => "(unit)"
-    | .array t ⟨xs⟩ => Print.node "array" [t.serialize, Print.list (Value.serializeAll xs)]
-    | .tuple ⟨xs⟩ => Print.node "tuple" [Print.list (Value.serializeAll xs)]
-    | .record t ⟨xs⟩ => Print.node "record" [t.serialize, Print.list (Value.serializeAll xs)]
-    | .list t ⟨xs⟩ => Print.node "list" [t.serialize, Print.list (Value.serializeAll xs)]
-    | .function _ i _ _ => Print.node "function" (itemToken i)
+    | .array t ⟨xs⟩ =>
+      Print.node "array" [t.serialize ids, Print.list (Value.serializeAll ids xs)]
+    | .tuple ⟨xs⟩ => Print.node "tuple" [Print.list (Value.serializeAll ids xs)]
+    | .record t ⟨xs⟩ =>
+      Print.node "record" [t.serialize ids, Print.list (Value.serializeAll ids xs)]
+    | .list t ⟨xs⟩ => Print.node "list" [t.serialize ids, Print.list (Value.serializeAll ids xs)]
+    | .function _ i _ _ => Print.node "function" (itemToken ids i)
     | .enum t _ x p y =>
-      Print.node "enum" ([t.serialize, toString x.toNat] ++
+      Print.node "enum" ([t.serialize ids, toString x.toNat] ++
         if p = 0 then [] else [Print.node "uint" [toString p, toString y.toNat]])
 
-  def Value.serializeAll : List Value → List String
+  def Value.serializeAll (ids : Array Package.Id) : List Value → List String
     | [] => []
-    | x :: xs => x.serialize :: Value.serializeAll xs
+    | x :: xs => x.serialize ids :: Value.serializeAll ids xs
 
   /-- The fields of a generated record type: `("a" (uint 8))` for each name and field type. -/
-  def Origin.serializeAll : List (String × Ty) → List String
+  def Origin.serializeAll (ids : Array Package.Id) : List (String × Ty) → List String
     | [] => []
-    | (x, t) :: fs => Print.list [Print.quote x, t.serialize] :: Origin.serializeAll fs
+    | (x, t) :: fs => Print.list [Print.quote x, t.serialize ids] :: Origin.serializeAll ids fs
 end
 
 /-!
@@ -990,18 +998,20 @@ structure InstantiationId where
   args : List Value
   deriving Repr, DecidableEq, BEq, Inhabited
 
-/-! The serialization of an `InstantiationId` from the serializations of its arguments. -/
-def InstantiationId.render (package : Package.Token) (module : String) (args : List String) :
-    String :=
-  Print.node "instantiation" [package.render, module, Print.list args]
+/-!
+The serialization of an `InstantiationId` from the text of its package token and the
+serializations of its arguments.
+-/
+def InstantiationId.render (token : String) (module : String) (args : List String) : String :=
+  Print.node "instantiation" [token, module, Print.list args]
 
-/-! The byte length of `render package module args`, known before the text exists. -/
-def InstantiationId.renderSize (package : Package.Token) (module : String) (args : List String) :
-    Nat :=
-  20 + package.render.utf8ByteSize + module.utf8ByteSize + (args.map String.utf8ByteSize).sum +
+/-! The byte length of `render token module args`, known before the text exists. -/
+def InstantiationId.renderSize (token : String) (module : String) (args : List String) : Nat :=
+  20 + token.utf8ByteSize + module.utf8ByteSize + (args.map String.utf8ByteSize).sum +
     (args.length - 1)
 
-def InstantiationId.serialize (id : InstantiationId) : String :=
-  InstantiationId.render id.package id.module (id.args.map Value.serialize)
+/-! The serialization of `id`. `ids` holds the `PackageId` of each package in index order. -/
+def InstantiationId.serialize (ids : Array Package.Id) (id : InstantiationId) : String :=
+  InstantiationId.render (id.package.render ids) id.module (id.args.map (Value.serialize ids))
 
 end Silicon.Source

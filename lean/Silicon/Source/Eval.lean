@@ -1000,12 +1000,13 @@ end
 
 /-!
 The context and the state of an elaboration with the budget `budget`, and with the scan `top`
-of its top expression. The digest function is `Names.sha16`, and `Elab.observe` sets its own.
+of its top expression. The digest function is `Names.sha16`, and the context has no package.
+`Elab.observe` sets its own digest function and packages.
 -/
 def start (budget : Budget) (items : Array Resolve.Item) (top : Scan) : Ctx × St :=
   let syms := symbols items ((items.map scanItem).push top) (items.map scanRest)
   (⟨items, budget.depth, 0, none, 0, syms, ⟨none, 0⟩, [], none, none, none, none, "-", [], 0,
-    Names.sha16⟩,
+    Names.sha16, #[]⟩,
    ⟨budget.fuel, Array.replicate items.size .notStarted, {}, {}, {}, {}, {}, {}, {}, #[], {}⟩)
 
 /-!

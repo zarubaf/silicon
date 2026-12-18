@@ -186,11 +186,11 @@ def byteSize (p : Name) : Nat := if keyword p then p.head.utf8ByteSize + 3 else 
 
 /-!
 The emitted module name of section 7.1 with the digest function `digest`. `serial` is the
-serialization of `id`. The size test reads the module name only for its byte length, so a
-long name costs no work here.
+serialization of `id`, and a test of a module of the root can omit it. The size test reads the
+module name only for its byte length, so a long name costs no work here.
 -/
 def moduleName (digest : String → String) (id : InstantiationId)
-    (serial : String := id.serialize) : Name :=
+    (serial : String := id.serialize #[]) : Name :=
   let hashed : Name := ⟨id.module, [.digest (digest serial)]⟩
   match id.args.mapM readable with
   | some fs =>

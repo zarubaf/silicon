@@ -55,14 +55,15 @@ def message (p : Pos) (g : String) : Val → M String
 /-!
 The text of a value in a record (section 8.2). A static value is its canonical serialization,
 a hardware scalar is `(hw <type>)`, an aggregate renders by `Agg.render`, and a handle by its
-kind. It is pure and has no charge, because the measure charge and the byte charge of the record
-come before it (section 5.4). It never calls the charged `normalize`.
+kind. `ids` gives the package tokens. It is pure and has no charge, because the measure charge
+and the byte charge of the record come before it (section 5.4). It never calls the charged
+`normalize`.
 -/
-def render (specs : Specs) : Val → String
-  | .static v => v.serialize
-  | .hw h => Print.node "hw" [h.ty.serialize]
-  | .agg a => a.render specs
-  | .handle h => h.render
+def render (ids : Array Package.Id) (specs : Specs) : Val → String
+  | .static v => v.serialize ids
+  | .hw h => Print.node "hw" [h.ty.serialize ids]
+  | .agg a => a.render ids specs
+  | .handle h => h.render ids
   | .pending .. => "-"
 
 /-!
@@ -85,7 +86,7 @@ def recordLine (p : Pos) (inst : String) (calls : List (String × Pos)) (m v : S
   let frames := calls.reverse.map fun (g, q) =>
     Print.node "call" [g, toString q.line, toString q.col]
   Print.node "record" [toString p.line, toString p.col, inst, Print.list frames,
-    (Value.str m).serialize, v]
+    (Value.str m).serialize #[], v]
 
 /-!
 A call at `p` of `diagnostic` with the message `m` and the value `v`, after the copies of its
@@ -103,7 +104,7 @@ def diagnose (p : Pos) (g : String) (m v : Val) : M (Option Out) := do
   if over v.size then fail .S015 p recordLimitText
   charge p (v.measureCharge specs)
   let ctx ← read
-  let line := recordLine p ctx.inst ctx.calls m (render specs v)
+  let line := recordLine p ctx.inst ctx.calls m (render ctx.ids specs v)
   charge p line.utf8ByteSize
   modify fun s => { s with records := s.records.push line }
   return some ⟨.static .unit, false, none⟩

@@ -154,9 +154,11 @@ measures it, then its length in bytes, before it makes the text (section 5.4).
 -/
 def serialize (pos : Pos) (id : InstantiationId) : Eval.M String := do
   charge pos (id.args.map Value.measureCharge).sum
-  let parts := id.args.map Value.serialize
-  charge pos (InstantiationId.renderSize id.package id.module parts)
-  return InstantiationId.render id.package id.module parts
+  let ids := (← read).ids
+  let parts := id.args.map (Value.serialize ids)
+  let token := id.package.render ids
+  charge pos (InstantiationId.renderSize token id.module parts)
+  return InstantiationId.render token id.module parts
 
 end Silicon.Source.Elab
 
