@@ -1,10 +1,17 @@
+enum package::Code
+fn package::check
 fn package::sha256::hash
 fn package::sha256::hex
+method package::Map::check_digests
+method package::Map::paths
+method package::Map::workspace
 method package::Workspace::borrowed
 method package::Workspace::files
 method package::Workspace::path
 method package::Workspace::try_map
 mod package::sha256
+struct package::Error
+struct package::Map
 struct package::PackageId
 struct package::Pkg
 struct package::Workspace

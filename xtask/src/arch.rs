@@ -222,8 +222,8 @@ struct Family {
 }
 
 /// The codes of later slices that the Rust front end does not report yet; front-end spec,
-/// section 12. `S023` waits for the crate `package` (phase 2 of section 14.5, #434).
-const LATER: &[&str] = &["S023"];
+/// section 12. No code is later now.
+const LATER: &[&str] = &[];
 
 const FAMILIES: &[Family] = &[
     Family {
@@ -240,6 +240,7 @@ const FAMILIES: &[Family] = &[
         spec_section: "6.1",
         lean: "lean/Silicon/Source/Syntax.lean",
         rust: &[
+            ("crates/package/src/lib.rs", "Code"),
             ("crates/parse/src/error.rs", "Code"),
             ("crates/resolve/src/lib.rs", "Code"),
             ("crates/typeck/src/lib.rs", "Code"),

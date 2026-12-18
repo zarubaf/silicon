@@ -1,0 +1,804 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The checks of pass 0 (section 6.2 of the front-end spec), as Lean `Package.check` and
+//! `Package.checkDigests`. Pass 0 is linear in the bytes of the map: the checks look up each
+//! entry and each alias in an ordered map, and the cycle check is a depth-first walk with its
+//! own stack that visits each package and each alias once.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use syntax::{Pos, SyntaxKind};
+
+use crate::map::{Alias, Entry, Parsed, parse_map};
+use crate::{Aliases, Code, PackageId, Pkg, Workspace, sha256};
+
+/// A dependency map that passed steps 2 to 5 of pass 0. Its fields stay private, so only a
+/// checked map makes a workspace.
+pub struct Map {
+    parsed: Parsed,
+}
+
+fn error(pos: Pos, message: String) -> crate::Error {
+    crate::Error {
+        code: Code::S023,
+        pos,
+        message,
+    }
+}
+
+/// A package name: an ASCII identifier of at most 64 bytes that is not a keyword (section 6.1).
+fn name_form(s: &str) -> bool {
+    syntax::is_identifier(s) && s.len() <= 64 && SyntaxKind::keyword(s).is_none()
+}
+
+/// An `INT` of a version and the rest after it: `0`, or digits without a leading zero, below
+/// 2^64.
+fn version_int(s: &str) -> Option<&str> {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let (digits, rest) = s.split_at(end);
+    let lead = digits.len() > 1 && digits.starts_with('0');
+    (!digits.is_empty() && !lead && digits.parse::<u64>().is_ok()).then_some(rest)
+}
+
+/// The version form of section 11.6: `INT "." INT "." INT suffix?`, where a suffix is
+/// `[-+][0-9A-Za-z.-]*`.
+fn version_form(v: &str) -> bool {
+    let rest = version_int(v)
+        .and_then(|r| r.strip_prefix('.'))
+        .and_then(version_int)
+        .and_then(|r| r.strip_prefix('.'))
+        .and_then(version_int);
+    match rest {
+        Some("") => true,
+        Some(r) => {
+            let mut cs = r.chars();
+            matches!(cs.next(), Some('-' | '+'))
+                && cs.all(|d| d.is_ascii_alphanumeric() || d == '.' || d == '-')
+        }
+        None => false,
+    }
+}
+
+/// A path of the map is relative and has no `..` part (section 11.6).
+fn path_form(f: &str) -> bool {
+    !f.starts_with('/') && !f.split('/').any(|part| part == "..")
+}
+
+fn index_order_text(i: u64, j: usize) -> String {
+    format!(
+        "the entry has the index {i}, but the next index is {j}; number the entries 0, 1, 2, and \
+         so on, in file order"
+    )
+}
+
+fn second_entry_text(first: usize, later: usize, e: &Entry) -> String {
+    format!(
+        "the entries {first} and {later} both give the package `{}@{}` from `{}`; keep one \
+         entry, and point each alias at its index",
+        e.name, e.version, e.source
+    )
+}
+
+fn package_name_text(p: &str) -> String {
+    format!(
+        "the package name `{p}` is not an ASCII identifier of at most 64 bytes, or it is a \
+         keyword; rename the package to an identifier that is not a keyword"
+    )
+}
+
+fn version_form_text(v: &str, p: &str) -> String {
+    format!(
+        "the version `{v}` of `{p}` is not MAJOR.MINOR.PATCH with an optional suffix, each part \
+         below 2^64; give the package a version such as `1.0.0`"
+    )
+}
+
+fn root_path_text(f: &str) -> String {
+    format!(
+        "the path `{f}` is absolute or leaves the directory of the map; give a relative path \
+         under that directory, without `..`"
+    )
+}
+
+fn second_alias_text(p: &str, a: &str) -> String {
+    format!("the package `{p}` has the alias `{a}` twice; give each dependency its own alias")
+}
+
+fn unknown_index_text(a: &str, p: &str, i: u64) -> String {
+    format!(
+        "the alias `{a}` of `{p}` names the index {i}, but the map has no such entry; give the \
+         alias the index of a package entry"
+    )
+}
+
+fn cycle_text(p: &str, q: &str) -> String {
+    format!("the package `{p}` depends on itself through `{q}`; remove one dependency of the cycle")
+}
+
+fn digest_text(f: &str, c: &str, l: &str) -> String {
+    format!(
+        "the bytes of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, \
+         or restore the file"
+    )
+}
+
+/// Step 3 of pass 0: the entries in file order. Each entry checks "Index order", "Package
+/// name", "Version form", and "Path out of the root", then "Second package entry".
+fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
+    let mut seen: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
+    for (k, e) in entries.iter().enumerate() {
+        if usize::try_from(e.index).ok() != Some(k) {
+            return Err(error(e.index_pos, index_order_text(e.index, k)));
+        }
+        if !name_form(&e.name) {
+            return Err(error(e.name_pos, package_name_text(&e.name)));
+        }
+        if !version_form(&e.version) {
+            return Err(error(e.version_pos, version_form_text(&e.version, &e.name)));
+        }
+        if !path_form(&e.path) {
+            return Err(error(e.path_pos, root_path_text(&e.path)));
+        }
+        let key = (e.name.as_str(), e.version.as_str(), e.source.as_str());
+        if let Some(&i) = seen.get(&key) {
+            return Err(error(e.index_pos, second_entry_text(i, k, e)));
+        }
+        seen.insert(key, k);
+    }
+    Ok(())
+}
+
+/// The aliases of the table of the package `p` in file order, for a map of `n` entries. Each
+/// alias checks "Second alias", then "Unknown index".
+fn check_table(n: usize, p: &str, aliases: &[Alias]) -> Result<(), crate::Error> {
+    let mut seen = BTreeSet::new();
+    for a in aliases {
+        if seen.contains(a.name.as_str()) {
+            return Err(error(a.name_pos, second_alias_text(p, &a.name)));
+        }
+        if !usize::try_from(a.index).is_ok_and(|i| i < n) {
+            return Err(error(a.index_pos, unknown_index_text(&a.name, p, a.index)));
+        }
+        seen.insert(a.name.as_str());
+    }
+    Ok(())
+}
+
+impl Parsed {
+    /// The table of a node of the alias graph: the root (`None`) or a package.
+    fn table(&self, node: Option<usize>) -> &[Alias] {
+        match node {
+            None => &self.root,
+            Some(i) => self.entries.get(i).map_or(&[], |e| &e.aliases),
+        }
+    }
+
+    /// The name of a node in a text: `root` for the root table (section 6.2).
+    fn name_of(&self, node: Option<usize>) -> &str {
+        match node {
+            None => "root",
+            Some(i) => self.entries.get(i).map_or("", |e| &e.name),
+        }
+    }
+}
+
+/// The state of the cycle walk, as Lean `Package.Walk`. The stack holds each node with the
+/// index of its next alias. The other fields mark the visited packages and the packages on the
+/// stack.
+struct Walk {
+    stack: Vec<(Option<usize>, usize)>,
+    visited: Vec<bool>,
+    on_stack: Vec<bool>,
+}
+
+impl Walk {
+    /// Starts the walk at the package `i`.
+    fn enter(&mut self, i: usize) {
+        self.stack.push((Some(i), 0));
+        self.visited[i] = true;
+        self.on_stack[i] = true;
+    }
+
+    /// The depth-first walk from the stack (section 6.2, "Walk of the cycle check"). Each step
+    /// follows one alias in file order or pops one node. The first alias that names a package
+    /// on the stack is the back edge: its package is `{p}`, and its table is `{q}`. The aliases
+    /// name existing entries after step 4.
+    fn run(&mut self, m: &Parsed) -> Result<(), crate::Error> {
+        while let Some(&(node, k)) = self.stack.last() {
+            let Some(a) = m.table(node).get(k) else {
+                self.stack.pop();
+                if let Some(i) = node {
+                    self.on_stack[i] = false;
+                }
+                continue;
+            };
+            if let Some(top) = self.stack.last_mut() {
+                top.1 = k + 1;
+            }
+            let i = usize::try_from(a.index).unwrap_or(usize::MAX);
+            if self.on_stack.get(i).copied().unwrap_or(false) {
+                return Err(error(
+                    a.name_pos,
+                    cycle_text(m.name_of(Some(i)), m.name_of(node)),
+                ));
+            }
+            if !self.visited.get(i).copied().unwrap_or(true) {
+                self.enter(i);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Step 5 of pass 0: the cycle check. The walk starts at the root table, then at each package
+/// that it did not visit yet, in index order.
+fn check_cycle(m: &Parsed) -> Result<(), crate::Error> {
+    let n = m.entries.len();
+    let mut walk = Walk {
+        stack: vec![(None, 0)],
+        visited: vec![false; n],
+        on_stack: vec![false; n],
+    };
+    walk.run(m)?;
+    for i in 0..n {
+        if !walk.visited[i] {
+            walk.enter(i);
+            walk.run(m)?;
+        }
+    }
+    Ok(())
+}
+
+/// Steps 2 to 5 of pass 0 (section 6.2), as Lean `Package.check`. First come the syntax and
+/// the entries in file order. Then come the alias tables in file order, the root table first,
+/// and then the cycle check. Steps 1 and 6 are the usage errors of the files, and step 7 is
+/// `Map::check_digests`.
+///
+/// # Errors
+/// Returns the first `S023` of these steps.
+pub fn check(text: &str) -> Result<Map, crate::Error> {
+    let parsed = parse_map(text)?;
+    check_entries(&parsed.entries)?;
+    let n = parsed.entries.len();
+    check_table(n, "root", &parsed.root)?;
+    for e in &parsed.entries {
+        check_table(n, &e.name, &e.aliases)?;
+    }
+    check_cycle(&parsed)?;
+    Ok(Map { parsed })
+}
+
+/// The ordered alias table of the aliases `aliases`.
+fn alias_map(aliases: Vec<Alias>) -> Aliases {
+    aliases
+        .into_iter()
+        .map(|a| (a.name, usize::try_from(a.index).unwrap_or(usize::MAX)))
+        .collect()
+}
+
+impl Map {
+    /// The path of each package file in the map, in index order, relative to the directory of
+    /// the map.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.parsed.entries.iter().map(|e| e.path.as_str())
+    }
+
+    /// Step 7 of pass 0: the digest of the bytes of each package file, in index order. `bytes`
+    /// holds the bytes of each file in the order of `paths`.
+    ///
+    /// # Errors
+    /// Returns "Digest of a file" for the first file whose digest differs from its entry.
+    pub fn check_digests(&self, bytes: &[Vec<u8>]) -> Result<(), crate::Error> {
+        for (e, b) in self.parsed.entries.iter().zip(bytes) {
+            let c = sha256::hex(&sha256::hash(b));
+            if c != e.digest {
+                return Err(error(e.digest_pos, digest_text(&e.path, &c, &e.digest)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The workspace of the map with the content of the root and of each package file, in the
+    /// order of `paths`.
+    #[must_use]
+    pub fn workspace<T>(self, root: T, files: Vec<T>) -> Workspace<T> {
+        let Parsed {
+            root: table,
+            entries,
+        } = self.parsed;
+        let packages = entries
+            .into_iter()
+            .zip(files)
+            .map(|(e, file)| Pkg {
+                id: PackageId {
+                    name: e.name,
+                    version: e.version,
+                    source: e.source,
+                    digest: e.digest,
+                },
+                path: e.path,
+                aliases: alias_map(e.aliases),
+                file,
+            })
+            .collect();
+        Workspace {
+            root,
+            aliases: alias_map(table),
+            packages,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+
+    /// The first `S023` of steps 2 to 5 with its file, line, and column, or `ok`, as the Lean
+    /// tests of `Package.check` print it.
+    fn run(text: &str) -> String {
+        match check(text) {
+            Ok(_) => "ok".to_owned(),
+            Err(e) => format!(
+                "{} {}:{}:{} {}",
+                e.code, e.pos.file, e.pos.line, e.pos.col, e.message
+            ),
+        }
+    }
+
+    /// The maps of the Lean tests in `Test/Package.lean` with their results. A pair of faults
+    /// shows the order of the checks.
+    const CASES: &[(&str, &str)] = &[
+        // map0
+        (
+            "",
+            "S023 0:1:1 expected `(` in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map1
+        ("(deps (root (aliases)))", "ok"),
+        // map2
+        (
+            "(deps (root (aliases))",
+            "S023 0:1:23 expected `(` or `)` in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map3
+        (
+            "(deps (root (aliases)) (extern \"k\" x (clock) (reset) (deps)))",
+            "S023 0:1:25 expected `package` in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map4
+        (
+            "(deps (root (aliases)))\nx",
+            "S023 0:2:1 expected the end of the file in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map5
+        (
+            "(deps (root (aliases)) (package 0 \"abc",
+            "S023 0:1:35 expected a string in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map6
+        (
+            "(deps (root (aliases)) (package 0 \"a\nb\"",
+            "S023 0:1:35 expected a string in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map7
+        (
+            "(deps (root (aliases)) (package 0 \"a\\b\" ",
+            "S023 0:1:35 expected a string in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map8
+        (
+            "(deps \"x",
+            "S023 0:1:7 expected a string in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map9
+        (
+            "(deps (root (aliases)) (package 0 \"a\" \"1.0.0\" \"s\" AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \"a.si\" (aliases)))",
+            "S023 0:1:51 expected a digest in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map10
+        (
+            "(deps (root (aliases)) (package 0 \"a\" \"1.0.0\" \"s\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a.si\" (aliases)))",
+            "S023 0:1:51 expected a digest in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map11
+        (
+            "(deps (root (aliases)) (package 01 \"a\"",
+            "S023 0:1:33 expected an index in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map12
+        (
+            "(deps (root (aliases)) (package 4294967296 \"a\"",
+            "S023 0:1:33 expected an index in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map13
+        (
+            "(deps (root (aliases (1a 0))))",
+            "S023 0:1:23 expected a name in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map14
+        (
+            "(deps (root (aliases (a 0) x)))",
+            "S023 0:1:28 expected `(` or `)` in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map15
+        (
+            "(deps (root (aliases (a 0 1))))",
+            "S023 0:1:27 expected `)` in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map16
+        (
+            "(deps (root (aliases (a \"0\"))))",
+            "S023 0:1:25 expected an index in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map17
+        (
+            "(deps (rot (aliases)))",
+            "S023 0:1:8 expected `root` in the dependency map; write each entry in the form of section 11.6",
+        ),
+        // map18
+        (
+            "; a comment (deps\n(deps (root ; x\n (aliases)))\t\r\n",
+            "ok",
+        ),
+        // map19
+        (
+            "(deps (root (aliases))\n(package 0 \"deps\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"deps/lib.si\" (aliases (deps 1) (root 1)))\n(package 1 \"root\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"root/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map20
+        (
+            "(deps (root (aliases))\n(package 1 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:10 the entry has the index 1, but the next index is 0; number the entries 0, 1, 2, and so on, in file order",
+        ),
+        // map21
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases))\n(package 0 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases)))",
+            "S023 0:3:10 the entry has the index 0, but the next index is 1; number the entries 0, 1, 2, and so on, in file order",
+        ),
+        // map22
+        (
+            "(deps (root (aliases))\n(package 0 \"axi-lite\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi-lite/lib.si\" (aliases)))",
+            "S023 0:2:12 the package name `axi-lite` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword",
+        ),
+        // map23
+        (
+            "(deps (root (aliases))\n(package 0 \"module\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"module/lib.si\" (aliases)))",
+            "S023 0:2:12 the package name `module` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword",
+        ),
+        // map24
+        (
+            "(deps (root (aliases))\n(package 0 \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/lib.si\" (aliases)))",
+            "S023 0:2:12 the package name `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword",
+        ),
+        // map25
+        (
+            "(deps (root (aliases))\n(package 0 \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map26
+        (
+            "(deps (root (aliases))\n(package 0 \"\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/lib.si\" (aliases)))",
+            "S023 0:2:12 the package name `` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword",
+        ),
+        // map27
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `1.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map28
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"01.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `01.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map29
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0_x\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `1.0.0_x` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map30
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"18446744073709551616.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `18446744073709551616.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map31
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `1.0.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map32
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"v1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `v1.0.0` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map33
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map34
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"0.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map35
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0-rc.1\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map36
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0+build-7\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map37
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"18446744073709551615.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map38
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.2.3-\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map39
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/abs/lib.si\" (aliases)))",
+            "S023 0:2:98 the path `/abs/lib.si` is absolute or leaves the directory of the map; give a relative path under that directory, without `..`",
+        ),
+        // map40
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/../lib.si\" (aliases)))",
+            "S023 0:2:98 the path `a/../lib.si` is absolute or leaves the directory of the map; give a relative path under that directory, without `..`",
+        ),
+        // map41
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"..\" (aliases)))",
+            "S023 0:2:98 the path `..` is absolute or leaves the directory of the map; give a relative path under that directory, without `..`",
+        ),
+        // map42
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/./lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map43
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"..a/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map44
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a..b/c\" (aliases)))",
+            "ok",
+        ),
+        // map45
+        (
+            "(deps (root (aliases))\n(package 0 \"axi\" \"1.0.0\" \"registry+main\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases))\n(package 1 \"axi\" \"1.0.0\" \"registry+main\" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \"b.si\" (aliases)))",
+            "S023 0:3:10 the entries 0 and 1 both give the package `axi@1.0.0` from `registry+main`; keep one entry, and point each alias at its index",
+        ),
+        // map46
+        (
+            "(deps (root (aliases))\n(package 0 \"axi\" \"1.0.0\" \"registry+main\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases))\n(package 1 \"axi\" \"1.0.0\" \"path+axi\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases))\n(package 2 \"axi\" \"1.0.1\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map47
+        (
+            "(deps (root (aliases))\n(package 1 \"a-b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a-b/lib.si\" (aliases)))",
+            "S023 0:2:10 the entry has the index 1, but the next index is 0; number the entries 0, 1, 2, and so on, in file order",
+        ),
+        // map48
+        (
+            "(deps (root (aliases))\n(package 0 \"a-b\" \"x\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/p\" (aliases)))",
+            "S023 0:2:12 the package name `a-b` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword",
+        ),
+        // map49
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"x\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/p\" (aliases)))",
+            "S023 0:2:16 the version `x` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map50
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases))\n(package 1 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/p\" (aliases)))",
+            "S023 0:3:98 the path `/p` is absolute or leaves the directory of the map; give a relative path under that directory, without `..`",
+        ),
+        // map51
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"x\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases))\n(package 0 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases)))",
+            "S023 0:2:16 the version `x` of `a` is not MAJOR.MINOR.PATCH with an optional suffix, each part below 2^64; give the package a version such as `1.0.0`",
+        ),
+        // map52
+        (
+            "(deps (root (aliases (a 0) (a 0)))\n(package 0 \"a-b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a-b/lib.si\" (aliases)))",
+            "S023 0:2:12 the package name `a-b` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword",
+        ),
+        // map53
+        (
+            "(deps (root (aliases (a 0) (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:1:29 the package `root` has the alias `a` twice; give each dependency its own alias",
+        ),
+        // map54
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (x 1) (y 1) (x 1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases)))",
+            "S023 0:2:131 the package `a` has the alias `x` twice; give each dependency its own alias",
+        ),
+        // map55
+        (
+            "(deps (root (aliases (a 5)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:1:25 the alias `a` of `root` names the index 5, but the map has no such entry; give the alias the index of a package entry",
+        ),
+        // map56
+        (
+            "(deps (root (aliases (a 0) (a 7)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:1:29 the package `root` has the alias `a` twice; give each dependency its own alias",
+        ),
+        // map57
+        (
+            "(deps (root (aliases (a 7) (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases)))",
+            "S023 0:1:25 the alias `a` of `root` names the index 7, but the map has no such entry; give the alias the index of a package entry",
+        ),
+        // map58
+        (
+            "(deps (root (aliases (b 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (c 9))))",
+            "S023 0:2:121 the alias `c` of `a` names the index 9, but the map has no such entry; give the alias the index of a package entry",
+        ),
+        // map59
+        (
+            "(deps (root (aliases (b 3)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (a 0))))",
+            "S023 0:1:25 the alias `b` of `root` names the index 3, but the map has no such entry; give the alias the index of a package entry",
+        ),
+        // map60
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (me 0))))",
+            "S023 0:2:119 the package `a` depends on itself through `a`; remove one dependency of the cycle",
+        ),
+        // map61
+        (
+            "(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b 1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (a 0))))",
+            "S023 0:3:119 the package `a` depends on itself through `b`; remove one dependency of the cycle",
+        ),
+        // map62
+        (
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b 1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (a 0))))",
+            "S023 0:3:119 the package `a` depends on itself through `b`; remove one dependency of the cycle",
+        ),
+        // map63
+        (
+            "(deps (root (aliases (c 2)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b 1)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (a 0)))\n(package 2 \"c\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"c/lib.si\" (aliases (z 2))))",
+            "S023 0:4:119 the package `c` depends on itself through `c`; remove one dependency of the cycle",
+        ),
+        // map64
+        (
+            "(deps (root (aliases (d 0) (g 1)))\n(package 0 \"dma\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"dma/lib.si\" (aliases (axi 2)))\n(package 1 \"gpu\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"gpu/lib.si\" (aliases (axi 2)))\n(package 2 \"axi\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"axi/lib.si\" (aliases)))",
+            "ok",
+        ),
+        // map65
+        (
+            "(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/lib.si\" (aliases (b 1) (c 2)))\n(package 1 \"b\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"b/lib.si\" (aliases (c 2)))\n(package 2 \"c\" \"1.0.0\" \"path+x\" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"c/lib.si\" (aliases (b 1))))",
+            "S023 0:4:119 the package `b` depends on itself through `c`; remove one dependency of the cycle",
+        ),
+    ];
+
+    #[test]
+    fn each_map_gives_the_result_of_lean() {
+        for (text, want) in CASES {
+            assert_eq!(run(text), *want, "{text:?}");
+        }
+    }
+
+    /// The map of a chain of `n` packages, each with an alias of the next, as Lean `chain`.
+    fn chain(n: usize) -> String {
+        let digest = "a".repeat(64);
+        let mut text = "(deps (root (aliases (p 0)))".to_owned();
+        for i in 0..n {
+            let next = (i + 1) % n;
+            let _ = write!(
+                text,
+                "\n(package {i} \"p{i}\" \"1.0.0\" \"path+x\" {digest} \"p{i}/lib.si\" (aliases (n {next})))"
+            );
+        }
+        text.push(')');
+        text
+    }
+
+    #[test]
+    fn a_long_chain_back_to_its_start_is_a_cycle() {
+        assert_eq!(
+            run(&chain(200)),
+            "S023 0:201:127 the package `p0` depends on itself through `p199`; remove one \
+             dependency of the cycle"
+        );
+    }
+
+    /// The walk keeps its own stack, so a very long chain uses no call stack.
+    #[test]
+    fn a_very_long_chain_needs_no_call_stack() {
+        let text = chain(20_000);
+        let got = run(&text);
+        assert!(got.starts_with("S023 0:20001:"), "{got}");
+    }
+
+    /// The SHA-256 of the bytes `abc`.
+    const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    /// A map of two packages with the digests `d0` and `d1`, as Lean `digestMap`.
+    fn digest_map(d0: &str, d1: &str) -> String {
+        format!(
+            "(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"s\" {d0} \"a.si\" \
+             (aliases (x 1)))\n(package 1 \"b\" \"1.0.0\" \"s\" {d1} \"b.si\" (aliases)))"
+        )
+    }
+
+    /// Step 7 on two files with the bytes `abc`, as Lean `digestRun`.
+    fn digest_run(d0: &str, d1: &str) -> String {
+        let bytes = [b"abc".to_vec(), b"abc".to_vec()];
+        match check(&digest_map(d0, d1)).and_then(|m| m.check_digests(&bytes)) {
+            Ok(()) => "ok".to_owned(),
+            Err(e) => format!(
+                "{} {}:{}:{} {}",
+                e.code, e.pos.file, e.pos.line, e.pos.col, e.message
+            ),
+        }
+    }
+
+    #[test]
+    fn the_digests_come_in_index_order_at_the_digest_of_the_entry() {
+        let zeros = "0".repeat(64);
+        let ones = "1".repeat(64);
+        assert_eq!(digest_run(ABC, ABC), "ok");
+        assert_eq!(
+            digest_run(ABC, &zeros),
+            format!(
+                "S023 0:3:28 the bytes of `b.si` have the digest {ABC}, but the map gives {zeros}; \
+                 lock the packages again, or restore the file"
+            )
+        );
+        assert_eq!(
+            digest_run(&ones, &zeros),
+            format!(
+                "S023 0:2:28 the bytes of `a.si` have the digest {ABC}, but the map gives {ones}; \
+                 lock the packages again, or restore the file"
+            )
+        );
+    }
+
+    #[test]
+    fn a_checked_map_makes_the_workspace_in_index_order() {
+        let map = check(&digest_map(ABC, ABC)).unwrap();
+        assert_eq!(map.paths().collect::<Vec<_>>(), ["a.si", "b.si"]);
+        let w = map.workspace("r", vec!["f0", "f1"]);
+        assert_eq!(w.files().copied().collect::<Vec<_>>(), ["r", "f0", "f1"]);
+        assert_eq!(
+            (w.path(0), w.path(1), w.path(2), w.path(3)),
+            (None, Some("a.si"), Some("b.si"), None)
+        );
+        let names: Vec<&str> = w.packages.iter().map(|p| p.id.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        assert_eq!(w.aliases.get("a"), Some(&0));
+        assert_eq!(w.packages[0].aliases.get("x"), Some(&1));
+        assert!(w.packages[1].aliases.is_empty());
+    }
+
+    #[test]
+    fn a_single_file_is_the_workspace_of_its_root() {
+        let w = Workspace::from("r");
+        assert_eq!(w.files().copied().collect::<Vec<_>>(), ["r"]);
+        assert!(w.packages.is_empty() && w.aliases.is_empty());
+        assert_eq!(w.path(0), None);
+    }
+
+    #[test]
+    fn try_map_gives_each_file_its_index_and_stops_at_the_first_error() {
+        let map = check(&digest_map(ABC, ABC)).unwrap();
+        let w = map.workspace(10, vec![20, 30]);
+        let shifted = w
+            .borrowed()
+            .try_map(|file, x| Ok::<_, ()>(x + file))
+            .unwrap();
+        assert_eq!(shifted.files().copied().collect::<Vec<_>>(), [10, 21, 32]);
+        let mut seen = Vec::new();
+        let failed = w.try_map(|file, _| {
+            seen.push(file);
+            if file == 1 { Err(file) } else { Ok(()) }
+        });
+        assert_eq!((failed.err(), seen), (Some(1), vec![0, 1]));
+    }
+}

@@ -1,10 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The packages of the Silicon front end (section 4.4 of the front-end spec): SHA-256 for the
-//! digest names, and the workspace.
+//! digest names, the dependency map with the checks of pass 0, and the workspace.
 
+mod check;
+mod map;
 pub mod sha256;
 
 use std::collections::BTreeMap;
+use std::fmt;
+
+use syntax::Pos;
+
+pub use check::{Map, check};
+
+/// The code of pass 0 (section 6.1 of the front-end spec).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code {
+    /// A rule of the dependency map is broken.
+    S023,
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Code::S023 => "S023",
+        })
+    }
+}
+
+/// An error of pass 0. Its position is in the map, with the file index 0 (section 6.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error {
+    pub code: Code,
+    pub pos: Pos,
+    pub message: String,
+}
 
 /// The `PackageId` of a package entry (section 7.1), as Lean `Package.Id`: the name, the
 /// version, the canonical source identity, and the content digest.
