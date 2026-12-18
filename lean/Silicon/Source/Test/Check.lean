@@ -834,4 +834,35 @@ builtin (section 6.2).
   "`@ports` gives a `List[PortInfo]`; select a port type with `@field(@ports(u)[0], \"ty\")`"
 #guard ok (modBody "let u = 1;\nlet y = @ports(u)[0];")
 
+/-!
+`S006` "Statement in an extern" (slice 5b): an extern body has no `reg`, `wire`, `mem`,
+`instance`, `:=`, or `return`, also in a nested block. The map has the extern key `k`.
+-/
+def extBody (s : String) : String := "extern module X() = \"k\" {\ninput a: Bool;\n" ++ s ++ "\n}"
+def entryK : Package.Extern :=
+  { key := "k", keyPos := default, name := "x", namePos := default, clock := none, reset := none,
+    deps := #[] }
+def runX (s : String) : Except Error (Array Resolve.Item) := do
+  let items ← Parse.parseSource defaultSyntaxDepth s
+  let w : Package.Workspace (List Item) :=
+    { root := items, externs := ({} : Package.Externs).insert "k" entryK }
+  Check.check (← Resolve.resolve w)
+def extFails (s : String) (line col : Nat) (what : String) : Bool :=
+  match runX (extBody s) with
+  | .error e => e.code == .S006 && e.pos == Pos.root line col && e.msg ==
+    s!"an extern module has no {what}; declare only ports and static values in an extern module"
+  | .ok _ => false
+#guard (runX (extBody
+  "output q: UInt[8];\nlet w = 8;\ncomptime if (w > 1) {\ninput b: Bool;\n}")).toBool
+#guard extFails "reg r: Bool = false;" 3 1 "reg"
+#guard extFails "wire w: Bool;" 3 1 "wire"
+#guard extFails "mem m: [Bool; 4];" 3 1 "mem"
+#guard extFails "instance u = X();" 3 1 "instance"
+#guard extFails "output q: Bool;\nq := a;" 4 1 "`:=`"
+#guard extFails "return;" 3 1 "return"
+#guard extFails "{\nwire w: Bool;\n}" 4 1 "wire"
+#guard extFails "comptime for i in 0..2 {\nreturn;\n}" 4 1 "return"
+/-! A helper may declare them: its call is `S011` at run time, not `S006`. -/
+#guard (runX ("fn h() -> () {\nwire w: Bool;\nreturn ();\n}\n" ++ extBody "h();")).toBool
+
 end Silicon.Source.Test.Check

@@ -192,9 +192,9 @@ def sig : Resolve.Item → Sig
   | .enum _ _ _ vs => .enum (vs.map (·.payload.length)).toArray
   | .«import» .. => .«import»
 
-/-! The item of a statement, for `S006`. -/
+/-! The item of a statement, for `S006`. An `extern module` has its own rules (slice 5b). -/
 inductive Owner where
-  | module | fn | comptimeFn
+  | module | fn | comptimeFn | extern
   deriving DecidableEq, BEq
 
 /-!
@@ -619,9 +619,22 @@ end
 
 def expr (static : Bool) (e : Resolve.Expr) : M Unit := do let _ ← visit static false e
 
-/-! `S006` at `pos` if a `comptime fn` has the statement `what`. -/
-def placement (o : Owner) (pos : Pos) (what : String) : M Unit :=
-  if o == .comptimeFn then report .S006 pos s!"a `comptime fn` has no {what}" else pure ()
+/-! The `S006` text "Statement in an extern" for the statement `s` (section 6.2). -/
+def externStmtText (s : String) : String :=
+  s!"an extern module has no {s}; declare only ports and static values in an extern module"
+
+/-! `S006` at `pos` for the statement of the keyword `s` in an extern. -/
+def externStmt (pos : Pos) (s : String) : M Unit := report .S006 pos (externStmtText s)
+
+/-!
+`S006` at `pos` if a `comptime fn` has the statement `what`, or an extern has the statement of
+the keyword `s`. A port is no such statement of an extern.
+-/
+def placement (o : Owner) (pos : Pos) (what s : String) : M Unit :=
+  match o with
+  | .comptimeFn => report .S006 pos s!"a `comptime fn` has no {what}"
+  | .extern => if s.isEmpty then pure () else externStmt pos s
+  | _ => pure ()
 
 mutual
   def stmt (o : Owner) : Resolve.Stmt → M Unit
@@ -636,33 +649,34 @@ mutual
       expr false v
       release id.toList
     | .connect p t v => do
-      placement o p "`:=`"
+      placement o p "`:=`" "`:=`"
       expr false t
       expr false v
     | .reg p b ty i => do
-      placement o p "register"
+      placement o p "register" "reg"
       typeExpr ty
       expr true i
       declare b (.resource .reg)
-    | .wire p b ty => do placement o p "wire"; typeExpr ty; declare b (.resource .wire)
+    | .wire p b ty => do placement o p "wire" "wire"; typeExpr ty; declare b (.resource .wire)
     | .mem p b w d => do
-      placement o p "memory"
+      placement o p "memory" "mem"
       typeExpr w
       expr true d
       declare b (.resource .mem)
     | .input p b k ty | .output p b k ty => do
-      placement o p "port"
+      placement o p "port" ""
       if let .indexed k := k then expr true k
       typeExpr ty
       if let .keyed k := k then expr true k
       declare b (.resource .port)
     | .inst p b m i xs => do
-      placement o p "instance"
+      placement o p "instance" "instance"
       if let some (.module k) := (← read)[i]? then arity p s!"`{m.name}`" k xs.length
       for x in xs do expr true x
       declare b (.resource .inst)
     | .ret p v => do
       if o == .module then report .S006 p "a module body has no `return`"
+      if o == .extern then externStmt p "return"
       if let some v := v then expr false v
     | .ctIf _ c y n => do
       expr true c
@@ -688,9 +702,9 @@ def item : Resolve.Item → M Unit
     modify fun s => { s with comptime := c }
     stmts (if c then .comptimeFn else .fn) b
     modify fun s => { s with comptime := false }
-  | .module _ _ ps _ b _ => do
+  | .module _ _ ps _ b ext => do
     for p in ps do typeExpr p.ty
-    stmts .module b
+    stmts (if ext.isSome then .extern else .module) b
   | .struct _ _ _ _ true => pure ()
   | .struct _ _ ps fs false => do
     for p in ps do typeExpr p.ty
