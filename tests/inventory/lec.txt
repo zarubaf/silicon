@@ -51,6 +51,12 @@ tests/source/corpus/comptime_for_helpers.si main PASS
 tests/source/corpus/comptime_for_helpers.si lowering PASS
 tests/source/corpus/const_table.si main PASS
 tests/source/corpus/const_table.si lowering PASS
+tests/source/corpus/dma_gpu_diamond.si main PASS
+tests/source/corpus/dma_gpu_diamond.si lowering PASS
+tests/source/corpus/dma_gpu_sources.si main PASS
+tests/source/corpus/dma_gpu_sources.si lowering PASS
+tests/source/corpus/dma_gpu_versions.si main PASS
+tests/source/corpus/dma_gpu_versions.si lowering PASS
 tests/source/corpus/dual_memory.si main PASS
 tests/source/corpus/dual_memory.si lowering PASS
 - model mem$$1x3_r1w1 PASS

@@ -1,0 +1,23 @@
+// A diamond: a DMA and a GPU name one entry of `axi` 1.8.0, so the design has one module `Fifo`.
+// TOP Top()
+// DEPS ../packages/dma_gpu_diamond.deps
+import dma as d;
+import gpu as g;
+module Top() {
+    input push: Bool;
+    input din: UInt[8];
+    output dma_done: Bool;
+    output dma_data: UInt[8];
+    output gpu_valid: Bool;
+    output gpu_pixel: UInt[8];
+    instance dma = d::Dma(8);
+    instance gpu = g::Gpu(8);
+    dma.push := push;
+    dma.din := din;
+    gpu.push := push;
+    gpu.din := din;
+    dma_done := dma.done;
+    dma_data := dma.data;
+    gpu_valid := gpu.valid;
+    gpu_pixel := gpu.pixel;
+}

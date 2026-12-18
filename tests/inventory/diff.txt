@@ -23,6 +23,9 @@ tests/source/corpus/bus_wrapper_ports.si run PASS
 tests/source/corpus/comptime_for_helpers.si run PASS
 tests/source/corpus/const_table.si run PASS
 tests/source/corpus/counter_width.si run PASS
+tests/source/corpus/dma_gpu_diamond.si run PASS
+tests/source/corpus/dma_gpu_sources.si run PASS
+tests/source/corpus/dma_gpu_versions.si run PASS
 tests/source/corpus/dual_memory.si run PASS
 tests/source/corpus/enum_alu_op.si run PASS
 tests/source/corpus/enum_decoder.si run PASS

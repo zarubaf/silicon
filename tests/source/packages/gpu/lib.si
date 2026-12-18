@@ -1,0 +1,13 @@
+// A GPU stage that buffers its pixels in the `Fifo` of the package `axi` and adds one to each pixel.
+import axi as a;
+pub module Gpu(comptime W: Nat) {
+    input push: Bool;
+    input din: UInt[W];
+    output valid: Bool;
+    output pixel: UInt[W];
+    instance f = a::Fifo(W);
+    f.push := push;
+    f.din := din;
+    valid := f.valid;
+    pixel := f.dout +% 1;
+}
