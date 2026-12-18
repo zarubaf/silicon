@@ -42,13 +42,13 @@ The Rust workspace has one crate per pipeline stage. A crate comes into existenc
 
 1. `core-ir`: the core IR, its parser, its printer, its checker, and its interpreter. Each later layer uses it.
 2. `syntax`: the lexer and the types of the lossless syntax tree, with `rowan` from its first commit.
-3. `package`: SHA-256 for the digest names. From phase 2 of slice 5 on (#434), it also holds the dependency map, its checks before the parse, and the `PackageId`. It comes after the dev-only `srcgen`, so the generator cannot use it. See [ADR 0034](adr/0034-packages-reach-the-compiler-as-a-dependency-map.md).
+3. `package`: SHA-256 for the digest names. From phase 2 of slice 5 on (#434), it also holds the dependency map, its checks before the parse, and the `PackageId` with its serialization. It comes after the dev-only `srcgen`, so the generator cannot use it. See [ADR 0034](adr/0034-packages-reach-the-compiler-as-a-dependency-map.md).
 4. `parse`: the parser with recovery. It makes the lossless syntax tree and the AST.
 5. `resolve`: the item table, the scopes, and the resolved AST. From slice 5 on, it resolves each file of a workspace and the paths across packages.
 6. `typeck`: the generic pre-check. It needs no static values and checks each item.
-7. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR.
+7. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR. From slice 5 on (#436), it gives each module of a dependency the package prefix of [ADR 0035](adr/0035-grammar-of-emitted-module-names.md), and it makes the name map.
 8. `backend-circt`: lowers the core IR to the CIRCT dialects `hw`, `comb`, and `seq`.
-9. `driver`: the `silicon` CLI.
+9. `driver`: the `silicon` CLI. `silicon names` prints the name map, and `silicon build` writes it next to the core IR.
 
 [ADR 0012](adr/0012-front-end-layer-order.md) gives the reasons for this order and for the split of the type checks. Two planned crates will support the stages: `diagnostics` (front-end spec, section 6.3) and `lsp`. They are not in the workspace yet. `driver` holds the `silicon` command-line interface (CLI). Two dev-only crates are not pipeline stages. `srcgen` is the source generator of `diff-si`, after `syntax` in the layer order. See [ADR 0018](adr/0018-source-generator-crate.md). `testkit` holds the shared test runners, after `backend-circt`. The list `[workspace.metadata.layers] dev-only` names both. Only `[dev-dependencies]` and the tool `xtask` name a dev-only crate. `cargo xtask check` enforces this (rule `workspace-dev-only`). The names `crates/fmt`, `crates/lint`, and `crates/lsp` are reserved for the Silicon tooling. A crate depends only on earlier layers. `cargo xtask check` enforces this order (rule `workspace-layers`).
 
