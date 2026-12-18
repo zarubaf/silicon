@@ -702,7 +702,7 @@ fn validate_source(files: &Files, top: &str, sil: &str, budget: &Budgets) -> Res
     Ok(if reference == got {
         ("ok\n".to_owned(), Exit::Success)
     } else {
-        (mismatch(&reference, &got) + "\n", Exit::DesignError)
+        (mismatch(&reference, &got, "") + "\n", Exit::DesignError)
     })
 }
 
@@ -879,8 +879,9 @@ fn write_artifact(path: &Path, text: &str) -> Result<(), Usage> {
 }
 
 /// The first line that differs between the reference text and the output text, numbered from
-/// 1. A missing line shows as `<end>`.
-fn mismatch(reference: &str, got: &str) -> String {
+/// 1. A missing line shows as `<end>`. `what` names the compared text after the line number, as
+/// Lean `Cli.mismatch`: empty for the design.
+fn mismatch(reference: &str, got: &str, what: &str) -> String {
     let quote = |line: Option<&str>| line.map_or_else(|| "<end>".to_owned(), |l| format!("`{l}`"));
     let mut refs = reference.split('\n');
     let mut gots = got.split('\n');
@@ -889,7 +890,7 @@ fn mismatch(reference: &str, got: &str) -> String {
         let (r, o) = (refs.next(), gots.next());
         if r != o || r.is_none() {
             return format!(
-                "mismatch at line {n}: expected {}, found {}",
+                "mismatch at line {n}{what}: expected {}, found {}",
                 quote(r),
                 quote(o)
             );
