@@ -1762,7 +1762,7 @@ def late (src : String) : String :=
   let r : Except Error (Value × Nat) := do
     let items ← Parse.parseSource Lex.maxSyntaxDepth src
     let e ← Resolve.resolveExpr items (← Parse.parseExpr Lex.maxSyntaxDepth "f()")
-    Eval.evalExpr {} (← Resolve.resolve items).root e
+    Eval.evalExpr {} (← Resolve.resolve items) e
   match r with
   | .ok (v, _) => v.serialize
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
