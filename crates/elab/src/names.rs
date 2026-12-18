@@ -294,9 +294,9 @@ fn readable(v: &Value) -> Option<Field> {
 /// The package prefix of section 7.1, as Lean `Names.Prefix`: the package name, the version
 /// field, and the digest field. The front ends make it once for each package.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Prefix {
-    pub name: String,
-    pub fields: Vec<Field>,
+pub(crate) struct Prefix {
+    pub(crate) name: String,
+    pub(crate) fields: Vec<Field>,
 }
 
 impl Prefix {
@@ -304,7 +304,7 @@ impl Prefix {
     /// Pass 0 checked the version form, so its first three parts are decimal numbers below
     /// `2^64`. A suffix goes only into the digest, through the serialization of `p`.
     #[must_use]
-    pub fn of(digest: fn(&str) -> String, p: &package::PackageId) -> Prefix {
+    pub(crate) fn of(digest: fn(&str) -> String, p: &package::PackageId) -> Prefix {
         let num = |s: &str| {
             let cut = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
             s[..cut].parse::<u64>().unwrap_or(0)
@@ -327,7 +327,7 @@ impl Prefix {
     /// without a prefix, as Lean `moduleName` with a prefix: the package name, the version
     /// field, the digest field, then the fields of `bare`.
     #[must_use]
-    pub fn before(&self, bare: Name) -> Name {
+    pub(crate) fn before(&self, bare: Name) -> Name {
         let mut rest = self.fields.clone();
         rest.push(Field::User(bare.head));
         rest.extend(bare.rest);

@@ -62,8 +62,6 @@ method elab::names::Field::valid
 method elab::names::Name::byte_size
 method elab::names::Name::keyword
 method elab::names::Name::valid
-method elab::names::Prefix::before
-method elab::names::Prefix::of
 method elab::names::Role::text
 method elab::value::Evaluated::serialize
 method elab::value::Evaluated::serialized_len
@@ -102,7 +100,6 @@ struct elab::Lowered
 struct elab::Observed
 struct elab::int::Int
 struct elab::names::Name
-struct elab::names::Prefix
 struct elab::value::Evaluated
 struct elab::value::Flags
 struct elab::value::InstantiationId
