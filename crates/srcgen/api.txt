@@ -1,5 +1,6 @@
 enum srcgen::Scalar
 enum srcgen::Unsupported
+enum srcgen::WorkspaceMutation
 fn srcgen::lift
 fn srcgen::lines::lines
 fn srcgen::mutate

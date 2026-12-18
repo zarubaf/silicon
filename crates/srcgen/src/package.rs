@@ -133,21 +133,35 @@ impl Program {
     }
 }
 
-/// A mutant of the workspace of `program`: the site `site` picks a top of the
-/// package without `pub` ("Private item") or an import of a name that the map
-/// does not hold ("Unknown dependency"). Both are `S003` of the root file,
-/// the first file of pass 3, and the workspace has no other error.
+/// A mutation of a workspace. Each is `S003` of the root file, the first
+/// file of pass 3, and the workspace has no other error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceMutation {
+    /// The top of the package has no `pub` ("Private item").
+    Private,
+    /// The root imports `q0`, which the map does not hold ("Unknown
+    /// dependency").
+    Unknown,
+}
+
+/// The mutant `kind` of the workspace of `program`.
 ///
 /// # Errors
 ///
 /// A walk of the records that faults is a fault of the builder.
-pub fn mutate_workspace(program: &Program, site: u32) -> Result<(Mutant, Workspace), BuildFault> {
-    let (workspace, what) = if site.is_multiple_of(2) {
-        let what = format!("the top `{}` of the package is private", program.top);
-        (program.workspace_of(false, NAME)?, what)
-    } else {
-        let what = "the root imports the unknown dependency `q0`".to_owned();
-        (program.workspace_of(true, "q0")?, what)
+pub fn mutate_workspace(
+    program: &Program,
+    kind: WorkspaceMutation,
+) -> Result<(Mutant, Workspace), BuildFault> {
+    let (workspace, what) = match kind {
+        WorkspaceMutation::Private => (
+            program.workspace_of(false, NAME)?,
+            format!("the top `{}` of the package is private", program.top),
+        ),
+        WorkspaceMutation::Unknown => (
+            program.workspace_of(true, "q0")?,
+            "the root imports the unknown dependency `q0`".to_owned(),
+        ),
     };
     let mutant = Mutant {
         text: workspace.root.clone(),
@@ -185,9 +199,9 @@ mod tests {
     #[test]
     fn each_mutant_of_a_workspace_predicts_s003() {
         let p = program();
-        let (private, w) = mutate_workspace(&p, 0).unwrap();
+        let (private, w) = mutate_workspace(&p, WorkspaceMutation::Private).unwrap();
         assert!(!w.files[0].1.contains("pub module"), "{}", w.files[0].1);
-        let (unknown, _) = mutate_workspace(&p, 1).unwrap();
+        let (unknown, _) = mutate_workspace(&p, WorkspaceMutation::Unknown).unwrap();
         assert!(unknown.text.contains("import q0 as a;"), "{}", unknown.text);
         assert_eq!(
             (private.expect, unknown.expect),
