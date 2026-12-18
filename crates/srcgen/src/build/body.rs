@@ -12,7 +12,6 @@ use super::{
 use crate::eval::{Env, Fault, Value, concrete, eval, loop_values};
 use crate::program::{EnumDef, HExpr, Place, SExpr, STy, Scalar, Stmt, Ty};
 use num_bigint::BigInt;
-use std::collections::BTreeSet;
 
 const STATIC_TYS: [STy; 3] = [STy::Nat, STy::Int, STy::Bool];
 
@@ -184,17 +183,7 @@ impl Builder {
                 })
                 .collect(),
             helpers: k,
-            lists: Vec::new(),
-            counters: Vec::new(),
-            enums: Vec::new(),
-            pending: Vec::new(),
-            hand: Vec::new(),
-            local: false,
-            called: BTreeSet::new(),
-            looped: false,
-            port: Vec::new(),
-            child_reads: BTreeSet::new(),
-            instances: Vec::new(),
+            ..Ctx::default()
         };
         let mut body = Vec::new();
         for _ in 0..self.tape.below(3) {
@@ -407,17 +396,7 @@ impl Builder {
             statics: self.const_names().into_iter().chain(sig.params).collect(),
             hw: Vec::new(),
             helpers: self.helpers.len(),
-            lists: Vec::new(),
-            counters: Vec::new(),
-            enums: Vec::new(),
-            pending: Vec::new(),
-            hand: Vec::new(),
-            local: false,
-            called: BTreeSet::new(),
-            looped: false,
-            port: Vec::new(),
-            child_reads: BTreeSet::new(),
-            instances: Vec::new(),
+            ..Ctx::default()
         };
         let mut body = Vec::new();
         self.ops.clear();

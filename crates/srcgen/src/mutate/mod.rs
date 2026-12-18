@@ -446,35 +446,27 @@ pub fn mutate(program: &Program, kind: u32, site: u32) -> Mutant {
     let spare = kind as usize / PORT_ODDS;
     let early = (kind as usize / EARLY_SPLIT) % EARLY_ODDS == EARLY_ODDS - 1
         && sites(Kind::EarlyStep, &program.items, &program.top) > 0;
-    // One draw in `QUERY_ODDS` of the digits above those of `EarlyStep` picks
-    // a kind of queries, or the next one in cyclic order that has a site.
+    // One draw in `odds` of the digits from `split` up picks one of the `count`
+    // kinds from `base` on: the kind of the next digits, or the next one in
+    // cyclic order that has a site.
+    let group = |base: usize, count: usize, split: usize, odds: usize| {
+        let pick = (kind as usize / (split * odds)) % count;
+        ((kind as usize / split) % odds == odds - 1)
+            .then(|| {
+                (0..count).map(|i| base + (pick + i) % count).find(|&i| {
+                    KINDS
+                        .get(i)
+                        .is_some_and(|&k| sites(k, &program.items, &program.top) > 0)
+                })
+            })
+            .flatten()
+    };
+    // The draw of queries reads the digits above those of `EarlyStep`. The
+    // kinds of the gaps come after the kinds of `@field`.
     let queries = KINDS.len() - QUERY_KINDS;
-    let pick = (kind as usize / (QUERY_SPLIT * QUERY_ODDS)) % QUERY_KINDS;
-    let query = ((kind as usize / QUERY_SPLIT) % QUERY_ODDS == QUERY_ODDS - 1)
-        .then(|| {
-            (0..QUERY_KINDS)
-                .map(|i| queries + (pick + i) % QUERY_KINDS)
-                .find(|&i| {
-                    KINDS
-                        .get(i)
-                        .is_some_and(|&k| sites(k, &program.items, &program.top) > 0)
-                })
-        })
-        .flatten();
-    // The kinds of the gaps come after the kinds of `@field`.
+    let query = group(queries, QUERY_KINDS, QUERY_SPLIT, QUERY_ODDS);
     let gaps = OLD_KINDS + PORT_KINDS + FIELD_KINDS;
-    let gap_pick = (kind as usize / (GAP_SPLIT * GAP_ODDS)) % GAP_KINDS;
-    let gap = ((kind as usize / GAP_SPLIT) % GAP_ODDS == GAP_ODDS - 1)
-        .then(|| {
-            (0..GAP_KINDS)
-                .map(|i| gaps + (gap_pick + i) % GAP_KINDS)
-                .find(|&i| {
-                    KINDS
-                        .get(i)
-                        .is_some_and(|&k| sites(k, &program.items, &program.top) > 0)
-                })
-        })
-        .flatten();
+    let gap = group(gaps, GAP_KINDS, GAP_SPLIT, GAP_ODDS);
     let first = if early {
         OLD_KINDS + PORT_KINDS + FIELD_KINDS - 1
     } else if let Some(query) = query {

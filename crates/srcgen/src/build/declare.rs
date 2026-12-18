@@ -56,17 +56,23 @@ enum Kind {
 type Shaped = (FTy, HExpr, Vec<Part>);
 
 impl Builder {
-    /// A helper that declares resources.
-    pub(super) fn declare_helper(&mut self, name: String) -> Built<ResHelper> {
+    /// The data formals of a new helper and the builder of its body.
+    fn helper_start(&mut self) -> (Vec<(String, FTy)>, Hb) {
         let mut names = Names::default();
         let (data, hw) = self.data_formals(&mut names, None);
-        let mut hb = Hb {
+        let hb = Hb {
             names,
             ctx: self.helper_ctx(hw),
             body: Vec::new(),
             clocked: false,
             children: Vec::new(),
         };
+        (data, hb)
+    }
+
+    /// A helper that declares resources.
+    pub(super) fn declare_helper(&mut self, name: String) -> Built<ResHelper> {
+        let (data, mut hb) = self.helper_start();
         // A register or wire that an earlier helper binds.
         if self.tape.flag() {
             self.nested_extra(&mut hb)?;
@@ -122,15 +128,7 @@ impl Builder {
     /// `fn H<k>(x0: U) -> Reg[T] { reg r0: T = k; return r0; }`, or the
     /// same with a wire: a helper that declares one element for a list.
     pub(super) fn factory_helper(&mut self, name: String, reg: bool, ty: &Ty) -> Built<ResHelper> {
-        let mut names = Names::default();
-        let (data, hw) = self.data_formals(&mut names, None);
-        let mut hb = Hb {
-            names,
-            ctx: self.helper_ctx(hw),
-            body: Vec::new(),
-            clocked: false,
-            children: Vec::new(),
-        };
+        let (data, mut hb) = self.helper_start();
         let (var, fty, leaf) = self.declare_resource(&mut hb, reg, ty, None, false)?;
         let part = Part {
             path: Vec::new(),

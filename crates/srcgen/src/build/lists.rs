@@ -29,15 +29,7 @@ impl Builder {
     /// of the formals and the binder `j0`; one that faults on the sample,
     /// or that is negative for a `Nat` list, takes the binder `j0`.
     fn list_fn(&mut self, k: usize) -> ListFn {
-        let mut params = vec![("x0".to_owned(), STy::Nat)];
-        for i in 1..=self.tape.below(3) {
-            let t = if self.tape.flag() {
-                STy::Bool
-            } else {
-                STy::Int
-            };
-            params.push((format!("x{i}"), t));
-        }
+        let params = self.count_params();
         let elem = if self.tape.below(3) == 2 {
             STy::Nat
         } else {
