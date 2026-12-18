@@ -282,16 +282,18 @@ def exitCode : Outcome → UInt32
   | .defect _ => 3
 
 /-!
-Prints an outcome. `path?` gives the path in the map of a dependency file. The result is the exit
-code, or the message of a usage error.
+Prints an outcome of a command on the workspace `w`. `w` gives the path in the map of a dependency
+file, and the prefix of each package that a message names (`Package.Workspace.expand`). The result
+is the exit code, or the message of a usage error.
 -/
-def emit (path? : Nat → Option String) (out : Outcome) : IO (Except String UInt32) := do
+def emit (w : Files) (out : Outcome) : IO (Except String UInt32) := do
   match out with
   | .ok text => (← IO.getStdout).putStr text
-  | .error e => (← IO.getStdout).putStrLn (errorLine path? e)
+  | .error e => (← IO.getStdout).putStrLn (errorLine w.path? { e with msg := w.expand e.msg })
   | .reject line => (← IO.getStdout).putStrLn line
   | .usage msg => return .error msg
-  | .defect msg => (← IO.getStderr).putStrLn s!"defect of the reference elaborator: {msg}"
+  | .defect msg =>
+    (← IO.getStderr).putStrLn s!"defect of the reference elaborator: {w.expand msg}"
   return .ok (exitCode out)
 
 /-! The host path of the path `f` of the map at the host path `map`, relative to its directory. -/
@@ -332,27 +334,28 @@ def withFiles (o : Opts) (file : String) (k : Files → IO (Except String UInt32
   | some map =>
     match ← loadFiles file map with
     | .ok w => k w
-    | .error e => emit (fun _ => none) (.error e)
+    | .error e => emit ({ root := "" } : Files) (.error e)
 
 /-! Runs the front-end command `cmd`. The result is the exit code, or a usage error. -/
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
   let some o := opts rest {} | return .error usage
   match cmd, o.args, o.top with
-  | "parse", [file], none => withFiles o file fun w => emit w.path? (parseOutcome o w)
-  | "eval", [file, expr], none => withFiles o file fun w => emit w.path? (evalOutcome o w expr)
-  | "cost", [file], some t => withFiles o file fun w => emit w.path? (costText o w t)
-  | "elab", [file], some t => withFiles o file fun w => emit w.path? (elabText o w t)
+  | "parse", [file], none => withFiles o file fun w => emit w (parseOutcome o w)
+  | "eval", [file, expr], none => withFiles o file fun w => emit w (evalOutcome o w expr)
+  | "cost", [file], some t => withFiles o file fun w => emit w (costText o w t)
+  | "elab", [file], some t => withFiles o file fun w => emit w (elabText o w t)
   | "observe", [file], some t => withFiles o file fun w => do
     let (text, out) := observeText o w t
-    (← IO.getStdout).putStr text
-    emit w.path? out
+    -- Each record is one message, so each line takes its own level of the package prefixes.
+    (← IO.getStdout).putStr ("\n".intercalate ((text.splitOn "\n").map w.expand))
+    emit w out
   | "validate", [file, out], some t => withFiles o file fun w => do
-    emit w.path? (validateText o w t (← IO.FS.readFile out))
+    emit w (validateText o w t (← IO.FS.readFile out))
   | "run", [file], some t => withFiles o file fun w => do
     match runSetup o w t with
     | .ok (s, d) =>
       return .ok (← Core.Cli.runWith (fun _ => Vectors.parseLine s) (Vectors.printLine s) d)
-    | .error out => emit w.path? out
+    | .error out => emit w out
   | _, _, _ => return .error usage
 
 end Silicon.Source.Cli
