@@ -6,23 +6,25 @@
 //! predicts it, and an agreed code that differs is a failure of the
 //! generator. A mutant that holds a `diagnostic` call also runs `observe`
 //! in both front ends, and the records before the error line must be equal.
+//! One draw in `WORKSPACE_ODDS` mutates the workspace of the program instead:
+//! a private top of the package, or an import of an unknown name.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context, Result, anyhow};
 use proptest::prelude::any;
 use proptest::strategy::{Just, Strategy};
-use srcgen::{BuildFault, Program, mutate, typed};
+use srcgen::{BuildFault, Mutant, Program, mutate, mutate_workspace, typed};
 use testkit::source::{compare_observe, makes_records};
 use testkit::{Outcome, Report, parse_report};
 
-use super::{Mode, Tools, observe_pair, outcome, repeat, write};
+use super::{Mode, Tools, deps, observe_pair, outcome, repeat, write, write_workspace};
 
-/// A typed program, or the fault of its builder, and the draws of the
-/// kind and the site of the mutation.
-pub(super) type Case = (Result<Program, BuildFault>, u32, u32);
+/// A typed program, or the fault of its builder, the draws of the kind and
+/// the site of the mutation, and the draw of a mutant of the workspace.
+pub(super) type Case = (Result<Program, BuildFault>, u32, u32, u32);
 
 /// The number of mutants by the code that both front ends reported, or by
 /// `accepted`.
@@ -35,10 +37,17 @@ const ACCEPTED: &str = "accepted";
 /// code of the mutant, so `summary` leaves it out of the rejections.
 const OBSERVED: &str = "observed";
 
+/// The keys of the mutants of a workspace, which count besides their code.
+const PRIVATE: &str = "private top";
+const UNKNOWN: &str = "unknown dependency";
+
+/// One draw in this many mutates the workspace of the program.
+const WORKSPACE_ODDS: u32 = 4;
+
 /// Random typed programs, each with a kind and a site. The program comes
 /// first in the draw, so the seed `n` gives the program of the typed mode.
 pub(super) fn cases() -> impl Strategy<Value = Case> {
-    typed().prop_flat_map(|program| (Just(program), any::<u32>(), any::<u32>()))
+    typed().prop_flat_map(|program| (Just(program), any::<u32>(), any::<u32>(), any::<u32>()))
 }
 
 /// `None` if the front ends agree on the mutant of `case` and the
@@ -51,15 +60,11 @@ pub(super) fn verdict(
     case: &Case,
     tally: &mut Tally,
 ) -> Result<Option<String>> {
-    let (program, kind, site) = case;
-    let program = program
-        .as_ref()
-        .map_err(|e| anyhow::Error::new(e.clone()))?;
-    let mutant = mutate(program, *kind, *site);
+    let program = case.0.as_ref().map_err(|e| anyhow::Error::new(e.clone()))?;
+    let (mutant, file, records) = mutant(dir, program, case)?;
     if mutant.text == program.text() {
         return Ok(Some("gen: the mutant equals the program".to_owned()));
     }
-    let file = write(dir, "mutant.si", &mutant.text)?;
     let agreed = match outcome(tools, &tools.texts, "elab", &file, &program.top(), &[])? {
         Ok(agreed) => agreed,
         Err(message) => return Ok(Some(message)),
@@ -68,15 +73,39 @@ pub(super) fn verdict(
     if let Some(message) = check_prediction(mutant.expect, &code, &mutant.what) {
         return Ok(Some(message));
     }
-    if makes_records(&mutant.text) {
+    if records {
         let (rust, lean) = observe_pair(tools, &file, &program.top())?;
         if let Some(message) = same_records(&rust, &lean) {
             return Ok(Some(format!("observe: `{}`: {message}", mutant.what)));
         }
         *tally.entry(OBSERVED.to_owned()).or_default() += 1;
     }
+    if file.ends_with("ws-mutant.si") {
+        let kind = if mutant.what.contains("private") {
+            PRIVATE
+        } else {
+            UNKNOWN
+        };
+        *tally.entry(kind.to_owned()).or_default() += 1;
+    }
     *tally.entry(code).or_default() += 1;
     Ok(None)
+}
+
+/// The mutant of `case`, the file of its root, and whether a file of it makes
+/// records. A mutant of a workspace writes the workspace.
+fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<(Mutant, PathBuf, bool)> {
+    let (_, kind, site, workspace) = case;
+    if workspace.is_multiple_of(WORKSPACE_ODDS) {
+        let (mutant, workspace) = mutate_workspace(program, *site)?;
+        let file = write_workspace(dir, "ws-mutant.si", &workspace)?;
+        let records = workspace.files.iter().any(|(_, text)| makes_records(text));
+        return Ok((mutant, file, records));
+    }
+    let mutant = mutate(program, *kind, *site);
+    let file = write(dir, "mutant.si", &mutant.text)?;
+    let records = makes_records(&mutant.text);
+    Ok((mutant, file, records))
 }
 
 /// `None` if the `observe` runs print the same records, and the same first
@@ -118,12 +147,11 @@ pub(super) fn report(
 ) -> Result<()> {
     println!("FAIL seed {seed} (mutation): {message}");
     // A failure has a program: a builder fault is an error, not a failure.
-    let (Ok(program), kind, site) = case else {
+    let Ok(program) = &case.0 else {
         return Ok(());
     };
-    let mutant = mutate(program, *kind, *site);
+    let (mutant, file, _) = mutant(dir, program, case)?;
     let top = program.top();
-    let file = write(dir, "report.si", &mutant.text)?;
     let lean = lean_report(tools, &file, &top)?;
     print!(
         "{}",
@@ -144,7 +172,8 @@ fn lean_report(
         std::process::Command::new(&tools.lean)
             .arg("elab")
             .arg(file)
-            .args(["--top", top]),
+            .args(["--top", top])
+            .args(deps(file)?),
         "",
     )
     .with_context(|| format!("cannot run {}", tools.lean.display()))?;
@@ -177,9 +206,11 @@ fn check_file(
 pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String {
     let accepted = tally.get(ACCEPTED).copied().unwrap_or(0);
     let observed = tally.get(OBSERVED).copied().unwrap_or(0);
+    let private = tally.get(PRIVATE).copied().unwrap_or(0);
+    let unknown = tally.get(UNKNOWN).copied().unwrap_or(0);
     let rejected: Vec<(&String, &u64)> = tally
         .iter()
-        .filter(|(code, _)| code.as_str() != ACCEPTED && code.as_str() != OBSERVED)
+        .filter(|(code, _)| ![ACCEPTED, OBSERVED, PRIVATE, UNKNOWN].contains(&code.as_str()))
         .collect();
     let total: u64 = rejected.iter().map(|(_, n)| **n).sum();
     let codes = if rejected.is_empty() {
@@ -192,7 +223,7 @@ pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String
         format!(" ({})", codes.join(", "))
     };
     format!(
-        "diff-si: {count} mutants agree (seeds {seed} to {last}): {total} rejected{codes}, {accepted} accepted, {observed} with records"
+        "diff-si: {count} mutants agree (seeds {seed} to {last}): {total} rejected{codes}, {accepted} accepted, {observed} with records, {private} private tops, {unknown} unknown dependencies"
     )
 }
 
@@ -273,12 +304,12 @@ mod tests {
     fn an_empty_tally_counts_nothing() {
         assert_eq!(
             summary(2, 5, 6, &Tally::new()),
-            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 0 accepted, 0 with records"
+            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 0 accepted, 0 with records, 0 private tops, 0 unknown dependencies"
         );
         let accepted: Tally = [("accepted".to_owned(), 2)].into_iter().collect();
         assert_eq!(
             summary(2, 5, 6, &accepted),
-            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 2 accepted, 0 with records"
+            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 2 accepted, 0 with records, 0 private tops, 0 unknown dependencies"
         );
     }
 
@@ -290,7 +321,7 @@ mod tests {
             .collect();
         assert_eq!(
             summary(4, 1, 4, &tally),
-            "diff-si: 4 mutants agree (seeds 1 to 4): 3 rejected (S003 2, S007 1), 1 accepted, 0 with records"
+            "diff-si: 4 mutants agree (seeds 1 to 4): 3 rejected (S003 2, S007 1), 1 accepted, 0 with records, 0 private tops, 0 unknown dependencies"
         );
     }
 }
