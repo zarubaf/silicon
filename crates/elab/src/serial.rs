@@ -8,7 +8,7 @@
 //! types.
 
 use crate::int::{Int, Pow10};
-use crate::types::{Generated, Ty, TyId, TyParam, Types};
+use crate::types::{Generated, Origin, Ty, TyId, TyParam, Types};
 use crate::value::{PackageToken, Value};
 use core_ir::Bits;
 use std::collections::BTreeMap;
@@ -277,15 +277,17 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         }
         Ty::Instance(i) => {
             let inst = tys.inst(*i);
-            write!(out, "(instance {} ", PackageToken::Root.token()).unwrap_or_default();
+            let (package, name) = PackageToken::of_item(inst.name());
+            write!(out, "(instance {} ", package.token()).unwrap_or_default();
             work.push(Item::Text("))"));
             push_list(work, inst.args().iter().map(Item::Value));
             work.push(Item::Text(" ("));
-            work.push(Item::Name(inst.name()));
+            work.push(Item::Name(name));
         }
         Ty::Enum(e) => {
-            write!(out, "(enum {} ", PackageToken::Root.token()).unwrap_or_default();
-            out.write_str(tys.enum_name(*e)).unwrap_or_default();
+            let (package, name) = PackageToken::of_item(tys.enum_name(*e));
+            write!(out, "(enum {} ", package.token()).unwrap_or_default();
+            out.write_str(name).unwrap_or_default();
             out.write_str(" ())").unwrap_or_default();
         }
         Ty::Struct(s) if tys.spec(*s).generated().is_some() => {
@@ -311,13 +313,15 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         }
         Ty::Struct(s) => {
             let spec = tys.spec(*s);
-            out.write_str("(struct ").unwrap_or_default();
-            out.write_str(spec.origin().token()).unwrap_or_default();
-            out.write_str(" ").unwrap_or_default();
+            let (package, name) = match spec.origin() {
+                Origin::Prelude => (PackageToken::Prelude, spec.name()),
+                _ => PackageToken::of_item(spec.name()),
+            };
+            write!(out, "(struct {} ", package.token()).unwrap_or_default();
             work.push(Item::Text("))"));
             push_list(work, spec.args().iter().map(Item::Value));
             work.push(Item::Text(" ("));
-            work.push(Item::Name(spec.name()));
+            work.push(Item::Name(name));
         }
     }
 }
@@ -364,8 +368,8 @@ fn value_node<'a, S: Sink>(tys: &Types, v: &'a Value, out: &mut S, work: &mut Ve
         Value::List(t, xs) => container(out, work, "(list ", Some(*t), xs),
         Value::Tuple(_, xs) => container(out, work, "(tuple ", None, xs),
         Value::Function(item, _) => {
-            let package = PackageToken::Root.token();
-            write!(out, "(function {package} {})", tys.fn_name(*item)).unwrap_or_default();
+            let (package, name) = PackageToken::of_item(tys.fn_name(*item));
+            write!(out, "(function {} {name})", package.token()).unwrap_or_default();
         }
         Value::Enum(t, tag, payload) => {
             out.write_str("(enum ").unwrap_or_default();

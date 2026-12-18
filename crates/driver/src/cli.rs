@@ -500,11 +500,11 @@ fn stack(e: parse::StackError) -> Usage {
 }
 
 /// The output of an evaluation or an elaboration that did not end: a usage error, or a defect.
-fn abort(a: elab::Abort) -> Result<Output, Usage> {
+fn abort(files: &Files, a: elab::Abort) -> Result<Output, Usage> {
     match a {
         elab::Abort::Usage(message) => Err(Usage(message)),
         elab::Abort::Stack(e) => Err(stack(e)),
-        elab::Abort::Defect(message) => Ok(defect(&message)),
+        elab::Abort::Defect(message) => Ok(defect(&files.expand(&message))),
     }
 }
 
@@ -534,7 +534,7 @@ fn eval_source(files: &Files, expr: &str, budget: &Budgets) -> Result<Output, Us
     let (mut value, used) = match elab::eval(&file, &expr, budget.elab()) {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => return Ok(error_line(files, e.code, e.pos, &e.message)),
-        Err(a) => return abort(a),
+        Err(a) => return abort(files, a),
     };
     // The result pays its length in bytes from the fuel that remains, before the text exists
     // (design section 8).
@@ -574,7 +574,7 @@ fn observed_lowered(
     };
     let observed = match elab::observe(&file, top, budget.syntax_depth, budget.elab()) {
         Ok(observed) => observed,
-        Err(a) => return Ok((Vec::new(), Err(abort(a)?))),
+        Err(a) => return Ok((Vec::new(), Err(abort(files, a)?))),
     };
     let records = observed.records;
     let design = match observed.outcome {
@@ -633,7 +633,7 @@ fn checked(files: &Files, top: &str, budget: &Budgets) -> Result<Result<Checked,
 fn failure(files: &Files, f: elab::Failure) -> Output {
     match f {
         elab::Failure::Source(e) => error_line(files, e.code, e.pos, &e.message),
-        elab::Failure::Defect(message) => defect(&message),
+        elab::Failure::Defect(message) => defect(&files.expand(&message)),
     }
 }
 
@@ -658,7 +658,12 @@ fn cost_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usa
 /// error of any stage of `elab` after them. A success prints the records only.
 fn observe_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
     let (records, outcome) = observed_checked(files, top, budget)?;
-    let mut text: String = records.iter().flat_map(|r| [r.as_str(), "\n"]).collect();
+    // Each record is one message, so each line takes its own level of the package prefixes.
+    let mut text = String::new();
+    for r in &records {
+        text.push_str(&files.expand(r));
+        text.push('\n');
+    }
     let exit = match outcome {
         Ok(_) => Exit::Success,
         Err((line, exit)) => {
@@ -948,8 +953,10 @@ fn first_line<E, C: fmt::Display>(
 
 /// The line of the first error of a source command, as `silicon-check` prints it. A position
 /// in a dependency file prints the path of its file in the map first (section 6.2).
+/// A name of a dependency in the message prints with the prefix of its package
+/// (`Workspace::expand`).
 fn error_line(files: &Files, code: impl fmt::Display, pos: Pos, message: &str) -> Output {
-    report_line(files.path(pos.file), code, pos, message)
+    report_line(files.path(pos.file), code, pos, &files.expand(message))
 }
 
 /// The line of an error with the path `file` of its file in the map, or none for the root file
@@ -1111,7 +1118,10 @@ mod tests {
 
     #[test]
     fn a_defect_of_the_evaluator_is_a_defect_without_output() {
-        let output = abort(elab::Abort::Defect("a walk is still open".to_owned()));
+        let output = abort(
+            &Files::from(String::new()),
+            elab::Abort::Defect("a walk is still open".to_owned()),
+        );
         assert!(matches!(output, Ok((out, Exit::Defect)) if out.is_empty()));
     }
 
