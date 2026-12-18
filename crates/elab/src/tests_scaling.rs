@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The judge of the scaling templates (issue #292, front-end spec 11.4). A template runs at five
-//! growing sizes with the test counters. The work `W` is the sum of all counters of the run and
-//! its lowering. The fuel `F` is the fuel that the run used. Two checks hold. The work stays
+//! growing sizes with the test counters. The work `W` is the sum of all counters of the run, its
+//! lowering, and its name map. The fuel `F` is the fuel that the run used. Two checks hold. The work stays
 //! within `C * B(F, s)`, with `B = (F + s) * max(1, log2(F + s))` and `s` the source length.
 //! The work for each unit of fuel does not grow when a size doubles. The checks count work and
 //! never time, so the result is exact and the same on each machine.
@@ -123,7 +123,9 @@ static RUNS: AtomicU64 = AtomicU64::new(0);
 /// of a rejection.
 fn measure(src: &str, top: &str) -> Result<Point, String> {
     let fuel = (1u64 << 40) + RUNS.fetch_add(1, Ordering::Relaxed);
-    let (_, run) = lowered(src, top, fuel)?;
+    let (design, run) = lowered(src, top, fuel)?;
+    // The name map of `names` (front-end spec 7.1) joins the work of the run.
+    let _ = design.name_map(&[]);
     let counts = last();
     Ok(Point {
         w: counts.total(),

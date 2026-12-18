@@ -1122,3 +1122,236 @@ fn the_reads_of_an_earlier_module_parameter_do_constant_work() {
     assert_eq!(steps(100, 200), base);
     assert!(steps(200, 100) <= 2 * base, "{base}");
 }
+
+/// Slice 5: the checked workspace of the root `root` and the packages `dup` 1.0.0 with the
+/// sources and texts of `packages`, as Lean `Test.Elab.pws`. The root has the alias `one` of
+/// the package 0 and `two` of the package 1. The path of a package is `SOURCE/lib.si`.
+fn workspace(root: &str, packages: &[(&str, &str)]) -> resolve::Resolved {
+    let depth = parse::DEFAULT_SYNTAX_DEPTH;
+    let parsed = |file: usize, text: &str| parse::parse_file(text, depth, file).ok().unwrap();
+    let workspace = Workspace {
+        root: parsed(0, root),
+        aliases: package::Aliases::from([("one".to_owned(), 0), ("two".to_owned(), 1)]),
+        packages: packages
+            .iter()
+            .enumerate()
+            .map(|(k, (source, text))| package::Pkg {
+                id: package::PackageId {
+                    name: "dup".to_owned(),
+                    version: "1.0.0".to_owned(),
+                    source: (*source).to_owned(),
+                    digest: "a".repeat(64),
+                },
+                path: format!("{source}/lib.si"),
+                aliases: package::Aliases::new(),
+                file: parsed(k + 1, text),
+            })
+            .collect(),
+    };
+    let Ok(file) = resolve::resolve_files(workspace) else {
+        panic!("the workspace must resolve")
+    };
+    let Ok(file) = typeck::check(file) else {
+        panic!("the workspace must check")
+    };
+    file
+}
+
+/// The elaboration of the workspace `file` with the top `top`, the fuel `fuel`, and the digest
+/// function `digest`, or the code and the file, line, and column of the first error.
+fn run_workspace(
+    file: &resolve::Resolved,
+    top: &str,
+    fuel: u64,
+    digest: fn(&str) -> String,
+) -> Result<Design, String> {
+    let budget = Budget {
+        fuel,
+        ..Budget::default()
+    };
+    match elaborate_with(file, top, parse::DEFAULT_SYNTAX_DEPTH, budget, digest) {
+        Ok(Ok(d)) => Ok(d),
+        Ok(Err(e)) => Err(format!(
+            "{} {}:{}:{}",
+            e.code, e.pos.file, e.pos.line, e.pos.col
+        )),
+        Err(e) => panic!("{e:?}"),
+    }
+}
+
+const LEAF_LIB: &str = "pub module Leaf(comptime n: Nat) {\n}\n";
+
+/// Two packages of one name and version from two sources each give `Leaf`, and so does the
+/// root.
+fn two_sources() -> resolve::Resolved {
+    workspace(
+        "import one as a;\nimport two as b;\nmodule Leaf(comptime n: Nat) {\n}\n\
+         module T() {\n  instance x = a::Leaf(5);\n  instance y = b::Leaf(5);\n\
+         \x20 instance z = Leaf(5);\n}\n",
+        &[("path+one", LEAF_LIB), ("path+two", LEAF_LIB)],
+    )
+}
+
+/// The package token of the package `dup` with the source `source`.
+fn token(source: &str) -> String {
+    format!(
+        "(package \"dup\" \"1.0.0\" \"{source}\" {})",
+        "a".repeat(64)
+    )
+}
+
+/// The prefix of the package `dup` with the source `source`.
+fn prefix_of(source: &str) -> String {
+    format!("dup$1_0_0r$0h{}", sha16(&token(source)))
+}
+
+/// Each source gets its own prefix, and the module of the root keeps its bare name.
+#[test]
+fn each_source_gets_its_own_prefix() {
+    let d = run_workspace(&two_sources(), "T", Budget::default().fuel, sha16).unwrap();
+    assert_eq!(
+        d.order(),
+        [
+            format!("{}$Leaf$5", prefix_of("path+one")),
+            format!("{}$Leaf$5", prefix_of("path+two")),
+            "Leaf$5".to_owned(),
+            "T".to_owned()
+        ]
+    );
+}
+
+/// A test digest function makes the two prefixes equal. The second identity is then `S019` at
+/// its `instance` statement, never a merge (section 7.1, item 6). The root module has no prefix
+/// and keeps the readable form, so it shares no name.
+#[test]
+fn two_identities_share_a_prefix_through_a_test_digest() {
+    let file = two_sources();
+    assert_eq!(
+        run_workspace(&file, "T", Budget::default().fuel, collide).err(),
+        Some("S019 0:7:3".to_owned())
+    );
+}
+
+/// The token and the prefix charge their bytes: the elaboration passes with its fuel, and one
+/// unit less gives `S015`. The prefix of each package comes once, also for 50 instantiations of
+/// the modules of the package.
+#[test]
+fn the_token_and_the_prefix_charge_their_bytes() {
+    let file = two_sources();
+    let used = run_workspace(&file, "T", Budget::default().fuel, sha16)
+        .unwrap()
+        .used();
+    assert!(run_workspace(&file, "T", used, sha16).is_ok());
+    let below = run_workspace(&file, "T", used - 1, sha16).err();
+    assert!(below.is_some_and(|e| e.starts_with("S015")));
+    assert_eq!(crate::counters::last().prefixed, 2);
+    let many = (0..50).fold(String::new(), |mut out, k| {
+        let _ = write!(
+            out,
+            "  instance x{k} = a::Leaf({k});\n  instance y{k} = b::Leaf({k});\n"
+        );
+        out
+    });
+    let file = workspace(
+        &format!("import one as a;\nimport two as b;\nmodule T() {{\n{many}}}\n"),
+        &[("path+one", LEAF_LIB), ("path+two", LEAF_LIB)],
+    );
+    let d = run_workspace(&file, "T", Budget::default().fuel, sha16).unwrap();
+    assert_eq!(d.order().len(), 101);
+    assert_eq!(crate::counters::last().prefixed, 2);
+}
+
+/// Two aliases of one package give one instantiation of its module (a diamond).
+#[test]
+fn two_aliases_of_one_package_share_an_instantiation() {
+    let file = workspace(
+        "import one as a;\nimport one as c;\n\
+         module T() {\n  instance x = a::Leaf(5);\n  instance y = c::Leaf(5);\n}\n",
+        &[("path+one", LEAF_LIB)],
+    );
+    let d = run_workspace(&file, "T", Budget::default().fuel, sha16).unwrap();
+    assert_eq!(
+        d.order(),
+        [format!("{}$Leaf$5", prefix_of("path+one")), "T".to_owned()]
+    );
+}
+
+/// A record of a dependency in `eval` serializes with the full token.
+#[test]
+fn a_record_of_a_dependency_serializes_with_its_token() {
+    let file = workspace(
+        "import one as a;\n",
+        &[("path+one", "pub struct P { x: Bool }\n")],
+    );
+    let depth = parse::DEFAULT_SYNTAX_DEPTH;
+    let e = parse::parse_expr("a::P(true)", depth)
+        .unwrap()
+        .ok()
+        .unwrap();
+    let e = resolve::resolve_expr(&file, e).unwrap().ok().unwrap();
+    let Ok(e) = typeck::check_expr(&file, e) else {
+        panic!("the expression must check")
+    };
+    let (v, _) = crate::eval(&file, &e, Budget::default()).unwrap().unwrap();
+    assert_eq!(
+        v.serialize(),
+        format!("(record (struct {} P ()) ((bool true)))", token("path+one"))
+    );
+}
+
+/// The name map (section 7.1): one line for each instantiation, sorted by the bytes of the
+/// emitted name. A module of the root has the token `root` and the file `root`. A module of a
+/// dependency has its full token and the path of its entry, with the position of its keyword
+/// `module` after `pub`.
+#[test]
+fn the_name_map_of_two_sources() {
+    let d = run_workspace(&two_sources(), "T", Budget::default().fuel, sha16).unwrap();
+    let line = |source: &str| {
+        format!(
+            "(module {}$Leaf$5 {} Leaf ((int 5)) \"{source}/lib.si\" 1 5)",
+            prefix_of(source),
+            token(source)
+        )
+    };
+    let (p, q) = if prefix_of("path+one") < prefix_of("path+two") {
+        ("path+one", "path+two")
+    } else {
+        ("path+two", "path+one")
+    };
+    assert_eq!(
+        d.name_map(&["path+one/lib.si", "path+two/lib.si"]),
+        format!(
+            "(module Leaf$5 root Leaf ((int 5)) root 3 1)\n(module T root T () root 5 1)\n{}\n{}\n",
+            line(p),
+            line(q)
+        )
+    );
+    assert_eq!(
+        design(COUNTER, "Main").name_map(&[]),
+        "(module Counter$4 root Counter ((int 4)) root 1 1)\n(module Main root Main () root 10 1)\n"
+    );
+}
+
+/// The name map writes one line for each instantiation, and its sort compares at most
+/// `n * log2(n)` pairs times a constant: 2000 instantiations take no more than twice the work
+/// for each line of 1000.
+#[test]
+fn the_name_map_is_linear_up_to_its_sort() {
+    let src = |n: usize| {
+        let body = (0..n).fold(String::new(), |mut out, k| {
+            let _ = writeln!(out, "  instance c{k} = C({k});");
+            out
+        });
+        format!("module C(comptime k: Nat) {{\n}}\nmodule T() {{\n{body}}}\n")
+    };
+    let listed = |n: usize| {
+        let d = design(&src(n), "T");
+        let before = crate::counters::last().listed;
+        let map = d.name_map(&[]);
+        assert_eq!(map.lines().count(), n + 1);
+        crate::counters::last().listed - before
+    };
+    let (small, large) = (listed(1000), listed(2000));
+    assert!(small >= 1001, "{small}");
+    assert!(large <= 2 * small + 2 * 2001 * 2, "{small} {large}");
+}

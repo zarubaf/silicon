@@ -1,0 +1,11 @@
+// The name map of `names` (front-end spec 7.1) writes one line for each instantiation and sorts the lines by the
+// emitted name. N instantiations of `C(i)` with N arguments give N + 1 lines.
+// SCALE name_map_instances 16 32 64 128 256
+// TOP M()
+module C(comptime K: Nat) domains() {
+}
+module M() domains() {
+// REPEAT i {N}
+    instance c{i} = C({i});
+// END
+}
