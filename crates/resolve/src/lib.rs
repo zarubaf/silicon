@@ -149,6 +149,8 @@ pub struct Resolved {
     prelude: Vec<DeclId>,
     /// What a path through an import needs.
     paths: Paths,
+    /// The look-ups of the item tables, the item scopes, and the paths (`walk::run`).
+    steps: u64,
 }
 
 /// What a path through an import needs, as the context of Lean `Resolve` holds it. A step of a
@@ -207,6 +209,14 @@ impl Resolved {
     #[must_use]
     pub fn port_info_struct(&self) -> usize {
         self.users + prelude::PORT_INFO
+    }
+
+    /// The work of the resolution of the items and the paths: one unit for each item of a table,
+    /// each binding of an item, and each step of a path. A test of the work reads it, so it
+    /// checks the work and not the time.
+    #[must_use]
+    pub fn steps(&self) -> u64 {
+        self.steps
     }
 
     /// The syntax depth of the parse, which sizes the stack of each pass over the AST.
@@ -314,6 +324,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         roots,
         prelude: table.prelude,
         paths: table.paths,
+        steps: table.steps,
     })
 }
 
@@ -412,6 +423,7 @@ struct Table {
     variant_names: VariantNames,
     prelude: Vec<DeclId>,
     paths: Paths,
+    steps: u64,
 }
 
 #[cfg(test)]

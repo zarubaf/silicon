@@ -22,6 +22,7 @@ method resolve::Resolved::prelude_struct
 method resolve::Resolved::receiver
 method resolve::Resolved::root_items
 method resolve::Resolved::site
+method resolve::Resolved::steps
 method resolve::Resolved::target
 method resolve::Resolved::variant
 method resolve::ResolvedExpr::decl
