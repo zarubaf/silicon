@@ -1127,6 +1127,11 @@ fn the_reads_of_an_earlier_module_parameter_do_constant_work() {
 /// sources and texts of `packages`, as Lean `Test.Elab.pws`. The root has the alias `one` of
 /// the package 0 and `two` of the package 1. The path of a package is `SOURCE/lib.si`.
 fn workspace(root: &str, packages: &[(&str, &str)]) -> resolve::Resolved {
+    workspace_at(root, packages, "lib.si")
+}
+
+/// `workspace` with the path `SOURCE/<file>` of each package in the map.
+fn workspace_at(root: &str, packages: &[(&str, &str)], file: &str) -> resolve::Resolved {
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
     let parsed = |file: usize, text: &str| parse::parse_file(text, depth, file).ok().unwrap();
     let workspace = Workspace {
@@ -1142,7 +1147,7 @@ fn workspace(root: &str, packages: &[(&str, &str)]) -> resolve::Resolved {
                     source: (*source).to_owned(),
                     digest: "a".repeat(64),
                 },
-                path: format!("{source}/lib.si"),
+                path: format!("{source}/{file}"),
                 aliases: package::Aliases::new(),
                 file: parsed(k + 1, text),
             })
@@ -1354,4 +1359,99 @@ fn the_name_map_is_linear_up_to_its_sort() {
     let (small, large) = (listed(1000), listed(2000));
     assert!(small >= 1001, "{small}");
     assert!(large <= 2 * small + 2 * 2001 * 2, "{small} {large}");
+}
+
+/// The package of `rec_root` with two functions and a module, each with a record (section
+/// 8.2), as Lean `Test.Elab.recLib`.
+const REC_LIB: &str = "pub fn h(x: Nat) -> Nat { diagnostic(\"h\", x); return x; }\n\
+    pub fn g(x: Nat) -> Nat { return h(x); }\n\
+    pub module M() {\n  diagnostic(\"m\", 1);\n}\n";
+
+/// The workspace of Lean `Test.Elab.recRoot` with the path `path+one/<file>` of the package:
+/// the root calls `a::g`, instantiates `a::M`, and makes its own record.
+fn rec_root(file: &str) -> resolve::Resolved {
+    workspace_at(
+        "import one as a;\nmodule T() {\n  let z = a::g(3);\n  instance u = a::M();\n\
+         \x20 diagnostic(\"r\", z);\n}\n",
+        &[("path+one", REC_LIB)],
+        file,
+    )
+}
+
+/// The records of the top `T` of `rec_root(file)` with the fuel `fuel`, and the used fuel or the
+/// code of the first error.
+fn rec_observe(file: &str, fuel: u64) -> (Vec<String>, Result<u64, String>) {
+    let budget = Budget {
+        fuel,
+        ..Budget::default()
+    };
+    let depth = parse::DEFAULT_SYNTAX_DEPTH;
+    let Ok(o) = crate::observe_with(&rec_root(file), "T", depth, budget, sha16) else {
+        panic!("the elaboration must run")
+    };
+    let outcome = o.outcome.map(|d| d.used()).map_err(|e| e.code.to_string());
+    (o.records, outcome)
+}
+
+/// The used fuel of `a::g(3)` in the file scope of `rec_root(file)`.
+fn rec_eval(file: &str) -> u64 {
+    let file = rec_root(file);
+    let depth = parse::DEFAULT_SYNTAX_DEPTH;
+    let e = parse::parse_expr("a::g(3)", depth).unwrap().ok().unwrap();
+    let e = resolve::resolve_expr(&file, e).unwrap().ok().unwrap();
+    let Ok(e) = typeck::check_expr(&file, e) else {
+        panic!("the expression must check")
+    };
+    let (_, used) = crate::eval(&file, &e, Budget::default()).unwrap().unwrap();
+    used
+}
+
+/// A record and a frame at a position in a dependency get the field `(file "<path>")` with the
+/// path of the map (F48). The file of the call decides: the call of `g` in the root has no
+/// field. A record of the root keeps its form.
+#[test]
+fn a_record_in_a_dependency_prints_its_file() {
+    let (records, outcome) = rec_observe("lib.si", Budget::default().fuel);
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert_eq!(
+        records,
+        [
+            "(record (file \"path+one/lib.si\") 1 27 T ((call g 3 11) \
+             (call h (file \"path+one/lib.si\") 2 34)) (string \"h\") (int 3))"
+                .to_owned(),
+            format!(
+                "(record (file \"path+one/lib.si\") 4 3 {}$M () (string \"m\") (int 1))",
+                prefix_of("path+one")
+            ),
+            "(record 5 3 T () (string \"r\") (int 3))".to_owned(),
+        ]
+    );
+}
+
+/// The path is a string of section 7.1, quoted as in the name map.
+#[test]
+fn the_file_field_quotes_its_path() {
+    let (records, _) = rec_observe("q\"t\\lib.si", Budget::default().fuel);
+    assert!(
+        records[1].starts_with("(record (file \"path+one/q\\\"t\\\\lib.si\") 4 3 "),
+        "{}",
+        records[1]
+    );
+}
+
+/// The byte charge of a record pays for its file fields (section 5.4), also under `eval`. Two
+/// more bytes of the path cost 2 units for each field: three fields under `observe`, and the
+/// record and one frame under `eval`. An escape costs its two bytes. The elaboration passes
+/// with its fuel, and one unit less gives `S015`.
+#[test]
+fn the_file_field_pays_its_bytes() {
+    let fuel = Budget::default().fuel;
+    let used = |file: &str| rec_observe(file, fuel).1.unwrap();
+    let base = used("lib.si");
+    assert_eq!(used("lib.siXY"), base + 6);
+    assert_eq!(used("lib\"si"), base + 3);
+    assert_eq!(rec_eval("lib.siXY"), rec_eval("lib.si") + 4);
+    let escaped = used("lib\"si");
+    assert_eq!(rec_observe("lib\"si", escaped).1, Ok(escaped));
+    assert_eq!(rec_observe("lib\"si", escaped - 1).1, Err("S015".to_owned()));
 }
