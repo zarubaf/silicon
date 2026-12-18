@@ -1085,13 +1085,13 @@ impl Types {
     }
 
     /// The text of the package token `p` in a serialization (section 7.1), as Lean
-    /// `Package.Token.render`: `root`, `prelude`, or the serialization of the `PackageId` of a
+    /// `Package.Token.render`: `root`, `std`, or the serialization of the `PackageId` of a
     /// package. Each item of a package comes from a file of the workspace, so its entry exists.
     #[must_use]
     pub fn token(&self, p: PackageToken) -> &str {
         match p {
             PackageToken::Root => "root",
-            PackageToken::Std => "prelude",
+            PackageToken::Std => "std",
             PackageToken::Package(file) => file
                 .checked_sub(1)
                 .and_then(|k| self.tokens.get(k))
