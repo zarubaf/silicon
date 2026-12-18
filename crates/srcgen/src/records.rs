@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use super::emitted::emitted;
 use super::eval::{Env, Fault, Logged, Scope, Value, convert, eval, exec_logged, loop_values};
+use super::package::Origin;
 use super::program::{HExpr, Item, SExpr, Stmt, helper_of, is_resource_helper};
 
 /// The distinct argument tuples of each module, by module name.
@@ -80,6 +81,7 @@ struct Frame<'a> {
 
 struct Walk<'a> {
     items: &'a [Item],
+    origin: &'a Origin,
     scope: Scope,
     sites: Sites,
     /// The instantiations that have elaborated, in order.
@@ -89,15 +91,18 @@ struct Walk<'a> {
 
 /// The record lines of `items`, whose printed text is `text`, in evaluation
 /// order. `top` is the name and the arguments of the top instantiation.
-/// `contexts` are the argument tuples that the builder collected.
+/// `contexts` are the argument tuples that the builder collected. `origin`
+/// says which package holds the items.
 pub(crate) fn records(
     items: &[Item],
     text: &str,
     top: (&str, &[Value]),
     contexts: &Contexts,
+    origin: &Origin,
 ) -> Result<Vec<String>, Fault> {
     let mut walk = Walk {
         items,
+        origin,
         scope: Scope::new(items)?,
         sites: Sites::of(text),
         done: Vec::new(),
@@ -145,7 +150,7 @@ impl Walk<'_> {
             _ => None,
         });
         let (params, body) = module.ok_or(Fault::Type)?;
-        let emitted = emitted(name, args);
+        let emitted = self.origin.prefix.clone() + &emitted(&self.origin.token, name, args);
         let frame = Frame {
             module: name,
             emitted: &emitted,
@@ -279,13 +284,14 @@ impl Walk<'_> {
             } else {
                 *c
             };
-            frames.push(format!("(call {} {l} {c})", f.callee));
+            frames.push(format!("(call {} {}{l} {c})", f.callee, self.origin.file));
         }
         let frames = frames.join(" ");
         Ok(format!(
-            "(record {line} {col} {} ({frames}) {})",
+            "(record {}{line} {col} {} ({frames}) {})",
+            self.origin.file,
             frame.emitted,
-            logged.tail()
+            logged.tail(&self.origin.token)
         ))
     }
 }
@@ -361,7 +367,14 @@ mod tests {
         );
         let items = [m0, m1];
         let text = render_items(&items);
-        let got = records(&items, &text, ("M0", &[]), &contexts(&[1, 2])).unwrap();
+        let got = records(
+            &items,
+            &text,
+            ("M0", &[]),
+            &contexts(&[1, 2]),
+            &Origin::root(),
+        )
+        .unwrap();
         let want = [
             "(record 2 5 M0 () (string \"d2\") (int 7))",
             "(record 9 5 M1$1 () (string \"d0\") (int 1))",
@@ -392,7 +405,14 @@ mod tests {
         let m0 = module("M0", &[], vec![instance("u0", 1), instance("u1", 2)]);
         let items = [m0, m1];
         let text = render_items(&items);
-        let got = records(&items, &text, ("M0", &[]), &contexts(&[1, 2])).unwrap();
+        let got = records(
+            &items,
+            &text,
+            ("M0", &[]),
+            &contexts(&[1, 2]),
+            &Origin::root(),
+        )
+        .unwrap();
         let want = [
             "(record 9 9 M1$1 () (string \"d1\") (int -1))",
             "(record 7 9 M1$2 () (string \"d0\") (int 2))",
@@ -432,7 +452,7 @@ mod tests {
             "(record 3 5 M0 ((call k0 8 19)) (string \"d0\") (int 4))",
             "(record 3 5 M0 ((call k0 10 19)) (string \"d0\") (int 4))",
         ];
-        let got = records(&items, &text, ("M0", &[]), &[]).unwrap();
+        let got = records(&items, &text, ("M0", &[]), &[], &Origin::root()).unwrap();
         assert_eq!(got, want, "{text}");
     }
 
@@ -494,7 +514,7 @@ mod tests {
             "(record 10 5 M0 ((call k1 20 19)) (string \"d1\") (int 4))",
             "(record 3 5 M0 ((call k2 21 19) (call k0 14 19)) (string \"d0\") (int 4))",
         ];
-        let got = records(&items, &text, ("M0", &[]), &[]).unwrap();
+        let got = records(&items, &text, ("M0", &[]), &[], &Origin::root()).unwrap();
         assert_eq!(got, want, "{text}");
     }
 
@@ -519,7 +539,7 @@ mod tests {
             ("M0".to_owned(), vec![vec![]]),
             ("M1".to_owned(), vec![vec![Value::UInt(8, BigInt::from(1))]]),
         ];
-        let got = records(&items, &text, ("M0", &[]), &contexts).unwrap();
+        let got = records(&items, &text, ("M0", &[]), &contexts, &Origin::root()).unwrap();
         assert_eq!(
             got,
             ["(record 6 5 M1$1 () (string \"d0\") (uint 8 1))"],
@@ -561,7 +581,7 @@ mod tests {
         );
         let items = [helper, m0, m1];
         let text = render_items(&items);
-        let got = records(&items, &text, ("M0", &[]), &contexts(&[1])).unwrap();
+        let got = records(&items, &text, ("M0", &[]), &contexts(&[1]), &Origin::root()).unwrap();
         let want = [
             "(record 11 5 M1$1 () (string \"d0\") (int 1))",
             "(record 7 5 M0 () (string \"d1\") (int 7))",
@@ -577,9 +597,15 @@ mod tests {
             module("M1", &["P0"], vec![]),
         ];
         let text = render_items(&items);
-        assert!(records(&items, &text, ("M0", &[]), &contexts(&[1])).is_ok());
+        assert!(records(&items, &text, ("M0", &[]), &contexts(&[1]), &Origin::root()).is_ok());
         assert_eq!(
-            records(&items, &text, ("M0", &[]), &contexts(&[1, 2])),
+            records(
+                &items,
+                &text,
+                ("M0", &[]),
+                &contexts(&[1, 2]),
+                &Origin::root()
+            ),
             Err(Fault::Type)
         );
     }

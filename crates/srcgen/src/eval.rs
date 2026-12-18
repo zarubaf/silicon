@@ -35,29 +35,37 @@ pub(crate) enum Value {
 }
 
 impl Value {
-    /// The serialization that `eval` prints (front-end spec 7.1). An array
-    /// names its element type, which its first element gives.
+    /// The serialization that `eval` prints (front-end spec 7.1), with the
+    /// items in the root.
     pub(crate) fn serialize(&self) -> String {
+        self.serial(ROOT)
+    }
+
+    /// The serialization with `token` as the package token of each item. An
+    /// array names its element type, which its first element gives.
+    pub(crate) fn serial(&self, token: &str) -> String {
         match self {
             Value::Int(n) => format!("(int {n})"),
             Value::Bool(b) => format!("(bool {b})"),
-            Value::Tuple(xs) => format!("(tuple ({}))", serialized(xs)),
+            Value::Tuple(xs) => format!("(tuple ({}))", serialized(xs, token)),
             Value::Array(xs) => {
-                let elem = xs.first().map_or_else(String::new, |x| x.ty().serialize());
-                format!("(array {elem} ({}))", serialized(xs))
+                let elem = xs
+                    .first()
+                    .map_or_else(String::new, |x| x.ty().serial(token));
+                format!("(array {elem} ({}))", serialized(xs, token))
             }
-            Value::Function(item, _) => format!("(function {ROOT} {item})"),
+            Value::Function(item, _) => format!("(function {token} {item})"),
             Value::Str(s) => format!("(string {})", string(s)),
-            Value::List(t, xs) => format!("(list {} ({}))", t.serialize(), serialized(xs)),
+            Value::List(t, xs) => format!("(list {} ({}))", t.serial(token), serialized(xs, token)),
             Value::UInt(w, n) => format!("(uint {w} {n})"),
             Value::SInt(w, n) => format!("(sint {w} {n})"),
             Value::Record(t, xs) => format!(
                 "(record {} ({}))",
-                STy::Record(t.clone()).serialize(),
-                serialized(xs)
+                STy::Record(t.clone()).serial(token),
+                serialized(xs, token)
             ),
             Value::Enum(def, tag, payload) => {
-                let ty = STy::Enum(def.clone()).serialize();
+                let ty = STy::Enum(def.clone()).serial(token);
                 match def.payload_bits() {
                     0 => format!("(enum {ty} {tag})"),
                     p => format!("(enum {ty} {tag} (uint {p} {payload}))"),
@@ -191,9 +199,9 @@ fn selected(base: Value, key: Value) -> Result<Value, Fault> {
     }
 }
 
-fn serialized(xs: &[Value]) -> String {
+fn serialized(xs: &[Value], token: &str) -> String {
     xs.iter()
-        .map(Value::serialize)
+        .map(|x| x.serial(token))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -206,37 +214,45 @@ fn spelled(xs: &[Value]) -> String {
 }
 
 impl STy {
-    /// The serialization of the type (front-end spec 7.1).
-    fn serialize(&self) -> String {
+    /// The serialization of the type (front-end spec 7.1), with `token` as
+    /// the package token of a struct or an enum.
+    fn serial(&self, token: &str) -> String {
         match self {
             STy::Nat => "nat".to_owned(),
             STy::Int => "int".to_owned(),
             STy::Bool => "bool".to_owned(),
             STy::Tuple(ts) => format!(
                 "(tuple ({}))",
-                ts.iter().map(STy::serialize).collect::<Vec<_>>().join(" ")
+                ts.iter()
+                    .map(|t| t.serial(token))
+                    .collect::<Vec<_>>()
+                    .join(" ")
             ),
-            STy::Array(t, n) => format!("(array {} {n})", t.serialize()),
+            STy::Array(t, n) => format!("(array {} {n})", t.serial(token)),
             STy::UInt(w) => format!("(uint {w})"),
             STy::SInt(w) => format!("(sint {w})"),
             STy::Str => "string".to_owned(),
-            STy::List(t) => format!("(list {})", t.serialize()),
+            STy::List(t) => format!("(list {})", t.serial(token)),
             STy::Fn(f) => {
                 let params: Vec<String> = f
                     .params
                     .iter()
                     .map(|(m, t)| {
                         if *m {
-                            format!("(mut {})", t.serialize())
+                            format!("(mut {})", t.serial(token))
                         } else {
-                            t.serialize()
+                            t.serial(token)
                         }
                     })
                     .collect();
-                format!("(fn ({}) {})", params.join(" "), f.ret.serialize())
+                format!("(fn ({}) {})", params.join(" "), f.ret.serial(token))
             }
-            STy::Record(r) => format!("(struct {ROOT} {} ({}))", r.name, serialized(&r.args)),
-            STy::Enum(d) => format!("(enum {ROOT} {} ())", d.name),
+            STy::Record(r) => format!(
+                "(struct {token} {} ({}))",
+                r.name,
+                serialized(&r.args, token)
+            ),
+            STy::Enum(d) => format!("(enum {token} {} ())", d.name),
         }
     }
 }
@@ -414,7 +430,7 @@ pub(crate) struct Frame {
 pub(crate) struct Logged {
     pub(crate) frames: Vec<Frame>,
     pub(crate) message: String,
-    value: String,
+    value: Value,
 }
 
 impl Logged {
@@ -422,17 +438,18 @@ impl Logged {
         Logged {
             frames: Vec::new(),
             message: message.to_owned(),
-            value: value.serialize(),
+            value: value.clone(),
         }
     }
 
     /// The tail of the record: the message and the value, as `observe`
-    /// prints them after the frames (front-end spec 8.2).
-    pub(crate) fn tail(&self) -> String {
+    /// prints them after the frames (front-end spec 8.2), with `token` as the
+    /// package token of each item.
+    pub(crate) fn tail(&self, token: &str) -> String {
         format!(
             "{} {}",
             Value::Str(self.message.clone()).serialize(),
-            self.value
+            self.value.serial(token)
         )
     }
 }

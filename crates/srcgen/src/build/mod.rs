@@ -85,6 +85,7 @@ mod wrapper;
 pub use lines::lines;
 
 use super::eval::{Env, Fault, Scope, Value};
+use super::package::Origin;
 use super::program::{
     ComptimeFn, EnumDef, FTy, HExpr, Item, ListFn, MutFn, Program, SExpr, STy, Scalar, Stmt,
     StructDef, Ty, render_items,
@@ -161,7 +162,7 @@ pub fn typed() -> impl Strategy<Value = Result<Program, BuildFault>> {
 /// A static fault in the scope or the top ports of a program. The checks
 /// of the builder exclude it, so it is a bug of the builder.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BuildFault(Fault);
+pub struct BuildFault(pub(crate) Fault);
 
 impl fmt::Display for BuildFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -898,7 +899,13 @@ impl Builder {
             .zip(&self.contexts)
             .map(|(s, c)| (s.name.clone(), c.clone()))
             .collect();
-        let records = records(&items, &render_items(&items), ("M0", &args), &named)?;
+        let records = records(
+            &items,
+            &render_items(&items),
+            ("M0", &args),
+            &named,
+            &Origin::root(),
+        )?;
         Ok(Program {
             items,
             top: "M0".to_owned(),

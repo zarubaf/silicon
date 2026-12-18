@@ -12,17 +12,18 @@ use super::eval::Value;
 use num_bigint::Sign;
 use sha2::{Digest, Sha256};
 
-/// The package token of a serialization (front-end spec 7.1). Each
-/// generated module is in the root package.
+/// The package token of a serialization (front-end spec 7.1) for an item
+/// of the root file.
 pub(crate) const ROOT: &str = "root";
 
 /// The longest readable name, in bytes.
 const READABLE: usize = 64;
 
-/// The emitted name of module `module` for the argument tuple `args`: the
-/// readable form, or the digest form if an argument is not readable or the
-/// name is too long.
-pub(crate) fn emitted(module: &str, args: &[Value]) -> String {
+/// The emitted name of module `module` of the package with the token
+/// `package` for the argument tuple `args`, without a package prefix: the readable
+/// form, or the digest form if an argument is not readable or the name is
+/// too long.
+pub(crate) fn emitted(package: &str, module: &str, args: &[Value]) -> String {
     let tokens: Option<Vec<String>> = args.iter().map(token).collect();
     if let Some(tokens) = tokens {
         let name = tokens.iter().fold(module.to_owned(), |n, t| n + "$" + t);
@@ -30,11 +31,16 @@ pub(crate) fn emitted(module: &str, args: &[Value]) -> String {
             return name;
         }
     }
-    let serial: Vec<String> = args.iter().map(Value::serialize).collect();
-    let text = format!("(instantiation {ROOT} {module} ({}))", serial.join(" "));
+    let serial: Vec<String> = args.iter().map(|a| a.serial(package)).collect();
+    let text = format!("(instantiation {package} {module} ({}))", serial.join(" "));
+    format!("{module}$0h{}", digest16(&text))
+}
+
+/// The first 16 hexadecimal digits of the SHA-256 of `text`.
+pub(crate) fn digest16(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
     let head = digest.first_chunk::<8>().copied().unwrap_or_default();
-    format!("{module}$0h{:016x}", u64::from_be_bytes(head))
+    format!("{:016x}", u64::from_be_bytes(head))
 }
 
 /// The readable token of an integer of magnitude below `2^256` (at most
@@ -64,8 +70,8 @@ mod tests {
             Value::Bool(true),
             Value::Int(BigInt::from(16)),
         ];
-        assert_eq!(emitted("M1", &args), "M1$5n$1b$16");
-        assert_eq!(emitted("M0", &[]), "M0");
+        assert_eq!(emitted(ROOT, "M1", &args), "M1$5n$1b$16");
+        assert_eq!(emitted(ROOT, "M0", &[]), "M0");
     }
 
     /// A finite integer has the token of its value, so a plain argument and
@@ -75,14 +81,17 @@ mod tests {
     fn a_finite_integer_has_the_token_of_its_value() {
         let uint = |n: i64| Value::UInt(8, BigInt::from(n));
         assert_eq!(
-            emitted("C", &[uint(1)]),
-            emitted("C", &[Value::Int(1.into())])
+            emitted(ROOT, "C", &[uint(1)]),
+            emitted(ROOT, "C", &[Value::Int(1.into())])
         );
-        assert_eq!(emitted("C", &[Value::SInt(8, BigInt::from(-5))]), "C$5n");
+        assert_eq!(
+            emitted(ROOT, "C", &[Value::SInt(8, BigInt::from(-5))]),
+            "C$5n"
+        );
         let edge = Value::UInt(257, BigInt::from(1) << 200);
-        assert_eq!(emitted("C", &[edge]).len(), "C$".len() + 61);
+        assert_eq!(emitted(ROOT, "C", &[edge]).len(), "C$".len() + 61);
         let long = Value::UInt(257, BigInt::from(1) << 210);
-        assert!(emitted("C", &[long]).starts_with("C$0h"));
+        assert!(emitted(ROOT, "C", &[long]).starts_with("C$0h"));
     }
 
     #[test]
@@ -102,13 +111,13 @@ mod tests {
                 ret: STy::Int,
             },
         );
-        let name = emitted("M1", &[f]);
+        let name = emitted(ROOT, "M1", &[f]);
         assert!(
             name.starts_with("M1$0h") && name.len() == "M1$0h".len() + 16,
             "{name}"
         );
         let wide = Value::Int(BigInt::from(1) << 200);
-        let long = emitted("M1", &[wide.clone(), wide]);
+        let long = emitted(ROOT, "M1", &[wide.clone(), wide]);
         assert!(long.starts_with("M1$0h"), "{long}");
     }
 }
