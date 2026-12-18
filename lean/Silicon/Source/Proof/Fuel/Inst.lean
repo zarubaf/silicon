@@ -332,9 +332,10 @@ theorem follows_all : ∀ n,
 
 /-- The budget boundary of a static expression in the file scope. -/
 theorem evalExpr_budget {budget : Budget} {items : Array Resolve.Item} {e : Resolve.Expr}
-    {v : Value} {u : Nat} (h : evalExpr budget items e = .ok (v, u)) (F : Nat) :
-    (u ≤ F → evalExpr { budget with fuel := F } items e = .ok (v, u)) ∧
-    (F < u → ∃ p m, evalExpr { budget with fuel := F } items e = .error ⟨.S015, p, m⟩) :=
+    {ids : Array Package.Id} {v : Value} {u : Nat} (h : evalExpr budget items e ids = .ok (v, u))
+    (F : Nat) :
+    (u ≤ F → evalExpr { budget with fuel := F } items e ids = .ok (v, u)) ∧
+    (F < u → ∃ p m, evalExpr { budget with fuel := F } items e ids = .error ⟨.S015, p, m⟩) :=
   run_budget (fun n n' => by follows [(follows_all n).1 n', static_f, need_f]) h F
 
 end Silicon.Source.Eval.Fuel
