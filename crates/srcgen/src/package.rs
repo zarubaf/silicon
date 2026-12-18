@@ -155,7 +155,7 @@ impl Program {
             format!("\n  (package 1 \"mid\" \"1.0.0\" \"path+mid\" {digest:x} \"mid/lib.si\" (aliases ({name} 0)))")
         });
         let map = format!(
-            "(deps\n  (root (aliases ({name} 0){})))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry})\n",
+            "(deps\n  (root (aliases ({name} 0){}))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry})\n",
             if chain { " (mid 1)" } else { "" }
         );
         let mid = mid.map(|mid| ("mid/lib.si".to_owned(), mid));
@@ -269,6 +269,23 @@ mod tests {
     use super::*;
     use crate::program::tests::program;
 
+    /// Whether `map` is one form: its parentheses close only at its end.
+    fn one_form(map: &str) -> bool {
+        let map = map.trim_end();
+        let mut depth = 0;
+        for (i, c) in map.char_indices() {
+            depth += match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            if depth == 0 && i + 1 < map.len() {
+                return false;
+            }
+        }
+        depth == 0
+    }
+
     #[test]
     fn the_map_holds_the_digest_of_the_package_file() {
         let p = program();
@@ -284,6 +301,8 @@ mod tests {
             "{map}"
         );
         assert!(map.contains(&format!("(root (aliases ({name} 0)")), "{map}");
+        assert!(one_form(map), "{map}");
+        assert!(!one_form("(deps (root (aliases)))\n (package)"));
         assert!(package.contains("pub module M0("), "{package}");
         let head = format!("// DEPS lib.deps\nimport {name} as a;\n");
         assert!(w.root.starts_with(&head), "{}", w.root);
@@ -309,6 +328,7 @@ mod tests {
                 chains += 1;
                 let digest = format!("{:x}", Sha256::digest(mid.as_bytes()));
                 let map = &w.files.last().unwrap().1;
+                assert!(one_form(map), "{map}");
                 assert!(
                     map.contains(&format!(" {digest} \"mid/lib.si\" (aliases (")),
                     "{map}"
