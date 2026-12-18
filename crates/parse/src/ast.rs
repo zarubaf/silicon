@@ -9,29 +9,45 @@ use std::fmt::Write;
 pub use syntax::Pos;
 
 /// The id of a node: an `Ident`, an `Expr::Name`, a `TypeExpr::Name`, an `Expr::Num`, a
-/// `Pattern::Int`, an `Expr::Call`, or an `Expr::Method`. The lowering gives each such node of one parse its own id, in source order. A
-/// later pass keys its facts about a node by the id and not by the position, because two nodes
-/// can share a position or have none. The id is not in the Lean AST, and the dump does not print it.
+/// `Pattern::Int`, an `Expr::Call`, or an `Expr::Method`. The lowering gives each such node of one
+/// parse its own id, in source order. The id holds the file index of its parse (section 9.7), so
+/// the ids of the files of one workspace differ. A later pass keys its facts about a node by the
+/// id and not by the position, because two nodes can share a position or have none. The id is not
+/// in the Lean AST, and the dump does not print it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NodeId(usize);
+pub struct NodeId {
+    file: usize,
+    n: usize,
+}
 
 impl NodeId {
-    /// The first id of a parse.
-    pub(crate) const FIRST: NodeId = NodeId(0);
+    /// The first id of a parse of the file with the index `file`.
+    pub(crate) fn first(file: usize) -> NodeId {
+        NodeId { file, n: 0 }
+    }
 
     /// The id of a node that a `Drop` makes and frees at once. No pass sees it.
-    const DROPPED: NodeId = NodeId(usize::MAX);
+    const DROPPED: NodeId = NodeId {
+        file: usize::MAX,
+        n: usize::MAX,
+    };
 
     /// The id after this one.
     pub(crate) fn next(self) -> NodeId {
-        NodeId(self.0 + 1)
+        NodeId {
+            file: self.file,
+            n: self.n + 1,
+        }
     }
 
-    /// The id of the node `k` of the prelude struct item, which `resolve` builds. The parser
-    /// counts up from 0 and never reaches these ids, which count down from the top.
+    /// The id of the node `k` of the prelude struct item, which `resolve` builds. No file has
+    /// the index of these ids.
     #[must_use]
     pub fn prelude(k: usize) -> NodeId {
-        NodeId(usize::MAX - 1 - k)
+        NodeId {
+            file: usize::MAX,
+            n: usize::MAX - 1 - k,
+        }
     }
 }
 

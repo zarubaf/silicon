@@ -100,6 +100,11 @@ impl<'a> LineIndex<'a> {
         }
     }
 
+    /// The file index of the positions.
+    pub(crate) fn file(&self) -> usize {
+        self.file
+    }
+
     /// The position of a byte offset on a character boundary, or of the end of the input.
     pub(crate) fn pos(&self, offset: usize) -> Pos {
         let line = self.line_starts.partition_point(|&start| start <= offset) - 1;
