@@ -114,6 +114,9 @@ fn made() -> Vec<Field> {
         Field::Family(0),
         Field::Family(3),
         Field::Family(u32::MAX),
+        Field::Release(1, 8, 0),
+        Field::Release(0, 0, 0),
+        Field::Release(u64::MAX, 10, 2),
     ];
     out.extend(ROLES.iter().map(|r| Field::Role(*r)));
     out
@@ -471,6 +474,7 @@ fn arb_field() -> impl Strategy<Value = Field> {
         any::<u64>().prop_map(|k| Field::Elem(Int::from_u64(k))),
         any::<u64>().prop_map(|k| Field::Elem(Int::from_u64(k).shl(64))),
         any::<u32>().prop_map(Field::Family),
+        (any::<u64>(), any::<u64>(), any::<u64>()).prop_map(|(a, b, c)| Field::Release(a, b, c)),
         proptest::sample::select(ROLES.to_vec()).prop_map(Field::Role),
     ]
 }
@@ -486,5 +490,158 @@ proptest! {
         prop_assert!(round_trip(&p));
         prop_assert!(legal(&p));
         prop_assert_eq!(p.byte_size(), encode(&p).len() as u64);
+    }
+}
+
+/// The version field of a package prefix (section 7.2). It is the only made field that ends in
+/// `r` and holds `_`, so `decode` reads it back. Each number has no leading zero.
+#[test]
+fn the_version_field() {
+    assert_eq!(Field::Release(1, 8, 0).encode(), "1_8_0r");
+    assert_eq!(
+        decode("axi$1_8_0r$0h3f2a9c0b1d4e5f60$Fifo$16"),
+        Some(name(
+            "axi",
+            vec![
+                Field::Release(1, 8, 0),
+                Field::Digest("3f2a9c0b1d4e5f60".to_owned()),
+                Field::User("Fifo".to_owned()),
+                Field::Int(int("16")),
+            ]
+        ))
+    );
+    for bad in [
+        "x$1_8r",
+        "x$1_8_0",
+        "x$01_8_0r",
+        "x$1_08_0r",
+        "x$1_8_00r",
+        "x$1__0r",
+        "x$1_8_0rr",
+        "x$1_8_0_1r",
+    ] {
+        assert_eq!(decode(bad), None, "{bad}");
+    }
+    assert_eq!(
+        decode("x$_1_8_0r"),
+        Some(name("x", vec![Field::User("_1_8_0r".to_owned())]))
+    );
+}
+
+fn package_id(name: &str, version: &str, source: &str, digest: char) -> package::PackageId {
+    package::PackageId {
+        name: name.to_owned(),
+        version: version.to_owned(),
+        source: source.to_owned(),
+        digest: digest.to_string().repeat(64),
+    }
+}
+
+fn axi() -> package::PackageId {
+    package_id("axi", "1.8.0", "registry+main", 'a')
+}
+
+/// The prefix of a package (section 7.1): the package name, the version field, and the digest
+/// of the serialization of the `PackageId`. A suffix of the version goes only into the digest.
+/// Two sources of one name and version give equal readable fields and other digests.
+#[test]
+fn the_prefix_of_a_package() {
+    let axi = axi();
+    let rc = package_id("axi", "1.8.0-rc1", "registry+main", 'a');
+    let fork = package_id("axi", "1.8.0", "path+fork", 'a');
+    let big = package_id("big", "18446744073709551615.0.12+build.5", "s", 'c');
+    assert_eq!(
+        axi.serialize(),
+        format!(
+            "(package \"axi\" \"1.8.0\" \"registry+main\" {})",
+            "a".repeat(64)
+        )
+    );
+    assert_eq!(
+        Prefix::of(sha16, &axi),
+        Prefix {
+            name: "axi".to_owned(),
+            fields: vec![
+                Field::Release(1, 8, 0),
+                Field::Digest(sha16(&axi.serialize()))
+            ],
+        }
+    );
+    let first = |p: &package::PackageId| Prefix::of(sha16, p).fields[0].clone();
+    assert_eq!(first(&rc), Field::Release(1, 8, 0));
+    assert_ne!(Prefix::of(sha16, &rc), Prefix::of(sha16, &axi));
+    assert_eq!(first(&big), Field::Release(u64::MAX, 0, 12));
+    assert_eq!(first(&fork), first(&axi));
+    assert_ne!(Prefix::of(sha16, &fork), Prefix::of(sha16, &axi));
+}
+
+/// A test digest function that maps each text to one digest.
+fn collide(_: &str) -> String {
+    "0000000000000000".to_owned()
+}
+
+/// A test digest function can make two prefixes equal: then only `S019` tells them apart.
+#[test]
+fn a_test_digest_makes_two_prefixes_equal() {
+    let fork = package_id("axi", "1.8.0", "path+fork", 'a');
+    assert_eq!(Prefix::of(collide, &fork), Prefix::of(collide, &axi()));
+}
+
+/// A module of a dependency: the prefix, then the readable form or the digest form. The limit
+/// of 64 bytes applies to the module name and its arguments without the prefix.
+#[test]
+fn a_module_of_a_dependency_gets_the_prefix() {
+    let pre = Prefix::of(sha16, &axi());
+    let head = format!("axi$1_8_0r$0h{}", sha16(&axi().serialize()));
+    let prefixed = |m: &str, args: Vec<Value>, serial: &str| {
+        let i = InstantiationId::of_file(1, m.to_owned(), args);
+        encode(&pre.before(module_name(sha16, &i, serial)))
+    };
+    let five = || vec![Value::Int(int("5"))];
+    assert_eq!(
+        prefixed("Fifo", vec![Value::Int(int("16"))], ""),
+        format!("{head}$Fifo$16")
+    );
+    assert_eq!(prefixed("Top", vec![], ""), format!("{head}$Top"));
+    assert_eq!(prefixed("add", vec![], ""), format!("{head}$add"));
+    assert_eq!(
+        prefixed("M", vec![Value::Str("a".into())], "S"),
+        format!("{head}$M$0h{}", sha16("S"))
+    );
+    let long = |n: usize| "a".repeat(n);
+    assert_eq!(
+        prefixed(&long(62), five(), ""),
+        format!("{head}${}$5", long(62))
+    );
+    assert!(prefixed(&long(63), five(), "S").ends_with(&format!("{}$0h{}", long(63), sha16("S"))));
+}
+
+/// Each prefixed name is legal, reads back, and has the byte size that the charge reads.
+#[test]
+fn each_prefixed_name_is_legal() {
+    let packages = [
+        axi(),
+        package_id("axi", "1.8.0-rc1", "registry+main", 'a'),
+        package_id("axi", "1.8.0", "path+fork", 'a'),
+        package_id("big", "18446744073709551615.0.12+build.5", "s", 'c'),
+    ];
+    let mut tys = Types::default();
+    let bool_ty = tys.mk(Ty::Bool);
+    for p in &packages {
+        let pre = Prefix::of(sha16, p);
+        for i in [
+            InstantiationId::of_file(
+                1,
+                "Fifo".into(),
+                vec![Value::Int(int("16")), Value::Bool(true)],
+            ),
+            InstantiationId::of_file(1, "add".into(), vec![]),
+            InstantiationId::of_file(1, "M".into(), vec![Value::Type(bool_ty)]),
+            InstantiationId::of_file(1, "a".repeat(70), vec![]),
+        ] {
+            let n = pre.before(module_name(sha16, &i, "S"));
+            assert!(legal(&n) && round_trip(&n), "{n:?}");
+            assert_eq!(n.byte_size(), encode(&n).len() as u64);
+        }
     }
 }
