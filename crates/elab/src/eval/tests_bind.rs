@@ -6,7 +6,7 @@
 //! with its exact charge, the arguments, the results, and the write-backs. The tests count the
 //! work of each walk and not the time.
 
-use super::{Elab, Evaluator, Slot, Stop};
+use super::{Evaluator, Slot, Stop};
 use crate::agg::{Agg, Base};
 use crate::counters;
 use crate::hw::{Handle, Kind, Op, Seen, Val};
@@ -87,7 +87,7 @@ pub(super) fn evaluator(file: &resolve::Resolved, run: u64) -> Evaluator<'_> {
             depth: 1000,
         },
         scan::of(file, None),
-        Elab::new(names::sha16),
+        names::sha16,
     )
 }
 
@@ -145,7 +145,7 @@ fn typed_use(
             depth: 1000,
         },
         scan::of(&file, Some(&top)),
-        Elab::new(names::sha16),
+        names::sha16,
     );
     let t = match ev.eval(top.expr()) {
         Ok(Some(out)) => match ev.store.value(&out) {
