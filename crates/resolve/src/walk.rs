@@ -35,6 +35,7 @@ pub(crate) fn run(
             let table = items.iter().zip(&ids);
             let table = table.map(|(item, &id)| (item.name().name.clone(), id));
             walker.paths.tables.push(table.collect());
+            walker.steps += items.len() as u64;
             ids
         })
         .collect();
@@ -62,6 +63,7 @@ pub(crate) fn run(
         variant_names,
         prelude,
         paths,
+        steps,
         ..
     } = walker;
     let mut errors = if duplicates.is_empty() {
@@ -79,6 +81,7 @@ pub(crate) fn run(
             variant_names,
             prelude,
             paths,
+            steps,
         });
     }
     errors.sort_by_key(|e| e.pos);
@@ -149,6 +152,9 @@ struct Walker {
     paths: Paths,
     /// The index of the file that the walk is in: 0 for the root.
     file: usize,
+    /// The map look-ups of the item tables, the item scopes, and the paths, for the tests of
+    /// the work: one for each item of a table, each binding of an item, and each step of a path.
+    steps: u64,
 }
 
 /// The target of a path: a variant of an enum item, an item of a package, or none after an
@@ -250,6 +256,7 @@ impl Walker {
     /// is `S002` at the later name. When one of the two is an import, the error has the text
     /// "Second import alias", and the later item takes the name, as in Lean `bindItem`.
     fn bind_item(&mut self, name: &Ident, id: DeclId) {
+        self.steps += 1;
         let Some(other) = self.scopes.item(&name.name) else {
             let _ = self.scopes.declare_item(&name.name, id);
             return;
@@ -973,6 +980,7 @@ impl Walker {
     /// `pos`. Its `{x}` is the first part, or the first two parts when the first part is an enum
     /// or an import. Each step is one look-up in a map, so a path takes work in its length.
     fn path_ref(&mut self, pos: Pos, head: Option<&Ident>, x: &Ident, y: &Ident) -> Path {
+        self.steps += 1;
         let first = head.unwrap_or(x);
         let item = self
             .scopes
@@ -984,13 +992,13 @@ impl Walker {
             None => x.name.clone(),
         };
         match (item, kind, head) {
-            (Some(i), Some(Kind::Enum), None) => self.variant_of(i, &x.name, y),
+            (Some(i), Some(Kind::Enum), None) => self.variant_of(i, None, x, y),
             (Some(i), Some(Kind::Import), None) => match self.package_item(i, y) {
                 Some(j) => Path::Item(j),
                 None => Path::None,
             },
             (Some(i), Some(Kind::Import), Some(_)) => match self.package_item(i, x) {
-                Some(j) if self.decls[j.0].kind == Kind::Enum => self.variant_of(j, &prefix(), y),
+                Some(j) if self.decls[j.0].kind == Kind::Enum => self.variant_of(j, head, x, y),
                 Some(_) => self.not_enum(pos, &prefix(), &y.name),
                 None => Path::None,
             },
@@ -1012,15 +1020,21 @@ impl Walker {
         Path::None
     }
 
-    /// The variant `y` of the enum item `item`, which prints as `shown`. A name that is no
-    /// variant is `S003` at `y`, and the result is then the variant 0.
-    fn variant_of(&mut self, item: DeclId, shown: &str, y: &Ident) -> Path {
+    /// The variant `y` of the enum item `item`, which prints as `h::x`, or `x` without `h`. A
+    /// name that is no variant is `S003` at `y`, and the result is then the variant 0. The text
+    /// of the enum is made only for the error.
+    fn variant_of(&mut self, item: DeclId, head: Option<&Ident>, x: &Ident, y: &Ident) -> Path {
+        self.steps += 1;
         let index = self
             .variant_names
             .get(&item)
             .and_then(|names| names.get(&y.name))
             .copied();
         if index.is_none() {
+            let shown = match head {
+                Some(h) => format!("{}::{}", h.name, x.name),
+                None => x.name.clone(),
+            };
             self.reject(
                 y.pos,
                 format!(
@@ -1038,33 +1052,34 @@ impl Walker {
     /// no re-export. An import of an unknown dependency has its own `S003` at the import, so its
     /// paths add none.
     fn package_item(&mut self, import: DeclId, name: &Ident) -> Option<DeclId> {
+        self.steps += 2;
         let dep = self.paths.deps.get(&import)?;
         let index = *self.paths.aliases.get(self.file)?.get(dep)?;
-        let package = self.paths.packages.get(index).cloned().unwrap_or_default();
         let found = self
             .paths
             .tables
             .get(index + 1)
             .and_then(|table| table.get(&name.name))
             .copied();
-        let x = &name.name;
-        let Some(item) = found else {
-            self.reject(
-                name.pos,
-                format!("the package `{package}` has no item `{x}`; use an item that `{package}` declares"),
-            );
-            return None;
-        };
-        if self.paths.pubs.get(item.0).copied().unwrap_or(false) {
+        if let Some(item) = found
+            && self.paths.pubs.get(item.0).copied().unwrap_or(false)
+        {
             return Some(item);
         }
-        self.reject(
-            name.pos,
+        // The package name is copied only for the error.
+        let package = self.paths.packages.get(index).cloned().unwrap_or_default();
+        let x = &name.name;
+        let message = if found.is_none() {
+            format!(
+                "the package `{package}` has no item `{x}`; use an item that `{package}` declares"
+            )
+        } else {
             format!(
                 "`{x}` is private to the package `{package}`; mark it `pub` in `{package}`, or use \
                  a `pub` item"
-            ),
-        );
+            )
+        };
+        self.reject(name.pos, message);
         None
     }
 
