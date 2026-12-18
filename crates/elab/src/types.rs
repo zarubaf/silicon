@@ -1091,7 +1091,7 @@ impl Types {
     pub fn token(&self, p: PackageToken) -> &str {
         match p {
             PackageToken::Root => "root",
-            PackageToken::Prelude => "prelude",
+            PackageToken::Std => "prelude",
             PackageToken::Package(file) => file
                 .checked_sub(1)
                 .and_then(|k| self.tokens.get(k))

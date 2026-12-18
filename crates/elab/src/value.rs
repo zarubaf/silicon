@@ -672,11 +672,12 @@ impl Evaluated {
 }
 
 /// The package token of a serialization (section 7.1), as Lean `Package.Token`: the root
-/// package, the prelude, or the package with a file index. The root has no `PackageId`.
+/// package, the built-in package `std` of the prelude, or the package with a file index. The
+/// root has no `PackageId`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageToken {
     Root,
-    Prelude,
+    Std,
     Package(usize),
 }
 
@@ -826,7 +827,7 @@ mod tests {
                 "Fifo",
                 vec![int("16"), Value::Bool(true)],
             ),
-            (PackageToken::Prelude, "P", vec![int("1")]),
+            (PackageToken::Std, "P", vec![int("1")]),
         ] {
             let parts: Vec<String> = args.iter().map(|a| a.serialize(&tys)).collect();
             let lens: Vec<u64> = args.iter().map(|a| a.serialized_len(&tys)).collect();
