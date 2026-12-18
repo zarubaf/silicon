@@ -17,6 +17,7 @@ use std::process::{Command, Output};
 
 use anyhow::{Context, Result, anyhow, bail};
 use proptest::strategy::{Strategy, ValueTree};
+use srcgen::Workspace;
 use testkit::Outcome;
 use testkit::source::agree;
 use testkit::spawn::spawn;
@@ -111,16 +112,25 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
     );
     for &mode in mode.modes() {
         let (agree, line) = match mode {
-            Mode::Typed => (
-                search(
+            Mode::Typed => {
+                let mut workspaces = 0u64;
+                let agree = search(
                     typed::cases(),
                     seed,
                     count,
-                    |case| typed::verdict(&tools, dir.path(), case),
+                    |case| {
+                        workspaces += u64::from(case.2);
+                        typed::verdict(&tools, dir.path(), case)
+                    },
                     |n, case, message| typed::report(&tools, dir.path(), n, case, message),
-                )?,
-                format!("diff-si: {count} typed programs agree (seeds {seed} to {last})"),
-            ),
+                )?;
+                (
+                    agree,
+                    format!(
+                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), {workspaces} with a dependency"
+                    ),
+                )
+            }
             Mode::Lift => {
                 let mut tally = lift::Tally::default();
                 let agree = search(
@@ -222,13 +232,15 @@ fn outcome(
     top: &str,
     flags: &[&str],
 ) -> Result<std::result::Result<Outcome, String>> {
+    let deps = deps(file)?;
     let run = |binary: &Path| {
         let mut front_end = Command::new(binary);
         front_end
             .arg(command)
             .arg(file)
             .args(["--top", top])
-            .args(flags);
+            .args(flags)
+            .args(&deps);
         spawn(&mut front_end, "").with_context(|| format!("cannot run {}", binary.display()))
     };
     let rust = run(&tools.silicon)?;
@@ -242,11 +254,13 @@ fn outcome(
 /// The `observe` runs of `silicon` and `silicon-check` on `file`, in that
 /// order. A spawn error is an `Err`.
 fn observe_pair(tools: &Tools, file: &Path, top: &str) -> Result<(Output, Output)> {
+    let deps = deps(file)?;
     let run = |binary: &Path| {
         Command::new(binary)
             .arg("observe")
             .arg(file)
             .args(["--top", top])
+            .args(&deps)
             .output()
             .with_context(|| format!("cannot run {} observe", binary.display()))
     };
@@ -262,6 +276,28 @@ fn write(dir: &Path, name: &str, text: &str) -> Result<PathBuf> {
 
 /// The standard input of a `run`: the input lines joined by LF, with a
 /// final LF.
+/// The flags of the dependency map of the source file `file`: `--deps` with
+/// the map of its `DEPS` line, or no flag (testing guide, directives).
+fn deps(file: &Path) -> Result<Vec<String>> {
+    let source =
+        std::fs::read_to_string(file).with_context(|| format!("cannot read {}", file.display()))?;
+    testkit::source::deps_flags(file, &source).map_err(anyhow::Error::msg)
+}
+
+/// Writes the files of the workspace `workspace` to `dir`, then its root
+/// file `name`. Returns the root file.
+fn write_workspace(dir: &Path, name: &str, workspace: &Workspace) -> Result<PathBuf> {
+    for (path, text) in &workspace.files {
+        let file = dir.join(path);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("cannot make {}", parent.display()))?;
+        }
+        std::fs::write(&file, text).with_context(|| format!("cannot write {}", file.display()))?;
+    }
+    write(dir, name, &workspace.root)
+}
+
 fn stdin<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
     let mut stdin = lines.into_iter().collect::<Vec<_>>().join("\n");
     stdin.push('\n');
@@ -281,7 +317,8 @@ fn run_trace(
         Command::new(binary)
             .arg("run")
             .arg(file)
-            .args(["--top", top]),
+            .args(["--top", top])
+            .args(deps(file)?),
         stdin,
     )?;
     Ok(Trace {
@@ -298,7 +335,8 @@ fn validated(tools: &Tools, file: &Path, top: &str) -> Result<Option<String>> {
         Command::new(&tools.silicon)
             .arg("elab")
             .arg(file)
-            .args(["--top", top]),
+            .args(["--top", top])
+            .args(deps(file)?),
         "",
     )?;
     let sil = file.with_extension("sil");
@@ -308,7 +346,8 @@ fn validated(tools: &Tools, file: &Path, top: &str) -> Result<Option<String>> {
             .arg("validate")
             .arg(file)
             .arg(&sil)
-            .args(["--top", top]),
+            .args(["--top", top])
+            .args(deps(file)?),
         "",
     )?;
     Ok((validated != "ok\n").then(|| format!("validate printed `{validated}`, not `ok`")))
@@ -381,7 +420,7 @@ mod tests {
                 .new_tree(&mut runner(seed))
                 .unwrap()
                 .current();
-            let (mutated, _, _) = mutation::cases()
+            let (mutated, _, _, _) = mutation::cases()
                 .new_tree(&mut runner(seed))
                 .unwrap()
                 .current();

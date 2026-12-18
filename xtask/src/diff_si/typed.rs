@@ -6,34 +6,60 @@
 //! generator in both front ends; `cost` is equal in both; `observe` is equal
 //! in both, and its record lines are those that the generator predicts; and
 //! the program and its twin give equal outputs in `run` on the same input
-//! lines.
+//! lines. One program in two moves into a dependency: then all but `eval`
+//! run on its workspace, and the records are those of the workspace.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use proptest::prelude::any;
 use proptest::strategy::{Just, Strategy};
 use srcgen::{BuildFault, LineError, Program, Twin, lines, twin, typed};
 use testkit::source::{compare_observe, split_observed};
 
 use super::{
-    Mode, Tools, observe_pair, repeat, reproducer, run_trace, stdin, validated, verdict_of, write,
+    Mode, Tools, deps, observe_pair, repeat, reproducer, run_trace, stdin, validated, verdict_of,
+    write, write_workspace,
 };
 use crate::diff::{CYCLES, Trace, compare, difference, output};
 
-/// A typed program, or the fault of its builder, and its `in=` lines.
-pub(super) type Case = (Result<Program, BuildFault>, Vec<String>);
+/// A typed program, or the fault of its builder, its `in=` lines, and
+/// whether it runs as a workspace with a dependency.
+pub(super) type Case = (Result<Program, BuildFault>, Vec<String>, bool);
 
 /// Random typed programs, each with `CYCLES` input lines for its top. A
-/// builder fault gets no lines; its verdict is a tooling error.
+/// builder fault gets no lines; its verdict is a tooling error. The draw of
+/// the workspace comes last, so the seed `n` keeps its program and lines.
 pub(super) fn cases() -> impl Strategy<Value = Case> {
     typed().prop_flat_map(|program| {
         let lines = match &program {
             Ok(program) => lines(program.ports(), CYCLES).boxed(),
             Err(_) => Just(Vec::new()).boxed(),
         };
-        (Just(program), lines)
+        (Just(program), lines, any::<bool>())
     })
+}
+
+/// The root file of `case` and the records that `observe` must print: the
+/// workspace, or the program in one file.
+fn source(dir: &Path, case: &Case) -> Result<(PathBuf, Vec<String>)> {
+    let (program, _, workspace) = case;
+    let program = program
+        .as_ref()
+        .map_err(|e| anyhow::Error::new(e.clone()))?;
+    if *workspace {
+        let workspace = program.workspace()?;
+        Ok((
+            write_workspace(dir, "ws.si", &workspace)?,
+            workspace.records,
+        ))
+    } else {
+        Ok((
+            write(dir, "typed.si", &program.text())?,
+            program.records().to_vec(),
+        ))
+    }
 }
 
 /// `None` if the front ends agree on `case` and the generator, else the
@@ -44,11 +70,13 @@ pub(super) fn verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<S
 }
 
 fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>> {
-    let (program, input) = case;
+    let (program, input, _) = case;
     let program = program
         .as_ref()
         .map_err(|e| anyhow::Error::new(e.clone()))?;
-    let file = write(dir, "typed.si", &program.text())?;
+    // The probe names items of the file scope, so it runs on the one file.
+    let one = write(dir, "one.si", &program.text())?;
+    let (file, records) = source(dir, case)?;
     let top = program.top();
     if let Some(message) = validated(tools, &file, &top)? {
         return Ok(Some(message));
@@ -59,8 +87,8 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
             tool: "gen",
             lines: vec![value],
         },
-        eval_trace("silicon", &tools.silicon, &file, &expr)?,
-        eval_trace("lean", &tools.lean, &file, &expr)?,
+        eval_trace("silicon", &tools.silicon, &one, &expr)?,
+        eval_trace("lean", &tools.lean, &one, &expr)?,
     ];
     if let Some((_, message)) = difference(&traces) {
         return Ok(Some(format!("eval `{expr}`: {message}")));
@@ -72,7 +100,7 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
     if let Some((_, message)) = difference(&traces) {
         return Ok(Some(format!("cost: {message}")));
     }
-    if let Some(message) = observed(tools, &file, &top, program)? {
+    if let Some(message) = observed(tools, &file, &top, &records)? {
         return Ok(Some(format!("observe: {message}")));
     }
     let twin = twin(program);
@@ -131,9 +159,9 @@ fn program_trace(twin: &Twin, trace: &Trace) -> std::result::Result<Trace, LineE
 }
 
 /// `None` if both front ends print the same `observe` output for `file`, with
-/// no error line, and its record lines are the lines that the generator
-/// predicts, byte for byte and in order.
-fn observed(tools: &Tools, file: &Path, top: &str, program: &Program) -> Result<Option<String>> {
+/// no error line, and its record lines are the lines `want` that the
+/// generator predicts, byte for byte and in order.
+fn observed(tools: &Tools, file: &Path, top: &str, want: &[String]) -> Result<Option<String>> {
     let (rust, lean) = observe_pair(tools, file, top)?;
     if let Err(message) = compare_observe(&rust, &lean, None) {
         return Ok(Some(message));
@@ -151,7 +179,6 @@ fn observed(tools: &Tools, file: &Path, top: &str, program: &Program) -> Result<
         return Ok(Some("the records are not UTF-8".to_owned()));
     };
     let got: Vec<&str> = text.lines().collect();
-    let want = program.records();
     Ok((got != want).then(|| {
         format!("the records differ from the generator\nobserved:  {got:#?}\npredicted: {want:#?}")
     }))
@@ -159,7 +186,14 @@ fn observed(tools: &Tools, file: &Path, top: &str, program: &Program) -> Result<
 
 /// The trace of `eval` for the expression `expr` in the file scope of `file`.
 fn eval_trace(tool: &'static str, binary: &Path, file: &Path, expr: &str) -> Result<Trace> {
-    let stdout = output(Command::new(binary).arg("eval").arg(file).arg(expr), "")?;
+    let stdout = output(
+        Command::new(binary)
+            .arg("eval")
+            .arg(file)
+            .arg(expr)
+            .args(deps(file)?),
+        "",
+    )?;
     Ok(Trace {
         tool,
         lines: stdout.lines().map(str::to_owned).collect(),
@@ -173,7 +207,8 @@ fn cost_trace(tool: &'static str, binary: &Path, file: &Path, top: &str) -> Resu
         Command::new(binary)
             .arg("cost")
             .arg(file)
-            .args(["--top", top]),
+            .args(["--top", top])
+            .args(deps(file)?),
         "",
     )?;
     Ok(Trace {
@@ -195,12 +230,18 @@ pub(super) fn report(
 ) -> Result<()> {
     println!("FAIL seed {seed} (typed): {message}");
     // A failure has a program: a builder fault is an error, not a failure.
-    let (Ok(program), input) = case else {
+    let (Ok(program), input, workspace) = case else {
         return Ok(());
     };
-    let source = program.text();
     let top = program.top();
-    let file = write(dir, "report.si", &source)?;
+    let (file, _) = source(dir, case)?;
+    let source = std::fs::read_to_string(&file)
+        .with_context(|| format!("cannot read {}", file.display()))?;
+    if *workspace {
+        for (path, text) in program.workspace()?.files {
+            println!("// file {path}\n{text}");
+        }
+    }
     let trace = run_trace(
         "lean",
         &tools.lean,
@@ -290,7 +331,7 @@ mod tests {
 
     #[test]
     fn a_failed_twin_run_keeps_the_twin_text() {
-        let (program, _) = case(7);
+        let (program, _, _) = case(7);
         let twin = twin(&program.unwrap());
         let section = twin_unrun(&twin);
         assert!(section.contains(&twin.text), "{section}");
@@ -303,8 +344,8 @@ mod tests {
 
     #[test]
     fn typed_cases_are_deterministic() {
-        let (program_a, lines_a) = case(7);
-        let (program_b, lines_b) = case(7);
+        let (program_a, lines_a, _) = case(7);
+        let (program_b, lines_b, _) = case(7);
         assert_eq!(program_a.unwrap().text(), program_b.unwrap().text());
         assert_eq!(lines_a, lines_b);
         assert_eq!(lines_a.len(), CYCLES);
@@ -313,7 +354,7 @@ mod tests {
     #[test]
     fn typed_lines_follow_the_top() {
         for seed in 1..=20 {
-            let (program, lines) = case(seed);
+            let (program, lines, _) = case(seed);
             let program = program.unwrap();
             let ports = program.ports();
             for line in &lines {
