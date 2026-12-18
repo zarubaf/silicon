@@ -315,13 +315,20 @@ theorem lowerMem_f (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m
   ffollows [pathText_f, nameText_f, memReg_f, memLet_f, nameRef_f, memData_f, domainRef_f,
     lower_f _ _ _ (Nat.le_refl _), leafHw_f]
 
+theorem externConns_f (pos : Pos) (x : Package.Extern) (d : Option String) :
+    FFollows (externConns pos x d) := by
+  unfold externConns; ffollows [domainRef_f]
+
+theorem lowerExtern_f (i : Elab.Inst) (x : Package.Extern) : FFollows (lowerExtern i x) := by
+  unfold lowerExtern; ffollows [nameText_f]
+
 theorem lowerInst_f (fs : Layout.Fields) (i : Elab.Inst) : FFollows (lowerInst fs i) := by
   unfold lowerInst
-  ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, value_f, constOf_f, foldPort_f,
-    foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]
+  ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, externConns_f, value_f, constOf_f,
+    foldPort_f, foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]
 
 theorem lowerDesign_f (pos : Pos) (d : Elab.Design) : FFollows (lowerDesign pos d) := by
-  unfold lowerDesign; ffollows [nameText_f, lowerInst_f]
+  unfold lowerDesign; ffollows [nameText_f, lowerInst_f, lowerExtern_f]
 
 theorem flatten_apply (fuel : Nat) (pos : Pos) (d : Elab.Design) :
     flatten fuel pos d = match lowerDesign pos d { fuel } with
