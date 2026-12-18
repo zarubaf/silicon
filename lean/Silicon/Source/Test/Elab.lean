@@ -4474,4 +4474,79 @@ A `List[PortInfo]` as a module argument serializes as a list of prelude records 
     "((record (struct prelude PortInfo ()) (" ++ ptKey "q" false 0 ++
     " (type bool) (bool false) (string \"clock\")))))))"), "M"]
 
+/-!
+Slice 5: modules of dependencies (section 7.1). `pws` is a workspace of the root and the
+packages `ps`. The root has the alias `one` of the package 0 and `two` of the package 1. Two
+packages of one name and version from two sources each give `Leaf`, and so does the root.
+-/
+def hex64 (c : Char) : String := String.ofList (List.replicate 64 c)
+
+def dep (source text : String) : Package.Pkg String :=
+  ⟨⟨"dup", "1.0.0", source, hex64 'a'⟩, source ++ "/lib.si", {}, text⟩
+
+def pws (root : String) (ps : List (Package.Pkg String)) : Cli.Files :=
+  { root, aliases := (({} : Package.Aliases).insert "one" 0).insert "two" 1,
+    packages := ps.toArray }
+
+def leafLib : String := "pub module Leaf(comptime n: Nat) {\n}\n"
+
+def twoSources : Cli.Files :=
+  pws ("import one as a;\nimport two as b;\nmodule Leaf(comptime n: Nat) {\n}\n" ++
+    "module T() {\n  instance x = a::Leaf(5);\n  instance y = b::Leaf(5);\n" ++
+    "  instance z = Leaf(5);\n}\n") [dep "path+one" leafLib, dep "path+two" leafLib]
+
+/-! The result of `cost` on a workspace, as `cost` gives it on a file. -/
+def costW (w : Cli.Files) (t : String) (fuel : Nat := 100000000)
+    (digest : String → String := Names.sha16) : String :=
+  match Cli.costText { budget := { fuel } } w t digest with
+  | .ok text => text
+  | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col}"
+  | .reject line => line
+  | .usage _ => "usage"
+  | .defect _ => "defect"
+
+/-! The emitted names of a workspace in the order in which the instantiations finish. -/
+def orderW (w : Cli.Files) (t : String) : List String :=
+  match Cli.elabRun {} w t Names.sha16 with
+  | .ok (d, _, _) => d.insts.toList.map (Names.encode ·.iface.name)
+  | .error _ => []
+
+def token (source : String) : String :=
+  s!"(package \"dup\" \"1.0.0\" \"{source}\" {hex64 'a'})"
+def prefixOf (source : String) : String := "dup$1_0_0r$0h" ++ Names.sha16 (token source)
+
+/-! Each source gets its own prefix, and the root module keeps its bare name. -/
+#guard orderW twoSources "T" ==
+  [prefixOf "path+one" ++ "$Leaf$5", prefixOf "path+two" ++ "$Leaf$5", "Leaf$5", "T"]
+
+/-!
+A test digest function makes the two prefixes equal. The second identity is then `S019` at its
+`instance` statement, never a merge (section 7.1, item 6). The root module has no prefix and
+keeps the readable form, so it shares no name.
+-/
+#guard (costW twoSources "T").startsWith "total"
+#guard costW twoSources "T" (digest := collide) == "S019 0:7:3"
+
+/-!
+The token and the prefix charge their bytes: the cost of the workspace passes with its total, and
+one unit less gives `S015`.
+-/
+def totalW (w : Cli.Files) (t : String) : Nat :=
+  ((((costW w t).splitOn "\n").head!.drop 6).toString).toNat!
+#guard (costW twoSources "T" (totalW twoSources "T")).startsWith "total"
+#guard (costW twoSources "T" (totalW twoSources "T" - 1)).startsWith "S015"
+
+/-! Two aliases of one package give one instantiation of its module (a diamond). -/
+def diamond : Cli.Files :=
+  pws ("import one as a;\nimport one as c;\n" ++
+    "module T() {\n  instance x = a::Leaf(5);\n  instance y = c::Leaf(5);\n}\n")
+    [dep "path+one" leafLib]
+#guard orderW diamond "T" == [prefixOf "path+one" ++ "$Leaf$5", "T"]
+
+/-! A record of a dependency in `eval` serializes with the full token. -/
+#guard match Cli.evalOutcome {} (pws "import one as a;\n" [dep "path+one"
+    "pub struct P { x: Bool }\n"]) "a::P(true)" with
+  | .ok text => text == s!"(record (struct {token "path+one"} P ()) ((bool true)))\n"
+  | _ => false
+
 end Silicon.Source.Test.Elab

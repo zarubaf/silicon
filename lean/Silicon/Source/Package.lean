@@ -29,6 +29,14 @@ structure Id where
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
+The serialization of a `PackageId` (section 7.1), for example
+`(package "axi" "1.8.0" "registry+main" <64 hex>)`. A string of the map has no `"`, no `\`, and no
+control character, so it needs no escape.
+-/
+def Id.serialize (p : Id) : String :=
+  s!"(package \"{p.name}\" \"{p.version}\" \"{p.source}\" {p.digest})"
+
+/-!
 The package token of a serialization (section 7.1): the root package (`root`), the prelude
 (`prelude`), or the package with the file index `file`. The root has no `PackageId`.
 -/
@@ -40,13 +48,13 @@ inductive Token where
 
 /-!
 The text of a token in a serialization. `ids` holds the `PackageId` of each package in index
-order. The text of a package is a placeholder until the full `PackageId` comes (#436). No
-serialization of this slice names an item of a package yet.
+order, so the package with the file index `f` has the entry `f - 1`. Each item of a package comes
+from a file of the workspace, so its entry exists.
 -/
-def Token.render (_ids : Array Id) : Token → String
+def Token.render (ids : Array Id) : Token → String
   | .root => "root"
   | .prelude => "prelude"
-  | .package f => s!"(package {f})"
+  | .package f => ids[f - 1]!.serialize
 
 /-! The token of the file `file`: the root for the file 0, else a package. -/
 def Token.ofFile (file : Nat) : Token := if file == 0 then .root else .package file

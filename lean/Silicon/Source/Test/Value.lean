@@ -621,4 +621,40 @@ same number and arguments but another origin is another type.
 #guard gen 3 [("a", .bool)] != Ty.struct 3 "" #[.str "a", .type .bool] (Meta.struct [Meta.bool] [])
   .user
 
+/-!
+Slice 5: the package token (section 7.1). A type, a value, and an identity of a dependency hold
+the full `PackageId` of its package. The mark of an item (`Package.mark`) gives its file, and the
+file `f` has the entry `f - 1` of the `PackageId`s. The root keeps `root`, and the prelude keeps
+`prelude`.
+-/
+def hex64 (c : Char) : String := String.ofList (List.replicate 64 c)
+def axi : Package.Id := ⟨"axi", "1.8.0", "registry+main", hex64 'a'⟩
+def axi2 : Package.Id := ⟨"axi", "2.3.1-rc1", "path+vendor/axi", hex64 'b'⟩
+def axiToken : String := "(package \"axi\" \"1.8.0\" \"registry+main\" " ++ hex64 'a' ++ ")"
+def axi2Token : String :=
+  "(package \"axi\" \"2.3.1-rc1\" \"path+vendor/axi\" " ++ hex64 'b' ++ ")"
+#guard axi.serialize == axiToken
+#guard (Package.Token.package 1).render #[axi, axi2] == axiToken
+#guard (Package.Token.package 2).render #[axi, axi2] == axi2Token
+#guard Package.Token.root.render #[axi] == "root"
+#guard Package.Token.prelude.render #[axi] == "prelude"
+#guard (Value.type (.struct 0 (Package.mark 1 "Packet") #[.int 8]
+    (Meta.struct [Meta.finite 8] []) .user)).serialize #[axi] ==
+  "(type (struct " ++ axiToken ++ " Packet ((int 8))))"
+#guard (Value.enum (.enum 7 (Package.mark 2 "Op") (Meta.enum 2 8)) 2 1 8 3).serialize
+    #[axi, axi2] ==
+  "(enum (enum " ++ axi2Token ++ " Op ()) 1 (uint 8 3))"
+#guard (Value.type (.inst 3 (Package.mark 1 "Fifo") #[.int 16])).serialize #[axi] ==
+  "(type (instance " ++ axiToken ++ " Fifo ((int 16))))"
+#guard (Value.function 4 (Package.mark 1 "inc") #[] .bool).serialize #[axi] ==
+  "(function " ++ axiToken ++ " inc)"
+#guard ({ package := .package 2, module := "Fifo", args := [.int 16] } :
+    InstantiationId).serialize #[axi, axi2] ==
+  "(instantiation " ++ axi2Token ++ " Fifo ((int 16)))"
+#guard InstantiationId.renderSize axiToken "Fifo" ["(int 16)"] ==
+  (InstantiationId.render axiToken "Fifo" ["(int 16)"]).utf8ByteSize
+/-! The same name in the root and in a package gives two serializations. -/
+#guard (Value.type (packet 8)).serialize #[axi] != (Value.type (.struct 8 (Package.mark 1 "Packet")
+  #[.int 8] (Meta.struct [Meta.finite 8, Meta.bool] [1]) .user)).serialize #[axi]
+
 end Silicon.Source.Test.Value

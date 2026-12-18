@@ -113,6 +113,29 @@ private theorem madeField_digits (s : String) (k : Nat) (tail : List Char)
   · rw [hs, takeWhile_digits k tail ht, List.drop_left, decimal_toDigits]
     rfl
 
+/-! `splitNumber` on a decimal number `k` and a rest `tail` that does not start with a digit. -/
+private theorem splitNumber_digits (k : Nat) (tail : List Char)
+    (ht : ∀ c ∈ tail.head?, c.isDigit = false) :
+    splitNumber (Nat.toDigits 10 k ++ tail) = (some k, tail) := by
+  unfold splitNumber
+  rw [takeWhile_digits k tail ht, List.drop_left, decimal_toDigits]
+
+/-! The rest of a version field after its major number. -/
+private theorem release_digits (a b c : Nat) :
+    release a (Nat.toDigits 10 b ++ '_' :: (Nat.toDigits 10 c ++ ['r'])) =
+      some (.release a b c) := by
+  have hb := splitNumber_digits b ('_' :: (Nat.toDigits 10 c ++ ['r']))
+    (fun x hx => by simp at hx; subst hx; rfl)
+  have hc := splitNumber_digits c ['r'] (fun x hx => by simp at hx; subst hx; rfl)
+  simp only [release, hb, hc]
+
+/-! The characters of a version field. -/
+private theorem release_toList (a b c : Nat) :
+    (Field.encode (.release a b c)).toList =
+      Nat.toDigits 10 a ++ '_' :: (Nat.toDigits 10 b ++ '_' :: (Nat.toDigits 10 c ++ ['r'])) := by
+  simp [Field.encode, show (toString "_").toList = ['_'] from rfl,
+    show (toString "r").toList = ['r'] from rfl]
+
 private theorem userField_digit (s : String) (c : Char) (cs : List Char)
     (hs : s.toList = c :: cs) (hc : c.isDigit = true) : userField s = false := by
   unfold userField
@@ -217,6 +240,26 @@ private theorem decodeField_encode (f : Field) (hf : f.valid = true) :
     unfold decodeField
     rw [userField_digit _ '0' r.text.toList.tail (by cases r <;> decide) (by decide)]
     simp [madeField, Field.encode, find_role]
+  | release a b c =>
+    have hs := release_toList a b c
+    have hr : ∀ r : Role, r.text.toList ≠ (Field.encode (.release a b c)).toList := by
+      intro r e
+      have hu : '_' ∈ r.text.toList := by rw [e, hs]; simp
+      revert hu; cases r <;> decide
+    have hh : 'h' ∉ '_' :: (Nat.toDigits 10 b ++ '_' :: (Nat.toDigits 10 c ++ ['r'])) := by
+      intro hm
+      simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hm
+      rcases hm with e | hm | e | hm | e
+      · exact absurd e (by decide)
+      · exact absurd (toDigits_digit b _ hm) (by decide)
+      · exact absurd e (by decide)
+      · exact absurd (toDigits_digit c _ hm) (by decide)
+      · exact absurd e (by decide)
+    unfold decodeField
+    rw [userField_digits _ _ _ hs, madeField_digits _ _ _ hs hr
+      (fun x hx => by simp at hx; subst hx; rfl) hh]
+    simp only [Bool.false_eq_true, ↓reduceIte, suffixField]
+    exact release_digits a b c
 
 /-! Each valid field encodes to field characters, so it holds no `$`. -/
 
@@ -293,6 +336,16 @@ private theorem encode_fields (f : Field) (hf : f.valid = true) : Fields f.encod
       rcases hc with rfl | rfl <;> decide
     · exact hex_fieldChar c (hx c hc)
   | role r => cases r <;> exact ⟨by decide, by decide⟩
+  | release a b c =>
+    rw [release_toList]
+    refine number_fields _ _ fun x hx => ?_
+    simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | hx | rfl | hx | rfl
+    · decide
+    · exact digit_fieldChar x (toDigits_digit b x hx)
+    · decide
+    · exact digit_fieldChar x (toDigits_digit c x hx)
+    · decide
 
 private theorem fields_no_dollar (l : List Char) (h : Fields l) : '$' ∉ l :=
   fun hd => fieldChar_ne_dollar _ (h.2 _ hd) rfl
