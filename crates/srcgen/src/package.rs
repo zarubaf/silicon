@@ -8,7 +8,7 @@
 //! port with the loop of the wrapper `W0`. Thus the top selection, the
 //! ports, and the twin stay those of the one file. In the package, an
 //! emitted name gets the package prefix, an item the package token, and a
-//! position the field `(file "lib/lib.si")` of section 8.2. A frame of the
+//! position the field `(file "<path>")` of section 8.2. A frame of the
 //! call in the root has no field. The generator computes the
 //! digests, the token, and the prefix with its own code, not with the code of
 //! `package` or `elab`.
@@ -22,13 +22,9 @@ use super::mutate::Mutant;
 use super::program::{Item, Program, SExpr, STy, Stmt, int, render_items};
 use super::records::records;
 
-/// The package name, which is also its alias in the map, the import name of
-/// the root file, and the source of the package.
-const NAME: &str = "lib";
+/// The alias of the package in the root file.
 const ALIAS: &str = "a";
-const SOURCE: &str = "path+lib";
-/// The paths of the package file and of the map, relative to the root file.
-const FILE: &str = "lib/lib.si";
+/// The path of the map, relative to the root file.
 const MAP: &str = "lib.deps";
 
 /// The package of the items of a walk of the records: its token, the prefix
@@ -73,11 +69,23 @@ impl Program {
     ///
     /// A walk of the records that faults is a fault of the builder.
     pub fn workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, NAME)
+        self.workspace_of(true, None)
     }
 
-    /// The workspace with the top `pub` or not, and the import name `import`.
-    fn workspace_of(&self, public: bool, import: &str) -> Result<Workspace, BuildFault> {
+    /// The package name, which is also its alias in the map, the import
+    /// name of the root file, and the source of the package, and the path of
+    /// the package file. Both vary with the program. A path can hold a
+    /// space, which a string of the map permits (section 11.6).
+    fn naming(&self) -> (&'static str, String) {
+        let pick = usize::from(Sha256::digest(self.text().as_bytes())[0]);
+        let name = ["lib", "axi", "dma2"][pick % 3];
+        (name, format!("{name}{}/lib.si", ["", "-1", " v2"][pick / 3 % 3]))
+    }
+
+    /// The workspace with the top `pub` or not, and the import name `import`,
+    /// else the package name.
+    fn workspace_of(&self, public: bool, import: Option<&str>) -> Result<Workspace, BuildFault> {
+        let (name, file) = self.naming();
         let top = self.items.iter().find_map(|item| match item {
             Item::Module {
                 name,
@@ -124,15 +132,15 @@ impl Program {
         let (a, b) = (a % 3, b % 12);
         let suffix = ["", "-rc.1", "+b5"][usize::from(s % 3)];
         let version = format!("{a}.{b}.{c}{suffix}");
-        let token = format!("(package \"{NAME}\" \"{version}\" \"{SOURCE}\" {content:x})");
+        let token = format!("(package \"{name}\" \"{version}\" \"path+{name}\" {content:x})");
         let origin = Origin {
-            prefix: format!("{NAME}${a}_{b}_{c}r$0h{}$", digest16(&token)),
+            prefix: format!("{name}${a}_{b}_{c}r$0h{}$", digest16(&token)),
             token,
-            file: format!("(file \"{FILE}\") "),
+            file: format!("(file \"{file}\") "),
             caller: None,
         };
         let map = format!(
-            "(deps\n  (root (aliases ({NAME} 0)))\n  (package 0 \"{NAME}\" \"{version}\" \"{SOURCE}\" {content:x} \"{FILE}\" (aliases)))\n"
+            "(deps\n  (root (aliases ({name} 0)))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)))\n"
         );
         let args = params.iter().map(|(n, _)| SExpr::Name(n.clone())).collect();
         let module = |body| Item::Module {
@@ -150,7 +158,8 @@ impl Program {
         ];
         let wrapper = module(calls.iter().cloned().chain(forward).collect());
         let mut root = format!(
-            "// DEPS {MAP}\nimport {import} as {ALIAS};\n{}",
+            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}",
+            import.unwrap_or(name),
             render_items(&[wrapper])
         );
         if let Some(f) = &callee {
@@ -176,7 +185,7 @@ impl Program {
         lines.extend(package.map_err(BuildFault)?);
         Ok(Workspace {
             root,
-            files: vec![(FILE.to_owned(), package), (MAP.to_owned(), map)],
+            files: vec![(file, package), (MAP.to_owned(), map)],
             records: lines,
         })
     }
@@ -204,18 +213,18 @@ pub fn mutate_workspace(
     program: &Program,
     kind: WorkspaceMutation,
 ) -> Result<(Mutant, Workspace, String), BuildFault> {
-    let top = &program.top;
+    let (top, name) = (&program.top, program.naming().0);
     // The error is at the text after `at`: the second part of the path, or
     // the name after `import`.
     let (workspace, what, at, text) = match kind {
         WorkspaceMutation::Private => (
-            program.workspace_of(false, NAME)?,
+            program.workspace_of(false, None)?,
             format!("the top `{top}` of the package is private"),
             format!("instance u0 = {ALIAS}::"),
-            format!("`{top}` is private to the package `{NAME}`; mark it `pub` in `{NAME}`, or use a `pub` item"),
+            format!("`{top}` is private to the package `{name}`; mark it `pub` in `{name}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
-            program.workspace_of(true, "q0")?,
+            program.workspace_of(true, Some("q0"))?,
             "the root imports the unknown dependency `q0`".to_owned(),
             "import ".to_owned(),
             "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
@@ -243,35 +252,37 @@ mod tests {
 
     #[test]
     fn the_map_holds_the_digest_of_the_package_file() {
-        let w = program().workspace().unwrap();
+        let p = program();
+        let (name, path) = p.naming();
+        let w = p.workspace().unwrap();
         let [(file, package), (map_path, map)] = w.files.as_slice() else {
             panic!("{:?}", w.files);
         };
-        assert_eq!((file.as_str(), map_path.as_str()), (FILE, MAP));
+        assert_eq!((file, map_path.as_str()), (&path, MAP));
         let content = format!("{:x}", Sha256::digest(package.as_bytes()));
         assert!(
-            map.contains(&format!(" {content} \"{FILE}\" (aliases)))")),
+            map.contains(&format!(" {content} \"{path}\" (aliases)))")),
             "{map}"
         );
+        assert!(map.contains(&format!("(root (aliases ({name} 0)))")), "{map}");
         assert!(package.contains("pub module M0("), "{package}");
-        assert!(
-            w.root
-                .starts_with("// DEPS lib.deps\nimport lib as a;\nmodule M0(")
-        );
+        let head = format!("// DEPS lib.deps\nimport {name} as a;\nmodule M0(");
+        assert!(w.root.starts_with(&head), "{}", w.root);
         assert!(w.root.contains("instance u0 = a::M0("), "{}", w.root);
     }
 
     /// A call in the root gives a frame without the file field, at the
     /// path of the call, and its record has the field of the package.
     #[test]
-    fn a_call_in_the_root_gives_a_frame_without_the_file_field() {
+    fn a_call_in_the_root_gives_a_frame_without_the_file_field_and_names_vary() {
         use proptest::strategy::{Strategy, ValueTree};
         let mut runner = proptest::test_runner::TestRunner::deterministic();
-        let mut found = 0;
+        let (mut found, mut names) = (0, std::collections::BTreeSet::new());
         for _ in 0..64 {
             let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
                 continue;
             };
+            names.insert(p.naming());
             let w = p.workspace().unwrap();
             let Some((n, line)) = (w.root.lines().enumerate()).find(|(_, l)| l.contains("= a::k"))
             else {
@@ -283,12 +294,17 @@ mod tests {
             let frame = format!("((call {f} {} {col}", n + 1);
             assert!(
                 (w.records.iter())
-                    .any(|r| r.starts_with("(record (file \"lib/lib.si\") ") && r.contains(&frame)),
+                    .any(|r| r.starts_with(&format!("(record (file \"{}\") ", p.naming().1)) && r.contains(&frame)),
                 "{frame} in {:?}",
                 w.records
             );
         }
         assert!(found >= 2, "{found} programs call into the package");
+        // Each name and each form of the path occurs, also a path with a
+        // space.
+        assert_eq!(names.iter().map(|n| n.0).collect::<std::collections::BTreeSet<_>>().len(), 3);
+        assert!(names.iter().any(|n| n.1.contains(' ')), "{names:?}");
+        assert!(names.iter().any(|n| n.1.contains("-1/")), "{names:?}");
     }
 
     #[test]
@@ -307,7 +323,7 @@ mod tests {
         assert!(line[..col - 1].ends_with("instance u0 = a::"), "{line}");
         assert_eq!(
             text,
-            "`M0` is private to the package `lib`; mark it `pub` in `lib`, or use a `pub` item"
+            &format!("`M0` is private to the package `{n}`; mark it `pub` in `{n}`, or use a `pub` item", n = p.naming().0)
         );
         let (unknown, _, report) = mutate_workspace(&p, WorkspaceMutation::Unknown).unwrap();
         assert!(unknown.text.contains("import q0 as a;"), "{}", unknown.text);
