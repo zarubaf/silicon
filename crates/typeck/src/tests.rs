@@ -38,9 +38,7 @@ fn fails(src: &str, code: Code, line: usize, col: usize) {
 
 fn message(src: &str) -> String {
     let root = parse::parse(src).unwrap();
-    let resolved = resolve::resolve_files(Workspace::from(root))
-        .ok()
-        .unwrap();
+    let resolved = resolve::resolve_files(Workspace::from(root)).ok().unwrap();
     match check(resolved) {
         Err(Failed::Errors(e)) => e[0].message.clone(),
         _ => String::new(),
@@ -444,13 +442,9 @@ fn a_nested_index_chain_at_the_default_depth_checks() {
 /// The first error of the check of `expr` in the file scope of `src`.
 fn run_expr(src: &str, expr: &str) -> Found {
     let root = parse::parse(src).unwrap();
-    let resolved = check(
-        resolve::resolve_files(Workspace::from(root))
-            .ok()
-            .unwrap(),
-    )
-    .ok()
-    .unwrap();
+    let resolved = check(resolve::resolve_files(Workspace::from(root)).ok().unwrap())
+        .ok()
+        .unwrap();
     let expr = parse::parse_expr(expr, parse::DEFAULT_SYNTAX_DEPTH)
         .unwrap()
         .ok()
@@ -912,9 +906,7 @@ fn at_one_position_s007_comes_before_s008_and_s005() {
 fn a_window_that_reported_s008_still_ends_with_its_call() {
     let src = lists("two(xs, xs);\npush(xs, 1);\nxs.push(xs.pop());\nxs.push(2);");
     let root = parse::parse(&src).unwrap();
-    let resolved = resolve::resolve_files(Workspace::from(root))
-        .ok()
-        .unwrap();
+    let resolved = resolve::resolve_files(Workspace::from(root)).ok().unwrap();
     let Err(Failed::Errors(errors)) = check(resolved) else {
         panic!("expected errors");
     };
@@ -1265,9 +1257,7 @@ fn a_match_is_a_static_position_and_a_binder_is_a_plain_local() {
 #[test]
 fn a_binder_in_an_expression_is_a_plain_local() {
     let root = parse::parse(PAIR).unwrap();
-    let resolved = resolve::resolve_files(Workspace::from(root))
-        .ok()
-        .unwrap();
+    let resolved = resolve::resolve_files(Workspace::from(root)).ok().unwrap();
     let expr = parse::parse_expr(
         "match (Op::Load(3)) { Op::Load(v) => v, _ => 0 }",
         parse::DEFAULT_SYNTAX_DEPTH,

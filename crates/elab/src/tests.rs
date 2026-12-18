@@ -744,9 +744,7 @@ fn arguments_bind_in_the_caller_frame() {
 #[test]
 fn a_deep_expression_keeps_the_depth_of_its_parse() {
     let root = parse::parse_with_depth("", 1).unwrap();
-    let file = resolve::resolve_files(Workspace::from(root))
-        .ok()
-        .unwrap();
+    let file = resolve::resolve_files(Workspace::from(root)).ok().unwrap();
     let file = typeck::check(file).ok().unwrap();
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
     for (text, value) in [
