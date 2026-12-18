@@ -72,7 +72,6 @@ method elab::value::InstantiationId::serialize
 method elab::value::InstantiationId::serialized_len
 method elab::value::PackageToken::of_file
 method elab::value::PackageToken::of_item
-method elab::value::PackageToken::token
 method elab::value::Value::depth
 method elab::value::Value::finite_ty
 method elab::value::Value::hash_into

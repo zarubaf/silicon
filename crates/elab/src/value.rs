@@ -697,18 +697,6 @@ impl PackageToken {
         let (file, name) = package::unmark(x);
         (PackageToken::of_file(file), name)
     }
-
-    /// The text of the token in a serialization. The text of a package is a placeholder until
-    /// the full `PackageId` comes (#436). No serialization of this slice names an item of a
-    /// package yet.
-    #[must_use]
-    pub fn token(self) -> Cow<'static, str> {
-        match self {
-            PackageToken::Root => Cow::Borrowed("root"),
-            PackageToken::Prelude => Cow::Borrowed("prelude"),
-            PackageToken::Package(file) => Cow::Owned(format!("(package {file})")),
-        }
-    }
 }
 
 /// An `InstantiationId`: the package token of the module, the module, and its static arguments
@@ -736,18 +724,18 @@ impl InstantiationId {
         }
     }
 
-    /// The serialization from the serializations of the arguments.
+    /// The serialization from the text `token` of its package token and the serializations of
+    /// the arguments.
     #[must_use]
-    pub fn render(package: PackageToken, module: &str, args: &[String]) -> String {
-        let package = package.token();
-        format!("(instantiation {package} {module} ({}))", args.join(" "))
+    pub fn render(token: &str, module: &str, args: &[String]) -> String {
+        format!("(instantiation {token} {module} ({}))", args.join(" "))
     }
 
-    /// The byte length of `render(package, module, args)` from the byte lengths `lens` of the
+    /// The byte length of `render(token, module, args)` from the byte lengths `lens` of the
     /// arguments, known before the text exists.
     #[must_use]
-    pub fn render_size(package: PackageToken, module: &str, lens: &[u64]) -> u64 {
-        let mut bytes = 20 + (package.token().len() + module.len()) as u64;
+    pub fn render_size(token: &str, module: &str, lens: &[u64]) -> u64 {
+        let mut bytes = 20 + (token.len() + module.len()) as u64;
         for len in lens {
             bytes = bytes.saturating_add(*len);
         }
@@ -757,14 +745,14 @@ impl InstantiationId {
     #[must_use]
     pub fn serialize(&self, tys: &Types) -> String {
         let args: Vec<String> = self.args.iter().map(|a| a.serialize(tys)).collect();
-        InstantiationId::render(self.package, &self.module, &args)
+        InstantiationId::render(&tys.token(self.package), &self.module, &args)
     }
 
     /// The length in bytes of `serialize`, without the text.
     #[must_use]
     pub fn serialized_len(&self, tys: &Types) -> u64 {
         let lens: Vec<u64> = self.args.iter().map(|a| a.serialized_len(tys)).collect();
-        InstantiationId::render_size(self.package, &self.module, &lens)
+        InstantiationId::render_size(&tys.token(self.package), &self.module, &lens)
     }
 }
 
@@ -842,9 +830,10 @@ mod tests {
         ] {
             let parts: Vec<String> = args.iter().map(|a| a.serialize(&tys)).collect();
             let lens: Vec<u64> = args.iter().map(|a| a.serialized_len(&tys)).collect();
-            let text = InstantiationId::render(package, module, &parts);
+            let token = tys.token(package);
+            let text = InstantiationId::render(&token, module, &parts);
             assert_eq!(
-                InstantiationId::render_size(package, module, &lens),
+                InstantiationId::render_size(&token, module, &lens),
                 text.len() as u64
             );
         }

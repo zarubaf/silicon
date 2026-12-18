@@ -11,8 +11,9 @@ use crate::int::Int;
 use crate::names::Sym;
 use crate::serial::{self, Item, Len};
 use crate::text::Text;
-use crate::value::{Value, int_size, width_int, width_size};
+use crate::value::{PackageToken, Value, int_size, width_int, width_size};
 use core_ir::Bits;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -1069,6 +1070,18 @@ impl Types {
     #[must_use]
     pub fn fn_name(&self, item: usize) -> &str {
         self.fn_names.get(&item).map_or("", String::as_str)
+    }
+
+    /// The text of the package token `p` in a serialization (section 7.1), as Lean
+    /// `Package.Token.render`. The text of a package is a placeholder until the full
+    /// `PackageId` comes (#436). No serialization of this slice names an item of a package yet.
+    #[must_use]
+    pub fn token(&self, p: PackageToken) -> Cow<'_, str> {
+        match p {
+            PackageToken::Root => Cow::Borrowed("root"),
+            PackageToken::Prelude => Cow::Borrowed("prelude"),
+            PackageToken::Package(file) => Cow::Owned(format!("(package {file})")),
+        }
     }
 
     /// The specialization `s`.
