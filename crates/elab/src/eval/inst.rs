@@ -40,7 +40,7 @@ use super::{Evaluator, Out, ROOT, Res, Slot, Stop, fail};
 use crate::hw::{Port, PortId, Val};
 use crate::int::Int;
 pub(super) use crate::names::entry_text;
-use crate::names::{encode, module_name};
+use crate::names::{Prefix, encode, module_name};
 use crate::scan::Scan;
 use crate::types::TyId;
 use crate::value::{InstantiationId, Value, int_size};
@@ -70,9 +70,11 @@ enum Status {
 /// The state of the instantiations of an elaboration. `table` maps the serialization of each
 /// `InstantiationId` to its state, and `names` holds the emitted name of each instantiation
 /// that is in progress or done. `digest` makes the digest of an emitted name, so a test can
-/// replace it.
+/// replace it. `prefixes` holds the package prefix of each package in index order (section
+/// 7.1), made once with `digest` before the elaboration.
 pub(crate) struct Elab {
     digest: fn(&str) -> String,
+    prefixes: Vec<Prefix>,
     table: BTreeMap<String, Status>,
     names: BTreeSet<String>,
     done: Vec<Inst>,
@@ -83,11 +85,19 @@ impl Elab {
     pub(crate) fn new(digest: fn(&str) -> String) -> Elab {
         Elab {
             digest,
+            prefixes: Vec::new(),
             table: BTreeMap::new(),
             names: BTreeSet::new(),
             done: Vec::new(),
             work: Work::new(None, usize::MAX),
         }
+    }
+
+    /// The state with the prefix of each package `ids` in index order, made once.
+    #[must_use]
+    pub(crate) fn with_packages(mut self, ids: &[package::PackageId]) -> Elab {
+        self.prefixes = ids.iter().map(|p| Prefix::of(self.digest, p)).collect();
+        self
     }
 
     /// The interface of the done instantiation `inst`.
@@ -146,7 +156,8 @@ pub(crate) fn elaborate(
     top: usize,
     xs: Vec<Literal>,
 ) -> (Vec<String>, Res<Design>) {
-    let mut ev = Evaluator::new(file, None, budget, scan, Elab::new(digest));
+    let elab = Elab::new(digest).with_packages(file.ids());
+    let mut ev = Evaluator::new(file, None, budget, scan, elab);
     let outcome = ev.top_selection(pos, top, xs);
     let design = outcome.map(|top| Design {
         insts: std::mem::take(&mut ev.elab.done),
@@ -280,7 +291,12 @@ impl Evaluator<'_> {
             },
         };
         self.nested(pos, |ev| {
-            let name = module_name(ev.elab.digest, &id, &key);
+            let bare = module_name(ev.elab.digest, &id, &key);
+            let prefix = m.pos.file.checked_sub(1).and_then(|k| ev.elab.prefixes.get(k));
+            let name = match prefix {
+                Some(prefix) => prefix.before(bare),
+                None => bare,
+            };
             ev.charge(pos, u128::from(name.byte_size()))?;
             let text = encode(&name);
             if ev.elab.names.contains(&text) {

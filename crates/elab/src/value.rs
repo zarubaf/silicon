@@ -745,14 +745,14 @@ impl InstantiationId {
     #[must_use]
     pub fn serialize(&self, tys: &Types) -> String {
         let args: Vec<String> = self.args.iter().map(|a| a.serialize(tys)).collect();
-        InstantiationId::render(&tys.token(self.package), &self.module, &args)
+        InstantiationId::render(tys.token(self.package), &self.module, &args)
     }
 
     /// The length in bytes of `serialize`, without the text.
     #[must_use]
     pub fn serialized_len(&self, tys: &Types) -> u64 {
         let lens: Vec<u64> = self.args.iter().map(|a| a.serialized_len(tys)).collect();
-        InstantiationId::render_size(&tys.token(self.package), &self.module, &lens)
+        InstantiationId::render_size(tys.token(self.package), &self.module, &lens)
     }
 }
 
@@ -831,9 +831,9 @@ mod tests {
             let parts: Vec<String> = args.iter().map(|a| a.serialize(&tys)).collect();
             let lens: Vec<u64> = args.iter().map(|a| a.serialized_len(&tys)).collect();
             let token = tys.token(package);
-            let text = InstantiationId::render(&token, module, &parts);
+            let text = InstantiationId::render(token, module, &parts);
             assert_eq!(
-                InstantiationId::render_size(&token, module, &lens),
+                InstantiationId::render_size(token, module, &lens),
                 text.len() as u64
             );
         }

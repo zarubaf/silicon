@@ -202,9 +202,12 @@ impl<'a> Src<'a> {
 }
 
 /// The charge of a field: its length in bytes, at least 1. A made field that holds an
-/// integer charges the square of the size of the integer instead, at least 1.
+/// integer charges the square of the size of the integer instead, at least 1. The version
+/// field of a package prefix charges its length in bytes, because its integers are below
+/// `2^64` (section 5.4).
 fn field_units(f: &Field) -> u128 {
     match f {
+        Field::Release(..) => f.encode().len() as u128,
         Field::User(x) => x.len().max(1) as u128,
         Field::Int(n) | Field::Elem(n) => u128::from(int_size(n)).pow(2),
         Field::Call(_) | Field::Version(_) | Field::Temp(_) | Field::Family(_) => 1,

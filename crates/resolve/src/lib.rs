@@ -151,6 +151,8 @@ pub struct Resolved {
     paths: Paths,
     /// The look-ups of the item tables, the item scopes, and the paths (`walk::run`).
     steps: u64,
+    /// The `PackageId` of each package in index order.
+    ids: Vec<package::PackageId>,
 }
 
 /// What a path through an import needs, as the context of Lean `Resolve` holds it. A step of a
@@ -219,6 +221,14 @@ impl Resolved {
         self.steps
     }
 
+    /// The `PackageId` of each package of the workspace in index order, as Lean
+    /// `Workspace.ids`: the package with the file index `f` has the entry `f - 1`. The
+    /// serialization takes its package tokens from them (section 7.1).
+    #[must_use]
+    pub fn ids(&self) -> &[package::PackageId] {
+        &self.ids
+    }
+
     /// The syntax depth of the parse, which sizes the stack of each pass over the AST.
     #[must_use]
     pub fn depth(&self) -> usize {
@@ -280,6 +290,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let parsed = workspace.try_map(|_, parse| parse.into_ast().map_err(Failed::Parse))?;
     let depth = parsed.files().map(|(_, d)| *d).max().unwrap_or(1);
     let roots = parsed.root.0.len();
+    let ids = parsed.packages.iter().map(|p| p.id.clone()).collect();
     let mut paths = Paths {
         aliases: std::iter::once(parsed.aliases)
             .chain(parsed.packages.iter().map(|p| p.aliases.clone()))
@@ -325,6 +336,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         prelude: table.prelude,
         paths: table.paths,
         steps: table.steps,
+        ids,
     })
 }
 
