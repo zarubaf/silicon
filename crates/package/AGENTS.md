@@ -6,7 +6,7 @@ The `package` crate holds the packages of the Rust front end. It comes after `sr
 
 ## Owns
 
-This crate owns SHA-256 for the digest names of section 7.1, the workspace of section 9.7, and the `PackageId`. It owns the dependency map of section 11.6 with its own lexer and parser. It also owns the checks of pass 0 and the code `S023` (section 6.2). The Lean modules `Source.Sha256` and `Source.Package` are the normative definitions. The crate reads no file: the driver reads the map and the package files and gives their bytes. Slice 5a has no extern entries, so an extern entry is "Map syntax" at its keyword.
+This crate owns SHA-256 for the digest names of section 7.1, the workspace of section 9.7, and the `PackageId`. `PackageId::serialize` gives the package token of section 7.1. It owns the dependency map of section 11.6 with its own lexer and parser. It also owns the checks of pass 0 and the code `S023` (section 6.2). The Lean modules `Source.Sha256` and `Source.Package` are the normative definitions. The crate reads no file: the driver reads the map and the package files and gives their bytes. Slice 5a has no extern entries, so an extern entry is "Map syntax" at its keyword.
 
 ## Invariants
 
