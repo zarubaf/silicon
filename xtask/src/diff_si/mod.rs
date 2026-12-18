@@ -274,8 +274,6 @@ fn write(dir: &Path, name: &str, text: &str) -> Result<PathBuf> {
     Ok(file)
 }
 
-/// The standard input of a `run`: the input lines joined by LF, with a
-/// final LF.
 /// The flags of the dependency map of the source file `file`: `--deps` with
 /// the map of its `DEPS` line, or no flag (testing guide, directives).
 fn deps(file: &Path) -> Result<Vec<String>> {
@@ -298,6 +296,8 @@ fn write_workspace(dir: &Path, name: &str, workspace: &Workspace) -> Result<Path
     write(dir, name, &workspace.root)
 }
 
+/// The standard input of a `run`: the input lines joined by LF, with a
+/// final LF.
 fn stdin<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
     let mut stdin = lines.into_iter().collect::<Vec<_>>().join("\n");
     stdin.push('\n');
