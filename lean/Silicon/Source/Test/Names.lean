@@ -93,41 +93,42 @@ def legal (p : Name) : Bool := Core.validName (encode p)
 
 /-! The readable module name, and the digest form for other arguments. -/
 def id (m : String) (args : List Value) : InstantiationId := ⟨.root, m, args⟩
+def rootName (i : InstantiationId) : Name := moduleName sha16 i none (i.serialize #[])
 
-#guard encode (moduleName sha16 (id "Counter" [.int 8])) == "Counter$8"
-#guard encode (moduleName sha16 (id "Fifo" [.int 16, .bool true])) == "Fifo$16$1b"
-#guard encode (moduleName sha16 (id "M" [.int (-5)])) == "M$5n"
-#guard encode (moduleName sha16 (id "Top" [])) == "Top"
-#guard encode (moduleName sha16 (id "add" [])) == "add$0k"
-#guard encode (moduleName sha16 (id "M" [.str "a"])) ==
+#guard encode (rootName (id "Counter" [.int 8])) == "Counter$8"
+#guard encode (rootName (id "Fifo" [.int 16, .bool true])) == "Fifo$16$1b"
+#guard encode (rootName (id "M" [.int (-5)])) == "M$5n"
+#guard encode (rootName (id "Top" [])) == "Top"
+#guard encode (rootName (id "add" [])) == "add$0k"
+#guard encode (rootName (id "M" [.str "a"])) ==
   "M$0h" ++ sha16 "(instantiation root M ((string \"a\")))"
-#guard encode (moduleName sha16 (id "M" [.type .bool])) ==
+#guard encode (rootName (id "M" [.type .bool])) ==
   "M$0h" ++ sha16 "(instantiation root M ((type bool)))"
 
 /-! The 64-byte limit: a name of 64 bytes stays readable, and one of 65 bytes takes the digest. -/
 def long (n : Nat) : String := String.ofList (List.replicate n 'a')
 
-#guard encode (moduleName sha16 (id (long 62) [.int 5])) == long 62 ++ "$5"
-#guard encode (moduleName sha16 (id (long 63) [.int 5])) ==
+#guard encode (rootName (id (long 62) [.int 5])) == long 62 ++ "$5"
+#guard encode (rootName (id (long 63) [.int 5])) ==
   long 63 ++ "$0h" ++ sha16 s!"(instantiation root {long 63} ((int 5)))"
-#guard encode (moduleName sha16 (id (long 64) [])) == long 64
-#guard (encode (moduleName sha16 (id (long 65) []))).startsWith (long 65 ++ "$0h")
-#guard encode (moduleName sha16 (id "M" [.int (10 ^ 61)])) == "M$1" ++ String.ofList
+#guard encode (rootName (id (long 64) [])) == long 64
+#guard (encode (rootName (id (long 65) []))).startsWith (long 65 ++ "$0h")
+#guard encode (rootName (id "M" [.int (10 ^ 61)])) == "M$1" ++ String.ofList
   (List.replicate 61 '0')
-#guard (encode (moduleName sha16 (id "M" [.int (10 ^ 62)]))).startsWith "M$0h"
-#guard (encode (moduleName sha16 (id "M" [.int (2 ^ 300)]))).startsWith "M$0h"
+#guard (encode (rootName (id "M" [.int (10 ^ 62)]))).startsWith "M$0h"
+#guard (encode (rootName (id "M" [.int (2 ^ 300)]))).startsWith "M$0h"
 
 /-!
 A finite integer gives the token of its integer value, so `C(1)` and `C(UInt[8](1))` share one
 name. A negative `SInt` value gets `n`. A magnitude of `2^256` or more has no token.
 -/
-#guard encode (moduleName sha16 (id "C" [.uint 8 1])) == "C$1"
-#guard moduleName sha16 (id "C" [.uint 8 1]) == moduleName sha16 (id "C" [.int 1])
-#guard encode (moduleName sha16 (id "C" [.sint 8 (-5)])) == "C$5n"
-#guard encode (moduleName sha16 (id "C" [.sint 8 0, .uint 1 1, .bool true])) == "C$0$1$1b"
-#guard encode (moduleName sha16 (id "C" [.uint 300 (10 ^ 61)])) == "C$1" ++ String.ofList
+#guard encode (rootName (id "C" [.uint 8 1])) == "C$1"
+#guard rootName (id "C" [.uint 8 1]) == rootName (id "C" [.int 1])
+#guard encode (rootName (id "C" [.sint 8 (-5)])) == "C$5n"
+#guard encode (rootName (id "C" [.sint 8 0, .uint 1 1, .bool true])) == "C$0$1$1b"
+#guard encode (rootName (id "C" [.uint 300 (10 ^ 61)])) == "C$1" ++ String.ofList
   (List.replicate 61 '0')
-#guard (encode (moduleName sha16 (id "C" [.uint 300 (2 ^ 300 - 1)]))).startsWith "C$0h"
+#guard (encode (rootName (id "C" [.uint 300 (2 ^ 300 - 1)]))).startsWith "C$0h"
 #guard readable (.uint 300 (2 ^ 256 - 1)) == some (.int (2 ^ 256 - 1))
 #guard readable (.uint 300 (2 ^ 256)) == none
 #guard readable (.sint 300 (-(2 ^ 256 - 1))) == some (.int (-(2 ^ 256 - 1)))
@@ -135,7 +136,7 @@ name. A negative `SInt` value gets `n`. A magnitude of `2^256` or more has no to
 #guard readable (.int (2 ^ 256)) == none
 
 /-! A keyword module without arguments keeps the readable form. -/
-#guard (moduleName sha16 (id "add" [])).rest.isEmpty
+#guard (rootName (id "add" [])).rest.isEmpty
 
 /-! The sizes that the charges read equal the lengths of the texts. -/
 def ids : List InstantiationId :=
@@ -144,12 +145,12 @@ def ids : List InstantiationId :=
 #guard ids.all fun i =>
   InstantiationId.renderSize (i.package.render #[]) i.module (i.args.map (Value.serialize #[])) ==
     (i.serialize #[]).utf8ByteSize
-#guard ids.all fun i => byteSize (moduleName sha16 i) == (encode (moduleName sha16 i)).utf8ByteSize
+#guard ids.all fun i => byteSize (rootName i) == (encode (rootName i)).utf8ByteSize
 #guard names.all fun p => byteSize p == (encode p).utf8ByteSize
 
 /-! Each emitted name is a legal core name. -/
 #guard [id "Counter" [.int 8], id "add" [], id "M" [.str "x"], id (long 70) []].all
-  fun i => legal (moduleName sha16 i) && roundTrip (moduleName sha16 i)
+  fun i => legal (rootName i) && roundTrip (rootName i)
 
 /-!
 A module argument of a generated record type has the digest form, because its serialization
@@ -157,7 +158,7 @@ holds each name and field type (section 7.1).
 -/
 def genArg : Value :=
   .type (.struct 0 "" #[] (Meta.struct [Meta.finite 8] []) (.gen [("a", .uint 8)]))
-#guard encode (moduleName sha16 (id "M" [genArg])) ==
+#guard encode (rootName (id "M" [genArg])) ==
   "M$0h" ++ sha16 "(instantiation root M ((type (gstruct ((\"a\" (uint 8)))))))"
 
 /-!

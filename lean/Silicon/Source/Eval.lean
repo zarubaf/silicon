@@ -1034,14 +1034,14 @@ runs in the mode of the `eval` command (section 9.4). `ids` holds the `PackageId
 in index order, so a record charges the full package token (section 7.1).
 -/
 def observeExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr)
-    (ids : Array Package.Id := #[]) : Array Record × Except Error (Value × Nat) :=
+    (ids : Array Package.Id) : Array Record × Except Error (Value × Nat) :=
   observeRun budget items (top := scanTop e) fun n =>
     withReader (fun c => { c with item := items.size, mode := some .eval, ids }) do
       static e.pos (← need e (← eval n e)).value
 
 /-! The value of a static expression in the file scope and the used fuel, without the records. -/
 def evalExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr)
-    (ids : Array Package.Id := #[]) : Except Error (Value × Nat) :=
+    (ids : Array Package.Id) : Except Error (Value × Nat) :=
   (observeExpr budget items e ids).2
 
 end Silicon.Source.Eval
