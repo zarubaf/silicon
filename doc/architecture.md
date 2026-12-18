@@ -26,11 +26,11 @@ Silicon is a standalone hardware description language. It is not a domain-specif
 ## Pipeline
 
 ```text
-source → syntax → parse → resolve → typeck → elab → core IR ─┬→ backend-circt → Verilog
-                                                             └→ .sil file → silicon-check validate
+source → syntax → package → parse → resolve → typeck → elab → core IR ─┬→ backend-circt → Verilog
+                                                                       └→ .sil file → silicon-check validate
 ```
 
-From slice 5 on, the crate `package` checks the dependency map and the files before the parse (pass 0). It comes after `syntax` in the layer order.
+From slice 5 on, the crate `package` checks the dependency map and the files before the parse (pass 0). It depends only on `syntax`, and `parse` and `resolve` come after it in the layer order.
 
 A Lean reference elaborator defines the meaning of a source design. `silicon-check validate` compares the `.sil` file of each Rust elaboration with its output, byte for byte after `canonicalize`. [ADR 0011](adr/0011-lean-reference-elaborator.md) gives the reasons. [The front-end spec](design/2026-10-09-frontend.md) gives the stages and their oracles.
 
