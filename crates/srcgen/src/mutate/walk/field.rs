@@ -7,7 +7,7 @@
 
 use super::super::{EFFECT_FN, Effect, KEEP_FN, Kind};
 use super::{Domain, LOCAL, Spot, Walk, zero};
-use crate::program::{HExpr, Place, SBin, SExpr, STy, Stmt, Ty};
+use crate::program::{HExpr, Place, SBin, SExpr, STy, Stmt, Ty, int};
 use num_bigint::BigInt;
 
 /// The key that no field, element, or port has, and the key that no
@@ -23,10 +23,6 @@ enum Key {
     Text,
     Nat,
     Port,
-}
-
-fn int(n: i64) -> SExpr {
-    SExpr::Int(BigInt::from(n), crate::program::Radix::Dec)
 }
 
 impl Walk<'_> {

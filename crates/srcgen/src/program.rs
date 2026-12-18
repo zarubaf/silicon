@@ -1207,6 +1207,11 @@ fn ty(t: &Ty) -> String {
     }
 }
 
+/// The decimal literal `n`.
+pub(crate) fn int(n: impl Into<BigInt>) -> SExpr {
+    SExpr::Int(n.into(), Radix::Dec)
+}
+
 /// The texts of `xs` by `f`, joined by `, `.
 pub(crate) fn list<T>(xs: impl IntoIterator<Item = T>, f: impl FnMut(T) -> String) -> String {
     xs.into_iter().map(f).collect::<Vec<_>>().join(", ")
