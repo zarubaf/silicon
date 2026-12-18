@@ -16,7 +16,7 @@ use std::process::Output;
 use anyhow::{Context, Result, anyhow};
 use proptest::prelude::any;
 use proptest::strategy::{Just, Strategy};
-use srcgen::{BuildFault, Mutant, Program, mutate, mutate_workspace, typed};
+use srcgen::{BuildFault, Mutant, Program, WorkspaceMutation, mutate, mutate_workspace, typed};
 use testkit::source::{compare_observe, makes_records};
 use testkit::{Outcome, Report, parse_report};
 
@@ -61,7 +61,12 @@ pub(super) fn verdict(
     tally: &mut Tally,
 ) -> Result<Option<String>> {
     let program = case.0.as_ref().map_err(|e| anyhow::Error::new(e.clone()))?;
-    let (mutant, file, records) = mutant(dir, program, case)?;
+    let Drawn {
+        mutant,
+        file,
+        records,
+        workspace,
+    } = mutant(dir, program, case)?;
     if mutant.text == program.text() {
         return Ok(Some("gen: the mutant equals the program".to_owned()));
     }
@@ -80,32 +85,52 @@ pub(super) fn verdict(
         }
         *tally.entry(OBSERVED.to_owned()).or_default() += 1;
     }
-    if file.ends_with("ws-mutant.si") {
-        let kind = if mutant.what.contains("private") {
-            PRIVATE
-        } else {
-            UNKNOWN
+    if let Some(kind) = workspace {
+        let key = match kind {
+            WorkspaceMutation::Private => PRIVATE,
+            WorkspaceMutation::Unknown => UNKNOWN,
         };
-        *tally.entry(kind.to_owned()).or_default() += 1;
+        *tally.entry(key.to_owned()).or_default() += 1;
     }
     *tally.entry(code).or_default() += 1;
     Ok(None)
 }
 
-/// The mutant of `case`, the file of its root, and whether a file of it makes
-/// records. A mutant of a workspace writes the workspace.
-fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<(Mutant, PathBuf, bool)> {
+/// A mutant of a case, written to the directory of the run.
+struct Drawn {
+    mutant: Mutant,
+    /// The root file of the mutant.
+    file: PathBuf,
+    /// Whether a file of the mutant makes records.
+    records: bool,
+    /// The kind of a mutant of the workspace.
+    workspace: Option<WorkspaceMutation>,
+}
+
+/// The mutant of `case`. A mutant of a workspace writes the workspace.
+fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<Drawn> {
     let (_, kind, site, workspace) = case;
     if workspace.is_multiple_of(WORKSPACE_ODDS) {
-        let (mutant, workspace) = mutate_workspace(program, *site)?;
-        let file = write_workspace(dir, "ws-mutant.si", &workspace)?;
-        let records = workspace.files.iter().any(|(_, text)| makes_records(text));
-        return Ok((mutant, file, records));
+        let kind = if site.is_multiple_of(2) {
+            WorkspaceMutation::Private
+        } else {
+            WorkspaceMutation::Unknown
+        };
+        let (mutant, workspace) = mutate_workspace(program, kind)?;
+        return Ok(Drawn {
+            mutant,
+            file: write_workspace(dir, "ws-mutant.si", &workspace)?,
+            records: workspace.files.iter().any(|(_, text)| makes_records(text)),
+            workspace: Some(kind),
+        });
     }
     let mutant = mutate(program, *kind, *site);
-    let file = write(dir, "mutant.si", &mutant.text)?;
-    let records = makes_records(&mutant.text);
-    Ok((mutant, file, records))
+    Ok(Drawn {
+        file: write(dir, "mutant.si", &mutant.text)?,
+        records: makes_records(&mutant.text),
+        mutant,
+        workspace: None,
+    })
 }
 
 /// `None` if the `observe` runs print the same records, and the same first
@@ -150,7 +175,7 @@ pub(super) fn report(
     let Ok(program) = &case.0 else {
         return Ok(());
     };
-    let (mutant, file, _) = mutant(dir, program, case)?;
+    let Drawn { mutant, file, .. } = mutant(dir, program, case)?;
     let top = program.top();
     let lean = lean_report(tools, &file, &top)?;
     print!(

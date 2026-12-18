@@ -324,7 +324,7 @@ mod twin;
 pub use build::{BuildFault, lines, typed};
 pub use lift::{Lifted, Unsupported, VectorLen, lift};
 pub use mutate::{Mutant, mutate};
-pub use package::{Workspace, mutate_workspace};
+pub use package::{Workspace, WorkspaceMutation, mutate_workspace};
 pub use program::{Ports, Program, Scalar};
 pub use twin::{LineError, Twin, twin};
 
