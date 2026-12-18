@@ -11,7 +11,7 @@ type Found = Option<(Code, usize, usize)>;
 /// reported as the name of their pass.
 fn run(src: &str) -> Result<Found, String> {
     let parsed = parse::parse(src).map_err(|e| e.to_string())?;
-    let resolved = match resolve::resolve_files(Workspace::from(parsed)).map(|w| w.root) {
+    let resolved = match resolve::resolve_files(Workspace::from(parsed)) {
         Ok(r) => r,
         Err(resolve::Failed::Names(e)) => {
             return Err(format!("{} {}:{}", e[0].code, e[0].pos.line, e[0].pos.col));
@@ -39,7 +39,6 @@ fn fails(src: &str, code: Code, line: usize, col: usize) {
 fn message(src: &str) -> String {
     let root = parse::parse(src).unwrap();
     let resolved = resolve::resolve_files(Workspace::from(root))
-        .map(|w| w.root)
         .ok()
         .unwrap();
     match check(resolved) {
@@ -447,7 +446,6 @@ fn run_expr(src: &str, expr: &str) -> Found {
     let root = parse::parse(src).unwrap();
     let resolved = check(
         resolve::resolve_files(Workspace::from(root))
-            .map(|w| w.root)
             .ok()
             .unwrap(),
     )
@@ -915,7 +913,6 @@ fn a_window_that_reported_s008_still_ends_with_its_call() {
     let src = lists("two(xs, xs);\npush(xs, 1);\nxs.push(xs.pop());\nxs.push(2);");
     let root = parse::parse(&src).unwrap();
     let resolved = resolve::resolve_files(Workspace::from(root))
-        .map(|w| w.root)
         .ok()
         .unwrap();
     let Err(Failed::Errors(errors)) = check(resolved) else {
@@ -1269,7 +1266,6 @@ fn a_match_is_a_static_position_and_a_binder_is_a_plain_local() {
 fn a_binder_in_an_expression_is_a_plain_local() {
     let root = parse::parse(PAIR).unwrap();
     let resolved = resolve::resolve_files(Workspace::from(root))
-        .map(|w| w.root)
         .ok()
         .unwrap();
     let expr = parse::parse_expr(

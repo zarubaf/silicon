@@ -27,7 +27,7 @@ pub(crate) fn load(src: &str) -> Result<resolve::Resolved, String> {
     if let Some(e) = parsed.errors().first() {
         return Err(at(&e.code, e.pos));
     }
-    let file = match resolve::resolve_files(Workspace::from(parsed)).map(|w| w.root) {
+    let file = match resolve::resolve_files(Workspace::from(parsed)) {
         Ok(file) => file,
         Err(resolve::Failed::Names(e)) => return Err(at(&e[0].code, e[0].pos)),
         Err(resolve::Failed::Parse(_) | resolve::Failed::Stack(_)) => panic!("no resolve"),
