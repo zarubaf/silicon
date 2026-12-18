@@ -47,6 +47,11 @@ impl Scopes {
         true
     }
 
+    /// Binds an item name again, so the later item wins, as after a second import alias.
+    pub(crate) fn rebind_item(&mut self, name: &str, id: DeclId) {
+        self.items.insert(name.to_owned(), id);
+    }
+
     /// Declares a name in the innermost scope. A name of an outer scope is shadowed. If the
     /// scope has the name, returns false and keeps the first declaration.
     pub(crate) fn declare_local(&mut self, name: &str, id: DeclId) -> bool {

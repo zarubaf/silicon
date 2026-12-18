@@ -262,6 +262,16 @@ fn type_expr(t: &TypeExpr, out: &mut String) {
         }
         TypeExpr::Fn { params, ret, .. } => fn_type(params, ret, out),
         TypeExpr::Builtin { args: xs, .. } => builtin(xs, out),
+        TypeExpr::Path {
+            head, qual, name, ..
+        } => {
+            let mut sep = "";
+            for part in head.iter().chain([qual, name]) {
+                out.push_str(sep);
+                out.push_str(&part.name);
+                sep = "::";
+            }
+        }
     }
 }
 

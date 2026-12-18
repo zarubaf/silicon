@@ -146,6 +146,38 @@ impl<'a> Lower<'a> {
         })
     }
 
+    /// The name tokens of the node from the `n`-th one on.
+    fn idents_from(&self, node: &SyntaxNode, n: usize) -> Vec<Ident> {
+        tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::Ident)
+            .skip(n)
+            .map(|t| Ident {
+                pos: self.pos_at(&t),
+                id: self.id(),
+                name: t.text().to_owned(),
+            })
+            .collect()
+    }
+
+    /// The parts of a path of two or three names at the start of the node, as Lean `pathRest`
+    /// gives them: the first part of a path of three parts, and the last two parts. The number
+    /// of `::` tokens tells the parts.
+    fn path_parts(&self, node: &SyntaxNode) -> Option<(Option<Ident>, Ident, Ident)> {
+        let three = tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::ColonColon)
+            .count()
+            == 2;
+        if three {
+            Some((
+                Some(self.ident_at(node, 0)?),
+                self.ident_at(node, 1)?,
+                self.ident_at(node, 2)?,
+            ))
+        } else {
+            Some((None, self.ident_at(node, 0)?, self.ident_at(node, 1)?))
+        }
+    }
+
     pub(crate) fn source(&self, root: &SyntaxNode) -> Option<Vec<Item>> {
         root.children().map(|n| self.item(&n)).collect()
     }
@@ -157,8 +189,19 @@ impl<'a> Lower<'a> {
 
     fn item(&self, node: &SyntaxNode) -> Option<Item> {
         let pos = self.pos_of(node);
+        if node.kind() == SyntaxKind::PubItem {
+            return Some(Item::Pub {
+                pos,
+                item: Box::new(self.item(&node.children().next()?)?),
+            });
+        }
         let name = self.ident(node)?;
         match node.kind() {
+            SyntaxKind::ImportItem => Some(Item::Import {
+                pos,
+                dep: name,
+                name: self.ident_at(node, 1)?,
+            }),
             SyntaxKind::ConstItem => Some(Item::Const {
                 pos,
                 name,
@@ -302,12 +345,18 @@ impl<'a> Lower<'a> {
                 value: nth_expr(1)?,
             }),
             RegStmt | WireStmt | MemStmt | InputStmt | OutputStmt => self.resource_stmt(node, pos),
-            InstStmt => Some(Stmt::Inst {
-                pos,
-                name: self.ident(node)?,
-                module: self.ident_at(node, 1)?,
-                args: self.args(node)?,
-            }),
+            InstStmt => {
+                let name = self.ident(node)?;
+                let mut parts = self.idents_from(node, 1);
+                let module = parts.pop()?;
+                Some(Stmt::Inst {
+                    pos,
+                    name,
+                    quals: parts,
+                    module,
+                    args: self.args(node)?,
+                })
+            }
             ReturnStmt => Some(Stmt::Ret {
                 pos,
                 value: exprs
@@ -423,6 +472,15 @@ impl<'a> Lower<'a> {
                 id: self.id(),
                 name: token(node, SyntaxKind::Ident)?.text().to_owned(),
             }),
+            SyntaxKind::PathType => {
+                let (head, qual, name) = self.path_parts(node)?;
+                Some(TypeExpr::Path {
+                    pos,
+                    head,
+                    qual,
+                    name,
+                })
+            }
             SyntaxKind::IndexType => Some(TypeExpr::Index {
                 pos,
                 base: Box::new(self.type_expr(&node.children().find(is_type)?)?),
@@ -500,11 +558,15 @@ impl<'a> Lower<'a> {
                 id: self.id(),
                 name: token(node, Ident)?.text().to_owned(),
             }),
-            PathExpr => Some(Expr::Path {
-                pos,
-                ty: self.ident_at(node, 0)?,
-                variant: self.ident_at(node, 1)?,
-            }),
+            PathExpr => {
+                let (head, ty, variant) = self.path_parts(node)?;
+                Some(Expr::Path {
+                    pos,
+                    head,
+                    ty,
+                    variant,
+                })
+            }
             ParenExpr => self.expr(operands.first()?),
             UnaryExpr => Some(Expr::Unary {
                 pos,
@@ -593,22 +655,29 @@ impl<'a> Lower<'a> {
                 value: first.kind() == SyntaxKind::TrueKw,
             },
             SyntaxKind::Ident if first.text() == "_" => Pattern::Wild { pos },
-            SyntaxKind::Ident => Pattern::Variant {
-                pos,
-                ty: self.ident_at(node, 0)?,
-                variant: self.ident_at(node, 1)?,
-                binders: tokens(node)
-                    .filter(|t| t.kind() == SyntaxKind::Ident)
-                    .skip(2)
-                    .map(|t| {
-                        (t.text() != "_").then(|| Ident {
-                            pos: self.pos_at(&t),
-                            id: self.id(),
-                            name: t.text().to_owned(),
+            SyntaxKind::Ident => {
+                let parts = 1 + tokens(node)
+                    .filter(|t| t.kind() == SyntaxKind::ColonColon)
+                    .count();
+                let (head, ty, variant) = self.path_parts(node)?;
+                Pattern::Variant {
+                    pos,
+                    head,
+                    ty,
+                    variant,
+                    binders: tokens(node)
+                        .filter(|t| t.kind() == SyntaxKind::Ident)
+                        .skip(parts)
+                        .map(|t| {
+                            (t.text() != "_").then(|| Ident {
+                                pos: self.pos_at(&t),
+                                id: self.id(),
+                                name: t.text().to_owned(),
+                            })
                         })
-                    })
-                    .collect(),
-            },
+                        .collect(),
+                }
+            }
             _ => return None,
         })
     }
@@ -661,6 +730,7 @@ fn is_type(node: &SyntaxNode) -> bool {
     matches!(
         node.kind(),
         SyntaxKind::NameType
+            | SyntaxKind::PathType
             | SyntaxKind::IndexType
             | SyntaxKind::UnitType
             | SyntaxKind::TupleType

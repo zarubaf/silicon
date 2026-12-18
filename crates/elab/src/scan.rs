@@ -279,6 +279,8 @@ impl Walk<'_> {
                     self.expr(&v.tag, 1);
                 }
             }
+            // An import has no body, and the resolver removes each `pub` mark.
+            Item::Import { .. } | Item::Pub { .. } => {}
         }
         self.syms.struct_fields.push(struct_fields);
         self.syms.field_order.push(field_order);
@@ -383,7 +385,8 @@ impl Walk<'_> {
     fn ty(&mut self, t: &TypeExpr, depth: usize) {
         self.reach(depth);
         match t {
-            TypeExpr::Unit { .. } => {}
+            // The resolver makes each path type a name.
+            TypeExpr::Unit { .. } | TypeExpr::Path { .. } => {}
             TypeExpr::Name { id, .. } => {
                 if self.starts_nesting(*id) {
                     self.nested = self.nested.max(depth);
