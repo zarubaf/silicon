@@ -1117,13 +1117,21 @@ structure Inst where
   pos : Pos
 
 /-!
+The first emission of an emitted name (section 5.6): a module with its source name, or an extern
+with its key. Each has the position of its `instance` statement or of the top selection.
+-/
+inductive Emission where
+  | module (name : String) (pos : Pos)
+  | extern (key : String) (pos : Pos)
+
+/-!
 The tables of the instantiations. `table` maps the serialization of each `InstantiationId` to
-its state, and `names` holds the emitted name of each instantiation that is in progress or done.
-`work` is the work of the current instantiation.
+its state, and `names` maps the emitted name of each instantiation that is in progress or done to
+its first emission. `work` is the work of the current instantiation.
 -/
 structure Insts where
   table : Std.HashMap String Status := {}
-  names : Std.HashSet String := {}
+  names : Std.HashMap String Emission := {}
   done : Array Inst := #[]
   work : Work := { body := { domain := none } }
 
