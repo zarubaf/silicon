@@ -1,0 +1,14 @@
+// The package of the records in a dependency: a record in a function, a call of that function, and a record in a module.
+pub fn h(x: Nat) -> Nat {
+    diagnostic("h", x);
+    return x;
+}
+pub fn g(x: Nat) -> Nat {
+    return h(x);
+}
+pub module M() domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    diagnostic("m", g(1));
+    q := a;
+}

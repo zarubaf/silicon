@@ -1,0 +1,23 @@
+// A position in a dependency file gets the field `(file "<path>")` before its line, with the path of the map (front-end
+// spec 8.2, F48). The record in `h` and the frame of the call of `h` in `g` are in the package, so both have the field.
+// The call of `r::g` in the root is a frame without the field: the file of the call decides, not the file of the callee.
+// The records of the module `M` of the package have the field too, and the record of the root keeps its form.
+// TOP T()
+// DEPS ../packages/records.deps
+// CHECK-DAG: (module records$1_0_0r$0h{{[0-9a-f]+}}$M
+// CHECK-DAG: (module T
+// OBSERVE: (record (file "records/lib.si") 3 5 T ((call g 18 13) (call h (file "records/lib.si") 7 12)) (string "h") (int 3))
+// OBSERVE-NEXT: (record (file "records/lib.si") 3 5 records$1_0_0r$0h{{[0-9a-f]+}}$M ((call g (file "records/lib.si") 12 21) (call h (file "records/lib.si") 7 12)) (string "h") (int 1))
+// OBSERVE-NEXT: (record (file "records/lib.si") 12 5 records$1_0_0r$0h{{[0-9a-f]+}}$M () (string "m") (int 1))
+// OBSERVE-NEXT: (record 20 5 T () (string "r") (int 3))
+// OBSERVE-NOT: (record
+import records as r;
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    let z = r::g(3);
+    instance u = r::M();
+    diagnostic("r", z);
+    u.a := x;
+    y := u.q;
+}
