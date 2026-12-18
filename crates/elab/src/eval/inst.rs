@@ -71,7 +71,7 @@ enum Status {
 /// `InstantiationId` to its state, and `names` holds the emitted name of each instantiation
 /// that is in progress or done. `digest` makes the digest of an emitted name, so a test can
 /// replace it. `prefixes` holds the package prefix of each package in index order (section
-/// 7.1), made once with `digest` before the elaboration.
+/// 7.1), made once with `digest` when the elaboration starts.
 pub(crate) struct Elab {
     digest: fn(&str) -> String,
     prefixes: Vec<Prefix>,
@@ -82,10 +82,14 @@ pub(crate) struct Elab {
 }
 
 impl Elab {
-    pub(crate) fn new(digest: fn(&str) -> String) -> Elab {
+    /// The state of an elaboration with the digest function `digest` and the `PackageId` of
+    /// each package `ids` in index order. It makes the prefix of each package once.
+    pub(crate) fn new(digest: fn(&str) -> String, ids: &[package::PackageId]) -> Elab {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Prefixed, ids.len() as u64);
         Elab {
             digest,
-            prefixes: Vec::new(),
+            prefixes: ids.iter().map(|p| Prefix::of(digest, p)).collect(),
             table: BTreeMap::new(),
             names: BTreeSet::new(),
             done: Vec::new(),
@@ -93,21 +97,20 @@ impl Elab {
         }
     }
 
-    /// Makes the prefix of each package `ids` in index order, once for the elaboration.
-    pub(crate) fn make_prefixes(&mut self, ids: &[package::PackageId]) {
-        #[cfg(test)]
-        crate::counters::add(crate::counters::Count::Prefixed, ids.len() as u64);
-        self.prefixes = ids.iter().map(|p| Prefix::of(self.digest, p)).collect();
-    }
-
     /// The emitted name of the instantiation `id` of a module of the file `file`, with the
     /// serialization `key` (section 7.1). A module of a dependency gets the prefix of its
-    /// package, and a module of the root has none.
-    fn emitted_name(&self, file: usize, id: &InstantiationId, key: &str) -> Name {
+    /// package, and a module of the root has none. The file `f` belongs to the package
+    /// `f - 1`, so a dependency without a prefix is a defect.
+    fn emitted_name(&self, file: usize, id: &InstantiationId, key: &str) -> Res<Name> {
         let bare = module_name(self.digest, id, key);
-        match file.checked_sub(1).and_then(|k| self.prefixes.get(k)) {
-            Some(prefix) => prefix.before(bare),
-            None => bare,
+        let Some(k) = file.checked_sub(1) else {
+            return Ok(bare);
+        };
+        match self.prefixes.get(k) {
+            Some(prefix) => Ok(prefix.before(bare)),
+            None => Err(Stop::Defect(format!(
+                "the file {file} has no package prefix"
+            ))),
         }
     }
 
@@ -167,8 +170,7 @@ pub(crate) fn elaborate(
     top: usize,
     xs: Vec<Literal>,
 ) -> (Vec<String>, Res<Design>) {
-    let mut ev = Evaluator::new(file, None, budget, scan, Elab::new(digest));
-    ev.elab.make_prefixes(file.ids());
+    let mut ev = Evaluator::new(file, None, budget, scan, digest);
     let outcome = ev.top_selection(pos, top, xs);
     let design = outcome.map(|top| Design {
         insts: std::mem::take(&mut ev.elab.done),
@@ -302,7 +304,7 @@ impl Evaluator<'_> {
             },
         };
         self.nested(pos, |ev| {
-            let name = ev.elab.emitted_name(m.pos.file, &id, &key);
+            let name = ev.elab.emitted_name(m.pos.file, &id, &key)?;
             ev.charge(pos, u128::from(name.byte_size()))?;
             let text = encode(&name);
             if ev.elab.names.contains(&text) {
