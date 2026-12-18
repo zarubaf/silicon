@@ -36,7 +36,7 @@ def elaborated (src t : String) : Except String (Elab.Design × Nat) :=
     match Cli.topSelection 4096 items checked t with
     | .error _ => .error "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate {} checked Names.sha16 #[] p i xs with
+      match Elab.elaborate {} checked Names.sha16 #[] #[] p i xs with
       | .ok r => .ok r
       | .error e => .error s!"{e.code} {e.pos.line}:{e.pos.col}"
 
@@ -672,7 +672,7 @@ def limited (src : String) : String :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel := 2 ^ 64 - 1 } checked Names.sha16 #[] p i xs with
+      match Elab.elaborate { fuel := 2 ^ 64 - 1 } checked Names.sha16 #[] #[] p i xs with
       | .ok (_, u) => s!"ok {u}"
       | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 
@@ -1006,7 +1006,7 @@ def elabAt (src t : String) (fuel : Nat) (depth : Nat := 1000) : String :=
     match Cli.topSelection 4096 items checked t with
     | .error _ => "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel, depth } checked Names.sha16 #[] p i xs with
+      match Elab.elaborate { fuel, depth } checked Names.sha16 #[] #[] p i xs with
       | .ok (_, u) => s!"ok {u}"
       | .error e => s!"{e.code} {e.pos.line}:{e.pos.col}"
 
@@ -1159,7 +1159,7 @@ def said (src : String) : String :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => "usage"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate {} checked Names.sha16 #[] p i xs with
+      match Elab.elaborate {} checked Names.sha16 #[] #[] p i xs with
       | .ok _ => "ok"
       | .error e => e.msg
 
@@ -1286,7 +1286,7 @@ def pays (src : String) (fuel : Nat) (pos : String) (units : Nat) : Bool :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => false
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 #[] p i xs with
+      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 #[] #[] p i xs with
       | .ok _ => false
       | .error e =>
         s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}" ==
@@ -1300,7 +1300,7 @@ def failure (src : String) (fuel : Nat) : String :=
     match Cli.topSelection 4096 items checked "M" with
     | .error _ => "top"
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 #[] p i xs with
+      match Elab.elaborate { fuel, depth := 1000 } checked Names.sha16 #[] #[] p i xs with
       | .ok _ => "ok"
       | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 

@@ -53,13 +53,15 @@ arguments `xs`. The arguments get their typed use and charge as those of an `ins
 statement. The result is the
 records and the design with the used fuel, or the records and the first error (section 8.2).
 `digest` makes the digests of section 7.1, and `ids` holds the `PackageId` of each package in
-index order. The prefix of each package comes once, before the elaboration.
+index order. `paths` holds the path in the map of each package in the same order. The prefix of
+each package comes once, before the elaboration.
 -/
 def observe (budget : Budget) (items : Array Resolve.Item) (digest : String → String)
-    (ids : Array Package.Id) (pos : Pos) (top : Nat) (xs : List Resolve.Expr) :
-    Array Record × Except Error (Design × Nat) :=
+    (ids : Array Package.Id) (paths : Array String) (pos : Pos) (top : Nat)
+    (xs : List Resolve.Expr) : Array Record × Except Error (Design × Nat) :=
   Eval.observeRun budget items fun n =>
-    withTheReader Ctx (fun c => { c with digest, ids, prefixes := ids.map (Prefix.of digest) }) do
+    withTheReader Ctx
+      (fun c => { c with digest, ids, paths, prefixes := ids.map (Prefix.of digest) }) do
       let tvs ← arguments (eval n) (typeExpr n) pos top xs
       let k := (← instantiate n pos top tvs).2
       let s ← get
@@ -67,9 +69,9 @@ def observe (budget : Budget) (items : Array Resolve.Item) (digest : String → 
 
 /-! The elaboration of the top selection, without the records. -/
 def elaborate (budget : Budget) (items : Array Resolve.Item) (digest : String → String)
-    (ids : Array Package.Id) (pos : Pos) (top : Nat) (xs : List Resolve.Expr) :
-    Except Error (Design × Nat) :=
-  (observe budget items digest ids pos top xs).2
+    (ids : Array Package.Id) (paths : Array String) (pos : Pos) (top : Nat)
+    (xs : List Resolve.Expr) : Except Error (Design × Nat) :=
+  (observe budget items digest ids paths pos top xs).2
 
 /-! The output of `cost` (section 8): the total, then the units of each instantiation by name. -/
 def costLines (d : Design) (total : Nat) : String :=
