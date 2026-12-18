@@ -393,6 +393,12 @@ pub(crate) fn build() -> Vec<Built> {
     STRUCTS.iter().map(|s| builder.item(s)).collect()
 }
 
+/// The built-in package of the prelude (section 5.6, #208). A declaration of `std` shadows it.
+pub(crate) const STD: &str = "std";
+
+/// The namespace of `std` that holds the prelude declarations: `std::prelude::x`.
+pub(crate) const NAMESPACE: &str = "prelude";
+
 /// The text of `S003` at `Domain`, which waits for more domains (#11).
 pub(crate) const DOMAIN_TEXT: &str = "`Domain` is not supported yet; it comes with more domains \
     (#11); a module has one domain or none, so it needs no `Domain` value";

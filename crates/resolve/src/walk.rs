@@ -3,7 +3,7 @@
 //! of passes 2 and 3 apart, because pass 2 errors rank before pass 3 errors (design
 //! section 6.2). It recurses over the AST, so it runs on the front-end thread.
 
-use crate::prelude::{Built, DOMAIN_TEXT, INSTANCE_TEXT, Leaf, Prelude, STRUCTS};
+use crate::prelude::{Built, DOMAIN_TEXT, INSTANCE_TEXT, Leaf, NAMESPACE, Prelude, STD, STRUCTS};
 use crate::scope::Scopes;
 use crate::{
     Call, Code, Decl, DeclId, Error, Kind, Paths, Resolved, Table, Target, VariantNames, VariantRef,
@@ -157,11 +157,12 @@ struct Walker {
     steps: u64,
 }
 
-/// The target of a path: a variant of an enum item, an item of a package, or none after an
-/// error.
+/// The target of a path: a variant of an enum item, an item of a package, a prelude declaration
+/// of `std::prelude`, or none after an error.
 enum Path {
     Variant(usize, usize),
     Item(DeclId),
+    Prelude(Target),
     None,
 }
 
@@ -730,6 +731,12 @@ impl Walker {
                         }
                         self.names.insert(id, Target::Decl(j));
                     }
+                    Path::Prelude(t) => {
+                        if !self.is_type(t) {
+                            self.reject(pos, format!("`{x}` is not a type"));
+                        }
+                        self.names.insert(id, t);
+                    }
                     Path::Variant(..) => self.reject(pos, format!("`{x}` is not a type")),
                     Path::None => {}
                 }
@@ -872,6 +879,9 @@ impl Walker {
                     }
                     self.bind(ty.id, Target::Decl(j));
                 }
+                if let Path::Prelude(t) = target {
+                    self.bind(ty.id, t);
+                }
                 *expr = Expr::Name {
                     pos,
                     id: ty.id,
@@ -957,7 +967,7 @@ impl Walker {
                     Path::Variant(item, index) => {
                         self.variants.insert(ty.id, VariantRef { item, index });
                     }
-                    Path::Item(_) => {
+                    Path::Item(_) | Path::Prelude(_) => {
                         let x = path_name(head.as_ref(), ty, variant);
                         self.reject(
                             pos,
@@ -986,12 +996,16 @@ impl Walker {
     /// `pathRef` (section 5.6). The first part resolves by the ordinary scoping, so a local
     /// shadows an item. An enum `E` gives the variant of `E::V`. An import alias `a` gives the
     /// item of `a::x` (`package_item`), and in a path of three parts that item must be an enum,
-    /// with the variant of `a::E::V`. Each other prefix is `S003` "Path without an enum" at
-    /// `pos`. Its `{x}` is the first part, or the first two parts when the first part is an enum
-    /// or an import. Each step is one look-up in a map, so a path takes work in its length.
+    /// with the variant of `a::E::V`. A first part `std` without a declaration is the built-in
+    /// package (`std_path`). Each other prefix is `S003` "Path without an enum" at `pos`. Its
+    /// `{x}` is the first part, or the first two parts when the first part is an enum or an
+    /// import. Each step is one look-up in a map, so a path takes work in its length.
     fn path_ref(&mut self, pos: Pos, head: Option<&Ident>, x: &Ident, y: &Ident) -> Path {
         self.steps += 1;
         let first = head.unwrap_or(x);
+        if self.is_std(&first.name) {
+            return self.std_path(head, x, y);
+        }
         let item = self
             .scopes
             .lookup(&first.name)
@@ -1016,6 +1030,30 @@ impl Walker {
             (_, _, None) => self.not_enum(pos, &x.name, &y.name),
             (_, _, Some(a)) => self.not_enum(pos, &a.name, &x.name),
         }
+    }
+
+    /// Whether the name `name` is the built-in package: `std` with no declaration in scope, as
+    /// Lean `isStd`. Each declaration of `std` shadows the package.
+    fn is_std(&self, name: &str) -> bool {
+        name == STD && self.scopes.lookup(name).is_none()
+    }
+
+    /// The target of a path of the built-in package `std`, with the parts after `std`, as Lean
+    /// `stdPath` (section 5.6). Only `std::prelude::y` with a prelude name `y` has a target. Each
+    /// other path is `S003` "No item in the package" at its second part, and at `y` when only `y`
+    /// is no prelude name. The prelude look-up is one step.
+    fn std_path(&mut self, head: Option<&Ident>, x: &Ident, y: &Ident) -> Path {
+        self.steps += 1;
+        let missing = match head {
+            None => y,
+            Some(_) if x.name != NAMESPACE => x,
+            Some(_) => match self.prelude_target(&y.name) {
+                Some(target) => return Path::Prelude(target),
+                None => y,
+            },
+        };
+        self.reject(missing.pos, no_item_text(STD, &missing.name));
+        Path::None
     }
 
     /// `S003` "Path without an enum" at `pos` for the path `x::y`.
@@ -1143,7 +1181,7 @@ impl Walker {
     }
 
     /// The function of a receiver call: a `fn` item, else a prelude function. A local does not
-    /// hide it.
+    /// hide it. The package `std` is no function.
     fn method_name(&mut self, name: &Ident) {
         let target = match self.scopes.item(&name.name) {
             Some(id) => Some(Target::Decl(id)),
@@ -1152,6 +1190,7 @@ impl Walker {
         let is_fn = match target {
             Some(Target::Decl(id)) => self.decls[id.0].kind == Kind::Fn,
             Some(Target::Prelude(p)) => p.is_fn(),
+            None if name.name == STD => false,
             None => {
                 self.unknown(name.pos, &name.name);
                 return;
@@ -1207,7 +1246,8 @@ impl Walker {
         self.reject(pos, message);
     }
 
-    /// A name in an expression is anything but a module.
+    /// A name in an expression is anything but a module. The package `std` gets the text of an
+    /// import alias.
     fn value_name(&mut self, pos: Pos, id: NodeId, name: &str) {
         match self.lookup(name) {
             Some(target) if self.is_module(target) => self.reject(
@@ -1218,6 +1258,7 @@ impl Walker {
                 self.reject(pos, alias_value_text(name));
             }
             Some(target) => self.bind(id, target),
+            None if name == STD => self.reject(pos, alias_value_text(name)),
             None => self.unknown(pos, name),
         }
     }
@@ -1246,17 +1287,19 @@ impl Walker {
         match self.lookup(name) {
             Some(target) if self.is_type(target) => self.bind(id, target),
             Some(_) => self.reject(pos, format!("`{name}` is not a type")),
+            None if name == STD => self.reject(pos, format!("`{name}` is not a type")),
             None => self.unknown(pos, name),
         }
     }
 
-    /// The module of an `instance` is a module item.
+    /// The module of an `instance` is a module item. The package `std` is no module.
     fn module_name(&mut self, pos: Pos, id: NodeId, name: &str) {
         match self.lookup(name) {
             Some(target) if self.is_module(target) => {
                 self.names.insert(id, target);
             }
             Some(_) => self.reject(pos, format!("`{name}` is not a module")),
+            None if name == STD => self.reject(pos, format!("`{name}` is not a module")),
             None => self.unknown(pos, name),
         }
     }
