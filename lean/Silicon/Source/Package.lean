@@ -18,18 +18,47 @@ and each alias once.
 namespace Silicon.Source.Package
 
 /-!
-The package token of a serialization (section 7.1): the root package (`root`) or the prelude
-(`prelude`). The root has no `PackageId`.
+The package token of a serialization (section 7.1): the root package (`root`), the prelude
+(`prelude`), or the package with the file index `file`. The root has no `PackageId`.
 -/
 inductive Token where
   | root
   | prelude
+  | package (file : Nat)
   deriving Repr, DecidableEq, BEq, Inhabited
 
-/-! The text of a token in a serialization. -/
+/-!
+The text of a token in a serialization. The text of a package is a placeholder until the full
+`PackageId` comes (#436). No serialization of this slice names an item of a package yet.
+-/
 def Token.render : Token → String
   | .root => "root"
   | .prelude => "prelude"
+  | .package f => s!"(package {f})"
+
+/-! The token of the file `file`: the root for the file 0, else a package. -/
+def Token.ofFile (file : Nat) : Token := if file == 0 then .root else .package file
+
+/-!
+The name `x` of an item of the file `file` in a type or a value. An item of a package carries a
+mark of its file before its name. The mark is the character U+0001, the file index in decimal,
+and the character U+0002. A message replaces the mark with the prefix of the package
+(`expand`), and a serialization with its token (`unmark`). The root has no mark. Thus a type of
+the root keeps its form, and two items of one name in two packages have two names.
+-/
+def mark (file : Nat) (x : String) : String :=
+  if file == 0 then x else "\x01" ++ toString file ++ "\x02" ++ x
+
+/-! The file and the name without its mark of a name that `mark` gives. -/
+def unmark (x : String) : Nat × String :=
+  match x.splitOn "\x01" with
+  | ["", rest] =>
+    match rest.splitOn "\x02" with
+    | [f, y] => match f.toNat? with
+      | some k => (k, y)
+      | none => (0, x)
+    | _ => (0, x)
+  | _ => (0, x)
 
 /-!
 The `PackageId` of a package entry (section 7.1): the name, the version, the canonical source
@@ -78,6 +107,41 @@ def Workspace.path? (w : Workspace α) (file : Nat) : Option String :=
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
   { root := f w.root, aliases := w.aliases,
     packages := w.packages.map fun p => (⟨p.id, p.path, p.aliases, f p.file⟩ : Pkg β) }
+
+/-!
+The prefix of the file `file` at the level `level` (section 5.6, message form of a dependency
+type). Level 1 is the package name of the map, level 2 adds `@` and the version, and level 3 adds
+the source in parentheses.
+-/
+def Workspace.prefixAt (w : Workspace α) (level file : Nat) : String :=
+  match w.packages[file - 1]? with
+  | some p =>
+    if level == 1 then p.id.name
+    else if level == 2 then s!"{p.id.name}@{p.id.version}"
+    else s!"{p.id.name}@{p.id.version}({p.id.source})"
+  | none => ""
+
+/-!
+The message `s` with the prefix of its package and `::` at each mark (`mark`). The message takes
+the lowest level at which the packages that it names have different prefixes. Pass 0 rejects two
+entries with one name, version, and source, so level 3 always separates them. The bound of a
+message can cut a mark (`Source.boundText`). The rest of a cut mark is its file digits, and they
+print nothing.
+-/
+def Workspace.expand (w : Workspace α) (s : String) : String :=
+  match s.splitOn "\x01" with
+  | [] => s
+  | first :: parts =>
+    let pieces : List (Option Nat × String) := parts.map fun part =>
+      match part.splitOn "\x02" with
+      | f :: y :: ys => (f.toNat?, "\x02".intercalate (y :: ys))
+      | _ => (none, String.ofList (part.toList.dropWhile Char.isDigit))
+    let files := (pieces.filterMap (·.1)).eraseDups
+    let apart (level : Nat) := (files.map (w.prefixAt level)).eraseDups.length == files.length
+    let level := if apart 1 then 1 else if apart 2 then 2 else 3
+    pieces.foldl (init := first) fun o (f, y) => match f with
+      | some k => o ++ w.prefixAt level k ++ "::" ++ y
+      | none => o ++ y
 
 /-! Applies `f` to the file index and the content of each file, in index order. -/
 def Workspace.mapM [Monad m] (f : Nat → α → m β) (w : Workspace α) : m (Workspace β) := do
