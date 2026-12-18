@@ -3,12 +3,13 @@
 //!
 //! The workspace moves each item into one package and marks the top `pub`.
 //! The root file imports the package and holds a module with the name and
-//! the parameters of the top. That module instantiates the top of the
-//! package and forwards each port with the loop of the wrapper `W0`. Thus
-//! the top selection, the ports, and the twin stay those of the one file.
-//! Each record comes from the package: an emitted name gets the package
-//! prefix, an item the package token, and a position in the package the
-//! field `(file "lib/lib.si")` of section 8.2. The generator computes the
+//! the parameters of the top. That module can call a function of the
+//! package, then it instantiates the top of the package and forwards each
+//! port with the loop of the wrapper `W0`. Thus the top selection, the
+//! ports, and the twin stay those of the one file. In the package, an
+//! emitted name gets the package prefix, an item the package token, and a
+//! position the field `(file "lib/lib.si")` of section 8.2. A frame of the
+//! call in the root has no field. The generator computes the
 //! digests, the token, and the prefix with its own code, not with the code of
 //! `package` or `elab`.
 
@@ -18,7 +19,7 @@ use super::build::BuildFault;
 use super::emitted::{ROOT, digest16};
 use super::eval::Fault;
 use super::mutate::Mutant;
-use super::program::{Item, Program, SExpr, Stmt, render_items};
+use super::program::{Item, Program, SExpr, STy, Stmt, int, render_items};
 use super::records::records;
 
 /// The package name, which is also its alias in the map, the import name of
@@ -31,11 +32,14 @@ const FILE: &str = "lib/lib.si";
 const MAP: &str = "lib.deps";
 
 /// The package of the items of a walk of the records: its token, the prefix
-/// of its emitted names, and the field of a position in its file.
+/// of its emitted names, and the field of a position in its file. A walk of
+/// a module of the root that calls into the package has the text of the
+/// root: its calls are in the root, so their frames have no field.
 pub(crate) struct Origin {
     pub(crate) token: String,
     pub(crate) prefix: String,
     pub(crate) file: String,
+    pub(crate) caller: Option<String>,
 }
 
 impl Origin {
@@ -45,6 +49,7 @@ impl Origin {
             token: ROOT.to_owned(),
             prefix: String::new(),
             file: String::new(),
+            caller: None,
         }
     }
 }
@@ -83,8 +88,28 @@ impl Program {
             _ => None,
         });
         let (params, clocked) = top.ok_or(BuildFault(Fault::Type))?;
+        // The root calls the first function of the package with a `mut`
+        // formal of type `Int` that runs a `diagnostic`, at the sample
+        // (0, 0) of the builder. Its record thus has a frame in the root.
+        let callee = self.items.iter().find_map(|item| match item {
+            Item::MutFn(f) if f.root == STy::Int && f.diag.is_some() => Some(f.name.clone()),
+            _ => None,
+        });
+        let calls: Vec<Stmt> = (callee.iter())
+            .flat_map(|f| {
+                let call = Stmt::MutCall {
+                    name: "q2".to_owned(),
+                    root: "q1".to_owned(),
+                    f: f.clone(),
+                    args: vec![int(0)],
+                    receiver: false,
+                };
+                [Stmt::MutLet("q1".to_owned(), STy::Int, int(0)), call]
+            })
+            .collect();
         let mark = |item: &Item| match item {
             Item::Module { name, .. } if public && *name == self.top => "pub ",
+            Item::MutFn(f) if callee.as_ref() == Some(&f.name) => "pub ",
             _ => "",
         };
         let package: String = self
@@ -104,32 +129,55 @@ impl Program {
             prefix: format!("{NAME}${a}_{b}_{c}r$0h{}$", digest16(&token)),
             token,
             file: format!("(file \"{FILE}\") "),
+            caller: None,
         };
         let map = format!(
             "(deps\n  (root (aliases ({NAME} 0)))\n  (package 0 \"{NAME}\" \"{version}\" \"{SOURCE}\" {content:x} \"{FILE}\" (aliases)))\n"
         );
         let args = params.iter().map(|(n, _)| SExpr::Name(n.clone())).collect();
-        let wrapper = Item::Module {
+        let module = |body| Item::Module {
             name: self.top.clone(),
-            params,
+            params: params.clone(),
             clocked,
-            body: vec![
-                Stmt::Instance("u0".to_owned(), format!("{ALIAS}::{}", self.top), args),
-                Stmt::Forward {
-                    inst: "u0".to_owned(),
-                    ports: Vec::new(),
-                },
-            ],
+            body,
         };
+        let forward = [
+            Stmt::Instance("u0".to_owned(), format!("{ALIAS}::{}", self.top), args),
+            Stmt::Forward {
+                inst: "u0".to_owned(),
+                ports: Vec::new(),
+            },
+        ];
+        let wrapper = module(calls.iter().cloned().chain(forward).collect());
+        let mut root = format!(
+            "// DEPS {MAP}\nimport {import} as {ALIAS};\n{}",
+            render_items(&[wrapper])
+        );
+        if let Some(f) = &callee {
+            root = root.replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("));
+        }
         let top = (self.top.as_str(), self.args.as_slice());
+        let text = self.text();
+        // The calls of the root run before its instance. The walk of the
+        // calls checks no tuple: the module of the root is no module of
+        // the builder.
+        let mut lines = Vec::new();
+        if callee.is_some() {
+            let walk = Origin {
+                file: origin.file.clone(),
+                caller: Some(root.clone()),
+                ..Origin::root()
+            };
+            let mut items = vec![module(calls)];
+            items.extend(self.items.iter().cloned());
+            lines = records(&items, &text, top, &[], &walk).map_err(BuildFault)?;
+        }
+        let package = records(&self.items, &text, top, &self.contexts, &origin);
+        lines.extend(package.map_err(BuildFault)?);
         Ok(Workspace {
-            root: format!(
-                "// DEPS {MAP}\nimport {import} as {ALIAS};\n{}",
-                render_items(&[wrapper])
-            ),
+            root,
             files: vec![(FILE.to_owned(), package), (MAP.to_owned(), map)],
-            records: records(&self.items, &self.text(), top, &self.contexts, &origin)
-                .map_err(BuildFault)?,
+            records: lines,
         })
     }
 }
@@ -163,7 +211,7 @@ pub fn mutate_workspace(
         WorkspaceMutation::Private => (
             program.workspace_of(false, NAME)?,
             format!("the top `{top}` of the package is private"),
-            format!("{ALIAS}::"),
+            format!("instance u0 = {ALIAS}::"),
             format!("`{top}` is private to the package `{NAME}`; mark it `pub` in `{NAME}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
@@ -211,6 +259,36 @@ mod tests {
                 .starts_with("// DEPS lib.deps\nimport lib as a;\nmodule M0(")
         );
         assert!(w.root.contains("instance u0 = a::M0("), "{}", w.root);
+    }
+
+    /// A call in the root gives a frame without the file field, at the
+    /// path of the call, and its record has the field of the package.
+    #[test]
+    fn a_call_in_the_root_gives_a_frame_without_the_file_field() {
+        use proptest::strategy::{Strategy, ValueTree};
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut found = 0;
+        for _ in 0..64 {
+            let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
+                continue;
+            };
+            let w = p.workspace().unwrap();
+            let Some((n, line)) = (w.root.lines().enumerate()).find(|(_, l)| l.contains("= a::k"))
+            else {
+                continue;
+            };
+            found += 1;
+            let col = line.find("a::").unwrap() + 1;
+            let f = line[col + 2..].split('(').next().unwrap();
+            let frame = format!("((call {f} {} {col}", n + 1);
+            assert!(
+                (w.records.iter())
+                    .any(|r| r.starts_with("(record (file \"lib/lib.si\") ") && r.contains(&frame)),
+                "{frame} in {:?}",
+                w.records
+            );
+        }
+        assert!(found >= 2, "{found} programs call into the package");
     }
 
     #[test]

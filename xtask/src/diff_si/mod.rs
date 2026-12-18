@@ -113,13 +113,14 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
     for &mode in mode.modes() {
         let (agree, line) = match mode {
             Mode::Typed => {
-                let mut workspaces = 0u64;
+                let (mut workspaces, mut root_frames) = (0u64, 0u64);
                 let agree = search(
                     typed::cases(),
                     seed,
                     count,
                     |case| {
                         workspaces += u64::from(case.2);
+                        root_frames += u64::from(typed::root_frame(case));
                         typed::verdict(&tools, dir.path(), case)
                     },
                     |n, case, message| typed::report(&tools, dir.path(), n, case, message),
@@ -127,7 +128,7 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
                 (
                     agree,
                     format!(
-                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), {workspaces} with a dependency"
+                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), {workspaces} with a dependency, {root_frames} with a frame from the root into it"
                     ),
                 )
             }

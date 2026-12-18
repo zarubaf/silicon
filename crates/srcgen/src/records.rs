@@ -100,11 +100,15 @@ pub(crate) fn records(
     contexts: &Contexts,
     origin: &Origin,
 ) -> Result<Vec<String>, Fault> {
+    let mut sites = Sites::of(text);
+    if let Some(root) = &origin.caller {
+        sites.calls.extend(Sites::of(root).calls);
+    }
     let mut walk = Walk {
         items,
         origin,
         scope: Scope::new(items)?,
-        sites: Sites::of(text),
+        sites,
         done: Vec::new(),
         lines: Vec::new(),
     };
@@ -268,7 +272,11 @@ impl Walk<'_> {
             } else {
                 *c
             };
-            frames.push(format!("(call {} {}{l} {c})", f.callee, self.origin.file));
+            let file = match (&self.origin.caller, &f.within) {
+                (Some(_), None) => "",
+                _ => &self.origin.file,
+            };
+            frames.push(format!("(call {} {file}{l} {c})", f.callee));
         }
         let frames = frames.join(" ");
         Ok(format!(
