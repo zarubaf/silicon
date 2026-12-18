@@ -103,16 +103,7 @@ private theorem find_role (r : Role) : roles.find? (·.text == r.text) = some r 
 private theorem madeField_digits (s : String) (k : Nat) (tail : List Char)
     (hs : s.toList = Nat.toDigits 10 k ++ tail) (hr : ∀ r : Role, r.text.toList ≠ s.toList)
     (ht : ∀ c ∈ tail.head?, c.isDigit = false) (hh : 'h' ∉ tail) :
-    madeField s = match (generalizing := false) tail with
-      | [] => some (.int k)
-      | ['n'] => if k == 0 then none else some (.int (-k))
-      | ['c'] => some (.call k)
-      | ['v'] => some (.version k)
-      | ['t'] => some (.temp k)
-      | ['e'] => some (.elem k)
-      | ['f'] => some (.family k)
-      | ['b'] => if k ≤ 1 then some (.bool (k == 1)) else none
-      | _ => none := by
+    madeField s = suffixField k tail := by
   unfold madeField
   rw [find_none s hr]
   simp only
@@ -120,8 +111,7 @@ private theorem madeField_digits (s : String) (k : Nat) (tail : List Char)
   · rename_i h e
     exact absurd (hs.symm.trans e) (digits_not_hex k tail h hh)
   · rw [hs, takeWhile_digits k tail ht, List.drop_left, decimal_toDigits]
-    clear hr hs ht hh
-    split <;> split <;> simp_all
+    rfl
 
 private theorem userField_digit (s : String) (c : Char) (cs : List Char)
     (hs : s.toList = c :: cs) (hc : c.isDigit = true) : userField s = false := by
@@ -156,16 +146,7 @@ private theorem decodeField_encode (f : Field) (hf : f.valid = true) :
     rw [userField_digits _ k [c] (toList_suffix k c)]
     exact hm
   have made : ∀ (k : Nat) (c : Char), c.isDigit = false → c ≠ 'h' →
-      madeField (toString k ++ String.singleton c) = match (generalizing := false) [c] with
-      | [] => some (.int k)
-      | ['n'] => if k == 0 then none else some (.int (-k))
-      | ['c'] => some (.call k)
-      | ['v'] => some (.version k)
-      | ['t'] => some (.temp k)
-      | ['e'] => some (.elem k)
-      | ['f'] => some (.family k)
-      | ['b'] => if k ≤ 1 then some (.bool (k == 1)) else none
-      | _ => none := by
+      madeField (toString k ++ String.singleton c) = suffixField k [c] := by
     intro k c hc hh
     exact madeField_digits _ k [c] (toList_suffix k c)
       (fun r => by rw [toList_suffix]; exact role_not_digits r k c) (by simpa using hc)
@@ -178,7 +159,7 @@ private theorem decodeField_encode (f : Field) (hf : f.valid = true) :
       simp only [Field.encode, hn, ↓reduceIte, e]
       refine number _ _ _ ?_
       rw [made _ _ (by decide) (by decide)]
-      simp only [beq_iff_eq]
+      simp only [suffixField, beq_iff_eq]
       rw [ite_eq_right_iff.mpr (by omega)]
       congr 2
       omega
@@ -187,7 +168,7 @@ private theorem decodeField_encode (f : Field) (hf : f.valid = true) :
       unfold decodeField
       rw [userField_digits _ _ [] hs, madeField_digits _ _ [] hs
         (fun r => by rw [hs, List.append_nil]; exact role_not_number r _) (by simp) (by simp)]
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      simp only [Bool.false_eq_true, ↓reduceIte, suffixField]
       congr 2
       omega
   | call k =>
