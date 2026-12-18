@@ -1,0 +1,9 @@
+// A package that names the package `wrap`, which names the package `blocks`.
+import wrap as w;
+pub module Outer(comptime W: Nat) domains() {
+    input a: UInt[W];
+    output q: UInt[W];
+    instance i = w::Wrap(W);
+    i.a := a;
+    q := i.q;
+}

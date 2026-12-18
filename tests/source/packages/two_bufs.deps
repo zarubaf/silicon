@@ -1,0 +1,5 @@
+; The root names `blocks` and `other`. Each has the module `Buf`.
+(deps
+  (root (aliases (blocks 0) (other 1)))
+  (package 0 "blocks" "1.0.0" "path+blocks" 9c8488625cad2236eafbd02e4977fdf80b40457bc237c2051c28410781001829 "blocks/lib.si" (aliases))
+  (package 1 "other" "2.3.1" "path+other" 9d628f9a858fa2365b424a692a8bcb80e012e974cfd1ade7f35e9743aeecb94c "other/lib.si" (aliases)))

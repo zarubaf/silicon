@@ -1,0 +1,6 @@
+; A chain: the root names `outer`, `outer` names `wrap`, and `wrap` names `blocks`. The version of `outer` has a suffix.
+(deps
+  (root (aliases (outer 0)))
+  (package 0 "outer" "0.4.2-rc1" "path+outer" 78ed8139e0e339625df4b570b3a5dc96cbace66dca515332e0bd2e54bf779839 "outer/lib.si" (aliases (wrap 1)))
+  (package 1 "wrap" "1.0.0" "path+wrap" 6c2ef1d67fdbec929743779e9fdab2cf3e110c4c0693205e3329a502616572b9 "wrap/lib.si" (aliases (blocks 2)))
+  (package 2 "blocks" "1.0.0" "path+blocks" 9c8488625cad2236eafbd02e4977fdf80b40457bc237c2051c28410781001829 "blocks/lib.si" (aliases)))

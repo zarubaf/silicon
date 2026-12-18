@@ -1,0 +1,33 @@
+// A package with a module, a struct, and an enum for the tests of the emitted names. `Pair` and `Shaped` have
+// children of their own package.
+pub struct Shape {
+    w: Nat,
+    k: Nat,
+}
+pub enum Kind: UInt[1] { Narrow = 0, Wide = 1 }
+pub module Buf(comptime W: Nat) domains() {
+    input a: UInt[W];
+    output q: UInt[W];
+    q := a;
+}
+pub module Pair(comptime W: Nat) domains() {
+    input a: UInt[W];
+    output q: UInt[W];
+    instance x = Buf(W);
+    instance y = Buf(W);
+    x.a := a;
+    y.a := x.q;
+    q := y.q;
+}
+pub module Shaped(comptime s: Shape) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    instance b = Buf(s.w);
+    b.a := a;
+    q := b.q;
+}
+pub module Kinded(comptime k: Kind) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}

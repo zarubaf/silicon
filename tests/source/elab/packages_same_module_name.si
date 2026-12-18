@@ -1,0 +1,26 @@
+// The root and two packages of other names each have the module `Buf` (front-end spec 7.1). The prefixes keep the
+// three emitted names apart, and the root module has no prefix.
+// TOP T()
+// DEPS ../packages/two_bufs.deps
+// CHECK-DAG: (module Buf$4
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Buf$4
+// CHECK-DAG: (module other$2_3_1r$0h{{[0-9a-f]+}}$Buf$4
+// CHECK-DAG: (module T
+import blocks as b;
+import other as o;
+module Buf(comptime W: Nat) domains() {
+    input a: UInt[W];
+    output q: UInt[W];
+    q := a;
+}
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance p = b::Buf(4);
+    instance r = o::Buf(4);
+    instance s = Buf(4);
+    p.a := x;
+    r.a := p.q;
+    s.a := r.q;
+    y := s.q;
+}

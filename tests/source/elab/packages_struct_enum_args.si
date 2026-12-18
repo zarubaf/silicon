@@ -1,0 +1,27 @@
+// A struct and an enum of a dependency as module arguments give the digest form (front-end spec 7.1). A module of
+// the package gets the prefix first, and a module of the root that takes the struct of the package gets none.
+// `Shaped` instantiates `Buf(4)` of its own package.
+// TOP T()
+// DEPS ../packages/blocks.deps
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Shaped$0h{{[0-9a-f]+}}
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Kinded$0h{{[0-9a-f]+}}
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Buf$4
+// CHECK-DAG: (module Local$0h{{[0-9a-f]+}}
+// CHECK-DAG: (module T
+import blocks as b;
+module Local(comptime s: b::Shape) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance p = b::Shaped(b::Shape(4, 2));
+    instance r = b::Kinded(b::Kind::Wide);
+    instance s = Local(b::Shape(4, 2));
+    p.a := x;
+    r.a := p.q;
+    s.a := r.q;
+    y := s.q;
+}

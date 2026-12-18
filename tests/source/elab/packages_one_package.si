@@ -1,0 +1,18 @@
+// The modules of one dependency get the prefix of its package (front-end spec 7.1): the package name, the version
+// field, and the digest field. `Pair(4)` instantiates `Buf(4)` of its own package, so that instantiation is the one
+// of `b::Buf(4)`.
+// TOP T()
+// DEPS ../packages/blocks.deps
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Buf$4
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Pair$4
+// CHECK-DAG: (module T
+import blocks as b;
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance p = b::Buf(4);
+    instance r = b::Pair(4);
+    p.a := x;
+    r.a := p.q;
+    y := r.q;
+}

@@ -1,0 +1,4 @@
+; The root names the package `blocks` with the alias `blocks`.
+(deps
+  (root (aliases (blocks 0)))
+  (package 0 "blocks" "1.0.0" "path+blocks" 9c8488625cad2236eafbd02e4977fdf80b40457bc237c2051c28410781001829 "blocks/lib.si" (aliases)))

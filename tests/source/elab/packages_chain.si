@@ -1,0 +1,16 @@
+// A chain of three packages: each module gets the prefix of its own package (front-end spec 7.1). The version
+// `0.4.2-rc1` of `outer` gives the version field `0_4_2r`, and its suffix goes only into the digest.
+// TOP T()
+// DEPS ../packages/outer.deps
+// CHECK-DAG: (module outer$0_4_2r$0h{{[0-9a-f]+}}$Outer$8
+// CHECK-DAG: (module wrap$1_0_0r$0h{{[0-9a-f]+}}$Wrap$8
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Buf$8
+// CHECK-DAG: (module T
+import outer as o;
+module T() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    instance p = o::Outer(8);
+    p.a := x;
+    y := p.q;
+}

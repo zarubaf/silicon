@@ -1,0 +1,18 @@
+// The modules of two dependencies get the prefix of each package (front-end spec 7.1). The root and the package
+// `wrap` name the package `blocks`, so `b::Buf(4)` and the child of `w::Wrap(4)` are one instantiation.
+// TOP T()
+// DEPS ../packages/wrap.deps
+// CHECK-DAG: (module wrap$1_0_0r$0h{{[0-9a-f]+}}$Wrap$4
+// CHECK-DAG: (module blocks$1_0_0r$0h{{[0-9a-f]+}}$Buf$4
+// CHECK-DAG: (module T
+import wrap as w;
+import blocks as b;
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance p = w::Wrap(4);
+    instance r = b::Buf(4);
+    p.a := x;
+    r.a := p.q;
+    y := r.q;
+}
