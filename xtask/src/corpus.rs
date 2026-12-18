@@ -53,8 +53,8 @@ pub fn designs(repo: &Repo, silicon: &Path, dir: &Path) -> Result<Vec<Design>> {
 }
 
 /// Writes the core IR of the source file `name` (relative to `root`), with
-/// the top selection of its `// TOP` line and the dependency map of its `// DEPS` line, to a file in `dir`. Returns that
-/// file. The file takes the stem of `name`, so two sources with one stem are
+/// the top selection of its `// TOP` line and the dependency map of its `// DEPS` line, to a file in
+/// `dir`. Returns that file. The file takes the stem of `name`, so two sources with one stem are
 /// an error: one artifact would stand for both designs. The Rust front end is
 /// the shipped path, and the `corpus` suite proves its output equal to the
 /// Lean output.
