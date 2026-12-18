@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/reach_root.deps
+// expected-error S003 @reach_root/lib.si:2
+// An S003 in a dependency file: the alias `lib` is in the table of the root, not in the table of the package.
+module M() domains() {
+}
