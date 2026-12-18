@@ -135,7 +135,15 @@ pub fn expected_error(source: &str, marker: Marker) -> Result<Option<Expected>, 
             if found.is_some() {
                 return Err(format!("line {}: a second directive", index + 1));
             }
-            found = Some((index, parse_directive(rest, index + 1, prefix)?));
+            let directive = parse_directive(rest, index + 1, prefix)?;
+            // Core IR has no dependency map, so a path names no file of the run.
+            if matches!(marker, Marker::Sil) && directive.file.is_some() {
+                return Err(format!(
+                    "line {}: a `.sil` file has no dependency file, so use `@+N` or `@-N`",
+                    index + 1
+                ));
+            }
+            found = Some((index, directive));
         }
     }
     match (found, message) {
@@ -425,6 +433,11 @@ mod tests {
             let source = format!("// expected-error S003 {bad}\n");
             assert!(expected_error(&source, Marker::Si).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_core_file_rejects_a_dependency_file() {
+        assert!(expected_error("; expected-error E004 @x.si:3\n", Marker::Sil).is_err());
     }
 
     #[test]
