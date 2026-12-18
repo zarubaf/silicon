@@ -36,7 +36,11 @@ fn run_both(
 /// The flags of the dependency map of `file` (front-end spec section 11.3): `--deps` with the
 /// path of its `DEPS` line, relative to the directory of the file, or no flag. Each command of
 /// both front ends gets them.
-fn deps_flags(file: &Path, source: &str) -> Result<Vec<String>, String> {
+///
+/// # Errors
+///
+/// Returns an error when the `DEPS` line is malformed.
+pub fn deps_flags(file: &Path, source: &str) -> Result<Vec<String>, String> {
     Ok(match deps(source)? {
         Some(path) => {
             let map = file.parent().unwrap_or(Path::new("")).join(path);
