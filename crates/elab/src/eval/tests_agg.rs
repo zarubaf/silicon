@@ -29,7 +29,7 @@ fn with<T>(fuel: u64, act: impl FnOnce(&mut Evaluator<'_>) -> T) -> T {
         None,
         Budget { fuel, depth: 1000 },
         scan,
-        super::Elab::new(crate::names::sha16),
+        crate::names::sha16,
     );
     act(&mut ev)
 }
@@ -322,7 +322,7 @@ fn sel_counted(
         Some(&top),
         Budget { fuel, depth: 1000 },
         scan,
-        super::Elab::new(crate::names::sha16),
+        crate::names::sha16,
     );
     let unit = ev.tys.mk(Ty::Unit);
     for (i, v) in make(&mut ev).into_iter().enumerate() {
