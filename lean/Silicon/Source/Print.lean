@@ -31,7 +31,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   `head` of `none` prints nothing: `(path "E" "V")` and `(path "a" "E" "V")`. The same holds for a
   variant pattern and a type path. The module of an `inst` prints as its name when it has no
   `quals`, else as `(path <quals> <module>)`, for example `(path "a" "M")`.
-- An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`.
+- An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`. An
+  `extern module` prints as `(extern <name> <domains> <key> <body>)`.
 - Each item prints on one line, and LF ends each line. The dump of no items is empty.
 -/
 namespace Silicon.Source.Print
@@ -251,6 +252,10 @@ def Item.dumpTo (acc : String) : Item → String
     let acc := listTo Param.dumpTo (acc ++ "(module " ++ ident n ++ " ") ps ++ " "
     let acc := optionTo (listTo fun acc i => acc ++ ident i) acc ds
     Stmt.dumpsTo (acc ++ " (") b ++ "))"
+  | .extern _ n ds _ k b =>
+    let acc := optionTo (listTo fun acc i => acc ++ ident i) (acc ++ "(extern " ++ ident n ++ " ")
+      ds
+    Stmt.dumpsTo (acc ++ " " ++ quote k ++ " (") b ++ "))"
   | .struct _ n ps fs =>
     let acc := listTo Param.dumpTo (acc ++ "(struct " ++ ident n ++ " ") ps ++ " "
     listTo StructField.dumpTo acc fs ++ ")"
@@ -478,6 +483,12 @@ def Item.print : Item → String
       | some ds => " domains(" ++ args (ds.map (·.name)) ++ ")"
     "module " ++ n.name ++ "(" ++ args (ps.map Param.print) ++ ")" ++ domains ++ " "
       ++ Stmt.body 0 b ++ "\n"
+  | .extern _ n ds _ k b =>
+    let domains := match ds with
+      | none => ""
+      | some ds => " domains(" ++ args (ds.map (·.name)) ++ ")"
+    "extern module " ++ n.name ++ "()" ++ domains ++ " = " ++ quote k ++ " " ++ Stmt.body 0 b
+      ++ "\n"
   | .struct _ n ps fs =>
     let params := if ps.isEmpty then "" else "(" ++ args (ps.map Param.print) ++ ")"
     let fields := if fs.isEmpty then "{}"

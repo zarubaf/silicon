@@ -1281,6 +1281,18 @@ def bodyStmts (ss : List Source.Stmt) : M (List Stmt) := do
   modify fun s => { s with sites := 0 }
   stmts ss
 
+/-! A module, or an extern with its key `ext`. An extern has no parameters. -/
+def moduleItem (p : Pos) (n : Ident) (ps : List Source.Param) (ds : Option (List Ident))
+    (b : List Source.Stmt) (ext : Option Key) : M Item := body do
+  -- The implicit `clock` has no token, so it comes before the parameters.
+  let clock ← if ds.isNone then some <$> declare ⟨p, "clock"⟩ else pure none
+  let ps ← ps.mapM param
+  let ds ← match clock with
+    | some c => pure [c]
+    | none => (ds.getD []).mapM declare
+  famStmts b
+  return .module p n ps ds (← bodyStmts b) ext
+
 def item : Source.Item → M Item
   | .«import» p d n => do
     unless (← read).aliases.contains d.name do
@@ -1293,15 +1305,8 @@ def item : Source.Item → M Item
     let r ← typeExpr r
     unless c do famStmts b
     return .fn p c n ps r (← bodyStmts b)
-  | .module p n ps ds b => body do
-    -- The implicit `clock` has no token, so it comes before the parameters.
-    let clock ← if ds.isNone then some <$> declare ⟨p, "clock"⟩ else pure none
-    let ps ← ps.mapM param
-    let ds ← match clock with
-      | some c => pure [c]
-      | none => (ds.getD []).mapM declare
-    famStmts b
-    return .module p n ps ds (← bodyStmts b) none
+  | .module p n ps ds b => moduleItem p n ps ds b none
+  | .extern p n ds kp k b => moduleItem p n [] ds b (some ⟨kp, k⟩)
   | .struct p n ps fs => body do
     let ps ← ps.mapM param
     return .struct p n ps (← fields fs) false
@@ -1311,7 +1316,7 @@ def item : Source.Item → M Item
     return .enum p n t (← variants vs)
 
 def itemName : Source.Item → Ident
-  | .const _ n .. | .fn _ _ n .. | .module _ n .. | .struct _ n .. | .alias _ n ..
+  | .const _ n .. | .fn _ _ n .. | .module _ n .. | .extern _ n .. | .struct _ n .. | .alias _ n ..
   | .enum _ n .. | .«import» _ _ n => n
   | .pub _ i => itemName i
 

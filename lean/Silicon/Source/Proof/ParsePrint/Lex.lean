@@ -1186,6 +1186,31 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
         (Starts.glue ")" (by decide) _)) (Starts.any _)) (Starts.glue "(" (by decide) _))
         (Starts.any _)
       simpa using this
+  | extern p n ds kp k b =>
+    simp only [Item.printable, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨hn, hd⟩, hk⟩, hb⟩, -⟩ := h
+    rw [Item.print.eq_def, Item.toks.eq_def]
+    have g : Lexes D .any "extern module ".toList [.keyword "extern", .keyword "module"] :=
+      Lexes.glue (by decide)
+    have gp : Lexes D .any "()".toList [.symbol "(", .symbol ")"] := Lexes.glue (by decide)
+    have gc : Lexes D .any ")".toList [.symbol ")"] := Lexes.glue (by decide)
+    have tail := eq.append ((Lexes.string (D := D) hk).append (sp.append ((body b hb).append nl
+      (Starts.any _)) (Starts.any _)) (Starts.any _)) (Starts.any _)
+    cases ds with
+    | none =>
+      have := g.append ((Lexes.name hn).append (gp.append tail (Starts.any _))
+        (Starts.glue "()" (by decide) _)) (Starts.any _)
+      simpa using this
+    | some ds =>
+      simp only [Option.all_some, Bool.and_eq_true, List.all_eq_true] at hd
+      have gd : Lexes D .any " domains(".toList [.keyword "domains", .symbol "("] :=
+        Lexes.glue (by decide)
+      have hds := Lexes.args (D := D) (·.name) (fun d : Ident => [.ident d.name]) ds
+        fun x hx => Lexes.name (hd.2 x hx)
+      have := g.append ((Lexes.name hn).append (gp.append (gd.append (hds.append
+        (gc.append tail (Starts.any _)) (Starts.glue ")" (by decide) _)) (Starts.any _))
+        (Starts.any _)) (Starts.glue "()" (by decide) _)) (Starts.any _)
+      simpa using this
 
 theorem Lexes.print {D : Nat} (items : List Item) (h : Printable items) :
     Lexes D .any (Print.print items).toList (Print.toks items) := by
