@@ -40,7 +40,7 @@ use super::{Evaluator, Out, ROOT, Res, Slot, Stop, fail};
 use crate::hw::{Port, PortId, Val};
 use crate::int::Int;
 pub(super) use crate::names::entry_text;
-use crate::names::{Prefix, encode, module_name};
+use crate::names::{Name, Prefix, encode, module_name};
 use crate::scan::Scan;
 use crate::types::TyId;
 use crate::value::{InstantiationId, Value, int_size};
@@ -93,11 +93,22 @@ impl Elab {
         }
     }
 
-    /// The state with the prefix of each package `ids` in index order, made once.
-    #[must_use]
-    pub(crate) fn with_packages(mut self, ids: &[package::PackageId]) -> Elab {
+    /// Makes the prefix of each package `ids` in index order, once for the elaboration.
+    pub(crate) fn make_prefixes(&mut self, ids: &[package::PackageId]) {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Prefixed, ids.len() as u64);
         self.prefixes = ids.iter().map(|p| Prefix::of(self.digest, p)).collect();
-        self
+    }
+
+    /// The emitted name of the instantiation `id` of a module of the file `file`, with the
+    /// serialization `key` (section 7.1). A module of a dependency gets the prefix of its
+    /// package, and a module of the root has none.
+    fn emitted_name(&self, file: usize, id: &InstantiationId, key: &str) -> Name {
+        let bare = module_name(self.digest, id, key);
+        match file.checked_sub(1).and_then(|k| self.prefixes.get(k)) {
+            Some(prefix) => prefix.before(bare),
+            None => bare,
+        }
     }
 
     /// The interface of the done instantiation `inst`.
@@ -156,8 +167,8 @@ pub(crate) fn elaborate(
     top: usize,
     xs: Vec<Literal>,
 ) -> (Vec<String>, Res<Design>) {
-    let elab = Elab::new(digest).with_packages(file.ids());
-    let mut ev = Evaluator::new(file, None, budget, scan, elab);
+    let mut ev = Evaluator::new(file, None, budget, scan, Elab::new(digest));
+    ev.elab.make_prefixes(file.ids());
     let outcome = ev.top_selection(pos, top, xs);
     let design = outcome.map(|top| Design {
         insts: std::mem::take(&mut ev.elab.done),
@@ -291,12 +302,7 @@ impl Evaluator<'_> {
             },
         };
         self.nested(pos, |ev| {
-            let bare = module_name(ev.elab.digest, &id, &key);
-            let prefix = m.pos.file.checked_sub(1).and_then(|k| ev.elab.prefixes.get(k));
-            let name = match prefix {
-                Some(prefix) => prefix.before(bare),
-                None => bare,
-            };
+            let name = ev.elab.emitted_name(m.pos.file, &id, &key);
             ev.charge(pos, u128::from(name.byte_size()))?;
             let text = encode(&name);
             if ev.elab.names.contains(&text) {
