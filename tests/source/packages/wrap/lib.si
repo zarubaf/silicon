@@ -1,0 +1,9 @@
+// A package that names the package `blocks` through its own alias table.
+import blocks as b;
+pub module Wrap(comptime W: Nat) domains() {
+    input a: UInt[W];
+    output q: UInt[W];
+    instance i = b::Buf(W);
+    i.a := a;
+    q := i.q;
+}

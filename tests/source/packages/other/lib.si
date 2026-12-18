@@ -1,0 +1,6 @@
+// A package with the module `Buf`, as the package `blocks` has.
+pub module Buf(comptime W: Nat) domains() {
+    input a: UInt[W];
+    output q: UInt[W];
+    q := a;
+}
