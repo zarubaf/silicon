@@ -344,27 +344,25 @@ pin | S023 Extern without clock | 442
 lean | S023 Extern clock without domain | 442
 rust | S023 Extern clock without domain | 442
 pin | S023 Extern clock without domain | 442
-lean | S003 Unknown dependency | 435
 rust | S003 Unknown dependency | 435
 pin | S003 Unknown dependency | 435
-lean | S003 No item in the package | 435
 rust | S003 No item in the package | 435
 pin | S003 No item in the package | 435
-lean | S003 Private item | 435
 rust | S003 Private item | 435
 pin | S003 Private item | 435
 lean | S003 Unknown extern key | 442
 rust | S003 Unknown extern key | 442
 pin | S003 Unknown extern key | 442
-lean | S002 Second import alias | 435
 rust | S002 Second import alias | 435
 pin | S002 Second import alias | 435
-lean | S004 Import path | 435
 rust | S004 Import path | 435
 pin | S004 Import path | 435
-lean | S004 Path of four parts | 435
 rust | S004 Path of four parts | 435
 pin | S004 Path of four parts | 435
+rust | S003 Path without an enum | 435
+pin | S003 Path without an enum | 435
+unlisted | S003 `{}` is not a variant; a pattern names a variant | 435
+unlisted | S004 a package path is not supported yet; in this sli | 435
 lean | S004 Extern with parameters | 442
 rust | S004 Extern with parameters | 442
 pin | S004 Extern with parameters | 442
