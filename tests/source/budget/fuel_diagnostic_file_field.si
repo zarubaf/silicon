@@ -1,0 +1,14 @@
+// A record in a dependency pays the bytes of its file field, also in its frames (front-end spec 5.4 and 8.2). The
+// module `M` of the package makes two records with four file fields in all. The fuel equal to the total of `cost`
+// succeeds, and one unit less gives `S015`.
+// FUEL 632
+// TOP T()
+// DEPS ../packages/records.deps
+import records as r;
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance u = r::M();
+    u.a := x;
+    y := u.q;
+}
