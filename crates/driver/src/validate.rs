@@ -67,15 +67,18 @@ pub enum Elaborated {
     Defect(Vec<u8>),
 }
 
-/// Runs `silicon-check validate` on `source` and the core IR file `sil`. `budget` holds the
-/// budget flags, which the checker reads before the file. The error is a usage error message.
+/// Runs `silicon-check validate` on `source`, the core IR file `sil`, and the name map file
+/// `names`. `budget` holds the budget flags, which the checker reads before the file. The error
+/// is a usage error message.
 pub fn validate_elaboration(
     source: &[u8],
     top: &str,
     sil: &Path,
+    names: &Path,
     budget: &[String],
 ) -> Result<Elaborated, String> {
-    let args = validate_args(top, sil, budget);
+    let mut args = validate_args(top, sil, budget);
+    args.extend([OsStr::new("--names"), names.as_os_str()]);
     let checker = checker();
     let output = run_checker_with(&checker, &args, source)?;
     elaborated(&output).map_err(|()| failed(&checker.to_string_lossy(), &output))
