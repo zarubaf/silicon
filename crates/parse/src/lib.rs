@@ -113,10 +113,19 @@ const STACK_PER_LEVEL: usize = 64 * 1024;
 /// Returns an error, before it parses, if the depth is not from 1 to `MAX_SYNTAX_DEPTH`, or
 /// if the machine cannot give the stack for the depth.
 pub fn parse_with_depth(input: &str, depth: usize) -> Result<Parse, DepthError> {
+    parse_file(input, depth, 0)
+}
+
+/// Parses the source text of the file with the index `file` (section 9.7) with a syntax depth,
+/// as `parse_with_depth` does. Each position holds `file`.
+///
+/// # Errors
+/// Returns the errors of `parse_with_depth`.
+pub fn parse_file(input: &str, depth: usize, file: usize) -> Result<Parse, DepthError> {
     if !(1..=MAX_SYNTAX_DEPTH).contains(&depth) {
         return Err(DepthError::Range(depth));
     }
-    on_stack(depth, || parse_here(input, depth)).map_err(DepthError::Stack)
+    on_stack(depth, || parse_here(input, depth, file)).map_err(DepthError::Stack)
 }
 
 /// The size of a stack for the syntax depth. It is virtual memory: the pages that a pass
@@ -215,10 +224,10 @@ impl NestedStack {
     }
 }
 
-fn parse_here(input: &str, depth: usize) -> Parse {
+fn parse_here(input: &str, depth: usize, file: usize) -> Parse {
     let lexed = syntax::lex(input, depth);
     let (green, raw, high) = parser::Parser::new(input, &lexed.tokens, depth).finish();
-    let index = LineIndex::new(input);
+    let index = LineIndex::new(input, file);
     let errors = all_errors(&index, depth, &lexed, raw, high);
     let ast = if errors.is_empty() {
         let root = SyntaxNode::new_root(green.clone());
@@ -282,7 +291,7 @@ pub fn parse_expr(input: &str, depth: usize) -> Result<Result<ParsedExpr, Vec<Er
 fn parse_expr_here(input: &str, depth: usize) -> Result<ast::Expr, Vec<Error>> {
     let lexed = syntax::lex(input, depth);
     let (green, raw, high) = parser::Parser::new(input, &lexed.tokens, depth).finish_expr();
-    let index = LineIndex::new(input);
+    let index = LineIndex::new(input, 0);
     let errors = all_errors(&index, depth, &lexed, raw, high);
     // The tree drops here, on the stack for the depth.
     let green = tree::Green::new(green);

@@ -272,6 +272,7 @@ dependencies = [
  "core-ir",
  "datatest-stable",
  "elab",
+ "package",
  "parse",
  "resolve",
  "testkit",

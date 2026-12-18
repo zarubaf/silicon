@@ -279,14 +279,14 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             budget,
             file,
             top: Some(top),
-        } => run_source(&read_source(file)?, top, budget, input, out),
+        } => run_source(&Files::from(read_source(file)?), top, budget, input, out),
         Command::Elab { budget, file, top } => {
-            let (text, exit) = elab_source(&read_source(file)?, top, budget)?;
+            let (text, exit) = elab_source(&Files::from(read_source(file)?), top, budget)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
         Command::Observe { budget, file, top } => {
-            let (text, exit) = observe_source(&read_source(file)?, top, budget)?;
+            let (text, exit) = observe_source(&Files::from(read_source(file)?), top, budget)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
@@ -296,9 +296,9 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             out: sil,
             top,
         } => {
-            let source = read_source(file)?;
+            let files = Files::from(read_source(file)?);
             let sil = read_source(sil)?;
-            let (text, exit) = validate_source(&source, top, &sil, budget)?;
+            let (text, exit) = validate_source(&files, top, &sil, budget)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
@@ -315,24 +315,24 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             top,
             out: prefix,
         } => {
-            let source = read_source(file)?;
+            let files = Files::from(read_source(file)?);
             let prefix = prefix.clone().unwrap_or_else(|| file.with_extension(""));
-            let (text, exit) = build_source(file, &source, top, budget, validation, &prefix)?;
+            let (text, exit) = build_source(file, &files, top, budget, validation, &prefix)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
         Command::Eval { budget, file, expr } => {
-            let (text, exit) = eval_source(&read_source(file)?, expr, budget)?;
+            let (text, exit) = eval_source(&Files::from(read_source(file)?), expr, budget)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
         Command::Cost { budget, file, top } => {
-            let (text, exit) = cost_source(&read_source(file)?, top, budget)?;
+            let (text, exit) = cost_source(&Files::from(read_source(file)?), top, budget)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
         Command::Parse { syntax_depth, file } => {
-            let (text, exit) = parse_source(&read_source(file)?, *syntax_depth)?;
+            let (text, exit) = parse_source(&Files::from(read_source(file)?), *syntax_depth)?;
             out.write_all(text.as_bytes())?;
             Ok(exit)
         }
@@ -352,38 +352,54 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
     }
 }
 
-/// The output and the exit code of `parse`: the AST dump, or the first syntax error as a line.
-/// The front end recurses, so `parse` runs it on a thread with a stack for the depth. If the
-/// machine cannot give the stack, the command fails before it parses.
-fn parse_source(source: &str, depth: usize) -> Result<Output, Usage> {
-    let parsed = parse::parse_with_depth(source, depth).map_err(|e| Usage(e.to_string()))?;
-    if let Some(e) = parsed.errors().first() {
-        return Ok(error_line(e.code, e.pos, &e.message));
+/// The source files of a command: the root alone, or the workspace of a dependency map.
+type Files = package::Workspace<String>;
+
+/// The parse of each file of `files` with the syntax depth `depth`, in index order. The parser
+/// recurses, so it runs on a thread with a stack for the depth. If the machine cannot give the
+/// stack, the command fails before it parses.
+fn parse_files(files: &Files, depth: usize) -> Result<package::Workspace<parse::Parse>, Usage> {
+    files
+        .borrowed()
+        .try_map(|file, text| parse::parse_file(text, depth, file))
+        .map_err(|e| Usage(e.to_string()))
+}
+
+/// The output and the exit code of `parse`: pass 1 over each file in index order, then the AST
+/// dump of the root, or the first syntax error as a line.
+fn parse_source(files: &Files, depth: usize) -> Result<Output, Usage> {
+    let parsed = parse_files(files, depth)?;
+    if let Some(e) = parsed.files().find_map(|p| p.errors().first()) {
+        return Ok(error_line(files, e.code, e.pos, &e.message));
     }
-    let dump = parsed.dump().map_err(|e| Usage(e.to_string()))?;
+    let dump = parsed.root.dump().map_err(|e| Usage(e.to_string()))?;
     Ok((dump.unwrap_or_default(), Exit::Success))
 }
 
-/// A source file after the passes before elaboration, or the line of its first error. Each
-/// pass runs on the front-end thread. If the machine cannot give a stack, the command fails.
-fn load(source: &str, depth: usize) -> Result<Result<resolve::Resolved, Output>, Usage> {
-    let parsed = parse::parse_with_depth(source, depth).map_err(|e| Usage(e.to_string()))?;
-    let file = match resolve::resolve(resolve::Workspace { root: parsed }) {
-        Ok(file) => file,
+/// The root file of `files` after the passes before elaboration, or the line of the first
+/// error. Each of the passes 1 to 4 runs over all files in index order before the next pass
+/// (section 6.2). Each pass runs on the front-end thread. If the machine cannot give a stack,
+/// the command fails.
+fn load(files: &Files, depth: usize) -> Result<Result<resolve::Resolved, Output>, Usage> {
+    let parsed = parse_files(files, depth)?;
+    let resolved = match resolve::resolve_files(parsed) {
+        Ok(resolved) => resolved,
         Err(resolve::Failed::Parse(parsed)) => {
             return Ok(Err(match parsed.errors().first() {
-                Some(e) => error_line(e.code, e.pos, &e.message),
+                Some(e) => error_line(files, e.code, e.pos, &e.message),
                 None => (String::new(), Exit::DesignError),
             }));
         }
         Err(resolve::Failed::Names(e)) => {
-            return Ok(Err(first_line(&e, |e| (e.code, e.pos, &e.message))));
+            return Ok(Err(first_line(files, &e, |e| (e.code, e.pos, &e.message))));
         }
         Err(resolve::Failed::Stack(e)) => return Err(stack(e)),
     };
-    match typeck::check(file) {
-        Ok(file) => Ok(Ok(file)),
-        Err(typeck::Failed::Errors(e)) => Ok(Err(first_line(&e, |e| (e.code, e.pos, &e.message)))),
+    match resolved.try_map(|_, file| typeck::check(file)) {
+        Ok(checked) => Ok(Ok(checked.root)),
+        Err(typeck::Failed::Errors(e)) => {
+            Ok(Err(first_line(files, &e, |e| (e.code, e.pos, &e.message))))
+        }
         Err(typeck::Failed::Stack(e)) => Err(stack(e)),
     }
 }
@@ -402,31 +418,31 @@ fn abort(a: elab::Abort) -> Result<Output, Usage> {
 }
 
 /// The output and the exit code of `eval`: the serialization of the value of `expr` in the
-/// file scope of `source`, or the first error of the file, then of the expression.
-fn eval_source(source: &str, expr: &str, budget: &Budgets) -> Result<Output, Usage> {
+/// file scope of the root of `files`, or the first error of the files, then of the expression.
+fn eval_source(files: &Files, expr: &str, budget: &Budgets) -> Result<Output, Usage> {
     let depth = budget.syntax_depth;
-    let file = match load(source, depth)? {
+    let file = match load(files, depth)? {
         Ok(file) => file,
         Err(line) => return Ok(line),
     };
     let expr = match parse::parse_expr(expr, depth).map_err(|e| Usage(e.to_string()))? {
         Ok(expr) => expr,
-        Err(e) => return Ok(first_line(&e, |e| (e.code, e.pos, &e.message))),
+        Err(e) => return Ok(first_line(files, &e, |e| (e.code, e.pos, &e.message))),
     };
     let expr = match resolve::resolve_expr(&file, expr).map_err(stack)? {
         Ok(expr) => expr,
-        Err(e) => return Ok(first_line(&e, |e| (e.code, e.pos, &e.message))),
+        Err(e) => return Ok(first_line(files, &e, |e| (e.code, e.pos, &e.message))),
     };
     let expr = match typeck::check_expr(&file, expr) {
         Ok(expr) => expr,
         Err(typeck::Failed::Errors(e)) => {
-            return Ok(first_line(&e, |e| (e.code, e.pos, &e.message)));
+            return Ok(first_line(files, &e, |e| (e.code, e.pos, &e.message)));
         }
         Err(typeck::Failed::Stack(e)) => return Err(stack(e)),
     };
     let (mut value, used) = match elab::eval(&file, &expr, budget.elab()) {
         Ok(Ok(done)) => done,
-        Ok(Err(e)) => return Ok(error_line(e.code, e.pos, &e.message)),
+        Ok(Err(e)) => return Ok(error_line(files, e.code, e.pos, &e.message)),
         Err(a) => return abort(a),
     };
     // The result pays its length in bytes from the fuel that remains, before the text exists
@@ -439,7 +455,12 @@ fn eval_source(source: &str, expr: &str, budget: &Budgets) -> Result<Output, Usa
             "the fuel cannot pay {len} unit(s) of the result; {left} remain; \
              raise --fuel to at least {need}"
         );
-        return Ok(error_line(elab::Code::S015, Pos::root(1, 1), &message));
+        return Ok(error_line(
+            files,
+            elab::Code::S015,
+            Pos::root(1, 1),
+            &message,
+        ));
     }
     Ok((value.serialize() + "\n", Exit::Success))
 }
@@ -452,11 +473,11 @@ type Observed<T> = (Vec<String>, Result<T, Output>);
 /// of the elaboration, or the output and the exit code of the first failure. A top selection
 /// that is not a module name with literal arguments is a usage error.
 fn observed_lowered(
-    source: &str,
+    files: &Files,
     top: &str,
     budget: &Budgets,
 ) -> Result<Observed<(elab::Design, elab::Lowered)>, Usage> {
-    let file = match load(source, budget.syntax_depth)? {
+    let file = match load(files, budget.syntax_depth)? {
         Ok(file) => file,
         Err(line) => return Ok((Vec::new(), Err(line))),
     };
@@ -467,21 +488,21 @@ fn observed_lowered(
     let records = observed.records;
     let design = match observed.outcome {
         Ok(design) => design,
-        Err(e) => return Ok((records, Err(error_line(e.code, e.pos, &e.message)))),
+        Err(e) => return Ok((records, Err(error_line(files, e.code, e.pos, &e.message)))),
     };
     Ok(match design.lower().map_err(stack)? {
         Ok(lowered) => (records, Ok((design, lowered))),
-        Err(f) => (records, Err(failure(f))),
+        Err(f) => (records, Err(failure(files, f))),
     })
 }
 
 /// `observed_lowered` without the records.
 fn lowered(
-    source: &str,
+    files: &Files,
     top: &str,
     budget: &Budgets,
 ) -> Result<Result<(elab::Design, elab::Lowered), Output>, Usage> {
-    Ok(observed_lowered(source, top, budget)?.1)
+    Ok(observed_lowered(files, top, budget)?.1)
 }
 
 /// A lowered design that passed the core check of pass 6.
@@ -492,8 +513,12 @@ struct Checked {
 }
 
 /// `observed_lowered`, then the core check of pass 6.
-fn observed_checked(source: &str, top: &str, budget: &Budgets) -> Result<Observed<Checked>, Usage> {
-    let (records, outcome) = observed_lowered(source, top, budget)?;
+fn observed_checked(
+    files: &Files,
+    top: &str,
+    budget: &Budgets,
+) -> Result<Observed<Checked>, Usage> {
+    let (records, outcome) = observed_lowered(files, top, budget)?;
     let outcome = match outcome {
         Ok((design, lowered)) => match elab::check(&lowered.design) {
             Ok(typed) => Ok(Checked {
@@ -501,7 +526,7 @@ fn observed_checked(source: &str, top: &str, budget: &Budgets) -> Result<Observe
                 lowered,
                 typed,
             }),
-            Err(f) => Err(failure(f)),
+            Err(f) => Err(failure(files, f)),
         },
         Err(line) => Err(line),
     };
@@ -509,14 +534,14 @@ fn observed_checked(source: &str, top: &str, budget: &Budgets) -> Result<Observe
 }
 
 /// `observed_checked` without the records.
-fn checked(source: &str, top: &str, budget: &Budgets) -> Result<Result<Checked, Output>, Usage> {
-    Ok(observed_checked(source, top, budget)?.1)
+fn checked(files: &Files, top: &str, budget: &Budgets) -> Result<Result<Checked, Output>, Usage> {
+    Ok(observed_checked(files, top, budget)?.1)
 }
 
 /// The output of a failure of the lowering or of its check. A defect prints on stderr.
-fn failure(f: elab::Failure) -> Output {
+fn failure(files: &Files, f: elab::Failure) -> Output {
     match f {
-        elab::Failure::Source(e) => error_line(e.code, e.pos, &e.message),
+        elab::Failure::Source(e) => error_line(files, e.code, e.pos, &e.message),
         elab::Failure::Defect(message) => defect(&message),
     }
 }
@@ -531,8 +556,8 @@ fn defect(message: &str) -> Output {
 /// selection `top` and its lowering use, then the units of each instantiation by emitted
 /// name, or the first error. It does not run the core check, so a design with a cycle has a
 /// cost.
-fn cost_source(source: &str, top: &str, budget: &Budgets) -> Result<Output, Usage> {
-    Ok(match lowered(source, top, budget)? {
+fn cost_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
+    Ok(match lowered(files, top, budget)? {
         Ok((_, lowered)) => (lowered.cost(), Exit::Success),
         Err(line) => line,
     })
@@ -540,8 +565,8 @@ fn cost_source(source: &str, top: &str, budget: &Budgets) -> Result<Output, Usag
 
 /// The output and the exit code of `observe` (section 8): the record lines, then the first
 /// error of any stage of `elab` after them. A success prints the records only.
-fn observe_source(source: &str, top: &str, budget: &Budgets) -> Result<Output, Usage> {
-    let (records, outcome) = observed_checked(source, top, budget)?;
+fn observe_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
+    let (records, outcome) = observed_checked(files, top, budget)?;
     let mut text: String = records.iter().flat_map(|r| [r.as_str(), "\n"]).collect();
     let exit = match outcome {
         Ok(_) => Exit::Success,
@@ -554,8 +579,8 @@ fn observe_source(source: &str, top: &str, budget: &Budgets) -> Result<Output, U
 }
 
 /// The output and the exit code of `elab`: the canonical text of the lowered design.
-fn elab_source(source: &str, top: &str, budget: &Budgets) -> Result<Output, Usage> {
-    Ok(match checked(source, top, budget)? {
+fn elab_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
+    Ok(match checked(files, top, budget)? {
         Ok(c) => (canonical(&c.lowered.design), Exit::Success),
         Err(line) => line,
     })
@@ -567,8 +592,8 @@ fn canonical(design: &ast::Design) -> String {
 
 /// The output and the exit code of `validate` (section 8): elaborate the source, parse and
 /// check `sil` with the core checker, then compare the canonical texts.
-fn validate_source(source: &str, top: &str, sil: &str, budget: &Budgets) -> Result<Output, Usage> {
-    let c = match checked(source, top, budget)? {
+fn validate_source(files: &Files, top: &str, sil: &str, budget: &Budgets) -> Result<Output, Usage> {
+    let c = match checked(files, top, budget)? {
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
@@ -598,13 +623,13 @@ fn validate_source(source: &str, top: &str, sil: &str, budget: &Budgets) -> Resu
 /// files.
 fn build_source(
     file: &Path,
-    source: &str,
+    files: &Files,
     top: &str,
     budget: &Budgets,
     validation: &Validation,
     prefix: &Path,
 ) -> Result<Output, Usage> {
-    let c = match checked(source, top, budget)? {
+    let c = match checked(files, top, budget)? {
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
@@ -626,7 +651,7 @@ fn build_source(
         return emit(backend, &sil_path, &sv_path, "not validated\n");
     }
     let flags = budget.flags();
-    let verdict = validate_elaboration(source.as_bytes(), top, &sil_path, &flags);
+    let verdict = validate_elaboration(files.root.as_bytes(), top, &sil_path, &flags);
     finish(verdict, &sil_path, &sv_path, backend, &mut io::stderr())
 }
 
@@ -755,13 +780,13 @@ fn mismatch(reference: &str, got: &str) -> String {
 /// `run` of a source file: one source output line for each source input line of `input`,
 /// from the zero state. A bad input line is a usage error after the earlier output lines.
 fn run_source(
-    source: &str,
+    files: &Files,
     top: &str,
     budget: &Budgets,
     input: impl BufRead,
     out: &mut impl Write,
 ) -> Result<Exit, Usage> {
-    let c = match checked(source, top, budget)? {
+    let c = match checked(files, top, budget)? {
         Ok(c) => c,
         Err((text, exit)) => {
             out.write_all(text.as_bytes())?;
@@ -812,19 +837,27 @@ impl From<Usage> for Halt {
 }
 
 /// The line of the first error of a list in position order.
-fn first_line<E, C: fmt::Display>(errors: &[E], parts: impl Fn(&E) -> (C, Pos, &String)) -> Output {
+fn first_line<E, C: fmt::Display>(
+    files: &Files,
+    errors: &[E],
+    parts: impl Fn(&E) -> (C, Pos, &String),
+) -> Output {
     match errors.first() {
         Some(e) => {
             let (code, pos, message) = parts(e);
-            error_line(code, pos, message)
+            error_line(files, code, pos, message)
         }
         None => (String::new(), Exit::DesignError),
     }
 }
 
-/// The line of the first error of a source command, as `silicon-check` prints it.
-fn error_line(code: impl fmt::Display, pos: Pos, message: &str) -> Output {
-    let line = format!("error[{code}]: {}:{}: {message}\n", pos.line, pos.col);
+/// The line of the first error of a source command, as `silicon-check` prints it. A position
+/// in a dependency file prints the path of its file in the map first (section 6.2).
+fn error_line(files: &Files, code: impl fmt::Display, pos: Pos, message: &str) -> Output {
+    let file = files
+        .path(pos.file)
+        .map_or_else(String::new, |f| format!("{f}:"));
+    let line = format!("error[{code}]: {file}{}:{}: {message}\n", pos.line, pos.col);
     (line, Exit::DesignError)
 }
 
