@@ -13,6 +13,9 @@
 //!    the record does not exist before the second charge.
 //! 6. The record goes into the list. The result is `()`.
 //!
+//! A position in a dependency file has the field `(file "<path>")` before its line, in the
+//! record and in each frame. The file of the call decides, and the byte charge pays for it.
+//!
 //! The text is pure: one walk with its own stack writes it, into a counter of bytes for the
 //! charge and into a string after it. It never calls the charging `normalize`: a reference
 //! renders from the metadata of its type, and a part without a hardware leaf is its static
@@ -39,7 +42,7 @@ use resolve::DeclId;
 enum Piece<'a> {
     Text(&'static str),
     Owned(String),
-    /// The head `(record <line> <col> <emitted> (`, written from the borrowed name.
+    /// The head `(record <position> <emitted> (`, written from the borrowed name.
     Head(Pos, &'a str),
     /// An instance `(instance <module> `, written from the borrowed module name.
     Instance(Option<&'a Name>),
@@ -47,7 +50,7 @@ enum Piece<'a> {
     Path(PathId),
     /// A port name, the key of a family entry, and the closing bracket, ` <name>[<k>])`.
     Port(&'a str, Option<u32>),
-    /// A frame `(call <name> <line> <col>)`, written from the borrowed name.
+    /// A frame `(call <name> <position>)`, written from the borrowed name.
     Frame(&'a str, Pos),
     /// A domain `(domain <name>)`, written from the shared name.
     Domain(&'a str),
@@ -262,7 +265,7 @@ impl Evaluator<'_> {
         total
     }
 
-    /// The record line `(record <line> <col> <emitted> (<frames>) <message> <value>)` into
+    /// The record line `(record <position> <emitted> (<frames>) <message> <value>)` into
     /// `out`. The walk is pure and keeps its own stack.
     fn line<S: Sink>(&self, pos: Pos, message: &str, root: Seen<'_>, out: &mut S) {
         #[cfg(test)]
@@ -301,10 +304,14 @@ impl Evaluator<'_> {
                 Piece::Text(s) => out.write_str(s).unwrap_or_default(),
                 Piece::Owned(s) => out.write_str(&s).unwrap_or_default(),
                 Piece::Head(pos, inst) => {
-                    write!(out, "(record {} {} {inst} (", pos.line, pos.col).unwrap_or_default();
+                    out.write_str("(record ").unwrap_or_default();
+                    self.position(pos, out);
+                    write!(out, " {inst} (").unwrap_or_default();
                 }
                 Piece::Frame(name, q) => {
-                    write!(out, "(call {name} {} {})", q.line, q.col).unwrap_or_default();
+                    write!(out, "(call {name} ").unwrap_or_default();
+                    self.position(q, out);
+                    out.write_str(")").unwrap_or_default();
                 }
                 Piece::Instance(module) => {
                     out.write_str("(instance ").unwrap_or_default();
@@ -341,6 +348,18 @@ impl Evaluator<'_> {
                 Piece::Hw(h) => self.hw_pieces(h, &mut work),
             }
         }
+    }
+
+    /// The position `pos` of a record or a frame, `<line> <col>` (section 8.2). A position in a
+    /// dependency has the field `(file "<path>") ` first, with the path of its entry in the
+    /// map, quoted as in the name map. The byte charge measures it too.
+    fn position<S: Sink>(&self, pos: Pos, out: &mut S) {
+        if let Some(path) = self.file.map_path(pos.file) {
+            out.write_str("(file ").unwrap_or_default();
+            out.quoted(path);
+            out.write_str(") ").unwrap_or_default();
+        }
+        write!(out, "{} {}", pos.line, pos.col).unwrap_or_default();
     }
 
     /// The pieces of `(hw <type>)` of the hardware value `h`.
