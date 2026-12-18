@@ -600,7 +600,7 @@ mutual
           let qs ← params n (ps.map fun q => .mk (q.mode == .mut) q.ty)
           return (qs, ← typeExpr n ret)
         let _ ← fnTy p qs r
-        return ⟨.static (.function i u.name qs.toArray r), false, none⟩
+        return ⟨.static (.function i (Package.mark u.pos.file u.name) qs.toArray r), false, none⟩
       | _ => fail .S010 p s!"`{x}` is not a value"
   termination_by (n + 1, 1)
 
@@ -921,7 +921,7 @@ mutual
       Elab.modifyBody fun b => { b with children := b.children.push ⟨path, c, p, u.name.name⟩ }
       modify fun s => { s with inst.work.bound := s.inst.work.bound.push 0 }
       -- The converted arguments paid for their sizes, so the type adds no charge.
-      let t := Ty.inst i m.name (tvs.map (·.2)).toArray
+      let t := Ty.inst i (Package.mark m.pos.file m.name) (tvs.map (·.2)).toArray
       bindLocal u.id ⟨none, false, .handle (.inst k path c t), true⟩
     | _ => pure ()
   termination_by (n, 5)
@@ -949,7 +949,7 @@ mutual
       M (Iface × Nat) := do
     let some (.module mp m ps ds body) := (← read).items[i]?
       | fail .S010 pos "an instance needs a module"
-    let id : InstantiationId := ⟨.root, m.name, tvs.map (·.2)⟩
+    let id : InstantiationId := ⟨.ofFile m.pos.file, m.name, tvs.map (·.2)⟩
     let key ← Elab.serialize pos id
     let s := (← get).inst
     match s.table[key]? with
