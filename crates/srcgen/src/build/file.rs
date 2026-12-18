@@ -121,10 +121,9 @@ impl Builder {
         Ok(())
     }
 
-    /// `f<k>`, checked on the sample. A body that faults on the sample
-    /// takes a simpler step, then a literal base.
-    fn comptime_fn(&mut self, k: usize) -> ComptimeFn {
-        let name = format!("f{k}");
+    /// The formals of a `comptime fn` over a count: `x0: Nat`, then up to two
+    /// formals `x<i>` of the type `Bool` or `Int`.
+    pub(super) fn count_params(&mut self) -> Vec<(String, STy)> {
         let mut params = vec![("x0".to_owned(), STy::Nat)];
         for i in 1..=self.tape.below(3) {
             let t = if self.tape.flag() {
@@ -134,6 +133,14 @@ impl Builder {
             };
             params.push((format!("x{i}"), t));
         }
+        params
+    }
+
+    /// `f<k>`, checked on the sample. A body that faults on the sample
+    /// takes a simpler step, then a literal base.
+    fn comptime_fn(&mut self, k: usize) -> ComptimeFn {
+        let name = format!("f{k}");
+        let params = self.count_params();
         let names: Vec<(String, STy)> = params.iter().cloned().chain(self.const_names()).collect();
         let r = Reach {
             names: &names,

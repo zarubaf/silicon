@@ -208,11 +208,7 @@ impl Builder {
     /// at the end of a module, if the record tape says so. The query tape
     /// keeps its numbers.
     pub(super) fn root_group(&mut self, ctx: &Ctx, out: &mut Vec<Stmt>) {
-        if !self.query_on
-            || ctx.envs.is_empty()
-            || self.queries >= MAX_GROUPS
-            || self.query_bytes > QUERY_BYTES
-        {
+        if self.queries_closed(ctx) {
             return;
         }
         self.isolated(Lane::Rec, |b| {
@@ -226,37 +222,39 @@ impl Builder {
                 let Some(op) = live.get(b.tape.index(live.len())).cloned() else {
                     return;
                 };
-                let (tq, t) = b.type_value(&op, false);
-                let read = if b.tape.flag() {
-                    b.test(tq, &t)
-                } else {
-                    b.size(&tq, &t, false)
-                };
-                b.show_read(ctx, read, &t, out);
+                b.read_type(ctx, &op, out);
             }
         });
     }
 
-    /// A record with a read of the type of the root `text`, if it is a
-    /// root. The caller is on the record tape.
-    pub(super) fn probe_root(&mut self, ctx: &Ctx, text: &str, out: &mut Vec<Stmt>) {
-        if !self.query_on
+    /// Whether no query group can start in the frame of `ctx`.
+    fn queries_closed(&self, ctx: &Ctx) -> bool {
+        !self.query_on
             || ctx.envs.is_empty()
             || self.queries >= MAX_GROUPS
             || self.query_bytes > QUERY_BYTES
-        {
-            return;
-        }
-        let Some(op) = self.ops.iter().find(|op| op.text == text).cloned() else {
-            return;
-        };
-        let (tq, t) = self.type_value(&op, false);
+    }
+
+    /// A record with a read of the type of `op`: a test or a size.
+    fn read_type(&mut self, ctx: &Ctx, op: &Op, out: &mut Vec<Stmt>) {
+        let (tq, t) = self.type_value(op, false);
         let read = if self.tape.flag() {
             self.test(tq, &t)
         } else {
             self.size(&tq, &t, false)
         };
         self.show_read(ctx, read, &t, out);
+    }
+
+    /// A record with a read of the type of the root `text`, if it is a
+    /// root. The caller is on the record tape.
+    pub(super) fn probe_root(&mut self, ctx: &Ctx, text: &str, out: &mut Vec<Stmt>) {
+        if self.queries_closed(ctx) {
+            return;
+        }
+        if let Some(op) = self.ops.iter().find(|op| op.text == text).cloned() {
+            self.read_type(ctx, &op, out);
+        }
     }
 
     /// A write to the root `root` changes what a width over it means: the
@@ -833,11 +831,7 @@ impl Builder {
     /// the record tape says so. It draws from the record tape, and the query
     /// tape keeps its numbers.
     pub(super) fn bind_group(&mut self, ctx: &Ctx, out: &mut Vec<Stmt>) {
-        if !self.query_on
-            || ctx.envs.is_empty()
-            || self.queries >= MAX_GROUPS
-            || self.query_bytes > QUERY_BYTES
-        {
+        if self.queries_closed(ctx) {
             return;
         }
         self.isolated(Lane::Rec, |b| {

@@ -343,55 +343,32 @@ impl Ctx {
 
     /// The scope of a nested frame whose env `i` extends `parents[i]`.
     fn derive(&self, parents: &[usize], envs: Vec<Env>) -> Ctx {
-        let hw = self
-            .hw
-            .iter()
-            .map(|h| Hw {
-                types: parents
-                    .iter()
-                    .filter_map(|&p| h.types.get(p).copied())
-                    .collect(),
-                ..h.clone()
-            })
-            .collect();
+        // Each name keeps the types of the parent envs, in their order.
+        let narrow = |hs: &[Hw]| -> Vec<Hw> {
+            hs.iter()
+                .map(|h| Hw {
+                    types: parents
+                        .iter()
+                        .filter_map(|&p| h.types.get(p).copied())
+                        .collect(),
+                    ..h.clone()
+                })
+                .collect()
+        };
+        // The names of a nested frame do not reach the pool of the module,
+        // so a read there is no read that counts: `child_reads` stays empty.
         Ctx {
             envs,
             statics: self.statics.clone(),
-            hw,
+            hw: narrow(&self.hw),
             helpers: self.helpers,
-            lists: Vec::new(),
-            counters: Vec::new(),
             enums: self.enums.clone(),
-            pending: Vec::new(),
-            hand: self
-                .hand
-                .iter()
-                .map(|h| Hw {
-                    types: parents
-                        .iter()
-                        .filter_map(|&p| h.types.get(p).copied())
-                        .collect(),
-                    ..h.clone()
-                })
-                .collect(),
+            hand: narrow(&self.hand),
             local: self.local,
-            called: BTreeSet::new(),
             looped: self.looped,
-            port: self
-                .port
-                .iter()
-                .map(|h| Hw {
-                    types: parents
-                        .iter()
-                        .filter_map(|&p| h.types.get(p).copied())
-                        .collect(),
-                    ..h.clone()
-                })
-                .collect(),
-            // The names of a nested frame do not reach the pool of the
-            // module, so a read there is no read that counts.
-            child_reads: BTreeSet::new(),
+            port: narrow(&self.port),
             instances: self.instances.clone(),
+            ..Ctx::default()
         }
     }
 

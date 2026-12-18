@@ -14,7 +14,6 @@ use super::stat::{Kind, Reach, int};
 use super::{Builder, Built, Ctx, Helper, Hw, MUT_FNS, MUT_HELPERS, Module, NESTED_FNS, Names};
 use crate::eval::{Env, Value};
 use crate::program::{HExpr, Item, MutFn, SExpr, STy, Stmt};
-use std::collections::BTreeSet;
 
 /// The values of the root `a0` that the sample of a function takes.
 fn sample_roots(root: &STy) -> Vec<Value> {
@@ -364,17 +363,7 @@ impl Builder {
                 },
             ],
             helpers: self.helpers.len(),
-            lists: Vec::new(),
-            counters: Vec::new(),
-            enums: Vec::new(),
-            pending: Vec::new(),
-            hand: Vec::new(),
-            local: false,
-            called: BTreeSet::new(),
-            looped: false,
-            port: Vec::new(),
-            child_reads: BTreeSet::new(),
-            instances: Vec::new(),
+            ..Ctx::default()
         };
         let mut body = Vec::new();
         for _ in 0..self.tape.below(2) {
