@@ -185,8 +185,8 @@
 //! Slice 5a adds `Program::workspace()` (ADR 0035). Each item moves into one
 //! package with a map and a content digest. The root file forwards the ports
 //! of the top of the package, so the twin stays the program in one file. The
-//! records get the package prefix and the
-//! package token. `mutate_workspace` makes the top private or imports an
+//! records get the package prefix, the package token, and the file field of
+//! section 8.2. `mutate_workspace` makes the top private or imports an
 //! unknown name, and both predict `S003`.
 //!
 //! The static evaluator models only the programs that the builder makes. It
