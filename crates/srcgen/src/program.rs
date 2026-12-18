@@ -801,6 +801,8 @@ pub struct Program {
     pub(crate) ports: Ports,
     pub(crate) probe: (SExpr, Value),
     pub(crate) records: Vec<String>,
+    /// The argument tuples of each module, which the builder collected.
+    pub(crate) contexts: Vec<(String, Vec<Vec<Value>>)>,
 }
 
 impl Program {
@@ -1667,6 +1669,7 @@ pub(crate) mod tests {
                 Value::Int(BigInt::from(-3)),
             ),
             records: Vec::new(),
+            contexts: Vec::new(),
         }
     }
 
