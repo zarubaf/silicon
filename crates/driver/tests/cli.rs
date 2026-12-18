@@ -1739,3 +1739,117 @@ fn build_without_firtool_leaves_no_artifact() -> Test {
     }
     Ok(())
 }
+
+/// A source file that passes each command.
+const EMPTY_MODULE: &[u8] = b"module M() domains() {\n}\n";
+
+/// A map of one package `p` at `p/lib.si` with the digest `digest`.
+fn one_package_map(digest: &str) -> String {
+    format!(
+        "(deps\n  (root (aliases (p 0)))\n  (package 0 \"p\" \"1.0.0\" \"path+p\" {digest} \"p/lib.si\" (aliases)))\n"
+    )
+}
+
+/// A directory of its own for the files of a `--deps` case. `files` are paths in it with
+/// their bytes; a missing entry is a file that the case does not write.
+fn deps_dir(name: &str, files: &[(&str, &[u8])]) -> std::io::Result<PathBuf> {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("deps-{name}"));
+    std::fs::create_dir_all(dir.join("p"))?;
+    for (path, bytes) in files {
+        std::fs::write(dir.join(path), bytes)?;
+    }
+    Ok(dir)
+}
+
+/// Runs `COMMAND root.si --deps deps.map FLAGS` in the directory `dir` with both front ends,
+/// and checks that both exit 2 (a usage error) and print nothing to stdout.
+fn both_usage_errors(command: &str, dir: &Path, flags: &[&str]) -> Test {
+    let run = |mut front_end: Command| {
+        front_end
+            .arg(command)
+            .arg(dir.join("root.si"))
+            .arg("--deps")
+            .arg(dir.join("deps.map"))
+            .args(flags);
+        spawn(&mut front_end, "")
+    };
+    for (name, out) in [
+        ("silicon", run(silicon_command())?),
+        ("silicon-check", run(Command::new(bins::silicon_check()))?),
+    ] {
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("", Some(2)),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn deps_with_a_missing_map_is_a_usage_error() -> Test {
+    let dir = deps_dir("missing-map", &[("root.si", EMPTY_MODULE)])?;
+    both_usage_errors("parse", &dir, &[])
+}
+
+#[test]
+fn deps_with_a_missing_root_file_is_a_usage_error() -> Test {
+    let map = one_package_map(&"a".repeat(64));
+    let dir = deps_dir(
+        "missing-root",
+        &[("deps.map", map.as_bytes()), ("p/lib.si", EMPTY_MODULE)],
+    )?;
+    both_usage_errors("parse", &dir, &[])
+}
+
+#[test]
+fn deps_with_a_missing_package_file_is_a_usage_error() -> Test {
+    let map = one_package_map(&"a".repeat(64));
+    let dir = deps_dir(
+        "missing-package",
+        &[("deps.map", map.as_bytes()), ("root.si", EMPTY_MODULE)],
+    )?;
+    both_usage_errors("parse", &dir, &[])
+}
+
+#[test]
+fn deps_with_a_package_file_that_is_not_utf8_is_a_usage_error() -> Test {
+    let map = one_package_map(&"a".repeat(64));
+    let dir = deps_dir(
+        "package-not-utf8",
+        &[
+            ("deps.map", map.as_bytes()),
+            ("root.si", EMPTY_MODULE),
+            ("p/lib.si", &[0xff, 0xfe]),
+        ],
+    )?;
+    both_usage_errors("parse", &dir, &[])
+}
+
+/// The files are read before the digests are checked (section 6.2), so a missing file wins
+/// over a wrong digest: the result is a usage error, not an `S023`.
+#[test]
+fn deps_reads_the_files_before_it_checks_the_digests() -> Test {
+    let map = one_package_map(&"0".repeat(64));
+    let dir = deps_dir(
+        "read-before-digest",
+        &[("deps.map", map.as_bytes()), ("root.si", EMPTY_MODULE)],
+    )?;
+    both_usage_errors("parse", &dir, &[])
+}
+
+/// `run` without `--top` reads core IR, which has no dependency map.
+#[test]
+fn run_with_deps_and_without_top_is_a_usage_error() -> Test {
+    let map = one_package_map(&"a".repeat(64));
+    let dir = deps_dir(
+        "run-without-top",
+        &[
+            ("deps.map", map.as_bytes()),
+            ("root.si", EMPTY_MODULE),
+            ("p/lib.si", EMPTY_MODULE),
+        ],
+    )?;
+    both_usage_errors("run", &dir, &[])
+}
