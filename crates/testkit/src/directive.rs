@@ -2,6 +2,8 @@
 //! The directives of a test file: `expected-error XNNN @+N` (spec section 9), `TOP`, `DEPS`,
 //! and the budgets `FUEL`, `DEPTH`, and `SYNTAX-DEPTH`.
 
+use crate::report::is_report_file;
+
 /// The comment marker of a source language.
 #[derive(Clone, Copy)]
 pub enum Marker {
@@ -56,16 +58,19 @@ fn is_check_suffix(suffix: &str) -> bool {
 const KEYWORD: &str = " expected-error ";
 const MESSAGE_KEYWORD: &str = " expected-message: ";
 
-/// The expected error of a file: its code, its 1-based line, and the exact message when the file
-/// has an `expected-message` directive.
+/// The expected error of a file: its code, the path of a dependency file or `None` for the file
+/// itself, its 1-based line, and the exact message when the file has an `expected-message`
+/// directive.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Expected {
     pub code: String,
+    pub file: Option<String>,
     pub line: usize,
     pub message: Option<String>,
 }
 
-/// Parses `XNNN @+N` or `XNNN @-N` on the 1-based line `at`.
+/// Parses `XNNN @+N` or `XNNN @-N` on the 1-based line `at`, or `XNNN @PATH:N` for the line N
+/// of the dependency file with the path `PATH` of the map (front-end spec section 11.3).
 fn parse_directive(rest: &str, at: usize, marker: &str) -> Result<Expected, String> {
     let bad = || format!("line {at}: malformed directive `{marker}{KEYWORD}{rest}`");
     let (code, offset) = rest.trim().split_once(" @").ok_or_else(bad)?;
@@ -76,6 +81,19 @@ fn parse_directive(rest: &str, at: usize, marker: &str) -> Result<Expected, Stri
         return Err(bad());
     }
     let (sign, digits) = offset.split_at_checked(1).ok_or_else(bad)?;
+    if !matches!(sign, "+" | "-") {
+        let (file, line) = offset.rsplit_once(':').ok_or_else(bad)?;
+        let line: usize = line.parse().map_err(|_| bad())?;
+        if !is_report_file(file) || line == 0 {
+            return Err(bad());
+        }
+        return Ok(Expected {
+            code: code.to_owned(),
+            file: Some(file.to_owned()),
+            line,
+            message: None,
+        });
+    }
     let n: usize = digits.parse().map_err(|_| bad())?;
     let line = match sign {
         "+" if n >= 1 => at.checked_add(n),
@@ -85,6 +103,7 @@ fn parse_directive(rest: &str, at: usize, marker: &str) -> Result<Expected, Stri
     .ok_or_else(bad)?;
     Ok(Expected {
         code: code.to_owned(),
+        file: None,
         line,
         message: None,
     })
@@ -369,6 +388,7 @@ mod tests {
             expected_error("; expected-error E004 @+1\nx", Marker::Sil),
             Ok(Some(Expected {
                 code: "E004".to_owned(),
+                file: None,
                 line: 2,
                 message: None
             }))
@@ -377,10 +397,34 @@ mod tests {
             expected_error("a\nb\n// expected-error S010 @-1", Marker::Si),
             Ok(Some(Expected {
                 code: "S010".to_owned(),
+                file: None,
                 line: 2,
                 message: None
             }))
         );
+    }
+
+    #[test]
+    fn expected_error_names_a_line_of_a_dependency_file() {
+        assert_eq!(
+            expected_error("// expected-error S003 @dep/lib.si:4\n", Marker::Si),
+            Ok(Some(Expected {
+                code: "S003".to_owned(),
+                file: Some("dep/lib.si".to_owned()),
+                line: 4,
+                message: None
+            }))
+        );
+        for bad in [
+            "@dep/lib.si:0",
+            "@dep/lib.si",
+            "@:4",
+            "@a b.si:4",
+            "@dep/lib.si:x",
+        ] {
+            let source = format!("// expected-error S003 {bad}\n");
+            assert!(expected_error(&source, Marker::Si).is_err(), "{bad}");
+        }
     }
 
     #[test]
