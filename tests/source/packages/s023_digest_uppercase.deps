@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; an uppercase digest is not a digest token
+(package 0 "fifo" "1.0.0" "path+fifo" F057C5BBF40076AC974D12E359B5987ED7087B5E0A2587E6361F6032E9F3BD2A "fifo/lib.si" (aliases)))

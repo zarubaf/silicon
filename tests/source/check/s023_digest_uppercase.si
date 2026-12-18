@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/s023_digest_uppercase.deps
+// expected-error S023 @-1
+// S023 on line 2 of the map: an uppercase digest is not a digest token. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}
