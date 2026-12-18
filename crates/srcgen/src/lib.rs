@@ -187,7 +187,7 @@
 //! of the top of the package, so the twin stays the program in one file. The
 //! records get the package prefix, the package token, and the file field of
 //! section 8.2. `mutate_workspace` makes the top private or imports an
-//! unknown name, and both predict `S003`.
+//! unknown name, and predicts the code, the position, and the text.
 //!
 //! The static evaluator models only the programs that the builder makes. It
 //! works on the typed program, never on source text or on a syntax tree. It can
