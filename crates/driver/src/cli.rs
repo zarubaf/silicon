@@ -45,6 +45,8 @@ pub enum Command {
     Run {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
         /// The top selection of a source file: a module name, then literal arguments in
         /// parentheses.
@@ -62,6 +64,8 @@ pub enum Command {
     Eval {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
         /// The expression, in source syntax.
         #[arg(allow_hyphen_values = true)]
@@ -71,6 +75,8 @@ pub enum Command {
     Elab {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
@@ -81,6 +87,8 @@ pub enum Command {
     Observe {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
@@ -91,6 +99,8 @@ pub enum Command {
     Validate {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
         /// The core IR to compare, such as the output of `elab`.
         out: PathBuf,
@@ -104,6 +114,8 @@ pub enum Command {
     Build {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         #[command(flatten)]
         validation: Validation,
         file: PathBuf,
@@ -119,6 +131,8 @@ pub enum Command {
     Cost {
         #[command(flatten)]
         budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
@@ -129,6 +143,8 @@ pub enum Command {
         /// The most depth of brackets, and the most height of an expression or a type.
         #[arg(long, default_value_t = syntax_depth::DEFAULT, value_parser = syntax_depth::parse)]
         syntax_depth: usize,
+        #[command(flatten)]
+        deps: Deps,
         file: PathBuf,
     },
     /// Print the Verilog of a checked design through CIRCT.
@@ -140,6 +156,14 @@ pub enum Command {
         validation: Validation,
         file: PathBuf,
     },
+}
+
+/// The dependency map of a source command (front-end spec, sections 8 and 11.6).
+#[derive(Args)]
+pub struct Deps {
+    /// The dependency map. Without it, the map is empty, and the workspace is the file alone.
+    #[arg(long)]
+    deps: Option<PathBuf>,
 }
 
 /// The budgets of an elaboration (front-end spec, section 5.4).
@@ -277,31 +301,35 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
         } => with_design(file, out, |_, design, out| simulate(&design, input, out)),
         Command::Run {
             budget,
+            deps,
             file,
             top: Some(top),
-        } => run_source(&Files::from(read_source(file)?), top, budget, input, out),
-        Command::Elab { budget, file, top } => {
-            let (text, exit) = elab_source(&Files::from(read_source(file)?), top, budget)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
-        Command::Observe { budget, file, top } => {
-            let (text, exit) = observe_source(&Files::from(read_source(file)?), top, budget)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
+        } => match read_files(file, deps)? {
+            Ok(files) => run_source(&files, top, budget, input, out),
+            Err(line) => write_output(line, out),
+        },
+        Command::Elab {
+            budget,
+            deps,
+            file,
+            top,
+        } => with_files(file, deps, out, |files| elab_source(files, top, budget)),
+        Command::Observe {
+            budget,
+            deps,
+            file,
+            top,
+        } => with_files(file, deps, out, |files| observe_source(files, top, budget)),
+        // Lean reads the core IR after the source files, so pass 0 comes first.
         Command::Validate {
             budget,
+            deps,
             file,
             out: sil,
             top,
-        } => {
-            let files = Files::from(read_source(file)?);
-            let sil = read_source(sil)?;
-            let (text, exit) = validate_source(&files, top, &sil, budget)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
+        } => with_files(file, deps, out, |files| {
+            validate_source(files, top, &read_source(sil)?, budget)
+        }),
         Command::Lower { validation, file } => {
             with_validated_design(file, validation, out, |_, design, out| {
                 out.write_all(lower(&design).as_bytes())?;
@@ -310,32 +338,32 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
         }
         Command::Build {
             budget,
+            deps,
             validation,
             file,
             top,
             out: prefix,
-        } => {
-            let files = Files::from(read_source(file)?);
+        } => with_files(file, deps, out, |files| {
             let prefix = prefix.clone().unwrap_or_else(|| file.with_extension(""));
-            let (text, exit) = build_source(file, &files, top, budget, validation, &prefix)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
-        Command::Eval { budget, file, expr } => {
-            let (text, exit) = eval_source(&Files::from(read_source(file)?), expr, budget)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
-        Command::Cost { budget, file, top } => {
-            let (text, exit) = cost_source(&Files::from(read_source(file)?), top, budget)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
-        Command::Parse { syntax_depth, file } => {
-            let (text, exit) = parse_source(&Files::from(read_source(file)?), *syntax_depth)?;
-            out.write_all(text.as_bytes())?;
-            Ok(exit)
-        }
+            build_source(file, files, deps, top, budget, validation, &prefix)
+        }),
+        Command::Eval {
+            budget,
+            deps,
+            file,
+            expr,
+        } => with_files(file, deps, out, |files| eval_source(files, expr, budget)),
+        Command::Cost {
+            budget,
+            deps,
+            file,
+            top,
+        } => with_files(file, deps, out, |files| cost_source(files, top, budget)),
+        Command::Parse {
+            syntax_depth,
+            deps,
+            file,
+        } => with_files(file, deps, out, |files| parse_source(files, *syntax_depth)),
         Command::Verilog {
             models,
             validation,
@@ -354,6 +382,59 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
 
 /// The source files of a command: the root alone, or the workspace of a dependency map.
 type Files = package::Workspace<String>;
+
+/// Writes the output of a command and gives its exit code.
+fn write_output((text, exit): Output, out: &mut impl Write) -> Result<Exit, Usage> {
+    out.write_all(text.as_bytes())?;
+    Ok(exit)
+}
+
+/// Reads the source files of the root file `file` and runs `then` on them, then writes its
+/// output. A design error of pass 0 is the output instead.
+fn with_files<W: Write>(
+    file: &Path,
+    deps: &Deps,
+    out: &mut W,
+    then: impl FnOnce(&Files) -> Result<Output, Usage>,
+) -> Result<Exit, Usage> {
+    let output = match read_files(file, deps)? {
+        Ok(files) => then(&files)?,
+        Err(line) => line,
+    };
+    write_output(output, out)
+}
+
+/// The source files of the root file `file`: the root alone, or the workspace of the map of
+/// `--deps` after pass 0 (section 6.2), as Lean `Cli.withFiles`. The steps come in order: the
+/// map file, the checks of the map, the root file, the package files in index order, and the
+/// digests. A missing file and a file that is not valid UTF-8 are usage errors. An `S023`
+/// prints without a file. A path of the map is relative to the directory of the map.
+fn read_files(file: &Path, deps: &Deps) -> Result<Result<Files, Output>, Usage> {
+    let Some(map_path) = &deps.deps else {
+        return Ok(Ok(Files::from(read_source(file)?)));
+    };
+    let map = match package::check(&read_source(map_path)?) {
+        Ok(map) => map,
+        Err(e) => return Ok(Err(report_line(None, e.code, e.pos, &e.message))),
+    };
+    let root = read_source(file)?;
+    let dir = map_path.parent().unwrap_or(Path::new(""));
+    let mut bytes = Vec::new();
+    let mut texts = Vec::new();
+    for path in map.paths() {
+        let path = dir.join(path);
+        let read = fs::read(&path).map_err(|e| Usage(format!("{}: {e}", path.display())))?;
+        let text = std::str::from_utf8(&read)
+            .map_err(|_| Usage(format!("{}: not valid UTF-8", path.display())))?
+            .to_owned();
+        bytes.push(read);
+        texts.push(text);
+    }
+    if let Err(e) = map.check_digests(&bytes) {
+        return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
+    }
+    Ok(Ok(map.workspace(root, texts)))
+}
 
 /// The parse of each file of `files` with the syntax depth `depth`, in index order. The parser
 /// recurses, so it runs on a thread with a stack for the depth. If the machine cannot give the
@@ -624,6 +705,7 @@ fn validate_source(files: &Files, top: &str, sil: &str, budget: &Budgets) -> Res
 fn build_source(
     file: &Path,
     files: &Files,
+    deps: &Deps,
     top: &str,
     budget: &Budgets,
     validation: &Validation,
@@ -650,7 +732,10 @@ fn build_source(
     if validation.no_validate {
         return emit(backend, &sil_path, &sv_path, "not validated\n");
     }
-    let flags = budget.flags();
+    let mut flags = budget.flags().to_vec();
+    if let Some(map) = &deps.deps {
+        flags.extend(["--deps".to_owned(), map.to_string_lossy().into_owned()]);
+    }
     let verdict = validate_elaboration(files.root.as_bytes(), top, &sil_path, &flags);
     finish(verdict, &sil_path, &sv_path, backend, &mut io::stderr())
 }
@@ -854,9 +939,13 @@ fn first_line<E, C: fmt::Display>(
 /// The line of the first error of a source command, as `silicon-check` prints it. A position
 /// in a dependency file prints the path of its file in the map first (section 6.2).
 fn error_line(files: &Files, code: impl fmt::Display, pos: Pos, message: &str) -> Output {
-    let file = files
-        .path(pos.file)
-        .map_or_else(String::new, |f| format!("{f}:"));
+    report_line(files.path(pos.file), code, pos, message)
+}
+
+/// The line of an error with the path `file` of its file in the map, or none for the root file
+/// and for the map itself.
+fn report_line(file: Option<&str>, code: impl fmt::Display, pos: Pos, message: &str) -> Output {
+    let file = file.map_or_else(String::new, |f| format!("{f}:"));
     let line = format!("error[{code}]: {file}{}:{}: {message}\n", pos.line, pos.col);
     (line, Exit::DesignError)
 }
