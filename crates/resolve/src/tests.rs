@@ -296,7 +296,7 @@ fn not_a_function(n: &str) -> String {
 
 fn run(src: &str) -> Result<Resolved, Failed> {
     let root = parse::parse(src).unwrap_or_else(|e| panic!("{e}"));
-    resolve_files(Workspace::from(root)).map(|w| w.root)
+    resolve_files(Workspace::from(root))
 }
 
 fn ok(src: &str) -> Resolved {
