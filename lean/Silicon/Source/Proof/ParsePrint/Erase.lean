@@ -43,7 +43,10 @@ It covers the function types of phase 5, in a type and in an expression. It cove
 the variant paths, and the `match` expressions with their patterns of slice 3. The first name of
 a variant pattern is not `_`, because `_` starts the pattern `_`. It covers the builtins
 of slice 4 in an expression and in a type position, also an `@field` selection of a place as a
-target.
+target. It covers the forms of slice 5: an `import`, a `pub` item, and a path of two or three
+parts. Such a path is in an expression, a pattern, a type, or the module of an `instance`. A
+`pub` item is no import and no `pub` item: `Item.plain`. Each part of a pattern path is no `_`:
+`partOk`.
 -/
 namespace Silicon.Source
 
@@ -56,7 +59,8 @@ def Pattern.erase : Pattern → Pattern
   | .wild _ => .wild Pos.zero
   | .int _ neg v => .int Pos.zero neg v
   | .bool _ v => .bool Pos.zero v
-  | .variant _ t v bs => .variant Pos.zero t.erase v.erase (bs.map (·.map Ident.erase))
+  | .variant _ h t v bs =>
+    .variant Pos.zero (h.map Ident.erase) t.erase v.erase (bs.map (·.map Ident.erase))
 
 mutual
 def Expr.erase : Expr → Expr
@@ -77,7 +81,7 @@ def Expr.erase : Expr → Expr
   | .arrayType _ t n => .arrayType Pos.zero t.erase n.erase
   | .method _ r m xs => .method Pos.zero r.erase m.erase (xs.map Expr.erase)
   | .fnType _ ps r => .fnType Pos.zero (ps.map FnParam.erase) r.erase
-  | .path _ t v => .path Pos.zero t.erase v.erase
+  | .path _ h t v => .path Pos.zero (h.map Ident.erase) t.erase v.erase
   | .«match» _ s arms => .«match» Pos.zero s.erase (arms.map Arm.erase)
   | .builtin _ a => .builtin Pos.zero a.erase
 
@@ -89,6 +93,7 @@ def TypeExpr.erase : TypeExpr → TypeExpr
   | .array _ t n => .array Pos.zero t.erase n.erase
   | .fn _ ps r => .fn Pos.zero (ps.map FnParam.erase) r.erase
   | .builtin _ a => .builtin Pos.zero a.erase
+  | .path _ h q n => .path Pos.zero (h.map Ident.erase) q.erase n.erase
 
 def FnParam.erase : FnParam → FnParam
   | .mk m t => .mk m t.erase
@@ -113,7 +118,7 @@ def Stmt.erase : Stmt → Stmt
   | .mem _ n ty d => .mem Pos.zero n.erase ty.erase d.erase
   | .input _ n k ty => .input Pos.zero n.erase (k.map Expr.erase) ty.erase
   | .output _ n k ty => .output Pos.zero n.erase (k.map Expr.erase) ty.erase
-  | .inst _ n m xs => .inst Pos.zero n.erase m.erase (xs.map Expr.erase)
+  | .inst _ n qs m xs => .inst Pos.zero n.erase (qs.map Ident.erase) m.erase (xs.map Expr.erase)
   | .ret _ v => .ret Pos.zero (v.map Expr.erase)
   | .ctIf _ c y none => .ctIf Pos.zero c.erase (y.map Stmt.erase) none
   | .ctIf _ c y (some n) => .ctIf Pos.zero c.erase (y.map Stmt.erase) (some (n.map Stmt.erase))
@@ -139,6 +144,8 @@ def Item.erase : Item → Item
   | .struct _ n ps fs => .struct Pos.zero n.erase (ps.map Param.erase) (fs.map StructField.erase)
   | .alias _ n ty => .alias Pos.zero n.erase ty.erase
   | .enum _ n ty vs => .enum Pos.zero n.erase ty.erase (vs.map Variant.erase)
+  | .«import» _ d n => .«import» Pos.zero d.erase n.erase
+  | .pub _ i => .pub Pos.zero i.erase
 
 namespace ParsePrint
 
@@ -171,15 +178,19 @@ def binderOk : Option Ident → Bool
   | none => true
   | some i => validName i.name && i.name != "_"
 
+/-! A part of a path: a name that is not `_`. -/
+def partOk (i : Ident) : Bool := validName i.name && i.name != "_"
+
 /-!
 A pattern. A literal is below 2^65536. The first name of a variant pattern is not `_`, because
-`_` starts the pattern `_`. The variant name is not `_`, because `E::_` is `S001`.
+`_` starts the pattern `_`. A name after a `::` is not `_`, because `E::_` is `S001`.
 -/
 def Pattern.printable : Pattern → Bool
   | .wild _ | .bool .. => true
   | .int _ _ v => v < numberBound
-  | .variant _ t v bs =>
-    validName t.name && t.name != "_" && validName v.name && v.name != "_" && bs.all binderOk
+  | .variant _ h t v bs =>
+    h.all partOk && validName t.name && t.name != "_" && validName v.name && v.name != "_" &&
+      bs.all binderOk
 
 mutual
   def Expr.printable : Expr → Bool
@@ -200,7 +211,7 @@ mutual
     | .arrayType _ t n => t.printable && n.printable
     | .method _ r m xs => r.printable && validName m.name && Expr.printableAll xs
     | .fnType _ ps r => FnParam.printableAll ps && r.printable
-    | .path _ t v => validName t.name && validName v.name
+    | .path _ h t v => h.all (validName ·.name) && validName t.name && validName v.name
     | .«match» _ s arms => s.printable && Arm.printableAll arms
     | .builtin _ a => a.ok && a.printable
 
@@ -220,6 +231,7 @@ mutual
     | .array _ t n => t.printable && n.printable
     | .fn _ ps r => FnParam.printableAll ps && r.printable
     | .builtin _ a => a.ok && a.printable
+    | .path _ h q n => h.all (validName ·.name) && validName q.name && validName n.name
 
   def TypeExpr.printableAll : List TypeExpr → Bool
     | [] => true
@@ -256,8 +268,9 @@ mutual
     | .mem _ n ty d => validName n.name && ty.printable && d.printable
     | .input _ n k ty => validName n.name && k.printable && ty.printable
     | .output _ n k ty => validName n.name && k.printable && ty.printable
-    | .inst _ n m xs =>
-      validName n.name && validName m.name && Expr.printableAll xs
+    | .inst _ n qs m xs =>
+      validName n.name && qs.length ≤ 2 && qs.all (validName ·.name) && validName m.name &&
+        Expr.printableAll xs
     | .ret _ v => v.all Expr.printable
     | .ctIf _ c y none => c.printable && Stmt.printableAll y
     | .ctIf _ c y (some n) =>
@@ -288,6 +301,11 @@ def Param.printable (static : Bool) (p : Param) : Bool :=
 def Variant.printable (v : Variant) : Bool :=
   validName v.name.name && v.payload.all TypeExpr.printable && v.tag.printable
 
+/-! An item that can follow `pub`: each item but an import and a `pub` item. -/
+def Item.plain : Item → Bool
+  | .«import» .. | .pub .. => false
+  | _ => true
+
 def Item.printable : Item → Bool
   | .const _ n ty v => validName n.name && ty.printable && v.printable
   | .fn _ _ n ps r b => validName n.name && ps.all (Param.printable false) && r.printable
@@ -299,6 +317,8 @@ def Item.printable : Item → Bool
       && fs.all (fun f => validName f.name.name && f.ty.printable)
   | .alias _ n ty => validName n.name && ty.printable
   | .enum _ n ty vs => validName n.name && ty.printable && vs.all Variant.printable
+  | .«import» _ d n => validName d.name && validName n.name
+  | .pub _ i => i.plain && i.printable
 
 namespace ParsePrint
 
@@ -335,7 +355,7 @@ theorem Expr.ind (motive : Expr → Prop)
     (case15 : ∀ pos t n, motive n → motive (.arrayType pos t n))
     (case16 : ∀ pos r m xs, motive r → (∀ x ∈ xs, motive x) → motive (.method pos r m xs))
     (case17 : ∀ pos ps r, motive (.fnType pos ps r))
-    (case18 : ∀ pos t v, motive (.path pos t v))
+    (case18 : ∀ pos h t v, motive (.path pos h t v))
     (case19 : ∀ pos s arms, motive s → (∀ q v, Arm.mk q v ∈ arms → motive v) →
       motive (.match pos s arms))
     (case20 : ∀ pos a, (∀ x ∈ a.list, motive x) → motive (.builtin pos a))
@@ -355,7 +375,8 @@ theorem Expr.ind (motive : Expr → Prop)
     (fun _ ih _ h => by simp only [BuiltinArgs.list, List.mem_singleton] at h; exact h ▸ ih)
     (fun _ _ ih _ _ h => by cases h; exact ih) (fun _ _ _ => trivial)
     (fun _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ => trivial) (fun _ _ _ => trivial)
-    (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ _ _ => trivial) e
+    (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ _ _ => trivial)
+    (fun _ _ _ _ => trivial) e
 
 theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (case1 : ∀ pos n, motive (.name pos n))
@@ -365,7 +386,8 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (case5 : ∀ pos t n, motive t → motive (.array pos t n))
     (case6 : ∀ pos ps r, (∀ m t, FnParam.mk m t ∈ ps → motive t) → motive r →
       motive (.fn pos ps r))
-    (case7 : ∀ pos a, motive (.builtin pos a)) (t : TypeExpr) : motive t :=
+    (case7 : ∀ pos a, motive (.builtin pos a))
+    (case8 : ∀ pos h q n, motive (.path pos h q n)) (t : TypeExpr) : motive t :=
   TypeExpr.erase.induct (fun _ => True) (fun _ => True) (fun _ => True)
     (fun p => ∀ m t, p = .mk m t → motive t) motive
     (fun _ _ => trivial) (fun _ _ => trivial)
@@ -374,13 +396,13 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ _ _ _ => trivial)
     (fun _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ => trivial)
-    (fun _ _ _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ => trivial) (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
     (fun _ _ _ => trivial) (fun _ _ => trivial) (fun _ _ => trivial) (fun _ _ => trivial)
     (fun _ _ _ _ => trivial) (fun _ _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ ih _ _ h => by cases h; exact ih) case1 (fun p b xs ih _ => case2 p b xs ih) case3
     case4 (fun p t n ih _ => case5 p t n ih)
     (fun p ps r ih ihr => case6 p ps r (fun m t h => ih _ h m t rfl) ihr)
-    (fun p a _ => case7 p a) t
+    (fun p a _ => case7 p a) case8 t
 
 @[simp] theorem PortForm.map_map (f : α → β) (g : β → γ) (k : PortForm α) :
     (k.map f).map g = k.map (g ∘ f) := by
@@ -394,6 +416,12 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
 
 @[simp] theorem Ident.erase_name (i : Ident) : i.erase.name = i.name := rfl
 @[simp] theorem Ident.erase_erase (i : Ident) : i.erase.erase = i.erase := rfl
+
+@[simp] theorem Ident.map_erase_erase (h : Option Ident) :
+    (h.map Ident.erase).map Ident.erase = h.map Ident.erase := by
+  cases h <;> rfl
+
+@[simp] theorem Ident.erase_comp_erase : (Ident.erase ∘ Ident.erase) = Ident.erase := rfl
 
 @[simp] theorem Pattern.erase_erase (q : Pattern) : q.erase.erase = q.erase := by
   cases q <;> simp [Pattern.erase, List.map_map, Function.comp_def, Option.map_map]
@@ -432,7 +460,7 @@ private theorem erase_erase_all :
   simp [Variant.erase, List.map_map, Function.comp_def]
 
 @[simp] theorem Item.erase_erase (i : Item) : i.erase.erase = i.erase := by
-  cases i <;> simp [Item.erase, List.map_map, Option.map_map, Function.comp_def]
+  induction i <;> simp_all [Item.erase, List.map_map, Option.map_map, Function.comp_def]
 
 /-! The printer ignores positions, so the text of an AST is the text of its erasure. -/
 
@@ -442,6 +470,10 @@ private theorem erase_erase_all :
 theorem Pattern.binderText_erase (o : Option Ident) :
     Pattern.binderText (o.map Ident.erase) = Pattern.binderText o := by
   cases o <;> rfl
+
+@[simp] theorem Print.headText_erase (h : Option Ident) :
+    Print.headText (h.map Ident.erase) = Print.headText h := by
+  cases h <;> rfl
 
 theorem Pattern.print_erase (q : Pattern) : q.erase.print = q.print := by
   cases q <;> simp [Pattern.erase, Pattern.print, List.map_map, Function.comp_def,
@@ -541,6 +573,9 @@ private theorem print_erase_all :
   case case34 =>
     intro p a ih
     simp [TypeExpr.erase, TypeExpr.print, ih]
+  case case35 =>
+    intros
+    simp [TypeExpr.erase, TypeExpr.print]
   all_goals
     intros
     simp only [Expr.erase]
@@ -593,7 +628,12 @@ theorem Variant.print_erase (v : Variant) : v.erase.print = v.print := by
     Function.comp_def]
 
 theorem Item.print_erase (i : Item) : i.erase.print = i.print := by
-  rcases i with _ | _ | ⟨_, _, _, _ | _, _⟩ | _ | _ | _ <;>
+  induction i with
+  | module _ _ _ ds _ =>
+    cases ds <;> simp [Item.erase, Item.print, Param.print_erase, List.map_map,
+      Function.comp_def, Stmt.body_erase, Stmt.print_erase]
+  | pub _ i ih => simp [Item.erase, Item.print, ih]
+  | _ =>
     simp [Item.erase, Item.print, Expr.print_erase, TypeExpr.print_erase,
       Param.print_erase, StructField.print_erase, Variant.print_erase, List.map_map,
       Function.comp_def, Stmt.body_erase, Stmt.print_erase]
@@ -635,10 +675,11 @@ theorem Arm.printableAll_eq (as : List Arm) :
 
 @[simp] theorem Pattern.printable_erase (q : Pattern) : q.erase.printable = q.printable := by
   cases q with
-  | variant _ t v bs =>
+  | variant _ h t v bs =>
     have : ∀ o : Option Ident, binderOk (o.map Ident.erase) = binderOk o := by
       intro o; cases o <;> rfl
-    simp [Pattern.erase, Pattern.printable, List.all_map, Function.comp_def, this]
+    cases h <;> simp [Pattern.erase, Pattern.printable, List.all_map, Function.comp_def, this,
+      partOk]
   | _ => rfl
 
 @[simp] theorem PortForm.map_ofIndex (f : α → β) (k : Option α) :
@@ -713,6 +754,12 @@ private theorem printable_erase_all :
   case case34 =>
     intro p a ih
     simp only [TypeExpr.erase, TypeExpr.printable, BuiltinArgs.ok_erase, ih]
+  case case35 =>
+    intro p h q n
+    cases h <;> simp [TypeExpr.erase, TypeExpr.printable]
+  case case18 =>
+    intro p h t v
+    cases h <;> simp [Expr.erase, Expr.printable]
   all_goals intros; simp_all [Expr.erase, Expr.printable, TypeExpr.erase, TypeExpr.printable]
 
 @[simp] theorem Expr.printable_erase (e : Expr) : e.erase.printable = e.printable :=
@@ -761,8 +808,16 @@ private theorem printable_erase_all :
 @[simp] theorem Variant.printable_erase (v : Variant) : v.erase.printable = v.printable := by
   simp [Variant.erase, Variant.printable, List.all_map, Function.comp_def]
 
+@[simp] theorem Item.plain_erase (i : Item) : i.erase.plain = i.plain := by
+  cases i <;> rfl
+
 @[simp] theorem Item.printable_erase (i : Item) : i.erase.printable = i.printable := by
-  rcases i with _ | _ | ⟨_, _, _, _ | _, _⟩ | _ | _ | _ <;>
+  induction i with
+  | module _ _ _ ds _ =>
+    cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
+      Function.comp_def]
+  | pub _ i ih => simp [Item.erase, Item.printable, ih]
+  | _ =>
     simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map, Function.comp_def,
       StructField.erase]
 

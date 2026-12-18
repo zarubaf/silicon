@@ -263,15 +263,32 @@ theorem Runs.ident {ctx : Ctx} {i : Nat} {n : String}
   simp only [h]
   exact Runs.bump_bind (Runs.pure rfl)
 
-theorem Runs.path {ctx : Ctx} {i : Nat} {n : String}
-    (h : (tokenAt ctx.input i).kind = .ident n)
-    (h2 : (tokenAt ctx.input (i + 1)).kind ≠ .symbol "::") :
-    Runs Parse.path ctx i (i + 1) (fun id => id.name = n) := by
-  unfold Parse.path
-  refine Runs.bind (Runs.ident h) fun id hid => ?_
+/-! The rest of a path of two parts after its `::`: a name, then no `::`. -/
+theorem Runs.pathRest_two {ctx : Ctx} {i : Nat} {x : Ident} {v : String} {t : Kind}
+    {R : List Kind} (hw : Win ctx.input i (.ident v :: t :: R)) (ht : t ≠ .symbol "::") :
+    Runs (Parse.pathRest x) ctx i (i + 1)
+      (fun r => r.1 = none ∧ r.2.1 = x ∧ r.2.2.name = v) := by
+  unfold Parse.pathRest
+  refine Runs.bind (Runs.ident hw.head) fun y hy => ?_
   refine Runs.peek_bind ?_
-  simp only [isSym, beq_iff_eq, h2, ite_false]
-  exact Runs.pure hid
+  simp only [isSym, beq_iff_eq, hw.tail.head, ht, ite_false]
+  exact Runs.pure ⟨rfl, rfl, hy⟩
+
+/-! The rest of a path of three parts after its first `::`: a name, `::`, a name, then no `::`. -/
+theorem Runs.pathRest_three {ctx : Ctx} {i : Nat} {x : Ident} {u v : String} {t : Kind}
+    {R : List Kind} (hw : Win ctx.input i (.ident u :: .symbol "::" :: .ident v :: t :: R))
+    (ht : t ≠ .symbol "::") :
+    Runs (Parse.pathRest x) ctx i (i + 3)
+      (fun r => r.1 = some x ∧ r.2.1.name = u ∧ r.2.2.name = v) := by
+  unfold Parse.pathRest
+  refine Runs.bind (Runs.ident hw.head) fun y hy => ?_
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.ident hw.tail.tail.head) fun z hz => ?_
+  refine Runs.peek_bind ?_
+  simp only [beq_iff_eq, hw.tail.tail.tail.head, ht, ite_false]
+  exact Runs.idx (by omega) (Runs.pure ⟨rfl, hy, hz⟩)
 
 theorem Runs.tupleAhead {ctx : Ctx} {i : Nat}
     (h1 : (tokenAt ctx.input (i + 1)).kind ≠ .symbol ")")
@@ -350,22 +367,43 @@ theorem Runs.primary_name {ctx : Ctx} {i f : Nat} {n : String}
   simp only [isSym, beq_iff_eq, h2, ite_false]
   exact Runs.pure ⟨rfl, rfl, by simp [leaf, Expr.erase]⟩
 
-/-! A variant path `E::V`: a name, `::`, and a name, then no `::`. -/
+/-! A path `E::V`: a name, `::`, and a name, then no `::`. -/
 theorem Runs.primary_path {ctx : Ctx} {i f : Nat} {n v : String} {t : Kind} {R : List Kind}
     (hw : Win ctx.input i (.ident n :: .symbol "::" :: .ident v :: t :: R))
     (ht : t ≠ .symbol "::") :
     Runs (primary (f + 1)) ctx i (i + 3) (fun r => r.2 = false ∧ r.1.height = 1 ∧
-      r.1.expr.erase = .path Pos.zero ⟨Pos.zero, n⟩ ⟨Pos.zero, v⟩) := by
+      r.1.expr.erase = .path Pos.zero none ⟨Pos.zero, n⟩ ⟨Pos.zero, v⟩) := by
   rw [Parse.primary]
   refine Runs.peek_bind ?_
   simp only [hw.head]
   refine Runs.bump_bind (Runs.peek_bind ?_)
   simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
   refine Runs.bump_bind ?_
-  refine Runs.bind (Runs.ident hw.tail.tail.head) fun id hid => ?_
+  refine Runs.bind (Runs.pathRest_two hw.tail.tail ht) fun r hr => ?_
+  obtain ⟨h, x, y⟩ := r
+  dsimp only at hr
+  obtain ⟨rfl, rfl, hy⟩ := hr
+  exact Runs.idx (by omega) (Runs.pure ⟨rfl, rfl, by simp [leaf, Expr.erase, Ident.erase, hy]⟩)
+
+/-! A path `a::E::V`: a name, `::`, a name, `::`, and a name, then no `::`. -/
+theorem Runs.primary_path3 {ctx : Ctx} {i f : Nat} {a n v : String} {t : Kind} {R : List Kind}
+    (hw : Win ctx.input i
+      (.ident a :: .symbol "::" :: .ident n :: .symbol "::" :: .ident v :: t :: R))
+    (ht : t ≠ .symbol "::") :
+    Runs (primary (f + 1)) ctx i (i + 5) (fun r => r.2 = false ∧ r.1.height = 1 ∧
+      r.1.expr.erase = .path Pos.zero (some ⟨Pos.zero, a⟩) ⟨Pos.zero, n⟩ ⟨Pos.zero, v⟩) := by
+  rw [Parse.primary]
   refine Runs.peek_bind ?_
-  simp only [beq_iff_eq, hw.tail.tail.tail.head, ht, ite_false]
-  exact Runs.idx (by omega) (Runs.pure ⟨rfl, rfl, by simp [leaf, Expr.erase, Ident.erase, hid]⟩)
+  simp only [hw.head]
+  refine Runs.bump_bind (Runs.peek_bind ?_)
+  simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.pathRest_three hw.tail.tail ht) fun r hr => ?_
+  obtain ⟨h, x, y⟩ := r
+  dsimp only at hr
+  obtain ⟨rfl, hx, hy⟩ := hr
+  exact Runs.idx (by omega)
+    (Runs.pure ⟨rfl, rfl, by simp [leaf, Expr.erase, Ident.erase, hx, hy]⟩)
 
 /-! ## Suffixes -/
 
@@ -785,6 +823,14 @@ theorem TypeExpr.toks_head (ty : TypeExpr) : ∃ k ks, ty.toks = k :: ks ∧ Not
     exact ⟨.symbol "[", _, by rw [TypeExpr.toks, List.cons_append, List.cons_append],
       by simp [NotClose]⟩
   | case7 => exact ⟨.symbol "@", _, by rw [TypeExpr.toks]; rfl, by simp [NotClose]⟩
+  | case8 p h q n =>
+    cases h with
+    | none =>
+      exact ⟨.ident q.name, [.symbol "::", .ident n.name],
+        by simp [TypeExpr.toks, Print.headToks], by simp [NotClose]⟩
+    | some a =>
+      exact ⟨.ident a.name, [.symbol "::", .ident q.name, .symbol "::", .ident n.name],
+        by simp [TypeExpr.toks, Print.headToks], by simp [NotClose]⟩
 
 /-! The first kind of a type: a name, `(`, `[`, `@`, or the `fn` of a function type. -/
 theorem TypeExpr.toks_head_kind (ty : TypeExpr) : ∃ k ks, ty.toks = k :: ks ∧
@@ -810,6 +856,14 @@ theorem TypeExpr.toks_head_kind (ty : TypeExpr) : ∃ k ks, ty.toks = k :: ks �
       Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, fun h => h p ps r rfl⟩)))⟩
   | case7 =>
     exact ⟨.symbol "@", _, by rw [TypeExpr.toks]; rfl, Or.inr (Or.inr (Or.inr (Or.inl rfl)))⟩
+  | case8 p h q n =>
+    cases h with
+    | none =>
+      exact ⟨.ident q.name, [.symbol "::", .ident n.name],
+        by simp [TypeExpr.toks, Print.headToks], Or.inl ⟨_, rfl⟩⟩
+    | some a =>
+      exact ⟨.ident a.name, [.symbol "::", .ident q.name, .symbol "::", .ident n.name],
+        by simp [TypeExpr.toks, Print.headToks], Or.inl ⟨_, rfl⟩⟩
   | case1 p n => exact ⟨_, [], by rw [TypeExpr.toks], Or.inl ⟨n, rfl⟩⟩
   | case3 => exact ⟨.symbol "(", _, by rw [TypeExpr.toks], Or.inr (Or.inl rfl)⟩
   | case4 =>
@@ -1428,8 +1482,46 @@ theorem Runs.type_of (B : Nat) (hE : ∀ x, (x.toks 0).length < B → EGoal x) (
     rw [Parse.typeExpr]
     refine Runs.peek_bind ?_
     simp only [hw.head]
-    refine Runs.bind (Runs.path hw.head (by rw [hw.tail.head]; exact hu)) fun _ _ => ?_
+    refine Runs.bump_bind (Runs.peek_bind ?_)
+    have hu' : (tokenAt ctx.input (i + 1)).kind ≠ .symbol "::" := by rw [hw.tail.head]; exact hu
+    simp only [isSym, beq_iff_eq, hu', ite_false]
     exact hk _ 1 f (by simp [TypeExpr.erase]) (Nat.le_refl _) (by omega)
+  | case8 p h q n =>
+    intro _
+    refine ⟨fun _ ctx i f u R hw hu _ hf l Q hk => ?_, nf _ fun _ _ _ h => by cases h⟩
+    cases h with
+    | none =>
+      simp only [TypeExpr.toks, Print.headToks, List.nil_append, List.length_cons,
+        List.length_nil, List.cons_append] at hw hf hk
+      obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+      rw [Parse.typeExpr]
+      refine Runs.peek_bind ?_
+      simp only [hw.head]
+      refine Runs.bump_bind (Runs.peek_bind ?_)
+      simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
+      refine Runs.bump_bind ?_
+      refine Runs.bind (Runs.pathRest_two hw.tail.tail hu) fun r hr => ?_
+      obtain ⟨h', q', n'⟩ := r
+      dsimp only at hr
+      obtain ⟨rfl, rfl, hn⟩ := hr
+      exact Runs.idx (by omega) (hk _ 1 f (by simp [TypeExpr.erase, Ident.erase, hn])
+        (by omega) (by omega))
+    | some a =>
+      simp only [TypeExpr.toks, Print.headToks, List.length_cons, List.length_nil,
+        List.cons_append, List.nil_append] at hw hf hk
+      obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+      rw [Parse.typeExpr]
+      refine Runs.peek_bind ?_
+      simp only [hw.head]
+      refine Runs.bump_bind (Runs.peek_bind ?_)
+      simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
+      refine Runs.bump_bind ?_
+      refine Runs.bind (Runs.pathRest_three hw.tail.tail hu) fun r hr => ?_
+      obtain ⟨h', q', n'⟩ := r
+      dsimp only at hr
+      obtain ⟨rfl, hq, hn⟩ := hr
+      exact Runs.idx (by omega) (hk _ 1 f (by simp [TypeExpr.erase, Ident.erase, hq, hn])
+        (by omega) (by omega))
   | case2 p b xs ihb =>
     intro hB
     refine ⟨fun hp ctx i f u R hw hu _ hf l Q hk => ?_, nf _ fun _ _ _ h => by cases h⟩
@@ -1815,17 +1907,29 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       (Runs.mono (Runs.primary_name hw.head (by rw [hw.tail.head]; exact ht)) ?_) ?_
     · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
-  | case18 p ty v =>
+  | case18 p h ty v =>
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
-    have hT : (Expr.path p ty v).toks 11 = [.ident ty.name, .symbol "::", .ident v.name] := by
-      simp [Expr.toks, Expr.level, postfixLevel]
-    rw [hT] at hw hf hk
-    obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
-    refine Runs.postfix_base (T := 3) (u := .path p ty v) (pl := false)
-      (Runs.mono (Runs.primary_path hw ht) ?_) ?_
-    · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase, Ident.erase], by omega⟩, h1⟩
-    · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
+    cases h with
+    | none =>
+      have hT : (Expr.path p none ty v).toks 11 = [.ident ty.name, .symbol "::", .ident v.name] :=
+        by simp [Expr.toks, Expr.level, postfixLevel, Print.headToks]
+      rw [hT] at hw hf hk
+      obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
+      refine Runs.postfix_base (T := 3) (u := .path p none ty v) (pl := false)
+        (Runs.mono (Runs.primary_path hw ht) ?_) ?_
+      · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase, Ident.erase], by omega⟩, h1⟩
+      · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
+    | some a =>
+      have hT : (Expr.path p (some a) ty v).toks 11 =
+          [.ident a.name, .symbol "::", .ident ty.name, .symbol "::", .ident v.name] := by
+        simp [Expr.toks, Expr.level, postfixLevel, Print.headToks]
+      rw [hT] at hw hf hk
+      obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
+      refine Runs.postfix_base (T := 5) (u := .path p (some a) ty v) (pl := false)
+        (Runs.mono (Runs.primary_path3 hw ht) ?_) ?_
+      · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase, Ident.erase], by omega⟩, h1⟩
+      · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
   | case5 p op a _ => exact Runs.postfix_paren _ (by simp [Expr.level, unaryLevel]) rfl
   | case6 p op l r _ _ =>
     exact Runs.postfix_paren _ (by simp [Expr.level]; have := BinOp.level_lt op; omega) rfl
@@ -2489,9 +2593,9 @@ theorem Runs.binders (b : Option Ident) (bs : List (Option Ident))
 def bindersToks (bs : List (Option Ident)) : List Kind :=
   if bs.isEmpty then [] else .symbol "(" :: argToks (bs.map Pattern.binderToks) ++ [.symbol ")"]
 
-theorem Pattern.toks_variant (p : Pos) (t v : Ident) (bs : List (Option Ident)) :
-    (Pattern.variant p t v bs).toks =
-      [.ident t.name, .symbol "::", .ident v.name] ++ bindersToks bs := rfl
+theorem Pattern.toks_variant (p : Pos) (h : Option Ident) (t v : Ident)
+    (bs : List (Option Ident)) : (Pattern.variant p h t v bs).toks =
+      headToks h ++ [.ident t.name, .symbol "::", .ident v.name] ++ bindersToks bs := rfl
 
 theorem binderRest_length (bs : List (Option Ident)) : (binderRest bs).length = 2 * bs.length := by
   induction bs with
@@ -2510,45 +2614,101 @@ theorem bindersToks_length (bs : List (Option Ident)) : bs.length ≤ (bindersTo
   | nil => simp [bindersToks]
   | cons b bs => simp [bindersToks_cons, binderRest_length]; omega
 
-/-! A variant pattern after its first name: `::`, the variant name, and the binders. -/
+/-! The head of a kind list at an index that is equal to the index of the window. -/
+theorem Win.head_eq {inp : Input} {i j : Nat} {k : Kind} {ks : List Kind} (h : Win inp i (k :: ks))
+    (e : i = j) : (tokenAt inp j).kind = k := e ▸ h.head
+
+/-! The end of a variant pattern after its binders is `(` or `=>`, so no `::`. -/
+theorem bindersToks_head {ctx : Ctx} {i : Nat} {bs : List (Option Ident)} {R : List Kind}
+    (hw : Win ctx.input i (bindersToks bs ++ .symbol "=>" :: R)) :
+    (tokenAt ctx.input i).kind ≠ .symbol "::" := by
+  cases bs with
+  | nil =>
+    simp only [bindersToks, List.isEmpty_nil, ite_true, List.nil_append] at hw
+    rw [hw.head]; simp
+  | cons b bs =>
+    rw [bindersToks_cons] at hw
+    simp only [List.cons_append] at hw
+    rw [hw.head]; simp
+
+/-! A part after a `::` of a variant pattern: a name that is not `_`. -/
+theorem Runs.variantPart {ctx : Ctx} {i : Nat} {v : String}
+    (hk : (tokenAt ctx.input i).kind = .ident v) (hv : v ≠ "_") :
+    Runs Parse.variantPart ctx i (i + 1) (fun id => id.name = v) := by
+  unfold Parse.variantPart
+  refine Runs.peek_bind ?_
+  simp only [hk, beq_iff_eq, hv, ite_false]
+  exact Runs.bump_bind (Runs.pure rfl)
+
+/-! The binders of a variant pattern in parentheses, or none. -/
+theorem Runs.variantBinders {ctx : Ctx} {i f : Nat} {bs : List (Option Ident)} {R : List Kind}
+    (hbs : ∀ o ∈ bs, binderOk o = true)
+    (hw : Win ctx.input i (bindersToks bs ++ .symbol "=>" :: R)) (hf : bs.length + 1 ≤ f) :
+    Runs (Parse.variantBinders f) ctx i (i + (bindersToks bs).length)
+      (fun r => r.map (·.map Ident.erase) = bs.map (·.map Ident.erase)) := by
+  unfold Parse.variantBinders
+  cases bs with
+  | nil =>
+    simp only [bindersToks, List.isEmpty_nil, ite_true, List.nil_append, List.length_nil]
+      at hw ⊢
+    refine Runs.bind (Runs.acceptSym_false (by rw [hw.head]; simp)) fun x hx => ?_
+    subst hx
+    simp only [Bool.false_eq_true, ite_false]
+    exact Runs.idx (by omega) (Runs.pure rfl)
+  | cons b bs =>
+    rw [bindersToks_cons] at hw ⊢
+    simp only [List.cons_append, List.append_assoc] at hw
+    refine Runs.bind (Runs.acceptSym_true hw.head) fun x hx => ?_
+    subst hx
+    simp only [ite_true]
+    refine Runs.idx (by simp [binderRest_length]; omega) (Runs.mono (Runs.binders b bs hbs ctx _
+      f (.symbol "=>" :: R) [] (by simpa using hw.tail) (by simp at hf; omega)) ?_)
+    intro r hr
+    simpa using hr
+
+/-! A variant pattern `E::V` after its first name: `::`, the variant name, and the binders. -/
 theorem Runs.variantPattern {ctx : Ctx} {i f : Nat} {start : Pos} {ty : Ident} {v : String}
     {bs : List (Option Ident)} {R : List Kind} (hv : v ≠ "_") (hbs : ∀ o ∈ bs, binderOk o = true)
     (hw : Win ctx.input i (.symbol "::" :: .ident v :: (bindersToks bs ++ .symbol "=>" :: R)))
     (hf : bs.length + 1 ≤ f) :
     Runs (Parse.variantPattern f start ty) ctx i (i + 2 + (bindersToks bs).length)
-      (fun r =>
-        r.erase = .variant Pos.zero ty.erase ⟨Pos.zero, v⟩ (bs.map (·.map Ident.erase))) := by
+      (fun r => r.erase =
+        .variant Pos.zero none ty.erase ⟨Pos.zero, v⟩ (bs.map (·.map Ident.erase))) := by
   unfold Parse.variantPattern
   refine Runs.peek_bind ?_
   simp only [isSym, hw.head, beq_self_eq_true, ite_true]
-  refine Runs.bump_bind (Runs.peek_bind ?_)
-  simp only [hw.tail.head, beq_iff_eq, hv, ite_false]
-  refine Runs.bump_bind (Runs.peek_bind ?_)
-  have hw2 := hw.tail.tail
-  cases bs with
-  | nil =>
-    simp only [bindersToks, List.isEmpty_nil, ite_true, List.nil_append] at hw2 ⊢
-    simp only [hw2.head, Kind.symbol.injEq]
-    simp only [show ("=>" = "::") = False from by decide, ite_false]
-    refine Runs.bind (Runs.acceptSym_false (by rw [hw2.head]; simp)) fun x hx => ?_
-    subst hx
-    simp only [Bool.false_eq_true, ite_false]
-    refine Runs.bind (Runs.pure rfl) fun bs' hbs' => Runs.pure ?_
-    subst hbs'
-    simp [Pattern.erase, Ident.erase]
-  | cons b bs =>
-    rw [bindersToks_cons] at hw2 ⊢
-    simp only [List.cons_append, List.append_assoc] at hw2
-    simp only [hw2.head, Kind.symbol.injEq]
-    simp only [show ("(" = "::") = False from by decide, ite_false]
-    refine Runs.bind (Runs.acceptSym_true hw2.head) fun x hx => ?_
-    subst hx
-    simp only [ite_true]
-    refine Runs.bind (Runs.binders b bs hbs ctx _ f (.symbol "=>" :: R) []
-      (by simpa using hw2.tail) (by simp at hf; omega)) fun r hr => ?_
-    refine Runs.idx (by simp [binderRest_length]; omega) (Runs.pure ?_)
-    simp only [List.reverse_nil, List.nil_append] at hr
-    simp [Pattern.erase, Ident.erase, hr]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.variantPart hw.tail.head hv) fun y hy => ?_
+  refine Runs.peek_bind ?_
+  simp only [beq_iff_eq, bindersToks_head hw.tail.tail, ite_false]
+  refine Runs.idx (j := i + 1 + 1 + (bindersToks bs).length) (by omega) ?_
+  refine Runs.bind (Runs.variantBinders hbs hw.tail.tail hf) fun r hr => Runs.pure ?_
+  simp [Pattern.erase, Ident.erase, hy, hr]
+
+/-! A variant pattern `a::E::V` after its first name: `::`, two names with a `::`, binders. -/
+theorem Runs.variantPattern3 {ctx : Ctx} {i f : Nat} {start : Pos} {ty : Ident} {t v : String}
+    {bs : List (Option Ident)} {R : List Kind} (ht : t ≠ "_") (hv : v ≠ "_")
+    (hbs : ∀ o ∈ bs, binderOk o = true)
+    (hw : Win ctx.input i (.symbol "::" :: .ident t :: .symbol "::" :: .ident v ::
+      (bindersToks bs ++ .symbol "=>" :: R)))
+    (hf : bs.length + 1 ≤ f) :
+    Runs (Parse.variantPattern f start ty) ctx i (i + 4 + (bindersToks bs).length)
+      (fun r => r.erase = .variant Pos.zero (some ty.erase) ⟨Pos.zero, t⟩ ⟨Pos.zero, v⟩
+        (bs.map (·.map Ident.erase))) := by
+  unfold Parse.variantPattern
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw.head, beq_self_eq_true, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.variantPart hw.tail.head ht) fun y hy => ?_
+  refine Runs.peek_bind ?_
+  simp only [hw.tail.tail.head, beq_self_eq_true, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.variantPart hw.tail.tail.tail.head hv) fun z hz => ?_
+  refine Runs.peek_bind ?_
+  simp only [beq_iff_eq, bindersToks_head hw.tail.tail.tail.tail, ite_false]
+  refine Runs.idx (j := i + 1 + 1 + 1 + 1 + (bindersToks bs).length) (by omega) ?_
+  refine Runs.bind (Runs.variantBinders hbs hw.tail.tail.tail.tail hf) fun r hr => Runs.pure ?_
+  simp [Pattern.erase, Ident.erase, hy, hz, hr]
 
 /-! A pattern and the `=>` after it. -/
 theorem Runs.pattern {q : Pattern} (hq : q.printable = true) {ctx : Ctx} {i f : Nat}
@@ -2597,26 +2757,41 @@ theorem Runs.pattern {q : Pattern} (hq : q.printable = true) {ctx : Ctx} {i f : 
       refine Runs.bind (Runs.pure rfl) fun r hr => ?_
       refine Runs.idx (by simp) (Runs.mono (arrow _ r hw.tail.tail.head) ?_)
       rintro _ rfl; subst hr; rfl
-  | variant p t v bs =>
-    simp only [Pattern.printable, Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true] at hq
-    obtain ⟨⟨⟨⟨ht, ht_⟩, hv⟩, hv_⟩, hbs⟩ := hq
+  | variant p h t v bs =>
+    have hq' : h.all partOk = true ∧ t.name ≠ "_" ∧ v.name ≠ "_" ∧
+        ∀ o ∈ bs, binderOk o = true := by
+      simp only [Pattern.printable, Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true] at hq
+      exact ⟨hq.1.1.1.1.1, hq.1.1.1.2, hq.1.2, hq.2⟩
+    obtain ⟨hh, ht_, hv_, hbs⟩ := hq'
     rw [Pattern.toks_variant] at hw hf ⊢
-    simp only [List.cons_append, List.nil_append] at hw
-    simp only [hw.head]
-    refine Runs.bump_bind ?_
-    simp only [beq_iff_eq, ht_, ite_false]
-    refine Runs.bind (Runs.variantPattern hv_ hbs hw.tail ?_) fun r hr => ?_
-    · have := bindersToks_length bs; simp at hf; omega
-    · refine Runs.idx ?_ (Runs.mono (arrow _ r ?_) ?_)
-      · simp; omega
-      · have := hw.drop (a := [_, _, _] ++ bindersToks bs)
-        simp at this
-        have h := this.head
-        rw [show i + ((bindersToks bs).length + 1 + 1 + 1) = i + 1 + 2 + (bindersToks bs).length
-          by omega] at h
-        exact h
-      · rintro _ rfl
-        rw [hr]; simp [Pattern.erase, Ident.erase]
+    cases h with
+    | none =>
+      simp only [Print.headToks, List.cons_append, List.nil_append] at hw hf ⊢
+      simp only [hw.head]
+      refine Runs.bump_bind ?_
+      simp only [beq_iff_eq, ht_, ite_false]
+      refine Runs.bind (Runs.variantPattern hv_ hbs hw.tail ?_) fun r hr => ?_
+      · have := bindersToks_length bs; simp at hf; omega
+      · refine Runs.idx ?_ (Runs.mono (arrow _ r ?_) ?_)
+        · simp; omega
+        · have := hw.drop (a := [_, _, _] ++ bindersToks bs)
+          exact Win.head_eq this (by simp; omega)
+        · rintro _ rfl
+          rw [hr]; simp [Pattern.erase, Ident.erase]
+    | some a =>
+      simp only [Option.all, partOk, Bool.and_eq_true, bne_iff_ne, ne_eq] at hh
+      simp only [Print.headToks, List.cons_append, List.nil_append] at hw hf ⊢
+      simp only [hw.head]
+      refine Runs.bump_bind ?_
+      simp only [beq_iff_eq, hh.2, ite_false]
+      refine Runs.bind (Runs.variantPattern3 ht_ hv_ hbs hw.tail ?_) fun r hr => ?_
+      · have := bindersToks_length bs; simp at hf; omega
+      · refine Runs.idx ?_ (Runs.mono (arrow _ r ?_) ?_)
+        · simp; omega
+        · have := hw.drop (a := [_, _, _, _, _] ++ bindersToks bs)
+          exact Win.head_eq this (by simp; omega)
+        · rintro _ rfl
+          rw [hr]; simp [Pattern.erase, Ident.erase]
 
 /-! ## The arms of a `match` -/
 
@@ -2624,7 +2799,8 @@ theorem Pattern.toks_head (q : Pattern) : ∃ k ks, q.toks = k :: ks ∧ k ≠ .
   cases q with
   | int p neg v => cases neg <;> simp [Pattern.toks]
   | bool p v => cases v <;> simp [Pattern.toks, boolean]
-  | _ => simp [Pattern.toks]
+  | variant p h t v bs => cases h <;> simp [Pattern.toks, Print.headToks]
+  | wild => simp [Pattern.toks]
 
 theorem Arm.toks_mk (q : Pattern) (v : Expr) :
     (Arm.mk q v).toks = q.toks ++ .symbol "=>" :: (v.toks 0 ++ [.symbol ","]) := by

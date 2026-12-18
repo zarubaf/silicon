@@ -3,7 +3,7 @@ import Silicon.Source.Lex
 import Silicon.Source.Print
 
 /-!
-The parser of slices 1 to 4. It reads the tokens of `Source.Lex`. It gives the items of the
+The parser of slices 1 to 5. It reads the tokens of `Source.Lex`. It gives the items of the
 file, or the first error in position order. `S001` is a token that the grammar does not accept.
 `S004` is the syntax of a later slice or of a later phase of slice 3.
 
@@ -13,11 +13,13 @@ position order, and it reports the first. This rule also orders a lexical error 
 `S004`. The lexer ends the tokens with an `error` token. The parser reports that token only
 if it gets to it. `S004` is at these tokens:
 
-- The keyword: `import`, `pub`, and `extern` at an item.
-  `in`, `with`, and `conforms` after their forms.
-- A later token of the construct: the `::` of a package path. The `(` after a type, which is a
-  type function call. The second name in a `domains` clause. The `(` after the name of an enum,
-  which is an enum with parameters.
+- The keyword: `extern` at an item. `in`, `with`, and `conforms` after their forms.
+- A later token of the construct. These are the third `::` of a path and the first `::` of the
+  path of an import. They are also the `(` after a type, which is a type function call, and the
+  second name in a `domains` clause. The last is the `(` after the name of an enum, which is an
+  enum with parameters. The path of an import is the one exception to the position order. Its
+  `S004` text names the import alias, so the parser reads the path, `as`, and the alias first. A
+  syntax error up to the alias wins.
 
 Two constructs need a look ahead. At `(`, the parser looks for `)` as the next token, or for
 a `,` directly in the bracket: these give `()` or a tuple, else the bracket groups. At `[` in an
@@ -61,9 +63,14 @@ These rules settle the open points of the grammar:
   statement, so the conditional needs its `;`, and its arms hold only expressions.
 - A comparison does not chain. `a < b < c` is `S001` at the second `<`. Parentheses group:
   `(a < b) < c`.
-- Slice 3 has no packages. A path in an expression is a name, or a variant path `E::V` of two
-  names. A path in a type and the module of an `instance` are one name. A package path is `S004`
-  with one text: the second `::` of an expression path, and the `::` of a type or of a module.
+- A path has two or three names with `::` between them (slice 5). This holds in an expression,
+  in a pattern, in a type, and at the module of an `instance`. The same rule reads each of them
+  (`pathRest`). The resolver gives the kind of the path. A third `::` is `S004` "Path of four
+  parts" at it.
+- An item is an import, `pub` and an item, or an item. `pub` comes before `const`, `type`,
+  `struct`, `enum`, `fn`, `comptime fn`, and `module`. `pub` before `import` or `pub` is `S001` at
+  that keyword, and `pub extern` is the `S004` of `extern`. An import needs `as` and the alias:
+  `import a;` is `S001` at `;`.
 - A `match` is an expression at the level of `if`: `match (x) { p => e, ... }`. Its scrutinee
   is in parentheses. Each arm has a pattern, `=>`, and one expression. A `,` separates two arms,
   and a `,` can end the arms. A `match` can have zero arms.
@@ -71,7 +78,8 @@ These rules settle the open points of the grammar:
   variant path can have binders in parentheses: a name or `_` each, and a `,` can end them.
   `E::V` and `E::V()` give the same pattern. Each other token in a pattern is `S001` with the
   text of section 6.2. This rule also holds for the token after the pattern, which must be
-  `=>`. Thus a bare name, a nested pattern, an expression, a range, and `|` are `S001`. A third
+  `=>`. Thus a bare name, a nested pattern, an expression, a range, and `|` are `S001`. A
+  pattern path has two or three parts. A part after a `::` that is `_` is `S001`, and a fourth
   part of a path is `S004`, as in an expression.
 - An enum has its tag type after `:`. Each variant has a name, the payload types in
   parentheses, and its tag value after `=`. The tag value is not optional: without `=`, the
@@ -198,9 +206,14 @@ def later (t : Token) (what : String) : P α :=
   throw ⟨.S004, t.pos, what ++ " is not supported yet"⟩
 
 /-! The `S004` texts of section 6.2 with their fix. -/
-def packagePathText : String :=
-  "a package path is not supported yet; in this slice, a path is a variant `E::V` of an enum " ++
-    "`E`, in an expression or a pattern"
+def fourPartsText : String :=
+  "a path has at most three parts in this slice, for example `a::E::V`; name the item through " ++
+    "its import"
+
+/-! The `S004` text "Import path" for the dependency `a` and the import alias `z`. -/
+def importPathText (a z : String) : String :=
+  "an import names one dependency in this slice, not a path; write the alias of the " ++
+    s!"dependency, as in `import {a} as {z};`"
 
 def enumParamsText : String :=
   "an enum with parameters is not supported yet; remove the parameters, and give each payload " ++
@@ -210,7 +223,8 @@ def secondDomainText : String :=
   "a second clock domain is not supported yet; it comes with more domains (#11); a module has " ++
     "one domain or none, so keep one name in the `domains` clause"
 
-def packagePath (t : Token) : P α := throw ⟨.S004, t.pos, packagePathText⟩
+/-! `S004` "Path of four parts" at the third `::` `t` of a path. -/
+def fourParts (t : Token) : P α := throw ⟨.S004, t.pos, fourPartsText⟩
 
 def sym (s : String) : P Unit := do
   let t ← peek
@@ -237,11 +251,32 @@ def ident : P Ident := do
   | .ident n => bump; return ⟨t.pos, n⟩
   | _ => unexpected t "a name"
 
-/-! The path of a type or of a module is one identifier. -/
-def path : P Ident := do
-  let n ← ident
-  let t ← peek
-  if isSym "::" t then packagePath t else return n
+/-!
+The rest of a path after its first part `x` and its first `::`: one name, or two names with a
+`::` between them. A third `::` is `S004` "Path of four parts" at it. The result is the first part
+of a path of three parts, if it has three, and the last two parts.
+-/
+def pathRest (x : Ident) : P (Option Ident × Ident × Ident) := do
+  let y ← ident
+  if isSym "::" (← peek) then
+    bump
+    let z ← ident
+    let t ← peek
+    if isSym "::" t then fourParts t
+    return (some x, y, z)
+  return (none, x, y)
+
+/-!
+The module of an `instance`: a name, or a path of two or three parts. The result is the parts
+before the module, and the module.
+-/
+def instModule : P (List Ident × Ident) := do
+  let m ← ident
+  if isSym "::" (← peek) then
+    bump
+    let (h, q, m) ← pathRest m
+    return (h.toList ++ [q], m)
+  else return ([], m)
 
 /-! The `S001` text "Not a builtin" of section 6.2 for the name `x` after `@`. -/
 def notBuiltinText (x : String) : String :=
@@ -332,22 +367,36 @@ def binders : Nat → List (Option Ident) → P (List (Option Ident))
     let t ← peek
     if isSym "," t then bump; binders f acc else badPattern t
 
+/-! A part after a `::` of a variant pattern: a name that is not `_`, else `S001`. -/
+def variantPart : P Ident := do
+  let u ← peek
+  let .ident v := u.kind | badPattern u
+  if v == "_" then throw ⟨.S001, u.pos, variantWildText⟩
+  bump
+  return ⟨u.pos, v⟩
+
+/-! The binders of a variant pattern in parentheses, or none. -/
+def variantBinders (f : Nat) : P (List (Option Ident)) := do
+  if ← acceptSym "(" then binders f [] else pure []
+
 /-!
-A variant pattern after its first name `ty`: `::`, the variant name, and the binders. The
-variant name `_` is `S001` with its own text.
+A variant pattern after its first name `ty`: `::`, the variant name, and the binders. A path of
+three parts has one more `::` and name (slice 5). A part after a `::` that is `_` is `S001` with
+its own text, and a third `::` is `S004`, as in an expression.
 -/
 def variantPattern (f : Nat) (start : Pos) (ty : Ident) : P Pattern := do
   let c ← peek
   unless isSym "::" c do badPattern c
   bump
-  let u ← peek
-  let .ident v := u.kind | badPattern u
-  if v == "_" then throw ⟨.S001, u.pos, variantWildText⟩
-  bump
+  let v ← variantPart
   let w ← peek
-  if isSym "::" w then packagePath w
-  let bs ← if ← acceptSym "(" then binders f [] else pure []
-  return .variant start ty ⟨u.pos, v⟩ bs
+  if isSym "::" w then
+    bump
+    let y ← variantPart
+    let t ← peek
+    if isSym "::" t then fourParts t
+    return .variant start (some ty) v y (← variantBinders f)
+  else return .variant start none ty v (← variantBinders f)
 
 /-! A pattern, then the `=>` of its arm. -/
 def pattern (f : Nat) : P Pattern := do
@@ -567,10 +616,8 @@ mutual
         bump
         if isSym "::" (← peek) then
           bump
-          let v ← ident
-          let w ← peek
-          if isSym "::" w then packagePath w
-          else return (leaf (.path t.pos ⟨t.pos, n⟩ v), false)
+          let (h, x, v) ← pathRest ⟨t.pos, n⟩
+          return (leaf (.path t.pos h x v), false)
         else return (leaf (.name t.pos n), true)
       | .number v => bump; return (leaf (.num t.pos v), false)
       | .string s => bump; return (leaf (.str t.pos s), false)
@@ -646,8 +693,12 @@ mutual
       let t ← peek
       match t.kind with
       | .ident n =>
-        let _ ← path
-        typeSuffix f t.pos (.name t.pos n, 1)
+        bump
+        if isSym "::" (← peek) then
+          bump
+          let (h, q, m) ← pathRest ⟨t.pos, n⟩
+          typeSuffix f t.pos (.path t.pos h q m, 1)
+        else typeSuffix f t.pos (.name t.pos n, 1)
       | .keyword "fn" => fnTypes f []
       | .symbol "(" =>
         if ← tupleAhead then
@@ -876,13 +927,13 @@ mutual
         bump
         let n ← ident
         sym "="
-        let m ← path
+        let (qs, m) ← instModule
         sym "("
         let xs := (← args f ")" true true).map (·.expr)
         let u ← peek
         if isKw "with" u then later u "a domain map"
         sym ";"
-        return .inst t.pos n m xs
+        return .inst t.pos n qs m xs
       | .keyword "return" =>
         bump
         if ← acceptSym ";" then return .ret t.pos none
@@ -1048,10 +1099,37 @@ def enumItem (f : Nat) (start : Pos) : P Item := do
   sym "{"
   return .enum start n ty (← variants f [])
 
-def laterItems : List (String × String) :=
-  [("import", "an import"), ("pub", "`pub`"), ("extern", "an extern module")]
+/-!
+The parts of the path of an import after its first part, up to `as`. The result is the position
+of the first `::`, if the path has more than one part.
+-/
+def importParts : Nat → Option Pos → P (Option Pos)
+  | 0, _ => exhausted
+  | f + 1, first => do
+    let t ← peek
+    if isSym "::" t then
+      bump
+      let _ ← ident
+      importParts f (first <|> some t.pos)
+    else return first
 
-def item (f : Nat) : P Item := do
+/-!
+An import: `import`, a path, `as`, the import alias, and `;`. A path of more than one part is
+`S004` "Import path" at its first `::`. Its text names the alias, so the parser reads the alias
+first, and a syntax error before the alias wins.
+-/
+def importItem (f : Nat) (start : Pos) : P Item := do
+  kw "import"
+  let a ← ident
+  let first ← importParts f none
+  kw "as"
+  let z ← ident
+  if let some p := first then throw ⟨.S004, p, importPathText a.name z.name⟩
+  sym ";"
+  return .«import» start a z
+
+/-! An item that can follow `pub`: each item but an import. `extern` is a later phase. -/
+def declItem (f : Nat) : P Item := do
   let t ← peek
   match t.kind with
   | .keyword "const" =>
@@ -1068,11 +1146,19 @@ def item (f : Nat) : P Item := do
   | .keyword "struct" => structItem f t.pos
   | .keyword "type" => aliasDecl f t.pos .alias
   | .keyword "enum" => enumItem f t.pos
-  | .keyword w =>
-    match laterItems.lookup w with
-    | some what => later t what
-    | none => unexpected t "an item"
+  | .keyword "extern" => later t "an extern module"
   | _ => unexpected t "an item"
+
+/-!
+An item: an import, `pub` and an item that can follow it (`declItem`), or such an item. `pub`
+before an import or a second `pub` is `S001` at that keyword.
+-/
+def item (f : Nat) : P Item := do
+  let t ← peek
+  match t.kind with
+  | .keyword "import" => importItem f t.pos
+  | .keyword "pub" => bump; return .pub t.pos (← declItem f)
+  | _ => declItem f
 
 def items : Nat → List Item → P (List Item)
   | 0, _ => exhausted

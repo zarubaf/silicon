@@ -37,11 +37,11 @@ def exprText (e : Expr) : String := e.print 0
 #guard exprDump (.call p (v "f") [n 1, n 2]) == "(call (name \"f\") ((num 1) (num 2)))"
 #guard exprDump (.index p (v "UInt") [n 8]) == "(index (name \"UInt\") ((num 8)))"
 #guard exprDump (.field p (v "x") (nm "0")) == "(field (name \"x\") \"0\")"
-#guard exprDump (.path p (nm "Op") (nm "Add")) == "(path \"Op\" \"Add\")"
-#guard exprDump (.call p (.path p (nm "Op") (nm "Load")) [n 1]) ==
+#guard exprDump (.path p none (nm "Op") (nm "Add")) == "(path \"Op\" \"Add\")"
+#guard exprDump (.call p (.path p none (nm "Op") (nm "Load")) [n 1]) ==
   "(call (path \"Op\" \"Load\") ((num 1)))"
-#guard exprText (.call p (.path p (nm "Op") (nm "Load")) [n 1]) == "Op::Load(1)"
-#guard exprText (.unary p .neg (.field p (.path p (nm "E") (nm "V")) (nm "x"))) == "-E::V.x"
+#guard exprText (.call p (.path p none (nm "Op") (nm "Load")) [n 1]) == "Op::Load(1)"
+#guard exprText (.unary p .neg (.field p (.path p none (nm "E") (nm "V")) (nm "x"))) == "-E::V.x"
 
 /-!
 A `match` (slice 3) prints its scrutinee and its arms, and each arm its pattern and its value. A
@@ -50,8 +50,8 @@ parentheses.
 -/
 def arm (pat : Pattern) (e : Expr) : Arm := .mk pat e
 def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true 3) (n 2),
-  arm (.bool p true) (n 3), arm (.variant p (nm "E") (nm "A") []) (n 4),
-  arm (.variant p (nm "E") (nm "B") [some (nm "a"), none]) (v "a"), arm (.wild p) (n 5)]
+  arm (.bool p true) (n 3), arm (.variant p none (nm "E") (nm "A") []) (n 4),
+  arm (.variant p none (nm "E") (nm "B") [some (nm "a"), none]) (v "a"), arm (.wild p) (n 5)]
 #guard exprDump mat == "(match (name \"x\") ((arm (int false 0) (num 1)) " ++
   "(arm (int true 3) (num 2)) (arm (bool true) (num 3)) (arm (variant \"E\" \"A\" ()) (num 4)) " ++
   "(arm (variant \"E\" \"B\" ((some \"a\") none)) (name \"a\")) (arm (wild) (num 5))))"
@@ -103,7 +103,7 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
   "(mem \"m\" (index (name \"UInt\") ((num 8))) (num 4))"
 #guard stmtDump (.input p (nm "i") .scalar (t "Bool")) == "(input \"i\" none (name \"Bool\"))"
 #guard stmtDump (.output p (nm "o") .scalar (t "Bool")) == "(output \"o\" none (name \"Bool\"))"
-#guard stmtDump (.inst p (nm "u") (nm "M") [n 8]) == "(inst \"u\" \"M\" ((num 8)))"
+#guard stmtDump (.inst p (nm "u") [] (nm "M") [n 8]) == "(inst \"u\" \"M\" ((num 8)))"
 #guard stmtDump (.ret p none) == "(ret none)"
 #guard stmtDump (.ret p (some (n 1))) == "(ret (some (num 1)))"
 #guard stmtDump (.ctIf p (v "c") [] none) == "(ctif (name \"c\") () none)"
@@ -355,7 +355,7 @@ and the printed text parses again to the same dump.
 def helper : Item :=
   .fn p false (nm "mk") [⟨p, .none, nm "x", t "Bool"⟩] (t "Bool")
     [.reg p (nm "r") (t "Bool") (v "x"), .wire p (nm "w") (t "Bool"),
-     .mem p (nm "m") u8 (n 4), .inst p (nm "u") (nm "C") [n 8],
+     .mem p (nm "m") u8 (n 4), .inst p (nm "u") [] (nm "C") [n 8],
      .connect p (v "w") (v "r"), .ret p (some (v "w"))]
 
 #guard Print.print [helper] ==

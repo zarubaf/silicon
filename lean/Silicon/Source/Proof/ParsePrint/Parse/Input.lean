@@ -218,7 +218,7 @@ theorem Inner.flatten {s : Sep} {xss : List (List Kind)} (h : ∀ x ∈ xss, Inn
 /-! The kinds of a pattern have balanced brackets. -/
 theorem Pattern.trans (s : Sep) (q : Pattern) : Trans s q.toks := by
   cases q with
-  | variant p t v bs =>
+  | variant p h t v bs =>
     have hb : Inner s (argToks (bs.map Pattern.binderToks)) := by
       apply Inner.argToks
       simp only [List.mem_map]
@@ -227,8 +227,8 @@ theorem Pattern.trans (s : Sep) (q : Pattern) : Trans s q.toks := by
     intro d rest
     rw [Pattern.toks]
     split
-    · simp [scan, OpenK, CloseK]
-    · simp [scan, OpenK, CloseK, hb d]
+    · cases h <;> simp [Print.headToks, scan, OpenK, CloseK]
+    · cases h <;> simp [Print.headToks, scan, OpenK, CloseK, hb d]
   | int p neg v => intro d rest; cases neg <;> simp [Pattern.toks, scan, OpenK, CloseK]
   | bool p v => intro d rest; cases v <;> simp [Pattern.toks, boolean, scan, OpenK, CloseK]
   | wild => intro d rest; simp [Pattern.toks, scan, OpenK, CloseK]
@@ -382,6 +382,14 @@ private theorem trans_all (s : Sep) :
     intros
     intro d rest
     simp [TypeExpr.toks, scan, OpenK, CloseK]
+  case case35 =>
+    intro p h q n d rest
+    cases h <;> simp [TypeExpr.toks, Print.headToks, scan, OpenK, CloseK]
+  case case18 =>
+    intro p h t v
+    refine Expr.trans_paren _ ?_
+    intro d rest
+    cases h <;> simp [Expr.toks, Print.headToks, scan, OpenK, CloseK]
   all_goals
     intros
     apply Expr.trans_paren

@@ -605,4 +605,31 @@ the alias tables.
 #guard let w : Workspace String := "r"
   w.files == ["r"] && w.packages.isEmpty && w.aliases.isEmpty
 
+/-!
+The mark of an item of a package in a type name, and the message form of a dependency type
+(section 5.6). The root has no mark. A message takes the lowest level at which the prefixes of
+the packages that it names differ. The levels add the name, `@` and the version, and the
+source. A cut mark prints nothing.
+-/
+def pkgAt (name version source : String) : Pkg String :=
+  ⟨⟨name, version, source, "0"⟩, name ++ ".si", {}, ""⟩
+
+def two (a b : Pkg String) : Workspace String := { root := "", packages := #[a, b] }
+
+#guard mark 0 "S" == "S"
+#guard mark 2 "S" == "\x012\x02S"
+#guard unmark (mark 2 "S") == (2, "S")
+#guard unmark "S" == (0, "S")
+#guard Token.ofFile 0 == .root && Token.ofFile 3 == .package 3
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand
+    ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "T" ++ "`") == "`a::S` and `b::T`"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand
+    ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "S" ++ "`") == "`a@1::S` and `a@2::S`"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "1" "t")).expand
+    ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "S" ++ "`") == "`a@1(s)::S` and `a@1(t)::S`"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand ("`" ++ mark 1 "S" ++ "`") ==
+  "`a::S`"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand "no mark" == "no mark"
+#guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand ("x \x0112") == "x "
+
 end Silicon.Source.Test.Package

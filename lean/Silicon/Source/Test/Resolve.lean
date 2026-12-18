@@ -223,8 +223,8 @@ def counter : String := "module C(comptime W: Nat) {}\n"
 #guard fails (counter ++ "module M() {\nlet C = 1;\nlet t = Instance[C, 8];\n}") .S003 4 18
 #guard fails (counter ++ "const T: Type = Instance[1 + 2];") .S003 2 26
 #guard message (counter ++ "const T: Type = Instance[q::A];") ==
-  "the first argument of `Instance` is not a module; write the module first, for example " ++
-    "`Instance[Counter, 8]`"
+  "`q` is not an enum or an import, so `q::A` names nothing; " ++
+    "use the name of an enum or of an import"
 #guard fails (counter ++ "const T: Type = (z, Instance[N]);") .S003 2 18
 #guard message (counter ++ "const T: Type = (z, Instance[N]);") == "`z` is not declared"
 #guard fails (counter ++ "const T: Type = Instance[C, C];") .S003 2 29
@@ -642,12 +642,13 @@ def ops : String := "enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1 }\n"
   "`Op` has no variant `Mul`; use a variant that `Op` declares"
 
 /-!
-`S003`: a first part that is not an enum item, at the start of the path, with the text of
-section 6.2. This holds for a struct, a function, a module, a prelude name, and a name with no
-declaration. A `type` alias of an enum is not an enum item (U2).
+`S003`: a first part that is not an enum item or an import, at the start of the path, with the
+text of section 6.2. This holds for a struct, a function, a module, a prelude name, and a name
+with no declaration. A `type` alias of an enum is not an enum item (U2).
 -/
 #guard message (ops ++ "fn f() -> Op { return std::x; }") ==
-  "`std` is not an enum, so `std::x` names no variant; use the name of an enum"
+  "`std` is not an enum or an import, so `std::x` names nothing; " ++
+    "use the name of an enum or of an import"
 #guard fails (ops ++ "fn f() -> Op { return std::x; }") .S003 2 23
 #guard fails "struct S { a: Bool }\nfn f() -> S { return S::a; }" .S003 2 22
 #guard fails "fn f() -> Bool { return f::a; }" .S003 1 25
@@ -655,7 +656,8 @@ declaration. A `type` alias of an enum is not an enum item (U2).
 #guard fails "fn f() -> Bool { return Bool::A; }" .S003 1 25
 #guard fails (ops ++ "type A = Op;\nfn f() -> Op { return A::Add; }") .S003 3 23
 #guard message (ops ++ "type A = Op;\nfn f() -> Op { return A::Add; }") ==
-  "`A` is not an enum, so `A::Add` names no variant; use the name of an enum"
+  "`A` is not an enum or an import, so `A::Add` names nothing; " ++
+    "use the name of an enum or of an import"
 
 /-!
 `S003`: a local or a parameter shadows an enum item by the ordinary scoping (U1). After the
@@ -663,7 +665,8 @@ scope of the local ends, the path names the enum again.
 -/
 #guard fails (ops ++ "fn f(Op: Nat) -> Nat { return Op::Add; }") .S003 2 31
 #guard message (ops ++ "fn f(Op: Nat) -> Nat { return Op::Add; }") ==
-  "`Op` is not an enum, so `Op::Add` names no variant; use the name of an enum"
+  "`Op` is not an enum or an import, so `Op::Add` names nothing; " ++
+    "use the name of an enum or of an import"
 #guard fails (ops ++ "fn f() -> Op { let Op = 1; return Op::Add; }") .S003 2 35
 #guard ok (ops ++ "fn f() -> Op { { let Op = 1; } return Op::Add; }")
 
@@ -746,7 +749,8 @@ def matchArms (s : String) : Option (List Resolve.Arm) :=
   "`Op` has no variant `Mul`; use a variant that `Op` declares"
 #guard fails (arms "p::Add => 0, _ => 0") .S003 3 20
 #guard message (arms "p::Add => 0, _ => 0") ==
-  "`p` is not an enum, so `p::Add` names no variant; use the name of an enum"
+  "`p` is not an enum or an import, so `p::Add` names nothing; " ++
+    "use the name of an enum or of an import"
 #guard fails (pair ++ "fn f(x: Op) -> UInt[8] {\nlet Op = 1;\n" ++
   "return match (x) { Op::Add => 0 };\n}")
   .S003 4 20
@@ -950,5 +954,96 @@ type node holds the resolved builtin.
         [.ret _ (some (.builtin (.ports _ (.name _ "x" (.local _)))))]) => true
     | _ => false
   | .error _ => false
+
+/-!
+Slice 5: imports, `pub`, and paths across packages (section 5.6). `ws` is a workspace of the root
+text and the packages. The root has the alias `axi` of the package 0, the file 1, unless the test
+gives other aliases.
+-/
+def pkg (n s : String) (aliases : List (String × Nat) := []) : Package.Pkg String :=
+  ⟨⟨n, "1.0.0", "src", "0"⟩, n ++ ".si", aliases.foldl (fun m (k, v) => m.insert k v) {}, s⟩
+
+def ws (root : String) (pkgs : List (Package.Pkg String))
+    (aliases : List (String × Nat) := [("axi", 0)]) : Package.Workspace String :=
+  { root, aliases := aliases.foldl (fun m (k, v) => m.insert k v) {}, packages := pkgs.toArray }
+
+def runW (w : Package.Workspace String) : Except Error (Array Resolve.Item) := do
+  resolve (← w.mapM fun file s => Parse.parseSource defaultSyntaxDepth s file)
+
+def okW (w : Package.Workspace String) : Bool := (runW w).toBool
+
+def failsW (w : Package.Workspace String) (code : ErrorCode) (file line col : Nat) : Bool :=
+  match runW w with
+  | .error e => e.code == code && e.pos == ⟨file, line, col⟩
+  | .ok _ => false
+
+def messageW (w : Package.Workspace String) : String :=
+  match runW w with
+  | .error e => e.msg
+  | .ok _ => ""
+
+def axi : Package.Pkg String :=
+  pkg "axi" ("pub fn g() -> Bool { return true; }\nfn h() -> Bool { return true; }\n" ++
+    "pub enum E: UInt[1] { V = 0 }\npub struct S { a: Bool }\npub module M() {}\n" ++
+    "pub type T = Bool;")
+
+/-! A path names a `pub` item of a package: a value, a type, a variant, and a module. -/
+#guard okW (ws "import axi as a;\nfn f() -> Bool { return a::g(); }" [axi])
+#guard okW (ws "import axi as a;\nfn f(x: a::S) -> a::E { return a::E::V; }" [axi])
+#guard okW (ws "import axi as a;\nfn f(x: a::T) -> a::E { return a::E::V(); }" [axi])
+#guard okW (ws "import axi as a;\nmodule Top() {\ninstance u = a::M();\n}" [axi])
+#guard okW (ws "import axi as a;\nfn f(x: a::E) -> Bool {\nreturn match (x) { a::E::V => true };\n}"
+  [axi])
+#guard okW (ws "pub fn f() -> Bool { return true; }" [])
+#guard okW (ws "import axi as a;\nimport axi as b;" [axi])
+
+/-! The item of a package resolves to its index in the one item array. -/
+#guard match runW (ws "import axi as a;\nfn f() -> Bool { return a::g(); }" [axi]) with
+  | .ok items => match items[1]? with
+    | some (Resolve.Item.fn _ _ _ _ _ [.ret _ (some (.call _ (.name _ "a::g" (.item 2)) [] _))]) =>
+      true
+    | _ => false
+  | .error _ => false
+
+/-! `S003` "Unknown dependency" at the dependency of the import. -/
+#guard failsW (ws "import foo as a;" [axi]) .S003 0 1 8
+#guard messageW (ws "import foo as a;" [axi]) ==
+  "`foo` is not a dependency of this package; add it to the aliases of the package in the " ++
+    "dependency map"
+#guard failsW (ws "fn f() -> Bool { return true; }" [pkg "axi" "import axi as a;"]) .S003 1 1 8
+
+/-! `S003` "No item in the package" and "Private item" at the second part. -/
+#guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::k(); }" [axi]) .S003 0 2 28
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::k(); }" [axi]) ==
+  "the package `axi` has no item `k`; use an item that `axi` declares"
+#guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::h(); }" [axi]) .S003 0 2 28
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::h(); }" [axi]) ==
+  "`h` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
+#guard failsW (ws "import axi as a;\nfn f(x: a::k) -> Bool { return true; }" [axi]) .S003 0 2 12
+
+/-! An import alias of a package is private to it: no re-export. -/
+#guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::c::g(); }"
+  [pkg "axi" "import bus as c;" [("bus", 1)], pkg "bus" "pub fn g() -> Bool { return true; }"])
+  .S003 0 2 28
+
+/-! A path of three parts names a variant of an enum of a package. -/
+#guard failsW (ws "import axi as a;\nfn f() -> a::E { return a::E::W; }" [axi]) .S003 0 2 31
+#guard messageW (ws "import axi as a;\nfn f() -> a::E { return a::E::W; }" [axi]) ==
+  "`a::E` has no variant `W`; use a variant that `a::E` declares"
+#guard failsW (ws "import axi as a;\nfn f() -> Bool { return a::S::V; }" [axi]) .S003 0 2 25
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a::S::V; }" [axi]) ==
+  "`a::S` is not an enum or an import, so `a::S::V` names nothing; use the name of an enum or " ++
+    "of an import"
+
+/-! `S002` "Second import alias" at the later name, with the position of the earlier one. -/
+#guard failsW (ws "import axi as a;\nimport axi as a;" [axi]) .S002 0 2 15
+#guard messageW (ws "import axi as a;\nimport axi as a;" [axi]) ==
+  "`a` is declared here and at 1:15; rename the import alias or the item"
+#guard failsW (ws "const a: Bool = true;\nimport axi as a;" [axi]) .S002 0 2 15
+#guard failsW (ws "import axi as a;\nconst a: Bool = true;" [axi]) .S002 0 2 7
+
+/-! An import alias is no value and no type. -/
+#guard messageW (ws "import axi as a;\nfn f() -> Bool { return a; }" [axi]) ==
+  "`a` is not a value; an import alias names a package, so use it in a path `a::x`"
 
 end Silicon.Source.Test.Resolve
