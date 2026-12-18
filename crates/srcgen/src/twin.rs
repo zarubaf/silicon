@@ -32,7 +32,7 @@ use super::eval::{Env, Fault, Scope, Value, eval, exec_static, leaf_bits, leaves
 use super::program::{
     EnumDef, FTy, FieldTy, FwdPort, HBin, HExpr, Item, Match, PTy, Pattern, Place, Port, Ports,
     Program, Radix, SExpr, STy, Scalar, Stmt, StructDef, Ty, helper_of, is_resource_helper,
-    render_items,
+    module_of, render_items,
 };
 use super::public::{Public, sort_layout};
 use num_bigint::{BigInt, BigUint, Sign};
@@ -504,16 +504,7 @@ impl Writer<'_> {
 
     /// The specialized module `name`: module `module` at `args`.
     fn module(&mut self, name: String, module: &str, args: &[Value]) -> Item {
-        let found = self.items.iter().find_map(|item| match item {
-            Item::Module {
-                name: n,
-                params,
-                clocked,
-                body,
-            } if n == module => Some((params, *clocked, body)),
-            _ => None,
-        });
-        let Some((params, clocked, body)) = found else {
+        let Some((params, clocked, body)) = module_of(self.items, module) else {
             return Item::Module {
                 name,
                 params: Vec::new(),

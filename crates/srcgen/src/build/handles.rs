@@ -35,8 +35,7 @@ use super::inst::Child;
 use super::reflect::RTy;
 use super::{Builder, Built, Ctx, Hw, Lane, Module, Names, Sig};
 use crate::eval::{Env, Fault, Value};
-use crate::program::{FTy, HBin, HExpr, Place, Radix, SExpr, Scalar, Stmt, Ty};
-use num_bigint::BigInt;
+use crate::program::{FTy, HBin, HExpr, Place, SExpr, Scalar, Stmt, Ty};
 
 /// The most resource helpers, and the most handle statements of a frame.
 const RES_HELPERS: u32 = 6;
@@ -214,9 +213,7 @@ fn address_bits(depth: u32) -> u32 {
     depth.next_power_of_two().trailing_zeros().max(1)
 }
 
-pub(super) fn literal(n: u32) -> SExpr {
-    SExpr::Int(BigInt::from(n), Radix::Dec)
-}
+pub(super) use crate::program::int as literal;
 
 impl Builder {
     /// Runs `f` with the hand tape as the tape, as `on_side` does with the

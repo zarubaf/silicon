@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use super::emitted::emitted;
 use super::eval::{Env, Fault, Logged, Scope, Value, convert, eval, exec_logged, loop_values};
 use super::package::Origin;
-use super::program::{HExpr, Item, SExpr, Stmt, helper_of, is_resource_helper};
+use super::program::{HExpr, Item, SExpr, Stmt, helper_of, is_resource_helper, module_of};
 
 /// The distinct argument tuples of each module, by module name.
 pub(crate) type Contexts = [(String, Vec<Vec<Value>>)];
@@ -140,16 +140,7 @@ impl Walk<'_> {
     /// children that it elaborates.
     fn elaborate(&mut self, name: &str, args: &[Value]) -> Result<(), Fault> {
         self.done.push((name.to_owned(), args.to_vec()));
-        let module = self.items.iter().find_map(|item| match item {
-            Item::Module {
-                name: n,
-                params,
-                body,
-                ..
-            } if n == name => Some((params, body)),
-            _ => None,
-        });
-        let (params, body) = module.ok_or(Fault::Type)?;
+        let (params, _, body) = module_of(self.items, name).ok_or(Fault::Type)?;
         let emitted = self.origin.prefix.clone() + &emitted(&self.origin.token, name, args);
         let frame = Frame {
             module: name,
@@ -161,14 +152,7 @@ impl Walk<'_> {
     /// The arguments of `instance` of `child`, each converted to its
     /// parameter type before it names an instantiation (#188).
     fn converted(&self, child: &str, args: &[SExpr], env: &Env) -> Result<Vec<Value>, Fault> {
-        let params = self
-            .items
-            .iter()
-            .find_map(|item| match item {
-                Item::Module { name, params, .. } if name == child => Some(params),
-                _ => None,
-            })
-            .ok_or(Fault::Type)?;
+        let (params, ..) = module_of(self.items, child).ok_or(Fault::Type)?;
         if params.len() != args.len() {
             return Err(Fault::Type);
         }
