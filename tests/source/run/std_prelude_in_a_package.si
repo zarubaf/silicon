@@ -1,0 +1,13 @@
+// A dependency file resolves `std::prelude::x` to the prelude declaration `x`, in a type and in a call.
+// TOP M()
+// DEPS ../packages/std_prelude_user.deps
+import lib as p;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance u = p::Pass();
+    u.a := x;
+    y := u.q;
+}
+// STEP in=(x 5) out=(y 5)
+// STEP in=(x 12) out=(y 12)

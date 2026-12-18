@@ -1,3 +1,3 @@
 (deps
   (root (aliases))
-  (package 0 "std_in_dependency" "1.0.0" "path+std_in_dependency" 426f953db89f35c00499793b9a03adf8b17a1c21c90d60474488aefd767500ab "std_in_dependency/lib.si" (aliases)))
+  (package 0 "std_in_dependency" "1.0.0" "path+std_in_dependency" 166ab8ad322fb4cd691d5439d531b7e045f7ffd945f1481e297306c1c9f2bc16 "std_in_dependency/lib.si" (aliases)))

@@ -1,7 +1,7 @@
 // TOP M()
 // DEPS ../packages/std_in_dependency.deps
 // expected-error S003 @std_in_dependency/lib.si:3
-// expected-message: the package `std` has no item `x`; use an item that `std` declares
-// A path of `std` in a dependency file: `x` is no prelude name, and the report names the file.
+// expected-message: the package `std` has no item `missing`; use an item that `std` declares
+// A path of `std` in a dependency file: `missing` is no prelude name, and the report names the file.
 module M() domains() {
 }
