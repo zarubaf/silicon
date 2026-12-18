@@ -132,7 +132,7 @@ pub(super) fn verdict(
         total: None,
         run: None,
     };
-    let cost = match outcome(tools, texts, "cost", &file, &top, &[])? {
+    let cost = match outcome(tools, texts, "cost", &file, &top, &[], None)? {
         Ok(cost) if cost.code == 0 => cost,
         Ok(cost) => {
             let message = format!("cost: rejected the program: {}", show(&cost));
@@ -147,7 +147,7 @@ pub(super) fn verdict(
     // The outcome if both front ends give the outcome that `run` expects.
     let check = |run: Run, allowed: &dyn Fn(&Outcome) -> bool| -> Result<Checked> {
         let value = run.value.to_string();
-        let message = match outcome(tools, texts, "elab", &file, &top, &[run.flag, &value])? {
+        let message = match outcome(tools, texts, "elab", &file, &top, &[run.flag, &value], None)? {
             Ok(out) if allowed(&out) => return Ok(Ok(out)),
             Ok(out) => format!(
                 "with `{} {value}`: expected {} (cost is {total}), both gave {}",

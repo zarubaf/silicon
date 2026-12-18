@@ -66,11 +66,16 @@ pub(super) fn verdict(
         file,
         records,
         workspace,
+        report,
+        unchanged,
+        ..
     } = mutant(dir, program, case)?;
-    if mutant.text == program.text() {
+    if unchanged {
         return Ok(Some("gen: the mutant equals the program".to_owned()));
     }
-    let agreed = match outcome(tools, &tools.texts, "elab", &file, &program.top(), &[])? {
+    let top = program.top();
+    let want = report.as_deref();
+    let agreed = match outcome(tools, &tools.texts, "elab", &file, &top, &[], want)? {
         Ok(agreed) => agreed,
         Err(message) => return Ok(Some(message)),
     };
@@ -79,7 +84,7 @@ pub(super) fn verdict(
         return Ok(Some(message));
     }
     if records {
-        let (rust, lean) = observe_pair(tools, &file, &program.top())?;
+        let (rust, lean) = observe_pair(tools, &file, &top)?;
         if let Some(message) = same_records(&rust, &lean) {
             return Ok(Some(format!("observe: `{}`: {message}", mutant.what)));
         }
@@ -105,6 +110,13 @@ struct Drawn {
     records: bool,
     /// The kind of a mutant of the workspace.
     workspace: Option<WorkspaceMutation>,
+    /// The first report line that the generator predicts, with the text and
+    /// the position: only for a mutant of the workspace.
+    report: Option<String>,
+    /// The files besides the root, each with its path and its text.
+    files: Vec<(String, String)>,
+    /// Whether the mutant equals the program, or its workspace.
+    unchanged: bool,
 }
 
 /// The mutant of `case`. A mutant of a workspace writes the workspace.
@@ -116,20 +128,27 @@ fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<Drawn> {
         } else {
             WorkspaceMutation::Unknown
         };
-        let (mutant, workspace) = mutate_workspace(program, kind)?;
+        let (mutant, workspace, report) = mutate_workspace(program, kind)?;
+        let accepted = program.workspace()?;
         return Ok(Drawn {
-            mutant,
             file: write_workspace(dir, "ws-mutant.si", &workspace)?,
             records: workspace.files.iter().any(|(_, text)| makes_records(text)),
             workspace: Some(kind),
+            report: Some(report),
+            unchanged: workspace.root == accepted.root && workspace.files == accepted.files,
+            files: workspace.files,
+            mutant,
         });
     }
     let mutant = mutate(program, *kind, *site);
     Ok(Drawn {
         file: write(dir, "mutant.si", &mutant.text)?,
         records: makes_records(&mutant.text),
-        mutant,
         workspace: None,
+        report: None,
+        files: Vec::new(),
+        unchanged: mutant.text == program.text(),
+        mutant,
     })
 }
 
@@ -175,13 +194,23 @@ pub(super) fn report(
     let Ok(program) = &case.0 else {
         return Ok(());
     };
-    let Drawn { mutant, file, .. } = mutant(dir, program, case)?;
+    let Drawn {
+        mutant,
+        file,
+        files,
+        ..
+    } = mutant(dir, program, case)?;
     let top = program.top();
     let lean = lean_report(tools, &file, &top)?;
     print!(
         "{}",
         check_file(&mutant.text, &top, &mutant.what, lean.as_ref())
     );
+    // A mutant of a workspace needs its package file and its map too, at
+    // their paths relative to the root file.
+    for (path, text) in &files {
+        print!("// ---- {path}\n{text}");
+    }
     println!("Run `{}` to repeat it.", repeat(Mode::Mutation, seed));
     Ok(())
 }
@@ -212,8 +241,9 @@ fn lean_report(
 
 /// The text of a `tests/source/check` file for the mutant `text`. The
 /// directive is on line 3, so mutant line `L` is file line `3 + L` and the
-/// offset is `L`. Without a Lean report, line 3 is a comment that says
-/// why, and the file expects success.
+/// offset is `L`. An error in a dependency file names its path and its
+/// line. Without a Lean report, line 3 is a comment that says why, and the
+/// file expects success.
 fn check_file(
     text: &str,
     top: &str,
@@ -221,6 +251,12 @@ fn check_file(
     lean: std::result::Result<&Report, &String>,
 ) -> String {
     let line3 = match lean {
+        Ok(Report {
+            code,
+            file: Some(path),
+            line,
+            ..
+        }) => format!("// expected-error {code} @{path}:{line}\n"),
         Ok(r) => format!("// expected-error {} @+{}\n", r.code, r.line),
         Err(why) => format!("// {why}: no expected-error\n"),
     };
@@ -287,6 +323,35 @@ mod tests {
             stdout: stdout.as_bytes().to_vec(),
             stderr: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_check_reproducer_names_a_dependency_file() {
+        let lean = Report {
+            code: "S003".into(),
+            file: Some("lib/lib.si".into()),
+            line: 4,
+            col: 9,
+        };
+        assert_eq!(
+            check_file("x\n", "M0()", "w", Ok(&lean)),
+            "// TOP M0()\n// mutation: w\n// expected-error S003 @lib/lib.si:4\nx\n"
+        );
+    }
+
+    #[test]
+    fn both_front_ends_must_print_the_predicted_report() {
+        let want = "error[S003]: 2:8: `q0` is not a dependency";
+        let good = observe_run(1, &format!("{want}\n"));
+        let other = observe_run(1, "error[S003]: 2:9: `q0` is not a dependency\n");
+        assert_eq!(super::super::predicted(want, &good, &good), Ok(()));
+        let message = super::super::predicted(want, &good, &other).unwrap_err();
+        assert!(
+            message.starts_with("gen: predicted the report"),
+            "{message}"
+        );
+        assert!(message.contains("Lean: error[S003]: 2:9:"), "{message}");
+        assert!(super::super::predicted(want, &other, &good).is_err());
     }
 
     #[test]

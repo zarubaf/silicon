@@ -222,8 +222,9 @@ fn verdict_of(result: Result<Option<String>>) -> Result<Option<String>> {
 /// The outcome of `command` on `file` with the top selection `top` and the
 /// further `flags` in both front ends: the common outcome, or the message
 /// of the disagreement or of a front end that misbehaves. A rejection with
-/// a code of `texts` needs the same report in both. A spawn error is the
-/// outer `Err`.
+/// a code of `texts` needs the same report in both. If the generator
+/// predicts the first line `want` of the report, both must print it. A
+/// spawn error is the outer `Err`.
 fn outcome(
     tools: &Tools,
     texts: &BTreeSet<String>,
@@ -231,6 +232,7 @@ fn outcome(
     file: &Path,
     top: &str,
     flags: &[&str],
+    want: Option<&str>,
 ) -> Result<std::result::Result<Outcome, String>> {
     let deps = deps(file)?;
     let run = |binary: &Path| {
@@ -247,8 +249,27 @@ fn outcome(
     let lean = run(&tools.lean)?;
     Ok(agree(command, &rust, &lean).and_then(|agreed| {
         same_text(texts, &rust, &lean)?;
+        if let Some(want) = want {
+            predicted(want, &rust, &lean)?;
+        }
         Ok(agreed)
     }))
+}
+
+/// `Ok` if both outputs start with the line `want` that the generator
+/// predicts, else the failure of `gen` with both first lines.
+fn predicted(want: &str, rust: &Output, lean: &Output) -> std::result::Result<(), String> {
+    let first = |out: &Output| {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        stdout.lines().next().unwrap_or_default().to_owned()
+    };
+    let (rust, lean) = (first(rust), first(lean));
+    if rust == want && lean == want {
+        return Ok(());
+    }
+    Err(format!(
+        "gen: predicted the report `{want}`\nRust: {rust}\nLean: {lean}"
+    ))
 }
 
 /// The `observe` runs of `silicon` and `silicon-check` on `file`, in that

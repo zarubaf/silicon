@@ -128,7 +128,8 @@ impl Program {
                 render_items(&[wrapper])
             ),
             files: vec![(FILE.to_owned(), package), (MAP.to_owned(), map)],
-            records: records(&self.items, &self.text(), top, &self.contexts, &origin).map_err(BuildFault)?,
+            records: records(&self.items, &self.text(), top, &self.contexts, &origin)
+                .map_err(BuildFault)?,
         })
     }
 }
@@ -144,7 +145,9 @@ pub enum WorkspaceMutation {
     Unknown,
 }
 
-/// The mutant `kind` of the workspace of `program`.
+/// The mutant `kind` of the workspace of `program`, and the first line of
+/// the report of both front ends, with the text and the position of the
+/// front-end spec, section 6.2.
 ///
 /// # Errors
 ///
@@ -152,23 +155,37 @@ pub enum WorkspaceMutation {
 pub fn mutate_workspace(
     program: &Program,
     kind: WorkspaceMutation,
-) -> Result<(Mutant, Workspace), BuildFault> {
-    let (workspace, what) = match kind {
+) -> Result<(Mutant, Workspace, String), BuildFault> {
+    let top = &program.top;
+    // The error is at the text after `at`: the second part of the path, or
+    // the name after `import`.
+    let (workspace, what, at, text) = match kind {
         WorkspaceMutation::Private => (
             program.workspace_of(false, NAME)?,
-            format!("the top `{}` of the package is private", program.top),
+            format!("the top `{top}` of the package is private"),
+            format!("{ALIAS}::"),
+            format!("`{top}` is private to the package `{NAME}`; mark it `pub` in `{NAME}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
             program.workspace_of(true, "q0")?,
             "the root imports the unknown dependency `q0`".to_owned(),
+            "import ".to_owned(),
+            "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
         ),
     };
+    let (line, col) = (workspace.root.lines().enumerate())
+        .find_map(|(n, l)| l.find(&at).map(|c| (n + 1, c + at.len() + 1)))
+        .ok_or(BuildFault(Fault::Type))?;
     let mutant = Mutant {
         text: workspace.root.clone(),
         what,
         expect: Some("S003"),
     };
-    Ok((mutant, workspace))
+    Ok((
+        mutant,
+        workspace,
+        format!("error[S003]: {line}:{col}: {text}"),
+    ))
 }
 
 #[cfg(test)]
@@ -197,12 +214,29 @@ mod tests {
     }
 
     #[test]
-    fn each_mutant_of_a_workspace_predicts_s003() {
+    fn each_mutant_of_a_workspace_predicts_the_report_of_section_6_2() {
         let p = program();
-        let (private, w) = mutate_workspace(&p, WorkspaceMutation::Private).unwrap();
+        let (private, w, report) = mutate_workspace(&p, WorkspaceMutation::Private).unwrap();
         assert!(!w.files[0].1.contains("pub module"), "{}", w.files[0].1);
-        let (unknown, _) = mutate_workspace(&p, WorkspaceMutation::Unknown).unwrap();
+        let (at, text) = report["error[S003]: ".len()..].split_once(": ").unwrap();
+        let (line, col) = at.split_once(':').unwrap();
+        let line = private
+            .text
+            .lines()
+            .nth(line.parse::<usize>().unwrap() - 1)
+            .unwrap();
+        let col: usize = col.parse().unwrap();
+        assert!(line[..col - 1].ends_with("instance u0 = a::"), "{line}");
+        assert_eq!(
+            text,
+            "`M0` is private to the package `lib`; mark it `pub` in `lib`, or use a `pub` item"
+        );
+        let (unknown, _, report) = mutate_workspace(&p, WorkspaceMutation::Unknown).unwrap();
         assert!(unknown.text.contains("import q0 as a;"), "{}", unknown.text);
+        assert_eq!(
+            report,
+            "error[S003]: 2:8: `q0` is not a dependency of this package; add it to the aliases of the package in the dependency map"
+        );
         assert_eq!(
             (private.expect, unknown.expect),
             (Some("S003"), Some("S003"))
