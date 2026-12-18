@@ -1,0 +1,4 @@
+; The root names the package `private_items` with the alias `lib`.
+(deps
+  (root (aliases (lib 0)))
+  (package 0 "private_items" "1.0.0" "path+private_items" e806e9a9554dfc4a1addcfca9c98c4be89cb1ee358fa309d8a827fb97057c0d6 "private_items/lib.si" (aliases)))

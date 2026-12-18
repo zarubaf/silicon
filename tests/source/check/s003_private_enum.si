@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/private_items.deps
+// S003: the enum `Hidden` has no `pub` mark, so a path cannot name it. The error is at the second part of the path.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+1
+    let z = a::Hidden::A;
+}

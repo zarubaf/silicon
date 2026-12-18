@@ -1,0 +1,5 @@
+; The root names `reach_root` and `imports`. The package `reach_root` has no alias `lib`.
+(deps
+  (root (aliases (lib 0) (reach 1)))
+  (package 0 "imports" "1.0.0" "path+imports" 0800983387181c6b413e138b1aba526bc3db2b0e94e2e917c6d99037c2b87d03 "imports/lib.si" (aliases))
+  (package 1 "reach_root" "1.0.0" "path+reach_root" 4e95e3fae9ab53d21556ef5b20cd8c1b1e929ea09b0c2bfa2f11c2d3d5d49ce0 "reach_root/lib.si" (aliases)))

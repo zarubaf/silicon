@@ -1,0 +1,10 @@
+// A package with one private item of each kind and a `pub` module for the root to instantiate.
+enum Hidden: UInt[1] { A = 0, B = 1 }
+struct Cfg { w: UInt[4] }
+fn twice(x: UInt[4]) -> UInt[4] {
+    return x +% x;
+}
+module Inner() domains() {
+}
+pub module Open() domains() {
+}

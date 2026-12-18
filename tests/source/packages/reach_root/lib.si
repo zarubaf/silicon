@@ -1,0 +1,2 @@
+// A package that imports an alias of the root table. Its own alias table is empty.
+import lib as x;
