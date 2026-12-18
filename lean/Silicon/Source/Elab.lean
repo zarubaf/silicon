@@ -77,4 +77,28 @@ def costLines (d : Design) (total : Nat) : String :=
   let sorted := lines.qsort fun a b => a.1 < b.1
   sorted.foldl (fun s (x, u) => s ++ s!"{x} {u}\n") s!"total {total}\n"
 
+/-!
+The line of the name map (section 7.1) of the done instantiation `i`. The line holds the emitted
+name, the package token, the module, the serialized arguments, and the position of the item. `ids`
+holds the `PackageId` of each package in index order, and `path?` gives the path in the map of a
+dependency file. A position of the root has the file `root`.
+-/
+def nameLine (ids : Array Package.Id) (path? : Nat → Option String) (i : Inst) : String :=
+  let file := match path? i.pos.file with
+    | some f => Print.quote f
+    | none => "root"
+  Print.node "module" [encode i.iface.name, i.id.package.render ids, i.id.module,
+    Print.list (i.id.args.map (Value.serialize ids)), file, toString i.pos.line,
+    toString i.pos.col]
+
+/-!
+The name map of the design `d` (section 7.1) has one line for each instantiation. Each line ends
+in LF, and the bytes of the emitted name give the order. The names are ASCII, so the order of the
+characters is the order of the bytes. Slice 5a has no extern, so the map has module lines only.
+-/
+def nameMap (ids : Array Package.Id) (path? : Nat → Option String) (d : Design) : String :=
+  let lines := d.insts.map fun i => (encode i.iface.name, nameLine ids path? i)
+  let sorted := lines.qsort fun a b => a.1 < b.1
+  sorted.foldl (fun s (_, line) => s ++ line ++ "\n") ""
+
 end Silicon.Source.Elab
