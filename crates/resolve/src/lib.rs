@@ -153,6 +153,8 @@ pub struct Resolved {
     steps: u64,
     /// The `PackageId` of each package in index order.
     ids: Vec<package::PackageId>,
+    /// The path in the map of each package in index order.
+    map_paths: Vec<String>,
 }
 
 /// What a path through an import needs, as the context of Lean `Resolve` holds it. A step of a
@@ -229,6 +231,14 @@ impl Resolved {
         &self.ids
     }
 
+    /// The path in the map of the file with the index `file`, as Lean `Workspace.path?`. The
+    /// root has no path in the map. A record names a position in a dependency by it (section
+    /// 8.2).
+    #[must_use]
+    pub fn map_path(&self, file: usize) -> Option<&str> {
+        self.map_paths.get(file.checked_sub(1)?).map(String::as_str)
+    }
+
     /// The syntax depth of the parse, which sizes the stack of each pass over the AST.
     #[must_use]
     pub fn depth(&self) -> usize {
@@ -291,6 +301,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let depth = parsed.files().map(|(_, d)| *d).max().unwrap_or(1);
     let roots = parsed.root.0.len();
     let ids = parsed.packages.iter().map(|p| p.id.clone()).collect();
+    let map_paths = parsed.packages.iter().map(|p| p.path.clone()).collect();
     let mut paths = Paths {
         aliases: std::iter::once(parsed.aliases)
             .chain(parsed.packages.iter().map(|p| p.aliases.clone()))
@@ -337,6 +348,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         paths: table.paths,
         steps: table.steps,
         ids,
+        map_paths,
     })
 }
 

@@ -18,6 +18,7 @@ method resolve::Resolved::field_info_struct
 method resolve::Resolved::ids
 method resolve::Resolved::is_prelude_item
 method resolve::Resolved::item
+method resolve::Resolved::map_path
 method resolve::Resolved::port_info_struct
 method resolve::Resolved::prelude_struct
 method resolve::Resolved::receiver
