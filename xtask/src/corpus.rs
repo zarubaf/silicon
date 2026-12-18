@@ -53,7 +53,7 @@ pub fn designs(repo: &Repo, silicon: &Path, dir: &Path) -> Result<Vec<Design>> {
 }
 
 /// Writes the core IR of the source file `name` (relative to `root`), with
-/// the top selection of its `// TOP` line, to a file in `dir`. Returns that
+/// the top selection of its `// TOP` line and the dependency map of its `// DEPS` line, to a file in `dir`. Returns that
 /// file. The file takes the stem of `name`, so two sources with one stem are
 /// an error: one artifact would stand for both designs. The Rust front end is
 /// the shipped path, and the `corpus` suite proves its output equal to the
@@ -63,11 +63,13 @@ fn elaborate(silicon: &Path, root: &Path, name: &Path, dir: &Path) -> Result<Pat
     let file = root.join(name);
     let source = std::fs::read_to_string(&file).with_context(|| format!("cannot read {shown}"))?;
     let top = testkit::top(&source).map_err(|e| anyhow!("{shown}: {e}"))?;
+    let deps = testkit::source::deps_flags(&file, &source).map_err(|e| anyhow!("{shown}: {e}"))?;
     let out = Command::new(silicon)
         .arg("elab")
         .arg(&file)
         .arg("--top")
         .arg(&top)
+        .args(&deps)
         .output()
         .with_context(|| format!("{shown}: cannot run {}", silicon.display()))?;
     if !out.status.success() {
@@ -177,6 +179,26 @@ mod tests {
         assert_eq!(
             format!("{error:#}"),
             "tests/source/corpus/b.si: no TOP line"
+        );
+    }
+
+    #[test]
+    fn a_source_design_passes_the_dependency_map_of_its_deps_line() {
+        let (tmp, repo) = repo(&[(
+            "tests/source/corpus/b.si",
+            "// TOP B()\n// DEPS ../packages/b.deps\n",
+        )]);
+        let out = tempfile::tempdir().unwrap();
+        let designs = designs(&repo, Path::new("echo"), out.path()).unwrap();
+        let file = tmp.path().join("tests/source/corpus/b.si");
+        let map = tmp.path().join("tests/source/corpus/../packages/b.deps");
+        assert_eq!(
+            std::fs::read_to_string(&designs[0].sil).unwrap(),
+            format!(
+                "elab {} --top B() --deps {}\n",
+                file.display(),
+                map.display()
+            )
         );
     }
 }
