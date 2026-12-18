@@ -82,6 +82,8 @@ pub enum Kind {
     },
     Instance,
     Domain,
+    /// An `import` item: its name is the import alias of a dependency.
+    Import,
 }
 
 /// A declaration: its kind, its name, and the position of the name.
@@ -145,6 +147,25 @@ pub struct Resolved {
     roots: usize,
     /// The declaration of each prelude struct, in the order of `prelude::STRUCTS`.
     prelude: Vec<DeclId>,
+    /// What a path through an import needs.
+    paths: Paths,
+}
+
+/// What a path through an import needs, as the context of Lean `Resolve` holds it. A step of a
+/// path is one look-up in a map.
+#[derive(Clone, Default)]
+pub(crate) struct Paths {
+    /// Whether each user item has the `pub` mark, by its index. Its length is the number of
+    /// user items.
+    pubs: Vec<bool>,
+    /// The alias table of each file: the index of the package of each dependency name.
+    aliases: Vec<package::Aliases>,
+    /// The name of each package, by its index.
+    packages: Vec<String>,
+    /// The items of each file by name. A later item of one name wins, as in Lean `names`.
+    tables: Vec<BTreeMap<String, DeclId>>,
+    /// The dependency name of each import item.
+    deps: BTreeMap<DeclId, String>,
 }
 
 impl Resolved {
@@ -249,13 +270,31 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let parsed = workspace.try_map(|_, parse| parse.into_ast().map_err(Failed::Parse))?;
     let depth = parsed.files().map(|(_, d)| *d).max().unwrap_or(1);
     let roots = parsed.root.0.len();
-    let files: Vec<Vec<Item>> = std::iter::once(parsed.root.0)
+    let mut paths = Paths {
+        aliases: std::iter::once(parsed.aliases)
+            .chain(parsed.packages.iter().map(|p| p.aliases.clone()))
+            .collect(),
+        packages: parsed.packages.iter().map(|p| p.id.name.clone()).collect(),
+        ..Paths::default()
+    };
+    // A `pub` item is the item after the mark, and `pubs` keeps the mark.
+    let mut files: Vec<Vec<Item>> = std::iter::once(parsed.root.0)
         .chain(parsed.packages.into_iter().map(|p| p.file.0))
+        .map(|items| {
+            items
+                .into_iter()
+                .map(|item| {
+                    let (item, mark) = item.unpub();
+                    paths.pubs.push(mark);
+                    item
+                })
+                .collect()
+        })
         .collect();
     let built = prelude::build();
     let table = parse::on_stack(depth, || {
-        let views: Vec<&[Item]> = files.iter().map(Vec::as_slice).collect();
-        walk::run(&views, &built)
+        let mut views: Vec<&mut [Item]> = files.iter_mut().map(Vec::as_mut_slice).collect();
+        walk::run(&mut views, paths, &built)
     })
     .map_err(Failed::Stack)?
     .map_err(Failed::Names)?;
@@ -274,6 +313,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         users,
         roots,
         prelude: table.prelude,
+        paths: table.paths,
     })
 }
 
@@ -350,8 +390,8 @@ pub fn resolve_expr(
     resolved: &Resolved,
     expr: ParsedExpr,
 ) -> Result<Result<ResolvedExpr, Vec<Error>>, StackError> {
-    let (expr, depth) = expr.into_parts();
-    let names = parse::on_stack(depth, || walk::run_expr(resolved, &expr))?;
+    let (mut expr, depth) = expr.into_parts();
+    let names = parse::on_stack(depth, || walk::run_expr(resolved, &mut expr))?;
     Ok(names.map(|(names, calls, variants, extra)| ResolvedExpr {
         expr,
         depth,
@@ -371,6 +411,7 @@ struct Table {
     variants: BTreeMap<NodeId, VariantRef>,
     variant_names: VariantNames,
     prelude: Vec<DeclId>,
+    paths: Paths,
 }
 
 #[cfg(test)]

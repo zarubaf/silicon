@@ -139,6 +139,7 @@ impl Evaluator<'_> {
                 name,
                 module,
                 args,
+                ..
             } => self.inst_stmt(*pos, name, module, args)?,
             _ => {}
         }

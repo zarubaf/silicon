@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The source AST of slices 1 to 4. It mirrors `Silicon.Source.Syntax` in Lean: the same types,
+//! The source AST of slices 1 to 5. It mirrors `Silicon.Source.Syntax` in Lean: the same types,
 //! the same constructors, and the same field order. Only the `NodeId` of a node is not in
 //! Lean. The Lean name of a constructor is the lowercase name of the variant here, so the
 //! AST dump can print both with one rule.
@@ -140,6 +140,18 @@ impl BuiltinArgs {
             BuiltinArgs::Field(b, k) => (b, Some(k)),
         };
         std::iter::once(&**first).chain(second.map(|k| &**k))
+    }
+
+    /// The operands in source order, to change in place, as the resolver does with a path.
+    pub fn operands_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        let (first, second) = match self {
+            BuiltinArgs::TypeOf(x)
+            | BuiltinArgs::TypeInfo(x)
+            | BuiltinArgs::Struct(x)
+            | BuiltinArgs::Ports(x) => (x, None),
+            BuiltinArgs::Field(b, k) => (b, Some(k)),
+        };
+        std::iter::once(&mut **first).chain(second.map(|k| &mut **k))
     }
 
     /// The operands of `builtin` from the list `args`, if their number is its arity.
@@ -347,9 +359,11 @@ pub enum Expr {
         lit_pos: Pos,
         index: Nat,
     },
-    /// The variant path `E::V` of two names. A constructor `E::V(args)` is a `Call` of a `Path`.
+    /// A path `x::y` of two names (slice 3), or a path `a::x::y` of three names with the first
+    /// name in `head` (slice 5). A constructor `E::V(args)` is a `Call` of a `Path`.
     Path {
         pos: Pos,
+        head: Option<Ident>,
         ty: Ident,
         variant: Ident,
     },
@@ -398,8 +412,11 @@ pub enum Pattern {
         pos: Pos,
         value: bool,
     },
+    /// A variant path with one binder or `_` for each payload value. A path of three parts
+    /// `a::E::V` has the first part `a` in `head` (slice 5).
     Variant {
         pos: Pos,
+        head: Option<Ident>,
         ty: Ident,
         variant: Ident,
         binders: Vec<Option<Ident>>,
@@ -449,6 +466,14 @@ pub enum TypeExpr {
     Builtin {
         pos: Pos,
         args: BuiltinArgs,
+    },
+    /// A type path `a::x` of two names, or `a::x::y` of three names with the first name in
+    /// `head` (slice 5).
+    Path {
+        pos: Pos,
+        head: Option<Ident>,
+        qual: Ident,
+        name: Ident,
     },
 }
 
@@ -520,9 +545,12 @@ pub enum Stmt {
         form: PortForm,
         ty: TypeExpr,
     },
+    /// The module of an `instance` is a path: the parts before its last part are in `quals`,
+    /// for example `[a]` for `a::M` (slice 5).
     Inst {
         pos: Pos,
         name: Ident,
+        quals: Vec<Ident>,
         module: Ident,
         args: Vec<Expr>,
     },
@@ -637,19 +665,42 @@ pub enum Item {
         tag: TypeExpr,
         variants: Vec<Variant>,
     },
+    /// `import dep as name;` binds the import alias `name` to the dependency `dep` (slice 5).
+    Import {
+        pos: Pos,
+        dep: Ident,
+        name: Ident,
+    },
+    /// A `pub` item holds the item after `pub` (slice 5).
+    Pub {
+        pos: Pos,
+        item: Box<Item>,
+    },
 }
 
 impl Item {
     /// The name of the item.
     #[must_use]
     pub fn name(&self) -> &Ident {
-        let (Item::Const { name, .. }
-        | Item::Fn { name, .. }
-        | Item::Module { name, .. }
-        | Item::Struct { name, .. }
-        | Item::Alias { name, .. }
-        | Item::Enum { name, .. }) = self;
-        name
+        match self {
+            Item::Const { name, .. }
+            | Item::Fn { name, .. }
+            | Item::Module { name, .. }
+            | Item::Struct { name, .. }
+            | Item::Alias { name, .. }
+            | Item::Enum { name, .. }
+            | Item::Import { name, .. } => name,
+            Item::Pub { item, .. } => item.name(),
+        }
+    }
+
+    /// The item after its `pub` mark, and whether it has the mark.
+    #[must_use]
+    pub fn unpub(self) -> (Item, bool) {
+        match self {
+            Item::Pub { item, .. } => (*item, true),
+            item => (item, false),
+        }
     }
 }
 
@@ -812,7 +863,7 @@ impl TypeExpr {
                 take_type(ret, work);
             }
             TypeExpr::Builtin { args, .. } => args.take_children(work),
-            TypeExpr::Name { .. } | TypeExpr::Unit { .. } => {}
+            TypeExpr::Name { .. } | TypeExpr::Unit { .. } | TypeExpr::Path { .. } => {}
         }
     }
 }

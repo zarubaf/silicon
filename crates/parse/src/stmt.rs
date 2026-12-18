@@ -192,9 +192,8 @@ impl<'a> Parser<'a> {
         self.expect(Ident, "a name")?;
         self.expect(Eq, "`=`")?;
         self.expect(Ident, "a module name")?;
-        if self.is(ColonColon) {
-            self.package_path(self.offset());
-            return None;
+        if self.eat(ColonColon) {
+            self.path_rest()?;
         }
         self.arg_list(RParen, true)?;
         if self.is(WithKw) {

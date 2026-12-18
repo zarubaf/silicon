@@ -349,15 +349,43 @@ impl<'a> Parser<'a> {
         self.report(Code::S004, offset, format!("{what} is not supported yet"));
     }
 
-    /// A package path, `S004`, at an offset. Slice 3 has the path `E::V` of two names only.
-    pub(crate) fn package_path(&mut self, offset: usize) {
+    /// `S004` "Path of four parts" at the third `::` of a path, at an offset.
+    pub(crate) fn four_parts(&mut self, offset: usize) {
         self.report(
             Code::S004,
             offset,
-            "a package path is not supported yet; in this slice, a path is a variant `E::V` of \
-             an enum `E`, in an expression or a pattern"
+            "a path has at most three parts in this slice, for example `a::E::V`; name the item \
+             through its import"
                 .to_owned(),
         );
+    }
+
+    /// `S004` "Import path" for the dependency `a` and the import alias `z`, at the first `::`
+    /// of the path of the import.
+    pub(crate) fn import_path(&mut self, offset: usize, a: &str, z: &str) {
+        self.report(
+            Code::S004,
+            offset,
+            format!(
+                "an import names one dependency in this slice, not a path; write the alias of \
+                 the dependency, as in `import {a} as {z};`"
+            ),
+        );
+    }
+
+    /// The rest of a path after its first part and its first `::`: one name, or two names with
+    /// a `::` between them, as Lean `pathRest`. A third `::` is `S004` "Path of four parts" at
+    /// it, before the parser reads the next part.
+    pub(crate) fn path_rest(&mut self) -> Res {
+        self.expect(SyntaxKind::Ident, "a name")?;
+        if self.eat(SyntaxKind::ColonColon) {
+            self.expect(SyntaxKind::Ident, "a name")?;
+            if self.is(SyntaxKind::ColonColon) {
+                self.four_parts(self.offset());
+                return None;
+            }
+        }
+        Some(())
     }
 
     /// An enum with parameters, `S004`, at an offset.
