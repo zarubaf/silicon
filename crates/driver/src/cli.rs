@@ -730,29 +730,30 @@ fn build_source(
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
-    let (sil_path, sv_path) = (artifact(prefix, "sil"), artifact(prefix, "sv"));
-    let temps = (temp(&sil_path), temp(&sv_path));
-    for path in [&sil_path, &temps.0, &sv_path, &temps.1] {
-        if is_same_file(path, file) {
-            return Err(Usage(format!(
-                "{}: the output path is the input file",
-                path.display()
-            )));
+    let artifacts = Artifacts::of(prefix);
+    for path in artifacts.paths() {
+        for path in [path.clone(), temp(path)] {
+            if is_same_file(&path, file) {
+                return Err(Usage(format!(
+                    "{}: the output path is the input file",
+                    path.display()
+                )));
+            }
         }
     }
     let sil = canonical(&c.lowered.design);
-    let _ = fs::remove_file(&sv_path);
-    write_artifact(&sil_path, &sil).inspect_err(|_| remove_artifacts(&sil_path, &sv_path))?;
+    let _ = fs::remove_file(&artifacts.sv);
+    write_artifact(&artifacts.sil, &sil).inspect_err(|_| artifacts.remove())?;
     let backend = || backend(&sil);
     if validation.no_validate {
-        return emit(backend, &sil_path, &sv_path, "not validated\n");
+        return emit(backend, &artifacts, "not validated\n");
     }
     let mut flags = budget.flags().to_vec();
     if let Some(map) = &deps.deps {
         flags.extend(["--deps".to_owned(), map.to_string_lossy().into_owned()]);
     }
-    let verdict = validate_elaboration(files.root.as_bytes(), top, &sil_path, &flags);
-    finish(verdict, &sil_path, &sv_path, backend, &mut io::stderr())
+    let verdict = validate_elaboration(files.root.as_bytes(), top, &artifacts.sil, &flags);
+    finish(verdict, &artifacts, backend, &mut io::stderr())
 }
 
 /// The Verilog of the core IR text `sil`. The backend gets the text that Lean checks, as
@@ -765,48 +766,73 @@ fn backend(sil: &str) -> Result<Result<String, Output>, Usage> {
     Ok(Ok(verilog(&lower(&typed))?))
 }
 
-/// The step after the verdict of Lean: run `backend` and write `sv_path` if Lean accepted.
-/// Otherwise remove both artifacts, and a rejection is a defect of the Rust front end with the
+/// The step after the verdict of Lean: run `backend` and write the Verilog if Lean accepted.
+/// Otherwise remove the artifacts, and a rejection is a defect of the Rust front end with the
 /// Lean text on `err`. The backend runs only after the verdict.
 fn finish(
     verdict: Result<Elaborated, String>,
-    sil_path: &Path,
-    sv_path: &Path,
+    artifacts: &Artifacts,
     backend: impl FnOnce() -> Result<Result<String, Output>, Usage>,
     err: &mut impl Write,
 ) -> Result<Output, Usage> {
     match verdict {
-        Ok(Elaborated::Accepted) => emit(backend, sil_path, sv_path, "validated\n"),
+        Ok(Elaborated::Accepted) => emit(backend, artifacts, "validated\n"),
         Ok(Elaborated::Defect(report)) => {
-            remove_artifacts(sil_path, sv_path);
+            artifacts.remove();
             // A failed write to stderr has no better channel to report to.
             let _ = write!(err, "silicon: defect of the front end: Lean disagrees: ");
             let _ = err.write_all(&report);
             Ok((String::new(), Exit::Defect))
         }
         Err(message) => {
-            remove_artifacts(sil_path, sv_path);
+            artifacts.remove();
             Err(Usage(message))
         }
     }
 }
 
-/// Runs `backend`, writes its Verilog to `sv_path`, and prints `status`. A failure removes
-/// both artifacts.
+/// Runs `backend`, writes its Verilog, and prints `status`. A failure removes the artifacts.
 fn emit(
     backend: impl FnOnce() -> Result<Result<String, Output>, Usage>,
-    sil_path: &Path,
-    sv_path: &Path,
+    artifacts: &Artifacts,
     status: &str,
 ) -> Result<Output, Usage> {
     let output = backend().and_then(|sv| match sv {
-        Ok(sv) => write_artifact(sv_path, &sv).map(|()| (status.to_owned(), Exit::Success)),
+        Ok(sv) => write_artifact(&artifacts.sv, &sv).map(|()| (status.to_owned(), Exit::Success)),
         Err(output) => Ok(output),
     });
     if !matches!(output, Ok((_, Exit::Success))) {
-        remove_artifacts(sil_path, sv_path);
+        artifacts.remove();
     }
     output
+}
+
+/// The artifact paths of one build: `PREFIX.sil` and `PREFIX.sv`.
+struct Artifacts {
+    sil: PathBuf,
+    sv: PathBuf,
+}
+
+impl Artifacts {
+    /// The artifacts with the path prefix `prefix`.
+    fn of(prefix: &Path) -> Artifacts {
+        Artifacts {
+            sil: artifact(prefix, "sil"),
+            sv: artifact(prefix, "sv"),
+        }
+    }
+
+    /// Each artifact path, in the order of the writes.
+    fn paths(&self) -> [&PathBuf; 2] {
+        [&self.sil, &self.sv]
+    }
+
+    /// Removes each artifact. A missing file is no error.
+    fn remove(&self) {
+        for path in self.paths() {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 /// The path of an artifact: the prefix, then `.` and the extension.
@@ -815,11 +841,6 @@ fn artifact(prefix: &Path, extension: &str) -> PathBuf {
     path.push(".");
     path.push(extension);
     PathBuf::from(path)
-}
-
-fn remove_artifacts(sil_path: &Path, sv_path: &Path) {
-    let _ = fs::remove_file(sil_path);
-    let _ = fs::remove_file(sv_path);
 }
 
 /// Whether `path` is the file `input`. A path that exists is the same file when device and
@@ -1089,15 +1110,15 @@ mod tests {
         }
     }
 
-    /// A folder with both artifacts of an earlier build.
-    fn artifacts(name: &str) -> io::Result<(Folder, PathBuf, PathBuf)> {
+    /// A folder with the artifacts of an earlier build.
+    fn artifacts(name: &str) -> io::Result<(Folder, Artifacts)> {
         let dir =
             std::env::temp_dir().join(format!("silicon-finish-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir)?;
-        let (sil, sv) = (dir.join("x.sil"), dir.join("x.sv"));
-        fs::write(&sil, "sil")?;
-        fs::write(&sv, "old")?;
-        Ok((Folder(dir), sil, sv))
+        let artifacts = Artifacts::of(&dir.join("x"));
+        fs::write(&artifacts.sil, "sil")?;
+        fs::write(&artifacts.sv, "old")?;
+        Ok((Folder(dir), artifacts))
     }
 
     /// A backend that fails as a missing `firtool` does.
@@ -1127,13 +1148,13 @@ mod tests {
 
     #[test]
     fn a_lean_rejection_is_a_defect_without_artifacts() -> io::Result<()> {
-        let (_folder, sil, sv) = artifacts("defect")?;
+        let (_folder, a) = artifacts("defect")?;
         let mut err = Vec::new();
         let verdict = Ok(Elaborated::Defect(b"mismatch at line 1: x\n".to_vec()));
-        let output = finish(verdict, &sil, &sv, || Ok(Ok("new".to_owned())), &mut err)
+        let output = finish(verdict, &a, || Ok(Ok("new".to_owned())), &mut err)
             .map_err(|u| io::Error::other(u.0))?;
         assert_eq!(output, (String::new(), Exit::Defect));
-        assert!(!sil.exists() && !sv.exists());
+        assert!(!a.sil.exists() && !a.sv.exists());
         assert_eq!(
             String::from_utf8_lossy(&err),
             "silicon: defect of the front end: Lean disagrees: mismatch at line 1: x\n"
@@ -1143,85 +1164,76 @@ mod tests {
 
     #[test]
     fn a_checker_failure_is_a_usage_error_without_artifacts() -> io::Result<()> {
-        let (_folder, sil, sv) = artifacts("failure")?;
+        let (_folder, a) = artifacts("failure")?;
         let mut err = Vec::new();
         let Err(Usage(message)) = finish(
             Err("no checker".to_owned()),
-            &sil,
-            &sv,
+            &a,
             || Ok(Ok("new".to_owned())),
             &mut err,
         ) else {
             return Err(io::Error::other("expected a usage error"));
         };
         assert_eq!(message, "no checker");
-        assert!(!sil.exists() && !sv.exists());
+        assert!(!a.sil.exists() && !a.sv.exists());
         Ok(())
     }
 
     /// A folder at the final path makes the rename fail.
     #[test]
     fn a_failed_write_leaves_no_sv_and_no_temp_file() -> io::Result<()> {
-        let (_folder, sil, sv) = artifacts("rename")?;
-        fs::remove_file(&sv)?;
-        fs::create_dir_all(sv.join("inner"))?;
+        let (_folder, a) = artifacts("rename")?;
+        fs::remove_file(&a.sv)?;
+        fs::create_dir_all(a.sv.join("inner"))?;
         let result = finish(
             Ok(Elaborated::Accepted),
-            &sil,
-            &sv,
+            &a,
             || Ok(Ok("new".to_owned())),
             &mut Vec::new(),
         );
         assert!(result.is_err());
-        assert!(!sil.exists() && !sv.with_extension("sv.tmp").exists());
-        assert!(sv.is_dir(), "only the folder of the test remains");
+        assert!(!a.sil.exists() && !a.sv.with_extension("sv.tmp").exists());
+        assert!(a.sv.is_dir(), "only the folder of the test remains");
         Ok(())
     }
 
     #[test]
     fn an_accepted_design_writes_the_verilog() -> io::Result<()> {
-        let (_folder, sil, sv) = artifacts("accepted")?;
+        let (_folder, a) = artifacts("accepted")?;
         let output = finish(
             Ok(Elaborated::Accepted),
-            &sil,
-            &sv,
+            &a,
             || Ok(Ok("new".to_owned())),
             &mut Vec::new(),
         )
         .map_err(|u| io::Error::other(u.0))?;
         assert_eq!(output, ("validated\n".to_owned(), Exit::Success));
-        assert_eq!(fs::read_to_string(&sv)?, "new");
-        assert!(sil.exists());
+        assert_eq!(fs::read_to_string(&a.sv)?, "new");
+        assert!(a.sil.exists());
         Ok(())
     }
 
     /// The backend runs after the verdict, so a missing tool cannot hide a disagreement of Lean.
     #[test]
     fn a_lean_disagreement_wins_over_a_backend_failure() -> io::Result<()> {
-        let (_folder, sil, sv) = artifacts("order")?;
+        let (_folder, a) = artifacts("order")?;
         let verdict = Ok(Elaborated::Defect(b"mismatch at line 1: x\n".to_vec()));
-        let output = finish(verdict, &sil, &sv, no_firtool, &mut Vec::new())
-            .map_err(|u| io::Error::other(u.0))?;
+        let output =
+            finish(verdict, &a, no_firtool, &mut Vec::new()).map_err(|u| io::Error::other(u.0))?;
         assert_eq!(output, (String::new(), Exit::Defect));
-        assert!(!sil.exists() && !sv.exists());
+        assert!(!a.sil.exists() && !a.sv.exists());
         Ok(())
     }
 
     #[test]
     fn a_backend_failure_after_acceptance_removes_both_artifacts() -> io::Result<()> {
-        let (_folder, sil, sv) = artifacts("backend")?;
-        let result = finish(
-            Ok(Elaborated::Accepted),
-            &sil,
-            &sv,
-            no_firtool,
-            &mut Vec::new(),
-        );
+        let (_folder, a) = artifacts("backend")?;
+        let result = finish(Ok(Elaborated::Accepted), &a, no_firtool, &mut Vec::new());
         let Err(Usage(message)) = result else {
             return Err(io::Error::other("expected a usage error"));
         };
         assert!(message.contains("firtool"), "{message}");
-        assert!(!sil.exists() && !sv.exists());
+        assert!(!a.sil.exists() && !a.sv.exists());
         Ok(())
     }
 }
