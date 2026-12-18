@@ -37,12 +37,12 @@ def Id.serialize (p : Id) : String :=
   s!"(package \"{p.name}\" \"{p.version}\" \"{p.source}\" {p.digest})"
 
 /-!
-The package token of a serialization (section 7.1): the root package (`root`), the prelude
-(`prelude`), or the package with the file index `file`. The root has no `PackageId`.
+The package token of a serialization (section 7.1). It is the root (`root`), the prelude package
+(`std`), or the package with the file index `file`. The root has no `PackageId`.
 -/
 inductive Token where
   | root
-  | prelude
+  | std
   | package (file : Nat)
   deriving Repr, DecidableEq, BEq, Inhabited
 
@@ -53,7 +53,7 @@ from a file of the workspace, so its entry exists.
 -/
 def Token.render (ids : Array Id) : Token → String
   | .root => "root"
-  | .prelude => "prelude"
+  | .std => "prelude"
   | .package f => ids[f - 1]!.serialize
 
 /-! The token of the file `file`: the root for the file 0, else a package. -/
