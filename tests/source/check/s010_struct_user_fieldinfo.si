@@ -7,7 +7,7 @@ struct FieldInfo {
 module M() domains() {
     output o: Bool;
     // expected-error S010 @+2
-    // expected-message: `@Struct` takes the prelude `FieldInfo`, not a value of `[crate::FieldInfo; 1]`; a user struct `FieldInfo` hides the prelude one, so rename it, or take the fields from `@typeInfo(T).fields`
+    // expected-message: `@Struct` takes the prelude `FieldInfo`, not a value of `[crate::FieldInfo; 1]`; a user struct `FieldInfo` hides the prelude one, so rename it, take the fields from `@typeInfo(T).fields`, or write `std::prelude::FieldInfo`
     let t = @Struct([FieldInfo("a", Bool)]);
     o := true;
 }

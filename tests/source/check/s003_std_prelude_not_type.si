@@ -1,0 +1,7 @@
+// S003: `std::prelude::len` is a prelude function, not a type. The error is at the start of the path.
+// TOP M()
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: `std::prelude::len` is not a type
+    input x: std::prelude::len;
+}

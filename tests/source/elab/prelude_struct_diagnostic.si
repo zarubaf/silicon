@@ -1,12 +1,12 @@
-// A prelude struct of slice 4 is a struct of the prelude, so `observe` prints its type with the token
-// `prelude` in the place of `root`. The records show the five structs and their field types.
+// A prelude struct of slice 4 is a struct of the built-in package `std`, so `observe` prints its type
+// with the token `std` in the place of `root`. The records show the five structs and their field types.
 // TOP M()
 // CHECK: (module M
-// OBSERVE: (record 17 5 M () (string "f") (record (struct prelude FieldInfo ()) ((string "a") (type (uint 8)))))
-// OBSERVE-NEXT: (record 18 5 M () (string "v") (record (struct prelude VariantInfo ()) ((string "V") (int 1) (list type ()))))
-// OBSERVE-NEXT: (record 19 5 M () (string "t") (record (struct prelude TypeInfo ()) ((string "struct") (list (struct prelude FieldInfo ()) ()) (type bool) (int 0) (int 0) (list (struct prelude VariantInfo ()) ()))))
-// OBSERVE-NEXT: (record 20 5 M () (string "k") (record (struct prelude PortKey ()) ((string "req") (bool true) (int 3))))
-// OBSERVE-NEXT: (record 21 5 M () (string "p") (record (struct prelude PortInfo ()) ((record (struct prelude PortKey ()) ((string "req") (bool true) (int 3))) (type (uint 8)) (bool true) (string "clock"))))
+// OBSERVE: (record 17 5 M () (string "f") (record (struct std FieldInfo ()) ((string "a") (type (uint 8)))))
+// OBSERVE-NEXT: (record 18 5 M () (string "v") (record (struct std VariantInfo ()) ((string "V") (int 1) (list type ()))))
+// OBSERVE-NEXT: (record 19 5 M () (string "t") (record (struct std TypeInfo ()) ((string "struct") (list (struct std FieldInfo ()) ()) (type bool) (int 0) (int 0) (list (struct std VariantInfo ()) ()))))
+// OBSERVE-NEXT: (record 20 5 M () (string "k") (record (struct std PortKey ()) ((string "req") (bool true) (int 3))))
+// OBSERVE-NEXT: (record 21 5 M () (string "p") (record (struct std PortInfo ()) ((record (struct std PortKey ()) ((string "req") (bool true) (int 3))) (type (uint 8)) (bool true) (string "clock"))))
 module M() domains() {
     output o: Bool;
     let f = FieldInfo("a", UInt[8]);

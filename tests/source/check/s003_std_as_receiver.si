@@ -1,0 +1,9 @@
+// S003: `std` is no function of a receiver call.
+// TOP M()
+module M() domains() {
+    input x: Bool;
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: `std` is not a function; a receiver call `a.f()` needs a function `f`, so write `std(a)` to call a type or a function value
+    y := x.std();
+}

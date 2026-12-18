@@ -1,0 +1,20 @@
+// `std` with no declaration is the built-in package. A path `std::prelude::x` names the prelude
+// declaration `x` in an expression and in a type. A prelude struct serializes with the token `std`.
+// TOP M()
+// OBSERVE: (record 15 5 M () (string "k") (record (struct std PortKey ()) ((string "a") (bool false) (int 0))))
+module M() domains() {
+    input x: std::prelude::UInt[4];
+    output y: std::prelude::Bool;
+    output n: std::prelude::UInt[8];
+    let mut xs = std::prelude::list(std::prelude::Nat);
+    std::prelude::push(xs, 2);
+    std::prelude::static_assert(std::prelude::len(xs) == 1, "one element");
+    let r: std::prelude::List[std::prelude::Nat] = xs;
+    let k: std::prelude::PortKey = std::prelude::PortKey("a", false, 0);
+    static_assert(k.name == "a" && len(r) == 1, "the key and the list");
+    std::prelude::diagnostic("k", k);
+    n := std::prelude::resize(std::prelude::UInt[8], x);
+    y := x == 3;
+}
+// STEP in=(x 3) out=(n 3 y true)
+// STEP in=(x 1) out=(n 1 y false)

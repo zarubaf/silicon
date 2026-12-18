@@ -33,35 +33,35 @@ const ITEMS: &str = "struct P {\n\
 fn the_record_of_a_type_follows_the_kind() {
     assert_eq!(
         o("@typeInfo(Bool)"),
-        "(record (struct prelude TypeInfo ()) ((string \"bool\") (list (struct prelude FieldInfo ()) ()) (type unit) (int 0) (int 1) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"bool\") (list (struct std FieldInfo ()) ()) (type unit) (int 0) (int 1) (list (struct std VariantInfo ()) ())))"
     );
     assert_eq!(
         o("@typeInfo([UInt[8]; 4])"),
-        "(record (struct prelude TypeInfo ()) ((string \"array\") (list (struct prelude FieldInfo ()) ()) (type (uint 8)) (int 4) (int 0) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"array\") (list (struct std FieldInfo ()) ()) (type (uint 8)) (int 4) (int 0) (list (struct std VariantInfo ()) ())))"
     );
     assert_eq!(
         o("@typeInfo(BU)"),
-        "(record (struct prelude TypeInfo ()) ((string \"tuple\") (list (struct prelude FieldInfo ()) ((record (struct prelude FieldInfo ()) ((string \"0\") (type bool))) (record (struct prelude FieldInfo ()) ((string \"1\") (type (uint 4)))))) (type unit) (int 2) (int 0) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"tuple\") (list (struct std FieldInfo ()) ((record (struct std FieldInfo ()) ((string \"0\") (type bool))) (record (struct std FieldInfo ()) ((string \"1\") (type (uint 4)))))) (type unit) (int 2) (int 0) (list (struct std VariantInfo ()) ())))"
     );
     assert_eq!(
         o("@typeInfo(P)"),
-        "(record (struct prelude TypeInfo ()) ((string \"record\") (list (struct prelude FieldInfo ()) ((record (struct prelude FieldInfo ()) ((string \"a\") (type (uint 8)))) (record (struct prelude FieldInfo ()) ((string \"b\") (type (tuple (bool (uint 4)))))))) (type unit) (int 2) (int 0) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"record\") (list (struct std FieldInfo ()) ((record (struct std FieldInfo ()) ((string \"a\") (type (uint 8)))) (record (struct std FieldInfo ()) ((string \"b\") (type (tuple (bool (uint 4)))))))) (type unit) (int 2) (int 0) (list (struct std VariantInfo ()) ())))"
     );
     assert_eq!(
         o("@typeInfo(E)"),
-        "(record (struct prelude TypeInfo ()) ((string \"enum\") (list (struct prelude FieldInfo ()) ()) (type (uint 2)) (int 0) (int 10) (list (struct prelude VariantInfo ()) ((record (struct prelude VariantInfo ()) ((string \"A\") (int 0) (list type ()))) (record (struct prelude VariantInfo ()) ((string \"B\") (int 1) (list type ((type (uint 8)))))) (record (struct prelude VariantInfo ()) ((string \"C\") (int 2) (list type ((type bool) (type (uint 4))))))))))"
+        "(record (struct std TypeInfo ()) ((string \"enum\") (list (struct std FieldInfo ()) ()) (type (uint 2)) (int 0) (int 10) (list (struct std VariantInfo ()) ((record (struct std VariantInfo ()) ((string \"A\") (int 0) (list type ()))) (record (struct std VariantInfo ()) ((string \"B\") (int 1) (list type ((type (uint 8)))))) (record (struct std VariantInfo ()) ((string \"C\") (int 2) (list type ((type bool) (type (uint 4))))))))))"
     );
     assert_eq!(
         o("@typeInfo(Mem[P, 4])"),
-        "(record (struct prelude TypeInfo ()) ((string \"mem\") (list (struct prelude FieldInfo ()) ()) (type (struct root P ())) (int 4) (int 0) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"mem\") (list (struct std FieldInfo ()) ()) (type (struct root P ())) (int 4) (int 0) (list (struct std VariantInfo ()) ())))"
     );
     assert_eq!(
         o("@typeInfo(fn (Nat) -> Bool)"),
-        "(record (struct prelude TypeInfo ()) ((string \"function\") (list (struct prelude FieldInfo ()) ()) (type unit) (int 0) (int 0) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"function\") (list (struct std FieldInfo ()) ()) (type unit) (int 0) (int 0) (list (struct std VariantInfo ()) ())))"
     );
     assert_eq!(
         o("@typeInfo(@typeInfo(P).fields[1].ty)"),
-        "(record (struct prelude TypeInfo ()) ((string \"tuple\") (list (struct prelude FieldInfo ()) ((record (struct prelude FieldInfo ()) ((string \"0\") (type bool))) (record (struct prelude FieldInfo ()) ((string \"1\") (type (uint 4)))))) (type unit) (int 2) (int 0) (list (struct prelude VariantInfo ()) ())))"
+        "(record (struct std TypeInfo ()) ((string \"tuple\") (list (struct std FieldInfo ()) ((record (struct std FieldInfo ()) ((string \"0\") (type bool))) (record (struct std FieldInfo ()) ((string \"1\") (type (uint 4)))))) (type unit) (int 2) (int 0) (list (struct std VariantInfo ()) ())))"
     );
 }
 
@@ -251,7 +251,23 @@ fn a_user_field_info_hides_the_prelude_one() {
     assert_eq!(out(USER_FIELD_INFO, e, 100_000_000, 1000), "S010 1:9");
     assert_eq!(
         message(USER_FIELD_INFO, e),
-        "`@Struct` takes the prelude `FieldInfo`, not a value of `[crate::FieldInfo; 1]`; a user struct `FieldInfo` hides the prelude one, so rename it, or take the fields from `@typeInfo(T).fields`"
+        "`@Struct` takes the prelude `FieldInfo`, not a value of `[crate::FieldInfo; 1]`; a user struct `FieldInfo` hides the prelude one, so rename it, take the fields from `@typeInfo(T).fields`, or write `std::prelude::FieldInfo`"
+    );
+}
+
+/// The fix of the text: `std::prelude::FieldInfo` names the prelude struct past the user struct.
+#[test]
+fn std_prelude_names_the_prelude_field_info_past_a_user_one() {
+    let e = r#"@Struct([std::prelude::FieldInfo("a", Bool)])"#;
+    assert!(out(USER_FIELD_INFO, e, 100_000_000, 1000).starts_with("(type"));
+    assert_eq!(
+        out(
+            USER_FIELD_INFO,
+            "@Struct(list(std::prelude::FieldInfo))",
+            100_000_000,
+            1000
+        ),
+        out("", "@Struct(list(FieldInfo))", 100_000_000, 1000)
     );
 }
 

@@ -1912,11 +1912,11 @@ fn an_unknown_variant_is_s003_at_the_second_part() {
 
 #[test]
 fn a_first_part_that_is_no_enum_is_s003_at_the_path() {
-    let src = format!("{OPS}fn f() -> Op {{ return std::x; }}");
+    let src = format!("{OPS}fn f() -> Op {{ return foo::x; }}");
     assert_eq!(errors(&src), [(S003, 2, 23)]);
     assert_eq!(
         first_message(&src),
-        "`std` is not an enum or an import, so `std::x` names nothing; use the name of an \
+        "`foo` is not an enum or an import, so `foo::x` names nothing; use the name of an \
          enum or of an import"
     );
     assert_eq!(
@@ -2513,4 +2513,160 @@ fn a_path_through_the_alias_table_of_a_package_resolves() {
         ),
         _ => panic!("a re-export through an import alias must fail"),
     }
+}
+
+// `std::prelude` (section 5.6, #208)
+
+/// The `S003` text "No item in the package" of the package `std` for the name `x`.
+fn no_std_item(x: &str) -> String {
+    format!("the package `std` has no item `{x}`; use an item that `std` declares")
+}
+
+/// The `S003` text "Path without an enum" of a path whose first part is a declaration `std`.
+const STD_NO_ENUM: &str = "`std` is not an enum or an import, so `std::prelude` names nothing; \
+                           use the name of an enum or of an import";
+
+#[test]
+fn a_path_of_std_prelude_names_the_prelude_declaration() {
+    let r = ok("fn f() -> Bool { return std::prelude::len([true]) == 1; }");
+    assert_eq!(
+        target_at(&r, pos(1, 25)),
+        Some(Target::Prelude(Prelude::Len))
+    );
+    ok("fn f() -> UInt[8] { return std::prelude::resize(3, std::prelude::UInt[8]); }");
+    ok("fn f(x: std::prelude::ReadResponse[UInt[8]]) -> std::prelude::Bool { return true; }");
+    ok("module C() {}\nfn f(x: std::prelude::Instance[C]) -> Bool { return true; }");
+    // A prelude struct through the path is the same declaration as without it, also past a
+    // user struct of the name.
+    let r = ok(
+        "fn f(x: std::prelude::FieldInfo) -> Bool { return true; }\n\
+                fn g(x: FieldInfo) -> Bool { return true; }",
+    );
+    assert!(target_at(&r, pos(1, 9)).is_some());
+    assert_eq!(target_at(&r, pos(1, 9)), target_at(&r, pos(2, 9)));
+    let r = ok("struct FieldInfo { a: Bool }\n\
+                fn f(x: std::prelude::FieldInfo) -> Bool { return true; }\n\
+                fn g(x: FieldInfo) -> Bool { return true; }");
+    assert!(target_at(&r, pos(2, 9)).is_some());
+    assert_ne!(target_at(&r, pos(2, 9)), target_at(&r, pos(3, 9)));
+}
+
+#[test]
+fn a_declaration_of_std_shadows_the_package() {
+    let read = "std::prelude::read";
+    assert_eq!(
+        errors(&format!("fn f(std: Bool) -> Bool {{ return {read}; }}")),
+        [(S003, 1, 34)]
+    );
+    assert_eq!(
+        first_message(&format!("fn f(std: Bool) -> Bool {{ return {read}; }}")),
+        STD_NO_ENUM
+    );
+    assert_eq!(
+        errors(&format!("fn f() -> Bool {{ let std = 1; return {read}; }}")),
+        [(S003, 1, 38)]
+    );
+    assert_eq!(
+        errors(&format!(
+            "struct std {{ a: Bool }}\nfn f() -> Bool {{ return {read}; }}"
+        )),
+        [(S003, 2, 25)]
+    );
+    assert_eq!(
+        errors(&format!(
+            "module M() {{\ninput std[0]: Bool;\noutput y: Bool;\ny := {read};\n}}"
+        )),
+        [(S003, 4, 6)]
+    );
+    ok("enum std: UInt[1] { prelude = 0 }\nfn f() -> std { return std::prelude; }");
+    ok("fn std() -> Bool { return true; }\nfn f() -> Bool { return len([std()]) == 1; }");
+    ok("const std: Bool = true;\nfn f() -> Bool { return std; }");
+}
+
+#[test]
+fn another_path_of_std_has_no_item_at_its_second_part() {
+    for (src, col, x) in [
+        ("fn f() -> Bool { return std::x; }", 30, "x"),
+        ("fn f() -> Bool { return std::foo::x; }", 30, "foo"),
+        ("fn f() -> Bool { return std::prelude; }", 30, "prelude"),
+        ("fn f() -> Bool { return std::prelude::foo; }", 39, "foo"),
+        ("fn f() -> Bool { return std::prelude::std; }", 39, "std"),
+        (
+            "fn f() -> Bool { return std::ReadResponse(); }",
+            30,
+            "ReadResponse",
+        ),
+        (
+            "fn f(x: std::prelude::Domain) -> Bool { return true; }",
+            23,
+            "Domain",
+        ),
+        ("fn f(x: std::Bool) -> Bool { return true; }", 14, "Bool"),
+    ] {
+        assert_eq!(errors(src), [(S003, 1, col)], "{src}");
+        assert_eq!(first_message(src), no_std_item(x), "{src}");
+    }
+    assert_eq!(
+        errors("fn f(x: Bool) -> Bool {\nreturn match (x) { std::foo::V => true };\n}"),
+        [(S003, 2, 25)]
+    );
+    assert_eq!(
+        errors("module Top() {\ninstance u = std::foo::M();\n}"),
+        [(S003, 2, 19)]
+    );
+}
+
+#[test]
+fn a_prelude_declaration_through_std_prelude_keeps_its_kind() {
+    let src = "fn f(x: std::prelude::len) -> Bool { return true; }";
+    assert_eq!(errors(src), [(S003, 1, 9)]);
+    assert_eq!(first_message(src), "`std::prelude::len` is not a type");
+    let src = "module Top() {\ninstance u = std::prelude::Bool();\n}";
+    assert_eq!(errors(src), [(S003, 2, 14)]);
+    assert_eq!(first_message(src), "`std::prelude::Bool` is not a module");
+    let src = "fn f(x: Bool) -> Bool {\nreturn match (x) { std::prelude::read => true };\n}";
+    assert_eq!(errors(src), [(S003, 2, 20)]);
+    assert_eq!(
+        first_message(src),
+        "`std::prelude::read` is not a variant; a pattern names a variant, for example `E::V`"
+    );
+}
+
+#[test]
+fn the_name_std_alone_gets_the_texts_of_an_import_alias() {
+    let src = "fn f() -> Bool { return std; }";
+    assert_eq!(errors(src), [(S003, 1, 25)]);
+    assert_eq!(
+        first_message(src),
+        "`std` is not a value; an import alias names a package, so use it in a path `std::x`"
+    );
+    let src = "fn f(x: std) -> Bool { return true; }";
+    assert_eq!(errors(src), [(S003, 1, 9)]);
+    assert_eq!(first_message(src), "`std` is not a type");
+    let src = "module Top() {\ninstance u = std();\n}";
+    assert_eq!(errors(src), [(S003, 2, 14)]);
+    assert_eq!(first_message(src), "`std` is not a module");
+    let src = "fn f(x: Bool) -> Bool { return x.std(); }";
+    assert_eq!(errors(src), [(S003, 1, 34)]);
+    assert_eq!(first_message(src), not_a_function("std"));
+    let src = "fn f(u: Instance[std]) -> Bool { return true; }";
+    assert_eq!(errors(src), [(S003, 1, 18)]);
+}
+
+/// The work of the resolution of `n` paths `std::prelude::len` in one body.
+fn std_steps(n: usize) -> u64 {
+    let uses = (0..n).fold(String::new(), |mut uses, i| {
+        let _ = write!(uses, "let a{i} = std::prelude::len([true]); ");
+        uses
+    });
+    ok(&format!("fn f() -> Nat {{ {uses}return 0; }}")).steps()
+}
+
+#[test]
+fn the_work_of_std_prelude_paths_is_linear_in_their_number() {
+    // Each path of `std` is a fixed number of look-ups, with no walk of the prelude or of the
+    // scopes for each path.
+    let steps: Vec<u64> = [64, 128, 256].into_iter().map(std_steps).collect();
+    assert_eq!(steps[2] - steps[1], 2 * (steps[1] - steps[0]), "{steps:?}");
+    assert_eq!(steps[1] - steps[0], 2 * 64, "{steps:?}");
 }

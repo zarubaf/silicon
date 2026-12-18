@@ -1,0 +1,10 @@
+// S007: a message names a prelude function of a path by the whole path.
+// TOP M()
+module M() domains() {
+    output y: Bool;
+    let mut xs = list(Nat);
+    // expected-error S007 @+2
+    // expected-message: `std::prelude::push` takes 2 argument(s), but it has 1
+    std::prelude::push(xs);
+    y := true;
+}

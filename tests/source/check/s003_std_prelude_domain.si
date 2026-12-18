@@ -1,0 +1,7 @@
+// S003: `Domain` is no item of `std::prelude`, also in a type. The error is at `Domain`.
+// TOP M()
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: the package `std` has no item `Domain`; use an item that `std` declares
+    input x: std::prelude::Domain;
+}

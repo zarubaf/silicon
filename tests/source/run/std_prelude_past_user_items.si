@@ -1,0 +1,23 @@
+// A user item shadows a prelude name, and `std::prelude::x` still names the prelude declaration. The
+// prelude `FieldInfo` of the path builds a struct type with `@Struct` past the user struct `FieldInfo`.
+// TOP M()
+struct FieldInfo {
+    v: Bool,
+}
+fn len(x: Bool) -> Bool {
+    return !x;
+}
+module M() domains() {
+    input x: Bool;
+    output y: Bool;
+    let f = FieldInfo(x);
+    let g = std::prelude::FieldInfo("a", Bool);
+    static_assert(g.name == "a", "the prelude struct");
+    static_assert(std::prelude::len([1, 2, 3]) == 3, "the prelude function");
+    let t = @Struct([std::prelude::FieldInfo("b", Bool)]);
+    diagnostic("g", g);
+    diagnostic("t", t);
+    y := len(f.v);
+}
+// STEP in=(x true) out=(y false)
+// STEP in=(x false) out=(y true)
