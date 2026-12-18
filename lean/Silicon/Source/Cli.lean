@@ -19,8 +19,9 @@ def errorLine (path? : Nat → Option String) (e : Error) : String :=
 
 def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
-  "observe FILE --top T|run FILE --top T|validate FILE --top T OUT} [--fuel N] [--depth N] " ++
-  "[--syntax-depth N] [--deps MAP]"
+  "observe FILE --top T|names FILE --top T|run FILE --top T|" ++
+  "validate FILE --top T OUT [--names NAMES]} [--fuel N] [--depth N] [--syntax-depth N] " ++
+  "[--deps MAP]"
 
 /-!
 The source files of a command: the workspace with the text of each file. A command without a
@@ -35,6 +36,7 @@ structure Opts where
   budget : Eval.Budget := {}
   top : Option String := none
   deps : Option String := none
+  names : Option String := none
 
 /-!
 The arguments and the flags, in any order. `--syntax-depth N` takes a number from 1 to
@@ -49,6 +51,7 @@ def opts : List String → Opts → Option Opts
   | "--depth" :: n :: rest, o => do opts rest { o with budget.depth := ← n.toNat? }
   | "--top" :: t :: rest, o => opts rest { o with top := some t }
   | "--deps" :: m :: rest, o => opts rest { o with deps := some m }
+  | "--names" :: m :: rest, o => opts rest { o with names := some m }
   | a :: rest, o => if a.startsWith "--" then none else opts rest { o with args := a :: o.args }
 
 /-!
@@ -205,22 +208,40 @@ def elabText (o : Opts) (source : Files) (t : String) (digest : String → Strin
 
 /-!
 The first line that differs between the reference lines and the output lines, from the line
-number `n`. A missing line shows as `<end>`.
+number `n`. A missing line shows as `<end>`. `what` names the compared text after the line
+number: empty for the design, ` of the name map` for the name map (section 8).
 -/
-def mismatch : List String → List String → Nat → String
-  | r :: rs, o :: os, n => if r == o then mismatch rs os (n + 1) else diff n (quote r) (quote o)
-  | r :: _, [], n => diff n (quote r) "<end>"
-  | [], o :: _, n => diff n "<end>" (quote o)
-  | [], [], n => diff n "<end>" "<end>"
+def mismatch (rs os : List String) (n : Nat) (what : String := "") : String :=
+  let (k, r, o) := first rs os n
+  s!"mismatch at line {k}{what}: expected {r}, found {o}"
 where
   quote (line : String) : String := s!"`{line}`"
-  diff (n : Nat) (r o : String) : String := s!"mismatch at line {n}: expected {r}, found {o}"
+  first : List String → List String → Nat → Nat × String × String
+    | r :: rs, o :: os, n => if r == o then first rs os (n + 1) else (n, quote r, quote o)
+    | r :: _, [], n => (n, quote r, "<end>")
+    | [], o :: _, n => (n, "<end>", quote o)
+    | [], [], n => (n, "<end>", "<end>")
+
+/-! The name map of a checked elaboration (section 7.1) on the source files `source`. -/
+def nameMapText (source : Files) (c : Checked) : String :=
+  Elab.nameMap source.ids source.path? c.elaborated
+
+/-!
+`names` (section 8): the name map of the top selection `t`. It runs the stages of `elab`, so it
+accepts a design when `elab` accepts it.
+-/
+def namesText (o : Opts) (source : Files) (t : String) (digest : String → String := Names.sha16) :
+    Outcome :=
+  match elabChecked o source t digest with
+  | .ok c => .ok (nameMapText source c)
+  | .error out => out
 
 /-!
 `validate` (section 8) elaborates the source with the reference elaborator. It parses and checks
-the compiler output `out` with the core checker. Then it compares the canonical texts.
+the compiler output `out` with the core checker. Then it compares the canonical texts. With the
+name map `names?` of the compiler, it then compares the name maps byte for byte.
 -/
-def validateText (o : Opts) (source : Files) (t out : String)
+def validateText (o : Opts) (source : Files) (t out : String) (names? : Option String := none)
     (digest : String → String := Names.sha16) : Outcome :=
   match elabChecked o source t digest with
   | .error r => r
@@ -233,8 +254,13 @@ def validateText (o : Opts) (source : Files) (t out : String)
       | .ok _ =>
         let ref := canonicalText c.design
         let got := canonicalText raw
-        if ref == got then .ok "ok\n"
-        else .reject (mismatch (ref.splitOn "\n") (got.splitOn "\n") 1)
+        if ref != got then .reject (mismatch (ref.splitOn "\n") (got.splitOn "\n") 1)
+        else match names? with
+          | none => .ok "ok\n"
+          | some names =>
+            let map := nameMapText source c
+            if map == names then .ok "ok\n"
+            else .reject (mismatch (map.splitOn "\n") (names.splitOn "\n") 1 " of the name map")
 
 /-!
 The setup of `run`: the port schema of the top and the checked design. A schema that does not
@@ -340,6 +366,7 @@ def withFiles (o : Opts) (file : String) (k : Files → IO (Except String UInt32
 /-! Runs the front-end command `cmd`. The result is the exit code, or a usage error. -/
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
   let some o := opts rest {} | return .error usage
+  if o.names.isSome && cmd != "validate" then return .error usage
   match cmd, o.args, o.top with
   | "parse", [file], none => withFiles o file fun w => emit w (parseOutcome o w)
   | "eval", [file, expr], none => withFiles o file fun w => emit w (evalOutcome o w expr)
@@ -350,8 +377,11 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
     -- Each record is one message, so each line takes its own level of the package prefixes.
     (← IO.getStdout).putStr ("\n".intercalate ((text.splitOn "\n").map w.expand))
     emit w out
+  | "names", [file], some t => withFiles o file fun w => emit w (namesText o w t)
   | "validate", [file, out], some t => withFiles o file fun w => do
-    emit w (validateText o w t (← IO.FS.readFile out))
+    let out ← IO.FS.readFile out
+    let names? ← o.names.mapM IO.FS.readFile
+    emit w (validateText o w t out names?)
   | "run", [file], some t => withFiles o file fun w => do
     match runSetup o w t with
     | .ok (s, d) =>

@@ -100,4 +100,57 @@ def reordered : String := text [
 #guard validate Flatten.twoCounters "Main(1)" reference == ("S007 1:1", 1)
 #guard validate Flatten.twoCounters "Nothing" reference == ("usage", 2)
 
+/-!
+Slice 5: the name map (section 7.1) and `validate --names` (section 8). `names` prints one line
+for each instantiation, sorted by the bytes of the emitted name. A module of the root has the
+token `root` and the file `root`. A module of a dependency has its full token and the path of its
+entry, with the position of its keyword `module` after `pub`.
+-/
+def outText : Cli.Outcome → String
+  | .ok text => text
+  | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col}"
+  | .reject line => line
+  | .usage _ => "usage"
+  | .defect m => s!"defect {m}"
+
+open Test.Elab in
+def depLine (source : String) : String :=
+  s!"(module {prefixOf source}$Leaf$5 {token source} Leaf ((int 5)) \"{source}/lib.si\" 1 5)"
+
+open Test.Elab in
+def twoMap : String :=
+  let (p, q) := if prefixOf "path+one" < prefixOf "path+two" then ("path+one", "path+two")
+    else ("path+two", "path+one")
+  "(module Leaf$5 root Leaf ((int 5)) root 3 1)\n(module T root T () root 5 1)\n" ++
+    depLine p ++ "\n" ++ depLine q ++ "\n"
+
+#guard outText (Cli.namesText {} Test.Elab.twoSources "T") == twoMap
+#guard outText (Cli.namesText {} Test.Elab.counter "Main") ==
+  "(module Counter$4 root Counter ((int 4)) root 1 1)\n(module Main root Main () root 10 1)\n"
+
+/-! `names` runs the stages of `elab`, so it prints the same error. -/
+#guard outText (Cli.namesText {} Test.Elab.twoSources "T" (digest := Test.Elab.collide)) ==
+  "S019 0:7:3"
+#guard outText (Cli.namesText {} "module R() domains() {\n  reg r: Bool = false;\n}\n" "R") ==
+  "S017 0:2:3"
+
+/-! `validate --names` compares the name map after the design. -/
+def validateW (w : Cli.Files) (t out : String) (names? : Option String) : String × UInt32 :=
+  let r := Cli.validateText {} w t out names?
+  (outText r, Cli.exitCode r)
+
+def twoSil : String := outText (Cli.elabText {} Test.Elab.twoSources "T")
+
+#guard validateW Test.Elab.twoSources "T" twoSil (some twoMap) == ("ok\n", 0)
+#guard validateW Test.Elab.twoSources "T" twoSil none == ("ok\n", 0)
+#guard validateW Test.Elab.twoSources "T" twoSil (some (twoMap.replace "root 5 1" "root 5 2")) ==
+  ("mismatch at line 2 of the name map: expected `(module T root T () root 5 1)`, " ++
+    "found `(module T root T () root 5 2)`", 1)
+#guard (validateW Test.Elab.twoSources "T" twoSil (some "")).2 == 1
+/-! The design comes first: a design mismatch wins over a name map mismatch. -/
+#guard ((validateW Test.Elab.twoSources "T" (twoSil.replace "Leaf$5" "Leaf$6")
+  (some "")).1.splitOn " of the name map").length == 1
+#guard Cli.mismatch ["a"] ["b"] 1 " of the name map" ==
+  "mismatch at line 1 of the name map: expected `a`, found `b`"
+
 end Silicon.Source.Test.Validate
