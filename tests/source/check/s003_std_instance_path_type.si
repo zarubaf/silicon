@@ -1,0 +1,11 @@
+// S003: a path of `std` is no first argument of `Instance`. `X` is no prelude name.
+// TOP M()
+// expected-error S003 @+2
+// expected-message: the package `std` has no item `X`; use an item that `std` declares
+fn f(u: Instance[std::prelude::X]) -> Bool {
+    return true;
+}
+module M() domains() {
+    output y: Bool;
+    y := true;
+}

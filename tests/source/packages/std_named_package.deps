@@ -1,0 +1,4 @@
+; The root names the package `std` of the map with the alias `std`.
+(deps
+  (root (aliases (std 0)))
+  (package 0 "std" "1.0.0" "path+imports" 0800983387181c6b413e138b1aba526bc3db2b0e94e2e917c6d99037c2b87d03 "imports/lib.si" (aliases)))

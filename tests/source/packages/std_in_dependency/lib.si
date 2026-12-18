@@ -1,0 +1,4 @@
+// A package with a path of `std` on line 3.
+module D() domains() {
+    let x = std::prelude::x;
+}
