@@ -94,8 +94,20 @@ pub enum Command {
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
+    /// Print the name map of a Silicon source file, one line for each emitted module, or the
+    /// first error.
+    Names {
+        #[command(flatten)]
+        budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
+        file: PathBuf,
+        /// The top selection: a module name, then literal arguments in parentheses.
+        #[arg(long, allow_hyphen_values = true)]
+        top: String,
+    },
     /// Elaborate a Silicon source file and compare the canonical core IR with `out`: print
-    /// `ok`, or the first line that differs.
+    /// `ok`, or the first line that differs. With `--names`, then compare the name map too.
     Validate {
         #[command(flatten)]
         budget: Budgets,
@@ -107,6 +119,9 @@ pub enum Command {
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
+        /// The name map to compare after the design, such as the output of `names`.
+        #[arg(long)]
+        names: Option<PathBuf>,
     },
     /// Elaborate a Silicon source file and write `F.sil` and `F.sv` next to it, or at `--out`.
     /// The Lean `silicon-check` validates the elaboration first. Print `validated` or
@@ -284,6 +299,8 @@ pub fn execute(command: &Command, input: impl BufRead, mut out: impl Write) -> E
     }
 }
 
+// One arm for each command, so the match grows with the commands.
+#[allow(clippy::too_many_lines)]
 fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Result<Exit, Usage> {
     match command {
         Command::Check { file } => with_design(file, out, |_, _, out| {
@@ -330,15 +347,25 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
             top,
         } => with_files(file, deps, out, |files| observe_source(files, top, budget)),
-        // Lean reads the core IR after the source files, so pass 0 comes first.
+        Command::Names {
+            budget,
+            deps,
+            file,
+            top,
+        } => with_files(file, deps, out, |files| names_source(files, top, budget)),
+        // Lean reads the core IR after the source files, so pass 0 comes first. The name map
+        // comes after the core IR.
         Command::Validate {
             budget,
             deps,
             file,
             out: sil,
             top,
+            names,
         } => with_files(file, deps, out, |files| {
-            validate_source(files, top, &read_source(sil)?, budget)
+            let sil = read_source(sil)?;
+            let names = names.as_deref().map(read_source).transpose()?;
+            validate_source(files, top, &sil, names.as_deref(), budget)
         }),
         Command::Lower { validation, file } => {
             with_validated_design(file, validation, out, |_, design, out| {
@@ -686,9 +713,32 @@ fn canonical(design: &ast::Design) -> String {
     print(&canonicalize(design))
 }
 
+/// The name map of the checked design `c` of `files` (section 7.1). A position in a dependency
+/// names the path of its entry in the map.
+fn name_map(files: &Files, c: &Checked) -> String {
+    let paths: Vec<&str> = files.packages.iter().map(|p| p.path.as_str()).collect();
+    c.design.name_map(&paths)
+}
+
+/// The output and the exit code of `names` (section 8): the name map of the top selection
+/// `top`. It runs the stages of `elab`, so it accepts a design when `elab` accepts it.
+fn names_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
+    Ok(match checked(files, top, budget)? {
+        Ok(c) => (name_map(files, &c), Exit::Success),
+        Err(line) => line,
+    })
+}
+
 /// The output and the exit code of `validate` (section 8): elaborate the source, parse and
-/// check `sil` with the core checker, then compare the canonical texts.
-fn validate_source(files: &Files, top: &str, sil: &str, budget: &Budgets) -> Result<Output, Usage> {
+/// check `sil` with the core checker, then compare the canonical texts. With the name map
+/// `names` of the compiler, then compare the name maps byte for byte.
+fn validate_source(
+    files: &Files,
+    top: &str,
+    sil: &str,
+    names: Option<&str>,
+    budget: &Budgets,
+) -> Result<Output, Usage> {
     let c = match checked(files, top, budget)? {
         Ok(c) => c,
         Err(line) => return Ok(line),
@@ -699,10 +749,16 @@ fn validate_source(files: &Files, top: &str, sil: &str, budget: &Budgets) -> Res
     };
     let reference = canonical(&c.lowered.design);
     let got = canonical(&raw);
-    Ok(if reference == got {
-        ("ok\n".to_owned(), Exit::Success)
-    } else {
-        (mismatch(&reference, &got, "") + "\n", Exit::DesignError)
+    if reference != got {
+        return Ok((mismatch(&reference, &got, "") + "\n", Exit::DesignError));
+    }
+    let map = names.map(|names| (name_map(files, &c), names));
+    Ok(match map {
+        Some((reference, got)) if reference != got => (
+            mismatch(&reference, got, " of the name map") + "\n",
+            Exit::DesignError,
+        ),
+        _ => ("ok\n".to_owned(), Exit::Success),
     })
 }
 
@@ -744,6 +800,7 @@ fn build_source(
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
     write_artifact(&artifacts.sil, &sil).inspect_err(|_| artifacts.remove())?;
+    write_artifact(&artifacts.names, &name_map(files, &c)).inspect_err(|_| artifacts.remove())?;
     let backend = || backend(&sil);
     if validation.no_validate {
         return emit(backend, &artifacts, "not validated\n");
@@ -752,7 +809,13 @@ fn build_source(
     if let Some(map) = &deps.deps {
         flags.extend(["--deps".to_owned(), map.to_string_lossy().into_owned()]);
     }
-    let verdict = validate_elaboration(files.root.as_bytes(), top, &artifacts.sil, &flags);
+    let verdict = validate_elaboration(
+        files.root.as_bytes(),
+        top,
+        &artifacts.sil,
+        &artifacts.names,
+        &flags,
+    );
     finish(verdict, &artifacts, backend, &mut io::stderr())
 }
 
@@ -807,9 +870,11 @@ fn emit(
     output
 }
 
-/// The artifact paths of one build: `PREFIX.sil` and `PREFIX.sv`.
+/// The artifact paths of one build: `PREFIX.sil`, the name map `PREFIX.names`, and
+/// `PREFIX.sv`.
 struct Artifacts {
     sil: PathBuf,
+    names: PathBuf,
     sv: PathBuf,
 }
 
@@ -818,13 +883,14 @@ impl Artifacts {
     fn of(prefix: &Path) -> Artifacts {
         Artifacts {
             sil: artifact(prefix, "sil"),
+            names: artifact(prefix, "names"),
             sv: artifact(prefix, "sv"),
         }
     }
 
     /// Each artifact path, in the order of the writes.
-    fn paths(&self) -> [&PathBuf; 2] {
-        [&self.sil, &self.sv]
+    fn paths(&self) -> [&PathBuf; 3] {
+        [&self.sil, &self.names, &self.sv]
     }
 
     /// Removes each artifact. A missing file is no error.
@@ -878,9 +944,9 @@ fn write_artifact(path: &Path, text: &str) -> Result<(), Usage> {
     })
 }
 
-/// The first line that differs between the reference text and the output text, numbered from
-/// 1. A missing line shows as `<end>`. `what` names the compared text after the line number, as
-/// Lean `Cli.mismatch`: empty for the design.
+/// The first line that differs between the reference text and the output text. The lines count
+/// from 1, and a missing line shows as `<end>`. `what` names the compared text after the line
+/// number, as Lean `Cli.mismatch`: empty for the design.
 fn mismatch(reference: &str, got: &str, what: &str) -> String {
     let quote = |line: Option<&str>| line.map_or_else(|| "<end>".to_owned(), |l| format!("`{l}`"));
     let mut refs = reference.split('\n');
