@@ -3,6 +3,6 @@
 module M() {
     output y: Bool;
     // expected-error S003 @+2
-    // expected-message: `std` is not an enum, so `std::x` names no variant; use the name of an enum
+    // expected-message: `std` is not an enum or an import, so `std::x` names nothing; use the name of an enum or of an import
     y := std::x;
 }

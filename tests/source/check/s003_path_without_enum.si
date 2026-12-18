@@ -6,6 +6,6 @@ struct P {
 module M() {
     output y: Bool;
     // expected-error S003 @+2
-    // expected-message: `P` is not an enum, so `P::a` names no variant; use the name of an enum
+    // expected-message: `P` is not an enum or an import, so `P::a` names nothing; use the name of an enum or of an import
     y := P::a;
 }

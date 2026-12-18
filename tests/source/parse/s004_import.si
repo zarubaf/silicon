@@ -1,4 +1,4 @@
-// S004: import belongs to a later slice.
+// S004: an import names one dependency, not a path. The error is at the first `::`.
 // expected-error S004 @+2
-// expected-message: an import is not supported yet
+// expected-message: an import names one dependency in this slice, not a path; write the alias of the dependency, as in `import a as c;`
 import a::b as c;

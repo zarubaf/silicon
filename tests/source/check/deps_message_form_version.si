@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/dup_versions.deps
+// Two packages have the name `dup`, so the message tells their types apart by the version: `dup@1.0.0::E` and `dup@2.0.0::E`.
+import one as a;
+import two as b;
+module M() domains() {
+    output y: Bool;
+    // expected-error S010 @+1
+    let e: a::E = b::E::A;
+    y := true;
+}

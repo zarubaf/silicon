@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: the module path of an `instance` names a module, not a constant of a package. The error is at the first part.
+import lib as a;
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: `a::K` is not a module
+    instance u = a::K();
+}

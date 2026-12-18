@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: `HIDDEN` has no `pub` mark, so a path cannot name it. The error is at the second part of the path.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `HIDDEN` is private to the package `imports`; mark it `pub` in `imports`, or use a `pub` item
+    y := a::HIDDEN;
+}

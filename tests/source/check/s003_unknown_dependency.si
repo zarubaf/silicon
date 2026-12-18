@@ -1,0 +1,7 @@
+// S003: the root has no alias `lib`, so the import names no dependency. The error is at the dependency.
+// TOP M()
+// expected-error S003 @+2
+// expected-message: `lib` is not a dependency of this package; add it to the aliases of the package in the dependency map
+import lib as a;
+module M() {
+}

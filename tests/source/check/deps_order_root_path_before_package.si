@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/unknown_name_alias.deps
+// In one pass, the first file in index order wins: the S003 of a path in the root, on line 9, comes before the S003 on line 3 of the package.
+import u as a;
+module M() domains() {
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: the package `unknown_name` has no item `x`; use an item that `unknown_name` declares
+    y := a::x;
+}

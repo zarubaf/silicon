@@ -1,0 +1,7 @@
+// S003: `p` is not declared, so the path `p::T` in the type of a port names nothing. The error is at the start of the path.
+// TOP M()
+module M() {
+    // expected-error S003 @+2
+    // expected-message: `p` is not an enum or an import, so `p::T` names nothing; use the name of an enum or of an import
+    input a: p::T;
+}

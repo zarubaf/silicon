@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: in a path of three parts, the item of the package must be an enum. The error is at the start of the path.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `a::K` is not an enum or an import, so `a::K::V` names nothing; use the name of an enum or of an import
+    y := a::K::V;
+}

@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: the package has no item `missing`. The error is at the second part of the path.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: the package `imports` has no item `missing`; use an item that `imports` declares
+    y := a::missing;
+}

@@ -1,4 +1,4 @@
-// S004: a path in an instance belongs to a later slice.
+// S004: the module path of an instance has at most three parts. The error is at the third `::`.
 // expected-error S004 @+2
-// expected-message: a package path is not supported yet; in this slice, a path is a variant `E::V` of an enum `E`, in an expression or a pattern
-module M() { instance u = a::A(); }
+// expected-message: a path has at most three parts in this slice, for example `a::E::V`; name the item through its import
+module M() { instance u = a::b::c::A(); }

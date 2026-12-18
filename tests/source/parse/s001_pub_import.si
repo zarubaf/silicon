@@ -1,0 +1,3 @@
+// S001: an import has no `pub` mark. The error is at `import`.
+// expected-error S001 @+1
+pub import a as b;
