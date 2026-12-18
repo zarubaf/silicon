@@ -52,6 +52,7 @@ fn of(items: Vec<Item>) -> Program {
         },
         probe: (dec(0), Value::Int(BigInt::from(0))),
         records: Vec::new(),
+        contexts: Vec::new(),
     }
 }
 
