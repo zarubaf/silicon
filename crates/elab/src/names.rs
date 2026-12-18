@@ -9,7 +9,9 @@
 //! for each valid name `p`.
 //!
 //! A call site, a version, and a temporary are `u64` values here: an elaboration within a
-//! `u64` fuel makes no larger one. `decode` gives `None` for a larger number. An element is a
+//! `u64` fuel makes no larger one. `decode` gives `None` for a larger number. The same holds
+//! for the three numbers of the version field of a package prefix: pass 0 bounds them below
+//! `2^64`. An element is a
 //! natural number as in Lean, so it has no bound. A family key is a `u32`: the evaluator rejects
 //! a larger key with `S012`, so `decode` gives `None` for a larger number.
 
@@ -69,6 +71,9 @@ pub enum Field {
     Elem(Int),
     /// The key of a port family entry `<k>f` (section 7.2).
     Family(u32),
+    /// The version field `<M>_<m>_<p>r` of a package prefix (section 7.1): `1_8_0r` for the
+    /// version `1.8.0`.
+    Release(u64, u64, u64),
 }
 
 /// A name: a first user field, then the other fields in order.
@@ -117,6 +122,7 @@ impl Field {
             Field::Role(r) => r.text().to_owned(),
             Field::Elem(k) => format!("{k}e"),
             Field::Family(k) => format!("{k}f"),
+            Field::Release(a, b, c) => format!("{a}_{b}_{c}r"),
         }
     }
 }
@@ -177,7 +183,21 @@ fn decimal(ds: &str) -> Option<&str> {
     }
 }
 
-/// A made field: digits and one suffix letter, a role, or a digest.
+/// The rest `<m>_<p>r` of a version field after its major number `a` and its first `_`. Each
+/// number is decimal without leading zeros.
+fn release(a: u64, rest: &str) -> Option<Field> {
+    let (b, rest) = rest.split_once('_')?;
+    let c = rest.strip_suffix('r')?;
+    let number = |ds: &str| {
+        decimal(ds)
+            .filter(|d| d.bytes().all(|x| x.is_ascii_digit()))?
+            .parse::<u64>()
+            .ok()
+    };
+    Some(Field::Release(a, number(b)?, number(c)?))
+}
+
+/// A made field: digits and one suffix letter, a version field, a role, or a digest.
 fn made_field(s: &str) -> Option<Field> {
     if let Some(r) = ROLES.iter().find(|r| r.text() == s) {
         return Some(Field::Role(*r));
@@ -190,6 +210,9 @@ fn made_field(s: &str) -> Option<Field> {
     let (ds, suffix) = s.split_at(cut);
     let n = decimal(ds);
     let small = || n.and_then(|d| d.parse::<u64>().ok());
+    if let Some(rest) = suffix.strip_prefix('_') {
+        return release(small()?, rest);
+    }
     match suffix {
         "" => n.and_then(Int::from_decimal).map(Field::Int),
         "n" => n
@@ -268,8 +291,57 @@ fn readable(v: &Value) -> Option<Field> {
     }
 }
 
+/// The package prefix of section 7.1, as Lean `Names.Prefix`: the package name, the version
+/// field, and the digest field. The front ends make it once for each package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prefix {
+    pub name: String,
+    pub fields: Vec<Field>,
+}
+
+impl Prefix {
+    /// The prefix of the package `p` with the digest function `digest`, as Lean `Prefix.of`.
+    /// Pass 0 checked the version form, so its first three parts are decimal numbers below
+    /// `2^64`. A suffix goes only into the digest, through the serialization of `p`.
+    #[must_use]
+    pub fn of(digest: fn(&str) -> String, p: &package::PackageId) -> Prefix {
+        let num = |s: &str| {
+            let cut = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+            s[..cut].parse::<u64>().unwrap_or(0)
+        };
+        let mut parts = p.version.split('.');
+        let (a, b, c) = match (parts.next(), parts.next(), parts.next()) {
+            (Some(x), Some(y), Some(z)) => (num(x), num(y), num(z)),
+            _ => (0, 0, 0),
+        };
+        Prefix {
+            name: p.name.clone(),
+            fields: vec![
+                Field::Release(a, b, c),
+                Field::Digest(digest(&p.serialize())),
+            ],
+        }
+    }
+
+    /// The emitted name of a module of the package of this prefix, from its name `bare`
+    /// without a prefix, as Lean `moduleName` with a prefix: the package name, the version
+    /// field, the digest field, then the fields of `bare`.
+    #[must_use]
+    pub fn before(&self, bare: Name) -> Name {
+        let mut rest = self.fields.clone();
+        rest.push(Field::User(bare.head));
+        rest.extend(bare.rest);
+        Name {
+            head: self.name.clone(),
+            rest,
+        }
+    }
+}
+
 /// The emitted module name of section 7.1 with the digest function `digest`. `serial` is the
-/// serialization of `id`.
+/// serialization of `id`. A module of a dependency then gets the prefix of its package
+/// (`Prefix::before`), so the limit of 64 bytes applies to the module name and its arguments
+/// without the prefix.
 #[must_use]
 pub fn module_name(digest: fn(&str) -> String, id: &InstantiationId, serial: &str) -> Name {
     let fields: Option<Vec<Field>> = id.args.iter().map(readable).collect();

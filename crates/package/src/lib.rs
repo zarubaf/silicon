@@ -89,6 +89,19 @@ pub struct PackageId {
     pub digest: String,
 }
 
+impl PackageId {
+    /// The serialization of the `PackageId` (section 7.1), as Lean `Package.Id.serialize`: for
+    /// example `(package "axi" "1.8.0" "registry+main" <64 hex>)`. A string of the map has no
+    /// `"`, no `\`, and no control character, so it needs no escape.
+    #[must_use]
+    pub fn serialize(&self) -> String {
+        format!(
+            "(package \"{}\" \"{}\" \"{}\" {})",
+            self.name, self.version, self.source, self.digest
+        )
+    }
+}
+
 /// An alias table (section 9.7): an ordered map from an alias to a package index.
 pub type Aliases = BTreeMap<String, usize>;
 

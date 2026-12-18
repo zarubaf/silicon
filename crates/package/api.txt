@@ -7,6 +7,7 @@ fn package::unmark
 method package::Map::check_digests
 method package::Map::paths
 method package::Map::workspace
+method package::PackageId::serialize
 method package::Workspace::borrowed
 method package::Workspace::expand
 method package::Workspace::files

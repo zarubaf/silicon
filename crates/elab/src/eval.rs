@@ -453,7 +453,7 @@ impl<'a> Evaluator<'a> {
             stack: scan.stack,
             ret: None,
             fuel: Fuel::new(budget.fuel),
-            tys: Types::default(),
+            tys: Types::with_packages(file.ids()),
             store: Store::new(file.ast().len()),
             graph: Graph::default(),
             paths: Paths::default(),

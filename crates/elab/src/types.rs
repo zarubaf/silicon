@@ -13,7 +13,6 @@ use crate::serial::{self, Item, Len};
 use crate::text::Text;
 use crate::value::{PackageToken, Value, int_size, width_int, width_size};
 use core_ir::Bits;
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -643,6 +642,9 @@ pub struct Types {
     /// The instance types, and their ids by the fingerprint of their item and arguments.
     insts: Vec<InstTy>,
     inst_index: BTreeMap<u64, Vec<(InstId, TyId)>>,
+    /// The serialization of the `PackageId` of each package in index order: the package
+    /// token of a serialization (section 7.1). An elaboration makes each one once.
+    tokens: Vec<String>,
     /// The work of the lookups: 1 for each type and 1 for each part of a container type. The
     /// type of a value adds 1 for each node that its walk visits.
     #[cfg(test)]
@@ -1072,15 +1074,28 @@ impl Types {
         self.fn_names.get(&item).map_or("", String::as_str)
     }
 
-    /// The text of the package token `p` in a serialization (section 7.1), as Lean
-    /// `Package.Token.render`. The text of a package is a placeholder until the full
-    /// `PackageId` comes (#436). No serialization of this slice names an item of a package yet.
+    /// The table of the elaboration of a workspace with the `PackageId`s `ids` in index order.
+    /// Each serialization of a `PackageId` happens here, once.
     #[must_use]
-    pub fn token(&self, p: PackageToken) -> Cow<'_, str> {
+    pub fn with_packages(ids: &[package::PackageId]) -> Types {
+        Types {
+            tokens: ids.iter().map(package::PackageId::serialize).collect(),
+            ..Types::default()
+        }
+    }
+
+    /// The text of the package token `p` in a serialization (section 7.1), as Lean
+    /// `Package.Token.render`: `root`, `prelude`, or the serialization of the `PackageId` of a
+    /// package. Each item of a package comes from a file of the workspace, so its entry exists.
+    #[must_use]
+    pub fn token(&self, p: PackageToken) -> &str {
         match p {
-            PackageToken::Root => Cow::Borrowed("root"),
-            PackageToken::Prelude => Cow::Borrowed("prelude"),
-            PackageToken::Package(file) => Cow::Owned(format!("(package {file})")),
+            PackageToken::Root => "root",
+            PackageToken::Prelude => "prelude",
+            PackageToken::Package(file) => file
+                .checked_sub(1)
+                .and_then(|k| self.tokens.get(k))
+                .map_or("", String::as_str),
         }
     }
 
