@@ -15,7 +15,7 @@ open Silicon.Source.Lex (defaultSyntaxDepth)
 
 def run (s : String) : Except Error (Array Resolve.Item) :=
   match Parse.parseSource defaultSyntaxDepth s with
-  | .ok items => (resolve items).map (·.root)
+  | .ok items => resolve items
   | .error e => .error e
 
 def ok (s : String) : Bool := (run s).toBool

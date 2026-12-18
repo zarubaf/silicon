@@ -63,14 +63,15 @@ inductive Outcome where
   | defect (msg : String)
 
 /-!
-The parsed items and the checked items of the root of the workspace `w`. Each of the passes 1 to
-4 runs over all files in index order before the next pass (section 6.2).
+The parsed items of each file of the workspace `w` and the checked items of all files
+(`Resolve.resolve`). Each of the passes 1 to 4 runs over all files in index order before the next
+pass (section 6.2). Pass 4 reports its first error by position. A position compares its file
+first. Thus one check of all items gives the first error of the first file with an error.
 -/
 def load (depth : Nat) (w : Package.Workspace String) :
-    Except Error (List Item × Array Resolve.Item) := do
+    Except Error (Package.Workspace (List Item) × Array Resolve.Item) := do
   let parsed ← w.mapM fun file s => Parse.parseSource depth s file
-  let checked ← (← Resolve.resolve parsed).mapM fun _ items => Check.check items
-  return (parsed.root, checked.root)
+  return (parsed, ← Check.check (← Resolve.resolve parsed))
 
 /-! `eval`: the value of `expr` in the file scope of `source`, and the used fuel. -/
 def evalText (o : Opts) (source : Files) (expr : String) :
@@ -90,10 +91,11 @@ def literal : Source.Expr → Option Resolve.Expr
 
 /-!
 The top selection `t`: a module name, then literal arguments in parentheses. The result is the
-position of the selection, the module item, its parameters, and the arguments. Else a usage
-error.
+position of the selection, the module item, its parameters, and the arguments. The module is an
+item of the root file `items.root`. Else a usage error.
 -/
-def topSelection (depth : Nat) (items : List Item) (checked : Array Resolve.Item) (t : String) :
+def topSelection (depth : Nat) (items : Package.Workspace (List Item))
+    (checked : Array Resolve.Item) (t : String) :
     Except String (Pos × Nat × List Resolve.Param × List Resolve.Expr) := do
   let bad := s!"the top selection `{t}` is not a module name with literal arguments"
   let (p, m, xs) ← match Parse.parseExpr depth t with
@@ -104,7 +106,7 @@ def topSelection (depth : Nat) (items : List Item) (checked : Array Resolve.Item
   let isTop : Item → Bool
     | .module _ n .. => n.name == m
     | _ => false
-  match items.findIdx? isTop with
+  match items.root.findIdx? isTop with
   | some i =>
     match checked[i]? with
     | some (.module _ _ ps _ _) => return (p, i, ps, xs)
