@@ -57,9 +57,7 @@ pub(super) struct Reach<'a> {
     pub(super) envs: Option<&'a [Env]>,
 }
 
-pub(super) fn int(n: i64) -> SExpr {
-    SExpr::Int(BigInt::from(n), Radix::Dec)
-}
+pub(super) use crate::program::int;
 
 pub(super) fn bin(op: SBin, a: SExpr, b: SExpr) -> SExpr {
     SExpr::Binary(op, Box::new(a), Box::new(b))

@@ -32,7 +32,8 @@ use super::reflect::{self, RTy};
 use super::{Builder, Built, Ctx, Lane, Module, Names};
 use crate::eval::Value;
 use crate::program::{
-    FnTy, HBin, HExpr, Place, QExpr, Query, SBin, SExpr, STy, Scalar, Stmt, Ty, Un, sexpr, string,
+    FnTy, HBin, HExpr, Place, QExpr, Query, SBin, SExpr, STy, Scalar, Stmt, Ty, Un, int, sexpr,
+    string,
 };
 use num_bigint::BigInt;
 use std::collections::BTreeSet;
@@ -131,10 +132,6 @@ fn substitute(e: &SExpr, params: &[(String, STy)], args: &[SExpr]) -> Option<SEx
         ),
         _ => return None,
     })
-}
-
-fn int(n: usize) -> SExpr {
-    SExpr::Int(BigInt::from(n), crate::program::Radix::Dec)
 }
 
 pub(super) fn builtin(name: &str, arg: QExpr) -> QExpr {

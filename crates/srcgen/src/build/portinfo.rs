@@ -12,9 +12,8 @@ use super::ports::{Dir, PortHelper};
 use super::query::{builtin, is, read};
 use super::reflect::RTy;
 use super::{Builder, Sig};
-use crate::program::{PTy, QExpr, SExpr, STy, Ty, string};
+use crate::program::{PTy, QExpr, SExpr, STy, Ty, int, string};
 use crate::public::{Public, sort_layout};
-use num_bigint::BigInt;
 
 /// One `PortInfo` of a child.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,10 +93,6 @@ pub(super) fn rows(sig: &Sig, helpers: &[PortHelper], ty: impl Fn(&Ty) -> Option
         .collect();
     sort_layout(&mut out, |r| (!r.input, &r.public));
     out
-}
-
-fn int(n: usize) -> SExpr {
-    SExpr::Int(BigInt::from(n), crate::program::Radix::Dec)
 }
 
 impl Builder {
@@ -223,6 +218,7 @@ mod tests {
     use super::super::ports::{Form, PortPlan, Shape};
     use super::*;
     use crate::program::Radix;
+    use num_bigint::BigInt;
 
     fn uint(w: i64) -> Ty {
         Ty::UInt(SExpr::Int(BigInt::from(w), Radix::Dec))

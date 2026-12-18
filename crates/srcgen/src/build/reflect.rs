@@ -12,8 +12,8 @@
 //! misreading.
 
 use super::reads_root;
-use crate::program::{SExpr, STy, Ty};
-use num_bigint::{BigInt, BigUint};
+use crate::program::{SExpr, STy, Ty, int};
+use num_bigint::BigUint;
 
 /// A type that the builder drew for a name or a literal that a query reads.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,10 +111,6 @@ impl RTy {
             _ => None,
         }
     }
-}
-
-fn int(n: u32) -> SExpr {
-    SExpr::Int(BigInt::from(n), crate::program::Radix::Dec)
 }
 
 /// The `TypeInfo` of `t`.
