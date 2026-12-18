@@ -23,6 +23,7 @@ fn elab::observe
 fn elab::value::int_size
 fn elab::value::width_size
 method elab::Design::lower
+method elab::Design::name_map
 method elab::Design::schema
 method elab::Design::used
 method elab::Lowered::cost

@@ -7,11 +7,9 @@ use crate::agg::Agg;
 use crate::eval::Let;
 use crate::hw::{Graph, Kind, Port, PortId};
 use crate::layout;
-#[cfg(test)]
-use crate::names::encode;
-use crate::names::{Name, PathId, Paths, Sym};
+use crate::names::{Name, PathId, Paths, Sym, encode};
 use crate::types::{Ty, TyId, Types};
-use crate::value::Value;
+use crate::value::{InstantiationId, Value};
 use parse::StackError;
 use parse::ast::Pos;
 use std::collections::{BTreeMap, BTreeSet};
@@ -182,9 +180,10 @@ impl Iface {
     }
 }
 
-/// A done instantiation: its interface, its description, its units, and the position of its
-/// module item.
+/// A done instantiation: its `InstantiationId`, its interface, its description, its units, and
+/// the position of its module item.
 pub(crate) struct Inst {
+    pub id: InstantiationId,
     pub iface: Iface,
     pub body: Body,
     pub units: u64,
@@ -215,6 +214,54 @@ impl Design {
     #[must_use]
     pub fn used(&self) -> u64 {
         self.used
+    }
+
+    /// The name map of section 7.1, as Lean `Elab.nameMap`: one module line for each
+    /// instantiation, sorted by the bytes of its emitted name, each with an LF. `paths` holds
+    /// the path in the map of each package in index order. Slice 5a has no extern, so the map
+    /// has module lines only. The work is the bytes of the lines, and the sort adds a factor of
+    /// `log n` for `n` instantiations.
+    #[must_use]
+    pub fn name_map(&self, paths: &[&str]) -> String {
+        let mut lines: Vec<(String, String)> = self
+            .insts
+            .iter()
+            .map(|i| {
+                let name = encode(&i.iface.name);
+                let line = self.name_line(&name, paths, i);
+                (name, line)
+            })
+            .collect();
+        lines.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut out = String::new();
+        for (_, line) in lines {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// The line `(module NAME TOKEN ITEM ARGS FILE LINE COL)` of the done instantiation `i`
+    /// with the emitted name `name`, as Lean `Elab.nameLine`. A position of the root has the
+    /// file `root`, and a position of a dependency has the path of its entry as a string.
+    fn name_line(&self, name: &str, paths: &[&str], i: &Inst) -> String {
+        let file = match i.pos.file.checked_sub(1).and_then(|k| paths.get(k)) {
+            Some(path) => {
+                let mut quoted = String::new();
+                parse::quote(path, &mut quoted);
+                quoted
+            }
+            None => "root".to_owned(),
+        };
+        let args: Vec<String> = i.id.args.iter().map(|a| a.serialize(&self.tys)).collect();
+        format!(
+            "(module {name} {} {} ({}) {file} {} {})",
+            self.tys.token(i.id.package),
+            i.id.module,
+            args.join(" "),
+            i.pos.line,
+            i.pos.col
+        )
     }
 
     /// The output of `cost` (section 8) without the charges of the lowering: the total, then

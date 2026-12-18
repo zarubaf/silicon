@@ -348,6 +348,7 @@ impl Evaluator<'_> {
             let k = ev.elab.done.len();
             ev.elab.table.insert(key, Status::Done(k));
             ev.elab.done.push(Inst {
+                id,
                 iface,
                 body,
                 units: used - spent,
