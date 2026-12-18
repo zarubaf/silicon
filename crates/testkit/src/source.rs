@@ -134,7 +134,7 @@ fn compare_check(
             Some(got)
                 if r.code == 1
                     && got.code == want.code
-                    && got.file.is_none()
+                    && got.file == want.file
                     && got.line == want.line =>
             {
                 compare_message(want, lean).map_err(|e| format!("{e}{}", outputs()))?;
@@ -142,9 +142,12 @@ fn compare_check(
                 same_text(codes, rust, lean)
             }
             _ => Err(format!(
-                "expected error[{}] on line {}{}",
+                "expected error[{}] on line {}{}{}",
                 want.code,
                 want.line,
+                want.file
+                    .as_ref()
+                    .map_or_else(String::new, |f| format!(" of `{f}`")),
                 outputs()
             )),
         },
@@ -456,6 +459,7 @@ fn compare_below(
             Some(&Expected {
                 code: code.to_owned(),
                 line: got.line,
+                file: got.file,
                 message: None,
             }),
             codes,
@@ -629,6 +633,7 @@ mod tests {
     fn s010_on(line: usize) -> Expected {
         Expected {
             code: "S010".to_owned(),
+            file: None,
             line,
             message: None,
         }

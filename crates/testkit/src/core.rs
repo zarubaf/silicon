@@ -171,6 +171,7 @@ mod tests {
     fn want(message: Option<&str>) -> Expected {
         Expected {
             code: "E004".to_owned(),
+            file: None,
             line: 3,
             message: message.map(str::to_owned),
         }
