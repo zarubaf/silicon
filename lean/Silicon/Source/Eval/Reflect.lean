@@ -407,8 +407,8 @@ def structArg (pos : Pos) (v : Val) : M (List (String × Ty)) := do
     | none => false
   if user then
     fail .S010 pos (s!"`@Struct` takes the prelude `FieldInfo`, not {v.about}; a user struct " ++
-      "`FieldInfo` hides the prelude one, so rename it, or take the fields from " ++
-      "`@typeInfo(T).fields`")
+      "`FieldInfo` hides the prelude one, so rename it, take the fields from " ++
+      "`@typeInfo(T).fields`, or write `std::prelude::FieldInfo`")
   fail .S010 pos (s!"`@Struct` takes a `List[FieldInfo]` or a `[FieldInfo; N]`, not {v.about}; " ++
     "build each field with the prelude `FieldInfo(name, ty)`")
 
