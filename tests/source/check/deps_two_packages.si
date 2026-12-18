@@ -1,0 +1,5 @@
+// TOP M()
+// DEPS ../packages/two_packages.deps
+// A map with two packages: pass 0 and the passes 1 to 4 accept all three files.
+module M() domains() {
+}

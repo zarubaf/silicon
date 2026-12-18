@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/unknown_name.deps
+// In one pass, the first file in index order wins: the S003 of the root comes before the S003 of the package.
+module M() domains() {
+    // expected-error S003 @+1
+    let x = absent;
+}

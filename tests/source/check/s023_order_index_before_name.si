@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_order_index_before_name.deps
+// expected-error S023 @-1
+// expected-message: the entry has the index 1, but the next index is 0; number the entries 0, 1, 2, and so on, in file order
+// S023 at 2:10 of the map: an entry checks "Index order" before "Package name". An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

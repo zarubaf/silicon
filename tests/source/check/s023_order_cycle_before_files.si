@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_order_cycle_before_files.deps
+// expected-error S023 @-1
+// expected-message: the package `fifo` depends on itself through `fifo`; remove one dependency of the cycle
+// S023 at 2:129 of the map: the cycle check comes before the reads of the package files, which do not exist. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

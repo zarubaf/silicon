@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; the first index is 1
+(package 1 "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a "fifo/lib.si" (aliases)))

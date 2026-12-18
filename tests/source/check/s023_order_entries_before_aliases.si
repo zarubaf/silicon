@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_order_entries_before_aliases.deps
+// expected-error S023 @-1
+// expected-message: the package name `fi-fo` is not an ASCII identifier of at most 64 bytes, or it is a keyword; rename the package to an identifier that is not a keyword
+// S023 at 2:12 of the map: the entries come before the alias tables: a second alias on line 1, then a bad name. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

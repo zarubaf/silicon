@@ -1,0 +1,2 @@
+(deps (root (aliases))) ; a token after the map
+x

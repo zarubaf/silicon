@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; an extern entry
+(extern "k" x (clock) (reset) (deps)))

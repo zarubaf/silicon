@@ -1,0 +1,3 @@
+(deps
+  (root (aliases))
+  (package 0 "syntax_error" "1.0.0" "path+syntax_error" c2ac809fc6539ba9237548811266b549399899c99bb07c75bca112ec29aecec8 "syntax_error/lib.si" (aliases)))

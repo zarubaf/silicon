@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/syntax_error.deps
+// expected-error S001 @syntax_error/lib.si:2
+// Pass 1 runs over all files before pass 2: the S001 of the package wins over the S002 of the root below.
+struct P {}
+type P = Bool;
+module M() domains() {
+}

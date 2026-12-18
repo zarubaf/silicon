@@ -1,0 +1,4 @@
+// A package with an S003 on line 3.
+module D() domains() {
+    let x = missing;
+}

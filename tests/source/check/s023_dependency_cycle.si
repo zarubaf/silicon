@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_dependency_cycle.deps
+// expected-error S023 @-1
+// expected-message: the package `fifo` depends on itself through `axi`; remove one dependency of the cycle
+// S023 at 2:125 of the map: fifo and axi depend on each other; the back edge is the alias `f` of axi. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

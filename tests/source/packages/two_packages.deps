@@ -1,0 +1,5 @@
+; The root names fifo, and fifo names axi.
+(deps
+  (root (aliases (f 0)))
+  (package 0 "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a "fifo/lib.si" (aliases (a 1)))
+  (package 1 "axi" "1.0.0" "path+axi" 2b7b6a3efd735dacf90201eff60ff2d3978fb49cdad1e025883b8c623fb7673d "axi/lib.si" (aliases)))

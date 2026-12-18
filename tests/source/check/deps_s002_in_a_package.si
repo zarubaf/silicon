@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/second_name.deps
+// expected-error S002 @second_name/lib.si:4
+// expected-message: `req` names a port family and a scalar port, here and at 3:11; use one form for the name
+// An S002 in a dependency file. The position {b} in the text has no path (section 6.2).
+module M() domains() {
+}

@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/s023_order_pass0_before_pass1.deps
+// expected-error S023 @-1
+// expected-message: the bytes of `fifo/lib.si` have the digest f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a, but the map gives 0000000000000000000000000000000000000000000000000000000000000000; lock the packages again, or restore the file
+// S023 at 2:39 of the map: pass 0 comes before pass 1, so the wrong digest wins over the syntax error below.
+type A = 1;
+module M() domains() {
+}

@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_map_syntax_after_end.deps
+// expected-error S023 @-1
+// expected-message: expected the end of the file in the dependency map; write each entry in the form of section 11.6
+// S023 at 2:1 of the map: a token after the closing `)` of the map expects the end of the file. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}
