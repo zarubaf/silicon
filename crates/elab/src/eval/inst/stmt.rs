@@ -294,7 +294,9 @@ impl Evaluator<'_> {
         // The converted arguments paid for their sizes, so the type adds no charge.
         let values: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
         let done = self.instantiate(pos, i, args)?;
-        let ty = self.tys.instance(i, &package::mark(m.pos.file, &m.name), values);
+        let ty = self
+            .tys
+            .instance(i, &package::mark(m.pos.file, &m.name), values);
         let id = self.decl(name)?;
         let path = self.fresh(id);
         let k = self.elab.work.add_child(ChildDecl {
