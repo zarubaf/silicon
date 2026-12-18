@@ -245,7 +245,7 @@ impl Builder {
     /// Counts the identities of a finite argument that two spellings reach.
     #[cfg(test)]
     fn note_spellings(&mut self, j: usize, args: &[SExpr], tuples: &[Vec<Value>]) {
-        use crate::program::sexpr;
+        use crate::program::{list, sexpr};
         let finite = tuples
             .iter()
             .flatten()
@@ -253,7 +253,7 @@ impl Builder {
         if !finite {
             return;
         }
-        let text = args.iter().map(sexpr).collect::<Vec<_>>().join(", ");
+        let text = list(args, sexpr);
         for t in tuples {
             let key = t.iter().map(Value::serialize).collect::<Vec<_>>().join(" ");
             let seen = self.spellings.entry((j, key)).or_default();

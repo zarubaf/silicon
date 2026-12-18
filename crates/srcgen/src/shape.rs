@@ -4,6 +4,8 @@
 
 use core_ir::ast::Dir;
 
+use crate::program::list;
+
 /// The most members in one group.
 const MAX_GROUP: usize = 4;
 
@@ -72,10 +74,7 @@ impl Group {
     /// The source type of the port.
     pub fn ty(&self) -> String {
         match self.kind {
-            Kind::Tuple => {
-                let parts: Vec<String> = self.members.iter().map(|(_, w)| Self::uint(*w)).collect();
-                format!("({})", parts.join(", "))
-            }
+            Kind::Tuple => format!("({})", list(&self.members, |(_, w)| Self::uint(*w))),
             Kind::Array => format!("[{}; {}]", Self::uint(self.widest()), self.members.len()),
             Kind::Record { id, param: false } => record_name(id),
             Kind::Record { id, param: true } => {
