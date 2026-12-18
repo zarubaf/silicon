@@ -4572,4 +4572,41 @@ is 2 bytes longer. The value alone charges no token, and the record charges the 
 #guard Cli.evalOutcome {} (depP "path+one") "diagnostic(\"x\", a::P(true))" matches
   .ok "(unit)\n"
 
+/-! The output of `observe` on the workspace `w`: the record lines, then the error line. -/
+def observeW (w : Cli.Files) (t : String) : String :=
+  let (text, o) := Cli.observeText {} w t
+  text ++ match o with
+    | .ok out => out
+    | .error e => Cli.errorLine w.path? e ++ "\n"
+    | _ => "other\n"
+
+/-! The package `one` with two functions and a module, each with a record (section 8.2). -/
+def recLib : String :=
+  "pub fn h(x: Nat) -> Nat { diagnostic(\"h\", x); return x; }\n" ++
+  "pub fn g(x: Nat) -> Nat { return h(x); }\n" ++
+  "pub module M() {\n  diagnostic(\"m\", 1);\n}\n"
+
+def recRoot (source : String) : Cli.Files :=
+  pws ("import one as a;\nmodule T() {\n  let z = a::g(3);\n  instance u = a::M();\n" ++
+    "  diagnostic(\"r\", z);\n}\n") [dep source recLib]
+
+/-!
+A record and a frame at a position in a dependency get the field `(file "<path>")` with the path
+of the map (F48). The file of the call decides: the call of `g` in the root has no field. A
+record of the root keeps its form.
+-/
+#guard observeW (recRoot "path+one") "T" ==
+  "(record (file \"path+one/lib.si\") 1 27 T ((call g 3 11) " ++
+    "(call h (file \"path+one/lib.si\") 2 34)) (string \"h\") (int 3))\n" ++
+  s!"(record (file \"path+one/lib.si\") 4 3 {prefixOf "path+one"}$M () (string \"m\") (int 1))\n" ++
+  "(record 5 3 T () (string \"r\") (int 3))\n"
+
+/-!
+The byte charge of a record pays for its file fields (section 5.4), also under `eval`. The path
+`path+three/lib.si` is 2 bytes longer than `path+one/lib.si`. The record and one frame have the
+field, so the charge differs by 4.
+-/
+#guard usedW (recRoot "path+three") "a::g(3)" == usedW (recRoot "path+one") "a::g(3)" + 4
+#guard usedW (recRoot "path+one") "a::g(3)" > 0
+
 end Silicon.Source.Test.Elab
