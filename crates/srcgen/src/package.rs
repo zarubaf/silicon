@@ -7,10 +7,10 @@
 //! package and forwards each port with the loop of the wrapper `W0`. Thus
 //! the top selection, the ports, and the twin stay those of the one file.
 //! Each record comes from the package: an emitted name gets the package
-//! prefix, and an item the package token. Section 8.2 also gives a position
-//! in the package the field `(file ...)`, but both front ends print none yet
-//! (#505), so the prediction leaves it out. The generator computes the digests, the token, and the prefix
-//! with its own code, not with the code of `package` or `elab`.
+//! prefix, an item the package token, and a position in the package the
+//! field `(file "lib/lib.si")` of section 8.2. The generator computes the
+//! digests, the token, and the prefix with its own code, not with the code of
+//! `package` or `elab`.
 
 use sha2::{Digest, Sha256};
 
@@ -103,8 +103,7 @@ impl Program {
         let origin = Origin {
             prefix: format!("{NAME}${a}_{b}_{c}r$0h{}$", digest16(&token)),
             token,
-            // TODO(#505): the field `(file "lib/lib.si") ` of section 8.2.
-            file: String::new(),
+            file: format!("(file \"{FILE}\") "),
         };
         let map = format!(
             "(deps\n  (root (aliases ({NAME} 0)))\n  (package 0 \"{NAME}\" \"{version}\" \"{SOURCE}\" {content:x} \"{FILE}\" (aliases)))\n"
