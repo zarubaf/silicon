@@ -40,8 +40,8 @@ These rules settle the open points of the spec:
 - A struct type holds the number of its specialization, and a function value the index of its
   item. These numbers do not serialize, print, or add to the size. A key and an equality of
   types compare them in place of the names (`Ty.cmp`), as the Rust ids do.
-- A prelude struct has the token `prelude` in the place of `root`:
-  `(struct prelude ReadResponse ((type (uint 8))))` or `(struct prelude PortKey ())`. A user
+- A prelude struct has the token `std` of the built-in package in the place of `root`:
+  `(struct std ReadResponse ((type (uint 8))))` or `(struct std PortKey ())`. A user
   struct with the same name thus has another serialization.
 - A generated record type (origin `gen`) holds the name and the type of each field in its
   origin, and no arguments. It serializes each name and field type in order:
