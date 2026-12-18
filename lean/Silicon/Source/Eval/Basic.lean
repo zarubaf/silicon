@@ -803,7 +803,7 @@ first (section 8.2). A frame is the item name of the callee and the position of 
 adds its frame in one step, and the records share the list. `call` is the number of the frame of
 the current call, and a module body has 0. It tells two calls of one function apart (section
 6.2). `digest` makes the digest of an emitted name (section 7.1), so a test can replace it.
-`ids` holds the `PackageId` of each package in index order, for the package tokens, and
+`ids` holds the `PackageId` of each package in index order, for the package tokens.
 `prefixes` holds the prefix of each package in the same order (section 7.1).
 -/
 structure Ctx where
