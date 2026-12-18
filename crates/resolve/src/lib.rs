@@ -122,7 +122,7 @@ pub enum Target {
     Decl(DeclId),
 }
 
-/// A parse with its names resolved. It is an owned value with no reference cycle: a name
+/// The parses of the files of a workspace with their names resolved. It is an owned value with no reference cycle: a name
 /// points to its declaration by index.
 ///
 /// The map from a node id to a target holds each name node of the AST: a declaration points
@@ -139,17 +139,25 @@ pub struct Resolved {
     calls: BTreeMap<NodeId, Call>,
     variants: BTreeMap<NodeId, VariantRef>,
     variant_names: VariantNames,
-    /// The number of user items: the prelude struct items follow them in `ast`.
+    /// The number of user items of all files: the prelude struct items follow them in `ast`.
     users: usize,
+    /// The number of items of the root file: they come first in `ast`.
+    roots: usize,
     /// The declaration of each prelude struct, in the order of `prelude::STRUCTS`.
     prelude: Vec<DeclId>,
 }
 
 impl Resolved {
-    /// The items of the file.
+    /// The items of all files of the workspace in index order, then the prelude structs.
     #[must_use]
     pub fn ast(&self) -> &[Item] {
         &self.ast
+    }
+
+    /// The items of the root file. They come first in [`Resolved::ast`].
+    #[must_use]
+    pub fn root_items(&self) -> &[Item] {
+        self.ast.get(..self.roots).unwrap_or_default()
     }
 
     /// Whether the item `i` of [`Resolved::ast`] is a prelude struct. The prelude structs follow
@@ -192,7 +200,7 @@ impl Resolved {
         &self.decls[id.0]
     }
 
-    /// The item table: the item with a name.
+    /// The item table of the root file: the item with a name.
     #[must_use]
     pub fn item(&self, name: &str) -> Option<DeclId> {
         self.items.get(name).copied()
@@ -229,44 +237,43 @@ impl Resolved {
 /// Resolves the names of each file of a workspace (section 9.7), as Lean `Resolve.resolve`.
 /// Pass 1 ends in each file before pass 2 starts. Pass 2 runs over all files in index order
 /// before pass 3 (section 6.2), so an `S002` of a later file comes before an `S003` of an
-/// earlier file. The index of an item in a result is its index in its file. The prelude
-/// structs follow the user items, so they change no index.
+/// earlier file. The result holds the items of the root, then the items of each package in
+/// index order, then the prelude structs. The root comes first, so the index of a root item is
+/// its index in the root file.
 ///
 /// # Errors
 /// Returns `Failed::Parse` with the first parse in index order that has an error,
 /// `Failed::Names` for `S002` or `S003`, and `Failed::Stack` if the machine cannot give the
 /// stack for the syntax depth.
-pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Workspace<Resolved>, Failed> {
+pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let parsed = workspace.try_map(|_, parse| parse.into_ast().map_err(Failed::Parse))?;
-    let walked = parsed.try_map(|_, (ast, depth)| {
-        let built = prelude::build();
-        let table = parse::on_stack(depth, || walk::run(&ast, &built)).map_err(Failed::Stack)?;
-        Ok((ast, depth, built, table))
-    })?;
-    // The errors of one file have one code: `S002` if the file has one, else `S003`.
-    let dup = walked.files().find_map(|(.., table)| match table {
-        Err(errors) if errors.first().is_some_and(|e| e.code == Code::S002) => Some(errors),
-        _ => None,
-    });
-    if let Some(errors) = dup {
-        return Err(Failed::Names(errors.clone()));
-    }
-    walked.try_map(|_, (mut ast, depth, built, table)| {
-        let table = table.map_err(Failed::Names)?;
-        let users = ast.len();
-        ast.extend(built.into_iter().map(|b| b.item));
-        Ok(Resolved {
-            ast,
-            depth,
-            decls: table.decls,
-            items: table.items,
-            names: table.names,
-            calls: table.calls,
-            variants: table.variants,
-            variant_names: table.variant_names,
-            users,
-            prelude: table.prelude,
-        })
+    let depth = parsed.files().map(|(_, d)| *d).max().unwrap_or(1);
+    let roots = parsed.root.0.len();
+    let files: Vec<Vec<Item>> = std::iter::once(parsed.root.0)
+        .chain(parsed.packages.into_iter().map(|p| p.file.0))
+        .collect();
+    let built = prelude::build();
+    let table = parse::on_stack(depth, || {
+        let views: Vec<&[Item]> = files.iter().map(Vec::as_slice).collect();
+        walk::run(&views, &built)
+    })
+    .map_err(Failed::Stack)?
+    .map_err(Failed::Names)?;
+    let mut ast: Vec<Item> = files.into_iter().flatten().collect();
+    let users = ast.len();
+    ast.extend(built.into_iter().map(|b| b.item));
+    Ok(Resolved {
+        ast,
+        depth,
+        decls: table.decls,
+        items: table.items,
+        names: table.names,
+        calls: table.calls,
+        variants: table.variants,
+        variant_names: table.variant_names,
+        users,
+        roots,
+        prelude: table.prelude,
     })
 }
 
