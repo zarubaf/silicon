@@ -1,0 +1,11 @@
+// S003: `import std as a;` names the entry `std` of the map, not the built-in package. The error
+// message names the package of the map, which has the name `std` too.
+// TOP M()
+// DEPS ../packages/std_named_package.deps
+import std as a;
+module M() domains() {
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: the package `std` has no item `prelude`; use an item that `std` declares
+    y := a::prelude::K;
+}

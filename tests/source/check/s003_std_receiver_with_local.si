@@ -1,0 +1,10 @@
+// S003: a local `std` does not hide the receiver call `x.std()`, and `std` is no function.
+// TOP M()
+module M() domains() {
+    input x: Bool;
+    output y: Bool;
+    let std = x;
+    // expected-error S003 @+2
+    // expected-message: `std` is not a function; a receiver call `a.f()` needs a function `f`, so write `std(a)` to call a type or a function value
+    y := x.std();
+}
