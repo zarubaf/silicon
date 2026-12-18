@@ -6,6 +6,7 @@ use parse::ast::{
     Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, TypeExpr,
 };
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 fn pos(line: usize, col: usize) -> Pos {
     Pos::root(line, col)
@@ -2420,4 +2421,96 @@ fn a_deep_chain_of_builtins_resolves() {
     let n = parse::DEFAULT_SYNTAX_DEPTH - 8;
     let chain = format!("{}p{}", "@field(".repeat(n), ", 0)".repeat(n));
     ok(&fn_body(&format!("let a = {chain};\nreturn p;")));
+}
+
+/// A workspace of the root `root` and the packages `sources`, as `driver` builds it from a
+/// dependency map. The package `i` has the name `p{i}`, and the root and each package `i` have
+/// the aliases `p{j}` of the packages `j` below it.
+fn workspace(root: &str, sources: &[String]) -> Workspace<parse::Parse> {
+    let parse = |src: &str, file: usize| {
+        parse::parse_file(src, parse::DEFAULT_SYNTAX_DEPTH, file).unwrap_or_else(|e| panic!("{e}"))
+    };
+    let aliases = |below: usize| (0..below).map(|j| (format!("p{j}"), j)).collect();
+    Workspace {
+        root: parse(root, 0),
+        aliases: aliases(sources.len()),
+        packages: sources
+            .iter()
+            .enumerate()
+            .map(|(i, src)| package::Pkg {
+                id: package::PackageId {
+                    name: format!("p{i}"),
+                    version: "1.0.0".to_owned(),
+                    source: format!("path+p{i}"),
+                    digest: "0".to_owned(),
+                },
+                path: format!("p{i}/lib.si"),
+                aliases: aliases(i),
+                file: parse(src, i + 1),
+            })
+            .collect(),
+    }
+}
+
+/// The work of the resolution of a chain of `n` packages. Each package names the one below it
+/// through its own alias table, and the root names each package through an import, a value
+/// path, a type path, and a variant path of three parts.
+fn chain_steps(n: usize) -> u64 {
+    let sources: Vec<String> = (0..n)
+        .map(|i| {
+            let below = match i.checked_sub(1) {
+                Some(j) => format!("import p{j} as b;\npub const K: UInt[4] = b::K;\n"),
+                None => "pub const K: UInt[4] = 1;\n".to_owned(),
+            };
+            format!("{below}pub enum E: UInt[1] {{ A = 0 }}\n")
+        })
+        .collect();
+    let root = (0..n).fold(String::new(), |mut root, i| {
+        let _ = write!(
+            root,
+            "import p{i} as a{i};\nconst C{i}: UInt[4] = a{i}::K;\nconst D{i}: a{i}::E = a{i}::E::A;\n"
+        );
+        root
+    });
+    match resolve_files(workspace(&root, &sources)) {
+        Ok(resolved) => resolved.steps(),
+        Err(Failed::Names(errors)) => panic!("unexpected {errors:?}"),
+        Err(Failed::Parse(_) | Failed::Stack(_)) => panic!("the workspace must resolve"),
+    }
+}
+
+#[test]
+fn the_work_of_imports_and_paths_is_linear_in_the_packages() {
+    // The item tables, the bindings of all files, and each path step are one look-up each, so
+    // the work is an affine function of the length of the chain: its growth doubles when the
+    // length doubles. A walk from the root at each step would grow faster.
+    let steps: Vec<u64> = [64, 128, 256].into_iter().map(chain_steps).collect();
+    assert_eq!(steps[2] - steps[1], 2 * (steps[1] - steps[0]), "{steps:?}");
+    assert!(steps[2] <= 32 * 256, "{steps:?}");
+}
+
+#[test]
+fn a_path_through_the_alias_table_of_a_package_resolves() {
+    let sources = [
+        "pub const K: UInt[4] = 1;\n".to_owned(),
+        "import p0 as b;\npub const K: UInt[4] = b::K;\n".to_owned(),
+    ];
+    assert!(
+        resolve_files(workspace(
+            "import p1 as a;\nconst C: UInt[4] = a::K;\n",
+            &sources
+        ))
+        .is_ok()
+    );
+    // The alias `b` of the package `p1` is not `pub`, so the root cannot use it as a re-export.
+    match resolve_files(workspace(
+        "import p1 as a;\nconst C: UInt[4] = a::b::K;\n",
+        &sources,
+    )) {
+        Err(Failed::Names(errors)) => assert_eq!(
+            errors[0].message,
+            "`b` is private to the package `p1`; mark it `pub` in `p1`, or use a `pub` item"
+        ),
+        _ => panic!("a re-export through an import alias must fail"),
+    }
 }
