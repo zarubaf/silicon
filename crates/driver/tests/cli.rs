@@ -1853,3 +1853,189 @@ fn run_with_deps_and_without_top_is_a_usage_error() -> Test {
     )?;
     both_usage_errors("run", &dir, &[])
 }
+
+/// The `elab` file of the source suites with two packages of one name and version and the map
+/// of its `DEPS` line.
+fn packages_case() -> (PathBuf, String) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source");
+    let map = root.join("packages/same_name.deps");
+    (
+        root.join("elab/packages_prefix.si"),
+        map.to_string_lossy().into_owned(),
+    )
+}
+
+/// `names`, `cost`, and `eval` of both front ends agree on a workspace with packages. `cost`
+/// charges each package token and each prefix by its bytes, and `eval` prints the full token.
+#[test]
+fn names_cost_and_eval_agree_on_a_workspace_with_packages() -> Test {
+    let (file, map) = packages_case();
+    let flags = ["--top", "T()", "--deps", map.as_str()];
+    let names = text(&agree("names", &flags, &file)?);
+    assert_eq!(names.lines().count(), 6, "{names}");
+    assert!(
+        names.starts_with("(module Leaf$5 root Leaf ((int 5)) root "),
+        "{names}"
+    );
+    assert!(
+        names.contains(" Leaf ((int 5)) \"same1/lib.si\" 6 5)\n"),
+        "{names}"
+    );
+    assert!(
+        names.contains(" Leaf ((int 5)) \"same2/lib.si\" 6 5)\n"),
+        "{names}"
+    );
+    agree("cost", &flags, &file)?;
+    let digest = "17f008e3f80d1b517752ea112aeeb5d3aaf2237fe8974e2b873411eca0b5c07f";
+    assert_eq!(
+        text(&agree(
+            "eval",
+            &["b::Cfg(8)", "--deps", map.as_str()],
+            &file
+        )?),
+        format!(
+            "(record (struct (package \"same\" \"1.0.0\" \"path+two\" {digest}) Cfg ()) ((int 8)))\n"
+        )
+    );
+    Ok(())
+}
+
+/// `validate --names` reads the name map after the core IR and compares it after the design, in
+/// both front ends: `ok`, the first line that differs, or a usage error for a missing file.
+/// `--names` on another command is a usage error.
+#[test]
+fn validate_compares_the_name_map_after_the_design() -> Test {
+    let (file, map) = packages_case();
+    let flags = ["--top", "T()", "--deps", map.as_str()];
+    let elab = silicon_command()
+        .arg("elab")
+        .arg(&file)
+        .args(flags)
+        .output()?;
+    let names = silicon_command()
+        .arg("names")
+        .arg(&file)
+        .args(flags)
+        .output()?;
+    let sil = self::file("names-case.sil", &elab.stdout)?;
+    let good = self::file("names-case.names", &names.stdout)?;
+    let map_text = text(&names);
+    let first = map_text.lines().next().unwrap_or_default().to_owned();
+    let changed = first.replace(" root ", " roof ");
+    let bad = self::file(
+        "names-case-bad.names",
+        map_text.replacen(&first, &changed, 1).as_bytes(),
+    )?;
+    let missing = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("names-case-missing.names");
+    let run = |mut front_end: Command, names: &Path| {
+        front_end
+            .arg("validate")
+            .arg(&file)
+            .arg(&sil)
+            .args(flags)
+            .arg("--names")
+            .arg(names);
+        spawn(&mut front_end, "")
+    };
+    for (name, front_end) in [
+        ("silicon", silicon_command as fn() -> Command),
+        ("silicon-check", || Command::new(bins::silicon_check())),
+    ] {
+        let out = run(front_end(), &good)?;
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("ok\n", Some(0)),
+            "{name}"
+        );
+        let out = run(front_end(), &bad)?;
+        assert_eq!(
+            (text(&out), out.status.code()),
+            (
+                format!(
+                    "mismatch at line 1 of the name map: expected `{first}`, found `{changed}`\n"
+                ),
+                Some(1)
+            ),
+            "{name}"
+        );
+        let out = run(front_end(), &missing)?;
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("", Some(2)),
+            "{name}"
+        );
+        let mut cmd = front_end();
+        cmd.arg("elab")
+            .arg(&file)
+            .args(flags)
+            .arg("--names")
+            .arg(&good);
+        let out = spawn(&mut cmd, "")?;
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("", Some(2)),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+/// `build` writes the name map next to the core IR, and Lean validates it.
+#[test]
+fn build_writes_the_name_map() -> Test {
+    let (dir, path) = build_folder("names", COUNTER_SI)?;
+    let out = build(&path, "Counter(4)", &[], None)?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("validated\n", Some(0))
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("x.names"))?,
+        "(module Counter$4 root Counter ((int 4)) root 1 1)\n"
+    );
+    let (file, map) = packages_case();
+    let prefix = dir.join("packages");
+    let out = build(
+        &file,
+        "T()",
+        &["--deps", &map, "--out", &prefix.to_string_lossy()],
+        None,
+    )?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("validated\n", Some(0))
+    );
+    let names = silicon_command()
+        .arg("names")
+        .arg(&file)
+        .args(["--top", "T()", "--deps", map.as_str()])
+        .output()?;
+    assert_eq!(std::fs::read(dir.join("packages.names"))?, names.stdout);
+    Ok(())
+}
+
+/// A failed build removes the name map of an earlier build, and a temp path of the name map
+/// must not be the input either.
+#[test]
+fn a_failed_build_removes_the_name_map() -> Test {
+    let (dir, path) = build_folder("stale-names", COUNTER_SI)?;
+    assert_eq!(
+        build(&path, "Counter(4)", &[], None)?.status.code(),
+        Some(0)
+    );
+    assert!(dir.join("x.names").is_file());
+    let out = build(&path, "Counter(4)", &[], Some("false"))?;
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.join("x.names").exists() && !dir.join("x.sil").exists());
+    let input = dir.join("x.names.tmp");
+    std::fs::write(&input, COUNTER_SI)?;
+    let out = build(
+        &input,
+        "Counter(4)",
+        &["--out", &dir.join("x").to_string_lossy()],
+        None,
+    )?;
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(std::fs::read_to_string(&input)?, COUNTER_SI);
+    Ok(())
+}

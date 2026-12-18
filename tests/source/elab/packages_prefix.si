@@ -1,0 +1,41 @@
+// Modules of dependencies get the prefix of their package (front-end spec 7.1). Two packages of one name and
+// version from two sources each have the module `Leaf`, and so does the root: the three emitted names differ. A
+// struct and an enum of a dependency as a module argument give the digest form after the prefix. `Wide` names
+// `Leaf(5)` of its own package, so that instantiation is the one of `a::Leaf(5)`. A record of a dependency value
+// prints the full package token, and a record in a dependency module names its prefixed module.
+// TOP T()
+// DEPS ../packages/same_name.deps
+// CHECK-DAG: (module Leaf$5
+// CHECK-DAG: (module same$1_0_0r$0h{{[0-9a-f]+}}$Leaf$5
+// CHECK-DAG: (module same$1_0_0r$0h{{[0-9a-f]+}}$Leaf$5
+// CHECK-DAG: (module same$1_0_0r$0h{{[0-9a-f]+}}$Wide$0h{{[0-9a-f]+}}
+// CHECK-DAG: (module same$1_0_0r$0h{{[0-9a-f]+}}$Gate$0h{{[0-9a-f]+}}
+// CHECK-DAG: (module T
+// OBSERVE: (record 14 5 same$1_0_0r$0h{{[0-9a-f]+}}$Wide$0h{{[0-9a-f]+}} () (string "wide") (record (struct (package "same" "1.0.0" "path+one" 17f008e3f80d1b517752ea112aeeb5d3aaf2237fe8974e2b873411eca0b5c07f) Cfg ()) ((int 5))))
+// OBSERVE-NEXT: (record 33 5 T () (string "cfg") (record (struct (package "same" "1.0.0" "path+two" 17f008e3f80d1b517752ea112aeeb5d3aaf2237fe8974e2b873411eca0b5c07f) Cfg ()) ((int 8))))
+// OBSERVE-NEXT: (record 34 5 T () (string "mode") (enum (enum (package "same" "1.0.0" "path+one" 17f008e3f80d1b517752ea112aeeb5d3aaf2237fe8974e2b873411eca0b5c07f) Mode ()) 1))
+// OBSERVE-NOT: (record
+import one as a;
+import two as b;
+module Leaf(comptime n: Nat) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance p = a::Leaf(5);
+    instance r = b::Leaf(5);
+    instance s = Leaf(5);
+    instance w = a::Wide(a::Cfg(5));
+    instance g = b::Gate(b::Mode::On);
+    diagnostic("cfg", b::Cfg(8));
+    diagnostic("mode", a::Mode::On);
+    p.a := x;
+    r.a := p.q;
+    s.a := r.q;
+    w.a := s.q;
+    g.a := w.q;
+    y := g.q;
+}
