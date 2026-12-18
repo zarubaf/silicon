@@ -143,12 +143,12 @@ inductive PrimFn where
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
-The declaration of a name. An `item` holds the index of the item in the file. A `local` holds
-the number of the local declaration in its item. The numbers start at 0 in each item, in the
-order of the declarations: the implicit `clock`, the parameters, the domain names, and then the
-statements. A binder of a pattern takes its number when its arm starts. A `family` holds the
-local number of its family binder, which the body takes before its statements, and whether its
-first entry is an input.
+The declaration of a name. An `item` holds the index of the item in the workspace (`resolve`).
+A `local` holds the number of the local declaration in its item. The numbers start at 0 in each
+item, in the order of the declarations: the implicit `clock`, the parameters, the domain names,
+and then the statements. A binder of a pattern takes its number when its arm starts. A `family`
+holds the local number of its family binder, which the body takes before its statements, and
+whether its first entry is an input.
 -/
 inductive Ref where
   | type (t : PrimType)
@@ -407,7 +407,7 @@ structure Variant where
   deriving Repr, BEq, Inhabited
 
 /-!
-The resolved item. A `Ref.item` holds the index of an item in the resolved file. The `domains`
+The resolved item. A `Ref.item` holds the index of an item in the resolved workspace. The `domains`
 of a module without a clause hold the one default domain `clock`. A struct has the `prelude`
 flag when it is a prelude struct (`preludeStructs`). An enum has its tag type and its variants.
 -/
@@ -616,9 +616,10 @@ structure St where
   unknown : Option Error
 
 /-!
-The context of the walk holds the parsed items, for the kind of an item. It also holds the item
-scope, which maps each item name to its index. A receiver call looks up its name there, past
-each local. The prelude structs have the indices after the user items.
+The context of the walk holds the parsed items of all files in index order, for the kind of an
+item. It also holds the item scope of the current file, which maps each item name to its index.
+A receiver call looks up its name there, past each local. The prelude structs have the indices
+after the items of all files.
 -/
 structure File where
   items : Array Source.Item
@@ -1097,40 +1098,39 @@ def itemName : Source.Item → Ident
   | .enum _ n .. => n
 
 /-!
-Runs `act` in the item scope of `items`. The result is the first `S002` (pass 2), the first `S003`
-(pass 3), and the result of `act`.
+Runs `act` in the item scope of the file `items`, in the workspace whose items in index order are
+`all`. The file starts at the index `base` of `all`, so its item `i` has the index `base + i`. The
+result is the first `S002` (pass 2), the first `S003` (pass 3), and the result of `act`.
 -/
-def scope (items : List Source.Item) (act : M α) : Option Error × Option Error × α :=
+def scope (all : Array Source.Item) (base : Nat) (items : List Source.Item) (act : M α) :
+    Option Error × Option Error × α :=
   let walk : M α := do
     for (it, i) in items.zipIdx do
-      bind (itemName it) (.item i)
+      bind (itemName it) (.item (base + i))
     modify fun s => { s with scopes := 1 }
     act
-  let names := items.zipIdx.foldl (fun m (it, i) => m.insert (itemName it).name i) {}
-  let (out, s) := (walk.run ⟨items.toArray, names⟩).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
+  let names := items.zipIdx.foldl (fun m (it, i) => m.insert (itemName it).name (base + i)) {}
+  let (out, s) := (walk.run ⟨all, names⟩).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
   (s.dup, s.unknown, out)
 
-/-! Runs `act` in the item scope of `items`. The result is the first error, if one occurs. -/
-def inFile (items : List Source.Item) (act : M α) : Except Error α :=
-  match scope items act with
-  | (some e, _, _) => .error e
-  | (none, some e, _) => .error e
-  | (none, none, out) => .ok out
+/-! The items of all files of `w` in index order, and the index of the first item of each file. -/
+def allItems (w : Package.Workspace (List Source.Item)) : Array Source.Item × List Nat :=
+  w.files.foldl (fun (all, bases) f => (all ++ f.toArray, bases ++ [all.size])) (#[], [])
 
 /-!
-The resolved items of each file of the workspace `w`, or the first error. Pass 2 runs over all
+The resolved items of all files of the workspace `w`, or the first error. Pass 2 runs over all
 files in index order before pass 3 (section 6.2). Thus an `S002` of a later file comes before an
-`S003` of an earlier file. The index of an item in the result is its index in its file. The
-prelude structs follow the user items, so they change no index.
+`S003` of an earlier file. The result holds the items of the root, then the items of each package
+in index order, then the prelude structs. A `Ref.item` holds the index of an item in it. The root
+comes first, so the index of a root item is its index in the root file.
 -/
-def resolve (w : Package.Workspace (List Source.Item)) :
-    Except Error (Package.Workspace (Array Item)) :=
-  let r := w.map fun items =>
-    scope items (return (← items.toArray.mapM item) ++ (preludeStructs items.length).toArray)
-  match r.files.findSome? (·.1), r.files.findSome? (·.2.1) with
+def resolve (w : Package.Workspace (List Source.Item)) : Except Error (Array Item) :=
+  let (all, bases) := allItems w
+  let r := (w.files.zip bases).map fun (f, base) => scope all base f (f.toArray.mapM item)
+  match r.findSome? (·.1), r.findSome? (·.2.1) with
   | some e, _ => .error e
   | none, some e => .error e
-  | none, none => .ok (r.map (·.2.2))
+  | none, none => .ok (r.foldl (· ++ ·.2.2) #[] ++ (preludeStructs all.size).toArray)
 
 /-!
 An expression in the scope of the root file of the workspace `w`, such as the `EXPR` of `eval`,
@@ -1138,6 +1138,9 @@ or its first `S003`.
 -/
 def resolveExpr (w : Package.Workspace (List Source.Item)) (e : Source.Expr) :
     Except Error Expr :=
-  inFile w.root (expr e)
+  match scope (allItems w).1 0 w.root (expr e) with
+  | (some e, _, _) => .error e
+  | (none, some e, _) => .error e
+  | (none, none, out) => .ok out
 
 end Silicon.Source.Resolve
