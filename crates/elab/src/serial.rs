@@ -314,7 +314,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Struct(s) => {
             let spec = tys.spec(*s);
             let (package, name) = match spec.origin() {
-                Origin::Prelude => (PackageToken::Prelude, spec.name()),
+                Origin::Prelude => (PackageToken::Std, spec.name()),
                 _ => PackageToken::of_item(spec.name()),
             };
             write!(out, "(struct {} ", tys.token(package)).unwrap_or_default();
