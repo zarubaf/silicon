@@ -101,6 +101,18 @@ def decimal (ds : List Char) : Option Nat :=
   | '0' :: _ => none
   | _ => if ds.all Char.isDigit then String.toNat? (String.ofList ds) else none
 
+/-! The made field of the number `k` and the rest `tail` after its digits. -/
+def suffixField (k : Nat) : List Char → Option Field
+  | [] => some (.int k)
+  | ['n'] => if k == 0 then none else some (.int (-k))
+  | ['c'] => some (.call k)
+  | ['v'] => some (.version k)
+  | ['t'] => some (.temp k)
+  | ['e'] => some (.elem k)
+  | ['f'] => some (.family k)
+  | ['b'] => if k ≤ 1 then some (.bool (k == 1)) else none
+  | _ => none
+
 /-! A made field: digits and one suffix letter, a role, or a digest. -/
 def madeField (s : String) : Option Field :=
   match roles.find? (·.text == s) with
@@ -112,17 +124,7 @@ def madeField (s : String) : Option Field :=
       if f.valid then some f else none
     | cs =>
       let ds := cs.takeWhile Char.isDigit
-      let n := decimal ds
-      match cs.drop ds.length with
-      | [] => n.map (.int ·)
-      | ['n'] => n.bind fun k => if k == 0 then none else some (.int (-k))
-      | ['c'] => n.map .call
-      | ['v'] => n.map .version
-      | ['t'] => n.map .temp
-      | ['e'] => n.map .elem
-      | ['f'] => n.map .family
-      | ['b'] => n.bind fun k => if k ≤ 1 then some (.bool (k == 1)) else none
-      | _ => none
+      (decimal ds).bind fun k => suffixField k (cs.drop ds.length)
 
 def decodeField (s : String) : Option Field :=
   if userField s then some (.user s) else madeField s
