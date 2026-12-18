@@ -4240,7 +4240,12 @@ def userFi : String := "struct FieldInfo { name: String, ty: Type }\n"
 #guard out userFi "@Struct([FieldInfo(\"a\", Bool)])" == "S010 1:9"
 #guard msg userFi "@Struct(list(FieldInfo))" == "`@Struct` takes the prelude `FieldInfo`, not " ++
   "a value of `List[crate::FieldInfo]`; a user struct `FieldInfo` hides the prelude one, so " ++
-  "rename it, or take the fields from `@typeInfo(T).fields`"
+  "rename it, take the fields from `@typeInfo(T).fields`, or write `std::prelude::FieldInfo`"
+
+/-! The fix: `std::prelude::FieldInfo` names the prelude struct past the user struct. -/
+#guard (out userFi "@Struct([std::prelude::FieldInfo(\"a\", Bool)])").startsWith "(type"
+#guard out userFi "@Struct(list(std::prelude::FieldInfo))" ==
+  out "" "@Struct(list(FieldInfo))"
 
 /-! A generated type that names itself is `S019` at the use in progress. -/
 #guard out "type R = @Struct([FieldInfo(\"a\", R)]);\n" "R" == "S019 1:34"
@@ -4285,8 +4290,8 @@ the `@`.
 #guard out userFi "@Struct(FieldInfo(\"a\", Bool))" == "S010 1:9"
 #guard msg userFi "@Struct(FieldInfo(\"a\", Bool))" ==
   "`@Struct` takes the prelude `FieldInfo`, not a value of `crate::FieldInfo`; a user struct " ++
-    "`FieldInfo` hides the prelude one, so rename it, or take the fields from " ++
-    "`@typeInfo(T).fields`"
+    "`FieldInfo` hides the prelude one, so rename it, take the fields from " ++
+    "`@typeInfo(T).fields`, or write `std::prelude::FieldInfo`"
 
 /-!
 A builtin in a type position costs 1 more than its expression form: the type node charges 1,
