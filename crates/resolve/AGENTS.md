@@ -48,7 +48,7 @@ The module `prelude` owns the prelude names. It also owns the parameter modes of
 
 ## Dependencies
 
-This crate uses `parse` for the AST, the positions, and the front-end thread, and `package` for the workspace. The later crate `typeck` reads the resolved AST.
+This crate uses `parse` for the AST, the positions, and the front-end thread, and `package` for the workspace. `Resolved::ids` keeps the `PackageId` of each package for the serialization of `elab`. The later crate `typeck` reads the resolved AST.
 
 ## How to test
 
