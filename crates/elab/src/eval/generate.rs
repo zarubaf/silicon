@@ -133,8 +133,8 @@ impl Evaluator<'_> {
                 at_arg,
                 format!(
                     "`@Struct` takes the prelude `FieldInfo`, not {about}; a user struct \
-                     `FieldInfo` hides the prelude one, so rename it, or take the fields from \
-                     `@typeInfo(T).fields`"
+                     `FieldInfo` hides the prelude one, so rename it, take the fields from \
+                     `@typeInfo(T).fields`, or write `std::prelude::FieldInfo`"
                 ),
             );
         }
