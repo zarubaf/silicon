@@ -5,7 +5,6 @@ enum resolve::Failed
 enum resolve::Kind
 enum resolve::Prelude
 enum resolve::Target
-fn resolve::resolve
 fn resolve::resolve_expr
 fn resolve::resolve_files
 method resolve::Prelude::is_fn

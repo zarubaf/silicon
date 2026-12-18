@@ -16,6 +16,7 @@ enum parse::ast::UnOp
 fn parse::on_stack
 fn parse::parse
 fn parse::parse_expr
+fn parse::parse_file
 fn parse::parse_with_depth
 fn parse::quote
 method parse::NestedStack::nest

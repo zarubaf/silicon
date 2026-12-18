@@ -1,4 +1,11 @@
 fn package::sha256::hash
 fn package::sha256::hex
+method package::Workspace::borrowed
+method package::Workspace::files
+method package::Workspace::path
+method package::Workspace::try_map
 mod package::sha256
+struct package::PackageId
+struct package::Pkg
 struct package::Workspace
+type package::Aliases

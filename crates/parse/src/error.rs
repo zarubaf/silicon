@@ -76,22 +76,25 @@ impl fmt::Display for DepthError {
 
 impl std::error::Error for DepthError {}
 
-/// Maps a byte offset to a line and a column. It remembers the last answer, so offsets in
-/// increasing order cost a linear scan of the input in total.
+/// Maps a byte offset of the file with the index `file` (section 9.7) to a position. It
+/// remembers the last answer, so offsets in increasing order cost a linear scan of the input in
+/// total.
 pub(crate) struct LineIndex<'a> {
     input: &'a str,
+    file: usize,
     line_starts: Vec<usize>,
     /// The last offset asked, and the characters from its line start to it.
     last: Cell<(usize, usize)>,
 }
 
 impl<'a> LineIndex<'a> {
-    pub(crate) fn new(input: &'a str) -> Self {
+    pub(crate) fn new(input: &'a str, file: usize) -> Self {
         let line_starts = std::iter::once(0)
             .chain(input.match_indices('\n').map(|(at, _)| at + 1))
             .collect();
         LineIndex {
             input,
+            file,
             line_starts,
             last: Cell::new((0, 0)),
         }
@@ -114,6 +117,10 @@ impl<'a> LineIndex<'a> {
                 .get(from..offset)
                 .map_or(0, |s| s.chars().count());
         self.last.set((offset, cols));
-        Pos::root(line + 1, cols + 1)
+        Pos {
+            file: self.file,
+            line: line + 1,
+            col: cols + 1,
+        }
     }
 }

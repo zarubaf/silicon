@@ -226,41 +226,48 @@ impl Resolved {
     }
 }
 
-/// Resolves the names of the root file of a workspace (section 9.7). The tests move to
-/// `resolve_files`, and then this function goes.
-///
-/// # Errors
-/// Returns the errors of `resolve_files`.
-pub fn resolve(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
-    resolve_files(workspace).map(|w| w.root)
-}
-
 /// Resolves the names of each file of a workspace (section 9.7), as Lean `Resolve.resolve`.
-/// It reports the errors of the first pass with an error.
+/// Pass 1 ends in each file before pass 2 starts. Pass 2 runs over all files in index order
+/// before pass 3 (section 6.2), so an `S002` of a later file comes before an `S003` of an
+/// earlier file. The index of an item in a result is its index in its file. The prelude
+/// structs follow the user items, so they change no index.
 ///
 /// # Errors
-/// Returns `Failed::Parse` if the parse has an error, `Failed::Names` for `S002` or `S003`,
-/// and `Failed::Stack` if the machine cannot give the stack for the syntax depth.
+/// Returns `Failed::Parse` with the first parse in index order that has an error,
+/// `Failed::Names` for `S002` or `S003`, and `Failed::Stack` if the machine cannot give the
+/// stack for the syntax depth.
 pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Workspace<Resolved>, Failed> {
-    let Workspace { root } = workspace;
-    let (mut ast, depth) = root.into_ast().map_err(Failed::Parse)?;
-    let built = prelude::build();
-    let table = parse::on_stack(depth, || walk::run(&ast, &built)).map_err(Failed::Stack)?;
-    let table = table.map_err(Failed::Names)?;
-    let users = ast.len();
-    ast.extend(built.into_iter().map(|b| b.item));
-    Ok(Workspace::from(Resolved {
-        ast,
-        depth,
-        decls: table.decls,
-        items: table.items,
-        names: table.names,
-        calls: table.calls,
-        variants: table.variants,
-        variant_names: table.variant_names,
-        users,
-        prelude: table.prelude,
-    }))
+    let parsed = workspace.try_map(|_, parse| parse.into_ast().map_err(Failed::Parse))?;
+    let walked = parsed.try_map(|_, (ast, depth)| {
+        let built = prelude::build();
+        let table = parse::on_stack(depth, || walk::run(&ast, &built)).map_err(Failed::Stack)?;
+        Ok((ast, depth, built, table))
+    })?;
+    // The errors of one file have one code: `S002` if the file has one, else `S003`.
+    let dup = walked.files().find_map(|(.., table)| match table {
+        Err(errors) if errors.first().is_some_and(|e| e.code == Code::S002) => Some(errors),
+        _ => None,
+    });
+    if let Some(errors) = dup {
+        return Err(Failed::Names(errors.clone()));
+    }
+    walked.try_map(|_, (mut ast, depth, built, table)| {
+        let table = table.map_err(Failed::Names)?;
+        let users = ast.len();
+        ast.extend(built.into_iter().map(|b| b.item));
+        Ok(Resolved {
+            ast,
+            depth,
+            decls: table.decls,
+            items: table.items,
+            names: table.names,
+            calls: table.calls,
+            variants: table.variants,
+            variant_names: table.variant_names,
+            users,
+            prelude: table.prelude,
+        })
+    })
 }
 
 /// An expression in the file scope, such as the `EXPR` of `eval`, with its names resolved.
