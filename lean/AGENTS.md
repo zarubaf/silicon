@@ -56,4 +56,4 @@ Lean has no dependencies on `crates/`.
 
 ## How to test
 
-Run `just check` from the repository root. Run `lake -d lean exe silicon-check check FILE` to check a design. Run `silicon-check parse`, `eval`, `cost`, `elab`, `observe`, or `validate` for the front end. `observe` prints the records, then the first error.
+Run `just check` from the repository root. Run `lake -d lean exe silicon-check check FILE` to check a design. Run `silicon-check parse`, `eval`, `cost`, `elab`, `observe`, `names`, or `validate` for the front end. `observe` prints the records, then the first error. `names` prints the name map (spec section 7.1). Each serialization takes the `PackageId`s of the workspace, and `Elab.observe` makes the prefix of each package once (`Names.Prefix.of`).
