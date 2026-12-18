@@ -232,9 +232,15 @@ impl Design {
                 (name, line)
             })
             .collect();
-        lines.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        lines.sort_unstable_by(|a, b| {
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Listed, 1);
+            a.0.cmp(&b.0)
+        });
         let mut out = String::new();
         for (_, line) in lines {
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Listed, 1);
             out.push_str(&line);
             out.push('\n');
         }

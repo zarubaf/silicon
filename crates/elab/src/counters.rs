@@ -135,6 +135,11 @@ pub(crate) struct Counts {
     pub matched: u64,
     /// The generated record types that the table made, one for each new field list.
     pub generated: u64,
+    /// The package prefixes that an elaboration made, one for each package of the workspace.
+    pub prefixed: u64,
+    /// The lines that the name map wrote, one for each instantiation, and the compares of its
+    /// sort.
+    pub listed: u64,
 }
 
 impl Counts {
@@ -197,6 +202,8 @@ impl Counts {
             mapped,
             matched,
             generated,
+            prefixed,
+            listed,
         } = *self;
         [
             scanned,
@@ -253,6 +260,8 @@ impl Counts {
             mapped,
             matched,
             generated,
+            prefixed,
+            listed,
         ]
         .iter()
         .fold(0u64, |a, n| a.saturating_add(*n))
@@ -316,6 +325,8 @@ pub(crate) enum Count {
     Mapped,
     Matched,
     Generated,
+    Prefixed,
+    Listed,
 }
 
 static COUNTS: Mutex<BTreeMap<u64, Counts>> = Mutex::new(BTreeMap::new());
@@ -413,6 +424,8 @@ pub(crate) fn add(count: Count, n: u64) {
             Count::Mapped => &mut c.mapped,
             Count::Matched => &mut c.matched,
             Count::Generated => &mut c.generated,
+            Count::Prefixed => &mut c.prefixed,
+            Count::Listed => &mut c.listed,
         };
         *field += n;
     }
