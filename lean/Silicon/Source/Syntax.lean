@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 /-!
-The source AST of slices 1 to 4, its source positions, the error codes of the front end, and
+The source AST of slices 1 to 5, its source positions, the error codes of the front end, and
 the prelude type names.
 The AST dump prints each constructor name in lowercase, and the Rust front end uses the
 same names. Each node keeps the position of the first token of its form.
@@ -52,14 +52,15 @@ inductive BinOp where
 A pattern of a `match` arm (slice 3) is `_`, an integer literal with its sign, `true`, or
 `false`. It can also be a variant path with one binder or `_` for each payload value. A binder
 `_` is `none`. A
-variant pattern without binders has an empty list, so `E::V` and `E::V()` give one AST. The
-position of a negative literal is the position of its `-`.
+variant pattern without binders has an empty list, so `E::V` and `E::V()` give one AST. A path of
+three parts `a::E::V` has the first part `a` in `head` (slice 5). The position of a negative
+literal is the position of its `-`.
 -/
 inductive Pattern where
   | wild (pos : Pos)
   | int (pos : Pos) (neg : Bool) (value : Nat)
   | bool (pos : Pos) (value : Bool)
-  | variant (pos : Pos) (ty v : Ident) (binders : List (Option Ident))
+  | variant (pos : Pos) (head : Option Ident) (ty v : Ident) (binders : List (Option Ident))
   deriving Repr, BEq, Inhabited
 
 /-!
@@ -97,8 +98,9 @@ length `N` is an expression.
 A type in an expression position, such as `UInt[8]`, is an `index`. A `tuple` holds at least one
 element: `()` is `unit`. A `select` is the selector `.N` of a tuple. Its `litPos` is the position
 of the number literal, for `S013`. A `method` is the receiver call `recv.name(args)`. Its position
-is the position of the receiver, the start of the call. A `path` is a variant path `E::V` of
-two names (slice 3). A constructor `E::V(args)` is a `call` of a `path`. A `match` holds its
+is the position of the receiver, the start of the call. A `path` is a path `x::y` of two names
+(slice 3), or a path `a::x::y` of three names with the first name in `head` (slice 5). A
+constructor `E::V(args)` is a `call` of a `path`. A `match` holds its
 scrutinee and its arms, and an `Arm` holds a pattern and its expression (slice 3). A `builtin`
 is `@name(args)` at the position of its `@` (slice 4). Its `BuiltinArgs` names the builtin and
 holds its operands in source order: one for `@TypeOf`, `@typeInfo`, `@Struct`, and `@ports`,
@@ -107,9 +109,10 @@ and two for `@field`. Thus each builtin node has the number of operands of its n
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
 `fn (T, mut U) -> V`. A `tuple` holds at least one element type. A `builtin` is a builtin in a
-type position (F39), with the fields of the expression form. A function type in an
-expression is a `fnType`, a unary operand. A `FnParam` is a parameter type of a function type,
-with its `mut` mark. It has no `comptime` mark, because that mark is `S001`.
+type position (F39), with the fields of the expression form. A `path` is a type path `a::x` of
+two names, or `a::x::y` of three names with the first name in `head` (slice 5). A function type
+in an expression is a `fnType`, a unary operand. A `FnParam` is a parameter type of a function
+type, with its `mut` mark. It has no `comptime` mark, because that mark is `S001`.
 -/
 mutual
   inductive Expr where
@@ -130,7 +133,7 @@ mutual
     | arrayType (pos : Pos) (elem : TypeExpr) (len : Expr)
     | method (pos : Pos) (recv : Expr) (name : Ident) (args : List Expr)
     | fnType (pos : Pos) (params : List FnParam) (ret : TypeExpr)
-    | path (pos : Pos) (ty variant : Ident)
+    | path (pos : Pos) (head : Option Ident) (ty variant : Ident)
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (pos : Pos) (args : BuiltinArgs)
 
@@ -149,6 +152,7 @@ mutual
     | array (pos : Pos) (elem : TypeExpr) (len : Expr)
     | fn (pos : Pos) (params : List FnParam) (ret : TypeExpr)
     | builtin (pos : Pos) (args : BuiltinArgs)
+    | path (pos : Pos) (head : Option Ident) (qual name : Ident)
 
   inductive FnParam where
     | mk (mutable : Bool) (ty : TypeExpr)
@@ -238,7 +242,8 @@ def PortForm.map (f : α → β) : PortForm α → PortForm β
 
 /-!
 A statement. A target of `assign` or `connect` is a `name` or a `field` expression. An `alias` is
-the statement `type N = T;`.
+the statement `type N = T;`. The module of an `inst` is a path: the parts before its last part
+are in `quals`, for example `[a]` for `a::M` (slice 5).
 -/
 inductive Stmt where
   | local (pos : Pos) (mutable : Bool) (name : Ident) (ty : Option TypeExpr) (value : Expr)
@@ -249,7 +254,7 @@ inductive Stmt where
   | mem (pos : Pos) (name : Ident) (word : TypeExpr) (depth : Expr)
   | input (pos : Pos) (name : Ident) (form : PortForm Expr) (ty : TypeExpr)
   | output (pos : Pos) (name : Ident) (form : PortForm Expr) (ty : TypeExpr)
-  | inst (pos : Pos) (name module : Ident) (args : List Expr)
+  | inst (pos : Pos) (name : Ident) (quals : List Ident) (module : Ident) (args : List Expr)
   | ret (pos : Pos) (value : Option Expr)
   | ctIf (pos : Pos) (cond : Expr) (yes : List Stmt) (no : Option (List Stmt))
   | ctFor (pos : Pos) (var : Ident) (lo hi : Expr) (body : List Stmt)
@@ -294,7 +299,9 @@ structure Variant where
 A top-level item. A `struct` without parameters has an empty list of parameters. An `alias` is
 the item `type N = T;`. The `domains` of a module are `none` without a `domains` clause, which
 means the one default domain `clock`. An empty list means no domain: a combinational module.
-The list holds at most one name in slice 1. An `enum` has its tag type and its variants.
+The list holds at most one name in slice 1. An `enum` has its tag type and its variants. An
+`import` binds the import alias `name` to the dependency `dep` (slice 5). A `pub` item holds the
+item after `pub`.
 -/
 inductive Item where
   | const (pos : Pos) (name : Ident) (ty : TypeExpr) (value : Expr)
@@ -305,6 +312,8 @@ inductive Item where
   | struct (pos : Pos) (name : Ident) (params : List Param) (fields : List StructField)
   | alias (pos : Pos) (name : Ident) (ty : TypeExpr)
   | enum (pos : Pos) (name : Ident) (tag : TypeExpr) (variants : List Variant)
+  | «import» (pos : Pos) (dep name : Ident)
+  | pub (pos : Pos) (item : Item)
   deriving Repr, BEq, Inhabited
 
 /-! The front-end error codes of the spec. The spec defines no `S009`. -/

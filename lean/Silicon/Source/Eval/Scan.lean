@@ -140,7 +140,7 @@ def scanItem (it : Resolve.Item) : Scan :=
         scanBinder q.name
         scanType q.ty
       for f in fs do scanType f.ty
-    | .const .. | .alias .. | .enum .. => pure ()
+    | .const .. | .alias .. | .enum .. | .«import» .. => pure ()
   (go.run {}).2
 
 /-!
@@ -159,7 +159,7 @@ def scanRest (it : Resolve.Item) : Scan :=
       for v in vs do
         for q in v.payload do scanType q
         scanExpr v.tag
-    | .module .. | .struct .. => pure ()
+    | .module .. | .struct .. | .«import» .. => pure ()
   (go.run {}).2
 
 /-! The scan of a top expression. -/

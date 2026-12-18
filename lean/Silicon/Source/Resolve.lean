@@ -311,7 +311,7 @@ def Pattern.source : Pattern → Source.Pattern
   | .wild p => .wild p
   | .int p neg v => .int p neg v
   | .bool p v => .bool p v
-  | .variant p t v _ _ bs => .variant p t v (bs.map (·.map (·.name)))
+  | .variant p t v _ _ bs => .variant p none t v (bs.map (·.map (·.name)))
 
 /-!
 The parsed form of a resolved expression: each name without its reference, and each call without
@@ -337,7 +337,7 @@ mutual
     | .method p r m _ _ xs _ => .method p r.source m (xs.map Expr.source)
     | .fnType p ps r => .fnType p (ps.map FnParam.source) r.source
     | .variant p t v _ _ xs called =>
-      if called then .call p (.path p t v) (xs.map Expr.source) else .path p t v
+      if called then .call p (.path p none t v) (xs.map Expr.source) else .path p none t v
     | .«match» p x as => .«match» p x.source (as.map Arm.source)
     | .builtin f => .builtin f.pos f.source
 
@@ -410,6 +410,8 @@ structure Variant where
 The resolved item. A `Ref.item` holds the index of an item in the resolved workspace. The `domains`
 of a module without a clause hold the one default domain `clock`. A struct has the `prelude`
 flag when it is a prelude struct (`preludeStructs`). An enum has its tag type and its variants.
+An `import` keeps its dependency and its import alias. A `pub` item is the item after `pub`: the
+mark matters only to a path from another package, so the context of the walk holds it (`File`).
 -/
 inductive Item where
   | const (pos : Pos) (name : Ident) (ty : TypeExpr) (value : Expr)
@@ -421,6 +423,7 @@ inductive Item where
       (prelude : Bool)
   | alias (pos : Pos) (name : Ident) (ty : TypeExpr)
   | enum (pos : Pos) (name : Ident) (tag : TypeExpr) (variants : List Variant)
+  | «import» (pos : Pos) (dep name : Ident)
   deriving Repr, BEq, Inhabited
 
 def TypeExpr.pos : TypeExpr → Pos
@@ -559,7 +562,7 @@ def preludeCount : Nat := (preludeStructs 0).length
 /-! The name of an item. -/
 def Item.name : Item → Ident
   | .const _ n .. | .fn _ _ n .. | .module _ n .. | .struct _ n .. | .alias _ n ..
-  | .enum _ n .. => n
+  | .enum _ n .. | .«import» _ _ n => n
 
 /-! The offset of the prelude struct `n` in `preludeStructs`, or none. -/
 def preludeStruct (n : String) : Option Nat :=
@@ -615,15 +618,25 @@ structure St where
   dup : Option Error
   unknown : Option Error
 
+/-! An item scope: each item name of a file and the index of its item. -/
+abbrev Names := Std.TreeMap String Nat compare
+
 /-!
 The context of the walk holds the parsed items of all files in index order, for the kind of an
-item. It also holds the item scope of the current file, which maps each item name to its index.
-A receiver call looks up its name there, past each local. The prelude structs have the indices
-after the items of all files.
+item, without their `pub` marks. `pubs` holds the mark of each item. The context also holds the
+item scope of the current file, which maps each item name to its index. A receiver call looks up
+its name there, past each local. The prelude structs have the indices after the items of all
+files. A path through an import needs three tables. These are the alias table of the current
+file (`aliases`), the item scope of each file (`tables`), and the package name of each package
+(`packages`). The package `k` has the file `k + 1`.
 -/
 structure File where
   items : Array Source.Item
-  names : Std.TreeMap String Nat compare
+  names : Names
+  pubs : Array Bool := #[]
+  aliases : Package.Aliases := {}
+  tables : Array Names := #[]
+  packages : Array String := #[]
 
 abbrev M := ReaderT File (StateM St)
 
@@ -819,25 +832,123 @@ def receiver : Ref → M (Option Nat)
   | .fn g => return (fnModes g).findIdx? (· != .comptime)
   | _ => return none
 
+/-! The `S003` text "Path without an enum" of section 6.2 for the path `x::y`. -/
+def notEnumText (x y : String) : String :=
+  s!"`{x}` is not an enum or an import, so `{x}::{y}` names nothing; use the name of an enum " ++
+    "or of an import"
+
+/-! The `S003` text "Unknown dependency" of section 6.2 for the dependency `a`. -/
+def unknownDependencyText (a : String) : String :=
+  s!"`{a}` is not a dependency of this package; add it to the aliases of the package in the " ++
+    "dependency map"
+
+/-! The `S003` text "No item in the package" of section 6.2 for the package `p` and the name `x`. -/
+def noItemText (p x : String) : String :=
+  s!"the package `{p}` has no item `{x}`; use an item that `{p}` declares"
+
+/-! The `S003` text "Private item" of section 6.2 for the name `x` and the package `p`. -/
+def privateText (x p : String) : String :=
+  s!"`{x}` is private to the package `{p}`; mark it `pub` in `{p}`, or use a `pub` item"
+
+/-! The `S002` text "Second import alias" for the name `z`, the earlier name at `b`. -/
+def secondImportText (z : String) (b : Pos) : String :=
+  s!"`{z}` is declared here and at {b.line}:{b.col}; rename the import alias or the item"
+
+/-! The text of the parts `x` of a path before its last part, with `::` between them. -/
+def pathPrefix (h : Option Ident) (x : Ident) : String :=
+  match h with
+  | some a => a.name ++ "::" ++ x.name
+  | none => x.name
+
+/-! The text of the path `h::x::y`, or `x::y` without `h`. -/
+def pathName (h : Option Ident) (x y : Ident) : String := pathPrefix h x ++ "::" ++ y.name
+
 /-!
-The enum item and the variant index of the path `x::y` at `pos`. `x` resolves by the ordinary
-scoping, so a local shadows an enum item. A first part that is not an enum item is `S003` at
-`pos`, and a second part that names no variant is `S003` at `y`. After an error, the result is a
-placeholder.
+The target of a path: a variant of an enum item, an item of a package, or none after an error.
 -/
-def variantRef (pos : Pos) (x y : Ident) : M (Nat × Nat) := do
-  let notEnum : M (Nat × Nat) := do
-    recordUnknown ⟨.S003, pos, s!"`{x.name}` is not an enum, so `{x.name}::{y.name}` names no " ++
-      "variant; use the name of an enum"⟩
-    return (0, 0)
-  let some ⟨.item i, _, _⟩ := (← get).env.get? x.name | notEnum
-  let some (.enum _ _ _ vs) := (← read).items[i]? | notEnum
+inductive Target where
+  | variant (item index : Nat)
+  | item (index : Nat)
+  | none
+
+/-!
+The item `x` of the package of the import item `i` (section 5.6). A name that the package does
+not declare is `S003` "No item in the package" at `x`. An item without `pub` is `S003` "Private
+item" at `x`; an import alias is never `pub`, so there is no re-export. An import of an unknown
+dependency has its own `S003` at the import, so its paths add none.
+-/
+def pkgItem (i : Nat) (x : Ident) : M (Option Nat) := do
+  let c ← read
+  let some (.«import» _ d _) := c.items[i]? | return none
+  let some k := c.aliases.get? d.name | return none
+  let p := (c.packages[k]?).getD ""
+  match (c.tables[k + 1]?).bind (·.get? x.name) with
+  | none => recordUnknown ⟨.S003, x.pos, noItemText p x.name⟩; return none
+  | some j =>
+    if c.pubs[j]?.getD false then return some j
+    recordUnknown ⟨.S003, x.pos, privateText x.name p⟩
+    return none
+
+/-!
+The variant `y` of the enum item `i` with the variants `vs`. The enum prints as `shown`. A name
+that is no variant is `S003` at `y`, and the result is then the variant 0.
+-/
+def variantOf (i : Nat) (shown : String) (vs : List Source.Variant) (y : Ident) : M Target := do
   match vs.findIdx? (·.name.name == y.name) with
-  | some j => return (i, j)
+  | some j => return .variant i j
   | none =>
-    recordUnknown ⟨.S003, y.pos, s!"`{x.name}` has no variant `{y.name}`; use a variant " ++
-      s!"that `{x.name}` declares"⟩
-    return (i, 0)
+    recordUnknown ⟨.S003, y.pos, s!"`{shown}` has no variant `{y.name}`; use a variant " ++
+      s!"that `{shown}` declares"⟩
+    return .variant i 0
+
+/-!
+The target of the path `x::y`, or `h::x::y` with the first part `h`, at `pos` (section 5.6). The
+first part resolves by the ordinary scoping, so a local shadows an item. An enum `E` gives the
+variant of `E::V`. An import alias `a` gives the item of `a::x` (`pkgItem`), and in a path of
+three parts that item must be an enum, with the variant of `a::E::V`. Each other prefix is `S003`
+"Path without an enum" at `pos`. Its `{x}` is the first part, or the first two parts when the
+first part is an enum or an import.
+-/
+def pathRef (pos : Pos) (h : Option Ident) (x y : Ident) : M Target := do
+  let c ← read
+  let notEnum (a b : String) : M Target := do
+    recordUnknown ⟨.S003, pos, notEnumText a b⟩
+    return .none
+  let first := h.getD x
+  let decl := match (← get).env.get? first.name with
+    | some ⟨.item i, _, _⟩ => (c.items[i]?).map (i, ·)
+    | _ => none
+  match decl, h with
+  | some (i, .enum _ _ _ vs), none => variantOf i x.name vs y
+  | some (i, .«import» ..), none =>
+    match ← pkgItem i y with
+    | some j => return .item j
+    | none => return .none
+  | some (i, .«import» ..), some _ =>
+    match ← pkgItem i x with
+    | some j =>
+      match c.items[j]? with
+      | some (.enum _ _ _ vs) => variantOf j (pathPrefix h x) vs y
+      | _ => notEnum (pathPrefix h x) y.name
+    | none => return .none
+  | some (_, .enum ..), some _ => notEnum (pathPrefix h x) y.name
+  | _, none => notEnum x.name y.name
+  | _, some a => notEnum a.name x.name
+
+/-! The `S003` text of a path `x` in a pattern that names no variant. -/
+def notVariantText (x : String) : String :=
+  s!"`{x}` is not a variant; a pattern names a variant, for example `E::V`"
+
+/--
+The value of the path `h::x::y` at `p` with the target `t` that is not a variant: an item of a
+package. A module is no value, as for a name. The node prints as the path.
+-/
+def pathItem (p : Pos) (h : Option Ident) (x y : Ident) : Target → M Expr
+  | .item j => do
+    if ← isModule j then
+      wrongKind p (pathName h x y) "a value; a module is used only in an `instance`"
+    return .name p (pathName h x y) (.item j)
+  | _ => return .name p (pathName h x y) default
 
 mutual
   def expr : Source.Expr → M Expr
@@ -848,15 +959,18 @@ mutual
       let r ← lookup p n
       if let some (.item i) := r then
         if ← isModule i then wrongKind p n "a value; a module is used only in an `instance`"
+        if (← read).items[i]? matches some (.«import» ..) then
+          wrongKind p n s!"a value; an import alias names a package, so use it in a path `{n}::x`"
       return .name p n (r.getD default)
     | .unary p op a => return .unary p op (← expr a)
     | .binary p op l r => return .binary p op (← expr l) (← expr r)
     | .cond p c y n => return .cond p (← expr c) (← expr y) (← expr n)
-    | .call _ (.path q x y) xs => do
+    | .call p (.path q h x y) xs => do
       -- A constructor makes no call frame, but its call node keeps its site.
-      let _ ← site
-      let (i, j) ← variantRef q x y
-      return .variant q x y i j (← xs.mapM expr) true
+      let k ← site
+      match ← pathRef q h x y with
+      | .variant i j => return .variant q ⟨x.pos, pathPrefix h x⟩ y i j (← xs.mapM expr) true
+      | t => return .call p (← pathItem q h x y t) (← xs.mapM expr) k
     | .call p f xs => do
       let k ← site
       return .call p (← expr f) (← xs.mapM expr) k
@@ -877,9 +991,10 @@ mutual
     | .fnType p ps r => do
       let ps ← ps.mapM fnParam
       return .fnType p ps (← typeExpr r)
-    | .path p x y => do
-      let (i, j) ← variantRef p x y
-      return .variant p x y i j [] false
+    | .path p h x y => do
+      match ← pathRef p h x y with
+      | .variant i j => return .variant p ⟨x.pos, pathPrefix h x⟩ y i j [] false
+      | t => pathItem p h x y t
     | .«match» p x as => do
       let x ← expr x
       return .«match» p x (← as.mapM arm)
@@ -910,11 +1025,20 @@ mutual
       let ps ← ps.mapM fnParam
       return .fn p ps (← typeExpr r)
     | .builtin p a => return .builtin (← builtinForm p a)
+    | .path p h q n => do
+      let x := pathName h q n
+      match ← pathRef p h q n with
+      | .item j =>
+        unless ← isType (.item j) do wrongKind p x "a type"
+        return .name p x (.item j)
+      | .variant .. => wrongKind p x "a type"; return .name p x default
+      | .none => return .name p x default
 
   /--
   The arguments of an index. The first argument of the prelude `Instance` (`inst`) resolves by
-  the ordinary scoping to a module item. Another first argument is `S003` at its start. That
-  error comes first at its position, so it replaces each `S003` in the argument.
+  the ordinary scoping to a module item, or a path to a module item of a package. Another first
+  argument is `S003` at its start. That error comes first at its position, so it replaces each
+  `S003` in the argument. A path with its own `S003` keeps it.
   -/
   def indexArgs (inst : Bool) : List Source.Expr → M (List Expr)
     | x :: xs => do
@@ -924,8 +1048,14 @@ mutual
         if let some ⟨.item i, _, _⟩ := (← get).env.get? n then
           if ← isModule i then return ← rest (.name p n (.item i))
       let old := (← get).unknown
+      if let .path p h q n := x then
+        match ← pathRef p h q n with
+        | .item j => if ← isModule j then return ← rest (.name p (pathName h q n) (.item j))
+        | .none => return ← rest (.name p (pathName h q n) default)
+        | .variant .. => pure ()
       let m ← match x with
         | .name p n => pure (Expr.name p n default)
+        | .path p h q n => pure (Expr.name p (pathName h q n) default)
         | x => expr x
       modify fun s => { s with unknown := earlier old ⟨.S003, m.pos, instanceText⟩ }
       rest m
@@ -942,21 +1072,45 @@ mutual
       | .wild p => return .mk (.wild p) (← expr v)
       | .int p n k => return .mk (.int p n k) (← expr v)
       | .bool p b => return .mk (.bool p b) (← expr v)
-      | .variant p x y bs =>
-        let (i, j) ← variantRef p x y
+      | .variant p h x y bs =>
+        let (i, j) ← match ← pathRef p h x y with
+          | .variant i j => pure (i, j)
+          | .item _ =>
+            recordUnknown ⟨.S003, p, notVariantText (pathName h x y)⟩
+            pure (0, 0)
+          | .none => pure (0, 0)
         inScope do
           let bs ← bs.mapM (·.mapM declare)
-          return .mk (.variant p x y i j bs) (← expr v)
+          return .mk (.variant p ⟨x.pos, pathPrefix h x⟩ y i j bs) (← expr v)
 end
 
-/-! The module item of an `instance`. -/
-def moduleRef (m : Ident) : M Nat := do
-  match ← lookup m.pos m.name with
-  | some (.item i) => if ← isModule i then return i
-  | some _ => pure ()
-  | none => return 0
-  wrongKind m.pos m.name "a module"
-  return 0
+/-!
+The module item of an `instance` with the module path `qs::m`. A path of more than one part is
+`S003` at its first part when it names no module item of a package.
+-/
+def moduleRef (qs : List Ident) (m : Ident) : M Nat := do
+  match qs with
+  | [] =>
+    match ← lookup m.pos m.name with
+    | some (.item i) => if ← isModule i then return i
+    | some _ => pure ()
+    | none => return 0
+    wrongKind m.pos m.name "a module"
+    return 0
+  | a :: rest =>
+    let (h, x) := match rest with
+      | b :: _ => (some a, b)
+      | [] => (none, a)
+    match ← pathRef a.pos h x m with
+    | .item j => if ← isModule j then return j
+    | .variant .. => pure ()
+    | .none => return 0
+    wrongKind a.pos (pathName h x m) "a module"
+    return 0
+
+/-! The text of the module path `qs::m` of an `instance`. -/
+def moduleText (qs : List Ident) (m : Ident) : String :=
+  String.join (qs.map (·.name ++ "::")) ++ m.name
 
 /-!
 The key and the type of a port, in source order: a family key comes before the type, and an `as`
@@ -996,10 +1150,11 @@ mutual
     | .output p n k ty => do
       let (k, ty) ← portParts k ty
       return .output p (← port n k) k ty
-    | .inst p n m xs => do
-      let i ← moduleRef m
+    | .inst p n qs m xs => do
+      let i ← moduleRef qs m
       let xs ← xs.mapM expr
-      return .inst p (← declare n) m i xs
+      let pos := (qs.head?.map (·.pos)).getD m.pos
+      return .inst p (← declare n) ⟨pos, moduleText qs m⟩ i xs
     | .ret p v => return .ret p (← v.mapM expr)
     | .ctIf p c y n => do
       let c ← expr c
@@ -1070,6 +1225,11 @@ def bodyStmts (ss : List Source.Stmt) : M (List Stmt) := do
   stmts ss
 
 def item : Source.Item → M Item
+  | .«import» p d n => do
+    unless (← read).aliases.contains d.name do
+      recordUnknown ⟨.S003, d.pos, unknownDependencyText d.name⟩
+    return .«import» p d n
+  | .pub _ i => item i
   | .const p n ty v => return .const p n (← typeExpr ty) (← expr v)
   | .fn p c n ps r b => body do
     let ps ← ps.mapM param
@@ -1095,27 +1255,66 @@ def item : Source.Item → M Item
 
 def itemName : Source.Item → Ident
   | .const _ n .. | .fn _ _ n .. | .module _ n .. | .struct _ n .. | .alias _ n ..
-  | .enum _ n .. => n
+  | .enum _ n .. | .«import» _ _ n => n
+  | .pub _ i => itemName i
+
+/-! The item after its `pub` mark, and whether it has the mark. -/
+def unpub : Source.Item → Source.Item × Bool
+  | .pub _ i => (i, true)
+  | i => (i, false)
 
 /-!
-Runs `act` in the item scope of the file `items`, in the workspace whose items in index order are
-`all`. The file starts at the index `base` of `all`, so its item `i` has the index `base + i`. The
-result is the first `S002` (pass 2), the first `S003` (pass 3), and the result of `act`.
+Binds the name `n` of the item `i` in the item scope. A second declaration of a name is `S002` at
+the later name. It has the text "Second import alias" when one of the two is an import alias.
 -/
-def scope (all : Array Source.Item) (base : Nat) (items : List Source.Item) (act : M α) :
-    Option Error × Option Error × α :=
+def bindItem (n : Ident) (i : Nat) : M Unit := do
+  let items := (← read).items
+  let isImport (k : Nat) : Bool := items[k]? matches some (.«import» ..)
+  if let some ⟨.item j, 0, b⟩ := (← get).env.get? n.name then
+    if isImport i || isImport j then
+      recordDup ⟨.S002, n.pos, secondImportText n.name b⟩
+      modify fun t => { t with env := t.env.insert n.name ⟨.item i, t.scope, n.pos⟩ }
+      return
+  bind n (.item i)
+
+/-! The item scope of the file `items` that starts at the index `base`. -/
+def names (base : Nat) (items : List Source.Item) : Names :=
+  items.zipIdx.foldl (fun m (it, i) => m.insert (itemName it).name (base + i)) {}
+
+/-!
+The workspace `w` as the walk needs it. It holds the items of all files in index order without
+their `pub` marks, and the mark of each item. It also holds the index of the first item of each
+file, and the item scope of each file.
+-/
+structure Space where
+  items : Array Source.Item
+  pubs : Array Bool
+  bases : List Nat
+  tables : Array Names
+
+def space (w : Package.Workspace (List Source.Item)) : Space :=
+  w.files.foldl (init := ⟨#[], #[], [], #[]⟩) fun sp f =>
+    let us := f.map unpub
+    ⟨sp.items ++ (us.map (·.1)).toArray, sp.pubs ++ (us.map (·.2)).toArray,
+      sp.bases ++ [sp.items.size], sp.tables.push (names sp.items.size f)⟩
+
+/-!
+Runs `act` in the item scope of the file `file` of `w` with the items `items`, which start at the
+index `base`. The result is the first `S002` (pass 2), the first `S003` (pass 3), and the result
+of `act`.
+-/
+def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file base : Nat)
+    (items : List Source.Item) (act : M α) : Option Error × Option Error × α :=
   let walk : M α := do
     for (it, i) in items.zipIdx do
-      bind (itemName it) (.item (base + i))
+      bindItem (itemName it) (base + i)
     modify fun s => { s with scopes := 1 }
     act
-  let names := items.zipIdx.foldl (fun m (it, i) => m.insert (itemName it).name (base + i)) {}
-  let (out, s) := (walk.run ⟨all, names⟩).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
+  let aliases := if file == 0 then w.aliases else ((w.packages[file - 1]?).map (·.aliases)).getD {}
+  let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.tables,
+    w.packages.map (·.id.name)⟩
+  let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
   (s.dup, s.unknown, out)
-
-/-! The items of all files of `w` in index order, and the index of the first item of each file. -/
-def allItems (w : Package.Workspace (List Source.Item)) : Array Source.Item × List Nat :=
-  w.files.foldl (fun (all, bases) f => (all ++ f.toArray, bases ++ [all.size])) (#[], [])
 
 /-!
 The resolved items of all files of the workspace `w`, or the first error. Pass 2 runs over all
@@ -1125,12 +1324,13 @@ in index order, then the prelude structs. A `Ref.item` holds the index of an ite
 comes first, so the index of a root item is its index in the root file.
 -/
 def resolve (w : Package.Workspace (List Source.Item)) : Except Error (Array Item) :=
-  let (all, bases) := allItems w
-  let r := (w.files.zip bases).map fun (f, base) => scope all base f (f.toArray.mapM item)
+  let sp := space w
+  let r := (w.files.zip sp.bases).zipIdx.map fun ((f, base), file) =>
+    scope w sp file base f (f.toArray.mapM item)
   match r.findSome? (·.1), r.findSome? (·.2.1) with
   | some e, _ => .error e
   | none, some e => .error e
-  | none, none => .ok (r.foldl (· ++ ·.2.2) #[] ++ (preludeStructs all.size).toArray)
+  | none, none => .ok (r.foldl (· ++ ·.2.2) #[] ++ (preludeStructs sp.items.size).toArray)
 
 /-!
 An expression in the scope of the root file of the workspace `w`, such as the `EXPR` of `eval`,
@@ -1138,7 +1338,7 @@ or its first `S003`.
 -/
 def resolveExpr (w : Package.Workspace (List Source.Item)) (e : Source.Expr) :
     Except Error Expr :=
-  match scope (allItems w).1 0 w.root (expr e) with
+  match scope w (space w) 0 0 w.root (expr e) with
   | (some e, _, _) => .error e
   | (none, some e, _) => .error e
   | (none, none, out) => .ok out

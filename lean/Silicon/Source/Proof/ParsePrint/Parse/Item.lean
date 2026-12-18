@@ -625,13 +625,14 @@ theorem Runs.enumItem (p : Pos) (n : Ident) (ty : TypeExpr) (vs : List Variant)
   refine Runs.idx (by omega) (Runs.pure ?_)
   simp [Item.erase, Ident.erase_of_name (b := n) hid, hty', hms]
 
-/-! `item` reads the kinds of a printable item back to it, up to positions. -/
-theorem Runs.item (it : Item) (hp : it.printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
-    (hw : Win ctx.input i (it.toks ++ R))
+/-! `declItem` reads the kinds of a printable item but an import or `pub` back to it. -/
+theorem Runs.declItem (it : Item) (hpl : it.plain = true) (hp : it.printable = true) (ctx : Ctx)
+    (i f : Nat) (R : List Kind) (hw : Win ctx.input i (it.toks ++ R))
     (hf : 4 * it.toks.length + 5 ≤ f) (hd : it.toks.length ≤ ctx.depth) :
-    Runs (item f) ctx i (i + it.toks.length) (fun r => r.erase = it.erase) := by
-  unfold Parse.item
+    Runs (declItem f) ctx i (i + it.toks.length) (fun r => r.erase = it.erase) := by
+  unfold Parse.declItem
   cases it with
+  | «import» | pub => simp [Item.plain] at hpl
   | enum p n ty vs =>
     have hk : (tokenAt ctx.input i).kind = .keyword "enum" := hw.head' (by simp [Item.toks])
     refine Runs.peek_bind ?_
@@ -711,12 +712,113 @@ theorem Runs.item (it : Item) (hp : it.printable = true) (ctx : Ctx) (i f : Nat)
     simp only [hk]
     exact Runs.moduleItem p n ps ds b hp ctx i f R _ hw hf hd
 
+/-! The parts of an import path after its first part: none, before `as`. -/
+theorem Runs.importParts_end {ctx : Ctx} {i f : Nat} {first : Option Pos}
+    (hk : (tokenAt ctx.input i).kind = .keyword "as") :
+    Runs (importParts (f + 1) first) ctx i i (· = first) := by
+  rw [Parse.importParts]
+  refine Runs.peek_bind ?_
+  have h : (tokenAt ctx.input i).kind ≠ .symbol "::" := by rw [hk]; decide
+  simp only [isSym, beq_iff_eq, h, ite_false]
+  exact Runs.pure rfl
+
+/-! `importItem` reads `import`, the dependency, `as`, the alias, and `;`. -/
+theorem Runs.importItem {ctx : Ctx} {i f : Nat} {start : Pos} {d n : Ident} {R : List Kind}
+    (hw : Win ctx.input i
+      (.keyword "import" :: .ident d.name :: .keyword "as" :: .ident n.name :: .symbol ";" :: R)) :
+    Runs (importItem (f + 1) start) ctx i (i + 5)
+      (fun r => r.erase = (Item.«import» start d n).erase) := by
+  unfold Parse.importItem
+  refine Runs.kw_bind hw.head ?_
+  refine Runs.bind (Runs.ident hw.tail.head) fun a ha => ?_
+  refine Runs.bind (Runs.importParts_end hw.tail.tail.head) fun first hfirst => ?_
+  subst hfirst
+  refine Runs.kw_bind hw.tail.tail.head ?_
+  refine Runs.bind (Runs.ident hw.tail.tail.tail.head) fun z hz => ?_
+  try dsimp only
+  refine Runs.sym_bind hw.tail.tail.tail.tail.head (Runs.idx (by omega) (Runs.pure ?_))
+  simp [Item.erase, Ident.erase_of_name (b := d) ha, Ident.erase_of_name (b := n) hz]
+
+/-! `item` reads the kinds of a printable item back to it, up to positions. -/
+theorem Runs.item (it : Item) (hp : it.printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (hw : Win ctx.input i (it.toks ++ R))
+    (hf : 4 * it.toks.length + 5 ≤ f) (hd : it.toks.length ≤ ctx.depth) :
+    Runs (item f) ctx i (i + it.toks.length) (fun r => r.erase = it.erase) := by
+  unfold Parse.item
+  cases it with
+  | «import» p d n =>
+    have e : (Item.«import» p d n).toks ++ R = .keyword "import" :: .ident d.name ::
+        .keyword "as" :: .ident n.name :: .symbol ";" :: R := by
+      simp [Item.toks]
+    have hT : (Item.«import» p d n).toks.length = 5 := by simp [Item.toks]
+    rw [e] at hw
+    rw [hT] at hf ⊢
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    refine Runs.peek_bind ?_
+    simp only [hw.head]
+    refine Runs.mono (Runs.importItem hw) ?_
+    intro r hr
+    rw [hr]
+    simp [Item.erase]
+  | pub p it =>
+    simp only [Item.printable, Bool.and_eq_true] at hp
+    have e : (Item.pub p it).toks ++ R = .keyword "pub" :: (it.toks ++ R) := by
+      simp [Item.toks]
+    have hT : (Item.pub p it).toks.length = it.toks.length + 1 := by simp [Item.toks]
+    rw [e] at hw
+    rw [hT] at hf hd ⊢
+    refine Runs.peek_bind ?_
+    simp only [hw.head]
+    refine Runs.bump_bind ?_
+    refine Runs.bind (Runs.declItem it hp.1 hp.2 ctx (i + 1) f R hw.tail (by omega) (by omega))
+      fun r hr => ?_
+    exact Runs.idx (by omega) (Runs.pure (by simp [Item.erase, hr]))
+  | enum p n ty vs =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "enum" := hw.head' (by simp [Item.toks])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+  | struct p n ps fs =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "struct" := hw.head' (by simp [Item.toks])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+  | alias p n ty =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "type" := hw.head' (by simp [Item.toks])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+  | const p n ty v =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "const" := hw.head' (by simp [Item.toks])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+  | fn p c n ps r b =>
+    cases c with
+    | true =>
+      have hk : (tokenAt ctx.input i).kind = .keyword "comptime" :=
+        hw.head' (by simp [Item.toks])
+      refine Runs.peek_bind ?_
+      simp only [hk]
+      exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+    | false =>
+      have hk : (tokenAt ctx.input i).kind = .keyword "fn" := hw.head' (by simp [Item.toks])
+      refine Runs.peek_bind ?_
+      simp only [hk]
+      exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+  | module p n ps ds b =>
+    have hk : (tokenAt ctx.input i).kind = .keyword "module" :=
+      hw.head' (by simp [Item.toks_module])
+    refine Runs.peek_bind ?_
+    simp only [hk]
+    exact Runs.declItem _ rfl hp ctx i f R hw hf hd
+
 theorem Item.headKind (it : Item) : ∃ k ks, it.toks = k :: ks ∧ k ≠ .eof := by
   have : ∃ k, it.toks.head? = some k ∧ k ≠ .eof := by
     cases it with
     | fn p c => cases c <;> simp [Item.toks]
     | module => simp [Item.toks_module]
-    | const | struct | alias | enum => simp [Item.toks]
+    | const | struct | alias | enum | «import» | pub => simp [Item.toks]
   obtain ⟨k, hk, hne⟩ := this
   obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
   exact ⟨k, ks, hks, hne⟩

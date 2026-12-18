@@ -213,7 +213,12 @@ theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 11).head? = some k ∧ PSta
       cases v <;> rfl⟩
   | case3 p v => exact ⟨.string v, by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
   | case4 p n => exact ⟨.ident n, by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
-  | case18 p t v => exact ⟨.ident t.name, by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
+  | case18 p h t v =>
+    cases h with
+    | none =>
+      exact ⟨.ident t.name, by simp [Expr.toks, Expr.level, postfixLevel, Print.headToks], rfl⟩
+    | some a =>
+      exact ⟨.ident a.name, by simp [Expr.toks, Expr.level, postfixLevel, Print.headToks], rfl⟩
   | case5 | case17 => exact ⟨.symbol "(", by simp [Expr.toks, Expr.level, unaryLevel], rfl⟩
   | case6 p op => exact ⟨.symbol "(", by
       simp [Expr.toks, Expr.level, (by have := BinOp.level_lt op; omega : op.level < 11)], rfl⟩

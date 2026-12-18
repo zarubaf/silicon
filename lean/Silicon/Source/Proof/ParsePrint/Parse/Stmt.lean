@@ -497,16 +497,55 @@ theorem Runs.stmt_output (p : Pos) (n : Ident) (k : PortForm Expr) (ty : TypeExp
   rintro _ ⟨id, k', ty', hid, hk', hty', rfl⟩
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hty', hk']
 
-theorem Runs.stmt_inst (p : Pos) (n m : Ident) (xs : List Expr) : SGoal (.inst p n m xs) := by
+/-! The module of an `instance`: a name, or a path of two or three parts, then `(`. -/
+theorem Runs.instModule {ctx : Ctx} {i : Nat} {qs : List Ident} {m : String} {R : List Kind}
+    (hq : qs.length ≤ 2) (hw : Win ctx.input i (qualToks qs ++ .ident m :: .symbol "(" :: R)) :
+    Runs Parse.instModule ctx i (i + (qualToks qs).length + 1)
+      (fun r => r.1.map Ident.erase = qs.map Ident.erase ∧ r.2.name = m) := by
+  unfold Parse.instModule
+  rcases qs with _ | ⟨a, _ | ⟨q, _ | ⟨b, qs⟩⟩⟩
+  · simp [Print.qualToks] at hw
+    refine Runs.bind (Runs.ident hw.head) fun y hy => ?_
+    refine Runs.peek_bind ?_
+    simp only [isSym, hw.tail.head, beq_iff_eq, Kind.symbol.injEq,
+      show ("(" = "::") = False from by decide, ite_false]
+    exact Runs.idx (by first | rfl | simp [Print.qualToks]) (Runs.pure ⟨rfl, hy⟩)
+  · simp [Print.qualToks] at hw
+    refine Runs.bind (Runs.ident hw.head) fun y hy => ?_
+    refine Runs.peek_bind ?_
+    simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
+    refine Runs.bump_bind ?_
+    refine Runs.bind (Runs.pathRest_two hw.tail.tail (by decide)) fun r hr => ?_
+    obtain ⟨h, x, z⟩ := r
+    dsimp only at hr
+    obtain ⟨rfl, rfl, hz⟩ := hr
+    exact Runs.idx (by first | rfl | simp [Print.qualToks])
+      (Runs.pure ⟨by simp [Ident.erase, hy], hz⟩)
+  · simp [Print.qualToks] at hw
+    refine Runs.bind (Runs.ident hw.head) fun y hy => ?_
+    refine Runs.peek_bind ?_
+    simp only [isSym, hw.tail.head, beq_self_eq_true, ite_true]
+    refine Runs.bump_bind ?_
+    refine Runs.bind (Runs.pathRest_three hw.tail.tail (by decide)) fun r hr => ?_
+    obtain ⟨h, x, z⟩ := r
+    dsimp only at hr
+    obtain ⟨rfl, hx, hz⟩ := hr
+    exact Runs.idx (by first | rfl | simp [Print.qualToks])
+      (Runs.pure ⟨by simp [Ident.erase, hy, hx], hz⟩)
+  · simp at hq
+
+theorem Runs.stmt_inst (p : Pos) (n : Ident) (qs : List Ident) (m : Ident) (xs : List Expr) :
+    SGoal (.inst p n qs m xs) := by
   intro ctx i f t R hp hw ht hf hd
-  simp only [Stmt.printable, Bool.and_eq_true, Expr.printableAll_eq,
+  simp only [Stmt.printable, Bool.and_eq_true, decide_eq_true_eq, Expr.printableAll_eq,
     List.all_eq_true] at hp
-  obtain ⟨⟨hn, hm⟩, hxs⟩ := hp
-  have e : (Stmt.inst p n m xs).toks ++ t :: R = .keyword "instance" :: .ident n.name ::
-      .symbol "=" :: .ident m.name :: .symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++
-      .symbol ")" :: .symbol ";" :: t :: R) := by
+  obtain ⟨⟨⟨⟨hn, hq⟩, hqs⟩, hm⟩, hxs⟩ := hp
+  have e : (Stmt.inst p n qs m xs).toks ++ t :: R = .keyword "instance" :: .ident n.name ::
+      .symbol "=" :: (qualToks qs ++ .ident m.name :: .symbol "(" ::
+      (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: .symbol ";" :: t :: R)) := by
     simp [Stmt.toks]
-  have hT : (Stmt.inst p n m xs).toks.length = (argToks (xs.map (Expr.toks 0))).length + 7 := by
+  have hT : (Stmt.inst p n qs m xs).toks.length =
+      (qualToks qs).length + (argToks (xs.map (Expr.toks 0))).length + 7 := by
     simp [Stmt.toks] <;> omega
   rw [e] at hw
   rw [hT] at hf hd ⊢
@@ -518,17 +557,20 @@ theorem Runs.stmt_inst (p : Pos) (n m : Ident) (xs : List Expr) : SGoal (.inst p
   refine Runs.bind (Runs.ident hw.tail.head) fun id hid => ?_
   have w := hw.tail.tail
   refine Runs.sym_bind w.head ?_
-  refine Runs.bind (Runs.path w.tail.head (by rw [w.tail.tail.head]; decide)) fun id' hid' => ?_
-  refine Runs.sym_bind w.tail.tail.head ?_
+  refine Runs.bind (Runs.instModule hq w.tail) fun r hr => ?_
+  obtain ⟨qs', m'⟩ := r
+  dsimp only at hr
+  have w3 := w.tail.drop
+  refine Runs.sym_bind w3.tail.head ?_
   have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx => ⟨Runs.expr_print x, hxs x hx⟩
   refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := true) hE (fun _ => rfl)
-    ctx _ f _ w.tail.tail.tail (by omega) (fun _ => by omega)) fun ns hns => ?_
-  have w2 := w.tail.tail.tail.drop.tail
+    ctx _ f _ w3.tail.tail (by omega) (fun _ => by omega)) fun ns hns => ?_
+  have w2 := w3.tail.tail.drop.tail
   refine Runs.peek_bind ?_
   simp only [isKw_of w2.head]
   reduce_checks
   refine Runs.sym_bind w2.head (Runs.idx (by omega) (Runs.pure ?_))
-  simp [Stmt.erase, Ident.erase_of_name (b := n) hid, Ident.erase_of_name (b := m) hid',
+  simp [Stmt.erase, Ident.erase_of_name (b := n) hid, Ident.erase_of_name (b := m) hr.2, hr.1,
     List.map_map, Function.comp_def, hns.1]
 
 theorem Runs.stmt_ret_none (p : Pos) : SGoal (.ret p none) := by
@@ -1039,7 +1081,7 @@ theorem Runs.stmt_of (s : Stmt) (hIH : ∀ x : Stmt, x.toks.length < s.toks.leng
   | mem p n ty v => exact Runs.stmt_mem p n ty v
   | input p n k ty => exact Runs.stmt_input p n k ty
   | output p n k ty => exact Runs.stmt_output p n k ty
-  | inst p n m xs => exact Runs.stmt_inst p n m xs
+  | inst p n qs m xs => exact Runs.stmt_inst p n qs m xs
   | ret p o => cases o with
     | none => exact Runs.stmt_ret_none p
     | some v => exact Runs.stmt_ret_some p v

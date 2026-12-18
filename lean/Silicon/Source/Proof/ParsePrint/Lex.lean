@@ -259,12 +259,20 @@ theorem Expr.head (e : Expr) :
     simp only [Expr.printable, Bool.and_eq_true] at h
     simp only [Nat.not_lt_zero, ite_false, String.append_assoc]
     exact head_append (ihb h.1 _)
-  | case18 p t v =>
+  | case18 p hd t v =>
     intro h; apply Expr.head_paren
     rw [Expr.print]
     simp only [Expr.printable, Bool.and_eq_true] at h
-    simp only [Nat.not_lt_zero, ite_false, String.append_assoc]
-    exact head_append (name_exprStart h.1)
+    simp only [Nat.not_lt_zero, ite_false]
+    cases hd with
+    | none =>
+      obtain ⟨x, xs, hn, hx⟩ := name_exprStart h.1.2
+      exact ⟨x, xs ++ ("::" ++ v.name).toList, by simp [Print.headText, hn], hx⟩
+    | some a =>
+      simp only [Option.all] at h
+      obtain ⟨x, xs, hn, hx⟩ := name_exprStart h.1.1
+      exact ⟨x, xs ++ ("::" ++ t.name ++ "::" ++ v.name).toList,
+        by simp [Print.headText, hn], hx⟩
   | case19 =>
     intro _; apply Expr.head_paren
     rw [Expr.print]
@@ -303,6 +311,36 @@ theorem Lexes.argsClose {D : Nat} (xs : List Expr) {close : String} {kc : List K
       (argToks (xs.map (Expr.toks 0)) ++ kc) :=
   (Lexes.args _ _ xs h).append hc hs
 
+/-! A path: its first part and `::` if it has three parts, a name, `::`, and a name. -/
+theorem Lexes.path {D : Nat} (h : Option Ident) {t v : String}
+    (hh : h.all (validName ·.name) = true) (ht : validName t = true) (hv : validName v = true) :
+    Lexes D .sep (Print.headText h ++ t ++ "::" ++ v).toList
+      (Print.headToks h ++ [.ident t, .symbol "::", .ident v]) := by
+  have hc : Lexes D .any "::".toList [.symbol "::"] := Lexes.glue (by decide)
+  have h2 := (Lexes.name (D := D) ht).append (hc.append (Lexes.name hv) (Starts.any _))
+    (Starts.glue "::" (by decide) _)
+  cases h with
+  | none => simpa [Print.headText, Print.headToks] using h2
+  | some a =>
+    simp only [Option.all] at hh
+    have h3 := (Lexes.name (D := D) hh).append (hc.append h2 (Starts.any _))
+      (Starts.glue "::" (by decide) _)
+    simpa [Print.headText, Print.headToks] using h3
+
+/-! The module of an `instance`: each part before it with its `::`, then its name. -/
+theorem Lexes.module {D : Nat} (qs : List Ident) {m : String}
+    (hqs : ∀ q ∈ qs, validName q.name = true) (hm : validName m = true) :
+    Lexes D .sep (String.join (qs.map (·.name ++ "::")) ++ m).toList
+      (Print.qualToks qs ++ [.ident m]) := by
+  induction qs with
+  | nil => simpa [Print.qualToks] using Lexes.name (D := D) hm
+  | cons q qs ih =>
+    have hc : Lexes D .any "::".toList [.symbol "::"] := Lexes.glue (by decide)
+    have := (Lexes.name (D := D) (hqs q (by simp))).append
+      (hc.append (ih fun x hx => hqs x (by simp [hx])) (Starts.any _))
+      (Starts.glue "::" (by decide) _)
+    simpa [Print.qualToks] using this
+
 /-! A pattern. A negative literal is `-` and a number. -/
 theorem Pattern.lexes {D : Nat} (q : Pattern) (h : q.printable = true) :
     Lexes D .sep q.print.toList q.toks := by
@@ -330,12 +368,16 @@ theorem Pattern.lexes {D : Nat} (q : Pattern) (h : q.printable = true) :
               (by rw [hdg]; exact List.mem_cons_self)
           exact starts_of_exprStart (by decide) ⟨x, xs, rfl, by simp [exprStart, hx]⟩
       simpa using hm.append hn hs
-  | variant p t v bs =>
+  | variant p hd t v bs =>
     simp only [Pattern.printable, Bool.and_eq_true, List.all_eq_true] at h
-    obtain ⟨⟨⟨⟨ht, -⟩, hv⟩, -⟩, hbs⟩ := h
-    have hc : Lexes D .any "::".toList [.symbol "::"] := Lexes.glue (by decide)
-    have hpath := (Lexes.name (D := D) ht).append (hc.append (Lexes.name hv) (Starts.any _))
-      (Starts.glue "::" (by decide) _)
+    obtain ⟨⟨⟨⟨⟨hh, ht⟩, -⟩, hv⟩, -⟩, hbs⟩ := h
+    have hh' : hd.all (validName ·.name) = true := by
+      cases hd with
+      | none => rfl
+      | some a =>
+        simp only [Option.all, partOk, Bool.and_eq_true] at hh ⊢
+        exact hh.1
+    have hpath := Lexes.path (D := D) hd hh' ht hv
     rw [Pattern.print, Pattern.toks]
     cases bs with
     | nil => simpa using hpath
@@ -621,13 +663,15 @@ private theorem lexes_all (D : Nat) :
       (starts_of_exprStart (by decide) (name_exprStart h.2))) (Starts.glue "." (by decide) _)
     simpa using this
   case case18 =>
-    intro p t v h; apply Lexes.wrap
+    intro p hd t v h; apply Lexes.wrap
     simp only [Expr.printable, Bool.and_eq_true] at h
     rw [Expr.print, Expr.toks]
-    have hc : Lexes D .any "::".toList [.symbol "::"] := Lexes.glue (by decide)
-    have := (Lexes.name h.1).append (hc.append (Lexes.name h.2) (Starts.any _))
-      (Starts.glue "::" (by decide) _)
-    simpa using this
+    simpa using Lexes.path (D := D) hd h.1.1 h.1.2 h.2
+  case case35 =>
+    intro p hd q n h
+    simp only [TypeExpr.printable, Bool.and_eq_true] at h
+    rw [TypeExpr.print, TypeExpr.toks]
+    simpa using Lexes.path (D := D) hd h.1.1 h.1.2 h.2
   case case30 =>
     intro p _
     rw [TypeExpr.print, TypeExpr.toks]
@@ -853,18 +897,19 @@ theorem Stmt.lexes {D : Nat} (s : Stmt) :
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.port h.1.1 h.1.2 h.2).append
       semi (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.any _)
     simpa using this
-  | case9 p n m xs =>
+  | case9 p n qs m xs =>
     intro h d
-    simp only [Stmt.printable, Bool.and_eq_true, Expr.printableAll_eq,
+    simp only [Stmt.printable, Bool.and_eq_true, decide_eq_true_eq, Expr.printableAll_eq,
       List.all_eq_true] at h
+    obtain ⟨⟨⟨⟨hn, -⟩, hqs⟩, hm⟩, hxs⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "instance ".toList [.keyword "instance"] := Lexes.glue (by decide)
     have ho : Lexes D .any "(".toList [.symbol "("] := Lexes.glue (by decide)
-    have ha := Lexes.argsClose (D := D) xs (fun x hx => Expr.lexes x (h.2 x hx) 0)
+    have ha := Lexes.argsClose (D := D) xs (fun x hx => Expr.lexes x (hxs x hx) 0)
       (Lexes.glue (cs := ");\n".toList) (ks := [.symbol ")", .symbol ";"])
         (by decide)) (Starts.lit (by decide))
-    have := (Lexes.indent (D := D) d).append (g.append ((Lexes.name h.1.1).append
-      (eq.append ((Lexes.name h.1.2).append (ho.append ha (Starts.any _))
+    have := (Lexes.indent (D := D) d).append (g.append ((Lexes.name hn).append
+      (eq.append ((Lexes.module qs hqs hm).append (ho.append ha (Starts.any _))
       (Starts.glue "(" (by decide) _)) (Starts.any _)) (Starts.glue " = " (by decide) _))
       (Starts.any _)) (Starts.any _)
     simpa using this
@@ -1022,7 +1067,21 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
       Lexes D .sep (Print.args (ps.map Param.print)).toList (argToks (ps.map Param.toks)) := by
     simp only [List.all_eq_true] at hp
     exact Lexes.args _ _ ps fun x hx => Param.lexes x (hp x hx)
-  cases i with
+  induction i with
+  | «import» p d n =>
+    simp only [Item.printable, Bool.and_eq_true] at h
+    rw [Item.print, Item.toks]
+    have g : Lexes D .any "import ".toList [.keyword "import"] := Lexes.glue (by decide)
+    have ga : Lexes D .any " as ".toList [.keyword "as"] := Lexes.glue (by decide)
+    have := g.append ((Lexes.name h.1).append (ga.append ((Lexes.name h.2).append semi
+      (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.glue " as " (by decide) _))
+      (Starts.any _)
+    simpa using this
+  | pub p i ih =>
+    simp only [Item.printable, Bool.and_eq_true] at h
+    rw [Item.print, Item.toks]
+    have g : Lexes D .any "pub ".toList [.keyword "pub"] := Lexes.glue (by decide)
+    simpa using g.append (ih h.2) (Starts.any _)
   | enum p n ty vs =>
     simp only [Item.printable, Bool.and_eq_true] at h
     obtain ⟨⟨hn, hty⟩, hvs⟩ := h
