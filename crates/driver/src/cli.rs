@@ -467,7 +467,7 @@ fn parse_source(files: &Files, depth: usize) -> Result<Output, Usage> {
     Ok((dump.unwrap_or_default(), Exit::Success))
 }
 
-/// The root file of `files` after the passes before elaboration, or the line of the first
+/// The files of `files` after the passes before elaboration, or the line of the first
 /// error. Each of the passes 1 to 4 runs over all files in index order before the next pass
 /// (section 6.2). Each pass runs on the front-end thread. If the machine cannot give a stack,
 /// the command fails.
@@ -486,8 +486,8 @@ fn load(files: &Files, depth: usize) -> Result<Result<resolve::Resolved, Output>
         }
         Err(resolve::Failed::Stack(e)) => return Err(stack(e)),
     };
-    match resolved.try_map(|_, file| typeck::check(file)) {
-        Ok(checked) => Ok(Ok(checked.root)),
+    match typeck::check(resolved) {
+        Ok(checked) => Ok(Ok(checked)),
         Err(typeck::Failed::Errors(e)) => {
             Ok(Err(first_line(files, &e, |e| (e.code, e.pos, &e.message))))
         }
