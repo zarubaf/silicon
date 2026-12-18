@@ -43,12 +43,54 @@ def map2 : String :=
   "S023 0:1:23 expected `(` or `)` in the dependency map; write each entry in the form of " ++
   "section 11.6"
 
-/-! Slice 5a has no extern entries: "Map syntax" at the keyword. -/
+/-! An extern entry without port names and without `deps` (slice 5b). -/
 def map3 : String :=
   "(deps (root (aliases)) (extern \"k\" x (clock) (reset) (deps)))"
-#guard run map3 ==
-  "S023 0:1:25 expected `package` in the dependency map; write each entry in the form of " ++
+#guard run map3 == "ok"
+
+/-! The extern entries of slice 5b: their syntax, and the checks of step 3 (section 6.2). -/
+def ext (s : String) : String := "(deps (root (aliases)) " ++ s ++ ")"
+def stx (p : Nat) (e : String) : String :=
+  s!"S023 0:1:{p} expected {e} in the dependency map; write each entry in the form of " ++
   "section 11.6"
+#guard run (ext ("(extern \"vendor::sram\" sram_1024x32 (clock CLK) (reset) " ++
+  "(deps (rdata ()) (q (a b))))")) == "ok"
+#guard match check (ext "(extern \"k\" x (clock C) (reset) (deps (q (a b)) (r ())))") with
+  | .ok m => m.externs.map (fun x => (x.key, x.name, x.clock.map (·.1), x.reset.map (·.1),
+      x.deps.map fun d => (d.output, d.inputs.map (·.1)))) ==
+    #[("k", "x", some "C", none, #[("q", #["a", "b"]), ("r", #[])])]
+  | .error _ => false
+#guard run (ext ("(extern \"k\" x (clock) (reset) (deps)) (package 0 \"a\" \"1.0.0\" \"s\" " ++
+  String.ofList (List.replicate 64 'a') ++ " \"a.si\" (aliases))")) == stx 63 "`extern`"
+#guard run (ext "(foo)") == stx 25 "`package` or `extern`"
+#guard run (ext "(extern \"k\" x (clock \"c\") (reset) (deps))") == stx 45 "a name or `)`"
+#guard run (ext "(extern \"k\" x (clock) (reset) (deps (q \"a\")))") == stx 63 "`(`"
+#guard run (ext "(extern \"k\" x (clock) (reset) (deps (q (\"a\"))))") == stx 64 "a name or `)`"
+#guard run (ext "(extern \"k\" x (clock) (deps))") == stx 47 "`reset`"
+/-! "Extern name form": the external name, the clock, and the reset are no core keyword. -/
+#guard run (ext "(extern \"k\" module (clock) (reset) (deps))") ==
+  "S023 0:1:36 the name `module` in the entry of `\"k\"` is not an ASCII identifier, or it is a " ++
+  "core keyword; choose an identifier that is not a core keyword"
+#guard run (ext "(extern \"k\" x (clock reg) (reset) (deps))") ==
+  "S023 0:1:45 the name `reg` in the entry of `\"k\"` is not an ASCII identifier, or it is a " ++
+  "core keyword; choose an identifier that is not a core keyword"
+/-! A source keyword that is no core keyword is a valid name. -/
+#guard run (ext "(extern \"k\" fn (clock wire) (reset if) (deps))") == "ok"
+/-! "Clock and reset with one name": at the reset name. -/
+#guard run (ext "(extern \"k\" x (clock C) (reset C) (deps))") ==
+  "S023 0:1:55 the entry of `\"k\"` gives the clock and the reset the name `C`; give the reset " ++
+  "port another name"
+/-! "Second extern entry" and "External name twice": at the key of the later entry. -/
+#guard run (ext ("(extern \"k\" x (clock) (reset) (deps)) " ++
+  "(extern \"k\" y (clock) (reset) (deps))")) ==
+  "S023 0:1:70 the map has two entries for the extern key `\"k\"`; keep one entry for each key"
+#guard run (ext ("(extern \"k\" x (clock) (reset) (deps)) " ++
+  "(extern \"w\" x (clock) (reset) (deps))")) ==
+  "S023 0:1:70 the external name `x` is in the entries of `\"k\"` and `\"w\"`; give each extern " ++
+  "its own external name"
+/-! The name form of an entry comes before "Second extern entry". -/
+#guard (run (ext ("(extern \"k\" x (clock) (reset) (deps)) " ++
+  "(extern \"k\" mux (clock) (reset) (deps))"))).startsWith "S023 0:1:74 the name `mux`"
 
 /-! A token after the map expects the end of the file. -/
 def map4 : String :=

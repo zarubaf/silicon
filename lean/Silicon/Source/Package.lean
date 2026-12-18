@@ -3,12 +3,12 @@ import Std.Data.TreeMap
 import Silicon.Source.Syntax
 import Silicon.Source.Lex
 import Silicon.Source.Sha256
+import Silicon.Core.Text
 
 /-!
 The packages of slice 5 (section 9.7 of the front-end spec). This module holds the package token
 of a serialization (section 7.1) and the workspace. It also holds the parser of the dependency map
-(section 11.6) and the checks of pass 0 (section 6.2). Slice 5a has no extern entries, so an
-extern entry is "Map syntax" at its keyword.
+(section 11.6) and the checks of pass 0 (section 6.2). Both include the extern entries of slice 5b.
 
 Pass 0 is linear in the bytes of the map (section 5.5). The lexer and the parser take one step
 for each character and each token. The checks look up each entry and each alias in an ordered
@@ -83,6 +83,30 @@ def unmark (x : String) : Nat × String :=
 /-! An alias table (section 9.7): an ordered map from an alias to a package index. -/
 abbrev Aliases := Std.TreeMap String Nat compare
 
+/-! A `deps` entry of an extern entry: an output and its inputs, each name with its position. -/
+structure Dep where
+  output : String
+  outputPos : Pos
+  inputs : Array (String × Pos)
+  deriving Repr, BEq, Inhabited
+
+/-!
+An extern entry of the map (section 11.6). It holds the key, the external name, the clock and the
+reset port names, and the `deps` field. Each name has the position of its token.
+-/
+structure Extern where
+  key : String
+  keyPos : Pos
+  name : String
+  namePos : Pos
+  clock : Option (String × Pos)
+  reset : Option (String × Pos)
+  deps : Array Dep
+  deriving Repr, BEq, Inhabited
+
+/-! The extern entries of a map by their keys. Pass 0 makes each key unique. -/
+abbrev Externs := Std.TreeMap String Extern compare
+
 /-!
 A package of a workspace: its `PackageId`, the path of its file in the map, its alias table, and
 the content of its file. The package `i` has the file index `i + 1`.
@@ -94,14 +118,15 @@ structure Pkg (α : Type) where
   file : α
 
 /-!
-A workspace (section 9.7): the root file with its alias table, and the packages in index order.
-The root has the file index 0. `α` is the content of a file, for example its parsed items. A
-command without a dependency map has a workspace with the root only.
+A workspace (section 9.7): the root file with its alias table, the packages in index order, and
+the extern entries. The root has the file index 0. `α` is the content of a file, for example its
+parsed items. A command without a dependency map has a workspace with the root only.
 -/
 structure Workspace (α : Type) where
   root : α
   aliases : Aliases := {}
   packages : Array (Pkg α) := #[]
+  externs : Externs := {}
 
 /-! A single file is the workspace of its root. -/
 instance : Coe α (Workspace α) := ⟨fun root => { root }⟩
@@ -127,7 +152,8 @@ def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.
 
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
   { root := f w.root, aliases := w.aliases,
-    packages := w.packages.map fun p => (⟨p.id, p.path, p.aliases, f p.file⟩ : Pkg β) }
+    packages := w.packages.map (fun p => (⟨p.id, p.path, p.aliases, f p.file⟩ : Pkg β)),
+    externs := w.externs }
 
 /-!
 The prefix of the file `file` at the level `level` (section 5.6, message form of a dependency
@@ -171,7 +197,7 @@ def Workspace.mapM [Monad m] (f : Nat → α → m β) (w : Workspace α) : m (W
   for p in w.packages do
     let file ← f (packages.size + 1) p.file
     packages := packages.push ⟨p.id, p.path, p.aliases, file⟩
-  return { root, aliases := w.aliases, packages }
+  return { root, aliases := w.aliases, packages, externs := w.externs }
 
 
 /-! The tokens of the map (section 11.6). A string without its end is `badString`. -/
@@ -250,10 +276,11 @@ structure Entry where
   aliases : Array Alias
   deriving Repr, BEq, Inhabited
 
-/-! A parsed map: the root table and the package entries in file order. -/
+/-! A parsed map: the root table, the package entries, and the extern entries in file order. -/
 structure Map where
   root : Array Alias
   entries : Array Entry
+  externs : Array Extern := #[]
   deriving Repr, BEq, Inhabited
 
 /-! The `S023` text "Map syntax" (section 6.2) with the expected tokens `e`. -/
@@ -370,8 +397,87 @@ def packageEntry : MapP Entry := do
            pathPos, aliases }
 
 /-!
-`map ::= "(" "deps" root package* ")"` and `root ::= "(" "root" aliases ")"`. Slice 5a has no
-extern entries. A token after the map expects the end of the file.
+`clock ::= "(" "clock" NAME? ")"` and `reset ::= "(" "reset" NAME? ")"`: the port name of the field
+`k`, if it has one.
+-/
+def portField (k : String) : MapP (Option (String × Pos)) := do
+  lpar "`(`"
+  keyword k
+  match ← peek with
+  | some ⟨_, .rpar⟩ =>
+    skip
+    return none
+  | some ⟨p, .atom a⟩ =>
+    unless Lex.identifier a do expected "a name or `)`"
+    skip
+    rpar
+    return some (a, p)
+  | _ => expected "a name or `)`"
+
+/-! The names of the inner list of a `dep` after its `(`, up to `)`. Each name takes a token. -/
+def depInputs : MapP (Array (String × Pos)) := do
+  let mut out := #[]
+  for _ in [0:(← read).toks.size + 1] do
+    match ← peek with
+    | some ⟨_, .rpar⟩ =>
+      skip
+      return out
+    | some ⟨p, .atom a⟩ =>
+      unless Lex.identifier a do expected "a name or `)`"
+      skip
+      out := out.push (a, p)
+    | _ => expected "a name or `)`"
+  expected "a name or `)`"
+
+/-! `dep ::= "(" NAME "(" NAME* ")" ")"`, after its `(`. -/
+def depEntry : MapP Dep := do
+  let (output, outputPos) ← atomOf Lex.identifier "a name"
+  lpar "`(`"
+  let inputs ← depInputs
+  rpar
+  return { output, outputPos, inputs }
+
+/-!
+`extern ::= "(" "extern" STRING NAME clock reset deps ")"` and `deps ::= "(" "deps" dep* ")"`.
+-/
+def externEntry : MapP Extern := do
+  keyword "extern"
+  let (key, keyPos) ← string
+  let (name, namePos) ← atomOf Lex.identifier "a name"
+  let clock ← portField "clock"
+  let reset ← portField "reset"
+  lpar "`(`"
+  keyword "deps"
+  let deps ← elems depEntry
+  rpar
+  return { key, keyPos, name, namePos, clock, reset, deps }
+
+/-!
+`package* extern* ")"` after the root entry: the package entries, then the extern entries. Before
+the first extern entry, an entry starts with `package` or `extern`. After it, only with `extern`.
+-/
+def entryList : MapP (Array Entry × Array Extern) := do
+  let mut ps := #[]
+  let mut xs := #[]
+  for _ in [0:(← read).toks.size + 1] do
+    match ← peek with
+    | some ⟨_, .lpar⟩ =>
+      skip
+      match ← peek with
+      | some ⟨_, .atom "package"⟩ =>
+        unless xs.isEmpty do expected "`extern`"
+        ps := ps.push (← packageEntry)
+      | some ⟨_, .atom "extern"⟩ => xs := xs.push (← externEntry)
+      | _ => expected (if xs.isEmpty then "`package` or `extern`" else "`extern`")
+    | some ⟨_, .rpar⟩ =>
+      skip
+      return (ps, xs)
+    | _ => expected "`(` or `)`"
+  expected "`(` or `)`"
+
+/-!
+`map ::= "(" "deps" root package* extern* ")"` and `root ::= "(" "root" aliases ")"`. A token
+after the map expects the end of the file.
 -/
 def mapForm : MapP Map := do
   lpar "`(`"
@@ -380,10 +486,10 @@ def mapForm : MapP Map := do
   keyword "root"
   let root ← aliasTable
   rpar
-  let entries ← elems packageEntry
+  let (entries, externs) ← entryList
   match ← peek with
   | some _ => expected "the end of the file"
-  | none => return { root, entries }
+  | none => return { root, entries, externs }
 
 /-! Step 2 of pass 0 (section 6.2): the map text parses, else the first "Map syntax". -/
 def parseMap (text : String) : Except Error Map :=
@@ -453,6 +559,48 @@ def cycleText (p q : String) : String :=
 def digestText (f c l : String) : String :=
   s!"the bytes of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, " ++
     "or restore the file"
+
+/-! The `S023` texts of the extern entries in pass 0 (section 6.2). -/
+def externNameText (n k : String) : String :=
+  s!"the name `{n}` in the entry of `\"{k}\"` is not an ASCII identifier, or it is a core " ++
+    "keyword; choose an identifier that is not a core keyword"
+
+def secondExternText (k : String) : String :=
+  s!"the map has two entries for the extern key `\"{k}\"`; keep one entry for each key"
+
+def externalTwiceText (n k w : String) : String :=
+  s!"the external name `{n}` is in the entries of `\"{k}\"` and `\"{w}\"`; give each extern its " ++
+    "own external name"
+
+def clockResetText (k n : String) : String :=
+  s!"the entry of `\"{k}\"` gives the clock and the reset the name `{n}`; give the reset port " ++
+    "another name"
+
+/-! A name of an extern entry: an ASCII identifier that is not a core keyword (section 5.6). -/
+def coreName (s : String) : Bool := Lex.identifier s && !Core.keywords.contains s
+
+/-! The names of an extern entry in field order: the external name, the clock, then the reset. -/
+def Extern.names (x : Extern) : List (String × Pos) :=
+  (x.name, x.namePos) :: x.clock.toList ++ x.reset.toList
+
+/-!
+The extern entries of step 3 in file order, after the package entries. Each entry checks "Extern
+name form" on each name in field order. Then it checks "Clock and reset with one name", "Second
+extern entry", and "External name twice".
+-/
+def checkExterns (m : Map) : Except Error Unit := do
+  let mut keys : Std.TreeMap String Unit compare := {}
+  let mut names : Std.TreeMap String String compare := {}
+  for x in m.externs do
+    for (n, p) in x.names do
+      unless coreName n do throw ⟨.S023, p, externNameText n x.key⟩
+    if let (some (c, _), some (r, p)) := (x.clock, x.reset) then
+      if c == r then throw ⟨.S023, p, clockResetText x.key r⟩
+    if keys.contains x.key then throw ⟨.S023, x.keyPos, secondExternText x.key⟩
+    if let some k := names.get? x.name then
+      throw ⟨.S023, x.keyPos, externalTwiceText x.name k x.key⟩
+    keys := keys.insert x.key ()
+    names := names.insert x.name x.key
 
 /-! The order of the keys of "Second package entry": the name, the version, then the source. -/
 def keyCompare (a b : String × String × String) : Ordering :=
@@ -554,6 +702,7 @@ step 6 are the usage errors of the files, and step 7 is `checkDigests`.
 def check (text : String) : Except Error Map := do
   let m ← parseMap text
   checkEntries m
+  checkExterns m
   checkTable m.entries.size "root" m.root
   for e in m.entries do
     checkTable m.entries.size e.name e.aliases
@@ -573,7 +722,8 @@ def aliasMap (as : Array Alias) : Aliases :=
 /-! The workspace of a checked map with the content of the root and of each package file. -/
 def workspace (m : Map) (root : α) (files : Array α) : Workspace α :=
   { root, aliases := aliasMap m.root,
-    packages := (m.entries.zip files).map fun (e, f) =>
-      (⟨⟨e.name, e.version, e.source, e.digest⟩, e.path, aliasMap e.aliases, f⟩ : Pkg α) }
+    packages := (m.entries.zip files).map (fun (e, f) =>
+      (⟨⟨e.name, e.version, e.source, e.digest⟩, e.path, aliasMap e.aliases, f⟩ : Pkg α)),
+    externs := m.externs.foldl (fun t x => t.insert x.key x) {} }
 
 end Silicon.Source.Package
