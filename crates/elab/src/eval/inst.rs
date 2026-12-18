@@ -254,7 +254,7 @@ impl Evaluator<'_> {
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
         };
-        let id = InstantiationId::root(m.name.clone(), vs);
+        let id = InstantiationId::of_file(m.pos.file, m.name.clone(), vs);
         let key = self.serialize(pos, &id)?;
         match self.elab.table.get(&key) {
             Some(Status::InProgress) => {

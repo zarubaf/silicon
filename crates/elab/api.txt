@@ -64,11 +64,14 @@ method elab::names::Name::valid
 method elab::names::Role::text
 method elab::value::Evaluated::serialize
 method elab::value::Evaluated::serialized_len
+method elab::value::InstantiationId::of_file
 method elab::value::InstantiationId::render
 method elab::value::InstantiationId::render_size
 method elab::value::InstantiationId::root
 method elab::value::InstantiationId::serialize
 method elab::value::InstantiationId::serialized_len
+method elab::value::PackageToken::of_file
+method elab::value::PackageToken::of_item
 method elab::value::PackageToken::token
 method elab::value::Value::depth
 method elab::value::Value::finite_ty

@@ -672,26 +672,47 @@ impl Evaluated {
 }
 
 /// The package token of a serialization (section 7.1), as Lean `Package.Token`: the root
-/// package or the prelude. The root has no `PackageId`.
+/// package, the prelude, or the package with a file index. The root has no `PackageId`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageToken {
     Root,
     Prelude,
+    Package(usize),
 }
 
 impl PackageToken {
-    /// The text of the token in a serialization.
+    /// The token of the file `file`: the root for the file 0, else a package.
     #[must_use]
-    pub fn token(self) -> &'static str {
+    pub fn of_file(file: usize) -> PackageToken {
+        if file == 0 {
+            PackageToken::Root
+        } else {
+            PackageToken::Package(file)
+        }
+    }
+
+    /// The token and the name without its mark of the name `x` of an item (`package::mark`).
+    #[must_use]
+    pub fn of_item(x: &str) -> (PackageToken, &str) {
+        let (file, name) = package::unmark(x);
+        (PackageToken::of_file(file), name)
+    }
+
+    /// The text of the token in a serialization. The text of a package is a placeholder until
+    /// the full `PackageId` comes (#436). No serialization of this slice names an item of a
+    /// package yet.
+    #[must_use]
+    pub fn token(self) -> Cow<'static, str> {
         match self {
-            PackageToken::Root => "root",
-            PackageToken::Prelude => "prelude",
+            PackageToken::Root => Cow::Borrowed("root"),
+            PackageToken::Prelude => Cow::Borrowed("prelude"),
+            PackageToken::Package(file) => Cow::Owned(format!("(package {file})")),
         }
     }
 }
 
 /// An `InstantiationId`: the package token of the module, the module, and its static arguments
-/// in order. Up to slice 5, the package of each module is the root package `root`.
+/// in order.
 pub struct InstantiationId {
     pub package: PackageToken,
     pub module: String,
@@ -702,8 +723,14 @@ impl InstantiationId {
     /// The identity of the module `module` of the root package with the arguments `args`.
     #[must_use]
     pub fn root(module: String, args: Vec<Value>) -> InstantiationId {
+        InstantiationId::of_file(0, module, args)
+    }
+
+    /// The identity of the module `module` of the file `file` with the arguments `args`.
+    #[must_use]
+    pub fn of_file(file: usize, module: String, args: Vec<Value>) -> InstantiationId {
         InstantiationId {
-            package: PackageToken::Root,
+            package: PackageToken::of_file(file),
             module,
             args,
         }
