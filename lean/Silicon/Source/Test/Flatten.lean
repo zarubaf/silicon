@@ -32,7 +32,7 @@ def elabUsed (src t : String) : Nat :=
     match Cli.topSelection 4096 items checked t with
     | .error _ => 0
     | .ok (p, i, _, xs) =>
-      match Elab.elaborate {} checked Names.sha16 #[] p i xs with
+      match Elab.elaborate {} checked Names.sha16 #[] #[] p i xs with
       | .ok (_, used) => used
       | .error _ => 0
 

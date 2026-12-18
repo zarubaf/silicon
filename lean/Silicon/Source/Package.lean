@@ -112,9 +112,18 @@ def Workspace.files (w : Workspace α) : List α := w.root :: w.packages.toList.
 /-! The `PackageId` of each package in index order: the package tokens of a serialization. -/
 def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
-/-! The path in the map of the file `file`. The root has no path in the map. -/
-def Workspace.path? (w : Workspace α) (file : Nat) : Option String :=
-  if file == 0 then none else (w.packages[file - 1]?).map (·.path)
+/-! The path in the map of each package in index order. -/
+def Workspace.paths (w : Workspace α) : Array String := w.packages.map (·.path)
+
+/-!
+The path in the map of the file `file`, with `paths` in index order. The root has no path in the
+map.
+-/
+def pathOf (paths : Array String) (file : Nat) : Option String :=
+  if file == 0 then none else paths[file - 1]?
+
+/-! The path in the map of the file `file` of the workspace `w`. -/
+def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.paths file
 
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
   { root := f w.root, aliases := w.aliases,

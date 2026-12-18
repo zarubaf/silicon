@@ -804,7 +804,8 @@ adds its frame in one step, and the records share the list. `call` is the number
 the current call, and a module body has 0. It tells two calls of one function apart (section
 6.2). `digest` makes the digest of an emitted name (section 7.1), so a test can replace it.
 `ids` holds the `PackageId` of each package in index order, for the package tokens.
-`prefixes` holds the prefix of each package in the same order (section 7.1).
+`prefixes` holds the prefix of each package in the same order (section 7.1). `paths` holds the
+path in the map of each package in the same order, for the file field of a record (section 8.2).
 -/
 structure Ctx where
   items : Array Resolve.Item
@@ -825,6 +826,7 @@ structure Ctx where
   digest : String → String
   ids : Array Package.Id
   prefixes : Array Names.Prefix
+  paths : Array String
 
 /-! The source name of the item `i`, for an error text. -/
 def Ctx.itemName (c : Ctx) (i : Nat) : String := (c.items[i]?.map Eval.itemName).getD ""

@@ -82,7 +82,7 @@ def evalText (o : Opts) (source : Files) (expr : String) :
   let (items, checked) ← load o.syntaxDepth source
   let e ← Resolve.resolveExpr items (← Parse.parseExpr o.syntaxDepth expr)
   Check.checkExpr checked e
-  Eval.evalExpr o.budget checked e source.ids
+  Eval.evalExpr o.budget checked e source.ids source.paths
 
 /-! A literal argument of a top selection: a number, a negative number, a Boolean, or a string. -/
 def literal : Source.Expr → Option Resolve.Expr
@@ -135,7 +135,7 @@ def observeRun (o : Opts) (source : Files) (t : String) (digest : String → Str
         let msg := s!"the top takes {ps.length} argument(s), but it has {xs.length}"
         (#[], .error (.error ⟨.S007, p, msg⟩))
       else
-        let r := Elab.observe o.budget checked digest source.ids p i xs
+        let r := Elab.observe o.budget checked digest source.ids source.paths p i xs
         (r.1, match r.2 with
           | .error e => .error (.error e)
           | .ok (d, used) =>
