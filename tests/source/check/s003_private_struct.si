@@ -4,6 +4,7 @@
 import lib as a;
 module M() domains() {
     output y: UInt[4];
-    // expected-error S003 @+1
+    // expected-error S003 @+2
+    // expected-message: `Cfg` is private to the package `private_items`; mark it `pub` in `private_items`, or use a `pub` item
     let c = a::Cfg(1);
 }
