@@ -485,9 +485,9 @@ fn parse_reports_the_first_syntax_error() -> Test {
 
 #[test]
 fn parse_reports_a_later_slice_with_s004() -> Test {
-    let out = silicon(&["parse"], &file("s004.si", b"import x;\n")?, "")?;
+    let out = silicon(&["parse"], &file("s004.si", b"import a::b as c;\n")?, "")?;
     assert!(
-        text(&out).starts_with("error[S004]: 1:1: "),
+        text(&out).starts_with("error[S004]: 1:9: "),
         "{}",
         text(&out)
     );
