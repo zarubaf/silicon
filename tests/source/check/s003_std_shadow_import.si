@@ -1,0 +1,11 @@
+// S003: an import alias `std` shadows the package, and `std::prelude` asks the package `imports` for
+// an item `prelude`. The error is at the second part.
+// TOP M()
+// DEPS ../packages/imports.deps
+import lib as std;
+module M() domains() {
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: the package `imports` has no item `prelude`; use an item that `imports` declares
+    y := std::prelude::len;
+}

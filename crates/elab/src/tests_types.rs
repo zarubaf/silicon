@@ -500,19 +500,19 @@ fn o_at(expr: &str, fuel: u64) -> String {
 fn the_prelude_struct_serializes_with_the_token_prelude() {
     assert_eq!(
         o("", "ReadResponse[UInt[8]]"),
-        "(type (struct prelude ReadResponse ((type (uint 8)))))"
+        "(type (struct std ReadResponse ((type (uint 8)))))"
     );
     assert_eq!(
         o("", "ReadResponse[Bool]"),
-        "(type (struct prelude ReadResponse ((type bool))))"
+        "(type (struct std ReadResponse ((type bool))))"
     );
     assert_eq!(
         o("", "[ReadResponse[Bool]; 2]"),
-        "(type (array (struct prelude ReadResponse ((type bool))) 2))"
+        "(type (array (struct std ReadResponse ((type bool))) 2))"
     );
     assert_eq!(
         o("", "ReadResponse[UInt[8]](UInt[8](3), true)"),
-        "(record (struct prelude ReadResponse ((type (uint 8)))) ((uint 8 3) (bool true)))"
+        "(record (struct std ReadResponse ((type (uint 8)))) ((uint 8 3) (bool true)))"
     );
     assert_eq!(o("", "ReadResponse[Bool]().valid"), "(bool false)");
 }
@@ -531,7 +531,7 @@ fn the_prelude_struct_checks_its_argument_like_a_struct() {
     assert_eq!(o("", "ReadResponse[1]"), "S010 1:1");
     assert_eq!(
         o("", "ReadResponse[Int]"),
-        "(type (struct prelude ReadResponse ((type int))))"
+        "(type (struct std ReadResponse ((type int))))"
     );
 }
 
@@ -550,12 +550,12 @@ fn an_error_in_the_prelude_struct_reports_at_the_use() {
             (6, 7, "S015 1:14"),
             (8, 27, "S015 1:1"),
         ],
-        (28, "(type (struct prelude ReadResponse ((type (uint 8)))))"),
+        (28, "(type (struct std ReadResponse ((type (uint 8)))))"),
     );
     at_each_fuel(
         "ReadResponse[Bool]",
         &[(0, 1, "S015 1:1"), (2, 2, "S015 1:14"), (3, 20, "S015 1:1")],
-        (21, "(type (struct prelude ReadResponse ((type bool))))"),
+        (21, "(type (struct std ReadResponse ((type bool))))"),
     );
 }
 

@@ -1,0 +1,8 @@
+// S003: a namespace is no item, so `std::prelude` alone names nothing. The error is at the second part.
+// TOP M()
+module M() domains() {
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: the package `std` has no item `prelude`; use an item that `std` declares
+    y := std::prelude;
+}

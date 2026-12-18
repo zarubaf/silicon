@@ -1,0 +1,10 @@
+// S003: a local `std` shadows the package, so `std::prelude::len` has no enum and no import. The error is
+// at the start of the path.
+// TOP M()
+module M() domains() {
+    output y: Bool;
+    let std = 1;
+    // expected-error S003 @+2
+    // expected-message: `std` is not an enum or an import, so `std::prelude` names nothing; use the name of an enum or of an import
+    y := std::prelude::len;
+}

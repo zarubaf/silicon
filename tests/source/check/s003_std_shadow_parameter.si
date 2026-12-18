@@ -1,0 +1,8 @@
+// S003: a parameter `std` shadows the package. The error is at the start of the path.
+// TOP M(1)
+module M(comptime std: Nat) domains() {
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: `std` is not an enum or an import, so `std::prelude` names nothing; use the name of an enum or of an import
+    y := std::prelude::len;
+}

@@ -1,0 +1,9 @@
+// S003: a path of `std::prelude` in a pattern is no variant. The error is at the start of the path.
+// TOP M()
+module M() domains() {
+    input x: Bool;
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: `std::prelude::read` is not a variant; a pattern names a variant, for example `E::V`
+    y := match (x) { std::prelude::read => true, _ => false };
+}

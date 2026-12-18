@@ -1,0 +1,9 @@
+// An import alias `std` shadows the package, so `std::K` is the item `K` of the package `imports`.
+// TOP M()
+// DEPS ../packages/imports.deps
+// CHECK: (module M
+import lib as std;
+module M() domains() {
+    output y: UInt[4];
+    y := std::K;
+}

@@ -1,0 +1,11 @@
+// S003: `std` is no module, so it is no first argument of `Instance`.
+// TOP M()
+// expected-error S003 @+2
+// expected-message: the first argument of `Instance` is not a module; write the module first, for example `Instance[Counter, 8]`
+fn f(u: Instance[std]) -> Bool {
+    return true;
+}
+module M() domains() {
+    output y: Bool;
+    y := true;
+}

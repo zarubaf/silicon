@@ -1,0 +1,7 @@
+// S003: outside a path, `std` is no module.
+// TOP M()
+module M() domains() {
+    // expected-error S003 @+2
+    // expected-message: `std` is not a module
+    instance u = std();
+}

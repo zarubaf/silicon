@@ -1,8 +1,9 @@
-// S003: `std` is no declaration, so `std::x` is no variant.
+// S003: `std` with no declaration is the built-in package, and it has no item `x`. The error is at the
+// second part.
 // TOP M()
 module M() {
     output y: Bool;
     // expected-error S003 @+2
-    // expected-message: `std` is not an enum or an import, so `std::x` names nothing; use the name of an enum or of an import
+    // expected-message: the package `std` has no item `x`; use an item that `std` declares
     y := std::x;
 }

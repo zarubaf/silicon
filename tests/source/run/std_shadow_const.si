@@ -1,0 +1,10 @@
+// A constant `std` shadows the package, so the name `std` is a value.
+// TOP M()
+const std: UInt[4] = 3;
+module M() domains() {
+    input x: UInt[4];
+    output y: Bool;
+    y := x == std;
+}
+// STEP in=(x 3) out=(y true)
+// STEP in=(x 1) out=(y false)
