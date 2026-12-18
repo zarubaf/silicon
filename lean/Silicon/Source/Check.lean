@@ -181,6 +181,7 @@ inductive Sig where
   | struct (params fields : Nat)
   | alias
   | enum (payloads : Array Nat)
+  | «import»
 
 def sig : Resolve.Item → Sig
   | .const .. => .const
@@ -189,6 +190,7 @@ def sig : Resolve.Item → Sig
   | .struct _ _ ps fs _ => .struct ps.length fs.length
   | .alias .. => .alias
   | .enum _ _ _ vs => .enum (vs.map (·.payload.length)).toArray
+  | .«import» .. => .«import»
 
 /-! The item of a statement, for `S006`. -/
 inductive Owner where
@@ -699,6 +701,7 @@ def item : Resolve.Item → M Unit
     for v in vs do
       for q in v.payload do typeExpr q
       expr true v.tag
+  | .«import» .. => pure ()
 
 /-! The resolved items, or the first error of pass 4 by position. It runs after `resolve`. -/
 def check (items : Array Resolve.Item) : Except Error (Array Resolve.Item) :=

@@ -15,6 +15,15 @@ open Lex Print
 /-! The kinds of a list of arguments, with a `,` between two arguments. -/
 def Print.argToks (xs : List (List Kind)) : List Kind := List.intercalate [.symbol ","] xs
 
+/-! The kinds of the first part of a path of three parts and its `::`, or nothing. -/
+def Print.headToks : Option Ident → List Kind
+  | none => []
+  | some h => [.ident h.name, .symbol "::"]
+
+/-! The kinds of the parts before the module of an `inst`, each with its `::`. -/
+def Print.qualToks (qs : List Ident) : List Kind :=
+  qs.flatMap fun q => [.ident q.name, .symbol "::"]
+
 def Pattern.binderToks : Option Ident → List Kind
   | none => [.ident "_"]
   | some i => [.ident i.name]
@@ -24,8 +33,8 @@ def Pattern.toks : Pattern → List Kind
   | .wild _ => [.ident "_"]
   | .int _ neg v => (if neg then [.symbol "-"] else []) ++ [.number v]
   | .bool _ v => [.keyword (boolean v)]
-  | .variant _ t v bs =>
-    [.ident t.name, .symbol "::", .ident v.name] ++
+  | .variant _ h t v bs =>
+    headToks h ++ [.ident t.name, .symbol "::", .ident v.name] ++
       (if bs.isEmpty then [] else .symbol "(" :: argToks (bs.map Pattern.binderToks) ++
         [.symbol ")"])
 
@@ -65,7 +74,7 @@ mutual
       | .fnType _ ps r =>
         [.keyword "fn", .symbol "("] ++ argToks (ps.map FnParam.toks)
           ++ [.symbol ")", .symbol "->"] ++ r.toks
-      | .path _ t v => [.ident t.name, .symbol "::", .ident v.name]
+      | .path _ h t v => headToks h ++ [.ident t.name, .symbol "::", .ident v.name]
       | .«match» _ s arms =>
         [.keyword "match", .symbol "("] ++ s.toks 0 ++ [.symbol ")", .symbol "{"]
           ++ (arms.map Arm.toks).flatten ++ [.symbol "}"]
@@ -93,6 +102,7 @@ mutual
         ++ r.toks
     | .builtin _ a =>
       [.symbol "@", .ident a.builtin.name, .symbol "("] ++ argToks a.toks ++ [.symbol ")"]
+    | .path _ h q n => headToks h ++ [.ident q.name, .symbol "::", .ident n.name]
 
   def FnParam.toks : FnParam → List Kind
     | .mk m t => (if m then [.keyword "mut"] else []) ++ t.toks
@@ -132,9 +142,9 @@ mutual
     | .output _ n k ty =>
       [.keyword "output", .ident n.name] ++ ((k.index?.map fun e => .symbol "[" :: e.toks 0
         ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ k.asToks ++ [.symbol ";"]
-    | .inst _ n m xs =>
-      [.keyword "instance", .ident n.name, .symbol "=", .ident m.name, .symbol "("]
-        ++ argToks (xs.map (Expr.toks 0)) ++ [.symbol ")", .symbol ";"]
+    | .inst _ n qs m xs =>
+      [.keyword "instance", .ident n.name, .symbol "="] ++ qualToks qs ++ .ident m.name ::
+        .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")", .symbol ";"]
     | .ret _ none => [.keyword "return", .symbol ";"]
     | .ret _ (some v) => .keyword "return" :: v.toks 0 ++ [.symbol ";"]
     | .ctIf _ c y none =>
@@ -177,6 +187,8 @@ def Variant.toks (v : Variant) : List Kind :=
     [.symbol ","]
 
 def Item.toks : Item → List Kind
+  | .«import» _ d n => [.keyword "import", .ident d.name, .keyword "as", .ident n.name, .symbol ";"]
+  | .pub _ i => .keyword "pub" :: i.toks
   | .const _ n ty v =>
     [.keyword "const", .ident n.name, .symbol ":"] ++ ty.toks ++ .symbol "=" :: v.toks 0
       ++ [.symbol ";"]

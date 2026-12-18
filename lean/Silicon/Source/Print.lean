@@ -27,6 +27,11 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
 - An `Option` prints as `none`, or as `(some <value>)`.
 - A `PortForm` prints as the `Option` of its family key: `none` for `scalar`, and
   `(some <key>)` for `indexed`. `keyed` prints as `(keyed <key>)`.
+- The `head` of a path of three parts (slice 5) prints as the first name of its node, and a
+  `head` of `none` prints nothing: `(path "E" "V")` and `(path "a" "E" "V")`. The same holds for a
+  variant pattern and a type path. The module of an `inst` prints as its name when it has no
+  `quals`, else as `(path <quals> <module>)`, for example `(path "a" "M")`.
+- An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`.
 - Each item prints on one line, and LF ends each line. The dump of no items is empty.
 -/
 namespace Silicon.Source.Print
@@ -94,13 +99,18 @@ def Print.optionTo (f : String → α → String) (acc : String) : Option α →
   | none => acc ++ "none"
   | some x => f (acc ++ "(some ") x ++ ")"
 
+/-! The first name of a path of three parts with its space, or nothing. -/
+def Print.headTo (acc : String) : Option Ident → String
+  | none => acc
+  | some h => acc ++ ident h ++ " "
+
 def Pattern.dumpTo (acc : String) : Pattern → String
   | .wild _ => acc ++ "(wild)"
   | .int _ neg v => acc ++ "(int " ++ boolean neg ++ " " ++ toString v ++ ")"
   | .bool _ v => acc ++ "(bool " ++ boolean v ++ ")"
-  | .variant _ t v bs =>
+  | .variant _ h t v bs =>
     listTo (optionTo fun acc i => acc ++ ident i)
-      (acc ++ "(variant " ++ ident t ++ " " ++ ident v ++ " ") bs ++ ")"
+      (headTo (acc ++ "(variant ") h ++ ident t ++ " " ++ ident v ++ " ") bs ++ ")"
 
 mutual
   def Expr.dumpTo (acc : String) : Expr → String
@@ -122,7 +132,7 @@ mutual
     | .method _ r m xs =>
       Expr.dumpsTo (r.dumpTo (acc ++ "(method ") ++ " " ++ ident m ++ " (") xs ++ "))"
     | .fnType _ ps r => r.dumpTo (FnParam.dumpsTo (acc ++ "(fntype (") ps ++ ") ") ++ ")"
-    | .path _ t v => acc ++ "(path " ++ ident t ++ " " ++ ident v ++ ")"
+    | .path _ h t v => headTo (acc ++ "(path ") h ++ ident t ++ " " ++ ident v ++ ")"
     | .«match» _ s arms => Arm.dumpsTo (s.dumpTo (acc ++ "(match ") ++ " (") arms ++ "))"
     | .builtin _ a => a.dumpTo (acc ++ "(builtin " ++ a.builtin.name ++ " (") ++ "))"
 
@@ -145,6 +155,7 @@ mutual
     | .array _ t n => n.dumpTo (t.dumpTo (acc ++ "(array ") ++ " ") ++ ")"
     | .fn _ ps r => r.dumpTo (FnParam.dumpsTo (acc ++ "(fn (") ps ++ ") ") ++ ")"
     | .builtin _ a => a.dumpTo (acc ++ "(builtin " ++ a.builtin.name ++ " (") ++ "))"
+    | .path _ h q n => headTo (acc ++ "(path ") h ++ ident q ++ " " ++ ident n ++ ")"
 
   /-- `sepTo TypeExpr.dumpTo`, which the recursion over `TypeExpr` needs as its own function. -/
   def TypeExpr.dumpsTo (acc : String) : List TypeExpr → String
@@ -171,6 +182,11 @@ mutual
     | a :: as => Arm.dumpsTo (a.dumpTo acc ++ " ") as
 end
 
+/-! The module of an `inst`: its name, or `(path <quals> <module>)`. -/
+def Print.moduleTo (acc : String) (qs : List Ident) (m : Ident) : String :=
+  if qs.isEmpty then acc ++ ident m
+  else qs.foldl (fun acc q => acc ++ ident q ++ " ") (acc ++ "(path ") ++ ident m ++ ")"
+
 /-! The form of a port, as the `Option` of its family key, or `(keyed <key>)`. -/
 def Print.formTo (acc : String) : PortForm Expr → String
   | .scalar => acc ++ "none"
@@ -190,8 +206,8 @@ mutual
     | .input _ n k ty => ty.dumpTo (formTo (acc ++ "(input " ++ ident n ++ " ") k ++ " ") ++ ")"
     | .output _ n k ty =>
       ty.dumpTo (formTo (acc ++ "(output " ++ ident n ++ " ") k ++ " ") ++ ")"
-    | .inst _ n m xs =>
-      listTo Expr.dumpTo (acc ++ "(inst " ++ ident n ++ " " ++ ident m ++ " ") xs ++ ")"
+    | .inst _ n qs m xs =>
+      listTo Expr.dumpTo (moduleTo (acc ++ "(inst " ++ ident n ++ " ") qs m ++ " ") xs ++ ")"
     | .ret _ v => optionTo Expr.dumpTo (acc ++ "(ret ") v ++ ")"
     | .ctIf _ c y none => Stmt.dumpsTo (c.dumpTo (acc ++ "(ctif ") ++ " (") y ++ ") none)"
     | .ctIf _ c y (some n) =>
@@ -225,6 +241,8 @@ def Variant.dumpTo (acc : String) (v : Variant) : String :=
   v.tag.dumpTo (acc ++ " ") ++ ")"
 
 def Item.dumpTo (acc : String) : Item → String
+  | .«import» _ d n => acc ++ "(import " ++ ident d ++ " " ++ ident n ++ ")"
+  | .pub _ i => i.dumpTo (acc ++ "(pub ") ++ ")"
   | .const _ n ty v => v.dumpTo (ty.dumpTo (acc ++ "(const " ++ ident n ++ " ") ++ " ") ++ ")"
   | .fn _ c n ps r b =>
     let acc := listTo Param.dumpTo (acc ++ "(fn " ++ boolean c ++ " " ++ ident n ++ " ") ps
@@ -275,6 +293,9 @@ pattern without binders prints without parentheses. A binder `none` prints as `_
 
 A builtin `@name(args)` is a primary. In a type, it prints as in an expression, and an index
 after it needs no parentheses.
+
+A path prints its parts with `::` between them. An import prints as `import dep as name;`, and a
+`pub` item as `pub ` and its item.
 -/
 
 def BinOp.text : BinOp → String
@@ -307,13 +328,18 @@ def Pattern.binderText : Option Ident → String
   | none => "_"
   | some i => i.name
 
+/-! The first part of a path of three parts with its `::`, or nothing. -/
+def Print.headText : Option Ident → String
+  | none => ""
+  | some h => h.name ++ "::"
+
 def Pattern.print : Pattern → String
   | .wild _ => "_"
   | .int _ neg v => (if neg then "-" else "") ++ toString v
   | .bool _ v => boolean v
-  | .variant _ t v bs =>
+  | .variant _ h t v bs =>
     let binders := if bs.isEmpty then "" else "(" ++ args (bs.map Pattern.binderText) ++ ")"
-    t.name ++ "::" ++ v.name ++ binders
+    headText h ++ t.name ++ "::" ++ v.name ++ binders
 
 /-! The text of the arms of a `match` from the text of each arm. -/
 def Print.armsText (arms : List String) : String := String.join (arms.map (" " ++ · ++ ","))
@@ -346,7 +372,7 @@ mutual
       | .method _ r m xs =>
         r.print postfixLevel ++ "." ++ m.name ++ "(" ++ args (xs.map (Expr.print 0)) ++ ")"
       | .fnType _ ps r => fnText (ps.map FnParam.print) r.print
-      | .path _ t v => t.name ++ "::" ++ v.name
+      | .path _ h t v => headText h ++ t.name ++ "::" ++ v.name
       | .«match» _ s arms =>
         "match (" ++ s.print 0 ++ ") {" ++ armsText (arms.map Arm.print) ++ " }"
       | .builtin _ a => "@" ++ a.builtin.name ++ "(" ++ args a.print ++ ")"
@@ -362,6 +388,7 @@ mutual
     | .array _ t n => "[" ++ t.print ++ "; " ++ n.print 0 ++ "]"
     | .fn _ ps r => fnText (ps.map FnParam.print) r.print
     | .builtin _ a => "@" ++ a.builtin.name ++ "(" ++ args a.print ++ ")"
+    | .path _ h q n => headText h ++ q.name ++ "::" ++ n.name
 
   /-- The text of each operand of a builtin, in source order. -/
   def BuiltinArgs.print : BuiltinArgs → List String
@@ -401,7 +428,8 @@ mutual
       ++ "];\n"
     | .input _ n k ty => indent d ++ "input " ++ n.name ++ portText k ty.print ++ ";\n"
     | .output _ n k ty => indent d ++ "output " ++ n.name ++ portText k ty.print ++ ";\n"
-    | .inst _ n m xs => indent d ++ "instance " ++ n.name ++ " = " ++ m.name ++ "("
+    | .inst _ n qs m xs => indent d ++ "instance " ++ n.name ++ " = "
+      ++ String.join (qs.map (·.name ++ "::")) ++ m.name ++ "("
       ++ args (xs.map (Expr.print 0)) ++ ");\n"
     | .ret _ none => indent d ++ "return;\n"
     | .ret _ (some v) => indent d ++ "return " ++ v.print 0 ++ ";\n"
@@ -439,6 +467,8 @@ def Variant.print (v : Variant) : String :=
   v.name.name ++ payload ++ " = " ++ v.tag.print 0
 
 def Item.print : Item → String
+  | .«import» _ d n => "import " ++ d.name ++ " as " ++ n.name ++ ";\n"
+  | .pub _ i => "pub " ++ i.print
   | .const _ n ty v => "const " ++ n.name ++ ": " ++ ty.print ++ " = " ++ v.print 0 ++ ";\n"
   | .fn _ c n ps r b => (if c then "comptime " else "") ++ "fn " ++ n.name ++ "("
     ++ args (ps.map Param.print) ++ ") -> " ++ r.print ++ " " ++ Stmt.body 0 b ++ "\n"

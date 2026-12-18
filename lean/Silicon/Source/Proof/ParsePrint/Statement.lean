@@ -168,18 +168,19 @@ example : ¬ Printable [.fn p false (nm "f") [] (t "T")
 example : Printable [.enum p (nm "Op") (t "T")
     [⟨nm "A", [], .num p 0⟩, ⟨nm "B", [t "U", .tuple p [t "V"]], .num p 1⟩],
     .enum p (nm "E") (t "T") [],
-    .const p (nm "X") (t "Op") (.call p (.path p (nm "Op") (nm "B")) [.path p (nm "E") (nm "C")])]
+    .const p (nm "X") (t "Op")
+      (.call p (.path p none (nm "Op") (nm "B")) [.path p none (nm "E") (nm "C")])]
     := by decide +kernel
 
 /-! A keyword in a variant path, and an empty tuple type as a payload type. -/
-example : ¬ Printable [.const p (nm "X") (t "T") (.path p (nm "in") (nm "A"))] := by decide
+example : ¬ Printable [.const p (nm "X") (t "T") (.path p none (nm "in") (nm "A"))] := by decide
 example : ¬ Printable [.enum p (nm "E") (t "T") [⟨nm "A", [.tuple p []], .num p 0⟩]] := by
   decide
 
 /-! A `match` with each pattern kind, a binder `_`, and zero arms. -/
 example : Printable [.const p (nm "X") (t "T") (.match p (v "x")
     [.mk (.int p true 3) (v "a"), .mk (.bool p false) (.match p (v "y") []),
-     .mk (.variant p (nm "E") (nm "V") [some (nm "b"), none]) (v "b"), .mk (.wild p) (v "c")])]
+     .mk (.variant p none (nm "E") (nm "V") [some (nm "b"), none]) (v "b"), .mk (.wild p) (v "c")])]
     := by decide +kernel
 
 /-!
@@ -187,11 +188,12 @@ A binder named `_`, a variant pattern whose first name is `_`, a keyword as a bi
 literal pattern that is too large.
 -/
 example : ¬ Printable [.const p (nm "X") (t "T")
-    (.match p (v "x") [.mk (.variant p (nm "E") (nm "V") [some (nm "_")]) (v "a")])] := by decide
+    (.match p (v "x") [.mk (.variant p none (nm "E") (nm "V") [some (nm "_")]) (v "a")])] := by
+  decide
 example : ¬ Printable [.const p (nm "X") (t "T")
-    (.match p (v "x") [.mk (.variant p (nm "_") (nm "V") []) (v "a")])] := by decide
+    (.match p (v "x") [.mk (.variant p none (nm "_") (nm "V") []) (v "a")])] := by decide
 example : ¬ Printable [.const p (nm "X") (t "T")
-    (.match p (v "x") [.mk (.variant p (nm "E") (nm "V") [some (nm "if")]) (v "a")])] := by
+    (.match p (v "x") [.mk (.variant p none (nm "E") (nm "V") [some (nm "if")]) (v "a")])] := by
   decide
 example : ¬ Printable [.const p (nm "X") (t "T")
     (.match p (v "x") [.mk (.int p false (2 ^ 65536)) (v "a")])] := by decide +kernel

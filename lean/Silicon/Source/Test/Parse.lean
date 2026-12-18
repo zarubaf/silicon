@@ -243,7 +243,7 @@ the element is a type. The first token that is not part of a type is `S001`.
 #guard ex "[a.f(x); 4]" == "error S001 1:16"
 #guard ex "[fn() -> T; 4]" == "(arraytype (fn () (name \"T\")) (num 4))"
 #guard ex "[@TypeOf(x); 4]" == "(arraytype (builtin TypeOf ((name \"x\"))) (num 4))"
-#guard ex "[a::T; 4]" == "error S004 1:16"
+#guard ex "[a::T; 4]" == "(arraytype (path \"a\" \"T\") (num 4))"
 
 /-! `S001` and `S004` at the other container forms. -/
 #guard ex "(T; 4)" == "error S001 1:16"
@@ -393,16 +393,9 @@ type: the parser accepts it, and pass 4 rejects it.
   | _ => false
 
 /-! `S004`: the syntax of a later slice, at the token of the module documentation. -/
-#guard fails "import a as b;" .S004 1 1
-#guard fails "pub const N: T = 1;" .S004 1 1
-#guard fails "pub module M() {}" .S004 1 1
-#guard fails "import a::b;" .S004 1 1
 #guard fails "extern module M() = \"m\" {}" .S004 1 1
 #guard fails "module M() conforms C() using D() {}" .S004 1 12
 #guard fails "module M() domains(a, b) {}" .S004 1 23
-#guard fails "fn f(x: a::T) -> T {}" .S004 1 10
-#guard fails "fn f() -> a::T {}" .S004 1 12
-#guard fails "fn f() -> T::U {}" .S004 1 12
 #guard st "@TypeOf(x);" == "(expr (builtin TypeOf ((name \"x\"))))"
 #guard st "@typeInfo(T);" == "(expr (builtin typeInfo ((name \"T\"))))"
 #guard stFails "reg r: T in d = 0;" .S004 10
@@ -411,7 +404,6 @@ type: the parser accepts it, and pass 4 rejects it.
 #guard stFails "input i: T in d;" .S004 12
 #guard stFails "input i[0]: T in d;" .S004 15
 #guard stFails "instance u = M() with { clock = d };" .S004 18
-#guard stFails "instance u = p::M();" .S004 15
 #guard st "@field(a, \"i\") = 1;" ==
   "(assign (builtin field ((name \"a\") (str \"i\"))) (num 1))"
 #guard st "@field(a.b, \"c\") := 1;" ==
@@ -422,6 +414,28 @@ def message (s : String) : String :=
   match parseSource defaultSyntaxDepth s with
   | .error e => e.msg
   | .ok _ => ""
+
+/-!
+An import is `import`, the dependency, `as`, the alias, and `;`. `pub` comes before each item but
+an import. An import path of more than one part is `S004` "Import path" at its first `::`. The
+parser checks it after the alias, so a syntax error before the alias wins. The `;` comes last.
+-/
+#guard dump "import axi as a;" == "(import \"axi\" \"a\")\n"
+#guard dump "pub type A = T;" == "(pub (alias \"A\" (name \"T\")))\n"
+#guard dump "pub struct P {}" == "(pub (struct \"P\" () ()))\n"
+#guard fails "pub import a as b;" .S001 1 5
+#guard fails "pub pub type A = T;" .S001 1 5
+#guard fails "pub extern module M() = \"m\" {}" .S004 1 5
+#guard fails "import a;" .S001 1 9
+#guard fails "import a as b" .S001 1 14
+#guard fails "import a as b::c;" .S001 1 14
+#guard fails "import a::b;" .S001 1 12
+#guard fails "import a::b as c;" .S004 1 9
+#guard fails "import a::b::c as d;" .S004 1 9
+#guard fails "import a::b as c" .S004 1 9
+#guard message "import a::b as c;" == Parse.importPathText "a" "c"
+#guard Parse.importPathText "a" "c" == "an import names one dependency in this slice, not a " ++
+  "path; write the alias of the dependency, as in `import a as c;`"
 
 /-! A function type is a list that closes with `)`, so its text names both tokens. -/
 #guard message "fn f(g: fn (x: Nat) -> Nat) -> Nat {}" == "expected `,` or `)`"
@@ -469,9 +483,9 @@ without a tag value is `S001`. An enum with parameters is `S004` at its `(`.
   "the parameters, and give each payload a fixed type"
 
 /-!
-A variant path `E::V` is a primary, and `E::V(args)` is a call of it. A package path is
-`S004` with one text: the second `::` of an expression path, and the `::` of a type or of the
-module of an `instance`.
+A path `E::V` or `a::E::V` is a primary, and a path with arguments is a call of it. A path has
+two or three parts in an expression, in a type, and at the module of an `instance`. A third `::`
+is `S004` "Path of four parts" at it.
 -/
 #guard ex "Op::Add" == "(path \"Op\" \"Add\")"
 #guard ex "Op::Load(x, 1)" == "(call (path \"Op\" \"Load\") ((name \"x\") (num 1)))"
@@ -481,8 +495,13 @@ module of an `instance`.
   "(binary add (name \"x\") (call (path \"a\" \"f\") ((num 1))))"
 #guard ex "a::b.c" == "(field (path \"a\" \"b\") \"c\")"
 #guard ex "a::b == c::d" == "(binary eq (path \"a\" \"b\") (path \"c\" \"d\"))"
-#guard ex "a::b::c" == "error S004 1:18"
-#guard ex "a::b::" == "error S004 1:18"
+#guard ex "a::b::c" == "(path \"a\" \"b\" \"c\")"
+#guard ex "a::b::c(1)" == "(call (path \"a\" \"b\" \"c\") ((num 1)))"
+#guard ex "a::b::c.d" == "(field (path \"a\" \"b\" \"c\") \"d\")"
+#guard ex "a::b::c::d" == "error S004 1:21"
+#guard ex "a::b::c::" == "error S004 1:21"
+#guard ex "a::b::" == "error S001 1:20"
+#guard ex "a::b::1" == "error S001 1:20"
 #guard ex "a::(b)" == "error S001 1:17"
 #guard ex "a::1" == "error S001 1:17"
 #guard ex "a::" == "error S001 1:17"
@@ -490,12 +509,20 @@ module of an `instance`.
 #guard st "let y = Op::Add;" == "(local false \"y\" none (path \"Op\" \"Add\"))"
 #guard stFails "Op::Add = 1;" .S001 9
 #guard stFails "Op::Add.x := 1;" .S001 11
-#guard message "const X: T = a::b::c;" == Parse.packagePathText
-#guard message "fn f() -> a::T {}" == Parse.packagePathText
-#guard message "fn f(x: a::T) -> T {}" == Parse.packagePathText
-#guard message (ctBody "instance u = p::M();") == Parse.packagePathText
-#guard Parse.packagePathText == "a package path is not supported yet; in this slice, a path " ++
-  "is a variant `E::V` of an enum `E`, in an expression or a pattern"
+#guard st "let y: a::T = 1;" == "(local false \"y\" (some (path \"a\" \"T\")) (num 1))"
+#guard st "let y: a::E::V = 1;" ==
+  "(local false \"y\" (some (path \"a\" \"E\" \"V\")) (num 1))"
+#guard !(dump "fn f(x: a::T) -> T::U {}").startsWith "error"
+#guard fails "fn f() -> a::b::c::d {}" .S004 1 18
+#guard fails "fn f() -> a:: {}" .S001 1 15
+#guard st "instance u = p::M();" == "(inst \"u\" (path \"p\" \"M\") ())"
+#guard st "instance u = a::b::M(1);" == "(inst \"u\" (path \"a\" \"b\" \"M\") ((num 1)))"
+#guard stFails "instance u = a::b::c::M();" .S004 21
+#guard stFails "instance u = p::(M)();" .S001 17
+#guard message "const X: T = a::b::c::d;" == Parse.fourPartsText
+#guard message (ctBody "instance u = a::b::c::M();") == Parse.fourPartsText
+#guard Parse.fourPartsText == "a path has at most three parts in this slice, for example " ++
+  "`a::E::V`; name the item through its import"
 
 /-!
 A `match` (slice 3) is an expression at the level of `if`, also as an argument. Each pattern
@@ -534,8 +561,8 @@ A `match` can have zero arms. An operand of an operator needs parentheses around
 /-!
 `S001` in a pattern is at the first token that is not valid, with the text of section 6.2.
 These are a bare name, a nested pattern, an expression, a range, `|`, and a `-` without a
-number. The variant name `_` has its own text. A third part of a path is `S004` with the text of
-a package path.
+number. The variant name `_` has its own text. A pattern path has two or three parts, and a
+third `::` is `S004` "Path of four parts", as in an expression.
 -/
 #guard ex "match (x) { a => 1 }" == "error S001 1:28"
 #guard ex "match (x) { E::V(F::W) => 1 }" == "error S001 1:32"
@@ -548,14 +575,17 @@ a package path.
 #guard ex "match (x) { 1 | 2 => 1 }" == "error S001 1:28"
 #guard ex "match (x) { - x => 1 }" == "error S001 1:28"
 #guard ex "match (x) { _::V => 1 }" == "error S001 1:27"
-#guard ex "match (x) { E::V::W => 1 }" == "error S004 1:30"
+#guard ex "match (x) { a::E::V(b) => b }" ==
+  "(match (name \"x\") ((arm (variant \"a\" \"E\" \"V\" ((some \"b\"))) (name \"b\"))))"
+#guard ex "match (x) { E::V::W::X => 1 }" == "error S004 1:33"
+#guard ex "match (x) { E::V::_ => 1 }" == "error S001 1:32"
 #guard ex "match (x) { E::_ => 1 }" == "error S001 1:29"
 #guard ex "match (x) { E::_(a) => 1 }" == "error S001 1:29"
 #guard message "const X: T = match (x) { E::_ => 1 };" == Parse.variantWildText
 #guard Parse.variantWildText == "a variant pattern names a variant, not `_`; write `_` alone " ++
   "to match each other value"
 #guard message "const X: T = match (x) { a => 1 };" == Parse.patternText
-#guard message "const X: T = match (x) { E::V::W => 1 };" == Parse.packagePathText
+#guard message "const X: T = match (x) { E::V::W::X => 1 };" == Parse.fourPartsText
 #guard Parse.patternText == "expected a pattern: an integer, `true`, `false`, `E::V(..)`, " ++
   "or `_`; compare with a constant in an `if`"
 
@@ -670,8 +700,6 @@ name, and with `mut` it is `S001` at `mut`, as at a module.
 #guard fails "type A = 1;" .S001 1 10
 #guard stFails "type A = T U;" .S001 12
 #guard fails "struct P { a: T(x) }" .S004 1 16
-#guard fails "pub struct P {}" .S004 1 1
-#guard fails "pub type A = T;" .S004 1 1
 
 /-! `S001`: the first token that does not match, a lexical error, or the end of the file. -/
 #guard fails "x" .S001 1 1
@@ -695,11 +723,11 @@ name, and with `mut` it is `S001` at `mut`, as at a module.
 #guard stFails "comptime if (c) {} else comptime if (d) {}" .S001 25
 
 /-! The first error in position order: an `S004` before a lexical error, and back. -/
-#guard fails "import x $" .S004 1 1
-#guard fails "pub \"open" .S004 1 1
-#guard fails "const N: T = $; import x;" .S001 1 14
+#guard fails "extern x $" .S004 1 1
+#guard fails "extern \"open" .S004 1 1
+#guard fails "const N: T = $; extern x;" .S001 1 14
 #guard ex "@ports(a, $)" == "error S001 1:24"
-#guard fails ("import x " ++ "".pushn '9' 20000) .S004 1 1
+#guard fails ("extern x " ++ "".pushn '9' 20000) .S004 1 1
 #guard fails ("const N: T = " ++ "".pushn '9' 20000 ++ " 1;") .S001 1 14
 
 /-!
@@ -755,7 +783,7 @@ def high : String := "const B: T = " ++ chain 65 ++ ";"
 #guard fails (high ++ "\nconst A: T = ;") .S001 2 14 64
 #guard fails (high ++ "\nconst A: T = $;") .S001 2 14 64
 #guard fails (high ++ "\nconst A: T = " ++ parens 65 ++ ";") .S001 2 78 64
-#guard fails (high ++ "\nimport x;") .S004 2 1 64
+#guard fails (high ++ "\nextern x;") .S004 2 1 64
 #guard fails (high ++ "\n" ++ high) .S001 1 14 64
 
 /-! The message of the first parse error. A message of the syntax depth names its flag. -/
@@ -831,7 +859,7 @@ def counter : Item :=
     [.input p (nm "en") .scalar (t "Bool"), .output p (nm "q") .scalar (uint (v "W")),
      .reg p (nm "r") (uint (v "W")) (n 0), .wire p (nm "w") (t "Bool"),
      .connect p (v "q") (v "r"), .connect p (.field p (v "u") (nm "d")) (v "w"),
-     .inst p (nm "u") (nm "Child") [bin .add (v "W") (n 1)],
+     .inst p (nm "u") [] (nm "Child") [bin .add (v "W") (n 1)],
      .expr p (.cond p (v "en") (n 1) (n 0)),
      .ctFor p (nm "i") (n 0) (v "W") [.block p [], .ctIf p (v "c") [] (some [])]]
 
@@ -953,7 +981,7 @@ and zero arms. They also cover a `match` as an operand, as a scrutinee, and as a
 def mat (s : Expr) (arms : List (Pattern × Expr)) : Expr :=
   .match p s (arms.map fun a => .mk a.1 a.2)
 def pv (ty w : String) (bs : List (Option String)) : Pattern :=
-  .variant p (nm ty) (nm w) (bs.map (·.map nm))
+  .variant p none (nm ty) (nm w) (bs.map (·.map nm))
 #guard constRoundtrip (mat (v "x") [(.int p false 0, n 1), (.int p true 0, n 2),
   (.int p true 7, n 3), (.bool p true, v "a"), (.bool p false, v "b"),
   (pv "E" "V" [], n 4), (pv "E" "W" [some "a", none, some "b"], v "a"), (.wild p, n 5)])

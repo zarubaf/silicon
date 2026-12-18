@@ -103,7 +103,8 @@ def topSelection (depth : Nat) (items : Package.Workspace (List Item))
     | .ok (.name p m) => pure (p, m, [])
     | _ => throw bad
   let some xs := xs.mapM literal | throw bad
-  let isTop : Item → Bool
+  -- `pub` has no effect in the root, so the top can be a module with the mark.
+  let isTop (it : Item) : Bool := match (Resolve.unpub it).1 with
     | .module _ n .. => n.name == m
     | _ => false
   match items.root.findIdx? isTop with

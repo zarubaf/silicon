@@ -788,7 +788,7 @@ inductive ArgRec where
 /-! The source name of an item. -/
 def itemName : Resolve.Item → String
   | .const _ n .. | .fn _ _ n .. | .module _ n .. | .struct _ n .. | .alias _ n ..
-  | .enum _ n .. => n.name
+  | .enum _ n .. | .«import» _ _ n => n.name
 
 /-!
 The items, the depth limit, the current depth, and the return type of the current call. The item
