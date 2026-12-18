@@ -105,9 +105,10 @@ fn binop(kind: SyntaxKind) -> Option<BinOp> {
 
 impl<'a> Lower<'a> {
     pub(crate) fn new(index: LineIndex<'a>) -> Lower<'a> {
+        let file = index.file();
         Lower {
             index,
-            next: Cell::new(NodeId::FIRST),
+            next: Cell::new(NodeId::first(file)),
         }
     }
 
