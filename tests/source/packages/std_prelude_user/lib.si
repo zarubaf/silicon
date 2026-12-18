@@ -1,0 +1,6 @@
+// A package that names prelude items by their full path `std::prelude::x`.
+pub module Pass() domains() {
+    input a: std::prelude::UInt[4];
+    output q: std::prelude::UInt[4];
+    q := std::prelude::resize(std::prelude::UInt[4], a);
+}

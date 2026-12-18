@@ -1,0 +1,3 @@
+(deps
+  (root (aliases (lib 0)))
+  (package 0 "std_prelude_user" "1.0.0" "path+std_prelude_user" b7afde299ba8f3f22702f958d15c29eecd241e783acc139429277cf01dc8c4ae "std_prelude_user/lib.si" (aliases)))
