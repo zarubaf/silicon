@@ -311,26 +311,6 @@ pin | S001 Builtin arity {q}=@Struct | 480
 pin | S001 Builtin arity {q}=@field | 480
 pin | S002 Second variant name | 480
 # Slice 5 (#431): the texts enter Lean, Rust, and the pins in the phase of their feature.
-rust | S023 Map syntax | 434
-pin | S023 Map syntax | 434
-rust | S023 Index order | 434
-pin | S023 Index order | 434
-rust | S023 Second package entry | 434
-pin | S023 Second package entry | 434
-rust | S023 Package name | 434
-pin | S023 Package name | 434
-rust | S023 Version form | 434
-pin | S023 Version form | 434
-rust | S023 Path out of the root | 434
-pin | S023 Path out of the root | 434
-rust | S023 Second alias | 434
-pin | S023 Second alias | 434
-rust | S023 Unknown index | 434
-pin | S023 Unknown index | 434
-rust | S023 Dependency cycle | 434
-pin | S023 Dependency cycle | 434
-rust | S023 Digest of a file | 434
-pin | S023 Digest of a file | 434
 lean | S023 Extern name form | 442
 rust | S023 Extern name form | 442
 pin | S023 Extern name form | 442
