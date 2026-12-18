@@ -1,0 +1,4 @@
+; The root names the package `records` with the alias `records`. The package makes records in a function and a module.
+(deps
+  (root (aliases (records 0)))
+  (package 0 "records" "1.0.0" "path+records" db699812845a68da28bff568b025e4616ab60cdce3c29765d8254e43b51143ad "records/lib.si" (aliases)))
