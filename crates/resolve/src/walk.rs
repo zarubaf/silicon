@@ -173,6 +173,16 @@ fn path_name(head: Option<&Ident>, x: &Ident, y: &Ident) -> String {
     }
 }
 
+/// The `S003` text "No item in the package" of section 6.2 for the package `p` and the name `x`.
+fn no_item_text(p: &str, x: &str) -> String {
+    format!("the package `{p}` has no item `{x}`; use an item that `{p}` declares")
+}
+
+/// The `S003` text "Import alias as a value" of section 6.2 for the name `z`.
+fn alias_value_text(z: &str) -> String {
+    format!("`{z}` is not a value; an import alias names a package, so use it in a path `{z}::x`")
+}
+
 /// What the family walk of a module body knows of one port name: its family, as the position
 /// of its first indexed declaration, its binder, and whether that declaration is an input, and
 /// the position of its first scalar port.
@@ -1070,9 +1080,7 @@ impl Walker {
         let package = self.paths.packages.get(index).cloned().unwrap_or_default();
         let x = &name.name;
         let message = if found.is_none() {
-            format!(
-                "the package `{package}` has no item `{x}`; use an item that `{package}` declares"
-            )
+            no_item_text(&package, x)
         } else {
             format!(
                 "`{x}` is private to the package `{package}`; mark it `pub` in `{package}`, or use \
@@ -1206,13 +1214,9 @@ impl Walker {
                 pos,
                 format!("`{name}` is not a value; a module is used only in an `instance`"),
             ),
-            Some(Target::Decl(d)) if self.decls[d.0].kind == Kind::Import => self.reject(
-                pos,
-                format!(
-                    "`{name}` is not a value; an import alias names a package, so use it in a \
-                     path `{name}::x`"
-                ),
-            ),
+            Some(Target::Decl(d)) if self.decls[d.0].kind == Kind::Import => {
+                self.reject(pos, alias_value_text(name));
+            }
             Some(target) => self.bind(id, target),
             None => self.unknown(pos, name),
         }
