@@ -146,13 +146,13 @@ fn lex(text: &str) -> (Vec<Token>, Pos) {
 pub(crate) struct Alias {
     pub(crate) name: String,
     pub(crate) name_pos: Pos,
-    pub(crate) index: u64,
+    pub(crate) index: usize,
     pub(crate) index_pos: Pos,
 }
 
 /// A package entry of the map, with the positions of the tokens that pass 0 can name.
 pub(crate) struct Entry {
-    pub(crate) index: u64,
+    pub(crate) index: usize,
     pub(crate) index_pos: Pos,
     pub(crate) name: String,
     pub(crate) name_pos: Pos,
@@ -245,18 +245,20 @@ impl Parser {
     }
 
     /// An atom that `ok` accepts, with its position. `e` names its token class.
-    fn atom(&mut self, ok: impl Fn(&str) -> bool, e: &str) -> Res<(String, Pos)> {
-        match self.peek() {
-            Some(Token {
-                pos,
-                kind: Kind::Atom(a),
-            }) if ok(a) => {
-                let found = (a.clone(), *pos);
-                self.next += 1;
-                Ok(found)
-            }
-            _ => self.expected(e),
+    /// The value of the next token when it is an atom of the form `form`, else "Map syntax"
+    /// with the expected token `e`.
+    fn atom<T>(&mut self, form: impl Fn(&str) -> Option<T>, e: &str) -> Res<(T, Pos)> {
+        if let Some(Token {
+            pos,
+            kind: Kind::Atom(a),
+        }) = self.peek()
+            && let Some(value) = form(a)
+        {
+            let pos = *pos;
+            self.next += 1;
+            return Ok((value, pos));
         }
+        self.expected(e)
     }
 
     fn string(&mut self) -> Res<(String, Pos)> {
@@ -273,10 +275,8 @@ impl Parser {
         }
     }
 
-    fn index(&mut self) -> Res<(u64, Pos)> {
-        let (s, pos) = self.atom(index_form, "an index")?;
-        // `index_form` accepts only a number that fits.
-        Ok((s.parse().unwrap_or_default(), pos))
+    fn index(&mut self) -> Res<(usize, Pos)> {
+        self.atom(index_value, "an index")
     }
 
     /// The elements of a list until its `)`: `item` reads an element after its `(`. Each
@@ -303,7 +303,8 @@ impl Parser {
         self.lpar()?;
         self.keyword("aliases")?;
         self.elems(|p| {
-            let (name, name_pos) = p.atom(syntax::is_identifier, "a name")?;
+            let (name, name_pos) =
+                p.atom(|s| syntax::is_identifier(s).then(|| s.to_owned()), "a name")?;
             let (index, index_pos) = p.index()?;
             p.rpar()?;
             Ok(Alias {
@@ -322,7 +323,8 @@ impl Parser {
         let (name, name_pos) = self.string()?;
         let (version, version_pos) = self.string()?;
         let (source, _) = self.string()?;
-        let (digest, digest_pos) = self.atom(digest_form, "a digest")?;
+        let (digest, digest_pos) =
+            self.atom(|s| digest_form(s).then(|| s.to_owned()), "a digest")?;
         let (path, path_pos) = self.string()?;
         let aliases = self.alias_table()?;
         self.rpar()?;
@@ -359,13 +361,16 @@ impl Parser {
     }
 }
 
-/// An index: `0`, or a decimal number without a leading zero, at most 4294967295.
-fn index_form(s: &str) -> bool {
-    !s.is_empty()
+/// The value of an index: `0`, or a decimal number without a leading zero, at most 4294967295.
+/// This bound fits `usize` on each target of 32 bits or more.
+fn index_value(s: &str) -> Option<usize> {
+    let form = !s.is_empty()
         && s.bytes().all(|b| b.is_ascii_digit())
         && (s == "0" || !s.starts_with('0'))
-        && s.len() <= 10
-        && s.parse::<u64>().is_ok_and(|n| n <= 4_294_967_295)
+        && s.len() <= 10;
+    s.parse::<usize>()
+        .ok()
+        .filter(|&n| form && n <= 4_294_967_295)
 }
 
 /// A digest: exactly 64 lowercase hexadecimal digits.

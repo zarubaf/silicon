@@ -63,7 +63,7 @@ fn path_form(f: &str) -> bool {
     !f.starts_with('/') && !f.split('/').any(|part| part == "..")
 }
 
-fn index_order_text(i: u64, j: usize) -> String {
+fn index_order_text(i: usize, j: usize) -> String {
     format!(
         "the entry has the index {i}, but the next index is {j}; number the entries 0, 1, 2, and \
          so on, in file order"
@@ -103,7 +103,7 @@ fn second_alias_text(p: &str, a: &str) -> String {
     format!("the package `{p}` has the alias `{a}` twice; give each dependency its own alias")
 }
 
-fn unknown_index_text(a: &str, p: &str, i: u64) -> String {
+fn unknown_index_text(a: &str, p: &str, i: usize) -> String {
     format!(
         "the alias `{a}` of `{p}` names the index {i}, but the map has no such entry; give the \
          alias the index of a package entry"
@@ -126,7 +126,7 @@ fn digest_text(f: &str, c: &str, l: &str) -> String {
 fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
     let mut seen: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
     for (k, e) in entries.iter().enumerate() {
-        if usize::try_from(e.index).ok() != Some(k) {
+        if e.index != k {
             return Err(error(e.index_pos, index_order_text(e.index, k)));
         }
         if !name_form(&e.name) {
@@ -155,7 +155,7 @@ fn check_table(n: usize, p: &str, aliases: &[Alias]) -> Result<(), crate::Error>
         if seen.contains(a.name.as_str()) {
             return Err(error(a.name_pos, second_alias_text(p, &a.name)));
         }
-        if !usize::try_from(a.index).is_ok_and(|i| i < n) {
+        if a.index >= n {
             return Err(error(a.index_pos, unknown_index_text(&a.name, p, a.index)));
         }
         seen.insert(a.name.as_str());
@@ -214,14 +214,15 @@ impl Walk {
             if let Some(top) = self.stack.last_mut() {
                 top.1 = k + 1;
             }
-            let i = usize::try_from(a.index).unwrap_or(usize::MAX);
-            if self.on_stack.get(i).copied().unwrap_or(false) {
+            // `check_table` ran before the walk, so `i` is below the number of entries.
+            let i = a.index;
+            if self.on_stack[i] {
                 return Err(error(
                     a.name_pos,
                     cycle_text(m.name_of(Some(i)), m.name_of(node)),
                 ));
             }
-            if !self.visited.get(i).copied().unwrap_or(true) {
+            if !self.visited[i] {
                 self.enter(i);
             }
         }
@@ -269,10 +270,7 @@ pub fn check(text: &str) -> Result<Map, crate::Error> {
 
 /// The ordered alias table of the aliases `aliases`.
 fn alias_map(aliases: Vec<Alias>) -> Aliases {
-    aliases
-        .into_iter()
-        .map(|a| (a.name, usize::try_from(a.index).unwrap_or(usize::MAX)))
-        .collect()
+    aliases.into_iter().map(|a| (a.name, a.index)).collect()
 }
 
 impl Map {
