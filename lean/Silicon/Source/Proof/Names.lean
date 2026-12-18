@@ -450,6 +450,22 @@ theorem leaf_ne_loop (h : String) (pre post : List Field) (k : Nat)
   have := names_injective _ _ hp hq e
   simp at this
 
+/--
+Two valid names with a package prefix (section 7.1) and one text have the same package name,
+version field, digest, and module name. This is the prefix case of `names_injective`.
+-/
+theorem prefix_injective (n n' d d' : String) (a b c a' b' c' : Nat) (m m' : Name)
+    (hp : (⟨n, .release a b c :: .digest d :: .user m.head :: m.rest⟩ : Name).valid = true)
+    (hq : (⟨n', .release a' b' c' :: .digest d' :: .user m'.head :: m'.rest⟩ : Name).valid = true)
+    (h : encode ⟨n, .release a b c :: .digest d :: .user m.head :: m.rest⟩ =
+      encode ⟨n', .release a' b' c' :: .digest d' :: .user m'.head :: m'.rest⟩) :
+    n = n' ∧ (a, b, c) = (a', b', c') ∧ d = d' ∧ m = m' := by
+  obtain ⟨mh, mr⟩ := m
+  obtain ⟨mh', mr'⟩ := m'
+  have e := names_injective _ _ hp hq h
+  cases e
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-! `encode` makes only legal core names. -/
 
 private theorem fieldsRest_fields (a : List Char) (h : ∀ c ∈ a, fieldChar c = true)
