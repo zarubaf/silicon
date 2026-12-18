@@ -343,6 +343,9 @@ pin | S023 Extern without clock | 442
 lean | S023 Extern clock without domain | 442
 rust | S023 Extern clock without domain | 442
 pin | S023 Extern clock without domain | 442
+rust | S010 User `FieldInfo` in `@Struct` | 437
+pin | S010 User `FieldInfo` in `@Struct` | 437
+unlisted | S010 `@Struct` takes the prelude `FieldInfo`, not {}; | 437
 lean | S003 Unknown extern key | 442
 rust | S003 Unknown extern key | 442
 pin | S003 Unknown extern key | 442
