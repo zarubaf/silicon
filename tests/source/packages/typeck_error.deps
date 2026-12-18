@@ -1,0 +1,3 @@
+(deps
+  (root (aliases))
+  (package 0 "typeck_error" "1.0.0" "path+typeck_error" 8b4b3da8af89ec2f5bac1376d71d3a2a23b07e22a956d999527579c1c8afbf3b "typeck_error/lib.si" (aliases)))

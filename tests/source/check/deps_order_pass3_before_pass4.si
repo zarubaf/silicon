@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/unknown_name.deps
+// expected-error S003 @unknown_name/lib.si:3
+// Pass 3 runs over all files before pass 4: the S003 of the package wins over the S005 of the root below.
+module M() {
+    input a: Bool;
+    reg r: Bool = a;
+}

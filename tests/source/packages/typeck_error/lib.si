@@ -1,0 +1,5 @@
+// A package with an S005 of pass 4 on line 4.
+module D() {
+    input a: Bool;
+    reg r: Bool = a;
+}

@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/typeck_error.deps
+// expected-error S005 @typeck_error/lib.si:4
+// A pass-4 (typeck) error in a dependency file: the report prints the path of the file in the map.
+module M() domains() {
+}
