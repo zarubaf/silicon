@@ -3,8 +3,11 @@
 // TOP Top()
 // DEPS ../packages/dma_gpu_sources.deps
 // CHECK: (module Top
+// CHECK-NOT: (module axi
 // CHECK: (module axi$1_8_0r$0h{{[0-9a-f]+}}$Fifo$8
+// CHECK-NOT: (module axi
 // CHECK: (module axi$1_8_0r$0h{{[0-9a-f]+}}$Fifo$8
+// CHECK-NOT: (module axi
 // CHECK: (module dma$1_0_0r$0h{{[0-9a-f]+}}$Dma$8
 // CHECK: (module gpu$2_0_0r$0h{{[0-9a-f]+}}$Gpu$8
 // CHECK-NOT: (module
