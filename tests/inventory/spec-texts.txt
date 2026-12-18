@@ -124,7 +124,6 @@ unlisted | S010 `{}` is a builtin; a builtin is not a value | 354
 unlisted | S010 `{}` is a memory, not data; {} | 354
 unlisted | S010 `{}` is generic; a generic function is not a val | 354
 unlisted | S010 `{}` is not a constant | 354
-unlisted | S010 `{}` is not a value | 354
 unlisted | S010 `{}` is not an item | 354
 unlisted | S010 `{}` is not an ordinary operator | 354
 unlisted | S010 `{}` names a type, not {} | 354
@@ -344,25 +343,9 @@ pin | S023 Extern without clock | 442
 lean | S023 Extern clock without domain | 442
 rust | S023 Extern clock without domain | 442
 pin | S023 Extern clock without domain | 442
-rust | S003 Unknown dependency | 435
-pin | S003 Unknown dependency | 435
-rust | S003 No item in the package | 435
-pin | S003 No item in the package | 435
-rust | S003 Private item | 435
-pin | S003 Private item | 435
 lean | S003 Unknown extern key | 442
 rust | S003 Unknown extern key | 442
 pin | S003 Unknown extern key | 442
-rust | S002 Second import alias | 435
-pin | S002 Second import alias | 435
-rust | S004 Import path | 435
-pin | S004 Import path | 435
-rust | S004 Path of four parts | 435
-pin | S004 Path of four parts | 435
-rust | S003 Path without an enum | 435
-pin | S003 Path without an enum | 435
-unlisted | S003 `{}` is not a variant; a pattern names a variant | 435
-unlisted | S004 a package path is not supported yet; in this sli | 435
 lean | S004 Extern with parameters | 442
 rust | S004 Extern with parameters | 442
 pin | S004 Extern with parameters | 442
@@ -417,3 +400,4 @@ unlisted | Sxxx unscannable crates/elab/src/lib.rs | 354 | 1
 unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
+lean | S003 Import alias as a value | 354
