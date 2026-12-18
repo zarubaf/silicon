@@ -53,16 +53,17 @@ arguments `xs`. The arguments get their typed use and charge as those of an `ins
 statement. The result is the
 records and the design with the used fuel, or the records and the first error (section 8.2).
 `digest` makes the digests of section 7.1, and `ids` holds the `PackageId` of each package in
-index order.
+index order. The prefix of each package comes once, before the elaboration.
 -/
 def observe (budget : Budget) (items : Array Resolve.Item) (digest : String → String)
     (ids : Array Package.Id) (pos : Pos) (top : Nat) (xs : List Resolve.Expr) :
     Array Record × Except Error (Design × Nat) :=
-  Eval.observeRun budget items fun n => withTheReader Ctx (fun c => { c with digest, ids }) do
-    let tvs ← arguments (eval n) (typeExpr n) pos top xs
-    let k := (← instantiate n pos top tvs).2
-    let s ← get
-    return ⟨s.inst.done, k, fieldsOf s.specs (leafFields s.specs)⟩
+  Eval.observeRun budget items fun n =>
+    withTheReader Ctx (fun c => { c with digest, ids, prefixes := ids.map (Prefix.of digest) }) do
+      let tvs ← arguments (eval n) (typeExpr n) pos top xs
+      let k := (← instantiate n pos top tvs).2
+      let s ← get
+      return ⟨s.inst.done, k, fieldsOf s.specs (leafFields s.specs)⟩
 
 /-! The elaboration of the top selection, without the records. -/
 def elaborate (budget : Budget) (items : Array Resolve.Item) (digest : String → String)

@@ -93,7 +93,9 @@ def cpos (p : Pos) : Core.Pos := ⟨p.line, p.col, []⟩
 
 /-!
 The charge of a field: its length in bytes, at least 1. A made field that holds an integer
-charges the square of the size of the integer instead, at least 1, before its decimal form.
+charges the square of the size of the integer instead, at least 1, before its decimal form. The
+version field of a package prefix charges its length in bytes, because its integers are below
+`2^64` (section 5.4).
 -/
 def fieldUnits : Field → Nat
   | .user x => max 1 x.utf8ByteSize
@@ -102,6 +104,7 @@ def fieldUnits : Field → Nat
   | .bool _ => 2
   | .digest h => 2 + h.utf8ByteSize
   | .role r => r.text.utf8ByteSize
+  | f@(.release ..) => f.encode.utf8ByteSize
 
 /-! The charge of a name: the charge of each field of `encode p`, with the field `0k`. -/
 def nameUnits (p : Name) : Nat :=

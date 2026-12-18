@@ -961,7 +961,9 @@ mutual
       | some d => return (d.iface, k)
       | none => fail .S019 pos s!"the instantiation of `{m.name}` is not in the table"
     | none => nested pos do
-      let name := moduleName (← read).digest id key
+      let ctx ← read
+      let pre := if m.pos.file == 0 then none else ctx.prefixes[m.pos.file - 1]?
+      let name := moduleName ctx.digest id pre key
       charge pos (byteSize name)
       let text := encode name
       if s.names.contains text then
@@ -1006,7 +1008,7 @@ of its top expression. The digest function is `Names.sha16`, and the context has
 def start (budget : Budget) (items : Array Resolve.Item) (top : Scan) : Ctx × St :=
   let syms := symbols items ((items.map scanItem).push top) (items.map scanRest)
   (⟨items, budget.depth, 0, none, 0, syms, ⟨none, 0⟩, [], none, none, none, none, "-", [], 0,
-    Names.sha16, #[]⟩,
+    Names.sha16, #[], #[]⟩,
    ⟨budget.fuel, Array.replicate items.size .notStarted, {}, {}, {}, {}, {}, {}, {}, #[], {}⟩)
 
 /-!

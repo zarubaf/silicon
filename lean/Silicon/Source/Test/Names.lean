@@ -22,7 +22,8 @@ def made : List Field :=
   [.int 0, .int 5, .int (-5), .int 18446744073709551616, .int (-1), .call 0, .call 3,
    .version 1, .version 12, .bool true, .bool false, .digest "3f2a9c0b1d4e5f60", .digest "0",
    .temp 0, .temp 4, .elem 0, .elem 2, .elem 18446744073709551616,
-   .family 0, .family 3, .family 4294967295] ++ roles.map .role
+   .family 0, .family 3, .family 4294967295, .release 1 8 0, .release 0 0 0,
+   .release 18446744073709551615 10 2] ++ roles.map .role
 
 def fields : List Field := made ++ (users.map .user)
 
@@ -158,5 +159,71 @@ def genArg : Value :=
   .type (.struct 0 "" #[] (Meta.struct [Meta.finite 8] []) (.gen [("a", .uint 8)]))
 #guard encode (moduleName sha16 (id "M" [genArg])) ==
   "M$0h" ++ sha16 "(instantiation root M ((type (gstruct ((\"a\" (uint 8)))))))"
+
+/-!
+Slice 5: the version field of a package prefix (section 7.2). It is the only made field that
+ends in `r` and holds `_`, so `decode` reads it back. Each number has no leading zero.
+-/
+#guard (Field.release 1 8 0).encode == "1_8_0r"
+#guard decode "axi$1_8_0r$0h3f2a9c0b1d4e5f60$Fifo$16" ==
+  some ⟨"axi", [.release 1 8 0, .digest "3f2a9c0b1d4e5f60", .user "Fifo", .int 16]⟩
+#guard decode "x$1_8r" == none
+#guard decode "x$1_8_0" == none
+#guard decode "x$01_8_0r" == none
+#guard decode "x$1_08_0r" == none
+#guard decode "x$1_8_00r" == none
+#guard decode "x$1__0r" == none
+#guard decode "x$1_8_0rr" == none
+#guard decode "x$1_8_0_1r" == none
+#guard decode "x$_1_8_0r" == some ⟨"x", [.user "_1_8_0r"]⟩
+
+/-!
+The prefix of a package (section 7.1): the package name, the version field, and the digest of
+the serialization of the `PackageId`. A suffix of the version goes only into the digest.
+-/
+def hex64 (c : Char) : String := String.ofList (List.replicate 64 c)
+def axi : Package.Id := ⟨"axi", "1.8.0", "registry+main", hex64 'a'⟩
+def axiRc : Package.Id := ⟨"axi", "1.8.0-rc1", "registry+main", hex64 'a'⟩
+def axiFork : Package.Id := ⟨"axi", "1.8.0", "path+fork", hex64 'a'⟩
+def big : Package.Id := ⟨"big", "18446744073709551615.0.12+build.5", "s", hex64 'c'⟩
+
+#guard Prefix.of sha16 axi == ⟨"axi", [.release 1 8 0, .digest (sha16 axi.serialize)]⟩
+#guard (Prefix.of sha16 axiRc).fields.head? == some (.release 1 8 0)
+#guard Prefix.of sha16 axiRc != Prefix.of sha16 axi
+#guard (Prefix.of sha16 big).fields.head? == some (.release 18446744073709551615 0 12)
+
+/-! Two sources of one name and version: equal readable fields, other digests. -/
+#guard (Prefix.of sha16 axiFork).fields.head? == (Prefix.of sha16 axi).fields.head?
+#guard Prefix.of sha16 axiFork != Prefix.of sha16 axi
+
+/-! A module of a dependency: the prefix, then the readable form or the digest form. -/
+def pkgId (f : Nat) (m : String) (args : List Value) : InstantiationId := ⟨.package f, m, args⟩
+def pre (p : Package.Id) : Option Prefix := some (Prefix.of sha16 p)
+
+#guard encode (moduleName sha16 (pkgId 1 "Fifo" [.int 16]) (pre axi) "") ==
+  "axi$1_8_0r$0h" ++ sha16 axi.serialize ++ "$Fifo$16"
+#guard encode (moduleName sha16 (pkgId 1 "Top" []) (pre axi) "") ==
+  "axi$1_8_0r$0h" ++ sha16 axi.serialize ++ "$Top"
+#guard encode (moduleName sha16 (pkgId 1 "add" []) (pre axi) "") ==
+  "axi$1_8_0r$0h" ++ sha16 axi.serialize ++ "$add"
+#guard encode (moduleName sha16 (pkgId 1 "M" [.str "a"]) (pre axi) "S") ==
+  "axi$1_8_0r$0h" ++ sha16 axi.serialize ++ "$M$0h" ++ sha16 "S"
+
+/-! The limit of 64 bytes applies to the module name and its arguments without the prefix. -/
+#guard encode (moduleName sha16 (pkgId 1 (long 62) [.int 5]) (pre axi) "") ==
+  "axi$1_8_0r$0h" ++ sha16 axi.serialize ++ "$" ++ long 62 ++ "$5"
+#guard (encode (moduleName sha16 (pkgId 1 (long 63) [.int 5]) (pre axi) "S")).endsWith
+  (long 63 ++ "$0h" ++ sha16 "S")
+
+/-! Each prefixed name is legal, reads back, and has the byte size that the charge reads. -/
+def prefixed : List Name :=
+  [axi, axiRc, axiFork, big].flatMap fun p =>
+    [pkgId 1 "Fifo" [.int 16, .bool true], pkgId 1 "add" [], pkgId 1 "M" [.type .bool],
+     pkgId 1 (long 70) []].map fun i => moduleName sha16 i (pre p) "S"
+#guard prefixed.all fun p => legal p && roundTrip p && byteSize p == (encode p).utf8ByteSize
+
+/-! A test digest function can make two prefixes equal: then only `S019` tells them apart. -/
+def collide (_ : String) : String := "0000000000000000"
+#guard Prefix.of collide axiFork == Prefix.of collide axi
 
 end Silicon.Source.Test.Names
