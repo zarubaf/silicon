@@ -538,6 +538,26 @@ def domainConns (pos : Pos) (c d : Option String) : FM (List (String × Core.Exp
   | none, _ => return []
   | some _, none => defect "a clocked child in a combinational module"
 
+/-!
+The connections of the domain of a child extern with the entry `x` in a parent with the domain
+`d` (section 7.5). They are the clock port of the entry, then its reset port, if it has one. Each
+name charges 1 and its bytes.
+-/
+def externConns (pos : Pos) (x : Package.Extern) (d : Option String) :
+    FM (List (String × Core.Expr)) := do
+  match x.clock, d with
+  | some (c, _), some d =>
+    charge pos (1 + c.utf8ByteSize)
+    let y ← domainRef pos (clockName d)
+    match x.reset with
+    | some (r, _) =>
+      charge pos (1 + r.utf8ByteSize)
+      let z ← domainRef pos (resetName d)
+      return [(c, y), (r, z)]
+    | none => return [(c, y)]
+  | none, _ => return []
+  | some _, none => defect "a clocked child in a combinational module"
+
 /-! A reference to the core name `path` at `pos`: one node and the bytes of the name. -/
 def nameRef (pos : Pos) (path : Path) : FM Core.Expr := do
   charge pos 1
@@ -709,10 +729,50 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
     charge c.pos 1
     let x ← pathText c.pos c.path
     let m ← nameText c.pos c.iface.name
-    let ds ← domainConns c.pos c.iface.domain b.domain
+    let ds ← match c.iface.ext with
+      | some e => externConns c.pos e b.domain
+      | none => domainConns c.pos c.iface.domain b.domain
     body := body.push (.inst (cpos c.pos) x m (ds ++ (conns.getD k #[]).toList))
   let temps := (← get).temps
   return ⟨mp, name, layout.inputs ++ layout.outputs, (body ++ temps).toList⟩
+
+/-!
+The core extern of the done extern `i` with the entry `x` (section 7.5). The clock port and the
+reset port of the entry come first, if the extern has a domain. The scalar ports follow in the
+order of the port layout, and an empty port gives none. Each port charges 1 and the bytes of its
+name. Each output gets one `deps` entry: the inputs of its entry, else each input of the
+declaration. Each input of an entry charges 1.
+-/
+def lowerExtern (i : Inst) (x : Package.Extern) : FM Core.Extern := do
+  let mp := cpos i.pos
+  charge i.pos (1 + x.name.utf8ByteSize)
+  let mut ports : Array Core.Port := #[]
+  if i.body.domain.isSome then
+    if let some (c, _) := x.clock then
+      charge i.pos (1 + c.utf8ByteSize)
+      ports := ports.push ⟨mp, .input, c, .clock⟩
+    if let some (r, _) := x.reset then
+      charge i.pos (1 + r.utf8ByteSize)
+      ports := ports.push ⟨mp, .input, r, .bits 1⟩
+  let mut ins : Array String := #[]
+  for q in i.iface.schema do
+    unless width q.ty == 0 do
+      charge q.pos 1
+      let y ← nameText q.pos q.core
+      ports := ports.push ⟨cpos q.pos, if q.input then .input else .output, y, .bits (width q.ty)⟩
+      if q.input then ins := ins.push y
+  let byOut : Std.TreeMap String Package.Dep compare :=
+    x.deps.foldl (fun t d => t.insert d.output d) {}
+  let live : Std.TreeMap String Unit compare := ins.foldl (fun t y => t.insert y ()) {}
+  let mut deps : Array Core.Dep := #[]
+  for q in i.iface.schema do
+    unless q.input || width q.ty == 0 do
+      let inputs := match byOut.get? q.name with
+        | some d => (d.inputs.map Prod.fst).filter live.contains
+        | none => ins
+      charge q.pos inputs.size
+      deps := deps.push ⟨cpos q.pos, q.name, inputs.toList⟩
+  return ⟨mp, x.name, ports.toList, deps.toList⟩
 
 /-! The value of `act` and the fuel that it uses. -/
 def measure (act : FM α) : FM (α × Nat) := do
@@ -733,9 +793,15 @@ def lowerDesign (pos : Pos) (d : Elab.Design) : FM Lowered := do
   let mut items : Array Core.Item := #[]
   let mut units : Array Nat := #[]
   for i in d.insts do
-    let (m, u) ← measure (lowerInst d.fields i)
-    items := items.push (.module m)
-    units := units.push (i.units + u)
+    match i.iface.ext with
+    | some x =>
+      let (e, u) ← measure (lowerExtern i x)
+      items := items.push (.extern e)
+      units := units.push (i.units + u)
+    | none =>
+      let (m, u) ← measure (lowerInst d.fields i)
+      items := items.push (.module m)
+      units := units.push (i.units + u)
   charge pos 1
   let some t := d.insts[d.top]? | defect "the top is not a done instantiation"
   let top ← nameText pos t.iface.name

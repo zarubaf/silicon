@@ -89,14 +89,19 @@ def nameLine (ids : Array Package.Id) (path? : Nat → Option String) (i : Inst)
   let file := match path? i.pos.file with
     | some f => Print.quote f
     | none => "root"
-  Print.node "module" [encode i.iface.name, i.id.package.render ids, i.id.module,
-    Print.list (i.id.args.map (Value.serialize ids)), file, toString i.pos.line,
-    toString i.pos.col]
+  match i.iface.ext with
+  | some x =>
+    Print.node "extern" [encode i.iface.name, i.id.package.render ids, i.id.module,
+      Print.quote x.key, file, toString i.pos.line, toString i.pos.col]
+  | none =>
+    Print.node "module" [encode i.iface.name, i.id.package.render ids, i.id.module,
+      Print.list (i.id.args.map (Value.serialize ids)), file, toString i.pos.line,
+      toString i.pos.col]
 
 /-!
 The name map of the design `d` (section 7.1) has one line for each instantiation. Each line ends
 in LF, and the bytes of the emitted name give the order. The names are ASCII, so the order of the
-characters is the order of the bytes. Slice 5a has no extern, so the map has module lines only.
+characters is the order of the bytes. An extern has an extern line, once for its key (slice 5b).
 -/
 def nameMap (ids : Array Package.Id) (path? : Nat → Option String) (d : Design) : String :=
   let lines := d.insts.map fun i => (encode i.iface.name, nameLine ids path? i)
