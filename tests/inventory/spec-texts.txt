@@ -339,13 +339,10 @@ pin | S023 Extern without clock | 442
 lean | S023 Extern clock without domain | 442
 rust | S023 Extern clock without domain | 442
 pin | S023 Extern clock without domain | 442
-lean | S003 Unknown extern key | 442
 rust | S003 Unknown extern key | 442
 pin | S003 Unknown extern key | 442
-lean | S004 Extern with parameters | 442
 rust | S004 Extern with parameters | 442
 pin | S004 Extern with parameters | 442
-lean | S004 Extern port form | 442
 rust | S004 Extern port form | 442
 pin | S004 Extern port form | 442
 lean | S006 Statement in an extern | 442
