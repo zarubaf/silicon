@@ -6,7 +6,7 @@ The `syntax` crate is the lexer and the lossless syntax tree of the Rust front e
 
 ## Owns
 
-This crate owns the kinds of tokens and nodes, the `rowan` language of Silicon, the lexer, and the source position `Pos`. A position has a file index, a line, and a column, in this order. Thus the derived order is the position order of section 6.2 of the design. Each position of slices 1 to 4 is in the root file, with the index 0. The lexer reports each lexical error as data with the code `S001` and a byte offset. It never prints. It takes the syntax depth, and the first bracket above that depth is an error token. The source generator is not in this crate. It is the crate `srcgen`. Later steps add the typed AST wrappers of the syntax tree and its source printer.
+This crate owns the kinds of tokens and nodes, the `rowan` language of Silicon, the lexer, and the source position `Pos`. A position has a file index, a line, and a column, in this order. Thus the derived order is the position order of section 6.2 of the design. The root file has the index 0, and a position in a package file has the index of its file in the workspace. The lexer reports each lexical error as data with the code `S001` and a byte offset. It never prints. It takes the syntax depth, and the first bracket above that depth is an error token. The source generator is not in this crate. It is the crate `srcgen`. Later steps add the typed AST wrappers of the syntax tree and its source printer.
 
 ## Invariants
 
