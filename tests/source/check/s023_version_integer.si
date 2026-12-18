@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/s023_version_integer.deps
+// expected-error S023 @-1
+// S023 on line 2 of the map: a version integer of 2^64. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}
