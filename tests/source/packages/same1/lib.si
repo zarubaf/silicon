@@ -1,0 +1,23 @@
+// One of two packages with the name `same`, one version, and two sources. Each has the module `Leaf`, as the root does.
+pub struct Cfg {
+    w: Nat,
+}
+pub enum Mode: UInt[1] { Off = 0, On = 1 }
+pub module Leaf(comptime n: Nat) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+pub module Wide(comptime c: Cfg) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    diagnostic("wide", c);
+    instance l = Leaf(c.w);
+    l.a := a;
+    q := l.q;
+}
+pub module Gate(comptime m: Mode) domains() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}

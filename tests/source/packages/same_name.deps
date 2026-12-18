@@ -1,0 +1,5 @@
+; Two packages with the name `same`, one version, and two sources. Each has the module `Leaf`.
+(deps
+  (root (aliases (one 0) (two 1)))
+  (package 0 "same" "1.0.0" "path+one" 17f008e3f80d1b517752ea112aeeb5d3aaf2237fe8974e2b873411eca0b5c07f "same1/lib.si" (aliases))
+  (package 1 "same" "1.0.0" "path+two" 17f008e3f80d1b517752ea112aeeb5d3aaf2237fe8974e2b873411eca0b5c07f "same2/lib.si" (aliases)))
