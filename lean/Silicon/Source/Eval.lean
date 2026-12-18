@@ -1003,7 +1003,7 @@ end
 /-!
 The context and the state of an elaboration with the budget `budget`, and with the scan `top`
 of its top expression. The digest function is `Names.sha16`, and the context has no package.
-`Elab.observe` sets its own digest function and packages.
+`Elab.observe` sets its own digest function and packages, and `observeExpr` sets the packages.
 -/
 def start (budget : Budget) (items : Array Resolve.Item) (top : Scan) : Ctx × St :=
   let syms := symbols items ((items.map scanItem).push top) (items.map scanRest)
@@ -1030,17 +1030,18 @@ def run (budget : Budget) (items : Array Resolve.Item) (act : Nat → M α) (top
 /-!
 The value of a static expression in the file scope, the used fuel, and the records. The
 expression has the symbols of the entry after the items. It belongs to no instantiation, so it
-runs in the mode of the `eval` command (section 9.4).
+runs in the mode of the `eval` command (section 9.4). `ids` holds the `PackageId` of each package
+in index order, so a record charges the full package token (section 7.1).
 -/
-def observeExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr) :
-    Array Record × Except Error (Value × Nat) :=
+def observeExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr)
+    (ids : Array Package.Id := #[]) : Array Record × Except Error (Value × Nat) :=
   observeRun budget items (top := scanTop e) fun n =>
-    withReader (fun c => { c with item := items.size, mode := some .eval }) do
+    withReader (fun c => { c with item := items.size, mode := some .eval, ids }) do
       static e.pos (← need e (← eval n e)).value
 
 /-! The value of a static expression in the file scope and the used fuel, without the records. -/
-def evalExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr) :
-    Except Error (Value × Nat) :=
-  (observeExpr budget items e).2
+def evalExpr (budget : Budget) (items : Array Resolve.Item) (e : Resolve.Expr)
+    (ids : Array Package.Id := #[]) : Except Error (Value × Nat) :=
+  (observeExpr budget items e ids).2
 
 end Silicon.Source.Eval

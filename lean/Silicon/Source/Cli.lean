@@ -82,7 +82,7 @@ def evalText (o : Opts) (source : Files) (expr : String) :
   let (items, checked) ← load o.syntaxDepth source
   let e ← Resolve.resolveExpr items (← Parse.parseExpr o.syntaxDepth expr)
   Check.checkExpr checked e
-  Eval.evalExpr o.budget checked e
+  Eval.evalExpr o.budget checked e source.ids
 
 /-! A literal argument of a top selection: a number, a negative number, a Boolean, or a string. -/
 def literal : Source.Expr → Option Resolve.Expr
