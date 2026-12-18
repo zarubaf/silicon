@@ -237,12 +237,11 @@ def Prefix.of (digest : String → String) (p : Package.Id) : Prefix :=
 /-!
 The emitted module name of section 7.1 with the digest function `digest`. `pre` is the prefix of
 the package of a dependency, and a module of the root has none. `serial` is the serialization of
-`id`, and a test of a module of the root can omit it. The limit of 64 bytes applies to the module
-name and its arguments without the prefix. The size test reads the module name only for its byte
-length, so a long name costs no work here.
+`id`. The limit of 64 bytes applies to the module name and its arguments without the prefix. The
+size test reads the module name only for its byte length, so a long name costs no work here.
 -/
-def moduleName (digest : String → String) (id : InstantiationId) (pre : Option Prefix := none)
-    (serial : String := id.serialize #[]) : Name :=
+def moduleName (digest : String → String) (id : InstantiationId) (pre : Option Prefix)
+    (serial : String) : Name :=
   let hashed : Name := ⟨id.module, [.digest (digest serial)]⟩
   let bare := match id.args.mapM readable with
     | some fs =>
