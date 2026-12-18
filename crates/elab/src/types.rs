@@ -11,7 +11,7 @@ use crate::int::Int;
 use crate::names::Sym;
 use crate::serial::{self, Item, Len};
 use crate::text::Text;
-use crate::value::{PackageToken, Value, int_size, width_int, width_size};
+use crate::value::{Value, int_size, width_int, width_size};
 use core_ir::Bits;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -347,18 +347,6 @@ pub enum Origin {
     User,
     Prelude,
     Generated,
-}
-
-impl Origin {
-    /// The token of the origin in the serialization of a struct type.
-    #[must_use]
-    pub fn token(self) -> &'static str {
-        match self {
-            Origin::User => PackageToken::Root.token(),
-            Origin::Prelude => PackageToken::Prelude.token(),
-            Origin::Generated => "gstruct",
-        }
-    }
 }
 
 /// The symbol of a field name as a key of a member map. In the tests, each compare of two keys

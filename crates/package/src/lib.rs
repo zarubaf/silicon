@@ -6,12 +6,55 @@ mod check;
 mod map;
 pub mod sha256;
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use syntax::Pos;
 
 pub use check::{Map, check};
+
+/// The name `x` of an item of the file `file` in a type or a value, as Lean `Package.mark`. An
+/// item of a package carries a mark of its file before its name: the character U+0001, the file
+/// index in decimal, and the character U+0002. A message replaces the mark with the prefix of the
+/// package (`Workspace::expand`), and a serialization with its token (`unmark`). The root has no
+/// mark. Thus a type of the root keeps its form, and two items of one name in two packages have
+/// two names. The lexer rejects each control character, so no source name holds a mark.
+#[must_use]
+pub fn mark(file: usize, x: &str) -> Cow<'_, str> {
+    if file == 0 {
+        Cow::Borrowed(x)
+    } else {
+        Cow::Owned(format!("\u{1}{file}\u{2}{x}"))
+    }
+}
+
+/// The value of a nonempty string of decimal digits, as Lean `String.toNat?`.
+fn digits(f: &str) -> Option<usize> {
+    if f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    f.parse().ok()
+}
+
+/// The file and the name without its mark of a name that `mark` gives, as Lean
+/// `Package.unmark`. A name without a mark is of the root, the file 0.
+#[must_use]
+pub fn unmark(x: &str) -> (usize, &str) {
+    let Some(rest) = x.strip_prefix('\u{1}') else {
+        return (0, x);
+    };
+    let Some((file, name)) = rest.split_once('\u{2}') else {
+        return (0, x);
+    };
+    if rest.contains('\u{1}') || name.contains('\u{2}') {
+        return (0, x);
+    }
+    match digits(file) {
+        Some(k) => (k, name),
+        None => (0, x),
+    }
+}
 
 /// The code of pass 0 (section 6.1 of the front-end spec).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +133,57 @@ impl<T> Workspace<T> {
     pub fn path(&self, file: usize) -> Option<&str> {
         let package = self.packages.get(file.checked_sub(1)?)?;
         Some(&package.path)
+    }
+
+    /// The prefix of the file `file` at the level `level` (section 5.6, message form of a
+    /// dependency type), as Lean `Workspace.prefixAt`. Level 1 is the package name of the map,
+    /// level 2 adds `@` and the version, and level 3 adds the source in parentheses.
+    fn prefix_at(&self, level: u8, file: usize) -> String {
+        let Some(p) = file.checked_sub(1).and_then(|k| self.packages.get(k)) else {
+            return String::new();
+        };
+        match level {
+            1 => p.id.name.clone(),
+            2 => format!("{}@{}", p.id.name, p.id.version),
+            _ => format!("{}@{}({})", p.id.name, p.id.version, p.id.source),
+        }
+    }
+
+    /// The message `s` with the prefix of its package and `::` at each mark (`mark`), as Lean
+    /// `Workspace.expand`. The message takes the lowest level at which the packages that it
+    /// names have different prefixes. Pass 0 rejects two entries with one name, version, and
+    /// source, so level 3 always separates them. The bound of a message can cut a mark. The rest
+    /// of a cut mark is its file digits, and they print nothing. The work is linear in the
+    /// length of `s` and the prefixes.
+    #[must_use]
+    pub fn expand<'a>(&self, s: &'a str) -> Cow<'a, str> {
+        let mut parts = s.split('\u{1}');
+        let first = parts.next().unwrap_or_default();
+        let pieces: Vec<(Option<usize>, &str)> = parts
+            .map(|part| match part.split_once('\u{2}') {
+                Some((f, y)) => (digits(f), y),
+                None => (None, part.trim_start_matches(|c: char| c.is_ascii_digit())),
+            })
+            .collect();
+        if pieces.is_empty() {
+            return Cow::Borrowed(s);
+        }
+        let files: BTreeSet<usize> = pieces.iter().filter_map(|(f, _)| *f).collect();
+        let apart = |level: u8| {
+            let prefixes: BTreeSet<String> =
+                files.iter().map(|&f| self.prefix_at(level, f)).collect();
+            prefixes.len() == files.len()
+        };
+        let level = (1..3).find(|&l| apart(l)).unwrap_or(3);
+        let mut out = first.to_owned();
+        for (f, y) in pieces {
+            if let Some(k) = f {
+                out.push_str(&self.prefix_at(level, k));
+                out.push_str("::");
+            }
+            out.push_str(y);
+        }
+        Cow::Owned(out)
     }
 
     /// The workspace with a reference to the content of each file.
