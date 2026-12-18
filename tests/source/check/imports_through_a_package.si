@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// A path through an import names a `pub` item of the package: a constant, a function, and a variant.
+import lib as a;
+module M() domains() {
+    output y: UInt[4];
+    output z: Bool;
+    y := a::same(a::K);
+    z := match (a::E::B) { a::E::A => false, a::E::B => true, _ => false };
+}

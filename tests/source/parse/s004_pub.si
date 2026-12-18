@@ -1,4 +1,0 @@
-// S004: pub belongs to a later slice.
-// expected-error S004 @+2
-// expected-message: `pub` is not supported yet
-pub fn f() -> T { }

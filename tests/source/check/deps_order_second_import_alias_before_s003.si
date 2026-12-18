@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// Pass 2 comes before pass 3: the second import alias on line 9 wins over the S003 on line 6.
+import lib as a;
+module M() domains() {
+    let x = missing;
+}
+// expected-error S002 @+1
+const a: UInt[4] = 1;

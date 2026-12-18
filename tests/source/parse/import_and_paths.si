@@ -1,0 +1,10 @@
+// An import, and paths of two and three parts in an expression, a type, a pattern, and an instance.
+import axi as a;
+pub const A: a::T = a::E::V;
+fn f(x: a::E) -> a::b::T {
+    return match (x) { a::E::V(y) => y, E::W => 1 };
+}
+module M() {
+    instance u = a::N();
+    instance v = a::b::N();
+}

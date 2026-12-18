@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S002: the import alias `a` and the constant `a` share the item scope. The error is at the later name.
+import lib as a;
+// expected-error S002 @+2
+// expected-message: `a` is declared here and at 4:15; rename the import alias or the item
+const a: UInt[4] = 1;
+module M() domains() {
+}

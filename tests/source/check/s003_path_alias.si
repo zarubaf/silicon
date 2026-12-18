@@ -5,6 +5,6 @@ type A = Op;
 module M() {
     output y: Op;
     // expected-error S003 @+2
-    // expected-message: `A` is not an enum, so `A::Add` names no variant; use the name of an enum
+    // expected-message: `A` is not an enum or an import, so `A::Add` names nothing; use the name of an enum or of an import
     y := A::Add;
 }

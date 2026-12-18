@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/imports.deps
+// S003: the enum `a::E` of the package has no variant `C`. The error is at the last part.
+import lib as a;
+module M() domains() {
+    output y: Bool;
+    // expected-error S003 @+2
+    // expected-message: `a::E` has no variant `C`; use a variant that `a::E` declares
+    let e = a::E::C;
+}
