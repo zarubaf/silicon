@@ -643,7 +643,7 @@ item scope of the current file, which maps each item name to its index. A receiv
 its name there, past each local. The prelude structs have the indices after the items of all
 files. A path through an import needs three tables. These are the alias table of the current
 file (`aliases`), the item scope of each file (`tables`), and the package name of each package
-(`packages`). The package `k` has the file `k + 1`.
+(`packages`). The package `k` has the file `k + 1`. `externs` holds the extern entries of the map.
 -/
 structure File where
   items : Array Source.Item
@@ -652,6 +652,7 @@ structure File where
   aliases : Package.Aliases := {}
   tables : Array Names := #[]
   packages : Array String := #[]
+  externs : Package.Externs := {}
 
 abbrev M := ReaderT File (StateM St)
 
@@ -797,7 +798,9 @@ def lookup (pos : Pos) (n : String) : M (Option Ref) := do
     | some r => return some r
     | none => missing pos n; return none
 
-def isModule (i : Nat) : M Bool := return (← read).items[i]? matches some (.module ..)
+/-! An item that an `instance` can name: a module or an extern module. -/
+def isModule (i : Nat) : M Bool :=
+  return (← read).items[i]? matches some (.module ..) | some (.extern ..)
 
 def wrongKind (pos : Pos) (n what : String) : M Unit :=
   recordUnknown ⟨.S003, pos, s!"`{n}` is not {what}"⟩
@@ -1281,9 +1284,20 @@ def bodyStmts (ss : List Source.Stmt) : M (List Stmt) := do
   modify fun s => { s with sites := 0 }
   stmts ss
 
-/-! A module, or an extern with its key `ext`. An extern has no parameters. -/
+/-! The `S003` text "Unknown extern key" (section 6.2). -/
+def unknownExternText (k : String) : String :=
+  s!"the dependency map has no extern `\"{k}\"`; add the key to the map, or use a key that the " ++
+    "map lists"
+
+/-!
+A module, or an extern with its key `ext`. An extern has no parameters. A key without an extern
+entry in the map is `S003` at the string.
+-/
 def moduleItem (p : Pos) (n : Ident) (ps : List Source.Param) (ds : Option (List Ident))
     (b : List Source.Stmt) (ext : Option Key) : M Item := body do
+  if let some x := ext then
+    unless (← read).externs.contains x.key do
+      recordUnknown ⟨.S003, x.pos, unknownExternText x.key⟩
   -- The implicit `clock` has no token, so it comes before the parameters.
   let clock ← if ds.isNone then some <$> declare ⟨p, "clock"⟩ else pure none
   let ps ← ps.mapM param
@@ -1374,7 +1388,7 @@ def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file base : N
     act
   let aliases := if file == 0 then w.aliases else ((w.packages[file - 1]?).map (·.aliases)).getD {}
   let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.tables,
-    w.packages.map (·.id.name)⟩
+    w.packages.map (·.id.name), w.externs⟩
   let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
   (s.dup, s.unknown, out)
 

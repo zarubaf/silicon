@@ -1186,4 +1186,24 @@ module, and no path of `std` is a variant of a pattern.
 
 #guard ok "const std: Bool = true;\nfn f() -> Bool { return std; }"
 
+/-!
+An extern key needs an extern entry in the map (slice 5b): else `S003` "Unknown extern key" at the
+string. A file without a map has no extern entry.
+-/
+def sram : String := "extern module Sram() domains(clk) = \"v::sram\" {\ninput a: Bool;\n}"
+def withSram (root : String) : Package.Workspace String :=
+  { root, externs := ({} : Package.Externs).insert "v::sram"
+      { key := "v::sram", keyPos := default, name := "sram", namePos := default, clock := none,
+        reset := none, deps := #[] } }
+#guard fails sram .S003 1 37
+#guard message sram ==
+  "the dependency map has no extern `\"v::sram\"`; add the key to the map, or use a key that " ++
+  "the map lists"
+#guard okW (withSram sram)
+#guard failsW (withSram (sram ++ "\nextern module B() = \"v::b\" {}")) .S003 0 4 21
+/-! The extern binds its domain as a module does, and its body resolves in its scope. -/
+#guard failsW (withSram ("extern module S() domains(d) = \"v::sram\" {\ninput a: T;\n}"))
+  .S003 0 2 10
+#guard okW (withSram ("extern module S() = \"v::sram\" {\nlet w = 8;\n" ++
+  "input a: UInt[w];\n}\nmodule M() {\ninstance u = S();\n}"))
 end Silicon.Source.Test.Resolve
