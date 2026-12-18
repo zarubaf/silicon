@@ -2708,9 +2708,9 @@ valid: Bool }`. A user `struct Bool` or `type Type` does not change it. A user s
 def userTypes : String := "struct Bool { x: UInt[2] }\ntype Type = UInt[3];"
 def userResponse : String := "struct ReadResponse(comptime T: Type) { data: T, valid: Bool }"
 #guard out "" "ReadResponse[UInt[8]]" ==
-  "(type (struct prelude ReadResponse ((type (uint 8)))))"
+  "(type (struct std ReadResponse ((type (uint 8)))))"
 #guard out userTypes "ReadResponse[UInt[8]]()" ==
-  "(record (struct prelude ReadResponse ((type (uint 8)))) ((uint 8 0) (bool false)))"
+  "(record (struct std ReadResponse ((type (uint 8)))) ((uint 8 0) (bool false)))"
 #guard out userTypes "data_bits(ReadResponse[UInt[8]])" == "(int 9)"
 #guard out "" "ReadResponse[UInt[8]](3, true).valid" == "(bool true)"
 #guard out "" "ReadResponse[UInt[8]](3, true).data" == "(uint 8 3)"
@@ -2740,18 +2740,18 @@ first use of `TypeInfo` completes `FieldInfo` and `VariantInfo`, and each error 
 reports at the use.
 -/
 def key : String := "PortKey(\"a\", true, 2)"
-#guard out "" key == "(record (struct prelude PortKey ()) ((string \"a\") (bool true) (int 2)))"
+#guard out "" key == "(record (struct std PortKey ()) ((string \"a\") (bool true) (int 2)))"
 #guard out "" (key ++ ".index") == "(int 2)"
 #guard out "" "FieldInfo(\"x\", UInt[8]).ty" == "(type (uint 8))"
 #guard out "" "VariantInfo(\"v\", 1, list(Type)).payload" == "(list type ())"
 #guard out "" ("PortInfo(" ++ key ++ ", Bool, false, \"clock\").key.name") == "(string \"a\")"
 #guard out "" "TypeInfo(\"uint\", list(FieldInfo), Unit, 0, 8, list(VariantInfo))" ==
-  "(record (struct prelude TypeInfo ()) ((string \"uint\") " ++
-    "(list (struct prelude FieldInfo ()) ()) (type unit) (int 0) (int 8) " ++
-    "(list (struct prelude VariantInfo ()) ())))"
+  "(record (struct std TypeInfo ()) ((string \"uint\") " ++
+    "(list (struct std FieldInfo ()) ()) (type unit) (int 0) (int 8) " ++
+    "(list (struct std VariantInfo ()) ())))"
 #guard out "struct String {}\nstruct FieldInfo { a: Bool }" key == out "" key
 #guard out "struct String {}\nstruct FieldInfo { a: Bool }" "TypeInfo" ==
-  "(type (struct prelude TypeInfo ()))"
+  "(type (struct std TypeInfo ()))"
 #guard out "struct PortKey { a: UInt[8] }" "PortKey(3)" ==
   "(record (struct root PortKey ()) ((uint 8 3)))"
 #guard out "" "TypeInfo(1)" == "S007 1:1"
@@ -4040,13 +4040,13 @@ of the `TypeInfo` record, `fiOut` of a `FieldInfo`, and `viOut` of a `VariantInf
 -/
 def tiOut (k : String) (fs : List String := []) (e : String := "unit") (l w : Nat := 0)
     (vs : List String := []) : String :=
-  s!"(record (struct prelude TypeInfo ()) ((string \"{k}\") (list (struct prelude FieldInfo ()) " ++
+  s!"(record (struct std TypeInfo ()) ((string \"{k}\") (list (struct std FieldInfo ()) " ++
     s!"({" ".intercalate fs})) (type {e}) (int {l}) (int {w}) " ++
-    s!"(list (struct prelude VariantInfo ()) ({" ".intercalate vs}))))"
+    s!"(list (struct std VariantInfo ()) ({" ".intercalate vs}))))"
 def fiOut (x t : String) : String :=
-  s!"(record (struct prelude FieldInfo ()) ((string \"{x}\") (type {t})))"
+  s!"(record (struct std FieldInfo ()) ((string \"{x}\") (type {t})))"
 def viOut (x : String) (tag : Nat) (ps : List String) : String :=
-  s!"(record (struct prelude VariantInfo ()) ((string \"{x}\") (int {tag}) (list type " ++
+  s!"(record (struct std VariantInfo ()) ((string \"{x}\") (int {tag}) (list type " ++
     s!"({" ".intercalate (ps.map (s!"(type {·})"))}))))"
 def tiSrc : String :=
   "module C() {}\ntype T2 = (Bool, UInt[4]);\ntype U = ();\n" ++
@@ -4158,7 +4158,7 @@ The first use of `TypeInfo` can run inside the specialization of another struct.
 progress as the argument is `S019` at the argument, before the use of `TypeInfo`.
 -/
 #guard out "struct S { a: [Bool; @typeInfo(Bool).width] }\n" "@typeInfo(S).fields" ==
-  s!"(list (struct prelude FieldInfo ()) ({fiOut "a" "(array bool 1)"}))"
+  s!"(list (struct std FieldInfo ()) ({fiOut "a" "(array bool 1)"}))"
 #guard out "struct S { a: [Bool; @typeInfo(S).length] }\n" "S()" == "S019 1:32"
 #guard msg "struct S { a: [Bool; @typeInfo(S).length] }\n" "S()" ==
   "the specialization S is in progress"

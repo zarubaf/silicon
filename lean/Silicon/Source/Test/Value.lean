@@ -368,14 +368,14 @@ identity. A message names the prelude struct in its source form and the user str
 def response (pre : Bool) : Ty :=
   .struct 4 "ReadResponse" #[.type (.uint 8)] (Meta.struct [(Ty.uint 8).info, Ty.bool.info] [2])
     (if pre then .prelude else .user)
-#guard (response true).serialize #[] == "(struct prelude ReadResponse ((type (uint 8))))"
+#guard (response true).serialize #[] == "(struct std ReadResponse ((type (uint 8))))"
 #guard (response false).serialize #[] == "(struct root ReadResponse ((type (uint 8))))"
 #guard (response true).text == "ReadResponse[UInt[8]]"
 #guard (response false).text == "crate::ReadResponse[UInt[8]]"
 #guard (response true) != (response false)
 #guard (response true).size == (response false).size
 #guard (Value.record (response true) #[.uint 8 3, .bool true]).serialize #[] ==
-  "(record (struct prelude ReadResponse ((type (uint 8)))) ((uint 8 3) (bool true)))"
+  "(record (struct std ReadResponse ((type (uint 8)))) ((uint 8 3) (bool true)))"
 
 /-!
 An enum type (slice 3) is its item, its name, and its metadata. The metadata is the sums of a
@@ -637,7 +637,7 @@ def axi2Token : String :=
 #guard (Package.Token.package 1).render #[axi, axi2] == axiToken
 #guard (Package.Token.package 2).render #[axi, axi2] == axi2Token
 #guard Package.Token.root.render #[axi] == "root"
-#guard Package.Token.std.render #[axi] == "prelude"
+#guard Package.Token.std.render #[axi] == "std"
 #guard (Value.type (.struct 0 (Package.mark 1 "Packet") #[.int 8]
     (Meta.struct [Meta.finite 8] []) .user)).serialize #[axi] ==
   "(type (struct " ++ axiToken ++ " Packet ((int 8))))"

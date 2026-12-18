@@ -53,7 +53,7 @@ from a file of the workspace, so its entry exists.
 -/
 def Token.render (ids : Array Id) : Token → String
   | .root => "root"
-  | .std => "prelude"
+  | .std => "std"
   | .package f => ids[f - 1]!.serialize
 
 /-! The token of the file `file`: the root for the file 0, else a package. -/

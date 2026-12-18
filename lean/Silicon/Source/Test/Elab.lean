@@ -1533,9 +1533,9 @@ def dResp : String :=
   dIn "" ("  mem m: [(UInt[8], Bool); 4];\n  write_port(m, 0, (d, c), c);\n" ++
     "  diagnostic(\"k\", read_port(m, 0, c));\n")
 #guard observed dResp ==
-  ["(record 7 3 M () (string \"k\") (record (struct prelude ReadResponse ((type (tuple " ++
+  ["(record 7 3 M () (string \"k\") (record (struct std ReadResponse ((type (tuple " ++
     "((uint 8) bool))))) ((tuple ((hw (uint 8)) (hw bool))) (hw bool))))", "ok"]
-#guard pays dResp 144 "7:3" 2 && pays dResp 146 "7:3" 148
+#guard pays dResp 144 "7:3" 2 && pays dResp 146 "7:3" 144
 
 -- Each handle kind. A handle has no measure charge, so its bytes follow its copy.
 #guard observed ("module C() {\n  input a: Bool;\n  output q: Bool;\n  q := a;\n}\n" ++
@@ -4281,7 +4281,7 @@ def ptRecords (body : String) (fs : String := "") : List String :=
 def ptLoop (x : String) : String :=
   s!"  let ps = @ports(u);\n  comptime for j in 0..len(ps) \{\n    diagnostic(\"t\", {x});\n  }\n"
 def ptKey (x : String) (indexed : Bool) (k : Nat) : String :=
-  s!"(record (struct prelude PortKey ()) ((string \"{x}\") (bool {indexed}) (int {k})))"
+  s!"(record (struct std PortKey ()) ((string \"{x}\") (bool {indexed}) (int {k})))"
 def ptPart (t : String) (input : Bool) : String :=
   s!"(tuple ((type {t}) (bool {input}) (string \"d\")))"
 #guard ptRecords (ptLoop "ps[j].key") ==
@@ -4298,9 +4298,9 @@ def ptPart (t : String) (input : Bool) : String :=
 #guard ptRecords ("  instance k = K();\n  instance z = Z();\n" ++
     "  diagnostic(\"t\", @ports(k));\n  diagnostic(\"t\", @ports(z));\n")
     "module K() {\n  output q: Bool;\n  q := true;\n}\nmodule Z() domains() {\n}\n" ==
-  ["(list (struct prelude PortInfo ()) ((record (struct prelude PortInfo ()) (" ++
+  ["(list (struct std PortInfo ()) ((record (struct std PortInfo ()) (" ++
       ptKey "q" false 0 ++ " (type bool) (bool false) (string \"clock\")))))",
-    "(list (struct prelude PortInfo ()) ())", "ok"]
+    "(list (struct std PortInfo ()) ())", "ok"]
 -- The handle comes from a container, from `@field`, and from a parameter.
 #guard ptRecords ("  let us = [u];\n  diagnostic(\"t\", len(@ports(us[0])));\n" ++
     "  diagnostic(\"t\", len(@ports(@field(us, 0))));\n  diagnostic(\"t\", np(u));\n")
@@ -4470,8 +4470,8 @@ A `List[PortInfo]` as a module argument serializes as a list of prelude records 
 #guard order (ptMod "  instance k = K();\n  instance w = D(@ports(k));\n"
     ("module K() {\n  output q: Bool;\n  q := true;\n}\n" ++
       "module D(comptime ps: List[PortInfo]) {\n}\n")) "M" ==
-  ["C", "K", "D$0h" ++ Names.sha16 ("(instantiation root D ((list (struct prelude PortInfo ()) " ++
-    "((record (struct prelude PortInfo ()) (" ++ ptKey "q" false 0 ++
+  ["C", "K", "D$0h" ++ Names.sha16 ("(instantiation root D ((list (struct std PortInfo ()) " ++
+    "((record (struct std PortInfo ()) (" ++ ptKey "q" false 0 ++
     " (type bool) (bool false) (string \"clock\")))))))"), "M"]
 
 /-!
