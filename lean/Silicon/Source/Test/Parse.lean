@@ -878,7 +878,7 @@ def exprs : List Expr :=
    .field p (.unary p .inv (v "x")) (nm "y"), .index p (bin .add (v "a") (v "b")) [n 0]]
 
 def counter : Item :=
-  .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"])
+  .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"]) none
     [.input p (nm "en") .scalar (t "Bool"), .output p (nm "q") .scalar (uint (v "W")),
      .reg p (nm "r") (uint (v "W")) (n 0), .wire p (nm "w") (t "Bool"),
      .connect p (v "q") (v "r"), .connect p (.field p (v "u") (nm "d")) (v "w"),
@@ -894,9 +894,9 @@ def helper : Item :=
 
 #guard exprs.all fun e => roundtrip [.const p (nm "X") (t "T") e]
 #guard roundtrip [counter, helper, .const p (nm "N") (uint (n 4)) (n 3)]
-#guard roundtrip [.module p (nm "C") [] (some []) [], .module p (nm "D") [] none []]
+#guard roundtrip [.module p (nm "C") [] (some []) none [], .module p (nm "D") [] none none []]
 #guard roundtrip
-  [.module p (nm "M") [] none [.mem p (nm "m") (uint (n 8)) (bin .add (v "N") (n 1))]]
+  [.module p (nm "M") [] none none [.mem p (nm "m") (uint (n 8)) (bin .add (v "N") (n 1))]]
 #guard roundtrip []
 #guard roundtrip [.alias p (nm "R") (.builtin p (.struct (v "fs"))),
   .const p (nm "X") (.index p (.builtin p (.typeOf (v "a"))) [n 8]) (.builtin p (.struct (v "fs"))),

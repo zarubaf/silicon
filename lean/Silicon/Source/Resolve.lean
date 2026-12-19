@@ -1326,7 +1326,7 @@ def item : Source.Item → M Item
     let r ← typeExpr r
     unless c do famStmts b
     return .fn p c n ps r (← bodyStmts b)
-  | .module p n ps ds b => moduleItem p n ps ds b none
+  | .module p n ps ds _ b => moduleItem p n ps ds b none
   | .extern p n ds kp k b => moduleItem p n [] ds b (some { pos := kp, key := k })
   | .struct p n ps fs => body do
     let ps ← ps.mapM param

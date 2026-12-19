@@ -195,7 +195,7 @@ def Item.toks : Item → List Kind
   | .fn _ c n ps r b =>
     (if c then [.keyword "comptime"] else []) ++ [.keyword "fn", .ident n.name, .symbol "("]
       ++ argToks (ps.map Param.toks) ++ [.symbol ")", .symbol "->"] ++ r.toks ++ Stmt.bodyToks b
-  | .module _ n ps ds b =>
+  | .module _ n ps ds _ b =>
     let domains := match ds with
       | none => []
       | some ds =>

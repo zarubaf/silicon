@@ -21,6 +21,8 @@ a check here:
   empty tuple as `()`, which is the unit value or the unit type.
 - Each module parameter and each struct parameter has `comptime`: `Param.printable true`.
 - A `domains` declaration has at most one name: `Item.printable` at `module`.
+- No module has an attachment, because the parser reads none before slice 6a phase 3:
+  `Item.printable` at `module`.
 - Each assignment and connection target is a place: `Expr.place`.
 - The key of an indexed port and an `as` key are expressions, so `PortForm.printable` applies
   `Expr.printable` to them. The height bound `N` holds for a key as for each expression, because
@@ -135,13 +137,17 @@ def StructField.erase (f : StructField) : StructField := ⟨f.name.erase, f.ty.e
 def Variant.erase (v : Variant) : Variant :=
   ⟨v.name.erase, v.payload.map TypeExpr.erase, v.tag.erase⟩
 
+def Attachment.erase (a : Attachment) : Attachment :=
+  ⟨a.contract.map Ident.erase, a.contractArgs.map Expr.erase, a.proof.map Ident.erase,
+    a.proofArgs.map Expr.erase⟩
+
 def Item.erase : Item → Item
   | .const _ n ty v => .const Pos.zero n.erase ty.erase v.erase
   | .fn _ c n ps r b =>
     .fn Pos.zero c n.erase (ps.map Param.erase) r.erase (b.map Stmt.erase)
-  | .module _ n ps ds b =>
+  | .module _ n ps ds a b =>
     .module Pos.zero n.erase (ps.map Param.erase) (ds.map (·.map Ident.erase))
-      (b.map Stmt.erase)
+      (a.map Attachment.erase) (b.map Stmt.erase)
   | .extern _ n ds _ k b =>
     .extern Pos.zero n.erase (ds.map (·.map Ident.erase)) Pos.zero k (b.map Stmt.erase)
   | .struct _ n ps fs => .struct Pos.zero n.erase (ps.map Param.erase) (fs.map StructField.erase)
@@ -313,9 +319,9 @@ def Item.printable : Item → Bool
   | .const _ n ty v => validName n.name && ty.printable && v.printable
   | .fn _ _ n ps r b => validName n.name && ps.all (Param.printable false) && r.printable
       && Stmt.printableAll b
-  | .module _ n ps ds b => validName n.name && ps.all (Param.printable true)
+  | .module _ n ps ds a b => validName n.name && ps.all (Param.printable true)
       && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
-      && Stmt.printableAll b
+      && Stmt.printableAll b && a.isNone
   | .extern _ n ds _ k b => validName n.name
       && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
       && k.toList.all printableChar && Stmt.printableAll b && (Parse.externPorts b).isNone
@@ -464,6 +470,9 @@ private theorem erase_erase_all :
 
 @[simp] theorem Variant.erase_erase (v : Variant) : v.erase.erase = v.erase := by
   simp [Variant.erase, List.map_map, Function.comp_def]
+
+@[simp] theorem Attachment.erase_erase (a : Attachment) : a.erase.erase = a.erase := by
+  simp [Attachment.erase, List.map_map, Function.comp_def]
 
 @[simp] theorem Item.erase_erase (i : Item) : i.erase.erase = i.erase := by
   induction i <;> simp_all [Item.erase, List.map_map, Option.map_map, Function.comp_def]
@@ -635,7 +644,7 @@ theorem Variant.print_erase (v : Variant) : v.erase.print = v.print := by
 
 theorem Item.print_erase (i : Item) : i.erase.print = i.print := by
   induction i with
-  | module _ _ _ ds _ =>
+  | module _ _ _ ds _ _ =>
     cases ds <;> simp [Item.erase, Item.print, Param.print_erase, List.map_map,
       Function.comp_def, Stmt.body_erase, Stmt.print_erase]
   | extern _ _ ds _ _ _ =>
@@ -859,8 +868,8 @@ end
 
 @[simp] theorem Item.printable_erase (i : Item) : i.erase.printable = i.printable := by
   induction i with
-  | module _ _ _ ds _ =>
-    cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
+  | module _ _ _ ds a _ =>
+    cases ds <;> cases a <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
       Function.comp_def]
   | extern _ _ ds _ _ b =>
     cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
