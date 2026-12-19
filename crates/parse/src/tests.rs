@@ -120,6 +120,7 @@ fn tx(t: &TypeExpr) -> String {
         TypeExpr::Array { elem, len, .. } => format!("(array {} {})", tx(elem), sx(len)),
         TypeExpr::Fn { params, ret, .. } => format!("(fn {})", fx(params, ret)),
         TypeExpr::Builtin { args, .. } => bx(args),
+        TypeExpr::Call { callee, args, .. } => format!("(tcall {} {})", sx(callee), list(args)),
         TypeExpr::Path {
             head, qual, name, ..
         } => format!(
@@ -528,8 +529,6 @@ fn later_slice_syntax_is_s004() {
         ("import a::b as c;", 1, 9),
         ("import a::b::c as d;", 1, 9),
         ("import a::b as c", 1, 9),
-        ("pub extern fn f() -> T { }", 1, 5),
-        ("extern fn f() -> T { }", 1, 1),
         ("extern module M(comptime W: Nat) = \"m\" { }", 1, 16),
         ("extern module M() = \"m\" { input a: [T; 2]; }", 1, 27),
         ("module M() conforms A() using B() { }", 1, 12),
@@ -1074,8 +1073,7 @@ fn enum_and_path_errors_have_the_lean_positions() {
     }
     assert_eq!(
         parse("enum E(T): U {}").errors[0].message,
-        "an enum with parameters is not supported yet; remove the parameters, and give each \
-         payload a fixed type"
+        "an enum has no parameters; remove the parameters, and give each payload a fixed type"
     );
     assert_eq!(
         parse("const X: a::b::c::T = 1;").errors[0].message,
@@ -1087,10 +1085,63 @@ fn enum_and_path_errors_have_the_lean_positions() {
         "an import names one dependency in this slice, not a path; write the alias of the \
          dependency, as in `import a as c;`"
     );
+}
+
+#[test]
+fn extern_without_module_is_s001() {
+    let cases = [
+        ("extern fn f() -> T { }", 1, 8),
+        ("pub extern fn f() -> T { }", 1, 12),
+        ("extern fn $", 1, 8),
+        ("extern", 1, 7),
+    ];
+    for (input, line, col) in cases {
+        assert_eq!(first_error(input), Some((Code::S001, line, col)), "{input}");
+    }
     assert_eq!(
-        parse("struct S { a: T(1) }").errors[0].message,
-        "a type function call is not supported yet"
+        parse("extern fn f() -> T;").errors[0].message,
+        "`extern` declares only an extern module; write `extern module`"
     );
+    assert_eq!(
+        parse("extern $").errors[0].message,
+        parse("const N: T = $;").errors[0].message
+    );
+}
+
+/// The type of the `const` item of `src` as a short S-expression.
+fn const_type(src: &str) -> String {
+    let parsed = parse(src);
+    assert!(parsed.errors.is_empty(), "{src}: {:?}", parsed.errors);
+    match parsed.ast.as_deref() {
+        Some([Item::Const { ty, .. }]) => tx(ty),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn call_in_a_type_position() {
+    let cases = [
+        ("const A: f() = 0;", "(tcall f )"),
+        ("const A: (T)(x) = 0;", "(tcall T x)"),
+        ("const A: T(x, 1,) = 0;", "(tcall T x 1)"),
+        ("const A: f(x)[1](y) = 0;", "(tcall (index (call f x) 1) y)"),
+        ("const A: @TypeOf(x)(1) = 0;", "(tcall (@TypeOf x) 1)"),
+        ("const A: a::f(x) = 0;", "(tcall (path a f) x)"),
+        ("const A: (T, U)(x) = 0;", "(tcall (tuple T U) x)"),
+        ("const A: [T; 2](x) = 0;", "(tcall (arraytype T 2) x)"),
+        (
+            "const A: (fn () -> T)(x) = 0;",
+            "(tcall (fntype () -> T) x)",
+        ),
+        ("const A: fn () -> T(x) = 0;", "(fn () -> (tcall T x))"),
+        ("const A: [f(x); 4] = 0;", "(array (tcall f x) 4)"),
+    ];
+    for (input, want) in cases {
+        assert_eq!(const_type(input), want, "{input}");
+    }
+    for (input, col) in [("const A: f(x = 0;", 14), ("const A: f(,) = 0;", 12)] {
+        assert_eq!(first_error(input), Some((Code::S001, 1, col)), "{input}");
+    }
 }
 
 const PATTERN_TEXT: &str = "expected a pattern: an integer, `true`, `false`, `E::V(..)`, or `_`; compare with a constant in an `if`";
@@ -1368,8 +1419,6 @@ fn container_forms_give_s001_and_s004_like_lean() {
         ("const A: [T] = 0;", Code::S001, 1, 12),
         ("const A: [T, U] = 0;", Code::S001, 1, 12),
         ("const A: [T; ] = 0;", Code::S001, 1, 14),
-        ("const A: (T)(x) = 0;", Code::S004, 1, 13),
-        ("const A: [T; 2](x) = 0;", Code::S004, 1, 16),
     ];
     let wrong: Vec<_> = cases
         .iter()
@@ -1391,12 +1440,10 @@ fn array_types_in_expressions_give_s001_at_the_first_non_type_token() {
         ("const X: T = [T; ];", Code::S001, 1, 18),
         ("const X: T = [T; 4; 5];", Code::S001, 1, 19),
         ("const X: T = [(a; b)];", Code::S001, 1, 17),
-        ("const X: T = [f(x); 4];", Code::S004, 1, 16),
         ("const X: T = [a.f(x); 4];", Code::S001, 1, 16),
         ("struct P(W: Nat) { }", Code::S001, 1, 10),
         ("struct P(mut comptime W: Nat) { }", Code::S001, 1, 10),
         ("struct P { a }", Code::S001, 1, 14),
-        ("struct P { a: T(x) }", Code::S004, 1, 16),
         ("type A = ;", Code::S001, 1, 10),
         ("pub import a as b;", Code::S001, 1, 5),
         ("pub pub type A = T;", Code::S001, 1, 5),
@@ -2205,7 +2252,6 @@ fn a_builtin_in_a_type_and_the_struct_builtin_follow_the_rules_of_a_builtin() {
         ("const X: @Struct() = 1;", Code::S001, 1, 11),
         ("const X: @Struct(a, b) = 1;", Code::S001, 1, 11),
         ("const X: @TypeOf() = 1;", Code::S001, 1, 11),
-        ("const X: @Struct(fs)(1) = 1;", Code::S004, 1, 21),
         ("const X: @Struct(fs $) = 1;", Code::S001, 1, 21),
         ("const X: @ports() = 1;", Code::S001, 1, 11),
         ("const X: @ports(1) = 1;", Code::S001, 1, 17),

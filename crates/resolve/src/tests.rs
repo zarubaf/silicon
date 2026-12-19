@@ -204,6 +204,10 @@ impl Ids {
                     self.expr(operand);
                 }
             }
+            TypeExpr::Call { callee, args, .. } => {
+                self.expr(callee);
+                self.exprs(args);
+            }
         }
     }
 
