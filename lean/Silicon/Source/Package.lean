@@ -8,7 +8,8 @@ import Silicon.Core.Text
 /-!
 The packages of slice 5 (section 9.7 of the front-end spec). This module holds the package token
 of a serialization (section 7.1) and the workspace. It also holds the parser of the dependency map
-(section 11.6) and the checks of pass 0 (section 6.2). Both include the extern entries of slice 5b.
+(section 11.6) and the checks of pass 0 (section 6.2). Both include the extern entries of slice 5b
+and the `lean` entries of slice 6a.
 
 Pass 0 is linear in the bytes of the map (section 5.5). The lexer and the parser take one step
 for each character and each token. The checks look up each entry and each alias in an ordered
@@ -119,7 +120,8 @@ structure Pkg (α : Type) where
 
 /-!
 A workspace (section 9.7): the root file with its alias table, the packages in index order, and
-the extern entries. The root has the file index 0. `α` is the content of a file, for example its
+the extern entries. `namespaces` maps the index of each package with a `lean` entry to its Lean
+namespace (slice 6a). The root has the file index 0. `α` is the content of a file, for example its
 parsed items. A command without a dependency map has a workspace with the root only.
 -/
 structure Workspace (α : Type) where
@@ -127,6 +129,7 @@ structure Workspace (α : Type) where
   aliases : Aliases := {}
   packages : Array (Pkg α) := #[]
   externs : Externs := {}
+  namespaces : Std.TreeMap Nat String compare := {}
 
 /-! A single file is the workspace of its root. -/
 instance : Coe α (Workspace α) := ⟨fun root => { root }⟩
@@ -153,7 +156,7 @@ def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
   { root := f w.root, aliases := w.aliases,
     packages := w.packages.map (fun p => (⟨p.id, p.path, p.aliases, f p.file⟩ : Pkg β)),
-    externs := w.externs }
+    externs := w.externs, namespaces := w.namespaces }
 
 /-!
 The prefix of the file `file` at the level `level` (section 5.6, message form of a dependency
@@ -197,7 +200,7 @@ def Workspace.mapM [Monad m] (f : Nat → α → m β) (w : Workspace α) : m (W
   for p in w.packages do
     let file ← f (packages.size + 1) p.file
     packages := packages.push ⟨p.id, p.path, p.aliases, file⟩
-  return { root, aliases := w.aliases, packages, externs := w.externs }
+  return { root, aliases := w.aliases, packages, externs := w.externs, namespaces := w.namespaces }
 
 
 /-! The tokens of the map (section 11.6). A string without its end is `badString`. -/
@@ -276,10 +279,36 @@ structure Entry where
   aliases : Array Alias
   deriving Repr, BEq, Inhabited
 
-/-! A parsed map: the root table, the package entries, and the extern entries in file order. -/
+/-! A Lean module of a `lean` entry: its name, its path, and its digest, with their positions. -/
+structure LeanModule where
+  name : String
+  namePos : Pos
+  path : String
+  pathPos : Pos
+  digest : String
+  digestPos : Pos
+  deriving Repr, BEq, Inhabited
+
+/-!
+A `lean` entry of the map (slice 6a, section 11.6): the index of its package, the Lean namespace,
+and the Lean modules. Each has the position of its token for pass 0.
+-/
+structure LeanEntry where
+  index : Nat
+  indexPos : Pos
+  ns : String
+  nsPos : Pos
+  modules : Array LeanModule
+  deriving Repr, BEq, Inhabited
+
+/-!
+A parsed map: the root table, the package entries, the `lean` entries, and the extern entries in
+file order.
+-/
 structure Map where
   root : Array Alias
   entries : Array Entry
+  leans : Array LeanEntry := #[]
   externs : Array Extern := #[]
   deriving Repr, BEq, Inhabited
 
@@ -397,6 +426,23 @@ def packageEntry : MapP Entry := do
            pathPos, aliases }
 
 /-!
+`lean ::= "(" "lean" INDEX NAME module* ")"` and `module ::= "(" "module" STRING STRING DIGEST ")"`
+(slice 6a).
+-/
+def leanEntry : MapP LeanEntry := do
+  keyword "lean"
+  let (index, indexPos) ← index
+  let (ns, nsPos) ← atomOf Lex.identifier "a name"
+  let modules ← elems do
+    keyword "module"
+    let (name, namePos) ← string
+    let (path, pathPos) ← string
+    let (digest, digestPos) ← atomOf digestForm "a digest"
+    rpar
+    return ({ name, namePos, path, pathPos, digest, digestPos } : LeanModule)
+  return { index, indexPos, ns, nsPos, modules }
+
+/-!
 `clock ::= "(" "clock" NAME? ")"` and `reset ::= "(" "reset" NAME? ")"`: the port name of the field
 `k`, if it has one.
 -/
@@ -453,11 +499,23 @@ def externEntry : MapP Extern := do
   return { key, keyPos, name, namePos, clock, reset, deps }
 
 /-!
-`package* extern* ")"` after the root entry: the package entries, then the extern entries. Before
-the first extern entry, an entry starts with `package` or `extern`. After it, only with `extern`.
+The entry keywords that can come after the entries `ls` and `xs`, in the order of the grammar.
+`package` can come before the first `lean` or extern entry. `lean` can come before the first extern
+entry.
 -/
-def entryList : MapP (Array Entry × Array Extern) := do
+def entryKinds (ls : Array LeanEntry) (xs : Array Extern) : String :=
+  if !xs.isEmpty then "`extern`"
+  else if !ls.isEmpty then "`lean` or `extern`"
+  else "`package` or `lean` or `extern`"
+
+/-!
+`package* lean* extern* ")"` after the root entry: the package entries, then the `lean` entries,
+then the extern entries. An entry of an earlier kind after an entry of a later kind is "Map
+syntax" at its keyword.
+-/
+def entryList : MapP (Array Entry × Array LeanEntry × Array Extern) := do
   let mut ps := #[]
+  let mut ls := #[]
   let mut xs := #[]
   for _ in [0:(← read).toks.size + 1] do
     match ← peek with
@@ -465,18 +523,21 @@ def entryList : MapP (Array Entry × Array Extern) := do
       skip
       match ← peek with
       | some ⟨_, .atom "package"⟩ =>
-        unless xs.isEmpty do expected "`extern`"
+        unless ls.isEmpty && xs.isEmpty do expected (entryKinds ls xs)
         ps := ps.push (← packageEntry)
+      | some ⟨_, .atom "lean"⟩ =>
+        unless xs.isEmpty do expected (entryKinds ls xs)
+        ls := ls.push (← leanEntry)
       | some ⟨_, .atom "extern"⟩ => xs := xs.push (← externEntry)
-      | _ => expected (if xs.isEmpty then "`package` or `extern`" else "`extern`")
+      | _ => expected (entryKinds ls xs)
     | some ⟨_, .rpar⟩ =>
       skip
-      return (ps, xs)
+      return (ps, ls, xs)
     | _ => expected "`(` or `)`"
   expected "`(` or `)`"
 
 /-!
-`map ::= "(" "deps" root package* extern* ")"` and `root ::= "(" "root" aliases ")"`. A token
+`map ::= "(" "deps" root package* lean* extern* ")"` and `root ::= "(" "root" aliases ")"`. A token
 after the map expects the end of the file.
 -/
 def mapForm : MapP Map := do
@@ -486,10 +547,10 @@ def mapForm : MapP Map := do
   keyword "root"
   let root ← aliasTable
   rpar
-  let (entries, externs) ← entryList
+  let (entries, leans, externs) ← entryList
   match ← peek with
   | some _ => expected "the end of the file"
-  | none => return { root, entries, externs }
+  | none => return { root, entries, leans, externs }
 
 /-! Step 2 of pass 0 (section 6.2): the map text parses, else the first "Map syntax". -/
 def parseMap (text : String) : Except Error Map :=
@@ -612,6 +673,67 @@ def checkExterns (m : Map) : Except Error Unit := do
     keys := keys.insert x.key ()
     names := names.insert x.name x.key
 
+/-! The `S023` texts of the `lean` entries in pass 0 (slice 6a, section 6.2). -/
+def leanIndexText (i : Nat) : String :=
+  s!"the Lean entry names the index {i}, but the map has no such package entry; give the " ++
+    "entry the index of a package entry"
+
+def secondLeanText (i : Nat) : String :=
+  s!"the map has two Lean entries for the package index {i}; keep one Lean entry for each package"
+
+def leanNamespaceText (n : String) : String :=
+  s!"the Lean namespace `{n}` is not an ASCII identifier, or the compiler uses it; choose " ++
+    "another identifier for the namespace"
+
+def leanModuleFormText (u n : String) : String :=
+  s!"the Lean module `{u}` is not a dotted name of identifiers that starts with `{n}`; rename " ++
+    s!"the module so that its first part is `{n}`"
+
+def leanModuleTwiceText (u : String) : String :=
+  s!"the Lean module `{u}` is in the map twice; give each Lean module its own name"
+
+def leanNamespaceTwiceText (n : String) : String :=
+  s!"the Lean namespace `{n}` is in two `lean` entries; give each package its own namespace, " ++
+    "and keep Lean modules for one version of a package"
+
+/-! The Lean namespaces that the compiler uses (section 6.2). -/
+def reservedNamespaces : List String :=
+  ["Silicon", "SiliconActual", "SiliconCertificate", "Lean", "Init", "Std", "Lake"]
+
+/-! A Lean namespace: an ASCII identifier that the compiler does not use (section 11.6). -/
+def namespaceForm (n : String) : Bool :=
+  Lex.identifier n && !reservedNamespaces.contains n
+
+/-! A Lean module name: identifiers with a `.` between them, whose first part is `n`. -/
+def moduleForm (n u : String) : Bool :=
+  let parts := u.splitOn "."
+  parts.head? == some n && parts.all Lex.identifier
+
+/-!
+The `lean` entries of step 3 in file order, after the package entries and before the extern
+entries (section 6.2). An entry checks "Lean index", then "Lean namespace". Then each module checks
+"Lean module form", "Path out of the root", and "Path without a file". Then the entry checks
+"Second Lean entry" and "Lean namespace twice". Last, each module checks "Lean module twice".
+-/
+def checkLeans (m : Map) : Except Error Unit := do
+  let mut indices : Std.TreeMap Nat Unit compare := {}
+  let mut spaces : Std.TreeMap String Unit compare := {}
+  let mut modules : Std.TreeMap String Unit compare := {}
+  for l in m.leans do
+    unless l.index < m.entries.size do throw ⟨.S023, l.indexPos, leanIndexText l.index⟩
+    unless namespaceForm l.ns do throw ⟨.S023, l.nsPos, leanNamespaceText l.ns⟩
+    for u in l.modules do
+      unless moduleForm l.ns u.name do throw ⟨.S023, u.namePos, leanModuleFormText u.name l.ns⟩
+      unless pathForm u.path do throw ⟨.S023, u.pathPos, rootPathText u.path⟩
+      unless fileForm u.path do throw ⟨.S023, u.pathPos, noFileText u.path⟩
+    if indices.contains l.index then throw ⟨.S023, l.indexPos, secondLeanText l.index⟩
+    if spaces.contains l.ns then throw ⟨.S023, l.nsPos, leanNamespaceTwiceText l.ns⟩
+    for u in l.modules do
+      if modules.contains u.name then throw ⟨.S023, u.namePos, leanModuleTwiceText u.name⟩
+      modules := modules.insert u.name ()
+    indices := indices.insert l.index ()
+    spaces := spaces.insert l.ns ()
+
 /-! The order of the keys of "Second package entry": the name, the version, then the source. -/
 def keyCompare (a b : String × String × String) : Ordering :=
   (compare a.1 b.1).then ((compare a.2.1 b.2.1).then (compare a.2.2 b.2.2))
@@ -722,6 +844,7 @@ step 6 are the usage errors of the files, and step 7 is `checkDigests`.
 def check (text : String) : Except Error Map := do
   let m ← parseMap text
   checkEntries m
+  checkLeans m
   checkExterns m
   checkTable m.entries.size "root" m.root
   for e in m.entries do
@@ -729,11 +852,19 @@ def check (text : String) : Except Error Map := do
   checkCycle m
   return m
 
-/-! Step 7 of pass 0: the digest of the bytes of each file, in index order. -/
-def checkDigests (m : Map) (bytes : Array ByteArray) : Except Error Unit := do
-  for (e, b) in m.entries.zip bytes do
+/-! The Lean modules of the `lean` entries in file order (slice 6a). -/
+def Map.leanModules (m : Map) : Array LeanModule := m.leans.flatMap (·.modules)
+
+/-!
+Step 7 of pass 0: the digest of the bytes of each package file, in index order. Then the digest of
+each Lean module, in file order. `leanBytes` holds their bytes in the order of `Map.leanModules`.
+-/
+def checkDigests (m : Map) (bytes leanBytes : Array ByteArray) : Except Error Unit := do
+  let files := m.entries.map (fun e => (e.path, e.digest, e.digestPos)) ++
+    m.leanModules.map (fun u => (u.path, u.digest, u.digestPos))
+  for ((f, l, p), b) in files.zip (bytes ++ leanBytes) do
     let c := Sha256.hex (Sha256.hash b)
-    unless c == e.digest do throw ⟨.S023, e.digestPos, digestText e.path c e.digest⟩
+    unless c == l do throw ⟨.S023, p, digestText f c l⟩
 
 /-! The ordered alias table of the aliases `as`. -/
 def aliasMap (as : Array Alias) : Aliases :=
@@ -744,6 +875,7 @@ def workspace (m : Map) (root : α) (files : Array α) : Workspace α :=
   { root, aliases := aliasMap m.root,
     packages := (m.entries.zip files).map (fun (e, f) =>
       (⟨⟨e.name, e.version, e.source, e.digest⟩, e.path, aliasMap e.aliases, f⟩ : Pkg α)),
-    externs := m.externs.foldl (fun t x => t.insert x.key x) {} }
+    externs := m.externs.foldl (fun t x => t.insert x.key x) {},
+    namespaces := m.leans.foldl (fun t l => t.insert l.index l.ns) {} }
 
 end Silicon.Source.Package

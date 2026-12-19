@@ -274,6 +274,7 @@ theorem check_closed {text : String} {m : Map} (h : check text = .ok m) : m.Clos
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
+  obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, hroot, h⟩ := bind_ok h
   obtain ⟨_, hfor, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
@@ -904,6 +905,7 @@ theorem checkCycle_acyclic (m : Map) (hm : m.Closed) {u : Unit} (h : checkCycle 
 theorem check_acyclic {text : String} {m : Map} (h : check text = .ok m) : ¬ m.Cycle := by
   have hm := check_closed h
   unfold check at h
+  obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
