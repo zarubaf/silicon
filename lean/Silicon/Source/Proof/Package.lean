@@ -8,10 +8,13 @@ small could miss a cycle. `walk_root` and `walk_from` show that each walk of `ch
 with an error or with an empty stack. `check_closed` gives their premise: each map that passes
 `check` has the property `Map.Closed` of step 4 of pass 0.
 
-The proof counts the steps that remain (`rest`). A node on the stack needs a step for each of
-its next aliases. It also needs a step for its pop. A package that the walk did not visit yet
-needs a step for each alias and a step for its pop. Each step of `walk` lowers `rest` by one.
-A push moves the steps of a package from the packages that the walk did not visit to the
+`checkCycle_fuel` shows that a fuel larger than `Map.fuel` gives the same result. Thus no walk
+stops early.
+
+The proof of the fuel counts the steps that remain (`rest`). A node on the stack needs a step
+for each of its next aliases. It also needs a step for its pop. A package that the walk did not
+visit yet needs a step for each alias and a step for its pop. Each step of `walk` lowers `rest`
+by one. A push moves the steps of a package from the packages that the walk did not visit to the
 stack. At the start, `rest` is at most the number of the nodes plus the number of the aliases.
 `Map.fuel` is larger.
 -/
@@ -290,5 +293,119 @@ theorem check_closed {text : String} {m : Map} (h : check text = .ok m) : m.Clos
     | some e =>
       simp only [he, Option.map_some, Option.getD_some] at ha
       exact hent e (Array.mem_of_getElem? he) a ha
+
+/-!
+The fuel of `checkCycle`. A walk that ends with an error or with an empty stack gives the same
+result with more fuel (`walk_more`). `walk_root` and `walk_from` show that each walk ends so in
+`Map.fuel`. Thus each larger fuel gives the same result (`checkCycle_fuel`).
+-/
+
+/-- The walk ended: it gave an error, or its stack is empty. -/
+def Ended (r : Except Error Walk) : Prop :=
+  (∃ e, r = .error e) ∨ ∃ w', r = .ok w' ∧ w'.stack = #[]
+
+theorem walk_more (m : Map) :
+    ∀ F G (w : Walk), F ≤ G → Ended (walk m F w) → walk m G w = walk m F w := by
+  intro F
+  induction F with
+  | zero =>
+    intro G w _ h
+    rcases h with ⟨e, he⟩ | ⟨w', hw, hs⟩
+    · simp [walk] at he
+    · simp only [walk, Except.ok.injEq] at hw
+      subst hw
+      cases G with
+      | zero => rfl
+      | succ g => simp [walk, hs]
+  | succ F ih =>
+    intro G w hG h
+    obtain ⟨g, rfl⟩ : ∃ g, G = g + 1 := ⟨G - 1, by omega⟩
+    rw [walk] at h ⊢
+    rw [walk]
+    cases hb : w.stack.back? with
+    | none => rfl
+    | some top =>
+      obtain ⟨node, k⟩ := top
+      simp only [hb] at h ⊢
+      cases ht : (m.table node)[k]? with
+      | none =>
+        simp only [ht] at h ⊢
+        exact ih _ _ (by omega) h
+      | some a =>
+        simp only [ht] at h ⊢
+        split
+        · rfl
+        · rename_i hon
+          simp only [hon] at h
+          split
+          · rename_i hvis
+            simp only [hvis] at h
+            exact ih _ _ (by omega) h
+          · rename_i hvis
+            simp only [hvis] at h
+            exact ih _ _ (by omega) h
+
+private theorem ended_of (r : Except Error Walk) (n : Nat)
+    (h : (∃ e, r = .error e) ∨ ∃ w', r = .ok w' ∧ w'.stack = #[] ∧ w'.visited.size = n) :
+    Ended r := by
+  rcases h with h | ⟨w', h, hs, -⟩
+  · exact .inl h
+  · exact .inr ⟨w', h, hs⟩
+
+/-- The walk from one package gives the same result with each fuel of at least `Map.fuel`. -/
+theorem walkFrom_fuel (m : Map) (hm : m.Closed) (F : Nat) (hF : m.fuel ≤ F) (w : Walk)
+    (hv : w.visited.size = m.entries.size) (i : Nat) (hi : i < m.entries.size) :
+    walkFrom m F w i = walkFrom m m.fuel w i := by
+  unfold walkFrom
+  split
+  · rfl
+  · rename_i hn
+    exact walk_more m _ _ _ hF (ended_of _ _ (walk_from m hm w hv i hi (by simpa using hn)))
+
+/-- The size of `visited` after the walk from one package. -/
+private theorem walkFrom_size (m : Map) (hm : m.Closed) (w w' : Walk)
+    (hv : w.visited.size = m.entries.size) (i : Nat) (hi : i < m.entries.size)
+    (h : walkFrom m m.fuel w i = .ok w') : w'.visited.size = m.entries.size := by
+  unfold walkFrom at h
+  split at h
+  · cases h; exact hv
+  · rename_i hn
+    rcases walk_from m hm w hv i hi (by simpa using hn) with ⟨e, he⟩ | ⟨w'', he, -, hs'⟩
+    · rw [he] at h; cases h
+    · rw [he] at h; cases h; exact hs'
+
+private theorem fold_fuel (m : Map) (hm : m.Closed) (F : Nat) (hF : m.fuel ≤ F) :
+    ∀ (l : List Nat) (w : Walk), w.visited.size = m.entries.size →
+      (∀ i ∈ l, i < m.entries.size) →
+      l.foldlM (walkFrom m F) w = l.foldlM (walkFrom m m.fuel) w := by
+  intro l
+  induction l with
+  | nil => intros; rfl
+  | cons i l ih =>
+    intro w hv hl
+    have hi := hl i (by simp)
+    simp only [List.foldlM_cons]
+    rw [walkFrom_fuel m hm F hF w hv i hi]
+    cases h : walkFrom m m.fuel w i with
+    | error e => rfl
+    | ok w' =>
+      exact ih w' (walkFrom_size m hm w w' hv i hi h) (fun j hj => hl j (by simp [hj]))
+
+/--
+The cycle check of a closed map gives the same result with each fuel of at least `Map.fuel`.
+Thus no walk of `checkCycle m` misses a back edge because its fuel ran out.
+-/
+theorem checkCycle_fuel (m : Map) (hm : m.Closed) (F : Nat) (hF : m.fuel ≤ F) :
+    checkCycle m F = checkCycle m := by
+  simp only [checkCycle]
+  have hr := walk_root m hm
+  simp only at hr
+  rw [walk_more m _ _ _ hF (ended_of _ _ hr)]
+  rcases hr with ⟨e, he⟩ | ⟨w, he, -, hv⟩
+  · rw [he]; rfl
+  · rw [he]
+    show (discard (List.foldlM (walkFrom m F) w (List.range m.entries.size)) :
+        Except Error Unit) = discard (List.foldlM (walkFrom m m.fuel) w (List.range m.entries.size))
+    rw [fold_fuel m hm F hF _ w hv (fun i hi => by simpa using hi)]
 
 end Silicon.Source.Package
