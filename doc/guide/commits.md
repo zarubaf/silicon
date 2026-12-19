@@ -62,20 +62,27 @@ A fix and its change to a `tests.rs` file go in two commits: the test commit has
 A test region holds tests inside a file that the patterns do not name. The test regions are:
 
 - Each file below `lean/Silicon/Core/Test/` or `lean/Silicon/Source/Test/`.
-- Each item, statement, or expression with `#[cfg(test)]` in another Rust file, for example a `mod tests` block. A Rust file that does not parse is a test region in full, and it is non-test code too.
+- Each item, statement, or expression with `#[cfg(test)]` in another Rust file, for example a `mod tests` block. A Rust file that does not parse or is not UTF-8 is a test region in full, and it is non-test code too.
 
 The two rules also read the lines of a test region. Only these values count:
 
-- A string literal or a character literal. A string that spans lines is one value, so a change of one of its lines changes it.
+- A string literal or a character literal. A string that spans lines is one value. A changed, added, or deleted line inside it changes the value.
 - A number, or an error code such as `S004`.
 - The words `true` and `false`.
 - An assertion word (`assert…`, `#guard`) or a test attribute (`test`, `ignore`, `should_panic`).
 
-The scan skips comments, so an assertion that a commit puts in a comment is lost. The rule counts each value in the removed lines and in the added lines of the test regions of a commit. A commit loses a value when the removed lines hold it more often. These lines can be in different files, so a test that moves to another file keeps its values. An added `ignore` turns a test off, so it is a loss too. A `refactor` commit must not lose a value. A commit that loses a value must not change non-test code.
+The scan skips comments, so an assertion that a commit puts in a comment is lost. The rule counts each value in the removed lines and in the added lines of the test regions of a commit. A commit loses a value when the removed lines hold it more often. These lines can be in different files, so a test that moves to another test region keeps its values. Thus a value that a commit removes in one place and adds in another place passes. A test that moves into a `tests.rs` file fails, because the path rule applies to that file. An added `ignore` or `should_panic` weakens a test, so it is a loss too. A `refactor` commit must not lose a value. A commit that loses a value must not change non-test code.
 
 An added test does not lose a value, so a feature commit can add tests next to its code. A renamed helper or a new argument keeps each value, so a `refactor` commit can change these call sites in its tests. To change or delete a value, put the change of the test region in its own `test` commit after the code commit. The tests of the code commit then do not build or do not pass. The path rule for a `tests.rs` file has the same cost.
 
 The rule is a heuristic, and the review still reads each change of a test. A changed name passes: for example `is_ok` to `is_err`, `Kind::A` to `Kind::B`, or a new expression of a `#guard` with the same literals. A swap of two expected values passes too.
+
+These changes cause known false alarms. Put the change of the test region in a `test` commit after the code commit:
+
+- A new test with `#[ignore]` or `#[should_panic]` in a `feat` commit.
+- A change from `assert!(a == b)` to `assert_eq!(a, b)`.
+- A literal argument that a commit removes from many test calls.
+- A `refactor` commit that deletes a dead module with its tests.
 
 Each file below `tests/core/`, `tests/source/`, or `tests/inventory/` is an oracle: an input with its expectation. An addition, a deletion, or an edit of one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
 
