@@ -1,0 +1,22 @@
+// A map with N extern entries, each with its own key and its own external name. Pass 0 checks the N entries before
+// any elaboration. Then N extern items each look up their key in the table of the entries, and N instances check
+// their entry. Each charge is paid before its work, so the work stays within the bound at the whole fuel and at its
+// fractions.
+// SCALE extern_entries 16 32 64 128 256
+// TOP M()
+// DEPS extern_entries.deps
+// REPEAT i {N}
+extern module E{i}() domains(clk) = "k::e{i}" {
+    input a: Bool;
+    output y: Bool;
+}
+// END
+module M() {
+    input p: Bool;
+    output o: Bool;
+// REPEAT i {N}
+    instance u{i} = E{i}();
+    u{i}.a := p;
+// END
+    o := u0.y;
+}
