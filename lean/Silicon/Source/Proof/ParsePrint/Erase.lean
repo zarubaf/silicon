@@ -141,8 +141,8 @@ def Variant.erase (v : Variant) : Variant :=
   ⟨v.name.erase, v.payload.map TypeExpr.erase, v.tag.erase⟩
 
 def Attachment.erase (a : Attachment) : Attachment :=
-  ⟨a.contract.map Ident.erase, a.contractArgs.map Expr.erase, a.proof.map Ident.erase,
-    a.proofArgs.map Expr.erase⟩
+  ⟨Pos.zero, a.contractQuals.map Ident.erase, a.contract.erase, a.contractArgs.map Expr.erase,
+    a.proofQuals.map Ident.erase, a.proof.erase, a.proofArgs.map Expr.erase⟩
 
 def Item.erase : Item → Item
   | .const _ n ty v => .const Pos.zero n.erase ty.erase v.erase
