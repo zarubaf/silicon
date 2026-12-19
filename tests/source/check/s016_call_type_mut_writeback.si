@@ -1,4 +1,4 @@
-// S016: a call in a type position is a structural context, so a `mut` formal that the call writes back to a local from before changes that local. The error is at the actual.
+// S016: a call in a type position is a structural context, so a `mut` formal that the call writes back to a local from before changes that local. The error is at the call.
 // TOP M()
 fn bump(mut n: Int) -> Type {
     n = n + 1;
