@@ -50,7 +50,7 @@ The map from each output of a module to the inputs that the output reads in the 
 
 ### step function
 
-The Lean function that defines one clock cycle of a design. It maps a state and an input to the next state and an output.
+The Lean function that defines one step of a design. It maps a state, an input, and an event to the next state and an output.
 
 _Avoid_: transition function
 
@@ -62,7 +62,11 @@ _Avoid_: blackbox
 
 ### clock domain
 
-The set of registers and memories that one clock drives. A crossing between two clock domains goes through an explicit primitive.
+The set of registers and memories that one clock drives. The core IR has no domain check. In the source, a crossing between two clock domains goes through an extern.
+
+### event
+
+The set of clock inputs of the top module that have an edge in one step. The step function takes it. For a design without externs, the empty event is a hold step: each state stays. The full event has an edge for each clock. In a core vector line, the field `ev=(...)` gives it.
 
 ### .sil file
 
