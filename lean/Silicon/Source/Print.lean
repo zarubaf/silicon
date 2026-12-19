@@ -33,6 +33,9 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   `quals`, else as `(path <quals> <module>)`, for example `(path "a" "M")`.
 - An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`. An
   `extern module` prints as `(extern <name> <domains> <key> <body>)`.
+- A `module` prints as `(module <name> <params> <domains> <attach> <body>)`. An attachment
+  prints as `(attachment <contract> <contractArgs> <proof> <proofArgs>)`. Each of its paths prints
+  as the module of an `inst`, for example `(attachment (path "a" "C") ((num 4)) (path "b" "P") ())`.
 - Each item prints on one line, and LF ends each line. The dump of no items is empty.
 -/
 namespace Silicon.Source.Print
@@ -242,6 +245,11 @@ def Variant.dumpTo (acc : String) (v : Variant) : String :=
   let acc := listTo TypeExpr.dumpTo (acc ++ "(variant " ++ ident v.name ++ " ") v.payload
   v.tag.dumpTo (acc ++ " ") ++ ")"
 
+def Attachment.dumpTo (acc : String) (a : Attachment) : String :=
+  let acc := listTo Expr.dumpTo (moduleTo (acc ++ "(attachment ") a.contractQuals a.contract ++
+    " ") a.contractArgs
+  listTo Expr.dumpTo (moduleTo (acc ++ " ") a.proofQuals a.proof ++ " ") a.proofArgs ++ ")"
+
 def Item.dumpTo (acc : String) : Item → String
   | .«import» _ d n => acc ++ "(import " ++ ident d ++ " " ++ ident n ++ ")"
   | .pub _ i => i.dumpTo (acc ++ "(pub ") ++ ")"
@@ -249,9 +257,10 @@ def Item.dumpTo (acc : String) : Item → String
   | .fn _ c n ps r b =>
     let acc := listTo Param.dumpTo (acc ++ "(fn " ++ boolean c ++ " " ++ ident n ++ " ") ps
     Stmt.dumpsTo (r.dumpTo (acc ++ " ") ++ " (") b ++ "))"
-  | .module _ n ps ds _ b =>
+  | .module _ n ps ds a b =>
     let acc := listTo Param.dumpTo (acc ++ "(module " ++ ident n ++ " ") ps ++ " "
     let acc := optionTo (listTo fun acc i => acc ++ ident i) acc ds
+    let acc := optionTo Attachment.dumpTo (acc ++ " ") a
     Stmt.dumpsTo (acc ++ " (") b ++ "))"
   | .extern _ n ds _ k b =>
     let acc := optionTo (listTo fun acc i => acc ++ ident i) (acc ++ "(extern " ++ ident n ++ " ")
@@ -475,18 +484,28 @@ def Variant.print (v : Variant) : String :=
     if v.payload.isEmpty then "" else "(" ++ args (v.payload.map TypeExpr.print) ++ ")"
   v.name.name ++ payload ++ " = " ++ v.tag.print 0
 
+/-! A path of an attachment: each part before the last with its `::`, then the last part. -/
+def Print.pathText (qs : List Ident) (m : Ident) : String :=
+  String.join (qs.map (·.name ++ "::")) ++ m.name
+
+/-! An attachment after the `domains` clause, with its space before `conforms`. -/
+def Attachment.print (a : Attachment) : String :=
+  " conforms " ++ pathText a.contractQuals a.contract ++ "(" ++
+    args (a.contractArgs.map (Expr.print 0)) ++ ") using " ++ pathText a.proofQuals a.proof ++
+    "(" ++ args (a.proofArgs.map (Expr.print 0)) ++ ")"
+
 def Item.print : Item → String
   | .«import» _ d n => "import " ++ d.name ++ " as " ++ n.name ++ ";\n"
   | .pub _ i => "pub " ++ i.print
   | .const _ n ty v => "const " ++ n.name ++ ": " ++ ty.print ++ " = " ++ v.print 0 ++ ";\n"
   | .fn _ c n ps r b => (if c then "comptime " else "") ++ "fn " ++ n.name ++ "("
     ++ args (ps.map Param.print) ++ ") -> " ++ r.print ++ " " ++ Stmt.body 0 b ++ "\n"
-  | .module _ n ps ds _ b =>
+  | .module _ n ps ds a b =>
     let domains := match ds with
       | none => ""
       | some ds => " domains(" ++ args (ds.map (·.name)) ++ ")"
-    "module " ++ n.name ++ "(" ++ args (ps.map Param.print) ++ ")" ++ domains ++ " "
-      ++ Stmt.body 0 b ++ "\n"
+    "module " ++ n.name ++ "(" ++ args (ps.map Param.print) ++ ")" ++ domains
+      ++ (a.map Attachment.print).getD "" ++ " " ++ Stmt.body 0 b ++ "\n"
   | .extern _ n ds _ k b =>
     let domains := match ds with
       | none => ""

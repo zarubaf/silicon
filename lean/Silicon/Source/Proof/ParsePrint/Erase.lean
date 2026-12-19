@@ -22,8 +22,8 @@ a check here:
   empty tuple as `()`, which is the unit value or the unit type.
 - Each module parameter and each struct parameter has `comptime`: `Param.printable true`.
 - A `domains` declaration has at most one name: `Item.printable` at `module`.
-- No module has an attachment, because the parser reads none before slice 6a phase 3:
-  `Item.printable` at `module`.
+- Each path of an attachment has at most three parts, each a name: `Attachment.printable`. The
+  arguments of an attachment are expressions.
 - Each assignment and connection target is a place: `Expr.place`.
 - The key of an indexed port and an `as` key are expressions, so `PortForm.printable` applies
   `Expr.printable` to them. The height bound `N` holds for a key as for each expression, because
@@ -51,7 +51,8 @@ target. It covers the forms of slice 5: an `import`, a `pub` item, and a path of
 parts. Such a path is in an expression, a pattern, a type, or the module of an `instance`. A
 `pub` item is no import and no `pub` item: `Item.plain`. Each part of a pattern path is no `_`:
 `partOk`. The module of an `instance` has at most three parts: `Stmt.printable` at `inst`. It
-covers the calls in a type position of slice 6a, with the parentheses of a function type callee.
+covers the calls in a type position of slice 6a, with the parentheses of a function type callee,
+and the attachment `conforms c(xs) using p(ys)` of a module.
 -/
 namespace Silicon.Source
 
@@ -319,13 +320,20 @@ def Item.plain : Item → Bool
   | .«import» .. | .pub .. => false
   | _ => true
 
+/-! A path of an attachment has at most three parts, as the module of an `instance` does. -/
+def Attachment.printable (a : Attachment) : Bool :=
+  a.contractQuals.length ≤ 2 && a.contractQuals.all (validName ·.name) &&
+    validName a.contract.name && Expr.printableAll a.contractArgs &&
+    a.proofQuals.length ≤ 2 && a.proofQuals.all (validName ·.name) && validName a.proof.name &&
+    Expr.printableAll a.proofArgs
+
 def Item.printable : Item → Bool
   | .const _ n ty v => validName n.name && ty.printable && v.printable
   | .fn _ _ n ps r b => validName n.name && ps.all (Param.printable false) && r.printable
       && Stmt.printableAll b
   | .module _ n ps ds a b => validName n.name && ps.all (Param.printable true)
       && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
-      && Stmt.printableAll b && a.isNone
+      && Stmt.printableAll b && a.all Attachment.printable
   | .extern _ n ds _ k b => validName n.name
       && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
       && k.toList.all printableChar && Stmt.printableAll b && (Parse.externPorts b).isNone
@@ -647,11 +655,15 @@ theorem Variant.print_erase (v : Variant) : v.erase.print = v.print := by
   simp [Variant.erase, Variant.print, Expr.print_erase, TypeExpr.print_erase, List.map_map,
     Function.comp_def]
 
+theorem Attachment.print_erase (a : Attachment) : a.erase.print = a.print := by
+  simp [Attachment.erase, Attachment.print, Print.pathText, Expr.print_erase, List.map_map,
+    Function.comp_def]
+
 theorem Item.print_erase (i : Item) : i.erase.print = i.print := by
   induction i with
-  | module _ _ _ ds _ _ =>
-    cases ds <;> simp [Item.erase, Item.print, Param.print_erase, List.map_map,
-      Function.comp_def, Stmt.body_erase, Stmt.print_erase]
+  | module _ _ _ ds a _ =>
+    cases ds <;> cases a <;> simp [Item.erase, Item.print, Param.print_erase, List.map_map,
+      Function.comp_def, Stmt.body_erase, Stmt.print_erase, Attachment.print_erase]
   | extern _ _ ds _ _ _ =>
     cases ds <;> simp [Item.erase, Item.print, List.map_map, Function.comp_def, Stmt.body_erase,
       Stmt.print_erase]
@@ -875,7 +887,7 @@ end
   induction i with
   | module _ _ _ ds a _ =>
     cases ds <;> cases a <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
-      Function.comp_def]
+      Function.comp_def, Attachment.erase, Attachment.printable, Expr.printableAll_eq]
   | extern _ _ ds _ _ b =>
     cases ds <;> simp [Item.erase, Item.printable, Stmt.printableAll_eq, List.all_map,
       Function.comp_def, Stmt.externPorts_erase b]

@@ -1046,11 +1046,28 @@ def fnRest (f : Nat) (start : Pos) (comptime : Bool) : P Item := do
   let b ← block f
   return .fn start comptime n ps r b
 
-/-! The attachment of a module after its `domains` clause. `conforms` starts one, a later slice. -/
-def attachment : P (Option Attachment) := do
+/-!
+A contract or a proof of an attachment (slice 6a). Its path has one to three parts, as the module
+of an `instance` has. Its arguments in parentheses come after it.
+-/
+def application (f : Nat) : P (List Ident × Ident × List Expr) := do
+  let (qs, m) ← instModule
+  sym "("
+  let xs := (← args f ")" true true).map (·.expr)
+  return (qs, m, xs)
+
+/-!
+The attachment `conforms c(xs) using p(ys)` after the `domains` clause of a module or an extern
+module (slice 6a, section 5.6). `conforms` starts it.
+-/
+def attachment (f : Nat) : P (Option Attachment) := do
   let t ← peek
-  if isKw "conforms" t then later t "a contract attachment"
-  return none
+  if !isKw "conforms" t then return none
+  bump
+  let (cq, c, cs) ← application f
+  kw "using"
+  let (pq, p, ps) ← application f
+  return some ⟨t.pos, cq, c, cs, pq, p, ps⟩
 
 def moduleItem (f : Nat) (start : Pos) : P Item := do
   kw "module"
@@ -1058,7 +1075,7 @@ def moduleItem (f : Nat) (start : Pos) : P Item := do
   sym "("
   let ps ← params f true []
   let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames else pure none
-  let a ← attachment
+  let a ← attachment f
   return .module start n ps ds a (← block f)
 
 /-! The fields of a struct after its `{`, up to `}`. A `,` can end the list. -/
@@ -1170,12 +1187,25 @@ mutual
       | none => externPorts ss
 end
 
+/-! The `S004` text "Contract on an extern" of section 6.2 (F60). -/
+def contractOnExternText : String :=
+  "an extern module takes no contract, because a design with an extern gets no certificate; " ++
+    "remove the attachment"
+
+/-! An extern module takes no attachment: `S004` "Contract on an extern" at `conforms` (F60). -/
+def noAttachment (f : Nat) : P Unit := do
+  match ← attachment f with
+  | some a => throw ⟨.S004, a.pos, contractOnExternText⟩
+  | none => pure ()
+
 /-!
 An extern module after `extern` (slice 5b). `externRest` reads the `=`, the key, and the body. A
 token other than `)` after its `(` is `S004` "Extern with parameters" at the `(`. After the body,
 the first port with an index, an `as` key, an array type, or a tuple type is `S004` "Extern port
 form" (section 5.6). A token other than `module` after `extern` is `S001` "Extern without
-module" at that token (F66), also `fn`. A lexical error there keeps the text of the lexer.
+module" at that token (F66), also `fn`. A lexical error there keeps the text of the lexer. The
+parser reads an attachment after the `domains` clause, and then it gives `S004` "Contract on an
+extern" at its `conforms` (F60).
 -/
 def externRest (f : Nat) (start : Pos) (n : Ident) (ds : Option (List Ident)) : P Item := do
   sym "="
@@ -1199,6 +1229,7 @@ def externItem (f : Nat) (start : Pos) : P Item := do
   let close ← acceptSym ")"
   unless close do throw ⟨.S004, lp.pos, externParamsText⟩
   let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames else pure none
+  noAttachment f
   externRest f start n ds
 
 /-! An item that can follow `pub`: each item but an import. -/
