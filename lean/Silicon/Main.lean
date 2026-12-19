@@ -31,6 +31,7 @@ def main (args : List String) : IO UInt32 := do
       | "elab" :: rest => source "elab" rest
       | "observe" :: rest => source "observe" rest
       | "names" :: rest => source "names" rest
+      | "contract" :: rest => source "contract" rest
       | "run" :: rest => source "run" rest
       | "validate" :: rest => source "validate" rest
       | _ => usage

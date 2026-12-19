@@ -19,7 +19,7 @@ def errorLine (path? : Nat → Option String) (e : Error) : String :=
 
 def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
-  "observe FILE --top T|names FILE --top T|run FILE --top T|" ++
+  "observe FILE --top T|names FILE --top T|contract FILE --top T|run FILE --top T|" ++
   "validate FILE --top T OUT [--names NAMES]} [--fuel N] [--depth N] [--syntax-depth N] " ++
   "[--deps MAP]"
 
@@ -113,7 +113,7 @@ def topSelection (depth : Nat) (items : Package.Workspace (List Item))
   match items.root.findIdx? isTop with
   | some i =>
     match checked[i]? with
-    | some (.module _ _ ps _ _ _) => return (p, i, ps, xs)
+    | some (.module _ _ ps _ _ _ _) => return (p, i, ps, xs)
     | _ => throw s!"`{m}` is not a module of the file"
   | none => throw s!"`{m}` is not a module of the file"
 
@@ -225,6 +225,17 @@ where
 /-! The name map of a checked elaboration (section 7.1) on the source files `source`. -/
 def nameMapText (source : Files) (c : Checked) : String :=
   Elab.nameMap source.ids source.path? c.elaborated
+
+/-!
+`contract` (section 8, slice 6a): the stages of `elab`, then the line of the attachment of the top,
+or no output for a top without an attachment.
+-/
+def contractText (o : Opts) (source : Files) (t : String) : Outcome :=
+  match elabChecked o source t Names.sha16 with
+  | .ok c =>
+    let line := (c.elaborated.insts[c.elaborated.top]?.bind (·.attach)).map (· ++ "\n")
+    .ok (line.getD "")
+  | .error out => out
 
 /-!
 `names` (section 8): the name map of the top selection `t`. It runs the stages of `elab`, so it
@@ -378,6 +389,7 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
     (← IO.getStdout).putStr ("\n".intercalate ((text.splitOn "\n").map w.expand))
     emit w out
   | "names", [file], some t => withFiles o file fun w => emit w (namesText o w t)
+  | "contract", [file], some t => withFiles o file fun w => emit w (contractText o w t)
   | "validate", [file, out], some t => withFiles o file fun w => do
     let out ← IO.FS.readFile out
     let names? ← o.names.mapM IO.FS.readFile

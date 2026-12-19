@@ -420,6 +420,25 @@ structure Key where
   entry : Package.Extern := default
   deriving Repr, BEq, Inhabited
 
+/-!
+A contract or a proof of an attachment after pass 3 (slice 6a, section 5.6). It holds the start of
+its path and the index of the package of its import alias. It also holds the Lean name `N.C` and
+the resolved arguments.
+-/
+structure Application where
+  pos : Pos
+  package : Nat
+  name : String
+  args : List Expr
+  deriving Repr, BEq, Inhabited
+
+/-! A resolved attachment: the position of its `conforms`, the contract, and the proof. -/
+structure Attach where
+  pos : Pos
+  contract : Application
+  proof : Application
+  deriving Repr, BEq, Inhabited
+
 /-! A resolved variant of an enum: its name, its payload types, and its tag value. -/
 structure Variant where
   name : Ident
@@ -433,14 +452,15 @@ of a module without a clause hold the one default domain `clock`. A struct has t
 flag when it is a prelude struct (`preludeStructs`). An enum has its tag type and its variants.
 An `import` keeps its dependency and its import alias. A `pub` item is the item after `pub`: the
 mark matters only to a path from another package, so the context of the walk holds it (`File`).
-An `extern module` is a module with its key (`ext`), because its body runs as a module body.
+An `extern module` is a module with its key (`ext`), because its body runs as a module body. A
+module has its resolved attachment (`attach`, slice 6a).
 -/
 inductive Item where
   | const (pos : Pos) (name : Ident) (ty : TypeExpr) (value : Expr)
   | fn (pos : Pos) (comptime : Bool) (name : Ident) (params : List Param) (ret : TypeExpr)
       (body : List Stmt)
   | module (pos : Pos) (name : Ident) (params : List Param) (domains : List Binder)
-      (body : List Stmt) (ext : Option Key)
+      (body : List Stmt) (ext : Option Key) (attach : Option Attach)
   | struct (pos : Pos) (name : Ident) (params : List Param) (fields : List StructField)
       (prelude : Bool)
   | alias (pos : Pos) (name : Ident) (ty : TypeExpr)
@@ -652,7 +672,8 @@ item scope of the current file, which maps each item name to its index. A receiv
 its name there, past each local. The prelude structs have the indices after the items of all
 files. A path through an import needs three tables. These are the alias table of the current
 file (`aliases`), the item scope of each file (`tables`), and the package name of each package
-(`packages`). The package `k` has the file `k + 1`. `externs` holds the extern entries of the map.
+(`packages`). The package `k` has the file `k + 1`. `externs` holds the extern entries of the map,
+and `namespaces` the Lean namespace of each package with a `lean` entry (slice 6a).
 -/
 structure File where
   items : Array Source.Item
@@ -662,6 +683,7 @@ structure File where
   tables : Array Names := #[]
   packages : Array String := #[]
   externs : Package.Externs := {}
+  namespaces : Std.TreeMap Nat String compare := {}
 
 abbrev M := ReaderT File (StateM St)
 
@@ -1345,26 +1367,73 @@ def unknownExternText (k : String) : String :=
   s!"the dependency map has no extern `\"{k}\"`; add the key to the map, or use a key that the " ++
     "map lists"
 
+/-! The `S003` texts of a contract path (section 6.2). -/
+def contractPathText (qs : List Ident) (m : Ident) : String :=
+  let x := String.join (qs.map (·.name ++ "::")) ++ m.name
+  s!"`{x}` is not a path `a::Name` with an import alias `a`; name the contract and the proof " ++
+    "through the import of their package"
+
+def noLeanText (p : String) : String :=
+  s!"the package `{p}` has no Lean modules in the dependency map; add a `lean` entry for " ++
+    s!"`{p}` to the map"
+
+/-!
+The package and the Lean name of the contract or proof path `qs::m`, in the scope of the file
+(section 5.6, F54). A path `a::C` with an import alias `a` gives the index of the package of `a`.
+It also gives the Lean name `N.C`, with the Lean namespace `N` of the `lean` entry of the package.
+Another path is `S003` "Contract path" at its start. A package without a `lean` entry is `S003`
+"Contract without Lean modules" at `a`. An import of an unknown dependency has its own `S003`, so
+its path adds none. The result after an error is the package 0 and the empty name.
+-/
+def contractRef (qs : List Ident) (m : Ident) : M (Nat × String) := do
+  let c ← read
+  let start := (qs.head?).getD m
+  let bad : M (Nat × String) := do
+    recordUnknown ⟨.S003, start.pos, contractPathText qs m⟩
+    return (0, "")
+  let [a] := qs | bad
+  let some ⟨.item i, _, _⟩ := (← get).env.get? a.name | bad
+  let some (.«import» _ d _) := c.items[i]? | bad
+  let some k := c.aliases.get? d.name | return (0, "")
+  match c.namespaces.get? k with
+  | some ns => return (k, ns ++ "." ++ m.name)
+  | none =>
+    let p := (c.packages[k]?).getD ""
+    recordUnknown ⟨.S003, a.pos, noLeanText p⟩
+    return (0, "")
+
 /-!
 A module, or an extern with its key `ext`. An extern has no parameters. A key without an extern
-entry in the map is `S003` at the string.
+entry in the map is `S003` at the string. The paths of an attachment resolve in the scope of the
+file, before the parameters. Its arguments resolve in the scope of the parameters and the domain
+names (section 5.6).
 -/
 def moduleItem (p : Pos) (n : Ident) (ps : List Source.Param) (ds : Option (List Ident))
-    (b : List Source.Stmt) (ext : Option Key) : M Item := body do
+    (b : List Source.Stmt) (ext : Option Key) (a : Option Attachment) : M Item := body do
   let ext ← ext.mapM fun x => do
     match (← read).externs.get? x.key with
     | some e => pure { x with entry := e }
     | none =>
       recordUnknown ⟨.S003, x.pos, unknownExternText x.key⟩
       pure x
+  let refs ← a.mapM fun a => do
+    return (← contractRef a.contractQuals a.contract, ← contractRef a.proofQuals a.proof)
   -- The implicit `clock` has no token, so it comes before the parameters.
   let clock ← if ds.isNone then some <$> declare ⟨p, "clock"⟩ else pure none
   let ps ← ps.mapM param
   let ds ← match clock with
     | some c => pure [c]
     | none => (ds.getD []).mapM declare
+  let attach ← match a, refs with
+    | some a, some ((ck, cn), (pk, pn)) =>
+      let cs ← a.contractArgs.mapM expr
+      let qs ← a.proofArgs.mapM expr
+      let start (qs : List Ident) (m : Ident) : Pos := ((qs.head?).getD m).pos
+      pure (some ⟨a.pos, ⟨start a.contractQuals a.contract, ck, cn, cs⟩,
+        ⟨start a.proofQuals a.proof, pk, pn, qs⟩⟩)
+    | _, _ => pure none
   famStmts b
-  return .module p n ps ds (← bodyStmts b) ext
+  return .module p n ps ds (← bodyStmts b) ext attach
 
 def item : Source.Item → M Item
   | .«import» p d n => do
@@ -1378,8 +1447,8 @@ def item : Source.Item → M Item
     let r ← typeExpr r
     unless c do famStmts b
     return .fn p c n ps r (← bodyStmts b)
-  | .module p n ps ds _ b => moduleItem p n ps ds b none
-  | .extern p n ds kp k b => moduleItem p n [] ds b (some { pos := kp, key := k })
+  | .module p n ps ds a b => moduleItem p n ps ds b none a
+  | .extern p n ds kp k b => moduleItem p n [] ds b (some { pos := kp, key := k }) none
   | .struct p n ps fs => body do
     let ps ← ps.mapM param
     return .struct p n ps (← fields fs) false
@@ -1447,7 +1516,7 @@ def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file base : N
     act
   let aliases := if file == 0 then w.aliases else ((w.packages[file - 1]?).map (·.aliases)).getD {}
   let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.tables,
-    w.packages.map (·.id.name), w.externs⟩
+    w.packages.map (·.id.name), w.externs, w.namespaces⟩
   let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
   (s.dup, s.unknown, out)
 
