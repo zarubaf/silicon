@@ -189,6 +189,19 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// The index of the next token, for `lexical_error_since`.
+    pub(crate) fn mark(&self) -> usize {
+        self.at
+    }
+
+    /// Whether the parser moved an error token of the lexer into the tree after the mark.
+    /// `report` gives no `S001` at such a token, so the error count does not show it.
+    pub(crate) fn lexical_error_since(&self, mark: usize) -> bool {
+        self.tokens
+            .get(mark..self.at)
+            .is_some_and(|tokens| tokens.iter().any(|t| t.kind == SyntaxKind::Error))
+    }
+
     /// Moves the current token into the tree if it has the kind.
     pub(crate) fn eat(&mut self, kind: SyntaxKind) -> bool {
         let found = self.is(kind);
