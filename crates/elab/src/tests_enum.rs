@@ -628,3 +628,23 @@ fn w4_an_enum_argument_serializes_once() {
     let digest = format!("M$0h{}", crate::names::sha16(&text));
     assert_eq!(order(&src, "T"), [digest, "T".to_owned()]);
 }
+
+/// The module `M` with the statement `s` on line 5, after the enum `E` with the variant `V`.
+fn variant_in(s: &str) -> String {
+    format!(
+        "enum E: UInt[2] {{ A = 0, V(UInt[8]) = 1 }}\nmodule M() domains() {{\n    \
+         input x: UInt[8];\n    output o: UInt[8];\n    {s}\n    o := x;\n}}\n"
+    )
+}
+
+/// A variant constructor is one node at the start of its path, also in parentheses (section
+/// 6.2). So its charges are at the `E`, not at the `(`, in a type position and in an
+/// expression. The type node and "Call as a type" stay at the `(`. Lean has the same tests.
+#[test]
+fn a_variant_constructor_in_parentheses_charges_at_its_path() {
+    let typed = variant_in("let y: (E::V)(1) = x;");
+    assert_eq!(cost_fuel(&typed, "M", 43), "S015 5:13");
+    assert_eq!(elab_cost(&typed, "M"), "S010 5:12");
+    let bound = variant_in("let y = (E::V)(1);");
+    assert_eq!(cost_fuel(&bound, "M", 42), "S015 5:14");
+}
