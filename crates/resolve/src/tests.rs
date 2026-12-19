@@ -2671,3 +2671,97 @@ fn the_work_of_std_prelude_paths_is_linear_in_their_number() {
     assert_eq!(steps[2] - steps[1], 2 * (steps[1] - steps[0]), "{steps:?}");
     assert_eq!(steps[1] - steps[0], 2 * 64, "{steps:?}");
 }
+
+/// An extern entry of the map with the key `key` and the external name `name`.
+fn extern_entry(key: &str, name: &str) -> package::Extern {
+    package::Extern {
+        key: key.to_owned(),
+        key_pos: Pos::root(1, 1),
+        name: name.to_owned(),
+        name_pos: Pos::root(1, 1),
+        clock: None,
+        reset: None,
+        deps: Vec::new(),
+    }
+}
+
+/// The root `root` as a workspace with an extern entry for each key of `keys`.
+fn with_externs(root: &str, keys: &[String]) -> Workspace<parse::Parse> {
+    let parsed =
+        parse::parse_file(root, parse::DEFAULT_SYNTAX_DEPTH, 0).unwrap_or_else(|e| panic!("{e}"));
+    let mut w = Workspace::from(parsed);
+    for (i, key) in keys.iter().enumerate() {
+        w.externs
+            .insert(key.clone(), extern_entry(key, &format!("x{i}")));
+    }
+    w
+}
+
+#[test]
+fn an_extern_module_resolves_its_key_in_the_map() {
+    let src = "module M() { instance u = E(); }\nextern module E() = \"vendor::e\" { }\n";
+    let Ok(resolved) = resolve_files(with_externs(src, &["vendor::e".to_owned()])) else {
+        panic!("the key is in the map")
+    };
+    assert_eq!(resolved.extern_entry(0).map(|e| e.name.as_str()), None);
+    assert_eq!(
+        resolved.extern_entry(1).map(|e| e.name.as_str()),
+        Some("x0")
+    );
+    // The module of an `instance` can be an extern.
+    let Some(Target::Decl(callee)) = resolved.ast().first().and_then(|item| match item {
+        Item::Module { body, .. } => match body.first() {
+            Some(Stmt::Inst { module, .. }) => resolved.target(module.id),
+            _ => None,
+        },
+        _ => None,
+    }) else {
+        panic!("the instance must name a declaration")
+    };
+    assert_eq!(resolved.decl(callee).kind, Kind::Module);
+}
+
+#[test]
+fn a_key_without_an_entry_is_s003_at_the_string() {
+    let src = "extern module E() = \"vendor::e\" { }\n";
+    let Err(Failed::Names(errors)) = resolve_files(with_externs(src, &["other".to_owned()])) else {
+        panic!("the key is not in the map")
+    };
+    assert_eq!(errors.len(), 1);
+    assert_eq!((errors[0].code, errors[0].pos), (S003, Pos::root(1, 21)));
+    assert_eq!(
+        errors[0].message,
+        "the dependency map has no extern `\"vendor::e\"`; add the key to the map, or use a key \
+         that the map lists"
+    );
+    // Without a map, no key has an entry.
+    assert!(matches!(
+        resolve_files(with_externs(src, &[])),
+        Err(Failed::Names(_))
+    ));
+}
+
+/// The work of the resolution of a root with `n` extern modules.
+fn extern_steps(n: usize) -> u64 {
+    let keys: Vec<String> = (0..n).map(|i| format!("k{i}")).collect();
+    let src = keys
+        .iter()
+        .enumerate()
+        .fold(String::new(), |mut src, (i, k)| {
+            let _ = writeln!(src, "extern module E{i}() = \"{k}\" {{ }}");
+            src
+        });
+    match resolve_files(with_externs(&src, &keys)) {
+        Ok(resolved) => resolved.steps(),
+        Err(Failed::Names(errors)) => panic!("unexpected {errors:?}"),
+        Err(Failed::Parse(_) | Failed::Stack(_)) => panic!("the workspace must resolve"),
+    }
+}
+
+#[test]
+fn the_work_of_the_extern_keys_is_linear_in_their_number() {
+    // Each extern takes one look-up of the item table, one binding, and one look-up of its key.
+    let steps: Vec<u64> = [64, 128, 256].into_iter().map(extern_steps).collect();
+    assert_eq!(steps[1] - steps[0], 3 * 64, "{steps:?}");
+    assert_eq!(steps[2] - steps[1], 3 * 128, "{steps:?}");
+}
