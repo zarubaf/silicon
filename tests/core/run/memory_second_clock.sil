@@ -1,0 +1,22 @@
+; A memory writes only at an edge of its clock (spec 5.2). The memory is on the second clock.
+; A read is combinational, and it sees the stored contents before the step.
+(design memtest
+  (module memtest
+    (input clk clock)
+    (input other clock)
+    (input a (bits 4))
+    (input d (bits 8))
+    (input en (bits 1))
+    (output q (bits 8))
+    (mem cells (bits 8) 12 other)
+    (write cells 0 a d en)
+    (assign q (read cells a))))
+; an edge of clk only: no write
+; STEP in=(a 3 d 42 en 1) ev=(clk) out=(q 0)
+; STEP in=(a 3 d 0 en 0) out=(q 0)
+; an edge of other: the write applies
+; STEP in=(a 3 d 42 en 1) ev=(other) out=(q 0)
+; STEP in=(a 3 d 7 en 1) ev=(clk) out=(q 42)
+; STEP in=(a 3 d 7 en 1) ev=() out=(q 42)
+; STEP in=(a 3 d 7 en 1) out=(q 42)
+; STEP in=(a 3 d 0 en 0) ev=() out=(q 7)
