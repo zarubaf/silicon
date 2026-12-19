@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The extern of a workspace (front-end spec 5.6, 7.5, and 11.6).
 //!
-//! The root file holds one `extern module Ext` with an input `a` and an
-//! output `y` of one scalar type, and the map holds its entry. The digest of
+//! The root file holds one `extern module Ext` with the inputs `a` and `b` and
+//! an output `y` of one scalar type, and the map holds its entry. The digest of
 //! the package draws the type, the `deps` form, and the reset name. A top
 //! with no clock gets an extern with no domain. Only `validate` checks it:
 //! the interpreters reject an extern (`E014`).
@@ -12,11 +12,11 @@ use super::program::{HExpr, Place, SExpr, Stmt, Ty, int, ty};
 /// The `deps` field of the entry for the output `y`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Deps {
-    /// `(y (a))`: `y` depends on `a`.
+    /// `(y (a))`: `y` depends on `a` only, so `b` can read `y`.
     Input,
-    /// `(y ())`: `y` depends on no input, so `a` can read `y`.
+    /// `(y ())`: `y` depends on no input, so `a` and `b` can read `y`.
     Nothing,
-    /// No entry: `y` depends on each input, so on `a`.
+    /// No entry: `y` depends on each input, so on `a` and `b`.
     Missing,
 }
 
@@ -52,28 +52,31 @@ impl External {
         let domains = if self.clocked { "clk" } else { "" };
         let t = ty(&self.ty);
         format!(
-            "extern module Ext() domains({domains}) = \"k::ext\" {{\n    input a: {t};\n    output y: {t};\n}}\n"
+            "extern module Ext() domains({domains}) = \"k::ext\" {{\n    input a: {t};\n    input b: {t};\n    output y: {t};\n}}\n"
         )
     }
 
     /// The statements of the module of the root: the instance, the binding of
-    /// the input, and an output that reads `y`. With no dependency of `y`
-    /// on `a`, the input reads `y`, which tests the check of cycles.
+    /// each input, and an output that reads `y`. An input that `y` does not
+    /// depend on reads `y`: that is legal only if the check reads the listed
+    /// inputs exactly, and it tests the check of cycles.
     pub(crate) fn uses(&self) -> Vec<Stmt> {
         let y = HExpr::Field("ex".to_owned(), "y".to_owned());
         let zero = match &self.ty {
             Ty::Bool => HExpr::Static(SExpr::Bool(false)),
             t => HExpr::Make(t.clone(), int(0)),
         };
-        let input = if self.deps == Deps::Nothing {
-            y.clone()
-        } else {
-            zero
+        let (a, b) = match self.deps {
+            Deps::Input => (zero, y.clone()),
+            Deps::Nothing => (y.clone(), y.clone()),
+            Deps::Missing => (zero.clone(), zero),
         };
+        let input = |name: &str| Place::Field("ex".to_owned(), name.to_owned());
         vec![
             Stmt::Instance("ex".to_owned(), "Ext".to_owned(), Vec::new()),
             Stmt::Output("ey".to_owned(), self.ty.clone()),
-            Stmt::Connect(Place::Field("ex".to_owned(), "a".to_owned()), input),
+            Stmt::Connect(input("a"), a),
+            Stmt::Connect(input("b"), b),
             Stmt::Connect(Place::Name("ey".to_owned()), y),
         ]
     }

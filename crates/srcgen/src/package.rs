@@ -435,13 +435,20 @@ mod tests {
                 .trim();
             let ports = if clocked { "clock CK" } else { "clock)" };
             assert!(entry.contains(ports), "{entry}");
-            let loops = w.root.contains("ex.a := ex.y;");
-            assert_eq!(loops, deps == "(y (", "{entry}");
-            for key in [
+            // The input that `y` does not depend on reads `y`.
+            assert_eq!(w.root.contains("ex.a := ex.y;"), deps == "(y (", "{entry}");
+            assert_eq!(
+                w.root.contains("ex.b := ex.y;"),
+                !deps.is_empty(),
+                "{entry}"
+            );
+            let reset = clocked.then(|| format!("reset {}", entry.contains("(reset RST)")));
+            let keys = [
                 ty.to_owned(),
                 format!("deps {deps}"),
                 format!("clocked {clocked}"),
-            ] {
+            ];
+            for key in keys.into_iter().chain(reset) {
                 *seen.entry(key).or_default() += 1;
             }
         }
@@ -455,6 +462,8 @@ mod tests {
             "deps ",
             "clocked true",
             "clocked false",
+            "reset true",
+            "reset false",
         ] {
             assert!(seen.get(key).copied().unwrap_or(0) >= 10, "{key}: {seen:?}");
         }
