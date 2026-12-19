@@ -1,7 +1,7 @@
-// A map with N extern entries, each with its own key and its own external name. Pass 0 checks the N entries before
-// any elaboration. Then N extern items each look up their key in the table of the entries, and N instances check
-// their entry. Each charge is paid before its work, so the work stays within the bound at the whole fuel and at its
-// fractions.
+// A map with N extern entries, each with its own key and its own external name. Pass 0 checks the N entries, but
+// it has no counter yet (#535), so its work is not in the bound. N extern items each look up their key in the table
+// of the entries, and N instances check their entry. Each charge is paid before its work, so the look-up, the
+// instance checks, and the lowering stay within the bound at the whole fuel and at its fractions.
 // SCALE extern_entries 16 32 64 128 256
 // TOP M()
 // DEPS extern_entries.deps
