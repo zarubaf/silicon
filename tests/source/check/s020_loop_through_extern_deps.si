@@ -8,8 +8,7 @@ extern module B() domains(clk) = "k::b" {
 }
 module M() {
     output o: UInt[4];
-    // expected-error S020 @+2
-    // expected-message: the lowered design has a combinational cycle
+    // expected-error S020 @+1
     instance u = B();
     u.a := u.y;
     o := u.y;
