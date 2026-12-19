@@ -499,6 +499,20 @@ mod tests {
     }
 
     #[test]
+    fn the_wrapper_rejects_a_top_with_two_clocks() {
+        let ports = [
+            p(Dir::In, "clk_a", "!seq.clock"),
+            p(Dir::In, "clk_b", "!seq.clock"),
+            p(Dir::In, "a", "i1"),
+        ];
+        let error = wrapper("top", &ports, &ports).unwrap_err().to_string();
+        assert_eq!(
+            error,
+            "the top `top` has 2 clock ports, and LEC drives a single clock until phase 7 (#553)"
+        );
+    }
+
+    #[test]
     fn the_wrapper_rejects_a_duplicate_port() {
         let ours = [p(Dir::In, "a", "i1"), p(Dir::Out, "a", "i1")];
         let theirs = [p(Dir::In, "a", "i1")];
