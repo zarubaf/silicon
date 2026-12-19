@@ -118,6 +118,21 @@ pub enum Command {
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
+    /// Print the binding schema of the top of a Silicon source file, or the first error. With
+    /// `--lean`, print the text of the actual module instead (slice 6a).
+    Schema {
+        #[command(flatten)]
+        budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
+        file: PathBuf,
+        /// The top selection: a module name, then literal arguments in parentheses.
+        #[arg(long, allow_hyphen_values = true)]
+        top: String,
+        /// Print the text of the actual module, the Lean module of the design of the top.
+        #[arg(long)]
+        lean: bool,
+    },
     /// Elaborate a Silicon source file and compare the canonical core IR with `out`: print
     /// `ok`, or the first line that differs. With `--names`, then compare the name map too.
     Validate {
@@ -371,6 +386,15 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
             top,
         } => with_files(file, deps, out, |files| contract_source(files, top, budget)),
+        Command::Schema {
+            budget,
+            deps,
+            file,
+            top,
+            lean,
+        } => with_files(file, deps, out, |files| {
+            schema_source(files, top, *lean, budget)
+        }),
         // Lean reads the core IR after the source files, so pass 0 comes first. The name map
         // comes after the core IR.
         Command::Validate {
@@ -768,6 +792,28 @@ fn contract_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output,
             Exit::Success,
         ),
         Err(line) => line,
+    })
+}
+
+/// The output and the exit code of `schema` (section 8, slice 6a), as Lean `Cli.schemaText`: the
+/// binding schema of the top, or with `lean` the text of the actual module, or `C002` for a
+/// design that reaches an extern. It runs the stages of `elab`.
+fn schema_source(files: &Files, top: &str, lean: bool, budget: &Budgets) -> Result<Output, Usage> {
+    let c = match checked(files, top, budget)? {
+        Ok(c) => c,
+        Err(line) => return Ok(line),
+    };
+    let text = if lean {
+        c.design
+            .actual(&canonicalize(&c.lowered.design))
+            .map(|r| r.map_err(|e| error_line(files, e.code, e.pos, &e.message)))
+    } else {
+        c.design.binding_schema().map(Ok)
+    };
+    Ok(match text {
+        Some(Ok(text)) => (text, Exit::Success),
+        Some(Err(line)) => line,
+        None => defect("the top is not a done instantiation"),
     })
 }
 
