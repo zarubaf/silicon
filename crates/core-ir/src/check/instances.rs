@@ -160,25 +160,29 @@ fn connections<'r>(inst: &'r ExInst) -> Result<LinkedInst<'r>, Vec<Diagnostic>> 
             }
         }
     }
-    let unconnected = |port: &str| {
-        error(
-            ErrorCode::E011,
-            inst.span,
-            format!("`{port}` is not connected"),
-        )
-    };
-    for c in 0..inst.sig.clocks.len() {
+    // The unconnected ports share the position of the instance, so they
+    // come in port order, as in Lean.
+    let mut unconnected: Vec<(usize, &str)> = Vec::new();
+    for (c, (position, port)) in inst.sig.clocks.iter().enumerate() {
         if !clocks.contains(&ClockIdx::new(c)) {
-            errors.push(unconnected("the clock"));
+            unconnected.push((*position, &port.name.text));
         }
     }
     let mut inputs = Vec::new();
     for (i, input) in inst.sig.inputs.iter().enumerate() {
         match data.get(&InputIdx::new(i)) {
             Some(expr) => inputs.push(*expr),
-            None => errors.push(unconnected(&input.port.name.text)),
+            None => unconnected.push((input.position, &input.port.name.text)),
         }
     }
+    unconnected.sort_by_key(|(position, _)| *position);
+    errors.extend(unconnected.into_iter().map(|(_, port)| {
+        error(
+            ErrorCode::E011,
+            inst.span,
+            format!("`{port}` is not connected"),
+        )
+    }));
     // Without an error, each clock input of the callee has a clock name.
     let clocks = (0..inst.sig.clocks.len())
         .filter_map(|c| parents.get(&ClockIdx::new(c)).copied())
