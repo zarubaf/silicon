@@ -184,6 +184,36 @@ fn run_stops_at_a_bad_line() -> Test {
     Ok(())
 }
 
+/// The field `ev=` lists the clocks with an edge (spec section 6.4.3). A hold step keeps the
+/// state, and a reset without an edge has no effect.
+#[test]
+fn run_reads_the_event_field() -> Test {
+    let input = "in=(rst 0 en 1)\nin=(rst 0 en 1) ev=()\nin=(rst 1 en 1) ev=()\n\
+                 in=(rst 0 en 1) ev=(clk)\nin=(rst 0 en 0)\n";
+    let out = silicon(&["run"], &file("event.sil", COUNTER.as_bytes())?, input)?;
+    assert_eq!(
+        text(&out),
+        "out=(q 0)\nout=(q 1)\nout=(q 1)\nout=(q 1)\nout=(q 2)\n"
+    );
+    assert_eq!(out.status.code(), Some(0));
+    Ok(())
+}
+
+#[test]
+fn run_stops_at_a_faulty_event_field() -> Test {
+    for fault in ["ev=(rst)", "ev=(clk clk)", "ev=(en", "ev(clk)"] {
+        let input = format!("in=(rst 1 en 0)\nin=(rst 0 en 1) {fault}\nin=(rst 0 en 1)\n");
+        let out = silicon(
+            &["run"],
+            &file("bad_event.sil", COUNTER.as_bytes())?,
+            &input,
+        )?;
+        assert_eq!(text(&out), "out=(q 0)\n", "{fault}");
+        assert_eq!(out.status.code(), Some(2), "{fault}");
+    }
+    Ok(())
+}
+
 /// LF alone ends a line (spec section 6.4.3): a CR is bad syntax.
 #[test]
 fn run_rejects_a_crlf_input_line() -> Test {
@@ -1432,6 +1462,22 @@ fn run_of_a_source_file_reads_source_vectors() -> Test {
             &[],
             "Counter(4)",
             "in=(clock$0rst false i 3)\nin=(i 3)\n"
+        )?,
+        ("out=(q 0)\n".to_owned(), Some(2))
+    );
+    Ok(())
+}
+
+/// The source vectors take no event field yet, as in Lean.
+#[test]
+fn run_of_a_source_file_rejects_an_event_field() -> Test {
+    assert_eq!(
+        source(
+            "run",
+            COUNTER_SI,
+            &[],
+            "Counter(4)",
+            "in=(clock$0rst false i 3)\nin=(clock$0rst false i 3) ev=(clock)\n"
         )?,
         ("out=(q 0)\n".to_owned(), Some(2))
     );

@@ -4,7 +4,7 @@
 use core_ir::Bits;
 use core_ir::check::check;
 use core_ir::diag::ErrorCode;
-use core_ir::interp::{Outputs, Sim};
+use core_ir::interp::{Event, Outputs, Sim};
 use core_ir::text::parse;
 use core_ir::typed;
 use core_ir::vectors::{VectorError, inputs, parse_input, print_output};
@@ -32,11 +32,11 @@ fn run(src: &str, lines: &[&str]) -> Vec<String> {
     lines
         .iter()
         .map(|line| {
-            let inputs = match parse_input(line, top(&design)) {
-                Ok(inputs) => inputs,
+            let (inputs, event) = match parse_input(line, top(&design)) {
+                Ok(parsed) => parsed,
                 Err(e) => panic!("{line:?}: {e}"),
             };
-            print_output(top(&design), &sim.step(&inputs))
+            print_output(top(&design), &sim.step(&inputs, &event))
         })
         .collect()
 }
@@ -64,13 +64,16 @@ fn inputs_from_values_equal_a_parsed_line() {
     let built = inputs(top, vec![bits(1, 0), bits(1, 1)]).unwrap();
     assert_eq!(
         Some(built.clone()),
-        parse_input("in=(rst 0 en 1)", top).ok()
+        parse_input("in=(rst 0 en 1)", top)
+            .ok()
+            .map(|(inputs, _)| inputs)
     );
     assert!(inputs(top, vec![bits(1, 0)]).is_none());
     assert!(inputs(top, vec![bits(1, 0), bits(2, 1)]).is_none());
     let mut sim = Sim::new(&design).unwrap();
-    assert_eq!(sim.step(&built).values(), [bits(8, 0)]);
-    assert_eq!(sim.step(&built).values(), [bits(8, 1)]);
+    let full = Event::full(top);
+    assert_eq!(sim.step(&built, &full).values(), [bits(8, 0)]);
+    assert_eq!(sim.step(&built, &full).values(), [bits(8, 1)]);
 }
 
 #[test]
@@ -410,7 +413,7 @@ fn the_vectors_of_another_simulator_go_through_the_same_format() {
         "(design t (module t (input a (bits 4)) (input b (bits 70)) \
          (output q (bits 4)) (output w (bits 70)) (assign q a) (assign w b)))",
     );
-    let Ok(inputs) = parse_input("in=(a 9 b 1180591620717411303423)", top(&design)) else {
+    let Ok((inputs, _)) = parse_input("in=(a 9 b 1180591620717411303423)", top(&design)) else {
         panic!("the line must parse");
     };
     let values: Vec<String> = inputs
@@ -424,4 +427,261 @@ fn the_vectors_of_another_simulator_go_through_the_same_format() {
         print_output(top(&design), &outputs),
         "out=(q 9 w 1180591620717411303423)\n"
     );
+}
+
+/// A hold step keeps the count, and its outputs still read the old state (spec section 5.2).
+#[test]
+fn a_hold_step_keeps_the_count() {
+    let lines = [
+        "in=(rst 0 en 1)",
+        "in=(rst 0 en 1) ev=()",
+        "in=(rst 0 en 1) ev=(clk)",
+        "in=(rst 0 en 1)",
+    ];
+    assert_eq!(
+        run(COUNTER, &lines),
+        ["out=(q 0)\n", "out=(q 1)\n", "out=(q 1)\n", "out=(q 2)\n"]
+    );
+}
+
+/// A reset acts only at an edge of the clock of its register (D13).
+#[test]
+fn a_reset_without_an_edge_has_no_effect() {
+    let held = [
+        "in=(rst 0 en 1)",
+        "in=(rst 1 en 0) ev=()",
+        "in=(rst 0 en 0)",
+    ];
+    assert_eq!(
+        run(COUNTER, &held),
+        ["out=(q 0)\n", "out=(q 1)\n", "out=(q 1)\n"]
+    );
+    let edge = ["in=(rst 0 en 1)", "in=(rst 1 en 0)", "in=(rst 0 en 0)"];
+    assert_eq!(
+        run(COUNTER, &edge),
+        ["out=(q 0)\n", "out=(q 1)\n", "out=(q 0)\n"]
+    );
+}
+
+/// An edge of a clock that nothing uses changes nothing.
+#[test]
+fn a_clock_that_nothing_uses_changes_nothing() {
+    let src = "\
+(design top
+  (module top (input clk clock) (input spare clock) (output q (bits 8))
+    (reg r (bits 8) clk) (next r (add r (const 8 1))) (assign q r)))
+";
+    let lines = [
+        "in=() ev=(spare)",
+        "in=() ev=(spare)",
+        "in=() ev=(clk)",
+        "in=() ev=(clk spare)",
+        "in=() ev=()",
+    ];
+    assert_eq!(
+        run(src, &lines),
+        [
+            "out=(q 0)\n",
+            "out=(q 0)\n",
+            "out=(q 0)\n",
+            "out=(q 1)\n",
+            "out=(q 2)\n"
+        ]
+    );
+}
+
+/// A memory applies its writes only at an edge of its clock (D20).
+#[test]
+fn a_memory_writes_only_at_an_edge_of_its_clock() {
+    let src = "\
+(design memtest
+  (module memtest
+    (input clk clock) (input other clock) (input a (bits 4)) (input d (bits 8))
+    (input en (bits 1)) (output q (bits 8))
+    (mem cells (bits 8) 12 other)
+    (write cells 0 a d en) (assign q (read cells a))))
+";
+    let lines = [
+        "in=(a 3 d 42 en 1) ev=(clk)",
+        "in=(a 3 d 0 en 0)",
+        "in=(a 3 d 42 en 1) ev=(other)",
+        "in=(a 3 d 0 en 0) ev=()",
+    ];
+    assert_eq!(
+        run(src, &lines),
+        ["out=(q 0)\n", "out=(q 0)\n", "out=(q 0)\n", "out=(q 42)\n"]
+    );
+}
+
+const TWO_CLOCKS: &str = "\
+(design top
+  (module top (input clk_a clock) (input clk_b clock) (input rst (bits 1))
+    (output qa (bits 8)) (output qb (bits 8))
+    (reg a (bits 8) clk_a) (reg b (bits 8) clk_b (reset sync rst (const 8 0)))
+    (next a (add a (const 8 1))) (next b a) (assign qa a) (assign qb b)))
+";
+
+/// Each register takes the edge of its own clock, and its reset acts only there.
+#[test]
+fn an_edge_of_one_clock_updates_only_its_registers() {
+    let lines = [
+        "in=(rst 0) ev=(clk_a)",
+        "in=(rst 0) ev=(clk_b)",
+        "in=(rst 0) ev=(clk_b)",
+        "in=(rst 1) ev=(clk_a)",
+        "in=(rst 1) ev=(clk_b)",
+        "in=(rst 0) ev=()",
+    ];
+    let want = ["0 0", "1 0", "1 1", "1 1", "2 1", "2 0"];
+    let want: Vec<String> = want
+        .iter()
+        .map(|w| {
+            let (a, b) = w.split_once(' ').unwrap_or_default();
+            format!("out=(qa {a} qb {b})\n")
+        })
+        .collect();
+    assert_eq!(run(TWO_CLOCKS, &lines), want);
+}
+
+/// Simultaneous edges read the same old state: `b` takes the value of `a` before the step.
+#[test]
+fn simultaneous_edges_read_the_old_state() {
+    let lines = [
+        "in=(rst 0) ev=(clk_a clk_b)",
+        "in=(rst 0)",
+        "in=(rst 0)",
+        "in=(rst 0) ev=()",
+    ];
+    let want = [
+        "out=(qa 0 qb 0)\n",
+        "out=(qa 1 qb 0)\n",
+        "out=(qa 2 qb 1)\n",
+        "out=(qa 3 qb 2)\n",
+    ];
+    assert_eq!(run(TWO_CLOCKS, &lines), want);
+}
+
+/// A child clock reads the edge of the parent clock that it connects to. Here the connections
+/// are swapped, so the child register `a` counts on `clk_b`.
+#[test]
+fn a_child_reads_the_edge_of_the_parent_clock_it_connects_to() {
+    let src = "\
+(design top
+  (module child (input ca clock) (input cb clock) (output qa (bits 8)) (output qb (bits 8))
+    (reg a (bits 8) ca) (reg b (bits 8) cb)
+    (next a (add a (const 8 1))) (next b (add b (const 8 10))) (assign qa a) (assign qb b))
+  (module top (input clk_a clock) (input clk_b clock) (output qa (bits 8)) (output qb (bits 8))
+    (inst u child (ca clk_b) (cb clk_a)) (assign qa u.qa) (assign qb u.qb)))
+";
+    let lines = [
+        "in=() ev=(clk_a)",
+        "in=() ev=(clk_b)",
+        "in=() ev=()",
+        "in=() ev=(clk_a clk_b)",
+        "in=()",
+    ];
+    let want = [
+        "out=(qa 0 qb 0)\n",
+        "out=(qa 0 qb 10)\n",
+        "out=(qa 1 qb 10)\n",
+        "out=(qa 1 qb 10)\n",
+        "out=(qa 2 qb 20)\n",
+    ];
+    assert_eq!(run(src, &lines), want);
+}
+
+/// Two child clocks on one parent clock have the same edge bit in each step.
+#[test]
+fn two_child_clocks_on_one_parent_clock_share_the_edge() {
+    let src = "\
+(design top
+  (module child (input ca clock) (input cb clock) (output qa (bits 8)) (output qb (bits 8))
+    (reg a (bits 8) ca) (reg b (bits 8) cb)
+    (next a (add a (const 8 1))) (next b (add b (const 8 1))) (assign qa a) (assign qb b))
+  (module top (input clk clock) (input other clock) (output qa (bits 8)) (output qb (bits 8))
+    (inst u child (ca clk) (cb clk)) (assign qa u.qa) (assign qb u.qb)))
+";
+    let lines = [
+        "in=() ev=(clk)",
+        "in=() ev=(other)",
+        "in=() ev=()",
+        "in=() ev=(clk other)",
+        "in=() ev=()",
+    ];
+    let want = [
+        "out=(qa 0 qb 0)\n",
+        "out=(qa 1 qb 1)\n",
+        "out=(qa 1 qb 1)\n",
+        "out=(qa 1 qb 1)\n",
+        "out=(qa 2 qb 2)\n",
+    ];
+    assert_eq!(run(src, &lines), want);
+}
+
+const EVENT_PORTS: &str = "\
+(design top
+  (module top (input clk_a clock) (input x (bits 1)) (input clk_b clock) (output q (bits 1))
+    (assign q x)))
+";
+
+/// Without the field, each clock has an edge (D16). The field lists the clocks with an edge.
+#[test]
+fn the_event_field_defaults_to_the_full_event() {
+    let design = design(EVENT_PORTS);
+    let top = top(&design);
+    let event = |line| parse_input(line, top).map(|(_, event)| event);
+    let full = Ok(Event::full(top));
+    assert_eq!(event("in=(x 1)"), full);
+    assert_eq!(event("in=(x 1) ev=(clk_a clk_b)"), full);
+    assert_eq!(event(" in=(x 1)\tev=( clk_a\t clk_b ) "), full);
+    for line in [
+        "in=(x 1) ev=()",
+        "in=(x 1) ev=(clk_a)",
+        "in=(x 1) ev=(clk_b)",
+    ] {
+        assert_ne!(event(line), full, "{line}");
+    }
+    assert_ne!(event("in=(x 1) ev=(clk_a)"), event("in=(x 1) ev=(clk_b)"));
+    assert_eq!(
+        parse_input("in=(x 1) ev=(clk_a)", top).map(|(inputs, _)| inputs),
+        parse_input("in=(x 1)", top).map(|(inputs, _)| inputs)
+    );
+}
+
+/// Each fault of the event field is a usage error (D17).
+#[test]
+fn faulty_event_fields_are_usage_errors() {
+    let design = design(EVENT_PORTS);
+    let cases = [
+        (
+            "in=(x 1) ev=(clk_b clk_a)",
+            VectorError::EdgeOutOfOrder("clk_a".into()),
+        ),
+        (
+            "in=(x 1) ev=(clk_a clk_a)",
+            VectorError::EdgeTwice("clk_a".into()),
+        ),
+        (
+            "in=(x 1) ev=(clk_a clk_b clk_b)",
+            VectorError::EdgeTwice("clk_b".into()),
+        ),
+        ("in=(x 1) ev=(x)", VectorError::UnknownEdge("x".into())),
+        ("in=(x 1) ev=(q)", VectorError::UnknownEdge("q".into())),
+        ("in=(x 1) ev=(d)", VectorError::UnknownEdge("d".into())),
+        (
+            "in=(x 1) ev=(clk_a d)",
+            VectorError::UnknownEdge("d".into()),
+        ),
+        ("in=(x 1)ev=(clk_a)", VectorError::Syntax),
+        ("in=(x 1) ev=(clk_a", VectorError::Syntax),
+        ("in=(x 1) ev=(clk_a) x", VectorError::Syntax),
+        ("in=(x 1) ev(clk_a)", VectorError::Syntax),
+        ("in=(x 1) ev=(clk_a)\r", VectorError::Syntax),
+        ("ev=(clk_a) in=(x 1)", VectorError::Syntax),
+        ("in=(x 2) ev=(clk_a)", VectorError::TooWide("x".into())),
+        ("in=(x 2) ev=(d)", VectorError::TooWide("x".into())),
+    ];
+    for (line, error) in cases {
+        assert_eq!(parse_input(line, top(&design)), Err(error), "{line:?}");
+    }
 }

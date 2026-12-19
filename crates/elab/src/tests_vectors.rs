@@ -6,7 +6,7 @@
 use crate::tests_elab::load;
 use crate::types::Ty;
 use crate::{Budget, Failure, check, elaborate};
-use core_ir::interp::Sim;
+use core_ir::interp::{Event, Sim};
 use core_ir::vectors::inputs;
 
 /// The schema and the checked design of `src` with the top `top`, or the code and the
@@ -50,9 +50,10 @@ fn run(src: &str, top: &str, lines: &[&str]) -> String {
         }
     }
     let mut sim = Sim::new(&typed).unwrap();
+    let full = Event::full(module);
     let mut out = String::new();
     for v in &values {
-        out.push_str(&schema.print_line(sim.step(v).values()));
+        out.push_str(&schema.print_line(sim.step(v, &full).values()));
     }
     out
 }
