@@ -8,7 +8,7 @@ This guide gives the branch, commit, and merge conventions. [The foundation spec
 2. **Worktree.** Claude Code creates it at `.claude/worktrees/<branch>`. The branch name is `<type>/<issue>-<slug>`, for example `feat/42-core-ir-memories`.
 3. **Work.** Temporary notes and plans go to `.scratch/`. Git ignores this directory, and it dies with the worktree. GitHub issues hold the status of the work.
 4. **Pull request.** The pull request must pass `just ci` and the review before merge ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)). The orchestrator then rebase-merges it. History stays linear, and each commit stays separate.
-5. **Cleanup.** The worktree and the branch are deleted.
+5. **Cleanup.** The orchestrator deletes the worktree and the branch.
 
 The repository has no merge queue. The orchestrator merges only after CI passes on the pull request.
 
@@ -57,7 +57,14 @@ Test expectations are the paths that match one of these patterns:
 - A Rust file below any `tests` directory.
 - Any file below a `tests/core/`, `tests/source/`, or `tests/inventory/` directory, at any depth.
 
-A fix and its change to a `tests.rs` file go in two commits: the test commit has only test files. A `refactor` commit cannot change these files either. Other files below a `tests` directory are test code. They are not expectations, and they can go in either commit. A Rust test module inside a source file has no such path, so the rule does not see it.
+A fix and its change to a `tests.rs` file go in two commits: the test commit has only test files. A `refactor` commit cannot change these files either. Other files below a `tests` directory are test code. They are not expectations, and they can go in either commit.
+
+A test region holds tests inside a file that the patterns do not name. The test regions are:
+
+- Each file below `lean/Silicon/Core/Test/` or `lean/Silicon/Source/Test/`.
+- Each item with `#[cfg(test)]` in another Rust file, for example a `mod tests` block.
+
+The two rules also read the lines of a test region. A value is a string literal, a number, an error code such as `S004`, `true`, `false`, or an assertion word (`assert…`, `#guard`). A commit removes a value when a removed line of a test region holds it. An added line of a test region of the same file can hold it again, and then the commit keeps it. A `refactor` commit must not remove a value. A commit that removes a value must not change non-test code. An added test does not remove a value, so a feature commit can add tests next to its code. A renamed helper or a new argument keeps each value, so a `refactor` commit can change these call sites in its tests. To change or delete a value, put the change of the test region in its own `test` commit after the code commit.
 
 Each file below `tests/core/`, `tests/source/`, or `tests/inventory/` is an oracle: an input with its expectation. An addition, a deletion, or an edit of one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
 
