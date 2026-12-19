@@ -1,0 +1,15 @@
+// A call in a type position whose callee is a call, `pick(1)(8)`. The callee call charges as an expression, then the outer call runs the function value. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 100
+// TOP M()
+comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}
+comptime fn pick(a: Nat) -> fn(Nat) -> Type {
+    return word;
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    let y: pick(1)(8) = x;
+    o := x;
+}

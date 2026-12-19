@@ -1,0 +1,4 @@
+// A package with a public function that returns a `Type`, for a call through a path in a type position.
+pub comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}

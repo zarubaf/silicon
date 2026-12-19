@@ -1,0 +1,12 @@
+// A call in a type position with a callee in parentheses, `(word)(8)`. The call starts at the `(`. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 80
+// TOP M()
+comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    let y: (word)(8) = x;
+    o := x;
+}
