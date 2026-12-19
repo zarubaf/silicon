@@ -242,6 +242,7 @@ impl<'a> Lower<'a> {
                 name,
                 params: self.params(node)?,
                 domains: self.domains(node),
+                attach: None,
                 body: self.item_block(node)?,
                 ext: None,
             }),
@@ -252,6 +253,7 @@ impl<'a> Lower<'a> {
                     name,
                     params: Vec::new(),
                     domains: self.domains(node),
+                    attach: None,
                     body: self.item_block(node)?,
                     ext: Some(Key {
                         pos: self.pos_at(&key),

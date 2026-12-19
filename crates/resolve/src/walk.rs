@@ -405,6 +405,7 @@ impl Walker {
                 domains,
                 body,
                 ext,
+                ..
             } => {
                 if let Some(key) = ext {
                     self.extern_entry(name, key);
