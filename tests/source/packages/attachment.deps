@@ -1,0 +1,3 @@
+(deps (root (aliases (f 0))) ; a package with Lean modules
+(package 0 "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a "fifo/lib.si" (aliases))
+(lean 0 Demo (module "Demo.Counter" "fifo/lib.si" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a)))

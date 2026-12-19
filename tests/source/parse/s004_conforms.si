@@ -1,4 +1,4 @@
-// S004: conforms belongs to a later slice.
+// S004 "Contract on an extern": the parser reads the attachment after the `domains` clause, then gives the error at `conforms`.
 // expected-error S004 @+2
-// expected-message: a contract attachment is not supported yet
-module M() conforms A() using B() { }
+// expected-message: an extern module takes no contract, because a design with an extern gets no certificate; remove the attachment
+extern module M() domains(clk) conforms demo::C(8) using demo::P(8) = "m" { }

@@ -1,0 +1,4 @@
+// S004 "Path of four parts" in an attachment: the error is at the third `::`.
+// expected-error S004 @+2
+// expected-message: a path has at most three parts in this slice, for example `a::E::V`; name the item through its import
+module M() conforms a::b::c::C() using P() { }

@@ -1,0 +1,9 @@
+// A module with an attachment elaborates as the module without it. The map gives the package of the alias a `lean` entry.
+// TOP M()
+// DEPS ../packages/attachment.deps
+// CHECK: (module M
+import f as demo;
+module M() domains() conforms demo::C(1, true) using demo::P("p") {
+    output y: UInt[4];
+    y := 3;
+}

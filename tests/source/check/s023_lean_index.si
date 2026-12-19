@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_lean_index.deps
+// expected-error S023 @-1
+// expected-message: the Lean entry names the index 0, but the map has no such package entry; give the entry the index of a package entry
+// S023 at the index of the Lean entry: the map has no package entry 0. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}
