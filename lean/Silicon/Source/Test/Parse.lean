@@ -239,7 +239,7 @@ the element is a type. The first token that is not part of a type is `S001`.
 #guard ex "[T; ]" == "error S001 1:18"
 #guard ex "[T; 4; 5]" == "error S001 1:19"
 #guard ex "[(a; b)]" == "error S001 1:17"
-#guard ex "[f(x); 4]" == "error S004 1:16"
+#guard ex "[f(x); 4]" == "(arraytype (call (name \"f\") ((name \"x\"))) (num 4))"
 #guard ex "[a.f(x); 4]" == "error S001 1:16"
 #guard ex "[fn() -> T; 4]" == "(arraytype (fn () (name \"T\")) (num 4))"
 #guard ex "[@TypeOf(x); 4]" == "(arraytype (builtin TypeOf ((name \"x\"))) (num 4))"
@@ -326,7 +326,7 @@ type: the parser accepts it, and pass 4 rejects it.
 #guard ex "fn (T U) -> B" == "error S001 1:20"
 #guard ex "fn () B" == "error S001 1:20"
 #guard ex "fn () -> fn" == "error S001 1:25"
-#guard ex "fn () -> UInt(8)" == "error S004 1:27"
+#guard ex "fn () -> UInt(8)" == "(fntype () (call (name \"UInt\") ((num 8))))"
 #guard fails "const A: fn (comptime T) -> V = 0;" .S001 1 14
 #guard fails "const A: fn (T, comptime U) -> V = 0;" .S001 1 17
 #guard fails "const A: fn (mut comptime U) -> V = 0;" .S001 1 18
@@ -350,8 +350,10 @@ type: the parser accepts it, and pass 4 rejects it.
 #guard fails "const A: [T, U] = 0;" .S001 1 12
 #guard fails "const A: [T; ] = 0;" .S001 1 14
 #guard dump "const A: (fn() -> T,) = 0;" == "(const \"A\" (tuple ((fn () (name \"T\")))) (num 0))\n"
-#guard fails "const A: (T)(x) = 0;" .S004 1 13
-#guard fails "const A: [T; 2](x) = 0;" .S004 1 16
+#guard dump "const A: (T)(x) = 0;" ==
+  "(const \"A\" (call (name \"T\") ((name \"x\"))) (num 0))\n"
+#guard dump "const A: [T; 2](x) = 0;" ==
+  "(const \"A\" (call (array (name \"T\") (num 2)) ((name \"x\"))) (num 0))\n"
 
 /-! Precedence: each level binds tighter than the one before it. -/
 #guard ex "a || b && c" == "(binary lor (name \"a\") (binary land (name \"b\") (name \"c\")))"
@@ -393,7 +395,6 @@ type: the parser accepts it, and pass 4 rejects it.
   | _ => false
 
 /-! `S004`: the syntax of a later slice, at the token of the module documentation. -/
-#guard fails "extern fn f() -> T;" .S004 1 1
 #guard fails "module M() conforms C() using D() {}" .S004 1 12
 #guard fails "module M() domains(a, b) {}" .S004 1 23
 #guard st "@TypeOf(x);" == "(expr (builtin TypeOf ((name \"x\"))))"
@@ -436,7 +437,11 @@ parser checks it after the alias, so a syntax error before the alias wins. The `
 #guard fails "extern module M() = m {}" .S001 1 21
 #guard fails "extern module M() {}" .S001 1 19
 #guard fails "extern x;" .S001 1 8
-#guard fails "pub extern fn f() -> T;" .S004 1 5
+/-! "Extern without module" (F66): the token after `extern`, also `fn`. -/
+#guard fails "extern fn f() -> T;" .S001 1 8
+#guard message "extern fn f() -> T;" ==
+  "`extern` declares only an extern module; write `extern module`"
+#guard fails "pub extern fn f() -> T;" .S001 1 12
 /-! "Extern port form": an index, an `as` key, an array type, or a tuple type, also nested. -/
 #guard fails "extern module M() = \"m\" {\ninput a[0]: Bool;\n}" .S004 2 1
 #guard fails "extern module M() = \"m\" {\noutput a: Bool as \"b\";\n}" .S004 2 1
@@ -502,8 +507,8 @@ without a tag value is `S001`. An enum with parameters is `S004` at its `(`.
 #guard fails "enum E: T { A(,) = 0 }" .S001 1 15
 #guard fails "enum E(comptime W: Nat): T { A = 0 }" .S004 1 7
 #guard fails "module M() {}\nenum E(): T {}" .S004 2 7
-#guard message "enum E(T): U {}" == "an enum with parameters is not supported yet; remove " ++
-  "the parameters, and give each payload a fixed type"
+#guard message "enum E(T): U {}" ==
+  "an enum has no parameters; remove the parameters, and give each payload a fixed type"
 
 /-!
 A path `E::V` or `a::E::V` is a primary, and a path with arguments is a call of it. A path has
@@ -722,7 +727,25 @@ name, and with `mut` it is `S001` at `mut`, as at a module.
 #guard fails "type A = T" .S001 1 11
 #guard fails "type A = 1;" .S001 1 10
 #guard stFails "type A = T U;" .S001 12
-#guard fails "struct P { a: T(x) }" .S004 1 16
+/-! A call in a type position (slice 6a): the callee is the type before the `(`. -/
+#guard dump "const A: f() = 0;" == "(const \"A\" (call (name \"f\") ()) (num 0))\n"
+#guard dump "const A: a::f(x)[1](y,) = 0;" ==
+  "(const \"A\" (call (index (call (path \"a\" \"f\") ((name \"x\"))) ((num 1))) " ++
+    "((name \"y\"))) (num 0))\n"
+#guard dump "const A: (fn () -> T)(x) = 0;" ==
+  "(const \"A\" (call (fn () (name \"T\")) ((name \"x\"))) (num 0))\n"
+#guard dump "const A: fn () -> T(x) = 0;" ==
+  "(const \"A\" (fn () (call (name \"T\") ((name \"x\")))) (num 0))\n"
+#guard dump "const A: (T, U)(x) = 0;" ==
+  "(const \"A\" (call (tuple ((name \"T\") (name \"U\"))) ((name \"x\"))) (num 0))\n"
+#guard fails "const A: f(x = 0;" .S001 1 14
+#guard fails "const A: f(,) = 0;" .S001 1 12
+#guard match parseSource defaultSyntaxDepth "const A: (f)(x)[1] = 0;" with
+  | .ok [.const _ _ (.index p (.call q (.name r _) _) _) _] =>
+    p == Pos.root 1 10 && q == Pos.root 1 10 && r == Pos.root 1 11
+  | _ => false
+#guard dump "struct P { a: T(x) }" ==
+  "(struct \"P\" () ((structfield \"a\" (call (name \"T\") ((name \"x\"))))))\n"
 
 /-! `S001`: the first token that does not match, a lexical error, or the end of the file. -/
 #guard fails "x" .S001 1 1
@@ -745,12 +768,14 @@ name, and with `mut` it is `S001` at `mut`, as at a module.
 #guard stFails "comptime while (c) {}" .S001 10
 #guard stFails "comptime if (c) {} else comptime if (d) {}" .S001 25
 
-/-! The first error in position order: an `S004` before a lexical error, and back. -/
-#guard fails "extern fn $" .S004 1 1
-#guard fails "extern fn \"open" .S004 1 1
+/-! The first error in position order: an `S001` before a lexical error, and back. -/
+#guard fails "extern fn $" .S001 1 8
+#guard fails "extern fn \"open" .S001 1 8
+#guard fails "extern $" .S001 1 8
+#guard message "extern $" == message "const N: T = $;"
 #guard fails "const N: T = $; extern x;" .S001 1 14
 #guard ex "@ports(a, $)" == "error S001 1:24"
-#guard fails ("extern fn " ++ "".pushn '9' 20000) .S004 1 1
+#guard fails ("extern fn " ++ "".pushn '9' 20000) .S001 1 8
 #guard fails ("const N: T = " ++ "".pushn '9' 20000 ++ " 1;") .S001 1 14
 
 /-!
@@ -806,7 +831,7 @@ def high : String := "const B: T = " ++ chain 65 ++ ";"
 #guard fails (high ++ "\nconst A: T = ;") .S001 2 14 64
 #guard fails (high ++ "\nconst A: T = $;") .S001 2 14 64
 #guard fails (high ++ "\nconst A: T = " ++ parens 65 ++ ";") .S001 2 78 64
-#guard fails (high ++ "\nextern fn x;") .S004 2 1 64
+#guard fails (high ++ "\nextern fn x;") .S001 2 8 64
 #guard fails (high ++ "\n" ++ high) .S001 1 14 64
 
 /-! The message of the first parse error. A message of the syntax depth names its flag. -/
@@ -1148,7 +1173,8 @@ pass 4 rejects it. A `(` after it is a type function call.
   "(fn false \"f\" ((param none \"x\" (index (name \"UInt\") ((num 8))))) " ++
     "(tuple ((builtin TypeOf ((name \"x\"))) (fn ((fnparam false " ++
     "(builtin Struct ((name \"fs\"))))) (name \"Bool\")))) ())\n"
-#guard fails "fn f() -> @TypeOf(x)(1) {}" .S004 1 21
+#guard dump "fn f() -> @TypeOf(x)(1) {}" ==
+  "(fn false \"f\" () (call (builtin TypeOf ((name \"x\"))) ((num 1))) ())\n"
 #guard fails "fn f() -> @Struct() {}" .S001 1 12
 #guard fails "fn f() -> @TypeOf(1) {}" .S001 1 19
 
