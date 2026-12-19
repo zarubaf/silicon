@@ -1,0 +1,11 @@
+(deps (root (aliases))
+  (extern "k::d" xd (clock CK) (reset) (deps
+    (z (
+// REPEAT i {N}
+      a{i}
+// END
+    ))
+// REPEAT i {N}
+    (y{i} ())
+// END
+  )))

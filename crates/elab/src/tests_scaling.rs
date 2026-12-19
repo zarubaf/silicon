@@ -18,7 +18,9 @@
 //! `core`, then `close` N times. `open` and `close` can be empty. The three parts hold no `{`,
 //! `}`, or `|`. For example `NEST{[|r|]}` at N = 2 is `[[r]]`, and `NEST{|a|[z()]}` is
 //! `a[z()][z()]`. A line can hold more than one `NEST`. Each budget fix adds a template that
-//! makes the extreme shape of the fix and grows it.
+//! makes the extreme shape of the fix and grows it. A line `// DEPS <path>` names the dependency
+//! map of the template, relative to the template. The map expands by the same rules, so it can
+//! grow with the size too.
 
 use crate::counters::last;
 use crate::tests_elab::load_with_map;
@@ -209,10 +211,10 @@ fn size_of(line: &str, n: u64) -> String {
         .replace("{N}", &n.to_string())
 }
 
-/// The source of the template at the size `n`.
-fn expand(t: &Template, n: u64) -> Result<String, String> {
+/// The text of the lines `lines` of a template or of its map at the size `n`.
+fn expand(lines: &[String], n: u64) -> Result<String, String> {
     let mut out = String::new();
-    let mut lines = t.lines.iter();
+    let mut lines = lines.iter();
     while let Some(line) = lines.next() {
         let Some(rest) = line.strip_prefix("// REPEAT ") else {
             out.push_str(&nest(&size_of(line, n), n)?);
@@ -303,18 +305,21 @@ fn the_templates_stay_in_the_bound() {
     assert!(!all.is_empty(), "no template");
     for (path, text) in all {
         let t = parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let map = t.deps.as_ref().map_or_else(String::new, |d| {
+        let map: Vec<String> = t.deps.as_ref().map_or_else(Vec::new, |d| {
             let file = path.parent().unwrap_or(&path).join(d);
-            std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+            let text = std::fs::read_to_string(&file)
+                .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+            text.lines().map(str::to_owned).collect()
         });
         let mut full = Vec::new();
         let mut cut: Vec<Vec<Point>> = vec![Vec::new(); FRACTIONS.len()];
         for n in &t.sizes {
-            let src = expand(&t, *n).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let p = measure(&src, &map, &t.top)
+            let src = expand(&t.lines, *n).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let deps = expand(&map, *n).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let p = measure(&src, &deps, &t.top)
                 .unwrap_or_else(|e| panic!("{}: N={n} is rejected: {e}\n{src}", t.name));
             for (series, d) in cut.iter_mut().zip(FRACTIONS) {
-                let q = capped(&src, &map, &t.top, p.f / d)
+                let q = capped(&src, &deps, &t.top, p.f / d)
                     .unwrap_or_else(|e| panic!("{}: N={n}, fuel/{d}: {e}", t.name));
                 series.push(q);
             }
@@ -342,14 +347,18 @@ fn a_template_expands_its_placeholders_and_repeats() {
     let t =
         parse("// SCALE s 1 2 3 4 5\n// TOP M()\nx{N}\n// REPEAT i {N}\na{i}\n// END\n").unwrap();
     assert_eq!(t.sizes, [1, 2, 3, 4, 5]);
-    assert!(expand(&t, 3).unwrap().ends_with("x3\na0\na1\na2\n"));
+    assert!(expand(&t.lines, 3).unwrap().ends_with("x3\na0\na1\na2\n"));
     assert!(parse("// TOP M()\n").is_err());
 }
 
 #[test]
 fn a_nest_writes_its_open_and_close_parts_n_times() {
     let t = parse("// SCALE s 1 2 3 4 5\n// TOP M()\nNEST{[|r|]} NEST{|a|[z()]}\n").unwrap();
-    assert!(expand(&t, 2).unwrap().ends_with("[[r]] a[z()][z()]\n"));
+    assert!(
+        expand(&t.lines, 2)
+            .unwrap()
+            .ends_with("[[r]] a[z()][z()]\n")
+    );
     assert!(nest("NEST{a|b}", 2).is_err());
     assert!(nest("NEST{a|b|c", 2).is_err());
 }
