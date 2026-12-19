@@ -170,6 +170,24 @@ fn the_name_map_has_one_extern_line_for_the_first_item() {
     );
 }
 
+/// The file `extern_shared_key.si` of the `elab` suite. The suite compares the name maps of both
+/// front ends, and this test pins its one extern line: the item `S` of the first instantiation.
+#[test]
+fn the_name_map_of_the_shared_key_file_has_one_extern_line() {
+    let src = include_str!("../../../tests/source/elab/extern_shared_key.si");
+    let map = include_str!("../../../tests/source/packages/extern_shared_key.deps");
+    let f = crate::tests_elab::load_with_map(src, map).unwrap();
+    let Ok(Ok(d)) = elaborate(&f, "M", parse::DEFAULT_SYNTAX_DEPTH, Budget::default()) else {
+        panic!("the file does not elaborate");
+    };
+    let names = d.name_map(&[]);
+    assert_eq!(names.matches("(extern ").count(), 1, "{names}");
+    assert!(
+        has(&names, "(extern sram root S \"v::sram\" root 15 1)\n"),
+        "{names}"
+    );
+}
+
 /// The first error of `src`, with its message.
 fn error(src: &str, es: &[package::Extern]) -> String {
     core(src, es)
