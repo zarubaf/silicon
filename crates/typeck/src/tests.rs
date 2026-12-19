@@ -225,6 +225,79 @@ fn s006_a_module_body_has_no_return() {
     ok(&fn_body("comptime if (p) { return p; }\nreturn p;"));
 }
 
+/// The first error of a file with an extern module whose key `k` has an entry in the map, as
+/// code, line, and column, with its message.
+fn extern_run(src: &str) -> Option<(Code, usize, usize, String)> {
+    let mut workspace = Workspace::from(parse::parse(src).unwrap());
+    workspace.externs.insert(
+        "k".to_owned(),
+        package::Extern {
+            key: "k".to_owned(),
+            key_pos: parse::ast::Pos::root(0, 0),
+            name: "x".to_owned(),
+            name_pos: parse::ast::Pos::root(0, 0),
+            clock: None,
+            reset: None,
+            deps: Vec::new(),
+        },
+    );
+    let resolved = resolve::resolve_files(workspace).ok().unwrap();
+    match check(resolved) {
+        Err(Failed::Errors(e)) => {
+            Some((e[0].code, e[0].pos.line, e[0].pos.col, e[0].message.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// The body of an extern module with one port. The statement `s` starts on line 3.
+fn extern_body(s: &str) -> String {
+    format!("extern module X() = \"k\" {{\ninput a: Bool;\n{s}\n}}")
+}
+
+#[test]
+fn s006_an_extern_has_ports_and_static_values_only() {
+    assert_eq!(
+        extern_run(&extern_body(
+            "output q: UInt[8];\nlet w = 8;\ncomptime if (w > 1) {\ninput b: Bool;\n}"
+        )),
+        None
+    );
+    for (stmt, line, col, what) in [
+        ("reg r: Bool = false;", 3, 1, "reg"),
+        ("wire w: Bool;", 3, 1, "wire"),
+        ("mem m: [Bool; 4];", 3, 1, "mem"),
+        ("instance u = X();", 3, 1, "instance"),
+        ("output q: Bool;\nq := a;", 4, 1, "`:=`"),
+        ("return;", 3, 1, "return"),
+        ("{\nwire w: Bool;\n}", 4, 1, "wire"),
+        ("comptime for i in 0..2 {\nreturn;\n}", 4, 1, "return"),
+    ] {
+        assert_eq!(
+            extern_run(&extern_body(stmt)),
+            Some((
+                S006,
+                line,
+                col,
+                format!(
+                    "an extern module has no {what}; declare only ports and static values in \
+                     an extern module"
+                )
+            )),
+            "{stmt}"
+        );
+    }
+}
+
+#[test]
+fn a_helper_of_an_extern_may_declare_hardware() {
+    let src = format!(
+        "fn h() -> () {{\nwire w: Bool;\nreturn ();\n}}\n{}",
+        extern_body("h();")
+    );
+    assert_eq!(extern_run(&src), None);
+}
+
 #[test]
 fn s006_a_comptime_fn_declares_no_hardware() {
     for stmt in [
