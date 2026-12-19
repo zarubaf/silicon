@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/contract_without_lean.deps
+// S003 "Contract without Lean modules": the package of the alias has no `lean` entry, at the alias.
+// expected-error S003 @+3
+// expected-message: the package `fifo` has no Lean modules in the dependency map; add a `lean` entry for `fifo` to the map
+import f as demo;
+module M() domains() conforms demo::C() using demo::P() {
+}

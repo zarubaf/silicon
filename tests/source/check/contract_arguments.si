@@ -1,0 +1,13 @@
+// TOP M(4)
+// DEPS ../packages/attachment.deps
+// Each argument form of F55 serializes as a module argument does (section 7.1): the contract arguments, then the proof arguments.
+// CONTRACT: (attachment (contract (package "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a) "Demo.Counter" ((int 4) (uint 8 3) (sint 4 -1) (string "s")))
+// CONTRACT-SAME: (proof (package "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a) "Demo.Proof" ((array int ((int 1) (int 2))) (tuple ((bool true) (int -5))) (unit) (record (struct root P ()) ((bool false))))))
+import f as demo;
+struct P {
+    a: Bool,
+}
+module M(comptime W: Nat) domains() conforms demo::Counter(W, UInt[8](3), SInt[4](-1), "s") using demo::Proof([1, 2], (true, -5), (), P(false)) {
+    output y: UInt[W];
+    y := 0;
+}

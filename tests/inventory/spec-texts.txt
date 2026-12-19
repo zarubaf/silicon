@@ -336,14 +336,3 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
-# Slice 6a (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 3
-# (#524) has the attachments and the `lean` entries of the map.
-lean | S003 Contract path | 524
-rust | S003 Contract path | 524
-pin | S003 Contract path | 524
-lean | S003 Contract without Lean modules | 524
-rust | S003 Contract without Lean modules | 524
-pin | S003 Contract without Lean modules | 524
-lean | S010 Contract argument type | 524
-rust | S010 Contract argument type | 524
-pin | S010 Contract argument type | 524

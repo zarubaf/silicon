@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S010 "Contract argument type": the check walks the value, so a tuple of one element in an array fails at the whole argument.
+// expected-error S010 @+2
+import f as demo;
+module M() domains() conforms demo::C(1) using demo::P([(true, (2,)), (false, (3,))]) {
+}

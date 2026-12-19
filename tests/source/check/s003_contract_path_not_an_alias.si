@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S003 "Contract path": the first part names a module, not an import alias. The parameters are not in the scope of a path, so `W::C` gets the text too.
+// expected-error S003 @+3
+// expected-message: `M::C` is not a path `a::Name` with an import alias `a`; name the contract and the proof through the import of their package
+import f as demo;
+module M(comptime W: Nat) domains() conforms M::C() using W::P() {
+}

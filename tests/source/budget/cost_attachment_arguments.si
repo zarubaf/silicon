@@ -1,0 +1,10 @@
+// The arguments of an attachment charge their nodes, then the walk that measures each value and the length in bytes of each serialization, at the node of each argument (section 5.6). They run before the first statement.
+// FUEL 173
+// TOP M(4)
+// DEPS ../packages/attachment.deps
+// CONTRACT: (attachment (contract (package "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a) "Demo.C" ((int 4) (array int ((int 1) (int 2))))) (proof (package "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a) "Demo.P" ((string "proof") (tuple ((bool true) (int 4))))))
+import f as demo;
+module M(comptime W: Nat) domains() conforms demo::C(W, [1, 2]) using demo::P("proof", (true, W)) {
+    output y: UInt[W];
+    y := 0;
+}
