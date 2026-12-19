@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Commit conventions and the "refactor first, then change behavior" rule.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
@@ -172,8 +172,10 @@ struct FileChange {
     added: Vec<(usize, String)>,
 }
 
-/// The path of a `---` or `+++` line of a patch, without its `a/` or `b/` prefix.
+/// The path of a `---` or `+++` line of a patch, without its `a/` or `b/` prefix. Git ends the
+/// line with a tab when the path holds a space.
 fn patch_path(rest: &str) -> Option<PathBuf> {
+    let rest = rest.strip_suffix('\t').unwrap_or(rest);
     (rest != "/dev/null").then(|| PathBuf::from(rest.get(2..).unwrap_or_default()))
 }
 
@@ -212,99 +214,237 @@ fn parse_patch(patch: &str) -> Vec<FileChange> {
     files
 }
 
-/// The words of a line that carry an expectation: string literals, numbers, error codes such as
-/// `S004`, `true` and `false`, and the assertion words `assert…` and `guard` (of Lean `#guard`).
-/// A string runs to the end of the line when the line does not close it.
-fn values(line: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut rest = line;
-    while let Some(c) = rest.chars().next() {
-        let len = if c == '"' {
-            let mut escaped = false;
-            rest[1..]
-                .find(|ch| {
-                    let end = ch == '"' && !escaped;
-                    escaped = ch == '\\' && !escaped;
-                    end
-                })
-                .map_or(rest.len(), |i| i + 2)
-        } else if c.is_alphanumeric() || c == '_' {
-            rest.find(|ch: char| !ch.is_alphanumeric() && ch != '_')
-                .unwrap_or(rest.len())
+/// The words that carry an expectation beside the literals: `true` and `false`, and the
+/// assertion word `guard` (of Lean `#guard`).
+const VALUE_WORDS: &[&str] = &["true", "false", "guard"];
+
+/// The test attributes. They count only right after `#[`, so `#[cfg(test)]` is no value.
+const TEST_ATTRIBUTES: &[&str] = &["test", "ignore", "should_panic"];
+
+/// True for a word that carries an expectation: a number, an error code such as `S004`, an
+/// assertion word `assert…`, or one of `VALUE_WORDS`.
+fn is_value_word(word: &str) -> bool {
+    let code = word.len() > 1
+        && word.starts_with(|c: char| c.is_ascii_uppercase())
+        && word[1..].bytes().all(|b| b.is_ascii_digit());
+    word.starts_with(|c: char| c.is_ascii_digit())
+        || code
+        || word.starts_with("assert")
+        || VALUE_WORDS.contains(&word)
+}
+
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
+}
+
+/// The end of the block comment that opens at `i` with `/` and `mark` (`*` in Rust, `-` in
+/// Lean). Both languages nest block comments.
+fn block_end(b: &[u8], mut i: usize, mark: u8) -> usize {
+    let mut depth = 0;
+    while i < b.len() {
+        if b[i] == b'/' && b.get(i + 1) == Some(&mark) {
+            depth += 1;
+            i += 2;
+        } else if b[i] == mark && b.get(i + 1) == Some(&b'/') {
+            depth -= 1;
+            i += 2;
+            if depth == 0 {
+                return i;
+            }
         } else {
-            c.len_utf8()
-        };
-        let word = &rest[..len];
-        let code = word.len() > 1
-            && word.starts_with(|ch: char| ch.is_ascii_uppercase())
-            && word[1..].bytes().all(|b| b.is_ascii_digit());
-        if c == '"'
-            || c.is_ascii_digit()
-            || code
-            || ["true", "false", "guard"].contains(&word)
-            || word.starts_with("assert")
-        {
-            found.push(word);
+            i += 1;
         }
-        rest = &rest[len..];
+    }
+    b.len()
+}
+
+/// The end of the string whose body starts at `i`, after its `"`.
+fn string_end(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            b'"' => return i + 1,
+            _ => i += 1,
+        }
+    }
+    b.len()
+}
+
+/// The end of a Rust raw string `r#"…"#` that starts at `i`, or `None` when none starts there.
+fn raw_string_end(b: &[u8], i: usize) -> Option<usize> {
+    let hashes = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
+    if b.get(i + 1 + hashes) != Some(&b'"') || (i > 0 && is_word_byte(b[i - 1])) {
+        return None;
+    }
+    let close: Vec<u8> = std::iter::once(b'"')
+        .chain(std::iter::repeat_n(b'#', hashes))
+        .collect();
+    let body = i + 2 + hashes;
+    Some(
+        b[body..]
+            .windows(close.len())
+            .position(|w| w == close)
+            .map_or(b.len(), |p| body + p + close.len()),
+    )
+}
+
+/// The end of a character literal that starts at `i`, or `None` for a lifetime or a Lean prime.
+fn char_end(text: &str, i: usize) -> Option<usize> {
+    let rest = &text[i + 1..];
+    if let Some(escaped) = rest.strip_prefix('\\') {
+        return escaped.find('\'').map(|p| i + p + 3);
+    }
+    let c = rest.chars().next()?;
+    rest[c.len_utf8()..]
+        .starts_with('\'')
+        .then(|| i + 2 + c.len_utf8())
+}
+
+/// The values of a Rust or Lean source text, each with the lines that it spans: the string and
+/// character literals and the words of `is_value_word`. The scan skips the comments (`//`, `--`,
+/// `/* */`, `/- -/`) and keeps each string whole, also one that spans lines, so a change of any
+/// line of a string changes its value.
+fn values(text: &str) -> Vec<(RangeInclusive<usize>, &str)> {
+    let b = text.as_bytes();
+    let (mut i, mut line) = (0, 1);
+    let mut found = Vec::new();
+    while i < b.len() {
+        let rest = &b[i..];
+        let (end, value) = if rest.starts_with(b"//") || rest.starts_with(b"--") {
+            let len = rest.iter().position(|&c| c == b'\n').unwrap_or(rest.len());
+            (i + len, false)
+        } else if rest.starts_with(b"/*") || rest.starts_with(b"/-") {
+            (block_end(b, i, rest[1]), false)
+        } else if b[i] == b'"' {
+            (string_end(b, i + 1), true)
+        } else if let Some(end) = (b[i] == b'r').then(|| raw_string_end(b, i)).flatten() {
+            (end, true)
+        } else if let Some(end) = (b[i] == b'\'').then(|| char_end(text, i)).flatten() {
+            (end, true)
+        } else if is_word_byte(b[i]) {
+            let len = rest
+                .iter()
+                .position(|&c| !is_word_byte(c))
+                .unwrap_or(rest.len());
+            let word = &text[i..i + len];
+            let attribute = TEST_ATTRIBUTES.contains(&word) && b[..i].ends_with(b"#[");
+            (i + len, attribute || is_value_word(word))
+        } else {
+            (i + 1, false)
+        };
+        let piece = &text[i..end];
+        let last = line + piece.matches('\n').count();
+        if value {
+            found.push((line..=last, piece));
+        }
+        (i, line) = (end, last);
     }
     found
 }
 
-/// The line ranges of the test regions of `path` at revision `rev`: the whole file for a Lean
-/// test module, the items with `#[cfg(test)]` for another Rust source file, and none for any
-/// other file. The path rules cover the test files that `is_expectation` and `is_test_code` name.
-/// A Rust file that does not parse has no test region: a commit inside a branch may hold one, and
-/// the build of the head finds it.
-fn test_regions(dir: &Path, rev: &str, path: &Path) -> Result<Vec<RangeInclusive<usize>>> {
-    if is_lean_test(path) {
-        return Ok(std::iter::once(1..=usize::MAX).collect());
+/// The test regions of one side of a changed file. `also_code` marks a Rust file that does not
+/// parse: each of its lines counts as a test line and as a line of non-test code.
+struct Regions {
+    lines: Vec<RangeInclusive<usize>>,
+    also_code: bool,
+}
+
+impl Regions {
+    fn contains(&self, line: usize) -> bool {
+        self.lines.iter().any(|r| r.contains(&line))
     }
-    if path.extension().is_none_or(|e| e != "rs") {
-        return Ok(Vec::new());
+}
+
+/// The test regions of `path` at revision `rev`, with the text of the file when it has a
+/// region: the whole file for a Lean test module, the items, statements, and expressions with
+/// `#[cfg(test)]` for another Rust source file, and none for any other file. The path rules
+/// cover the test files that `is_expectation` and `is_test_code` name.
+fn test_regions(dir: &Path, rev: &str, path: &Path) -> Result<(Regions, Option<String>)> {
+    let whole = || std::iter::once(1..=usize::MAX).collect();
+    let none = Regions {
+        lines: Vec::new(),
+        also_code: false,
+    };
+    let rust = path.extension().is_some_and(|e| e == "rs");
+    if !is_lean_test(path) && !rust {
+        return Ok((none, None));
     }
     let text = git(dir, &["show", &format!("{rev}:{}", path.display())])?;
-    Ok(crate::subset::scan_source(&text)
-        .map(|found| found.test_items)
-        .unwrap_or_default())
+    let regions = if is_lean_test(path) {
+        Regions {
+            lines: whole(),
+            also_code: false,
+        }
+    } else {
+        match crate::subset::scan_source(&text) {
+            Ok(found) => Regions {
+                lines: found.test_items,
+                also_code: false,
+            },
+            Err(_) => Regions {
+                lines: whole(),
+                also_code: true,
+            },
+        }
+    };
+    Ok((regions, Some(text)))
 }
 
-/// Splits `lines` into the texts inside `regions` and the count of the lines outside them.
-fn split_lines<'a>(
-    lines: &'a [(usize, String)],
-    regions: &[RangeInclusive<usize>],
-) -> (Vec<&'a str>, usize) {
-    let inside: Vec<&str> = lines
-        .iter()
-        .filter(|(n, _)| regions.iter().any(|r| r.contains(n)))
-        .map(|(_, text)| text.as_str())
-        .collect();
-    let outside = lines.len() - inside.len();
-    (inside, outside)
-}
-
-/// The values that the removed lines of the test regions hold more often than the added lines.
-fn lost_values<'a>(removed: &[&'a str], added: &[&str]) -> Vec<&'a str> {
-    let mut count: BTreeMap<&str, isize> = BTreeMap::new();
-    for value in added.iter().flat_map(|l| values(l)) {
-        *count.entry(value).or_default() += 1;
+/// Reads one side of a changed file: pushes the values that the changed `lines` touch inside a
+/// test region to `out`, and returns true when a changed line is non-test code.
+fn read_side(
+    dir: &Path,
+    rev: &str,
+    path: &Path,
+    lines: &[(usize, String)],
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<bool> {
+    if lines.is_empty() {
+        return Ok(false);
     }
-    let mut lost = Vec::new();
-    for value in removed.iter().flat_map(|l| values(l)) {
-        let left = count.entry(value).or_default();
-        if *left > 0 {
-            *left -= 1;
-        } else {
-            lost.push(value);
+    let (regions, text) = test_regions(dir, rev, path)?;
+    let changed: BTreeSet<usize> = lines
+        .iter()
+        .map(|(n, _)| *n)
+        .filter(|n| regions.contains(*n))
+        .collect();
+    let code = regions.also_code || changed.len() < lines.len();
+    for (span, value) in text.as_deref().map(values).unwrap_or_default() {
+        if span.clone().any(|n| changed.contains(&n)) {
+            out.push((value.to_owned(), path.to_owned()));
         }
     }
-    lost
+    Ok(code)
 }
 
-/// Checks the test regions of the files a commit changes: the Lean test modules and the items
-/// with `#[cfg(test)]`. A commit changes an expectation there when a removed line holds a value
-/// that no added line of the same file brings back. A renamed helper or a new argument keeps
-/// each value, so it passes.
+/// The values that the commit loses: each value that the removed lines of the test regions hold
+/// more often than the added lines, in any file of the commit, so a test that moves to another
+/// file keeps its values. An added `ignore` turns a test off, so it counts as a loss too.
+fn lost_values(
+    removed: &[(String, PathBuf)],
+    added: &[(String, PathBuf)],
+) -> Vec<(String, PathBuf)> {
+    let mut count: BTreeMap<&str, (isize, &Path)> = BTreeMap::new();
+    for (value, path) in removed {
+        let entry = count.entry(value).or_insert((0, path));
+        entry.0 += if value == "ignore" { -1 } else { 1 };
+    }
+    for (value, path) in added {
+        let entry = count.entry(value).or_insert((0, path));
+        entry.0 += if value == "ignore" { 1 } else { -1 };
+    }
+    count
+        .into_iter()
+        .filter(|(_, (n, _))| *n > 0)
+        .flat_map(|(value, (n, path))| {
+            std::iter::repeat_n((value.to_owned(), path.to_owned()), n.unsigned_abs())
+        })
+        .collect()
+}
+
+/// Checks the test regions of the files a commit changes: the Lean test modules and the code
+/// with `#[cfg(test)]`. A commit changes an expectation there when it loses a value. A renamed
+/// helper or a new argument keeps each value, so it passes.
 fn check_regions(dir: &Path, sha: &str, commit_type: &str) -> Result<Vec<String>> {
     let diff = git(
         dir,
@@ -322,28 +462,22 @@ fn check_regions(dir: &Path, sha: &str, commit_type: &str) -> Result<Vec<String>
             sha,
         ],
     )?;
-    let mut lost = Vec::new();
+    let (mut removed, mut added) = (Vec::new(), Vec::new());
     let mut other = false;
     for file in parse_patch(&diff) {
         let path = file.new.as_ref().or(file.old.as_ref());
         if path.is_some_and(|p| is_expectation(p) || (is_test_code(p) && !is_lean_test(p))) {
             continue;
         }
-        let regions = |rev: &str, path: &Option<PathBuf>, lines: &[(usize, String)]| match path {
-            Some(p) if !lines.is_empty() => test_regions(dir, rev, p),
-            _ => Ok(Vec::new()),
-        };
-        let old = regions(&format!("{sha}^"), &file.old, &file.removed)?;
-        let new = regions(sha, &file.new, &file.added)?;
-        let (removed, removed_out) = split_lines(&file.removed, &old);
-        let (added, added_out) = split_lines(&file.added, &new);
-        other |= removed_out + added_out > 0;
-        if let Some(p) = path {
-            let values = lost_values(&removed, &added);
-            lost.extend(values.into_iter().map(|v| (p.clone(), v.to_owned())));
+        if let Some(old) = &file.old {
+            other |= read_side(dir, &format!("{sha}^"), old, &file.removed, &mut removed)?;
+        }
+        if let Some(new) = &file.new {
+            other |= read_side(dir, sha, new, &file.added, &mut added)?;
         }
     }
-    let Some((path, value)) = lost.first() else {
+    let lost = lost_values(&removed, &added);
+    let Some((value, path)) = lost.first() else {
         return Ok(Vec::new());
     };
     let shown: String = value.chars().take(60).collect();
@@ -458,7 +592,9 @@ pub fn check_range(dir: &Path, range: &str, scopes: &[String]) -> Result<Vec<Str
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    // A path with a byte outside ASCII stays unquoted, so `git show` can read it.
     let out = crate::gitcmd::git()
+        .args(["-c", "core.quotePath=false"])
         .args(args)
         .current_dir(dir)
         .output()
@@ -865,6 +1001,165 @@ mod tests {
         assert!(check_paths("test", &p).is_empty());
         assert!(!is_expectation(Path::new(LEAN_TEST)));
         assert!(!is_test_code(Path::new("lean/Silicon/Source/Parse.lean")));
+    }
+
+    /// The problems of a commit that changes `LIB` from `LIB_BASE` to `lib`.
+    fn lib_problems(lib: &str, msg: &str) -> Vec<String> {
+        range_problems(&[(LIB, LIB_BASE)], &[(LIB, Some(lib))], msg)
+    }
+
+    fn texts(text: &str) -> Vec<&str> {
+        values(text).into_iter().map(|(_, v)| v).collect()
+    }
+
+    #[test]
+    fn values_skip_comments_and_keep_strings_whole() {
+        assert_eq!(
+            texts("a // assert!(1)\nb -- #guard 2\n/* \"x\" /* 3 */ 4 */ /- 5 -/ c 6"),
+            ["6"]
+        );
+        let text = "x(\"a \\\n  b\", r#\"c\n\"d\"\n\"#, 'e', 'f)\n";
+        let found = values(text);
+        assert_eq!(found[0], (1..=2, "\"a \\\n  b\""));
+        assert_eq!(found[1], (2..=4, "r#\"c\n\"d\"\n\"#"));
+        assert_eq!(found[2], (4..=4, "'e'"));
+        assert_eq!(found.len(), 3);
+        assert_eq!(
+            texts("#[test]\n#[ignore]\n#[should_panic]\nfn t() {}"),
+            ["test", "ignore", "should_panic"]
+        );
+        assert!(texts("#[cfg(test)]\nuse a::test;\nfn ignore() {}").is_empty());
+    }
+
+    #[test]
+    fn a_commented_out_assertion_is_lost() {
+        let lib = LIB_BASE
+            .replace("    1\n", "    1 + 0\n")
+            .replace("        assert_eq!", "        // assert_eq!");
+        assert!(fired_in(
+            &lib_problems(&lib, "feat: x"),
+            "commit-expectations-code"
+        ));
+        for guard in ["-- #guard ok \"x\"", "/- #guard ok \"x\" -/"] {
+            let change = [(LEAN_TEST, Some(LEAN_BASE.replace("#guard ok \"x\"", guard)))];
+            let change: Vec<_> = change.iter().map(|(f, b)| (*f, b.as_deref())).collect();
+            let p = range_problems(&[(LEAN_TEST, LEAN_BASE)], &change, "refactor(lean): x");
+            assert!(
+                fired_in(&p, "commit-refactor-expectations"),
+                "{guard}: {p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deleted_test_attribute_or_an_added_ignore_is_lost() {
+        let lib = LIB_BASE.replace("    #[test]\n", "");
+        let p = lib_problems(&lib, "refactor: x");
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+        let ignored = LIB_BASE.replace("    #[test]\n", "    #[test]\n    #[ignore]\n");
+        let p = lib_problems(&ignored, "refactor: x");
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+        // To turn a test on again loses nothing.
+        let p = range_problems(
+            &[(LIB, ignored.as_str())],
+            &[(LIB, Some(LIB_BASE))],
+            "refactor: x",
+        );
+        assert!(p.is_empty(), "{p:?}");
+    }
+
+    #[test]
+    fn a_changed_line_inside_a_string_changes_the_whole_string() {
+        let base = LIB_BASE.replace(
+            "        assert_eq!(helper(), 1, \"one\");",
+            "        assert_eq!(\"a \\\n            b \\\n            c\", r#\"d\ne\nf\"#);",
+        );
+        for (from, to) in [("    b \\", "    x \\"), ("\ne\n", "\nx\n")] {
+            let lib = base.replace(from, to);
+            let p = range_problems(
+                &[(LIB, base.as_str())],
+                &[(LIB, Some(lib.as_str()))],
+                "refactor: x",
+            );
+            assert!(fired_in(&p, "commit-refactor-expectations"), "{to}: {p:?}");
+        }
+        let lean = "#guard s == \"a\nb\nc\"\n";
+        let change = [(LEAN_TEST, Some("#guard s == \"a\nx\nc\"\n"))];
+        let p = range_problems(&[(LEAN_TEST, lean)], &change, "refactor(lean): x");
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+    }
+
+    #[test]
+    fn a_deleted_test_module_or_lean_test_file_with_code_fails() {
+        let lib = LIB_BASE
+            .split("\n#[cfg(test)]")
+            .next()
+            .unwrap()
+            .replace("    1\n", "    2\n");
+        assert!(fired_in(
+            &lib_problems(&lib, "feat: x"),
+            "commit-expectations-code"
+        ));
+        let base = [
+            (LEAN_TEST, LEAN_BASE),
+            ("lean/Silicon/Source/Parse.lean", "a\n"),
+        ];
+        let change = [
+            (LEAN_TEST, None),
+            ("lean/Silicon/Source/Parse.lean", Some("b\n")),
+        ];
+        let p = range_problems(&base, &change, "feat(lean): x");
+        assert!(fired_in(&p, "commit-expectations-code"), "{p:?}");
+    }
+
+    #[test]
+    fn a_test_module_that_moves_to_another_file_keeps_its_values() {
+        let (code, tests) = LIB_BASE.split_at(LIB_BASE.find("#[cfg(test)]").unwrap());
+        let change = [(LIB, Some(code)), ("crates/a/src/other.rs", Some(tests))];
+        let p = range_problems(&[(LIB, LIB_BASE)], &change, "refactor: x");
+        assert!(p.is_empty(), "{p:?}");
+        // A renamed file with a renamed helper keeps its values too.
+        let renamed = LIB_BASE.replace("helper", "assist");
+        let change = [
+            (LIB, None),
+            ("crates/a/src/core.rs", Some(renamed.as_str())),
+        ];
+        let p = range_problems(&[(LIB, LIB_BASE)], &change, "refactor: x");
+        assert!(p.is_empty(), "{p:?}");
+    }
+
+    #[test]
+    fn each_line_of_a_rust_file_that_does_not_parse_is_test_and_code() {
+        let bad = "crates/a/src/bad.rs";
+        let base = "fn f( {\n    assert!(x, \"one\");\n";
+        let p = range_problems(
+            &[(bad, base)],
+            &[(bad, Some(&base.replace("one", "two")))],
+            "feat: x",
+        );
+        assert!(fired_in(&p, "commit-expectations-code"), "{p:?}");
+    }
+
+    #[test]
+    fn removed_lines_read_the_old_regions_and_added_lines_the_new() {
+        // New code above the module moves its lines down past the old module, so the sides
+        // must not swap.
+        let lib =
+            format!("{}\n", "pub fn g() {}\n".repeat(5)) + &LIB_BASE.replace("), 1,", "), 2,");
+        let p = lib_problems(&lib, "feat: x");
+        assert!(fired_in(&p, "commit-expectations-code"), "{p:?}");
+    }
+
+    #[test]
+    fn a_path_with_a_space_or_a_non_ascii_letter_is_read() {
+        for path in ["crates/a/src/ü.rs", "crates/a/src/a b.rs"] {
+            let lib = LIB_BASE
+                .replace("    1\n", "    2\n")
+                .replace("), 1,", "), 2,");
+            let p = range_problems(&[(path, LIB_BASE)], &[(path, Some(&lib))], "feat: x");
+            assert!(fired_in(&p, "commit-expectations-code"), "{path}: {p:?}");
+        }
+        assert_eq!(patch_path("b/a b.rs\t"), Some(PathBuf::from("a b.rs")));
     }
 
     #[test]
