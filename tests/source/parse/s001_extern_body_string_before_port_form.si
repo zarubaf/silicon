@@ -1,0 +1,7 @@
+// An unterminated string in the body comes before "Extern port form", also when the port is earlier.
+// expected-error S001 @+4
+// expected-message: unterminated string
+extern module M() = "m" {
+    input a[2]: UInt[8];
+    input b: UInt["8];
+}
