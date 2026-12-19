@@ -816,6 +816,23 @@ builtin is `S007` "Index of a builtin type" at the `@`, at 1, 2, and 3 levels.
     "complete, so remove the index"
 
 /-!
+A call in a type position (F64) is no static position, so `g(r)` there names the register `r`
+without `S005`. An index after the call is `S007` "Index of a call type" at the start of the type,
+also for a call in parentheses. Only the first index of a chain reports.
+-/
+#guard ok ("fn g(x: Bool) -> Type { return Bool; }\n" ++
+  "module M() {\nreg r: Bool = false;\nlet y: g(r) = r;\n}")
+#guard ok "fn g(x: Nat) -> Type { return Bool; }\nconst A: g(1) = true;"
+#guard fails "fn g() -> Type { return Bool; }\nconst A: g()[2] = true;" .S007 2 10
+#guard message "fn g() -> Type { return Bool; }\nconst A: g()[2] = true;" ==
+  "a call in a type position gives a complete type, so it takes no index; move the index " ++
+    "into the arguments of the call"
+#guard fails "fn g() -> Type { return Bool; }\nconst A: (g())[1][2, 3] = true;" .S007 2 10
+#guard fails "fn g() -> Type { return Bool; }\nconst A: [g()[1]; 2] = true;" .S007 2 11
+#guard fails "const A: f(1)[2] = true;" .S003 1 10
+#guard fails "fn g(x: Nat) -> Type { return Bool; }\nconst A: g(1, 2) = true;" .S007 2 10
+
+/-!
 `@typeInfo` gives a record and `@field` any part, so their index in a type has the fix of the
 builtin (section 6.2).
 -/

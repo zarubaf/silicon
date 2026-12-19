@@ -132,6 +132,9 @@ def fnU8 : TypeExpr := .fn p [.mk false u8, .mk true (t "Bool")] (.unit p)
   "(fn ((fnparam false (index (name \"UInt\") ((num 8)))) " ++
   "(fnparam true (name \"Bool\"))) (unit))"
 #guard (TypeExpr.fn p [] (t "Bool")).dump == "(fn () (name \"Bool\"))"
+#guard (TypeExpr.call p (t "f") []).dump == "(call (name \"f\") ())"
+#guard (TypeExpr.call p (.fn p [] u8) [n 8, v "x"]).dump ==
+  "(call (fn () (index (name \"UInt\") ((num 8)))) ((num 8) (name \"x\")))"
 #guard (TypeExpr.fn p [.mk false (.fn p [] u8)] (.fn p [] (t "Bool"))).dump ==
   "(fn ((fnparam false (fn () (index (name \"UInt\") ((num 8)))))) (fn () (name \"Bool\")))"
 #guard (TypeExpr.index p (.fn p [] (t "UInt")) [n 8]).dump ==
@@ -291,6 +294,11 @@ type and in an expression. The arrow binds to the right.
 #guard (TypeExpr.fn p [.mk false (.fn p [] u8)] (t "Bool")).print ==
   "fn (fn () -> UInt[8]) -> Bool"
 #guard (TypeExpr.index p (.fn p [] (t "UInt")) [n 8]).print == "(fn () -> UInt)[8]"
+#guard (TypeExpr.call p (t "f") []).print == "f()"
+#guard (TypeExpr.call p (.index p (.call p (t "f") [n 1]) [n 2]) [v "x", n 3]).print ==
+  "f(1)[2](x, 3)"
+#guard (TypeExpr.call p (.fn p [] (t "UInt")) [n 8]).print == "(fn () -> UInt)(8)"
+#guard (TypeExpr.fn p [] (.call p (t "f") [n 8])).print == "fn () -> f(8)"
 #guard (TypeExpr.array p (.fn p [] (t "Bool")) (n 2)).print == "[fn () -> Bool; 2]"
 #guard (TypeExpr.tuple p [.fn p [] (t "Bool")]).print == "(fn () -> Bool,)"
 #guard exprText (.fnType p [.mk true u8] (t "Bool")) == "fn (mut UInt[8]) -> Bool"
