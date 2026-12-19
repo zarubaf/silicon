@@ -63,7 +63,6 @@ method core_ir::typed::ClockIdx::index
 method core_ir::typed::Design::externs
 method core_ir::typed::Design::modules
 method core_ir::typed::Design::top
-method core_ir::typed::Extern::clock
 method core_ir::typed::Extern::clocks
 method core_ir::typed::Extern::deps
 method core_ir::typed::Extern::inputs
@@ -76,7 +75,6 @@ method core_ir::typed::LetIdx::index
 method core_ir::typed::MemIdx::index
 method core_ir::typed::ModIdx::index
 method core_ir::typed::Module::assigns
-method core_ir::typed::Module::clock
 method core_ir::typed::Module::clocks
 method core_ir::typed::Module::deps
 method core_ir::typed::Module::inputs
