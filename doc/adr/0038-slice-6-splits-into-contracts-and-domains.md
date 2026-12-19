@@ -33,6 +33,6 @@ The owner delegated the decisions on 2026-12-19, and each question took its reco
 - The row "After #11" of the front-end spec leaves. Section 12.2 lists 6a and 6b, and asynchronous reset is not part of v0.1.
 - The `S004` row names only the syntax of slice 6b: `in d`, `with`, and a second domain name.
 - A domain is a nonstatic builder value, as a handle is. Section 9.6 of the front-end spec said "a static value", which contradicted v0.1 section 4 and the `S011` text of a domain.
-- After slice 6, no "later slice" exists in v0.1. Thus no `S004` text promises one. `extern fn` is `S001`, as the grammar gives, and an enum with parameters gets a text that names no slice.
+- After slice 6, no "later slice" exists in v0.1. `extern fn` is `S001`, as the grammar gives, and an enum with parameters gets a text that names no slice. The texts "Second clock domain" and "`Domain`" keep "not supported yet" until slice 6b removes them. "Extern with parameters" keeps it too, because a follow-up after v0.1 brings extern parameters.
 - Each feature of v0.1 that stays out of the v0.1 front end has a line in section 1 of the front-end spec.
 - The front-end spec records these points in decision rows F50, F51, F61, F65, and F66.
