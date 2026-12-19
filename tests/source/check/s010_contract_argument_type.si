@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S010 "Contract argument type": a type is no argument of F55, at the node of the argument.
+// expected-error S010 @+3
+// expected-message: an argument of a contract or a proof is a `Bool`, an integer, a `UInt[W]`, an `SInt[W]`, a `String`, or an array, a tuple, or a record of them, not a value of `Type`; pass such a static value
+import f as demo;
+module M() domains() conforms demo::C(1) using demo::P(true, UInt[8]) {
+}

@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S010 "Contract argument type": the check walks the value, so a list in a tuple fails at the whole argument.
+// expected-error S010 @+2
+import f as demo;
+module M() domains() conforms demo::C((1, list(Int))) using demo::P() {
+}

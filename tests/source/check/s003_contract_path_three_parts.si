@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S003 "Contract path": a proof path of three parts, at the start of the path.
+// expected-error S003 @+3
+// expected-message: `demo::x::P` is not a path `a::Name` with an import alias `a`; name the contract and the proof through the import of their package
+import f as demo;
+module M() domains() conforms demo::C() using demo::x::P() {
+}

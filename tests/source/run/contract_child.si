@@ -1,0 +1,17 @@
+// TOP Top()
+// DEPS ../packages/attachment.deps
+// A child with an attachment runs as without it. The top has no attachment, so `contract` prints no line.
+// STEP in=(x 3) out=(y 3)
+import f as demo;
+module Child(comptime W: Nat) domains() conforms demo::C(W) using demo::P() {
+    input a: UInt[W];
+    output b: UInt[W];
+    b := a;
+}
+module Top() domains() {
+    input x: UInt[2];
+    output y: UInt[2];
+    instance u = Child(2);
+    u.a := x;
+    y := u.b;
+}
