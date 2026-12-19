@@ -332,6 +332,71 @@ fn names_agree(binary: &Path, file: &Path, top: &str, deps: &[&str]) -> Result<(
     })
 }
 
+/// True when the text of a file may hold an attachment (slice 6a). A cheap scan is enough: a
+/// file without `conforms` has no attachment.
+fn attaches(source: &str) -> bool {
+    source.contains("conforms")
+}
+
+/// The compare of `contract` (section 8, slice 6a) on `file` with the top selection `top` and
+/// the flags `flags`, if the text of the file may hold an attachment. The two front ends must
+/// agree as `agree` says, so on success they print the same line byte for byte. A success with
+/// no line passes only when the file pins it with `// CONTRACT-NONE`, for a top without an
+/// attachment, and a line fails there. If the file has `CONTRACT` lines, each front end must also
+/// pass `FileCheck` with the prefix `CONTRACT` on its output.
+fn contract_agree(
+    binary: &Path,
+    file: &Path,
+    source: &str,
+    top: &str,
+    flags: &[&str],
+) -> Result<(), String> {
+    if !attaches(source) {
+        return Ok(());
+    }
+    let (rust, lean) = both(binary, "contract", file, top, flags, "").map_err(|e| e.to_string())?;
+    agree("contract", &rust, &lean).map_err(|e| {
+        format!(
+            "`contract`: {e}\nRust stdout:\n{}\nLean stdout:\n{}",
+            String::from_utf8_lossy(&rust.stdout),
+            String::from_utf8_lossy(&lean.stdout)
+        )
+    })?;
+    if rust.status.code() == Some(0) {
+        match (rust.stdout.is_empty(), source.contains("// CONTRACT-NONE")) {
+            (true, false) => {
+                return Err(
+                    "`contract` prints no line in both front ends; a top without an \
+                            attachment pins it with `// CONTRACT-NONE`"
+                        .to_owned(),
+                );
+            }
+            (false, true) => {
+                return Err(
+                    "`contract` prints a line, but the file has `// CONTRACT-NONE`".to_owned(),
+                );
+            }
+            (true, true) => return Ok(()),
+            (false, false) => {}
+        }
+    }
+    if !source.contains("// CONTRACT:") {
+        return Ok(());
+    }
+    let prefix = Path::new("--check-prefix=CONTRACT");
+    for (front_end, out) in [("Rust `silicon", &rust), ("Lean `silicon-check", &lean)] {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let checked = run_tool("FileCheck", &[prefix, file], &stdout).map_err(|e| e.to_string())?;
+        if !checked.status.success() {
+            return Err(format!(
+                "FileCheck failed on the output of {front_end} contract`: {}\n{stdout}",
+                String::from_utf8_lossy(&checked.stderr)
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Runs `command` of the two front ends on `file` with the top selection `top`, the further
 /// arguments `flags`, and `stdin`. Returns the Rust output, then the Lean output.
 fn both(
@@ -368,6 +433,7 @@ pub fn check(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
     compare_check("elab", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
+    contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
     Ok(observed_agree(binary, file, &source, &top, &deps, want.as_ref()).map_err(in_file)?)
 }
 
@@ -420,6 +486,7 @@ pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let (rust, lean) = both(binary, "run", file, &top, &deps, stdin)?;
     compare_run(&rust, &lean, &want, normative()?).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
+    contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
     let error = match &want {
         Expectation::Error(error) => Some(error),
         Expectation::Steps { .. } => None,
@@ -448,6 +515,7 @@ pub fn elab(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
     filecheck_agreed(file, &rust, &lean).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
+    contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
     Ok(observed_agree(binary, file, &source, &top, &deps, None).map_err(in_file)?)
 }
 
@@ -550,7 +618,8 @@ pub fn budget(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     }
     let (rust, lean) = both(binary, "cost", file, &top, &deps, "")?;
     compare_cost(&rust, &lean).map_err(in_file)?;
-    Ok(names_agree(binary, file, &top, &deps).map_err(in_file)?)
+    names_agree(binary, file, &top, &deps).map_err(in_file)?;
+    Ok(contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?)
 }
 
 /// Compares the `cost` runs of the two front ends. Both must exit 0, and print equal stdout.
@@ -911,6 +980,33 @@ mod tests {
             ),
             Ok(())
         );
+    }
+
+    #[test]
+    fn only_a_file_with_an_attachment_gets_the_contract_compare() {
+        assert!(attaches("module M() conforms a::C() using a::P() {}"));
+        assert!(!attaches("module M() {}"));
+        // No front end runs for a file without `conforms`.
+        assert_eq!(
+            contract_agree(
+                Path::new("/nonexistent"),
+                Path::new("/nonexistent"),
+                "module M() {}",
+                "M()",
+                &[]
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn the_lean_package_is_relative_to_the_file() {
+        let file = Path::new("tests/source/check/a.si");
+        assert_eq!(
+            lean_package(file, "// LEAN ../lean/demo\nmodule M() {}"),
+            Ok(Some(PathBuf::from("tests/source/check/../lean/demo")))
+        );
+        assert_eq!(lean_package(file, "module M() {}"), Ok(None));
     }
 
     #[test]
