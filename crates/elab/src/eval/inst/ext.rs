@@ -251,7 +251,7 @@ impl<'a> Evaluator<'a> {
             &self.syms.texts,
         );
         if let Some(first) = self.elab.externs.get(&entry.key) {
-            if !self.same_ports(first.done, &iface) {
+            if !self.same_ports(first.done, &iface)? {
                 return fail(Code::S019, pos, two_interfaces_text(&entry.key, first.pos));
             }
             return Ok(first.done);
@@ -288,18 +288,21 @@ impl<'a> Evaluator<'a> {
 
     /// Whether the interface `iface` has the ports of the done extern `done`, in the order of the
     /// port layout: the same names, directions, and types (Lean `externSig`). A text has one
-    /// symbol and a type has one id, so the comparison copies no text.
-    fn same_ports(&self, done: usize, iface: &Iface) -> bool {
+    /// symbol and a type has one id, so the comparison copies no text. A shared key holds the
+    /// index of an interface that exists, so an absent index is a defect.
+    fn same_ports(&self, done: usize, iface: &Iface) -> Res<bool> {
         #[cfg(test)]
         crate::counters::add(crate::counters::Count::Externed, iface.schema.len() as u64);
-        self.elab.interface(done).is_some_and(|first| {
-            first.schema.len() == iface.schema.len()
-                && first
-                    .schema
-                    .iter()
-                    .zip(&iface.schema)
-                    .all(|(a, b)| (a.sym, a.input, a.ty) == (b.sym, b.input, b.ty))
-        })
+        let first = self
+            .elab
+            .interface(done)
+            .ok_or_else(|| Stop::Defect(format!("the shared extern {done} has no interface")))?;
+        Ok(first.schema.len() == iface.schema.len()
+            && first
+                .schema
+                .iter()
+                .zip(&iface.schema)
+                .all(|(a, b)| (a.sym, a.input, a.ty) == (b.sym, b.input, b.ty)))
     }
 
     /// Steps 2 to 4 of the checks of an extern at the `instance` statement `pos` (section 5.6).
