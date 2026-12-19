@@ -207,6 +207,17 @@ mod tests {
     }
 
     #[test]
+    fn the_testbench_refuses_a_top_with_more_clocks() {
+        let top = top("(design top (module top (input ca clock) (input cb clock) \
+            (output q (bits 1)) (assign q (const 1 0))))");
+        let error = testbench(&top, &[]).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "the arcilator testbench drives a single clock, and the top `top` has 2 clock inputs"
+        );
+    }
+
+    #[test]
     fn the_testbench_reads_the_outputs_before_the_rising_edge() {
         let top = top(COUNTER);
         let bench = testbench(&top, &[parse_input("in=(en 1)", &top).unwrap()]).unwrap();
