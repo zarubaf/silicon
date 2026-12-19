@@ -26,7 +26,7 @@ or a memory needs no proof that it names a clock input before the step reads its
 -/
 abbrev Event := String → Bool
 
-/-! The full event gives each clock an edge. It is the step of a design with a single clock. -/
+/-! The full event gives each clock an edge. It gives the step of the core IR before more clocks. -/
 def Event.full : Event := fun _ => true
 
 /-! The empty event gives no clock an edge. -/

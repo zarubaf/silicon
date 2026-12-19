@@ -20,7 +20,7 @@ abbrev TyValue : Ty → Type
   | .clock => Unit
   | .bits width => Value width
 
-/-! Clocks carry no data value. Each cycle has one edge. -/
+/-! Clocks carry no data value. The event of a step gives the edge of each clock. -/
 def evalExpr (values : Valuation ctx) (memories : Memories ctx) :
     Typed.Expr ctx ty → TyValue ty
   | .ref _ node found => values node _ found
@@ -78,7 +78,7 @@ theorem evalExpr_congr (a b : Valuation ctx) (memories : Memories ctx)
   | replicate p arg count bound ih => simp only [evalExpr, ih agree]
   | read p name found addr ih => simp only [evalExpr, ih agree]
 
-/-! Reset values take priority over the next-state expression at the clock edge. -/
+/-! At an edge of the clock, the reset value takes priority over the next-state expression. -/
 def nextRegister (values : Valuation ctx) (memories : Memories ctx)
     (reset : Option (Typed.Reset ctx width)) (next : Typed.Expr ctx (.bits width)) :
     Value width :=
