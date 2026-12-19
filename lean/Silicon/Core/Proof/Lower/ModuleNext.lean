@@ -2,8 +2,10 @@
 import Silicon.Core.Proof.Lower.ModuleMemory
 
 /-!
-The MLIR next state of a solution corresponds to the core next state. Registers take their
-reset or next value. Memories apply the guarded writes. Instances follow their children.
+The MLIR next state of a solution corresponds to the core next state for each event. At an
+edge of its clock, a register takes its reset or next value, and a memory applies the guarded
+writes. Without an edge, both keep their state. Instances follow their children with the event
+of the child.
 -/
 namespace Silicon.Core.LowerProof
 
