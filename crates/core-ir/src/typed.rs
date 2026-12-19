@@ -2,8 +2,9 @@
 //! The typed core IR that the checker produces and the interpreter runs.
 //!
 //! Every reference is a typed index into a table of its module. No name is a
-//! string after checking, and no expression can read a clock: the clock of a
-//! module is its [`ClockPort`], and no [`Expr`] variant mentions it.
+//! string after checking, and no expression can read a clock: the clocks of a
+//! module are its [`ClockPort`]s, and no [`Expr`] variant mentions them. A
+//! register, a memory, and an instance name their clocks by [`ClockIdx`].
 
 use crate::ast::{BinOp, UnOp};
 use crate::diag::Span;
@@ -35,8 +36,10 @@ index! {
     ModIdx,
     /// Position of an extern in [`Design::externs`].
     ExternIdx,
-    /// Position of a data input port, the clock excluded.
+    /// Position of a data input port, the clocks excluded.
     InputIdx,
+    /// Position of a clock input in [`Module::clocks`] or [`Extern::clocks`].
+    ClockIdx,
     /// Position of an output port.
     OutputIdx,
     /// Position of a `let` in [`Module::lets`].
@@ -67,7 +70,7 @@ pub struct Port {
     pub name: String,
     /// The width in bits.
     pub width: NonZeroU32,
-    /// The position of the port among all ports of its unit, the clock
+    /// The position of the port among all ports of its unit, the clocks
     /// included.
     pub position: usize,
 }
@@ -121,6 +124,8 @@ pub struct Reg {
     pub name: String,
     /// The width in bits.
     pub width: NonZeroU32,
+    /// The clock of the register.
+    pub clock: ClockIdx,
     /// The value after the next clock edge.
     pub next: Expr,
     /// The reset signal and the reset value.
@@ -147,6 +152,8 @@ pub struct Mem {
     pub width: NonZeroU32,
     /// The number of words.
     pub depth: u32,
+    /// The clock of the write ports.
+    pub clock: ClockIdx,
     /// The write ports, by port index.
     pub writes: Vec<Write>,
 }
@@ -167,8 +174,11 @@ pub struct Inst {
     pub name: String,
     /// The instantiated unit.
     pub callee: Callee,
-    /// The arguments, by child [`InputIdx`]. The clock input is omitted.
+    /// The arguments, by child [`InputIdx`]. The clock inputs are omitted.
     pub inputs: Vec<Expr>,
+    /// The clock of the parent for each clock input of the child, by child
+    /// [`ClockIdx`].
+    pub clocks: Vec<ClockIdx>,
 }
 
 /// A step of the combinational schedule.
@@ -191,8 +201,8 @@ pub struct Module {
     pub(crate) inputs: Vec<Port>,
     /// The outputs, by [`OutputIdx`].
     pub(crate) outputs: Vec<Port>,
-    /// The clock input, if the module has one.
-    pub(crate) clock: Option<ClockPort>,
+    /// The clock inputs, by [`ClockIdx`].
+    pub(crate) clocks: Vec<ClockPort>,
     /// The `let` bindings, by [`LetIdx`].
     pub(crate) lets: Vec<Let>,
     /// The registers, by [`RegIdx`].
@@ -231,7 +241,13 @@ impl Module {
     /// The clock input, if the module has one.
     #[must_use]
     pub fn clock(&self) -> Option<&ClockPort> {
-        self.clock.as_ref()
+        self.clocks.first()
+    }
+
+    /// The clock inputs, by [`ClockIdx`].
+    #[must_use]
+    pub fn clocks(&self) -> &[ClockPort] {
+        &self.clocks
     }
 
     /// The `let` bindings, by [`LetIdx`].
@@ -287,9 +303,6 @@ pub struct ClockPort {
 }
 
 /// An extern unit: ports and a dependency declaration, no body.
-///
-/// An instance of a clocked extern gets the clock of its parent, as an
-/// instance of a clocked module does: a design has at most one clock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extern {
     /// The extern name.
@@ -298,8 +311,8 @@ pub struct Extern {
     pub(crate) inputs: Vec<Port>,
     /// The outputs, by [`OutputIdx`].
     pub(crate) outputs: Vec<Port>,
-    /// The clock input, if the extern has one.
-    pub(crate) clock: Option<ClockPort>,
+    /// The clock inputs, by [`ClockIdx`].
+    pub(crate) clocks: Vec<ClockPort>,
     /// The declared combinational dependencies of the outputs.
     pub(crate) deps: Deps,
     /// The start of the `extern` item. `run` reports `E014` here.
@@ -316,7 +329,13 @@ impl Extern {
     /// The clock input, if the extern has one.
     #[must_use]
     pub fn clock(&self) -> Option<&ClockPort> {
-        self.clock.as_ref()
+        self.clocks.first()
+    }
+
+    /// The clock inputs, by [`ClockIdx`].
+    #[must_use]
+    pub fn clocks(&self) -> &[ClockPort] {
+        &self.clocks
     }
 
     /// The data inputs, by [`InputIdx`].
@@ -388,14 +407,15 @@ mod tests {
                 width: eight,
                 position: 1,
             }],
-            clock: Some(ClockPort {
+            clocks: vec![ClockPort {
                 name: "clk".into(),
                 position: 0,
-            }),
+            }],
             lets: vec![],
             regs: vec![Reg {
                 name: "count".into(),
                 width: eight,
+                clock: ClockIdx::new(0),
                 next: Expr::Bin(
                     BinOp::Add,
                     Box::new(Expr::Reg(RegIdx::new(0))),
@@ -416,7 +436,7 @@ mod tests {
         };
         let top = &design.modules[design.top.index()];
         assert_eq!(top.name, "counter");
-        assert!(top.clock.is_some());
+        assert!(!top.clocks.is_empty());
         assert_eq!(top.assigns, vec![Expr::Reg(RegIdx::new(0))]);
     }
 }

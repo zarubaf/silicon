@@ -5,7 +5,7 @@
 use crate::ast::{Conn, Design, Dir, Expr, Item, Module, Name, Num, Port, Stmt, Ty};
 use crate::diag::Span;
 use crate::typed::{
-    Callee, ExternIdx, InputIdx, InstIdx, LetIdx, MemIdx, ModIdx, OutputIdx, RegIdx,
+    Callee, ClockIdx, ExternIdx, InputIdx, InstIdx, LetIdx, MemIdx, ModIdx, OutputIdx, RegIdx,
 };
 use std::collections::HashMap;
 
@@ -13,8 +13,7 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)]
 pub(super) enum PortRef {
     Input(InputIdx),
-    /// The one clock input.
-    Clock,
+    Clock(ClockIdx),
     Output(OutputIdx),
     /// A clock output. Pass 5 rejects it, and so it rejects every read of it.
     ClockOut,
@@ -32,8 +31,9 @@ pub(super) struct DataPort<'a> {
 pub(super) struct Sig<'a> {
     pub inputs: Vec<DataPort<'a>>,
     pub outputs: Vec<DataPort<'a>>,
-    /// The first clock input and its position in the port list.
-    pub clock: Option<(usize, &'a Port)>,
+    /// The clock inputs, by [`ClockIdx`], each with its position in the
+    /// port list.
+    pub clocks: Vec<(usize, &'a Port)>,
     ports: HashMap<&'a str, PortRef>,
 }
 
@@ -42,7 +42,7 @@ impl<'a> Sig<'a> {
         let mut sig = Sig {
             inputs: Vec::new(),
             outputs: Vec::new(),
-            clock: None,
+            clocks: Vec::new(),
             ports: HashMap::new(),
         };
         for (position, port) in ports.iter().enumerate() {
@@ -66,9 +66,9 @@ impl<'a> Sig<'a> {
                     PortRef::Output(idx)
                 }
                 (Dir::Input, Ty::Clock) => {
-                    // Pass 5 rejects a second clock input.
-                    sig.clock.get_or_insert((position, port));
-                    PortRef::Clock
+                    let idx = ClockIdx::new(sig.clocks.len());
+                    sig.clocks.push((position, port));
+                    PortRef::Clock(idx)
                 }
                 (Dir::Output, Ty::Clock) => PortRef::ClockOut,
             };
@@ -139,7 +139,7 @@ impl<'a> Env<'a> {
 #[derive(Clone, Copy)]
 pub(super) enum Binding {
     Input(InputIdx),
-    Clock,
+    Clock(ClockIdx),
     Output(OutputIdx),
     ClockOut,
     Let(LetIdx),
@@ -156,6 +156,8 @@ pub(super) struct LetDecl<'a> {
 pub(super) struct RegDecl<'a> {
     pub name: &'a Name,
     pub width: Num,
+    /// The clock name. Pass 2 checks that it names a clock input.
+    pub clk: &'a Name,
     pub span: Span,
 }
 
@@ -163,6 +165,8 @@ pub(super) struct MemDecl<'a> {
     pub name: &'a Name,
     pub width: Num,
     pub depth: u32,
+    /// The clock name. Pass 2 checks that it names a clock input.
+    pub clk: &'a Name,
     pub span: Span,
 }
 
@@ -213,7 +217,7 @@ impl<'a> Scope<'a> {
         for (name, entry) in sig.entries() {
             let binding = match entry {
                 PortRef::Input(i) => Binding::Input(i),
-                PortRef::Clock => Binding::Clock,
+                PortRef::Clock(c) => Binding::Clock(c),
                 PortRef::Output(o) => Binding::Output(o),
                 PortRef::ClockOut => Binding::ClockOut,
             };
@@ -236,12 +240,17 @@ impl<'a> Scope<'a> {
                 self.names.entry(&name.text).or_insert(Binding::Let(idx));
             }
             Stmt::Reg {
-                name, width, span, ..
+                name,
+                width,
+                clk,
+                span,
+                ..
             } => {
                 let idx = RegIdx::new(self.regs.len());
                 self.regs.push(RegDecl {
                     name,
                     width: *width,
+                    clk,
                     span: *span,
                 });
                 self.names.entry(&name.text).or_insert(Binding::Reg(idx));
@@ -250,14 +259,15 @@ impl<'a> Scope<'a> {
                 name,
                 width,
                 depth,
+                clk,
                 span,
-                ..
             } => {
                 let idx = MemIdx::new(self.mems.len());
                 self.mems.push(MemDecl {
                     name,
                     width: *width,
                     depth: depth.value,
+                    clk,
                     span: *span,
                 });
                 self.names.entry(&name.text).or_insert(Binding::Mem(idx));
@@ -287,12 +297,16 @@ impl<'a> Scope<'a> {
         self.names.get(name).copied()
     }
 
-    /// Whether the expression is a single name of a clock input.
-    pub fn is_clock_name(&self, expr: &Expr) -> bool {
-        matches!(
-            expr,
-            Expr::Ref(name) if matches!(self.lookup(&name.text), Some(Binding::Clock))
-        )
+    /// The clock input that the expression names, if it is a single name of
+    /// a clock input.
+    pub fn clock_name(&self, expr: &Expr) -> Option<ClockIdx> {
+        let Expr::Ref(name) = expr else {
+            return None;
+        };
+        match self.lookup(&name.text) {
+            Some(Binding::Clock(c)) => Some(c),
+            _ => None,
+        }
     }
 }
 
