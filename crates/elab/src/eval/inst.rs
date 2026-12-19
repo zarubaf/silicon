@@ -55,6 +55,8 @@ mod ext;
 mod family;
 mod public;
 mod stmt;
+#[cfg(test)]
+mod tests_attach;
 mod work;
 pub use design::Design;
 pub(crate) use design::{Bind, Inst, Mem, Sink};
