@@ -163,7 +163,7 @@ def inc : Item :=
   "(fn false \"push\" ((param mut \"xs\" (name \"L\")) (param none \"x\" (name \"T\"))) " ++
   "(unit) ())"
 #guard counter.dump ==
-  "(module \"Counter\" ((param comptime \"W\" (name \"Nat\"))) (some (\"clk\")) " ++
+  "(module \"Counter\" ((param comptime \"W\" (name \"Nat\"))) (some (\"clk\")) none " ++
   "((output \"q\" none (index (name \"UInt\") ((name \"W\"))))))"
 
 /-! A struct with parameters and fields, a struct without either, and a type alias. -/
