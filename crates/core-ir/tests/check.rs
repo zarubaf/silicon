@@ -210,16 +210,79 @@ fn e009_clock_read_by_a_value() {
 }
 
 #[test]
-fn e009_second_clock_input() {
+fn more_clock_inputs_check() {
     let src = "\
 (design top
+  (extern ext
+    (input ea clock)
+    (input eb clock)
+    (output y (bits 1))
+    (deps y ()))
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output o (bits 1))
+    (reg r (bits 1) cb)
+    (next r (not r))
+    (assign o r))
   (module top
-    (input c1 clock)
-    (input c2 clock)
+    (input clk_a clock)
+    (input clk_b clock)
+    (input spare clock)
     (output q (bits 1))
-    (assign q (const 1 0))))
+    (reg a (bits 1) clk_a)
+    (reg b (bits 1) clk_b)
+    (next a (not a))
+    (next b a)
+    (inst u child (ca clk_a) (cb clk_a))
+    (inst v ext (ea clk_b) (eb clk_a))
+    (assign q (xor b (xor u.o v.y)))))
 ";
-    expect(src, ErrorCode::E009, 4, 5);
+    let design = run(src).expect("more clocks check");
+    let top = &design.modules()[design.top().index()];
+    assert_eq!(top.clocks().len(), 3);
+    let regs: Vec<usize> = top.regs().iter().map(|r| r.clock.index()).collect();
+    assert_eq!(regs, [0, 1]);
+    let insts: Vec<Vec<usize>> = top
+        .insts()
+        .iter()
+        .map(|i| i.clocks.iter().map(|c| c.index()).collect())
+        .collect();
+    assert_eq!(insts, [vec![0, 0], vec![1, 0]]);
+}
+
+fn unconnected(conns: &str) -> String {
+    let src = format!(
+        "\
+(design top
+  (module child
+    (input x (bits 1))
+    (input ca clock)
+    (input cb clock)
+    (output o (bits 1))
+    (assign o x))
+  (module top
+    (input clk clock)
+    (output q (bits 1))
+    (inst u child{conns})
+    (assign q u.o)))
+"
+    );
+    let Err(d) = run(&src) else {
+        panic!("E011 expected, but the design checks");
+    };
+    assert_eq!((d.code, d.span.line, d.span.col), (ErrorCode::E011, 11, 5));
+    d.message
+}
+
+#[test]
+fn e011_names_the_first_unconnected_port_in_port_order() {
+    assert_eq!(unconnected(""), "`x` is not connected");
+    assert_eq!(unconnected(" (x (const 1 0))"), "`ca` is not connected");
+    assert_eq!(
+        unconnected(" (x (const 1 0)) (ca clk)"),
+        "`cb` is not connected"
+    );
 }
 
 #[test]

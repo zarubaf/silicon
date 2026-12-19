@@ -1,0 +1,16 @@
+; Two clock inputs of a child connect to the same clock of the parent (spec 3.2).
+(design top
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output q (bits 4))
+    (reg a (bits 4) ca)
+    (reg b (bits 4) cb)
+    (next a (add a (const 4 1)))
+    (next b a)
+    (assign q b))
+  (module top
+    (input clk clock)
+    (output q (bits 4))
+    (inst u child (ca clk) (cb clk))
+    (assign q u.q)))

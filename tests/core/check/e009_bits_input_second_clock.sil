@@ -1,0 +1,14 @@
+; A bits input of an instance connected to the second clock of the parent is E009 at the name (spec 4.2).
+(design top
+  (module pass
+    (input c clock)
+    (input x (bits 1))
+    (output y (bits 1))
+    (assign y x))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output q (bits 1))
+; expected-error E009 @+1
+    (inst u pass (c clk_a) (x clk_b))
+    (assign q u.y)))

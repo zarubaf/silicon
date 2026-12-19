@@ -1,0 +1,15 @@
+; A child clock input without a connection is E011 at the inst, and the message names the port (spec 4.2, 6.4.2).
+(design top
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output q (bits 1))
+    (assign q (const 1 0)))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output q (bits 1))
+; expected-error E011 @+2
+; expected-message: `cb` is not connected
+    (inst u child (ca clk_a))
+    (assign q u.q)))
