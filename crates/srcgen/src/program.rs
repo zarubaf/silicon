@@ -1216,7 +1216,7 @@ fn fty(t: &FTy) -> String {
     }
 }
 
-fn ty(t: &Ty) -> String {
+pub(crate) fn ty(t: &Ty) -> String {
     match t {
         Ty::Bool => "Bool".to_owned(),
         Ty::UInt(w) => format!("UInt[{}]", sexpr(w)),

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The extern of a workspace (front-end spec 5.6, 7.5, and 11.6).
+//!
+//! The root file holds one `extern module Ext` with an input `a` and an
+//! output `y` of one scalar type, and the map holds its entry. The digest of
+//! the package draws the type, the `deps` form, and the reset name. A top
+//! with no clock gets an extern with no domain. Only `validate` checks it:
+//! the interpreters reject an extern (`E014`).
+
+use super::program::{HExpr, Place, SExpr, Stmt, Ty, int, ty};
+
+/// The `deps` field of the entry for the output `y`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Deps {
+    /// `(y (a))`: `y` depends on `a`.
+    Input,
+    /// `(y ())`: `y` depends on no input, so `a` can read `y`.
+    Nothing,
+    /// No entry: `y` depends on each input, so on `a`.
+    Missing,
+}
+
+/// The extern of one workspace.
+pub(crate) struct External {
+    clocked: bool,
+    ty: Ty,
+    deps: Deps,
+    reset: bool,
+}
+
+impl External {
+    /// The extern that the bytes `d` of a digest draw. `clocked` is whether
+    /// the top has a clock, and the extern has the domain of the top.
+    pub(crate) fn draw(d: &[u8], clocked: bool) -> External {
+        let width = int(d[3] % 8 + 1);
+        let ty = match d[2] % 3 {
+            0 => Ty::Bool,
+            1 => Ty::UInt(width),
+            _ => Ty::SInt(width),
+        };
+        let deps = [Deps::Input, Deps::Nothing, Deps::Missing][usize::from(d[4] % 3)];
+        External {
+            clocked,
+            ty,
+            deps,
+            reset: d[1].is_multiple_of(2),
+        }
+    }
+
+    /// The item of the root file.
+    pub(crate) fn item(&self) -> String {
+        let domains = if self.clocked { "clk" } else { "" };
+        let t = ty(&self.ty);
+        format!(
+            "extern module Ext() domains({domains}) = \"k::ext\" {{\n    input a: {t};\n    output y: {t};\n}}\n"
+        )
+    }
+
+    /// The statements of the module of the root: the instance, the binding of
+    /// the input, and an output that reads `y`. With no dependency of `y`
+    /// on `a`, the input reads `y`, which tests the check of cycles.
+    pub(crate) fn uses(&self) -> Vec<Stmt> {
+        let y = HExpr::Field("ex".to_owned(), "y".to_owned());
+        let zero = match &self.ty {
+            Ty::Bool => HExpr::Static(SExpr::Bool(false)),
+            t => HExpr::Make(t.clone(), int(0)),
+        };
+        let input = if self.deps == Deps::Nothing {
+            y.clone()
+        } else {
+            zero
+        };
+        vec![
+            Stmt::Instance("ex".to_owned(), "Ext".to_owned(), Vec::new()),
+            Stmt::Output("ey".to_owned(), self.ty.clone()),
+            Stmt::Connect(Place::Field("ex".to_owned(), "a".to_owned()), input),
+            Stmt::Connect(Place::Name("ey".to_owned()), y),
+        ]
+    }
+
+    /// The entry of the map, with its line feed.
+    pub(crate) fn entry(&self) -> String {
+        let ports = match (self.clocked, self.reset) {
+            (false, _) => "(clock) (reset)",
+            (true, true) => "(clock CK) (reset RST)",
+            (true, false) => "(clock CK) (reset)",
+        };
+        let deps = match self.deps {
+            Deps::Input => " (y (a))",
+            Deps::Nothing => " (y ())",
+            Deps::Missing => "",
+        };
+        format!("\n  (extern \"k::ext\" ext_core {ports} (deps{deps}))")
+    }
+}
