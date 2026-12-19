@@ -169,16 +169,16 @@ impl Parser<'_> {
         self.block()
     }
 
-    /// `extern module M() domains(d) = "key" { ... }`. A token other than `)` after the `(` is
-    /// `S004` "Extern with parameters" at the `(`. After the body, the first port with an index,
-    /// an `as` key, an array type, or a tuple type is `S004` "Extern port form" (section 5.6).
-    /// The parser reads the ports first, so a syntax error or a lexical error in the body comes
-    /// before it.
+    /// `extern module M() domains(d) = "key" { ... }`. A token other than `module` after `extern`
+    /// is `S001` "Extern without module" at that token, also `fn` (F66). A token other than `)`
+    /// after the `(` is `S004` "Extern with parameters" at the `(`. After the body, the first port
+    /// with an index, an `as` key, an array type, or a tuple type is `S004` "Extern port form"
+    /// (section 5.6). The parser reads the ports first, so a syntax error or a lexical error in
+    /// the body comes before it.
     fn extern_item(&mut self) -> Res {
-        let at = self.offset();
         self.bump();
-        if self.is(FnKw) {
-            self.later_slice(at, "an extern function");
+        if !self.is(ModuleKw) {
+            self.extern_without_module();
             return None;
         }
         self.expect(ModuleKw, "`module`")?;

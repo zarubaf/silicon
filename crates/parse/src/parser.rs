@@ -408,6 +408,12 @@ impl<'a> Parser<'a> {
         Some(())
     }
 
+    /// `S001` "Extern without module" at the current token, which follows `extern` and is not
+    /// `module`. An error token keeps its lexical error.
+    pub(crate) fn extern_without_module(&mut self) {
+        self.syntax_error("`extern` declares only an extern module; write `extern module`");
+    }
+
     /// An extern module with parameters, `S004` "Extern with parameters", at an offset.
     pub(crate) fn extern_parameters(&mut self, offset: usize) {
         self.report(
@@ -435,8 +441,7 @@ impl<'a> Parser<'a> {
         self.report(
             Code::S004,
             offset,
-            "an enum with parameters is not supported yet; remove the parameters, and give each \
-             payload a fixed type"
+            "an enum has no parameters; remove the parameters, and give each payload a fixed type"
                 .to_owned(),
         );
     }
