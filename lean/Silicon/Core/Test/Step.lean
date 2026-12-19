@@ -225,8 +225,7 @@ theorem counter_reset_without_edge :
 
 /-!
 The `#guard` tests run checked texts from the zero state. Each cycle has its input values and
-its event. Until phase 4 of section 12 of the core spec, the checker accepts one clock for each
-module. Thus a child clock with another name than its parent clock shows the event map.
+its event. A child clock reads the edge of the parent clock that it connects to.
 -/
 private def run (text : String) (cycles : List (List (String × Nat) × Event)) :
     Option (List (List Nat)) :=
@@ -285,5 +284,42 @@ private def childText := "(design top
 
 #guard run childText [([], edges ["clk"]), ([], edges ["ck"]), ([], Event.empty),
   ([], edges ["clk"]), ([], Event.full)] == some [[0], [1], [1], [1], [2]]
+
+/-! Two clocks: `a` counts on `clk_a`, and `b` takes the old `a` on `clk_b`. -/
+private def twoText := "(design top
+  (module top (input clk_a clock) (input clk_b clock) (input rst (bits 1))
+    (output qa (bits 8)) (output qb (bits 8))
+    (reg a (bits 8) clk_a) (reg b (bits 8) clk_b (reset sync rst (const 8 0)))
+    (next a (add a (const 8 1))) (next b a) (assign qa a) (assign qb b)))"
+
+/-! An edge of only the second clock updates only its register, and its reset acts only at its
+edge. -/
+#guard run twoText [([], edges ["clk_a"]), ([], edges ["clk_b"]), ([], edges ["clk_b"]),
+  ([("rst", 1)], edges ["clk_a"]), ([("rst", 1)], edges ["clk_b"]), ([], Event.empty)] ==
+    some [[0, 0], [1, 0], [1, 1], [1, 1], [2, 1], [2, 0]]
+
+/-! Simultaneous edges read the same old state: `b` takes the value of `a` before the step. -/
+#guard run twoText [([], edges ["clk_a", "clk_b"]), ([], Event.full), ([], Event.full),
+  ([], Event.empty)] == some [[0, 0], [1, 0], [2, 1], [3, 2]]
+
+/-! Two child clocks on one parent clock have the same edge bit in each step. -/
+private def sharedText := "(design top
+  (module child (input ca clock) (input cb clock) (output qa (bits 8)) (output qb (bits 8))
+    (reg a (bits 8) ca) (reg b (bits 8) cb)
+    (next a (add a (const 8 1))) (next b (add b (const 8 1))) (assign qa a) (assign qb b))
+  (module top (input clk clock) (input other clock) (output qa (bits 8)) (output qb (bits 8))
+    (inst u child (ca clk) (cb clk)) (assign qa u.qa) (assign qb u.qb)))"
+
+#guard run sharedText [([], edges ["clk"]), ([], edges ["other"]), ([], edges ["ca", "cb"]),
+  ([], edges ["clk", "other"]), ([], Event.empty)] ==
+    some [[0, 0], [1, 1], [1, 1], [1, 1], [2, 2]]
+
+/-! A real clock input that no register, memory, or instance uses: its edge changes nothing. -/
+private def spareText := "(design top
+  (module top (input clk clock) (input spare clock) (output q (bits 8))
+    (reg r (bits 8) clk) (next r (add r (const 8 1))) (assign q r)))"
+
+#guard run spareText [([], edges ["spare"]), ([], edges ["spare"]), ([], edges ["clk"]),
+  ([], edges ["clk", "spare"]), ([], Event.empty)] == some [[0], [0], [0], [1], [2]]
 
 end Silicon.Core.Test.Step
