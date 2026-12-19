@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; a Lean entry with an index that names no package entry
+(lean 0 Demo))

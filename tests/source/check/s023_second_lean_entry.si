@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_second_lean_entry.deps
+// expected-error S023 @-1
+// expected-message: the map has two Lean entries for the package index 0; keep one Lean entry for each package
+// S023 at the index of the second Lean entry of the package 0. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

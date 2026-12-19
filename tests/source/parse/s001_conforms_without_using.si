@@ -1,0 +1,3 @@
+// A contract without `using` and its proof is S001 at the token after the contract.
+// expected-error S001 @+1
+module M() conforms a::C() { }

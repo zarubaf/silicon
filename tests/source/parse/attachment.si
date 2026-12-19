@@ -1,0 +1,6 @@
+// An attachment after the `domains` clause of a module, also without the clause and after `pub`. Each path has one to three parts, and the arguments can be empty and end with `,`.
+module Counter(comptime W: Nat) domains(clk) conforms demo::CounterStatus(W, true) using demo::CounterStatusProof(W,) {
+    output value: UInt[W];
+    value := 0;
+}
+pub module A() conforms C() using a::b::P([1, 2], "s") { }
