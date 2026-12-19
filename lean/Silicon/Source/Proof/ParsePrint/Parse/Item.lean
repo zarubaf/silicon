@@ -94,7 +94,7 @@ theorem Runs.paramMode {static : Bool} {c : ParamMode} (hc : c.printable static 
 
 theorem Runs.param (q : Param) (static : Bool) (hp : q.printable static = true) (ctx : Ctx)
     (i f : Nat) (u : Kind) (R : List Kind) (hw : Win ctx.input i (q.toks ++ u :: R))
-    (hu : u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::") (hf : 4 * q.ty.toks.length ≤ f)
+    (hu : TAfter u) (hf : 4 * q.ty.toks.length ≤ f)
     (hd : q.ty.toks.length ≤ ctx.depth) :
     Runs (param f static) ctx i (i + q.toks.length) (fun r => r.erase = q.erase) := by
   obtain ⟨pos, c, n, ty⟩ := q

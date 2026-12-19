@@ -131,6 +131,27 @@ infix operator of the level `c` or higher.
 def After (c : Nat) (k : Kind) : Prop :=
   suffixStart k = false ∧ k ≠ .symbol "::" ∧ ∀ op : BinOp, c ≤ op.level → k ≠ .symbol op.text
 
+/-! A kind that starts a suffix of a type: an index `[`, or the `(` of a call. -/
+def typeSuffixStart (k : Kind) : Bool := k == .symbol "[" || k == .symbol "("
+
+/-! A kind that can follow a type: no suffix of a type, and not `::`. -/
+def TAfter (k : Kind) : Prop := typeSuffixStart k = false ∧ k ≠ .symbol "::"
+
+instance (k : Kind) : Decidable (TAfter k) :=
+  inferInstanceAs (Decidable (typeSuffixStart k = false ∧ k ≠ .symbol "::"))
+
+theorem TAfter.ne_index {k : Kind} (h : TAfter k) : k ≠ .symbol "[" := by
+  rintro rfl; simp [TAfter, typeSuffixStart] at h
+
+theorem TAfter.ne_call {k : Kind} (h : TAfter k) : k ≠ .symbol "(" := by
+  rintro rfl; simp [TAfter, typeSuffixStart] at h
+
+theorem TAfter.of_ne {k : Kind} (h1 : k ≠ .symbol "[") (h2 : k ≠ .symbol "(")
+    (h3 : k ≠ .symbol "::") : TAfter k := by
+  refine ⟨?_, h3⟩
+  simp only [typeSuffixStart, Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
+  exact ⟨h1, h2⟩
+
 theorem After.mono {c c' : Nat} {k : Kind} (h : After c k) (hc : c ≤ c') : After c' k :=
   ⟨h.1, h.2.1, fun op hop => h.2.2 op (by omega)⟩
 

@@ -40,7 +40,7 @@ theorem Ident.erase_of_name {a b : Ident} (h : a.name = b.name) : a.erase = b.er
 /-! `typeAnnotation` reads `:` and an outermost type. -/
 theorem Runs.typeAnnotation (ty : TypeExpr) (hp : ty.printable = true) (ctx : Ctx) (i f : Nat)
     (u : Kind) (R : List Kind) (hw : Win ctx.input i (.symbol ":" :: (ty.toks ++ u :: R)))
-    (hu : u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::") (hf : 4 * ty.toks.length ≤ f)
+    (hu : TAfter u) (hf : 4 * ty.toks.length ≤ f)
     (hd : ty.toks.length ≤ ctx.depth) :
     Runs (Parse.typeAnnotation f) ctx i (i + 1 + ty.toks.length)
       (fun r => r.erase = ty.erase) := by
