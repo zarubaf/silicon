@@ -698,18 +698,21 @@ The fuel of each walk of the cycle check. It is linear in the size of the map. T
 def Map.fuel (m : Map) : Nat :=
   2 * (m.entries.size + 2) + m.root.size + m.entries.foldl (fun s e => s + e.aliases.size) 0
 
+/-! The walk of the cycle check from the package `i`, if no earlier walk visited it. -/
+def walkFrom (m : Map) (fuel : Nat) (w : Walk) (i : Nat) : Except Error Walk :=
+  if w.visited[i]! then .ok w
+  else walk m fuel { stack := #[(some i, 0)], visited := w.visited.set! i true,
+                     onStack := w.onStack.set! i true }
+
 /-!
 Step 5 of pass 0: the cycle check. The walk starts at the root table, then at each package that
-it did not visit yet, in index order. The aliases name existing entries after step 4.
+it did not visit yet, in index order. The aliases name existing entries after step 4. Each walk
+takes the fuel `fuel`. The theorems of `Proof.Package` need it as a parameter.
 -/
-def checkCycle (m : Map) : Except Error Unit := do
-  let n := m.entries.size
-  let none' := Array.replicate n false
-  let mut w ← walk m m.fuel { stack := #[(none, 0)], visited := none', onStack := none' }
-  for i in [0:n] do
-    unless w.visited[i]! do
-      w ← walk m m.fuel { stack := #[(some i, 0)], visited := w.visited.set! i true,
-                          onStack := w.onStack.set! i true }
+def checkCycle (m : Map) (fuel : Nat := m.fuel) : Except Error Unit := do
+  let none' := Array.replicate m.entries.size false
+  let w ← walk m fuel { stack := #[(none, 0)], visited := none', onStack := none' }
+  discard <| (List.range m.entries.size).foldlM (walkFrom m fuel) w
 
 /-!
 Steps 2 to 5 of pass 0 (section 6.2). First come the syntax and the entries in file order. Then
