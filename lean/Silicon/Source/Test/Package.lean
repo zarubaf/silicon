@@ -62,7 +62,7 @@ def stx (p : Nat) (e : String) : String :=
   | .error _ => false
 #guard run (ext ("(extern \"k\" x (clock) (reset) (deps)) (package 0 \"a\" \"1.0.0\" \"s\" " ++
   String.ofList (List.replicate 64 'a') ++ " \"a.si\" (aliases))")) == stx 63 "`extern`"
-#guard run (ext "(foo)") == stx 25 "`package` or `extern`"
+#guard run (ext "(foo)") == stx 25 "`package` or `lean` or `extern`"
 #guard run (ext "(extern \"k\" x (clock \"c\") (reset) (deps))") == stx 45 "a name or `)`"
 #guard run (ext "(extern \"k\" x (clock) (reset) (deps (q \"a\")))") == stx 63 "`(`"
 #guard run (ext "(extern \"k\" x (clock) (reset) (deps (q (\"a\"))))") == stx 64 "a name or `)`"
@@ -655,7 +655,7 @@ def zeros (c : Char) : String := String.ofList (List.replicate 64 c)
 
 /-! Step 7 on two files with the bytes `abc`. -/
 def digestRun (d0 d1 : String) : String :=
-  match check (digestMap d0 d1) >>= fun m => checkDigests m #["abc".toUTF8, "abc".toUTF8] with
+  match check (digestMap d0 d1) >>= fun m => checkDigests m #["abc".toUTF8, "abc".toUTF8] #[] with
   | .ok _ => "ok"
   | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col} {e.msg}"
 
@@ -668,6 +668,70 @@ def digestRun (d0 d1 : String) : String :=
 #guard digestRun (zeros '1') (zeros '0') ==
   s!"S023 0:2:28 the bytes of `a.si` have the digest {abc}, but the map gives {zeros '1'}; " ++
     "lock the packages again, or restore the file"
+
+/-!
+The `lean` entries of slice 6a and their checks in step 3, in the order of section 6.2.
+-/
+def pkgLine (i : Nat) (n : String) : String :=
+  s!"(package {i} \"{n}\" \"1.0.0\" \"s\" {String.ofList (List.replicate 64 'a')} \"{n}.si\" " ++
+    "(aliases))"
+def modLine (u f : String) : String :=
+  s!"(module \"{u}\" \"{f}\" {String.ofList (List.replicate 64 'a')})"
+def lean2 (rest : String) : String :=
+  "(deps (root (aliases))\n" ++ pkgLine 0 "a" ++ "\n" ++ pkgLine 1 "b" ++ "\n" ++ rest ++ ")"
+def errAt (l c : Nat) (m : String) : String := s!"S023 0:{l}:{c} {m}"
+
+#guard run (lean2 ("(lean 0 Demo " ++ modLine "Demo" "d/Demo.lean" ++ " " ++
+  modLine "Demo.A.B" "d/Demo/A/B.lean" ++ ")\n(lean 1 Other)")) == "ok"
+#guard match check (lean2 ("(lean 1 Demo " ++ modLine "Demo.A" "d/A.lean" ++ ")")) with
+  | .ok m => m.leanModules.map (·.path) == #["d/A.lean"] &&
+      (workspace m "r" #["f0", "f1"]).namespaces.toList == [(1, "Demo")]
+  | .error _ => false
+/-! A `lean` entry after an extern entry, and a package entry after a `lean` entry. -/
+#guard run (ext "(extern \"k\" x (clock) (reset) (deps)) (lean 0 D)") == stx 63 "`extern`"
+#guard run (ext "(lean 0 D) (package)") == stx 36 "`lean` or `extern`"
+#guard run (ext "(lean 0 1D)") == stx 32 "a name"
+#guard run (ext "(lean 0 D (mod))") == stx 35 "`module`"
+/-! "Lean index" at the index, before "Lean namespace". -/
+#guard run (lean2 "(lean 2 Lean)") == errAt 4 7 (leanIndexText 2)
+/-! "Lean namespace" for each name that the compiler uses. -/
+#guard reservedNamespaces.all fun n =>
+  run (lean2 s!"(lean 0 {n})") == errAt 4 9 (leanNamespaceText n)
+/-! "Lean module form", then the path checks of a package file. -/
+#guard run (lean2 ("(lean 0 Demo " ++ modLine "Other.A" "d/A.lean" ++ ")")) ==
+  errAt 4 22 (leanModuleFormText "Other.A" "Demo")
+#guard run (lean2 ("(lean 0 Demo " ++ modLine "Demo..A" "d/A.lean" ++ ")")) ==
+  errAt 4 22 (leanModuleFormText "Demo..A" "Demo")
+#guard run (lean2 ("(lean 0 Demo " ++ modLine "Demo.A" "../A.lean" ++ ")")) ==
+  errAt 4 31 (rootPathText "../A.lean")
+#guard run (lean2 ("(lean 0 Demo " ++ modLine "Demo.A" "d/" ++ ")")) ==
+  errAt 4 31 (noFileText "d/")
+/-! The form of each module comes before "Second Lean entry". -/
+#guard run (lean2 ("(lean 0 Demo)\n(lean 0 Demo " ++ modLine "X" "d/A.lean" ++ ")")) ==
+  errAt 5 22 (leanModuleFormText "X" "Demo")
+/-! "Second Lean entry" at the index, before "Lean namespace twice". -/
+#guard run (lean2 "(lean 0 Demo)\n(lean 0 Demo)") == errAt 5 7 (secondLeanText 0)
+#guard run (lean2 "(lean 0 Demo)\n(lean 1 Demo)") == errAt 5 9 (leanNamespaceTwiceText "Demo")
+/-! "Lean module twice", in one entry and in two entries. -/
+#guard run (lean2 ("(lean 0 Demo " ++ modLine "Demo.A" "a.lean" ++ " " ++
+  modLine "Demo.A" "b.lean" ++ ")")) == errAt 4 114 (leanModuleTwiceText "Demo.A")
+#guard run (lean2 ("(lean 0 Demo)\n(lean 1 Demo " ++ modLine "Demo.A" "a.lean" ++ ")")) ==
+  errAt 5 9 (leanNamespaceTwiceText "Demo")
+/-! The `lean` entries come before the extern entries in step 3. -/
+#guard run (lean2 ("(lean 0 Lean)\n(extern \"k\" x (clock) (reset) (deps))\n" ++
+    "(extern \"k\" y (clock) (reset) (deps))")) ==
+  errAt 4 9 (leanNamespaceText "Lean")
+/-! The digests of the Lean modules come after those of the package files, in file order. -/
+def leanDigestRun (d0 d1 : String) (pkg : String := abc) : String :=
+  let text := s!"(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"s\" {pkg} \"a.si\" " ++
+    s!"(aliases))\n(lean 0 D (module \"D.A\" \"A.lean\" {d0}) (module \"D.B\" \"B.lean\" {d1})))"
+  match check text >>= fun m => checkDigests m #["abc".toUTF8] #["abc".toUTF8, "abc".toUTF8] with
+  | .ok _ => "ok"
+  | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col} {e.msg}"
+#guard leanDigestRun abc abc == "ok"
+#guard leanDigestRun (zeros '1') (zeros '0') == errAt 3 34 (digestText "A.lean" abc (zeros '1'))
+#guard leanDigestRun abc (zeros '0') == errAt 3 123 (digestText "B.lean" abc (zeros '0'))
+#guard leanDigestRun (zeros '1') abc (zeros '2') == errAt 2 28 (digestText "a.si" abc (zeros '2'))
 
 /-!
 The workspace of a checked map: the files in index order, the paths of the dependency files, and
