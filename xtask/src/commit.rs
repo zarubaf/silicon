@@ -889,14 +889,14 @@ mod tests {
     #[test]
     fn values_are_literals_codes_and_assertions() {
         assert_eq!(
-            values(r#"#guard fails "a \"b\" c" .S004 1 1 -- x"#),
+            texts(r#"#guard fails "a \"b\" c" .S004 1 1 -- x"#),
             ["guard", r#""a \"b\" c""#, "S004", "1", "1"]
         );
         assert_eq!(
-            values("assert_eq!(helper(x2), true, \"open"),
+            texts("assert_eq!(helper(x2), true, \"open"),
             ["assert_eq", "true", "\"open"]
         );
-        assert!(values("let y = Sha16::f(a, b); // S x").is_empty());
+        assert!(texts("let y = Sha16::f(a, b); // S x").is_empty());
     }
 
     #[test]
