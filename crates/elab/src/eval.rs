@@ -399,7 +399,8 @@ fn type_pos(t: &TypeExpr) -> Pos {
         | TypeExpr::Array { pos, .. }
         | TypeExpr::Fn { pos, .. }
         | TypeExpr::Path { pos, .. }
-        | TypeExpr::Builtin { pos, .. } => *pos,
+        | TypeExpr::Builtin { pos, .. }
+        | TypeExpr::Call { pos, .. } => *pos,
     }
 }
 

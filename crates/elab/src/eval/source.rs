@@ -262,6 +262,15 @@ fn type_expr(t: &TypeExpr, out: &mut String) {
         }
         TypeExpr::Fn { params, ret, .. } => fn_type(params, ret, out),
         TypeExpr::Builtin { args: xs, .. } => builtin(xs, out),
+        // The callee holds the expression of the same text, so it prints as an expression.
+        TypeExpr::Call {
+            callee, args: xs, ..
+        } => {
+            expr(callee, POSTFIX, out);
+            out.push('(');
+            args(xs, out);
+            out.push(')');
+        }
         TypeExpr::Path {
             head, qual, name, ..
         } => {

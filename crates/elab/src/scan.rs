@@ -411,6 +411,15 @@ impl Walk<'_> {
             TypeExpr::Builtin { args, .. } => {
                 self.builtin(args, depth + 1);
             }
+            // The call evaluates as the call expression of the same text, one node deeper.
+            TypeExpr::Call { callee, args, .. } => {
+                self.reach(depth + 1);
+                self.nested = self.nested.max(depth + 1);
+                self.expr(callee, depth + 2);
+                for a in args {
+                    self.expr(a, depth + 2);
+                }
+            }
         }
     }
 

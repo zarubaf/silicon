@@ -39,6 +39,15 @@ fn builtin_type_hint(q: Builtin) -> &'static str {
     }
 }
 
+/// The `S010` text "Call as a type" for the value `a` of a call in a type position (Lean
+/// `callTyText`).
+fn call_type_text(a: &str) -> String {
+    format!(
+        "a type position needs a `Type`, but the call gives {a}; call a function that returns a \
+         `Type`"
+    )
+}
+
 /// The most bits of the payload of an enum.
 const PAYLOAD_LIMIT: u64 = 65536;
 
@@ -187,6 +196,12 @@ impl Evaluator<'_> {
             TypeExpr::Array { pos, elem, len } => self.array_type(*pos, elem, len),
             TypeExpr::Fn { pos, params, ret } => self.fn_type(*pos, params, ret),
             TypeExpr::Builtin { pos, args } => self.builtin_type(*pos, args),
+            TypeExpr::Call {
+                pos,
+                id,
+                callee,
+                args,
+            } => self.call_type(*pos, *id, callee, args),
             // The resolver makes each path type a name.
             TypeExpr::Path { .. } => Err(Stop::Defect("a path type is not resolved".to_owned())),
         }
@@ -218,6 +233,22 @@ impl Evaluator<'_> {
                     builtin_type_hint(args.builtin())
                 ),
             ),
+        }
+    }
+
+    /// A call in a type position, after the type node charged (section 6.2, **Type position
+    /// order** of slice 6a, steps 2 and 3, Lean `typeExpr`). The call evaluates as the call
+    /// expression of the same text in the structural context of the type, under the record of a
+    /// builtin argument. A value that is not a `Type` is `S010` "Call as a type".
+    fn call_type(&mut self, pos: Pos, id: NodeId, callee: &Expr, args: &[Expr]) -> Res<TyId> {
+        let out = self.with_arg(ArgRec::Node, |ev| {
+            ev.charge(pos, 1)?;
+            ev.under_arg(pos, |ev, _| ev.call(pos, id, callee, args))
+        })?;
+        let out = need_at(pos, out)?;
+        match self.store.seen(&out) {
+            Seen::Static(Value::Type(t)) => Ok(*t),
+            s => fail(Code::S010, pos, call_type_text(&self.about(s))),
         }
     }
 
