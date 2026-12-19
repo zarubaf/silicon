@@ -1,0 +1,12 @@
+// TOP M()
+// DEPS ../packages/comb_loop_fn.deps
+// expected-error S020 @comb_loop_fn/lib.si:5
+// S020 in a `pub fn` of a dependency that a root module calls: the helper declares its wires in the owner, so both
+// wires of the cycle come from the package file. The root has only the output `y`, which reads the cycle but is not on
+// it. The cycle has no root node, so the lowest position is in the package: the wire `a`, at its binding on line 5.
+import comb_loop_fn as a;
+module M() domains() {
+    input x: Bool;
+    output y: Bool;
+    y := a::spin(x);
+}
