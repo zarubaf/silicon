@@ -37,4 +37,36 @@ private def wide := "(design top (module top (input x (bits 40))))"
 #guard errorLine ⟨.E004, ⟨0, 12, 5, []⟩, "width mismatch"⟩ ==
   "error[E004]: 12:5: width mismatch"
 
+/-! The event field lists the clock inputs with an edge, in port order. Without the field, each
+clock has an edge. These ports have two clocks, so they need no checked design. -/
+private def clockPorts : List Port := [⟨⟨0, 1, 1, []⟩, .input, "a", .clock⟩,
+  ⟨⟨0, 1, 1, []⟩, .input, "x", .bits 1⟩, ⟨⟨0, 1, 1, []⟩, .input, "b", .clock⟩,
+  ⟨⟨0, 1, 1, []⟩, .output, "c", .clock⟩]
+
+private def edges (line : String) : Option (List Bool) :=
+  (parseInputLine clockPorts line).toOption.map fun (_, event) => ["a", "b"].map event
+
+#guard edges "in=(x 1)" == some [true, true]
+#guard edges "in=(x 1) ev=()" == some [false, false]
+#guard edges "in=(x 1) ev=(b)" == some [false, true]
+#guard edges "in=(x 1) ev=(a)" == some [true, false]
+#guard edges " in=(x 1)\tev=( a\t b ) " == some [true, true]
+#guard (parseInputLine clockPorts "in=(x 1) ev=(a)").toOption.map Prod.fst == some [("x", 1)]
+#guard (edges "in=(x 1) ev=(b a)").isNone
+#guard (edges "in=(x 1) ev=(a a)").isNone
+#guard (edges "in=(x 1) ev=(x)").isNone
+#guard (edges "in=(x 1) ev=(c)").isNone
+#guard (edges "in=(x 1) ev=(d)").isNone
+#guard (edges "in=(x 1)ev=(a)").isNone
+#guard (edges "in=(x 1) ev=(a").isNone
+#guard (edges "in=(x 1) ev=(a) x").isNone
+#guard (edges "in=(x 1) ev(a)").isNone
+#guard (edges "in=(x 1) ev=(a)\r").isNone
+#guard (edges "in=(x 2) ev=(a)").isNone
+#guard (edges "ev=(a) in=(x 1)").isNone
+
+/-! The source vectors take no event field yet. -/
+#guard (inputTokens "in=(x 1) ev=(a)").toOption.isNone
+#guard (inputTokens "in=(x 1)").toOption == some ["x", "1"]
+
 end Silicon.Core.Test.Vectors
