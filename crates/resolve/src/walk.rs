@@ -9,7 +9,7 @@ use crate::{
     Call, Code, Decl, DeclId, Error, Kind, Paths, Resolved, Table, Target, VariantNames, VariantRef,
 };
 use parse::ast::{
-    Arm, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt,
+    Arm, Expr, FnParam, Ident, Item, Key, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt,
     StructField, TypeExpr, Variant,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,10 +22,12 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) fn run(
     files: &mut [&mut [Item]],
     paths: Paths,
+    externs: package::Externs,
     built: &[Built],
 ) -> Result<Table, Vec<Error>> {
     let mut walker = Walker {
         paths,
+        externs,
         ..Walker::default()
     };
     let ids: Vec<Vec<DeclId>> = files
@@ -63,6 +65,7 @@ pub(crate) fn run(
         variant_names,
         prelude,
         paths,
+        extern_entries,
         steps,
         ..
     } = walker;
@@ -81,6 +84,7 @@ pub(crate) fn run(
             variant_names,
             prelude,
             paths,
+            extern_entries,
             steps,
         });
     }
@@ -150,6 +154,10 @@ struct Walker {
     ports: BTreeMap<String, PortName>,
     /// What a path through an import needs.
     paths: Paths,
+    /// The extern entries of the map by their keys.
+    externs: package::Externs,
+    /// The entry of each extern module item, by the index of the item.
+    extern_entries: BTreeMap<usize, package::Extern>,
     /// The index of the file that the walk is in: 0 for the root.
     file: usize,
     /// The map look-ups of the item tables, the item scopes, and the paths, for the tests of
@@ -392,11 +400,15 @@ impl Walker {
             }
             Item::Module {
                 pos,
+                name,
                 params,
                 domains,
                 body,
-                ..
+                ext,
             } => {
+                if let Some(key) = ext {
+                    self.extern_entry(name, key);
+                }
                 self.scopes.open();
                 // Without a `domains` clause, the module has the default domain `clock`. It
                 // comes first, so a repeat of the name is an error at the later declaration.
@@ -443,6 +455,26 @@ impl Walker {
                 }
             }
             Item::Pub { item, .. } => self.item(item),
+        }
+    }
+
+    /// The extern entry of the map for the key of the extern module `name`. A key without an
+    /// entry is `S003` "Unknown extern key" at the string.
+    fn extern_entry(&mut self, name: &Ident, key: &Key) {
+        self.steps += 1;
+        let Some(entry) = self.externs.get(&key.key).cloned() else {
+            self.reject(
+                key.pos,
+                format!(
+                    "the dependency map has no extern `\"{}\"`; add the key to the map, or use a \
+                     key that the map lists",
+                    key.key
+                ),
+            );
+            return;
+        };
+        if let Some(Target::Decl(id)) = self.names.get(&name.id) {
+            self.extern_entries.insert(id.0, entry);
         }
     }
 
