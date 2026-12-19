@@ -87,7 +87,7 @@ The schema is one S-expression. The example has this schema:
     (port "value" (uint 4) (in "clock"))))
 ```
 
-The schema has this grammar. The tokens are those of the dependency map (front-end spec, section 11.6):
+The schema has this grammar. The tokens are those of the dependency map (front-end spec, section 11.6). `INT` is a decimal number without a leading zero, as an index of the map is:
 
 ```text
 schema   ::= "(" "schema" "1" top domains events timing input output ")"
@@ -220,7 +220,7 @@ The checker elaborates the term `N.C x'...` from the Lean texts of the contract 
 
 ### 6.4 The proof application
 
-The checker elaborates the term `M.P y'...` of the proof in the same way. The term must have this type, up to definitional equality. Else the run is `C006`:
+The checker elaborates the term `M.P y'...` of the proof in the same way. Here `M` is the Lean namespace of the package of `b`. The term must have this type, up to definitional equality. Else the run is `C006`:
 
 ```lean
 Silicon.Contract.Cycle (N.C x'...) SiliconActual.«T».machine
