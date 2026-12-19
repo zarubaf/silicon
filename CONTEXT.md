@@ -386,7 +386,7 @@ The core `step` of the validated design of a top, as a `Machine` of its binding 
 
 ### actual module
 
-The Lean module that both front ends write for one run of `certify`. It holds the binding schema, the canonical core design as a literal, the actual machine, and the state projections.
+The Lean module that `silicon-check` writes for one run of `certify`. Both front ends print its text with `schema --lean`. It holds the binding schema, the canonical core design as a literal, the actual machine, and the state projections.
 
 ### cycle refinement
 
