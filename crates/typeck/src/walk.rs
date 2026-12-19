@@ -1100,9 +1100,19 @@ impl<'a> Walker<'a> {
                 self.comptime = false;
             }
             Item::Module {
-                params, body, ext, ..
+                params,
+                attach,
+                body,
+                ext,
+                ..
             } => {
                 self.params(params);
+                // Each argument of an attachment is a static position (slice 6a).
+                if let Some(a) = attach {
+                    for x in a.contract_args.iter().chain(&a.proof_args) {
+                        self.expr(true, x);
+                    }
+                }
                 let owner = if ext.is_some() {
                     Owner::Extern
                 } else {
