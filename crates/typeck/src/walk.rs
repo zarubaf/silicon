@@ -678,21 +678,7 @@ impl<'a> Walker<'a> {
             Expr::Call {
                 pos, callee, args, ..
             } => {
-                if let Expr::Path { ty, variant, .. } = &**callee {
-                    self.constructor(*pos, ty, variant, args, is_static);
-                    return None;
-                }
-                if let Expr::Name { id, .. } = &**callee {
-                    self.port_call(*pos, *id);
-                }
-                let head = self.visit(true, false, callee);
-                let target = self.call(*pos, callee, head.as_ref(), args.len());
-                let mut roots = Vec::new();
-                for (k, arg) in args.iter().enumerate() {
-                    roots.extend(self.pre(target.as_ref(), k, arg));
-                    self.expr(static_at(is_static, target.as_ref(), k), arg);
-                }
-                self.release(&roots);
+                self.call_expr(is_static, *pos, callee, args);
                 None
             }
             Expr::Method {
@@ -752,6 +738,26 @@ impl<'a> Walker<'a> {
             }
             Expr::FnType { params, ret, .. } => Some(self.fn_type_head(params, ret)),
         }
+    }
+
+    /// A call at `pos` of `callee` with the arguments `args`, in a static position if
+    /// `is_static`: a variant constructor, or a call of a function, a type, or a value.
+    fn call_expr(&mut self, is_static: bool, pos: Pos, callee: &Expr, args: &[Expr]) {
+        if let Expr::Path { ty, variant, .. } = callee {
+            self.constructor(pos, ty, variant, args, is_static);
+            return;
+        }
+        if let Expr::Name { id, .. } = callee {
+            self.port_call(pos, *id);
+        }
+        let head = self.visit(true, false, callee);
+        let target = self.call(pos, callee, head.as_ref(), args.len());
+        let mut roots = Vec::new();
+        for (k, arg) in args.iter().enumerate() {
+            roots.extend(self.pre(target.as_ref(), k, arg));
+            self.expr(static_at(is_static, target.as_ref(), k), arg);
+        }
+        self.release(&roots);
     }
 
     /// The operands of a builtin, in an expression or in a type position.
