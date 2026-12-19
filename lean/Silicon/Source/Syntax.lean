@@ -299,12 +299,17 @@ structure Variant where
 
 /-!
 The attachment `conforms c(xs) using p(ys)` of a module (slice 6a, front-end spec section 5.6).
-It holds the parts and the arguments of the contract path, then those of the proof path.
+`pos` is the position of the keyword `conforms`. Each path holds its parts before its last part,
+and its last part, as the module of an `inst` does. Then come its arguments. The contract path
+comes first, then the proof path.
 -/
 structure Attachment where
-  contract : List Ident
+  pos : Pos
+  contractQuals : List Ident
+  contract : Ident
   contractArgs : List Expr
-  proof : List Ident
+  proofQuals : List Ident
+  proof : Ident
   proofArgs : List Expr
   deriving Repr, BEq, Inhabited
 
@@ -316,7 +321,7 @@ The list holds at most one name in slice 1. An `enum` has its tag type and its v
 `import` binds the import alias `name` to the dependency `dep` (slice 5). A `pub` item holds the
 item after `pub`. An `extern module` has no parameters, its `domains` as a module has, its artifact
 key `key` at `keyPos`, and its body (slice 5b). The `attach` of a module is its attachment or
-`none`. The parser gives `none` until the attachments of slice 6a exist.
+`none` (slice 6a).
 -/
 inductive Item where
   | const (pos : Pos) (name : Ident) (ty : TypeExpr) (value : Expr)
