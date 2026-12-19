@@ -638,13 +638,18 @@ pub struct Key {
     pub key: String,
 }
 
-/// The attachment `conforms c(args) using p(args)` of a module (slice 6a, design section 5.6). It
-/// holds the parts and the arguments of the contract path, then those of the proof path.
+/// The attachment `conforms c(args) using p(args)` of a module (slice 6a, design section 5.6), as
+/// Lean `Attachment`. `pos` is the position of the keyword `conforms`. Each path holds its parts
+/// before its last part, and its last part, as the module of an `Inst` does. Then come its
+/// arguments. The contract path comes first, then the proof path.
 #[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
 pub struct Attachment {
-    pub contract: Vec<Ident>,
+    pub pos: Pos,
+    pub contract_quals: Vec<Ident>,
+    pub contract: Ident,
     pub contract_args: Vec<Expr>,
-    pub proof: Vec<Ident>,
+    pub proof_quals: Vec<Ident>,
+    pub proof: Ident,
     pub proof_args: Vec<Expr>,
 }
 
