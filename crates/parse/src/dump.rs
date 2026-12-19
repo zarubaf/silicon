@@ -591,7 +591,7 @@ mod tests {
     fn stmt_of(s: &str) -> String {
         let text = dump_of(&format!("module M() {{ {s} }}"));
         let body = text
-            .strip_prefix("(module \"M\" () none (")
+            .strip_prefix("(module \"M\" () none none (")
             .unwrap_or(&text);
         body.strip_suffix("))\n").unwrap_or(body).to_owned()
     }
@@ -812,7 +812,7 @@ mod tests {
         );
         assert_eq!(
             dump_of("module M(comptime n: Nat) { }"),
-            "(module \"M\" ((param comptime \"n\" (name \"Nat\"))) none ())\n"
+            "(module \"M\" ((param comptime \"n\" (name \"Nat\"))) none none ())\n"
         );
         assert_eq!(
             dump_of("fn f(mut xs: L, comptime T: Type, x: T) -> T {}"),
@@ -826,7 +826,7 @@ mod tests {
         );
         assert_eq!(
             dump_of("module M() domains(clk) { }"),
-            "(module \"M\" () (some (\"clk\")) ())\n"
+            "(module \"M\" () (some (\"clk\")) none ())\n"
         );
     }
 }
