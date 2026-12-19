@@ -1,0 +1,28 @@
+// An input that the `deps` entry of an output does not list closes no loop. `y` depends on `b` only, so `u.a := u.y`
+// is no cycle and the design elaborates. `z` lists `a`, and the parent reads it, so `a` stays a dependency of `z`.
+// TOP M()
+// DEPS ../packages/extern_deps_no_loop.deps
+// CHECK: (inst u xb (CK clock$0clk) (a u.y) (b p))
+// CHECK-NEXT: (assign o u.z))
+// CHECK: (extern xb
+// CHECK-NEXT: (input CK clock)
+// CHECK-NEXT: (input a (bits 4))
+// CHECK-NEXT: (input b (bits 4))
+// CHECK-NEXT: (output y (bits 4))
+// CHECK-NEXT: (output z (bits 4))
+// CHECK-NEXT: (deps y (b))
+// CHECK-NEXT: (deps z (a b))
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+    output z: UInt[4];
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    instance u = B();
+    u.a := u.y;
+    u.b := p;
+    o := u.z;
+}

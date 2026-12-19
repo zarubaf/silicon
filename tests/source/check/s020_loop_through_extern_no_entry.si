@@ -1,0 +1,21 @@
+// S020 through an extern without a `deps` entry: `y` depends on each input, so the wire `w` that feeds `b` and reads `y`
+// closes a loop. The loop passes through `b`, not through `a`.
+// TOP M()
+// DEPS ../packages/s020_loop_through_extern_no_entry.deps
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    wire w: UInt[4];
+    // expected-error S020 @+2
+    // expected-message: the lowered design has a combinational cycle
+    instance u = B();
+    u.a := p;
+    u.b := w;
+    w := u.y;
+    o := w;
+}
