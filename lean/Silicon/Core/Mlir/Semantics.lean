@@ -14,13 +14,18 @@ private instance : DecidableEq (Fin n → BitVec w) := fun a b =>
 inductive Value where
   | bits (w : Nat) (v : BitVec w)
   | array (n w : Nat) (words : Fin n → BitVec w)
-  | clock
+  | clock (edge : Bool)
   deriving DecidableEq
 
 def Value.ty : Value → Ty
   | .bits w _ => .int w
   | .array n w _ => .array n w
-  | .clock => .clock
+  | .clock _ => .clock
+
+/-! A clock value carries the edge bit of its clock in this step (core spec D21). -/
+def Value.asClock : Value → Option Bool
+  | .clock edge => some edge
+  | _ => none
 
 def Value.asBits (w : Nat) : Value → Option (BitVec w)
   | .bits w' v => if h : w' = w then some (h ▸ v) else none
@@ -156,23 +161,32 @@ def IsHierarchySolution (d : Design) (m : Module) (σ : ModuleState) (inputs : E
           (instanceInputs args (vals path)) (vals (path ++ [inst]))
           (fun name => vals (path ++ [inst, name]))
 
-def Op.nextValue (op : Op) (vals : Env) : Option Value := do
+/-!
+A register takes its reset or its next value only at an edge of its clock. Without an edge, it
+keeps its old value `old`, and its reset has no effect (core spec section 5.2).
+-/
+def Op.nextValue (op : Op) (old : Option Value) (vals : Env) : Option Value := do
   match op with
   | .compreg next clk reset ty =>
-    let _ ← vals.typed clk .clock
+    let edge ← vals.typed clk .clock >>= Value.asClock
     let next ← vals.typed next ty
-    match reset with
-    | none => some next
-    | some (signal, value) =>
-      return Semantics.evalMux (← vals.bits signal 1) (← vals.typed value ty) next
+    let update ← match reset with
+      | none => some next
+      | some (signal, value) => do
+        pure (Semantics.evalMux (← vals.bits signal 1) (← vals.typed value ty) next)
+    if edge then some update else old
   | _ => none
 
-/-! Each cell uses operands at its own instance path and updates at the same edge. -/
-def nextHierarchyState (d : Design) (m : Module) (vals : Valuation) : ModuleState :=
+/-!
+Each cell uses the operands at its own instance path and its old value in `σ`. All cells read
+the old state, so simultaneous edges have no order.
+-/
+def nextHierarchyState (d : Design) (m : Module) (σ : ModuleState) (vals : Valuation) :
+    ModuleState :=
   ⟨fun path name => do
     let owner ← m.atPath d path
     let (_, op) ← owner.body.find? (fun entry => entry.1 == [name])
-    op.nextValue (vals path)⟩
+    op.nextValue (σ.cells path name) (vals path)⟩
 
 /-! The public solution exposes local SSA names. Child solutions are witnesses. -/
 def IsSolution (d : Design) (m : Module) (σ : ModuleState) (inputs vals : Env) : Prop :=
@@ -215,6 +229,6 @@ theorem solutionValues_spec (h : IsSolution d m σ inputs vals) :
 
 noncomputable def nextState (d : Design) (m : Module) (σ : ModuleState)
     (vals : Env) : ModuleState :=
-  nextHierarchyState d m (solutionValues d m σ vals)
+  nextHierarchyState d m σ (solutionValues d m σ vals)
 
 end Silicon.Core.Mlir

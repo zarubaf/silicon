@@ -165,21 +165,32 @@ theorem emits_named (words : ModelMemories ctx) (dest : Option String)
     fun _ h => Or.inl h⟩, rfl, hp⟩
 
 /-- The environment must agree only at the source reads of this expression. -/
-def ExpressionInputs (registers : List String) (values : Valuation ctx) (env : Mlir.Env) :
-    Typed.Expr ctx ty → Prop
+def ExpressionInputs (registers : List String) (values : Valuation ctx) (event : Event)
+    (env : Mlir.Env) : Typed.Expr ctx ty → Prop
   | .ref _ node found => env (Lower.valueName registers node) = some (.bits _ (values node _ found))
-  | .clock _ name _ => env name = some .clock
+  | .clock _ name _ => env name = some (.clock (event name))
   | .const .. => True
   | .un _ _ a | .extract _ a .. | .replicate _ a .. | .read _ _ _ a =>
-      ExpressionInputs registers values env a
+      ExpressionInputs registers values event env a
   | .bin _ _ _ a b | .concat _ a b _ | .icmp _ _ a b =>
-      ExpressionInputs registers values env a ∧ ExpressionInputs registers values env b
-  | .mux _ c a b => ExpressionInputs registers values env c ∧
-      ExpressionInputs registers values env a ∧ ExpressionInputs registers values env b
+      ExpressionInputs registers values event env a ∧ ExpressionInputs registers values event env b
+  | .mux _ c a b => ExpressionInputs registers values event env c ∧
+      ExpressionInputs registers values event env a ∧ ExpressionInputs registers values event env b
 
-def coreValue : (ty : Ty) → TyValue ty → Mlir.Value
+/-- The MLIR value of a core value. A clock value carries the edge bit `edge`. -/
+def coreValue (edge : Bool) : (ty : Ty) → TyValue ty → Mlir.Value
   | .bits w, v => .bits w v
-  | .clock, _ => .clock
+  | .clock, _ => .clock edge
+
+theorem coreValue_clock {ty : Ty} (hc : ty = .clock) (edge : Bool) (x : TyValue ty) :
+    coreValue edge ty x = .clock edge := by
+  subst hc
+  rfl
+
+/-- The edge bit of an expression under an event. Only a clock name has an edge bit. -/
+def exprEdge (event : Event) : Typed.Expr ctx ty → Bool
+  | .clock _ name _ => event name
+  | _ => false
 
 def Legal : Typed.Expr ctx ty → Prop
   | .ref .. | .clock .. => True
@@ -244,10 +255,12 @@ theorem emits_expr (registers : List String) (values : Valuation ctx)
     (memories : Memories ctx) (words : ModelMemories ctx)
     (models : ∀ name width depth found,
       MemModelProof.Agrees ⟨depth, width, 0, 0⟩ (words name width depth found)
-        (memories name width depth found)) (e : Typed.Expr ctx ty) (legal : Legal e)
-    (dest : Option String) :
-    Emits words (Lower.expr registers e dest) (fun env => ExpressionInputs registers values env e)
-      (fun name env => env name = some (coreValue ty (evalExpr values memories e))) := by
+        (memories name width depth found)) (event : Event) (e : Typed.Expr ctx ty)
+    (legal : Legal e) (dest : Option String) :
+    Emits words (Lower.expr registers e dest)
+      (fun env => ExpressionInputs registers values event env e)
+      (fun name env =>
+        env name = some (coreValue (exprEdge event e) ty (evalExpr values memories e))) := by
   induction e generalizing dest with
   | ref p node found =>
     exact emits_weaken words _ _ _ _ _ (emits_named words dest _ _)
@@ -331,8 +344,8 @@ theorem emits_expr (registers : List String) (values : Valuation ctx)
         | some ok => do
           let zero ← Lower.emit none (.constant width 0)
           Lower.emit dest (.mux ok s!"{name}.r{index}_data" zero (.int width)))
-        (fun env => ExpressionInputs registers values env addr)
-        (fun result env => env result = some (coreValue _
+        (fun env => ExpressionInputs registers values event env addr)
+        (fun result env => env result = some (coreValue false _
           (evalExpr values memories (.read p name found addr)))) := by
       apply emits_bind words _ _ _ _ _ address
       intro a

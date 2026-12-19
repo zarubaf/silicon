@@ -31,7 +31,7 @@ variable (raw : Core.Design) (t : Typed.Design) (h : check raw = .ok t)
 
 theorem source_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
     (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (input : Input m)
-    (F : ImageFacts raw t h m hm env s input)
+    (event : Event) (F : ImageFacts raw t h m hm env s input event)
     (i : Nat) (p : Pos) (n child : String)
     (conns : List ((q : {q : Port // q ∈ m.interfaces child}) × Typed.Expr m.ctx q.val.ty))
     (member : Typed.Equation.inst i p n child conns ∈ m.body)
@@ -52,7 +52,7 @@ theorem source_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSta
     exact F.renamed y
   obtain ⟨args₁, he₁, agreeIn⟩ := connection_agree raw t h m hm F.meaning F.registers F.final
     F.env0 hV i p n child conns member c found
-  rw [F.values, F.memories] at agreeIn
+  rw [F.values, F.memories, F.isEvent] at agreeIn
   have canonical : ((instResults m.interfaces child).map (fun q => s!"{n}.{q.1}"),
       Mlir.Op.instance n child ((instArgs m.interfaces child args₁).map (renameArg (rename m)))
         (instResults m.interfaces child)) ∈ (Lower.module m).1.body := by
@@ -62,7 +62,7 @@ theorem source_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSta
   obtain ⟨rfl, -, rfl, rfl⟩ := inst_entry_unique raw t h noExterns m hm _ _ n _ _ _ _ _ _ he
     canonical
   have corr' := corresponds_instance d env noExterns m hm s σ corr i p n child conns member c found
-  obtain ⟨vals', solved', outs⟩ := (correct _ _ corr' _ _ agreeIn).1
+  obtain ⟨vals', solved', outs⟩ := (correct _ _ corr' _ _ _ agreeIn).1
   have hfind :
       ((lower t).withModels (memoryConfigs t)).findModule child = some (Lower.module c).1 := by
     have name : (Lower.module c).1.name = child := by
@@ -108,13 +108,15 @@ theorem source_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSta
         (connectionValues d m hm sol memories ⟨.inst i p n child conns, member⟩)
         ⟨q, qMember, qDir⟩) at solvedQ
     replace solvedQ := solvedQ.trans (congrArg (cast (congrArg TyValue bits))
-      (child_out d env m hm i p n child conns member c found _ _ q qMember h₂ qDir))
+      (child_out d env m hm i p n child conns member c found _ _ q qMember h₂ qDir
+        (childEvent (Typed.clockConnections conns) event)))
     have outQ := outs ⟨q, h₂, qDir⟩
-    refine ⟨coreValue q.ty ((stepAll d env c hc
+    refine ⟨coreValue false q.ty ((step d env c hc
       (cast (State_inst_module d env m hm i p n child conns member c found)
         (s ⟨.inst i p n child conns, member⟩))
       (transportInput hports (connectionValues d m hm sol memories
-        ⟨.inst i p n child conns, member⟩))).2 ⟨q, h₂, qDir⟩), ?_, ?_, ?_⟩
+        ⟨.inst i p n child conns, member⟩))
+      (childEvent (Typed.clockConnections conns) event)).2 ⟨q, h₂, qDir⟩), ?_, ?_, ?_⟩
     · have nameK := getElem_of_map _ (fun q : Port => s!"{n}.{q.name}") _ namesEq kv hkv hk
       refine (congrArg F.env0 nameK).trans ?_
       exact refs.trans ((congrArg (fun v => some (Mlir.Value.bits w v)) solvedQ).trans
@@ -126,12 +128,12 @@ theorem source_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSta
         rw [instResults_filter]
         simp [List.getElem?_map, List.getElem?_eq_getElem hk, q]
       refine (congrArg (Option.map Prod.snd) resK).trans ?_
-      exact congrArg some (coreValue_ty _ _).symm
+      exact congrArg some (coreValue_ty _ _ _).symm
 
 
 theorem memory_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
     (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (input : Input m)
-    (F : ImageFacts raw t h m hm env s input)
+    (event : Event) (F : ImageFacts raw t h m hm env s input event)
     (hw : F.words = stateWords raw t h noExterns m hm env s σ corr)
     (models : ∀ c ∈ memoryConfigs t,
       ((lower t).withModels (memoryConfigs t)).findModule c.moduleName = some (memModel c))
@@ -226,9 +228,9 @@ theorem memory_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSta
       ⟨k, hk, rfl | rfl | rfl⟩
     · have clkArg : ("clk", clk, Mlir.Ty.clock) ∈ memArgs (finalState m) mem w depth clk :=
         List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton_self _))
-      have clockAt : F.meaning.env clk = some .clock := F.meaning.clocks clk
+      have clockAt := F.meaning.clocks clk
         (clock_lookup raw t h m hm clk (resolved_target raw t h m hm _ stmtMem))
-      exact ⟨.clock, (argAt _ clkArg).trans (envAt clk .clock .clock clockAt rfl), rfl⟩
+      exact ⟨_, (argAt _ clkArg).trans (envAt clk .clock _ clockAt rfl), rfl⟩
     · obtain ⟨address, ha, _⟩ := readFacts r hr
       exact ⟨_, (argAt _ (readArg r hr)).trans (envAt _ _ _ ha rfl), rfl⟩
     · obtain ⟨wa, _, _, ma, _, _, ⟨x, hx⟩, _, _⟩ := writeFacts k hk

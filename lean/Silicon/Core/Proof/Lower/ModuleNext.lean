@@ -130,17 +130,21 @@ variable (env : Env (certified raw t h).design)
 
 theorem next_register_value (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
     (corr : Corresponds (certified raw t h) env noExterns m hm s σ)
-    (inputs : Mlir.Env) (all : Mlir.Valuation)
+    (inputs : Mlir.Env) (event : Event) (input : Input m)
+    (agree : InputsAgree event m.ports input inputs) (all : Mlir.Valuation)
     (hv : Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
       inputs all)
     (i : Nat) (p : Pos) (n : String) (w : Nat) (clk : String) (target) (reset)
     (ni : Nat) (np : Pos) (next : Typed.Expr m.ctx (.bits w))
     (member : Typed.Equation.reg i p n w clk target reset ni np next ∈ m.body) :
-    (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1
+    (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
       all).cells []
-      (regName n) = some (.bits w (nextRegister (readBack m (all []))
-        (stateMemories m (designChildren (certified raw t h) env m hm) s) reset next)) := by
-  let MU := readMeaning raw t h noExterns m hm env s σ corr inputs all hv
+      (regName n) = some (.bits w (bif event clk then nextRegister (readBack m (all []))
+        (stateMemories m (designChildren (certified raw t h) env m hm) s) reset next
+        else s ⟨.reg i p n w clk target reset ni np next, member⟩)) := by
+  let MU := readMeaning raw t h noExterns m hm env s σ corr inputs event input agree all hv
+  have hreg := corresponds_register (certified raw t h) env noExterns m hm s σ corr i p n w clk
+    target reset ni np next member
   obtain ⟨nextName, hnext, entry⟩ := register_entry_body m i p n w clk target reset ni np next
     member
   have wf := body_wellFormed raw t h noExterns m hm
@@ -173,48 +177,54 @@ theorem next_register_value (s : State (certified raw t h) env m hm) (σ : Mlir.
   subst w''
   have heq := eq_of_heq heq
   subst r
-  have clock : MU.env clk = some .clock := by
+  have clock : MU.env clk = some (.clock (event clk)) := by
     have stmt := typed_erase_member m (Typed.Stmt.reg p n w clk reset) _ member
       (i, Typed.Stmt.reg p n w clk reset) (by simp [Typed.Equation.parts]) rfl
-    obtain ⟨v, hv', ty⟩ := read_has m hv.1 clk .clock
-      (clock_has raw t h m hm clk (resolved_target raw t h m hm _ stmt))
-    cases v <;> cases ty
-    exact hv'
+    exact MU.clocks clk (clock_lookup raw t h m hm clk (resolved_target raw t h m hm _ stmt))
   change (finalState m).nexts.lookup n = some nextName at hnext
   change (finalState m).resets.lookup n = some opt at hopt
   rw [hopt]
   cases reset with
   | none =>
     cases opt with
-    | none => exact next_register MU.env MU.values MU.memories next nextName clk clock value
+    | none =>
+      refine (next_register MU.env MU.values MU.memories next nextName clk (event clk) _ clock
+        value).trans ?_
+      cases event clk
+      · exact hreg
+      · rfl
     | some pair => cases resets
   | some rr =>
     cases opt with
     | none => cases resets
     | some pair =>
       obtain ⟨sig, val⟩ := pair
-      exact next_register_reset MU.env MU.values MU.memories next rr nextName clk sig val clock
-        value resets.1 resets.2
+      refine (next_register_reset MU.env MU.values MU.memories next rr nextName clk sig val
+        (event clk) _ clock value resets.1 resets.2).trans ?_
+      cases event clk
+      · exact hreg
+      · rfl
 
 theorem read_next (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
-    (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (input : Input m)
-    (inputs : Mlir.Env) (agree : InputsAgree m.ports input inputs) (all : Mlir.Valuation)
+    (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (event : Event)
+    (input : Input m) (inputs : Mlir.Env) (agree : InputsAgree event m.ports input inputs)
+    (all : Mlir.Valuation)
     (hv : Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
       inputs all)
     (children : ∀ i p n child inputs, Typed.Equation.inst i p n child inputs ∈ m.body →
       ∀ c (found : t.bodies.find? (·.name == child) = some c),
         ModuleCorrect raw t h noExterns env c (List.mem_of_find?_eq_some found)) :
     Corresponds (certified raw t h) env noExterns m hm
-      (stepAll (certified raw t h) env m hm s input).1
-      (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1
+      (step (certified raw t h) env m hm s input event).1
+      (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
         all) := by
   let d := certified raw t h
   have same := backTranslation_eq_solution d env m hm s input _
-    (read_solution raw t h noExterns m hm env s σ corr input inputs agree all hv children)
-  have stepEq : (stepAll d env m hm s input).1 = nextLocalState m (designChildren d env m hm) s
+    (read_solution raw t h noExterns m hm env s σ corr event input inputs agree all hv children)
+  have stepEq : (step d env m hm s input event).1 = nextLocalState m (designChildren d env m hm) s
       (readBack m (all [])) (stateMemories m (designChildren d env m hm) s)
       (connectionValues d m hm (readBack m (all []))
-        (stateMemories m (designChildren d env m hm) s)) Event.full
+        (stateMemories m (designChildren d env m hm) s)) event
       := by
     rw [same]
     rfl
@@ -232,15 +242,15 @@ theorem read_next (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleStat
       rw [namedState_register d env noExterns m hm _ i p n w clk target reset ni np next he]
         at named
       cases named
-      exact next_register_value raw t h noExterns m hm env s σ corr inputs all hv i p n w clk
-        target reset ni np next he
+      exact next_register_value raw t h noExterns m hm env s σ corr inputs event input agree all
+        hv i p n w clk target reset ni np next he
     | mem i p n w depth clk target ws =>
       simp only [equationName] at hname
       subst hname
       rw [namedState_memory d env noExterns m hm _ i p n w depth clk target ws he] at named
       cases named
-      exact next_memory_value raw t h noExterns m hm env s σ corr inputs all hv i p n w depth clk
-        target ws he
+      exact next_memory_value raw t h noExterns m hm env s σ corr inputs event input agree all
+        hv i p n w depth clk target ws he
     | inst i p n child conns =>
       obtain ⟨c, found⟩ := instance_child_exists d noExterns m hm i p n child conns he
       simp only [equationName] at hname
@@ -260,20 +270,19 @@ theorem read_next (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleStat
       subst hname
       rw [namedState_instance d env noExterns m hm _ i p n child conns he c found] at named
       obtain ⟨args', fi, hfind, childSolution, agreeInputs, _⟩ := instance_facts raw t h noExterns
-        m hm env s σ corr inputs all hv i p n child conns he c found
+        m hm env s σ corr inputs event input agree all hv i p n child conns he c found
       have corr' := corresponds_instance d env noExterns m hm s σ corr i p n child conns he c
         found
-      obtain ⟨_, childNext⟩ := (children i p n child conns he c found _ _ corr' _ _
+      obtain ⟨_, childNext⟩ := (children i p n child conns he c found _ _ corr' _ _ _
         agreeInputs).2 _ childSolution
       apply (cellCorresponds_instance _ n rest name cell).mp
-      rw [nextHierarchyState_child _ _ all n child args' fi _ hfind]
+      rw [nextHierarchyState_child _ _ σ all n child args' fi _ hfind]
       apply childNext rest name cell
-      have childEq := (child_next d env m hm i p n child conns he c found
+      have childEq := child_next d env m hm i p n child conns he c found
         (s ⟨.inst i p n child conns, he⟩)
         (connectionValues d m hm (readBack m (all []))
           (stateMemories m (designChildren d env m hm) s) ⟨.inst i p n child conns, he⟩)
-        (childEvent (Typed.clockConnections conns) Event.full)).trans
-        (by rw [childEvent_full])
+        (childEvent (Typed.clockConnections conns) event)
       exact childEq ▸ named
 
 end

@@ -67,12 +67,13 @@ theorem instResults_filter (ports : String → List Port) (child : String) :
     split <;> simp_all
 
 /-- Typed values have the lowered type. -/
-theorem coreValue_ty (ty : Ty) (x : TyValue ty) : (coreValue ty x).ty = Lower.type ty := by
+theorem coreValue_ty (edge : Bool) (ty : Ty) (x : TyValue ty) :
+    (coreValue edge ty x).ty = Lower.type ty := by
   cases ty <;> rfl
 
-theorem typed_coreValue (env : Mlir.Env) (name : String) (ty : Ty) (x : TyValue ty)
-    (h : env name = some (coreValue ty x)) :
-    env.typed name (Lower.type ty) = some (coreValue ty x) := by
+theorem typed_coreValue (env : Mlir.Env) (name : String) (edge : Bool) (ty : Ty) (x : TyValue ty)
+    (h : env name = some (coreValue edge ty x)) :
+    env.typed name (Lower.type ty) = some (coreValue edge ty x) := by
   simp [Mlir.Env.typed, h, coreValue_ty]
 
 theorem argsMatch_find (M : Meaning ctx) {ports : String → List Port} {child : String}
@@ -81,7 +82,7 @@ theorem argsMatch_find (M : Meaning ctx) {ports : String → List Port} {child :
     (name : String) (input : (p : {p : Port // p ∈ ports child}) × Typed.Expr ctx p.val.ty)
     (found : inputs.find? (fun i => i.1.val.name == name) = some input) :
     ∃ v, args.find? (fun x => x.1 == name) = some (name, v, Lower.type input.1.val.ty) ∧
-      M.env v = some (coreValue _ (M.core input.2)) := by
+      M.env v = some (coreValue (exprEdge M.event input.2) _ (M.core input.2)) := by
   obtain ⟨length, pairs⟩ := matched
   induction inputs generalizing args with
   | nil => cases found

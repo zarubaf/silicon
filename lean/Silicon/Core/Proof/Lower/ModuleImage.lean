@@ -42,11 +42,12 @@ theorem imageEnv_outside (image : Image) (fallback : String → Mlir.Value) (y :
   simp [imageEnv, none]
 
 theorem expressionInputs_of_reads (registers : List String) (values : Valuation ctx)
-    (env : Mlir.Env) (e : Typed.Expr ctx ty)
+    (event : Event) (env : Mlir.Env) (e : Typed.Expr ctx ty)
     (refs : ∀ node ∈ Deps.reads e.erase, ∀ w found,
       env (Lower.valueName registers node) = some (.bits w (values node w found)))
-    (clocks : ∀ name, ctx.lookup (.name name) = some .clock → env name = some .clock) :
-    ExpressionInputs registers values env e := by
+    (clocks : ∀ name, ctx.lookup (.name name) = some .clock →
+      env name = some (.clock (event name))) :
+    ExpressionInputs registers values event env e := by
   induction e with
   | ref p node found =>
     apply refs node _ _ found
@@ -118,17 +119,17 @@ theorem module_image (values : Valuation m.ctx) (memories : Memories m.ctx)
     (words : ModelMemories m.ctx)
     (models : ∀ name width depth found,
       MemModelProof.Agrees ⟨depth, width, 0, 0⟩ (words name width depth found)
-        (memories name width depth found)) :
+        (memories name width depth found)) (event : Event) :
     ∃ image : Image, (image.map Prod.fst).Perm (allocatedNames (finalState m)) ∧
-      (∀ env, image.Agrees env → GlobalInputs (Lower.registers m) values env →
+      (∀ env, image.Agrees env → GlobalInputs (Lower.registers m) values event env →
         StmtFrame words env {} (finalState m)) ∧
       (∀ stmt ∈ Lower.statements m, ∃ s₀,
         Grows (Lower.statement (Lower.registers m) stmt s₀).2 (finalState m) ∧
-        ∀ env, image.Agrees env → LetPost (Lower.registers m) values memories stmt s₀ env) ∧
-      ∀ stmt ∈ Lower.statements m, ∀ b ∈ instBindings (coreAt m values) stmt, b ∈ image := by
+        ∀ env, image.Agrees env → LetPost (Lower.registers m) values memories event stmt s₀ env) ∧
+      ∀ stmt ∈ Lower.statements m, ∀ b ∈ instBindings (coreAt m event values) stmt, b ∈ image := by
   have legal := fun x hx => stmt_legal raw t h m hm x hx
   obtain ⟨image, accounts, frame, lets, insts⟩ := image_statements (Lower.registers m) values
-    memories words models (Lower.statements m) legal (coreAt m values) {}
+    memories words models event (Lower.statements m) legal (coreAt m event values) {}
   exact ⟨image, accounts_perm image _ accounts, frame, lets, insts⟩
 
 include h hm
@@ -199,29 +200,31 @@ theorem source_not_allocated (x : String) (legal : Rules.invalidName x = false)
 
 /-- The image environment agrees with the core solution at every source name. The proof
 follows the checked ranks, because a named result has the value of its expression. -/
-theorem image_global (sol : Valuation m.ctx) (memories : Memories m.ctx) (image : Image)
+theorem image_global (sol : Valuation m.ctx) (memories : Memories m.ctx) (event : Event)
+    (image : Image)
     (unique : (image.map Prod.fst).Nodup)
     (perm : (image.map Prod.fst).Perm (allocatedNames (finalState m)))
     (lets : ∀ stmt ∈ Lower.statements m, ∃ s₀,
       Grows (Lower.statement (Lower.registers m) stmt s₀).2 (finalState m) ∧
-      ∀ env, image.Agrees env → LetPost (Lower.registers m) sol memories stmt s₀ env)
-    (insts : ∀ stmt ∈ Lower.statements m, ∀ b ∈ instBindings (coreAt m sol) stmt, b ∈ image)
+      ∀ env, image.Agrees env → LetPost (Lower.registers m) sol memories event stmt s₀ env)
+    (insts : ∀ stmt ∈ Lower.statements m, ∀ b ∈ instBindings (coreAt m event sol) stmt,
+      b ∈ image)
     (letSolves : ∀ index pos x w e, Typed.Equation.let_ index pos x w e ∈ m.body → ∀ found,
       sol (.name x) w found = evalExpr sol memories e)
     (assignSolves : ∀ index pos x w target e,
       Typed.Equation.assign index pos x w target e ∈ m.body → ∀ found,
       sol (.name x) w found = evalExpr sol memories e) :
-    GlobalInputs (Lower.registers m) sol (imageEnv image (coreAt m sol)) := by
-  let env := imageEnv image (coreAt m sol)
-  have agree := imageEnv_agrees image (coreAt m sol) unique
+    GlobalInputs (Lower.registers m) sol event (imageEnv image (coreAt m event sol)) := by
+  let env := imageEnv image (coreAt m event sol)
+  have agree := imageEnv_agrees image (coreAt m event sol) unique
   have outside (y : String) (absent : y ∉ allocatedNames (finalState m)) :
-      env y = some (coreAt m sol y) :=
+      env y = some (coreAt m event sol y) :=
     imageEnv_outside image _ y (fun member => absent (perm.mem_iff.mp member))
   have clocks (name : String) (found : m.ctx.lookup (.name name) = some .clock) :
-      env name = some .clock := by
+      env name = some (.clock (event name)) := by
     obtain ⟨p, hp, rfl, input, _⟩ := clock_port m name found
     rw [outside _ (input_not_allocated raw t h m hm p hp input),
-      coreAt_clock raw t h m hm sol _ found]
+      coreAt_clock raw t h m hm event sol _ found]
   refine ⟨?_, clocks⟩
   have named (x : String) (stmt : Typed.Stmt m.ctx m.interfaces)
       (hs : stmt ∈ Lower.statements m) (letName : LetName stmt = some x)
@@ -249,7 +252,7 @@ theorem image_global (sol : Valuation m.ctx) (memories : Memories m.ctx) (image 
     have fallback (absent : Lower.valueName (Lower.registers m) node ∉
         allocatedNames (finalState m)) :
         env (Lower.valueName (Lower.registers m) node) = some (.bits w (sol node w found)) := by
-      rw [outside _ absent, coreAt_node raw t h m hm sol node w found]
+      rw [outside _ absent, coreAt_node raw t h m hm event sol node w found]
     obtain ⟨driver⟩ := valueDriver_exists t (certified raw t h).wellFormed m hm node w found
     cases driver with
     | input p member dir bits =>
@@ -265,13 +268,14 @@ theorem image_global (sol : Valuation m.ctx) (memories : Memories m.ctx) (image 
     | inst i p x child conns member port portMember dir bits =>
       have hs := statement_of_part m _ member (i, .inst p x child conns) (by
         simp [Typed.Equation.parts])
-      have binding := insts _ hs (s!"{x}.{port.name}", coreAt m sol s!"{x}.{port.name}") (by
-        simp only [instBindings, instResults_filter, List.map_map, List.mem_map]
-        exact ⟨port, List.mem_filter.mpr ⟨portMember, by simp [dir]⟩, rfl⟩)
+      have binding := insts _ hs (s!"{x}.{port.name}", coreAt m event sol s!"{x}.{port.name}")
+        (by
+          simp only [instBindings, instResults_filter, List.map_map, List.mem_map]
+          exact ⟨port, List.mem_filter.mpr ⟨portMember, by simp [dir]⟩, rfl⟩)
       have value : env s!"{x}.{port.name}" = _ := agree _ binding
       simp only [Lower.valueName]
       rw [value]
-      have := coreAt_node raw t h m hm sol (.port x port.name) w found
+      have := coreAt_node raw t h m hm event sol (.port x port.name) w found
       simp only [Lower.valueName] at this
       rw [this]
     | let_ index pos x _ e member =>
@@ -280,7 +284,7 @@ theorem image_global (sol : Valuation m.ctx) (memories : Memories m.ctx) (image 
       rw [valueName_plain _ _ (letName_not_register raw t h m hm _ hs x rfl)]
       by_cases fresh : NotAliased e
       · obtain ⟨s₀, _, post⟩ := lets _ hs
-        have inputs := expressionInputs_of_reads (Lower.registers m) sol env e
+        have inputs := expressionInputs_of_reads (Lower.registers m) sol event env e
           (fun dep hdep w' found' => ih _ (rank ▸ let_read_rank m index pos x w e member dep hdep)
             dep w' found' rfl) clocks
         have value := post env agree inputs
@@ -298,7 +302,7 @@ theorem image_global (sol : Valuation m.ctx) (memories : Memories m.ctx) (image 
       rw [valueName_plain _ _ (letName_not_register raw t h m hm _ hs x rfl)]
       by_cases fresh : NotAliased e
       · obtain ⟨s₀, _, post⟩ := lets _ hs
-        have inputs := expressionInputs_of_reads (Lower.registers m) sol env e
+        have inputs := expressionInputs_of_reads (Lower.registers m) sol event env e
           (fun dep hdep w' found' => ih _ (rank ▸ assign_read_rank m index pos x w target e member
             dep hdep) dep w' found' rfl) clocks
         have value := post env agree inputs

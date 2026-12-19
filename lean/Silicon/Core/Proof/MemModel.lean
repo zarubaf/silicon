@@ -224,8 +224,9 @@ namespace MemModelProof
 
 open Mlir
 
-/-! Each port carries its value at the current clock edge. -/
+/-! Each port carries its value in the current step. The clock port carries its edge bit. -/
 structure Inputs (c : MemConfig) where
+  clock : Bool
   readAddr : Nat → BitVec (Typed.addressWidth c.depth)
   writeAddr : Nat → BitVec (Typed.addressWidth c.depth)
   writeData : Nat → BitVec c.width
@@ -239,7 +240,7 @@ def stages (input : Inputs c) (words : Fin n → BitVec c.width) :
 
 def keyValue (c : MemConfig) (words : Fin (2 ^ Typed.addressWidth c.depth) → BitVec c.width)
     (input : Inputs c) : Name → Mlir.Value
-  | .clk => .clock
+  | .clk => .clock input.clock
   | .reg => .array _ _ words
   | .ra r => .bits _ (input.readAddr r)
   | .rd r => .bits _ (Semantics.memoryRead words (input.readAddr r).toNat)
@@ -549,14 +550,15 @@ theorem next_value (c : MemConfig)
       (inputEnv c input) vals)
     (hs : σ.regs Name.reg.text = some (.array _ _ words)) :
     (nextState ⟨[.module (memModel c)]⟩ (memModel c) σ vals).regs Name.reg.text =
-      some (.array _ _ (stages input words c.writes)) := by
+      some (.array _ _ (if input.clock then stages input words c.writes else words)) := by
   obtain ⟨children, hl⟩ := local_solution h
   have hc := input_at c input words hl .clk (by simp) (input_port c .clk trivial) rfl
   have hn := stages_value c words input hl hs c.writes (Nat.le_refl _)
   change ((memModel c).body.find? (fun entry => entry.1 == [Name.reg.text]) >>=
-    fun entry => entry.2.nextValue vals) = _
+    fun entry => entry.2.nextValue (σ.regs Name.reg.text) vals) = _
   rw [find_register]
-  simp [Op.nextValue, Env.typed, hc, hn, keyValue, Name.ty, Value.ty]
+  cases edge : input.clock <;>
+    simp [Op.nextValue, Env.typed, hc, hn, hs, keyValue, Name.ty, Value.ty, Value.asClock, edge]
 
 /-! The lemmas below hold in any design, because the model has no instance. -/
 
@@ -591,14 +593,17 @@ theorem local_next (c : MemConfig)
     (h : LocalSolution d (memModel c) state (inputEnv c input) vals children)
     (hs : state "reg$$mem" = some (.array _ _ words)) :
     ((memModel c).body.find? (fun entry => entry.1 == ["reg$$mem"]) >>=
-      fun entry => entry.2.nextValue vals) =
-      some (.array _ _ (stages input words c.writes)) := by
+      fun entry => entry.2.nextValue (state "reg$$mem") vals) =
+      some (.array _ _ (if input.clock then stages input words c.writes else words)) := by
   have hc := input_at c input words h .clk (by simp) (input_port c .clk trivial) rfl
   have hn := stages_value c words input h hs c.writes (Nat.le_refl _)
   change ((memModel c).body.find? (fun entry => entry.1 == [Name.reg.text]) >>=
-    fun entry => entry.2.nextValue vals) = _
+    fun entry => entry.2.nextValue (state Name.reg.text) vals) = _
+  have hs' : state Name.reg.text = some (.array _ _ words) := hs
   rw [find_register]
-  simp [Op.nextValue, Env.typed, hc, hn, keyValue, Name.ty, Value.ty]
+  cases edge : input.clock
+  · simp [Op.nextValue, Env.typed, hc, hn, hs', keyValue, Name.ty, Value.ty, Value.asClock, edge]
+  · simp [Op.nextValue, Env.typed, hc, hn, keyValue, Name.ty, Value.ty, Value.asClock, edge]
 
 /-- The model inputs are the clock, the read addresses, and the write ports. -/
 theorem input_port_cases (c : MemConfig) (p : Mlir.Port) (hp : p ∈ (memModel c).inputPorts) :
@@ -620,7 +625,7 @@ theorem input_port_cases (c : MemConfig) (p : Mlir.Port) (hp : p ∈ (memModel c
 
 /-- Port inputs read back from an environment that types every input port. -/
 def Inputs.ofEnv (c : MemConfig) (env : Env) : Inputs c :=
-  ⟨fun r => (env.bits s!"r{r}_addr" _).getD 0, fun w => (env.bits s!"w{w}_addr" _).getD 0,
+  ⟨((env "clk").bind Value.asClock).getD false, fun r => (env.bits s!"r{r}_addr" _).getD 0, fun w => (env.bits s!"w{w}_addr" _).getD 0,
     fun w => (env.bits s!"w{w}_data" _).getD 0, fun w => (env.bits s!"w{w}_en" _).getD 0⟩
 
 private theorem bits_of_ty {v : Mlir.Value} {w : Nat} (h : v.ty = .int w) :
@@ -643,7 +648,7 @@ theorem ofEnv_agrees (c : MemConfig) (env : Env)
   rw [hn, value, ← hn, hv]
   rw [ht] at ty
   rcases kind with rfl | ⟨r, rfl⟩ | ⟨w, rfl | rfl | rfl⟩
-  · cases v <;> simp_all [Name.ty, Value.ty, keyValue]
+  · cases v <;> simp_all [Name.ty, Value.ty, keyValue, Inputs.ofEnv, Name.text, Value.asClock]
   all_goals
     obtain ⟨x, rfl⟩ := bits_of_ty ty
     rw [hn] at hv
@@ -714,6 +719,12 @@ theorem coreNext_eq (c : MemConfig) (input : Inputs c) (memory) :
 end MemModelProof
 
 open MemModelProof in
+/-- `mem_model_correct` relates the memory model of `c` to a core memory. The input carries
+the address, data, and enable of each port, and the edge bit of the clock. Take a model state
+whose words below the depth equal the core memory, and addresses below the depth. Then a
+solution exists, and each solution reads the core words. Below the depth, the next model words
+equal the next core memory at an edge, and the old core memory without an edge. Without an
+edge, the model keeps each word. -/
 theorem mem_model_correct (c : MemConfig)
     (memory : Fin c.depth → BitVec c.width)
     (words : Fin (2 ^ Typed.addressWidth c.depth) → BitVec c.width)
@@ -728,7 +739,8 @@ theorem mem_model_correct (c : MemConfig)
         (Semantics.memoryRead memory (input.readAddr r).toNat))) ∧
       ∃ nextWords, (Mlir.nextState ⟨[.module (memModel c)]⟩ (memModel c) σ vals).regs
         "reg$$mem" = some (.array _ _ nextWords) ∧
-        Agrees c nextWords (input.coreNext memory) := by
+        Agrees c nextWords (if input.clock then input.coreNext memory else memory) ∧
+        (input.clock = false → nextWords = words) := by
   refine ⟨⟨values c words input, solution c words input σ state⟩, ?_⟩
   intro vals hv
   obtain ⟨children, hl⟩ := local_solution hv
@@ -737,8 +749,11 @@ theorem mem_model_correct (c : MemConfig)
     have h := reads_value c words input hl state r hr
     rw [reads_agree c words memory agree _ (inRange.1 r hr)] at h
     exact h
-  · refine ⟨stages input words c.writes, next_value c words input σ vals hv state, ?_⟩
-    rw [coreNext_eq]
-    exact stages_agree c input words memory agree c.writes
+  · refine ⟨_, next_value c words input σ vals hv state, ?_, fun hold => by simp [hold]⟩
+    cases input.clock
+    · simpa only [Bool.false_eq_true, ↓reduceIte] using agree
+    · simp only [↓reduceIte]
+      rw [coreNext_eq]
+      exact stages_agree c input words memory agree c.writes
 
 end Silicon.Core

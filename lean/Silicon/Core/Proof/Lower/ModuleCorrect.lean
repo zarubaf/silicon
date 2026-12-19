@@ -15,14 +15,9 @@ variable (raw : Core.Design) (t : Typed.Design) (h : check raw = .ok t)
   (noExterns : t.externs = []) (m : Typed.Module) (hm : m ∈ t.bodies)
   (env : Env (certified raw t h).design)
 
-theorem coreValue_clock {ty : Ty} (hc : ty = .clock) (x : TyValue ty) :
-    coreValue ty x = .clock := by
-  subst hc
-  rfl
-
 theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
-    (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (input : Input m)
-    (inputs : Mlir.Env) (agree : InputsAgree m.ports input inputs)
+    (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (event : Event)
+    (input : Input m) (inputs : Mlir.Env) (agree : InputsAgree event m.ports input inputs)
     (models : ∀ c ∈ memoryConfigs t,
       ((lower t).withModels (memoryConfigs t)).findModule c.moduleName = some (memModel c))
     (children : ∀ i p n child inputs, Typed.Equation.inst i p n child inputs ∈ m.body →
@@ -30,9 +25,9 @@ theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.Module
         ModuleCorrect raw t h noExterns env c (List.mem_of_find?_eq_some found)) :
     ∃ vals, Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
       inputs vals ∧
-      OutputsAgree m (stepAll (certified raw t h) env m hm s input).2 (vals []) := by
+      OutputsAgree m (step (certified raw t h) env m hm s input event).2 (vals []) := by
   classical
-  obtain ⟨F, hw⟩ := image_facts raw t h noExterns m hm env s σ corr input
+  obtain ⟨F, hw⟩ := image_facts raw t h noExterns m hm env s σ corr input event
   let d := certified raw t h
   let sol := solution d env m hm s input
   have solved : IsLocalSolution d m hm (designChildren d env m hm) s input sol :=
@@ -51,10 +46,11 @@ theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.Module
     rcases instance_entry_cases m names inst callee args results he with
       ⟨i, p, conns, member⟩ | ⟨i, p, w, depth, clk, target, ws, member, rfl⟩
     · obtain ⟨c, found⟩ := instance_child_exists d noExterns m hm i p inst callee conns member
-      exact source_kid raw t h noExterns m hm env s σ corr input F i p inst callee conns member
+      exact source_kid raw t h noExterns m hm env s σ corr input event F i p inst callee conns
+        member
         c found (children i p inst callee conns member c found) names args results he
-    · exact memory_kid raw t h noExterns m hm env s σ corr input F hw models i p inst w depth
-        clk target ws member names args results he
+    · exact memory_kid raw t h noExterns m hm env s σ corr input event F hw models i p inst w
+        depth clk target ws member names args results he
   let KidOk : String → Mlir.Valuation → Prop := fun inst v =>
     ∀ names callee args results,
       (names, Mlir.Op.instance inst callee args results) ∈ (Lower.module m).1.body →
@@ -92,7 +88,7 @@ theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.Module
     obtain ⟨hqm, hqd⟩ := List.mem_filter.mp hq
     have dir : q.dir = .input := by simpa using hqd
     have ha := agree ⟨q, hqm, dir⟩
-    refine ⟨coreValue q.ty (input ⟨q, hqm, dir⟩), ha, coreValue_ty _ _, ?_⟩
+    refine ⟨coreValue (event q.name) q.ty (input ⟨q, hqm, dir⟩), ha, coreValue_ty _ _ _, ?_⟩
     change F.env0 q.name = _
     rw [F.outside q.name (input_not_allocated raw t h m hm q hqm dir)]
     have kinds : q.ty = .clock ∨ ∃ w, q.ty = .bits w := by
@@ -104,9 +100,9 @@ theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.Module
         lookup_name raw t h m hm _ _ (by
           have := port_in_context m q hqm
           simpa [portKind, hty, dir] using this)
-      rw [coreAt_clock raw t h m hm sol _ found, coreValue_clock hty]
+      rw [coreAt_clock raw t h m hm event sol _ found, coreValue_clock hty]
     · have found := port_found t d.wellFormed m hm q hqm hty
-      have value := coreAt_node raw t h m hm sol (.name q.name) w found
+      have value := coreAt_node raw t h m hm event sol (.name q.name) w found
       rw [valueName_plain _ _ (port_not_register raw t h m hm q hqm)] at value
       rw [value, solved (.name q.name) w found (.input q hqm dir hty), coreValue_cast hty]
       rfl
@@ -170,7 +166,7 @@ theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.Module
         rw [F.outside _ (register_not_allocated raw t h m hm i p n w clk target reset' ni np next'
           member)]
         have found := valueTy_lookup _ _ _ target
-        have value := coreAt_node raw t h m hm sol (.name n) w found
+        have value := coreAt_node raw t h m hm event sol (.name n) w found
         have inRegs : n ∈ Lower.registers m := List.mem_filterMap.mpr ⟨_, member, rfl⟩
         have contains : (Lower.registers m).contains n = true := by simpa using inRegs
         simp only [Lower.valueName, contains, ↓reduceIte] at value
@@ -250,11 +246,12 @@ theorem module_correct
       ∀ c (found : t.bodies.find? (·.name == child) = some c),
         ModuleCorrect raw t h noExterns env c (List.mem_of_find?_eq_some found)) :
     ModuleCorrect raw t h noExterns env m hm := by
-  intro s σ corr input inputs agree
-  refine ⟨module_exists raw t h noExterns m hm env s σ corr input inputs agree
+  intro s σ corr event input inputs agree
+  refine ⟨module_exists raw t h noExterns m hm env s σ corr event input inputs agree
     (config_module raw t h noExterns) children, fun vals hv => ?_⟩
-  exact ⟨read_outputs raw t h noExterns m hm env s σ corr input inputs agree vals hv children,
-    read_next raw t h noExterns m hm env s σ corr input inputs agree vals hv children⟩
+  exact ⟨read_outputs raw t h noExterns m hm env s σ corr event input inputs agree vals hv
+    children, read_next raw t h noExterns m hm env s σ corr event input inputs agree vals hv
+    children⟩
 
 end
 
