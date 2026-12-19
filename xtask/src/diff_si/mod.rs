@@ -267,15 +267,16 @@ fn outcome(
     }))
 }
 
-/// `Ok` if both outputs start with the line `want` that the generator
-/// predicts, else the failure of `gen` with both first lines.
+/// `Ok` if the first line of both outputs starts with the line `want` that
+/// the generator predicts, else the failure of `gen` with both first lines.
+/// A `want` that ends after the position leaves the text free.
 fn predicted(want: &str, rust: &Output, lean: &Output) -> std::result::Result<(), String> {
     let first = |out: &Output| {
         let stdout = String::from_utf8_lossy(&out.stdout);
         stdout.lines().next().unwrap_or_default().to_owned()
     };
     let (rust, lean) = (first(rust), first(lean));
-    if rust == want && lean == want {
+    if rust.starts_with(want) && lean.starts_with(want) {
         return Ok(());
     }
     Err(format!(

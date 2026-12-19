@@ -28,6 +28,8 @@ pub(crate) struct External {
     ty: Ty,
     deps: Deps,
     reset: bool,
+    /// Whether the input `a` reads `y`, which closes a loop.
+    looped: bool,
 }
 
 impl External {
@@ -46,6 +48,23 @@ impl External {
             ty,
             deps,
             reset: d[1].is_multiple_of(2),
+            looped: false,
+        }
+    }
+
+    /// The extern whose input `a` reads `y`. The entry lists `a`, or it has no
+    /// `deps`, so `y` depends on `a`: a combinational loop. The form `(y ())`
+    /// becomes `(y (a))`.
+    pub(crate) fn looped(self) -> External {
+        let deps = if self.deps == Deps::Nothing {
+            Deps::Input
+        } else {
+            self.deps
+        };
+        External {
+            deps,
+            looped: true,
+            ..self
         }
     }
 
@@ -73,6 +92,7 @@ impl External {
             Deps::Nothing => (y.clone(), y.clone()),
             Deps::Missing => (zero.clone(), zero),
         };
+        let a = if self.looped { y.clone() } else { a };
         let input = |name: &str| Place::Field("ex".to_owned(), name.to_owned());
         vec![
             Stmt::Instance("ex".to_owned(), "Ext".to_owned(), Vec::new()),

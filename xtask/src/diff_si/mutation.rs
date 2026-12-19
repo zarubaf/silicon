@@ -7,7 +7,8 @@
 //! generator. A mutant that holds a `diagnostic` call also runs `observe`
 //! in both front ends, and the records before the error line must be equal.
 //! One draw in `WORKSPACE_ODDS` mutates the workspace of the program instead:
-//! a private top of the package, or an import of an unknown name.
+//! a private top of the package, an import of an unknown name, or a loop
+//! through the extern of the extern workspace.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,7 @@ const OBSERVED: &str = "observed";
 /// The keys of the mutants of a workspace, which count besides their code.
 const PRIVATE: &str = "private top";
 const UNKNOWN: &str = "unknown dependency";
+const LOOP: &str = "extern loop";
 
 /// One draw in this many mutates the workspace of the program.
 const WORKSPACE_ODDS: u32 = 4;
@@ -94,6 +96,7 @@ pub(super) fn verdict(
         let key = match kind {
             WorkspaceMutation::Private => PRIVATE,
             WorkspaceMutation::Unknown => UNKNOWN,
+            WorkspaceMutation::Loop => LOOP,
         };
         *tally.entry(key.to_owned()).or_default() += 1;
     }
@@ -123,10 +126,10 @@ struct Drawn {
 fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<Drawn> {
     let (_, kind, site, workspace) = case;
     if workspace.is_multiple_of(WORKSPACE_ODDS) {
-        let kind = if site.is_multiple_of(2) {
-            WorkspaceMutation::Private
-        } else {
-            WorkspaceMutation::Unknown
+        let kind = match site % 3 {
+            0 => WorkspaceMutation::Private,
+            1 => WorkspaceMutation::Unknown,
+            _ => WorkspaceMutation::Loop,
         };
         let (mutant, workspace, report) = mutate_workspace(program, kind)?;
         let accepted = program.workspace()?;
@@ -269,9 +272,10 @@ pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String
     let observed = tally.get(OBSERVED).copied().unwrap_or(0);
     let private = tally.get(PRIVATE).copied().unwrap_or(0);
     let unknown = tally.get(UNKNOWN).copied().unwrap_or(0);
+    let looped = tally.get(LOOP).copied().unwrap_or(0);
     let rejected: Vec<(&String, &u64)> = tally
         .iter()
-        .filter(|(code, _)| ![ACCEPTED, OBSERVED, PRIVATE, UNKNOWN].contains(&code.as_str()))
+        .filter(|(code, _)| ![ACCEPTED, OBSERVED, PRIVATE, UNKNOWN, LOOP].contains(&code.as_str()))
         .collect();
     let total: u64 = rejected.iter().map(|(_, n)| **n).sum();
     let codes = if rejected.is_empty() {
@@ -284,7 +288,7 @@ pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String
         format!(" ({})", codes.join(", "))
     };
     format!(
-        "diff-si: {count} mutants agree (seeds {seed} to {last}): {total} rejected{codes}, {accepted} accepted, {observed} with records, {private} private tops, {unknown} unknown dependencies"
+        "diff-si: {count} mutants agree (seeds {seed} to {last}): {total} rejected{codes}, {accepted} accepted, {observed} with records, {private} private tops, {unknown} unknown dependencies, {looped} extern loops"
     )
 }
 
@@ -394,12 +398,12 @@ mod tests {
     fn an_empty_tally_counts_nothing() {
         assert_eq!(
             summary(2, 5, 6, &Tally::new()),
-            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 0 accepted, 0 with records, 0 private tops, 0 unknown dependencies"
+            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 0 accepted, 0 with records, 0 private tops, 0 unknown dependencies, 0 extern loops"
         );
         let accepted: Tally = [("accepted".to_owned(), 2)].into_iter().collect();
         assert_eq!(
             summary(2, 5, 6, &accepted),
-            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 2 accepted, 0 with records, 0 private tops, 0 unknown dependencies"
+            "diff-si: 2 mutants agree (seeds 5 to 6): 0 rejected, 2 accepted, 0 with records, 0 private tops, 0 unknown dependencies, 0 extern loops"
         );
     }
 
@@ -411,7 +415,7 @@ mod tests {
             .collect();
         assert_eq!(
             summary(4, 1, 4, &tally),
-            "diff-si: 4 mutants agree (seeds 1 to 4): 3 rejected (S003 2, S007 1), 1 accepted, 0 with records, 0 private tops, 0 unknown dependencies"
+            "diff-si: 4 mutants agree (seeds 1 to 4): 3 rejected (S003 2, S007 1), 1 accepted, 0 with records, 0 private tops, 0 unknown dependencies, 0 extern loops"
         );
     }
 }

@@ -199,6 +199,10 @@
 //! extern with no domain has `domains()` and an entry with `(clock) (reset)`.
 //! A top with no clock always gets one. Only `validate` checks it: the
 //! interpreters reject an extern (`E014`), so the twin and `run` skip it.
+//! `WorkspaceMutation::Loop` binds `a` to `y` under a `deps` form that lists `a`
+//! or has no entry (`(y ())` becomes `(y (a))`). The cycle is `S020` at the
+//! `instance` statement of the extern, the first core node on it. The
+//! prediction is the code and the position, because the spec gives no text.
 //!
 //! The static evaluator models only the programs that the builder makes. It
 //! works on the typed program, never on source text or on a syntax tree. It can
@@ -302,6 +306,8 @@
 //!   with no domain occurs at least 10 times in a top with a clock too. So do
 //!   the entry with a reset name and the entry with an empty reset, among the
 //!   externs with a domain. An input that `y` does not depend on reads `y`.
+//!   Over 64 programs, the loop mutant gets `(y (a))` and no entry, and its
+//!   report names the `instance` statement of the extern.
 //! - A program with no `@field` has the text that it had before the forms of
 //!   `@field`. Each form and each class of held and early keys occurs in at
 //!   least 10% of 256 programs. Each kind of `@field` mutant gets at least 5
