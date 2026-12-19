@@ -214,12 +214,13 @@ end helpers
 section walk
 variable {k m : Nat}
 
-theorem instantiate_f (hb : ∀ p ss, Follows m (block k p ss) (block m p ss)) (pos : Pos)
+theorem instantiate_f (he : ∀ e, Follows m (eval k e) (eval m e))
+    (hb : ∀ p ss, Follows m (block k p ss) (block m p ss)) (pos : Pos)
     (i : Nat) (tvs : List (Ty × Value)) :
     Follows m (instantiate k pos i tvs) (instantiate m pos i tvs) := by
   rw [instantiate.eq_def k, instantiate.eq_def m]
-  follows [hb, serialize_f, bindings_f, nested_f, inFrame_f, Follows.measure, bindLocal_f,
-    externChecks_f]
+  follows [he, hb, serialize_f, bindings_f, nested_f, inFrame_f, Follows.measure, bindLocal_f,
+    externChecks_f, need_f, static_f, structural_f]
 
 theorem childSel_f {ev ev' : Resolve.Expr → M (Option Out)}
     (he : ∀ e, Follows m (ev e) (ev' e)) (p q : Pos) (o : Out) (f : Ident) (x : Resolve.Expr) :
@@ -256,7 +257,7 @@ theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (hb : ∀ p ss, Follows m (block k p ss) (block m p ss)) (s : Resolve.Stmt) :
     Follows m (hwStmt k s) (hwStmt m s) := by
   rw [hwStmt.eq_def k, hwStmt.eq_def m]
-  follows [he, ht, instantiate_f hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
+  follows [he, ht, instantiate_f he hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
     lit_f, fresh_f, bindLocal_f, dataType_f, memWord_f, memDepth_f, port_f, resource_f,
     modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, settle_f, structural_f,
     entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f]

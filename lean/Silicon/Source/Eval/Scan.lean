@@ -130,12 +130,14 @@ def scanItem (it : Resolve.Item) : Scan :=
       for q in ps do
         scanBinder q.name
         scanType q.ty
-    | .module _ _ ps ds b _ => do
+    | .module _ _ ps ds b _ a => do
       scanStmts b
       for q in ps do
         scanBinder q.name
         scanType q.ty
       for d in ds do scanBinder d
+      if let some a := a then
+        for x in a.contract.args ++ a.proof.args do scanExpr x
     | .struct _ _ ps fs _ => do
       for q in ps do
         scanBinder q.name

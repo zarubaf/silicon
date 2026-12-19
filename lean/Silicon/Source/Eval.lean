@@ -916,7 +916,7 @@ mutual
       Elab.bindTarget p t (← sinkValue p ty (← typedUse p ty o.ref o.value .value))
     | .inst p u _ i xs => do
       let tvs ← arguments (eval n) (typeExpr n) p i xs
-      let some (.module _ m _ ds _ _) := (← read).items[i]?
+      let some (.module _ m _ ds _ _ _) := (← read).items[i]?
         | fail .S010 p "an instance needs a module"
       if (← get).inst.work.body.domain.isNone && !ds.isEmpty then
         fail .S017 p (s!"a combinational module has no clocked child `{m.name}`; remove " ++
@@ -958,7 +958,7 @@ mutual
   -/
   def instantiate (n : Nat) (pos : Pos) (i : Nat) (tvs : List (Ty × Value)) :
       M (Iface × Nat) := do
-    let some (.module mp m ps ds body ext) := (← read).items[i]?
+    let some (.module mp m ps ds body ext attach) := (← read).items[i]?
       | fail .S010 pos "an instance needs a module"
     if let some key := ext then
       let x := key.entry
@@ -995,7 +995,8 @@ mutual
         modify fun t => { t with
           inst.names := t.inst.names.insert x.name (.extern x.key pos),
           inst.externs := t.inst.externs.insert x.key (k, pos, Elab.externSig c),
-          inst.done := t.inst.done.push ⟨⟨.ofFile m.pos.file, m.name, []⟩, c, w.body, used, mp⟩ }
+          inst.done := t.inst.done.push
+            ⟨⟨.ofFile m.pos.file, m.name, []⟩, c, w.body, used, mp, none⟩ }
         return (c, k)
     let id : InstantiationId := ⟨.ofFile m.pos.file, m.name, tvs.map (·.2)⟩
     let key ← Elab.serialize pos id
@@ -1027,25 +1028,42 @@ mutual
         inst.work := { body := { domain := ds.head?.map fun (d : Binder) => d.name.name },
                        owner := i },
         naming := {} }
-      let (made, used) ← measure do
-        inFrame none <| withTheReader Ctx (fun c =>
+      let ((made, line), used) ← measure do
+        let line ← inFrame none <| withTheReader Ctx (fun c =>
             { c with item := i, frame := ⟨none, 0⟩, inst := text, calls := [], call := 0 }) do
           for (q, t, v) in ps.zip tvs do
             bindLocal q.name.id ⟨some t, false, .static v, true⟩
           for d in ds do
             bindLocal d.id ⟨none, false, .handle (.domain d.name.name), true⟩
+          -- The arguments of an attachment run before the first statement (section 6.2).
+          let line ← attach.mapM fun a => do
+            let ids := (← read).ids
+            let mut parts : Array String := #[]
+            for (kind, app) in [("contract", a.contract), ("proof", a.proof)] do
+              let mut xs : Array String := #[]
+              for x in app.args do
+                let v ← static x.pos (← structural do return (← need x (← eval n x)).value)
+                unless Elab.contractArg v do
+                  fail .S010 x.pos (Elab.contractArgText (Val.static v).about)
+                charge x.pos v.measureCharge
+                let s := Value.serialize ids v
+                charge x.pos s.utf8ByteSize
+                xs := xs.push s
+              parts := parts.push (Elab.applicationText kind ids app.package app.name xs.toList)
+            return Print.node "attachment" parts.toList
           let _ ← block n mp body
+          return line
         Elab.bindings
         let made := (← get).naming
         modify fun t => { t with naming }
-        return made
+        return (made, line)
       let w := (← get).inst.work
       let body := { w.body with lets := made.lets, mems := made.mems }
       let c := Elab.iface name body (((← read).syms.families[i]?).getD {}) w.publics
       let k := (← get).inst.done.size
       modify fun t => { t with
         inst.table := t.inst.table.insert key (.done k),
-        inst.done := t.inst.done.push ⟨id, c, body, used - w.spent, mp⟩,
+        inst.done := t.inst.done.push ⟨id, c, body, used - w.spent, mp, line⟩,
         inst.work := { parent with spent := parent.spent + used } }
       return (c, k)
   termination_by (n, 4)
