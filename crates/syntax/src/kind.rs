@@ -141,6 +141,8 @@ kinds! {
     /// `a::T` or `a::E::V` in a type: two or three names.
     PathType,
     IndexType,
+    /// `T(args)` in a type position: the callee type, then the `ArgList` (slice 6a).
+    CallType,
     /// `()`.
     UnitType,
     /// `(T, U)`: the element types are the children.

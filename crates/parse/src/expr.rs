@@ -27,7 +27,8 @@ const COMPARISON: u8 = 6;
 
 impl Parser<'_> {
     /// A type expression: a name, `()`, a tuple type, an array type, or a grouped type, then
-    /// any number of `[arguments]`.
+    /// any number of `[arguments]` and `(arguments)`. A call `T(args)` in a type position is a
+    /// `CallType` (slice 6a).
     pub(crate) fn type_expr(&mut self) -> Res {
         let start = self.offset();
         self.outermost(start, Self::type_form)
@@ -88,8 +89,9 @@ impl Parser<'_> {
                     height = height.max(self.height) + 1;
                 }
                 Some(LParen) => {
-                    self.later_slice(self.offset(), "a type function call");
-                    return None;
+                    aggregate = false;
+                    self.chain_at(checkpoint, CallType, height, |p| p.arg_list(RParen, true))?;
+                    height = height.max(self.height) + 1;
                 }
                 _ => break,
             }

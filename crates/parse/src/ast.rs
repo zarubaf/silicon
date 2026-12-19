@@ -475,6 +475,16 @@ pub enum TypeExpr {
         qual: Ident,
         name: Ident,
     },
+    /// A call `T(args)` in a type position (slice 6a). The callee is the type before the `(`, in
+    /// the form of the expression of the same text: the callee resolves and evaluates as an
+    /// expression (design section 5.6). Lean `TypeExpr.call` holds the type form, so the dump
+    /// prints the callee as a type. The fields are those of `Expr::Call`.
+    Call {
+        pos: Pos,
+        id: NodeId,
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
 }
 
 /// A parameter type of a function type, with its `mut` mark. It has no `comptime` mark,
@@ -873,6 +883,10 @@ impl TypeExpr {
         match self {
             TypeExpr::Index { base, args, .. } => {
                 take_type(base, work);
+                take_exprs(args, work);
+            }
+            TypeExpr::Call { callee, args, .. } => {
+                take_expr(callee, work);
                 take_exprs(args, work);
             }
             TypeExpr::Array { elem, len, .. } => {
