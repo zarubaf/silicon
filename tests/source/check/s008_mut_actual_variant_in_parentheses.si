@@ -1,0 +1,12 @@
+// S008: a variant constructor is one node at the start of its path, also in parentheses. So a
+// `mut` actual that is a constructor is at the `E`, not at the `(` on the line before.
+// TOP M()
+enum E: UInt[2] { A = 0, V(UInt[8]) = 1 }
+fn h(mut v: E) -> UInt[8] {
+    return 0;
+}
+module M() domains() {
+    // expected-error S008 @+2
+    let z = h((
+        E::V)(1));
+}
