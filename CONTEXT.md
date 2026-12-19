@@ -362,6 +362,52 @@ _Avoid_: hint
 
 The confidence of a suggested edit in a diagnostic: machine-applicable or maybe-incorrect. A tool applies only a machine-applicable edit without a human.
 
+## Contracts
+
+### contract
+
+An independent, executable Lean specification of a module: a `Spec` of the binding schema of the module. It has its own state, start, step, outputs, and `allowed` predicate. It does not import the actual machine.
+
+### attachment
+
+The clause `conforms a::C(args) using b::P(args)` of a module. It names a contract and a proof. It is a request to check conformance, not a claim.
+
+### proof companion
+
+The Lean constant that `using` names. Its type is the `Cycle` of the contract application and the actual machine.
+
+### binding schema
+
+The complete, exact list of the inputs, the resets, the events, and the outputs of a top, with their source types. The contract and the actual machine share it. The command `schema` prints it.
+
+### actual machine
+
+The core `step` of the validated design of a top, as a `Machine` of its binding schema. It is not a second model of the design.
+
+### actual module
+
+The Lean module that both front ends write for one run of `certify`. It holds the binding schema, the canonical core design as a literal, the actual machine, and the state projections.
+
+### cycle refinement
+
+A relation between the actual state and the contract state with the obligations 2 to 5 of v0.1 section 7. It gives equal outputs at each step after a reset, on each input that the contract allows.
+
+### certificate
+
+The file `OUT.cert` of a successful `certify`. It records the claim, the axioms, and the SHA-256 of each input of the claim. A run never accepts an earlier certificate.
+
+### evidence policy
+
+The set of axioms that a certificate can use. The base policy allows `propext`, `Quot.sound`, and `Classical.choice` only.
+
+### axiom audit
+
+The check that the proof of a certificate uses only the axioms of the evidence policy. It rejects `sorry`, `native_decide`, and each axiom of a user.
+
+### import rule
+
+The rule that the import closure of a contract holds neither the actual module nor a proof companion.
+
 ## Process
 
 ### architecture review
