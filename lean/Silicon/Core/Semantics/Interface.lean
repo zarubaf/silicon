@@ -4,7 +4,8 @@ import Silicon.Core.Check
 
 /-!
 Port values retain their interface types. Extern contracts constrain current outputs,
-while each extern defines its own state and next-state function.
+while each extern defines its own state and next-state function. The next-state function
+takes the event of the clock inputs of the component. The output function takes no event.
 -/
 namespace Silicon.Core.Semantics
 
@@ -17,11 +18,25 @@ abbrev PortValues (ports : List Port) (dir : PortDir) :=
 abbrev Input (m : Typed.Module) := PortValues m.ports .input
 abbrev Output (m : Typed.Module) := PortValues m.ports .output
 
+/-!
+An event gives each clock an edge bit by its name (core spec section 5.2). The value `true`
+means an edge in this step. A module reads the event only at the names of its clock inputs, so
+the bits of other names change nothing. The event is total on names: the clock of a register
+or a memory needs no proof that it names a clock input before the step reads its bit.
+-/
+abbrev Event := String → Bool
+
+/-! The full event gives each clock an edge. It is the step of a design with a single clock. -/
+def Event.full : Event := fun _ => true
+
+/-! The empty event gives no clock an edge. -/
+def Event.empty : Event := fun _ => false
+
 /-! An output contract refers to input names in the declared port interface. -/
 structure Component (ports : List Port) (deps : Deps) where
   State : Type
   out : State → PortValues ports .input → PortValues ports .output
-  next : State → PortValues ports .input → State
+  next : State → PortValues ports .input → Event → State
   out_respects : ∀ s a b (output : PortRef ports .output),
     (∀ input : PortRef ports .input,
       input.val.name ∈ (deps.lookup output.val.name).getD [] → a input = b input) →

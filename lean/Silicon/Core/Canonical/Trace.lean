@@ -14,21 +14,24 @@ theorem run_eq_of_named_step (d d' : CertifiedDesign) (env : Env d.design)
     (hm : m ∈ d.design.bodies) (hm' : m' ∈ d'.design.bodies)
     (simulate : ∀ (a : State d env m hm) (b : State d' env' m' hm'),
       namedState d env noExterns m hm a = namedState d' env' noExterns' m' hm' b →
-      ∀ vector : List (String × Nat),
-      let left := Interp.step d env m hm a (inputValues m vector)
-      let right := Interp.step d' env' m' hm' b (inputValues m' vector)
+      ∀ (vector : List (String × Nat)) (event : Event),
+      let left := Interp.step d env m hm a (inputValues m vector) event
+      let right := Interp.step d' env' m' hm' b (inputValues m' vector) event
       outputValues m left.2 = outputValues m' right.2 ∧
         namedState d env noExterns m hm left.1 =
           namedState d' env' noExterns' m' hm' right.1)
     (a : State d env m hm) (b : State d' env' m' hm')
     (same : namedState d env noExterns m hm a = namedState d' env' noExterns' m' hm' b)
-    (inputs : List (List (String × Nat))) :
-    (Interp.run d env m hm a (inputs.map (inputValues m))).map (outputValues m) =
-      (Interp.run d' env' m' hm' b (inputs.map (inputValues m'))).map (outputValues m') := by
+    (inputs : List (List (String × Nat) × Event)) :
+    (Interp.run d env m hm a (inputs.map fun (values, event) =>
+      (inputValues m values, event))).map (outputValues m) =
+      (Interp.run d' env' m' hm' b (inputs.map fun (values, event) =>
+        (inputValues m' values, event))).map (outputValues m') := by
   induction inputs generalizing a b with
   | nil => simp only [List.map_nil, Interp.run_nil]
-  | cons vector rest ih =>
-    obtain ⟨outputs, states⟩ := simulate a b same vector
+  | cons cycle rest ih =>
+    obtain ⟨vector, event⟩ := cycle
+    obtain ⟨outputs, states⟩ := simulate a b same vector event
     simp only [List.map_cons, Interp.run_cons]
     rw [outputs, ih _ _ states]
 
@@ -89,7 +92,8 @@ theorem canonicalize_noExterns (d : Design) (t t' : Typed.Design)
         | .extern e => some e | _ => none) := List.mem_filterMap.mpr ⟨_, ho, rfl⟩
     simp [noExterns] at member
 
-/-! Canonical order preserves each step from any pair of equal named states. -/
+/-! Canonical order preserves each step from any pair of equal named states, for one input and
+one event. -/
 open NamedRun in
 theorem canonicalize_step (d : Design) (t t' : Typed.Design)
     (h : check d = .ok t) (h' : check (canonicalize d) = .ok t')
@@ -103,15 +107,15 @@ theorem canonicalize_step (d : Design) (t t' : Typed.Design)
       (b : State c' (emptyEnv c' ne) m'.val m'.property),
       namedState c (emptyEnv c noExterns) noExterns m.val m.property a =
         namedState c' (emptyEnv c' ne) ne m'.val m'.property b →
-      ∀ vector : List (String × Nat),
+      ∀ (vector : List (String × Nat)) (event : Event),
       let left := Interp.step c (emptyEnv c noExterns) m.val m.property a
-        (inputValues m.val vector)
+        (inputValues m.val vector) event
       let right := Interp.step c' (emptyEnv c' ne) m'.val m'.property b
-        (inputValues m'.val vector)
+        (inputValues m'.val vector) event
       outputValues m.val left.2 = outputValues m'.val right.2 ∧
         namedState c (emptyEnv c noExterns) noExterns m.val m.property left.1 =
           namedState c' (emptyEnv c' ne) ne m'.val m'.property right.1 := by
-  intro c c' ne m m' a b same vector
+  intro c c' ne m m' a b same vector event
   have order : Reorder c.design.erase c'.design.erase := by
     change Reorder t.erase t'.erase
     rw [check_sound_erase d t h, check_sound_erase (canonicalize d) t' h']
@@ -120,13 +124,13 @@ theorem canonicalize_step (d : Design) (t t' : Typed.Design)
   have result := namedStep_reorder c c' (emptyEnv c noExterns) (emptyEnv c' ne)
     noExterns ne order m.val m'.val m.property m'.property related a b same
     (inputValues m.val vector) (inputValues m'.val vector)
-    (inputValues_heq m.val m'.val related.ports vector)
+    (inputValues_heq m.val m'.val related.ports vector) event
   exact ⟨outputValues_eq m.val m'.val related.ports _ _ result.1, result.2⟩
 
 theorem canonicalize_sem (d : Design) (t t' : Typed.Design)
     (h : check d = .ok t) (h' : check (canonicalize d) = .ok t')
     (noExterns : t.externs = [])
-    (inputs : List (List (String × Nat))) :
+    (inputs : List (List (String × Nat) × Event)) :
     namedRun (Semantics.CertifiedDesign.ofCheck d t h) inputs noExterns =
       namedRun (Semantics.CertifiedDesign.ofCheck (canonicalize d) t' h') inputs
         (canonicalize_noExterns d t t' h h' noExterns) := by

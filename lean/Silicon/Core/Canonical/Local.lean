@@ -493,24 +493,25 @@ namespace Silicon.Core.Semantics
 
 def nextFromValues (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (values : NamedValues) : State d env m hm :=
+    (values : NamedValues) (event : Event) : State d env m hm :=
   let memories := stateMemories m (designChildren d env m hm) state
   nextLocalState m (designChildren d env m hm) state (values.valuation m.ctx) memories
-    (connectionValues d m hm (values.valuation m.ctx) memories)
+    (connectionValues d m hm (values.valuation m.ctx) memories) event
 
 def InstanceNextAgree (d d' : CertifiedDesign) (env : Env d.design) (env' : Env d'.design)
     (noExterns : d.design.externs = []) (noExterns' : d'.design.externs = [])
     (m m' : Typed.Module) (hm : m ∈ d.design.bodies) (hm' : m' ∈ d'.design.bodies)
-    (state : State d env m hm) (state' : State d' env' m' hm') (values : NamedValues) : Prop :=
+    (state : State d env m hm) (state' : State d' env' m' hm') (values : NamedValues)
+    (event : Event) : Prop :=
   ∀ i p name child (inputs : List (Connection m.ctx (m.interfaces child)))
     (_member : .inst i p name child inputs ∈ m.body)
     i' (inputs' : List (Connection m'.ctx (m'.interfaces child)))
     (_member' : .inst i' p name child inputs' ∈ m'.body),
     (inputs.map fun x => (x.1.val.name, x.2.erase)).Perm
       (inputs'.map fun x => (x.1.val.name, x.2.erase)) →
-    ∀ path, namedState d env noExterns m hm (nextFromValues d env m hm state values)
+    ∀ path, namedState d env noExterns m hm (nextFromValues d env m hm state values event)
       (name :: path) = namedState d' env' noExterns' m' hm'
-        (nextFromValues d' env' m' hm' state' values) (name :: path)
+        (nextFromValues d' env' m' hm' state' values event) (name :: path)
 
 private theorem next_some_reorder (d d' : CertifiedDesign) (env : Env d.design)
     (env' : Env d'.design) (noExterns : d.design.externs = [])
@@ -519,14 +520,14 @@ private theorem next_some_reorder (d d' : CertifiedDesign) (env : Env d.design)
     (related : ItemReorder d.design.erase.items (.module m.erase) (.module m'.erase))
     (state : State d env m hm) (state' : State d' env' m' hm')
     (same : namedState d env noExterns m hm state = namedState d' env' noExterns' m' hm' state')
-    (values : NamedValues)
+    (values : NamedValues) (event : Event)
     (children : InstanceNextAgree d d' env env' noExterns noExterns' m m' hm hm'
-      state state' values)
+      state state' values event)
     (path : List String) (cell : NamedCell)
-    (value : namedState d env noExterns m hm (nextFromValues d env m hm state values) path =
-      some cell) :
-    namedState d' env' noExterns' m' hm' (nextFromValues d' env' m' hm' state' values) path =
-      some cell := by
+    (value : namedState d env noExterns m hm (nextFromValues d env m hm state values event)
+      path = some cell) :
+    namedState d' env' noExterns' m' hm' (nextFromValues d' env' m' hm' state' values event)
+      path = some cell := by
   have lookup := order.typed_context m m' hm hm' related
   have memories := stateMemories_named_eq d d' env env' noExterns noExterns' m m' hm hm'
     state state' lookup same
@@ -637,20 +638,21 @@ theorem namedNextState_reorder (d d' : CertifiedDesign) (env : Env d.design)
     (related : ItemReorder d.design.erase.items (.module m.erase) (.module m'.erase))
     (state : State d env m hm) (state' : State d' env' m' hm')
     (same : namedState d env noExterns m hm state = namedState d' env' noExterns' m' hm' state')
-    (values : NamedValues)
+    (values : NamedValues) (event : Event)
     (children : InstanceNextAgree d d' env env' noExterns noExterns' m m' hm hm'
-      state state' values) :
-    namedState d env noExterns m hm (nextFromValues d env m hm state values) =
-      namedState d' env' noExterns' m' hm' (nextFromValues d' env' m' hm' state' values) := by
+      state state' values event) :
+    namedState d env noExterns m hm (nextFromValues d env m hm state values event) =
+      namedState d' env' noExterns' m' hm'
+        (nextFromValues d' env' m' hm' state' values event) := by
   funext path
   apply Option.ext
   intro cell
   constructor
   · exact next_some_reorder d d' env env' noExterns noExterns' order m m' hm hm' related
-      state state' same values children path cell
+      state state' same values event children path cell
   · apply next_some_reorder d' d env' env noExterns' noExterns order.symm m' m hm' hm
       (related.symm.changeItems order.resolves)
-      state' state same.symm values
+      state' state same.symm values event
     intro i p name child inputs member i' inputs' member' perm path
     exact (children i' p name child inputs' member' i inputs member perm.symm path).symm
 

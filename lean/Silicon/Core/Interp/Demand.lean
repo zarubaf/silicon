@@ -18,9 +18,9 @@ structure Evaluator (model : Component ports deps) where
     Cache state target →
     {result : TyValue port.val.ty × Cache state target //
       result.1 = model.out state target port}
-  finish : (state : model.State) → (input : PortValues ports .input) → Cache state input →
-    {result : model.State × PortValues ports .output //
-      result = (model.next state input, model.out state input)}
+  finish : (state : model.State) → (input : PortValues ports .input) → (event : Event) →
+    Cache state input → {result : model.State × PortValues ports .output //
+      result = (model.next state input event, model.out state input)}
 
 structure Program (ports : List Port) (deps : Deps) where
   model : Component ports deps

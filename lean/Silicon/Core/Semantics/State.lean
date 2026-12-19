@@ -36,7 +36,7 @@ abbrev ConnectionValues (m : Typed.Module) :=
 /-! All state cells update together after the equations yield their current-cycle values. -/
 def nextLocalState (m : Typed.Module) (children : Children m)
     (state : LocalState m children) (values : Valuation m.ctx) (memories : Memories m.ctx)
-    (connections : ConnectionValues m) : LocalState m children
+    (connections : ConnectionValues m) (event : Event) : LocalState m children
   | ⟨.reg _ _ _ _ _ _ reset _ _ next, _⟩ =>
     nextRegister values memories reset next
   | ⟨.mem i p name width depth clock target writes, member⟩ =>
@@ -44,7 +44,7 @@ def nextLocalState (m : Typed.Module) (children : Children m)
       (state ⟨.mem i p name width depth clock target writes, member⟩) writes
   | ⟨.inst i p name child inputs, member⟩ =>
     let e : EquationRef m := ⟨.inst i p name child inputs, member⟩
-    (children e).next (state e) (connections e)
+    (children e).next (state e) (connections e) event
   | ⟨.let_ .., _⟩ | ⟨.assign .., _⟩ => ()
 
 end Silicon.Core.Semantics

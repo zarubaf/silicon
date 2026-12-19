@@ -69,7 +69,8 @@ def externProgram (model : Component ports deps) : Program ports deps where
     empty := fun _ _ => ()
     output := fun state {_target} input port agree cache =>
       ⟨(model.out state input port, cache), model.out_respects state _ _ port agree⟩
-    finish := fun state input _ => ⟨(model.next state input, model.out state input), rfl⟩ }
+    finish := fun state input event _ =>
+      ⟨(model.next state input event, model.out state input), rfl⟩ }
 
 def compileChildrenWith (d : CertifiedDesign) (env : Env d.design)
     (limit : Nat) (plans : ModulePreparations d limit)

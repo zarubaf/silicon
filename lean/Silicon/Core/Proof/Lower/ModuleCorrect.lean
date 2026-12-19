@@ -30,7 +30,7 @@ theorem module_exists (s : State (certified raw t h) env m hm) (σ : Mlir.Module
         ModuleCorrect raw t h noExterns env c (List.mem_of_find?_eq_some found)) :
     ∃ vals, Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
       inputs vals ∧
-      OutputsAgree m (step (certified raw t h) env m hm s input).2 (vals []) := by
+      OutputsAgree m (stepAll (certified raw t h) env m hm s input).2 (vals []) := by
   classical
   obtain ⟨F, hw⟩ := image_facts raw t h noExterns m hm env s σ corr input
   let d := certified raw t h

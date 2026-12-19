@@ -24,7 +24,9 @@ def run (src t : String) (lines : List String) : String :=
   | .ok (s, d) =>
     if h : d.design.externs = [] then
       match lines.mapM (Vectors.parseLine s) with
-      | .ok ins => String.join ((Core.namedRun d ins h).map (Vectors.printLine s))
+      | .ok ins =>
+        let cycles := ins.map (·, Core.Semantics.Event.full)
+        String.join ((Core.namedRun d cycles h).map (Vectors.printLine s))
       | .error m => m
     else "extern"
 

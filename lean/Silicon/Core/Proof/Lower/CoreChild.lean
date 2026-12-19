@@ -51,7 +51,7 @@ private theorem component_out
     (h₁ : port ∈ m.interfaces child)
     (h₂ : port ∈ c.ports) (dir : port.dir = .output) :
     C.out state conn ⟨port, h₁, dir⟩ =
-      (step d env c (List.mem_of_find?_eq_some found) state'
+      (stepAll d env c (List.mem_of_find?_eq_some found) state'
         (transportInput (child_ports d m hm child c found) conn)).2
         ⟨port, h₂, dir⟩ := by
   subst hC
@@ -67,14 +67,15 @@ private theorem component_next
       (localComponent d c (List.mem_of_find?_eq_some found)
         (designChildren d env c (List.mem_of_find?_eq_some found))))
     (state : C.State) (state' : State d env c (List.mem_of_find?_eq_some found))
-    (hs : HEq state state') (conn : PortValues (m.interfaces child) .input) :
-    HEq (C.next state conn)
+    (hs : HEq state state') (conn : PortValues (m.interfaces child) .input) (event : Event) :
+    HEq (C.next state conn event)
       (step d env c (List.mem_of_find?_eq_some found) state'
-        (transportInput (child_ports d m hm child c found) conn)).1 := by
+        (transportInput (child_ports d m hm child c found) conn) event).1 := by
   subst hC
   exact moduleChild_next d.design d.wellFormed m c hm (List.mem_of_find?_eq_some found)
     child (by simpa using List.find?_some found) _ state state' conn
     (transportInput (child_ports d m hm child c found) conn) hs (transportInput_heq _ conn)
+    event
 
 /-- The output of a module child is the step output of the child module. -/
 theorem child_out (state : CellState m (.inst i p n child inputs)
@@ -83,7 +84,7 @@ theorem child_out (state : CellState m (.inst i p n child inputs)
     (h₁ : port ∈ m.interfaces child) (h₂ : port ∈ c.ports) (dir : port.dir = .output) :
     (designChildren d env m hm ⟨.inst i p n child inputs, member⟩).out state conn
       ⟨port, h₁, dir⟩ =
-      (step d env c (List.mem_of_find?_eq_some found)
+      (stepAll d env c (List.mem_of_find?_eq_some found)
         (cast (State_inst_module d env m hm i p n child inputs member c found) state)
         (transportInput (child_ports d m hm child c found) conn)).2 ⟨port, h₂, dir⟩ :=
   component_out d env m hm child c found _
@@ -93,16 +94,16 @@ theorem child_out (state : CellState m (.inst i p n child inputs)
 /-- The next state of a module child is the step state of the child module. -/
 theorem child_next (state : CellState m (.inst i p n child inputs)
       (designChildren d env m hm ⟨.inst i p n child inputs, member⟩))
-    (conn : PortValues (m.interfaces child) .input) :
+    (conn : PortValues (m.interfaces child) .input) (event : Event) :
     cast (State_inst_module d env m hm i p n child inputs member c found)
-      ((designChildren d env m hm ⟨.inst i p n child inputs, member⟩).next state conn) =
+      ((designChildren d env m hm ⟨.inst i p n child inputs, member⟩).next state conn event) =
       (step d env c (List.mem_of_find?_eq_some found)
         (cast (State_inst_module d env m hm i p n child inputs member c found) state)
-        (transportInput (child_ports d m hm child c found) conn)).1 := by
+        (transportInput (child_ports d m hm child c found) conn) event).1 := by
   apply eq_of_heq
   exact (cast_heq _ _).trans (component_next d env m hm child c found _
     (designChildren_inst_module d env m hm i p n child inputs member c found) state _
-    (cast_heq _ _).symm conn)
+    (cast_heq _ _).symm conn event)
 
 end
 

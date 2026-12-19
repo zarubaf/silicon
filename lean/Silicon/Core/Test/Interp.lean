@@ -14,7 +14,7 @@ private def runRaw (raw : Design) (vectors : List (List (String × Nat))) :
   | .ok typed =>
     let d := CertifiedDesign.ofCheck raw typed accepted
     if noExterns : typed.externs = [] then
-      .ok ((namedRun d vectors noExterns).map (List.map Prod.snd))
+      .ok ((namedRun d (vectors.map (·, Event.full)) noExterns).map (List.map Prod.snd))
     else .error "extern"
 
 private def runText (text : String) (vectors : List (List (String × Nat))) :
@@ -360,8 +360,8 @@ private def counterQ : PortRef counter.ports .output :=
 private def regRef : EquationRef counter := ⟨reg, List.mem_cons_self ..⟩
 
 private theorem counter_output (state : State counterDesign noExterns counter counter_member)
-    (input : Input counter) :
-    (step counterDesign noExterns counter counter_member state input).2 counterQ =
+    (input : Input counter) (event : Event) :
+    (step counterDesign noExterns counter counter_member state input event).2 counterQ =
       state regRef := by
   obtain ⟨values, hv, unique⟩ :=
     solution_unique counterDesign noExterns counter counter_member state input
@@ -385,7 +385,7 @@ private theorem counter_output (state : State counterDesign noExterns counter co
 private theorem counter_next (state : State counterDesign noExterns counter counter_member)
     (enable reset : BitVec 1) :
     (Core.Interp.step counterDesign noExterns counter counter_member
-      state (counterInput enable reset)).1 regRef =
+      state (counterInput enable reset) Event.full).1 regRef =
         if reset = 1#1 then 0#8 else
           if enable = 1#1 then (show BitVec 8 from state regRef) + 1#8 else state regRef := by
   rw [Core.Interp.step_eq_values]
@@ -433,7 +433,7 @@ private def start := Core.Interp.zeroState counterDesign noExterns rfl counter c
 private def tick (state : State counterDesign noExterns counter counter_member)
     (enable reset : BitVec 1) :=
   (Core.Interp.step counterDesign noExterns counter counter_member
-    state (counterInput enable reset)).1
+    state (counterInput enable reset) Event.full).1
 
 private theorem start_reg : start regRef = 0#8 := by
   exact (Core.Interp.zeroState.eq_def counterDesign noExterns rfl counter
@@ -456,20 +456,20 @@ theorem counter_count (n : Nat) : (countState n) regRef = BitVec.ofNat 8 n := by
 theorem counter_four_cycles :
     (List.range 4).map (fun n =>
       (Core.Interp.step counterDesign noExterns counter counter_member
-        (countState n) (counterInput 1#1 0#1)).2 counterQ) =
+        (countState n) (counterInput 1#1 0#1) Event.full).2 counterQ) =
       [0#8, 1#8, 2#8, 3#8] := by
   have outputs (n : Nat) :
       (Core.Interp.step counterDesign noExterns counter counter_member
-        (countState n) (counterInput 1#1 0#1)).2 counterQ = BitVec.ofNat 8 n := by
+        (countState n) (counterInput 1#1 0#1) Event.full).2 counterQ = BitVec.ofNat 8 n := by
     rw [interp_step]
-    exact (counter_output _ _).trans (counter_count n)
+    exact (counter_output _ _ _).trans (counter_count n)
   simp only [outputs]
   rfl
 
 theorem counter_reset (state : State counterDesign noExterns counter counter_member)
     (enable : BitVec 1) :
     (Core.Interp.step counterDesign noExterns counter counter_member
-      (tick state enable 1#1) (counterInput 0#1 0#1)).2 counterQ = 0#8 := by
+      (tick state enable 1#1) (counterInput 0#1 0#1) Event.full).2 counterQ = 0#8 := by
   rw [interp_step, counter_output, tick, counter_next]
   rfl
 

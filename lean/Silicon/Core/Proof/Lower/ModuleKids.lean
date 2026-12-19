@@ -110,7 +110,7 @@ theorem source_kid (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSta
     replace solvedQ := solvedQ.trans (congrArg (cast (congrArg TyValue bits))
       (child_out d env m hm i p n child conns member c found _ _ q qMember h₂ qDir))
     have outQ := outs ⟨q, h₂, qDir⟩
-    refine ⟨coreValue q.ty ((step d env c hc
+    refine ⟨coreValue q.ty ((stepAll d env c hc
       (cast (State_inst_module d env m hm i p n child conns member c found)
         (s ⟨.inst i p n child conns, member⟩))
       (transportInput hports (connectionValues d m hm sol memories

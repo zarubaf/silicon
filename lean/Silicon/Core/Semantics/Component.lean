@@ -13,10 +13,11 @@ def localComponent (d : CertifiedDesign) (m : Typed.Module)
     Component m.ports (Deps.infer m.erase m.children) where
   State := LocalState m children
   out := fun state input => outputValues d m hm (localSolution d m hm children state input)
-  next := fun state input =>
+  next := fun state input event =>
     let values := localSolution d m hm children state input
     let memories := stateMemories m children state
     nextLocalState m children state values memories (connectionValues d m hm values memories)
+      event
   out_respects := by
     intro state a b output agree
     rcases output with ⟨⟨pos, dir, name, ty⟩, member, direction⟩
