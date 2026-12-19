@@ -54,6 +54,13 @@ where
     | f => "." ++ f.encode
 
 /-!
+The name of the port `q` in a source vector and in the binding schema (contracts spec, section
+4). It is the public name, then `[k]` for the key of a family entry. Each leaf name starts with
+it.
+-/
+def portEntry (q : Elab.PortDecl) : String := Leaf.entry ⟨q.path, q.ty⟩
+
+/-!
 Runs `f` on each leaf of the part of the type `t` at the path `p` in packing order, from the
 start value `b`. `x` is the source of the part. `sub` gives the source of its element `k` of the
 type `u` with the leaf field `fd`. `f` gets the source of each leaf. The bound `d` is the
@@ -97,12 +104,20 @@ structure Ports (α : Type) where
   outputs : List α
 
 /-!
+The declared ports `ps` in layout order, each with its value, before their leaves expand. A port
+without a leaf keeps its place, as the binding schema needs (contracts spec, section 4).
+-/
+def order (ps : Array (Elab.PortDecl × α)) : Ports (Elab.PortDecl × α) :=
+  let (ins, outs) := Elab.layoutOrder ps (·.1)
+  ⟨ins, outs⟩
+
+/-!
 The layout of the domain ports `domain` and the declared ports `ps`. Each declared port comes
 with the values of its leaves in packing order. The domain ports stay in their order, `d$0clk`
 before `d$0rst`.
 -/
 def arrange (domain : List α) (ps : Array (Elab.PortDecl × Array α)) : Ports α :=
-  let (ins, outs) := Elab.layoutOrder ps (·.1)
-  ⟨domain ++ ins.flatMap (·.2.toList), outs.flatMap (·.2.toList)⟩
+  let o := order ps
+  ⟨domain ++ o.inputs.flatMap (·.2.toList), o.outputs.flatMap (·.2.toList)⟩
 
 end Silicon.Source.Layout
