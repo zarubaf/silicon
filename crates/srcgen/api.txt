@@ -1,3 +1,4 @@
+enum srcgen::Prediction
 enum srcgen::Scalar
 enum srcgen::Unsupported
 enum srcgen::WorkspaceMutation

@@ -70,7 +70,7 @@ impl Program {
     ///
     /// A walk of the records that faults is a fault of the builder.
     pub fn workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None, None)
+        self.workspace_of(true, None, Extern::None)
     }
 
     /// The workspace with an extern in the root file: its entry is in the
@@ -84,7 +84,7 @@ impl Program {
     ///
     /// As `workspace`.
     pub fn extern_workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None, Some(false))
+        self.workspace_of(true, None, Extern::Plain)
     }
 
     /// The package name, which is also its alias in the map, the import
@@ -100,13 +100,12 @@ impl Program {
     }
 
     /// The workspace with the top `pub` or not, and the import name `import`,
-    /// else the package name. `ext` is the extern of the root, if any, and
-    /// whether its input `a` reads its output.
+    /// else the package name. `ext` is the extern of the root.
     fn workspace_of(
         &self,
         public: bool,
         import: Option<&str>,
-        ext: Option<bool>,
+        ext: Extern,
     ) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
         let (params, clocked, _) =
@@ -156,10 +155,11 @@ impl Program {
         // A chain: the root instantiates the top of `mid`, which forwards
         // the top of the package.
         let via = if chain { "m" } else { ALIAS };
-        let external = ext.map(|looped| {
-            let ext = External::draw(&content, clocked);
-            if looped { ext.looped() } else { ext }
-        });
+        let external = match ext {
+            Extern::None => None,
+            Extern::Plain => Some(External::draw(&content, clocked)),
+            Extern::Looped => Some(External::draw(&content, clocked).looped()),
+        };
         let used = external.as_ref().map_or_else(Vec::new, External::uses);
         let mut root = format!(
             "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}{}",
@@ -234,6 +234,27 @@ fn root_calls(items: &[Item]) -> Option<(String, Vec<Stmt>)> {
     Some((f, vec![root, call]))
 }
 
+/// The extern in the root file of a workspace.
+#[derive(Clone, Copy)]
+enum Extern {
+    /// No extern.
+    None,
+    /// An extern with no loop.
+    Plain,
+    /// An extern whose input `a` reads its output.
+    Looped,
+}
+
+/// The first report line that the generator predicts for a mutant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prediction {
+    /// The whole line, with its text.
+    Line(String),
+    /// The start of the line, up to and including the `": "` after the
+    /// position. The spec gives no text, so the text is free.
+    Position(String),
+}
+
 /// A mutation of a workspace. `Private` and `Unknown` are `S003` of the first
 /// file of pass 3 that they change, and `Loop` is `S020`. The workspace has no
 /// other error.
@@ -250,8 +271,8 @@ pub enum WorkspaceMutation {
 }
 
 /// The mutant `kind` of the workspace of `program`, and the first line of
-/// the report of both front ends, with the text and the position of the
-/// front-end spec, section 6.2.
+/// the report of both front ends. `S003` has the text and the position of
+/// the front-end spec, section 6.2. `S020` has the position only.
 ///
 /// # Errors
 ///
@@ -259,7 +280,7 @@ pub enum WorkspaceMutation {
 pub fn mutate_workspace(
     program: &Program,
     kind: WorkspaceMutation,
-) -> Result<(Mutant, Workspace, String), BuildFault> {
+) -> Result<(Mutant, Workspace, Prediction), BuildFault> {
     let (top, name) = (&program.top, program.naming().0);
     // The error is at the end of the text `at` if `skip`, else at its start.
     // It is at the end for the second part of the path and the name after
@@ -267,7 +288,7 @@ pub fn mutate_workspace(
     // after the position, because the front-end spec gives no text for it.
     let (workspace, what, at, skip, code, text) = match kind {
         WorkspaceMutation::Private => (
-            program.workspace_of(false, None, None)?,
+            program.workspace_of(false, None, Extern::None)?,
             format!("the top `{top}` of the package is private"),
             format!("instance u0 = {ALIAS}::"),
             true,
@@ -275,7 +296,7 @@ pub fn mutate_workspace(
             format!("`{top}` is private to the package `{name}`; mark it `pub` in `{name}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
-            program.workspace_of(true, Some("q0"), None)?,
+            program.workspace_of(true, Some("q0"), Extern::None)?,
             "the root imports the unknown dependency `q0`".to_owned(),
             "import ".to_owned(),
             true,
@@ -283,8 +304,8 @@ pub fn mutate_workspace(
             "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
         ),
         WorkspaceMutation::Loop => (
-            program.workspace_of(true, None, Some(true))?,
-            "the input `a` of the extern reads its output `y`".to_owned(),
+            program.workspace_of(true, None, Extern::Looped)?,
+            "the input `a` of the extern reads its output `y`, and the entry `(y ())` of the map becomes `(y (a))`".to_owned(),
             "instance ex = ".to_owned(),
             false,
             "S020",
@@ -304,7 +325,12 @@ pub fn mutate_workspace(
             })
         })
         .ok_or(BuildFault(Fault::Type))?;
-    let report = format!("error[{code}]: {file}{line}:{col}: {text}");
+    let line = format!("error[{code}]: {file}{line}:{col}: {text}");
+    let report = if text.is_empty() {
+        Prediction::Position(line)
+    } else {
+        Prediction::Line(line)
+    };
     let mutant = Mutant {
         text: workspace.root.clone(),
         what,
@@ -317,6 +343,12 @@ pub fn mutate_workspace(
 mod tests {
     use super::*;
     use crate::program::tests::program;
+
+    /// The text of a prediction.
+    fn line_of(p: &Prediction) -> &str {
+        let (Prediction::Line(s) | Prediction::Position(s)) = p;
+        s
+    }
 
     /// Whether `map` is one form: its parentheses close only at its end.
     fn one_form(map: &str) -> bool {
@@ -503,6 +535,8 @@ mod tests {
     fn each_mutant_of_a_workspace_predicts_the_report_of_section_6_2() {
         let p = program();
         let (private, w, report) = mutate_workspace(&p, WorkspaceMutation::Private).unwrap();
+        assert!(matches!(report, Prediction::Line(_)), "{report:?}");
+        let report = line_of(&report);
         assert!(!w.files[0].1.contains("pub module"), "{}", w.files[0].1);
         let (at, text) = report["error[S003]: ".len()..].split_once(": ").unwrap();
         let mut at = at.rsplitn(3, ':');
@@ -525,6 +559,7 @@ mod tests {
             )
         );
         let (unknown, _, report) = mutate_workspace(&p, WorkspaceMutation::Unknown).unwrap();
+        let report = line_of(&report);
         assert!(unknown.text.contains("import q0 as a;"), "{}", unknown.text);
         assert_eq!(
             report,
@@ -554,7 +589,8 @@ mod tests {
             forms.insert(map.contains("(y (a))"));
             assert!(w.root.contains("ex.a := ex.y;"), "{}", w.root);
             assert_eq!(mutant.expect, Some("S020"));
-            let at = &report["error[S020]: ".len()..];
+            assert!(matches!(report, Prediction::Position(_)), "{report:?}");
+            let at = &line_of(&report)["error[S020]: ".len()..];
             let (line, rest) = at.split_once(':').unwrap();
             let (col, _) = rest.split_once(':').unwrap();
             let line: usize = line.parse().unwrap();

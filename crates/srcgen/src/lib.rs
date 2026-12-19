@@ -307,7 +307,10 @@
 //!   the entry with a reset name and the entry with an empty reset, among the
 //!   externs with a domain. An input that `y` does not depend on reads `y`.
 //!   Over 64 programs, the loop mutant gets `(y (a))` and no entry, and its
-//!   report names the `instance` statement of the extern.
+//!   report names the `instance` statement of the extern. The loop mutant
+//!   changes the map too under `(y ())`. In `diff-si`, 256 seeds of the
+//!   mutation mode draw at least 10 mutants of each kind of workspace mutation
+//!   (`Private`, `Unknown`, `Loop`). A test of `xtask` checks this floor.
 //! - A program with no `@field` has the text that it had before the forms of
 //!   `@field`. Each form and each class of held and early keys occurs in at
 //!   least 10% of 256 programs. Each kind of `@field` mutant gets at least 5
@@ -347,7 +350,7 @@ mod twin;
 pub use build::{BuildFault, lines, typed};
 pub use lift::{Lifted, Unsupported, VectorLen, lift};
 pub use mutate::{Mutant, mutate};
-pub use package::{Workspace, WorkspaceMutation, mutate_workspace};
+pub use package::{Prediction, Workspace, WorkspaceMutation, mutate_workspace};
 pub use program::{Ports, Program, Scalar};
 pub use twin::{LineError, Twin, twin};
 
