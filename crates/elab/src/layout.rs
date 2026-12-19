@@ -229,14 +229,21 @@ pub(crate) fn leaf_name(source: &str, key: Option<u32>, fields: &[Field]) -> Nam
     }
 }
 
-/// The name of the leaf in a source vector (section 11.2): the source name of the port, then
-/// `[k]` for the key of a family entry. Then each level adds `.f` for a field and `.k` for an
-/// element.
-pub(crate) fn leaf_entry(source: &str, key: Option<u32>, fields: &[Field]) -> String {
+/// The name of a port in a source vector and in the binding schema (contracts spec, section 4),
+/// as Lean `Layout.portEntry`: the source name of the port, then `[k]` for the key of a family
+/// entry. Each leaf name starts with it.
+pub(crate) fn port_entry(source: &str, key: Option<u32>) -> String {
     let mut entry = source.to_owned();
     if let Some(k) = key {
         let _ = write!(entry, "[{k}]");
     }
+    entry
+}
+
+/// The name of the leaf in a source vector (section 11.2): the name of the port (`port_entry`).
+/// Then each level adds `.f` for a field and `.k` for an element.
+pub(crate) fn leaf_entry(source: &str, key: Option<u32>, fields: &[Field]) -> String {
+    let mut entry = port_entry(source, key);
     for field in fields {
         entry.push('.');
         match field {
@@ -285,19 +292,26 @@ pub(crate) fn port_order(
     left.cmp(right)
 }
 
+/// The declared ports `ports` in layout order before their leaves expand, as Lean `Layout.order`,
+/// with the text of each symbol from `texts`. A port without a leaf keeps its place, as the binding
+/// schema needs (contracts spec, section 4).
+pub(crate) fn order<T>(ports: Vec<Declared<T>>, texts: &[String]) -> Ports<Declared<T>> {
+    let mut sorted = ports;
+    sorted.sort_by(|x, y| port_order((x.sym, x.key), (y.sym, y.key), texts));
+    let (inputs, outputs) = sorted.into_iter().partition(|port| port.input);
+    Ports { inputs, outputs }
+}
+
 /// The layout of the domain ports `domain` and the declared ports `ports`, with the text of each
 /// symbol from `texts`. The domain ports stay in their order, `d$0clk` before `d$0rst`.
 pub(crate) fn arrange<T>(domain: Vec<T>, ports: Vec<Declared<T>>, texts: &[String]) -> Ports<T> {
-    let mut sorted = ports;
-    sorted.sort_by(|x, y| port_order((x.sym, x.key), (y.sym, y.key), texts));
+    let ordered = order(ports, texts);
     let mut inputs = domain;
-    let mut outputs = Vec::new();
-    for port in sorted {
-        if port.input {
-            inputs.extend(port.leaves);
-        } else {
-            outputs.extend(port.leaves);
-        }
-    }
+    inputs.extend(ordered.inputs.into_iter().flat_map(|port| port.leaves));
+    let outputs = ordered
+        .outputs
+        .into_iter()
+        .flat_map(|port| port.leaves)
+        .collect();
     Ports { inputs, outputs }
 }
