@@ -10,7 +10,16 @@ use core_ir::text::{canonicalize, parse, print};
 /// The elaboration of `src` with the top `top` and the fuel `fuel`, and its lowering. An error
 /// gives its code and its position.
 pub(crate) fn lowered(src: &str, top: &str, fuel: u64) -> Result<(Design, Lowered), String> {
-    let file = load(src)?;
+    lowered_in(load(src), top, fuel)
+}
+
+/// `lowered` for the checked file `file`, or the error that its load gave.
+pub(crate) fn lowered_in(
+    file: Result<resolve::Resolved, String>,
+    top: &str,
+    fuel: u64,
+) -> Result<(Design, Lowered), String> {
+    let file = file?;
     let budget = Budget {
         fuel,
         ..Budget::default()

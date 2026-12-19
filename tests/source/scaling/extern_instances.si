@@ -1,0 +1,21 @@
+// An extern runs its body and checks its entry at each `instance` (front-end spec 5.6). N instances of one extern
+// check its `deps` field and its ports N times, and the second to the last compare their ports with the first. Each
+// charge is paid before its work, so the work stays within the bound at the whole fuel and at its fractions.
+// SCALE extern_instances 16 32 64 128 256
+// TOP M()
+// DEPS ../packages/extern_scaling.deps
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+// REPEAT i {N}
+    instance u{i} = B();
+    u{i}.a := p;
+    u{i}.b := p;
+// END
+    o := u0.y;
+}

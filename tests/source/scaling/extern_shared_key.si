@@ -1,0 +1,18 @@
+// N extern items with one key and equal ports give one core extern. Each instance looks up the key in the table of
+// externs and compares its ports with the first extern of the key.
+// SCALE extern_shared_key 16 32 64 128 256
+// TOP M()
+// DEPS ../packages/extern_scaling.deps
+// REPEAT i {N}
+extern module E{i}() domains(clk) = "k::s" {
+    input a: Bool;
+    output y: Bool;
+}
+// END
+module M() {
+    input p: Bool;
+// REPEAT i {N}
+    instance u{i} = E{i}();
+    u{i}.a := p;
+// END
+}

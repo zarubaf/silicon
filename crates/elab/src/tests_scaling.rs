@@ -21,7 +21,8 @@
 //! makes the extreme shape of the fix and grows it.
 
 use crate::counters::last;
-use crate::tests_flatten::lowered;
+use crate::tests_elab::load_with_map;
+use crate::tests_flatten::lowered_in;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -121,9 +122,9 @@ static RUNS: AtomicU64 = AtomicU64::new(0);
 
 /// A run of the program text `src` with the top `top`. The error is the code and the position
 /// of a rejection.
-fn measure(src: &str, top: &str) -> Result<Point, String> {
+fn measure(src: &str, map: &str, top: &str) -> Result<Point, String> {
     let fuel = (1u64 << 40) + RUNS.fetch_add(1, Ordering::Relaxed);
-    let (design, run) = lowered(src, top, fuel)?;
+    let (design, run) = lowered_in(load_with_map(src, map), top, fuel)?;
     // The name map of `names` (front-end spec 7.1) joins the work of the run.
     let _ = design.name_map(&[]);
     let counts = last();
@@ -140,12 +141,14 @@ struct Template {
     name: String,
     sizes: Vec<u64>,
     top: String,
+    deps: Option<String>,
     lines: Vec<String>,
 }
 
 fn parse(text: &str) -> Result<Template, String> {
     let mut scale = None;
     let mut top = None;
+    let mut deps = None;
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("// SCALE ") {
             scale = Some(
@@ -156,6 +159,9 @@ fn parse(text: &str) -> Result<Template, String> {
         }
         if let Some(rest) = line.strip_prefix("// TOP ") {
             top = Some(rest.trim().to_owned());
+        }
+        if let Some(rest) = line.strip_prefix("// DEPS ") {
+            deps = Some(rest.trim().to_owned());
         }
     }
     let scale = scale.ok_or("no `// SCALE` line")?;
@@ -171,6 +177,7 @@ fn parse(text: &str) -> Result<Template, String> {
         name: name.clone(),
         sizes,
         top: top.ok_or("no `// TOP` line")?,
+        deps,
         lines: text.lines().map(str::to_owned).collect(),
     })
 }
@@ -274,8 +281,8 @@ const FRACTIONS: [u64; 3] = [2, 4, 16];
 
 /// The point of a run with the fuel `fuel` that ends in `S015`: the work that the run made before
 /// it stopped, and the fuel as the budget.
-fn capped(src: &str, top: &str, fuel: u64) -> Result<Point, String> {
-    match lowered(src, top, fuel) {
+fn capped(src: &str, map: &str, top: &str, fuel: u64) -> Result<Point, String> {
+    match lowered_in(load_with_map(src, map), top, fuel) {
         Ok(_) => Err(format!("the run with the fuel {fuel} succeeds")),
         Err(e) if e.starts_with("S015") => Ok(Point {
             w: last().total(),
@@ -296,14 +303,18 @@ fn the_templates_stay_in_the_bound() {
     assert!(!all.is_empty(), "no template");
     for (path, text) in all {
         let t = parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let map = t.deps.as_ref().map_or_else(String::new, |d| {
+            let file = path.parent().unwrap_or(&path).join(d);
+            std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+        });
         let mut full = Vec::new();
         let mut cut: Vec<Vec<Point>> = vec![Vec::new(); FRACTIONS.len()];
         for n in &t.sizes {
             let src = expand(&t, *n).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let p = measure(&src, &t.top)
+            let p = measure(&src, &map, &t.top)
                 .unwrap_or_else(|e| panic!("{}: N={n} is rejected: {e}\n{src}", t.name));
             for (series, d) in cut.iter_mut().zip(FRACTIONS) {
-                let q = capped(&src, &t.top, p.f / d)
+                let q = capped(&src, &map, &t.top, p.f / d)
                     .unwrap_or_else(|e| panic!("{}: N={n}, fuel/{d}: {e}", t.name));
                 series.push(q);
             }
