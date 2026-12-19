@@ -1,0 +1,4 @@
+; The root names the package `comb_loop` with the alias `comb_loop`. The module `N` of the package has a combinational loop.
+(deps
+  (root (aliases (comb_loop 0)))
+  (package 0 "comb_loop" "1.0.0" "path+comb_loop" 124d221216c534b4af3c890ec7f335954a2839b1cfc1b1bebbc3ee043cde9025 "comb_loop/lib.si" (aliases)))

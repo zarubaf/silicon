@@ -231,6 +231,30 @@ fn diagnostic_display_matches_the_cli_contract() {
 }
 
 #[test]
+fn diagnostic_display_has_no_file_index() {
+    let d = Diagnostic {
+        code: ErrorCode::E008,
+        span: Span {
+            file: 2,
+            ..span_at(3, 4)
+        },
+        message: "cycle".to_string(),
+    };
+    assert_eq!(d.to_string(), "error[E008]: 3:4: cycle");
+}
+
+#[test]
+fn span_order_compares_the_file_index_first() {
+    let later_file = Span {
+        file: 1,
+        ..span_at(1, 1)
+    };
+    assert!(span_at(9, 9) < later_file);
+    assert!(span_at(2, 1) < span_at(2, 3));
+    assert!(span_at(1, 9) < span_at(2, 1));
+}
+
+#[test]
 fn canonicalize_sorts_items_and_statements() {
     let src = "\
 (design b

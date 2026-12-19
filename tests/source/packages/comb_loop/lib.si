@@ -1,0 +1,7 @@
+// The package of a combinational loop: the wire `w` of the module `N` reads itself.
+pub module N() domains() {
+    output y: Bool;
+    wire w: Bool;
+    w := !w;
+    y := w;
+}
