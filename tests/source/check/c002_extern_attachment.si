@@ -1,0 +1,21 @@
+// TOP M()
+// DEPS ../packages/contract_extern.deps
+// A top with an attachment that reaches an extern gives `C002` at its `conforms` keyword (contracts spec, section 8.6).
+import f as demo;
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    input b: Bool;
+    output y: UInt[4];
+}
+module M() domains()
+// expected-error C002 @+2
+// expected-message: the design of `M` reaches the extern `xa`, which has no model; certify a module without an extern
+    conforms demo::C() using demo::P() {
+    input p: UInt[4];
+    input q: Bool;
+    output o: UInt[4];
+    instance u = A();
+    u.a := p;
+    u.b := q;
+    o := u.y;
+}
