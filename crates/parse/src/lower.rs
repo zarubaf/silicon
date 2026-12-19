@@ -234,6 +234,7 @@ impl<'a> Lower<'a> {
                             .collect()
                     }),
                 body: self.block(&node.children().find(|n| n.kind() == SyntaxKind::Block)?)?,
+                ext: None,
             }),
             SyntaxKind::StructItem => Some(Item::Struct {
                 pos,
