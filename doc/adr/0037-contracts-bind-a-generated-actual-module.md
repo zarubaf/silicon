@@ -1,0 +1,48 @@
+# 37. Contracts bind a generated actual module, and `silicon-check` certifies them
+
+- Status: accepted
+- Date: 2026-12-19
+
+## Context
+
+v0.1 section 7 attaches an independent Lean contract and a proof companion to a module with `conforms A(args) using B(args)`. The checker then binds the contract to the actual machine of the module, checks the obligations of a cycle refinement, and writes a certificate. The front-end spec reserved this syntax with `S004`, and its section 12.2 asked for a new spec. [ADR 0006](0006-lattice-resolves-silicon-defines.md) requires that a proof result names its model, its assumptions, its inputs, and its trusted bridges.
+
+Issue #520 asked these questions about the contracts:
+
+- **Q5.** Which document holds the contracts?
+- **Q6.** Where do the Lean modules of a package come from?
+- **Q7.** How does `conforms demo::CounterStatus(W)` resolve?
+- **Q8.** Which static arguments can an attachment have?
+- **Q9.** What is the actual machine?
+- **Q10.** What is the start state, and does obligation 1 apply?
+- **Q11.** Where does the checker live?
+- **Q12.** Does a certificate compose the certificates of the children?
+- **Q13.** Can a contract cover an extern?
+- **Q15.** What does a certificate hold, and can a run accept an earlier one?
+- **Q16.** Which codes do the failures give?
+
+The owner delegated the decisions on 2026-12-19, and each question took its recommended option.
+
+## Decision
+
+- A new spec, [the contracts spec](../design/2026-12-19-contracts.md), holds the binding schema, the actual machine, the obligations, the checker, and the certificate. The front-end spec holds the syntax, the resolution, the `S` codes, and the phases.
+- The dependency map gets one `lean` entry for each package with Lean modules. The entry gives the Lean namespace of the package, and the name, the path, and the SHA-256 of each module. Pass 0 checks the entries with `S023`.
+- The first part of a contract path is an import alias. The second part names a Lean constant in the Lean namespace of that package.
+- An argument is a static `Bool`, integer, `String`, `UInt[W]`, or `SInt[W]`, or an array, a tuple, or a record of them. Another value is `S010`.
+- For each run of `certify`, both front ends write a generated Lean module, the actual module. It holds the canonical core design as a literal, the binding schema, and the state projections. Its machine is the core `step` of the design. The kernel checks the design with `decide`, never with `native_decide`.
+- A certificate gives the after-reset guarantee: the obligations 2 to 5 of v0.1 section 7. Obligation 1 leaves, because the initial state of a design is free. The schema fixes the reset predicate, so a contract cannot choose a false one.
+- `silicon certify` builds the Lean modules with the pinned Lean. `silicon-check certify` then makes the actual module again, compares it, and loads the environment. It checks the contract application, the proof type, the import rule, and the axioms.
+- A certificate covers one top with its children unfolded. Seals and exported child guarantees are a follow-up.
+- An `extern module` takes no attachment (`S004`), and a design with an extern gets no certificate.
+- A certificate is an S-expression file with the SHA-256 of each input of the claim. No run accepts an earlier certificate. The base policy allows `propext`, `Quot.sound`, and `Classical.choice` only.
+- The checker has its own code family, `C001` to `C008`, with exit code 1. An error of the attachment in the source keeps an `S` code: `S003`, `S010`, or `S023`.
+
+## Consequences
+
+- No second model of a design exists: the actual machine is the validated design. A proof about it is a proof about the meaning of the source.
+- The Rust front end stays outside the trust of a certificate. The checker makes each artifact again and compares its digest.
+- A proof is about one instantiation, because it imports the actual module of its top. A package can still prove general lemmas for each width.
+- The kernel time of `decide` on a large design can be high. The corpus uses small designs. A reflective checker with a proof is the fallback.
+- `silicon-check` loads the user modules at run time. It imports no proof module, so the rule `lean-exe-imports` holds.
+- The dependency map gets a new kind of entry. This ADR thus partly supersedes [ADR 0034](0034-packages-reach-the-compiler-as-a-dependency-map.md), which listed the entries of the map.
+- The front-end spec records these points in decision rows F52 to F63.
