@@ -1003,29 +1003,47 @@ def pathItem (p : Pos) (h : Option Ident) (x y : Ident) : Target → M Expr
   | .prelude r => return .name p (pathName h x y) r
   | _ => return .name p (pathName h x y) default
 
+/-! The name `n` at `p` in an expression. A module and an import alias are no value. -/
+def nameExpr (p : Pos) (n : String) : M Expr := do
+  if ← isStd n then
+    wrongKind p n (aliasValueText n)
+    return .name p n default
+  let r ← lookup p n
+  if let some (.item i) := r then
+    if ← isModule i then wrongKind p n "a value; a module is used only in an `instance`"
+    if (← read).items[i]? matches some (.«import» ..) then wrongKind p n (aliasValueText n)
+  return .name p n (r.getD default)
+
+/-! The path `h::x::y` at `p` in an expression: a variant without a call, or an item. -/
+def pathExpr (p : Pos) (h : Option Ident) (x y : Ident) : M Expr := do
+  match ← pathRef p h x y with
+  | .variant i j => return .variant p ⟨x.pos, pathPrefix h x⟩ y i j [] false
+  | t => pathItem p h x y t
+
+/-!
+The call at `p` with the site `k` of the path `h::x::y` at `q`, with the resolved arguments
+`args`: a constructor of a variant, or a call of an item. A constructor makes no call frame, but
+its call node keeps its site. The errors of the path are before those of the arguments, and the
+first error by position wins, so the arguments can resolve first.
+-/
+def pathCall (p q : Pos) (h : Option Ident) (x y : Ident) (k : Nat) (args : List Expr) :
+    M Expr := do
+  match ← pathRef q h x y with
+  | .variant i j => return .variant q ⟨x.pos, pathPrefix h x⟩ y i j args true
+  | t => return .call p (← pathItem q h x y t) args k
+
 mutual
   def expr : Source.Expr → M Expr
     | .num p v => return .num p v
     | .bool p v => return .bool p v
     | .str p v => return .str p v
-    | .name p n => do
-      if ← isStd n then
-        wrongKind p n (aliasValueText n)
-        return .name p n default
-      let r ← lookup p n
-      if let some (.item i) := r then
-        if ← isModule i then wrongKind p n "a value; a module is used only in an `instance`"
-        if (← read).items[i]? matches some (.«import» ..) then wrongKind p n (aliasValueText n)
-      return .name p n (r.getD default)
+    | .name p n => nameExpr p n
     | .unary p op a => return .unary p op (← expr a)
     | .binary p op l r => return .binary p op (← expr l) (← expr r)
     | .cond p c y n => return .cond p (← expr c) (← expr y) (← expr n)
     | .call p (.path q h x y) xs => do
-      -- A constructor makes no call frame, but its call node keeps its site.
       let k ← site
-      match ← pathRef q h x y with
-      | .variant i j => return .variant q ⟨x.pos, pathPrefix h x⟩ y i j (← xs.mapM expr) true
-      | t => return .call p (← pathItem q h x y t) (← xs.mapM expr) k
+      pathCall p q h x y k (← xs.mapM expr)
     | .call p f xs => do
       let k ← site
       return .call p (← expr f) (← xs.mapM expr) k
@@ -1046,10 +1064,7 @@ mutual
     | .fnType p ps r => do
       let ps ← ps.mapM fnParam
       return .fnType p ps (← typeExpr r)
-    | .path p h x y => do
-      match ← pathRef p h x y with
-      | .variant i j => return .variant p ⟨x.pos, pathPrefix h x⟩ y i j [] false
-      | t => pathItem p h x y t
+    | .path p h x y => pathExpr p h x y
     | .«match» p x as => do
       let x ← expr x
       return .«match» p x (← as.mapM arm)
