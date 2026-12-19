@@ -167,6 +167,7 @@ unlisted | S010 an index needs a string | 354
 unlisted | S010 an index needs an array, a list, or a tuple, not | 354
 unlisted | S010 an index of a value has one argument | 354
 unlisted | S010 an instance needs a module | 354
+unlisted | S010 an instance of an extern module is not supported | 442
 unlisted | S010 enum {} has no entry | 354
 unlisted | S010 enum {} has no variant {} | 354
 unlisted | S010 expected UInt[{}], but the value is {} | 354
