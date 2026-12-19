@@ -141,6 +141,14 @@ fn digest_text(f: &str, c: &str, l: &str) -> String {
 fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
     let mut seen: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
     for (k, e) in entries.iter().enumerate() {
+        #[cfg(test)]
+        {
+            crate::counters::add(
+                crate::counters::Count::Scanned,
+                e.name.len() + e.version.len() + e.path.len(),
+            );
+            crate::counters::add(crate::counters::Count::Mapped, 2);
+        }
         if e.index != k {
             return Err(error(e.index_pos, index_order_text(e.index, k)));
         }
@@ -212,6 +220,12 @@ fn check_externs(externs: &[Extern]) -> Result<(), crate::Error> {
     let mut keys = BTreeSet::new();
     let mut names: BTreeMap<&str, &str> = BTreeMap::new();
     for x in externs {
+        #[cfg(test)]
+        {
+            let names: usize = extern_names(x).map(|(n, _)| n.len()).sum();
+            crate::counters::add(crate::counters::Count::Scanned, names);
+            crate::counters::add(crate::counters::Count::Mapped, 4);
+        }
         for (n, p) in extern_names(x) {
             if !core_name(n) {
                 return Err(error(p, extern_name_text(n, &x.key)));
@@ -239,6 +253,8 @@ fn check_externs(externs: &[Extern]) -> Result<(), crate::Error> {
 fn check_table(n: usize, p: &str, aliases: &[Alias]) -> Result<(), crate::Error> {
     let mut seen = BTreeSet::new();
     for a in aliases {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Mapped, 2);
         if seen.contains(a.name.as_str()) {
             return Err(error(a.name_pos, second_alias_text(p, &a.name)));
         }
@@ -291,6 +307,8 @@ impl Walk {
     /// name existing entries after step 4.
     fn run(&mut self, m: &Parsed) -> Result<(), crate::Error> {
         while let Some(&(node, k)) = self.stack.last() {
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Walked, 1);
             let Some(a) = m.table(node).get(k) else {
                 self.stack.pop();
                 if let Some(i) = node {
@@ -328,6 +346,8 @@ fn check_cycle(m: &Parsed) -> Result<(), crate::Error> {
     };
     walk.run(m)?;
     for i in 0..n {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Walked, 1);
         if !walk.visited[i] {
             walk.enter(i);
             walk.run(m)?;
@@ -358,6 +378,8 @@ pub fn check(text: &str) -> Result<Map, crate::Error> {
 
 /// The ordered alias table of the aliases `aliases`.
 fn alias_map(aliases: Vec<Alias>) -> Aliases {
+    #[cfg(test)]
+    crate::counters::add(crate::counters::Count::Mapped, aliases.len());
     aliases.into_iter().map(|a| (a.name, a.index)).collect()
 }
 
@@ -413,7 +435,14 @@ impl Map {
             packages,
             externs: externs
                 .into_iter()
-                .map(|x| (x.key.clone(), x))
+                .map(|x| {
+                    #[cfg(test)]
+                    {
+                        crate::counters::add(crate::counters::Count::Scanned, x.key.len());
+                        crate::counters::add(crate::counters::Count::Mapped, 1);
+                    }
+                    (x.key.clone(), x)
+                })
                 .collect::<Externs>(),
         }
     }

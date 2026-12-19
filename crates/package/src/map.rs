@@ -77,6 +77,8 @@ fn lex(text: &str) -> (Vec<Token>, Pos) {
     let mut mode = Mode::Top;
     let mut p = Pos::root(1, 1);
     for c in text.chars() {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Lexed, 1);
         let q = advance(p, c);
         mode = match mode {
             Mode::Comment => {
@@ -188,8 +190,19 @@ struct Parser {
 type Res<T> = Result<T, Error>;
 
 impl Parser {
+    /// The next token. A caller compares, checks, or copies its text a fixed number of times,
+    /// so the test counters count the read with the bytes of its text.
     fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.next)
+        let t = self.tokens.get(self.next);
+        #[cfg(test)]
+        crate::counters::add(
+            crate::counters::Count::Read,
+            1 + t.map_or(0, |t| match &t.kind {
+                Kind::Atom(s) | Kind::Str(s) => s.len(),
+                _ => 0,
+            }),
+        );
+        t
     }
 
     /// "Map syntax" at the next token, or at the end of the file. `e` lists the tokens that can
