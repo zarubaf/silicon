@@ -1,0 +1,8 @@
+// S004 "Extern port form": the first bad port wins, here the array type after a good port.
+// expected-error S004 @+4
+// expected-message: a port of an extern module has a scalar type and no index in this slice; split the port into scalar ports
+extern module M() = "m" {
+    input a: UInt[8];
+    output b: [UInt[8]; 2];
+    output c: (Bool, Bool);
+}

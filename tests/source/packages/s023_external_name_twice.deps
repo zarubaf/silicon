@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; the key of the later entry
+(extern "k" x (clock) (reset) (deps)) (extern "w" x (clock) (reset) (deps)))

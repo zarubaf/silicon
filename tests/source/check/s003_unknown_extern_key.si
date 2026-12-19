@@ -1,0 +1,7 @@
+// S003 "Unknown extern key": the map has no entry for the key. The error is at the string.
+// TOP M()
+// expected-error S003 @+2
+// expected-message: the dependency map has no extern `"vendor::sram"`; add the key to the map, or use a key that the map lists
+extern module Sram() = "vendor::sram" { }
+module M() domains() {
+}

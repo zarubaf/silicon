@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_clock_and_reset_with_one_name.deps
+// expected-error S023 @-1
+// expected-message: the entry of `"k"` gives the clock and the reset the name `C`; give the reset port another name
+// S023 at 2:32 of the map: the reset name. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

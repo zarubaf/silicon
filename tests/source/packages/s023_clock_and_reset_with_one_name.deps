@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; the reset name
+(extern "k" x (clock C) (reset C) (deps)))

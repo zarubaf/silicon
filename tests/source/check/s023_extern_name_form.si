@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_extern_name_form.deps
+// expected-error S023 @-1
+// expected-message: the name `module` in the entry of `"k"` is not an ASCII identifier, or it is a core keyword; choose an identifier that is not a core keyword
+// S023 at 2:13 of the map: the external name is a core keyword. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

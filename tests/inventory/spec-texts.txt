@@ -311,14 +311,6 @@ pin | S001 Builtin arity {q}=@Struct | 480
 pin | S001 Builtin arity {q}=@field | 480
 pin | S002 Second variant name | 480
 # Slice 5 (#431): the texts enter Lean, Rust, and the pins in the phase of their feature.
-rust | S023 Extern name form | 442
-pin | S023 Extern name form | 442
-rust | S023 Second extern entry | 442
-pin | S023 Second extern entry | 442
-rust | S023 External name twice | 442
-pin | S023 External name twice | 442
-rust | S023 Clock and reset with one name | 442
-pin | S023 Clock and reset with one name | 442
 rust | S023 Extern port in `deps` | 442
 pin | S023 Extern port in `deps` | 442
 rust | S023 Input as an output | 442
@@ -333,12 +325,6 @@ rust | S023 Extern without clock | 442
 pin | S023 Extern without clock | 442
 rust | S023 Extern clock without domain | 442
 pin | S023 Extern clock without domain | 442
-rust | S003 Unknown extern key | 442
-pin | S003 Unknown extern key | 442
-rust | S004 Extern with parameters | 442
-pin | S004 Extern with parameters | 442
-rust | S004 Extern port form | 442
-pin | S004 Extern port form | 442
 rust | S006 Statement in an extern | 442
 pin | S006 Statement in an extern | 442
 rust | S010 Extern port type | 442
