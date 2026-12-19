@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S010 "Contract argument type": a tuple of one element has no Lean type (contracts spec, section 6.2), so F55 rejects it.
+// expected-error S010 @+2
+import f as demo;
+module M() domains() conforms demo::C((1,)) using demo::P() {
+}

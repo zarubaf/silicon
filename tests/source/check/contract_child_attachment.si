@@ -1,0 +1,10 @@
+// TOP Top()
+// DEPS ../packages/attachment.deps
+// The arguments of an attachment run in each instantiation, also in a child, so the error of the child stops the elaboration.
+// expected-error S010 @+2
+import f as demo;
+module Child(comptime W: Nat) domains() conforms demo::C(W) using demo::P(UInt[W]) {
+}
+module Top() domains() {
+    instance u = Child(2);
+}

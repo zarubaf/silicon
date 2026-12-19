@@ -1,0 +1,24 @@
+// An attached child that the top instantiates twice with equal arguments runs its body and its attachment once. Other arguments make a new instantiation, which runs them again (section 5.3).
+// FUEL 510
+// TOP Top()
+// DEPS ../packages/attachment.deps
+// CONTRACT-NONE
+import f as demo;
+module Child(comptime W: Nat) domains() conforms demo::C(W, [W, W]) using demo::P((W, "w")) {
+    input a: UInt[W];
+    output b: UInt[W];
+    b := a;
+}
+module Top() domains() {
+    input x: UInt[2];
+    output y: UInt[2];
+    output z: UInt[3];
+    instance u = Child(2);
+    instance v = Child(2);
+    instance w = Child(3);
+    u.a := x;
+    v.a := u.b;
+    w.a := 0;
+    y := v.b;
+    z := w.b;
+}

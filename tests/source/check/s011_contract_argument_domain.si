@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S011: a domain is no static value, so it is no argument of an attachment. Pass 4 leaves a domain name to the stage rule.
+// expected-error S011 @+2
+import f as demo;
+module M() domains(clk) conforms demo::C(clk) using demo::P() {
+}

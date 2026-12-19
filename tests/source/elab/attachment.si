@@ -2,6 +2,7 @@
 // TOP M()
 // DEPS ../packages/attachment.deps
 // CHECK: (module M
+// CONTRACT: (attachment (contract (package "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a) "Demo.C" ((int 1) (bool true))) (proof (package "fifo" "1.0.0" "path+fifo" f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a) "Demo.P" ((string "p"))))
 import f as demo;
 module M() domains() conforms demo::C(1, true) using demo::P("p") {
     output y: UInt[4];
