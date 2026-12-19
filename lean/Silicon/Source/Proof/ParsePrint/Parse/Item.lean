@@ -233,25 +233,117 @@ def domToks : Option (List Ident) → List Kind
   | some ds => [.keyword "domains", .symbol "("] ++ argToks (ds.map fun d => [.ident d.name]) ++
     [.symbol ")"]
 
+/-! The kinds of the attachment of a module, or no kinds. -/
+abbrev attToks (a : Option Attachment) : List Kind := (a.map Attachment.toks).getD []
+
 theorem Item.toks_module (p : Pos) (n : Ident) (ps : List Param) (ds : Option (List Ident))
     (a : Option Attachment) (b : List Stmt) :
     (Item.module p n ps ds a b).toks = .keyword "module" :: .ident n.name ::
       .symbol "(" :: (argToks (ps.map Param.toks) ++ .symbol ")" :: (domToks ds ++
-      Stmt.bodyToks b)) := by
-  cases ds <;> simp [Item.toks, domToks]
+      (attToks a ++ Stmt.bodyToks b))) := by
+  cases ds <;> simp [Item.toks, domToks, attToks]
 
 /-! A kind that starts the attachment of a module: `conforms`. -/
 def attachStart (k : Kind) : Bool := k == .keyword "conforms"
 
 /-! `attachment` gives no attachment at a kind that starts none. -/
-theorem Runs.attachment_none {ctx : Ctx} {i : Nat}
+theorem Runs.attachment_none {ctx : Ctx} {i f : Nat}
     (h : attachStart (tokenAt ctx.input i).kind = false) :
-    Runs attachment ctx i i (· = none) := by
+    Runs (attachment f) ctx i i (· = none) := by
   unfold Parse.attachment
   refine Runs.peek_bind ?_
   have h' : isKw "conforms" (tokenAt ctx.input i) = false := h
-  simp only [h', Bool.false_eq_true, ↓reduceIte]
+  simp only [h', Bool.not_false, ↓reduceIte]
   exact Runs.pure rfl
+
+/-! A contract or a proof: its path as the module of an `instance`, then its arguments. -/
+theorem Runs.application {qs : List Ident} {m : Ident} {xs : List Expr} (hq : qs.length ≤ 2)
+    (hxs : ∀ x ∈ xs, x.printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (hw : Win ctx.input i (qualToks qs ++ .ident m.name :: .symbol "(" ::
+      (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: R)))
+    (hf : 4 * (argToks (xs.map (Expr.toks 0))).length + 3 ≤ f)
+    (hd : (argToks (xs.map (Expr.toks 0))).length ≤ ctx.depth) :
+    Runs (Parse.application f) ctx i
+      (i + (qualToks qs).length + (argToks (xs.map (Expr.toks 0))).length + 3)
+      (fun r => r.1.map Ident.erase = qs.map Ident.erase ∧ r.2.1.erase = m.erase ∧
+        r.2.2.map Expr.erase = xs.map Expr.erase) := by
+  unfold Parse.application
+  refine Runs.bind (Runs.instModule hq hw) fun r hr => ?_
+  obtain ⟨qs', m'⟩ := r
+  dsimp only at hr
+  have w := hw.drop
+  refine Runs.sym_bind w.tail.head ?_
+  have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx => ⟨Runs.expr_print x, hxs x hx⟩
+  refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := true) hE (fun _ => rfl)
+    ctx _ f _ w.tail.tail (by omega) (fun _ => by omega)) fun ns hns => ?_
+  refine Runs.idx (by omega) (Runs.pure ⟨hr.1, Ident.erase_of_name (b := m) hr.2, ?_⟩)
+  simp [List.map_map, Function.comp_def, hns.1]
+
+/-!
+`attachment` reads the kinds of a printable attachment back to it, up to positions. Without an
+attachment, it reads nothing at a kind `t` that starts none.
+-/
+theorem Runs.attachment_print (a : Option Attachment) (ha : a.all Attachment.printable = true)
+    (ctx : Ctx) (i f : Nat) (t : Kind) (R : List Kind) (ht : attachStart t = false)
+    (hw : Win ctx.input i (attToks a ++ t :: R)) (hf : 4 * (attToks a).length + 3 ≤ f)
+    (hd : (attToks a).length ≤ ctx.depth) :
+    Runs (Parse.attachment f) ctx i (i + (attToks a).length)
+      (fun r => r.map Attachment.erase = a.map Attachment.erase) := by
+  cases a with
+  | none =>
+    simp only [attToks, Option.map_none, Option.getD_none, List.nil_append, List.length_nil,
+      Nat.add_zero] at hw ⊢
+    exact Runs.mono (Runs.attachment_none (by rw [hw.head]; exact ht)) fun r hr => by simp [hr]
+  | some a =>
+    simp only [Option.all_some, Attachment.printable, Bool.and_eq_true, decide_eq_true_eq,
+      Expr.printableAll_eq, List.all_eq_true] at ha
+    obtain ⟨⟨⟨⟨⟨⟨⟨hcq, -⟩, -⟩, hcs⟩, hpq⟩, -⟩, -⟩, hps⟩ := ha
+    have e : a.toks ++ t :: R = .keyword "conforms" :: (qualToks a.contractQuals ++
+        .ident a.contract.name :: .symbol "(" :: (argToks (a.contractArgs.map (Expr.toks 0)) ++
+        .symbol ")" :: .keyword "using" :: (qualToks a.proofQuals ++ .ident a.proof.name ::
+        .symbol "(" :: (argToks (a.proofArgs.map (Expr.toks 0)) ++ .symbol ")" :: t :: R)))) := by
+      simp [Attachment.toks]
+    have hT : a.toks.length = (qualToks a.contractQuals).length +
+        (argToks (a.contractArgs.map (Expr.toks 0))).length + (qualToks a.proofQuals).length +
+        (argToks (a.proofArgs.map (Expr.toks 0))).length + 8 := by
+      simp [Attachment.toks]
+      omega
+    simp only [attToks, Option.map_some, Option.getD_some] at hw hf hd ⊢
+    rw [e] at hw
+    rw [hT] at hf hd ⊢
+    unfold Parse.attachment
+    refine Runs.peek_bind ?_
+    simp only [isKw_of hw.head]
+    reduce_checks
+    refine Runs.bump_bind ?_
+    refine Runs.bind (Runs.application hcq hcs ctx _ f _ hw.tail (by omega) (by omega)) ?_
+    rintro ⟨cq, c, cs⟩ ⟨hcq', hc', hcs'⟩
+    have w := hw.tail.drop.tail.tail.drop.tail
+    refine Runs.start (by omega) (Runs.kw_bind w.head ?_)
+    refine Runs.bind (Runs.application hpq hps ctx _ f _ w.tail (by omega) (by omega)) ?_
+    rintro ⟨pq, p, ps⟩ ⟨hpq', hp', hps'⟩
+    refine Runs.idx (by omega) (Runs.pure ?_)
+    simp only [Option.map_some, Attachment.erase, Option.some.injEq, Attachment.mk.injEq]
+    exact ⟨trivial, hcq', hc', hcs', hpq', hp', hps'⟩
+
+/-! The kind after the `domains` clause of a module is `conforms` or `{`, never `domains`. -/
+theorem attToks_head {inp : Input} {i : Nat} {a : Option Attachment} {R : List Kind}
+    (h : Win inp i (attToks a ++ .symbol "{" :: R)) :
+    (tokenAt inp i).kind ≠ .keyword "domains" := by
+  cases a with
+  | none =>
+    simp only [attToks, Option.map_none, Option.getD_none, List.nil_append] at h
+    rw [h.head]; decide
+  | some a =>
+    simp only [attToks, Option.map_some, Option.getD_some, Attachment.toks, List.cons_append] at h
+    rw [h.head]; decide
+
+/-! An extern module reads no attachment at a kind that starts none. -/
+theorem Runs.noAttachment {ctx : Ctx} {i f : Nat}
+    (h : attachStart (tokenAt ctx.input i).kind = false) :
+    Runs (Parse.noAttachment f) ctx i i (fun _ => True) := by
+  unfold Parse.noAttachment
+  exact Runs.bind (Runs.attachment_none h) fun x hx => by subst hx; exact Runs.pure trivial
 
 theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (List Ident))
     (a : Option Attachment) (b : List Stmt) (hp : (Item.module p n ps ds a b).printable = true)
@@ -263,7 +355,6 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
       (fun it => it.erase = (Item.module p n ps ds a b).erase) := by
   simp only [Item.printable, Bool.and_eq_true] at hp
   obtain ⟨⟨⟨⟨hn, hps⟩, hds⟩, hb⟩, ha⟩ := hp
-  obtain rfl : a = none := Option.isNone_iff_eq_none.mp ha
   have eb : Stmt.bodyToks b ++ R = .symbol "{" :: (Stmt.linesToks b ++ .symbol "}" :: R) := by
     simp [Stmt.bodyToks]
   rw [Item.toks_module] at hw hf hd ⊢
@@ -282,17 +373,18 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
   | none =>
     simp only [domToks, List.nil_append, List.length_nil] at w2 hf hd ⊢
     rw [eb] at w2
-    refine Runs.bind (Runs.acceptKw_false (by rw [w2.head]; decide)) fun x hx => ?_
+    refine Runs.bind (Runs.acceptKw_false (attToks_head w2)) fun x hx => ?_
     subst x
     reduce_checks
     refine Runs.bind (Runs.pure (Q := (· = none)) rfl) fun o ho => ?_
     subst o
-    refine Runs.bind (Runs.attachment_none (by rw [w2.head]; decide)) fun x hx => ?_
-    subst hx
-    rw [← eb] at w2
-    refine Runs.bind (Runs.block_print b ctx _ f R hb w2 (by omega) (by omega)) fun b' hb' => ?_
+    refine Runs.bind (Runs.attachment_print a ha ctx _ f _ _ (by decide) w2 (by omega)
+      (by omega)) fun x hx => ?_
+    have w2' := w2.drop
+    rw [← eb] at w2'
+    refine Runs.bind (Runs.block_print b ctx _ f R hb w2' (by omega) (by omega)) fun b' hb' => ?_
     refine Runs.idx (by omega) (Runs.pure ?_)
-    simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hb']
+    simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hb', hx]
   | some ds =>
     simp only [Option.all, Bool.and_eq_true, decide_eq_true_eq] at hds
     obtain ⟨hlen, -⟩ := hds
@@ -330,12 +422,13 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
     refine Runs.bind (Runs.seqRight (Runs.sym w3.head) (Runs.map (g := some) hdn)) ?_
     rintro _ ⟨ds', hds', rfl⟩
     rw [eb] at w5
-    refine Runs.bind (Runs.attachment_none (by rw [w5.head]; decide)) fun x hx => ?_
-    subst hx
-    rw [← eb] at w5
-    refine Runs.bind (Runs.block_print b ctx _ f R hb w5 (by omega) (by omega)) fun b' hb' => ?_
+    refine Runs.bind (Runs.attachment_print a ha ctx _ f _ _ (by decide) w5 (by omega)
+      (by omega)) fun x hx => ?_
+    have w5' := w5.drop
+    rw [← eb] at w5'
+    refine Runs.bind (Runs.block_print b ctx _ f R hb w5' (by omega) (by omega)) fun b' hb' => ?_
     refine Runs.idx (by omega) (Runs.pure ?_)
-    simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hb', hds']
+    simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hb', hds', hx]
 
 theorem Item.toks_extern (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : Pos) (k : String)
     (b : List Stmt) : (Item.extern p n ds kp k b).toks = .keyword "extern" :: .keyword "module" ::
@@ -405,6 +498,7 @@ theorem Runs.externItem (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : P
     reduce_checks
     refine Runs.bind (Runs.pure (Q := (· = none)) rfl) fun o ho => ?_
     subst o
+    refine Runs.bind (Runs.noAttachment (f := f) (by rw [w2.head]; decide)) fun _ _ => ?_
     exact Runs.idx (by omega) (Runs.externTail p n none kp k b hb hx ctx _ f R start id hid none
       rfl w2 (by omega) (by omega))
   | some ds =>
@@ -443,6 +537,7 @@ theorem Runs.externItem (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : P
     have w5 := w3.tail.drop.tail
     refine Runs.bind (Runs.seqRight (Runs.sym w3.head) (Runs.map (g := some) hdn)) ?_
     rintro _ ⟨ds', hds', rfl⟩
+    refine Runs.bind (Runs.noAttachment (f := f) (by rw [w5.head]; decide)) fun _ _ => ?_
     exact Runs.idx (by omega) (Runs.externTail p n (some ds) kp k b hb hx ctx _ f R start id hid
       (some ds') (by simp [hds']) w5 (by omega) (by omega))
 
