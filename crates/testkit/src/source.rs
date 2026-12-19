@@ -3,14 +3,14 @@
 //! to each command of both front ends (front-end spec section 11.3).
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::bins::{self, silicon_check};
 use crate::core::{run_tool, smoke};
 use crate::directive::{
     BudgetKind, Expectation, Expected, Marker, budgets, deps, expectation, expected_error,
-    has_check, has_observe, top,
+    has_check, has_observe, lean, top,
 };
 use crate::outcome::{Outcome, classify};
 use crate::report::{message_matches, parse_report};
@@ -48,6 +48,16 @@ pub fn deps_flags(file: &Path, source: &str) -> Result<Vec<String>, String> {
         }
         None => Vec::new(),
     })
+}
+
+/// The directory of the Lean package of `file` (slice 6a): the path of its `LEAN` line, relative
+/// to the directory of the file, or `None`.
+///
+/// # Errors
+///
+/// Returns an error when the `LEAN` line is malformed.
+pub fn lean_package(file: &Path, source: &str) -> Result<Option<PathBuf>, String> {
+    Ok(lean(source)?.map(|path| file.parent().unwrap_or(Path::new("")).join(path)))
 }
 
 /// The flags `flags` as string slices, for `run_both`.

@@ -22,6 +22,7 @@ fn testkit::source::makes_records
 fn testkit::source::corpus
 fn testkit::source::deps_flags
 fn testkit::source::elab
+fn testkit::source::lean_package
 fn testkit::source::parse
 fn testkit::source::run
 fn testkit::source::split_observed

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The directives of a test file: `expected-error XNNN @+N` (spec section 9), `TOP`, `DEPS`,
-//! and the budgets `FUEL`, `DEPTH`, and `SYNTAX-DEPTH`.
+//! `LEAN`, and the budgets `FUEL`, `DEPTH`, and `SYNTAX-DEPTH`.
 
 use crate::report::is_report_file;
 
@@ -247,6 +247,16 @@ pub fn top(source: &str) -> Result<String, String> {
 /// Returns a message when the file has a second `DEPS` line or a line without a path.
 pub(crate) fn deps(source: &str) -> Result<Option<String>, String> {
     path_line(source, "DEPS")
+}
+
+/// The Lean package of a `.si` file (slice 6a): the path of its directory after `// LEAN `,
+/// relative to the file, or `None` for a file without a `LEAN` line.
+///
+/// # Errors
+///
+/// Returns a message when the file has a second `LEAN` line or a line without a path.
+pub(crate) fn lean(source: &str) -> Result<Option<String>, String> {
+    path_line(source, "LEAN")
 }
 
 /// The path of the one line `// <name> <path>` of a `.si` file, or `None` for a file without
@@ -531,6 +541,18 @@ mod tests {
             "// DEPS",
         ] {
             assert!(deps(source).is_err(), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn lean_reads_one_path_beside_deps() {
+        assert_eq!(
+            lean("// TOP M()\n// DEPS a.deps\n// LEAN lean/demo \nmodule ..."),
+            Ok(Some("lean/demo".to_owned()))
+        );
+        assert_eq!(lean("// DEPS a.deps\n// LEANX b\n"), Ok(None));
+        for source in ["// LEAN a\n// LEAN b\n", "// LEAN  \n", "// LEAN"] {
+            assert!(lean(source).is_err(), "{source:?}");
         }
     }
 
