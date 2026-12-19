@@ -692,7 +692,8 @@ def walk (m : Map) : Nat → Walk → Except Error Walk
                         onStack := w.onStack.set! a.index true }
 
 /-!
-The fuel of each walk of the cycle check. It is linear in the size of the map.
+The fuel of each walk of the cycle check. It is linear in the size of the map. The theorems
+`walk_root` and `walk_from` of `Proof.Package` show that each walk of a closed map ends in it.
 -/
 def Map.fuel (m : Map) : Nat :=
   2 * (m.entries.size + 2) + m.root.size + m.entries.foldl (fun s e => s + e.aliases.size) 0
