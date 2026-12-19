@@ -123,8 +123,8 @@ pub(crate) fn lower(d: &Design) -> Result<Result<Lowered, Failure>, StackError> 
     })
 }
 
-/// The check of pass 6. A core `E008` is `S020` at its position, and each other core error is
-/// a defect.
+/// The check of pass 6. A core `E008` is `S020` at its position, with its file index, and each
+/// other core error is a defect.
 ///
 /// # Errors
 /// Returns the failure of the check.
@@ -133,10 +133,11 @@ pub fn check(design: &CDesign) -> Result<core_ir::typed::Design, Failure> {
         if e.code == ErrorCode::E008 {
             Failure::Source(Error {
                 code: Code::S020,
-                pos: Pos::root(
-                    usize::try_from(e.span.line).unwrap_or(usize::MAX),
-                    usize::try_from(e.span.col).unwrap_or(usize::MAX),
-                ),
+                pos: Pos {
+                    file: usize::try_from(e.span.file).unwrap_or(usize::MAX),
+                    line: usize::try_from(e.span.line).unwrap_or(usize::MAX),
+                    col: usize::try_from(e.span.col).unwrap_or(usize::MAX),
+                },
                 message: "the lowered design has a combinational cycle".to_owned(),
             })
         } else {
@@ -243,8 +244,11 @@ fn with_fields(base: &Name, fields: &[Field]) -> Name {
     }
 }
 
+/// The core position of `p`. It keeps the file index, so that the core check orders by file
+/// first and an `S020` in a module of a package names the file of that package.
 fn span(p: Pos) -> Span {
     Span {
+        file: u32::try_from(p.file).unwrap_or(u32::MAX),
         line: u32::try_from(p.line).unwrap_or(u32::MAX),
         col: u32::try_from(p.col).unwrap_or(u32::MAX),
     }
