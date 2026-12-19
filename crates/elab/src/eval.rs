@@ -390,6 +390,24 @@ fn at(pos: Pos) -> impl Fn(Fault) -> Stop {
     move |(code, message)| Stop::Error(Error { code, pos, message })
 }
 
+/// The position of the node of the call `pos` with the callee `callee`. A variant constructor
+/// `E::V(args)` is a node at the start of its path, also when the path stands in parentheses
+/// (Lean `Resolve.pathCall`, section 6.2). Each other call is a node at the start of the call.
+fn call_pos(pos: Pos, callee: &Expr) -> Pos {
+    match callee {
+        Expr::Path { pos, .. } => *pos,
+        _ => pos,
+    }
+}
+
+/// The position of the node of `e` (Lean `Resolve.Expr.pos`).
+fn node_pos(e: &Expr) -> Pos {
+    match e {
+        Expr::Call { pos, callee, .. } => call_pos(*pos, callee),
+        _ => e.pos(),
+    }
+}
+
 fn type_pos(t: &TypeExpr) -> Pos {
     match t {
         TypeExpr::Name { pos, .. }
@@ -964,8 +982,9 @@ impl Evaluator<'_> {
     }
 
     fn eval(&mut self, e: &Expr) -> Res<Option<Out>> {
-        self.charge(e.pos(), 1)?;
-        self.under_arg(e.pos(), |ev, place| ev.eval_node(e, place))
+        let pos = node_pos(e);
+        self.charge(pos, 1)?;
+        self.under_arg(pos, |ev, place| ev.eval_node(e, place))
     }
 
     /// The work of a node at `pos` after its charge, under the record of an open builtin

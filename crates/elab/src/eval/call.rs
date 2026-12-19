@@ -103,8 +103,8 @@ impl Evaluator<'_> {
         f: &Expr,
         xs: &[Expr],
     ) -> Res<Option<Out>> {
-        if let Expr::Path { ty, .. } = f {
-            return self.variant(pos, ty, xs);
+        if let Expr::Path { pos, ty, .. } = f {
+            return self.variant(*pos, ty, xs);
         }
         let callee = self.callee(f)?;
         let args: Vec<&Expr> = xs.iter().collect();

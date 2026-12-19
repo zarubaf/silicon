@@ -10,7 +10,9 @@
 //! field types, and charges the metadata. A later use finds the entry and charges nothing more.
 
 use super::place::chain;
-use super::{ArgRec, Evaluator, Out, ROOT, Res, Slot, Stop, at, fail, need, need_at, type_pos};
+use super::{
+    ArgRec, Evaluator, Out, ROOT, Res, Slot, Stop, at, call_pos, fail, need, need_at, type_pos,
+};
 use crate::hw::{Handle, Kind as Resource, Ref, Root, Seen, Val};
 use crate::int::Int;
 use crate::limit;
@@ -241,9 +243,10 @@ impl Evaluator<'_> {
     /// expression of the same text in the structural context of the type, under the record of a
     /// builtin argument. A value that is not a `Type` is `S010` "Call as a type".
     fn call_type(&mut self, pos: Pos, id: NodeId, callee: &Expr, args: &[Expr]) -> Res<TyId> {
+        let node = call_pos(pos, callee);
         let out = self.with_arg(ArgRec::Node, |ev| {
-            ev.charge(pos, 1)?;
-            ev.under_arg(pos, |ev, _| ev.call(pos, id, callee, args))
+            ev.charge(node, 1)?;
+            ev.under_arg(node, |ev, _| ev.call(pos, id, callee, args))
         })?;
         let out = need_at(pos, out)?;
         match self.store.seen(&out) {
