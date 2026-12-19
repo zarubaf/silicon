@@ -528,8 +528,10 @@ fn later_slice_syntax_is_s004() {
         ("import a::b as c;", 1, 9),
         ("import a::b::c as d;", 1, 9),
         ("import a::b as c", 1, 9),
-        ("pub extern module M() = \"m\" { }", 1, 5),
-        ("extern module M() = \"m\" { }", 1, 1),
+        ("pub extern fn f() -> T { }", 1, 5),
+        ("extern fn f() -> T { }", 1, 1),
+        ("extern module M(comptime W: Nat) = \"m\" { }", 1, 16),
+        ("extern module M() = \"m\" { input a: [T; 2]; }", 1, 27),
         ("module M() conforms A() using B() { }", 1, 12),
         ("module M() domains(a, b) { }", 1, 23),
         ("module M(x: Nat) { }", 1, 10), // S001: a module parameter needs comptime
@@ -2429,4 +2431,102 @@ fn a_deep_chain_of_builtins_dumps_and_drops() {
         ", 0)".repeat(DEFAULT_SYNTAX_DEPTH + 1)
     );
     assert_eq!(first_error(&over).map(|e| e.0), Some(Code::S001));
+}
+
+/// The dump of a source text that has no error.
+fn dump_ok(source: &str) -> String {
+    let parsed = parse(source);
+    assert_eq!(parsed.errors, []);
+    parsed.dump().unwrap().unwrap()
+}
+
+#[test]
+fn an_extern_module_dumps_like_lean() {
+    assert_eq!(
+        dump_ok("extern module Sram() domains(clk) = \"vendor::sram\" { input a: Bool; }"),
+        "(extern \"Sram\" (some (\"clk\")) \"vendor::sram\" ((input \"a\" none (name \"Bool\"))))\n"
+    );
+    assert_eq!(
+        dump_ok("pub extern module S() = \"k\" { }"),
+        "(pub (extern \"S\" none \"k\" ()))\n"
+    );
+}
+
+#[test]
+fn an_extern_module_has_its_key_and_no_parameters() {
+    let parsed = parse("extern module S() = \"k\\n\" { }");
+    let Some([Item::Module { params, ext, .. }]) = parsed.ast.as_deref() else {
+        panic!("{parsed:?}");
+    };
+    let key = ext.as_ref().unwrap();
+    assert_eq!(
+        (params.len(), key.key.as_str(), key.pos),
+        (0, "k\n", pos(1, 21))
+    );
+}
+
+#[test]
+fn an_extern_module_rejects_what_the_spec_lists() {
+    let cases = [
+        // "Extern with parameters" at the `(`.
+        ("extern module S(x) = \"k\" { }", Code::S004, 1, 16),
+        // "Extern port form": the first bad port, also in a nested block.
+        (
+            "extern module S() = \"k\" { input a[2]: T; }",
+            Code::S004,
+            1,
+            27,
+        ),
+        (
+            "extern module S() = \"k\" { input a: T as k; }",
+            Code::S004,
+            1,
+            27,
+        ),
+        (
+            "extern module S() = \"k\" { input a: (T, U); }",
+            Code::S004,
+            1,
+            27,
+        ),
+        (
+            "extern module S() = \"k\" { input a: ([T; 2]); }",
+            Code::S004,
+            1,
+            27,
+        ),
+        (
+            "extern module S() = \"k\" { input a: T; { comptime if (true) { output b: [T; 2]; } } }",
+            Code::S004,
+            1,
+            62,
+        ),
+        // A syntax error of the body comes before the port.
+        (
+            "extern module S() = \"k\" { input a[2]: T; 1 + ; }",
+            Code::S001,
+            1,
+            46,
+        ),
+        ("extern module S() { }", Code::S001, 1, 19),
+        ("extern module S() = k { }", Code::S001, 1, 21),
+        ("extern S() = \"k\" { }", Code::S001, 1, 8),
+    ];
+    for (input, code, line, col) in cases {
+        let first = first_error(input);
+        assert_eq!(first, Some((code, line, col)), "{input}");
+    }
+}
+
+#[test]
+fn an_extern_port_with_a_scalar_form_is_valid() {
+    for ty in ["Bool", "UInt[8]", "()", "(T)", "SInt[4]", "@TypeOf(a)"] {
+        let source = format!("extern module S() = \"k\" {{ input a: {ty}; }}");
+        assert_eq!(first_error(&source), None, "{source}");
+    }
+    // A suffix after an array type makes it no array type.
+    assert_eq!(
+        first_error("extern module S() = \"k\" { input a: [T; 2][3]; }"),
+        None
+    );
 }
