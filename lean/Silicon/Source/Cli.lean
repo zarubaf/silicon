@@ -385,7 +385,9 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
   | "run", [file], some t => withFiles o file fun w => do
     match runSetup o w t with
     | .ok (s, d) =>
-      return .ok (← Core.Cli.runWith (fun _ => Vectors.parseLine s) (Vectors.printLine s) d)
+      -- A source input line has no event field yet, so each step has the full event.
+      let parse := fun _ line => (·, Core.Semantics.Event.full) <$> Vectors.parseLine s line
+      return .ok (← Core.Cli.runWith parse (Vectors.printLine s) d)
     | .error out => emit w out
   | _, _, _ => return .error usage
 

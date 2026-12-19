@@ -23,10 +23,10 @@ def usageError (message : String) : IO UInt32 := do
   return 2
 
 /-!
-Runs `d` on the input lines of stdin. `parse` reads the values of one line, and `print` gives the
-output line of the output values.
+Runs `d` on the input lines of stdin. `parse` reads the values and the event of one line, and
+`print` gives the output line of the output values.
 -/
-def runWith (parse : Typed.Module → String → Except String (List (String × Nat)))
+def runWith (parse : Typed.Module → String → Except String (List (String × Nat) × Event))
     (print : List (String × Nat) → String) (d : CertifiedDesign) : IO UInt32 := do
   if noExterns : d.design.externs = [] then
     let env := emptyEnv d noExterns
@@ -40,9 +40,8 @@ def runWith (parse : Typed.Module → String → Except String (List (String × 
       let line := if line.endsWith "\n" then (line.dropEnd 1).toString else line
       match parse m.val line with
       | .error message => return ← usageError message
-      | .ok values =>
-        let result := Interp.step d env m.val m.property state (inputValues m.val values)
-          Event.full
+      | .ok (values, event) =>
+        let result := Interp.step d env m.val m.property state (inputValues m.val values) event
         stdout.putStr (print (outputValues m.val result.2))
         stdout.flush
         state := result.1
@@ -81,7 +80,8 @@ def execute (command : Command) (file : String) : IO UInt32 := do
         (← IO.getStdout).putStrLn "ok"
         return 0
       | .run =>
-        runWith parseInputLine printOutputLine (CertifiedDesign.ofCheck raw typed accepted)
+        runWith (fun m => parseInputLine m.ports) printOutputLine
+          (CertifiedDesign.ofCheck raw typed accepted)
       | .lower | .models =>
         let canonical := canonicalTyped raw typed accepted
         let mlir := match command with

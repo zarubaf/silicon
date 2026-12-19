@@ -9,7 +9,7 @@ namespace Silicon.Core.Test.Vectors
 private def inputs (source line : String) : Option (List (String × Nat)) := do
   let d ← (parse source >>= check).toOption
   let m ← d.bodies.head?
-  (parseInputLine m line).toOption
+  (parseInputLine m.ports line).toOption.map Prod.fst
 
 private def counter := "(design top (module top
   (input rst (bits 1)) (input clk clock) (input en (bits 1))))"
