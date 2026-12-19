@@ -1,0 +1,15 @@
+// S016: a `reg` in a function that a type position calls is a graph effect of a helper, so it is `S016` at the declaration, not `S011`.
+// TOP M()
+fn mk() -> Type {
+    // expected-error S016 @+2
+    // expected-message: a type or a constant has no graph effect such as `mk`; call it before and use the result
+    reg r: UInt[8] = 0;
+    r := 1;
+    return Bool;
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    let y: mk() = true;
+    o := x;
+}
