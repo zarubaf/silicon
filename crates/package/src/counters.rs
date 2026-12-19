@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The counters of the work of pass 0, for the tests. Pass 0 charges no fuel (front-end spec,
-//! section 5.4), and section 5.5 makes it linear in the bytes of the map. Thus a test of this
-//! bound counts the work and not the time. Pass 0 runs on the
-//! thread that calls it, so each thread has its own counts and the tests agree under
-//! `cargo test`, where they share a process, as under `nextest`.
+//! section 5.4), and section 5.5 makes it linear in the bytes of the map and of the files. Thus
+//! a test of this bound counts the work and not the time. The counters cover steps 2 to 5 (the
+//! syntax, the entries, the alias tables, and the cycle walk) and the build of the workspace.
+//! They do not cover steps 1 and 6, the usage errors of the files that the driver reads, or
+//! step 7, the SHA-256 of the bytes of each file. Pass 0 runs on the thread that calls it, so
+//! each thread has its own counts and the tests agree under `cargo test`, where they share a
+//! process, as under `nextest`.
 
 use std::cell::Cell;
 
