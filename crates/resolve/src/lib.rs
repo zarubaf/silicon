@@ -151,6 +151,9 @@ pub struct Resolved {
     paths: Paths,
     /// The extern entry of the map for each extern module item, by the index of the item.
     extern_entries: BTreeMap<usize, package::Extern>,
+    /// The contract and the proof of each module item with an attachment, by the index of the
+    /// item (slice 6a).
+    attachments: BTreeMap<usize, (LeanRef, LeanRef)>,
     /// The look-ups of the item tables, the item scopes, and the paths (`walk::run`).
     steps: u64,
     /// The `PackageId` of each package in index order.
@@ -174,6 +177,16 @@ pub(crate) struct Paths {
     tables: Vec<BTreeMap<String, DeclId>>,
     /// The dependency name of each import item.
     deps: BTreeMap<DeclId, String>,
+    /// The Lean namespace of each package with a `lean` entry, by the index of the package.
+    namespaces: BTreeMap<usize, String>,
+}
+
+/// A contract or a proof of an attachment after pass 3, as Lean `Resolve.Application` without
+/// its arguments: the index of the package of its import alias and the Lean name `N.C`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeanRef {
+    pub package: usize,
+    pub name: String,
 }
 
 impl Resolved {
@@ -248,6 +261,14 @@ impl Resolved {
         self.extern_entries.get(&i)
     }
 
+    /// The contract and the proof of the attachment of the module item `i` of
+    /// [`Resolved::ast`], as pass 3 resolves them (slice 6a). It is `None` for an item without an
+    /// attachment.
+    #[must_use]
+    pub fn attachment(&self, i: usize) -> Option<&(LeanRef, LeanRef)> {
+        self.attachments.get(&i)
+    }
+
     /// The syntax depth of the parse, which sizes the stack of each pass over the AST.
     #[must_use]
     pub fn depth(&self) -> usize {
@@ -317,6 +338,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
             .chain(parsed.packages.iter().map(|p| p.aliases.clone()))
             .collect(),
         packages: parsed.packages.iter().map(|p| p.id.name.clone()).collect(),
+        namespaces: parsed.namespaces,
         ..Paths::default()
     };
     // A `pub` item is the item after the mark, and `pubs` keeps the mark.
@@ -357,6 +379,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         prelude: table.prelude,
         paths: table.paths,
         extern_entries: table.extern_entries,
+        attachments: table.attachments,
         steps: table.steps,
         ids,
         map_paths,
@@ -459,6 +482,7 @@ struct Table {
     prelude: Vec<DeclId>,
     paths: Paths,
     extern_entries: BTreeMap<usize, package::Extern>,
+    attachments: BTreeMap<usize, (LeanRef, LeanRef)>,
     steps: u64,
 }
 
