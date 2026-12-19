@@ -10,7 +10,7 @@ use crate::Bits;
 use crate::Pred;
 use crate::ast::{BinOp, Name, Num, UnOp};
 use crate::diag::Span;
-use crate::typed::{self, Callee, InputIdx, InstIdx, LetIdx, MemIdx, OutputIdx, RegIdx};
+use crate::typed::{self, Callee, ClockIdx, InputIdx, InstIdx, LetIdx, MemIdx, OutputIdx, RegIdx};
 use num_bigint::BigUint;
 
 /// A clock read that cannot happen: the type of the clock slot after pass 5.
@@ -252,10 +252,40 @@ pub(super) enum ConnArg<K, C> {
         width: u32,
         expr: Rx<K, C>,
     },
-    /// A single name of a clock input, connected to a clock input.
-    ClockName,
+    /// A single name of a clock input of the parent, connected to a clock
+    /// input of the child.
+    ClockName { child: ClockIdx, parent: ClockIdx },
     /// Anything else connected to a clock input.
-    ClockOther { expr_span: Span, expr: Rx<K, C> },
+    ClockOther {
+        child: ClockIdx,
+        expr_span: Span,
+        expr: Rx<K, C>,
+    },
+}
+
+impl<K, C> ConnArg<K, C> {
+    fn map_expr<K2, C2>(
+        self,
+        f: &mut impl FnMut(Rx<K, C>) -> Option<Rx<K2, C2>>,
+    ) -> Option<ConnArg<K2, C2>> {
+        Some(match self {
+            ConnArg::Data { input, width, expr } => ConnArg::Data {
+                input,
+                width,
+                expr: f(expr)?,
+            },
+            ConnArg::ClockName { child, parent } => ConnArg::ClockName { child, parent },
+            ConnArg::ClockOther {
+                child,
+                expr_span,
+                expr,
+            } => ConnArg::ClockOther {
+                child,
+                expr_span,
+                expr: f(expr)?,
+            },
+        })
+    }
 }
 
 pub(super) struct RxConn<'a, K, C> {
@@ -359,22 +389,10 @@ impl<'a, K, C> RxModule<'a, K, C> {
                     .conns
                     .into_iter()
                     .map(|c| {
-                        let arg = match c.arg {
-                            ConnArg::Data { input, width, expr } => ConnArg::Data {
-                                input,
-                                width,
-                                expr: f(expr)?,
-                            },
-                            ConnArg::ClockName => ConnArg::ClockName,
-                            ConnArg::ClockOther { expr_span, expr } => ConnArg::ClockOther {
-                                expr_span,
-                                expr: f(expr)?,
-                            },
-                        };
                         Some(RxConn {
                             port: c.port,
                             span: c.span,
-                            arg,
+                            arg: c.arg.map_expr(f)?,
                         })
                     })
                     .collect())?;
@@ -474,7 +492,7 @@ impl ExModule<'_> {
                     ConnArg::ClockOther { expr, .. } => {
                         add(conn.span, vec![op(expr, None, "the clock")]);
                     }
-                    ConnArg::ClockName => {}
+                    ConnArg::ClockName { .. } => {}
                 }
             }
         }

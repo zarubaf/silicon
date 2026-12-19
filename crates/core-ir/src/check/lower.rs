@@ -6,13 +6,13 @@
 
 use super::instances::{Linked, LinkedInst};
 use super::rx::{Ex, ExModule};
-use super::scope::{DataPort, Env, Scope, Sig};
+use super::scope::{Binding, DataPort, Env, Scope, Sig};
 use super::structure::Structure;
 use super::types::{ModuleWidths, Widths};
-use crate::ast::{Design, Item};
+use crate::ast::{Design, Item, Name};
 use std::num::NonZeroU32;
 
-use crate::typed::{self, Deps, Inst, Let, Mem, Module, Port, Reg, Write};
+use crate::typed::{self, ClockIdx, Deps, Inst, Let, Mem, Module, Port, Reg, Write};
 
 pub(super) fn lower(
     design: &Design,
@@ -46,7 +46,7 @@ pub(super) fn lower(
             name: ext.name.text.clone(),
             inputs: ports(&sig.inputs, &widths.inputs),
             outputs: ports(&sig.outputs, &widths.outputs),
-            clock: clock(sig),
+            clocks: clocks(sig),
             deps: deps.clone(),
             span: ext.span,
         })
@@ -54,11 +54,23 @@ pub(super) fn lower(
     (modules, externs)
 }
 
-fn clock(sig: &Sig) -> Option<typed::ClockPort> {
-    sig.clock.map(|(position, port)| typed::ClockPort {
-        name: port.name.text.clone(),
-        position,
-    })
+fn clocks(sig: &Sig) -> Vec<typed::ClockPort> {
+    sig.clocks
+        .iter()
+        .map(|&(position, port)| typed::ClockPort {
+            name: port.name.text.clone(),
+            position,
+        })
+        .collect()
+}
+
+/// The clock input that `clk` names. Pass 2 rejects a clock name of a
+/// register or a memory that names no clock input.
+fn clock(scope: &Scope, clk: &Name) -> ClockIdx {
+    match scope.lookup(&clk.text) {
+        Some(Binding::Clock(c)) => c,
+        _ => unreachable!("pass 2 resolves each clock name"),
+    }
 }
 
 fn ports(ports: &[DataPort], widths: &[NonZeroU32]) -> Vec<Port> {
@@ -104,6 +116,7 @@ fn module(
         .map(|(((d, &width), r), next)| Reg {
             name: d.name.text.clone(),
             width,
+            clock: clock(scope, d.clk),
             next,
             reset: r
                 .reset
@@ -120,6 +133,7 @@ fn module(
             name: d.name.text.clone(),
             width,
             depth: d.depth,
+            clock: clock(scope, d.clk),
             writes: ports
                 .iter()
                 .map(|w| Write {
@@ -138,13 +152,14 @@ fn module(
             name: decl.name.text.clone(),
             callee: linked.callee,
             inputs: all(&linked.inputs),
+            clocks: linked.clocks.clone(),
         })
         .collect();
     Module {
         name: scope.module.name.text.clone(),
         inputs: ports(&scope.sig.inputs, &widths.ports.inputs),
         outputs: ports(&scope.sig.outputs, &widths.ports.outputs),
-        clock: clock(scope.sig),
+        clocks: clocks(scope.sig),
         lets,
         regs,
         mems,

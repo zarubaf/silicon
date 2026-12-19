@@ -91,7 +91,7 @@ fn testbench(top: &typed::Module, cycles: &[Inputs]) -> Result<String> {
         top.name()
     );
     let clock = |out: &mut String, cycle: usize, level: u8| -> Result<()> {
-        if let Some(clk) = top.clock() {
+        if let Some(clk) = top.clocks().first() {
             writeln!(out, "    %clk_{cycle}_{level} = hw.constant {level} : i1")?;
             writeln!(
                 out,
@@ -116,7 +116,7 @@ fn testbench(top: &typed::Module, cycles: &[Inputs]) -> Result<String> {
             )?;
         }
         clock(&mut out, cycle, 0)?;
-        if top.clock().is_none() {
+        if top.clocks().is_empty() {
             writeln!(out, "    arc.sim.step %m : {model}")?;
         }
         for (k, port) in top.outputs().iter().enumerate() {

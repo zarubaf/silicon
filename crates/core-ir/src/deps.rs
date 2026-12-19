@@ -294,7 +294,7 @@ mod tests {
                 .enumerate()
                 .map(|(i, n)| port(n, inputs.len() + i))
                 .collect(),
-            clock: None,
+            clocks: vec![],
             lets: vec![],
             regs: vec![],
             mems: vec![],
@@ -313,6 +313,7 @@ mod tests {
             name: "u".into(),
             callee: Callee::Extern(crate::typed::ExternIdx::new(0)),
             inputs: vec![Expr::Input(InputIdx::new(0)), Expr::Input(InputIdx::new(2))],
+            clocks: vec![],
         };
         let out = |q| Expr::InstOut(InstIdx::new(0), OutputIdx::new(q));
         let parent = module(
