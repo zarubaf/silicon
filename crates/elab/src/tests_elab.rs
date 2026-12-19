@@ -1162,7 +1162,6 @@ fn workspace_at(root: &str, packages: &[(&str, &str)], file: &str) -> resolve::R
     let depth = parse::DEFAULT_SYNTAX_DEPTH;
     let parsed = |file: usize, text: &str| parse::parse_file(text, depth, file).ok().unwrap();
     let workspace = Workspace {
-        root: parsed(0, root),
         aliases: package::Aliases::from([("one".to_owned(), 0), ("two".to_owned(), 1)]),
         packages: packages
             .iter()
@@ -1179,7 +1178,7 @@ fn workspace_at(root: &str, packages: &[(&str, &str)], file: &str) -> resolve::R
                 file: parsed(k + 1, text),
             })
             .collect(),
-        externs: package::Externs::new(),
+        ..Workspace::from(parsed(0, root))
     };
     let Ok(file) = resolve::resolve_files(workspace) else {
         panic!("the workspace must resolve")
