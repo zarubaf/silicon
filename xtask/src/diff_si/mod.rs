@@ -113,7 +113,7 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
     for &mode in mode.modes() {
         let (agree, line) = match mode {
             Mode::Typed => {
-                let (mut workspaces, mut root_frames, mut externs) = (0u64, 0u64, [0u64; 3]);
+                let (mut workspaces, mut root_frames, mut externs) = (0u64, 0u64, [[0u64; 3]; 2]);
                 let agree = search(
                     typed::cases(),
                     seed,
@@ -121,8 +121,9 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
                     |case| {
                         workspaces += u64::from(case.2);
                         root_frames += u64::from(typed::root_frame(case));
-                        if let Some(form) = typed::extern_deps(case) {
-                            externs[form] += 1;
+                        if let Some((deps, domain)) = typed::extern_forms(case) {
+                            externs[0][deps] += 1;
+                            externs[1][domain] += 1;
                         }
                         typed::verdict(&tools, dir.path(), case)
                     },
@@ -131,8 +132,13 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
                 (
                     agree,
                     format!(
-                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), {workspaces} with a dependency, {root_frames} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}",
-                        externs[0], externs[1], externs[2]
+                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), {workspaces} with a dependency, {root_frames} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}",
+                        externs[0][0],
+                        externs[0][1],
+                        externs[0][2],
+                        externs[1][0],
+                        externs[1][1],
+                        externs[1][2]
                     ),
                 )
             }
