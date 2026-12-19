@@ -46,7 +46,7 @@ A certificate does not prove these properties, as v0.1 section 7 says:
 
 The certificate trusts these parts:
 
-- The Lean kernel, and the compiled `silicon-check` with the library `Silicon` of its own install.
+- The Lean kernel, and the compiled `silicon-check` with the toolchain files and the library `Silicon` of its own install. The toolchain files are the `.olean` files of the Lean core and `Std`.
 - The reference elaborator, the generator of the actual module (section 5), and the library `Silicon.Contract` (section 6).
 - The loader of `.olean` files of the pinned Lean, on the files that the checker builds itself.
 - The Lean frontend of the pinned Lean. It turns each Lean source file of the map into its declarations, in the build of the checker (section 8.1).
@@ -135,6 +135,8 @@ These rules give the content:
 - A port has its public name in the form of a source vector, for example `enable` or `req[3]` (front-end spec, section 11.2).
 - `place` is the domain of the port, or `(comb)` for a port of a combinational top.
 - An empty port stays in the binding schema with its type, for example `(tuple)` for `()` or `(array bool 0)`. The port schema of the source vectors skips an empty port (front-end spec, sections 7.5 and 11.2). The binding schema keeps it, as v0.1 section 7 requires.
+- A record lists each field of its type in field order, also a field without a leaf. An enum gives `P` as 0 for an empty payload.
+- A `STRING` is the text in double quotes. The names of the schema hold no `"`, no `\`, and no control character, so a string needs no escape.
 
 The text has one layout, so that its SHA-256 is stable. The first line is `(schema 1`. Each of the fields `top`, `domains`, `events`, `timing`, `input`, and `output` starts a new line with an indent of 2 spaces. Each `reset` and each `port` starts a new line with an indent of 4 spaces. A field without a `reset` or a `port` stays on its line, for example `(input)`. Inside a line, one space separates two tokens, and no space follows `(` or comes before `)`. The closing parentheses stand at the end of the last line of their form. The text ends with one LF.
 
@@ -170,6 +172,32 @@ The actual module holds the Lean schema of its top as a literal (section 5). The
 
 `Schema.Input σ` is a product in schema order. It has one `Bool` for each reset, one `Bool` for each event, and the Lean type of each input port. `Schema.Output σ` is the product of the Lean types of the output ports. A contract names these types without an import of the actual module, so the import rule of section 8.4 holds.
 
+The library defines the Lean schema with these types. Each product has the form of a tuple in the table above: one flat product that ends in `Unit`. For example, `Schema.Input` of the counter is `Bool × (Bool × Unit)`, the reset and then `enable`:
+
+```lean
+inductive Ty where
+  | bool
+  | uint (width : Nat)
+  | sint (width : Nat)
+  | array (elem : Ty) (length : Nat)
+  | tuple (elems : List Ty)
+  | enum (tag payload : Nat)
+
+inductive Place where
+  | domain (index : Nat)
+  | comb
+
+structure Port where
+  ty    : Ty
+  place : Place
+
+structure Schema where
+  domains : Nat
+  events  : Nat
+  inputs  : List Port
+  outputs : List Port
+```
+
 `Schema.Reset σ i` is the reset predicate: each reset of the input `i` is `true`. A schema without a domain has no reset, so its reset predicate is `True`. The contract cannot choose another reset predicate. Thus no contract can claim reset conformance with a false or partial reset predicate (v0.1 section 7).
 
 ## 5. The actual module
@@ -182,20 +210,106 @@ The actual module imports only `Silicon.Contract.Actual`. It defines these const
 | --------- | ------------------------------------------------------------------------------------------ |
 | `schema`  | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema`             |
 | `design`  | The canonical core design of the top, as a literal of type `Silicon.Core.Design`           |
-| `checked` | A proof that `Silicon.Core.check` accepts `design`, by `decide`                            |
+| `checked` | A proof that `Silicon.Core.check` accepts `design`, by `decide +kernel`                    |
 | `machine` | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `checked`, and `schema` |
 | `reg.«p»` | The projection of the register with the path `p` from the state of `machine`               |
 | `mem.«p»` | The projection of the memory with the path `p`, a function from `Fin D` to `BitVec w`      |
 
 These rules apply:
 
-- `design` is the design that `validate` compares: the output of `canonicalize`. Thus the actual machine is the validated design, and no second model of the design exists (front-end spec, section 9.6).
-- `checked` uses `decide`, never `native_decide`. The kernel thus evaluates the core checker on the literal. The axiom audit of section 8.5 rejects `native_decide` in each case.
-- `machine` has the type `Silicon.Contract.Machine schema`. Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1). Its step is the core `step` of the top, with the empty environment of externs. Its input maps each reset to `d$0rst`, and each leaf of an input port to its core port, in the port layout. A `Bool` leaf maps to `1#1` for `true`. Its output maps back in the same way.
-- A path `p` of a projection starts with the names of the instances from the top down. The core name of the register or the memory ends it. A `.` separates the parts, for example `reg.«count»` or `reg.«u.count»`. A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7.
-- An extern has no model in the core semantics (core IR spec, section 5.4). Thus a design that reaches an extern has no actual machine, and it is `C002` (F60).
+- `design` is the design that `validate` compares: the output of `canonicalize`, with each position erased (`Design.erasePos`). The text of the core IR holds no position, so the two front ends agree on it. Thus the actual machine is the validated design, and no second model of the design exists (front-end spec, section 9.6).
+- `checked` is a proof of `Silicon.Contract.Actual.accepts design = true`. `accepts` is `true` when `Silicon.Core.check` gives `.ok`. The proof is `decide +kernel`, never `native_decide`. The kernel thus evaluates the core checker on the literal, and the elaborator does not. The axiom audit of section 8.5 rejects `native_decide` in each case.
+- `machine` has the type `Silicon.Contract.Machine schema`. Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1). Its step is the core `step` of the top with the full event: each clock has an edge, as `run` does. Its input maps each reset to `d$0rst`, and each leaf of an input port to its core port, in the port layout. A `Bool` leaf maps to `1#1` for `true`. Its output maps back in the same way. An enum with an empty payload has no payload leaf (front-end spec, section 7.5), so its `BitVec 0` maps to no port. In slice 6a, the input has no `Bool` of an event.
+- The machine is total on each design and each schema. A core port without a schema leaf gets the value 0, and so does a schema leaf without a core port. A design that `check` rejects, or that has no top module, gives a machine with one state and the output 0. The values of the checker (section 8.2) exclude these cases for a certificate.
+- A path `p` of a projection starts with the names of the instances from the top down. The core name of the register or the memory ends it. A `.` separates the parts, for example `reg.«count»` or `reg.«u.count»`. A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7. A projection that finds no register or memory of its width gives 0.
+- An extern has no model in the core semantics (core IR spec, section 5.4). Thus a design that reaches an extern has no actual machine, and it is `C002` (F60). The library still gives each extern a model with one state and the output 0, so that `machine` is total. That model never runs in a certificate.
 
-The Lean module `Source.Actual` defines the bytes of the text, as `Print.lean` defines the bytes of the AST dump. The source suites compare the text of both front ends byte for byte. Phase 4 of the front-end spec (section 14.6) first writes the byte rule of the text into this section. A spec commit brings it before any code. The rule gives the order of the constants, the form of each literal, the line breaks, and the indent.
+### 5.1 The text
+
+The Lean module `Source.Actual` defines the bytes of the text, as `Print.lean` defines the bytes of the AST dump. The source suites compare the text of both front ends byte for byte. Each byte of the text follows from these rules. The text of the counter is this:
+
+```lean
+import Silicon.Contract.Actual
+
+namespace SiliconActual.«Counter$4»
+
+def schema : Silicon.Contract.Schema :=
+  ⟨1, 0, [
+    ⟨.bool, (.domain 0)⟩], [
+    ⟨.bool, (.domain 0)⟩,
+    ⟨(.uint 4), (.domain 0)⟩]⟩
+
+def design : Silicon.Core.Design :=
+  ⟨"Counter$4", [
+    .module ⟨default, "Counter$4", [
+      ⟨default, .input, "clock$0clk", .clock⟩,
+      ⟨default, .input, "clock$0rst", (.bits 1)⟩,
+      ⟨default, .input, "enable", (.bits 1)⟩,
+      ⟨default, .output, "full", (.bits 1)⟩,
+      ⟨default, .output, "value", (.bits 4)⟩], [
+      .reg default "count" 4 "clock$0clk" (some ⟨.sync, (.ref default "clock$0rst"), (.const default 4 0)⟩),
+      .next default "count" (.mux default (.ref default "enable") (.bin default .add (.ref default "count") (.const default 4 1)) (.ref default "count")),
+      .assign default "full" (.icmp default .eq (.ref default "count") (.const default 4 15)),
+      .assign default "value" (.ref default "count")]⟩], default⟩
+
+theorem checked : Silicon.Contract.Actual.accepts design = true := by decide +kernel
+
+noncomputable def machine : Silicon.Contract.Machine schema :=
+  Silicon.Contract.Actual.machine design checked schema
+
+noncomputable def reg.«count» : machine.State → BitVec 4 :=
+  Silicon.Contract.Actual.reg design checked schema ["count"] 4
+
+end SiliconActual.«Counter$4»
+```
+
+The text has these parts, in this order. One empty line separates two parts, and the text ends with one LF:
+
+1. The line `import Silicon.Contract.Actual`.
+2. The line `namespace SiliconActual.«T»`.
+3. `schema`: the line `def schema : Silicon.Contract.Schema :=`, then the line of 2 spaces and `⟨D, E, I, O⟩`. `D` is the number of domains, and `E` is the number of events. `I` and `O` are the lists of the input ports and the output ports at the indent 4.
+4. `design`: the line `def design : Silicon.Core.Design :=`, then the line of 2 spaces and `⟨"T", M, default⟩`. `M` is the list of the modules at the indent 4. Each module has the form `.module ⟨default, "N", P, S⟩`, with the list `P` of its ports and the list `S` of its statements at the indent 6.
+5. `checked`: the line `theorem checked : Silicon.Contract.Actual.accepts design = true := by decide +kernel`.
+6. `machine`: the line `noncomputable def machine : Silicon.Contract.Machine schema :=`, then the line `  Silicon.Contract.Actual.machine design checked schema`.
+7. One part for each projection, in the order of the walk below.
+8. The line `end SiliconActual.«T»`.
+
+A list at the indent `k` is `[]` when it is empty. Else it is `[`, then each element on its own line with `k` spaces before it, and a `,` after each element but the last. The `]` follows the last element directly, on its line. The text after the list continues on that line. A list of the connections of an instance and a list of a path stay on one line: `[a, b]`, with `, ` between two elements.
+
+The modules come in the order of the canonical design: by the bytes of their names. The canonical design has no extern, because a design with an extern is `C002`. The ports and the statements of a module come in canonical order. Each position is `default`, the erased position. A string is the core name in double quotes, and a core name needs no escape. A number is decimal. These are the forms of the elements:
+
+| Core form                           | Lean form                                                          |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| A port of the direction `dir`       | `⟨default, .dir, "n", T⟩`, with `.input` or `.output`              |
+| The port type `clock`, `(bits w)`   | `.clock`, `(.bits w)`                                              |
+| `(let n w e)`                       | `.let_ default "n" w E`                                            |
+| `(reg n w c)`, without a reset      | `.reg default "n" w "c" none`                                      |
+| `(reg n w c (reset sync s v))`      | `.reg default "n" w "c" (some ⟨.sync, S, V⟩)`                      |
+| `(next n e)`                        | `.next default "n" E`                                              |
+| `(mem n w d c)`                     | `.mem default "n" w d "c"`                                         |
+| `(write m k a d e)`                 | `.write default "m" k A D E`                                       |
+| `(inst u M (a e) ...)`              | `.inst default "u" "M" [("a", E), ...]`, or `[]` with no input     |
+| `(assign n e)`                      | `.assign default "n" E`                                            |
+| The expression `n`                  | `(.ref default "n")`                                               |
+| The expression `u.q`                | `(.port default "u" "q")`                                          |
+| `(const w v)`                       | `(.const default w v)`                                             |
+| `(not a)`                           | `(.un default .not A)`                                             |
+| A binary operation `(op a b)`       | `(.bin default .op A B)`, with the operation name of the core text |
+| A comparison `(icmp p a b)`         | `(.icmp default .p A B)`, with the predicate name of the core text |
+| `(mux c a b)`                       | `(.mux default C A B)`                                             |
+| `(extract a lo w)`                  | `(.extract default A lo w)`                                        |
+| `(replicate a k)`                   | `(.replicate default A k)`                                         |
+| `(read m a)`                        | `(.read default "m" A)`                                            |
+| A schema port                       | `⟨T, P⟩`                                                           |
+| The schema types `bool`, `(uint w)` | `.bool`, `(.uint w)`                                               |
+| `(sint w)`, `(array t n)`           | `(.sint w)`, `(.array T n)`                                        |
+| `(tuple t ...)`, `(record ...)`     | `(.tuple [T, ...])`, with the field types for a record             |
+| `(enum w p)`                        | `(.enum w p)`                                                      |
+| The place `(in "d")`, `(comb)`      | `(.domain i)`, with the index `i` of `d` in `domains`, and `.comb` |
+
+In this table, a capital letter stands for the Lean form of the part with the lowercase letter. A list of a `tuple` stays on one line, as the connections do. The name of an operation or a predicate is its name in the core text, for example `.add`, `.shru`, `.concat`, or `.ult`.
+
+The walk of the projections starts at the top module. It visits the statements of a module in canonical order. A `reg` statement gives a `reg` part, and a `mem` statement gives a `mem` part. An `inst` statement continues the walk in the module of the instance, with the name of the instance added to the path. The walk skips an instance of a module without state, which has no `reg`, no `mem`, and no instance of a module with state. Such an instance gives no part. A `reg` part has two lines: `noncomputable def reg.«p» : machine.State → BitVec w :=`, then `  Silicon.Contract.Actual.reg design checked schema L w`. A `mem` part has two lines: `noncomputable def mem.«p» : machine.State → Fin d → BitVec w :=`, then `  Silicon.Contract.Actual.mem design checked schema L w d`. `p` is the path with `.` between its parts, and `L` is the list of the parts of the path as strings. `w` is the width, and `d` is the depth of the memory.
 
 ## 6. The contract and the proof
 
@@ -414,9 +528,9 @@ The message ends with its fix. The lines after the first line give the detail, f
 | `C002` | Extern in the design         | the design of `{m}` reaches the extern `{x}`, which has no model; certify a module without an extern                                                      |
 | `C003` | Lean build                   | the Lean module `{u}` does not build; fix the first Lean error below                                                                                      |
 | `C003` | Built file changed           | the built file of the Lean module `{u}` changed after its build; remove the code that writes it                                                           |
-| `C003` | Reserved Lean name           | the Lean module `{u}` declares `{c}` in a namespace of the compiler; rename the declaration                                                               |
+| `C003` | Reserved Lean name           | the Lean module `{u}` declares `{c}`, a name of the compiler or of the toolchain; rename the declaration                                                  |
 | `C003` | Name in two modules          | the Lean modules `{u}` and `{v}` both declare `{c}`; rename one of the two declarations                                                                   |
-| `C003` | Kernel replay                | the kernel rejects `{c}` of the Lean module `{u}` in a replay with its own imports; fix the declaration or add the import                                 |
+| `C003` | Kernel replay                | the kernel replay of the Lean module `{u}` with its own imports fails at `{c}`; fix the declaration, the import, or the header                            |
 | `C004` | Actual module                | the actual module `{u}` does not have the values of the validated design; check that no metaprogram writes its file, else report a defect of the compiler |
 | `C005` | Contract outside its package | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the contract there, or fix the path                                          |
 | `C005` | Contract application         | the contract `{c}` is not a `Spec` of the schema of `{m}`; fix the contract or its arguments, see the Lean error below                                    |
@@ -427,7 +541,7 @@ The message ends with its fix. The lines after the first line give the detail, f
 
 <!-- vale on -->
 
-In these texts, `{x}` is the name of an extern or of an axiom. `{u}` and `{v}` are Lean module names, `{c}` is a Lean constant name, and `{p}` is a package name of the map.
+In these texts, `{x}` is the name of an extern or of an axiom. `{u}` and `{v}` are Lean module names, `{c}` is a Lean constant name, and `{p}` is a package name of the map. In "Kernel replay", `{c}` is the declaration that the kernel rejects. For an `.olean` header that differs from the source header, `{c}` is the first import that differs.
 
 ## 9. The certificate
 
