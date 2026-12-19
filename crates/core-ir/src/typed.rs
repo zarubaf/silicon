@@ -238,12 +238,6 @@ impl Module {
         &self.outputs
     }
 
-    /// The clock input, if the module has one.
-    #[must_use]
-    pub fn clock(&self) -> Option<&ClockPort> {
-        self.clocks.first()
-    }
-
     /// The clock inputs, by [`ClockIdx`].
     #[must_use]
     pub fn clocks(&self) -> &[ClockPort] {
@@ -324,12 +318,6 @@ impl Extern {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    /// The clock input, if the extern has one.
-    #[must_use]
-    pub fn clock(&self) -> Option<&ClockPort> {
-        self.clocks.first()
     }
 
     /// The clock inputs, by [`ClockIdx`].

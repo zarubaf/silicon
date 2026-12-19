@@ -51,13 +51,18 @@ impl<'d> Sim<'d> {
         })
     }
 
-    /// Runs one cycle: returns the outputs of the top module for the current
-    /// state and `inputs`, then updates the state.
+    /// Runs one step with `event`: returns the outputs of the top module for
+    /// the current state and `inputs`, then updates the state (spec section
+    /// 5.2). The outputs do not read the event.
     ///
     /// `inputs` must come from [`crate::vectors::parse_input`] or
-    /// [`crate::vectors::inputs`] with the top module of this design.
+    /// [`crate::vectors::inputs`] with the top module of this design, and
+    /// `event` must have one edge bit for each clock input of that module.
     #[must_use]
-    pub fn step(&mut self, inputs: &Inputs) -> Outputs {
+    pub fn step(&mut self, inputs: &Inputs, event: &Event) -> Outputs {
+        // TODO(#551): gate each register and memory by the edge bit of its
+        // clock. Until then each step is the step of the full event.
+        debug_assert!(event.0.iter().all(|&edge| edge));
         let frames = &mut self.frames;
         frames.begin();
         for (i, value) in inputs.0.iter().enumerate() {
@@ -74,7 +79,21 @@ impl<'d> Sim<'d> {
     /// has an edge.
     #[must_use]
     pub fn step_full(&mut self, inputs: &Inputs) -> Outputs {
-        self.step(inputs)
+        let top = &self.design.modules[self.design.top.index()];
+        self.step(inputs, &Event::full(top))
+    }
+}
+
+/// The edge bits of one step: one bit for each clock input of the top module,
+/// by [`crate::typed::ClockIdx`] (spec section 5.1). The value `true` means
+/// that the clock has an edge in this step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event(Vec<bool>);
+
+impl Event {
+    /// The full event of `top`: each clock input has an edge.
+    fn full(top: &Module) -> Event {
+        Event(vec![true; top.clocks.len()])
     }
 }
 

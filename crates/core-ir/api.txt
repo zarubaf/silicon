@@ -64,7 +64,6 @@ method core_ir::typed::ClockIdx::index
 method core_ir::typed::Design::externs
 method core_ir::typed::Design::modules
 method core_ir::typed::Design::top
-method core_ir::typed::Extern::clock
 method core_ir::typed::Extern::clocks
 method core_ir::typed::Extern::deps
 method core_ir::typed::Extern::inputs
@@ -77,7 +76,6 @@ method core_ir::typed::LetIdx::index
 method core_ir::typed::MemIdx::index
 method core_ir::typed::ModIdx::index
 method core_ir::typed::Module::assigns
-method core_ir::typed::Module::clock
 method core_ir::typed::Module::clocks
 method core_ir::typed::Module::deps
 method core_ir::typed::Module::inputs
@@ -112,6 +110,7 @@ struct core_ir::ast::Reset
 struct core_ir::diag::Diagnostic
 struct core_ir::diag::Span
 struct core_ir::gen::Config
+struct core_ir::interp::Event
 struct core_ir::interp::Inputs
 struct core_ir::interp::Outputs
 struct core_ir::interp::Sim
