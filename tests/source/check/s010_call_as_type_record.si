@@ -1,0 +1,13 @@
+// S010: a call after an index is a call of the value before it. `P[8](3)` constructs a record, so it is "Call as a type".
+// TOP M()
+struct P(comptime W: Nat) {
+    a: UInt[W],
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: a type position needs a `Type`, but the call gives a value of `P[8]`; call a function that returns a `Type`
+    let y: P[8](3) = x;
+    o := x;
+}

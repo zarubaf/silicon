@@ -1,0 +1,13 @@
+// S010: a call in a type position gives a value that is not a `Type`. The error is at the start of the call.
+// TOP M()
+fn eight() -> Nat {
+    return 8;
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: a type position needs a `Type`, but the call gives a value of `Int`; call a function that returns a `Type`
+    let y: eight() = x;
+    o := x;
+}

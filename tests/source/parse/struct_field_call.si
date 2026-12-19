@@ -1,0 +1,2 @@
+// A call in a type position parses in a field type (F64), also after an index, after a call, and after a function type in parentheses.
+struct P { a: T(x), b: f(1)[2](y, z,), c: (fn () -> T)(), d: [T; 2](0) }

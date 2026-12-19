@@ -1,0 +1,21 @@
+// A call in a type position (F64): the type of a struct field, a port, a `let`, and a `type` alias. Each call gives a `Type`.
+// TOP M()
+comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}
+struct P {
+    a: word(8),
+    b: word(4),
+}
+type W = word(4);
+module M() domains() {
+    input x: word(8);
+    input z: W;
+    output o: word(8);
+    output q: P;
+    let y: word(8) = x;
+    o := y;
+    q := P(x, z);
+}
+// STEP in=(x 3 z 1) out=(o 3 q.a 3 q.b 1)
+// STEP in=(x 250 z 15) out=(o 250 q.a 250 q.b 15)

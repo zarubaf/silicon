@@ -1,0 +1,14 @@
+// S016: a call in a type position is a structural context, so a `diagnostic` in the called function is an error at the `diagnostic`.
+// TOP M()
+fn noisy() -> Type {
+    // expected-error S016 @+2
+    // expected-message: a type or a constant has no graph effect such as `diagnostic`; call it before and use the result
+    diagnostic("noisy", 0);
+    return Bool;
+}
+module M() domains() {
+    input x: Bool;
+    output o: Bool;
+    let y: noisy() = x;
+    o := y;
+}
