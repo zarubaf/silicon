@@ -85,6 +85,25 @@ theorem reads_has (r : Lower.ReadPort) (hr : r ∈ (Lower.statementState m).read
     | inst => obtain ⟨_, _, _, same, _⟩ := decl; cases same
     | _ => exact decl.elim
 
+omit h hm in
+theorem clock_port (y : String) (found : m.ctx.lookup (.name y) = some .clock) :
+    ∃ p ∈ m.ports, p.name = y ∧ p.dir = .input ∧ p.ty = .clock := by
+  have member := lookup_member _ _ _ found
+  rw [m.context_eq] at member
+  rcases context_member _ _ _ _ member with ⟨p, hp, same, kind⟩ | ⟨stmt, hs, decl⟩
+  · cases same
+    unfold portKind at kind
+    split at kind
+    · rename_i hc
+      have hc' : p.ty = .clock ∧ p.dir = .input := by simpa using hc
+      exact ⟨p, hp, rfl, hc'.2, hc'.1⟩
+    · cases kind
+  · cases stmt with
+    | let_ | reg => obtain ⟨_, kind⟩ := decl; cases kind
+    | mem => obtain ⟨_, kind⟩ := decl; cases kind
+    | inst => obtain ⟨_, _, _, same, _⟩ := decl; cases same
+    | _ => exact decl.elim
+
 theorem clocks_has (n : String) (found : m.ctx.lookup (.name n) = some .clock) :
     Has m n .clock := by
   have member := lookup_member _ _ _ found

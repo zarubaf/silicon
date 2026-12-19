@@ -98,6 +98,18 @@ theorem clock_has (c : String) (hc : Rules.clockName m.erase c = true) : Has m c
   rw [named] at entry
   simpa [portKind, ok.1, ok.2] using entry
 
+theorem clock_lookup (c : String) (hc : Rules.clockName m.erase c = true) :
+    m.ctx.lookup (.name c) = some .clock := by
+  unfold Rules.clockName at hc
+  obtain ⟨port, found, ok⟩ := (Option.any_eq_true _ _).mp hc
+  have member := List.mem_of_find?_eq_some found
+  have named : port.name = c := by simpa using List.find?_some found
+  have ok : port.dir = .input ∧ port.ty = .clock := by simpa using ok
+  apply lookup_name raw t h m hm
+  have entry := port_in_context m port member
+  rw [named] at entry
+  simpa [portKind, ok.1, ok.2] using entry
+
 theorem resolved_target (stmt : Core.Stmt) (hs : stmt ∈ m.erase.body) :
     Rules.ResolvedTarget raw m.erase stmt :=
   ((module_wf raw t h).2.1.2 m.erase (checked_erase_member raw t h m hm) stmt hs).1

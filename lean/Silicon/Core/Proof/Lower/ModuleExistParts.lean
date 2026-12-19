@@ -136,20 +136,6 @@ theorem assign_equation (p : Pos) (x : String) (w : Nat) (target)
   all_goals try (subst hp; cases same)
   exact ⟨_, he⟩
 
-omit noExterns in
-include h hm in
-theorem clock_lookup (c : String) (hc : Rules.clockName m.erase c = true) :
-    m.ctx.lookup (.name c) = some .clock := by
-  unfold Rules.clockName at hc
-  obtain ⟨port, found, ok⟩ := (Option.any_eq_true _ _).mp hc
-  have member := List.mem_of_find?_eq_some found
-  have named : port.name = c := by simpa using List.find?_some found
-  have ok : port.dir = .input ∧ port.ty = .clock := by simpa using ok
-  apply lookup_name raw t h m hm
-  have entry := port_in_context m port member
-  rw [named] at entry
-  simpa [portKind, ok.1, ok.2] using entry
-
 end
 
 end Silicon.Core.LowerProof
