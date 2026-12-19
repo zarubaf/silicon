@@ -101,13 +101,6 @@ def step (d : CertifiedDesign) (env : Env d.design)
     (input : Input m) (event : Event) : State d env m hm × Output m :=
   stepWithValues d env m hm state (solution d env m hm state input) event
 
-/-! The step with the full event. The lowering proofs use it until the MLIR model reads the
-edge bit of each clock (core spec section 12, phase 3). -/
-def stepAll (d : CertifiedDesign) (env : Env d.design)
-    (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (input : Input m) : State d env m hm × Output m :=
-  step d env m hm state input Event.full
-
 theorem instance_child_exists (d : CertifiedDesign) (noExterns : d.design.externs = [])
     (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (index : Nat) (pos : Pos) (name child : String)
