@@ -19,7 +19,7 @@ private def result (source : String) : Option (ErrorCode × Nat × Nat) :=
   some (.E006, 2, 1)
 #guard result "(design top (module top\n(output q (bits 1))))" == some (.E007, 2, 1)
 #guard result "(design top (module top\n(let x (bits 1) x)))" == some (.E008, 2, 1)
-#guard result "(design top (module top (input clk clock)\n(input other clock)))" ==
+#guard result "(design top (module top (input clk clock)\n(output other clock)))" ==
   some (.E009, 2, 1)
 #guard result "(design top (module top\n(inst u top)))" == some (.E010, 2, 1)
 #guard result ("(design top (module child (input x (bits 1)))\n" ++
@@ -196,6 +196,31 @@ private def inFile (source : String) (line file : Nat) : Option (ErrorCode × Na
   some (.E013, 2, 2)
 #guard result ("(design top (module top) (extern child (output q (bits 1)) " ++
   "(deps q ()) (deps\n q ())))") == some (.E013, 2, 2)
+
+/-! A module and an extern can have more clock inputs. Two child clocks can share a parent
+clock. -/
+#guard result "(design top (module top (input clk clock)\n(input other clock)))" == none
+#guard result ("(design top (extern blk (input ca clock) (input cb clock)) " ++
+  "(module top (input clk clock) (input other clock) (inst u blk (ca other) (cb clk))))") ==
+  none
+#guard result ("(design top (module child (input ca clock) (input cb clock)) " ++
+  "(module top (input clk clock) (inst u child (ca clk) (cb clk))))") == none
+
+/-! The message of an input without a connection names the first such port in port order. -/
+private def message (source : String) : Option String :=
+  match parse source >>= check with
+  | .ok _ => none
+  | .error e => some e.msg
+
+#guard message ("(design top (module child (input x (bits 1)) (input ca clock) " ++
+  "(input cb clock))\n(module top (input clk clock) (inst u child)))") ==
+  some "`x` is not connected"
+#guard message ("(design top (module child (input x (bits 1)) (input ca clock) " ++
+  "(input cb clock))\n(module top (input clk clock) " ++
+  "(inst u child (x (const 1 0)) (ca clk))))") == some "`cb` is not connected"
+#guard message ("(design top (module child (input x (bits 1)))\n" ++
+  "(module top (inst u child (x (const 1 0)) (x (const 1 0)))))") ==
+  some "the input `x` is connected twice"
 
 /-! A duplicate connection points to the second port name. -/
 #guard result ("(design top (module child (input x (bits 1)))\n" ++
