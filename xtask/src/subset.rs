@@ -7,6 +7,7 @@
 //! It cannot see a closure that captures a mutable value without the word `FnMut`, and it does
 //! not follow an external crate.
 
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -58,6 +59,8 @@ pub struct Found {
     pub modules: Vec<Vec<String>>,
     /// The lines of the file outside the items with `#[cfg(test)]`.
     pub non_test_lines: usize,
+    /// The first and the last line of each item with `#[cfg(test)]`, in file order.
+    pub test_items: Vec<RangeInclusive<usize>>,
 }
 
 /// The name of an identifier without the `r#` of a raw identifier.
@@ -92,15 +95,15 @@ fn test_only(attrs: &[Attribute]) -> bool {
 struct Scan {
     found: Found,
     inline: Vec<String>,
-    /// The lines of the items that the scan skipped as test code.
-    test_lines: usize,
 }
 
 impl Scan {
-    /// Counts the lines of a node that the scan skips as test code.
+    /// Keeps the lines of a node that the scan skips as test code.
     fn skip(&mut self, node: &impl Spanned) {
         let span = node.span();
-        self.test_lines += span.end().line + 1 - span.start().line;
+        self.found
+            .test_items
+            .push(span.start().line..=span.end().line);
     }
 
     fn hit(&mut self, line: usize, construct: &str) {
@@ -386,14 +389,20 @@ pub fn scan_source(text: &str) -> Result<Found> {
     let mut scan = Scan {
         found: Found::default(),
         inline: Vec::new(),
-        test_lines: 0,
     };
+    let lines = text.lines().count();
     if test_only(&file.attrs) {
-        scan.test_lines = text.lines().count();
+        scan.found.test_items.push(1..=lines);
     } else {
         scan.visit_file(&file);
     }
-    scan.found.non_test_lines = text.lines().count().saturating_sub(scan.test_lines);
+    let test_lines: usize = scan
+        .found
+        .test_items
+        .iter()
+        .map(|r| r.clone().count())
+        .sum();
+    scan.found.non_test_lines = lines.saturating_sub(test_lines);
     Ok(scan.found)
 }
 
