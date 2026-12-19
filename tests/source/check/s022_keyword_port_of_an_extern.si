@@ -1,0 +1,11 @@
+// S022 "Keyword port of an extern": the core name of a port that is a core keyword would change. The error is at the port name.
+// TOP M()
+// DEPS ../packages/s022_keyword_port_of_an_extern.deps
+// expected-error S022 @+3
+// expected-message: the port `mux` of an extern module is a core keyword, so its core name changes; choose a port name that is not a core keyword
+extern module S() domains(clk) = "v::sram" {
+    input mux: Bool;
+}
+module M() {
+    instance u = S();
+}

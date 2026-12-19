@@ -1,0 +1,15 @@
+// An extern with a domain, a reset, and declared `deps`: its run at an `instance`, the charge of its external name, and its lowering with its ports, its `deps` entry, and the clock and the reset connections charge the same units in both front ends.
+// FUEL 171
+// TOP M()
+// DEPS ../packages/extern_domain_reset.deps
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

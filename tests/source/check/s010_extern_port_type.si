@@ -1,0 +1,13 @@
+// S010 "Extern port type": a port of an extern has a scalar type. The alias of an array type passes the parser, which sees only syntax.
+// The error is at the type of the port.
+// TOP M()
+// DEPS ../packages/s010_extern_port_type.deps
+// expected-error S010 @+4
+// expected-message: the port `addr` of an extern module has the type `[Bool; 2]`; give it the type `Bool`, `UInt[N]`, or `SInt[N]` in this slice
+type W = [Bool; 2];
+extern module S() domains(clk) = "v::sram" {
+    input addr: W;
+}
+module M() {
+    instance u = S();
+}

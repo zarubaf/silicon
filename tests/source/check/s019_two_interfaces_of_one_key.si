@@ -1,0 +1,17 @@
+// S019 "Two interfaces of one key": two externs with one key have other ports. The error is at the second `instance` statement.
+// TOP M()
+// DEPS ../packages/s019_two_interfaces_of_one_key.deps
+// expected-error S019 @+12
+// expected-message: the extern `"v::sram"` has other ports here than at 15:5; declare one interface for each key
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+extern module R() domains(c) = "v::sram" {
+    input addr: UInt[11];
+    output rdata: UInt[32];
+}
+module M() {
+    instance u = S();
+    instance v = R();
+}

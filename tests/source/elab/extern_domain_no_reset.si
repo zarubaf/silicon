@@ -1,0 +1,21 @@
+// One domain without a reset: the entry has an empty `(reset)`, so the core extern has no reset port and the parent
+// connects no reset.
+// TOP M()
+// DEPS ../packages/extern_domain_no_reset.deps
+// CHECK: (inst u sram (CLK clock$0clk) (addr a))
+// CHECK: (extern sram
+// CHECK-NEXT: (input CLK clock)
+// CHECK-NEXT: (input addr (bits 10))
+// CHECK-NEXT: (output rdata (bits 32))
+// CHECK-NEXT: (deps rdata ())
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

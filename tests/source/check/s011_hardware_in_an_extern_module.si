@@ -1,0 +1,15 @@
+// S011 "Hardware in an extern module": a helper that the body calls declares a port. The error is at the declaration in the helper.
+// TOP M()
+// DEPS ../packages/s011_hardware_in_an_extern_module.deps
+// expected-error S011 @+3
+// expected-message: the extern module `S` makes no hardware, but its body reaches this input in `h`; declare only ports and static values in an extern module
+fn h() -> () {
+    input z: Bool;
+    return ();
+}
+extern module S() domains(clk) = "v::sram" {
+    h();
+}
+module M() {
+    instance u = S();
+}

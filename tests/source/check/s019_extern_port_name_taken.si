@@ -1,0 +1,16 @@
+// S019 "Extern port name taken": the clock name of the entry is also a port of the extern. The error is at the port declaration.
+// TOP M()
+// DEPS ../packages/s019_extern_port_name_taken.deps
+// expected-error S019 @+3
+// expected-message: the clock name `addr` in the entry of `"v::sram"` is also a port of `S`; rename the port, or change the name in the map
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

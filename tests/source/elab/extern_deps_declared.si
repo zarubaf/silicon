@@ -1,0 +1,29 @@
+// The `deps` field lists the inputs of an output: `y` depends on `a` only, and `z` on none. The clock and the reset
+// port stay out of the list.
+// TOP M()
+// DEPS ../packages/extern_deps_declared.deps
+// CHECK: (inst u xb (CK clock$0clk) (a p) (b p))
+// CHECK: (extern xb
+// CHECK-NEXT: (input CK clock)
+// CHECK-NEXT: (input a (bits 4))
+// CHECK-NEXT: (input b (bits 4))
+// CHECK-NEXT: (output y (bits 4))
+// CHECK-NEXT: (output z (bits 1))
+// CHECK-NEXT: (deps y (a))
+// CHECK-NEXT: (deps z ())
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+    output z: Bool;
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    output w: Bool;
+    instance u = B();
+    u.a := p;
+    u.b := p;
+    o := u.y;
+    w := u.z;
+}

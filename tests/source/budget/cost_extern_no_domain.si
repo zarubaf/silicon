@@ -1,0 +1,18 @@
+// An extern without a domain: no clock port, no reset port, and no domain connection. Both front ends charge the same units.
+// FUEL 111
+// TOP M()
+// DEPS ../packages/extern_no_domain.deps
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    input b: Bool;
+    output y: UInt[4];
+}
+module M() domains() {
+    input p: UInt[4];
+    input q: Bool;
+    output o: UInt[4];
+    instance u = A();
+    u.a := p;
+    u.b := q;
+    o := u.y;
+}

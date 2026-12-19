@@ -1,0 +1,25 @@
+// The run of an extern charges its body and its name at each `instance`, also for a key that an earlier item made. Two items with one key and three instances give one core extern.
+// FUEL 323
+// TOP M()
+// DEPS ../packages/extern_shared_key.deps
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+extern module R() domains(c) = "v::sram" {
+    output rdata: UInt[32];
+    input addr: UInt[10];
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    output e: UInt[32];
+    instance u = S();
+    instance v = R();
+    instance w = S();
+    u.addr := a;
+    v.addr := a;
+    w.addr := a;
+    d := u.rdata;
+    e := v.rdata;
+}
