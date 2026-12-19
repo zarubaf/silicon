@@ -890,22 +890,22 @@ theorem TypeExpr.toks_index_fn {p q : Pos} {ps : List FnParam} {r : TypeExpr}
   simp only [ite_true, List.cons_append, List.append_assoc]
   rfl
 
-/-! A type, then a kind that is no `[`, no `(`, and no `::`. -/
+/-! A type, then a kind that can follow a type (`TAfter`). -/
 theorem TGoal.type_end {ty : TypeExpr} (hT : TGoal ty) (hp : ty.printable = true) (ctx : Ctx)
     (i f : Nat) (u : Kind) (R : List Kind) (hw : Win ctx.input i (ty.toks ++ u :: R))
-    (hu : u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::")
+    (hu : TAfter u)
     (hf : 4 * ty.toks.length ≤ f + 2) :
     Runs (typeExpr f) ctx i (i + ty.toks.length)
       (fun r => r.1.erase = ty.erase ∧ r.2 ≤ ty.toks.length) := by
   have h1 : 1 ≤ ty.toks.length := by
     obtain ⟨k, ks, h, -⟩ := TypeExpr.toks_head ty; rw [h]; simp
-  refine hT hp ctx i f u R hw hu.2.2 (Or.inr ⟨hu.1, hu.2.1⟩) (by omega) _ _ ?_
+  refine hT hp ctx i f u R hw hu.2 (Or.inr ⟨hu.ne_index, hu.ne_call⟩) (by omega) _ _ ?_
   intro ty' h f' hty hh hf'
   obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
   rw [Parse.typeSuffix]
   refine Runs.peek_bind ?_
   have hw2 := hw.drop
-  simp only [isSym, hw2.head, beq_iff_eq, hu.1, hu.2.1, ite_false]
+  simp only [isSym, hw2.head, beq_iff_eq, hu.ne_index, hu.ne_call, ite_false]
   exact Runs.pure ⟨hty, hh⟩
 
 /-! The end of a tuple type: a `)`, after a `,` if `trail`. -/
@@ -1019,15 +1019,15 @@ theorem Runs.typeElems (trail : Bool) (ts : List TypeExpr) (hne : ts ≠ [])
 
 /-! ## Function types -/
 
-/-! `typeSuffix` stops at a kind that is no `[` and no `(`. -/
+/-! `typeSuffix` stops at a kind that starts no suffix of a type. -/
 theorem Runs.typeSuffix_stop {ctx : Ctx} {i f : Nat} {start : Pos} {r : TypeExpr × Nat}
-    (h1 : (tokenAt ctx.input i).kind ≠ .symbol "[")
-    (h2 : (tokenAt ctx.input i).kind ≠ .symbol "(") :
+    (hs : typeSuffixStart (tokenAt ctx.input i).kind = false) :
     Runs (typeSuffix (f + 1) start r) ctx i i (· = r) := by
+  simp only [typeSuffixStart, Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at hs
   obtain ⟨ty, h⟩ := r
   rw [Parse.typeSuffix]
   refine Runs.peek_bind ?_
-  simp only [isSym, beq_iff_eq, h1, h2, ite_false]
+  simp only [isSym, beq_iff_eq, hs.1, hs.2, ite_false]
   exact Runs.pure rfl
 
 /-!
@@ -1232,7 +1232,7 @@ def CGoal (ty : TypeExpr) : Prop :=
   ¬ NotFn ty → ty.printable = true → ∀ (ctx : Ctx) (i f : Nat) (u : Kind) (R : List Kind)
     (acc : List (Pos × List (FnParam × Nat))),
     Win ctx.input i (ty.toks ++ u :: R) →
-    u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::" → 4 * ty.toks.length ≤ f + 3 →
+    TAfter u → 4 * ty.toks.length ≤ f + 3 →
     Runs (fnTypes f acc) ctx i (i + ty.toks.length) (fun r => ∃ x : TypeExpr × Nat,
       r = fnFold acc x ∧ x.1.erase = ty.erase ∧ x.2 ≤ ty.toks.length)
 
@@ -1240,7 +1240,7 @@ def CGoal (ty : TypeExpr) : Prop :=
 theorem Runs.fnTypes_any {ty : TypeExpr} (hT : TGoal ty) (hC : CGoal ty)
     (hp : ty.printable = true) (ctx : Ctx) (i f : Nat) (u : Kind) (R : List Kind)
     (acc : List (Pos × List (FnParam × Nat))) (hw : Win ctx.input i (ty.toks ++ u :: R))
-    (hu : u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::")
+    (hu : TAfter u)
     (hf : 4 * ty.toks.length ≤ f + 1) :
     Runs (fnTypes f acc) ctx i (i + ty.toks.length) (fun r => ∃ x : TypeExpr × Nat,
       r = fnFold acc x ∧ x.1.erase = ty.erase ∧ x.2 ≤ ty.toks.length) := by
@@ -1325,12 +1325,12 @@ theorem Runs.type_of (B : Nat) (hE : ∀ x, (x.toks 0).length < B → EGoal x) (
       have := hw; rw [TypeExpr.toks_fn] at this; exact this.head
     simp only [hk0]
     refine Runs.of_stop (s := fun a => typeSuffix (f + 1) (tokenAt ctx.input i).pos a)
-      (hC (fun h => h p ps r rfl) hp ctx i f u R [] hw ⟨hu'.1, hu'.2, hu⟩ (by omega)) ?_
+      (hC (fun h => h p ps r rfl) hp ctx i f u R [] hw (TAfter.of_ne hu'.1 hu'.2 hu) (by omega)) ?_
     rintro a ⟨x, hax, hx1, hx2⟩
     simp only [fnFold, List.foldl_nil] at hax
     subst hax
     have hw2 := hw.drop
-    exact ⟨Runs.typeSuffix_stop (by rw [hw2.head]; exact hu'.1) (by rw [hw2.head]; exact hu'.2),
+    exact ⟨Runs.typeSuffix_stop (by rw [hw2.head]; exact (TAfter.of_ne hu'.1 hu'.2 hu).1),
       hk a.1 a.2 (f + 1) hx1 hx2 (by omega)⟩
   | case7 p a =>
     intro hB
@@ -2178,7 +2178,7 @@ theorem Runs.unary (u : Expr) : UGoal u := by
     have hr := hty r (by omega)
     refine Runs.idx (j := i + (argToks (ps.map FnParam.toks)).length + 4 + r.toks.length)
       (by omega) (Runs.bind (Runs.fnTypes_any hr.1 hr.2 hp.2 ctx _ f t R []
-      hw2 ⟨ht.1.2, ht.1.1, ht2⟩ (by omega)) ?_)
+      hw2 (TAfter.of_ne ht.1.2 ht.1.1 ht2) (by omega)) ?_)
     rintro res ⟨⟨xr, xh⟩, hx, hx1, hx2⟩
     simp only [fnFold, List.foldl_nil] at hx
     subst hx
@@ -3103,10 +3103,10 @@ theorem Runs.value (e : Expr) (hp : e.printable = true) (ctx : Ctx) (i f : Nat) 
 theorem Runs.type (ty : TypeExpr) : TGoal ty :=
   (Runs.type_of _ (fun x _ => Runs.expr_print x) ty (Nat.le_refl _)).1
 
-/-! A type, then a kind that is no `[`, no `(`, and no `::`. -/
+/-! A type, then a kind that can follow a type (`TAfter`). -/
 theorem Runs.type_end (ty : TypeExpr) (hp : ty.printable = true) (ctx : Ctx) (i f : Nat)
     (u : Kind) (R : List Kind) (hw : Win ctx.input i (ty.toks ++ u :: R))
-    (hu : u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::") (hf : 4 * ty.toks.length ≤ f) :
+    (hu : TAfter u) (hf : 4 * ty.toks.length ≤ f) :
     Runs (typeExpr f) ctx i (i + ty.toks.length)
       (fun r => r.1.erase = ty.erase ∧ r.2 ≤ ty.toks.length) :=
   TGoal.type_end (Runs.type ty) hp ctx i f u R hw hu (by omega)
@@ -3114,7 +3114,7 @@ theorem Runs.type_end (ty : TypeExpr) (hp : ty.printable = true) (ctx : Ctx) (i 
 /-! `typeTop` reads an outermost type. Its height is at most the syntax depth. -/
 theorem Runs.typeTop (ty : TypeExpr) (hp : ty.printable = true) (ctx : Ctx) (i f : Nat)
     (u : Kind) (R : List Kind) (hw : Win ctx.input i (ty.toks ++ u :: R))
-    (hu : u ≠ .symbol "[" ∧ u ≠ .symbol "(" ∧ u ≠ .symbol "::") (hf : 4 * ty.toks.length ≤ f)
+    (hu : TAfter u) (hf : 4 * ty.toks.length ≤ f)
     (hd : ty.toks.length ≤ ctx.depth) :
     Runs (Parse.typeTop f) ctx i (i + ty.toks.length) (fun r => r.erase = ty.erase) := by
   unfold Parse.typeTop
