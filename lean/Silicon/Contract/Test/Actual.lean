@@ -1,0 +1,83 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Silicon.Contract.Actual
+
+/-!
+These tests check the actual machine of `Silicon.Contract.Actual` (contracts spec, section 5). A
+schema that does not fit the top module fails `accepts` before the core check runs. The leaves of
+a value map to numbers and back, and the core input takes each number at its data port. The
+projections find the registers of the top module. This module is outside the imports of
+`silicon-check`.
+-/
+
+namespace Silicon.Contract.Test.Actual
+
+open Silicon.Contract Silicon.Contract.Actual
+
+/-! A counter of 4 bits with a reset and an enable. -/
+def counter : Core.Design :=
+  ⟨"C", [
+    .module ⟨default, "C", [
+      ⟨default, .input, "clk", .clock⟩,
+      ⟨default, .input, "rst", (.bits 1)⟩,
+      ⟨default, .input, "en", (.bits 1)⟩,
+      ⟨default, .output, "v", (.bits 4)⟩], [
+      .reg default "count" 4 "clk" (some ⟨.sync, (.ref default "rst"), (.const default 4 0)⟩),
+      .next default "count" (.mux default (.ref default "en")
+        (.bin default .add (.ref default "count") (.const default 4 1)) (.ref default "count")),
+      .assign default "v" (.ref default "count")]⟩], default⟩
+
+def schema : Schema := ⟨1, 0, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩
+
+/-! The schema of the counter fits, and the kernel finds it with lists alone. -/
+example : fits counter schema = true := by decide +kernel
+#guard accepts counter schema
+
+/-! A wrong width, a missing output, an extra input, and a missing reset do not fit. -/
+example : fits counter ⟨1, 0, [⟨.bool, .domain 0⟩], [⟨.uint 3, .domain 0⟩]⟩ = false := by
+  decide +kernel
+example : fits counter ⟨1, 0, [⟨.bool, .domain 0⟩], []⟩ = false := by decide +kernel
+example : fits counter
+    ⟨1, 0, [⟨.bool, .domain 0⟩, ⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩ = false := by
+  decide +kernel
+example : fits counter ⟨0, 0, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩ = false := by
+  decide +kernel
+
+/-! A schema that does not fit fails `accepts` in the kernel without the core check. -/
+example : accepts counter ⟨1, 0, [⟨.bool, .domain 0⟩], []⟩ = false := by decide +kernel
+
+/-! An event selects no port, and a record of an enum with an empty payload has one leaf less. -/
+example : widthsAll [.tuple [.bool, .enum 2 0], .array (.uint 3) 2] = [1, 2, 3, 3] := by
+  decide +kernel
+
+/-! The leaves of a value map to numbers in packing order, and back. -/
+example : nats (.tuple [.bool, .uint 3, .enum 2 5]) (true, 5#3, (2#2, 9#5), ()) = [1, 5, 2, 9] := by
+  decide +kernel
+example : ofNats (.tuple [.bool, .uint 3, .enum 2 0]) [1, 5, 2] = (true, 5#3, (2#2, 0#0), ()) :=
+  rfl
+example : ofNats (.array .bool 3) [0, 1, 1] = #v[false, true, true] := rfl
+
+/-! The core input takes the number at the place of each data input, and 0 when none is left. -/
+def ports : List Core.Port :=
+  [⟨default, .input, "clk", .clock⟩, ⟨default, .input, "a", .bits 1⟩,
+    ⟨default, .output, "q", .bits 4⟩, ⟨default, .input, "b", .bits 4⟩]
+
+def b : Core.Semantics.PortRef ports .input := ⟨⟨default, .input, "b", .bits 4⟩, by decide, rfl⟩
+
+example : coreInput ports [1, 7] b = (7#4 : BitVec 4) := rfl
+example : coreInput ports [1] b = (0#4 : BitVec 4) := rfl
+#guard outputNats ports (fun p => ofNat p.val.ty 9) == [9]
+
+/-! The projections find the register of the top module by its name, and nothing else. -/
+#guard ((top counter).map fun t => t.module.name) == some "C"
+/-! Whether the module of the top of `d` has a cell that `find` finds by the name `x`. -/
+def finds (d : Core.Design) (find : (m : Core.Typed.Module) → String →
+    Option (Core.Semantics.EquationRef m)) (x : String) : Bool :=
+  match top d with
+  | some t => (find t.module x).isSome
+  | none => false
+
+#guard finds counter findReg "count"
+#guard !finds counter findReg "v"
+#guard !finds counter findMem "count"
+
+end Silicon.Contract.Test.Actual
