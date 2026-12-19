@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use super::build::BuildFault;
 use super::emitted::{ROOT, digest16};
 use super::eval::Fault;
+use super::external::External;
 use super::mutate::Mutant;
 use super::program::{Item, Program, SExpr, STy, Stmt, int, module_of, render_items};
 use super::records::records;
@@ -69,7 +70,21 @@ impl Program {
     ///
     /// A walk of the records that faults is a fault of the builder.
     pub fn workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None)
+        self.workspace_of(true, None, false)
+    }
+
+    /// The workspace with an extern in the root file: its entry is in the
+    /// map, and the module of the root instantiates it and reads its output.
+    /// The program draws the port type, the `deps` form, and the reset name
+    /// of the entry. A top with no clock gets an extern with no domain. The
+    /// twin and `run` skip it, because the interpreters reject an extern
+    /// (`E014`). Only `validate` checks it.
+    ///
+    /// # Errors
+    ///
+    /// As `workspace`.
+    pub fn extern_workspace(&self) -> Result<Workspace, BuildFault> {
+        self.workspace_of(true, None, true)
     }
 
     /// The package name, which is also its alias in the map, the import
@@ -86,7 +101,12 @@ impl Program {
 
     /// The workspace with the top `pub` or not, and the import name `import`,
     /// else the package name.
-    fn workspace_of(&self, public: bool, import: Option<&str>) -> Result<Workspace, BuildFault> {
+    fn workspace_of(
+        &self,
+        public: bool,
+        import: Option<&str>,
+        ext: bool,
+    ) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
         let (params, clocked, _) =
             module_of(&self.items, &self.top).ok_or(BuildFault(Fault::Type))?;
@@ -135,11 +155,14 @@ impl Program {
         // A chain: the root instantiates the top of `mid`, which forwards
         // the top of the package.
         let via = if chain { "m" } else { ALIAS };
+        let external = ext.then(|| External::draw(&content, clocked));
+        let used = external.as_ref().map_or_else(Vec::new, External::uses);
         let mut root = format!(
-            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}",
+            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}{}",
             import.unwrap_or(name),
             if chain { "import mid as m;\n" } else { "" },
-            render_items(&[module([calls.clone(), forward(via)].concat())])
+            external.as_ref().map_or_else(String::new, External::item),
+            render_items(&[module([calls.clone(), forward(via), used].concat())])
         );
         if let Some(f) = &callee {
             root = root.replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("));
@@ -154,8 +177,9 @@ impl Program {
             let digest = Sha256::digest(mid.as_bytes());
             format!("\n  (package 1 \"mid\" \"1.0.0\" \"path+mid\" {digest:x} \"mid/lib.si\" (aliases ({name} 0)))")
         });
+        let ext_entry = external.as_ref().map_or_else(String::new, External::entry);
         let map = format!(
-            "(deps\n  (root (aliases ({name} 0){}))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry})\n",
+            "(deps\n  (root (aliases ({name} 0){}))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry}{ext_entry})\n",
             if chain { " (mid 1)" } else { "" }
         );
         let mid = mid.map(|mid| ("mid/lib.si".to_owned(), mid));
@@ -233,13 +257,13 @@ pub fn mutate_workspace(
     // the name after `import`.
     let (workspace, what, at, text) = match kind {
         WorkspaceMutation::Private => (
-            program.workspace_of(false, None)?,
+            program.workspace_of(false, None, false)?,
             format!("the top `{top}` of the package is private"),
             format!("instance u0 = {ALIAS}::"),
             format!("`{top}` is private to the package `{name}`; mark it `pub` in `{name}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
-            program.workspace_of(true, Some("q0"))?,
+            program.workspace_of(true, Some("q0"), false)?,
             "the root imports the unknown dependency `q0`".to_owned(),
             "import ".to_owned(),
             "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
@@ -369,6 +393,71 @@ mod tests {
         );
         assert!(names.iter().any(|n| n.1.contains(' ')), "{names:?}");
         assert!(names.iter().any(|n| n.1.contains("-1/")), "{names:?}");
+    }
+
+    /// The extern of a workspace has each port type, each `deps` form, and
+    /// both domains over 256 programs, and its text has the one form.
+    #[test]
+    fn an_extern_workspace_draws_the_type_the_deps_form_and_the_domain() {
+        use proptest::strategy::{Strategy, ValueTree};
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut seen = std::collections::BTreeMap::<String, usize>::new();
+        for _ in 0..256 {
+            let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
+                continue;
+            };
+            let plain = p.workspace().unwrap();
+            let w = p.extern_workspace().unwrap();
+            assert_eq!(w.files[0], plain.files[0]);
+            let map = &w.files.last().unwrap().1;
+            assert!(one_form(map), "{map}");
+            let entry = map.lines().find(|l| l.contains("(extern ")).unwrap();
+            assert!(entry.contains("\"k::ext\" ext_core "), "{map}");
+            let clocked = p.ports().clocked;
+            let domain = format!("domains({})", if clocked { "clk" } else { "" });
+            assert!(w.root.contains(&format!("extern module Ext() {domain}")));
+            assert!(w.root.contains("instance ex = Ext();"), "{}", w.root);
+            assert!(w.root.contains("ey := ex.y;"), "{}", w.root);
+            let ty = w
+                .root
+                .split("input a: ")
+                .nth(1)
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap();
+            let ty = ty.split('[').next().unwrap();
+            let deps = entry
+                .split("(deps")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches(')')
+                .trim();
+            let ports = if clocked { "clock CK" } else { "clock)" };
+            assert!(entry.contains(ports), "{entry}");
+            let loops = w.root.contains("ex.a := ex.y;");
+            assert_eq!(loops, deps == "(y (", "{entry}");
+            for key in [
+                ty.to_owned(),
+                format!("deps {deps}"),
+                format!("clocked {clocked}"),
+            ] {
+                *seen.entry(key).or_default() += 1;
+            }
+        }
+        eprintln!("extern forms: {seen:?}");
+        for key in [
+            "Bool",
+            "UInt",
+            "SInt",
+            "deps (y (a",
+            "deps (y (",
+            "deps ",
+            "clocked true",
+            "clocked false",
+        ] {
+            assert!(seen.get(key).copied().unwrap_or(0) >= 10, "{key}: {seen:?}");
+        }
     }
 
     #[test]
