@@ -4609,4 +4609,18 @@ field, so the charge differs by 4.
 #guard usedW (recRoot "path+three") "a::g(3)" == usedW (recRoot "path+one") "a::g(3)" + 4
 #guard usedW (recRoot "path+one") "a::g(3)" > 0
 
+/-! The module `M` with the statement `s` on line 5, after the enum `E` with the variant `V`. -/
+def variantIn (s : String) : String :=
+  "enum E: UInt[2] { A = 0, V(UInt[8]) = 1 }\nmodule M() domains() {\n" ++
+  "    input x: UInt[8];\n    output o: UInt[8];\n    " ++ s ++ "\n    o := x;\n}\n"
+
+/-!
+A variant constructor is one node at the start of its path, also in parentheses (section 6.2).
+So its charges are at the `E`, not at the `(`, in a type position and in an expression. The type
+node and "Call as a type" stay at the `(`.
+-/
+#guard cost (variantIn "let y: (E::V)(1) = x;") "M" (fuel := 43) == "S015 5:13"
+#guard cost (variantIn "let y = (E::V)(1);") "M" (fuel := 42) == "S015 5:14"
+#guard cost (variantIn "let y: (E::V)(1) = x;") "M" == "S010 5:12"
+
 end Silicon.Source.Test.Elab
