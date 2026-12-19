@@ -967,7 +967,10 @@ mod tests {
                 ),
                 syntax_text(63, "`extern`"),
             ),
-            ("(foo)".to_owned(), syntax_text(25, "`package` or `extern`")),
+            (
+                "(foo)".to_owned(),
+                syntax_text(25, "`package` or `lean` or `extern`"),
+            ),
             (
                 "(extern \"k\" x (clock \"c\") (reset) (deps))".to_owned(),
                 syntax_text(45, "a name or `)`"),
@@ -1105,7 +1108,7 @@ mod tests {
     /// Step 7 on two files with the bytes `abc`, as Lean `digestRun`.
     fn digest_run(d0: &str, d1: &str) -> String {
         let bytes = [b"abc".to_vec(), b"abc".to_vec()];
-        match check(&digest_map(d0, d1)).and_then(|m| m.check_digests(&bytes)) {
+        match check(&digest_map(d0, d1)).and_then(|m| m.check_digests(&bytes, &[])) {
             Ok(()) => "ok".to_owned(),
             Err(e) => format!(
                 "{} {}:{}:{} {}",
@@ -1132,6 +1135,141 @@ mod tests {
                 "S023 0:2:28 the bytes of `a.si` have the digest {ABC}, but the map gives {ones}; \
                  lock the packages again, or restore the file"
             )
+        );
+    }
+
+    /// A map of two packages with the `lean` entries `rest`, as Lean `lean2`.
+    fn lean2(rest: &str) -> String {
+        let a64 = "a".repeat(64);
+        let pkg = |i: usize, n: &str| {
+            format!("(package {i} \"{n}\" \"1.0.0\" \"s\" {a64} \"{n}.si\" (aliases))")
+        };
+        format!(
+            "(deps (root (aliases))\n{}\n{}\n{rest})",
+            pkg(0, "a"),
+            pkg(1, "b")
+        )
+    }
+
+    /// A module of a `lean` entry, as Lean `modLine`.
+    fn module(u: &str, f: &str) -> String {
+        format!("(module \"{u}\" \"{f}\" {})", "a".repeat(64))
+    }
+
+    fn err_at(line: usize, col: usize, message: &str) -> String {
+        format!("S023 0:{line}:{col} {message}")
+    }
+
+    /// The `lean` entries of slice 6a: the cases of the Lean tests of `Test/Package.lean`.
+    #[test]
+    fn lean_entries_check_as_lean_does() {
+        let two = format!(
+            "(lean 0 Demo {} {})\n(lean 1 Other)",
+            module("Demo", "d/Demo.lean"),
+            module("Demo.A.B", "d/Demo/A/B.lean")
+        );
+        assert_eq!(run(&lean2(&two)), "ok");
+        let map = check(&lean2(&format!("(lean 1 Demo {})", module("Demo.A", "d/A.lean"))));
+        let paths: Vec<_> = map.as_ref().map(|m| m.lean_paths().collect()).unwrap_or_default();
+        assert_eq!(paths, ["d/A.lean"]);
+        assert_eq!(
+            run(&ext("(extern \"k\" x (clock) (reset) (deps)) (lean 0 D)")),
+            syntax_text(63, "`extern`")
+        );
+        assert_eq!(
+            run(&ext("(lean 0 D) (package)")),
+            syntax_text(36, "`lean` or `extern`")
+        );
+        assert_eq!(run(&ext("(lean 0 1D)")), syntax_text(32, "a name"));
+        assert_eq!(run(&ext("(lean 0 D (mod))")), syntax_text(35, "`module`"));
+        assert_eq!(
+            run(&lean2("(lean 2 Lean)")),
+            err_at(4, 7, &lean_index_text(2))
+        );
+        for n in RESERVED_NAMESPACES {
+            assert_eq!(
+                run(&lean2(&format!("(lean 0 {n})"))),
+                err_at(4, 9, &lean_namespace_text(n))
+            );
+        }
+        let one = |u: &str, f: &str| lean2(&format!("(lean 0 Demo {})", module(u, f)));
+        assert_eq!(
+            run(&one("Other.A", "d/A.lean")),
+            err_at(4, 22, &lean_module_form_text("Other.A", "Demo"))
+        );
+        assert_eq!(
+            run(&one("Demo..A", "d/A.lean")),
+            err_at(4, 22, &lean_module_form_text("Demo..A", "Demo"))
+        );
+        assert_eq!(
+            run(&one("Demo.A", "../A.lean")),
+            err_at(4, 31, &root_path_text("../A.lean"))
+        );
+        assert_eq!(run(&one("Demo.A", "d/")), err_at(4, 31, &no_file_text("d/")));
+        assert_eq!(
+            run(&lean2(&format!("(lean 0 Demo)\n(lean 0 Demo {})", module("X", "d/A.lean")))),
+            err_at(5, 22, &lean_module_form_text("X", "Demo"))
+        );
+        assert_eq!(
+            run(&lean2("(lean 0 Demo)\n(lean 0 Demo)")),
+            err_at(5, 7, &second_lean_text(0))
+        );
+        assert_eq!(
+            run(&lean2("(lean 0 Demo)\n(lean 1 Demo)")),
+            err_at(5, 9, &lean_namespace_twice_text("Demo"))
+        );
+        let twice = format!(
+            "(lean 0 Demo {} {})",
+            module("Demo.A", "a.lean"),
+            module("Demo.A", "b.lean")
+        );
+        assert_eq!(
+            run(&lean2(&twice)),
+            err_at(4, 114, &lean_module_twice_text("Demo.A"))
+        );
+        assert_eq!(
+            run(&lean2(&format!("(lean 0 Demo)\n(lean 1 Demo {})", module("Demo.A", "a.lean")))),
+            err_at(5, 9, &lean_namespace_twice_text("Demo"))
+        );
+        assert_eq!(
+            run(&lean2(
+                "(lean 0 Lean)\n(extern \"k\" x (clock) (reset) (deps))\n\
+                 (extern \"k\" y (clock) (reset) (deps))"
+            )),
+            err_at(4, 9, &lean_namespace_text("Lean"))
+        );
+    }
+
+    /// Step 7 with the digests of two Lean modules after the package file, as Lean
+    /// `leanDigestRun`.
+    fn lean_digest_run(d0: &str, d1: &str, pkg: &str) -> String {
+        let text = format!(
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"s\" {pkg} \"a.si\" \
+             (aliases))\n(lean 0 D (module \"D.A\" \"A.lean\" {d0}) (module \"D.B\" \"B.lean\" {d1})))"
+        );
+        let abc = [b"abc".to_vec()];
+        let leans = [b"abc".to_vec(), b"abc".to_vec()];
+        match check(&text).and_then(|m| m.check_digests(&abc, &leans)) {
+            Ok(()) => "ok".to_owned(),
+            Err(e) => err_at(e.pos.line, e.pos.col, &e.message),
+        }
+    }
+
+    #[test]
+    fn the_digests_of_the_lean_modules_come_after_the_package_files() {
+        let (zeros, ones, twos) = ("0".repeat(64), "1".repeat(64), "2".repeat(64));
+        assert_eq!(lean_digest_run(ABC, ABC, ABC), "ok");
+        assert_eq!(
+            lean_digest_run(&ones, &zeros, ABC),
+            err_at(3, 34, &digest_text("A.lean", ABC, &ones))
+        );
+        assert_eq!(
+            lean_digest_run(ABC, &zeros, ABC),
+            err_at(3, 123, &digest_text("B.lean", ABC, &zeros))
+        );
+        assert_eq!(
+            lean_digest_run(&ones, ABC, &twos),
+            err_at(2, 28, &digest_text("a.si", ABC, &twos))
         );
     }
 
