@@ -176,7 +176,8 @@ pub(crate) enum Expectation {
     Error(Expected),
 }
 
-/// Parses the `STEP in=(...) out=(...)` lines of `source`, each with its LF.
+/// Parses the `STEP in=(...) out=(...)` lines of `source`, each with its LF. A line can have the
+/// event field `STEP in=(...) ev=(...) out=(...)`, which stays in the input part.
 ///
 /// # Errors
 ///
@@ -609,6 +610,19 @@ mod tests {
             steps("// STEP in=(a 1) out=(b 2)", Marker::Si),
             Ok(("in=(a 1)\n".to_owned(), "out=(b 2)\n".to_owned()))
         );
+    }
+
+    #[test]
+    fn steps_keep_the_event_field_in_the_input() {
+        assert_eq!(
+            steps("; STEP in=(a 1) ev=(clk b)  out=(q 2)", Marker::Sil),
+            Ok(("in=(a 1) ev=(clk b)\n".to_owned(), "out=(q 2)\n".to_owned()))
+        );
+        assert_eq!(
+            steps("// STEP in=() ev=() out=()", Marker::Si),
+            Ok(("in=() ev=()\n".to_owned(), "out=()\n".to_owned()))
+        );
+        assert!(steps("; STEP ev=() in=() out=()", Marker::Sil).is_err());
     }
 
     #[test]
