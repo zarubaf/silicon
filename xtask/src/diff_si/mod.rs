@@ -354,6 +354,18 @@ fn run_trace(
 /// `file` with the top selection `top`. The elaboration goes to the file
 /// with the extension `sil`.
 fn validated(tools: &Tools, file: &Path, top: &str) -> Result<Option<String>> {
+    validated_with(tools, file, top, None)
+}
+
+/// As `validated`, and with `names`, the text of the name map, `validate`
+/// compares the name map too (`--names`). The map goes to the file with the
+/// extension `names`.
+fn validated_with(
+    tools: &Tools,
+    file: &Path,
+    top: &str,
+    names: Option<&str>,
+) -> Result<Option<String>> {
     let elab = output(
         Command::new(&tools.silicon)
             .arg("elab")
@@ -364,12 +376,19 @@ fn validated(tools: &Tools, file: &Path, top: &str) -> Result<Option<String>> {
     )?;
     let sil = file.with_extension("sil");
     std::fs::write(&sil, elab).with_context(|| format!("cannot write {}", sil.display()))?;
+    let mut flags = Vec::new();
+    if let Some(text) = names {
+        let path = file.with_extension("names");
+        std::fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))?;
+        flags.extend(["--names".to_owned(), path.display().to_string()]);
+    }
     let validated = output(
         Command::new(&tools.lean)
             .arg("validate")
             .arg(file)
             .arg(&sil)
             .args(["--top", top])
+            .args(flags)
             .args(deps(file)?),
         "",
     )?;
