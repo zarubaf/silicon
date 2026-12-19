@@ -799,6 +799,11 @@ impl Walker {
                     self.expr(operand);
                 }
             }
+            // The callee is the expression of the same text, so it resolves by the scoping of an
+            // expression (design section 5.6).
+            TypeExpr::Call {
+                id, callee, args, ..
+            } => self.call(*id, callee, args),
         }
     }
 
