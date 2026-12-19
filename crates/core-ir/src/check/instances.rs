@@ -8,14 +8,16 @@ use super::scope::{PortRef, Sig};
 use super::{error, first_error};
 use crate::ast::{Design, Extern, Item};
 use crate::diag::{Diagnostic, ErrorCode};
-use crate::typed::{Callee, Deps, InputIdx};
+use crate::typed::{Callee, ClockIdx, Deps, InputIdx};
 use std::collections::{HashMap, HashSet};
 
 /// The arguments of one instance.
 pub(super) struct LinkedInst<'r> {
     pub callee: Callee,
-    /// By input of the callee. The clock input is not among them.
+    /// By input of the callee. The clock inputs are not among them.
     pub inputs: Vec<&'r Ex>,
+    /// The clock of the parent, by clock input of the callee.
+    pub clocks: Vec<ClockIdx>,
 }
 
 pub(super) struct Linked<'r> {
@@ -120,7 +122,8 @@ fn deps(sig: &Sig, ext: &Extern) -> Result<Deps, Vec<Diagnostic>> {
 fn connections<'r>(inst: &'r ExInst) -> Result<LinkedInst<'r>, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut data: HashMap<InputIdx, &'r Ex> = HashMap::new();
-    let mut clocks = 0usize;
+    let mut clocks: HashSet<ClockIdx> = HashSet::new();
+    let mut parents: HashMap<ClockIdx, ClockIdx> = HashMap::new();
     for conn in &inst.conns {
         // The port name of the second connection is the atom that breaks the
         // rule, so the error is at that name.
@@ -137,15 +140,16 @@ fn connections<'r>(inst: &'r ExInst) -> Result<LinkedInst<'r>, Vec<Diagnostic>> 
                     errors.push(repeated());
                 }
             }
-            ConnArg::ClockName => {
-                clocks += 1;
-                if clocks > 1 {
+            ConnArg::ClockName { child, parent } => {
+                parents.entry(*child).or_insert(*parent);
+                if !clocks.insert(*child) {
                     errors.push(repeated());
                 }
             }
-            ConnArg::ClockOther { expr_span, .. } => {
-                clocks += 1;
-                if clocks > 1 {
+            ConnArg::ClockOther {
+                child, expr_span, ..
+            } => {
+                if !clocks.insert(*child) {
                     errors.push(repeated());
                 }
                 errors.push(error(
@@ -163,8 +167,10 @@ fn connections<'r>(inst: &'r ExInst) -> Result<LinkedInst<'r>, Vec<Diagnostic>> 
             format!("`{port}` is not connected"),
         )
     };
-    if inst.sig.clock.is_some() && clocks == 0 {
-        errors.push(unconnected("the clock"));
+    for c in 0..inst.sig.clocks.len() {
+        if !clocks.contains(&ClockIdx::new(c)) {
+            errors.push(unconnected("the clock"));
+        }
     }
     let mut inputs = Vec::new();
     for (i, input) in inst.sig.inputs.iter().enumerate() {
@@ -173,10 +179,15 @@ fn connections<'r>(inst: &'r ExInst) -> Result<LinkedInst<'r>, Vec<Diagnostic>> 
             None => errors.push(unconnected(&input.port.name.text)),
         }
     }
+    // Without an error, each clock input of the callee has a clock name.
+    let clocks = (0..inst.sig.clocks.len())
+        .filter_map(|c| parents.get(&ClockIdx::new(c)).copied())
+        .collect();
     if errors.is_empty() {
         Ok(LinkedInst {
             callee: inst.callee,
             inputs,
+            clocks,
         })
     } else {
         Err(errors)

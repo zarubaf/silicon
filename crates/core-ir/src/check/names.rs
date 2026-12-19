@@ -242,7 +242,7 @@ impl<'a> Resolver<'_, 'a> {
     }
 
     fn clock(&mut self, clk: &Name) {
-        if !matches!(self.scope.lookup(&clk.text), Some(Binding::Clock)) {
+        if !matches!(self.scope.lookup(&clk.text), Some(Binding::Clock(_))) {
             self.unknown(clk, "a clock input");
         }
     }
@@ -268,13 +268,14 @@ impl<'a> Resolver<'_, 'a> {
         for conn in inst.conns {
             let port = sig.port(&conn.port.text);
             let arg = match port {
-                Some(PortRef::Clock) if self.scope.is_clock_name(&conn.expr) => {
-                    Some(ConnArg::ClockName)
-                }
-                Some(PortRef::Clock) => self.expr(&conn.expr).map(|expr| ConnArg::ClockOther {
-                    expr_span: conn.expr.span(),
-                    expr,
-                }),
+                Some(PortRef::Clock(child)) => match self.scope.clock_name(&conn.expr) {
+                    Some(parent) => Some(ConnArg::ClockName { child, parent }),
+                    None => self.expr(&conn.expr).map(|expr| ConnArg::ClockOther {
+                        child,
+                        expr_span: conn.expr.span(),
+                        expr,
+                    }),
+                },
                 Some(PortRef::Input(i)) => {
                     let width = sig.inputs.get(i.index()).map(|p| p.width.value);
                     let expr = self.expr(&conn.expr);
@@ -406,7 +407,7 @@ impl<'a> Resolver<'_, 'a> {
                 .outputs
                 .get(o.index())
                 .map(|p| Rx::Output(o, p.width.value)),
-            Some(Binding::Clock | Binding::ClockOut) => Some(Rx::Clock(name.span)),
+            Some(Binding::Clock(_) | Binding::ClockOut) => Some(Rx::Clock(name.span)),
             _ => None,
         };
         if found.is_none() {
