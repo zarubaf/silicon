@@ -2,6 +2,7 @@
 import Silicon.Source.Parse
 import Silicon.Source.Check
 import Silicon.Source.Vectors
+import Silicon.Source.Actual
 import Silicon.Core.Main
 
 /-! The `silicon-check` commands of the front end. The output follows the core IR spec. -/
@@ -19,7 +20,8 @@ def errorLine (path? : Nat → Option String) (e : Error) : String :=
 
 def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
-  "observe FILE --top T|names FILE --top T|contract FILE --top T|run FILE --top T|" ++
+  "observe FILE --top T|names FILE --top T|contract FILE --top T|" ++
+  "schema FILE --top T [--lean]|run FILE --top T|" ++
   "validate FILE --top T OUT [--names NAMES]} [--fuel N] [--depth N] [--syntax-depth N] " ++
   "[--deps MAP]"
 
@@ -37,6 +39,7 @@ structure Opts where
   top : Option String := none
   deps : Option String := none
   names : Option String := none
+  lean : Bool := false
 
 /-!
 The arguments and the flags, in any order. `--syntax-depth N` takes a number from 1 to
@@ -52,6 +55,7 @@ def opts : List String → Opts → Option Opts
   | "--top" :: t :: rest, o => opts rest { o with top := some t }
   | "--deps" :: m :: rest, o => opts rest { o with deps := some m }
   | "--names" :: m :: rest, o => opts rest { o with names := some m }
+  | "--lean" :: rest, o => opts rest { o with lean := true }
   | a :: rest, o => if a.startsWith "--" then none else opts rest { o with args := a :: o.args }
 
 /-!
@@ -233,8 +237,27 @@ or no output for a top without an attachment.
 def contractText (o : Opts) (source : Files) (t : String) : Outcome :=
   match elabChecked o source t Names.sha16 with
   | .ok c =>
-    let line := (c.elaborated.insts[c.elaborated.top]?.bind (·.attach)).map (· ++ "\n")
+    let line := (c.elaborated.insts[c.elaborated.top]?.bind (·.attach)).map (·.2 ++ "\n")
     .ok (line.getD "")
+  | .error out => out
+
+/-!
+`schema` (section 8, slice 6a): the stages of `elab`, then the binding schema of the top
+(contracts spec, section 4). With `--lean`, the text of the actual module (contracts spec, section
+5.1), or `C002` for a design that reaches an extern.
+-/
+def schemaText (o : Opts) (source : Files) (t : String) : Outcome :=
+  match elabChecked o source t Names.sha16 with
+  | .ok c =>
+    let missing := Outcome.defect "the top is not a done instantiation"
+    if o.lean then
+      match Actual.text c.elaborated c.design with
+      | some (.ok s) => .ok s
+      | some (.error e) => .error e
+      | none => missing
+    else match Schema.text c.elaborated with
+      | some s => .ok s
+      | none => missing
   | .error out => out
 
 /-!
@@ -378,6 +401,7 @@ def withFiles (o : Opts) (file : String) (k : Files → IO (Except String UInt32
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
   let some o := opts rest {} | return .error usage
   if o.names.isSome && cmd != "validate" then return .error usage
+  if o.lean && cmd != "schema" then return .error usage
   match cmd, o.args, o.top with
   | "parse", [file], none => withFiles o file fun w => emit w (parseOutcome o w)
   | "eval", [file, expr], none => withFiles o file fun w => emit w (evalOutcome o w expr)
@@ -390,6 +414,7 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
     emit w out
   | "names", [file], some t => withFiles o file fun w => emit w (namesText o w t)
   | "contract", [file], some t => withFiles o file fun w => emit w (contractText o w t)
+  | "schema", [file], some t => withFiles o file fun w => emit w (schemaText o w t)
   | "validate", [file, out], some t => withFiles o file fun w => do
     let out ← IO.FS.readFile out
     let names? ← o.names.mapM IO.FS.readFile
