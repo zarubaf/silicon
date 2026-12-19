@@ -149,6 +149,8 @@ pub struct Resolved {
     prelude: Vec<DeclId>,
     /// What a path through an import needs.
     paths: Paths,
+    /// The extern entry of the map for each extern module item, by the index of the item.
+    extern_entries: BTreeMap<usize, package::Extern>,
     /// The look-ups of the item tables, the item scopes, and the paths (`walk::run`).
     steps: u64,
     /// The `PackageId` of each package in index order.
@@ -239,6 +241,13 @@ impl Resolved {
         self.map_paths.get(file.checked_sub(1)?).map(String::as_str)
     }
 
+    /// The extern entry of the map for the extern module item `i` of [`Resolved::ast`]. It is
+    /// `None` for an item that is no extern module.
+    #[must_use]
+    pub fn extern_entry(&self, i: usize) -> Option<&package::Extern> {
+        self.extern_entries.get(&i)
+    }
+
     /// The syntax depth of the parse, which sizes the stack of each pass over the AST.
     #[must_use]
     pub fn depth(&self) -> usize {
@@ -302,6 +311,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let roots = parsed.root.0.len();
     let ids = parsed.packages.iter().map(|p| p.id.clone()).collect();
     let map_paths = parsed.packages.iter().map(|p| p.path.clone()).collect();
+    let externs = parsed.externs;
     let mut paths = Paths {
         aliases: std::iter::once(parsed.aliases)
             .chain(parsed.packages.iter().map(|p| p.aliases.clone()))
@@ -326,7 +336,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let built = prelude::build();
     let table = parse::on_stack(depth, || {
         let mut views: Vec<&mut [Item]> = files.iter_mut().map(Vec::as_mut_slice).collect();
-        walk::run(&mut views, paths, &built)
+        walk::run(&mut views, paths, externs, &built)
     })
     .map_err(Failed::Stack)?
     .map_err(Failed::Names)?;
@@ -346,6 +356,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         roots,
         prelude: table.prelude,
         paths: table.paths,
+        extern_entries: table.extern_entries,
         steps: table.steps,
         ids,
         map_paths,
@@ -447,6 +458,7 @@ struct Table {
     variant_names: VariantNames,
     prelude: Vec<DeclId>,
     paths: Paths,
+    extern_entries: BTreeMap<usize, package::Extern>,
     steps: u64,
 }
 
