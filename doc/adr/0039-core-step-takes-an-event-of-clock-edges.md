@@ -21,7 +21,12 @@ The v0.1 spec gives the step as `step(S, I, E)`, with an event `E` of clock edge
 - An input line of `run` can have an optional field `ev=(NAME ...)` after `in=(...)`. It lists the clocks with an edge, in port order. Without the field, each clock has an edge.
 - LEC keeps register correspondence. Before `--externalize-registers`, `cargo xtask lec` applies an edge gate to the top of each side. Each clock port becomes an `i1` edge bit. One new port `clk$$lec` clocks each register. Each register takes the next value `mux(edge, next, self)`, with its reset inside the `mux`.
 
-This ADR supersedes the part of ADR 0005 that says "the type system rejects a crossing without synchronization" for the core IR. That sentence applies to the source type system only.
+This ADR supersedes two sentences of ADR 0005 for the core IR:
+
+- "A crossing between clock domains goes through an explicit CDC primitive." A source crossing goes through an extern, and the core IR has no CDC primitive.
+- "The type system rejects a crossing without synchronization." This sentence applies to the source type system only.
+
+The LEC method departs from the recommended option (a) of Q12, a check of the clock of each register after `--externalize-registers`. The spike of #546 showed that this pass rejects a module with two clock ports, so the check could never run. The edge gate puts the clock of each register into its next function before the pass, which is option (b) of Q12. The core IR spec records this as decision D22.
 
 ## Consequences
 
