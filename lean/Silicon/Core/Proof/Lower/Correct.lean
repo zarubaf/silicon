@@ -71,8 +71,8 @@ theorem lower_correct (raw : Core.Design) (t : Typed.Design) (h : check raw = .o
       ∀ (input : Input top) (inputs : Mlir.Env), InputsAgree top.ports input inputs →
         (∃ vals, Mlir.IsSolution d (Lower.module top).1 σ inputs vals) ∧
         ∀ vals, Mlir.IsSolution d (Lower.module top).1 σ inputs vals →
-          LoweredOutputsAgree top (step core env top hm s input).2 vals ∧
-          Corresponds core env noExterns top hm (step core env top hm s input).1
+          LoweredOutputsAgree top (stepAll core env top hm s input).2 vals ∧
+          Corresponds core env noExterns top hm (stepAll core env top hm s input).1
             (Mlir.nextState d (Lower.module top).1 σ vals) := by
   intro core hm d
   refine ⟨?_, fun s σ corr input inputs agree => ?_⟩

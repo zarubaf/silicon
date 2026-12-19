@@ -204,16 +204,17 @@ theorem read_next (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleStat
     (children : ∀ i p n child inputs, Typed.Equation.inst i p n child inputs ∈ m.body →
       ∀ c (found : t.bodies.find? (·.name == child) = some c),
         ModuleCorrect raw t h noExterns env c (List.mem_of_find?_eq_some found)) :
-    Corresponds (certified raw t h) env noExterns m hm (step (certified raw t h) env m hm s input).1
+    Corresponds (certified raw t h) env noExterns m hm
+      (stepAll (certified raw t h) env m hm s input).1
       (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1
         all) := by
   let d := certified raw t h
   have same := backTranslation_eq_solution d env m hm s input _
     (read_solution raw t h noExterns m hm env s σ corr input inputs agree all hv children)
-  have stepEq : (step d env m hm s input).1 = nextLocalState m (designChildren d env m hm) s
+  have stepEq : (stepAll d env m hm s input).1 = nextLocalState m (designChildren d env m hm) s
       (readBack m (all [])) (stateMemories m (designChildren d env m hm) s)
       (connectionValues d m hm (readBack m (all []))
-        (stateMemories m (designChildren d env m hm) s))
+        (stateMemories m (designChildren d env m hm) s)) Event.full
       := by
     rw [same]
     rfl
@@ -267,7 +268,7 @@ theorem read_next (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleStat
       apply (cellCorresponds_instance _ n rest name cell).mp
       rw [nextHierarchyState_child _ _ all n child args' fi _ hfind]
       apply childNext rest name cell
-      exact (child_next d env m hm i p n child conns he c found _ _) ▸ named
+      exact (child_next d env m hm i p n child conns he c found _ _ Event.full) ▸ named
 
 end
 

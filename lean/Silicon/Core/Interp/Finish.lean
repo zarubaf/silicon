@@ -10,9 +10,10 @@ def nextCached (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bod
     (children : Children m) (runners : Runners m children) (state : LocalState m children)
     (input : Input m) (values : Valuation m.ctx)
     (same : values = localSolution d m hm children state input)
-    (cache : ChildCache d m hm children runners state input) (e : EquationRef m) :
+    (event : Event) (cache : ChildCache d m hm children runners state input)
+    (e : EquationRef m) :
     {value : CellState m e.val (children e) // value =
-      (localStepWithValues d m hm children state values).1 e} := by
+      (localStepWithValues d m hm children state values event).1 e} := by
   let memories := stateMemories m children state
   let connections := connectionValues d m hm values memories
   obtain ⟨e, member⟩ := e
@@ -25,7 +26,7 @@ def nextCached (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bod
       rfl
     let childCache := cast (congrArg ((runners e).Cache (state e)) eq)
       (ChildCache.get d m hm children runners state input cache e)
-    let result := (runners e).finish (state e) (connections e) childCache
+    let result := (runners e).finish (state e) (connections e) event childCache
     exact ⟨result.val.1, congrArg Prod.fst result.property⟩
   | reg _ _ _ _ _ _ reset _ _ next =>
     exact ⟨nextRegister values memories reset next, rfl⟩
@@ -46,10 +47,11 @@ private def equationDecEq (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d
 
 def finishCache (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (children : Children m) (runners : Runners m children) (prepared : OrderedValues d m hm)
-    (state : LocalState m children) (input : Input m)
+    (state : LocalState m children) (input : Input m) (event : Event)
     (cache : CycleCache d m hm children runners state input) :
     {result : LocalState m children × Output m // result =
-      localStepWithValues d m hm children state (localSolution d m hm children state input)} := by
+      localStepWithValues d m hm children state (localSolution d m hm children state input)
+        event} := by
   let filled := completeCache d m hm children runners prepared state input cache
   let values := filled.val.1
   have same : values = localSolution d m hm children state input := filled.property
@@ -57,14 +59,15 @@ def finishCache (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bo
   letI : Hashable (EquationRef m) := ⟨fun e => hash (equationName e.val)⟩
   let next := indexed
     (fun e =>
-      (nextCached d m hm children runners state input values same filled.val.2.children e).val)
+      (nextCached d m hm children runners state input values same event
+        filled.val.2.children e).val)
     m.body.attach (fun e => List.mem_attach _ e)
   refine ⟨(next.get, outputValues d m hm values), ?_⟩
   apply Prod.ext
   · change next.get = _
     rw [Table.get_eq]
     funext e
-    exact (nextCached d m hm children runners state input values same
+    exact (nextCached d m hm children runners state input values same event
       filled.val.2.children e).property
       |>.trans (by rw [same])
   · change outputValues d m hm values = _
@@ -94,23 +97,24 @@ def localEvaluator (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design
         exact (Std.DHashMap.getD_eq_getD_get?).trans
           (congrArg (fun x => x.getD 0) (filled.property ⟨.name name, width,
             port_found d.design d.wellFormed m hm _ member rfl⟩ selected))
-    finish := fun state input cache =>
-      finishCache d m hm children runners prepared.toOrderedValues state input cache }
+    finish := fun state input event cache =>
+      finishCache d m hm children runners prepared.toOrderedValues state input event cache }
 
 def cachedLocalStep (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (children : Children m) (runners : Runners m children) (state : LocalState m children)
-    (input : Input m) : LocalState m children × Output m :=
+    (input : Input m) (event : Event) : LocalState m children × Output m :=
   (finishCache d m hm children runners
-    (prepareValues d m hm (Deps.graph m.erase m.children) rfl) state input
+    (prepareValues d m hm (Deps.graph m.erase m.children) rfl) state input event
     (emptyCache d m hm children runners state input)).val
 
 theorem cachedLocalStep_eq (d : CertifiedDesign) (m : Typed.Module)
     (hm : m ∈ d.design.bodies) (children : Children m) (runners : Runners m children)
-    (state : LocalState m children) (input : Input m) :
-    cachedLocalStep d m hm children runners state input =
-      localStepWithValues d m hm children state (localSolution d m hm children state input) :=
+    (state : LocalState m children) (input : Input m) (event : Event) :
+    cachedLocalStep d m hm children runners state input event =
+      localStepWithValues d m hm children state (localSolution d m hm children state input)
+        event :=
   (finishCache d m hm children runners
-    (prepareValues d m hm (Deps.graph m.erase m.children) rfl) state input
+    (prepareValues d m hm (Deps.graph m.erase m.children) rfl) state input event
     (emptyCache d m hm children runners state input)).property
 
 end Silicon.Core.Interp

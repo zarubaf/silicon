@@ -42,6 +42,7 @@ def runWith (parse : Typed.Module → String → Except String (List (String × 
       | .error message => return ← usageError message
       | .ok values =>
         let result := Interp.step d env m.val m.property state (inputValues m.val values)
+          Event.full
         stdout.putStr (print (outputValues m.val result.2))
         stdout.flush
         state := result.1

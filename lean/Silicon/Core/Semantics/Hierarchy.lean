@@ -115,8 +115,9 @@ private theorem transportComponent_next {ports other : List Port} {deps otherDep
     (hp : ports = other) (hd : deps = otherDeps) (model : Component ports deps)
     (state : (transportComponent hp hd model).State) (state' : model.State)
     (input : PortValues other .input) (input' : PortValues ports .input)
-    (states : HEq state state') (inputs : HEq input input') :
-    HEq ((transportComponent hp hd model).next state input) (model.next state' input') := by
+    (states : HEq state state') (inputs : HEq input input') (event : Event) :
+    HEq ((transportComponent hp hd model).next state input event)
+      (model.next state' input' event) := by
   cases hp
   cases hd
   cases states
@@ -162,10 +163,10 @@ theorem moduleChild_next (d : Typed.Design) (wf : WellFormed d.erase)
     (model : Component c.ports (Deps.infer c.erase c.children))
     (state : (moduleChild d wf m c hm hc child name model).State) (state' : model.State)
     (input : PortValues (m.interfaces child) .input) (input' : Input c)
-    (states : HEq state state') (inputs : HEq input input') :
-    HEq ((moduleChild d wf m c hm hc child name model).next state input)
-      (model.next state' input') :=
-  transportComponent_next _ _ model state state' input input' states inputs
+    (states : HEq state state') (inputs : HEq input input') (event : Event) :
+    HEq ((moduleChild d wf m c hm hc child name model).next state input event)
+      (model.next state' input' event) :=
+  transportComponent_next _ _ model state state' input input' states inputs event
 
 def externChild (d : Typed.Design) (wf : WellFormed d.erase)
     (m : Typed.Module) (hm : m ∈ d.bodies) (e : Extern)

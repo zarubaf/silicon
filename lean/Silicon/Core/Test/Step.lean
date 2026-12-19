@@ -131,8 +131,8 @@ private def counterQ : PortRef counter.ports .output :=
 private def regRef : EquationRef counter := ⟨reg, List.mem_cons_self ..⟩
 
 private theorem counter_output (state : State counterDesign noExterns counter counter_member)
-    (input : Input counter) :
-    (step counterDesign noExterns counter counter_member state input).2 counterQ =
+    (input : Input counter) (event : Event) :
+    (step counterDesign noExterns counter counter_member state input event).2 counterQ =
       state regRef := by
   obtain ⟨values, hv, unique⟩ :=
     solution_unique counterDesign noExterns counter counter_member state input
@@ -153,13 +153,14 @@ private theorem counter_output (state : State counterDesign noExterns counter co
 
 theorem counter_current_output :
     (step counterDesign noExterns counter counter_member
-      (counterState (5#8)) (counterInput (1#1))).2 counterQ = 5#8 :=
-  counter_output _ _
+      (counterState (5#8)) (counterInput (1#1)) Event.full).2 counterQ = 5#8 :=
+  counter_output _ _ _
 
 theorem counter_reset_output :
     (step counterDesign noExterns counter counter_member
       (step counterDesign noExterns counter counter_member
-        (counterState (5#8)) (counterInput (1#1))).1 (counterInput (0#1))).2 counterQ =
+        (counterState (5#8)) (counterInput (1#1)) Event.full).1 (counterInput (0#1))
+        Event.full).2 counterQ =
       17#8 := by
   rw [counter_output]
   have reset := localSolution_isSolution counterDesign counter counter_member
@@ -180,7 +181,8 @@ theorem counter_reset_output :
 theorem counter_increment_output :
     (step counterDesign noExterns counter counter_member
       (step counterDesign noExterns counter counter_member
-        (counterState (5#8)) (counterInput (0#1))).1 (counterInput (0#1))).2 counterQ =
+        (counterState (5#8)) (counterInput (0#1)) Event.full).1 (counterInput (0#1))
+        Event.full).2 counterQ =
       6#8 := by
   rw [counter_output]
   have values := localSolution_isSolution counterDesign counter counter_member

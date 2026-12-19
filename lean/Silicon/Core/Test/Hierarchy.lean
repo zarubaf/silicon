@@ -144,8 +144,8 @@ private def leafQ : PortRef leaf.ports .output := ⟨q, List.mem_cons_self .., r
 private def topQ : PortRef top.ports .output := ⟨q, List.mem_cons_self .., rfl⟩
 private def instRef : EquationRef top := ⟨inst, List.mem_cons_self ..⟩
 
-private theorem leaf_output (state : State design env leaf leaf_member) (input : Input leaf) :
-    (step design env leaf leaf_member state input).2 leafQ = 42#8 := by
+private theorem leaf_output (state : State design env leaf leaf_member) (input : Input leaf)
+    (event : Event) : (step design env leaf leaf_member state input event).2 leafQ = 42#8 := by
   have h := localSolution_isSolution design leaf leaf_member
     (designChildren design env leaf leaf_member) state input (.name "q") 8 rfl
     (.assign 0 pos "q" 8 rfl (.const pos 8 42) (List.mem_cons_self ..))
@@ -187,7 +187,7 @@ theorem hierarchy_checked : ∃ result, check typed.erase = .ok result :=
   check_complete typed.erase wf
 
 theorem hierarchy_output :
-    (step design env top top_member start input).2 topQ = 42#8 := by
+    (step design env top top_member start input Event.full).2 topQ = 42#8 := by
   have values := localSolution_isSolution design top top_member
     (designChildren design env top top_member) start input
   have out := values (.name "q") 8 rfl
@@ -206,7 +206,8 @@ theorem hierarchy_output :
         (localComponent design leaf leaf_member (designChildren design env leaf leaf_member))) :
       ∀ s i, model.out s i leafQ = 42#8 := by
     subst model
-    exact leaf_output
+    intro s i
+    exact leaf_output s i Event.full
   exact constant _ component _ _
 
 end Silicon.Core.Test.Hierarchy

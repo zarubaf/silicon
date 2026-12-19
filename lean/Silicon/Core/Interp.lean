@@ -62,14 +62,15 @@ theorem solve_eq_solution (d : CertifiedDesign) (env : Env d.design)
 
 def step (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (input : Input m) : State d env m hm × Output m :=
+    (input : Input m) (event : Event) : State d env m hm × Output m :=
   withOrderedChildren d env m hm (fun children => LocalState m children × Output m)
-    (fun children runners state => cachedLocalStep d m hm children runners state input) state
+    (fun children runners state => cachedLocalStep d m hm children runners state input event)
+    state
 
 theorem step_eq_values (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (input : Input m) : step d env m hm state input =
-      stepWithValues d env m hm state (solve d env m hm state input) := by
+    (input : Input m) (event : Event) : step d env m hm state input event =
+      stepWithValues d env m hm state (solve d env m hm state input) event := by
   rw [step, withOrderedChildren_eq, cachedLocalStep_eq, solve_eq_solution]
   rfl
 
@@ -105,7 +106,8 @@ decreasing_by
     moduleLevel_lower d.design.erase d.wellFormed m.erase (module_mem d.design m hm)
       child childMem
 
-/-! A run records current outputs before it uses the next state. -/
+/-! A run records current outputs before it uses the next state. Each cycle has an input and
+an event. -/
 def runCycles {σ ι ο : Type} (tick : σ → ι → σ × ο) : σ → List ι → List ο
   | _, [] => []
   | state, input :: rest =>
@@ -114,24 +116,26 @@ def runCycles {σ ι ο : Type} (tick : σ → ι → σ × ο) : σ → List ι
 
 def run (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies)
-    (state : State d env m hm) (inputs : List (Input m)) : List (Output m) :=
+    (state : State d env m hm) (inputs : List (Input m × Event)) : List (Output m) :=
   let prepared := prepareValues d m hm (Deps.graph m.erase m.children) rfl
   withOrderedChildren d env m hm (fun _ => List (Output m))
     (fun children runners state =>
-      runCycles (fun state input =>
-        (finishCache d m hm children runners prepared state input
-          (emptyCache d m hm children runners state input)).val) state inputs) state
+      runCycles (fun state cycle =>
+        (finishCache d m hm children runners prepared state cycle.1 cycle.2
+          (emptyCache d m hm children runners state cycle.1)).val) state inputs) state
 
 theorem run_eq_cycles (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies)
-    (state : State d env m hm) (inputs : List (Input m)) :
-    run d env m hm state inputs = runCycles (step d env m hm) state inputs := by
+    (state : State d env m hm) (inputs : List (Input m × Event)) :
+    run d env m hm state inputs =
+      runCycles (fun state cycle => step d env m hm state cycle.1 cycle.2) state inputs := by
   rw [run, withOrderedChildren_eq]
   apply congrArg (fun tick => runCycles tick state inputs)
-  funext state input
-  rw [(finishCache d m hm _ _ _ state input _).property]
-  exact ((step_eq_values d env m hm state input).trans
-    (congrArg (stepWithValues d env m hm state) (solve_eq_solution d env m hm state input))).symm
+  funext state ⟨input, event⟩
+  rw [(finishCache d m hm _ _ _ state input event _).property]
+  exact ((step_eq_values d env m hm state input event).trans
+    (congrArg (stepWithValues d env m hm state · event)
+      (solve_eq_solution d env m hm state input))).symm
 
 theorem run_nil (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm) :
@@ -139,9 +143,10 @@ theorem run_nil (d : CertifiedDesign) (env : Env d.design)
 
 theorem run_cons (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (input : Input m) (rest : List (Input m)) :
-    run d env m hm state (input :: rest) =
-      (step d env m hm state input).2 :: run d env m hm (step d env m hm state input).1 rest := by
+    (input : Input m) (event : Event) (rest : List (Input m × Event)) :
+    run d env m hm state ((input, event) :: rest) =
+      (step d env m hm state input event).2 ::
+        run d env m hm (step d env m hm state input event).1 rest := by
   simp only [run_eq_cycles, runCycles]
 
 end Interp
@@ -155,8 +160,8 @@ theorem interp_correct (d : CertifiedDesign) (env : Env d.design)
 
 theorem interp_step (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (input : Input m) : Interp.step d env m hm state input =
-      Semantics.step d env m hm state input := by
+    (input : Input m) (event : Event) : Interp.step d env m hm state input event =
+      Semantics.step d env m hm state input event := by
   rw [Interp.step_eq_values, Interp.solve_eq_solution]
   rfl
 

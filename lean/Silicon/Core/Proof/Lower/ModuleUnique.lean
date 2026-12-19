@@ -304,7 +304,7 @@ theorem read_instance (s : State (certified raw t h) env m hm) (σ : Mlir.Module
     let back := readBack m (all [])
     let memories := stateMemories m (designChildren d env m hm) s
     all [] s!"{n}.{port.name}" = some (coreValue port.ty
-      ((step d env c (List.mem_of_find?_eq_some found)
+      ((stepAll d env c (List.mem_of_find?_eq_some found)
         (cast (State_inst_module d env m hm i p n child conns member c found)
           (s ⟨.inst i p n child conns, member⟩))
         (transportInput (child_ports d m hm child c found)
@@ -416,7 +416,7 @@ theorem read_outputs (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleS
     (children : ∀ i p n child inputs, Typed.Equation.inst i p n child inputs ∈ m.body →
       ∀ c (found : t.bodies.find? (·.name == child) = some c),
         ModuleCorrect raw t h noExterns env c (List.mem_of_find?_eq_some found)) :
-    OutputsAgree m (step (certified raw t h) env m hm s input).2 (all []) := by
+    OutputsAgree m (stepAll (certified raw t h) env m hm s input).2 (all []) := by
   have same := backTranslation_eq_solution (certified raw t h) env m hm s input _
     (read_solution raw t h noExterns m hm env s σ corr input inputs agree all hv children)
   intro q

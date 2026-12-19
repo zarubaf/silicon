@@ -81,23 +81,32 @@ def IsSolution (d : CertifiedDesign) (env : Env d.design)
     (input : Input m) (values : Valuation m.ctx) : Prop :=
   IsLocalSolution d m hm (designChildren d env m hm) state input values
 
-/-! Outputs and updates share one valuation of the current cycle. -/
+/-! Outputs and updates share one valuation of the current cycle. Only the update reads the
+event, so the outputs do not depend on it. -/
 def localStepWithValues (d : CertifiedDesign) (m : Typed.Module)
     (hm : m ∈ d.design.bodies) (children : Children m) (state : LocalState m children)
-    (values : Valuation m.ctx) : LocalState m children × Output m :=
+    (values : Valuation m.ctx) (event : Event) : LocalState m children × Output m :=
   let memories := stateMemories m children state
-  (nextLocalState m children state values memories (connectionValues d m hm values memories),
+  (nextLocalState m children state values memories (connectionValues d m hm values memories)
+      event,
     outputValues d m hm values)
 
 def stepWithValues (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (values : Valuation m.ctx) : State d env m hm × Output m :=
-  localStepWithValues d m hm (designChildren d env m hm) state values
+    (values : Valuation m.ctx) (event : Event) : State d env m hm × Output m :=
+  localStepWithValues d m hm (designChildren d env m hm) state values event
 
 def step (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
+    (input : Input m) (event : Event) : State d env m hm × Output m :=
+  stepWithValues d env m hm state (solution d env m hm state input) event
+
+/-! The step with the full event. The lowering proofs use it until the MLIR model reads the
+edge bit of each clock (core spec section 12, phase 3). -/
+def stepAll (d : CertifiedDesign) (env : Env d.design)
+    (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
     (input : Input m) : State d env m hm × Output m :=
-  stepWithValues d env m hm state (solution d env m hm state input)
+  step d env m hm state input Event.full
 
 theorem solution_unique (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
@@ -109,12 +118,12 @@ theorem solution_unique (d : CertifiedDesign) (env : Env d.design)
 /-! The design dependency table bounds which current inputs can affect each output. -/
 theorem deps_sound (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
-    (a b : Input m) (output : PortRef m.ports .output)
+    (a b : Input m) (event : Event) (output : PortRef m.ports .output)
     (agree : ∀ input : PortRef m.ports .input,
       input.val.name ∈ (((Typed.designDeps d.design.erase d.design.erase.depsFuel
         m.name).getD []).lookup output.val.name).getD [] →
         a input = b input) :
-    (step d env m hm state a).2 output = (step d env m hm state b).2 output := by
+    (step d env m hm state a event).2 output = (step d env m hm state b event).2 output := by
   apply (localComponent d m hm (designChildren d env m hm)).out_respects state a b output
   rw [d.design.dependencies d.wellFormed m hm] at agree
   exact agree

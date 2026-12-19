@@ -41,12 +41,12 @@ def ModuleCorrect (raw : Core.Design) (t : Typed.Design) (h : check raw = .ok t)
     ∀ (input : Input c) (inputs : Mlir.Env), InputsAgree c.ports input inputs →
       (∃ vals, Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t)) (Lower.module c).1
         σ inputs vals ∧
-        OutputsAgree c (step (certified raw t h) env c hc s input).2 (vals [])) ∧
+        OutputsAgree c (stepAll (certified raw t h) env c hc s input).2 (vals [])) ∧
       ∀ vals, Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t))
         (Lower.module c).1 σ inputs vals →
-        OutputsAgree c (step (certified raw t h) env c hc s input).2 (vals []) ∧
+        OutputsAgree c (stepAll (certified raw t h) env c hc s input).2 (vals []) ∧
         Corresponds (certified raw t h) env noExterns c hc
-          (step (certified raw t h) env c hc s input).1
+          (stepAll (certified raw t h) env c hc s input).1
           (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module c).1
             vals)
 

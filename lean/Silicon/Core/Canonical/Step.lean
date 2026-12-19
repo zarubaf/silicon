@@ -14,8 +14,8 @@ private theorem Component.out_heq_of_eq {ports : List Port} {deps : Deps}
 
 private theorem Component.next_heq_of_eq {ports : List Port} {deps : Deps}
     (a b : Component ports deps) (models : a = b) (state : a.State) (state' : b.State)
-    (states : HEq state state') (input : PortValues ports .input) :
-    HEq (a.next state input) (b.next state' input) := by
+    (states : HEq state state') (input : PortValues ports .input) (event : Event) :
+    HEq (a.next state input event) (b.next state' input event) := by
   cases models
   cases states
   rfl
@@ -38,10 +38,10 @@ theorem designChildren_instance_out (d : CertifiedDesign) (env : Env d.design)
     (state : State d env m hm) (childState : State d env c (List.mem_of_find?_eq_some found))
     (states : HEq (state ⟨.inst i p name child inputs, member⟩) childState)
     (input : PortValues (m.interfaces child) .input) (childInput : Input c)
-    (sameInput : HEq input childInput) :
+    (sameInput : HEq input childInput) (event : Event) :
     HEq ((designChildren d env m hm ⟨.inst i p name child inputs, member⟩).out
       (state ⟨.inst i p name child inputs, member⟩) input)
-      (Interp.step d env c (List.mem_of_find?_eq_some found) childState childInput).2 := by
+      (Interp.step d env c (List.mem_of_find?_eq_some found) childState childInput event).2 := by
   rw [interp_step]
   let eq := designChildren_inst_module d env m hm i p name child inputs member c found
   let model := localComponent d c (List.mem_of_find?_eq_some found)
@@ -65,10 +65,10 @@ theorem designChildren_instance_next (d : CertifiedDesign) (env : Env d.design)
     (state : State d env m hm) (childState : State d env c (List.mem_of_find?_eq_some found))
     (states : HEq (state ⟨.inst i p name child inputs, member⟩) childState)
     (input : PortValues (m.interfaces child) .input) (childInput : Input c)
-    (sameInput : HEq input childInput) :
+    (sameInput : HEq input childInput) (event : Event) :
     HEq ((designChildren d env m hm ⟨.inst i p name child inputs, member⟩).next
-      (state ⟨.inst i p name child inputs, member⟩) input)
-      (Interp.step d env c (List.mem_of_find?_eq_some found) childState childInput).1 := by
+      (state ⟨.inst i p name child inputs, member⟩) input event)
+      (Interp.step d env c (List.mem_of_find?_eq_some found) childState childInput event).1 := by
   rw [interp_step]
   let eq := designChildren_inst_module d env m hm i p name child inputs member c found
   let model := localComponent d c (List.mem_of_find?_eq_some found)
@@ -78,10 +78,10 @@ theorem designChildren_instance_next (d : CertifiedDesign) (env : Env d.design)
   let intermediate : transported.State := cast (congrArg Component.State eq)
     (state ⟨.inst i p name child inputs, member⟩)
   have middle : HEq intermediate childState := (cast_heq _ _).trans states
-  exact (Component.next_heq_of_eq _ _ eq _ intermediate (cast_heq _ _).symm input).trans
+  exact (Component.next_heq_of_eq _ _ eq _ intermediate (cast_heq _ _).symm input event).trans
     (moduleChild_next d.design d.wellFormed m c hm (List.mem_of_find?_eq_some found) child
       (by simpa using List.find?_some found) model intermediate childState input childInput
-      middle sameInput)
+      middle sameInput event)
 
 end Silicon.Core.Semantics
 
@@ -174,10 +174,11 @@ def NamedStepSimulation (d d' : CertifiedDesign) (env : Env d.design) (env' : En
     (m m' : Typed.Module) (hm : m ∈ d.design.bodies) (hm' : m' ∈ d'.design.bodies) : Prop :=
   ∀ (state : State d env m hm) (state' : State d' env' m' hm'),
     namedState d env noExterns m hm state = namedState d' env' noExterns' m' hm' state' →
-    ∀ (input : Input m) (input' : Input m'), HEq input input' →
-    HEq (Interp.step d env m hm state input).2 (Interp.step d' env' m' hm' state' input').2 ∧
-      namedState d env noExterns m hm (Interp.step d env m hm state input).1 =
-        namedState d' env' noExterns' m' hm' (Interp.step d' env' m' hm' state' input').1
+    ∀ (input : Input m) (input' : Input m'), HEq input input' → ∀ event : Event,
+    HEq (Interp.step d env m hm state input event).2
+      (Interp.step d' env' m' hm' state' input' event).2 ∧
+      namedState d env noExterns m hm (Interp.step d env m hm state input event).1 =
+        namedState d' env' noExterns' m' hm' (Interp.step d' env' m' hm' state' input' event).1
 
 private theorem instance_step_of_simulation (d d' : CertifiedDesign) (env : Env d.design)
     (env' : Env d'.design) (noExterns : d.design.externs = [])
@@ -191,7 +192,7 @@ private theorem instance_step_of_simulation (d d' : CertifiedDesign) (env : Env 
       (found' : d'.design.bodies.find? (·.name == child) = some c'),
       NamedStepSimulation d d' env env' noExterns noExterns' c c'
         (List.mem_of_find?_eq_some found) (List.mem_of_find?_eq_some found'))
-    (values : NamedValues)
+    (values : NamedValues) (event : Event)
     (i : Nat) (p : Pos) (name child : String)
     (inputs : List (Connection m.ctx (m.interfaces child)))
     (member : .inst i p name child inputs ∈ m.body)
@@ -207,9 +208,9 @@ private theorem instance_step_of_simulation (d d' : CertifiedDesign) (env : Env 
        ((designChildren d' env' m' hm' e').out (state' e')
          (connectionValues d' m' hm' (values.valuation m'.ctx)
            (stateMemories m' (designChildren d' env' m' hm') state') e'))) ∧
-    ∀ path, namedState d env noExterns m hm (nextFromValues d env m hm state values)
+    ∀ path, namedState d env noExterns m hm (nextFromValues d env m hm state values event)
       (name :: path) = namedState d' env' noExterns' m' hm'
-        (nextFromValues d' env' m' hm' state' values) (name :: path) := by
+        (nextFromValues d' env' m' hm' state' values event) (name :: path) := by
   obtain ⟨c, found⟩ := instance_child_exists d noExterns m hm i p name child inputs member
   obtain ⟨c', found'⟩ := instance_child_exists d' noExterns' m' hm' i' p name child inputs' member'
   let a := cast (State_inst_module d env m hm i p name child inputs member c found)
@@ -250,24 +251,25 @@ private theorem instance_step_of_simulation (d d' : CertifiedDesign) (env : Env 
   have childMember : child ∈ Typed.childNames m.erase :=
     List.mem_filterMap.mpr ⟨_, instance_member m i p name child inputs member, rfl⟩
   have results := simulate child childMember c c' found found' a b states input input' inputEq
+    event
   constructor
   · have left := designChildren_instance_out d env m hm i p name child inputs member c found
-      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm
+      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm event
     have right := designChildren_instance_out d' env' m' hm' i' p name child inputs' member'
-      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm
+      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm event
     exact left.trans (results.1.trans right.symm)
   · intro path
     rw [namedState_instance d env noExterns m hm _ i p name child inputs member c found,
       namedState_instance d' env' noExterns' m' hm' _ i' p name child inputs' member' c' found']
     have left := designChildren_instance_next d env m hm i p name child inputs member c found
-      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm
+      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm event
     have right := designChildren_instance_next d' env' m' hm' i' p name child inputs' member'
-      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm
+      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm event
     have leftEq := eq_of_heq ((cast_heq (State_inst_module d env m hm i p name child inputs
-      member c found) ((nextFromValues d env m hm state values)
+      member c found) ((nextFromValues d env m hm state values event)
         ⟨.inst i p name child inputs, member⟩)).trans left)
     have rightEq := eq_of_heq ((cast_heq (State_inst_module d' env' m' hm' i' p name child inputs'
-      member' c' found') ((nextFromValues d' env' m' hm' state' values)
+      member' c' found') ((nextFromValues d' env' m' hm' state' values event)
         ⟨.inst i' p name child inputs', member'⟩)).trans right)
     rw [leftEq, rightEq]
     exact congrFun results.2 path
@@ -284,11 +286,12 @@ theorem instances_of_simulation (d d' : CertifiedDesign) (env : Env d.design)
       (found' : d'.design.bodies.find? (·.name == child) = some c'),
       NamedStepSimulation d d' env env' noExterns noExterns' c c'
         (List.mem_of_find?_eq_some found) (List.mem_of_find?_eq_some found'))
-    (values : NamedValues) :
+    (values : NamedValues) (event : Event) :
     InstanceOutputsAgree d d' env env' m m' hm hm' state state' values ∧
-      InstanceNextAgree d d' env env' noExterns noExterns' m m' hm hm' state state' values := by
+      InstanceNextAgree d d' env env' noExterns noExterns' m m' hm hm' state state' values
+        event := by
   have each := instance_step_of_simulation d d' env env' noExterns noExterns' order m m' hm hm'
-    related state state' same simulate values
+    related state state' same simulate values event
   constructor
   · intro i p name child inputs member i' inputs' member' perm port hp hp' dir
     exact portValues_eq_of_heq (congrFun (order.typed_interfaces m m' hm hm') child) _ _
@@ -323,12 +326,12 @@ theorem namedStep_of_children (d d' : CertifiedDesign) (env : Env d.design)
       NamedStepSimulation d d' env env' noExterns noExterns' c c'
         (List.mem_of_find?_eq_some found) (List.mem_of_find?_eq_some found')) :
     NamedStepSimulation d d' env env' noExterns noExterns' m m' hm hm' := by
-  intro state state' same input input' inputs
+  intro state state' same input input' inputs event
   have ports : m.ports = m'.ports := related.ports
   let values := (Interp.solve d env m hm state input).named
   have solved := IsSolution.named d env m hm state input _ (interp_correct d env m hm state input)
   have instances := instances_of_simulation d d' env env' noExterns noExterns' order m m' hm hm'
-    related state state' same simulate values
+    related state state' same simulate values event
   have transported := named_solution_reorder d d' env env' noExterns noExterns' order m m' hm hm'
     related state state' same input input'
     (portValues_eq_of_heq ports input input' inputs) values solved instances.1
@@ -341,13 +344,13 @@ theorem namedStep_of_children (d d' : CertifiedDesign) (env : Env d.design)
   constructor
   · exact outputValues_named_heq d d' m m' hm hm' ports _ _ sameValues
   · have next := namedNextState_reorder d d' env env' noExterns noExterns' order m m' hm hm'
-      related state state' same values instances.2
-    have leftEq : nextFromValues d env m hm state values =
-        (Interp.step d env m hm state input).1 := by
+      related state state' same values event instances.2
+    have leftEq : nextFromValues d env m hm state values event =
+        (Interp.step d env m hm state input event).1 := by
       simp only [nextFromValues, values, Valuation.named_valuation, Interp.step_eq_values,
         stepWithValues, localStepWithValues]
-    have rightEq : nextFromValues d' env' m' hm' state' values =
-        (Interp.step d' env' m' hm' state' input').1 := by
+    have rightEq : nextFromValues d' env' m' hm' state' values event =
+        (Interp.step d' env' m' hm' state' input' event).1 := by
       rw [sameValues]
       simp only [nextFromValues, Valuation.named_valuation, Interp.step_eq_values,
         stepWithValues, localStepWithValues]

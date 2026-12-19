@@ -59,12 +59,14 @@ def top (t : CertifiedDesign) (noExterns : t.design.externs = []) :
 
 end NamedRun
 
-def namedRun (t : CertifiedDesign) (inputs : List (List (String × Nat)))
+/-! Each cycle of a named run has the named values of its inputs and its event. -/
+def namedRun (t : CertifiedDesign) (inputs : List (List (String × Nat) × Event))
     (noExterns : t.design.externs = []) : List (List (String × Nat)) :=
   let env := NamedRun.emptyEnv t noExterns
   let m := NamedRun.top t noExterns
   (Interp.run t env m.val m.property (Interp.zeroState t env noExterns m.val m.property)
-    (inputs.map (NamedRun.inputValues m.val))).map (NamedRun.outputValues m.val)
+    (inputs.map fun (values, event) => (NamedRun.inputValues m.val values, event))).map
+    (NamedRun.outputValues m.val)
 
 end Silicon.Core
 
