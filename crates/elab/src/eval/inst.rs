@@ -36,16 +36,16 @@
 //! child module `bind` holds the texts of `S018`. The child module `stmt` runs the statements of
 //! a module body.
 
-use super::{Emitted, Evaluator, Out, ROOT, Res, Slot, Stop, fail};
-use crate::hw::{Port, PortId, Val};
+use super::{Emitted, Evaluator, Out, ROOT, Res, Slot, Stop, fail, need};
+use crate::hw::{Port, PortId, Seen, Val};
 use crate::int::Int;
 pub(super) use crate::names::entry_text;
 use crate::names::{Name, Prefix, Sym, encode, module_name};
 use crate::scan::Scan;
 use crate::types::TyId;
-use crate::value::{InstantiationId, Value, int_size};
+use crate::value::{InstantiationId, PackageToken, Value, int_size};
 use crate::{Budget, Code};
-use parse::ast::{Expr, Ident, Item, Pos, UnOp};
+use parse::ast::{Attachment, Expr, Ident, Item, Pos, UnOp};
 use resolve::Resolved;
 use std::collections::BTreeMap;
 
@@ -195,6 +195,33 @@ pub(crate) fn elaborate(
     }
 }
 
+/// A static value of F55 (slice 6a, section 5.6), as Lean `Elab.contractArg`: a `Bool`, an
+/// integer, a `String`, a `UInt[W]`, an `SInt[W]`, `()`, or an array, a tuple, or a record of
+/// such values. The check walks the value, so an empty array passes with any element type. The
+/// depth of the value bounds the recursion.
+fn contract_arg(v: &Value) -> bool {
+    match v {
+        Value::Int(_)
+        | Value::Bool(_)
+        | Value::Str(_)
+        | Value::UInt(_)
+        | Value::SInt(_)
+        | Value::Unit => true,
+        Value::Array(_, xs) | Value::Tuple(_, xs) | Value::Record(_, xs) => {
+            xs.iter().all(contract_arg)
+        }
+        _ => false,
+    }
+}
+
+/// The `S010` text "Contract argument type" for the value `a` (section 6.2).
+fn contract_arg_text(a: &str) -> String {
+    format!(
+        "an argument of a contract or a proof is a `Bool`, an integer, a `UInt[W]`, an `SInt[W]`, \
+         a `String`, or an array, a tuple, or a record of them, not {a}; pass such a static value"
+    )
+}
+
 impl Evaluator<'_> {
     /// The instantiation of the top selection at `pos`: the module item `top` with the literal
     /// arguments `xs`. The result is the index of its done instantiation.
@@ -290,9 +317,9 @@ impl Evaluator<'_> {
             name: m,
             params,
             domains,
+            attach,
             body,
             ext,
-            ..
         }) = file.ast().get(i)
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
@@ -350,13 +377,20 @@ impl Evaluator<'_> {
                             },
                         );
                     }
-                    ev.block(*mp, body)
+                    // The arguments of an attachment run before the first statement (section
+                    // 6.2).
+                    let line = match attach {
+                        Some(a) => Some(ev.attachment(file, i, a)?),
+                        None => None,
+                    };
+                    ev.block(*mp, body)?;
+                    Ok(line)
                 })
             });
             ev.inst = outer_inst;
             ev.calls = outer_calls;
             ev.call = outer_call;
-            ran?;
+            let line = ran?;
             ev.bindings()?;
             let lets = std::mem::take(&mut ev.naming.lets);
             ev.naming = naming;
@@ -373,9 +407,46 @@ impl Evaluator<'_> {
                 body,
                 units: used - spent,
                 pos: *mp,
+                attach: line,
             });
             ev.elab.work.charge_child(used);
             Ok(k)
         })
+    }
+
+    /// The line of the command `contract` for the attachment `a` of the module item `i` of
+    /// `file`, as Lean `instantiate` makes it (slice 6a, section 5.6). Each argument evaluates in
+    /// a structural context and is static (`S011`). A value outside F55 is `S010` "Contract
+    /// argument type". Then the walk that measures it and the length of its serialization charge,
+    /// at the node of the argument. The contract arguments come first, then the proof arguments.
+    fn attachment(&mut self, file: &Resolved, i: usize, a: &Attachment) -> Res<String> {
+        // Pass 3 resolves the paths of each attachment, so they exist.
+        let (contract, proof) = file.attachment(i).cloned().unwrap_or_default();
+        let mut parts = Vec::new();
+        for (kind, app, args) in [
+            ("contract", contract, &a.contract_args),
+            ("proof", proof, &a.proof_args),
+        ] {
+            let mut xs = Vec::new();
+            for x in args {
+                let out = self.structural(|ev| {
+                    let out = ev.eval(x)?;
+                    need(x, out)
+                })?;
+                let v = self.static_value(x.pos(), out)?;
+                if !contract_arg(&v) {
+                    let a = self.about(Seen::Static(&v));
+                    return fail(Code::S010, x.pos(), contract_arg_text(&a));
+                }
+                self.charge(x.pos(), v.measure_charge())?;
+                self.charge(x.pos(), u128::from(v.serialized_len(&self.tys)))?;
+                xs.push(v.serialize(&self.tys));
+            }
+            let mut name = String::new();
+            parse::quote(&app.name, &mut name);
+            let token = self.tys.token(PackageToken::Package(app.package + 1));
+            parts.push(format!("({kind} {token} {name} ({}))", xs.join(" ")));
+        }
+        Ok(format!("(attachment {})", parts.join(" ")))
     }
 }
