@@ -1,0 +1,7 @@
+// A syntax error of the body comes before "Extern port form", also when the port is earlier.
+// expected-error S001 @+5
+// expected-message: expected `;`
+extern module M() = "m" {
+    input a[2]: UInt[8];
+    input b: UInt[8]
+}

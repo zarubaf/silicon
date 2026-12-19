@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_second_extern_entry.deps
+// expected-error S023 @-1
+// expected-message: the map has two entries for the extern key `"k"`; keep one entry for each key
+// S023 at 2:47 of the map: the key of the later entry. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

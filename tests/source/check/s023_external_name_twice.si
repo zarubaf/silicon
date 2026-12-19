@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_external_name_twice.deps
+// expected-error S023 @-1
+// expected-message: the external name `x` is in the entries of `"k"` and `"w"`; give each extern its own external name
+// S023 at 2:47 of the map: the key of the later entry. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

@@ -1,0 +1,6 @@
+// S004 "Extern port form": the error is at the port declaration with an index.
+// expected-error S004 @+3
+// expected-message: a port of an extern module has a scalar type and no index in this slice; split the port into scalar ports
+extern module M() = "m" {
+    input a[2]: UInt[8];
+}

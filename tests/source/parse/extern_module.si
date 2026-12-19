@@ -1,0 +1,11 @@
+// An extern module parses with and without `domains` and `pub`, and a scalar port can nest in a static block.
+extern module A() = "vendor::a" {
+    input a: UInt[8];
+    output q: Bool;
+}
+pub extern module B() domains(clk) = "vendor::b" {
+    comptime if (true) {
+        input a: SInt[4];
+    }
+}
+extern module C() domains() = "vendor::c" { }
