@@ -512,6 +512,12 @@ impl<'a> Lower<'a> {
                 base: Box::new(self.type_expr(&node.children().find(is_type)?)?),
                 args: self.args(node)?,
             }),
+            SyntaxKind::CallType => Some(TypeExpr::Call {
+                pos,
+                id: self.id(),
+                callee: Box::new(self.callee(&node.children().find(is_type)?)?),
+                args: self.args(node)?,
+            }),
             SyntaxKind::UnitType => Some(TypeExpr::Unit { pos }),
             SyntaxKind::TupleType => Some(TypeExpr::Tuple {
                 pos,
@@ -534,6 +540,65 @@ impl<'a> Lower<'a> {
                 pos,
                 params: self.fn_params(node)?,
                 ret: Box::new(self.type_expr(&node.children().find(is_type)?)?),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The type node `node` as the expression of the same text: the callee of a call in a type
+    /// position (design section 5.6). A tuple type is a tuple of types, `[T; N]` is an array type,
+    /// and `fn (...) -> R` is a function type in an expression.
+    fn callee(&self, node: &SyntaxNode) -> Option<Expr> {
+        let pos = self.pos_of(node);
+        let ty = || node.children().find(is_type);
+        match node.kind() {
+            SyntaxKind::NameType => Some(Expr::Name {
+                pos,
+                id: self.id(),
+                name: token(node, SyntaxKind::Ident)?.text().to_owned(),
+            }),
+            SyntaxKind::PathType => {
+                let (head, ty, variant) = self.path_parts(node)?;
+                Some(Expr::Path {
+                    pos,
+                    head,
+                    ty,
+                    variant,
+                })
+            }
+            SyntaxKind::IndexType => Some(Expr::Index {
+                pos,
+                base: Box::new(self.callee(&ty()?)?),
+                args: self.args(node)?,
+            }),
+            SyntaxKind::CallType => Some(Expr::Call {
+                pos,
+                id: self.id(),
+                callee: Box::new(self.callee(&ty()?)?),
+                args: self.args(node)?,
+            }),
+            SyntaxKind::UnitType => Some(Expr::Unit { pos }),
+            SyntaxKind::TupleType => Some(Expr::Tuple {
+                pos,
+                elems: node
+                    .children()
+                    .map(|t| self.callee(&t))
+                    .collect::<Option<_>>()?,
+            }),
+            SyntaxKind::ArrayType => Some(Expr::ArrayType {
+                pos,
+                elem: Box::new(self.type_expr(&ty()?)?),
+                len: Box::new(self.expr(&node.children().find(is_expr)?)?),
+            }),
+            SyntaxKind::ParenType => self.callee(&ty()?),
+            SyntaxKind::BuiltinType => Some(Expr::Builtin {
+                pos,
+                args: self.builtin_args(node)?,
+            }),
+            SyntaxKind::FnType => Some(Expr::FnType {
+                pos,
+                params: self.fn_params(node)?,
+                ret: Box::new(self.type_expr(&ty()?)?),
             }),
             _ => None,
         }
@@ -758,6 +823,7 @@ fn is_type(node: &SyntaxNode) -> bool {
         SyntaxKind::NameType
             | SyntaxKind::PathType
             | SyntaxKind::IndexType
+            | SyntaxKind::CallType
             | SyntaxKind::UnitType
             | SyntaxKind::TupleType
             | SyntaxKind::ArrayType

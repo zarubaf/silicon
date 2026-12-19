@@ -345,6 +345,48 @@ fn type_expr(t: &TypeExpr, out: &mut String) {
             type_expr(ret, out);
         }),
         TypeExpr::Builtin { args, .. } => builtin(args, out),
+        TypeExpr::Call { callee, args, .. } => type_call(callee, args, out),
+    }
+}
+
+/// A call in a type position, as Lean dumps `TypeExpr.call`: the callee dumps as a type.
+fn type_call(callee: &Expr, args: &[Expr], out: &mut String) {
+    node("call", out, |out| {
+        out.push(' ');
+        callee_type(callee, out);
+        out.push(' ');
+        list(args, out, expr);
+    });
+}
+
+/// The callee of a call in a type position, which holds the expression form of a type, as the
+/// dump of the type. A name, a path, `()`, and a builtin dump alike in both forms.
+fn callee_type(e: &Expr, out: &mut String) {
+    match e {
+        Expr::Index { base, args, .. } => node("index", out, |out| {
+            out.push(' ');
+            callee_type(base, out);
+            out.push(' ');
+            list(args, out, expr);
+        }),
+        Expr::Call { callee, args, .. } => type_call(callee, args, out),
+        Expr::Tuple { elems, .. } => node("tuple", out, |out| {
+            out.push(' ');
+            list(elems, out, callee_type);
+        }),
+        Expr::ArrayType { elem, len, .. } => node("array", out, |out| {
+            out.push(' ');
+            type_expr(elem, out);
+            out.push(' ');
+            expr(len, out);
+        }),
+        Expr::FnType { params, ret, .. } => node("fn", out, |out| {
+            out.push(' ');
+            list(params, out, fn_param);
+            out.push(' ');
+            type_expr(ret, out);
+        }),
+        _ => expr(e, out),
     }
 }
 
