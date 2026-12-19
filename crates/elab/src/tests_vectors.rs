@@ -52,7 +52,7 @@ fn run(src: &str, top: &str, lines: &[&str]) -> String {
     let mut sim = Sim::new(&typed).unwrap();
     let mut out = String::new();
     for v in &values {
-        out.push_str(&schema.print_line(sim.step(v).values()));
+        out.push_str(&schema.print_line(sim.step_full(v).values()));
     }
     out
 }

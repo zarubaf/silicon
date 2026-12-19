@@ -36,7 +36,7 @@ fn run(src: &str, lines: &[&str]) -> Vec<String> {
                 Ok(inputs) => inputs,
                 Err(e) => panic!("{line:?}: {e}"),
             };
-            print_output(top(&design), &sim.step(&inputs))
+            print_output(top(&design), &sim.step_full(&inputs))
         })
         .collect()
 }
@@ -69,8 +69,8 @@ fn inputs_from_values_equal_a_parsed_line() {
     assert!(inputs(top, vec![bits(1, 0)]).is_none());
     assert!(inputs(top, vec![bits(1, 0), bits(2, 1)]).is_none());
     let mut sim = Sim::new(&design).unwrap();
-    assert_eq!(sim.step(&built).values(), [bits(8, 0)]);
-    assert_eq!(sim.step(&built).values(), [bits(8, 1)]);
+    assert_eq!(sim.step_full(&built).values(), [bits(8, 0)]);
+    assert_eq!(sim.step_full(&built).values(), [bits(8, 1)]);
 }
 
 #[test]

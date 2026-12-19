@@ -157,7 +157,7 @@ proptest! {
         for line in &lines {
             match parse_input(line, top) {
                 Ok(inputs) => {
-                    let out = print_output(top, &sim.step(&inputs));
+                    let out = print_output(top, &sim.step_full(&inputs));
                     let pairs = out.trim_end().trim_start_matches("out=(").trim_end_matches(')');
                     let tokens = pairs.split(' ').filter(|t| !t.is_empty()).count();
                     prop_assert_eq!(tokens, 2 * top.outputs().len(), "{}", out);
