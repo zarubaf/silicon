@@ -131,7 +131,7 @@ private theorem noOutput_corresponds
   cases path <;> simp only [List.nil_append, List.cons_append] at found <;>
     rw [Semantics.namedState.eq_def] at found <;> contradiction
 
-example (σ : Mlir.ModuleState) (inputs : Mlir.Env) :
+example (σ : Mlir.ModuleState) (inputs : Mlir.Env) (event : Semantics.Event) :
     Corresponds noOutputCertified noOutputEnv noOutput_noExterns
       noOutputBody noOutput_member noOutputState σ ∧
     (∃ vals, Mlir.IsSolution ((lower noOutputTyped).withModels (memoryConfigs noOutputTyped))
@@ -139,8 +139,8 @@ example (σ : Mlir.ModuleState) (inputs : Mlir.Env) :
     ∀ vals, Mlir.IsSolution ((lower noOutputTyped).withModels (memoryConfigs noOutputTyped))
       noOutputModule σ inputs vals →
       Corresponds noOutputCertified noOutputEnv noOutput_noExterns noOutputBody noOutput_member
-        (Semantics.stepAll noOutputCertified noOutputEnv noOutputBody noOutput_member
-          noOutputState noOutputInput).1
+        (Semantics.step noOutputCertified noOutputEnv noOutputBody noOutput_member
+          noOutputState noOutputInput event).1
         (Mlir.nextState ((lower noOutputTyped).withModels (memoryConfigs noOutputTyped))
           noOutputModule σ vals) :=
   ⟨noOutput_corresponds _ _, noOutput_solution σ inputs, fun _ _ => noOutput_corresponds _ _⟩
@@ -157,17 +157,29 @@ private def memoryReset : Typed.Reset [(.name "m", .memory 8 12)] 8 :=
   ⟨.sync, .const ⟨0, 1, 1, []⟩ 1 1, .read ⟨0, 1, 1, []⟩ "m" rfl (.const ⟨0, 1, 1, []⟩ _ 3)⟩
 
 private def resetOperands (memory : Fin 12 → BitVec 8) : Mlir.Env
-  | "clk" => some .clock
+  | "clk" => some (.clock true)
   | "rst" => some (.bits 1 1)
   | "value" => some (.bits 8 (memory ⟨3, by decide⟩))
   | "next" => some (.bits 8 7)
   | _ => none
 
 example (memory : Fin 12 → BitVec 8) :
-    (Mlir.Op.compreg "next" "clk" (some ("rst", "value")) (.int 8)).nextValue
+    (Mlir.Op.compreg "next" "clk" (some ("rst", "value")) (.int 8)).nextValue none
       (resetOperands memory) = some (.bits 8 (memory ⟨3, by decide⟩)) :=
   next_register_reset (resetOperands memory) (fun _ _ _ => 0) (resetMemories memory)
-    (.const ⟨0, 1, 1, []⟩ 8 7) memoryReset "next" "clk" "rst" "value" rfl rfl rfl rfl
+    (.const ⟨0, 1, 1, []⟩ 8 7) memoryReset "next" "clk" "rst" "value" true none rfl rfl rfl rfl
+
+/-! Without an edge of its clock, the register keeps its old value, and its reset has no
+effect. -/
+private def holdOperands (memory : Fin 12 → BitVec 8) : Mlir.Env
+  | "clk" => some (.clock false)
+  | name => resetOperands memory name
+
+example (memory : Fin 12 → BitVec 8) :
+    (Mlir.Op.compreg "next" "clk" (some ("rst", "value")) (.int 8)).nextValue
+      (some (.bits 8 5)) (holdOperands memory) = some (.bits 8 5) :=
+  next_register_reset (holdOperands memory) (fun _ _ _ => 0) (resetMemories memory)
+    (.const ⟨0, 1, 1, []⟩ 8 7) memoryReset "next" "clk" "rst" "value" false _ rfl rfl rfl rfl
 
 /-! The checker must separate source names from generated instance result names. -/
 private def collisionRaw : Core.Design :=
@@ -348,14 +360,15 @@ theorem witness_corresponds (d : CertifiedDesign) (env : Env d.design)
     simp only [witnessState, dite_eq_right nex, found]
     rfl
 
-noncomputable def witnessInputs (ports : List Port) (input : PortValues ports .input) :
-    Mlir.Env := by
+noncomputable def witnessInputs (event : Semantics.Event) (ports : List Port)
+    (input : PortValues ports .input) : Mlir.Env := by
   classical
   exact fun n => if h : ∃ p : PortRef ports .input, p.val.name = n then
-    some (coreValue _ (input h.choose)) else none
+    some (coreValue (event h.choose.val.name) _ (input h.choose)) else none
 
-theorem witness_inputs (ports : List Port) (unique : (ports.map Port.name).Nodup)
-    (input : PortValues ports .input) : InputsAgree ports input (witnessInputs ports input) := by
+theorem witness_inputs (event : Semantics.Event) (ports : List Port)
+    (unique : (ports.map Port.name).Nodup) (input : PortValues ports .input) :
+    InputsAgree event ports input (witnessInputs event ports input) := by
   classical
   intro p
   have ex : ∃ q : PortRef ports .input, q.val.name = p.val.name := ⟨p, rfl⟩
@@ -380,10 +393,11 @@ def LowerCorrectInstance (raw : Core.Design) : Prop :=
     let d := (lower t).withModels (memoryConfigs t)
     let s := Interp.zeroState core env noExterns top hm
     let input : Input top := fun p => zeroValue p.val.ty
-    ∃ σ inputs, Corresponds core env noExterns top hm s σ ∧ InputsAgree top.ports input inputs ∧
+    ∀ event : Semantics.Event, ∃ σ inputs, Corresponds core env noExterns top hm s σ ∧
+      InputsAgree event top.ports input inputs ∧
       ∃ vals, Mlir.IsSolution d (Lower.module top).1 σ inputs vals ∧
-        LoweredOutputsAgree top (Semantics.stepAll core env top hm s input).2 vals ∧
-        Corresponds core env noExterns top hm (Semantics.stepAll core env top hm s input).1
+        LoweredOutputsAgree top (Semantics.step core env top hm s input event).2 vals ∧
+        Corresponds core env noExterns top hm (Semantics.step core env top hm s input event).1
           (Mlir.nextState d (Lower.module top).1 σ vals)
 
 theorem lowerCorrect_instance (raw : Core.Design) (wf : WellFormed raw)
@@ -394,13 +408,13 @@ theorem lowerCorrect_instance (raw : Core.Design) (wf : WellFormed raw)
   have noExterns : t.externs = [] := (externs_of_check raw t h).trans modulesOnly
   obtain ⟨top, found⟩ := NamedRun.top_exists (CertifiedDesign.ofCheck raw t h) noExterns
   refine ⟨t, h, noExterns, top, found, ?_⟩
-  intro core env hm d s input
+  intro core env hm d s input event
   have unique := (List.nodup_append.mp (scope_nodup raw t h top hm)).1
   have corr := witness_corresponds core env noExterns top hm s
-  have agree := witness_inputs top.ports unique input
+  have agree := witness_inputs event top.ports unique input
   refine ⟨_, _, corr, agree, ?_⟩
   obtain ⟨_, correct⟩ := lower_correct raw t h noExterns env top found
-  obtain ⟨⟨vals, solved⟩, every⟩ := correct s _ corr input _ agree
+  obtain ⟨⟨vals, solved⟩, every⟩ := correct s _ corr event input _ agree
   exact ⟨vals, solved, every vals solved⟩
 
 private def o : Pos := ⟨0, 1, 1, []⟩

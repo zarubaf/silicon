@@ -25,11 +25,12 @@ namespace Silicon.Core
 open Semantics LowerProof
 
 /-- The lowered module `(Lower.module m).1` pairs each output operand with an output port.
-At the operand for the lowering of each core output port `p`, `vals` holds the output of `p`. -/
+At the operand for the lowering of each core output port `p`, `vals` holds the output of `p`.
+An output port is never a clock (`E009`), so the edge bit `false` is never read. -/
 def LoweredOutputsAgree (m : Typed.Module) (output : Output m) (vals : Mlir.Env) : Prop :=
   ∀ (p : PortRef m.ports .output) (operand : String),
     (operand, Lower.port p.val) ∈ (Lower.module m).1.outputs.zip (Lower.module m).1.outputPorts →
-      vals operand = some (coreValue p.val.ty (output p))
+      vals operand = some (coreValue false p.val.ty (output p))
 
 theorem LowerProof.zip_self_mem {α : Type} {a b : α} :
     ∀ {l : List α}, (a, b) ∈ l.zip l → a = b
@@ -56,9 +57,11 @@ theorem LowerProof.lowered_outputs (m : Typed.Module) (output : Output m) (vals 
 /-- `lower_correct raw t h noExterns env top found` is the correctness of the reference lowering.
 Let `d` be the lowered design that uses the model of each memory extern. The top module of
 `d` is the lowering of the core top module. Take a core state `s` and an MLIR state `σ` that
-correspond, and a core input with matching MLIR inputs. Then (a) an MLIR solution exists.
-(b) Every MLIR solution has the core output of each output port at the output operand of that
-port. (c) The MLIR next state of that solution corresponds to the core next state. -/
+correspond, an event, and a core input with matching MLIR inputs. The MLIR input gives each
+clock port of the top the edge bit of the event. Then (a) an MLIR solution exists. (b) Every
+MLIR solution has the core output of each output port at the output operand of that port.
+(c) The MLIR next state of that solution corresponds to the core next state of `step` with the
+event. -/
 theorem lower_correct (raw : Core.Design) (t : Typed.Design) (h : check raw = .ok t)
     (noExterns : t.externs = []) (env : Env (CertifiedDesign.ofCheck raw t h).design)
     (top : Typed.Module) (found : t.bodies.find? (·.name == t.top) = some top) :
@@ -68,20 +71,21 @@ theorem lower_correct (raw : Core.Design) (t : Typed.Design) (h : check raw = .o
     d.findModule t.top = some (Lower.module top).1 ∧
     ∀ (s : State core env top hm) (σ : Mlir.ModuleState),
       Corresponds core env noExterns top hm s σ →
-      ∀ (input : Input top) (inputs : Mlir.Env), InputsAgree top.ports input inputs →
+      ∀ (event : Event) (input : Input top) (inputs : Mlir.Env),
+        InputsAgree event top.ports input inputs →
         (∃ vals, Mlir.IsSolution d (Lower.module top).1 σ inputs vals) ∧
         ∀ vals, Mlir.IsSolution d (Lower.module top).1 σ inputs vals →
-          LoweredOutputsAgree top (stepAll core env top hm s input).2 vals ∧
-          Corresponds core env noExterns top hm (stepAll core env top hm s input).1
+          LoweredOutputsAgree top (step core env top hm s input event).2 vals ∧
+          Corresponds core env noExterns top hm (step core env top hm s input event).1
             (Mlir.nextState d (Lower.module top).1 σ vals) := by
   intro core hm d
-  refine ⟨?_, fun s σ corr input inputs agree => ?_⟩
+  refine ⟨?_, fun s σ corr event input inputs agree => ?_⟩
   · have name : (Lower.module top).1.name = t.top := by
       rw [module_name]
       simpa using List.find?_some found
     rw [← name]
     exact findModule_mem _ (design_names raw t h noExterns) _ (body_in_design t noExterns top hm)
-  have correct := modules_correct raw t h noExterns env top hm s σ corr input inputs agree
+  have correct := modules_correct raw t h noExterns env top hm s σ corr event input inputs agree
   refine ⟨?_, fun vals solved => ?_⟩
   · obtain ⟨all, valid, _⟩ := correct.1
     exact ⟨all [], all, rfl, valid⟩
