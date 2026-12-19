@@ -291,7 +291,7 @@ structure LeanModule where
 
 /-!
 A `lean` entry of the map (slice 6a, section 11.6): the index of its package, the Lean namespace,
-and the Lean modules, with the positions of the tokens that pass 0 can name.
+and the Lean modules. Each has the position of its token for pass 0.
 -/
 structure LeanEntry where
   index : Nat
@@ -499,8 +499,8 @@ def externEntry : MapP Extern := do
   return { key, keyPos, name, namePos, clock, reset, deps }
 
 /-!
-The entry keywords that can come after the entries `ls` and `xs` read so far, in the order of the
-grammar: `package` before the first `lean` or extern entry, and `lean` before the first extern
+The entry keywords that can come after the entries `ls` and `xs`, in the order of the grammar.
+`package` can come before the first `lean` or extern entry. `lean` can come before the first extern
 entry.
 -/
 def entryKinds (ls : Array LeanEntry) (xs : Array Extern) : String :=
@@ -713,7 +713,7 @@ def moduleForm (n u : String) : Bool :=
 The `lean` entries of step 3 in file order, after the package entries and before the extern
 entries (section 6.2). An entry checks "Lean index", then "Lean namespace". Then each module checks
 "Lean module form", "Path out of the root", and "Path without a file". Then the entry checks
-"Second Lean entry" and "Lean namespace twice", and each module checks "Lean module twice".
+"Second Lean entry" and "Lean namespace twice". Last, each module checks "Lean module twice".
 -/
 def checkLeans (m : Map) : Except Error Unit := do
   let mut indices : Std.TreeMap Nat Unit compare := {}
@@ -854,7 +854,7 @@ def Map.leanModules (m : Map) : Array LeanModule := m.leans.flatMap (·.modules)
 
 /-!
 Step 7 of pass 0: the digest of the bytes of each package file, in index order. Then the digest of
-the bytes of each Lean module, in file order (`leanBytes`, in the order of `Map.leanModules`).
+each Lean module, in file order. `leanBytes` holds their bytes in the order of `Map.leanModules`.
 -/
 def checkDigests (m : Map) (bytes leanBytes : Array ByteArray) : Except Error Unit := do
   let files := m.entries.map (fun e => (e.path, e.digest, e.digestPos)) ++

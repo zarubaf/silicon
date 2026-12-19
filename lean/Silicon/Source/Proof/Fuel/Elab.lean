@@ -30,7 +30,8 @@ theorem observe_budget {budget : Budget} {items : Array Resolve.Item}
       (observe { budget with fuel := F } items digest ids paths pos top xs).2 =
         .error ⟨.S015, p, m⟩) := by
   refine Eval.Fuel.observe_budget (fun n n' => ?_) h F
-  follows [(follows_all n).1 n', static_f, need_f, instantiate_f ((follows_all n).2.2.2 n'),
+  follows [(follows_all n).1 n', static_f, need_f,
+    instantiate_f ((follows_all n).1 n') ((follows_all n).2.2.2 n'),
     arguments_f ((follows_all n).1 n') ((follows_all n).2.1 n')]
 
 /--

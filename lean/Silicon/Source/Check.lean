@@ -39,6 +39,7 @@ at the name. These are the static positions:
    selection `req[k]` is an index argument, so rule 1 holds for it.
 12. From slice 4 on, the key of `@field(x, k)`. Its base `x` takes the position of the
    `@field`, as the base of a field does.
+13. From slice 6a on, each argument of an attachment (section 5.6).
 
 The operand of `@TypeOf` and of `@ports` is no static position, also in a static position, so
 `UInt[data_bits(@TypeOf(r))]` names `r` without `S005`. Rule 1 and rule 12 still hold for its
@@ -187,7 +188,7 @@ inductive Sig where
 def sig : Resolve.Item → Sig
   | .const .. => .const
   | .fn _ c _ ps _ _ => .fn c (ps.map (·.mode)).toArray
-  | .module _ _ ps _ _ _ => .module ps.length
+  | .module _ _ ps _ _ _ _ => .module ps.length
   | .struct _ _ ps fs _ => .struct ps.length fs.length
   | .alias .. => .alias
   | .enum _ _ _ vs => .enum (vs.map (·.payload.length)).toArray
@@ -716,8 +717,10 @@ def item : Resolve.Item → M Unit
     modify fun s => { s with comptime := c }
     stmts (if c then .comptimeFn else .fn) b
     modify fun s => { s with comptime := false }
-  | .module _ _ ps _ b ext => do
+  | .module _ _ ps _ b ext attach => do
     for p in ps do typeExpr p.ty
+    if let some a := attach then
+      for x in a.contract.args ++ a.proof.args do expr true x
     stmts (if ext.isSome then .extern else .module) b
   | .struct _ _ _ _ true => pure ()
   | .struct _ _ ps fs false => do

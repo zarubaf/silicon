@@ -1047,8 +1047,8 @@ def fnRest (f : Nat) (start : Pos) (comptime : Bool) : P Item := do
   return .fn start comptime n ps r b
 
 /-!
-A contract or a proof of an attachment: a path of one to three parts, as the module of an
-`instance`, then its arguments in parentheses (slice 6a).
+A contract or a proof of an attachment (slice 6a). Its path has one to three parts, as the module
+of an `instance` has. Its arguments in parentheses come after it.
 -/
 def application (f : Nat) : P (List Ident × Ident × List Expr) := do
   let (qs, m) ← instModule
@@ -1058,7 +1058,7 @@ def application (f : Nat) : P (List Ident × Ident × List Expr) := do
 
 /-!
 The attachment `conforms c(xs) using p(ys)` after the `domains` clause of a module or an extern
-module, if `conforms` starts one (slice 6a, section 5.6).
+module (slice 6a, section 5.6). `conforms` starts it.
 -/
 def attachment (f : Nat) : P (Option Attachment) := do
   let t ← peek

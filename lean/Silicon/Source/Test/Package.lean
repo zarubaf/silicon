@@ -670,9 +670,7 @@ def digestRun (d0 d1 : String) : String :=
     "lock the packages again, or restore the file"
 
 /-!
-The `lean` entries of slice 6a: their syntax, their checks in step 3 and their order (section 6.2),
-their digests after those of the package files, and the namespace of each package in the
-workspace.
+The `lean` entries of slice 6a and their checks in step 3, in the order of section 6.2.
 -/
 def pkgLine (i : Nat) (n : String) : String :=
   s!"(package {i} \"{n}\" \"1.0.0\" \"s\" {String.ofList (List.replicate 64 'a')} \"{n}.si\" " ++

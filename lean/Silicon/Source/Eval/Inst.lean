@@ -263,6 +263,35 @@ def externSig (c : Iface) : Array (String × Bool × String) :=
   c.schema.map fun q => (q.name, q.input, q.ty.text)
 
 /-!
+A static value of F55 (slice 6a, section 5.6). A `Bool`, an integer, a `String`, a `UInt[W]`, an
+`SInt[W]`, and `()` pass. An array, a tuple, or a record passes when its elements pass, so an empty
+array passes with each element type.
+-/
+mutual
+  def contractArg : Value → Bool
+    | .int _ | .bool _ | .str _ | .uint .. | .sint .. | .unit => true
+    | .array _ ⟨xs⟩ | .tuple ⟨xs⟩ | .record _ ⟨xs⟩ => contractArgs xs
+    | _ => false
+
+  def contractArgs : List Value → Bool
+    | [] => true
+    | x :: xs => contractArg x && contractArgs xs
+end
+
+/-! The `S010` text "Contract argument type" for the value `a` (section 6.2). -/
+def contractArgText (a : String) : String :=
+  "an argument of a contract or a proof is a `Bool`, an integer, a `UInt[W]`, an `SInt[W]`, a " ++
+    s!"`String`, or an array, a tuple, or a record of them, not {a}; pass such a static value"
+
+/-!
+The part `(contract TOKEN "N.C" ARGS)` of the line of the command `contract` (section 8), with the
+serialized arguments `args`. The package `k` has the file `k + 1`.
+-/
+def applicationText (kind : String) (ids : Array Package.Id) (k : Nat) (name : String)
+    (args : List String) : String :=
+  Print.node kind [(Package.Token.package (k + 1)).render ids, Print.quote name, Print.list args]
+
+/-!
 The serialization of the `InstantiationId` `id` at the statement `pos`. It charges the walk that
 measures it, then its length in bytes, before it makes the text (section 5.4).
 -/
