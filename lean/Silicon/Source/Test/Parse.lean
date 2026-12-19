@@ -69,11 +69,11 @@ def roundtrip (items : List Item) : Bool :=
 #guard dump "comptime fn g(comptime n: Nat) -> Nat { return n; }" ==
   "(fn true \"g\" ((param comptime \"n\" (name \"Nat\"))) (name \"Nat\") " ++
   "((ret (some (name \"n\")))))\n"
-#guard dump "module M() {}" == "(module \"M\" () none ())\n"
-#guard dump "module M() domains() {}" == "(module \"M\" () (some ()) ())\n"
+#guard dump "module M() {}" == "(module \"M\" () none none ())\n"
+#guard dump "module M() domains() {}" == "(module \"M\" () (some ()) none ())\n"
 #guard dump "module M(comptime W: Nat, comptime B: Bool,) domains(clk,) {}" ==
   "(module \"M\" ((param comptime \"W\" (name \"Nat\")) (param comptime \"B\" (name \"Bool\"))) " ++
-  "(some (\"clk\")) ())\n"
+  "(some (\"clk\")) none ())\n"
 #guard dump "const A: T = 1;\nconst B: T = 2;" ==
   "(const \"A\" (name \"T\") (num 1))\n(const \"B\" (name \"T\") (num 2))\n"
 #guard dump "const A: T[1][2] = 0;" ==
@@ -395,7 +395,6 @@ type: the parser accepts it, and pass 4 rejects it.
   | _ => false
 
 /-! `S004`: the syntax of a later slice, at the token of the module documentation. -/
-#guard fails "module M() conforms C() using D() {}" .S004 1 12
 #guard fails "module M() domains(a, b) {}" .S004 1 23
 #guard st "@TypeOf(x);" == "(expr (builtin TypeOf ((name \"x\"))))"
 #guard st "@typeInfo(T);" == "(expr (builtin typeInfo ((name \"T\"))))"
@@ -427,6 +426,31 @@ parser checks it after the alias, so a syntax error before the alias wins. The `
 #guard fails "pub import a as b;" .S001 1 5
 #guard fails "pub pub type A = T;" .S001 1 5
 #guard dump "pub extern module M() = \"m\" {}" == "(pub (extern \"M\" none \"m\" ()))\n"
+
+/-!
+The attachment of slice 6a: a path of one to three parts with its arguments, after the `domains`
+clause. A path of four parts is `S004` at its third `::`. An attachment on an extern module is
+`S004` "Contract on an extern" at `conforms`, after the parse of the attachment.
+-/
+#guard dump "module M(comptime W: Nat) domains(d) conforms a::C(W, 1) using b::x::P() {}" ==
+  "(module \"M\" ((param comptime \"W\" (name \"Nat\"))) (some (\"d\")) (some (attachment " ++
+  "(path \"a\" \"C\") ((name \"W\") (num 1)) (path \"b\" \"x\" \"P\") ())) ())\n"
+#guard dump "module M() conforms C() using D(true,) {}" ==
+  "(module \"M\" () none (some (attachment \"C\" () \"D\" ((bool true)))) ())\n"
+#guard match parseSource defaultSyntaxDepth "module M() conforms a::C() using b::P() {}" with
+  | .ok [.module _ _ _ _ (some a) _] => a.pos == Pos.root 1 12 && a.contract.pos == Pos.root 1 24
+  | _ => false
+#guard fails "module M() conforms a::b::c::C() using P() {}" .S004 1 28
+#guard fails "module M() conforms C using P() {}" .S001 1 23
+#guard fails "module M() conforms C() P() {}" .S001 1 25
+#guard fails "module M() conforms C() using P {}" .S001 1 33
+#guard fails "extern module M() domains(c) conforms C() using P() = \"m\" {}" .S004 1 30
+#guard message "extern module M() conforms C() using P() = \"m\" {}" ==
+  "an extern module takes no contract, because a design with an extern gets no certificate; " ++
+    "remove the attachment"
+/-! A syntax error in the attachment comes first, and an earlier `S004` of the extern wins. -/
+#guard fails "extern module M() conforms C( using P() = \"m\" {}" .S001 1 31
+#guard fails "extern module M(x) conforms C() using P() = \"m\" {}" .S004 1 16
 
 /-! An extern module (slice 5b): no parameters, a `domains` clause, a key, and a body. -/
 #guard dump "extern module M() domains(clk) = \"v::m\" {\ninput a: Bool;\n}" ==
