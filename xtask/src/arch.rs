@@ -180,7 +180,20 @@ pub fn rust_codes(src: &str, path: &str, name: &str, letter: char) -> Result<Cod
 /// This includes `E014`, which only `run` reports. Codes in prose do not count.
 pub fn spec_codes(text: &str, path: &str, number: &str, letter: char) -> Result<Codes> {
     let header = format!(r"(?m)^### {} ", regex::escape(number));
-    let (line, section) = block(text, &header, "\n### ", path)?;
+    // The section ends at the next heading of its level or of the level above it. Section 8.6
+    // of the contracts spec is the last of its chapter.
+    let start = Regex::new(&header)?
+        .find(text)
+        .with_context(|| format!("no `{header}` in {path}"))?
+        .start();
+    let line = text[..start].matches('\n').count() + 1;
+    let rest = &text[start..];
+    let end = ["\n### ", "\n## "]
+        .iter()
+        .filter_map(|e| rest[1..].find(e).map(|k| k + 1))
+        .min()
+        .with_context(|| format!("no heading after `{header}` in {path}"))?;
+    let section = &rest[..end];
     let rows = section
         .lines()
         .enumerate()
@@ -247,6 +260,16 @@ const FAMILIES: &[Family] = &[
             ("crates/elab/src/lib.rs", "Code"),
         ],
         later: LATER,
+    },
+    // The checker of slice 6a. The Rust code type holds all eight codes, because `silicon
+    // certify` prints the errors of the checker (front-end spec, section 12.7).
+    Family {
+        letter: 'C',
+        spec: "doc/design/2026-12-19-contracts.md",
+        spec_section: "8.6",
+        lean: "lean/Silicon/Source/Syntax.lean",
+        rust: &[("crates/elab/src/lib.rs", "Code")],
+        later: &[],
     },
 ];
 
@@ -786,6 +809,13 @@ mod tests {
         let doc = "### 6.1 Codes\n\n| Code | Rule |\n| --- | --- |\n| `S001` | x |\n| `E001` | y |\n\n### 6.2 Next\n";
         let got = spec_codes(doc, "x.md", "6.1", 'S').unwrap();
         assert_eq!(keys(&got), ["S001"]);
+    }
+
+    #[test]
+    fn spec_codes_end_at_the_next_chapter() {
+        let doc = "### 8.6 Codes\n\n| Code | Rule |\n| --- | --- |\n| `C001` | x |\n\n## 9. Next\n\n| Code | Rule |\n| --- | --- |\n| `C009` | y |\n";
+        let got = spec_codes(doc, "x.md", "8.6", 'C').unwrap();
+        assert_eq!(keys(&got), ["C001"]);
     }
 
     #[test]
