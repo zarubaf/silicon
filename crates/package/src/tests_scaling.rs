@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The scaling test of pass 0 (issue #535, front-end spec 5.5 and criterion 9 of 12.6). Pass 0
-//! charges no fuel, and its bound is linear in the bytes of the map. Each map runs at five
-//! growing sizes with the test counters. The work `W` is the sum of all counters of the checks
-//! and of the build of the workspace. Two checks hold. The work stays within `C * s`, with `s`
+//! charges no fuel, and its bound is linear in the bytes of the map and of the files. Each map
+//! runs at five growing sizes with the test counters. The work `W` is the sum of all counters of
+//! steps 2 to 5 (the syntax, the entries, the alias tables, and the cycle walk) and of the build
+//! of the workspace. Steps 1 and 6 (the usage errors of the files) and step 7 (the SHA-256 of
+//! the bytes of each file) are outside the test: the driver reads the files, and the digest is
+//! one pass over the bytes. Two checks hold. The work stays within `C * s`, with `s`
 //! the length of the map in bytes. The work for each byte at the largest size is at most twice
 //! the work for each byte at the smallest size, so a growth faster than the bytes fails. The
 //! checks count work and never time, so the result is exact and the same on each machine.
 //!
-//! The maps are the `DEPS` maps of the templates of `tests/source/scaling/`, at the sizes of
-//! their `SCALE` line, and a chain of packages.
+//! The maps are the `DEPS` maps of the templates of `tests/source/scaling/` that grow with the
+//! size, at the sizes of their `SCALE` line, and the generated shapes of `generated`. A fixed
+//! map gives a constant series, which checks nothing, so the test skips it.
 
 use crate::counters::{last, reset};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The constant of the absolute check: the next power of 2 of 4 times the largest `W / s` of
-/// the maps. The largest is 2.4, of `extern_entries`.
+/// the maps. The largest is 2.5, of the long strings.
 const C: u64 = 16;
 
 /// The work of the checks of steps 2 to 5 and of the build of the workspace of the map `text`.
@@ -109,7 +113,7 @@ fn header<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// The `DEPS` maps of the templates of `tests/source/scaling/`: the name of the template, its
-/// sizes, and the text of its map.
+/// sizes, and the text of its map template.
 fn template_maps() -> Vec<(String, Vec<u64>, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source/scaling");
     let read =
@@ -140,24 +144,44 @@ fn template_maps() -> Vec<(String, Vec<u64>, String)> {
         .collect()
 }
 
-/// The map of a chain of `n` packages without a cycle: the root names the first package, and
-/// each package names the next one.
-fn chain(n: u64) -> String {
+/// A map of `n` packages without a cycle. The root table is `root`. The package `i` has the
+/// source `path+` and the path `p{i}/` with `long` more bytes each, and an alias `a{d}` of the
+/// package `i + d` for each `d` of `steps` below `n - i`.
+fn packages(n: u64, root: &str, long: usize, steps: &[u64]) -> String {
     let digest = "a".repeat(64);
-    let mut text = "(deps (root (aliases (p 0)))".to_owned();
+    let pad = "x".repeat(long);
+    let mut text = format!("(deps (root (aliases {root}))");
     for i in 0..n {
-        let next = if i + 1 < n {
-            format!("(n {})", i + 1)
-        } else {
-            String::new()
-        };
+        let mut aliases = String::new();
+        for d in steps.iter().filter(|d| i + **d < n) {
+            let _ = write!(aliases, " (a{d} {})", i + d);
+        }
         let _ = write!(
             text,
-            "\n(package {i} \"p{i}\" \"1.0.0\" \"path+x\" {digest} \"p{i}/lib.si\" (aliases {next}))"
+            "\n(package {i} \"p{i}\" \"1.0.0\" \"path+{pad}\" {digest} \"p{i}/{pad}lib.si\" (aliases{aliases}))"
         );
     }
     text.push(')');
     text
+}
+
+/// The shapes of the alias graph that the templates do not make, each as a map of the size `n`.
+/// A chain has one alias in each table. A wide root has `n` aliases in one table. A ladder
+/// gives each package an alias of the next three, so each package has up to three incoming
+/// edges: a walk that enters a visited package again is exponential on it. A long map has a
+/// source and a path of `16 n` bytes in each of its 16 entries.
+fn generated(n: u64) -> [(&'static str, String); 4] {
+    let wide = (0..n).fold(String::new(), |mut s, i| {
+        let _ = write!(s, " (r{i} {i})");
+        s
+    });
+    let width = usize::try_from(16 * n).unwrap_or(usize::MAX);
+    [
+        ("chain", packages(n, "(p 0)", 0, &[1])),
+        ("wide root", packages(n, &wide, 0, &[])),
+        ("ladder", packages(n, "(p 0)", 0, &[1, 2, 3])),
+        ("long strings", packages(16, "(p 0)", width, &[1])),
+    ]
 }
 
 fn series(name: &str, sizes: &[u64], map: impl Fn(u64) -> Result<String, String>) -> Vec<Point> {
@@ -180,18 +204,20 @@ fn series(name: &str, sizes: &[u64], map: impl Fn(u64) -> Result<String, String>
 #[test]
 fn pass_0_stays_linear_in_the_bytes_of_the_map() {
     let maps = template_maps();
-    assert!(
-        maps.iter().any(|(name, ..)| name == "extern_entries"),
-        "no map of the template extern_entries"
-    );
     let mut all: Vec<(String, Vec<Point>)> = maps
         .iter()
         .map(|(name, sizes, text)| (name.clone(), series(name, sizes, |n| expand(text, n))))
+        .filter(|(_, points)| points.first().map(|p| p.s) != points.last().map(|p| p.s))
         .collect();
-    all.push((
-        "chain".to_owned(),
-        series("chain", &[16, 32, 64, 128, 256], |n| Ok(chain(n))),
-    ));
+    assert!(
+        all.iter().any(|(name, _)| name == "extern_entries"),
+        "no growing map of the template extern_entries"
+    );
+    let sizes = [16, 32, 64, 128, 256];
+    for (k, (name, _)) in generated(1).iter().enumerate() {
+        let points = series(name, &sizes, |n| Ok(generated(n)[k].1.clone()));
+        all.push(((*name).to_owned(), points));
+    }
     for (name, points) in &all {
         if let Err(why) = judge(points, C) {
             panic!("scaling {name}: {why}\n{}", table(points));
