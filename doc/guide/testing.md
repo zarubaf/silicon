@@ -227,13 +227,14 @@ One program in two moves into a dependency. `Program::workspace()` of the crate 
 - The module of the root calls a function of the package with a `mut` formal of type `Int` that runs a `diagnostic`, if the program has one. The record of that call is in the package, but its frame is in the root, so the frame has no file field.
 - In one workspace in two, the root instantiates the top of a second package `mid`. `mid` imports the package with its own alias table and forwards its top. This is a chain of two packages.
 - The package name is `lib`, `axi`, or `dma2`. The path of the package file varies with it, and one path in three holds a space.
+- Each program also gets a second workspace with an `extern module` in the root file and its entry in the map. The module of the root instantiates the extern and reads its output into an output `ey`. The digest of the package draws the port type (`Bool`, `UInt[w]`, or `SInt[w]`), the `deps` form (`(y (a))`, `(y ())`, or no entry), and the reset name. With `(y ())`, the input reads the output. A top with no clock gets an extern with no domain. Only `validate` checks this workspace, with `cost` and the name map of both front ends. The interpreters reject an extern with `E014`, so the twin and `run` skip it.
 
-The success line counts the programs with a dependency and the programs with a frame from the root into it.
+The success line counts the programs with a dependency, the programs with a frame from the root into it, and the programs with an extern.
 
 The workspace has these limits. Each one keeps `srcgen` below its size limit (rule `srcgen-size`, #413):
 
 - The workspace has no path of `std`.
-- The root file holds only the module of the top. All items of the program stay in the package.
+- The root file holds only the module of the top, and the extern of the extern workspace. All items of the program stay in the package.
 - A chain has two packages at most, and the second package holds only the forward of the top.
 - A path of the map holds no non-ASCII character.
 
