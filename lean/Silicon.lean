@@ -161,8 +161,11 @@ import Silicon.Source.Proof.StaticOps.Bits
 import Silicon.Source.Proof.StaticOps
 import Silicon.Source.Vectors
 import Silicon.Source.Test.Vectors
+import Silicon.Source.Schema
+import Silicon.Source.Actual
 import Silicon.Source.Cli
 import Silicon.Source.Test.Validate
+import Silicon.Source.Test.Actual
 import Silicon.Contract
 import Silicon.Contract.Actual
 import Silicon.Source.Proof.Names

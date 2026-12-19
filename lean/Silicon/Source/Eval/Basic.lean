@@ -1109,8 +1109,8 @@ inductive Status where
 
 /-!
 A done instantiation: its identity, its interface, its description, its units, and the position
-of its module item. `attach` holds the line of the command `contract` for a module with an
-attachment (slice 6a, section 8).
+of its module item. `attach` holds the position of `conforms` and the line of the command
+`contract` for a module with an attachment (slice 6a, section 8).
 -/
 structure Inst where
   id : InstantiationId
@@ -1118,7 +1118,7 @@ structure Inst where
   body : Body
   units : Nat
   pos : Pos
-  attach : Option String
+  attach : Option (Pos × String)
 
 /-!
 The first emission of an emitted name (section 5.6): a module with its source name, or an extern

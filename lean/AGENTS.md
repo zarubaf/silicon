@@ -9,6 +9,7 @@ The Lean model is the normative spec for Silicon.
 This directory owns two models. Dispatch Lean work to a fresh Opus subagent.
 
 - `Silicon/Core/` holds the core IR semantics.
+- `Silicon/Contract.lean` and `Silicon/Contract/` hold the library core of the contracts: the Lean schema, `Spec`, `Machine`, `Cycle`, and `Actual.machine`. `silicon-check` does not import them.
 - `Silicon/Source/` holds the reference front end: the lexer, the parser, the printer, the resolver, the generic pre-check, the evaluator, the elaborator, and the lowering. The evaluator holds the one statement walk: `Eval.stmt` charges a statement, and a module statement then runs in `Eval.hwStmt`, which can instantiate a child (`Eval.instantiate`). `Eval/Inst.lean` and `Eval/Inst/` hold the parts of an instantiation that need no evaluation. The other modules under `Eval/` follow the modules of `crates/elab/src/eval/`, and `Eval` keeps the mutual block. Section 4.3 of the front-end spec says why `Eval/Spec`, `Eval/Query`, and `Eval/Family` have other names. `Eval/Reflect.lean` holds the type steps of `@TypeOf` and the record of `@typeInfo` (spec section 9.3). It also holds the generated record type of `@Struct` and the `PortInfo` list of `@ports`, and `Eval/Field.lean` holds the kind checks of the key of `@field`. `Elab` holds the top selection and the design. `Source/Test/` holds its `#guard` tests. Its spec is [the front-end spec](../doc/design/2026-10-09-frontend.md).
 
 The front end holds a hardware aggregate (spec sections 5.1, 5.4, and 7.4) in these forms:
@@ -56,4 +57,4 @@ Lean has no dependencies on `crates/`.
 
 ## How to test
 
-Run `just check` from the repository root. Run `lake -d lean exe silicon-check check FILE` to check a design. Run `silicon-check parse`, `eval`, `cost`, `elab`, `observe`, `names`, or `validate` for the front end. `observe` prints the records, then the first error. `names` prints the name map (spec section 7.1). Each serialization takes the `PackageId`s of the workspace, and `Elab.observe` makes the prefix of each package once (`Names.Prefix.of`).
+Run `just check` from the repository root. Run `lake -d lean exe silicon-check check FILE` to check a design. Run `silicon-check parse`, `eval`, `cost`, `elab`, `observe`, `names`, `contract`, `schema`, or `validate` for the front end. `schema --lean` prints the actual module, which names the library `Silicon.Contract` (contracts spec, sections 5 and 6). `observe` prints the records, then the first error. `names` prints the name map (spec section 7.1). Each serialization takes the `PackageId`s of the workspace, and `Elab.observe` makes the prefix of each package once (`Names.Prefix.of`).
