@@ -12,6 +12,7 @@ method resolve::Prelude::is_type
 method resolve::Prelude::modes
 method resolve::Prelude::receiver
 method resolve::Resolved::ast
+method resolve::Resolved::attachment
 method resolve::Resolved::decl
 method resolve::Resolved::depth
 method resolve::Resolved::extern_entry
@@ -38,6 +39,7 @@ method resolve::ResolvedExpr::variant
 struct resolve::Decl
 struct resolve::DeclId
 struct resolve::Error
+struct resolve::LeanRef
 struct resolve::Resolved
 struct resolve::ResolvedExpr
 struct resolve::VariantRef

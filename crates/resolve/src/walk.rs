@@ -6,11 +6,12 @@
 use crate::prelude::{Built, DOMAIN_TEXT, INSTANCE_TEXT, Leaf, NAMESPACE, Prelude, STD, STRUCTS};
 use crate::scope::Scopes;
 use crate::{
-    Call, Code, Decl, DeclId, Error, Kind, Paths, Resolved, Table, Target, VariantNames, VariantRef,
+    Call, Code, Decl, DeclId, Error, Kind, LeanRef, Paths, Resolved, Table, Target, VariantNames,
+    VariantRef,
 };
 use parse::ast::{
-    Arm, Expr, FnParam, Ident, Item, Key, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt,
-    StructField, TypeExpr, Variant,
+    Arm, Attachment, Expr, FnParam, Ident, Item, Key, NodeId, Param, ParamMode, Pattern, PortForm,
+    Pos, Stmt, StructField, TypeExpr, Variant,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,6 +67,7 @@ pub(crate) fn run(
         prelude,
         paths,
         extern_entries,
+        attachments,
         steps,
         ..
     } = walker;
@@ -85,6 +87,7 @@ pub(crate) fn run(
             prelude,
             paths,
             extern_entries,
+            attachments,
             steps,
         });
     }
@@ -158,6 +161,9 @@ struct Walker {
     externs: package::Externs,
     /// The entry of each extern module item, by the index of the item.
     extern_entries: BTreeMap<usize, package::Extern>,
+    /// The contract and the proof of each module item with an attachment, by the index of the
+    /// item.
+    attachments: BTreeMap<usize, (LeanRef, LeanRef)>,
     /// The index of the file that the walk is in: 0 for the root.
     file: usize,
     /// The map look-ups of the item tables, the item scopes, and the paths, for the tests of
@@ -185,6 +191,22 @@ fn path_name(head: Option<&Ident>, x: &Ident, y: &Ident) -> String {
 /// The `S003` text "No item in the package" of section 6.2 for the package `p` and the name `x`.
 fn no_item_text(p: &str, x: &str) -> String {
     format!("the package `{p}` has no item `{x}`; use an item that `{p}` declares")
+}
+
+/// The `S003` text "Contract path" of section 6.2 for the path `x`.
+fn contract_path_text(x: &str) -> String {
+    format!(
+        "`{x}` is not a path `a::Name` with an import alias `a`; name the contract and the proof \
+         through the import of their package"
+    )
+}
+
+/// The `S003` text "Contract without Lean modules" of section 6.2 for the package `p`.
+fn no_lean_text(p: &str) -> String {
+    format!(
+        "the package `{p}` has no Lean modules in the dependency map; add a `lean` entry for \
+         `{p}` to the map"
+    )
 }
 
 /// The `S003` text "Import alias as a value" of section 6.2 for the name `z`.
@@ -403,12 +425,17 @@ impl Walker {
                 name,
                 params,
                 domains,
+                attach,
                 body,
                 ext,
-                ..
             } => {
                 if let Some(key) = ext {
                     self.extern_entry(name, key);
+                }
+                // The paths of an attachment resolve in the scope of the file, before the
+                // parameters (section 5.6).
+                if let Some(a) = attach {
+                    self.attachment_refs(name, a);
                 }
                 self.scopes.open();
                 // Without a `domains` clause, the module has the default domain `clock`. It
@@ -419,6 +446,11 @@ impl Walker {
                 self.params(params);
                 for domain in domains.iter().flatten() {
                     self.declare(domain, Kind::Domain);
+                }
+                if let Some(a) = attach {
+                    for x in a.contract_args.iter_mut().chain(a.proof_args.iter_mut()) {
+                        self.expr(x);
+                    }
                 }
                 self.next_site = 0;
                 self.ports.clear();
@@ -457,6 +489,67 @@ impl Walker {
             }
             Item::Pub { item, .. } => self.item(item),
         }
+    }
+
+    /// The contract and the proof of the attachment `a` of the module `name`, as Lean
+    /// `contractRef` gives them.
+    fn attachment_refs(&mut self, name: &Ident, a: &Attachment) {
+        let contract = self.contract_ref(&a.contract_quals, &a.contract);
+        let proof = self.contract_ref(&a.proof_quals, &a.proof);
+        if let Some(Target::Decl(id)) = self.names.get(&name.id) {
+            self.attachments.insert(id.0, (contract, proof));
+        }
+    }
+
+    /// The package and the Lean name of the contract or proof path `quals::last`, in the scope
+    /// of the file, as Lean `contractRef` (section 5.6, F54). A path of two parts `a::C` with an
+    /// import alias `a` gives the index of the package of `a` and the Lean name `N.C`, with the
+    /// Lean namespace `N` of its `lean` entry. Another path is `S003` "Contract path" at its
+    /// start. A package without a `lean` entry is `S003` "Contract without Lean modules" at `a`.
+    /// An import of an unknown dependency has its own `S003`, so its path adds none.
+    fn contract_ref(&mut self, quals: &[Ident], last: &Ident) -> LeanRef {
+        self.steps += 3;
+        let none = LeanRef {
+            package: 0,
+            name: String::new(),
+        };
+        let import = match quals {
+            [a] => self
+                .scopes
+                .lookup(&a.name)
+                .filter(|id| self.decls[id.0].kind == Kind::Import)
+                .map(|id| (a, id)),
+            _ => None,
+        };
+        let Some((a, import)) = import else {
+            let start = quals.first().unwrap_or(last);
+            let mut x = String::new();
+            for q in quals {
+                x.push_str(&q.name);
+                x.push_str("::");
+            }
+            x.push_str(&last.name);
+            self.reject(start.pos, contract_path_text(&x));
+            return none;
+        };
+        let index = self
+            .paths
+            .deps
+            .get(&import)
+            .and_then(|dep| self.paths.aliases.get(self.file)?.get(dep))
+            .copied();
+        let Some(index) = index else {
+            return none;
+        };
+        if let Some(ns) = self.paths.namespaces.get(&index) {
+            return LeanRef {
+                package: index,
+                name: format!("{ns}.{}", last.name),
+            };
+        }
+        let package = self.paths.packages.get(index).cloned().unwrap_or_default();
+        self.reject(a.pos, no_lean_text(&package));
+        none
     }
 
     /// The extern entry of the map for the key of the extern module `name`. A key without an
