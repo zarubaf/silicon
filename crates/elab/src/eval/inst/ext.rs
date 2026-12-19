@@ -282,6 +282,7 @@ impl<'a> Evaluator<'a> {
             body,
             units: used,
             pos: *mp,
+            attach: None,
         });
         Ok(index)
     }

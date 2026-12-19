@@ -143,6 +143,8 @@ pub(crate) struct Counts {
     /// The ports and the names of the `deps` field that the checks of an extern visited, and the
     /// ports that its lowering made.
     pub externed: u64,
+    /// The parts of the arguments of an attachment that the check of F55 visited (slice 6a).
+    pub attached: u64,
 }
 
 impl Counts {
@@ -208,6 +210,7 @@ impl Counts {
             prefixed,
             listed,
             externed,
+            attached,
         } = *self;
         [
             scanned,
@@ -267,6 +270,7 @@ impl Counts {
             prefixed,
             listed,
             externed,
+            attached,
         ]
         .iter()
         .fold(0u64, |a, n| a.saturating_add(*n))
@@ -333,6 +337,7 @@ pub(crate) enum Count {
     Prefixed,
     Listed,
     Externed,
+    Attached,
 }
 
 static COUNTS: Mutex<BTreeMap<u64, Counts>> = Mutex::new(BTreeMap::new());
@@ -433,6 +438,7 @@ pub(crate) fn add(count: Count, n: u64) {
             Count::Prefixed => &mut c.prefixed,
             Count::Listed => &mut c.listed,
             Count::Externed => &mut c.externed,
+            Count::Attached => &mut c.attached,
         };
         *field += n;
     }

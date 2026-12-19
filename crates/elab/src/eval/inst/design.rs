@@ -184,13 +184,15 @@ impl Iface {
 }
 
 /// A done instantiation: its `InstantiationId`, its interface, its description, its units, and
-/// the position of its module item.
+/// the position of its module item. `attach` holds the line of the command `contract` for a
+/// module with an attachment (slice 6a, section 8).
 pub(crate) struct Inst {
     pub id: InstantiationId,
     pub iface: Iface,
     pub body: Body,
     pub units: u64,
     pub pos: Pos,
+    pub attach: Option<String>,
 }
 
 /// An elaborated design: the done instantiations in the order they finish, the top among
@@ -217,6 +219,13 @@ impl Design {
     #[must_use]
     pub fn used(&self) -> u64 {
         self.used
+    }
+
+    /// The line of the command `contract` (section 8, slice 6a): the attachment of the top, or
+    /// `None` for a top without an attachment.
+    #[must_use]
+    pub fn contract(&self) -> Option<&str> {
+        self.insts.get(self.top)?.attach.as_deref()
     }
 
     /// The name map of section 7.1, as Lean `Elab.nameMap`: one line for each

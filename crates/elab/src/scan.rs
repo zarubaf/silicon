@@ -243,6 +243,7 @@ impl Walk<'_> {
             Item::Module {
                 params,
                 domains,
+                attach,
                 body,
                 ..
             } => {
@@ -253,6 +254,12 @@ impl Walk<'_> {
                 }
                 for d in domains.iter().flatten() {
                     self.binder(d);
+                }
+                for x in attach
+                    .iter()
+                    .flat_map(|a| a.contract_args.iter().chain(&a.proof_args))
+                {
+                    self.expr(x, 1);
                 }
             }
             Item::Struct { params, fields, .. } => {
