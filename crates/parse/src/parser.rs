@@ -436,6 +436,18 @@ impl<'a> Parser<'a> {
         );
     }
 
+    /// An attachment on an extern module, `S004` "Contract on an extern", at the offset of its
+    /// `conforms` (F60).
+    pub(crate) fn contract_on_extern(&mut self, offset: usize) {
+        self.report(
+            Code::S004,
+            offset,
+            "an extern module takes no contract, because a design with an extern gets no \
+             certificate; remove the attachment"
+                .to_owned(),
+        );
+    }
+
     /// An enum with parameters, `S004`, at an offset.
     pub(crate) fn enum_parameters(&mut self, offset: usize) {
         self.report(

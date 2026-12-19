@@ -3,8 +3,8 @@
 //! tree that does not have the shape that the parser builds.
 
 use crate::ast::{
-    Arm, BinOp, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Key, Nat, NodeId, Param,
-    ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp, Variant,
+    Arm, Attachment, BinOp, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Key, Nat, NodeId,
+    Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp, Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -146,6 +146,33 @@ impl<'a> Lower<'a> {
             })
     }
 
+    /// The attachment node `att` of a module, as Lean `Parse.attachment` gives it.
+    fn attachment(&self, att: &SyntaxNode) -> Option<Attachment> {
+        let pos = self.pos_at(&token(att, SyntaxKind::ConformsKw)?);
+        let mut apps = att
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::Application);
+        let (contract_quals, contract, contract_args) = self.application(&apps.next()?)?;
+        let (proof_quals, proof, proof_args) = self.application(&apps.next()?)?;
+        Some(Attachment {
+            pos,
+            contract_quals,
+            contract,
+            contract_args,
+            proof_quals,
+            proof,
+            proof_args,
+        })
+    }
+
+    /// A contract or a proof: the parts of its path before the last, the last part, and the
+    /// arguments.
+    fn application(&self, node: &SyntaxNode) -> Option<(Vec<Ident>, Ident, Vec<Expr>)> {
+        let mut parts = self.idents_from(node, 0);
+        let last = parts.pop()?;
+        Some((parts, last, self.args(node)?))
+    }
+
     /// The body of a module, a function, or an extern.
     fn item_block(&self, node: &SyntaxNode) -> Option<Vec<Stmt>> {
         self.block(&node.children().find(|n| n.kind() == SyntaxKind::Block)?)
@@ -242,7 +269,10 @@ impl<'a> Lower<'a> {
                 name,
                 params: self.params(node)?,
                 domains: self.domains(node),
-                attach: None,
+                attach: match node.children().find(|n| n.kind() == SyntaxKind::Attachment) {
+                    Some(a) => Some(self.attachment(&a)?),
+                    None => None,
+                },
                 body: self.item_block(node)?,
                 ext: None,
             }),

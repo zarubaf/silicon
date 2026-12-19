@@ -6,8 +6,8 @@
 //! depth of the parse that made the AST. `Parse::dump` runs it on a stack for that depth.
 
 use crate::ast::{
-    Arm, BuiltinArgs, Expr, FnParam, Ident, Item, Param, Pattern, PortForm, Stmt, StructField,
-    TypeExpr, Variant,
+    Arm, Attachment, BuiltinArgs, Expr, FnParam, Ident, Item, Param, Pattern, PortForm, Stmt,
+    StructField, TypeExpr, Variant,
 };
 use std::fmt::{Debug, Write};
 
@@ -397,6 +397,16 @@ macro_rules! fields {
     }};
 }
 
+/// An attachment, as Lean `Attachment.dumpTo`: each path as the module of an `inst`, then its
+/// arguments.
+fn attachment(a: &Attachment, out: &mut String) {
+    node("attachment", out, |out| {
+        fields!(out; module_dump(&a.contract_quals, &a.contract, out),
+            list(&a.contract_args, out, expr), module_dump(&a.proof_quals, &a.proof, out),
+            list(&a.proof_args, out, expr));
+    });
+}
+
 fn stmt(s: &Stmt, out: &mut String) {
     match s {
         Stmt::Local {
@@ -513,13 +523,14 @@ fn item_dump(item: &Item, out: &mut String) {
             name,
             params,
             domains,
+            attach,
             body,
             ext: None,
             ..
         } => node("module", out, |out| {
             fields!(out; ident(name, out), list(params, out, param),
                 option(domains.as_ref(), out, |ds, out| list(ds, out, ident)),
-                list(body, out, stmt));
+                option(attach.as_ref(), out, attachment), list(body, out, stmt));
         }),
         Item::Module {
             name,
