@@ -1,0 +1,5 @@
+(deps (root (aliases))
+// REPEAT i {N}
+  (extern "k::e{i}" xe{i} (clock CK) (reset) (deps))
+// END
+  )
