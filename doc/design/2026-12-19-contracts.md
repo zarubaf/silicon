@@ -36,30 +36,40 @@ A certificate states this claim. The actual machine of the top instantiation ref
 
 The actual machine is the core `step` of the elaborated design (front-end spec, section 9.6). Thus the claim is about the meaning of the source design, as section 3 of the front-end spec defines it. The claim covers the whole design of the top, with each child unfolded (F59).
 
+The claim is only as strong as the contract. A contract whose `allowed` is `false` on each input gives an empty claim: `Cycle.trace` then says nothing about the outputs. The review of the contract package must catch such a contract.
+
 A certificate does not prove these properties, as v0.1 section 7 says:
 
 - That the Rust front end agrees with the reference elaborator. `silicon-check validate` checks this on each run. No proof covers it.
 - That the Verilog of `backend-circt` has the meaning of the core IR. LEC checks this outside the certificate.
 - Synthesis, the physical reset, CDC safety, timing, and liveness.
 
-The certificate trusts the Lean kernel, the reference elaborator, and the compiled `silicon-check` with the library `Silicon` of its own install. It also trusts the generator of the actual module (section 5) and the library `Silicon.Contract` (section 6). It does not trust the Rust front end or the files that the build makes. The checker makes the actual module again, and it replays each user declaration in the kernel (section 8). One link stays trusted: the Lean frontend that turns a Lean source file of the map into its declarations (section 8.2). [The trust document](../trust.md) gives the status of each part.
+The certificate trusts these parts:
+
+- The Lean kernel, and the compiled `silicon-check` with the library `Silicon` of its own install.
+- The reference elaborator, the generator of the actual module (section 5), and the library `Silicon.Contract` (section 6).
+- The loader of `.olean` files of the pinned Lean, on the files that the checker builds itself.
+- The Lean frontend of the pinned Lean. It turns each Lean source file of the map into its declarations, in the build of the checker (section 8.1).
+
+The user metaprograms of the map run in that build: macros, elaborators, tactics, and `initialize` code at build time. Such code can make other declarations than the source text shows. The kernel replay still checks each declaration, and the audit still checks each axiom (section 8). Thus a metaprogram cannot make a false declaration pass. It can only change which true declarations a source file gives.
+
+The build runs without a sandbox. A user metaprogram runs with the rights of the user who runs `certify`. It can read and write each file that this user can write, and it can attack the build process. This is a stated limit of slice 6a. A user certifies only Lean packages that the user trusts to run.
+
+The certificate does not trust the Rust front end. `silicon certify` only elaborates, validates, and then calls `silicon-check certify`. [The trust document](../trust.md) gives the status of each part.
 
 ## 3. The steps of `certify`
 
 `silicon certify F.si --top T --deps MAP OUT` runs these steps. The first failure stops the run:
 
 1. It elaborates the design and validates it, as `silicon build` does. It writes `OUT.sil` and `OUT.names`. A source error gives its `S` code.
-2. It finds the attachment of the top module. A top without an attachment is `C001`.
-3. It makes the binding schema (section 4) and the actual module (section 5). A design that reaches an extern is `C002`.
-4. It builds the Lean modules of the map and the actual module, with the pinned Lean of `silicon-check`, in the directory `OUT.lean/` (section 8.1). A module that does not build is `C003`.
-5. It runs `silicon-check certify` with the same arguments and the directory `OUT.lean/`.
+2. It runs `silicon-check certify` with the same arguments, and it prints its output.
 
-`silicon-check certify` treats each file of `OUT.lean/` as untrusted input. It runs these steps:
+`silicon-check certify F.si --top T --deps MAP OUT` runs these steps:
 
-1. It elaborates the design with the reference elaborator. A source error gives its `S` code.
-2. It finds the attachment of the top (`C001`). It makes the schema and the text of the actual module itself (`C002`).
-3. It compares the SHA-256 of its text with the SHA-256 of the actual module file of `OUT.lean/` (`C004`).
-4. It loads the environment of the built modules (section 8.2). It replays each declaration of a module of `OUT.lean/` in the kernel (`C003`). It compares the values of the actual module with its own values (`C004`).
+1. It elaborates the design with the reference elaborator. Pass 0 checks the digest of each Lean source file of the map (`S023`). A source error gives its `S` code.
+2. It finds the attachment of the top (`C001`). It makes the schema and the text of the actual module (`C002`).
+3. It builds the Lean modules in its private directory `OUT.lean/` (section 8.1, `C003`).
+4. It replays each built module in the kernel, in the environment of its own imports (section 8.2, `C003`). It compares the values of the actual module with its own values (`C004`).
 5. It checks the contract application (`C005`) and the proof application (`C006`), both in the kernel (sections 6.3 and 6.4).
 6. It checks the import rule (`C007`) and the axiom audit (`C008`).
 7. It writes the certificate `OUT.cert` (section 9) and prints `ok`.
@@ -88,7 +98,7 @@ The schema is one S-expression. The example has this schema:
     (port "value" (uint 4) (in "clock"))))
 ```
 
-The schema has this grammar. The tokens are those of the dependency map (front-end spec, section 11.6). `INT` is a decimal number without a leading zero, as an index of the map is:
+The schema has this grammar. The tokens are those of the dependency map (front-end spec, section 11.6). `INT` is `0` or a decimal number without a leading zero, as an index of the map is:
 
 ```text
 schema   ::= "(" "schema" "1" top domains events timing input output ")"
@@ -157,7 +167,7 @@ The actual module holds the Lean schema of its top as a literal (section 5). The
 
 ## 5. The actual module
 
-For each run of `certify`, both front ends write one Lean module: the actual module. It holds the actual machine of the top. Its module name and its namespace are `SiliconActual.«T»`, where `T` is the emitted name of the top, for example `SiliconActual.«Counter$4»`. Its file is `OUT.lean/SiliconActual/T.lean`.
+For each run of `certify`, the checker writes one Lean module: the actual module. Both front ends print its text with `schema --lean`. It holds the actual machine of the top. Its module name and its namespace are `SiliconActual.«T»`, where `T` is the emitted name of the top, for example `SiliconActual.«Counter$4»`. Its file is `OUT.lean/SiliconActual/T.lean`.
 
 The actual module imports only `Silicon.Contract.Actual`. It defines these constants:
 
@@ -178,7 +188,7 @@ These rules apply:
 - A path `p` of a projection starts with the names of the instances from the top down. The core name of the register or the memory ends it. A `.` separates the parts, for example `reg.«count»` or `reg.«u.count»`. A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7.
 - An extern has no model in the core semantics (core IR spec, section 5.4). Thus a design that reaches an extern has no actual machine, and it is `C002` (F60).
 
-The Lean module `Source.Actual` defines the bytes of the text, as `Print.lean` defines the bytes of the AST dump. The checker compares the SHA-256 of the two texts (`C004`). Phase 4 of the front-end spec (section 14.6) first writes the byte rule of the text into this section. A spec commit brings it before any code. The rule gives the order of the constants, the form of each literal, the line breaks, and the indent.
+The Lean module `Source.Actual` defines the bytes of the text, as `Print.lean` defines the bytes of the AST dump. The source suites compare the text of both front ends byte for byte. Phase 4 of the front-end spec (section 14.6) first writes the byte rule of the text into this section. A spec commit brings it before any code. The rule gives the order of the constants, the form of each literal, the line breaks, and the indent.
 
 ## 6. The contract and the proof
 
@@ -206,23 +216,33 @@ structure Machine (σ : Schema) where
 
 The attachment `conforms a::C(x...) using b::P(y...)` names a contract and a proof (front-end spec, section 5.6). The front end resolves `a::C` to the Lean name `N.C`. Here `N` is the Lean namespace of the package of `a` (front-end spec, section 11.6). In the same way, `b::P` gives `M.P`. The front end evaluates the arguments as static values, and the command `contract` prints the result.
 
-The checker never elaborates Lean text in the environment of the user. A user module can define notations, macros, and elaborators. Such code could change the meaning of a text, or run in the process of the checker. The checker thus builds each term as a Lean `Expr` from constants and literals.
+The checker never elaborates Lean text in the environment of the user. A user module can define notations, macros, and elaborators. Such code could change the meaning of a text, or run in the process of the checker. The checker thus builds each term as a Lean `Expr` from constants and literals, with no elaboration and no unification.
 
-The checker builds each argument from its static value and from the binder type of the Lean constant at that argument. It reads the binder type after the earlier arguments are in place. The binder type must have one of these forms, up to the reduction of a constant to its definition:
+The constant `N.C` must exist in the replayed environment. A module of the `lean` entry of the package of `a` must declare it (section 8.2). Else the run is `C005`. The same rule for `M.P` and the package of `b` gives `C006`. `N.C` has no universe parameter. Each of its first binders, one for each argument, is explicit. An implicit, a strict implicit, or an instance-implicit binder fails. A binder type whose head is `optParam` or `autoParam` fails too, because the checker gives each binder its argument.
 
-| Binder type  | Static value                           | `Expr`                                                                    |
-| ------------ | -------------------------------------- | ------------------------------------------------------------------------- |
-| `Bool`       | `true`, `false`                        | `Bool.true`, `Bool.false`                                                 |
-| `Nat`        | An integer of 0 or more                | A natural number literal                                                  |
-| `Int`        | An integer                             | `Int.ofNat n` or `Int.negSucc n`                                          |
-| `BitVec w`   | A `UInt[w]` or an `SInt[w]` value      | `BitVec.ofNat w n` with the bits of the value, also for a negative `SInt` |
-| `String`     | A `String`                             | A string literal with the same bytes                                      |
-| `Vector T n` | An array of `n` elements               | `Vector.ofFn` of the elements, each by this table at `T`                  |
-| `A × B`      | A tuple of two or more elements        | `Prod.mk` of the first element and the rest, at `A` and at `B`            |
-| A structure  | A record with one value for each field | The constructor of the structure, with each field by this table           |
-| `Unit`       | `()`                                   | `Unit.unit`                                                               |
+The checker takes the binders in order. For each binder, it puts the earlier arguments into the binder type, and it reduces the type with the `whnf` of the kernel. The head constant of the result selects the first row of this table that matches. The static value must have the kind of that row. Another kind, or a type that no row matches, fails the application:
 
-A binder type of another form, or a value that does not fit its binder type, fails the application. Thus a negative integer at a `Nat` binder fails. The failure is `C005` for the contract and `C006` for the proof.
+| Binder type after `whnf`                               | Static value                                     | `Expr`                                                                                                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Bool`                                                 | `true` or `false`                                | `Bool.true` or `Bool.false`                                                                                                                                        |
+| `Nat`                                                  | An `Int` of 0 or more                            | The literal `Expr.lit (.natVal n)`                                                                                                                                 |
+| `Int`                                                  | An `Int`                                         | `Int.ofNat (lit n)`, or `Int.negSucc (lit n)` for the value `-(n + 1)`                                                                                             |
+| `BitVec e`, where the `whnf` of `e` is a literal `w`   | A `UInt[w]` or an `SInt[w]` value, with this `w` | `BitVec.ofNat (lit w) (lit n)`, with `n` the bits of the value as an unsigned number                                                                               |
+| `String`                                               | A `String`                                       | The literal `Expr.lit (.strVal s)`, with the same bytes                                                                                                            |
+| `Unit` or `PUnit`                                      | `()`                                             | `PUnit.unit`                                                                                                                                                       |
+| `Vector T e`, where the `whnf` of `e` is a literal `n` | An array of `n` elements                         | `Vector.mk (Array.mk l) (Eq.refl n)`. `l` is the `List.cons` chain of the elements at `T`, and the kernel checks the size.                                         |
+| `Prod A B`                                             | A tuple of `k ≥ 2` elements                      | `Prod.mk a b`. `a` is the first element at `A`. For `k = 2`, `b` is the second element at `B`. For `k > 2`, `b` is the tuple of the other `k - 1` elements at `B`. |
+| Another structure                                      | A record                                         | The constructor of the structure, with the parameters of the type. Its fields take the values of the record in order (below).                                      |
+
+These rules complete the table:
+
+- A value of one kind never fits a row of another kind. Thus a `UInt[w]` value at a `Nat` binder fails, and an `Int` value at a `BitVec` binder fails. A `BitVec` binder needs a value of exactly its width.
+- A tuple of one element matches no row.
+- A structure is an inductive type with one constructor, no index, and no recursion. The rows above take precedence, so `Prod`, `Vector`, `PUnit`, and `BitVec` never use the structure row.
+- The fields of a structure take the values of the record by their order, not by their names. The record has one value for each explicit field of the constructor. A field whose type is a `Prop` fails, because the checker gives no proof. A structure with `extends P` has the field `toP`, so that field takes one nested record of the fields of `P`.
+- Each element and each field gets its `Expr` by the same table, at its own type.
+
+A failed application is `C005` for the contract and `C006` for the proof.
 
 ### 6.3 The contract application
 
@@ -266,31 +286,68 @@ The fields are the obligations 2 to 5 of v0.1 section 7:
 
 Obligation 1 of v0.1, `R` between the designated starts, is not an obligation (F57). The initial state of a source design is free (front-end spec, section 11.2). Thus a certificate gives the after-reset guarantee only. Each native register has a synchronous reset, so a clocked top always has a reset step. A combinational top has the reset predicate `True` (section 4.2), so a state relation such as `fun _ _ => True` meets the obligations 4 and 5.
 
-The library proves the theorem `Cycle.trace`. It states the meaning of a certificate: take a reset input, then a list of inputs, and an actual state. Let each specification state on the run allow its input. Then the actual outputs and the specification outputs are equal at each step after the reset step. Equality starts at the next observation after the reset, as v0.1 section 7 requires. Phase 5 of the front-end spec, section 14.6, proves it.
+The library defines the runs of a machine and of a specification, and the condition that a run of the specification allows its inputs:
+
+```lean
+def Machine.run (A : Machine σ) : A.State → List σ.Input → List σ.Output
+  | _, [] => []
+  | a, i :: is => A.output a i :: A.run (A.next a i) is
+
+def Spec.run (S : Spec σ) : S.State → List σ.Input → List σ.Output
+  | _, [] => []
+  | s, i :: is => S.output s i :: S.run (S.next s i) is
+
+def Spec.allows (S : Spec σ) : S.State → List σ.Input → Prop
+  | _, [] => True
+  | s, i :: is => S.allowed s i = true ∧ S.allows (S.next s i) is
+```
+
+The module `Silicon.Contract.Proof.Trace` proves the theorem `Cycle.trace`. It states the meaning of a certificate:
+
+```lean
+theorem Cycle.trace {S : Spec σ} {A : Machine σ} (c : Cycle S A)
+    (a : A.State) (r : σ.Input) (hr : σ.Reset r)
+    (is : List σ.Input) (h : S.allows S.start is) :
+    A.run (A.next a r) is = S.run S.start is
+```
+
+Take any actual state `a` and a reset input `r`. After the reset step, the actual outputs equal the specification outputs on each list of inputs that the specification allows. Equality starts at the next observation after the reset, as v0.1 section 7 requires. `silicon-check` does not import the module, so the rule `lean-exe-imports` holds. Phase 5 of the front-end spec, section 14.6, proves it.
 
 ## 8. The checker
 
 ### 8.1 The build of the Lean modules
 
-`silicon certify` builds the Lean modules of the `lean` entries of the map and the actual module. It uses the `lean` executable of the pinned toolchain of `silicon-check`. The search path is the same as for the checker (section 8.2). The build order is the import order, from the import headers of the files. Two modules without an order between them come in the byte order of their names.
+`silicon-check certify` builds the Lean modules itself. It deletes the directory `OUT.lean/` and makes it again, so the directory is private to the run. It writes the text of the actual module to `OUT.lean/SiliconActual/T.lean`. `silicon certify` builds nothing.
 
-A module that imports a module of `SiliconActual` other than the actual module of this run is not built. A module that imports such a module, directly or through another module, is not built either. A package can thus hold the proofs of more than one top. A module that does not build is `C003`, at the first such module in the build order. The message gives the first error of `lean`.
+The source set of the build is exact. It holds each Lean module of the `lean` entries of the map, from its path in the map, and the actual module. Pass 0 has checked the digest of each source file of the map. The build reads no other Lean source file. A file in a directory of the map that the map does not list is not part of the build.
 
-Lake is not part of the build. A module can import the Lean core, `Std`, the library `Silicon`, the modules of the map, and the actual module. Another import does not build.
+The checker runs the `lean` executable of the pinned toolchain once for each module, with the `.olean` output in `OUT.lean/`. The search path first holds the Lean core and `Std` of the toolchain and the library `Silicon` of the install of `silicon-check`. Then it holds `OUT.lean/`. The build order is the import order, from the import headers of the source files. Two modules without an order between them come in the byte order of their names.
 
-The checker trusts no part of the build. Only the checks of `silicon-check certify` decide a certificate.
+A module can import the toolchain, the library `Silicon`, the modules of the source set, and the actual module. These rules apply to the other imports:
 
-### 8.2 The environment of the checker
+- The checker skips a module that imports a module of `SiliconActual` other than the actual module of this run. It also skips a module that imports a skipped module. It neither builds nor loads a skipped module. A package can thus hold the proofs of more than one top.
+- Each other import fails the build of the module, for example a module that the map does not list.
 
-`silicon-check certify` loads the modules in this order of the search path. First come the Lean core and `Std` of the pinned toolchain, and the library `Silicon` of the install of `silicon-check`. Then comes the directory `OUT.lean/`. A file of `OUT.lean/` that has a module name of the first part is `C003`. These names are `Init`, `Lean`, `Std`, `Lake`, `Silicon`, `SiliconCertificate`, and each name under them. Thus no file of the build can replace a module of the toolchain or of the library.
+A module that does not build is `C003` "Lean build", at the first such module in the build order. The message gives the first error of `lean`. Right after each build, the checker records the SHA-256 of the new `.olean` file. Before it loads the files, it compares each file with its record. A difference is `C003` "Built file changed". A metaprogram of a later module thus cannot change an earlier `.olean` file unseen.
 
-The checker runs no `initialize` code and no other code of a user module. It loads the environment of the import closure of the actual module, the contract module, and the proof module.
+### 8.2 The loaded modules and the kernel replay
 
-The checker then replays each declaration of each module of `OUT.lean/` in the kernel, in import order, as `lean4checker` does. A replay adds the declaration to a new environment of the toolchain and the library, so the kernel checks its type and its value again. A declaration that the kernel rejects is `C003`. A user module can thus not skip the kernel, for example with `debug.skipKernelTC` or with an unsafe `addDecl`. The replay also gives the axioms of section 8.5.
+The loaded set is the built modules: the modules of the source set that are not skipped, and the actual module. The modules of the toolchain and of the library that they import come from the install of `silicon-check`. The checker loads no other file, and it runs no `initialize` code and no other code of a module.
 
-After the replay, the checker compares three values of the actual module with the `Expr` values that it makes itself. These are `schema`, `design`, and `machine`. A difference is `C004`.
+The checker checks the names first, in build order:
 
-The `.lean` files of the map have the digests of the map, and pass 0 checks them (`S023`). The link from such a file to its declarations in the `.olean` file is the trusted Lean frontend that the build runs. The replay checks each declaration, but not that a declaration comes from its source file.
+- A declaration of a built module whose name starts with `Silicon.`, `SiliconCertificate.`, or `SiliconActual.` is `C003` "Reserved Lean name". The declarations of the actual module of the run are the only exception.
+- Two built modules that declare one name are `C003` "Name in two modules", at the later module in build order.
+
+The checker then replays each built module in build order, as `lean4checker` does. For a module `m`, it makes an environment of exactly the modules that `m` imports, directly and through other modules, with their replayed declarations. It adds each declaration of `m` with the kernel, in the order of the `.olean` file. A declaration that the kernel rejects is `C003` "Kernel replay". A declaration that names a constant outside the imports of `m` thus fails too. Thus the import headers of the build are exact, and the import rule of section 8.4 can rely on them. A user module cannot skip the kernel, for example with `debug.skipKernelTC` or with an unsafe `addDecl`.
+
+After the replay, the checker checks the values of the actual module. It adds three theorems with the kernel, each with the proof `Eq.refl`:
+
+- `SiliconCertificate.schema_eq : SiliconActual.«T».schema = s`, where `s` is the `Expr` of the schema that the checker makes.
+- `SiliconCertificate.design_eq : SiliconActual.«T».design = d`, where `d` is the `Expr` of the canonical design that the checker makes.
+- `SiliconCertificate.machine_eq : SiliconActual.«T».machine = Silicon.Contract.Actual.machine SiliconActual.«T».design SiliconActual.«T».checked SiliconActual.«T».schema`.
+
+The kernel accepts each theorem only when the two sides are definitionally equal in the kernel. A rejection is `C004`. Thus the text of the actual module needs no fixed `Expr` form. Each literal can elaborate to any term that the kernel reduces to the value of the checker. The certificate records the SHA-256 of the text (section 9).
 
 ### 8.3 The checks of the applications
 
@@ -298,7 +355,7 @@ The checker then checks the contract application (section 6.3) and the proof app
 
 ### 8.4 The import rule
 
-The module that declares the contract constant `N.C` is the contract module. The import closure of the contract module includes the contract module. The closure must not hold the actual module or the module that declares the proof constant. It must not hold a module of `Silicon.Core`, `Silicon.Source`, or `Silicon.Contract.Actual` either. Else the run is `C007`.
+The module that declares the contract constant `N.C` is the contract module. The import closure of the contract module includes the contract module. The closure comes from the import headers of the build of the checker, and the replay makes them exact (section 8.2). The closure must not hold the actual module or the module that declares the proof constant. It must not hold a module of `Silicon.Core`, `Silicon.Source`, or `Silicon.Contract.Actual` either. Else the run is `C007`.
 
 A module that imports the actual module or the proof module is in the closure of that module. Thus the rule also rejects an intermediate module, as v0.1 section 7 requires: `Spec -> Library -> Actual` fails. A proof module can import the contract module and the actual module: `Proof -> Spec/Actual/Contract/Std` is valid.
 
@@ -314,18 +371,18 @@ The audit rejects `sorryAx`, so a proof with `sorry` fails. It rejects `Lean.ofR
 
 The codes of the checker form the family `C`. Each one has the exit code 1, as a source error has. A usage error has the exit code 2, and a defect of the checker has the exit code 3.
 
-| Code   | Step | Rule                                                                                                                        |
-| ------ | ---- | --------------------------------------------------------------------------------------------------------------------------- |
-| `C001` | 2    | The top module has an attachment.                                                                                           |
-| `C002` | 2    | The design of the top reaches no extern.                                                                                    |
-| `C003` | 4    | Each Lean module of the build builds, has no reserved name, and passes the replay in the kernel.                            |
-| `C004` | 3, 4 | The actual module of the build is the actual module of the reference elaborator, by its SHA-256 and by its values.          |
-| `C005` | 5    | The kernel accepts the contract application at the type `Spec` of the schema of the run.                                    |
-| `C006` | 5    | The kernel accepts the proof application at the type `Cycle` of the contract application and the actual machine.            |
-| `C007` | 6    | The import closure of the contract module holds no actual module, no proof module, and no module of the core or the source. |
-| `C008` | 6    | The closure of the two applications uses only the axioms of the evidence policy.                                            |
+| Code   | Step | Rule                                                                                                                                                         |
+| ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `C001` | 2    | The top module has an attachment.                                                                                                                            |
+| `C002` | 2    | The design of the top reaches no extern.                                                                                                                     |
+| `C003` | 3, 4 | Each Lean module of the build builds and keeps its `.olean` file. It declares no reserved name and no name of another module. It passes the kernel replay.   |
+| `C004` | 4    | The kernel finds the values of the actual module equal to the values of the checker.                                                                         |
+| `C005` | 5    | The contract constant is in the package of its path. The kernel accepts its application at the type `Spec` of the schema of the run.                         |
+| `C006` | 5    | The proof constant is in the package of its path. The kernel accepts its application at the type `Cycle` of the contract application and the actual machine. |
+| `C007` | 6    | The import closure of the contract module holds no actual module, no proof module, and no module of the core or the source.                                  |
+| `C008` | 6    | The closure of the two applications uses only the axioms of the evidence policy.                                                                             |
 
-The steps are those of `silicon-check certify` in section 3. `silicon certify` reports the build failures of `C003` in its own step 4, before the checker runs. The first failure wins, in the order of the steps. Phase 4 of the front-end spec, section 14.6, brings the family into Lean and Rust, and the rule `arch-codes` then compares it.
+The steps are those of `silicon-check certify` in section 3. The first failure wins, in the order of the steps, and in a step in the order of this section. Phase 4 of the front-end spec, section 14.6, brings the family into Lean and Rust, and the rule `arch-codes` then compares it.
 
 The first line of an error has the form `error[C005]: 3:5: <message>`. The position is in the root file, so it has no file, as an error of the root has (front-end spec, section 6.2). These are the positions:
 
@@ -334,24 +391,32 @@ The first line of an error has the form `error[C005]: 3:5: <message>`. The posit
 - `C006` and `C008`: the first token of the proof path.
 - `C002`, `C003`, and `C004`: the `conforms` keyword of the top module. A top without an attachment, at `schema --lean`, has `C002` at its `module` keyword.
 
+`{m}` is the source name of the top module, for example `Counter`. In `C002`, `{x}` is the external name of the extern that comes first in the byte order of the external names of the design. The name map gives the same order (front-end spec, section 7.1).
+
 The message ends with its fix. The lines after the first line give the detail, for example the first error of `lean` for `C003`. The tests compare the code, the line, the column, and the message of the first line. They do not compare the detail lines.
 
 <!-- vale off -->
 
-| Code   | Case                 | Message                                                                                                                        |
-| ------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `C001` | No attachment        | the module `{m}` has no contract; add a `conforms` attachment to `{m}`, or certify another module                              |
-| `C002` | Extern in the design | the design of `{m}` reaches the extern `{x}`, which has no model; certify a module without an extern                           |
-| `C003` | Lean build           | the Lean module `{u}` does not build, has a reserved name, or fails the kernel replay; fix the first Lean error below          |
-| `C004` | Actual module        | the actual module `{u}` is not the module of the validated design; run `silicon certify` again                                 |
-| `C005` | Contract application | the contract `{c}` is not a `Spec` of the schema of `{m}`; fix the contract or its arguments, see the Lean error below         |
-| `C006` | Proof application    | the proof `{c}` does not have the type `Cycle` of the contract and the actual machine; fix the proof, see the Lean error below |
-| `C007` | Import rule          | the contract module `{u}` imports `{v}`, which is the actual module, a proof, or the core; remove this import                  |
-| `C008` | Axiom audit          | the proof `{c}` uses the axiom `{x}`, which the base policy does not allow; remove the axiom, `sorry`, or `native_decide`      |
+| Code   | Case                         | Message                                                                                                                        |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `C001` | No attachment                | the module `{m}` has no contract; add a `conforms` attachment to `{m}`, or certify another module                              |
+| `C002` | Extern in the design         | the design of `{m}` reaches the extern `{x}`, which has no model; certify a module without an extern                           |
+| `C003` | Lean build                   | the Lean module `{u}` does not build; fix the first Lean error below                                                           |
+| `C003` | Built file changed           | the built file of the Lean module `{u}` changed after its build; remove the code that writes it                                |
+| `C003` | Reserved Lean name           | the Lean module `{u}` declares `{c}` in a namespace of the compiler; rename the declaration                                    |
+| `C003` | Name in two modules          | the Lean modules `{u}` and `{v}` both declare `{c}`; rename one of the two declarations                                        |
+| `C003` | Kernel replay                | the kernel rejects `{c}` of the Lean module `{u}` in a replay with its own imports; fix the declaration or add the import      |
+| `C004` | Actual module                | the actual module `{u}` is not the module of the validated design; report this defect of the compiler                          |
+| `C005` | Contract outside its package | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the contract there, or fix the path               |
+| `C005` | Contract application         | the contract `{c}` is not a `Spec` of the schema of `{m}`; fix the contract or its arguments, see the Lean error below         |
+| `C006` | Proof outside its package    | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the proof there, or fix the path                  |
+| `C006` | Proof application            | the proof `{c}` does not have the type `Cycle` of the contract and the actual machine; fix the proof, see the Lean error below |
+| `C007` | Import rule                  | the contract module `{u}` imports `{v}`, which is the actual module, a proof, or the core; remove this import                  |
+| `C008` | Axiom audit                  | the proof `{c}` uses the axiom `{x}`, which the base policy does not allow; remove the axiom, `sorry`, or `native_decide`      |
 
 <!-- vale on -->
 
-In these texts, `{m}` is the top module, and `{x}` is the name of an extern or of an axiom. `{u}` and `{v}` are Lean module names, and `{c}` is a Lean constant name.
+In these texts, `{x}` is the name of an extern or of an axiom. `{u}` and `{v}` are Lean module names, `{c}` is a Lean constant name, and `{p}` is a package name of the map.
 
 ## 9. The certificate
 
@@ -366,8 +431,9 @@ The certificate `OUT.cert` is one S-expression. It records the identity of each 
   (proof (package "demo" "1.0.0" "path+demo" <64 hex>) "Demo.CounterStatusProof" ((int 4)))
   (machine "SiliconActual.«Counter$4».machine")
   (axioms "Quot.sound" "propext")
-  (toolchain "<the version text of the pinned Lean>")
+  (toolchain "4.x.y")
   (digest checker <64 hex>)
+  (digest library <64 hex>)
   (digest map <64 hex>)
   (digest sil <64 hex>)
   (digest schema <64 hex>)
@@ -379,16 +445,19 @@ The certificate `OUT.cert` is one S-expression. It records the identity of each 
 
 These rules apply:
 
+- The fields come in this order: `top`, `profile`, `policy`, `contract`, `proof`, `machine`, `axioms`, `toolchain`. Then the digests come in this order: `checker`, `library`, `map`, `sil`, `schema`, `actual`, each `file`, and each `lean`.
 - `1` is the version of the format. `profile` is `cycle`, the only profile of slice 6a (F61). `policy` is `base`, the only policy (section 10).
 - `contract` and `proof` are the two parts of the line of the command `contract` (front-end spec, section 8). With `machine`, they name the claim: the definition `SiliconCertificate.cert` of section 6.4. `axioms` lists the axioms of the audit, in the byte order of their names.
-- `checker` is the SHA-256 of the executable `silicon-check`. `toolchain` is the version text of the pinned Lean.
+- A Lean name prints in the form of `Name.toString` of the pinned Lean. That form puts `«` and `»` around each part that is not an identifier, for example `«Counter$4»`.
+- `toolchain` is the text `Lean.versionString` of the pinned Lean. `checker` is the SHA-256 of the executable `silicon-check`.
+- `library` is the SHA-256 of a text. The text has one line for each `.olean` file of the library `Silicon` in the closure of the two applications. A line is the module name, a space, the SHA-256 of the file, and an LF, in the byte order of the module names.
 - `sil`, `schema`, and `actual` are the SHA-256 of the canonical `.sil` text, the schema text, and the text of the actual module. The checker makes each of these texts itself. `map` is the SHA-256 of the bytes of the dependency map.
-- A `file` line gives the SHA-256 of a source file. The root file has the token `root`, and a dependency has its path from the map. A `lean` line gives the SHA-256 of a Lean source file of the map. Pass 0 compares each of these digests with the map.
-- The lines of each kind sort by their name. The layout is that of the example: one field on each line, with an indent of 2 spaces, and one LF at the end. The certificate has no time and no host path, so two runs on equal inputs give equal bytes.
+- A `file` line gives the SHA-256 of a source file. The root file has the token `root`, and a dependency has its path from the map. A `lean` line gives the SHA-256 of a Lean source file of the map. The `file` lines cover each file of the workspace, and the `lean` lines cover each Lean module of the map, also a skipped module. Pass 0 compares each of these digests with the map.
+- The `file` lines sort by the bytes of the path, with `root` first, and the `lean` lines sort by the bytes of the module name. One field stands on each line, with an indent of 2 spaces. The file ends with one LF. The certificate has no time and no host path, so two runs on equal inputs give equal bytes.
 
-The certificate records no digest of an `.olean` file, because the replay checks each declaration of such a file (section 8.2). A certificate is the result of one run. No run accepts an earlier certificate in the place of a check (F62). A failed run writes no certificate, and it deletes an earlier `OUT.cert`.
+The certificate records no digest of an `.olean` file of a user module. The checker builds each such file itself from a source file with a `lean` line, and it replays each declaration (section 8). A certificate is the result of one run. No run accepts an earlier certificate in the place of a check (F62). A failed run writes no certificate, and it deletes an earlier `OUT.cert`.
 
-The Rust `silicon` has no digest in the certificate. The checker makes each artifact again that the claim depends on, and it replays each user declaration.
+The Rust `silicon` has no digest in the certificate. It only calls the checker, and the checker makes each artifact again that the claim depends on.
 
 ## 10. The evidence policy
 
@@ -421,4 +490,6 @@ Section 1 of the front-end spec lists each feature of v0.1 that stays out of the
 - **Evidence modes.** The base policy is the only policy (section 10).
 - **Lean module map.** The dependency map gives the Lean modules of a package and their digests (F53). Lattice and Lake metadata do not, because no Lattice exists yet.
 - **One Lean namespace for each package.** Two `lean` entries cannot share a namespace (`S023`). Thus at most one version of a package can have Lean modules in one map.
+- **Nameless Lean schema.** v0.1 asks for a schema with names and domain identities. The Lean schema holds only the shape (section 4.2), and the text schema and the certificate keep the names. Ports sort by their source names, so a rename can change the order of two ports of one type. A contract then binds them in the new order.
+- **Digests of compiled dependencies.** v0.1 records the digests of all compiled proof dependencies. The certificate records the digest of the library `Silicon` and of each Lean source file. It records no digest of a user `.olean` file, because the checker builds each one itself (section 9).
 - **No Lean modules in the root.** The root has no entry in the map, so it has no `lean` entry. A contract and a proof of a design of the root live in a dependency package.
