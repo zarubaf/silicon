@@ -1,0 +1,9 @@
+; An extern output of type clock is E009 at the port (spec 4.2, 6.4.1).
+(design top
+  (extern blk
+    (input c clock)
+; expected-error E009 @+1
+    (output k clock))
+  (module top
+    (output q (bits 1))
+    (assign q (const 1 0))))

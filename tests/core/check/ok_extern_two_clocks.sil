@@ -1,0 +1,15 @@
+; An extern can have two clock inputs. They connect to the two clocks of the parent in swapped order (spec 3.2, D18).
+(design top
+  (extern blk
+    (input ca clock)
+    (input cb clock)
+    (input a (bits 4))
+    (output y (bits 4))
+    (deps y (a)))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input a (bits 4))
+    (output q (bits 4))
+    (inst u blk (ca clk_b) (cb clk_a) (a a))
+    (assign q u.y)))

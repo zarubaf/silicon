@@ -1,0 +1,16 @@
+; A register and a memory on each of two clocks. The register b reads a across the clocks (spec 3.1, D15, D18).
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input en (bits 1))
+    (output q (bits 8))
+    (output m (bits 8))
+    (reg a (bits 8) clk_a)
+    (reg b (bits 8) clk_b (reset sync en (const 8 0)))
+    (next a (add a (const 8 1)))
+    (next b a)
+    (mem cells (bits 8) 4 clk_b)
+    (write cells 0 (extract a 0 2) b en)
+    (assign q b)
+    (assign m (read cells (extract a 0 2)))))
