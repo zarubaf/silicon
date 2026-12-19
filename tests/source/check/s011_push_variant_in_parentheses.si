@@ -1,0 +1,11 @@
+// S011: a variant constructor is one node at the start of its path, also in parentheses. So the
+// element of `push` is at the `E`, not at the `(` on the line before.
+// TOP M()
+enum E: UInt[2] { A = 0, V(UInt[8]) = 1 }
+module M() domains() {
+    input x: UInt[8];
+    let mut l = list(E);
+    push(l, (
+        // expected-error S011 @+1
+        E::V)(x));
+}
