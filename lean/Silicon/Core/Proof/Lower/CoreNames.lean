@@ -114,25 +114,6 @@ theorem coreAt_node (values : Valuation m.ctx) (node : Deps.Node) (w : Nat)
     rfl
   exact pick _ (valueName_injective raw t h m hm _ node _ _ ex.choose.found found ex.choose_spec)
 
-omit h hm in
-theorem clock_port (y : String) (found : m.ctx.lookup (.name y) = some .clock) :
-    ∃ p ∈ m.ports, p.name = y ∧ p.dir = .input ∧ p.ty = .clock := by
-  have member := lookup_member _ _ _ found
-  rw [m.context_eq] at member
-  rcases context_member _ _ _ _ member with ⟨p, hp, same, kind⟩ | ⟨stmt, hs, decl⟩
-  · cases same
-    unfold portKind at kind
-    split at kind
-    · rename_i hc
-      have hc' : p.ty = .clock ∧ p.dir = .input := by simpa using hc
-      exact ⟨p, hp, rfl, hc'.2, hc'.1⟩
-    · cases kind
-  · cases stmt with
-    | let_ | reg => obtain ⟨_, kind⟩ := decl; cases kind
-    | mem => obtain ⟨_, kind⟩ := decl; cases kind
-    | inst => obtain ⟨_, _, _, same, _⟩ := decl; cases same
-    | _ => exact decl.elim
-
 theorem coreAt_clock (values : Valuation m.ctx) (y : String)
     (found : m.ctx.lookup (.name y) = some .clock) : coreAt m values y = .clock := by
   classical
