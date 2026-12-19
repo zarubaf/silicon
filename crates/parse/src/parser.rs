@@ -55,6 +55,11 @@ pub(crate) struct Parser<'a> {
     /// field, an index, a selector, or an `@field` selection of a place. A group is
     /// transparent here, unlike in `place`.
     pub ast_place: bool,
+    /// Whether the last type is an array type or a tuple type, with no suffix after it.
+    pub aggregate: bool,
+    /// The ports that the parser has read, in source order: the offset of the declaration, and
+    /// whether an extern module cannot have the port (section 5.6).
+    pub ports: Vec<(usize, bool)>,
 }
 
 impl<'a> Parser<'a> {
@@ -78,6 +83,8 @@ impl<'a> Parser<'a> {
             height: 0,
             place: false,
             ast_place: false,
+            aggregate: false,
+            ports: Vec::new(),
         }
     }
 
@@ -386,6 +393,28 @@ impl<'a> Parser<'a> {
             }
         }
         Some(())
+    }
+
+    /// An extern module with parameters, `S004` "Extern with parameters", at an offset.
+    pub(crate) fn extern_parameters(&mut self, offset: usize) {
+        self.report(
+            Code::S004,
+            offset,
+            "an extern module with parameters is not supported yet; remove the parameters, and \
+             give each port a fixed type"
+                .to_owned(),
+        );
+    }
+
+    /// A port that an extern module cannot have, `S004` "Extern port form", at an offset.
+    pub(crate) fn extern_port_form(&mut self, offset: usize) {
+        self.report(
+            Code::S004,
+            offset,
+            "a port of an extern module has a scalar type and no index in this slice; split the \
+             port into scalar ports"
+                .to_owned(),
+        );
     }
 
     /// An enum with parameters, `S004`, at an offset.

@@ -3,8 +3,8 @@
 //! tree that does not have the shape that the parser builds.
 
 use crate::ast::{
-    Arm, BinOp, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Nat, NodeId, Param, ParamMode,
-    Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp, Variant,
+    Arm, BinOp, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Key, Nat, NodeId, Param,
+    ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp, Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -130,6 +130,27 @@ impl<'a> Lower<'a> {
         self.index.pos(usize::from(token.text_range().start()))
     }
 
+    /// The names of the `domains` clause of a module or an extern, if it has one.
+    fn domains(&self, node: &SyntaxNode) -> Option<Vec<Ident>> {
+        node.children()
+            .find(|n| n.kind() == SyntaxKind::DomainsClause)
+            .map(|clause| {
+                tokens(&clause)
+                    .filter(|t| t.kind() == SyntaxKind::Ident)
+                    .map(|t| Ident {
+                        pos: self.pos_at(&t),
+                        id: self.id(),
+                        name: t.text().to_owned(),
+                    })
+                    .collect()
+            })
+    }
+
+    /// The body of a module, a function, or an extern.
+    fn item_block(&self, node: &SyntaxNode) -> Option<Vec<Stmt>> {
+        self.block(&node.children().find(|n| n.kind() == SyntaxKind::Block)?)
+    }
+
     /// The first name token of the node.
     fn ident(&self, node: &SyntaxNode) -> Option<Ident> {
         self.ident_at(node, 0)
@@ -220,22 +241,24 @@ impl<'a> Lower<'a> {
                 pos,
                 name,
                 params: self.params(node)?,
-                domains: node
-                    .children()
-                    .find(|n| n.kind() == SyntaxKind::DomainsClause)
-                    .map(|clause| {
-                        tokens(&clause)
-                            .filter(|t| t.kind() == SyntaxKind::Ident)
-                            .map(|t| Ident {
-                                pos: self.pos_at(&t),
-                                id: self.id(),
-                                name: t.text().to_owned(),
-                            })
-                            .collect()
-                    }),
-                body: self.block(&node.children().find(|n| n.kind() == SyntaxKind::Block)?)?,
+                domains: self.domains(node),
+                body: self.item_block(node)?,
                 ext: None,
             }),
+            SyntaxKind::ExternItem => {
+                let key = token(node, SyntaxKind::Str)?;
+                Some(Item::Module {
+                    pos,
+                    name,
+                    params: Vec::new(),
+                    domains: self.domains(node),
+                    body: self.item_block(node)?,
+                    ext: Some(Key {
+                        pos: self.pos_at(&key),
+                        key: unescape(key.text()),
+                    }),
+                })
+            }
             SyntaxKind::StructItem => Some(Item::Struct {
                 pos,
                 name,

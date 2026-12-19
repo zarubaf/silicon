@@ -35,6 +35,13 @@ impl Parser<'_> {
 
     fn type_form(&mut self) -> Res {
         let checkpoint = self.checkpoint();
+        // A group `(T)` is the type `T`, so it keeps the answer of its inner type.
+        let group = self.is(LParen) && !self.at_unit_or_tuple();
+        let mut aggregate = match self.cur() {
+            Some(LBracket) => true,
+            Some(LParen) => self.at_unit_or_tuple() && self.next() != Some(RParen),
+            _ => false,
+        };
         match self.cur() {
             Some(Ident) if self.next() == Some(ColonColon) => {
                 self.node(PathType, |p| {
@@ -51,10 +58,19 @@ impl Parser<'_> {
                 })?;
                 self.height = 1;
             }
-            Some(LParen) => self.paren_type()?,
+            Some(LParen) => {
+                self.paren_type()?;
+                if group {
+                    aggregate = self.aggregate;
+                }
+            }
             Some(LBracket) => self.array_type()?,
             // The result type of a function type takes the suffixes, so the chain ends here.
-            Some(FnKw) => return self.fn_chain(FnType),
+            Some(FnKw) => {
+                let res = self.fn_chain(FnType);
+                self.aggregate = false;
+                return res;
+            }
             Some(At) => self.builtin(BuiltinType)?,
             _ => {
                 self.syntax_error("expected a type");
@@ -65,6 +81,7 @@ impl Parser<'_> {
         loop {
             match self.cur() {
                 Some(LBracket) => {
+                    aggregate = false;
                     self.chain_at(checkpoint, IndexType, height, |p| {
                         p.arg_list(RBracket, false)
                     })?;
@@ -78,6 +95,7 @@ impl Parser<'_> {
             }
         }
         self.height = height;
+        self.aggregate = aggregate;
         Some(())
     }
 

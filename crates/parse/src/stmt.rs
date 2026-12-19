@@ -148,8 +148,11 @@ impl<'a> Parser<'a> {
 
     /// `input x: T;`, `input x[k]: T;`, or `input x: T as key;`, and the same for `output`.
     fn port(&mut self) -> Res {
+        let at = self.offset();
         let (name, indexed) = self.port_head()?;
-        self.port_tail(name, indexed)
+        let beyond = self.port_tail(name, indexed)?;
+        self.ports.push((at, indexed || beyond));
+        Some(())
     }
 
     /// The keyword, the name, and the key of a family entry in brackets. The key is one
@@ -168,12 +171,15 @@ impl<'a> Parser<'a> {
     }
 
     /// The type, the domain check, the `as` key, and the `;` of a port declaration. An indexed
-    /// port takes no `as` key (section 5.6), so its `as` is `S001`.
-    fn port_tail(&mut self, name: &str, indexed: bool) -> Res {
+    /// port takes no `as` key (section 5.6), so its `as` is `S001`. The result tells if the port
+    /// has an `as` key or an array or tuple type, which an extern module cannot have.
+    fn port_tail(&mut self, name: &str, indexed: bool) -> Option<bool> {
         self.expect(Colon, "`:`")?;
         self.type_expr()?;
+        let aggregate = self.aggregate;
         self.no_domain_annotation()?;
-        if self.is(AsKw) {
+        let keyed = self.is(AsKw);
+        if keyed {
             if indexed {
                 self.syntax_error(&format!(
                     "an indexed port takes no `as` key; declare a scalar port with `as \
@@ -184,7 +190,8 @@ impl<'a> Parser<'a> {
             self.bump();
             self.expr()?;
         }
-        self.expect(Semi, "`;`")
+        self.expect(Semi, "`;`")?;
+        Some(aggregate || keyed)
     }
 
     fn inst_stmt(&mut self) -> Res {

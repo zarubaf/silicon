@@ -472,11 +472,23 @@ fn item_dump(item: &Item, out: &mut String) {
             params,
             domains,
             body,
+            ext: None,
             ..
         } => node("module", out, |out| {
             fields!(out; ident(name, out), list(params, out, param),
                 option(domains.as_ref(), out, |ds, out| list(ds, out, ident)),
                 list(body, out, stmt));
+        }),
+        Item::Module {
+            name,
+            domains,
+            body,
+            ext: Some(key),
+            ..
+        } => node("extern", out, |out| {
+            fields!(out; ident(name, out),
+                option(domains.as_ref(), out, |ds, out| list(ds, out, ident)),
+                quote(&key.key, out), list(body, out, stmt));
         }),
         Item::Struct {
             name,
