@@ -1,0 +1,40 @@
+// A clocked SRAM macro, an `extern module`, behind a wrapper. The wrapper keeps the last read word in a register
+// and counts the writes. The macro has the domain `clk` and the read data has no input in its `deps` list.
+// TOP Top()
+// DEPS ../packages/extern_sram_wrapper.deps
+extern module Sram() domains(clk) = "macro::sram1k" {
+    input addr: UInt[10];
+    input wdata: UInt[16];
+    input we: Bool;
+    output rdata: UInt[16];
+}
+module Wrapper() {
+    input addr: UInt[10];
+    input wdata: UInt[16];
+    input we: Bool;
+    output rdata: UInt[16];
+    output writes: UInt[8];
+    reg last: UInt[16] = 0;
+    reg count: UInt[8] = 0;
+    instance ram = Sram();
+    ram.addr := addr;
+    ram.wdata := wdata;
+    ram.we := we;
+    last := ram.rdata;
+    count := if (we) { count +% 1 } else { count };
+    rdata := last;
+    writes := count;
+}
+module Top() {
+    input addr: UInt[10];
+    input wdata: UInt[16];
+    input we: Bool;
+    output rdata: UInt[16];
+    output writes: UInt[8];
+    instance w = Wrapper();
+    w.addr := addr;
+    w.wdata := wdata;
+    w.we := we;
+    rdata := w.rdata;
+    writes := w.writes;
+}

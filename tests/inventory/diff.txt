@@ -31,6 +31,8 @@ tests/source/corpus/enum_alu_op.si run PASS
 tests/source/corpus/enum_decoder.si run PASS
 tests/source/corpus/enum_packet_router.si run PASS
 tests/source/corpus/enum_state_machine.si run PASS
+tests/source/corpus/extern_sram_wrapper.si run SKIP E014
+tests/source/corpus/extern_two_packages.si run SKIP E014
 tests/source/corpus/family_key_extremes.si run PASS
 tests/source/corpus/fifo_generic.si run PASS
 tests/source/corpus/fn_alu_table.si run PASS

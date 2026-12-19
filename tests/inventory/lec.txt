@@ -70,6 +70,10 @@ tests/source/corpus/enum_packet_router.si main PASS
 tests/source/corpus/enum_packet_router.si lowering PASS
 tests/source/corpus/enum_state_machine.si main PASS
 tests/source/corpus/enum_state_machine.si lowering PASS
+tests/source/corpus/extern_sram_wrapper.si main PASS
+tests/source/corpus/extern_sram_wrapper.si lowering PASS
+tests/source/corpus/extern_two_packages.si main PASS
+tests/source/corpus/extern_two_packages.si lowering PASS
 tests/source/corpus/family_key_extremes.si main PASS
 tests/source/corpus/family_key_extremes.si lowering PASS
 tests/source/corpus/fifo_generic.si main PASS

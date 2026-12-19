@@ -1,0 +1,6 @@
+; Two packages declare an extern module with the key `macro::sram1k`. One extern entry binds both.
+(deps
+  (root (aliases (sram_a 0) (sram_b 1)))
+  (package 0 "sram_a" "1.0.0" "path+sram_a" 9383d8b8f9b63265c5e8c36c3941837a33de49829118ac8f686f55515dd74df5 "sram_a/lib.si" (aliases))
+  (package 1 "sram_b" "1.0.0" "path+sram_b" 75131342f4f501094b228ba563db804344601c50bb9b64047619107c62b0fe4b "sram_b/lib.si" (aliases))
+  (extern "macro::sram1k" sram1k (clock CLK) (reset RST) (deps (rdata ()))))
