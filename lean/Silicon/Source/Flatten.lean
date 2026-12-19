@@ -57,7 +57,9 @@ These rules settle the open points of the spec:
 - The charges of a module belong to the units of its instantiation. The design node and the name
   of the top belong to no instantiation.
 - A core `E008` becomes `S020` at its position. `Core.check` reports the cycle node with the
-  lowest position over all modules. Each other core error is a defect of this elaborator.
+  lowest position over all modules. `cpos` keeps the file index, so the order compares files
+  first. Thus an `S020` in a module of a package names the file of that package. Each other core
+  error is a defect of this elaborator.
 -/
 namespace Silicon.Source.Flatten
 
@@ -89,7 +91,7 @@ def charge (pos : Pos) (units : Nat) : FM Unit := do
 
 def defect (msg : String) : FM α := throw (.defect msg)
 
-def cpos (p : Pos) : Core.Pos := ⟨0, p.line, p.col, []⟩
+def cpos (p : Pos) : Core.Pos := ⟨p.file, p.line, p.col, []⟩
 
 /-!
 The charge of a field: its length in bytes, at least 1. A made field that holds an integer
@@ -820,7 +822,7 @@ where
   | .error e, _ =>
     if e.code == .E008 then
       let msg := "the lowered design has a combinational cycle"
-      .error (.source ⟨.S020, ⟨0, e.pos.line, e.pos.col⟩, msg⟩)
+      .error (.source ⟨.S020, ⟨e.pos.file, e.pos.line, e.pos.col⟩, msg⟩)
     else .error (.defect s!"error[{e.code}]: {e.pos.line}:{e.pos.col}: {e.msg}")
 
 /-! Lowers `d` with the fuel `fuel`. The result has the used fuel. -/
