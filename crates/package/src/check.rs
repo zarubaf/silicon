@@ -551,8 +551,8 @@ impl Map {
         let Parsed {
             root: table,
             entries,
+            leans,
             externs,
-            ..
         } = self.parsed;
         let packages = entries
             .into_iter()
@@ -584,6 +584,7 @@ impl Map {
                     (x.key.clone(), x)
                 })
                 .collect::<Externs>(),
+            namespaces: leans.into_iter().map(|l| (l.index, l.ns)).collect(),
         }
     }
 }
@@ -1169,8 +1170,14 @@ mod tests {
             module("Demo.A.B", "d/Demo/A/B.lean")
         );
         assert_eq!(run(&lean2(&two)), "ok");
-        let map = check(&lean2(&format!("(lean 1 Demo {})", module("Demo.A", "d/A.lean"))));
-        let paths: Vec<_> = map.as_ref().map(|m| m.lean_paths().collect()).unwrap_or_default();
+        let map = check(&lean2(&format!(
+            "(lean 1 Demo {})",
+            module("Demo.A", "d/A.lean")
+        )));
+        let paths: Vec<_> = map
+            .as_ref()
+            .map(|m| m.lean_paths().collect())
+            .unwrap_or_default();
         assert_eq!(paths, ["d/A.lean"]);
         assert_eq!(
             run(&ext("(extern \"k\" x (clock) (reset) (deps)) (lean 0 D)")),
@@ -1205,9 +1212,15 @@ mod tests {
             run(&one("Demo.A", "../A.lean")),
             err_at(4, 31, &root_path_text("../A.lean"))
         );
-        assert_eq!(run(&one("Demo.A", "d/")), err_at(4, 31, &no_file_text("d/")));
         assert_eq!(
-            run(&lean2(&format!("(lean 0 Demo)\n(lean 0 Demo {})", module("X", "d/A.lean")))),
+            run(&one("Demo.A", "d/")),
+            err_at(4, 31, &no_file_text("d/"))
+        );
+        assert_eq!(
+            run(&lean2(&format!(
+                "(lean 0 Demo)\n(lean 0 Demo {})",
+                module("X", "d/A.lean")
+            ))),
             err_at(5, 22, &lean_module_form_text("X", "Demo"))
         );
         assert_eq!(
@@ -1228,7 +1241,10 @@ mod tests {
             err_at(4, 114, &lean_module_twice_text("Demo.A"))
         );
         assert_eq!(
-            run(&lean2(&format!("(lean 0 Demo)\n(lean 1 Demo {})", module("Demo.A", "a.lean")))),
+            run(&lean2(&format!(
+                "(lean 0 Demo)\n(lean 1 Demo {})",
+                module("Demo.A", "a.lean")
+            ))),
             err_at(5, 9, &lean_namespace_twice_text("Demo"))
         );
         assert_eq!(
