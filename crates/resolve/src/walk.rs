@@ -810,6 +810,15 @@ impl Walker {
         self.ty(ret);
     }
 
+    /// A call node with the id `id`: its call site, then its callee and its arguments.
+    fn call(&mut self, id: NodeId, callee: &mut Expr, args: &mut [Expr]) {
+        self.site(id);
+        self.expr(callee);
+        for arg in args {
+            self.expr(arg);
+        }
+    }
+
     fn expr(&mut self, expr: &mut Expr) {
         match expr {
             Expr::Num { .. } | Expr::Bool { .. } | Expr::Str { .. } | Expr::Unit { .. } => {}
@@ -826,13 +835,7 @@ impl Walker {
             }
             Expr::Call {
                 id, callee, args, ..
-            } => {
-                self.site(*id);
-                self.expr(callee);
-                for arg in args {
-                    self.expr(arg);
-                }
-            }
+            } => self.call(*id, callee, args),
             Expr::Method {
                 id,
                 recv,
