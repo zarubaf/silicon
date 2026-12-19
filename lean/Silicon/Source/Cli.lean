@@ -331,24 +331,24 @@ def underMap (map f : String) : String :=
 
 /-!
 Pass 0 (section 6.2) on the map at the host path `map` and the root file `file`. An IO error is a
-usage error with exit code 2: a missing file or a file that is not valid UTF-8. The steps come in
-order: the map file, the checks of the map (`Package.check`), the root file, the package files in
-index order, and the digests.
+usage error with exit code 2: a missing file or a file that is not valid UTF-8. The map file comes
+first, then the checks of the map (`Package.check`) and the root file. Then come the package files
+in index order, the Lean files in file order (slice 6a), and the digests.
 -/
 def loadFiles (file map : String) : IO (Except Error Files) := do
   match Package.check (← IO.FS.readFile map) with
   | .error e => return .error e
   | .ok m =>
     let root ← IO.FS.readFile file
-    let mut bytes : Array ByteArray := #[]
-    let mut texts : Array String := #[]
-    for e in m.entries do
-      let b ← IO.FS.readBinFile (underMap map e.path)
+    let read (f : String) : IO (ByteArray × String) := do
+      let b ← IO.FS.readBinFile (underMap map f)
       let some t := String.fromUTF8? b
-        | throw (IO.userError s!"the file `{e.path}` of the map is not valid UTF-8")
-      bytes := bytes.push b
-      texts := texts.push t
-    return (Package.checkDigests m bytes).map fun _ => Package.workspace m root texts
+        | throw (IO.userError s!"the file `{f}` of the map is not valid UTF-8")
+      return (b, t)
+    let files ← m.entries.mapM (read ·.path)
+    let leans ← m.leanModules.mapM (read ·.path)
+    return (Package.checkDigests m (files.map (·.1)) (leans.map (·.1))).map fun _ =>
+      Package.workspace m root (files.map (·.2))
 
 /-!
 Runs `k` on the source files of the root file `file`: the root only, or the workspace of the map
