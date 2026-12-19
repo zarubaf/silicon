@@ -1,0 +1,19 @@
+; A step with an event (spec 5.2). The field ev=() has no edge, so the step holds the state.
+; A line without ev= has an edge on each clock. q shows r before the update.
+(design counter
+  (module counter
+    (input clk clock)
+    (input en (bits 1))
+    (output q (bits 8))
+    (reg r (bits 8) clk)
+    (let inc (bits 8) (add r (const 8 1)))
+    (next r (mux en inc r))
+    (assign q r)))
+; STEP in=(en 1) out=(q 0)
+; STEP in=(en 1) ev=() out=(q 1)
+; hold: r stays 1
+; STEP in=(en 1)  ev=( clk ) out=(q 1)
+; STEP in=(en 1) ev=() out=(q 2)
+; STEP in=(en 1) ev=() out=(q 2)
+; STEP in=(en 1) out=(q 2)
+; STEP in=(en 0) ev=(clk) out=(q 3)

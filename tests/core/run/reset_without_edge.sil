@@ -1,0 +1,20 @@
+; A synchronous reset acts only at an edge of the clock of its register (spec 5.2).
+; Without an edge, the reset has no effect, and the register keeps its value.
+(design counter
+  (module counter
+    (input clk clock)
+    (input rst (bits 1))
+    (input en (bits 1))
+    (output q (bits 8))
+    (reg r (bits 8) clk (reset sync rst (const 8 9)))
+    (let inc (bits 8) (add r (const 8 1)))
+    (next r (mux en inc r))
+    (assign q r)))
+; STEP in=(rst 0 en 1) out=(q 0)
+; STEP in=(rst 0 en 1) out=(q 1)
+; no edge: the reset is ignored, r stays 2
+; STEP in=(rst 1 en 1) ev=() out=(q 2)
+; STEP in=(rst 0 en 1) out=(q 2)
+; an edge: the reset wins over enable, r = 9
+; STEP in=(rst 1 en 1) ev=(clk) out=(q 3)
+; STEP in=(rst 0 en 0) out=(q 9)

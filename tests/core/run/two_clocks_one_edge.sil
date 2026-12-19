@@ -1,0 +1,22 @@
+; Two clocks. Each register takes the edge of its own clock (spec 5.2). Register b copies a
+; on clk_b, and its reset acts only at an edge of clk_b.
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input rst (bits 1))
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) clk_a)
+    (reg b (bits 8) clk_b (reset sync rst (const 8 0)))
+    (next a (add a (const 8 1)))
+    (next b a)
+    (assign qa a)
+    (assign qb b)))
+; STEP in=(rst 0) ev=(clk_a) out=(qa 0 qb 0)
+; STEP in=(rst 0) ev=(clk_b) out=(qa 1 qb 0)
+; STEP in=(rst 0) ev=(clk_b) out=(qa 1 qb 1)
+; the reset needs an edge of clk_b, so b stays 1
+; STEP in=(rst 1) ev=(clk_a) out=(qa 1 qb 1)
+; STEP in=(rst 1) ev=(clk_b) out=(qa 2 qb 1)
+; STEP in=(rst 0) ev=() out=(qa 2 qb 0)

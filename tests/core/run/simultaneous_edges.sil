@@ -1,0 +1,24 @@
+; Simultaneous edges read the same old state, with no order between them (spec 5.2).
+; a takes b + 1 on clk_a, and b takes a on clk_b. Each step shows the values before the update.
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) clk_a)
+    (reg b (bits 8) clk_b)
+    (next a (add b (const 8 1)))
+    (next b a)
+    (assign qa a)
+    (assign qb b)))
+; STEP in=() ev=(clk_a clk_b) out=(qa 0 qb 0)
+; a = 0 + 1 and b = 0, so b gets the old a
+; STEP in=() out=(qa 1 qb 0)
+; STEP in=() ev=(clk_a clk_b) out=(qa 1 qb 1)
+; STEP in=() out=(qa 2 qb 1)
+; STEP in=() out=(qa 2 qb 2)
+; an edge of one clock updates only its register
+; STEP in=() ev=(clk_a) out=(qa 3 qb 2)
+; STEP in=() ev=(clk_b) out=(qa 3 qb 2)
+; STEP in=() out=(qa 3 qb 3)
