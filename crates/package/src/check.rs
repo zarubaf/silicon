@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use syntax::{Pos, SyntaxKind};
 
-use crate::map::{Alias, Entry, Parsed, parse_map};
+use crate::map::{Alias, Entry, LeanEntry, Parsed, parse_map};
 use crate::{Aliases, Code, Extern, Externs, PackageId, Pkg, Workspace, sha256};
 
 /// A dependency map that passed steps 2 to 5 of pass 0. Its fields stay private, so only a
@@ -169,6 +169,116 @@ fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
             return Err(error(e.index_pos, second_entry_text(i, k, e)));
         }
         seen.insert(key, k);
+    }
+    Ok(())
+}
+
+fn lean_index_text(i: usize) -> String {
+    format!(
+        "the Lean entry names the index {i}, but the map has no such package entry; give the \
+         entry the index of a package entry"
+    )
+}
+
+fn second_lean_text(i: usize) -> String {
+    format!(
+        "the map has two Lean entries for the package index {i}; keep one Lean entry for each \
+         package"
+    )
+}
+
+fn lean_namespace_text(n: &str) -> String {
+    format!(
+        "the Lean namespace `{n}` is not an ASCII identifier, or the compiler uses it; choose \
+         another identifier for the namespace"
+    )
+}
+
+fn lean_module_form_text(u: &str, n: &str) -> String {
+    format!(
+        "the Lean module `{u}` is not a dotted name of identifiers that starts with `{n}`; rename \
+         the module so that its first part is `{n}`"
+    )
+}
+
+fn lean_module_twice_text(u: &str) -> String {
+    format!("the Lean module `{u}` is in the map twice; give each Lean module its own name")
+}
+
+fn lean_namespace_twice_text(n: &str) -> String {
+    format!(
+        "the Lean namespace `{n}` is in two `lean` entries; give each package its own namespace, \
+         and keep Lean modules for one version of a package"
+    )
+}
+
+/// The Lean namespaces that the compiler uses (section 6.2), as Lean `reservedNamespaces`.
+const RESERVED_NAMESPACES: [&str; 7] = [
+    "Silicon",
+    "SiliconActual",
+    "SiliconCertificate",
+    "Lean",
+    "Init",
+    "Std",
+    "Lake",
+];
+
+/// A Lean namespace: an ASCII identifier that the compiler does not use (section 11.6).
+fn namespace_form(n: &str) -> bool {
+    syntax::is_identifier(n) && !RESERVED_NAMESPACES.contains(&n)
+}
+
+/// A Lean module name: identifiers with a `.` between them, whose first part is `n`.
+fn module_form(n: &str, u: &str) -> bool {
+    u.split('.').next() == Some(n) && u.split('.').all(syntax::is_identifier)
+}
+
+/// The `lean` entries of step 3 in file order, after the package entries and before the extern
+/// entries (section 6.2), as Lean `Package.checkLeans`. An entry checks "Lean index", then "Lean
+/// namespace". Then each module checks "Lean module form", "Path out of the root", and "Path
+/// without a file". Then the entry checks "Second Lean entry" and "Lean namespace twice", and each
+/// module checks "Lean module twice".
+fn check_leans(n: usize, leans: &[LeanEntry]) -> Result<(), crate::Error> {
+    let mut indices = BTreeSet::new();
+    let mut spaces = BTreeSet::new();
+    let mut modules = BTreeSet::new();
+    for l in leans {
+        #[cfg(test)]
+        {
+            let names: usize = l.modules.iter().map(|u| u.name.len() + u.path.len()).sum();
+            crate::counters::add(crate::counters::Count::Scanned, l.ns.len() + names);
+            crate::counters::add(crate::counters::Count::Mapped, 2 + l.modules.len());
+        }
+        if l.index >= n {
+            return Err(error(l.index_pos, lean_index_text(l.index)));
+        }
+        if !namespace_form(&l.ns) {
+            return Err(error(l.ns_pos, lean_namespace_text(&l.ns)));
+        }
+        for u in &l.modules {
+            if !module_form(&l.ns, &u.name) {
+                return Err(error(u.name_pos, lean_module_form_text(&u.name, &l.ns)));
+            }
+            if !path_form(&u.path) {
+                return Err(error(u.path_pos, root_path_text(&u.path)));
+            }
+            if !file_form(&u.path) {
+                return Err(error(u.path_pos, no_file_text(&u.path)));
+            }
+        }
+        if indices.contains(&l.index) {
+            return Err(error(l.index_pos, second_lean_text(l.index)));
+        }
+        if spaces.contains(l.ns.as_str()) {
+            return Err(error(l.ns_pos, lean_namespace_twice_text(&l.ns)));
+        }
+        for u in &l.modules {
+            if !modules.insert(u.name.as_str()) {
+                return Err(error(u.name_pos, lean_module_twice_text(&u.name)));
+            }
+        }
+        indices.insert(l.index);
+        spaces.insert(l.ns.as_str());
     }
     Ok(())
 }
@@ -366,6 +476,7 @@ fn check_cycle(m: &Parsed) -> Result<(), crate::Error> {
 pub fn check(text: &str) -> Result<Map, crate::Error> {
     let parsed = parse_map(text)?;
     check_entries(&parsed.entries)?;
+    check_leans(parsed.entries.len(), &parsed.leans)?;
     check_externs(&parsed.externs)?;
     let n = parsed.entries.len();
     check_table(n, "root", &parsed.root)?;
@@ -390,16 +501,44 @@ impl Map {
         self.parsed.entries.iter().map(|e| e.path.as_str())
     }
 
-    /// Step 7 of pass 0: the digest of the bytes of each package file, in index order. `bytes`
-    /// holds the bytes of each file in the order of `paths`.
+    /// The path of each Lean module of the `lean` entries in the map, in file order, relative to
+    /// the directory of the map (slice 6a).
+    pub fn lean_paths(&self) -> impl Iterator<Item = &str> {
+        self.parsed
+            .leans
+            .iter()
+            .flat_map(|l| &l.modules)
+            .map(|u| u.path.as_str())
+    }
+
+    /// Step 7 of pass 0, as Lean `Package.checkDigests`: the digest of the bytes of each package
+    /// file, in index order, then of each Lean module, in file order. `bytes` holds the bytes of
+    /// each file in the order of `paths`, and `lean_bytes` in the order of `lean_paths`.
     ///
     /// # Errors
     /// Returns "Digest of a file" for the first file whose digest differs from its entry.
-    pub fn check_digests(&self, bytes: &[Vec<u8>]) -> Result<(), crate::Error> {
-        for (e, b) in self.parsed.entries.iter().zip(bytes) {
+    pub fn check_digests(
+        &self,
+        bytes: &[Vec<u8>],
+        lean_bytes: &[Vec<u8>],
+    ) -> Result<(), crate::Error> {
+        let packages = self
+            .parsed
+            .entries
+            .iter()
+            .map(|e| (&e.path, &e.digest, e.digest_pos))
+            .zip(bytes);
+        let modules = self
+            .parsed
+            .leans
+            .iter()
+            .flat_map(|l| &l.modules)
+            .map(|u| (&u.path, &u.digest, u.digest_pos))
+            .zip(lean_bytes);
+        for ((f, l, p), b) in packages.chain(modules) {
             let c = sha256::hex(&sha256::hash(b));
-            if c != e.digest {
-                return Err(error(e.digest_pos, digest_text(&e.path, &c, &e.digest)));
+            if c != *l {
+                return Err(error(p, digest_text(f, &c, l)));
             }
         }
         Ok(())
@@ -413,6 +552,7 @@ impl Map {
             root: table,
             entries,
             externs,
+            ..
         } = self.parsed;
         let packages = entries
             .into_iter()

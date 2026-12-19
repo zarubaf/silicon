@@ -443,8 +443,9 @@ fn with_files<W: Write>(
 
 /// The source files of the root file `file`: the root alone, or the workspace of the map of
 /// `--deps` after pass 0 (section 6.2), as Lean `Cli.withFiles`. The steps come in order: the
-/// map file, the checks of the map, the root file, the package files in index order, and the
-/// digests. A missing file and a file that is not valid UTF-8 are usage errors. An `S023`
+/// map file, the checks of the map, the root file, the package files in index order, the Lean
+/// files in file order (slice 6a), and the digests. A missing file and a file that is not valid
+/// UTF-8 are usage errors. An `S023`
 /// prints without a file. A path of the map is relative to the directory of the map.
 fn read_files(file: &Path, deps: &Deps) -> Result<Result<Files, Output>, Usage> {
     let Some(map_path) = &deps.deps else {
@@ -456,18 +457,25 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Files, Output>, Usage> 
     };
     let root = read_source(file)?;
     let dir = map_path.parent().unwrap_or(Path::new(""));
-    let mut bytes = Vec::new();
-    let mut texts = Vec::new();
-    for path in map.paths() {
+    let read = |path: &str| {
         let path = dir.join(path);
         let read = fs::read(&path).map_err(|e| Usage(format!("{}: {e}", path.display())))?;
         let text = std::str::from_utf8(&read)
             .map_err(|_| Usage(format!("{}: not valid UTF-8", path.display())))?
             .to_owned();
-        bytes.push(read);
-        texts.push(text);
-    }
-    if let Err(e) = map.check_digests(&bytes) {
+        Ok((read, text))
+    };
+    let (bytes, texts): (Vec<_>, Vec<_>) = map
+        .paths()
+        .map(read)
+        .collect::<Result<Vec<_>, Usage>>()?
+        .into_iter()
+        .unzip();
+    let leans: Vec<_> = map
+        .lean_paths()
+        .map(|path| read(path).map(|(bytes, _)| bytes))
+        .collect::<Result<_, Usage>>()?;
+    if let Err(e) = map.check_digests(&bytes, &leans) {
         return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
     }
     Ok(Ok(map.workspace(root, texts)))
