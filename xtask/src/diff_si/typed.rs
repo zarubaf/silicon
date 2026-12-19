@@ -22,8 +22,8 @@ use srcgen::{BuildFault, LineError, Program, Twin, lines, twin, typed};
 use testkit::source::{compare_observe, split_observed};
 
 use super::{
-    Mode, Tools, deps, observe_pair, repeat, reproducer, run_trace, stdin, validated, verdict_of,
-    write, write_workspace,
+    Mode, Tools, deps, observe_pair, repeat, reproducer, run_trace, stdin, validated,
+    validated_with, verdict_of, write, write_workspace,
 };
 use crate::diff::{CYCLES, Trace, compare, difference, output};
 
@@ -65,48 +65,49 @@ fn source(dir: &Path, case: &Case) -> Result<(PathBuf, Vec<String>)> {
     }
 }
 
-/// Whether `case` gets the extern check: each program does.
-pub(super) fn has_extern(case: &Case) -> bool {
-    case.0.is_ok()
+/// The form of the `deps` field in the extern entry of `case`: 0 for the
+/// entry `(y (a))`, 1 for `(y ())`, and 2 for no entry. A builder fault has no
+/// extern.
+pub(super) fn extern_deps(case: &Case) -> Option<usize> {
+    let (Ok(program), ..) = case else {
+        return None;
+    };
+    let map = program.extern_workspace().ok()?.files.pop()?.1;
+    Some(if map.contains("(y (a))") {
+        0
+    } else {
+        usize::from(!map.contains("(y ())")) + 1
+    })
 }
 
 /// `None` if the extern workspace of `program` passes the checks that need no
 /// interpreter. Both front ends print one `cost` and one name map, and the
-/// Lean `validate` accepts the elaboration and the name map. It writes to its
-/// own directory, so it leaves the files of the plain workspace alone.
+/// Lean `validate` accepts the elaboration and the name map. A failure of the
+/// check, also a failure of a tool, has the prefix `extern:`. The check writes
+/// to its own directory, so it leaves the files of the plain workspace alone.
 fn extern_verdict(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<String>> {
-    let dir = dir.join("extern");
-    let file = write_workspace(&dir, "ext.si", &program.extern_workspace()?)?;
+    let verdict = verdict_of(extern_check(tools, &dir.join("extern"), program));
+    Ok(verdict?.map(|message| format!("extern: {message}")))
+}
+
+fn extern_check(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<String>> {
+    let file = write_workspace(dir, "ext.si", &program.extern_workspace()?)?;
     let top = program.top();
-    if let Some(message) = validated(tools, &file, &top)? {
-        return Ok(Some(format!("extern: {message}")));
-    }
-    let mut printed = Vec::new();
+    let mut names = String::new();
     for command in ["cost", "names"] {
         let traces = [
             command_trace("silicon", &tools.silicon, command, &file, &top)?,
             command_trace("lean", &tools.lean, command, &file, &top)?,
         ];
         if let Some((_, message)) = difference(&traces) {
-            return Ok(Some(format!("extern: {command}: {message}")));
+            return Ok(Some(format!("{command}: {message}")));
         }
-        printed.clone_from(&traces[0].lines);
+        if command == "names" {
+            names = traces[0].lines.join("\n") + "\n";
+        }
     }
-    let names = file.with_extension("names");
-    std::fs::write(&names, printed.join("\n") + "\n")
-        .with_context(|| format!("cannot write {}", names.display()))?;
-    let checked = output(
-        Command::new(&tools.lean)
-            .arg("validate")
-            .arg(&file)
-            .arg(file.with_extension("sil"))
-            .args(["--top", &top])
-            .arg("--names")
-            .arg(&names)
-            .args(deps(&file)?),
-        "",
-    )?;
-    Ok((checked != "ok\n").then(|| format!("extern: validate --names printed `{checked}`")))
+    // `validate --names` also checks the design, so no plain `validate` runs.
+    validated_with(tools, &file, &top, Some(&names))
 }
 
 /// Whether `case` runs as a workspace with a record of the package that has
@@ -142,9 +143,7 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
     let program = program
         .as_ref()
         .map_err(|e| anyhow::Error::new(e.clone()))?;
-    if has_extern(case)
-        && let Some(message) = extern_verdict(tools, dir, program)?
-    {
+    if let Some(message) = extern_verdict(tools, dir, program)? {
         return Ok(Some(message));
     }
     // The probe names items of the file scope, so it runs on the one file.
@@ -452,8 +451,11 @@ mod tests {
     }
 
     #[test]
-    fn each_seed_gets_the_extern_check() {
-        assert!((1..=8).all(|seed| has_extern(&case(seed))));
+    fn the_seeds_cover_each_deps_form_of_the_extern() {
+        let forms: std::collections::BTreeSet<_> = (1..=64)
+            .filter_map(|seed| extern_deps(&case(seed)))
+            .collect();
+        assert_eq!(forms.len(), 3, "{forms:?}");
     }
 
     #[test]
