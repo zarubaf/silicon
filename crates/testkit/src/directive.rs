@@ -239,8 +239,6 @@ pub fn top(source: &str) -> Result<String, String> {
     found.ok_or_else(|| "no TOP line".to_owned())
 }
 
-const DEPS: &str = "// DEPS";
-
 /// The dependency map of a `.si` file (front-end spec section 11.3): the path after `// DEPS `,
 /// relative to the file, or `None` for a file without a `DEPS` line.
 ///
@@ -248,9 +246,24 @@ const DEPS: &str = "// DEPS";
 ///
 /// Returns a message when the file has a second `DEPS` line or a line without a path.
 pub(crate) fn deps(source: &str) -> Result<Option<String>, String> {
+    path_line(source, "DEPS")
+}
+
+/// The path of the one line `// <name> <path>` of a `.si` file, or `None` for a file without
+/// such a line.
+///
+/// # Errors
+///
+/// Returns a message when the file has a second such line or a line without a path.
+fn path_line(source: &str, name: &str) -> Result<Option<String>, String> {
     let mut found = None;
     for (index, text) in source.lines().enumerate() {
-        let Some(rest) = text.trim_start().strip_prefix(DEPS) else {
+        let Some(rest) = text
+            .trim_start()
+            .strip_prefix("//")
+            .and_then(|rest| rest.strip_prefix(' '))
+            .and_then(|rest| rest.strip_prefix(name))
+        else {
             continue;
         };
         // `// DEPSX` is no directive, but a bare `// DEPS` is one without a path.
@@ -259,10 +272,10 @@ pub(crate) fn deps(source: &str) -> Result<Option<String>, String> {
         }
         let path = rest.trim();
         if path.is_empty() {
-            return Err(format!("line {}: a DEPS line without a path", index + 1));
+            return Err(format!("line {}: a {name} line without a path", index + 1));
         }
         if found.is_some() {
-            return Err(format!("line {}: a second DEPS line", index + 1));
+            return Err(format!("line {}: a second {name} line", index + 1));
         }
         found = Some(path.to_owned());
     }
