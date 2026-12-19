@@ -65,19 +65,28 @@ fn source(dir: &Path, case: &Case) -> Result<(PathBuf, Vec<String>)> {
     }
 }
 
-/// The form of the `deps` field in the extern entry of `case`: 0 for the
-/// entry `(y (a))`, 1 for `(y ())`, and 2 for no entry. A builder fault has no
-/// extern.
-pub(super) fn extern_deps(case: &Case) -> Option<usize> {
+/// The forms of the extern of `case`: the form of the `deps` field in its
+/// entry, and its domain. The `deps` form is 0 for the entry `(y (a))`, 1 for
+/// `(y ())`, and 2 for no entry. The domain is 0 for the domain `clk`, 1 for no
+/// domain in a top with a clock, and 2 for no domain in a top with no clock. A
+/// builder fault has no extern.
+pub(super) fn extern_forms(case: &Case) -> Option<(usize, usize)> {
     let (Ok(program), ..) = case else {
         return None;
     };
-    let map = program.extern_workspace().ok()?.files.pop()?.1;
-    Some(if map.contains("(y (a))") {
+    let mut files = program.extern_workspace().ok()?;
+    let map = files.files.pop()?.1;
+    let deps = if map.contains("(y (a))") {
         0
     } else {
         usize::from(!map.contains("(y ())")) + 1
-    })
+    };
+    let domain = if files.root.contains("domains(clk)") {
+        0
+    } else {
+        1 + usize::from(!program.ports().clocked)
+    };
+    Some((deps, domain))
 }
 
 /// `None` if the extern workspace of `program` passes the checks that need no
@@ -451,11 +460,14 @@ mod tests {
     }
 
     #[test]
-    fn the_seeds_cover_each_deps_form_of_the_extern() {
-        let forms: std::collections::BTreeSet<_> = (1..=64)
-            .filter_map(|seed| extern_deps(&case(seed)))
+    fn the_seeds_cover_each_deps_form_and_domain_of_the_extern() {
+        let forms: Vec<_> = (1..=64)
+            .filter_map(|seed| extern_forms(&case(seed)))
             .collect();
-        assert_eq!(forms.len(), 3, "{forms:?}");
+        for (n, name) in [(0, "deps"), (1, "domain")] {
+            let seen: std::collections::BTreeSet<_> = forms.iter().map(|f| [f.0, f.1][n]).collect();
+            assert_eq!(seen.len(), 3, "{name}: {forms:?}");
+        }
     }
 
     #[test]

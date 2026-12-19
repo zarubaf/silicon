@@ -414,8 +414,9 @@ mod tests {
             let entry = map.lines().find(|l| l.contains("(extern ")).unwrap();
             assert!(entry.contains("\"k::ext\" ext_core "), "{map}");
             let clocked = p.ports().clocked;
-            let domain = format!("domains({})", if clocked { "clk" } else { "" });
-            assert!(w.root.contains(&format!("extern module Ext() {domain}")));
+            let domain = w.root.contains("extern module Ext() domains(clk)");
+            assert!(domain || w.root.contains("extern module Ext() domains()"));
+            assert!(clocked || !domain, "a top with no clock has no domain");
             assert!(w.root.contains("instance ex = Ext();"), "{}", w.root);
             assert!(w.root.contains("ey := ex.y;"), "{}", w.root);
             let ty = w
@@ -433,7 +434,7 @@ mod tests {
                 .unwrap()
                 .trim_end_matches(')')
                 .trim();
-            let ports = if clocked { "clock CK" } else { "clock)" };
+            let ports = if domain { "clock CK" } else { "clock)" };
             assert!(entry.contains(ports), "{entry}");
             // The input that `y` does not depend on reads `y`.
             assert_eq!(w.root.contains("ex.a := ex.y;"), deps == "(y (", "{entry}");
@@ -442,11 +443,12 @@ mod tests {
                 !deps.is_empty(),
                 "{entry}"
             );
-            let reset = clocked.then(|| format!("reset {}", entry.contains("(reset RST)")));
+            let reset = domain.then(|| format!("reset {}", entry.contains("(reset RST)")));
             let keys = [
                 ty.to_owned(),
                 format!("deps {deps}"),
                 format!("clocked {clocked}"),
+                format!("domain {domain} in a top with clock {clocked}"),
             ];
             for key in keys.into_iter().chain(reset) {
                 *seen.entry(key).or_default() += 1;
@@ -462,6 +464,9 @@ mod tests {
             "deps ",
             "clocked true",
             "clocked false",
+            "domain true in a top with clock true",
+            "domain false in a top with clock true",
+            "domain false in a top with clock false",
             "reset true",
             "reset false",
         ] {

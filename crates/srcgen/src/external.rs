@@ -3,9 +3,10 @@
 //!
 //! The root file holds one `extern module Ext` with the inputs `a` and `b` and
 //! an output `y` of one scalar type, and the map holds its entry. The digest of
-//! the package draws the type, the `deps` form, and the reset name. A top
-//! with no clock gets an extern with no domain. Only `validate` checks it:
-//! the interpreters reject an extern (`E014`).
+//! the package draws the type, the `deps` form, the reset name, and, for a
+//! clocked top, whether the extern has the domain. A top with no clock gets an
+//! extern with no domain. Only `validate` checks it: the interpreters reject
+//! an extern (`E014`).
 
 use super::program::{HExpr, Place, SExpr, Stmt, Ty, int, ty};
 
@@ -22,7 +23,8 @@ pub(crate) enum Deps {
 
 /// The extern of one workspace.
 pub(crate) struct External {
-    clocked: bool,
+    /// Whether the extern has the domain `clk`.
+    domain: bool,
     ty: Ty,
     deps: Deps,
     reset: bool,
@@ -30,7 +32,7 @@ pub(crate) struct External {
 
 impl External {
     /// The extern that the bytes `d` of a digest draw. `clocked` is whether
-    /// the top has a clock, and the extern has the domain of the top.
+    /// the top has a clock. A top with no clock has an extern with no domain.
     pub(crate) fn draw(d: &[u8], clocked: bool) -> External {
         let width = int(d[3] % 8 + 1);
         let ty = match d[2] % 3 {
@@ -40,7 +42,7 @@ impl External {
         };
         let deps = [Deps::Input, Deps::Nothing, Deps::Missing][usize::from(d[4] % 3)];
         External {
-            clocked,
+            domain: clocked && d[5].is_multiple_of(2),
             ty,
             deps,
             reset: d[1].is_multiple_of(2),
@@ -49,7 +51,7 @@ impl External {
 
     /// The item of the root file.
     pub(crate) fn item(&self) -> String {
-        let domains = if self.clocked { "clk" } else { "" };
+        let domains = if self.domain { "clk" } else { "" };
         let t = ty(&self.ty);
         format!(
             "extern module Ext() domains({domains}) = \"k::ext\" {{\n    input a: {t};\n    input b: {t};\n    output y: {t};\n}}\n"
@@ -83,7 +85,7 @@ impl External {
 
     /// The entry of the map, with its line feed.
     pub(crate) fn entry(&self) -> String {
-        let ports = match (self.clocked, self.reset) {
+        let ports = match (self.domain, self.reset) {
             (false, _) => "(clock) (reset)",
             (true, true) => "(clock CK) (reset RST)",
             (true, false) => "(clock CK) (reset)",
