@@ -51,21 +51,21 @@ example : memoryWrite memory 1 (42#8) (1#1) ⟨2, by decide⟩ = 12#8 := by deci
 private def noValues : Valuation [] := fun _ _ h => nomatch h
 private def noMemories : Memories [] := fun _ _ _ h => nomatch h
 private def const (width value : Nat) : Typed.Expr [] (.bits width) :=
-  .const ⟨1, 1, []⟩ width value
+  .const ⟨0, 1, 1, []⟩ width value
 
 /-! Typed forms use the same high-bit order and low-bit offsets as the core operations. -/
 example : evalExpr noValues noMemories
-    (.concat ⟨1, 1, []⟩ (const 4 10) (const 4 3) (by decide)) = 163#8 := by decide
+    (.concat ⟨0, 1, 1, []⟩ (const 4 10) (const 4 3) (by decide)) = 163#8 := by decide
 example : evalExpr noValues noMemories
-    (.extract ⟨1, 1, []⟩ (const 8 163) 4 4 (by decide)) = 10#4 := by decide
+    (.extract ⟨0, 1, 1, []⟩ (const 8 163) 4 4 (by decide)) = 10#4 := by decide
 example : evalExpr noValues noMemories
-    (.extract ⟨1, 1, []⟩ (const 8 163) 0 4 (by decide)) = 3#4 := by decide
+    (.extract ⟨0, 1, 1, []⟩ (const 8 163) 0 4 (by decide)) = 3#4 := by decide
 example : evalExpr noValues noMemories
-    (.replicate ⟨1, 1, []⟩ (const 2 2) 3 (by decide)) = 42#6 := by decide
+    (.replicate ⟨0, 1, 1, []⟩ (const 2 2) 3 (by decide)) = 42#6 := by decide
 example : evalExpr noValues noMemories
-    (.mux ⟨1, 1, []⟩ (const 1 1) (const 8 17) (const 8 42)) = 17#8 := by decide
+    (.mux ⟨0, 1, 1, []⟩ (const 1 1) (const 8 17) (const 8 42)) = 17#8 := by decide
 example : evalExpr noValues noMemories
-    (.mux ⟨1, 1, []⟩ (const 1 0) (const 8 17) (const 8 42)) = 42#8 := by decide
+    (.mux ⟨0, 1, 1, []⟩ (const 1 0) (const 8 17) (const 8 42)) = 42#8 := by decide
 
 /-! A reset wins over the next value; a clear reset leaves that value in effect. -/
 example : nextRegister noValues noMemories
@@ -75,7 +75,7 @@ example : nextRegister noValues noMemories
 example : nextRegister noValues noMemories none (const 8 42) = 42#8 := by decide
 
 private def write (port address value enable : Nat) : Typed.Write [] 8 3 :=
-  ⟨port, ⟨1, 1, []⟩, port, const 2 address, const 8 value, const 1 enable⟩
+  ⟨port, ⟨0, 1, 1, []⟩, port, const 2 address, const 8 value, const 1 enable⟩
 
 /-! Write priority follows the port number even when the source order differs. -/
 example : nextMemory noValues noMemories memory

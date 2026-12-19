@@ -104,7 +104,7 @@ private theorem stmtWrites_erase (stmt : Typed.Stmt ctx ports) :
 
 private theorem raw_write_indices (body : List Core.Stmt) (memory : String) :
     ((body.flatMap rawWrites).filter (·.1 == memory)).map (·.2) =
-      (Rules.writes ⟨⟨0, 0, []⟩, "", [], body⟩ memory).map (·.1) := by
+      (Rules.writes ⟨⟨0, 0, 0, []⟩, "", [], body⟩ memory).map (·.1) := by
   induction body with
   | nil => rfl
   | cons s body ih =>

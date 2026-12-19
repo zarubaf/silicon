@@ -34,7 +34,7 @@ private def wide := "(design top (module top (input x (bits 40))))"
 #guard printOutputLine [("q", 0)] == "out=(q 0)\n"
 #guard printOutputLine [("q", 12), ("r", 3)] == "out=(q 12 r 3)\n"
 #guard printOutputLine [] == "out=()\n"
-#guard errorLine ⟨.E004, ⟨12, 5, []⟩, "width mismatch"⟩ ==
+#guard errorLine ⟨.E004, ⟨0, 12, 5, []⟩, "width mismatch"⟩ ==
   "error[E004]: 12:5: width mismatch"
 
 end Silicon.Core.Test.Vectors

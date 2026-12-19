@@ -89,7 +89,7 @@ def charge (pos : Pos) (units : Nat) : FM Unit := do
 
 def defect (msg : String) : FM α := throw (.defect msg)
 
-def cpos (p : Pos) : Core.Pos := ⟨p.line, p.col, []⟩
+def cpos (p : Pos) : Core.Pos := ⟨0, p.line, p.col, []⟩
 
 /-!
 The charge of a field: its length in bytes, at least 1. A made field that holds an integer

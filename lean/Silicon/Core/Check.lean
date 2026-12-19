@@ -845,7 +845,7 @@ private def e008All (d : Design) : List Error :=
 private def cycleCandidates (m : Module) (g : Typed.Graph) :
     List (Pos × Deps.Node × List Deps.Node) :=
   (g.map fun row => (nodePos m row.1, row)).mergeSort fun a b =>
-    a.1.line < b.1.line || (a.1.line == b.1.line && a.1.col ≤ b.1.col)
+    !b.1.before a.1
 
 private def positionEntries : List Stmt → List (Deps.Node × Pos)
   | [] => []
@@ -881,7 +881,7 @@ private def indexedCycleCandidates (m : Module) (g : Typed.Graph) :
     List (Pos × Deps.Node × List Deps.Node) :=
   let index := firstIndex (positionEntries m.body)
   (g.map fun row => ((index[positionKey row.1]?).getD m.pos, row)).mergeSort fun a b =>
-    a.1.line < b.1.line || (a.1.line == b.1.line && a.1.col ≤ b.1.col)
+    !b.1.before a.1
 
 @[csimp] private theorem cycleCandidates_indexed : cycleCandidates = indexedCycleCandidates := by
   funext m g
@@ -1634,7 +1634,7 @@ theorem e004_from_targets (d : Design) (hn : Names d) (hr : Resolved d)
 open Typed
 
 private def bodyContext (d : Design) (ss : List Stmt) : Ctx :=
-  context d ⟨⟨0, 0, []⟩, "", [], ss⟩
+  context d ⟨⟨0, 0, 0, []⟩, "", [], ss⟩
 
 private theorem bodyContext_cons (d : Design) (s : Stmt) (ss : List Stmt) :
     bodyContext d (s :: ss) = bodyContext d [s] ++ bodyContext d ss := by
@@ -2432,7 +2432,7 @@ def WellFormed (d : Design) : Prop :=
 namespace Check
 
 def earlier (a b : Error) : Bool :=
-  a.pos.line < b.pos.line || (a.pos.line == b.pos.line && a.pos.col < b.pos.col)
+  a.pos.before b.pos
 
 def lowest : List Error → Option Error
   | [] => none
