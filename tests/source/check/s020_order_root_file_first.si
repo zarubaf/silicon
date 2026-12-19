@@ -1,0 +1,15 @@
+// TOP M()
+// DEPS ../packages/comb_loop.deps
+// S020 with a loop in the root and one in a dependency: the order compares the file index first (core IR spec
+// section 6.4.1). The root file has the index 0, so its loop wins, though the loop of the package is on line 5.
+import comb_loop as a;
+module M() domains() {
+    output y: Bool;
+    output z: Bool;
+    instance u = a::N();
+    wire w: Bool;
+    // expected-error S020 @+1
+    w := !w;
+    y := u.y;
+    z := w;
+}

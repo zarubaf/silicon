@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/comb_loop.deps
+// expected-error S020 @comb_loop/lib.si:5
+// S020 in a module of a dependency: the report prints the path of the file of that module, not the root path.
+import comb_loop as a;
+module M() domains() {
+    output y: Bool;
+    instance u = a::N();
+    y := u.y;
+}
