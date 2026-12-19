@@ -69,6 +69,13 @@ impl<'d> Sim<'d> {
         frames.update(self.design);
         outputs
     }
+
+    /// Runs one step with the full event: each clock input of the top module
+    /// has an edge.
+    #[must_use]
+    pub fn step_full(&mut self, inputs: &Inputs) -> Outputs {
+        self.step(inputs)
+    }
 }
 
 /// The values of the data inputs of a top module for one cycle: one value of

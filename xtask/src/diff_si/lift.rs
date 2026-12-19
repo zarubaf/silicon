@@ -88,7 +88,7 @@ fn reference(
     let mut steps = Vec::new();
     for line in lines {
         let inputs = parse_input(line, top).map_err(|e| anyhow!("{line}: {e}"))?;
-        let outputs = sim.step(&inputs);
+        let outputs = sim.step_full(&inputs);
         steps.push((lifted.vector_in(&inputs)?, lifted.vector_out(&outputs)?));
     }
     Ok(Ok(steps))

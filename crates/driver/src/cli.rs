@@ -1000,8 +1000,12 @@ fn run_source(
             .map_err(|e| Usage(format!("input line {number}: {e}")))?;
         let inputs = core_ir::vectors::inputs(top, values)
             .ok_or(Halt::Defect("the inputs do not fit the top"))?;
-        out.write_all(schema.print_line(sim.step(&inputs).values()).as_bytes())
-            .map_err(Usage::from)?;
+        out.write_all(
+            schema
+                .print_line(sim.step_full(&inputs).values())
+                .as_bytes(),
+        )
+        .map_err(Usage::from)?;
         Ok(())
     });
     match lines {
@@ -1158,7 +1162,7 @@ fn simulate(
     for_each_line::<Usage>(input, |number, line| {
         let inputs =
             parse_input(line, top).map_err(|e| Usage(format!("input line {number}: {e}")))?;
-        out.write_all(print_output(top, &sim.step(&inputs)).as_bytes())?;
+        out.write_all(print_output(top, &sim.step_full(&inputs)).as_bytes())?;
         Ok(())
     })?;
     Ok(Exit::Success)

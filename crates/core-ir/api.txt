@@ -59,6 +59,7 @@ method core_ir::interp::Outputs::new
 method core_ir::interp::Outputs::values
 method core_ir::interp::Sim::new
 method core_ir::interp::Sim::step
+method core_ir::interp::Sim::step_full
 method core_ir::typed::ClockIdx::index
 method core_ir::typed::Design::externs
 method core_ir::typed::Design::modules
