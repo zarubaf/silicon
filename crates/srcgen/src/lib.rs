@@ -191,10 +191,10 @@
 //!
 //! Slice 5b adds `Program::extern_workspace()`. The root file gets an `extern
 //! module` and its entry in the map. The module of the root instantiates it,
-//! binds its input, and reads its output into an output `ey`. The digest of the
+//! binds its inputs `a` and `b`, and reads its output into an output `ey`. The digest of the
 //! package draws the port type (`Bool`, `UInt[w]`, or `SInt[w]`), the `deps`
-//! form (`(y (a))`, `(y ())`, or no entry), and the reset name. With `(y ())`,
-//! the input reads the output, which is legal only through the declared
+//! form (`(y (a))`, `(y ())`, or no entry), and the reset name. An input that
+//! `y` does not depend on reads `y`, which is legal only through the declared
 //! dependencies. A top with no clock gets an extern with no domain: `domains()`
 //! and an entry with `(clock) (reset)`. Only `validate` checks it: the
 //! interpreters reject an extern (`E014`), so the twin and `run` skip it.
@@ -297,8 +297,9 @@
 //!   port. A deleted indexed declaration is `S003` only if no other
 //!   declaration of the name remains.
 //! - Over 256 programs, each port type of the extern, each form of `deps`, and
-//!   the extern with and without a domain occur at least 10 times. The module
-//!   of the root has one `:=` for the input and one for `ey`.
+//!   the extern with and without a domain occur at least 10 times. So do the
+//!   entry with a reset name and the entry with an empty reset, among the
+//!   clocked externs. An input that `y` does not depend on reads `y`.
 //! - A program with no `@field` has the text that it had before the forms of
 //!   `@field`. Each form and each class of held and early keys occurs in at
 //!   least 10% of 256 programs. Each kind of `@field` mutant gets at least 5
