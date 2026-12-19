@@ -1,0 +1,8 @@
+// The package of a combinational loop in a function: the wires `a` and `b` of `spin` read each other.
+pub fn spin(x: Bool) -> Bool {
+    wire a: Bool;
+    wire b: Bool;
+    a := !b;
+    b := a;
+    return read(b);
+}

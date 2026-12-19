@@ -1,0 +1,4 @@
+; The root names the package `comb_loop_fn` with the alias `comb_loop_fn`. The function `spin` of the package has a combinational loop when a module inlines it.
+(deps
+  (root (aliases (comb_loop_fn 0)))
+  (package 0 "comb_loop_fn" "1.0.0" "path+comb_loop_fn" 08cce6fe11259cf31d0c0fbb6cb520cdf15a77f5a9eef7fe5812abeec453d869 "comb_loop_fn/lib.si" (aliases)))
