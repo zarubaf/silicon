@@ -49,7 +49,8 @@ indices and its keys (section 9.2), so `@ports(us[r])` is `S005` at `r`. The arg
 A builtin in a type position (F39) is no static position either, and its operands keep the rules
 of the builtin in an expression. Thus `let y: @field(rs, 0) = ...;` for an array `rs` of
 registers gets the `S010` "Builtin as a type" of pass 5, not `S005`. Rule 12 still holds for the
-key of an `@field` there.
+key of an `@field` there. A call in a type position (F64) is no static position either. Its
+callee and its arguments keep the rules of a call in an expression.
 
 A port family names ports, so its name in a static position is `S005`, also before its first
 declaration. A family is no mutable root, so a `mut` actual with a family root is `S008`.
@@ -372,6 +373,11 @@ def name (static : Bool) (pos : Pos) (n : String) : Ref → M Unit
   | .family .. => if static then staticResource pos n .port else pure ()
   | _ => pure ()
 
+/-! The `S007` text "Index of a call type" of an index after a call in a type (section 6.2). -/
+def callIndexText : String :=
+  "a call in a type position gives a complete type, so it takes no index; move the index into " ++
+    "the arguments of the call"
+
 /-!
 The `S007` text of `m` index arguments after the builtin `b` in a type (section 6.2). It is
 "Index of `@ports` in a type" for `@ports`. Each other builtin has "Index of a builtin type",
@@ -487,10 +493,13 @@ def pre (c : Option Callee) (k : Nat) (x : Resolve.Expr) : M (List Nat) :=
 def staticAt (static : Bool) (c : Option Callee) (k : Nat) : Bool :=
   static || (c.map (·.static k)).getD false
 
-/-! The root of the chain of indices `t` is a builtin, for "Index of a builtin type". -/
-def builtinRoot : Resolve.TypeExpr → Bool
-  | .builtin _ => true
-  | .index _ b _ => builtinRoot b
+/-!
+The root of the chain of indices `t` is a builtin or a call, for "Index of a builtin type" and
+"Index of a call type".
+-/
+def completeRoot : Resolve.TypeExpr → Bool
+  | .builtin _ | .call .. => true
+  | .index _ b _ => completeRoot b
   | _ => false
 
 /-!
@@ -598,9 +607,13 @@ mutual
       report .S007 p (builtinIndexText f.builtin xs.length)
       builtinForm false f
       for x in xs do let _ ← visit true false x
+    | .index p (.call q t e) xs => do
+      report .S007 p callIndexText
+      typeExpr (.call q t e)
+      for x in xs do let _ ← visit true false x
     | .index p b xs => do
-      -- In a chain of indices after a builtin, only the index right after the builtin reports.
-      unless builtinRoot b do
+      -- In a chain of indices after a builtin or a call, only the index right after it reports.
+      unless completeRoot b do
         arity p (if b matches .fn .. then "a function type" else "a complete type") 0 xs.length
       typeExpr b
       for x in xs do let _ ← visit true false x
@@ -611,6 +624,7 @@ mutual
       for q in ps do fnParam q
       typeExpr r
     | .builtin f => builtinForm false f
+    | .call _ _ e => do let _ ← visit false false e
 
   /-- A parameter type of a function type. -/
   def fnParam : Resolve.FnParam → M Unit

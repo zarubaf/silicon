@@ -110,7 +110,8 @@ A type expression is a type name, a type family with its static arguments, or th
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
 `fn (T, mut U) -> V`. A `tuple` holds at least one element type. A `builtin` is a builtin in a
 type position (F39), with the fields of the expression form. A `path` is a type path `a::x` of
-two names, or `a::x::y` of three names with the first name in `head` (slice 5). A function type
+two names, or `a::x::y` of three names with the first name in `head` (slice 5). A `call` is a
+call `T(args)` in a type position (slice 6a): its callee is the type before the `(`. A function type
 in an expression is a `fnType`, a unary operand. A `FnParam` is a parameter type of a function
 type, with its `mut` mark. It has no `comptime` mark, because that mark is `S001`.
 -/
@@ -153,6 +154,7 @@ mutual
     | fn (pos : Pos) (params : List FnParam) (ret : TypeExpr)
     | builtin (pos : Pos) (args : BuiltinArgs)
     | path (pos : Pos) (head : Option Ident) (qual name : Ident)
+    | call (pos : Pos) (callee : TypeExpr) (args : List Expr)
 
   inductive FnParam where
     | mk (mutable : Bool) (ty : TypeExpr)

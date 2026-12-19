@@ -15,11 +15,10 @@ if it gets to it. `S004` is at these tokens:
 
 - The keyword: `extern` before `fn`. `in`, `with`, and `conforms` after their forms.
 - A later token of the construct. These are the third `::` of a path and the first `::` of the
-  path of an import. They are also the `(` after a type, which is a type function call, and the
-  second name in a `domains` clause. The last is the `(` after the name of an enum, which is an
-  enum with parameters. The path of an import is the one exception to the position order. Its
-  `S004` text names the import alias, so the parser reads the path, `as`, and the alias first. A
-  syntax error up to the alias wins.
+  path of an import. They are also the second name in a `domains` clause, and the `(` after the
+  name of an enum, which is an enum with parameters. The path of an import is the one exception
+  to the position order. Its `S004` text names the import alias, so the parser reads the path,
+  `as`, and the alias first. A syntax error up to the alias wins.
 
 Two constructs need a look ahead. At `(`, the parser looks for `)` as the next token, or for
 a `,` directly in the bracket: these give `()` or a tuple, else the bracket groups. At `[` in an
@@ -754,7 +753,10 @@ mutual
         bump
         let xs ← args f "]" false false
         typeSuffix f start (.index start ty (xs.map (·.expr)), height (h :: xs.map (·.height)))
-      else if isSym "(" t then later t "a type function call"
+      else if isSym "(" t then
+        bump
+        let xs ← args f ")" true false
+        typeSuffix f start (.call start ty (xs.map (·.expr)), height (h :: xs.map (·.height)))
       else return (ty, h)
 
   /-- `fn (params) ->`: the parameters with their heights. -/

@@ -815,6 +815,13 @@ theorem TypeExpr.toks_head (ty : TypeExpr) : ∃ k ks, ty.toks = k :: ks ∧ Not
     | fn => exact ⟨.symbol "(", _, by simp; exact rfl, by simp [NotClose]⟩
     | _ => exact ⟨k, ks ++ .symbol "[" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"],
         by simp [h], hk⟩
+  | case9 p b xs ihb =>
+    obtain ⟨k, ks, h, hk⟩ := ihb
+    rw [TypeExpr.toks.eq_def]
+    cases b with
+    | fn => exact ⟨.symbol "(", _, by simp; exact rfl, by simp [NotClose]⟩
+    | _ => exact ⟨k, ks ++ .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"],
+        by simp [h], hk⟩
   | case6 => exact ⟨.keyword "fn", _, by simp [TypeExpr.toks]; exact rfl, by simp [NotClose]⟩
   | case1 => exact ⟨_, [], by rw [TypeExpr.toks], by simp [NotClose]⟩
   | case3 => exact ⟨.symbol "(", _, by rw [TypeExpr.toks], by simp [NotClose]⟩
@@ -844,6 +851,20 @@ theorem TypeExpr.toks_head_kind (ty : TypeExpr) : ∃ k ks, ty.toks = k :: ks �
     | fn => exact ⟨.symbol "(", _, by simp; exact rfl, Or.inr (Or.inl rfl)⟩
     | _ =>
       refine ⟨k, ks ++ .symbol "[" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"],
+        by simp [h], ?_⟩
+      rcases hk with hk | hk | hk | hk | ⟨-, hk⟩
+      · exact Or.inl hk
+      · exact Or.inr (Or.inl hk)
+      · exact Or.inr (Or.inr (Or.inl hk))
+      · exact Or.inr (Or.inr (Or.inr (Or.inl hk)))
+      · exact absurd (fun _ _ _ h => by cases h) hk
+  | case9 p b xs ihb =>
+    obtain ⟨k, ks, h, hk⟩ := ihb
+    rw [TypeExpr.toks.eq_def]
+    cases b with
+    | fn => exact ⟨.symbol "(", _, by simp; exact rfl, Or.inr (Or.inl rfl)⟩
+    | _ =>
+      refine ⟨k, ks ++ .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"],
         by simp [h], ?_⟩
       rcases hk with hk | hk | hk | hk | ⟨-, hk⟩
       · exact Or.inl hk
@@ -886,6 +907,24 @@ theorem TypeExpr.toks_index_fn {p q : Pos} {ps : List FnParam} {r : TypeExpr}
     {xs : List Expr} : (TypeExpr.index p (.fn q ps r) xs).toks =
       .symbol "(" :: ((TypeExpr.fn q ps r).toks ++ .symbol ")" :: .symbol "[" ::
         (argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"])) := by
+  rw [TypeExpr.toks.eq_def]
+  simp only [ite_true, List.cons_append, List.append_assoc]
+  rfl
+
+/-! The kinds of a call in a type whose callee is no function type. -/
+theorem TypeExpr.toks_call {p : Pos} {b : TypeExpr} {xs : List Expr} (hb : NotFn b) :
+    (TypeExpr.call p b xs).toks =
+      b.toks ++ .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"] := by
+  rw [TypeExpr.toks.eq_def]
+  cases b with
+  | fn q ps r => exact absurd rfl (hb q ps r)
+  | _ => rfl
+
+/-! The kinds of a call in a type whose callee is a function type: the callee is in brackets. -/
+theorem TypeExpr.toks_call_fn {p q : Pos} {ps : List FnParam} {r : TypeExpr}
+    {xs : List Expr} : (TypeExpr.call p (.fn q ps r) xs).toks =
+      .symbol "(" :: ((TypeExpr.fn q ps r).toks ++ .symbol ")" :: .symbol "(" ::
+        (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"])) := by
   rw [TypeExpr.toks.eq_def]
   simp only [ite_true, List.cons_append, List.append_assoc]
   rfl
@@ -1067,6 +1106,27 @@ theorem Runs.typeSuffix_index {ctx : Ctx} {i f : Nat} {start : Pos} {ty : TypeEx
   refine Runs.bump_bind ?_
   refine Runs.bind (Runs.args (Or.inr rfl) (allowEmpty := false) (top := false) hE
     (fun h => absurd h hne) ctx (i + 1) f R hw.tail hf (by simp)) fun ns hns => ?_
+  exact Runs.start (by omega) (hk ns hns.1 hns.2)
+
+/-! The call suffix `(xs)` of a type, then a continuation. -/
+theorem Runs.typeSuffix_call {ctx : Ctx} {i f : Nat} {start : Pos} {ty : TypeExpr} {h : Nat}
+    {xs : List Expr} (hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true) {R : List Kind}
+    (hw : Win ctx.input i (.symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: R)))
+    (hf : 4 * (argToks (xs.map (Expr.toks 0))).length + 3 ≤ f) {l : Nat}
+    {Q : TypeExpr × Nat → Prop}
+    (hk : ∀ ns : List Node, ns.map (·.expr.erase) = xs.map Expr.erase →
+      (∀ m ∈ ns, m.height ≤ (argToks (xs.map (Expr.toks 0))).length) →
+      Runs (typeSuffix f start (.call start ty (ns.map (·.expr)),
+        height (h :: ns.map (·.height)))) ctx
+        (i + (argToks (xs.map (Expr.toks 0))).length + 2) l Q) :
+    Runs (typeSuffix (f + 1) start (ty, h)) ctx i l Q := by
+  rw [Parse.typeSuffix]
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw.head, beq_iff_eq, Kind.symbol.injEq]
+  simp only [show ("(" : String) ≠ "[" by decide, ite_false, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := false) hE
+    (fun _ => rfl) ctx (i + 1) f R hw.tail hf (by simp)) fun ns hns => ?_
   exact Runs.start (by omega) (hk ns hns.1 hns.2)
 
 theorem FnParam.toks_mk (m : Bool) (t : TypeExpr) :
@@ -1578,6 +1638,73 @@ theorem Runs.type_of (B : Nat) (hE : ∀ x, (x.toks 0).length < B → EGoal x) (
       refine Runs.sym_bind hw2.head ?_
       obtain ⟨g, rfl⟩ : ∃ g', f = g' + 1 := ⟨f - 1, by omega⟩
       refine Runs.typeSuffix_index hE hne hw2.tail (by omega) fun ns hns hh' => ?_
+      refine Runs.start (by omega) (hk _ _ g ?_ ?_ (by omega))
+      · rw [TypeExpr.erase, TypeExpr.erase, hty]
+        simp only [List.map_map, Function.comp_def]
+        rw [← hns]
+      · refine Nat.le_trans (height_le (B := (TypeExpr.fn q ps r).toks.length +
+          (argToks (List.map (Expr.toks 0) xs)).length + 3) ?_) (by omega)
+        intro x hx
+        simp only [List.mem_cons, List.mem_map] at hx
+        rcases hx with rfl | ⟨m', hm', rfl⟩
+        · omega
+        · have := hh' m' hm'; omega
+  | case9 p b xs ihb =>
+    intro hB
+    refine ⟨fun hp ctx i f u R hw hu _ hf l Q hk => ?_, nf _ fun _ _ _ h => by cases h⟩
+    simp only [TypeExpr.printable, Bool.and_eq_true, Expr.printableAll_eq, List.all_eq_true]
+      at hp
+    obtain ⟨hpb, hpxs⟩ := hp
+    by_cases hb : NotFn b
+    · simp only [TypeExpr.toks_call hb, List.length_append, List.length_cons, List.length_nil]
+        at hw hf hk hB
+      simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
+      have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx =>
+        ⟨hE x (by have := argToks_mem hx; omega), hpxs x hx⟩
+      refine (ihb (by omega)).1 hpb ctx i f (.symbol "(") _ hw (by decide) (Or.inl hb) (by omega)
+        l Q ?_
+      intro ty' h f' hty hh hf'
+      obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
+      refine Runs.typeSuffix_call hE hw.drop (by omega) fun ns hns hh' => ?_
+      refine Runs.start (by omega) (hk _ _ f'' ?_ ?_ (by omega))
+      · simp only [TypeExpr.erase, hty, List.map_map, Function.comp_def]
+        rw [← hns]
+      · refine Nat.le_trans (height_le (B := b.toks.length +
+          (argToks (List.map (Expr.toks 0) xs)).length + 1) ?_) (by omega)
+        intro x hx
+        simp only [List.mem_cons, List.mem_map] at hx
+        rcases hx with rfl | ⟨m', hm', rfl⟩
+        · omega
+        · have := hh' m' hm'; omega
+    · obtain ⟨q, ps, r, rfl⟩ : ∃ q ps r, b = .fn q ps r := by
+        simpa [NotFn] using hb
+      have hlb : 1 ≤ (TypeExpr.fn q ps r).toks.length := by rw [TypeExpr.toks_fn]; simp
+      rw [TypeExpr.toks_call_fn] at hw hf hk hB
+      simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hB
+      simp only [List.cons_append, List.append_assoc] at hw
+      have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx =>
+        ⟨hE x (by have := argToks_mem hx; omega), hpxs x hx⟩
+      have hc : ctx.input.comma.getD i false = false := by
+        simpa using hw.comma [] (TypeExpr.fn q ps r).toks
+          (.symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: u :: R)) (by simp)
+          (TypeExpr.trans .comma _).seg
+      have hk1 : (tokenAt ctx.input (i + 1)).kind = .keyword "fn" := by
+        have := hw.tail; rw [TypeExpr.toks_fn] at this; exact this.head
+      obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+      rw [Parse.typeExpr]
+      refine Runs.peek_bind ?_
+      simp only [hw.head]
+      refine Runs.bind (Runs.tupleAhead (by rw [hk1]; decide) hc) fun c hc => ?_
+      subst hc
+      simp only [Bool.false_eq_true, ite_false]
+      refine Runs.bump_bind ?_
+      refine Runs.bind (TGoal.type_end (ihb (by omega)).1 hpb ctx (i + 1) f _ _ hw.tail
+        (by decide) (by omega)) ?_
+      rintro ⟨ty', h⟩ ⟨hty, hh⟩
+      have hw2 := hw.tail.drop
+      refine Runs.sym_bind hw2.head ?_
+      obtain ⟨g, rfl⟩ : ∃ g', f = g' + 1 := ⟨f - 1, by omega⟩
+      refine Runs.typeSuffix_call hE hw2.tail (by omega) fun ns hns hh' => ?_
       refine Runs.start (by omega) (hk _ _ g ?_ ?_ (by omega))
       · rw [TypeExpr.erase, TypeExpr.erase, hty]
         simp only [List.map_map, Function.comp_def]

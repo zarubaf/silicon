@@ -103,6 +103,9 @@ mutual
     | .builtin _ a =>
       [.symbol "@", .ident a.builtin.name, .symbol "("] ++ argToks a.toks ++ [.symbol ")"]
     | .path _ h q n => headToks h ++ [.ident q.name, .symbol "::", .ident n.name]
+    | .call _ b xs =>
+      let base := if b matches .fn .. then .symbol "(" :: b.toks ++ [.symbol ")"] else b.toks
+      base ++ .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]
 
   def FnParam.toks : FnParam → List Kind
     | .mk m t => (if m then [.keyword "mut"] else []) ++ t.toks

@@ -70,6 +70,7 @@ mutual
       for q in ps do scanParam q
       scanType r
     | .builtin f => scanForm f
+    | .call _ _ e => scanExpr e
 
   def scanForm : Resolve.BuiltinForm → ScanM Unit
     | .typeOf _ x | .typeInfo _ x | .atStruct _ x | .ports _ x => scanExpr x
