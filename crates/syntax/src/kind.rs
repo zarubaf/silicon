@@ -136,6 +136,12 @@ kinds! {
     ParamList,
     Param,
     DomainsClause,
+    /// `conforms c(x) using p(y)` after the `domains` clause: two `Application` children
+    /// (slice 6a).
+    Attachment,
+    /// A contract or a proof of an `Attachment`: a path of one to three names, then the
+    /// `ArgList`.
+    Application,
     Block,
     NameType,
     /// `a::T` or `a::E::V` in a type: two or three names.

@@ -163,15 +163,38 @@ impl Parser<'_> {
             self.domains_clause()?;
         }
         if self.is(ConformsKw) {
-            self.later_slice(self.offset(), "a contract attachment");
-            return None;
+            self.attachment()?;
         }
         self.block()
     }
 
+    /// `conforms c(x) using p(y)`, as Lean `Parse.attachment` (slice 6a, design section 5.6).
+    fn attachment(&mut self) -> Res {
+        self.node(Attachment, |p| {
+            p.bump();
+            p.application()?;
+            p.expect(UsingKw, "`using`")?;
+            p.application()
+        })
+    }
+
+    /// A contract or a proof: a path of one to three parts, as the module of an `instance`, then
+    /// its arguments in parentheses.
+    fn application(&mut self) -> Res {
+        self.node(Application, |p| {
+            p.expect(Ident, "a name")?;
+            if p.eat(ColonColon) {
+                p.path_rest()?;
+            }
+            p.arg_list(RParen, true)
+        })
+    }
+
     /// `extern module M() domains(d) = "key" { ... }`. A token other than `module` after `extern`
     /// is `S001` "Extern without module" at that token, also `fn` (F66). A token other than `)`
-    /// after the `(` is `S004` "Extern with parameters" at the `(`. After the body, the first port
+    /// after the `(` is `S004` "Extern with parameters" at the `(`. The parser reads an attachment
+    /// after the `domains` clause, then gives `S004` "Contract on an extern" at its `conforms`
+    /// (F60). After the body, the first port
     /// with an index, an `as` key, an array type, or a tuple type is `S004` "Extern port form"
     /// (section 5.6). The parser reads the ports first, so a syntax error or a lexical error in
     /// the body comes before it.
@@ -191,6 +214,12 @@ impl Parser<'_> {
         }
         if self.is(DomainsKw) {
             self.domains_clause()?;
+        }
+        if self.is(ConformsKw) {
+            let at = self.offset();
+            self.attachment()?;
+            self.contract_on_extern(at);
+            return None;
         }
         self.expect(Eq, "`=`")?;
         self.expect(Str, "a string")?;
