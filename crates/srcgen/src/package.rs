@@ -70,7 +70,7 @@ impl Program {
     ///
     /// A walk of the records that faults is a fault of the builder.
     pub fn workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None, false)
+        self.workspace_of(true, None, None)
     }
 
     /// The workspace with an extern in the root file: its entry is in the
@@ -84,7 +84,7 @@ impl Program {
     ///
     /// As `workspace`.
     pub fn extern_workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None, true)
+        self.workspace_of(true, None, Some(false))
     }
 
     /// The package name, which is also its alias in the map, the import
@@ -100,12 +100,13 @@ impl Program {
     }
 
     /// The workspace with the top `pub` or not, and the import name `import`,
-    /// else the package name.
+    /// else the package name. `ext` is the extern of the root, if any, and
+    /// whether its input `a` reads its output.
     fn workspace_of(
         &self,
         public: bool,
         import: Option<&str>,
-        ext: bool,
+        ext: Option<bool>,
     ) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
         let (params, clocked, _) =
@@ -155,7 +156,10 @@ impl Program {
         // A chain: the root instantiates the top of `mid`, which forwards
         // the top of the package.
         let via = if chain { "m" } else { ALIAS };
-        let external = ext.then(|| External::draw(&content, clocked));
+        let external = ext.map(|looped| {
+            let ext = External::draw(&content, clocked);
+            if looped { ext.looped() } else { ext }
+        });
         let used = external.as_ref().map_or_else(Vec::new, External::uses);
         let mut root = format!(
             "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}{}",
@@ -230,8 +234,9 @@ fn root_calls(items: &[Item]) -> Option<(String, Vec<Stmt>)> {
     Some((f, vec![root, call]))
 }
 
-/// A mutation of a workspace. Each is `S003` of the first file of pass 3
-/// that it changes, and the workspace has no other error.
+/// A mutation of a workspace. `Private` and `Unknown` are `S003` of the first
+/// file of pass 3 that they change, and `Loop` is `S020`. The workspace has no
+/// other error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkspaceMutation {
     /// The top of the package has no `pub` ("Private item").
@@ -239,6 +244,9 @@ pub enum WorkspaceMutation {
     /// The root imports `q0`, which the map does not hold ("Unknown
     /// dependency").
     Unknown,
+    /// The input `a` of the extern reads its output `y`, and `y` depends on
+    /// `a`. The cycle is `S020` at the `instance` statement of the extern.
+    Loop,
 }
 
 /// The mutant `kind` of the workspace of `program`, and the first line of
@@ -253,20 +261,34 @@ pub fn mutate_workspace(
     kind: WorkspaceMutation,
 ) -> Result<(Mutant, Workspace, String), BuildFault> {
     let (top, name) = (&program.top, program.naming().0);
-    // The error is at the text after `at`: the second part of the path, or
-    // the name after `import`.
-    let (workspace, what, at, text) = match kind {
+    // The error is at the end of the text `at` if `skip`, else at its start.
+    // It is at the end for the second part of the path and the name after
+    // `import`, and at the start for a statement. The report of `S020` ends
+    // after the position, because the front-end spec gives no text for it.
+    let (workspace, what, at, skip, code, text) = match kind {
         WorkspaceMutation::Private => (
-            program.workspace_of(false, None, false)?,
+            program.workspace_of(false, None, None)?,
             format!("the top `{top}` of the package is private"),
             format!("instance u0 = {ALIAS}::"),
+            true,
+            "S003",
             format!("`{top}` is private to the package `{name}`; mark it `pub` in `{name}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
-            program.workspace_of(true, Some("q0"), false)?,
+            program.workspace_of(true, Some("q0"), None)?,
             "the root imports the unknown dependency `q0`".to_owned(),
             "import ".to_owned(),
+            true,
+            "S003",
             "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
+        ),
+        WorkspaceMutation::Loop => (
+            program.workspace_of(true, None, Some(true))?,
+            "the input `a` of the extern reads its output `y`".to_owned(),
+            "instance ex = ".to_owned(),
+            false,
+            "S020",
+            String::new(),
         ),
     };
     // The first file in index order that holds `at`: the root, then each
@@ -276,14 +298,17 @@ pub fn mutate_workspace(
         .chain(files)
         .find_map(|(file, text)| {
             let mut lines = text.lines().enumerate();
-            lines.find_map(|(n, l)| l.find(&at).map(|c| (file.clone(), n + 1, c + at.len() + 1)))
+            lines.find_map(|(n, l)| {
+                l.find(&at)
+                    .map(|c| (file.clone(), n + 1, c + at.len() * usize::from(skip) + 1))
+            })
         })
         .ok_or(BuildFault(Fault::Type))?;
-    let report = format!("error[S003]: {file}{line}:{col}: {text}");
+    let report = format!("error[{code}]: {file}{line}:{col}: {text}");
     let mutant = Mutant {
         text: workspace.root.clone(),
         what,
-        expect: Some("S003"),
+        expect: Some(code),
     };
     Ok((mutant, workspace, report))
 }
@@ -509,5 +534,37 @@ mod tests {
             (private.expect, unknown.expect),
             (Some("S003"), Some("S003"))
         );
+    }
+
+    /// The mutant `Loop` binds `a` to `y` under a `deps` form that lists `a`
+    /// or has no entry, and it predicts `S020` at the `instance` statement of
+    /// the extern, for each `deps` form that the digest draws.
+    #[test]
+    fn a_loop_mutant_binds_the_input_to_the_output_and_predicts_the_instance() {
+        use proptest::strategy::{Strategy, ValueTree};
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut forms = std::collections::BTreeSet::new();
+        for _ in 0..64 {
+            let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
+                continue;
+            };
+            let (mutant, w, report) = mutate_workspace(&p, WorkspaceMutation::Loop).unwrap();
+            let map = &w.files.last().unwrap().1;
+            assert!(!map.contains("(y ())"), "{map}");
+            forms.insert(map.contains("(y (a))"));
+            assert!(w.root.contains("ex.a := ex.y;"), "{}", w.root);
+            assert_eq!(mutant.expect, Some("S020"));
+            let at = &report["error[S020]: ".len()..];
+            let (line, rest) = at.split_once(':').unwrap();
+            let (col, _) = rest.split_once(':').unwrap();
+            let line: usize = line.parse().unwrap();
+            let line = w.root.lines().nth(line - 1).unwrap();
+            let col: usize = col.parse().unwrap();
+            assert!(
+                line[col - 1..].starts_with("instance ex = Ext();"),
+                "{line}"
+            );
+        }
+        assert_eq!(forms.len(), 2, "{forms:?}");
     }
 }
