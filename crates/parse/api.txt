@@ -48,6 +48,7 @@ struct parse::StackError
 struct parse::ast::Arm
 struct parse::ast::FnParam
 struct parse::ast::Ident
+struct parse::ast::Key
 struct parse::ast::Nat
 struct parse::ast::NodeId
 struct parse::ast::Param

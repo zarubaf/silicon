@@ -621,9 +621,17 @@ pub struct Variant {
     pub tag: Expr,
 }
 
+/// The artifact key of an `extern module`: the string and the position of its token.
+#[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
+pub struct Key {
+    pub pos: Pos,
+    pub key: String,
+}
+
 /// A top-level item. A `Struct` without parameters has an empty list of parameters. An `Alias`
 /// is the item `type N = T;`. The `domains` of a module are `None` without a clause and `Some` with
-/// one. The list holds at most one name in slice 1.
+/// one. The list holds at most one name in slice 1. An `extern module` is a `Module` with its
+/// key in `ext` and no parameters, because its body runs as a module body (slice 5b).
 #[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
 pub enum Item {
     Const {
@@ -646,6 +654,7 @@ pub enum Item {
         params: Vec<Param>,
         domains: Option<Vec<Ident>>,
         body: Vec<Stmt>,
+        ext: Option<Key>,
     },
     Struct {
         pos: Pos,
