@@ -1050,7 +1050,7 @@ mutual
                 charge x.pos s.utf8ByteSize
                 xs := xs.push s
               parts := parts.push (Elab.applicationText kind ids app.package app.name xs.toList)
-            return Print.node "attachment" parts.toList
+            return (a.pos, Print.node "attachment" parts.toList)
           let _ ← block n mp body
           return line
         Elab.bindings

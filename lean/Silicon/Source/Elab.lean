@@ -17,12 +17,14 @@ open Resolve Names Eval
 A design: the done instantiations in the order they finish, and the top among them. `fields`
 gives the named parts with a leaf of each struct type and each enum type of the design. It gives
 the number, the name, and the type of each part, in packing order. The lowering thus names the
-leaves of a record and of an enum, and it skips an empty part with no step.
+leaves of a record and of an enum, and it skips an empty part with no step. `parts` gives each
+named part of these types, also a part without a leaf (`Specs.parts`), for the binding schema.
 -/
 structure Design where
   insts : Array Inst
   top : Nat
   fields : Ty → Option (Array (Nat × String × Ty))
+  parts : Ty → Option (Array (String × Ty))
 
 /-! The named parts `ps` with a leaf (`Specs.parts`), each with its number. -/
 def leafParts (ps : Array (String × Ty)) : Array (Nat × String × Ty) :=
@@ -65,7 +67,7 @@ def observe (budget : Budget) (items : Array Resolve.Item) (digest : String → 
       let tvs ← arguments (eval n) (typeExpr n) pos top xs
       let k := (← instantiate n pos top tvs).2
       let s ← get
-      return ⟨s.inst.done, k, fieldsOf s.specs (leafFields s.specs)⟩
+      return ⟨s.inst.done, k, fieldsOf s.specs (leafFields s.specs), s.specs.parts⟩
 
 /-! The elaboration of the top selection, without the records. -/
 def elaborate (budget : Budget) (items : Array Resolve.Item) (digest : String → String)

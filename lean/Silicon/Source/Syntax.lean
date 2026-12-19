@@ -338,11 +338,15 @@ inductive Item where
   | pub (pos : Pos) (item : Item)
   deriving Repr, BEq, Inhabited
 
-/-! The front-end error codes of the spec. The spec defines no `S009`. -/
+/-!
+The front-end error codes of the spec. The spec defines no `S009`. The codes `C001` to `C008` of
+the checker are in section 8.6 of the contracts spec (slice 6a).
+-/
 inductive ErrorCode where
   | S001 | S002 | S003 | S004 | S005 | S006 | S007 | S008
   | S010 | S011 | S012 | S013 | S014 | S015 | S016 | S017 | S018 | S019 | S020
   | S021 | S022 | S023
+  | C001 | C002 | C003 | C004 | C005 | C006 | C007 | C008
   deriving Repr, DecidableEq, BEq, Inhabited
 
 def ErrorCode.toString : ErrorCode → String
@@ -352,6 +356,8 @@ def ErrorCode.toString : ErrorCode → String
   | .S014 => "S014" | .S015 => "S015" | .S016 => "S016" | .S017 => "S017"
   | .S018 => "S018" | .S019 => "S019" | .S020 => "S020" | .S021 => "S021"
   | .S022 => "S022" | .S023 => "S023"
+  | .C001 => "C001" | .C002 => "C002" | .C003 => "C003" | .C004 => "C004"
+  | .C005 => "C005" | .C006 => "C006" | .C007 => "C007" | .C008 => "C008"
 
 instance : ToString ErrorCode := ⟨ErrorCode.toString⟩
 
