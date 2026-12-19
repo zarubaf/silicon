@@ -13,7 +13,7 @@ position order, and it reports the first. This rule also orders a lexical error 
 `S004`. The lexer ends the tokens with an `error` token. The parser reports that token only
 if it gets to it. `S004` is at these tokens:
 
-- The keyword: `extern` before `fn`. `in`, `with`, and `conforms` after their forms.
+- The keyword: `in`, `with`, and `conforms` after their forms.
 - A later token of the construct. These are the third `::` of a path and the first `::` of the
   path of an import. They are also the second name in a `domains` clause, and the `(` after the
   name of an enum, which is an enum with parameters. The path of an import is the one exception
@@ -215,12 +215,14 @@ def importPathText (a z : String) : String :=
     s!"dependency, as in `import {a} as {z};`"
 
 def enumParamsText : String :=
-  "an enum with parameters is not supported yet; remove the parameters, and give each payload " ++
-    "a fixed type"
+  "an enum has no parameters; remove the parameters, and give each payload a fixed type"
 
 def secondDomainText : String :=
   "a second clock domain is not supported yet; it comes with more domains (#11); a module has " ++
     "one domain or none, so keep one name in the `domains` clause"
+
+/-! The `S001` text "Extern without module" (slice 6a). -/
+def externModuleText : String := "`extern` declares only an extern module; write `extern module`"
 
 /-! The `S004` texts "Extern with parameters" and "Extern port form" (slice 5b). -/
 def externParamsText : String :=
@@ -1105,7 +1107,7 @@ def variants : Nat → List Variant → P (List Variant)
     listComma "}"
     variants f acc
 
-/-! An enum. A `(` after its name is an enum with parameters, a later slice. -/
+/-! An enum. A `(` after its name is an enum with parameters, which is `S004` (F66). -/
 def enumItem (f : Nat) (start : Pos) : P Item := do
   kw "enum"
   let n ← ident
@@ -1172,7 +1174,8 @@ end
 An extern module after `extern` (slice 5b). `externRest` reads the `=`, the key, and the body. A
 token other than `)` after its `(` is `S004` "Extern with parameters" at the `(`. After the body,
 the first port with an index, an `as` key, an array type, or a tuple type is `S004` "Extern port
-form" (section 5.6). `extern fn` is a later slice.
+form" (section 5.6). A token other than `module` after `extern` is `S001` "Extern without
+module" at that token (F66), also `fn`. A lexical error there keeps the text of the lexer.
 -/
 def externRest (f : Nat) (start : Pos) (n : Ident) (ds : Option (List Ident)) : P Item := do
   sym "="
@@ -1186,10 +1189,9 @@ def externRest (f : Nat) (start : Pos) (n : Ident) (ds : Option (List Ident)) : 
   | none => return .extern start n ds k.pos key b
 
 def externItem (f : Nat) (start : Pos) : P Item := do
-  let t ← peek
   kw "extern"
   let u ← peek
-  if isKw "fn" u then later t "an extern function"
+  if !(isKw "module" u || (u.kind matches .error _)) then throw ⟨.S001, u.pos, externModuleText⟩
   kw "module"
   let n ← ident
   let lp ← peek
