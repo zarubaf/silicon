@@ -559,4 +559,16 @@ def builtinTy (p : Pos) (q : Builtin) : Val → M Ty
     let h := builtinTyHint q
     fail .S010 p s!"a type position needs a `Type`, but `@{q.name}` gives {v.about}; {h}"
 
+/-! The `S010` text "Call as a type" for the value `a` of a call in a type (section 6.2). -/
+def callTyText (a : String) : String :=
+  s!"a type position needs a `Type`, but the call gives {a}; call a function that returns a `Type`"
+
+/-!
+The type of the value `v` of a call in a type position at `p` (section 6.2, **Type position
+order** of slice 6a, step 3). A value that is not a `Type` is `S010` "Call as a type".
+-/
+def callTy (p : Pos) : Val → M Ty
+  | .static (.type t) => pure t
+  | v => fail .S010 p (callTyText v.about)
+
 end Silicon.Source.Eval

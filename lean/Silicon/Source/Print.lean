@@ -157,6 +157,7 @@ mutual
     | .fn _ ps r => r.dumpTo (FnParam.dumpsTo (acc ++ "(fn (") ps ++ ") ") ++ ")"
     | .builtin _ a => a.dumpTo (acc ++ "(builtin " ++ a.builtin.name ++ " (") ++ "))"
     | .path _ h q n => headTo (acc ++ "(path ") h ++ ident q ++ " " ++ ident n ++ ")"
+    | .call _ f xs => Expr.dumpsTo (f.dumpTo (acc ++ "(call ") ++ " (") xs ++ "))"
 
   /-- `sepTo TypeExpr.dumpTo`, which the recursion over `TypeExpr` needs as its own function. -/
   def TypeExpr.dumpsTo (acc : String) : List TypeExpr → String
@@ -394,6 +395,9 @@ mutual
     | .fn _ ps r => fnText (ps.map FnParam.print) r.print
     | .builtin _ a => "@" ++ a.builtin.name ++ "(" ++ args a.print ++ ")"
     | .path _ h q n => headText h ++ q.name ++ "::" ++ n.name
+    | .call _ f xs =>
+      let callee := if f matches .fn .. then "(" ++ f.print ++ ")" else f.print
+      callee ++ "(" ++ args (xs.map (Expr.print 0)) ++ ")"
 
   /-- The text of each operand of a builtin, in source order. -/
   def BuiltinArgs.print : BuiltinArgs → List String

@@ -16,7 +16,8 @@ a check here:
 - A name, a field, or a binder is a source identifier that is not a keyword: `validName`. A
   binder of a pattern is also not `_`, because the parser reads `_` as no binder: `binderOk`.
   The enum name and the variant name of a variant pattern are not `_`: `Pattern.printable`.
-- No index is empty: `Expr.printable` and `TypeExpr.printable` at `index`.
+- No index is empty: `Expr.printable` and `TypeExpr.printable` at `index`. A call has any number
+  of arguments, in an expression and in a type (`TypeExpr.printable` at `call`).
 - No tuple is empty: `Expr.printable` and `TypeExpr.printable` at `tuple`. The printer writes an
   empty tuple as `()`, which is the unit value or the unit type.
 - Each module parameter and each struct parameter has `comptime`: `Param.printable true`.
@@ -49,7 +50,8 @@ of slice 4 in an expression and in a type position, also an `@field` selection o
 target. It covers the forms of slice 5: an `import`, a `pub` item, and a path of two or three
 parts. Such a path is in an expression, a pattern, a type, or the module of an `instance`. A
 `pub` item is no import and no `pub` item: `Item.plain`. Each part of a pattern path is no `_`:
-`partOk`. The module of an `instance` has at most three parts: `Stmt.printable` at `inst`.
+`partOk`. The module of an `instance` has at most three parts: `Stmt.printable` at `inst`. It
+covers the calls in a type position of slice 6a, with the parentheses of a function type callee.
 -/
 namespace Silicon.Source
 
@@ -97,6 +99,7 @@ def TypeExpr.erase : TypeExpr → TypeExpr
   | .fn _ ps r => .fn Pos.zero (ps.map FnParam.erase) r.erase
   | .builtin _ a => .builtin Pos.zero a.erase
   | .path _ h q n => .path Pos.zero (h.map Ident.erase) q.erase n.erase
+  | .call _ b xs => .call Pos.zero b.erase (xs.map Expr.erase)
 
 def FnParam.erase : FnParam → FnParam
   | .mk m t => .mk m t.erase
@@ -241,6 +244,7 @@ mutual
     | .fn _ ps r => FnParam.printableAll ps && r.printable
     | .builtin _ a => a.ok && a.printable
     | .path _ h q n => h.all (validName ·.name) && validName q.name && validName n.name
+    | .call _ b xs => b.printable && Expr.printableAll xs
 
   def TypeExpr.printableAll : List TypeExpr → Bool
     | [] => true
@@ -388,7 +392,7 @@ theorem Expr.ind (motive : Expr → Prop)
     (fun _ _ ih _ _ h => by cases h; exact ih) (fun _ _ _ => trivial)
     (fun _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ => trivial) (fun _ _ _ => trivial)
     (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) (fun _ _ _ => trivial)
-    (fun _ _ _ _ => trivial) e
+    (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) e
 
 theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (case1 : ∀ pos n, motive (.name pos n))
@@ -399,7 +403,8 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (case6 : ∀ pos ps r, (∀ m t, FnParam.mk m t ∈ ps → motive t) → motive r →
       motive (.fn pos ps r))
     (case7 : ∀ pos a, motive (.builtin pos a))
-    (case8 : ∀ pos h q n, motive (.path pos h q n)) (t : TypeExpr) : motive t :=
+    (case8 : ∀ pos h q n, motive (.path pos h q n))
+    (case9 : ∀ pos b xs, motive b → motive (.call pos b xs)) (t : TypeExpr) : motive t :=
   TypeExpr.erase.induct (fun _ => True) (fun _ => True) (fun _ => True)
     (fun p => ∀ m t, p = .mk m t → motive t) motive
     (fun _ _ => trivial) (fun _ _ => trivial)
@@ -414,7 +419,7 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
     (fun _ _ ih _ _ h => by cases h; exact ih) case1 (fun p b xs ih _ => case2 p b xs ih) case3
     case4 (fun p t n ih _ => case5 p t n ih)
     (fun p ps r ih ihr => case6 p ps r (fun m t h => ih _ h m t rfl) ihr)
-    (fun p a _ => case7 p a) case8 t
+    (fun p a _ => case7 p a) case8 (fun p b xs ih _ => case9 p b xs ih) t
 
 @[simp] theorem PortForm.map_map (f : α → β) (g : β → γ) (k : PortForm α) :
     (k.map f).map g = k.map (g ∘ f) := by
@@ -563,7 +568,7 @@ private theorem print_erase_all :
   case case27 =>
     intro m t ih
     simp [FnParam.erase, FnParam.print, ih]
-  case case29 =>
+  case case29 | case36 =>
     intro p b xs ihb ih
     have hm : List.map (fun x => Expr.print 0 x.erase) xs = List.map (Expr.print 0) xs :=
       List.map_congr_left fun x hx => ih x hx 0
@@ -759,7 +764,7 @@ private theorem printable_erase_all :
   case case21 | case22 | case23 | case24 | case25 =>
     intros
     simp_all [BuiltinArgs.erase, BuiltinArgs.printable]
-  case case29 =>
+  case case29 | case36 =>
     intro p b xs ihb ih
     simp only [TypeExpr.erase, TypeExpr.printable, ihb, Expr.printableAll_eq, List.all_map,
       Function.comp_def, List.isEmpty_map]

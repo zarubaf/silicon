@@ -242,7 +242,8 @@ of a builtin, so each builtin has its own form (`BuiltinForm`). `typeOf` holds t
 `@TypeOf`, `typeInfo` holds the argument of `@typeInfo`, `atStruct` holds the argument of
 `@Struct`, `atField` holds the base and the key of `@field`, and `ports` holds the place of
 `@ports`. A builtin in an expression and a builtin in a type position (`builtin`) hold the same
-form.
+form. A call in a type position (`call`) holds its parsed form for a message, and the resolved
+call expression of the same text (section 5.6).
 -/
 mutual
   inductive Expr where
@@ -284,6 +285,7 @@ mutual
     | array (pos : Pos) (elem : TypeExpr) (len : Expr)
     | fn (pos : Pos) (params : List FnParam) (ret : TypeExpr)
     | builtin (form : BuiltinForm)
+    | call (pos : Pos) (source : Source.TypeExpr) (value : Expr)
 
   inductive FnParam where
     | mk (mutable : Bool) (ty : TypeExpr)
@@ -365,6 +367,7 @@ mutual
     | .array p t n => .array p t.source n.source
     | .fn p ps r => .fn p (ps.map FnParam.source) r.source
     | .builtin f => .builtin f.pos f.source
+    | .call _ t _ => t
 
   def FnParam.source : FnParam → Source.FnParam
     | .mk m t => .mk m t.source
@@ -446,7 +449,7 @@ inductive Item where
   deriving Repr, BEq, Inhabited
 
 def TypeExpr.pos : TypeExpr → Pos
-  | .name p .. | .index p .. | .unit p | .tuple p .. | .array p .. | .fn p .. => p
+  | .name p .. | .index p .. | .unit p | .tuple p .. | .array p .. | .fn p .. | .call p .. => p
   | .builtin f => f.pos
 
 def Stmt.pos : Stmt → Pos
@@ -500,6 +503,7 @@ mutual
     | .array _ t n => t.namesLocal ps || n.namesLocal ps
     | .fn _ qs r => FnParam.anyLocal ps qs || r.namesLocal ps
     | .builtin f => f.namesLocal ps
+    | .call _ _ e => e.namesLocal ps
 
   def TypeExpr.anyLocal (ps : Ids) : List TypeExpr → Bool
     | [] => false
@@ -515,6 +519,7 @@ A function with the parameters `ps` and the result type `ret` is generic in two 
 (section 5.1). It has a `comptime` parameter, or a parameter type or its result type names one
 of its parameters. The check reads only the resolved signature, so it needs no evaluation. A name
 in the operands of a builtin in a type counts too: `fn f(x: UInt[8]) -> @TypeOf(x)` is generic.
+So does a name in a call in a type: `fn f(n: Nat) -> g(n)` is generic.
 -/
 def generic (ps : List Param) (ret : TypeExpr) : Bool :=
   let ids : Ids := ps.foldl (fun m q => m.insert q.name.id ()) {}
@@ -1098,6 +1103,13 @@ mutual
       let ps ← ps.mapM fnParam
       return .fn p ps (← typeExpr r)
     | .builtin p a => return .builtin (← builtinForm p a)
+    | .call p f xs => do
+      -- The call expression of the same text (section 5.6), as `callee` resolves a call.
+      let k ← site
+      let e ← match f with
+        | .path q h x y => do pathCall p q h x y k (← xs.mapM expr)
+        | f => do pure (.call p (← callee f) (← xs.mapM expr) k)
+      return .call p (.call p f xs) e
     | .path p h q n => do
       let x := pathName h q n
       match ← pathRef p h q n with
@@ -1109,6 +1121,31 @@ mutual
         return .name p x r
       | .variant .. => wrongKind p x "a type"; return .name p x default
       | .none => return .name p x default
+
+  /--
+  The type `t` as an expression, the callee of a call in a type position. Each type form resolves
+  as the expression of the same text, so a name follows the scoping of a name in an expression. A
+  tuple type is a tuple of types, `[T; N]` is an array type, and `fn (...) -> R` is a function
+  type in an expression.
+  -/
+  def callee : Source.TypeExpr → M Expr
+    | .name p n => nameExpr p n
+    | .path p h x y => pathExpr p h x y
+    | .index p b xs => do
+      let b ← callee b
+      return .index p b (← indexArgs (b matches .name _ _ (.type .instance)) xs)
+    | .call p f xs => do
+      let k ← site
+      match f with
+      | .path q h x y => pathCall p q h x y k (← xs.mapM expr)
+      | f => return .call p (← callee f) (← xs.mapM expr) k
+    | .unit p => return .unit p
+    | .tuple p ts => return .tuple p (← ts.mapM callee)
+    | .array p t n => return .arrayType p (← typeExpr t) (← expr n)
+    | .fn p ps r => do
+      let ps ← ps.mapM fnParam
+      return .fnType p ps (← typeExpr r)
+    | .builtin p a => return .builtin (← builtinForm p a)
 
   /--
   The arguments of an index. The first argument of the prelude `Instance` (`inst`) resolves by

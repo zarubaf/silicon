@@ -414,6 +414,11 @@ mutual
         let r : ArgRec := if (chain e).isSome then .place else .node
         let o ← withReader (fun c => { c with arg := some r }) do need e (← eval n e)
         builtinTy f.pos f.builtin o.value
+      | .call p _ e => do
+        -- Steps 2 and 3 of the type position order of a call (section 6.2): the call as an
+        -- expression under the record of a builtin argument, then the kind of its value.
+        let o ← withReader (fun c => { c with arg := some .node }) do need e (← eval n e)
+        callTy p o.value
   termination_by (b, 3)
 
   /-- The parameter types of a function type in their order, each with its `mut` mark. -/

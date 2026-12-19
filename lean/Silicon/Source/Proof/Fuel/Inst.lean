@@ -102,6 +102,9 @@ theorem builtinTy_f (p : Pos) (q : Builtin) (v : Val) :
     Follows cap (builtinTy p q v) (builtinTy p q v) := by
   unfold builtinTy; follows
 
+theorem callTy_f (p : Pos) (v : Val) : Follows cap (callTy p v) (callTy p v) := by
+  unfold callTy; follows
+
 theorem keyed_f (p : Pos) (input : Bool) (b : Binder) (t : Ty) (kp : Pos) (v : Value) :
     Follows cap (Elab.keyed p input b t kp v) (Elab.keyed p input b t kp v) := by
   unfold Elab.keyed; follows [nameRule_f, symbolOf_f, port_f, entry_f, bindLocal_f]
@@ -315,13 +318,13 @@ theorem follows_all : ∀ n,
         intro _
         follows [he k, ht k, index_f (he k) (ht k), name_f (he k) (ht k), spec_f (he k) (ht k),
           typeOf_f, tupleTy_f, arrayTy_f, static_f, need_f, params_f (ht k), fnTy_f,
-          structural_f, builtinTy_f]
+          structural_f, builtinTy_f, callTy_f]
       · rw [typeExpr.eq_def (k + 1), typeExpr.eq_def (m + 1)]
         apply Follows.charge_one
         intro _
         follows [he m, ht m, index_f (he m) (ht m), name_f (he m) (ht m), spec_f (he m) (ht m),
           typeOf_f, tupleTy_f, arrayTy_f, static_f, need_f, params_f (ht m), fnTy_f,
-          structural_f, builtinTy_f]
+          structural_f, builtinTy_f, callTy_f]
     · rcases n' with _ | m
       · rw [stmt.eq_def (k + 1), stmt.eq_def 0]
         apply Follows.exhaust (cap := k)

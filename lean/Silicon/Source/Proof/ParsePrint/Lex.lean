@@ -726,6 +726,21 @@ private theorem lexes_all (D : Nat) :
     | _ =>
       have := (ih h.1.1).append (hb.append ha (Starts.any _)) (Starts.glue "[" (by decide) _)
       simpa using Lexes.any (f := .sep) this
+  case case36 =>
+    intro p b xs ih ihx h
+    simp only [TypeExpr.printable, Bool.and_eq_true, Expr.printableAll_eq,
+      List.all_eq_true] at h
+    have ha := Lexes.argsClose (D := D) xs (fun x hx => ihx x hx (h.2 x hx) 0) hcl hcs
+    rw [TypeExpr.print.eq_def, TypeExpr.toks.eq_def]
+    cases b with
+    | fn =>
+      have hpar := Lexes.paren (D := D) True (ih h.1)
+      simp only [ite_true] at hpar
+      have := hpar.append (hop.append ha (Starts.any _)) (Starts.glue "(" (by decide) _)
+      simpa using Lexes.any (f := .sep) this
+    | _ =>
+      have := (ih h.1).append (hop.append ha (Starts.any _)) (Starts.glue "(" (by decide) _)
+      simpa using Lexes.any (f := .sep) this
 
 theorem Expr.lexes {D : Nat} (e : Expr) :
     e.printable = true → ∀ ctx, Lexes D .sep (e.print ctx).toList (e.toks ctx) :=
