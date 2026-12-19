@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_lean_namespace_twice.deps
+// expected-error S023 @-1
+// expected-message: the Lean namespace `Demo` is in two `lean` entries; give each package its own namespace, and keep Lean modules for one version of a package
+// S023 at the namespace of the second Lean entry. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

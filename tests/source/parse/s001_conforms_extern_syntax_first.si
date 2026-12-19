@@ -1,0 +1,3 @@
+// A syntax error in the attachment of an extern comes before "Contract on an extern".
+// expected-error S001 @+1
+extern module M() conforms a::C( using a::P() = "m" { }

@@ -338,9 +338,6 @@ unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
 # Slice 6a (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 3
 # (#524) has the attachments and the `lean` entries of the map.
-lean | S004 Contract on an extern | 524
-rust | S004 Contract on an extern | 524
-pin | S004 Contract on an extern | 524
 lean | S003 Contract path | 524
 rust | S003 Contract path | 524
 pin | S003 Contract path | 524
@@ -350,21 +347,3 @@ pin | S003 Contract without Lean modules | 524
 lean | S010 Contract argument type | 524
 rust | S010 Contract argument type | 524
 pin | S010 Contract argument type | 524
-lean | S023 Lean index | 524
-rust | S023 Lean index | 524
-pin | S023 Lean index | 524
-lean | S023 Second Lean entry | 524
-rust | S023 Second Lean entry | 524
-pin | S023 Second Lean entry | 524
-lean | S023 Lean namespace | 524
-rust | S023 Lean namespace | 524
-pin | S023 Lean namespace | 524
-lean | S023 Lean module form | 524
-rust | S023 Lean module form | 524
-pin | S023 Lean module form | 524
-lean | S023 Lean module twice | 524
-rust | S023 Lean module twice | 524
-pin | S023 Lean module twice | 524
-lean | S023 Lean namespace twice | 524
-rust | S023 Lean namespace twice | 524
-pin | S023 Lean namespace twice | 524

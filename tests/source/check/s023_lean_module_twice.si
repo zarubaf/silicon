@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_lean_module_twice.deps
+// expected-error S023 @-1
+// expected-message: the Lean module `Demo.A` is in the map twice; give each Lean module its own name
+// S023 at the string of the second module name. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

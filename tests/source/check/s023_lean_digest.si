@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_lean_digest.deps
+// expected-error S023 @-1
+// expected-message: the bytes of `fifo/lib.si` have the digest f057c5bbf40076ac974d12e359b5987ed7087b5e0a2587e6361f6032e9f3bd2a, but the map gives 0000000000000000000000000000000000000000000000000000000000000000; lock the packages again, or restore the file
+// S023 at the digest of the Lean module: the digests of the Lean modules come after those of the package files. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}
