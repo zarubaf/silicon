@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use num_bigint::BigUint;
 
 use core_ir::interp::{Inputs, Outputs};
@@ -84,6 +84,15 @@ pub fn run(
 /// The `func.func @main` that simulates the module `top` for one cycle for
 /// each element of `cycles`. It emits the outputs of each cycle in port order.
 fn testbench(top: &typed::Module, cycles: &[Inputs]) -> Result<String> {
+    // TODO(#554): raise each clock of the event in one evaluation. Until then,
+    // a second clock would never have an edge, and the trace would be wrong.
+    if top.clocks().len() > 1 {
+        bail!(
+            "the arcilator testbench drives a single clock, and the top `{}` has {} clock inputs",
+            top.name(),
+            top.clocks().len()
+        );
+    }
     let model = format!("!arc.sim.instance<@{}>", top.name());
     let mut out = format!(
         "func.func @{}() {{\n  arc.sim.instantiate @{} as %m {{\n",
