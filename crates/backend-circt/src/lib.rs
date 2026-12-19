@@ -72,7 +72,7 @@ fn modules(design: &Design) -> (String, BTreeSet<MemConfig>) {
 /// `hw.module.extern` for each extern and each memory configuration.
 ///
 /// `design` comes from the checker. The lowering relies on its invariants:
-/// each typed index is in its table, and a module that uses a clock has one.
+/// each typed index is in its table.
 #[must_use]
 pub fn lower(design: &Design) -> String {
     let (mut text, configs) = modules(design);

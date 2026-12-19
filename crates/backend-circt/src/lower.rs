@@ -11,7 +11,7 @@
 //! has a number as name.
 
 use core_ir::ast::{BinOp, UnOp};
-use core_ir::typed::{Callee, ClockPort, Design, Expr, Module, Port, Reg, address_width};
+use core_ir::typed::{Callee, ClockIdx, ClockPort, Design, Expr, Module, Port, Reg, address_width};
 use core_ir::{Bits, Pred};
 
 use crate::MemConfig;
@@ -24,9 +24,10 @@ fn full_range(depth: u32) -> bool {
     u64::from(depth) == 1u64 << address_width(depth)
 }
 
-/// A port of a unit. An input keeps its position among the data inputs.
+/// A port of a unit. A clock input keeps its position among the clock
+/// inputs, and a data input among the data inputs.
 enum UnitPort<'a> {
-    Clock(&'a ClockPort),
+    Clock(usize, &'a ClockPort),
     Input(usize, &'a Port),
     Output(&'a Port),
 }
@@ -34,7 +35,7 @@ enum UnitPort<'a> {
 impl UnitPort<'_> {
     fn pin(&self) -> Pin {
         let (dir, name, ty) = match self {
-            UnitPort::Clock(c) => (Dir::In, &c.name, Ty::Clock),
+            UnitPort::Clock(_, c) => (Dir::In, &c.name, Ty::Clock),
             UnitPort::Input(_, p) => (Dir::In, &p.name, Ty::Int(p.width.get())),
             UnitPort::Output(p) => (Dir::Out, &p.name, Ty::Int(p.width.get())),
         };
@@ -50,14 +51,19 @@ impl UnitPort<'_> {
 fn unit_ports<'a>(
     inputs: &'a [Port],
     outputs: &'a [Port],
-    clock: Option<&'a ClockPort>,
+    clocks: &'a [ClockPort],
 ) -> Vec<UnitPort<'a>> {
     let mut ports: Vec<(usize, UnitPort<'a>)> = inputs
         .iter()
         .enumerate()
         .map(|(i, p)| (p.position, UnitPort::Input(i, p)))
         .chain(outputs.iter().map(|p| (p.position, UnitPort::Output(p))))
-        .chain(clock.map(|c| (c.position, UnitPort::Clock(c))))
+        .chain(
+            clocks
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (c.position, UnitPort::Clock(i, c))),
+        )
         .collect();
     ports.sort_by_key(|(position, _)| *position);
     ports.into_iter().map(|(_, port)| port).collect()
@@ -72,12 +78,12 @@ fn callee_ports(design: &Design, callee: Callee) -> (&str, Vec<UnitPort<'_>>) {
     match callee {
         Callee::Module(m) => {
             let m = &design.modules()[m.index()];
-            let ports = unit_ports(m.inputs(), m.outputs(), m.clock());
+            let ports = unit_ports(m.inputs(), m.outputs(), m.clocks());
             (m.name(), ports)
         }
         Callee::Extern(e) => {
             let e = &design.externs()[e.index()];
-            let ports = unit_ports(e.inputs(), e.outputs(), e.clock());
+            let ports = unit_ports(e.inputs(), e.outputs(), e.clocks());
             (e.name(), ports)
         }
     }
@@ -96,7 +102,7 @@ pub fn externs(design: &Design) -> String {
         .externs()
         .iter()
         .map(|e| {
-            let ports = unit_ports(e.inputs(), e.outputs(), e.clock());
+            let ports = unit_ports(e.inputs(), e.outputs(), e.clocks());
             mlir::extern_module(e.name(), &pins(&ports))
         })
         .collect()
@@ -209,7 +215,7 @@ pub fn module(design: &Design, module: &Module) -> (String, Vec<MemConfig>) {
             (value.name, Ty::Int(value.width))
         })
         .collect();
-    let ports = unit_ports(module.inputs(), module.outputs(), module.clock());
+    let ports = unit_ports(module.inputs(), module.outputs(), module.clocks());
     let text = mlir::module(module.name(), &pins(&ports), &l.body, &outputs);
     (text, configs)
 }
@@ -239,13 +245,9 @@ impl<'a> Lowering<'a> {
         self.op(dest, &format!("hw.constant {value} : i{width}"), width)
     }
 
-    /// The clock of the module. A checked module with a register, a memory,
-    /// or a clocked instance has one.
-    fn clock(&self) -> String {
-        match self.module.clock() {
-            Some(clock) => format!("%{}", clock.name),
-            None => unreachable!("a checked module that uses a clock has one"),
-        }
+    /// The value of the clock input `clock` of the module.
+    fn clock(&self, clock: ClockIdx) -> String {
+        format!("%{}", self.module.clocks()[clock.index()].name)
     }
 
     /// The value of a statement that defines `name`: the value that `expr`
@@ -354,7 +356,7 @@ impl<'a> Lowering<'a> {
                 "{} = seq.compreg {}, {}{reset} : i{}",
                 reg_name(reg),
                 next.name,
-                self.clock(),
+                self.clock(reg.clock),
                 reg.width
             );
             self.line(&text);
@@ -370,7 +372,7 @@ impl<'a> Lowering<'a> {
         let mut results = Vec::new();
         for port in &ports {
             match port {
-                UnitPort::Clock(_) => args.push(self.clock()),
+                UnitPort::Clock(k, _) => args.push(self.clock(inst.clocks[*k])),
                 UnitPort::Input(k, _) => args.push(self.expr(&inst.inputs[*k], None).name),
                 UnitPort::Output(p) => results.push(format!("%{}.{}", inst.name, p.name)),
             }
@@ -409,7 +411,7 @@ impl<'a> Lowering<'a> {
                 reads: reads.len(),
                 writes: writes.len(),
             };
-            let mut args = vec![self.clock()];
+            let mut args = vec![self.clock(mem.clock)];
             args.extend(reads.iter().map(|r| r.addr.clone()));
             for w in writes {
                 args.extend([w.addr.name, w.data.name, w.en.name]);
