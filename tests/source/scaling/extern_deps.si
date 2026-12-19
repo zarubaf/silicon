@@ -1,0 +1,23 @@
+// The `deps` field of an extern entry with N outputs and one inner list of N inputs. Each `instance` charges each
+// name of the field before its checks, and the lowering makes one `deps` entry for each output.
+// SCALE extern_deps 16 32 64 128 256
+// TOP M()
+// DEPS extern_deps.deps
+extern module B() domains(clk) = "k::d" {
+// REPEAT i {N}
+    input a{i}: Bool;
+    output y{i}: Bool;
+// END
+    output z: Bool;
+}
+module M() {
+    input p: Bool;
+    output o: Bool;
+    instance u = B();
+    instance v = B();
+// REPEAT i {N}
+    u.a{i} := p;
+    v.a{i} := p;
+// END
+    o := u.z;
+}
