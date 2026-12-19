@@ -9,4 +9,5 @@ publish = false
 workspace = true
 
 [dependencies]
+core-ir = { path = "../core-ir" }
 syntax = { path = "../syntax" }

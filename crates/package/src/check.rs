@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use syntax::{Pos, SyntaxKind};
 
 use crate::map::{Alias, Entry, Parsed, parse_map};
-use crate::{Aliases, Code, PackageId, Pkg, Workspace, sha256};
+use crate::{Aliases, Code, Extern, Externs, PackageId, Pkg, Workspace, sha256};
 
 /// A dependency map that passed steps 2 to 5 of pass 0. Its fields stay private, so only a
 /// checked map makes a workspace.
@@ -147,6 +147,75 @@ fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
     Ok(())
 }
 
+fn extern_name_text(n: &str, k: &str) -> String {
+    format!(
+        "the name `{n}` in the entry of `\"{k}\"` is not an ASCII identifier, or it is a core \
+         keyword; choose an identifier that is not a core keyword"
+    )
+}
+
+fn second_extern_text(k: &str) -> String {
+    format!("the map has two entries for the extern key `\"{k}\"`; keep one entry for each key")
+}
+
+fn external_twice_text(n: &str, k: &str, w: &str) -> String {
+    format!(
+        "the external name `{n}` is in the entries of `\"{k}\"` and `\"{w}\"`; give each \
+         extern its own external name"
+    )
+}
+
+fn clock_reset_text(k: &str, n: &str) -> String {
+    format!(
+        "the entry of `\"{k}\"` gives the clock and the reset the name `{n}`; give the reset \
+         port another name"
+    )
+}
+
+/// A name of an extern entry: an ASCII identifier that is not a core keyword (section 5.6).
+fn core_name(s: &str) -> bool {
+    syntax::is_identifier(s) && !core_ir::text::is_keyword(s)
+}
+
+/// The names of an extern entry in field order: the external name, the clock, then the reset.
+fn extern_names(x: &Extern) -> impl Iterator<Item = (&str, Pos)> {
+    std::iter::once((x.name.as_str(), x.name_pos)).chain(
+        [&x.clock, &x.reset]
+            .into_iter()
+            .flatten()
+            .map(|(n, p)| (n.as_str(), *p)),
+    )
+}
+
+/// The extern entries of step 3 in file order, after the package entries. Each entry checks
+/// "Extern name form" on each name in field order. Then it checks "Clock and reset with one
+/// name", "Second extern entry", and "External name twice".
+fn check_externs(externs: &[Extern]) -> Result<(), crate::Error> {
+    let mut keys = BTreeSet::new();
+    let mut names: BTreeMap<&str, &str> = BTreeMap::new();
+    for x in externs {
+        for (n, p) in extern_names(x) {
+            if !core_name(n) {
+                return Err(error(p, extern_name_text(n, &x.key)));
+            }
+        }
+        if let (Some((c, _)), Some((r, p))) = (&x.clock, &x.reset)
+            && c == r
+        {
+            return Err(error(*p, clock_reset_text(&x.key, r)));
+        }
+        if keys.contains(x.key.as_str()) {
+            return Err(error(x.key_pos, second_extern_text(&x.key)));
+        }
+        if let Some(k) = names.get(x.name.as_str()) {
+            return Err(error(x.key_pos, external_twice_text(&x.name, k, &x.key)));
+        }
+        keys.insert(x.key.as_str());
+        names.insert(&x.name, &x.key);
+    }
+    Ok(())
+}
+
 /// The aliases of the table of the package `p` in file order, for a map of `n` entries. Each
 /// alias checks "Second alias", then "Unknown index".
 fn check_table(n: usize, p: &str, aliases: &[Alias]) -> Result<(), crate::Error> {
@@ -259,6 +328,7 @@ fn check_cycle(m: &Parsed) -> Result<(), crate::Error> {
 pub fn check(text: &str) -> Result<Map, crate::Error> {
     let parsed = parse_map(text)?;
     check_entries(&parsed.entries)?;
+    check_externs(&parsed.externs)?;
     let n = parsed.entries.len();
     check_table(n, "root", &parsed.root)?;
     for e in &parsed.entries {
@@ -302,6 +372,7 @@ impl Map {
         let Parsed {
             root: table,
             entries,
+            externs,
         } = self.parsed;
         let packages = entries
             .into_iter()
@@ -322,6 +393,10 @@ impl Map {
             root,
             aliases: alias_map(table),
             packages,
+            externs: externs
+                .into_iter()
+                .map(|x| (x.key.clone(), x))
+                .collect::<Externs>(),
         }
     }
 }
@@ -361,7 +436,7 @@ mod tests {
         // map3
         (
             "(deps (root (aliases)) (extern \"k\" x (clock) (reset) (deps)))",
-            "S023 0:1:25 expected `package` in the dependency map; write each entry in the form of section 11.6",
+            "ok",
         ),
         // map4
         (
@@ -683,6 +758,121 @@ mod tests {
     }
 
     /// The map of a chain of `n` packages, each with an alias of the next, as Lean `chain`.
+    fn ext(entries: &str) -> String {
+        format!("(deps (root (aliases)) {entries})")
+    }
+
+    fn syntax_text(col: usize, expected: &str) -> String {
+        format!(
+            "S023 0:1:{col} expected {expected} in the dependency map; write each entry in the form of section 11.6"
+        )
+    }
+
+    #[test]
+    fn extern_entries_parse_as_lean_does() {
+        let sram = "(extern \"vendor::sram\" sram_1024x32 (clock CLK) (reset) (deps (rdata ()) (q (a b))))";
+        assert_eq!(run(&ext(sram)), "ok");
+        let a64 = "a".repeat(64);
+        let cases = [
+            (
+                format!(
+                    "(extern \"k\" x (clock) (reset) (deps)) (package 0 \"a\" \"1.0.0\" \"s\" {a64} \"a.si\" (aliases))"
+                ),
+                syntax_text(63, "`extern`"),
+            ),
+            ("(foo)".to_owned(), syntax_text(25, "`package` or `extern`")),
+            (
+                "(extern \"k\" x (clock \"c\") (reset) (deps))".to_owned(),
+                syntax_text(45, "a name or `)`"),
+            ),
+            (
+                "(extern \"k\" x (clock) (reset) (deps (q \"a\")))".to_owned(),
+                syntax_text(63, "`(`"),
+            ),
+            (
+                "(extern \"k\" x (clock) (reset) (deps (q (\"a\"))))".to_owned(),
+                syntax_text(64, "a name or `)`"),
+            ),
+            (
+                "(extern \"k\" x (clock) (deps))".to_owned(),
+                syntax_text(47, "`reset`"),
+            ),
+        ];
+        for (entries, expected) in cases {
+            assert_eq!(run(&ext(&entries)), expected, "{entries}");
+        }
+    }
+
+    #[test]
+    fn a_checked_map_keeps_its_extern_entries() {
+        let text = ext("(extern \"k\" x (clock C) (reset) (deps (q (a b)) (r ())))");
+        let Ok(map) = check(&text) else {
+            panic!("the map must check")
+        };
+        let w = map.workspace((), Vec::new());
+        let Some(x) = w.externs.get("k") else {
+            panic!("the entry of `k` is missing")
+        };
+        let deps: Vec<_> = x
+            .deps
+            .iter()
+            .map(|d| {
+                (
+                    d.output.as_str(),
+                    d.inputs.iter().map(|i| i.0.as_str()).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (
+                x.name.as_str(),
+                x.clock.as_ref().map(|c| c.0.as_str()),
+                x.reset.is_none(),
+                deps
+            ),
+            (
+                "x",
+                Some("C"),
+                true,
+                vec![("q", vec!["a", "b"]), ("r", vec![])]
+            )
+        );
+    }
+
+    #[test]
+    fn extern_entries_have_their_own_checks() {
+        let form = |col: usize, n: &str| {
+            format!(
+                "S023 0:1:{col} the name `{n}` in the entry of `\"k\"` is not an ASCII identifier, or it is a core keyword; choose an identifier that is not a core keyword"
+            )
+        };
+        let cases = [
+            ("(extern \"k\" module (clock) (reset) (deps))", form(36, "module")),
+            ("(extern \"k\" x (clock reg) (reset) (deps))", form(45, "reg")),
+            ("(extern \"k\" fn (clock wire) (reset if) (deps))", "ok".to_owned()),
+            (
+                "(extern \"k\" x (clock C) (reset C) (deps))",
+                "S023 0:1:55 the entry of `\"k\"` gives the clock and the reset the name `C`; give the reset port another name".to_owned(),
+            ),
+            (
+                "(extern \"k\" x (clock) (reset) (deps)) (extern \"k\" y (clock) (reset) (deps))",
+                "S023 0:1:70 the map has two entries for the extern key `\"k\"`; keep one entry for each key".to_owned(),
+            ),
+            (
+                "(extern \"k\" x (clock) (reset) (deps)) (extern \"w\" x (clock) (reset) (deps))",
+                "S023 0:1:70 the external name `x` is in the entries of `\"k\"` and `\"w\"`; give each extern its own external name".to_owned(),
+            ),
+        ];
+        for (entries, expected) in cases {
+            assert_eq!(run(&ext(entries)), expected, "{entries}");
+        }
+        // The name form of an entry comes before "Second extern entry".
+        let late = ext(
+            "(extern \"k\" x (clock) (reset) (deps)) (extern \"k\" mux (clock) (reset) (deps))",
+        );
+        assert!(run(&late).starts_with("S023 0:1:74 the name `mux`"));
+    }
+
     fn chain(n: usize) -> String {
         let digest = "a".repeat(64);
         let mut text = "(deps (root (aliases (p 0)))".to_owned();

@@ -14,9 +14,12 @@ method package::Workspace::files
 method package::Workspace::path
 method package::Workspace::try_map
 mod package::sha256
+struct package::Dep
 struct package::Error
+struct package::Extern
 struct package::Map
 struct package::PackageId
 struct package::Pkg
 struct package::Workspace
 type package::Aliases
+type package::Externs
