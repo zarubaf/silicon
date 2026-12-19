@@ -3,9 +3,9 @@
 //! also returns what it resolved: the `deps` of each extern and the arguments
 //! of each instance.
 
-use super::error;
 use super::rx::{ConnArg, Ex, ExInst, ExModule};
 use super::scope::{PortRef, Sig};
+use super::{error, first_error};
 use crate::ast::{Design, Extern, Item};
 use crate::diag::{Diagnostic, ErrorCode};
 use crate::typed::{Callee, Deps, InputIdx};
@@ -53,10 +53,8 @@ pub(super) fn check<'r>(
         }
         insts.push(linked);
     }
-    match errors.into_iter().min_by_key(|d| d.span) {
-        Some(d) => Err(d),
-        None => Ok(Linked { extern_deps, insts }),
-    }
+    first_error(errors)?;
+    Ok(Linked { extern_deps, insts })
 }
 
 fn deps(sig: &Sig, ext: &Extern) -> Result<Deps, Vec<Diagnostic>> {

@@ -2,9 +2,9 @@
 //! Pass 8: each register has one `next`, each output has one `assign`, and the
 //! write ports of each memory are numbered `0` to `k-1`.
 
-use super::error;
 use super::rx::{Ex, ExAssign, ExModule, ExWrite};
 use super::scope::Scope;
+use super::{error, first_error};
 use crate::diag::{Diagnostic, ErrorCode, Span};
 use crate::typed::{MemIdx, OutputIdx, RegIdx};
 use std::collections::{HashMap, HashSet};
@@ -27,10 +27,8 @@ pub(super) fn check<'r>(
         .zip(modules)
         .map(|(scope, module)| structure(scope, module, &mut errors))
         .collect();
-    match errors.into_iter().min_by_key(|d| d.span) {
-        Some(d) => Err(d),
-        None => Ok(structures),
-    }
+    first_error(errors)?;
+    Ok(structures)
 }
 
 /// Groups the definitions by target, in source order.
