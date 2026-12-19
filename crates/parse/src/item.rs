@@ -100,10 +100,7 @@ impl Parser<'_> {
             ModuleKw => self.node(ModuleItem, Self::module_item),
             StructKw => self.node(StructItem, Self::struct_item),
             TypeKw => self.node(AliasItem, Self::alias_item),
-            ExternKw => {
-                self.later_slice(self.offset(), "an extern module");
-                None
-            }
+            ExternKw => self.node(ExternItem, Self::extern_item),
             EnumKw => self.node(EnumItem, Self::enum_item),
             _ => {
                 self.syntax_error("expected an item");
@@ -170,6 +167,49 @@ impl Parser<'_> {
             return None;
         }
         self.block()
+    }
+
+    /// `extern module M() domains(d) = "key" { ... }`. A token other than `)` after the `(` is
+    /// `S004` "Extern with parameters" at the `(`. After the body, the first port with an index,
+    /// an `as` key, an array type, or a tuple type is `S004` "Extern port form" (section 5.6).
+    /// The parser reads the ports first, so a syntax error in the body comes before it.
+    fn extern_item(&mut self) -> Res {
+        let at = self.offset();
+        self.bump();
+        if self.is(FnKw) {
+            self.later_slice(at, "an extern function");
+            return None;
+        }
+        self.expect(ModuleKw, "`module`")?;
+        self.expect(Ident, "a name")?;
+        let open = self.offset();
+        self.expect(LParen, "`(`")?;
+        if !self.eat(RParen) {
+            self.extern_parameters(open);
+            return None;
+        }
+        if self.is(DomainsKw) {
+            self.domains_clause()?;
+        }
+        self.expect(Eq, "`=`")?;
+        self.expect(Str, "a string")?;
+        let first = self.ports.len();
+        let errors = self.errors.len();
+        self.block()?;
+        // The block recovers from an error in a statement, so the error count tells that the
+        // body has a syntax error, which comes before a port form.
+        if self.errors.len() != errors {
+            return None;
+        }
+        let bad = self
+            .ports
+            .get(first..)
+            .and_then(|ports| ports.iter().find(|port| port.1));
+        if let Some(&(offset, _)) = bad {
+            self.extern_port_form(offset);
+            return None;
+        }
+        Some(())
     }
 
     /// `struct P(comptime n: Nat) { a: T, }`. Without parentheses and with `()`, a struct has

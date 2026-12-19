@@ -116,6 +116,9 @@ kinds! {
     ConstItem,
     FnItem,
     ModuleItem,
+    /// `extern module M() = "key" { ... }`: the name, the `DomainsClause` if any, the key string,
+    /// then the `Block`.
+    ExternItem,
     /// `struct P(comptime n: Nat) { a: T, }`: the name, the `ParamList` if any, then the fields.
     StructItem,
     /// `name: T` in a struct.
