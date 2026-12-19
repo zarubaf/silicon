@@ -839,8 +839,18 @@ impl Walker {
                 self.expr(no);
             }
             Expr::Call {
-                id, callee, args, ..
-            } => self.call(*id, callee, args),
+                pos,
+                id,
+                callee,
+                args,
+            } => {
+                self.call(*id, callee, args);
+                // A path that stays a path is a variant. A variant constructor is one node at the
+                // start of its path, also in parentheses (design section 6.2, Lean `pathCall`).
+                if let Expr::Path { pos: at, .. } = &**callee {
+                    *pos = *at;
+                }
+            }
             Expr::Method {
                 id,
                 recv,
