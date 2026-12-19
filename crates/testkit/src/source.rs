@@ -397,6 +397,56 @@ fn contract_agree(
     Ok(())
 }
 
+/// The compare of `schema` and `schema --lean` (section 8, slice 6a) on `file` with the top
+/// selection `top` and the flags `flags`. The two front ends must agree as `agree` says, so on
+/// success they print the binding schema and the text of the actual module byte for byte. If
+/// the file has `SCHEMA` lines, each front end must also pass `FileCheck` with the prefix
+/// `SCHEMA` on its binding schema, and so for `ACTUAL` lines and the actual module.
+fn schema_agree(
+    binary: &Path,
+    file: &Path,
+    source: &str,
+    top: &str,
+    flags: &[&str],
+) -> Result<(), String> {
+    for (extra, prefix) in [(&[][..], "SCHEMA"), (&["--lean"][..], "ACTUAL")] {
+        let args = [flags, extra].concat();
+        let name = if extra.is_empty() {
+            "schema"
+        } else {
+            "schema --lean"
+        };
+        let (rust, lean) =
+            both(binary, "schema", file, top, &args, "").map_err(|e| e.to_string())?;
+        agree(name, &rust, &lean).map_err(|e| {
+            format!(
+                "`{name}`: {e}\nRust stdout:\n{}\nLean stdout:\n{}",
+                String::from_utf8_lossy(&rust.stdout),
+                String::from_utf8_lossy(&lean.stdout)
+            )
+        })?;
+        if rust.stdout != lean.stdout {
+            return Err(format!("`{name}`: the front ends print different text"));
+        }
+        if !source.contains(&format!("// {prefix}:")) {
+            continue;
+        }
+        let check = format!("--check-prefix={prefix}");
+        for (front_end, out) in [("Rust `silicon", &rust), ("Lean `silicon-check", &lean)] {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let checked = run_tool("FileCheck", &[Path::new(&check), file], &stdout)
+                .map_err(|e| e.to_string())?;
+            if !checked.status.success() {
+                return Err(format!(
+                    "FileCheck failed on the output of {front_end} {name}`: {}\n{stdout}",
+                    String::from_utf8_lossy(&checked.stderr)
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Runs `command` of the two front ends on `file` with the top selection `top`, the further
 /// arguments `flags`, and `stdin`. Returns the Rust output, then the Lean output.
 fn both(
@@ -430,10 +480,20 @@ pub fn check(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let want = expected_error(&source, Marker::Si).map_err(in_file)?;
     let deps = deps_flags(file, &source).map_err(in_file)?;
     let deps = strs(&deps);
-    let (rust, lean) = both(binary, "elab", file, &top, &deps, "")?;
-    compare_check("elab", &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?;
+    // A code of the checker (slice 6a) shows only in `schema --lean`, so such a file runs it.
+    let checker = want.as_ref().is_some_and(|w| w.code.starts_with('C'));
+    let (command, flags) = if checker {
+        ("schema", [&deps[..], &["--lean"]].concat())
+    } else {
+        ("elab", deps.clone())
+    };
+    let (rust, lean) = both(binary, command, file, &top, &flags, "")?;
+    compare_check(command, &rust, &lean, want.as_ref(), normative()?).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
     contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
+    if rust.status.code() == Some(0) {
+        schema_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
+    }
     Ok(observed_agree(binary, file, &source, &top, &deps, want.as_ref()).map_err(in_file)?)
 }
 
@@ -487,6 +547,9 @@ pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     compare_run(&rust, &lean, &want, normative()?).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
     contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
+    if rust.status.code() == Some(0) {
+        schema_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
+    }
     let error = match &want {
         Expectation::Error(error) => Some(error),
         Expectation::Steps { .. } => None,
@@ -516,6 +579,7 @@ pub fn elab(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     filecheck_agreed(file, &rust, &lean).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
     contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
+    schema_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
     Ok(observed_agree(binary, file, &source, &top, &deps, None).map_err(in_file)?)
 }
 
@@ -619,7 +683,8 @@ pub fn budget(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let (rust, lean) = both(binary, "cost", file, &top, &deps, "")?;
     compare_cost(&rust, &lean).map_err(in_file)?;
     names_agree(binary, file, &top, &deps).map_err(in_file)?;
-    Ok(contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?)
+    contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
+    Ok(schema_agree(binary, file, &source, &top, &deps).map_err(in_file)?)
 }
 
 /// Compares the `cost` runs of the two front ends. Both must exit 0, and print equal stdout.
@@ -694,7 +759,9 @@ pub fn corpus(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     // The files are scratch copies; a failed removal must not hide the result.
     let _ = std::fs::remove_file(&sil);
     let _ = std::fs::remove_file(&names);
-    Ok(result.map_err(in_file)?)
+    result.map_err(in_file)?;
+    let deps = strs(&deps);
+    Ok(schema_agree(binary, file, &source, &top, &deps).map_err(in_file)?)
 }
 
 /// Lean `validate --names` of the core IR `sil` and the name map `names` of `file` with the
