@@ -1,0 +1,51 @@
+// The counter of section 1 of the contracts spec: `schema` prints the binding schema of section 4.1, and `schema --lean` prints the actual module of section 5.1.
+// TOP Counter(4)
+// DEPS ../packages/attachment.deps
+// CHECK: (module Counter$4
+// SCHEMA: (schema 1
+// SCHEMA-NEXT: (top "Counter$4")
+// SCHEMA-NEXT: (domains "clock")
+// SCHEMA-NEXT: (events)
+// SCHEMA-NEXT: (timing before-edge)
+// SCHEMA-NEXT: (input
+// SCHEMA-NEXT: (reset "clock")
+// SCHEMA-NEXT: (port "enable" bool (in "clock")))
+// SCHEMA-NEXT: (output
+// SCHEMA-NEXT: (port "full" bool (in "clock"))
+// SCHEMA-NEXT: (port "value" (uint 4) (in "clock"))))
+// ACTUAL: import Silicon.Contract.Actual
+// ACTUAL: namespace SiliconActual.«Counter$4»
+// ACTUAL: def schema : Silicon.Contract.Schema :=
+// ACTUAL-NEXT: ⟨1, 0, [
+// ACTUAL-NEXT: ⟨.bool, (.domain 0)⟩], [
+// ACTUAL-NEXT: ⟨.bool, (.domain 0)⟩,
+// ACTUAL-NEXT: ⟨(.uint 4), (.domain 0)⟩]⟩
+// ACTUAL: def design : Silicon.Core.Design :=
+// ACTUAL-NEXT: ⟨"Counter$4", [
+// ACTUAL-NEXT: .module ⟨default, "Counter$4", [
+// ACTUAL-NEXT: ⟨default, .input, "clock$0clk", .clock⟩,
+// ACTUAL-NEXT: ⟨default, .input, "clock$0rst", (.bits 1)⟩,
+// ACTUAL-NEXT: ⟨default, .input, "enable", (.bits 1)⟩,
+// ACTUAL-NEXT: ⟨default, .output, "full", (.bits 1)⟩,
+// ACTUAL-NEXT: ⟨default, .output, "value", (.bits 4)⟩], [
+// ACTUAL-NEXT: .reg default "count" 4 "clock$0clk" (some ⟨.sync, (.ref default "clock$0rst"), (.const default 4 0)⟩),
+// ACTUAL-NEXT: .next default "count" (.mux default (.ref default "enable") (.bin default .add (.ref default "count") (.const default 4 1)) (.ref default "count")),
+// ACTUAL-NEXT: .assign default "full" (.icmp default .eq (.ref default "count") (.const default 4 15)),
+// ACTUAL-NEXT: .assign default "value" (.ref default "count")]⟩], default⟩
+// ACTUAL: theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel
+// ACTUAL: noncomputable def machine : Silicon.Contract.Machine schema :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.machine design schema checked
+// ACTUAL: noncomputable def reg.«count» : machine.State → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["count"] 4
+// ACTUAL: end SiliconActual.«Counter$4»
+import f as demo;
+pub module Counter(comptime W: Nat)
+    conforms demo::C(W) using demo::P(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

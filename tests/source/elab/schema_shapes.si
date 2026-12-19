@@ -1,0 +1,28 @@
+// The binding schema keeps an empty port, lists each field of a struct, gives an enum its two widths, and places each port of a combinational top at `(comb)` (contracts spec, section 4.1). The Lean schema of the actual module has a tuple for a record.
+// TOP Top()
+// CHECK: (module Top
+// SCHEMA: (domains)
+// SCHEMA: (input
+// SCHEMA-NEXT: (port "e" (enum 2 5) (comb))
+// SCHEMA-NEXT: (port "p" (record ("a" bool) ("e" (tuple)) ("b" (array (uint 3) 2))) (comb))
+// SCHEMA-NEXT: (port "u" (tuple) (comb)))
+// SCHEMA-NEXT: (output
+// SCHEMA-NEXT: (port "y" (tuple bool (sint 4)) (comb))))
+// ACTUAL: ⟨0, 0, [
+// ACTUAL-NEXT: ⟨(.enum 2 5), .comb⟩,
+// ACTUAL-NEXT: ⟨(.tuple [.bool, (.tuple []), (.array (.uint 3) 2)]), .comb⟩,
+// ACTUAL-NEXT: ⟨(.tuple []), .comb⟩], [
+// ACTUAL-NEXT: ⟨(.tuple [.bool, (.sint 4)]), .comb⟩]⟩
+struct P {
+    a: Bool,
+    e: (),
+    b: [UInt[3]; 2],
+}
+enum E: UInt[2] { X = 0, Y(UInt[5]) = 1 }
+module Top() domains() {
+    input p: P;
+    input u: ();
+    input e: E;
+    output y: (Bool, SInt[4]);
+    y := (p.a, 0);
+}

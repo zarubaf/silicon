@@ -1,0 +1,22 @@
+// TOP M()
+// DEPS ../packages/two_externs.deps
+// A design that reaches two externs names in `C002` the extern whose external name comes first in byte order: `xa`, though the design instantiates `xb` first (contracts spec, section 8.6).
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    output y: UInt[4];
+}
+extern module B() domains() = "k::b" {
+    input a: UInt[4];
+    output y: UInt[4];
+}
+// expected-error C002 @+2
+// expected-message: the design of `M` reaches the extern `xa`, which has no model; certify a module without an extern
+module M() domains() {
+    input p: UInt[4];
+    output o: UInt[4];
+    instance u = A();
+    instance v = B();
+    u.a := p;
+    v.a := u.y;
+    o := v.y;
+}
