@@ -11,7 +11,7 @@ use backend_circt::{ToolError, lower, memory_configs, memory_model, verilog};
 use clap::{Args, Parser, Subcommand};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
-use core_ir::interp::Sim;
+use core_ir::interp::{Event, Sim};
 use core_ir::text::{canonicalize, parse, print};
 use core_ir::vectors::{parse_input, print_output};
 use core_ir::{ast, typed};
@@ -1036,14 +1036,19 @@ fn run_source(
         Ok(sim) => sim,
         Err(diagnostic) => return Ok(defect(&diagnostic.to_string()).1),
     };
+    let full = Event::full(top);
     let lines = for_each_line(input, |number, line| {
         let values = schema
             .parse_line(line)
             .map_err(|e| Usage(format!("input line {number}: {e}")))?;
         let inputs = core_ir::vectors::inputs(top, values)
             .ok_or(Halt::Defect("the inputs do not fit the top"))?;
-        out.write_all(schema.print_line(sim.step(&inputs).values()).as_bytes())
-            .map_err(Usage::from)?;
+        out.write_all(
+            schema
+                .print_line(sim.step(&inputs, &full).values())
+                .as_bytes(),
+        )
+        .map_err(Usage::from)?;
         Ok(())
     });
     match lines {
@@ -1198,9 +1203,9 @@ fn simulate(
         }
     };
     for_each_line::<Usage>(input, |number, line| {
-        let inputs =
+        let (inputs, event) =
             parse_input(line, top).map_err(|e| Usage(format!("input line {number}: {e}")))?;
-        out.write_all(print_output(top, &sim.step(&inputs)).as_bytes())?;
+        out.write_all(print_output(top, &sim.step(&inputs, &event)).as_bytes())?;
         Ok(())
     })?;
     Ok(Exit::Success)

@@ -54,6 +54,7 @@ method core_ir::Bits::zero
 method core_ir::ast::Design::without_spans
 method core_ir::ast::Expr::span
 method core_ir::gen::Config::source
+method core_ir::interp::Event::full
 method core_ir::interp::Inputs::values
 method core_ir::interp::Outputs::new
 method core_ir::interp::Outputs::values
@@ -109,6 +110,7 @@ struct core_ir::ast::Reset
 struct core_ir::diag::Diagnostic
 struct core_ir::diag::Span
 struct core_ir::gen::Config
+struct core_ir::interp::Event
 struct core_ir::interp::Inputs
 struct core_ir::interp::Outputs
 struct core_ir::interp::Sim

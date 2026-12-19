@@ -1031,12 +1031,12 @@ mod tests {
              (reg r0 (bits 4) clk (reset sync rst (const 4 0))) (next r0 i0)))",
             Shape::default(),
         );
-        let inputs = vectors::parse_input("in=(silicon_i1 3 rst 1 i0 7)", &top).unwrap();
+        let (inputs, _) = vectors::parse_input("in=(silicon_i1 3 rst 1 i0 7)", &top).unwrap();
         assert_eq!(
             top_layout.vector_in(&inputs).unwrap(),
             "in=(clock$0rst true i0 7 silicon_i1 3)"
         );
-        let inputs = vectors::parse_input("in=(silicon_i1 3 rst 0 i0 7)", &top).unwrap();
+        let (inputs, _) = vectors::parse_input("in=(silicon_i1 3 rst 0 i0 7)", &top).unwrap();
         assert_eq!(
             top_layout.vector_in(&inputs).unwrap(),
             "in=(clock$0rst false i0 7 silicon_i1 3)"
@@ -1047,7 +1047,7 @@ mod tests {
              (output o0 (bits 1)) (assign o0 (const 1 0))))",
             Shape::default(),
         );
-        let inputs = vectors::parse_input("in=(silicon_i1 3 i0 7)", &comb).unwrap();
+        let (inputs, _) = vectors::parse_input("in=(silicon_i1 3 i0 7)", &comb).unwrap();
         assert_eq!(
             comb_layout.vector_in(&inputs).unwrap(),
             "in=(i0 7 silicon_i1 3)"
@@ -1057,7 +1057,7 @@ mod tests {
             "(design m0 (module m0 (output o0 (bits 1)) (assign o0 (const 1 0))))",
             Shape::default(),
         );
-        let inputs = vectors::parse_input("in=()", &none).unwrap();
+        let (inputs, _) = vectors::parse_input("in=()", &none).unwrap();
         assert_eq!(none_layout.vector_in(&inputs).unwrap(), "in=()");
     }
 
@@ -1068,16 +1068,13 @@ mod tests {
              (output o (bits 1)) (assign o a)))",
             Shape::default(),
         );
-        assert!(
-            layout
-                .vector_in(&vectors::parse_input("in=(a 1 b 0)", &top).unwrap())
-                .is_ok()
-        );
+        let (inputs, _) = vectors::parse_input("in=(a 1 b 0)", &top).unwrap();
+        assert!(layout.vector_in(&inputs).is_ok());
         let (one_port, _) = top_of(
             "(design m0 (module m0 (input a (bits 1)) (output o (bits 1)) (assign o a)))",
             Shape::default(),
         );
-        let short = vectors::parse_input("in=(a 1)", &one_port).unwrap();
+        let (short, _) = vectors::parse_input("in=(a 1)", &one_port).unwrap();
         assert_eq!(
             layout.vector_in(&short),
             Err(VectorLen {
@@ -1281,7 +1278,7 @@ mod tests {
              (output p (bits 4)) (output q (bits 4)) (assign p a) (assign q z)))",
             shape,
         );
-        let inputs = vectors::parse_input("in=(z 3 a 5 c 7)", &top).unwrap();
+        let (inputs, _) = vectors::parse_input("in=(z 3 a 5 c 7)", &top).unwrap();
         assert_eq!(
             top_layout.vector_in(&inputs).unwrap(),
             "in=(b.0 3 b.1 5 c 7)"
@@ -1314,7 +1311,7 @@ mod tests {
              (input y (bits 4)) (reg r (bits 4) clk (reset sync rst (const 4 0))) (next r x)))",
             shape,
         );
-        let inputs = vectors::parse_input("in=(rst 1 x 3 y 6)", &top).unwrap();
+        let (inputs, _) = vectors::parse_input("in=(rst 1 x 3 y 6)", &top).unwrap();
         assert_eq!(
             top_layout.vector_in(&inputs).unwrap(),
             "in=(clock$0rst true p.f0 6 p.f1 3)"

@@ -87,8 +87,8 @@ fn reference(
     let mut sim = Sim::new(&typed).map_err(|e| anyhow!("the core interpreter rejects it: {e}"))?;
     let mut steps = Vec::new();
     for line in lines {
-        let inputs = parse_input(line, top).map_err(|e| anyhow!("{line}: {e}"))?;
-        let outputs = sim.step(&inputs);
+        let (inputs, event) = parse_input(line, top).map_err(|e| anyhow!("{line}: {e}"))?;
+        let outputs = sim.step(&inputs, &event);
         steps.push((lifted.vector_in(&inputs)?, lifted.vector_out(&outputs)?));
     }
     Ok(Ok(steps))

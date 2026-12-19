@@ -16,7 +16,7 @@ use num_bigint::BigUint;
 use crate::Bits;
 use crate::ast::{BinOp, UnOp};
 use crate::diag::{Diagnostic, ErrorCode};
-use crate::typed::{Callee, Design, Expr, ModIdx, Module, Node};
+use crate::typed::{Callee, ClockIdx, Design, Expr, ModIdx, Module, Node};
 
 /// A simulation of a design that has no extern. The start state is all zero.
 pub struct Sim<'d> {
@@ -52,12 +52,14 @@ impl<'d> Sim<'d> {
     }
 
     /// Runs one cycle: returns the outputs of the top module for the current
-    /// state and `inputs`, then updates the state.
+    /// state and `inputs`, then updates the state at the edges of `event`. The
+    /// outputs do not read the event (spec section 5.2).
     ///
-    /// `inputs` must come from [`crate::vectors::parse_input`] or
-    /// [`crate::vectors::inputs`] with the top module of this design.
+    /// `inputs` and `event` must come from [`crate::vectors::parse_input`],
+    /// or from [`crate::vectors::inputs`] and [`Event::full`], with the top
+    /// module of this design.
     #[must_use]
-    pub fn step(&mut self, inputs: &Inputs) -> Outputs {
+    pub fn step(&mut self, inputs: &Inputs, event: &Event) -> Outputs {
         let frames = &mut self.frames;
         frames.begin();
         for (i, value) in inputs.0.iter().enumerate() {
@@ -66,7 +68,7 @@ impl<'d> Sim<'d> {
         frames.settle(self.design, TOP);
         let outputs = Outputs(frames.0[TOP].outs.values.clone());
         frames.finish(self.design);
-        frames.update(self.design);
+        frames.update(self.design, event);
         outputs
     }
 }
@@ -82,6 +84,21 @@ impl Inputs {
     #[must_use]
     pub fn values(&self) -> &[Bits] {
         &self.0
+    }
+}
+
+/// The edge bit of each clock input of a top module for one cycle, in port order. A register
+/// or a memory updates only at an edge of its clock (spec section 5.2). Only
+/// [`Event::full`] and [`crate::vectors::parse_input`] build them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event(pub(crate) Vec<bool>);
+
+impl Event {
+    /// The event with an edge on each clock of `top`. It gives the step of a design with a
+    /// single clock.
+    #[must_use]
+    pub fn full(top: &Module) -> Event {
+        Event(vec![true; top.clocks.len()])
     }
 }
 
@@ -336,20 +353,44 @@ impl Frames {
         }
     }
 
+    /// The edge bit of each clock input of each frame. The top has the bits of
+    /// `event`, and a child clock has the bit of the parent clock that it
+    /// connects to (spec section 5.2). A parent comes before its children.
+    fn edges(&self, design: &Design, event: &Event) -> Vec<Vec<bool>> {
+        let mut edges = vec![Vec::new(); self.0.len()];
+        edges[TOP].clone_from(&event.0);
+        for (f, frame) in self.0.iter().enumerate() {
+            let m = &design.modules[frame.module.index()];
+            for (inst, &child) in m.insts.iter().zip(&frame.children) {
+                edges[child] = inst.clocks.iter().map(|c| edges[f][c.index()]).collect();
+            }
+        }
+        edges
+    }
+
     /// Takes the next state of each frame from the complete solution of this
-    /// cycle. A frame reads only its own state and the values of the cycle,
-    /// so the order of the frames does not matter.
-    fn update(&mut self, design: &Design) {
-        for f in 0..self.0.len() {
+    /// cycle. A register and a memory take a new value only at an edge of
+    /// their clock. A frame reads only its own state and the values of the
+    /// cycle, so the order of the frames does not matter.
+    fn update(&mut self, design: &Design, event: &Event) {
+        let edges = self.edges(design, event);
+        for (f, frame_edges) in edges.iter().enumerate() {
             let m = &design.modules[self.0[f].module.index()];
+            let edge = |clock: ClockIdx| frame_edges[clock.index()];
             let regs: Vec<Bits> = m
                 .regs
                 .iter()
-                .map(|r| match &r.reset {
-                    Some((signal, value)) if is_one(&self.eval(m, f, signal)) => {
-                        self.eval(m, f, value)
+                .enumerate()
+                .map(|(i, r)| {
+                    if !edge(r.clock) {
+                        return self.0[f].regs[i].clone();
                     }
-                    _ => self.eval(m, f, &r.next),
+                    match &r.reset {
+                        Some((signal, value)) if is_one(&self.eval(m, f, signal)) => {
+                            self.eval(m, f, value)
+                        }
+                        _ => self.eval(m, f, &r.next),
+                    }
                 })
                 .collect();
             // All writes read the old state, so they are computed before any applies.
@@ -357,6 +398,9 @@ impl Frames {
                 .mems
                 .iter()
                 .map(|mem| {
+                    if !edge(mem.clock) {
+                        return Vec::new();
+                    }
                     mem.writes
                         .iter()
                         .filter(|w| is_one(&self.eval(m, f, &w.en)))
