@@ -128,7 +128,8 @@ These rules give the content:
 - `1` is the version of the schema format. A change of the format gives a new version.
 - `top` is the emitted name of the top instantiation (front-end spec, section 7.1).
 - `domains` lists the domains of the top in the order of its `domains` clause. In slice 6a, it has one name, or none for a combinational top.
-- `events` lists the domains whose edge the input selects. A domain that the list does not name has an edge at each step. In slice 6a, the list is always empty, because the core IR has one clock. Slice 6b gives it entries (section 11).
+- `events` lists the domains whose edge the input selects. A domain that the list does not name has an edge at each step. In slice 6a, the list is always empty, because a top has at most one domain. Slice 6b gives it entries (section 11).
+- The field `ev=(...)` of a core vector line has the opposite default. Section 6.4.3 of the core IR spec gives its rule: when the field is present, a clock that it does not name has no edge. Slice 6b maps `events` onto `ev=`.
 - `timing` records that each output is the value before the edge (v0.1 section 7).
 - `input` lists one `reset` for each domain, in the order of `domains`. Then it lists the input ports. `output` lists the output ports. The ports come in the order of the port layout.
 - A port has its public name in the form of a source vector, for example `enable` or `req[3]` (front-end spec, section 11.2).
