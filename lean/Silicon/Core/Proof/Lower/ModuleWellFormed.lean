@@ -35,7 +35,7 @@ theorem output_assign (p : Port) (hp : p ∈ m.ports) (dir : p.dir = .output) :
 theorem output_has (p : Port) (hp : p ∈ m.ports) (dir : p.dir = .output) :
     Has m p.name (Lower.type p.ty) := by
   have clocks := ((module_wf raw t h).2.2.2.2.2.2.2.1 (.module m.erase)
-    (module_item raw t h m hm)).2.1 p hp dir
+    (module_item raw t h m hm)).1 p hp dir
   cases ty : p.ty with
   | clock => exact absurd ty clocks
   | bits w =>

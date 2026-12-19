@@ -486,7 +486,7 @@ theorem read_solution (s : State (certified raw t h) env m hm) (σ : Mlir.Module
 include h hm in
 theorem output_not_clock (q : Port) (hq : q ∈ m.ports) (dir : q.dir = .output) :
     q.ty ≠ .clock :=
-  ((module_wf raw t h).2.2.2.2.2.2.2.1 (.module m.erase) (module_item raw t h m hm)).2.1 q hq dir
+  ((module_wf raw t h).2.2.2.2.2.2.2.1 (.module m.erase) (module_item raw t h m hm)).1 q hq dir
 
 theorem read_outputs (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
     (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (event : Event)

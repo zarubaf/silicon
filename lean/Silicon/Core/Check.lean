@@ -130,7 +130,6 @@ def ClockNode (d : Design) (m : Module) : Expr → Prop
 
 def Clocks (d : Design) : Prop :=
   ∀ i ∈ d.items,
-    ((Item.ports i).filter fun p => p.dir == .input && p.ty == .clock).length ≤ 1 ∧
     (∀ p ∈ Item.ports i, p.dir = .output → p.ty ≠ .clock) ∧
     match i with
     | .extern _ => True
@@ -486,8 +485,6 @@ private def indexedClockBody (d : Design) (m : Module) : List Error :=
 
 def e009 (d : Design) : List Error :=
   d.items.flatMap fun i =>
-    let cs := (Item.ports i).filter fun p => p.dir == .input && p.ty == .clock
-    (cs.drop 1).flatMap (fun p => err .E009 p.pos "second clock input") ++
     ((Item.ports i).filter fun p => p.dir == .output && p.ty == .clock).flatMap
       (fun p => err .E009 p.pos "clock output") ++
     match i with
@@ -504,7 +501,8 @@ def e011 (d : Design) : List Error :=
         let duplicate := ((xs.zipIdx.filter (fun x => x.1.1 == p.name))[1]?).map
           fun x => atomPos pos [3 + x.2, 0]
         require (connections.length == 1) .E011 (duplicate.getD pos)
-          "input must connect exactly once" ++
+          (if connections.isEmpty then s!"`{p.name}` is not connected"
+          else s!"the input `{p.name}` is connected twice") ++
         if p.ty == .clock then connections.flatMap fun (_, e) =>
           require (directClock m e) .E011 (exprPos e) "expected a parent clock input"
         else []
@@ -1011,13 +1009,9 @@ theorem e009_spec (d : Design) : e009 d = [] ↔ Rules.Clocks d := by
   simp only [e009, clockBody, Rules.Clocks, List.flatMap_eq_nil_iff, List.append_eq_nil_iff]
   apply forall_congr'; intro i
   apply forall_congr'; intro _
-  rw [and_assoc]
   apply and_congr
-  · simp only [err, reduceCtorEq, imp_false]
-    rw [← List.eq_nil_iff_forall_not_mem, List.drop_eq_nil_iff]
-  · apply and_congr
-    · simp [err, List.mem_filter]
-    · cases i <;> simp [List.flatMap_eq_nil_iff]
+  · simp [err, List.mem_filter]
+  · cases i <;> simp [List.flatMap_eq_nil_iff]
 
 theorem e011_spec (d : Design) : e011 d = [] ↔ Rules.Connections d := by
   simp only [e011, Rules.Connections, List.flatMap_eq_nil_iff]
@@ -1756,7 +1750,7 @@ theorem target_assign (d : Design) (m : Module) (p : Pos) (n : String) (e : Expr
   simp only [ResolvedTarget, Option.any_eq_true] at hr
   obtain ⟨port, hp, hd⟩ := hr
   have dir : port.dir = .output := by simpa using hd
-  have notClock := ((hc (.module m) (module_mem d m hm)).2.1 port
+  have notClock := ((hc (.module m) (module_mem d m hm)).1 port
     (List.mem_of_find?_eq_some hp)) dir
   cases ht : port.ty with
   | clock => exact False.elim (notClock ht)
