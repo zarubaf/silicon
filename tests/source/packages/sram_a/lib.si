@@ -1,0 +1,7 @@
+// A package with a word RAM macro. The package `sram_b` declares the same macro with another name.
+pub extern module Ram() domains(clk) = "macro::sram1k" {
+    input addr: UInt[10];
+    input wdata: UInt[16];
+    input we: Bool;
+    output rdata: UInt[16];
+}

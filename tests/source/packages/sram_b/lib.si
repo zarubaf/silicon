@@ -1,0 +1,7 @@
+// The same macro as in `sram_a`, with its ports in another order. Both items bind one key.
+pub extern module Store() domains(clk) = "macro::sram1k" {
+    output rdata: UInt[16];
+    input we: Bool;
+    input wdata: UInt[16];
+    input addr: UInt[10];
+}

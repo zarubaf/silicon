@@ -1,0 +1,3 @@
+; The extern entry of a clocked SRAM macro. The read data does not depend on an input in the same cycle.
+(deps (root (aliases))
+  (extern "macro::sram1k" sram1k (clock CLK) (reset RST) (deps (rdata ()))))

@@ -1,0 +1,23 @@
+// Two packages declare an extern module with one key, `macro::sram1k`. The design has one core extern. A top
+// module reads one macro from each package and adds the two words in a register.
+// TOP Top()
+// DEPS ../packages/extern_two_packages.deps
+import sram_a as a;
+import sram_b as b;
+module Top() {
+    input addr: UInt[10];
+    input wdata: UInt[16];
+    input we: Bool;
+    output sum: UInt[16];
+    reg total: UInt[16] = 0;
+    instance x = a::Ram();
+    instance y = b::Store();
+    x.addr := addr;
+    x.wdata := wdata;
+    x.we := we;
+    y.addr := addr;
+    y.wdata := wdata;
+    y.we := !we;
+    total := x.rdata +% y.rdata;
+    sum := total;
+}
