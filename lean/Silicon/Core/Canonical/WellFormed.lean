@@ -516,11 +516,9 @@ theorem clocks {d d' : Design} (h : Reorder d d') (hn : Rules.Names d)
   intro i' hi'
   obtain ⟨i, hi, related⟩ := h.items.right hi'
   have old := hc i hi
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · rw [← related.ports]
     exact old.1
-  · rw [← related.ports]
-    exact old.2.1
   · cases related with
     | extern => trivial
     | module m m' _ _ ports body =>
@@ -528,7 +526,7 @@ theorem clocks {d d' : Design} (h : Reorder d d') (hn : Rules.Names d)
       have hm' : m' ∈ Typed.modules d' := List.mem_filterMap.mpr ⟨_, hi', rfl⟩
       intro s' hs' e he node hnode
       obtain ⟨s, hs, related⟩ := body.right hs'
-      have rule := old.2.2 s hs e ((h.valueExprs hn ports related).mem_iff.mpr he) node hnode
+      have rule := old.2 s hs e ((h.valueExprs hn ports related).mem_iff.mpr he) node hnode
       have context := h.context_lookup hn hm ports body
       have instances := h.instancePort hn hm hm' body
       cases node <;> try trivial
