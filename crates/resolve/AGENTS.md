@@ -36,6 +36,8 @@ The module `prelude` owns the prelude names. It also owns the parameter modes of
 
 - The call site of a call or a receiver call is its number in the pre-order of its item body, from 0. Lean `Resolve` gives the same number. A node comes before its children, and the receiver comes before the arguments. Check: `cargo nextest run -p resolve` and the comparison with `silicon-check elab`.
 
+- An `extern module` resolves its key in the extern entries of the workspace. A key without an entry is `S003` "Unknown extern key" at the string. `Resolved::extern_entry` gives the entry of an extern item. An extern is a module for the module of an `instance`. Check: `cargo nextest run -p resolve`.
+
 - The errors of pass 2 come before the errors of pass 3. Each pass reports in position order. Check: `cargo nextest run -p resolve`.
 
 - The walk runs through `parse::on_stack` with the syntax depth of the parse. This crate does not size a stack. The result is safe to drop on any stack, because it owns a plain AST with no `rowan` tree. Check: `cargo nextest run -p resolve`.

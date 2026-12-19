@@ -6,12 +6,12 @@ The `package` crate holds the packages of the Rust front end. It comes after `sr
 
 ## Owns
 
-This crate owns SHA-256 for the digest names of section 7.1, the workspace of section 9.7, and the `PackageId`. `PackageId::serialize` gives the package token of section 7.1. It owns the dependency map of section 11.6 with its own lexer and parser. It also owns the checks of pass 0 and the code `S023` (section 6.2). The Lean modules `Source.Sha256` and `Source.Package` are the normative definitions. The crate reads no file: the driver reads the map and the package files and gives their bytes. Slice 5a has no extern entries, so an extern entry is "Map syntax" at its keyword.
+This crate owns SHA-256 for the digest names of section 7.1, the workspace of section 9.7, and the `PackageId`. `PackageId::serialize` gives the package token of section 7.1. It owns the dependency map of section 11.6 with its own lexer and parser. It also owns the checks of pass 0 and the code `S023` (section 6.2). The Lean modules `Source.Sha256` and `Source.Package` are the normative definitions. The crate reads no file: the driver reads the map and the package files and gives their bytes. The map has the extern entries of slice 5b after its package entries, and the workspace carries them by key.
 
 ## Invariants
 
 - The digest equals the test vectors of FIPS 180-4. Check: `cargo nextest run -p package`.
-- Each `S023` of pass 0 has the code, the position, and the text of Lean `Package.check` and `Package.checkDigests`, in the order of section 6.2. The tests hold the maps of the Lean tests. Check: `cargo nextest run -p package` and the source suites.
+- Each `S023` of pass 0 has the code, the position, and the text of Lean `Package.check` and `Package.checkDigests`, in the order of section 6.2. The four extern checks come after the package entries. The tests hold the maps of the Lean tests. Check: `cargo nextest run -p package` and the source suites.
 - Pass 0 is linear in the bytes of the map. The cycle check is a depth-first walk with its own stack, so a long chain of packages uses no call stack. Check: `cargo nextest run -p package`.
 - `mark` puts the mark of its file before the name of an item of a package: U+0001, the file index, and U+0002, as Lean `Package.mark`. The root has no mark. `Workspace::expand` replaces each mark in a message with a prefix. The prefix has the lowest level that tells the packages apart: the name, then `@` and the version, then the source. A cut mark prints nothing. The lexer rejects each control character, so a source text holds no mark. Check: `cargo nextest run -p package`.
 - The crate comes after `srcgen` in the layer order, so the generator cannot use its code. Check: `cargo xtask check` (rule `workspace-layers`).
@@ -19,7 +19,7 @@ This crate owns SHA-256 for the digest names of section 7.1, the workspace of se
 
 ## Dependencies
 
-This crate uses `syntax` for the position `Pos`, the identifier rule, and the keywords. `elab` uses it for the digest names, `resolve` for the workspace, and `driver` for pass 0.
+This crate uses `syntax` for the position `Pos`, the identifier rule, and the keywords, and `core-ir` for the core keywords of an extern name. `elab` uses it for the digest names, `resolve` for the workspace, and `driver` for pass 0.
 
 ## How to test
 
