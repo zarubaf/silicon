@@ -1,6 +1,6 @@
 # 5. Synchronous, 2-state semantics only
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0039
 - Date: 2026-10-08
 
 ## Context
