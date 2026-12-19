@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use package::{Aliases, PackageId, Pkg, Workspace, mark, unmark};
+use package::{Aliases, Externs, PackageId, Pkg, Workspace, mark, unmark};
 
 fn pkg_at(name: &str, version: &str, source: &str) -> Pkg<String> {
     Pkg {
@@ -25,6 +25,7 @@ fn two(a: Pkg<String>, b: Pkg<String>) -> Workspace<String> {
         root: String::new(),
         aliases: Aliases::new(),
         packages: vec![a, b],
+        externs: Externs::new(),
     }
 }
 
@@ -66,6 +67,7 @@ fn a_message_with_many_marks_expands_each_one() {
         root: String::new(),
         aliases: Aliases::new(),
         packages,
+        externs: Externs::new(),
     };
     let message: String = (1..=1000).map(|f| mark(f, "S").into_owned()).collect();
     let expected = (0..1000).fold(String::new(), |mut out, i| {
