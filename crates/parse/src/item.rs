@@ -172,7 +172,8 @@ impl Parser<'_> {
     /// `extern module M() domains(d) = "key" { ... }`. A token other than `)` after the `(` is
     /// `S004` "Extern with parameters" at the `(`. After the body, the first port with an index,
     /// an `as` key, an array type, or a tuple type is `S004` "Extern port form" (section 5.6).
-    /// The parser reads the ports first, so a syntax error in the body comes before it.
+    /// The parser reads the ports first, so a syntax error or a lexical error in the body comes
+    /// before it.
     fn extern_item(&mut self) -> Res {
         let at = self.offset();
         self.bump();
@@ -195,10 +196,12 @@ impl Parser<'_> {
         self.expect(Str, "a string")?;
         let first = self.ports.len();
         let errors = self.errors.len();
+        let mark = self.mark();
         self.block()?;
-        // The block recovers from an error in a statement, so the error count tells that the
-        // body has a syntax error, which comes before a port form.
-        if self.errors.len() != errors {
+        // The block recovers from an error in a statement, so the error count and the error
+        // tokens tell that the body has a syntax error or a lexical error. Lean stops at the
+        // first of them, so it comes before a port form.
+        if self.errors.len() != errors || self.lexical_error_since(mark) {
             return None;
         }
         let bad = self
