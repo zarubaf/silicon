@@ -15,8 +15,9 @@ variable (raw : Core.Design) (t : Typed.Design) (h : check raw = .ok t)
   (noExterns : t.externs = []) (m : Typed.Module) (hm : m ∈ t.bodies)
   (env : Env (certified raw t h).design)
 
-/-- The image environment of a module state and input, with its meaning. -/
-structure ImageFacts (s : State (certified raw t h) env m hm) (input : Input m) where
+/-- The image environment of a module state, an input, and an event, with its meaning. -/
+structure ImageFacts (s : State (certified raw t h) env m hm) (input : Input m) (event : Event)
+    where
   words : ModelMemories m.ctx
   env0 : Mlir.Env
   meaning : Meaning m.ctx
@@ -26,14 +27,16 @@ structure ImageFacts (s : State (certified raw t h) env m hm) (input : Input m) 
   values : meaning.values = solution (certified raw t h) env m hm s input
   memories : meaning.memories = stateMemories m (designChildren (certified raw t h) env m hm) s
   isWords : meaning.words = words
+  isEvent : meaning.event = event
   good : meaning.NewGood (Lower.statements m) {} (finalState m)
   outside : ∀ y, y ∉ allocatedNames (finalState m) →
-    env0 y = some (coreAt m (solution (certified raw t h) env m hm s input) y)
+    env0 y = some (coreAt m event (solution (certified raw t h) env m hm s input) y)
   renamed : ∀ y, env0 (rename m y) = env0 y
 
 theorem image_facts (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
-    (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (input : Input m) :
-    ∃ facts : ImageFacts raw t h m hm env s input,
+    (corr : Corresponds (certified raw t h) env noExterns m hm s σ) (input : Input m)
+    (event : Event) :
+    ∃ facts : ImageFacts raw t h m hm env s input event,
       facts.words = stateWords raw t h noExterns m hm env s σ corr := by
   let d := certified raw t h
   let sol := solution d env m hm s input
@@ -44,8 +47,9 @@ theorem image_facts (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSt
         (memories name width depth found) := fun name width depth found =>
     (stateWords_spec raw t h noExterns m hm env s σ corr name width depth found).2
   obtain ⟨J, perm, frame, lets, insts⟩ := module_image raw t h m hm sol memories words models
+    event
   have unique : (J.map Prod.fst).Nodup := perm.nodup_iff.mpr (allocated_nodup raw t h m hm)
-  let env0 := imageEnv J (coreAt m sol)
+  let env0 := imageEnv J (coreAt m event sol)
   have solved := localSolution_isSolution d m hm (designChildren d env m hm) s input
   have letSolves : ∀ index pos x w e, Typed.Equation.let_ index pos x w e ∈ m.body → ∀ found,
       sol (.name x) w found = evalExpr sol memories e :=
@@ -55,7 +59,7 @@ theorem image_facts (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSt
       sol (.name x) w found = evalExpr sol memories e :=
     fun index pos x w target e member found =>
       solved (.name x) w found (.assign index pos x w target e member)
-  have global := image_global raw t h m hm sol memories J unique perm lets insts letSolves
+  have global := image_global raw t h m hm sol memories event J unique perm lets insts letSolves
     assignSolves
   have frames := frame env0 (imageEnv_agrees J _ unique) global
   let ME : Meaning m.ctx := {
@@ -64,6 +68,7 @@ theorem image_facts (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSt
     env := env0
     values := sol
     memories := memories
+    event := event
     words := words
     models := models
     ops := fun names op he plain _ => by
@@ -113,7 +118,7 @@ theorem image_facts (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleSt
     | _ => simp [LetName] at named
   have good := (ME.step_statements (Lower.statements m) (Lower.statements m) (fun _ h => h)
     (fun x hx => stmt_legal raw t h m hm x hx) {}).2 (Grows.refl _)
-  refine ⟨⟨words, env0, ME, rfl, rfl, rfl, rfl, rfl, rfl, good, fun y absent =>
+  refine ⟨⟨words, env0, ME, rfl, rfl, rfl, rfl, rfl, rfl, rfl, good, fun y absent =>
     imageEnv_outside J _ y (fun member => absent (perm.mem_iff.mp member)),
     fun y => resolve_preserves (finalAliases m) env0 aliasOK _ y⟩, rfl⟩
 

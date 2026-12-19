@@ -41,7 +41,7 @@ def Meaning.ArgsMatch
     (args : List (String × String × Mlir.Ty)) : Prop :=
   args.length = inputs.length ∧ ∀ pair ∈ inputs.zip args,
     pair.2.1 = pair.1.1.val.name ∧ pair.2.2.2 = Lower.type pair.1.1.val.ty ∧
-    M.env pair.2.2.1 = some (coreValue _ (M.core pair.1.2))
+    M.env pair.2.2.1 = some (coreValue (exprEdge M.event pair.1.2) _ (M.core pair.1.2))
 
 def Meaning.GoodInst (entry : List String × Mlir.Op) : Prop :=
   ∀ inst callee args results, entry.2 = .instance inst callee args results →
@@ -175,7 +175,7 @@ theorem Meaning.sstep_pure (x : α) (p : Prop) :
 
 theorem Meaning.sstep_expr (e : Typed.Expr ctx ty) (legal : Legal e) (dest : Option String) :
     M.SStep stmts (Lower.expr M.registers e dest) True
-      (fun name => M.env name = some (coreValue ty (M.core e))) := by
+      (fun name => M.env name = some (coreValue (exprEdge M.event e) ty (M.core e))) := by
   intro s
   obtain ⟨g, t⟩ := M.step_expr e legal dest s
   exact ⟨g, fun grows _ => ⟨M.newGood_expr stmts e dest s, t grows trivial⟩⟩
@@ -368,7 +368,7 @@ theorem Meaning.step_statement (stmt : Typed.Stmt ctx ports) (hs : stmt ∈ stmt
     simp only [Lower.statement]
     apply M.sstep_bind stmts _ _ _ _ _ (M.sstep_mapM stmts inputs _
       (fun input arg => arg.1 = input.1.val.name ∧ arg.2.2 = Lower.type input.1.val.ty ∧
-        M.env arg.2.1 = some (coreValue _ (M.core input.2)))
+        M.env arg.2.1 = some (coreValue (exprEdge M.event input.2) _ (M.core input.2)))
       (fun i hi => by
         apply M.sstep_bind stmts _ _ _ _ _ (M.sstep_expr stmts i.2 (legal i hi) none)
         intro value

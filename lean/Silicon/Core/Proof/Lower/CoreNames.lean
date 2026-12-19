@@ -82,21 +82,24 @@ theorem valueName_injective (a b : Deps.Node) (ka kb : Typed.Kind)
 
 end
 
-/-- The core value at an MLIR name of a core node. Other names get a clock. -/
-noncomputable def coreAt (m : Typed.Module) (values : Valuation m.ctx) (y : String) :
-    Mlir.Value := by
+/-- The core value at an MLIR name of a core node. Other names get a clock with the edge bit of
+`event` at the name. -/
+noncomputable def coreAt (m : Typed.Module) (event : Event) (values : Valuation m.ctx)
+    (y : String) : Mlir.Value := by
   classical
   exact if h : ∃ r : ValueRef m.ctx, Lower.valueName (Lower.registers m) r.node = y then
-    .bits h.choose.width (values h.choose.node h.choose.width h.choose.found) else .clock
+    .bits h.choose.width (values h.choose.node h.choose.width h.choose.found)
+    else .clock (event y)
 
 section
 variable (raw : Core.Design) (t : Typed.Design) (h : check raw = .ok t)
   (m : Typed.Module) (hm : m ∈ t.bodies)
 include h hm
 
-theorem coreAt_node (values : Valuation m.ctx) (node : Deps.Node) (w : Nat)
+theorem coreAt_node (event : Event) (values : Valuation m.ctx) (node : Deps.Node) (w : Nat)
     (found : m.ctx.lookup node = some (.value (.bits w))) :
-    coreAt m values (Lower.valueName (Lower.registers m) node) = .bits w (values node w found) := by
+    coreAt m event values (Lower.valueName (Lower.registers m) node) =
+      .bits w (values node w found) := by
   classical
   have ex : ∃ r : ValueRef m.ctx, Lower.valueName (Lower.registers m) r.node =
       Lower.valueName (Lower.registers m) node := ⟨⟨node, w, found⟩, rfl⟩
@@ -114,8 +117,9 @@ theorem coreAt_node (values : Valuation m.ctx) (node : Deps.Node) (w : Nat)
     rfl
   exact pick _ (valueName_injective raw t h m hm _ node _ _ ex.choose.found found ex.choose_spec)
 
-theorem coreAt_clock (values : Valuation m.ctx) (y : String)
-    (found : m.ctx.lookup (.name y) = some .clock) : coreAt m values y = .clock := by
+theorem coreAt_clock (event : Event) (values : Valuation m.ctx) (y : String)
+    (found : m.ctx.lookup (.name y) = some .clock) :
+    coreAt m event values y = .clock (event y) := by
   classical
   unfold coreAt
   split

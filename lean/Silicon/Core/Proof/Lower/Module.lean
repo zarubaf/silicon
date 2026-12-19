@@ -9,26 +9,35 @@ namespace Silicon.Core.LowerProof
 
 theorem next_register (vals : Mlir.Env) (values : Semantics.Valuation ctx)
     (memories : Semantics.Memories ctx) (next : Typed.Expr ctx (.bits width))
-    (nextName clk : String) (clock : vals clk = some .clock)
+    (nextName clk : String) (edge : Bool) (old : Option Mlir.Value)
+    (clock : vals clk = some (.clock edge))
     (operand : vals nextName = some (.bits width (Semantics.evalExpr values memories next))) :
-    (Mlir.Op.compreg nextName clk none (.int width)).nextValue vals =
-      some (.bits width (Semantics.nextRegister values memories none next)) := by
-  simp [Mlir.Op.nextValue, Mlir.Env.typed, Mlir.Value.ty, clock, operand,
-    Semantics.nextRegister]
+    (Mlir.Op.compreg nextName clk none (.int width)).nextValue old vals =
+      bif edge then some (.bits width (Semantics.nextRegister values memories none next))
+      else old := by
+  cases edge
+  · simp [Mlir.Op.nextValue, Mlir.Env.typed, Mlir.Value.ty, Mlir.Value.asClock, clock, operand]
+  · simp [Mlir.Op.nextValue, Mlir.Env.typed, Mlir.Value.ty, Mlir.Value.asClock, clock, operand,
+      Semantics.nextRegister]
 
 theorem next_register_reset (vals : Mlir.Env) (values : Semantics.Valuation ctx)
     (memories : Semantics.Memories ctx) (next : Typed.Expr ctx (.bits width))
-    (reset : Typed.Reset ctx width) (nextName clk signal value : String)
-    (clock : vals clk = some .clock)
+    (reset : Typed.Reset ctx width) (nextName clk signal value : String) (edge : Bool)
+    (old : Option Mlir.Value) (clock : vals clk = some (.clock edge))
     (operand : vals nextName = some (.bits width (Semantics.evalExpr values memories next)))
     (resetSignal : vals signal = some (.bits 1 (Semantics.evalExpr values memories reset.signal)))
     (resetValue : vals value =
       some (.bits width (Semantics.evalExpr values memories reset.value))) :
-    (Mlir.Op.compreg nextName clk (some (signal, value)) (.int width)).nextValue vals =
-      some (.bits width (Semantics.nextRegister values memories (some reset) next)) := by
-  simp [Mlir.Op.nextValue, Mlir.Env.typed, Mlir.Env.bits, Mlir.Value.ty, Mlir.Value.asBits,
-    clock, operand, resetSignal, resetValue, Semantics.nextRegister, Semantics.evalMux]
-  split <;> rfl
+    (Mlir.Op.compreg nextName clk (some (signal, value)) (.int width)).nextValue old vals =
+      bif edge then some (.bits width (Semantics.nextRegister values memories (some reset) next))
+      else old := by
+  cases edge
+  · simp [Mlir.Op.nextValue, Mlir.Env.typed, Mlir.Env.bits, Mlir.Value.ty, Mlir.Value.asBits,
+      Mlir.Value.asClock, clock, operand, resetSignal, resetValue]
+  · simp [Mlir.Op.nextValue, Mlir.Env.typed, Mlir.Env.bits, Mlir.Value.ty, Mlir.Value.asBits,
+      Mlir.Value.asClock, clock, operand, resetSignal, resetValue, Semantics.nextRegister,
+      Semantics.evalMux]
+    split <;> rfl
 
 theorem backTranslation_eq_solution (d : Semantics.CertifiedDesign) (env)
     (m : Typed.Module) (hm) (s : Semantics.State d env m hm) (input : Semantics.Input m)

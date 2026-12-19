@@ -60,7 +60,7 @@ private def counter : Mlir.Module :=
 #guard counter.outputs == ["reg$$r"]
 
 private def inputs (reset : Nat) : String → Option Mlir.Value
-  | "clk" => some .clock
+  | "clk" => some (.clock true)
   | "rst" => some (bits 1 reset)
   | "en" => some (bits 1 1)
   | _ => none
@@ -108,10 +108,19 @@ example : IsSolution counterDesign counterBody state (inputs 0) (values 0 []) :=
 example : IsSolution counterDesign counterBody state (inputs 1) (values 1 []) := by
   exact ⟨values 1, rfl, counterSolution 1⟩
 
-#guard (nextHierarchyState counterDesign counter (values 0)).regs "reg$$r" =
+#guard (nextHierarchyState counterDesign counter state (values 0)).regs "reg$$r" =
   some (bits 8 4)
-#guard (nextHierarchyState counterDesign counter (values 1)).regs "reg$$r" =
+#guard (nextHierarchyState counterDesign counter state (values 1)).regs "reg$$r" =
   some (bits 8 0)
+
+/-! Without an edge of its clock, the register keeps its value, and its reset has no effect. -/
+private def holdValues (reset : Nat) : Valuation := fun path name =>
+  if name == "clk" then some (.clock false) else values reset path name
+
+#guard (nextHierarchyState counterDesign counter state (holdValues 0)).regs "reg$$r" =
+  some (bits 8 3)
+#guard (nextHierarchyState counterDesign counter state (holdValues 1)).regs "reg$$r" =
+  some (bits 8 3)
 
 #guard (values 0 [] "reg$$r") = some (bits 8 3)
 example : (nextState counterDesign counterBody state (values 0 [])).regs "reg$$r" =
@@ -177,15 +186,15 @@ private def siblingState : ModuleState := ⟨fun path name =>
   else none⟩
 
 private def siblingValues : Valuation := fun path name =>
-  if name == "clk" then some .clock else
+  if name == "clk" then some (.clock true) else
   match path, name with
   | [], "u.q" | ["u"], "r" | ["v"], "x" => some (bits 8 3)
   | [], "v.q" | ["v"], "r" | ["u"], "x" => some (bits 8 7)
   | _, _ => none
 
-#guard ((nextHierarchyState hierarchy siblings siblingValues).instance "u").regs "r" =
+#guard ((nextHierarchyState hierarchy siblings siblingState siblingValues).instance "u").regs "r" =
   some (bits 8 7)
-#guard ((nextHierarchyState hierarchy siblings siblingValues).instance "v").regs "r" =
+#guard ((nextHierarchyState hierarchy siblings siblingState siblingValues).instance "v").regs "r" =
   some (bits 8 3)
 
 example : LocalSolution hierarchy siblings siblingState.regs (inputs 0)

@@ -13,8 +13,9 @@ theorem substitute_eval (rename : String → String) (op : Mlir.Op) (env : Mlir.
     (Lower.substitute rename op).eval env = op.eval (env ∘ rename) := by
   cases op <;> rfl
 
-theorem substitute_nextValue (rename : String → String) (op : Mlir.Op) (env : Mlir.Env) :
-    (Lower.substitute rename op).nextValue env = op.nextValue (env ∘ rename) := by
+theorem substitute_nextValue (rename : String → String) (op : Mlir.Op) (old : Option Mlir.Value)
+    (env : Mlir.Env) :
+    (Lower.substitute rename op).nextValue old env = op.nextValue old (env ∘ rename) := by
   cases op with
   | compreg next clk reset ty => cases reset <;> rfl
   | _ => rfl

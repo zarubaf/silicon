@@ -220,18 +220,21 @@ variable (env : Env (certified raw t h).design)
 
 theorem next_memory_value (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleState)
     (corr : Corresponds (certified raw t h) env noExterns m hm s σ)
-    (inputs : Mlir.Env) (all : Mlir.Valuation)
+    (inputs : Mlir.Env) (event : Event) (input : Input m)
+    (agree : InputsAgree event m.ports input inputs) (all : Mlir.Valuation)
     (hv : Mlir.IsHierarchySolution ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
       inputs all)
     (i : Nat) (p : Pos) (n : String) (w depth : Nat) (clk : String) (target) (ws)
     (member : Typed.Equation.mem i p n w depth clk target ws ∈ m.body) :
     CellCorresponds
-      (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 all)
+      (Mlir.nextHierarchyState ((lower t).withModels (memoryConfigs t)) (Lower.module m).1 σ
+        all)
       [] n
-      (.memory w depth (nextMemory (readBack m (all []))
+      (.memory w depth (bif event clk then nextMemory (readBack m (all []))
         (stateMemories m (designChildren (certified raw t h) env m hm) s)
-        (s ⟨.mem i p n w depth clk target ws, member⟩) ws)) := by
-  let MU := readMeaning raw t h noExterns m hm env s σ corr inputs all hv
+        (s ⟨.mem i p n w depth clk target ws, member⟩) ws
+        else s ⟨.mem i p n w depth clk target ws, member⟩)) := by
+  let MU := readMeaning raw t h noExterns m hm env s σ corr inputs event input agree all hv
   let c := memConfig (finalState m) n w depth
   let args := (memArgs (finalState m) n w depth clk).map (renameArg (rename m))
   obtain ⟨fi, fm⟩ := memory_lookup raw t h noExterns m hm σ inputs all hv i p n w depth clk
@@ -245,13 +248,34 @@ theorem next_memory_value (s : State (certified raw t h) env m hm) (σ : Mlir.Mo
   let words := stateWords raw t h noExterns m hm env s σ corr n w depth target
   have spec := stateWords_spec raw t h noExterns m hm env s σ corr n w depth target
   have nextVal := local_next c words input' local' spec.1
-  refine ⟨stages input' words c.writes, ?_, ?_⟩
+  have hclock : input'.clock = event clk := by
+    have stmtMem := typed_erase_member m (Typed.Stmt.mem p n w depth clk) _ member
+      (i, Typed.Stmt.mem p n w depth clk) (by simp [Typed.Equation.parts]) rfl
+    have clkArg : ("clk", clk, Mlir.Ty.clock) ∈ memArgs (finalState m) n w depth clk :=
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton_self _))
+    have find := memArgs_find raw t h m hm i p n w depth clk target ws member (rename m) _ clkArg
+    have at' := instanceInputs_find args (all []) (renameArg (rename m) ("clk", clk, .clock)) find
+    have clockAt : MU.env clk = some (.clock (event clk)) := MU.clocks clk
+      (clock_lookup raw t h m hm clk (resolved_target raw t h m hm _ stmtMem))
+    change (all []) (rename m clk) = _ at clockAt
+    change Mlir.instanceInputs args (all []) "clk" = _ at at'
+    change ((Mlir.instanceInputs args (all []) "clk").bind Mlir.Value.asClock).getD false = _
+    rw [at']
+    simp [renameArg, Mlir.Env.typed, clockAt, Mlir.Value.ty, Mlir.Value.asClock]
+  refine ⟨if input'.clock then stages input' words c.writes else words, ?_, ?_⟩
   · simp only [List.nil_append, Mlir.nextHierarchyState, Mlir.Module.atPath, fi, fm,
       Option.bind_eq_bind, Option.bind_some]
     exact nextVal
+  rw [hclock]
+  cases edge : event clk
+  · have agree := spec.2
+    rw [stateMemories_member _ env noExterns m hm s i p n w depth clk target ws member] at agree
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact agree
+  simp only [↓reduceIte]
   · obtain ⟨len, indexed⟩ := sorted_writes raw t h m hm i p n w depth clk target ws member
     let sorted := ws.mergeSort (fun a b => a.port ≤ b.port)
-    let coreInput : Inputs c := ⟨fun _ => 0,
+    let coreInput : Inputs c := ⟨true, fun _ => 0,
       fun k => (sorted[k]?.map fun wr => MU.core wr.addr).getD 0,
       fun k => (sorted[k]?.map fun wr => MU.core wr.data).getD 0,
       fun k => (sorted[k]?.map fun wr => MU.core wr.enable).getD 0⟩

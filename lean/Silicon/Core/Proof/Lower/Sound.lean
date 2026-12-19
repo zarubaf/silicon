@@ -11,13 +11,14 @@ namespace Silicon.Core.LowerProof
 open Semantics
 
 /-- `env` satisfies the plain ops and the memory reads of `final`, and has the core values at
-the source names. -/
+the source names. Each clock name carries its edge bit in `event`. -/
 structure Meaning (ctx : Typed.Ctx) where
   registers : List String
   final : Lower.State
   env : Mlir.Env
   values : Valuation ctx
   memories : Memories ctx
+  event : Event
   words : ModelMemories ctx
   models : ∀ name width depth found,
     MemModelProof.Agrees ⟨depth, width, 0, 0⟩ (words name width depth found)
@@ -27,7 +28,7 @@ structure Meaning (ctx : Typed.Ctx) where
   reads : ∀ r ∈ final.reads, ReadEquation words env r
   refs : ∀ node w found,
     env (Lower.valueName registers node) = some (.bits w (values node w found))
-  clocks : ∀ name, ctx.lookup (.name name) = some .clock → env name = some .clock
+  clocks : ∀ name, ctx.lookup (.name name) = some .clock → env name = some (.clock (event name))
 
 variable {ctx : Typed.Ctx} (M : Meaning ctx)
 
@@ -124,7 +125,8 @@ theorem Meaning.read_value (r : Lower.ReadPort) (hr : r ∈ M.final.reads)
 
 theorem Meaning.step_expr (e : Typed.Expr ctx ty) (legal : Legal e) (dest : Option String) :
     M.Step (Lower.expr M.registers e dest) True
-      (fun name => M.env name = some (coreValue ty (evalExpr M.values M.memories e))) := by
+      (fun name => M.env name =
+        some (coreValue (exprEdge M.event e) ty (evalExpr M.values M.memories e))) := by
   induction e generalizing dest with
   | ref p node found =>
     exact M.step_weaken _ _ _ _ _ (M.step_named dest _ True) id
