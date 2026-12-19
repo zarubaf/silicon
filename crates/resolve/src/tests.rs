@@ -2436,7 +2436,6 @@ fn workspace(root: &str, sources: &[String]) -> Workspace<parse::Parse> {
     };
     let aliases = |below: usize| (0..below).map(|j| (format!("p{j}"), j)).collect();
     Workspace {
-        root: parse(root, 0),
         aliases: aliases(sources.len()),
         packages: sources
             .iter()
@@ -2453,7 +2452,7 @@ fn workspace(root: &str, sources: &[String]) -> Workspace<parse::Parse> {
                 file: parse(src, i + 1),
             })
             .collect(),
-        externs: package::Externs::new(),
+        ..Workspace::from(parse(root, 0))
     }
 }
 
