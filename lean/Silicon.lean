@@ -163,6 +163,8 @@ import Silicon.Source.Vectors
 import Silicon.Source.Test.Vectors
 import Silicon.Source.Cli
 import Silicon.Source.Test.Validate
+import Silicon.Contract
+import Silicon.Contract.Actual
 import Silicon.Source.Proof.Names
 import Silicon.Source.Proof.Package
 import Silicon.Source.Proof.WellFormed
