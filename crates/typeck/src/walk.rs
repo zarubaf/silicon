@@ -129,13 +129,13 @@ fn builtin_operand_is_static(builtin: Builtin, k: usize, is_static: bool) -> boo
     }
 }
 
-/// Whether the chain of indices `ty` starts at a builtin in a type position.
-fn builtin_root(ty: &TypeExpr) -> bool {
+/// Whether the chain of indices `ty` starts at a builtin or a call in a type position.
+fn complete_root(ty: &TypeExpr) -> bool {
     let mut cur = ty;
     while let TypeExpr::Index { base, .. } = cur {
         cur = base;
     }
-    matches!(cur, TypeExpr::Builtin { .. })
+    matches!(cur, TypeExpr::Builtin { .. } | TypeExpr::Call { .. })
 }
 
 pub(crate) fn run(resolved: &Resolved) -> Vec<Error> {
@@ -883,8 +883,17 @@ impl<'a> Walker<'a> {
                         TypeExpr::Builtin { args: b, .. } => {
                             self.builtin_index(*pos, b.builtin(), args.len());
                         }
-                        // In a chain of indices after a builtin, only the first reports.
-                        chain if builtin_root(chain) => {}
+                        // The `S007` text "Index of a call type".
+                        TypeExpr::Call { .. } => self.report(
+                            Code::S007,
+                            *pos,
+                            "a call in a type position gives a complete type, so it takes no \
+                             index; move the index into the arguments of the call"
+                                .to_owned(),
+                        ),
+                        // In a chain of indices after a builtin or a call, only the first
+                        // reports.
+                        chain if complete_root(chain) => {}
                         TypeExpr::Fn { .. } => {
                             self.arity(*pos, "a function type", 0, args.len(), "");
                         }
@@ -911,6 +920,11 @@ impl<'a> Walker<'a> {
             // A builtin in a type position is no static position, and its operands keep the
             // rules of the builtin in an expression.
             TypeExpr::Builtin { args, .. } => self.builtin_operands(false, args),
+            // A call in a type position is no static position either, and its callee and its
+            // arguments keep the rules of a call in an expression.
+            TypeExpr::Call {
+                pos, callee, args, ..
+            } => self.call_expr(false, *pos, callee, args),
         }
     }
 
