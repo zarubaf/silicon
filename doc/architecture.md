@@ -30,7 +30,9 @@ source → syntax → package → parse → resolve → typeck → elab → core
                                                                        └→ .sil file → silicon-check validate
 ```
 
-From slice 5 on, the crate `package` checks the dependency map and the files before the parse (pass 0). It depends only on `syntax`, and `parse` and `resolve` come after it in the layer order. The crate `parse` takes the checked files of pass 0 and does not import `package`. The crate `package` also feeds `resolve` and `elab` directly.
+From slice 5 on, the crate `package` checks the dependency map and the files before the parse (pass 0). It depends on `syntax`, and on `core-ir` for the core keywords that the name rules of an extern entry reject. `parse` and `resolve` come after it in the layer order. The crate `parse` takes the checked files of pass 0 and does not import `package`. The crate `package` also feeds `resolve` and `elab` directly.
+
+From slice 5b on, an `extern module` takes this path. `package` reads and checks the extern entries of the map. `resolve` resolves the key of the extern in the map. `typeck` rejects the statements of its body. `elab` runs the body at each instance, checks the entry, and lowers the extern to a core extern with `deps`. See [ADR 0036](adr/0036-extern-module-binds-a-locked-artifact-key.md).
 
 A Lean reference elaborator defines the meaning of a source design. `silicon-check validate` compares the `.sil` file of each Rust elaboration with its output, byte for byte after `canonicalize`. [ADR 0011](adr/0011-lean-reference-elaborator.md) gives the reasons. [The front-end spec](design/2026-10-09-frontend.md) gives the stages and their oracles.
 
