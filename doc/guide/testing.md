@@ -52,7 +52,7 @@ The `corpus` suites keep their smoke checks: `silicon check` accepts each file, 
 
 `commit-check` treats each file of a suite as a test expectation. See [the commits guide](commits.md).
 
-A scaling template has the placeholder `{N}` for the size of the run, and `{N2}` for N times N. A block between `// REPEAT i COUNT` and `// END` repeats COUNT times, and `{i}` is the number of the copy. The text `NEST{open|core|close}` nests a construct to the depth N in one line. It writes `open` N times, then `core`, then `close` N times. For example, `NEST{[|r|]}` at N = 2 is `[[r]]`, and `NEST{|a|[z()]}` is `a[z()][z()]`. The three parts hold no `{`, `}`, or `|`. The build of a nested value costs fuel in its depth. Thus a template that tests a walk along a nest repeats the walk N times in a `REPEAT` block. Then the fuel of the build cannot hide a walk from the root at each step. The map of a `DEPS` line expands by the same rules, so a map can grow with N.
+A scaling template has the placeholder `{N}` for the size of the run, and `{N2}` for N times N. A block between `// REPEAT i COUNT` and `// END` repeats COUNT times, and `{i}` is the number of the copy. The text `NEST{open|core|close}` nests a construct to the depth N in one line. It writes `open` N times, then `core`, then `close` N times. For example, `NEST{[|r|]}` at N = 2 is `[[r]]`, and `NEST{|a|[z()]}` is `a[z()][z()]`. The three parts hold no `{`, `}`, or `|`. The build of a nested value costs fuel in its depth. Thus a template that tests a walk along a nest repeats the walk N times in a `REPEAT` block. Then the fuel of the build cannot hide a walk from the root at each step. The map of a `DEPS` line expands by the same rules, so a map can grow with N. Pass 0 charges no fuel, so the crate `package` has its own test of the maps. It runs the map of each `DEPS` line through pass 0 at the sizes of the template, with the work counters of the crate `package`. The work must stay within a constant times the bytes of the map, and the work for each byte must not grow. Lean has no work counter for pass 0.
 
 ## Budget checklist
 
@@ -61,7 +61,7 @@ Each Rust task of a front-end phase that adds or changes evaluation work follows
 1. **Charge before work.** Each operation charges its cost before it does the work, as the front-end spec, section 5.4, gives. The charge is known before the work. The work of the charge itself stays within the charge.
 2. **Linear walks.** A walk goes once from the root. No step walks again from the root.
 3. **Indices, not copies.** A check stores an index or a symbol. It copies a name or a text only at the error that wins.
-4. **Work counters.** The module `counters` of the crate `elab` counts each new walk. A test of the crate checks the counts.
+4. **Work counters.** The module `counters` of the crate `elab` counts each new walk. A test of the crate checks the counts. The module `counters` of the crate `package` counts the work of pass 0.
 5. **A scaling template for each new walk.** A template in `tests/source/scaling/` makes the extreme shape of the walk. A walk along a nest also gets a nested-depth template (#317).
 
 ## Directives
