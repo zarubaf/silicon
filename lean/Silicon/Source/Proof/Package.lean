@@ -270,6 +270,7 @@ theorem check_closed {text : String} {m : Map} (h : check text = .ok m) : m.Clos
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
+  obtain ⟨_, -, h⟩ := bind_ok h
   obtain ⟨_, hroot, h⟩ := bind_ok h
   obtain ⟨_, hfor, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
