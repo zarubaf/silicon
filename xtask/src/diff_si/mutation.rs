@@ -17,7 +17,9 @@ use std::process::Output;
 use anyhow::{Context, Result, anyhow};
 use proptest::prelude::any;
 use proptest::strategy::{Just, Strategy};
-use srcgen::{BuildFault, Mutant, Program, WorkspaceMutation, mutate, mutate_workspace, typed};
+use srcgen::{
+    BuildFault, Mutant, Prediction, Program, WorkspaceMutation, mutate, mutate_workspace, typed,
+};
 use testkit::source::{compare_observe, makes_records};
 use testkit::{Outcome, Report, parse_report};
 
@@ -76,7 +78,7 @@ pub(super) fn verdict(
         return Ok(Some("gen: the mutant equals the program".to_owned()));
     }
     let top = program.top();
-    let want = report.as_deref();
+    let want = report.as_ref();
     let agreed = match outcome(tools, &tools.texts, "elab", &file, &top, &[], want)? {
         Ok(agreed) => agreed,
         Err(message) => return Ok(Some(message)),
@@ -115,22 +117,29 @@ struct Drawn {
     workspace: Option<WorkspaceMutation>,
     /// The first report line that the generator predicts, with the text and
     /// the position: only for a mutant of the workspace.
-    report: Option<String>,
+    report: Option<Prediction>,
     /// The files besides the root, each with its path and its text.
     files: Vec<(String, String)>,
     /// Whether the mutant equals the program, or its workspace.
     unchanged: bool,
 }
 
+/// The kind of the mutant of the workspace that `case` draws, or `None` if it
+/// draws a mutant of the program. The site picks the kind, so each of the three
+/// kinds gets one third of the draws of the workspace.
+fn workspace_kind(case: &Case) -> Option<WorkspaceMutation> {
+    let (_, _, site, workspace) = case;
+    workspace.is_multiple_of(WORKSPACE_ODDS).then(|| match site % 3 {
+        0 => WorkspaceMutation::Private,
+        1 => WorkspaceMutation::Unknown,
+        _ => WorkspaceMutation::Loop,
+    })
+}
+
 /// The mutant of `case`. A mutant of a workspace writes the workspace.
 fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<Drawn> {
-    let (_, kind, site, workspace) = case;
-    if workspace.is_multiple_of(WORKSPACE_ODDS) {
-        let kind = match site % 3 {
-            0 => WorkspaceMutation::Private,
-            1 => WorkspaceMutation::Unknown,
-            _ => WorkspaceMutation::Loop,
-        };
+    let (_, kind, site, _) = case;
+    if let Some(kind) = workspace_kind(case) {
         let (mutant, workspace, report) = mutate_workspace(program, kind)?;
         let accepted = program.workspace()?;
         return Ok(Drawn {
@@ -295,6 +304,7 @@ pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diff::runner;
 
     #[test]
     fn the_check_reproducer_points_at_the_lean_error() {
@@ -345,17 +355,50 @@ mod tests {
 
     #[test]
     fn both_front_ends_must_print_the_predicted_report() {
-        let want = "error[S003]: 2:8: `q0` is not a dependency";
-        let good = observe_run(1, &format!("{want}\n"));
+        let line = "error[S003]: 2:8: `q0` is not a dependency";
+        let want = Prediction::Line(line.to_owned());
+        let good = observe_run(1, &format!("{line}\n"));
         let other = observe_run(1, "error[S003]: 2:9: `q0` is not a dependency\n");
-        assert_eq!(super::super::predicted(want, &good, &good), Ok(()));
-        let message = super::super::predicted(want, &good, &other).unwrap_err();
+        assert_eq!(super::super::predicted(&want, &good, &good), Ok(()));
+        let message = super::super::predicted(&want, &good, &other).unwrap_err();
         assert!(
             message.starts_with("gen: predicted the report"),
             "{message}"
         );
         assert!(message.contains("Lean: error[S003]: 2:9:"), "{message}");
-        assert!(super::super::predicted(want, &other, &good).is_err());
+        assert!(super::super::predicted(&want, &other, &good).is_err());
+        // A whole line is exact: extra text after it fails.
+        let longer = observe_run(1, &format!("{line} and more\n"));
+        assert!(super::super::predicted(&want, &longer, &good).is_err());
+        assert!(super::super::predicted(&want, &good, &longer).is_err());
+    }
+
+    #[test]
+    fn a_position_prediction_leaves_the_text_free_but_not_the_column() {
+        let want = Prediction::Position("error[S020]: 2:8: ".to_owned());
+        let text = observe_run(1, "error[S020]: 2:8: any text\n");
+        let later = observe_run(1, "error[S020]: 2:80: any text\n");
+        let other = observe_run(1, "error[S003]: 2:8: any text\n");
+        assert_eq!(super::super::predicted(&want, &text, &text), Ok(()));
+        assert!(super::super::predicted(&want, &later, &text).is_err());
+        assert!(super::super::predicted(&want, &text, &later).is_err());
+        assert!(super::super::predicted(&want, &other, &text).is_err());
+    }
+
+    /// Each kind of workspace mutant gets at least 10 of 256 seeds, and
+    /// the other draws are mutants of the program.
+    #[test]
+    fn the_seeds_draw_each_kind_of_workspace_mutant() {
+        use proptest::strategy::ValueTree;
+        let mut kinds = BTreeMap::<String, usize>::new();
+        for seed in 1..=256 {
+            let case = cases().new_tree(&mut runner(seed)).unwrap().current();
+            let kind = workspace_kind(&case).map_or("program".to_owned(), |k| format!("{k:?}"));
+            *kinds.entry(kind).or_default() += 1;
+        }
+        for kind in ["Private", "Unknown", "Loop"] {
+            assert!(kinds.get(kind).copied().unwrap_or(0) >= 10, "{kinds:?}");
+        }
     }
 
     #[test]

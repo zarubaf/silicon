@@ -17,7 +17,7 @@ use std::process::{Command, Output};
 
 use anyhow::{Context, Result, anyhow, bail};
 use proptest::strategy::{Strategy, ValueTree};
-use srcgen::Workspace;
+use srcgen::{Prediction, Workspace};
 use testkit::Outcome;
 use testkit::source::agree;
 use testkit::spawn::spawn;
@@ -243,7 +243,7 @@ fn outcome(
     file: &Path,
     top: &str,
     flags: &[&str],
-    want: Option<&str>,
+    want: Option<&Prediction>,
 ) -> Result<std::result::Result<Outcome, String>> {
     let deps = deps(file)?;
     let run = |binary: &Path| {
@@ -267,18 +267,24 @@ fn outcome(
     }))
 }
 
-/// `Ok` if the first line of both outputs starts with the line `want` that
-/// the generator predicts, else the failure of `gen` with both first lines.
-/// A `want` that ends after the position leaves the text free.
-fn predicted(want: &str, rust: &Output, lean: &Output) -> std::result::Result<(), String> {
+/// `Ok` if the first line of both outputs is the prediction `want` of the
+/// generator, else the failure of `gen` with both first lines. A `Line` must
+/// equal the first line. A `Position` must be its start, so a longer position
+/// such as `2:80` does not match `2:8`.
+fn predicted(want: &Prediction, rust: &Output, lean: &Output) -> std::result::Result<(), String> {
     let first = |out: &Output| {
         let stdout = String::from_utf8_lossy(&out.stdout);
         stdout.lines().next().unwrap_or_default().to_owned()
     };
     let (rust, lean) = (first(rust), first(lean));
-    if rust.starts_with(want) && lean.starts_with(want) {
+    let holds = |line: &str| match want {
+        Prediction::Line(want) => line == want,
+        Prediction::Position(want) => line.starts_with(want.as_str()),
+    };
+    if holds(&rust) && holds(&lean) {
         return Ok(());
     }
+    let (Prediction::Line(want) | Prediction::Position(want)) = want;
     Err(format!(
         "gen: predicted the report `{want}`\nRust: {rust}\nLean: {lean}"
     ))
