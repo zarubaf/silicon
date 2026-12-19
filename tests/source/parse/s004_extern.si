@@ -1,4 +1,4 @@
-// S004: extern module belongs to a later slice.
+// S004 "Extern with parameters": the error is at the `(` of the parameters.
 // expected-error S004 @+2
-// expected-message: an extern module is not supported yet
-extern module M() = "m" { }
+// expected-message: an extern module with parameters is not supported yet; remove the parameters, and give each port a fixed type
+extern module M(comptime W: Nat) = "m" { }
