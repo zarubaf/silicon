@@ -129,11 +129,13 @@ struct Drawn {
 /// kinds gets one third of the draws of the workspace.
 fn workspace_kind(case: &Case) -> Option<WorkspaceMutation> {
     let (_, _, site, workspace) = case;
-    workspace.is_multiple_of(WORKSPACE_ODDS).then(|| match site % 3 {
-        0 => WorkspaceMutation::Private,
-        1 => WorkspaceMutation::Unknown,
-        _ => WorkspaceMutation::Loop,
-    })
+    workspace
+        .is_multiple_of(WORKSPACE_ODDS)
+        .then(|| match site % 3 {
+            0 => WorkspaceMutation::Private,
+            1 => WorkspaceMutation::Unknown,
+            _ => WorkspaceMutation::Loop,
+        })
 }
 
 /// The mutant of `case`. A mutant of a workspace writes the workspace.
