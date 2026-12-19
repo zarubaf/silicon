@@ -16,6 +16,7 @@ enum Owner {
     Module,
     Fn,
     ComptimeFn,
+    Extern,
 }
 
 /// The signature of an item that a call, an instance, or a type name needs.
@@ -907,11 +908,29 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// `S006` at `pos` if a `comptime fn` has the statement `what`.
-    fn placement(&mut self, owner: Owner, pos: Pos, what: &str) {
-        if owner == Owner::ComptimeFn {
-            self.report(Code::S006, pos, format!("a `comptime fn` has no {what}"));
+    /// `S006` at `pos` if a `comptime fn` has the statement `what`, or an extern has the
+    /// statement of the keyword `keyword`. A port is no such statement of an extern, so its
+    /// keyword is empty.
+    fn placement(&mut self, owner: Owner, pos: Pos, what: &str, keyword: &str) {
+        match owner {
+            Owner::ComptimeFn => {
+                self.report(Code::S006, pos, format!("a `comptime fn` has no {what}"));
+            }
+            Owner::Extern if !keyword.is_empty() => self.extern_statement(pos, keyword),
+            _ => {}
         }
+    }
+
+    /// `S006` at `pos` for the statement of the keyword `keyword` in an extern.
+    fn extern_statement(&mut self, pos: Pos, keyword: &str) {
+        self.report(
+            Code::S006,
+            pos,
+            format!(
+                "an extern module has no {keyword}; declare only ports and static values in an \
+                 extern module"
+            ),
+        );
     }
 
     fn stmts(&mut self, owner: Owner, stmts: &[Stmt]) {
@@ -947,28 +966,28 @@ impl<'a> Walker<'a> {
                 self.release(root.as_slice());
             }
             Stmt::Connect { pos, target, value } => {
-                self.placement(owner, *pos, "`:=`");
+                self.placement(owner, *pos, "`:=`", "`:=`");
                 self.expr(false, target);
                 self.expr(false, value);
             }
             Stmt::Reg { pos, ty, init, .. } => {
-                self.placement(owner, *pos, "register");
+                self.placement(owner, *pos, "register", "reg");
                 self.type_expr(ty);
                 self.expr(true, init);
             }
             Stmt::Wire { pos, ty, .. } => {
-                self.placement(owner, *pos, "wire");
+                self.placement(owner, *pos, "wire", "wire");
                 self.type_expr(ty);
             }
             Stmt::Mem {
                 pos, word, depth, ..
             } => {
-                self.placement(owner, *pos, "memory");
+                self.placement(owner, *pos, "memory", "mem");
                 self.type_expr(word);
                 self.expr(true, depth);
             }
             Stmt::Input { pos, form, ty, .. } | Stmt::Output { pos, form, ty, .. } => {
-                self.placement(owner, *pos, "port");
+                self.placement(owner, *pos, "port", "");
                 if let PortForm::Indexed(key) = form {
                     self.expr(true, key);
                 }
@@ -980,7 +999,7 @@ impl<'a> Walker<'a> {
             Stmt::Inst {
                 pos, module, args, ..
             } => {
-                self.placement(owner, *pos, "instance");
+                self.placement(owner, *pos, "instance", "instance");
                 if let Some(Target::Decl(id)) = self.target(module.id)
                     && let Some(Sig::Module(want)) = self.sigs.get(&id)
                 {
@@ -994,6 +1013,9 @@ impl<'a> Walker<'a> {
             Stmt::Ret { pos, value } => {
                 if owner == Owner::Module {
                     self.report(Code::S006, *pos, "a module body has no `return`".to_owned());
+                }
+                if owner == Owner::Extern {
+                    self.extern_statement(*pos, "return");
                 }
                 if let Some(value) = value {
                     self.expr(false, value);
@@ -1057,9 +1079,16 @@ impl<'a> Walker<'a> {
                 self.stmts(owner, body);
                 self.comptime = false;
             }
-            Item::Module { params, body, .. } => {
+            Item::Module {
+                params, body, ext, ..
+            } => {
                 self.params(params);
-                self.stmts(Owner::Module, body);
+                let owner = if ext.is_some() {
+                    Owner::Extern
+                } else {
+                    Owner::Module
+                };
+                self.stmts(owner, body);
             }
             Item::Struct { params, fields, .. } => {
                 self.params(params);
