@@ -5,6 +5,7 @@ fn package::sha256::hash
 fn package::sha256::hex
 fn package::unmark
 method package::Map::check_digests
+method package::Map::lean_paths
 method package::Map::paths
 method package::Map::workspace
 method package::PackageId::serialize

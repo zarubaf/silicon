@@ -2,7 +2,8 @@
 //! The parser of the dependency map (section 11.6 of the front-end spec), as Lean
 //! `Package.parseMap`. The map has its own lexer, because the lexer of the source has no
 //! strings in this form. The lexer and the parser take one step for each character and each
-//! token. The map has package entries and, after them, extern entries (slice 5b).
+//! token. The map has package entries, then `lean` entries (slice 6a), then extern entries (slice
+//! 5b).
 
 use syntax::Pos;
 
@@ -168,10 +169,33 @@ pub(crate) struct Entry {
     pub(crate) aliases: Vec<Alias>,
 }
 
-/// A parsed map: the root table, the package entries, and the extern entries in file order.
+/// A Lean module of a `lean` entry, as Lean `Package.LeanModule`: its name, its path, and its
+/// digest, with the positions of their tokens.
+pub(crate) struct LeanModule {
+    pub(crate) name: String,
+    pub(crate) name_pos: Pos,
+    pub(crate) path: String,
+    pub(crate) path_pos: Pos,
+    pub(crate) digest: String,
+    pub(crate) digest_pos: Pos,
+}
+
+/// A `lean` entry of the map (slice 6a), as Lean `Package.LeanEntry`: the index of its package,
+/// the Lean namespace, and the Lean modules, with the positions that pass 0 can name.
+pub(crate) struct LeanEntry {
+    pub(crate) index: usize,
+    pub(crate) index_pos: Pos,
+    pub(crate) ns: String,
+    pub(crate) ns_pos: Pos,
+    pub(crate) modules: Vec<LeanModule>,
+}
+
+/// A parsed map: the root table, the package entries, the `lean` entries, and the extern entries
+/// in file order.
 pub(crate) struct Parsed {
     pub(crate) root: Vec<Alias>,
     pub(crate) entries: Vec<Entry>,
+    pub(crate) leans: Vec<LeanEntry>,
     pub(crate) externs: Vec<Extern>,
 }
 
@@ -358,6 +382,38 @@ impl Parser {
         })
     }
 
+    /// `lean ::= "(" "lean" INDEX NAME module* ")"` and
+    /// `module ::= "(" "module" STRING STRING DIGEST ")"`, after its `(` (slice 6a).
+    fn lean_entry(&mut self) -> Res<LeanEntry> {
+        self.keyword("lean")?;
+        let (index, index_pos) = self.index()?;
+        let (ns, ns_pos) =
+            self.atom(|s| syntax::is_identifier(s).then(|| s.to_owned()), "a name")?;
+        let modules = self.elems(|p| {
+            p.keyword("module")?;
+            let (name, name_pos) = p.string()?;
+            let (path, path_pos) = p.string()?;
+            let (digest, digest_pos) =
+                p.atom(|s| digest_form(s).then(|| s.to_owned()), "a digest")?;
+            p.rpar()?;
+            Ok(LeanModule {
+                name,
+                name_pos,
+                path,
+                path_pos,
+                digest,
+                digest_pos,
+            })
+        })?;
+        Ok(LeanEntry {
+            index,
+            index_pos,
+            ns,
+            ns_pos,
+            modules,
+        })
+    }
+
     /// `clock ::= "(" "clock" NAME? ")"` and `reset ::= "(" "reset" NAME? ")"`: the port name of
     /// the field `k`, if it has one.
     fn port_field(&mut self, k: &str) -> Res<Option<(String, Pos)>> {
@@ -444,11 +500,13 @@ impl Parser {
         })
     }
 
-    /// `package* extern* ")"` after the root entry: the package entries, then the extern
-    /// entries. Before the first extern entry, an entry starts with `package` or `extern`. After
-    /// it, only with `extern`. Each entry takes tokens, so the loop ends.
-    fn entry_list(&mut self) -> Res<(Vec<Entry>, Vec<Extern>)> {
+    /// `package* lean* extern* ")"` after the root entry: the package entries, then the `lean`
+    /// entries, then the extern entries, as Lean `Package.entryList`. An entry of an earlier kind
+    /// after an entry of a later kind is "Map syntax" at its keyword. Each entry takes tokens, so
+    /// the loop ends.
+    fn entry_list(&mut self) -> Res<(Vec<Entry>, Vec<LeanEntry>, Vec<Extern>)> {
         let mut packages = Vec::new();
+        let mut leans = Vec::new();
         let mut externs = Vec::new();
         loop {
             match self.peek().map(|t| &t.kind) {
@@ -458,28 +516,26 @@ impl Parser {
                         Some(Kind::Atom(a)) => a.clone(),
                         _ => String::new(),
                     };
-                    if head == "package" && externs.is_empty() {
+                    if head == "package" && leans.is_empty() && externs.is_empty() {
                         packages.push(self.package_entry()?);
+                    } else if head == "lean" && externs.is_empty() {
+                        leans.push(self.lean_entry()?);
                     } else if head == "extern" {
                         externs.push(self.extern_entry()?);
                     } else {
-                        return self.expected(if externs.is_empty() {
-                            "`package` or `extern`"
-                        } else {
-                            "`extern`"
-                        });
+                        return self.expected(entry_kinds(&leans, &externs));
                     }
                 }
                 Some(Kind::RPar) => {
                     self.next += 1;
-                    return Ok((packages, externs));
+                    return Ok((packages, leans, externs));
                 }
                 _ => return self.expected("`(` or `)`"),
             }
         }
     }
 
-    /// `map ::= "(" "deps" root package* extern* ")"` and `root ::= "(" "root" aliases ")"`. A
+    /// `map ::= "(" "deps" root package* lean* extern* ")"` and `root ::= "(" "root" aliases ")"`. A
     /// token after the map expects the end of the file.
     fn map(&mut self) -> Res<Parsed> {
         self.lpar()?;
@@ -488,15 +544,28 @@ impl Parser {
         self.keyword("root")?;
         let root = self.alias_table()?;
         self.rpar()?;
-        let (entries, externs) = self.entry_list()?;
+        let (entries, leans, externs) = self.entry_list()?;
         match self.peek() {
             Some(_) => self.expected("the end of the file"),
             None => Ok(Parsed {
                 root,
                 entries,
+                leans,
                 externs,
             }),
         }
+    }
+}
+
+/// The entry keywords that can come after the `lean` entries `leans` and the extern entries
+/// `externs` read so far, in the order of the grammar, as Lean `Package.entryKinds`.
+fn entry_kinds(leans: &[LeanEntry], externs: &[Extern]) -> &'static str {
+    if !externs.is_empty() {
+        "`extern`"
+    } else if !leans.is_empty() {
+        "`lean` or `extern`"
+    } else {
+        "`package` or `lean` or `extern`"
     }
 }
 

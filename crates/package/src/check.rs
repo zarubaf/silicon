@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use syntax::{Pos, SyntaxKind};
 
-use crate::map::{Alias, Entry, Parsed, parse_map};
+use crate::map::{Alias, Entry, LeanEntry, Parsed, parse_map};
 use crate::{Aliases, Code, Extern, Externs, PackageId, Pkg, Workspace, sha256};
 
 /// A dependency map that passed steps 2 to 5 of pass 0. Its fields stay private, so only a
@@ -169,6 +169,116 @@ fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
             return Err(error(e.index_pos, second_entry_text(i, k, e)));
         }
         seen.insert(key, k);
+    }
+    Ok(())
+}
+
+fn lean_index_text(i: usize) -> String {
+    format!(
+        "the Lean entry names the index {i}, but the map has no such package entry; give the \
+         entry the index of a package entry"
+    )
+}
+
+fn second_lean_text(i: usize) -> String {
+    format!(
+        "the map has two Lean entries for the package index {i}; keep one Lean entry for each \
+         package"
+    )
+}
+
+fn lean_namespace_text(n: &str) -> String {
+    format!(
+        "the Lean namespace `{n}` is not an ASCII identifier, or the compiler uses it; choose \
+         another identifier for the namespace"
+    )
+}
+
+fn lean_module_form_text(u: &str, n: &str) -> String {
+    format!(
+        "the Lean module `{u}` is not a dotted name of identifiers that starts with `{n}`; rename \
+         the module so that its first part is `{n}`"
+    )
+}
+
+fn lean_module_twice_text(u: &str) -> String {
+    format!("the Lean module `{u}` is in the map twice; give each Lean module its own name")
+}
+
+fn lean_namespace_twice_text(n: &str) -> String {
+    format!(
+        "the Lean namespace `{n}` is in two `lean` entries; give each package its own namespace, \
+         and keep Lean modules for one version of a package"
+    )
+}
+
+/// The Lean namespaces that the compiler uses (section 6.2), as Lean `reservedNamespaces`.
+const RESERVED_NAMESPACES: [&str; 7] = [
+    "Silicon",
+    "SiliconActual",
+    "SiliconCertificate",
+    "Lean",
+    "Init",
+    "Std",
+    "Lake",
+];
+
+/// A Lean namespace: an ASCII identifier that the compiler does not use (section 11.6).
+fn namespace_form(n: &str) -> bool {
+    syntax::is_identifier(n) && !RESERVED_NAMESPACES.contains(&n)
+}
+
+/// A Lean module name: identifiers with a `.` between them, whose first part is `n`.
+fn module_form(n: &str, u: &str) -> bool {
+    u.split('.').next() == Some(n) && u.split('.').all(syntax::is_identifier)
+}
+
+/// The `lean` entries of step 3 in file order, after the package entries and before the extern
+/// entries (section 6.2), as Lean `Package.checkLeans`. An entry checks "Lean index", then "Lean
+/// namespace". Then each module checks "Lean module form", "Path out of the root", and "Path
+/// without a file". Then the entry checks "Second Lean entry" and "Lean namespace twice", and each
+/// module checks "Lean module twice".
+fn check_leans(n: usize, leans: &[LeanEntry]) -> Result<(), crate::Error> {
+    let mut indices = BTreeSet::new();
+    let mut spaces = BTreeSet::new();
+    let mut modules = BTreeSet::new();
+    for l in leans {
+        #[cfg(test)]
+        {
+            let names: usize = l.modules.iter().map(|u| u.name.len() + u.path.len()).sum();
+            crate::counters::add(crate::counters::Count::Scanned, l.ns.len() + names);
+            crate::counters::add(crate::counters::Count::Mapped, 2 + l.modules.len());
+        }
+        if l.index >= n {
+            return Err(error(l.index_pos, lean_index_text(l.index)));
+        }
+        if !namespace_form(&l.ns) {
+            return Err(error(l.ns_pos, lean_namespace_text(&l.ns)));
+        }
+        for u in &l.modules {
+            if !module_form(&l.ns, &u.name) {
+                return Err(error(u.name_pos, lean_module_form_text(&u.name, &l.ns)));
+            }
+            if !path_form(&u.path) {
+                return Err(error(u.path_pos, root_path_text(&u.path)));
+            }
+            if !file_form(&u.path) {
+                return Err(error(u.path_pos, no_file_text(&u.path)));
+            }
+        }
+        if indices.contains(&l.index) {
+            return Err(error(l.index_pos, second_lean_text(l.index)));
+        }
+        if spaces.contains(l.ns.as_str()) {
+            return Err(error(l.ns_pos, lean_namespace_twice_text(&l.ns)));
+        }
+        for u in &l.modules {
+            if !modules.insert(u.name.as_str()) {
+                return Err(error(u.name_pos, lean_module_twice_text(&u.name)));
+            }
+        }
+        indices.insert(l.index);
+        spaces.insert(l.ns.as_str());
     }
     Ok(())
 }
@@ -366,6 +476,7 @@ fn check_cycle(m: &Parsed) -> Result<(), crate::Error> {
 pub fn check(text: &str) -> Result<Map, crate::Error> {
     let parsed = parse_map(text)?;
     check_entries(&parsed.entries)?;
+    check_leans(parsed.entries.len(), &parsed.leans)?;
     check_externs(&parsed.externs)?;
     let n = parsed.entries.len();
     check_table(n, "root", &parsed.root)?;
@@ -390,16 +501,44 @@ impl Map {
         self.parsed.entries.iter().map(|e| e.path.as_str())
     }
 
-    /// Step 7 of pass 0: the digest of the bytes of each package file, in index order. `bytes`
-    /// holds the bytes of each file in the order of `paths`.
+    /// The path of each Lean module of the `lean` entries in the map, in file order, relative to
+    /// the directory of the map (slice 6a).
+    pub fn lean_paths(&self) -> impl Iterator<Item = &str> {
+        self.parsed
+            .leans
+            .iter()
+            .flat_map(|l| &l.modules)
+            .map(|u| u.path.as_str())
+    }
+
+    /// Step 7 of pass 0, as Lean `Package.checkDigests`: the digest of the bytes of each package
+    /// file, in index order, then of each Lean module, in file order. `bytes` holds the bytes of
+    /// each file in the order of `paths`, and `lean_bytes` in the order of `lean_paths`.
     ///
     /// # Errors
     /// Returns "Digest of a file" for the first file whose digest differs from its entry.
-    pub fn check_digests(&self, bytes: &[Vec<u8>]) -> Result<(), crate::Error> {
-        for (e, b) in self.parsed.entries.iter().zip(bytes) {
+    pub fn check_digests(
+        &self,
+        bytes: &[Vec<u8>],
+        lean_bytes: &[Vec<u8>],
+    ) -> Result<(), crate::Error> {
+        let packages = self
+            .parsed
+            .entries
+            .iter()
+            .map(|e| (&e.path, &e.digest, e.digest_pos))
+            .zip(bytes);
+        let modules = self
+            .parsed
+            .leans
+            .iter()
+            .flat_map(|l| &l.modules)
+            .map(|u| (&u.path, &u.digest, u.digest_pos))
+            .zip(lean_bytes);
+        for ((f, l, p), b) in packages.chain(modules) {
             let c = sha256::hex(&sha256::hash(b));
-            if c != e.digest {
-                return Err(error(e.digest_pos, digest_text(&e.path, &c, &e.digest)));
+            if c != *l {
+                return Err(error(p, digest_text(f, &c, l)));
             }
         }
         Ok(())
@@ -413,6 +552,7 @@ impl Map {
             root: table,
             entries,
             externs,
+            ..
         } = self.parsed;
         let packages = entries
             .into_iter()
@@ -827,7 +967,10 @@ mod tests {
                 ),
                 syntax_text(63, "`extern`"),
             ),
-            ("(foo)".to_owned(), syntax_text(25, "`package` or `extern`")),
+            (
+                "(foo)".to_owned(),
+                syntax_text(25, "`package` or `lean` or `extern`"),
+            ),
             (
                 "(extern \"k\" x (clock \"c\") (reset) (deps))".to_owned(),
                 syntax_text(45, "a name or `)`"),
@@ -965,7 +1108,7 @@ mod tests {
     /// Step 7 on two files with the bytes `abc`, as Lean `digestRun`.
     fn digest_run(d0: &str, d1: &str) -> String {
         let bytes = [b"abc".to_vec(), b"abc".to_vec()];
-        match check(&digest_map(d0, d1)).and_then(|m| m.check_digests(&bytes)) {
+        match check(&digest_map(d0, d1)).and_then(|m| m.check_digests(&bytes, &[])) {
             Ok(()) => "ok".to_owned(),
             Err(e) => format!(
                 "{} {}:{}:{} {}",
@@ -992,6 +1135,141 @@ mod tests {
                 "S023 0:2:28 the bytes of `a.si` have the digest {ABC}, but the map gives {ones}; \
                  lock the packages again, or restore the file"
             )
+        );
+    }
+
+    /// A map of two packages with the `lean` entries `rest`, as Lean `lean2`.
+    fn lean2(rest: &str) -> String {
+        let a64 = "a".repeat(64);
+        let pkg = |i: usize, n: &str| {
+            format!("(package {i} \"{n}\" \"1.0.0\" \"s\" {a64} \"{n}.si\" (aliases))")
+        };
+        format!(
+            "(deps (root (aliases))\n{}\n{}\n{rest})",
+            pkg(0, "a"),
+            pkg(1, "b")
+        )
+    }
+
+    /// A module of a `lean` entry, as Lean `modLine`.
+    fn module(u: &str, f: &str) -> String {
+        format!("(module \"{u}\" \"{f}\" {})", "a".repeat(64))
+    }
+
+    fn err_at(line: usize, col: usize, message: &str) -> String {
+        format!("S023 0:{line}:{col} {message}")
+    }
+
+    /// The `lean` entries of slice 6a: the cases of the Lean tests of `Test/Package.lean`.
+    #[test]
+    fn lean_entries_check_as_lean_does() {
+        let two = format!(
+            "(lean 0 Demo {} {})\n(lean 1 Other)",
+            module("Demo", "d/Demo.lean"),
+            module("Demo.A.B", "d/Demo/A/B.lean")
+        );
+        assert_eq!(run(&lean2(&two)), "ok");
+        let map = check(&lean2(&format!("(lean 1 Demo {})", module("Demo.A", "d/A.lean"))));
+        let paths: Vec<_> = map.as_ref().map(|m| m.lean_paths().collect()).unwrap_or_default();
+        assert_eq!(paths, ["d/A.lean"]);
+        assert_eq!(
+            run(&ext("(extern \"k\" x (clock) (reset) (deps)) (lean 0 D)")),
+            syntax_text(63, "`extern`")
+        );
+        assert_eq!(
+            run(&ext("(lean 0 D) (package)")),
+            syntax_text(36, "`lean` or `extern`")
+        );
+        assert_eq!(run(&ext("(lean 0 1D)")), syntax_text(32, "a name"));
+        assert_eq!(run(&ext("(lean 0 D (mod))")), syntax_text(35, "`module`"));
+        assert_eq!(
+            run(&lean2("(lean 2 Lean)")),
+            err_at(4, 7, &lean_index_text(2))
+        );
+        for n in RESERVED_NAMESPACES {
+            assert_eq!(
+                run(&lean2(&format!("(lean 0 {n})"))),
+                err_at(4, 9, &lean_namespace_text(n))
+            );
+        }
+        let one = |u: &str, f: &str| lean2(&format!("(lean 0 Demo {})", module(u, f)));
+        assert_eq!(
+            run(&one("Other.A", "d/A.lean")),
+            err_at(4, 22, &lean_module_form_text("Other.A", "Demo"))
+        );
+        assert_eq!(
+            run(&one("Demo..A", "d/A.lean")),
+            err_at(4, 22, &lean_module_form_text("Demo..A", "Demo"))
+        );
+        assert_eq!(
+            run(&one("Demo.A", "../A.lean")),
+            err_at(4, 31, &root_path_text("../A.lean"))
+        );
+        assert_eq!(run(&one("Demo.A", "d/")), err_at(4, 31, &no_file_text("d/")));
+        assert_eq!(
+            run(&lean2(&format!("(lean 0 Demo)\n(lean 0 Demo {})", module("X", "d/A.lean")))),
+            err_at(5, 22, &lean_module_form_text("X", "Demo"))
+        );
+        assert_eq!(
+            run(&lean2("(lean 0 Demo)\n(lean 0 Demo)")),
+            err_at(5, 7, &second_lean_text(0))
+        );
+        assert_eq!(
+            run(&lean2("(lean 0 Demo)\n(lean 1 Demo)")),
+            err_at(5, 9, &lean_namespace_twice_text("Demo"))
+        );
+        let twice = format!(
+            "(lean 0 Demo {} {})",
+            module("Demo.A", "a.lean"),
+            module("Demo.A", "b.lean")
+        );
+        assert_eq!(
+            run(&lean2(&twice)),
+            err_at(4, 114, &lean_module_twice_text("Demo.A"))
+        );
+        assert_eq!(
+            run(&lean2(&format!("(lean 0 Demo)\n(lean 1 Demo {})", module("Demo.A", "a.lean")))),
+            err_at(5, 9, &lean_namespace_twice_text("Demo"))
+        );
+        assert_eq!(
+            run(&lean2(
+                "(lean 0 Lean)\n(extern \"k\" x (clock) (reset) (deps))\n\
+                 (extern \"k\" y (clock) (reset) (deps))"
+            )),
+            err_at(4, 9, &lean_namespace_text("Lean"))
+        );
+    }
+
+    /// Step 7 with the digests of two Lean modules after the package file, as Lean
+    /// `leanDigestRun`.
+    fn lean_digest_run(d0: &str, d1: &str, pkg: &str) -> String {
+        let text = format!(
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"s\" {pkg} \"a.si\" \
+             (aliases))\n(lean 0 D (module \"D.A\" \"A.lean\" {d0}) (module \"D.B\" \"B.lean\" {d1})))"
+        );
+        let abc = [b"abc".to_vec()];
+        let leans = [b"abc".to_vec(), b"abc".to_vec()];
+        match check(&text).and_then(|m| m.check_digests(&abc, &leans)) {
+            Ok(()) => "ok".to_owned(),
+            Err(e) => err_at(e.pos.line, e.pos.col, &e.message),
+        }
+    }
+
+    #[test]
+    fn the_digests_of_the_lean_modules_come_after_the_package_files() {
+        let (zeros, ones, twos) = ("0".repeat(64), "1".repeat(64), "2".repeat(64));
+        assert_eq!(lean_digest_run(ABC, ABC, ABC), "ok");
+        assert_eq!(
+            lean_digest_run(&ones, &zeros, ABC),
+            err_at(3, 34, &digest_text("A.lean", ABC, &ones))
+        );
+        assert_eq!(
+            lean_digest_run(ABC, &zeros, ABC),
+            err_at(3, 123, &digest_text("B.lean", ABC, &zeros))
+        );
+        assert_eq!(
+            lean_digest_run(&ones, ABC, &twos),
+            err_at(2, 28, &digest_text("a.si", ABC, &twos))
         );
     }
 
