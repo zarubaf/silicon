@@ -55,7 +55,7 @@ private def result (source : String) : Option (ErrorCode × Nat × Nat) :=
 
 /-! A hand-built name outside the name pattern is an `E002` error at the name. -/
 #guard
-  let p : Pos := ⟨2, 8, []⟩
+  let p : Pos := ⟨0, 2, 8, []⟩
   let d : Design := ⟨"top", [.module ⟨p, "top", [⟨p, .input, "a$$b", .bits 1⟩], []⟩], p⟩
   match check d with
   | .error e => (e.code, e.pos.line, e.pos.col) == (.E002, 2, 8)
@@ -63,7 +63,7 @@ private def result (source : String) : Option (ErrorCode × Nat × Nat) :=
 
 /-! AST declarations must not collide with generated instance result names. -/
 #guard
-  let p : Pos := ⟨2, 8, []⟩
+  let p : Pos := ⟨0, 2, 8, []⟩
   let d : Design := ⟨"top", [.module ⟨p, "top", [⟨p, .input, "u.q", .bits 1⟩], []⟩], p⟩
   match check d with
   | .error e => (e.code, e.pos.line, e.pos.col) == (.E002, 2, 8)
@@ -124,6 +124,25 @@ private def result (source : String) : Option (ErrorCode × Nat × Nat) :=
 #guard result ("(design top (module top (output q (bits 1))\n" ++
   "(let x (bits 1) x)\n(assign q q)))") == some (.E008, 2, 1)
 
+/-!
+Position order compares the file index first (spec section 6.4.1). Here the cycle on line 2
+moves to file 1. Thus the cycle on line 3 of file 0 comes first.
+-/
+private def inFile (source : String) (line file : Nat) : Option (ErrorCode × Nat × Nat × Nat) :=
+  let moved (p : Pos) : Pos := if p.line == line then { p with file := file } else p
+  match parse source >>= fun d => check (d.mapPos moved) with
+  | .ok _ => none
+  | .error e => some (e.code, e.pos.file, e.pos.line, e.pos.col)
+
+#guard inFile "(design top (module top\n(let x (bits 1) x)\n(let y (bits 1) y)))" 2 1 ==
+  some (.E008, 0, 3, 1)
+#guard inFile ("(design top (module top\n(let x (bits 1) x))\n" ++
+  "(module m\n(let y (bits 1) y)))") 2 1 == some (.E008, 0, 4, 1)
+#guard inFile ("(design top (module top\n(let x (bits 1) x))\n" ++
+  "(module m\n(let y (bits 1) y)))") 4 1 == some (.E008, 0, 2, 1)
+#guard (⟨0, 9, 9, []⟩ : Pos).before ⟨1, 1, 1, []⟩ && !(⟨1, 1, 1, []⟩ : Pos).before ⟨0, 9, 9, []⟩
+#guard Pos.locate ⟨2, 3, 7, [([0], 3, 8)]⟩ [0] == some ⟨2, 3, 8, []⟩
+
 /-! Cycle errors exclude nodes that only depend on a cycle. -/
 #guard result ("(design top (module top\n(let early (bits 1) a)\n" ++
   "(let a (bits 1) b)\n(let b (bits 1) a)))") == some (.E008, 3, 1)
@@ -156,9 +175,9 @@ private def result (source : String) : Option (ErrorCode × Nat × Nat) :=
   some (some [("q", ["a", "b"]), ("r", [])])
 
 /-! Missing source paths have no location. They must not reuse a form position. -/
-#guard Pos.locate ⟨3, 7, []⟩ [1] == none
-#guard Pos.locate ⟨3, 7, [([0], 3, 8)]⟩ [1] == none
-#guard Pos.locate ⟨3, 7, [([0], 3, 8)]⟩ [0] == some ⟨3, 8, []⟩
+#guard Pos.locate ⟨0, 3, 7, []⟩ [1] == none
+#guard Pos.locate ⟨0, 3, 7, [([0], 3, 8)]⟩ [1] == none
+#guard Pos.locate ⟨0, 3, 7, [([0], 3, 8)]⟩ [0] == some ⟨0, 3, 8, []⟩
 
 /-! Parsed positions cover two path entries; deeper paths use the form position. -/
 #guard match parse "(design top (module top (let x (bits 1) (const 1 0))))" with

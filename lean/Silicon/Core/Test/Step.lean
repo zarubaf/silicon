@@ -6,7 +6,7 @@ namespace Silicon.Core.Test.Step
 
 open Core.Semantics
 
-private def pos : Pos := ⟨1, 1, []⟩
+private def pos : Pos := ⟨0, 1, 1, []⟩
 private def counterRaw : Core.Module := ⟨pos, "counter",
   [⟨pos, .input, "clk", .clock⟩, ⟨pos, .input, "rst", .bits 1⟩,
     ⟨pos, .output, "q", .bits 8⟩],

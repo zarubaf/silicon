@@ -6,7 +6,7 @@ namespace Silicon.Core.Test.Hierarchy
 
 open Core.Semantics
 
-private def pos : Pos := ⟨1, 1, []⟩
+private def pos : Pos := ⟨0, 1, 1, []⟩
 private def q : Port := ⟨pos, .output, "q", .bits 8⟩
 private def leafRaw : Core.Module :=
   ⟨pos, "leaf", [q], [.assign pos "q" (.const pos 8 42)]⟩

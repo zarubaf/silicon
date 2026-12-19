@@ -688,9 +688,9 @@ private theorem reads_agree (c : MemConfig) (words) (memory) (h : Agrees c words
 /-! Constant expressions expose the core update for already evaluated port inputs. -/
 def Inputs.coreWrites (input : Inputs c) : List (Typed.Write [] c.width c.depth) :=
   (List.range c.writes).map fun w =>
-    ⟨w, ⟨0, 0, []⟩, w, .const ⟨0, 0, []⟩ _ (input.writeAddr w).toNat,
-      .const ⟨0, 0, []⟩ _ (input.writeData w).toNat,
-      .const ⟨0, 0, []⟩ 1 (input.writeEnable w).toNat⟩
+    ⟨w, ⟨0, 0, 0, []⟩, w, .const ⟨0, 0, 0, []⟩ _ (input.writeAddr w).toNat,
+      .const ⟨0, 0, 0, []⟩ _ (input.writeData w).toNat,
+      .const ⟨0, 0, 0, []⟩ 1 (input.writeEnable w).toNat⟩
 
 def Inputs.coreNext (input : Inputs c) (memory : Fin c.depth → BitVec c.width) :=
   Semantics.nextMemory (fun _ _ _ => 0) (fun _ _ _ _ _ => 0) memory input.coreWrites

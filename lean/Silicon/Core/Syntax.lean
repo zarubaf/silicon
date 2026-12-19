@@ -5,8 +5,12 @@ The checker gives these terms their types.
 -/
 namespace Silicon.Core
 
-/-! Positions use line and column numbers that start at one. -/
+/-!
+A position has a file index, then line and column numbers that start at one.
+The core text sets the file index 0; the front end sets the index of the source file.
+-/
 structure Pos where
+  file : Nat
   line : Nat
   col : Nat
   atoms : List (List Nat × Nat × Nat) := []
@@ -110,7 +114,15 @@ structure Extern where
 def Pos.locate (p : Pos) (path : List Nat) : Option Pos :=
   if path.isEmpty then some p else do
     let entry ← p.atoms.find? (·.1 == path)
-    return ⟨entry.2.1, entry.2.2, []⟩
+    return ⟨p.file, entry.2.1, entry.2.2, []⟩
+
+/-!
+Position order (spec section 6.4.1): the lower file index, then the lower line, then the lower
+column. `a.before b` holds when `a` comes strictly before `b`. This is the one definition.
+-/
+def Pos.before (a b : Pos) : Bool :=
+  a.file < b.file || (a.file == b.file &&
+    (a.line < b.line || (a.line == b.line && a.col < b.col)))
 
 /-! A design names its top module and stores modules and externs in input order. -/
 inductive Item where
@@ -129,7 +141,7 @@ def Item.ports : Item → List Port
 structure Design where
   top : String
   items : List Item
-  topPos : Pos := ⟨1, 1, []⟩
+  topPos : Pos := ⟨0, 1, 1, []⟩
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-! One extra level covers each item in the dependency traversal. -/
@@ -157,47 +169,47 @@ structure Error where
 
 /-! Position erasure removes source locations without changing the syntax. -/
 def Expr.erasePos : Expr → Expr
-  | .ref _ n => .ref ⟨0, 0, []⟩ n
-  | .port _ i n => .port ⟨0, 0, []⟩ i n
-  | .const _ w v => .const ⟨0, 0, []⟩ w v
-  | .un _ o a => .un ⟨0, 0, []⟩ o a.erasePos
-  | .bin _ o a b => .bin ⟨0, 0, []⟩ o a.erasePos b.erasePos
-  | .icmp _ o a b => .icmp ⟨0, 0, []⟩ o a.erasePos b.erasePos
-  | .mux _ a b c => .mux ⟨0, 0, []⟩ a.erasePos b.erasePos c.erasePos
-  | .extract _ a l w => .extract ⟨0, 0, []⟩ a.erasePos l w
-  | .replicate _ a n => .replicate ⟨0, 0, []⟩ a.erasePos n
-  | .read _ n a => .read ⟨0, 0, []⟩ n a.erasePos
+  | .ref _ n => .ref ⟨0, 0, 0, []⟩ n
+  | .port _ i n => .port ⟨0, 0, 0, []⟩ i n
+  | .const _ w v => .const ⟨0, 0, 0, []⟩ w v
+  | .un _ o a => .un ⟨0, 0, 0, []⟩ o a.erasePos
+  | .bin _ o a b => .bin ⟨0, 0, 0, []⟩ o a.erasePos b.erasePos
+  | .icmp _ o a b => .icmp ⟨0, 0, 0, []⟩ o a.erasePos b.erasePos
+  | .mux _ a b c => .mux ⟨0, 0, 0, []⟩ a.erasePos b.erasePos c.erasePos
+  | .extract _ a l w => .extract ⟨0, 0, 0, []⟩ a.erasePos l w
+  | .replicate _ a n => .replicate ⟨0, 0, 0, []⟩ a.erasePos n
+  | .read _ n a => .read ⟨0, 0, 0, []⟩ n a.erasePos
 
 def Reset.erasePos (r : Reset) : Reset :=
   { r with signal := r.signal.erasePos, value := r.value.erasePos }
 
 def Stmt.erasePos : Stmt → Stmt
-  | .let_ _ n w v => .let_ ⟨0, 0, []⟩ n w v.erasePos
-  | .reg _ n w c r => .reg ⟨0, 0, []⟩ n w c (r.map Reset.erasePos)
-  | .next _ n v => .next ⟨0, 0, []⟩ n v.erasePos
-  | .mem _ n w d c => .mem ⟨0, 0, []⟩ n w d c
-  | .write _ n i a d e => .write ⟨0, 0, []⟩ n i a.erasePos d.erasePos e.erasePos
-  | .inst _ n m xs => .inst ⟨0, 0, []⟩ n m (xs.map fun (k, v) => (k, v.erasePos))
-  | .assign _ n v => .assign ⟨0, 0, []⟩ n v.erasePos
+  | .let_ _ n w v => .let_ ⟨0, 0, 0, []⟩ n w v.erasePos
+  | .reg _ n w c r => .reg ⟨0, 0, 0, []⟩ n w c (r.map Reset.erasePos)
+  | .next _ n v => .next ⟨0, 0, 0, []⟩ n v.erasePos
+  | .mem _ n w d c => .mem ⟨0, 0, 0, []⟩ n w d c
+  | .write _ n i a d e => .write ⟨0, 0, 0, []⟩ n i a.erasePos d.erasePos e.erasePos
+  | .inst _ n m xs => .inst ⟨0, 0, 0, []⟩ n m (xs.map fun (k, v) => (k, v.erasePos))
+  | .assign _ n v => .assign ⟨0, 0, 0, []⟩ n v.erasePos
 
-def Port.erasePos (p : Port) : Port := { p with pos := ⟨0, 0, []⟩ }
+def Port.erasePos (p : Port) : Port := { p with pos := ⟨0, 0, 0, []⟩ }
 
-def Dep.erasePos (d : Dep) : Dep := { d with pos := ⟨0, 0, []⟩ }
+def Dep.erasePos (d : Dep) : Dep := { d with pos := ⟨0, 0, 0, []⟩ }
 
 def Item.erasePos : Item → Item
   | .module m => .module
       { m with
-        pos := ⟨0, 0, []⟩
+        pos := ⟨0, 0, 0, []⟩
         ports := m.ports.map Port.erasePos
         body := m.body.map Stmt.erasePos }
   | .extern e => .extern
       { e with
-        pos := ⟨0, 0, []⟩
+        pos := ⟨0, 0, 0, []⟩
         ports := e.ports.map Port.erasePos
         deps := e.deps.map Dep.erasePos }
 
 def Design.erasePos (d : Design) : Design :=
-  { d with items := d.items.map Item.erasePos, topPos := ⟨0, 0, []⟩ }
+  { d with items := d.items.map Item.erasePos, topPos := ⟨0, 0, 0, []⟩ }
 
 /-! Position mapping changes source metadata without changing syntax. -/
 def Expr.mapPos (f : Pos → Pos) : Expr → Expr

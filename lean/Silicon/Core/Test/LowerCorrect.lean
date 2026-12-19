@@ -35,10 +35,10 @@ example (memory : Fin 16 → BitVec 8) (address : BitVec 4) :
   full_depth_read ⟨16, 8, 1, 1⟩ _ _ (extendMemory_agrees _ _ _) (by decide) address
 
 private def noOutputRaw : Core.Design :=
-  ⟨"top", [.module ⟨⟨1, 1, []⟩, "top", [], []⟩], ⟨1, 1, []⟩⟩
+  ⟨"top", [.module ⟨⟨0, 1, 1, []⟩, "top", [], []⟩], ⟨0, 1, 1, []⟩⟩
 
 private def noOutputBody : Typed.Module where
-  pos := ⟨1, 1, []⟩
+  pos := ⟨0, 1, 1, []⟩
   name := "top"
   ports := []
   ctx := []
@@ -54,14 +54,14 @@ private def noOutputTyped : Typed.Design where
   itemNames := ["top"]
   externs := []
   bodies := [noOutputBody]
-  topPos := ⟨1, 1, []⟩
+  topPos := ⟨0, 1, 1, []⟩
   hierarchy := by
     simp [Typed.ordered, Typed.childNames, noOutputBody, Typed.Module.erase, Typed.equationsErase]
   environments := by
     intro m hm
     have same := List.mem_singleton.mp hm
     subst m
-    have assembled : Typed.assembleDesign "top" ["top"] [] [noOutputBody] ⟨1, 1, []⟩ =
+    have assembled : Typed.assembleDesign "top" ["top"] [] [noOutputBody] ⟨0, 1, 1, []⟩ =
         noOutputRaw := by
       simp [Typed.assembleDesign, noOutputBody, Typed.Module.erase,
         Typed.equationsErase, noOutputRaw]
@@ -154,7 +154,7 @@ private def resetMemories (memory : Fin 12 → BitVec 8) :
   · contradiction
 
 private def memoryReset : Typed.Reset [(.name "m", .memory 8 12)] 8 :=
-  ⟨.sync, .const ⟨1, 1, []⟩ 1 1, .read ⟨1, 1, []⟩ "m" rfl (.const ⟨1, 1, []⟩ _ 3)⟩
+  ⟨.sync, .const ⟨0, 1, 1, []⟩ 1 1, .read ⟨0, 1, 1, []⟩ "m" rfl (.const ⟨0, 1, 1, []⟩ _ 3)⟩
 
 private def resetOperands (memory : Fin 12 → BitVec 8) : Mlir.Env
   | "clk" => some .clock
@@ -167,11 +167,11 @@ example (memory : Fin 12 → BitVec 8) :
     (Mlir.Op.compreg "next" "clk" (some ("rst", "value")) (.int 8)).nextValue
       (resetOperands memory) = some (.bits 8 (memory ⟨3, by decide⟩)) :=
   next_register_reset (resetOperands memory) (fun _ _ _ => 0) (resetMemories memory)
-    (.const ⟨1, 1, []⟩ 8 7) memoryReset "next" "clk" "rst" "value" rfl rfl rfl rfl
+    (.const ⟨0, 1, 1, []⟩ 8 7) memoryReset "next" "clk" "rst" "value" rfl rfl rfl rfl
 
 /-! The checker must separate source names from generated instance result names. -/
 private def collisionRaw : Core.Design :=
-  let p : Pos := ⟨1, 1, []⟩
+  let p : Pos := ⟨0, 1, 1, []⟩
   ⟨"top", [
     .module ⟨p, "child", [⟨p, .output, "q", .bits 1⟩],
       [.assign p "q" (.const p 1 1)]⟩,
@@ -186,7 +186,7 @@ private def duplicateBodiesTyped : Typed.Design where
   itemNames := ["top"]
   externs := []
   bodies := [noOutputBody, noOutputBody]
-  topPos := ⟨1, 1, []⟩
+  topPos := ⟨0, 1, 1, []⟩
   hierarchy := by
     simp [Typed.ordered, Typed.childNames, noOutputBody, Typed.Module.erase, Typed.equationsErase]
   environments := by
@@ -194,7 +194,7 @@ private def duplicateBodiesTyped : Typed.Design where
     have same : m = noOutputBody := by simpa using hm
     subst m
     have assembled : Typed.assembleDesign "top" ["top"] []
-        [noOutputBody, noOutputBody] ⟨1, 1, []⟩ = noOutputRaw := by
+        [noOutputBody, noOutputBody] ⟨0, 1, 1, []⟩ = noOutputRaw := by
       simp [Typed.assembleDesign, noOutputBody, Typed.Module.erase,
         Typed.equationsErase, noOutputRaw]
     rw [assembled]
@@ -403,7 +403,7 @@ theorem lowerCorrect_instance (raw : Core.Design) (wf : WellFormed raw)
   obtain ⟨⟨vals, solved⟩, every⟩ := correct s _ corr input _ agree
   exact ⟨vals, solved, every vals solved⟩
 
-private def o : Pos := ⟨1, 1, []⟩
+private def o : Pos := ⟨0, 1, 1, []⟩
 
 private def counterRaw : Core.Design :=
   ⟨"counter", [.module ⟨o, "counter",
