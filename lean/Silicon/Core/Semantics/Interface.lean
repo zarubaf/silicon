@@ -20,9 +20,9 @@ abbrev Output (m : Typed.Module) := PortValues m.ports .output
 
 /-!
 An event gives each clock an edge bit by its name (core spec section 5.2). The value `true`
-means an edge in this step. A module reads the event only at the names of its clock inputs, so
-the bits of other names change nothing. The event is total on names: the clock of a register
-or a memory needs no proof that it names a clock input before the step reads its bit.
+means an edge in this step. A module reads the event only at the names of its clock inputs.
+The bits of other names change nothing. The event has a bit for each name. Thus the step reads
+the bit of the clock of a register or a memory with no proof that the clock is an input.
 -/
 abbrev Event := String → Bool
 
