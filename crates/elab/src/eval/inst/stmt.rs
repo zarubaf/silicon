@@ -275,11 +275,21 @@ impl Evaluator<'_> {
         .unwrap_or(usize::MAX);
         let args = self.arguments(pos, i, args)?;
         let Some(Item::Module {
-            name: m, domains, ..
+            name: m,
+            domains,
+            ext,
+            ..
         }) = self.file.ast().get(i)
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
         };
+        if ext.is_some() {
+            return fail(
+                Code::S010,
+                pos,
+                "an instance of an extern module is not supported yet".to_owned(),
+            );
+        }
         let clocked = domains.as_ref().is_none_or(|d| !d.is_empty());
         if !self.elab.work.clocked() && clocked {
             return fail(

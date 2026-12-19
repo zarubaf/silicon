@@ -298,7 +298,13 @@ fn top_selection(
     }
     // The top is a module of the root file, which comes first in the items.
     for (i, item) in file.root_items().iter().enumerate() {
-        if let Item::Module { name, params, .. } = item
+        // An extern module is no top: it has no module body to elaborate.
+        if let Item::Module {
+            name,
+            params,
+            ext: None,
+            ..
+        } = item
             && name.name == m
         {
             return Ok((pos, i, params.len(), xs));
