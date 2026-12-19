@@ -63,6 +63,13 @@ fn path_form(f: &str) -> bool {
     !f.starts_with('/') && !f.split('/').any(|part| part == "..")
 }
 
+/// A path of the map names a file: its last part is not empty and not `.` (section 11.6).
+fn file_form(f: &str) -> bool {
+    f.rsplit('/')
+        .next()
+        .is_some_and(|last| !last.is_empty() && last != ".")
+}
+
 fn index_order_text(i: usize, j: usize) -> String {
     format!(
         "the entry has the index {i}, but the next index is {j}; number the entries 0, 1, 2, and \
@@ -99,6 +106,13 @@ fn root_path_text(f: &str) -> String {
     )
 }
 
+fn no_file_text(f: &str) -> String {
+    format!(
+        "the path `{f}` names no file; give the relative path of the package file, such as \
+         `fifo/lib.si`"
+    )
+}
+
 fn second_alias_text(p: &str, a: &str) -> String {
     format!("the package `{p}` has the alias `{a}` twice; give each dependency its own alias")
 }
@@ -122,7 +136,8 @@ fn digest_text(f: &str, c: &str, l: &str) -> String {
 }
 
 /// Step 3 of pass 0: the entries in file order. Each entry checks "Index order", "Package
-/// name", "Version form", and "Path out of the root", then "Second package entry".
+/// name", "Version form", "Path out of the root", and "Path without a file", then "Second
+/// package entry".
 fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
     let mut seen: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
     for (k, e) in entries.iter().enumerate() {
@@ -137,6 +152,9 @@ fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
         }
         if !path_form(&e.path) {
             return Err(error(e.path_pos, root_path_text(&e.path)));
+        }
+        if !file_form(&e.path) {
+            return Err(error(e.path_pos, no_file_text(&e.path)));
         }
         let key = (e.name.as_str(), e.version.as_str(), e.source.as_str());
         if let Some(&i) = seen.get(&key) {
