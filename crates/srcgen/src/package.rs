@@ -19,13 +19,18 @@ use super::build::BuildFault;
 use super::emitted::{ROOT, digest16};
 use super::eval::Fault;
 use super::mutate::Mutant;
-use super::program::{Item, Program, SExpr, STy, Stmt, int, module_of, render_items};
+use super::program::{
+    HExpr, Item, Place, Program, SExpr, STy, Stmt, Ty, int, module_of, render_items,
+};
 use super::records::records;
 
 /// The alias of the package in the root file.
 const ALIAS: &str = "a";
 /// The path of the map, relative to the root file.
 const MAP: &str = "lib.deps";
+/// The clocked extern of the root file (section 5.6): one input and one
+/// output, the key `k::ext`, and its external name `ext_core`.
+const EXTERN: &str = "extern module Ext() domains(clk) = \"k::ext\" {\n    input a: UInt[4];\n    output y: UInt[4];\n}\n";
 
 /// The package of the items of a walk of the records: its token, the prefix
 /// of its emitted names, and the field of a position in its file. A walk of
@@ -69,7 +74,19 @@ impl Program {
     ///
     /// A walk of the records that faults is a fault of the builder.
     pub fn workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None)
+        self.workspace_of(true, None, false)
+    }
+
+    /// The workspace with a clocked extern in the root file: its entry is in
+    /// the map, and the module of the root instantiates it and binds its
+    /// input. The twin and `run` skip it, because the interpreters reject an
+    /// extern (`E014`). Only `validate` checks it.
+    ///
+    /// # Errors
+    ///
+    /// A top with no clock is a fault: the extern has the domain of the root.
+    pub fn extern_workspace(&self) -> Result<Workspace, BuildFault> {
+        self.workspace_of(true, None, true)
     }
 
     /// The package name, which is also its alias in the map, the import
@@ -86,10 +103,18 @@ impl Program {
 
     /// The workspace with the top `pub` or not, and the import name `import`,
     /// else the package name.
-    fn workspace_of(&self, public: bool, import: Option<&str>) -> Result<Workspace, BuildFault> {
+    fn workspace_of(
+        &self,
+        public: bool,
+        import: Option<&str>,
+        ext: bool,
+    ) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
         let (params, clocked, _) =
             module_of(&self.items, &self.top).ok_or(BuildFault(Fault::Type))?;
+        if ext && !clocked {
+            return Err(BuildFault(Fault::Type));
+        }
         let (callee, calls) =
             root_calls(&self.items).map_or((None, Vec::new()), |(f, c)| (Some(f), c));
         let mark = |item: &Item| match item {
@@ -135,11 +160,13 @@ impl Program {
         // A chain: the root instantiates the top of `mid`, which forwards
         // the top of the package.
         let via = if chain { "m" } else { ALIAS };
+        let used = ext.then(extern_uses).unwrap_or_default();
         let mut root = format!(
-            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}",
+            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}{}",
             import.unwrap_or(name),
             if chain { "import mid as m;\n" } else { "" },
-            render_items(&[module([calls.clone(), forward(via)].concat())])
+            if ext { EXTERN } else { "" },
+            render_items(&[module([calls.clone(), forward(via), used].concat())])
         );
         if let Some(f) = &callee {
             root = root.replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("));
@@ -154,8 +181,9 @@ impl Program {
             let digest = Sha256::digest(mid.as_bytes());
             format!("\n  (package 1 \"mid\" \"1.0.0\" \"path+mid\" {digest:x} \"mid/lib.si\" (aliases ({name} 0)))")
         });
+        let ext_entry = extern_entry(ext, content[1] % 2 == 0);
         let map = format!(
-            "(deps\n  (root (aliases ({name} 0){}))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry})\n",
+            "(deps\n  (root (aliases ({name} 0){}))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry}{ext_entry})\n",
             if chain { " (mid 1)" } else { "" }
         );
         let mid = mid.map(|mid| ("mid/lib.si".to_owned(), mid));
@@ -184,6 +212,28 @@ impl Program {
             records: lines,
         })
     }
+}
+
+/// The instance of the extern and the binding of its input, in the module of
+/// the root.
+fn extern_uses() -> Vec<Stmt> {
+    vec![
+        Stmt::Instance("ex".to_owned(), "Ext".to_owned(), Vec::new()),
+        Stmt::Connect(
+            Place::Field("ex".to_owned(), "a".to_owned()),
+            HExpr::Make(Ty::UInt(int(4)), int(0)),
+        ),
+    ]
+}
+
+/// The extern entry of the map, or nothing without the extern. Its reset
+/// field varies with the program.
+fn extern_entry(ext: bool, reset: bool) -> String {
+    if !ext {
+        return String::new();
+    }
+    let reset = if reset { " RST" } else { "" };
+    format!("\n  (extern \"k::ext\" ext_core (clock CK) (reset{reset}) (deps (y (a))))")
 }
 
 /// The name of the first function of `items` with a `mut` formal of type
@@ -233,13 +283,13 @@ pub fn mutate_workspace(
     // the name after `import`.
     let (workspace, what, at, text) = match kind {
         WorkspaceMutation::Private => (
-            program.workspace_of(false, None)?,
+            program.workspace_of(false, None, false)?,
             format!("the top `{top}` of the package is private"),
             format!("instance u0 = {ALIAS}::"),
             format!("`{top}` is private to the package `{name}`; mark it `pub` in `{name}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
-            program.workspace_of(true, Some("q0"))?,
+            program.workspace_of(true, Some("q0"), false)?,
             "the root imports the unknown dependency `q0`".to_owned(),
             "import ".to_owned(),
             "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
@@ -369,6 +419,39 @@ mod tests {
         );
         assert!(names.iter().any(|n| n.1.contains(' ')), "{names:?}");
         assert!(names.iter().any(|n| n.1.contains("-1/")), "{names:?}");
+    }
+
+    #[test]
+    fn an_extern_workspace_adds_the_extern_item_its_entry_and_an_instance() {
+        use proptest::strategy::{Strategy, ValueTree};
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let (mut externs, mut resets) = (0, std::collections::BTreeSet::new());
+        for _ in 0..64 {
+            let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
+                continue;
+            };
+            let plain = p.workspace().unwrap();
+            let Ok(w) = p.extern_workspace() else {
+                assert!(!p.ports().clocked);
+                continue;
+            };
+            externs += 1;
+            let map = &w.files.last().unwrap().1;
+            assert!(one_form(map), "{map}");
+            let entry = map.lines().find(|l| l.contains("(extern ")).unwrap();
+            resets.insert(entry.contains("(reset RST)"));
+            assert!(entry.contains("\"k::ext\" ext_core (clock CK)"), "{map}");
+            assert!(
+                w.root.contains("extern module Ext() domains(clk)"),
+                "{}",
+                w.root
+            );
+            assert!(w.root.contains("instance ex = Ext();"), "{}", w.root);
+            assert!(w.root.contains("ex.a := UInt[4](0);"), "{}", w.root);
+            assert_eq!(w.files[0], plain.files[0]);
+        }
+        assert!(externs >= 8, "{externs} programs have an extern");
+        assert_eq!(resets.len(), 2, "the reset field varies");
     }
 
     #[test]

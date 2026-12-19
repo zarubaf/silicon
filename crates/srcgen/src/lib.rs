@@ -189,6 +189,11 @@
 //! section 8.2. `mutate_workspace` makes the top private or imports an
 //! unknown name, and predicts the code, the position, and the text.
 //!
+//! Slice 5b adds `Program::extern_workspace()`. The root file of a program with
+//! a clock gets a clocked `extern module` and its entry in the map. The module
+//! of the root instantiates it and binds its input. Only `validate` checks it:
+//! the interpreters reject an extern (`E014`), so the twin and `run` skip it.
+//!
 //! The static evaluator models only the programs that the builder makes. It
 //! works on the typed program, never on source text or on a syntax tree. It can
 //! reject a program that the language accepts, but it must never give a value

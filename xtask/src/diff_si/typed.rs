@@ -7,7 +7,9 @@
 //! in both, and its record lines are those that the generator predicts; and
 //! the program and its twin give equal outputs in `run` on the same input
 //! lines. One program in two moves into a dependency: then all but `eval`
-//! run on its workspace, and the records are those of the workspace.
+//! run on its workspace, and the records are those of the workspace. A clocked
+//! program also gets an extern in its root file. Only `validate` checks that
+//! workspace, because the interpreters reject an extern (`E014`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,6 +41,20 @@ pub(super) fn cases() -> impl Strategy<Value = Case> {
         };
         (Just(program), lines, any::<bool>())
     })
+}
+
+/// Whether `case` gets the extern check: a program with a clock.
+pub(super) fn has_extern(case: &Case) -> bool {
+    matches!(case, (Ok(program), ..) if program.ports().clocked)
+}
+
+/// `None` if both front ends elaborate the extern workspace of `program` and
+/// the Lean `validate` accepts it. It writes to its own directory, so it
+/// leaves the files of the plain workspace alone.
+fn extern_verdict(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<String>> {
+    let dir = dir.join("extern");
+    let file = write_workspace(&dir, "ext.si", &program.extern_workspace()?)?;
+    Ok(validated(tools, &file, &program.top())?.map(|m| format!("extern: {m}")))
 }
 
 /// The root file of `case` and the records that `observe` must print: the
@@ -95,6 +111,11 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
     let program = program
         .as_ref()
         .map_err(|e| anyhow::Error::new(e.clone()))?;
+    if has_extern(case)
+        && let Some(message) = extern_verdict(tools, dir, program)?
+    {
+        return Ok(Some(message));
+    }
     // The probe names items of the file scope, so it runs on the one file.
     let one = write(dir, "one.si", &program.text())?;
     let (file, records) = source(dir, case)?;
@@ -263,6 +284,13 @@ pub(super) fn report(
             println!("// file {path}\n{text}");
         }
     }
+    if has_extern(case) {
+        let ext = program.extern_workspace()?;
+        println!("// extern root\n{}", ext.root);
+        for (path, text) in ext.files {
+            println!("// extern file {path}\n{text}");
+        }
+    }
     let trace = run_trace(
         "lean",
         &tools.lean,
@@ -366,7 +394,7 @@ mod tests {
 
     #[test]
     fn a_failed_twin_run_keeps_the_twin_text() {
-        let (program, _, _) = case(7);
+        let (program, ..) = case(7);
         let twin = twin(&program.unwrap());
         let section = twin_unrun(&twin);
         assert!(section.contains(&twin.text), "{section}");
@@ -379,17 +407,23 @@ mod tests {
 
     #[test]
     fn typed_cases_are_deterministic() {
-        let (program_a, lines_a, _) = case(7);
-        let (program_b, lines_b, _) = case(7);
+        let (program_a, lines_a, ..) = case(7);
+        let (program_b, lines_b, ..) = case(7);
         assert_eq!(program_a.unwrap().text(), program_b.unwrap().text());
         assert_eq!(lines_a, lines_b);
         assert_eq!(lines_a.len(), CYCLES);
     }
 
     #[test]
+    fn some_seeds_get_the_extern_check() {
+        let externs = (1..=64).filter(|&seed| has_extern(&case(seed))).count();
+        assert!(externs >= 3, "{externs} of 64 seeds");
+    }
+
+    #[test]
     fn typed_lines_follow_the_top() {
         for seed in 1..=20 {
-            let (program, lines, _) = case(seed);
+            let (program, lines, ..) = case(seed);
             let program = program.unwrap();
             let ports = program.ports();
             for line in &lines {
