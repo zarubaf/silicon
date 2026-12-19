@@ -1,0 +1,11 @@
+// A call in a type position whose callee is a path into a package, `p::word(8)`. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 80
+// TOP M()
+// DEPS ../packages/type_call_lib.deps
+import lib as p;
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    let y: p::word(8) = x;
+    o := x;
+}
