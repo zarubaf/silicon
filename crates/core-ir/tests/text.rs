@@ -4,6 +4,15 @@
 use core_ir::diag::{Diagnostic, ErrorCode, Span};
 use core_ir::text::{canonicalize, parse, print};
 
+/// The position at `line` and `col` of the core text, which has no other file.
+fn span_at(line: u32, col: u32) -> Span {
+    Span {
+        line,
+        col,
+        ..Span::default()
+    }
+}
+
 const COUNTER: &str = "\
 ; an 8-bit counter
 (design counter
@@ -47,7 +56,7 @@ fn err(src: &str) -> Diagnostic {
 fn counter_parses() {
     let design = parse(COUNTER).expect("counter parses");
     assert_eq!(design.top.text, "counter");
-    assert_eq!(design.top.span, Span { line: 2, col: 9 });
+    assert_eq!(design.top.span, span_at(2, 9));
     assert_eq!(design.items.len(), 1);
 }
 
@@ -71,63 +80,48 @@ fn parse_print_round_trips_up_to_spans() {
 fn keyword_as_a_name_is_e001() {
     let d = err("(design add)");
     assert_eq!(d.code, ErrorCode::E001);
-    assert_eq!(d.span, Span { line: 1, col: 9 });
+    assert_eq!(d.span, span_at(1, 9));
     // A statement outside a module fails at its keyword.
     let d = err("(let add (bits 1) (const 1 0))");
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 1, col: 2 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(1, 2)));
 }
 
 #[test]
 fn keyword_as_a_module_name_is_e001() {
     let d = err("(design top\n  (module mux))");
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 2, col: 11 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(2, 11)));
 }
 
 #[test]
 fn missing_paren_is_e001_at_the_end() {
     let d = err("(design top\n  (module top");
     assert_eq!(d.code, ErrorCode::E001);
-    assert_eq!(d.span, Span { line: 2, col: 14 });
+    assert_eq!(d.span, span_at(2, 14));
 }
 
 #[test]
 fn unmatched_close_is_e001() {
     let d = err("(design top))");
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 1, col: 13 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(1, 13)));
 }
 
 #[test]
 fn wrong_shape_is_e001_at_the_first_bad_token() {
     let d = err("(design top\n  (module top (input a (bits x))))");
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 2, col: 30 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(2, 30)));
 }
 
 #[test]
 fn bad_character_is_e001() {
     let d = err("(design top #)");
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 1, col: 13 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(1, 13)));
 }
 
 fn at(src: &str, line: u32, col: u32) {
     let d = err(src);
     assert_eq!(
         (d.code, d.span),
-        (ErrorCode::E001, Span { line, col }),
+        (ErrorCode::E001, span_at(line, col)),
         "{d}"
     );
 }
@@ -179,13 +173,7 @@ fn nesting_limit_is_256_levels() {
     let prefix = "(module t (output o (bits 1)) (assign o ".len();
     let col = prefix + 256 * "(not ".len() + 1;
     assert_eq!(d.code, ErrorCode::E001);
-    assert_eq!(
-        d.span,
-        Span {
-            line: 2,
-            col: u32::try_from(col).expect("fits")
-        }
-    );
+    assert_eq!(d.span, span_at(2, u32::try_from(col).expect("fits")));
 }
 
 #[test]
@@ -197,10 +185,7 @@ fn huge_unbalanced_input_is_an_error_not_a_crash() {
 fn only_ascii_space_tab_cr_lf_are_whitespace() {
     assert!(parse("(design\t\r\n top )").is_ok());
     let d = err("(design\u{a0}top)");
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 1, col: 8 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(1, 8)));
     // Inside a comment any character is fine.
     assert!(parse("; \u{a0}\n(design top)").is_ok());
 }
@@ -210,10 +195,7 @@ fn numbers_are_u32_except_const_values() {
     let m = |n: &str| format!("(design t (module t (mem m (bits {n}) 1 c)))");
     assert!(parse(&m("4294967295")).is_ok());
     let d = err(&m("4294967296"));
-    assert_eq!(
-        (d.code, d.span),
-        (ErrorCode::E001, Span { line: 1, col: 34 })
-    );
+    assert_eq!((d.code, d.span), (ErrorCode::E001, span_at(1, 34)));
     let big = "340282366920938463463374607431768211456";
     let c = format!("(design t (module t (let x (bits 1) (const 1 {big}))))");
     assert!(parse(&c).is_ok());
@@ -232,7 +214,7 @@ fn invalid_tokens_are_e001_at_the_token_start() {
         let d = err(src);
         assert_eq!(
             (d.code, d.span),
-            (ErrorCode::E001, Span { line: 1, col }),
+            (ErrorCode::E001, span_at(1, col)),
             "{src}"
         );
     }
@@ -242,7 +224,7 @@ fn invalid_tokens_are_e001_at_the_token_start() {
 fn diagnostic_display_matches_the_cli_contract() {
     let d = Diagnostic {
         code: ErrorCode::E004,
-        span: Span { line: 12, col: 5 },
+        span: span_at(12, 5),
         message: "width mismatch".to_string(),
     };
     assert_eq!(d.to_string(), "error[E004]: 12:5: width mismatch");
