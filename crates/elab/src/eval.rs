@@ -233,7 +233,7 @@ struct Evaluator<'a> {
     records: observe::Records,
     /// The emitted names of the instantiations that started, in order. A record refers to one
     /// by its index, so it copies no text.
-    emitted: Vec<String>,
+    emitted: Vec<Emitted>,
     /// The index in `emitted` of the current instantiation, else none (`-`).
     inst: Option<usize>,
     /// The calls from the module body to the current node: the item index of the callee and
@@ -284,11 +284,12 @@ pub(crate) struct Guard {
 }
 
 /// The static mode (section 9.4): the `eval` command, or the item of the outermost
-/// `comptime fn` of the call chain.
+/// `comptime fn` of the call chain. In an extern body (slice 5b), it is the extern module item.
 #[derive(Clone, Copy)]
 pub(crate) enum Mode {
     Eval,
     Static(usize),
+    Ext(usize),
 }
 
 impl Guard {
@@ -361,6 +362,14 @@ impl Guard {
             ),
         }
     }
+}
+
+/// The emitted name of an instantiation that started: its text, or the extern module item whose
+/// entry in the map holds its external name. The body of an extern runs before the charge of
+/// its name, so it copies no text.
+enum Emitted {
+    Text(String),
+    Extern(usize),
 }
 
 /// Why an evaluation stops: its first error, a deeper level for which the machine cannot give

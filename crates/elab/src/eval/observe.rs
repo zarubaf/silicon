@@ -25,7 +25,7 @@ mod records;
 
 pub(super) use records::Records;
 
-use super::{Evaluator, Opnd, Out, Res, at, fail};
+use super::{Emitted, Evaluator, Opnd, Out, Res, at, fail};
 use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{Handle, Kind, Seen};
@@ -76,10 +76,14 @@ impl Evaluator<'_> {
         let Some(i) = self.inst else {
             return "-";
         };
-        let Some(name) = self.emitted.get(i) else {
-            panic!("the emitted name {i} is not in the table of emitted names");
-        };
-        name
+        match self.emitted.get(i) {
+            Some(Emitted::Text(name)) => name,
+            Some(Emitted::Extern(item)) => match self.file.extern_entry(*item) {
+                Some(entry) => &entry.name,
+                None => panic!("the extern module item {item} has no entry"),
+            },
+            None => panic!("the emitted name {i} is not in the table of emitted names"),
+        }
     }
 
     /// The text of the name of the domain `id`. A handle makes the text before it exists, so a

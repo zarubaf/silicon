@@ -69,6 +69,8 @@ pub enum Code {
     S021,
     /// A computed port name that breaks the name rule, or a scalar key with an index.
     S022,
+    /// An extern entry of the dependency map that does not fit its extern module.
+    S023,
 }
 
 impl fmt::Display for Code {
@@ -90,6 +92,7 @@ impl fmt::Display for Code {
             Code::S020 => "S020",
             Code::S021 => "S021",
             Code::S022 => "S022",
+            Code::S023 => "S023",
         })
     }
 }
