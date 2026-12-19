@@ -126,7 +126,7 @@ pub(crate) struct Iface {
     pub(super) ports: BTreeMap<PortId, Port>,
     pub item: usize,
     pub(super) inputs: usize,
-    pub(in crate::eval) schema: Vec<Port>,
+    pub(crate) schema: Vec<Port>,
     pub domain: Option<Sym>,
     pub(super) families: BTreeSet<Sym>,
     pub ext: Option<package::Extern>,

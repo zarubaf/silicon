@@ -46,14 +46,14 @@ use crate::types::{Ty, TyId};
 use crate::value::{Value, int_size};
 use crate::{Code, Error};
 use core_ir::ast::{
-    BinOp as CBin, Conn, Design as CDesign, Dir, Expr, Item, Module, Name as CName, Num, Port,
-    Reset, Stmt, Ty as CTy, UnOp as CUn,
+    BinOp as CBin, Conn, Dep, Design as CDesign, Dir, Expr, Extern, Item, Module, Name as CName,
+    Num, Port, Reset, Stmt, Ty as CTy, UnOp as CUn,
 };
 use core_ir::diag::{ErrorCode, Span};
 use core_ir::{Bits, Pred};
 use parse::StackError;
 use parse::ast::{BinOp, Pos, UnOp};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 /// The failure of a lowering or of its check: a source error, or a defect of this elaborator.
@@ -975,6 +975,125 @@ impl<'d> Lower<'d> {
         Ok(conns)
     }
 
+    /// The connections of the domain of a child extern with the entry `x` in a parent with the
+    /// domain `parent`, as Lean `externConns`: the clock port of the entry, then its reset port,
+    /// if it has one. Each name charges 1 and its bytes.
+    fn extern_conns(&mut self, pos: Pos, x: &package::Extern, parent: Option<Sym>) -> R<Vec<Conn>> {
+        let (Some((clock, _)), Some(parent)) = (&x.clock, parent) else {
+            return match x.clock {
+                None => Ok(Vec::new()),
+                Some(_) => defect("a clocked child in a combinational module"),
+            };
+        };
+        let at = span(pos);
+        self.charge(pos, 1 + clock.len() as u128)?;
+        let expr = self.domain_ref(pos, &self.role(parent, Role::Clk))?;
+        let mut conns = vec![Conn {
+            port: cname(clock.clone(), at),
+            expr,
+            span: at,
+        }];
+        if let Some((reset, _)) = &x.reset {
+            self.charge(pos, 1 + reset.len() as u128)?;
+            let expr = self.domain_ref(pos, &self.role(parent, Role::Rst))?;
+            conns.push(Conn {
+                port: cname(reset.clone(), at),
+                expr,
+                span: at,
+            });
+        }
+        Ok(conns)
+    }
+
+    /// The core extern of the done extern `inst` with the entry `x` (section 7.5), as Lean
+    /// `lowerExtern`, and its name. The clock port and the reset port of the entry come first, if
+    /// the extern has a domain. The scalar ports follow in the order of the port layout, and an
+    /// empty port gives none. Each port charges 1 and the bytes of its name. Each output gets one
+    /// `deps` entry: the inputs of its entry, else each input of the declaration. Each input of
+    /// an entry charges 1.
+    fn extern_item(&mut self, inst: &Inst, x: &package::Extern) -> R<(Extern, String)> {
+        let at = span(inst.pos);
+        self.charge(inst.pos, 1 + x.name.len() as u128)?;
+        let mut ports = Vec::new();
+        if inst.body.domain.is_some() {
+            if let Some((clock, _)) = &x.clock {
+                self.charge(inst.pos, 1 + clock.len() as u128)?;
+                ports.push(Port {
+                    dir: Dir::Input,
+                    name: cname(clock.clone(), at),
+                    ty: CTy::Clock,
+                    span: at,
+                });
+            }
+            if let Some((reset, _)) = &x.reset {
+                self.charge(inst.pos, 1 + reset.len() as u128)?;
+                ports.push(Port {
+                    dir: Dir::Input,
+                    name: cname(reset.clone(), at),
+                    ty: CTy::Bits(num(1, at)),
+                    span: at,
+                });
+            }
+        }
+        let mut inputs: Vec<String> = Vec::new();
+        for q in &inst.iface.schema {
+            let w = width(self.design.tys.get(q.ty));
+            if w == 0 {
+                continue;
+            }
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Externed, 1);
+            let at = span(q.pos);
+            self.charge(q.pos, 1)?;
+            let name = self.name(q.pos, &port_name(&self.text(q.sym), q.key))?;
+            if q.input {
+                inputs.push(name.text.clone());
+            }
+            ports.push(Port {
+                dir: if q.input { Dir::Input } else { Dir::Output },
+                name,
+                ty: CTy::Bits(num(w, at)),
+                span: at,
+            });
+        }
+        let by_output: BTreeMap<&str, &package::Dep> =
+            x.deps.iter().map(|d| (d.output.as_str(), d)).collect();
+        let live: BTreeSet<&str> = inputs.iter().map(String::as_str).collect();
+        let mut deps = Vec::new();
+        for q in &inst.iface.schema {
+            if q.input || width(self.design.tys.get(q.ty)) == 0 {
+                continue;
+            }
+            let output = self.text(q.sym);
+            let listed: Vec<String> = match by_output.get(output.as_str()) {
+                Some(d) => d
+                    .inputs
+                    .iter()
+                    .filter(|(u, _)| live.contains(u.as_str()))
+                    .map(|(u, _)| u.clone())
+                    .collect(),
+                None => inputs.clone(),
+            };
+            self.charge(q.pos, listed.len() as u128)?;
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Externed, listed.len() as u64);
+            let at = span(q.pos);
+            deps.push(Dep {
+                out: cname(output, at),
+                ins: listed.into_iter().map(|u| cname(u, at)).collect(),
+                span: at,
+            });
+        }
+        let name = encode(&inst.iface.name);
+        let item = Extern {
+            name: cname(x.name.clone(), at),
+            ports,
+            deps,
+            span: at,
+        };
+        Ok((item, name))
+    }
+
     /// The ports of `inst` in the port layout. They lower in declaration order.
     fn ports(&mut self, inst: &Inst) -> R<Vec<Port>> {
         let body = &inst.body;
@@ -1298,7 +1417,10 @@ impl<'d> Lower<'d> {
             self.charge(child.pos, 1)?;
             let x = self.name(child.pos, &self.path(child.path))?;
             let module = self.name(child.pos, &done.iface.name)?;
-            let mut all = self.domain_conns(child.pos, done.iface.domain, body.domain)?;
+            let mut all = match &done.iface.ext {
+                Some(x) => self.extern_conns(child.pos, x, body.domain)?,
+                None => self.domain_conns(child.pos, done.iface.domain, body.domain)?,
+            };
             all.append(conns);
             stmts.push(Stmt::Inst {
                 name: x,
@@ -1499,8 +1621,14 @@ impl<'d> Lower<'d> {
         let mut units = Vec::with_capacity(design.insts.len());
         for inst in &design.insts {
             let start = self.fuel;
-            let (module, name) = self.module(inst)?;
-            items.push(Item::Module(module));
+            let (item, name) = if let Some(x) = &inst.iface.ext {
+                let (e, name) = self.extern_item(inst, x)?;
+                (Item::Extern(e), name)
+            } else {
+                let (m, name) = self.module(inst)?;
+                (Item::Module(m), name)
+            };
+            items.push(item);
             units.push((name, inst.units + (start - self.fuel)));
         }
         self.charge(design.pos, 1)?;
