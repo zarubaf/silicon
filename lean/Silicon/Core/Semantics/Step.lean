@@ -108,6 +108,60 @@ def stepAll (d : CertifiedDesign) (env : Env d.design)
     (input : Input m) : State d env m hm × Output m :=
   step d env m hm state input Event.full
 
+theorem instance_child_exists (d : CertifiedDesign) (noExterns : d.design.externs = [])
+    (m : Typed.Module) (hm : m ∈ d.design.bodies)
+    (index : Nat) (pos : Pos) (name child : String)
+    (inputs : List ((p : {p : Port // p ∈ m.interfaces child}) × Typed.Expr m.ctx p.val.ty))
+    (member : Typed.Equation.inst index pos name child inputs ∈ m.body) :
+    ∃ c, d.design.bodies.find? (·.name == child) = some c := by
+  cases found : d.design.bodies.find? (·.name == child) with
+  | some c => exact ⟨c, rfl⟩
+  | none =>
+    have stmt := instance_member m index pos name child inputs member
+    have resolved := (d.wellFormed.2.1.2 m.erase (module_mem d.design m hm) _ stmt).1
+    obtain ⟨item, hi, _⟩ := resolved
+    have existsItem : ∃ i ∈ d.design.erase.items, Item.name i = child :=
+      ⟨item, List.mem_of_find?_eq_some hi, by
+        simpa [Rules.findItem] using List.find?_some hi⟩
+    obtain ⟨e, he, _⟩ := external_exists d.design child existsItem found
+    simp [noExterns] at he
+
+private theorem Component.next_heq_of_eq {ports : List Port} {deps : Deps}
+    (a b : Component ports deps) (models : a = b) (state : a.State) (state' : b.State)
+    (states : HEq state state') (input : PortValues ports .input) (event : Event) :
+    HEq (a.next state input event) (b.next state' input event) := by
+  cases models
+  cases states
+  rfl
+
+/-! The next state of a module child is the next state of the step of the child module. -/
+theorem designChildren_next_heq (d : CertifiedDesign) (env : Env d.design)
+    (m : Typed.Module) (hm : m ∈ d.design.bodies)
+    (i : Nat) (p : Pos) (name child : String)
+    (inputs : List ((p : {p : Port // p ∈ m.interfaces child}) × Typed.Expr m.ctx p.val.ty))
+    (member : .inst i p name child inputs ∈ m.body) (c : Typed.Module)
+    (found : d.design.bodies.find? (·.name == child) = some c)
+    (state : CellState m (.inst i p name child inputs)
+      (designChildren d env m hm ⟨.inst i p name child inputs, member⟩))
+    (childState : State d env c (List.mem_of_find?_eq_some found))
+    (states : HEq state childState)
+    (input : PortValues (m.interfaces child) .input) (childInput : Input c)
+    (sameInput : HEq input childInput) (event : Event) :
+    HEq ((designChildren d env m hm ⟨.inst i p name child inputs, member⟩).next
+      state input event)
+      (step d env c (List.mem_of_find?_eq_some found) childState childInput event).1 := by
+  let eq := designChildren_inst_module d env m hm i p name child inputs member c found
+  let model := localComponent d c (List.mem_of_find?_eq_some found)
+    (designChildren d env c (List.mem_of_find?_eq_some found))
+  let transported := moduleChild d.design d.wellFormed m c hm
+    (List.mem_of_find?_eq_some found) child (by simpa using List.find?_some found) model
+  let intermediate : transported.State := cast (congrArg Component.State eq) state
+  have middle : HEq intermediate childState := (cast_heq _ _).trans states
+  exact (Component.next_heq_of_eq _ _ eq _ intermediate (cast_heq _ _).symm input event).trans
+    (moduleChild_next d.design d.wellFormed m c hm (List.mem_of_find?_eq_some found) child
+      (by simpa using List.find?_some found) model intermediate childState input childInput
+      middle sameInput event)
+
 theorem solution_unique (d : CertifiedDesign) (env : Env d.design)
     (m : Typed.Module) (hm : m ∈ d.design.bodies) (state : State d env m hm)
     (input : Input m) :
