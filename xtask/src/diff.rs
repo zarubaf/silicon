@@ -172,7 +172,12 @@ fn case(
         .current();
     let inputs = lines
         .iter()
-        .map(|line| parse_input(line, &top).map_err(|e| anyhow!("{name}: {line}: {e}")))
+        .map(|line| {
+            // The lines of `gen::inputs` have no event field, so each step has the full event.
+            parse_input(line, &top)
+                .map(|(inputs, _)| inputs)
+                .map_err(|e| anyhow!("{name}: {line}: {e}"))
+        })
         .collect::<Result<_>>()?;
     Ok(Case {
         name,

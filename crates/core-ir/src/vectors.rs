@@ -6,7 +6,7 @@ use std::fmt;
 use num_bigint::BigUint;
 
 use crate::Bits;
-use crate::interp::{Inputs, Outputs};
+use crate::interp::{Event, Inputs, Outputs};
 use crate::typed::Module;
 
 /// A fault in an input line. `run` reports it as a usage error, not as a
@@ -65,11 +65,12 @@ pub fn input_tokens(line: &str) -> Result<Vec<&str>, String> {
 }
 
 /// Reads one input line, without its LF, into the values of the data inputs
-/// of `top`, in port order.
+/// of `top`, in port order, and the event of the step. A line has the full
+/// event.
 ///
 /// # Errors
 /// Returns the first fault of the line.
-pub fn parse_input(line: &str, top: &Module) -> Result<Inputs, VectorError> {
+pub fn parse_input(line: &str, top: &Module) -> Result<(Inputs, Event), VectorError> {
     let tokens = input_tokens(line).map_err(|_| VectorError::Syntax)?;
     let valid = |t: &str| {
         t.chars()
@@ -100,7 +101,7 @@ pub fn parse_input(line: &str, top: &Module) -> Result<Inputs, VectorError> {
     if let Some(port) = top.inputs.get(values.len()) {
         return Err(VectorError::Missing(port.name.clone()));
     }
-    Ok(Inputs(values))
+    Ok((Inputs(values), Event::full(top)))
 }
 
 /// The inputs of `top` from one value for each data input, in port order. A front end with
