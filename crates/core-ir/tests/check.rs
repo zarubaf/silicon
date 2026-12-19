@@ -58,7 +58,7 @@ fn well_formed_designs_check() {
     let counter = run(COUNTER).expect("counter checks");
     let top = &counter.modules()[counter.top().index()];
     assert_eq!(top.name(), "counter");
-    assert!(top.clock().is_some());
+    assert!(!top.clocks().is_empty());
     assert_eq!(top.regs().len(), 1);
     run(EVERY_FORM).expect("every form checks");
 }
@@ -1357,12 +1357,12 @@ fn a_clocked_extern_keeps_its_clock_port_and_connection() {
 ";
     let design = run(src).expect("a clocked extern checks");
     let ext = &design.externs()[0];
-    let clock = ext.clock().expect("the extern keeps its clock");
+    let clock = ext.clocks().first().expect("the extern keeps its clock");
     assert_eq!((clock.name.as_str(), clock.position), ("c", 1));
     assert_eq!(ext.inputs().len(), 1);
     let top = &design.modules()[design.top().index()];
     assert!(
-        top.clock().is_some(),
+        !top.clocks().is_empty(),
         "the parent has the clock that the instance gets"
     );
     let inst = &top.insts()[0];
@@ -1383,7 +1383,7 @@ fn a_module_keeps_its_clock_port() {
 ";
     let design = run(src).expect("the module checks");
     let top = &design.modules()[design.top().index()];
-    let clock = top.clock().expect("the module keeps its clock");
+    let clock = top.clocks().first().expect("the module keeps its clock");
     assert_eq!((clock.name.as_str(), clock.position), ("tick", 1));
 }
 
