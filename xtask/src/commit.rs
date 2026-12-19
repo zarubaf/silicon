@@ -163,20 +163,64 @@ fn is_test_code(path: &Path) -> bool {
 
 /// The changed lines of one file in a commit: the number and the text of each removed line in
 /// the old file, and of each added line in the new file. A path is `None` for a file that the
-/// commit adds or deletes.
+/// commit adds or deletes. A gap is the line after which a hunk inserts lines in the old file
+/// (`old_gaps`) or deletes lines in the new file (`new_gaps`): a multi-line value around a gap
+/// changes too.
 #[derive(Debug, Default)]
 struct FileChange {
     old: Option<PathBuf>,
     new: Option<PathBuf>,
     removed: Vec<(usize, String)>,
     added: Vec<(usize, String)>,
+    old_gaps: Vec<usize>,
+    new_gaps: Vec<usize>,
 }
 
 /// The path of a `---` or `+++` line of a patch, without its `a/` or `b/` prefix. Git ends the
-/// line with a tab when the path holds a space.
+/// line with a tab when the path holds a space, and it quotes a path with a `"`, a `\\`, or a
+/// control character.
 fn patch_path(rest: &str) -> Option<PathBuf> {
     let rest = rest.strip_suffix('\t').unwrap_or(rest);
-    (rest != "/dev/null").then(|| PathBuf::from(rest.get(2..).unwrap_or_default()))
+    if rest == "/dev/null" {
+        return None;
+    }
+    let path = match rest.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
+        Some(quoted) => unquote(quoted),
+        None => rest.as_bytes().to_vec(),
+    };
+    let path = String::from_utf8_lossy(path.get(2..).unwrap_or_default()).into_owned();
+    Some(PathBuf::from(path))
+}
+
+/// The bytes of a path that git quotes in the C style: `\\`, `\"`, the letter escapes, and three
+/// octal digits for any other byte.
+fn unquote(quoted: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut bytes = quoted.bytes();
+    while let Some(b) = bytes.next() {
+        if b != b'\\' {
+            out.push(b);
+            continue;
+        }
+        let Some(e) = bytes.next() else { break };
+        out.push(match e {
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            b'0'..=b'7' => {
+                let rest: Vec<u8> = bytes.by_ref().take(2).collect();
+                rest.iter().fold(e - b'0', |n, d| {
+                    n.wrapping_mul(8).wrapping_add(d.wrapping_sub(b'0'))
+                })
+            }
+            other => other,
+        });
+    }
+    out
 }
 
 /// Splits the output of `git diff-tree -p -U0` into one change per file. The counts of each hunk
@@ -209,6 +253,14 @@ fn parse_patch(patch: &str) -> Vec<FileChange> {
             });
             (old_line, old_left) = ranges.next().unwrap_or_default();
             (new_line, new_left) = ranges.next().unwrap_or_default();
+            if let Some(file) = files.last_mut() {
+                if old_left == 0 {
+                    file.old_gaps.push(old_line);
+                }
+                if new_left == 0 {
+                    file.new_gaps.push(new_line);
+                }
+            }
         }
     }
     files
@@ -270,10 +322,18 @@ fn string_end(b: &[u8], mut i: usize) -> usize {
     b.len()
 }
 
-/// The end of a Rust raw string `r#"…"#` that starts at `i`, or `None` when none starts there.
+/// The end of a Rust raw string `r#"…"#`, `br#"…"#`, or `cr#"…"#` that starts at `i`, or `None`
+/// when none starts there.
 fn raw_string_end(b: &[u8], i: usize) -> Option<usize> {
+    if i > 0 && is_word_byte(b[i - 1]) {
+        return None;
+    }
+    let i = i + usize::from(matches!(b[i], b'b' | b'c'));
+    if b.get(i) != Some(&b'r') {
+        return None;
+    }
     let hashes = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
-    if b.get(i + 1 + hashes) != Some(&b'"') || (i > 0 && is_word_byte(b[i - 1])) {
+    if b.get(i + 1 + hashes) != Some(&b'"') {
         return None;
     }
     let close: Vec<u8> = std::iter::once(b'"')
@@ -292,7 +352,8 @@ fn raw_string_end(b: &[u8], i: usize) -> Option<usize> {
 fn char_end(text: &str, i: usize) -> Option<usize> {
     let rest = &text[i + 1..];
     if let Some(escaped) = rest.strip_prefix('\\') {
-        return escaped.find('\'').map(|p| i + p + 3);
+        // The escaped character can be a quote, as in `'\''`.
+        return escaped.get(1..)?.find('\'').map(|p| i + p + 4);
     }
     let c = rest.chars().next()?;
     rest[c.len_utf8()..]
@@ -317,7 +378,7 @@ fn values(text: &str) -> Vec<(RangeInclusive<usize>, &str)> {
             (block_end(b, i, rest[1]), false)
         } else if b[i] == b'"' {
             (string_end(b, i + 1), true)
-        } else if let Some(end) = (b[i] == b'r').then(|| raw_string_end(b, i)).flatten() {
+        } else if let Some(end) = raw_string_end(b, i) {
             (end, true)
         } else if let Some(end) = (b[i] == b'\'').then(|| char_end(text, i)).flatten() {
             (end, true)
@@ -342,8 +403,8 @@ fn values(text: &str) -> Vec<(RangeInclusive<usize>, &str)> {
     found
 }
 
-/// The test regions of one side of a changed file. `also_code` marks a Rust file that does not
-/// parse: each of its lines counts as a test line and as a line of non-test code.
+/// The test regions of one side of a changed file. `also_code` marks a file that does not parse
+/// or is not UTF-8: each of its lines counts as a test line and as a line of non-test code.
 struct Regions {
     lines: Vec<RangeInclusive<usize>>,
     also_code: bool,
@@ -369,7 +430,14 @@ fn test_regions(dir: &Path, rev: &str, path: &Path) -> Result<(Regions, Option<S
     if !is_lean_test(path) && !rust {
         return Ok((none, None));
     }
-    let text = git(dir, &["show", &format!("{rev}:{}", path.display())])?;
+    let bytes = git_bytes(dir, &["show", &format!("{rev}:{}", path.display())])?;
+    let Ok(text) = String::from_utf8(bytes.clone()) else {
+        let regions = Regions {
+            lines: whole(),
+            also_code: true,
+        };
+        return Ok((regions, Some(String::from_utf8_lossy(&bytes).into_owned())));
+    };
     let regions = if is_lean_test(path) {
         Regions {
             lines: whole(),
@@ -390,16 +458,18 @@ fn test_regions(dir: &Path, rev: &str, path: &Path) -> Result<(Regions, Option<S
     Ok((regions, Some(text)))
 }
 
-/// Reads one side of a changed file: pushes the values that the changed `lines` touch inside a
-/// test region to `out`, and returns true when a changed line is non-test code.
+/// Reads one side of a changed file: pushes the values inside a test region that the changed
+/// `lines` touch, or that span a gap of the other side, to `out`. Returns true when a changed
+/// line is non-test code.
 fn read_side(
     dir: &Path,
     rev: &str,
     path: &Path,
     lines: &[(usize, String)],
+    gaps: &[usize],
     out: &mut Vec<(String, PathBuf)>,
 ) -> Result<bool> {
-    if lines.is_empty() {
+    if lines.is_empty() && gaps.is_empty() {
         return Ok(false);
     }
     let (regions, text) = test_regions(dir, rev, path)?;
@@ -410,16 +480,21 @@ fn read_side(
         .collect();
     let code = regions.also_code || changed.len() < lines.len();
     for (span, value) in text.as_deref().map(values).unwrap_or_default() {
-        if span.clone().any(|n| changed.contains(&n)) {
+        let across = |g: &usize| span.start() <= g && g < span.end() && regions.contains(*g);
+        if span.clone().any(|n| changed.contains(&n)) || gaps.iter().any(across) {
             out.push((value.to_owned(), path.to_owned()));
         }
     }
     Ok(code)
 }
 
+/// The test attributes that weaken a test when a commit adds them.
+const INVERTED: &[&str] = &["ignore", "should_panic"];
+
 /// The values that the commit loses: each value that the removed lines of the test regions hold
 /// more often than the added lines, in any file of the commit, so a test that moves to another
-/// file keeps its values. An added `ignore` turns a test off, so it counts as a loss too.
+/// file keeps its values. An added `ignore` turns a test off and an added `should_panic` turns
+/// its pass into a failure, so each counts as a loss too.
 fn lost_values(
     removed: &[(String, PathBuf)],
     added: &[(String, PathBuf)],
@@ -427,11 +502,19 @@ fn lost_values(
     let mut count: BTreeMap<&str, (isize, &Path)> = BTreeMap::new();
     for (value, path) in removed {
         let entry = count.entry(value).or_insert((0, path));
-        entry.0 += if value == "ignore" { -1 } else { 1 };
+        entry.0 += if INVERTED.contains(&value.as_str()) {
+            -1
+        } else {
+            1
+        };
     }
     for (value, path) in added {
         let entry = count.entry(value).or_insert((0, path));
-        entry.0 += if value == "ignore" { 1 } else { -1 };
+        entry.0 += if INVERTED.contains(&value.as_str()) {
+            1
+        } else {
+            -1
+        };
     }
     count
         .into_iter()
@@ -446,7 +529,8 @@ fn lost_values(
 /// with `#[cfg(test)]`. A commit changes an expectation there when it loses a value. A renamed
 /// helper or a new argument keeps each value, so it passes.
 fn check_regions(dir: &Path, sha: &str, commit_type: &str) -> Result<Vec<String>> {
-    let diff = git(
+    // A file that is not UTF-8 keeps its line numbers in the lossy text.
+    let diff = git_bytes(
         dir,
         &[
             "diff-tree",
@@ -462,6 +546,7 @@ fn check_regions(dir: &Path, sha: &str, commit_type: &str) -> Result<Vec<String>
             sha,
         ],
     )?;
+    let diff = String::from_utf8_lossy(&diff);
     let (mut removed, mut added) = (Vec::new(), Vec::new());
     let mut other = false;
     for file in parse_patch(&diff) {
@@ -470,10 +555,11 @@ fn check_regions(dir: &Path, sha: &str, commit_type: &str) -> Result<Vec<String>
             continue;
         }
         if let Some(old) = &file.old {
-            other |= read_side(dir, &format!("{sha}^"), old, &file.removed, &mut removed)?;
+            let rev = format!("{sha}^");
+            other |= read_side(dir, &rev, old, &file.removed, &file.old_gaps, &mut removed)?;
         }
         if let Some(new) = &file.new {
-            other |= read_side(dir, sha, new, &file.added, &mut added)?;
+            other |= read_side(dir, sha, new, &file.added, &file.new_gaps, &mut added)?;
         }
     }
     let lost = lost_values(&removed, &added);
@@ -592,6 +678,10 @@ pub fn check_range(dir: &Path, range: &str, scopes: &[String]) -> Result<Vec<Str
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    Ok(String::from_utf8(git_bytes(dir, args)?)?)
+}
+
+fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     // A path with a byte outside ASCII stays unquoted, so `git show` can read it.
     let out = crate::gitcmd::git()
         .args(["-c", "core.quotePath=false"])
@@ -605,7 +695,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    Ok(String::from_utf8(out.stdout)?)
+    Ok(out.stdout)
 }
 
 #[cfg(test)]
@@ -1160,6 +1250,83 @@ mod tests {
             assert!(fired_in(&p, "commit-expectations-code"), "{path}: {p:?}");
         }
         assert_eq!(patch_path("b/a b.rs\t"), Some(PathBuf::from("a b.rs")));
+    }
+
+    /// The problems of a refactor commit that changes `LIB` from `base` to `lib`.
+    fn refactor_problems(base: &str, lib: &str) -> Vec<String> {
+        range_problems(&[(LIB, base)], &[(LIB, Some(lib))], "refactor: x")
+    }
+
+    #[test]
+    fn a_line_inserted_into_or_deleted_from_a_string_changes_it() {
+        let base = LIB_BASE.replace(
+            "        assert_eq!(helper(), 1, \"one\");",
+            "        assert_eq!(\"a \\\n            b \\\n            c\", \"d\");",
+        );
+        let inserted = base.replace("    b \\\n", "    b \\\n            x \\\n");
+        let p = refactor_problems(&base, &inserted);
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+        let deleted = base.replace("            b \\\n", "");
+        let p = refactor_problems(&base, &deleted);
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+        let lean = "#guard s == \"a\nb\"\n";
+        let change = [(LEAN_TEST, Some("#guard s == \"a\nx\nb\"\n"))];
+        let p = range_problems(&[(LEAN_TEST, lean)], &change, "refactor(lean): x");
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+    }
+
+    #[test]
+    fn an_added_should_panic_is_lost() {
+        let lib = LIB_BASE.replace("    #[test]\n", "    #[test]\n    #[should_panic]\n");
+        let p = refactor_problems(LIB_BASE, &lib);
+        assert!(fired_in(&p, "commit-refactor-expectations"), "{p:?}");
+    }
+
+    #[test]
+    fn raw_byte_strings_and_escaped_quotes_are_one_value() {
+        assert_eq!(
+            texts(r##"x(br#"a"b"#, cr"c", '\'', '\u{41}', 2)"##),
+            [r##"br#"a"b"#"##, r#"cr"c""#, r"'\''", r"'\u{41}'", "2"]
+        );
+    }
+
+    #[test]
+    fn a_quoted_path_is_read() {
+        assert_eq!(
+            patch_path(r#""b/a\"b\\c\303\274\t.rs""#),
+            Some(PathBuf::from("a\"b\\cü\t.rs"))
+        );
+        for path in ["crates/a/src/q\"x.rs", "crates/a/src/b\\x.rs"] {
+            let lib = LIB_BASE
+                .replace("    1\n", "    2\n")
+                .replace("), 1,", "), 2,");
+            let p = range_problems(&[(path, LIB_BASE)], &[(path, Some(&lib))], "feat: x");
+            assert!(fired_in(&p, "commit-expectations-code"), "{path}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_rust_file_that_is_not_utf8_is_test_and_code() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        init(d);
+        let file = d.join("lib.rs");
+        let bytes = |v: &str| {
+            let text = format!(
+                "fn f() {{ {v} }}\n#[cfg(test)]\nmod t {{\n    fn a() {{ assert!(\"{v}\"); }}\n}}\n// "
+            );
+            let mut bytes = text.into_bytes();
+            bytes.push(0xff);
+            bytes
+        };
+        let base = bytes("one");
+        std::fs::write(&file, &base).unwrap();
+        run(d, &["add", "."]);
+        run(d, &["commit", "--quiet", "-m", "feat: base"]);
+        std::fs::write(&file, bytes("two")).unwrap();
+        run(d, &["commit", "--quiet", "-am", "feat: x"]);
+        let p = check_range(d, "HEAD~1..HEAD", &scopes()).unwrap();
+        assert!(fired_in(&p, "commit-expectations-code"), "{p:?}");
     }
 
     #[test]
