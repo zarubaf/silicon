@@ -624,6 +624,61 @@ def Equation.parts : Equation ctx ports → List (Nat × Stmt ctx ports)
 def equationsErase (body : List (Equation ctx ports)) : List Core.Stmt :=
   ((body.flatMap Equation.parts).mergeSort (fun a b => a.1 ≤ b.1)).map (fun s => s.2.erase)
 
+/-! The clock of a state cell and of a clock connection. A step reads the edge bit of the
+event at this name (core spec section 5.2). Only a clock reference has a clock name. -/
+def Expr.clockName? : Expr ctx ty → Option String
+  | .clock _ n _ => some n
+  | _ => none
+
+theorem Expr.clockName?_lookup {e : Expr ctx ty} (h : e.clockName? = some n) :
+    ctx.lookup (.name n) = some .clock := by
+  cases e <;> simp only [Expr.clockName?, Option.some.injEq, reduceCtorEq] at h
+  subst h
+  assumption
+
+theorem Expr.clockName?_clock (e : Expr ctx .clock) : ∃ n, e.clockName? = some n := by
+  cases e with
+  | clock p n _ => exact ⟨n, rfl⟩
+
+theorem Expr.clockName?_erase {e : Expr ctx ty} (h : e.clockName? = some n) :
+    ∃ p, e.erase = .ref p n := by
+  cases e <;> simp only [Expr.clockName?, Option.some.injEq, reduceCtorEq] at h
+  subst h
+  exact ⟨_, rfl⟩
+
+def Equation.clock? : Equation ctx ports → Option String
+  | .reg _ _ _ _ c .. | .mem _ _ _ _ _ c .. => some c
+  | _ => none
+
+@[simp] theorem Equation.clock?_reg :
+    (Equation.reg (ctx := ctx) (ports := ports) i p n w c h r ni np ne).clock? = some c := rfl
+
+@[simp] theorem Equation.clock?_mem :
+    (Equation.mem (ctx := ctx) (ports := ports) i p n w depth c h ws).clock? = some c := rfl
+
+/-! The clock connections of an instance, as pairs of a child clock input and a parent clock. -/
+def clockConnections {ports : String → List Port} {module : String}
+    (inputs : List ((p : {p : Port // p ∈ ports module}) × Expr ctx p.val.ty)) :
+    List (String × String) :=
+  inputs.filterMap fun x => x.2.clockName?.map (x.1.val.name, ·)
+
+theorem mem_clockConnections {ports : String → List Port} {module : String}
+    {inputs : List ((p : {p : Port // p ∈ ports module}) × Expr ctx p.val.ty)} :
+    (k, c) ∈ clockConnections inputs ↔
+      ∃ x ∈ inputs, x.1.val.name = k ∧ x.2.clockName? = some c := by
+  simp only [clockConnections, List.mem_filterMap, Option.map_eq_some_iff, Prod.mk.injEq]
+  constructor
+  · rintro ⟨x, hx, c', hc, rfl, rfl⟩
+    exact ⟨x, hx, rfl, hc⟩
+  · rintro ⟨x, hx, rfl, hc⟩
+    exact ⟨x, hx, c, hc, rfl, rfl⟩
+
+theorem clockConnections_lookup {ports : String → List Port} {module : String}
+    {inputs : List ((p : {p : Port // p ∈ ports module}) × Expr ctx p.val.ty)}
+    (h : (k, c) ∈ clockConnections inputs) : ctx.lookup (.name c) = some .clock := by
+  obtain ⟨x, _, _, hc⟩ := mem_clockConnections.mp h
+  exact Expr.clockName?_lookup hc
+
 def nextTerms (body : List (Stmt ctx ports)) (name : String) (start : Nat := 0) :
     List (Nat × Pos × Term ctx) :=
   (body.zipIdx start).filterMap fun (s, index) => match s with
