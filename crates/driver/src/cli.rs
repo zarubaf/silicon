@@ -106,6 +106,18 @@ pub enum Command {
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
+    /// Print the attachment of the top of a Silicon source file in one line, no output for a top
+    /// without an attachment, or the first error (slice 6a).
+    Contract {
+        #[command(flatten)]
+        budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
+        file: PathBuf,
+        /// The top selection: a module name, then literal arguments in parentheses.
+        #[arg(long, allow_hyphen_values = true)]
+        top: String,
+    },
     /// Elaborate a Silicon source file and compare the canonical core IR with `out`: print
     /// `ok`, or the first line that differs. With `--names`, then compare the name map too.
     Validate {
@@ -353,6 +365,12 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
             top,
         } => with_files(file, deps, out, |files| names_source(files, top, budget)),
+        Command::Contract {
+            budget,
+            deps,
+            file,
+            top,
+        } => with_files(file, deps, out, |files| contract_source(files, top, budget)),
         // Lean reads the core IR after the source files, so pass 0 comes first. The name map
         // comes after the core IR.
         Command::Validate {
@@ -733,6 +751,22 @@ fn name_map(files: &Files, c: &Checked) -> String {
 fn names_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
     Ok(match checked(files, top, budget)? {
         Ok(c) => (name_map(files, &c), Exit::Success),
+        Err(line) => line,
+    })
+}
+
+/// The output and the exit code of `contract` (section 8, slice 6a), as Lean `Cli.contractText`:
+/// the line of the attachment of the top, or no output for a top without an attachment. It runs
+/// the stages of `elab`, so it accepts a design when `elab` accepts it.
+fn contract_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
+    Ok(match checked(files, top, budget)? {
+        Ok(c) => (
+            c.design
+                .contract()
+                .map(|line| format!("{line}\n"))
+                .unwrap_or_default(),
+            Exit::Success,
+        ),
         Err(line) => line,
     })
 }
