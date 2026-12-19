@@ -1,0 +1,19 @@
+// S012 at an extern port of the width 0 that the `deps` field of the entry names: the body runs at the `instance` before
+// the checks of the entry, so the width comes first (front-end spec 5.6).
+// TOP M()
+// DEPS ../packages/s012_extern_zero_width_in_deps.deps
+// expected-error S012 @+4
+// expected-message: the width 0 is not 1 to 65536
+extern module B() domains(clk) = "k::z" {
+    input a: UInt[4];
+    input z: UInt[0];
+    output y: UInt[4];
+    output w: UInt[0];
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    instance u = B();
+    u.a := p;
+    o := u.y;
+}
