@@ -628,10 +628,22 @@ pub struct Key {
     pub key: String,
 }
 
+/// The attachment `conforms c(args) using p(args)` of a module (slice 6a, design section 5.6). It
+/// holds the parts and the arguments of the contract path, then those of the proof path.
+#[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
+pub struct Attachment {
+    pub contract: Vec<Ident>,
+    pub contract_args: Vec<Expr>,
+    pub proof: Vec<Ident>,
+    pub proof_args: Vec<Expr>,
+}
+
 /// A top-level item. A `Struct` without parameters has an empty list of parameters. An `Alias`
 /// is the item `type N = T;`. The `domains` of a module are `None` without a clause and `Some` with
 /// one. The list holds at most one name in slice 1. An `extern module` is a `Module` with its
-/// key in `ext` and no parameters, because its body runs as a module body (slice 5b).
+/// key in `ext` and no parameters, because its body runs as a module body (slice 5b). The
+/// `attach` of a module is its attachment or `None`. The parser gives `None` until the attachments
+/// of slice 6a exist.
 #[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
 pub enum Item {
     Const {
@@ -653,6 +665,7 @@ pub enum Item {
         name: Ident,
         params: Vec<Param>,
         domains: Option<Vec<Ident>>,
+        attach: Option<Attachment>,
         body: Vec<Stmt>,
         ext: Option<Key>,
     },

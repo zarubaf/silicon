@@ -292,6 +292,7 @@ impl Evaluator<'_> {
             domains,
             body,
             ext,
+            ..
         }) = file.ast().get(i)
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
