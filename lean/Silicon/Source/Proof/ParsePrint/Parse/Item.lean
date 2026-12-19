@@ -234,21 +234,36 @@ def domToks : Option (List Ident) → List Kind
     [.symbol ")"]
 
 theorem Item.toks_module (p : Pos) (n : Ident) (ps : List Param) (ds : Option (List Ident))
-    (b : List Stmt) : (Item.module p n ps ds b).toks = .keyword "module" :: .ident n.name ::
+    (a : Option Attachment) (b : List Stmt) :
+    (Item.module p n ps ds a b).toks = .keyword "module" :: .ident n.name ::
       .symbol "(" :: (argToks (ps.map Param.toks) ++ .symbol ")" :: (domToks ds ++
       Stmt.bodyToks b)) := by
   cases ds <;> simp [Item.toks, domToks]
 
+/-! A kind that starts the attachment of a module: `conforms`. -/
+def attachStart (k : Kind) : Bool := k == .keyword "conforms"
+
+/-! `attachment` gives no attachment at a kind that starts none. -/
+theorem Runs.attachment_none {ctx : Ctx} {i : Nat}
+    (h : attachStart (tokenAt ctx.input i).kind = false) :
+    Runs attachment ctx i i (· = none) := by
+  unfold Parse.attachment
+  refine Runs.peek_bind ?_
+  have h' : isKw "conforms" (tokenAt ctx.input i) = false := h
+  simp only [h', Bool.false_eq_true, ↓reduceIte]
+  exact Runs.pure rfl
+
 theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (List Ident))
-    (b : List Stmt) (hp : (Item.module p n ps ds b).printable = true) (ctx : Ctx) (i f : Nat)
-    (R : List Kind) (start : Pos)
-    (hw : Win ctx.input i ((Item.module p n ps ds b).toks ++ R))
-    (hf : 4 * (Item.module p n ps ds b).toks.length + 5 ≤ f)
-    (hd : (Item.module p n ps ds b).toks.length ≤ ctx.depth) :
-    Runs (moduleItem f start) ctx i (i + (Item.module p n ps ds b).toks.length)
-      (fun it => it.erase = (Item.module p n ps ds b).erase) := by
+    (a : Option Attachment) (b : List Stmt) (hp : (Item.module p n ps ds a b).printable = true)
+    (ctx : Ctx) (i f : Nat) (R : List Kind) (start : Pos)
+    (hw : Win ctx.input i ((Item.module p n ps ds a b).toks ++ R))
+    (hf : 4 * (Item.module p n ps ds a b).toks.length + 5 ≤ f)
+    (hd : (Item.module p n ps ds a b).toks.length ≤ ctx.depth) :
+    Runs (moduleItem f start) ctx i (i + (Item.module p n ps ds a b).toks.length)
+      (fun it => it.erase = (Item.module p n ps ds a b).erase) := by
   simp only [Item.printable, Bool.and_eq_true] at hp
-  obtain ⟨⟨⟨hn, hps⟩, hds⟩, hb⟩ := hp
+  obtain ⟨⟨⟨⟨hn, hps⟩, hds⟩, hb⟩, ha⟩ := hp
+  obtain rfl : a = none := Option.isNone_iff_eq_none.mp ha
   have eb : Stmt.bodyToks b ++ R = .symbol "{" :: (Stmt.linesToks b ++ .symbol "}" :: R) := by
     simp [Stmt.bodyToks]
   rw [Item.toks_module] at hw hf hd ⊢
@@ -272,9 +287,8 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
     reduce_checks
     refine Runs.bind (Runs.pure (Q := (· = none)) rfl) fun o ho => ?_
     subst o
-    refine Runs.peek_bind ?_
-    simp only [isKw_of w2.head]
-    reduce_checks
+    refine Runs.bind (Runs.attachment_none (by rw [w2.head]; decide)) fun x hx => ?_
+    subst hx
     rw [← eb] at w2
     refine Runs.bind (Runs.block_print b ctx _ f R hb w2 (by omega) (by omega)) fun b' hb' => ?_
     refine Runs.idx (by omega) (Runs.pure ?_)
@@ -316,9 +330,8 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
     refine Runs.bind (Runs.seqRight (Runs.sym w3.head) (Runs.map (g := some) hdn)) ?_
     rintro _ ⟨ds', hds', rfl⟩
     rw [eb] at w5
-    refine Runs.peek_bind ?_
-    simp only [isKw_of w5.head]
-    reduce_checks
+    refine Runs.bind (Runs.attachment_none (by rw [w5.head]; decide)) fun x hx => ?_
+    subst hx
     rw [← eb] at w5
     refine Runs.bind (Runs.block_print b ctx _ f R hb w5 (by omega) (by omega)) fun b' hb' => ?_
     refine Runs.idx (by omega) (Runs.pure ?_)
@@ -815,12 +828,12 @@ theorem Runs.declItem (it : Item) (hpl : it.plain = true) (hp : it.printable = t
       simp only [hw.head]
       exact Runs.idx (by omega) (Runs.fnRest p false n ps r b hps hr hb ctx _ f R _ hw
         (by omega) (by omega))
-  | module p n ps ds b =>
+  | module p n ps ds a b =>
     have hk : (tokenAt ctx.input i).kind = .keyword "module" :=
       hw.head' (by simp [Item.toks_module])
     refine Runs.peek_bind ?_
     simp only [hk]
-    exact Runs.moduleItem p n ps ds b hp ctx i f R _ hw hf hd
+    exact Runs.moduleItem p n ps ds a b hp ctx i f R _ hw hf hd
   | extern p n ds kp k b =>
     have hk : (tokenAt ctx.input i).kind = .keyword "extern" :=
       hw.head' (by simp [Item.toks_extern])
@@ -922,7 +935,7 @@ theorem Runs.item (it : Item) (hp : it.printable = true) (ctx : Ctx) (i f : Nat)
       refine Runs.peek_bind ?_
       simp only [hk]
       exact Runs.declItem _ rfl hp ctx i f R hw hf hd
-  | module p n ps ds b =>
+  | module p n ps ds a b =>
     have hk : (tokenAt ctx.input i).kind = .keyword "module" :=
       hw.head' (by simp [Item.toks_module])
     refine Runs.peek_bind ?_

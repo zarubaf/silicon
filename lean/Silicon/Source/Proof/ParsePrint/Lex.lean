@@ -1161,9 +1161,9 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
       (Starts.glue " " (by decide) _)) (Starts.any _)) (Starts.glue ") -> " (by decide) _))
       (Starts.any _)) (Starts.glue "(" (by decide) _)) (Starts.any _)) (Starts.any _)
     simpa using this
-  | module p n ps ds b =>
+  | module p n ps ds a b =>
     simp only [Item.printable, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨hn, hp⟩, hd⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨hn, hp⟩, hd⟩, hb⟩, -⟩ := h
     rw [Item.print.eq_def, Item.toks.eq_def]
     have g : Lexes D .any "module ".toList [.keyword "module"] := Lexes.glue (by decide)
     have gc : Lexes D .any ")".toList [.symbol ")"] := Lexes.glue (by decide)

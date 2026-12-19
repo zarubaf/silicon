@@ -145,7 +145,7 @@ def fnU8 : TypeExpr := .fn p [.mk false u8, .mk true (t "Bool")] (.unit p)
 
 /-! Each item kind and the parameter structure. -/
 def counter : Item :=
-  .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"])
+  .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"]) none
     [.output p (nm "q") .scalar (.index p (t "UInt") [v "W"])]
 
 def inc : Item :=
@@ -372,7 +372,7 @@ def helper : Item :=
 
 /-! A family entry prints its key in `[ ]` after the name, and the text parses again. -/
 def family : Item :=
-  .module p (nm "F") [⟨p, .comptime, nm "N", t "Nat"⟩] none
+  .module p (nm "F") [⟨p, .comptime, nm "N", t "Nat"⟩] none none
     [.ctFor p (nm "i") (n 0) (v "N") [.input p (nm "req") (.indexed (v "i")) (t "T")],
      .output p (nm "g") (.indexed (bin .add (v "N") (n 1))) (t "T")]
 
@@ -389,7 +389,7 @@ An `as` key prints after the type, in a module and in a `fn`, and the text parse
 dump writes the form `(keyed <key>)`.
 -/
 def keyed : List Item :=
-  [.module p (nm "K") [] none
+  [.module p (nm "K") [] none none
     [.input p (nm "pin") (.keyed (.str p "req_0")) (t "Bool"),
      .output p (nm "o") (.keyed (.call p (v "PortKey") [.str p "gnt", .bool p true, n 0])) (t "T")],
    .fn p false (nm "lane") [] (t "T")

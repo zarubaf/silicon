@@ -1042,15 +1042,20 @@ def fnRest (f : Nat) (start : Pos) (comptime : Bool) : P Item := do
   let b ← block f
   return .fn start comptime n ps r b
 
+/-! The attachment of a module after its `domains` clause. `conforms` starts one, a later slice. -/
+def attachment : P (Option Attachment) := do
+  let t ← peek
+  if isKw "conforms" t then later t "a contract attachment"
+  return none
+
 def moduleItem (f : Nat) (start : Pos) : P Item := do
   kw "module"
   let n ← ident
   sym "("
   let ps ← params f true []
   let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames else pure none
-  let t ← peek
-  if isKw "conforms" t then later t "a contract attachment"
-  return .module start n ps ds (← block f)
+  let a ← attachment
+  return .module start n ps ds a (← block f)
 
 /-! The fields of a struct after its `{`, up to `}`. A `,` can end the list. -/
 def fields : Nat → List StructField → P (List StructField)

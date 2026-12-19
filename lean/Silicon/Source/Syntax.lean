@@ -296,20 +296,32 @@ structure Variant where
   deriving Repr, BEq, Inhabited
 
 /-!
+The attachment `conforms c(xs) using p(ys)` of a module (slice 6a, front-end spec section 5.6).
+It holds the parts and the arguments of the contract path, then those of the proof path.
+-/
+structure Attachment where
+  contract : List Ident
+  contractArgs : List Expr
+  proof : List Ident
+  proofArgs : List Expr
+  deriving Repr, BEq, Inhabited
+
+/-!
 A top-level item. A `struct` without parameters has an empty list of parameters. An `alias` is
 the item `type N = T;`. The `domains` of a module are `none` without a `domains` clause, which
 means the one default domain `clock`. An empty list means no domain: a combinational module.
 The list holds at most one name in slice 1. An `enum` has its tag type and its variants. An
 `import` binds the import alias `name` to the dependency `dep` (slice 5). A `pub` item holds the
 item after `pub`. An `extern module` has no parameters, its `domains` as a module has, its artifact
-key `key` at `keyPos`, and its body (slice 5b).
+key `key` at `keyPos`, and its body (slice 5b). The `attach` of a module is its attachment or
+`none`. The parser gives `none` until the attachments of slice 6a exist.
 -/
 inductive Item where
   | const (pos : Pos) (name : Ident) (ty : TypeExpr) (value : Expr)
   | fn (pos : Pos) (comptime : Bool) (name : Ident) (params : List Param) (ret : TypeExpr)
       (body : List Stmt)
   | module (pos : Pos) (name : Ident) (params : List Param) (domains : Option (List Ident))
-      (body : List Stmt)
+      (attach : Option Attachment) (body : List Stmt)
   | extern (pos : Pos) (name : Ident) (domains : Option (List Ident)) (keyPos : Pos) (key : String)
       (body : List Stmt)
   | struct (pos : Pos) (name : Ident) (params : List Param) (fields : List StructField)

@@ -248,7 +248,7 @@ def Item.dumpTo (acc : String) : Item → String
   | .fn _ c n ps r b =>
     let acc := listTo Param.dumpTo (acc ++ "(fn " ++ boolean c ++ " " ++ ident n ++ " ") ps
     Stmt.dumpsTo (r.dumpTo (acc ++ " ") ++ " (") b ++ "))"
-  | .module _ n ps ds b =>
+  | .module _ n ps ds _ b =>
     let acc := listTo Param.dumpTo (acc ++ "(module " ++ ident n ++ " ") ps ++ " "
     let acc := optionTo (listTo fun acc i => acc ++ ident i) acc ds
     Stmt.dumpsTo (acc ++ " (") b ++ "))"
@@ -477,7 +477,7 @@ def Item.print : Item → String
   | .const _ n ty v => "const " ++ n.name ++ ": " ++ ty.print ++ " = " ++ v.print 0 ++ ";\n"
   | .fn _ c n ps r b => (if c then "comptime " else "") ++ "fn " ++ n.name ++ "("
     ++ args (ps.map Param.print) ++ ") -> " ++ r.print ++ " " ++ Stmt.body 0 b ++ "\n"
-  | .module _ n ps ds b =>
+  | .module _ n ps ds _ b =>
     let domains := match ds with
       | none => ""
       | some ds => " domains(" ++ args (ds.map (·.name)) ++ ")"
