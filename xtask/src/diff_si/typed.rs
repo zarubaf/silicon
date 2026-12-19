@@ -115,8 +115,8 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
         return Ok(Some(format!("eval `{expr}`: {message}")));
     }
     let traces = [
-        cost_trace("silicon", &tools.silicon, &file, &top)?,
-        cost_trace("lean", &tools.lean, &file, &top)?,
+        command_trace("silicon", &tools.silicon, "cost", &file, &top)?,
+        command_trace("lean", &tools.lean, "cost", &file, &top)?,
     ];
     if let Some((_, message)) = difference(&traces) {
         return Ok(Some(format!("cost: {message}")));
@@ -221,12 +221,18 @@ fn eval_trace(tool: &'static str, binary: &Path, file: &Path, expr: &str) -> Res
     })
 }
 
-/// The trace of `cost` for the top selection `top` of `file`. A nonzero
-/// exit is a tool failure.
-fn cost_trace(tool: &'static str, binary: &Path, file: &Path, top: &str) -> Result<Trace> {
+/// The trace of `command` (`cost` or `names`) for the top selection `top` of
+/// `file`. A nonzero exit is a tool failure.
+fn command_trace(
+    tool: &'static str,
+    binary: &Path,
+    command: &str,
+    file: &Path,
+    top: &str,
+) -> Result<Trace> {
     let stdout = output(
         Command::new(binary)
-            .arg("cost")
+            .arg(command)
             .arg(file)
             .args(["--top", top])
             .args(deps(file)?),
