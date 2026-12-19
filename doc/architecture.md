@@ -21,18 +21,21 @@ Silicon is a standalone hardware description language. It is not a domain-specif
 - The semantics of a design is a Mealy machine. The step function has the form `step : State → Input → State × Output`.
 - Elaboration evaluates parameters, generics, and loops of a rich, pure source language. These constructs do not exist in the core IR. The formal core thus stays small, and the source language can grow.
 - A black box is a primitive with an assumed contract, for example an SRAM macro, a PLL, vendor IP, or a clock gate. Real designs need them.
-- Each clock domain has its own simple semantics. A crossing between clock domains goes through an explicit CDC primitive. The type system rejects a crossing without synchronization. This is a design goal: today the semantics has one clock, and issue #11 adds more clock domains (see [the trust document](trust.md)).
+- Each clock domain has its own simple semantics. A crossing between clock domains goes through an explicit CDC primitive. The type system rejects a crossing without synchronization. This is a design goal: today the semantics has one clock. The multi-clock part of issue #11 adds more clock domains, and slice 6b of the front end uses them (see [the trust document](trust.md)).
 
 ## Pipeline
 
 ```text
 source → syntax → package → parse → resolve → typeck → elab → core IR ─┬→ backend-circt → Verilog
                                                                        └→ .sil file → silicon-check validate
+                                                                                    → silicon-check certify (contracts)
 ```
 
 From slice 5 on, the crate `package` checks the dependency map and the files before the parse (pass 0). It depends on `syntax`, and on `core-ir` for the core keywords that the name rules of an extern entry reject. `parse` and `resolve` come after it in the layer order. The crate `parse` takes the checked files of pass 0 and does not import `package`. The crate `package` also feeds `resolve` and `elab` directly.
 
 From slice 5b on, an `extern module` takes this path. `package` reads and checks the extern entries of the map. `resolve` resolves the key of the extern in the map. `typeck` rejects the statements of its body. `elab` runs the body at each instance, checks the entry, and lowers the extern to a core extern with `deps`. See [ADR 0036](adr/0036-extern-module-binds-a-locked-artifact-key.md).
+
+From slice 6a on, `silicon certify` checks a Lean contract of the top. Both front ends write a generated Lean module with the validated design, the actual module. `silicon certify` builds the Lean modules of the dependency map and the actual module with the pinned Lean. `silicon-check certify` then makes the actual module again, compares it, and checks the proof and its axioms in the Lean kernel. It loads the user modules at run time, so it imports no proof module. The Lean library `Silicon.Contract` defines the binding schema, the contract, the actual machine, and the cycle refinement. A contract imports this library and not the actual module. See [the contracts spec](design/2026-12-19-contracts.md) and [ADR 0037](adr/0037-contracts-bind-a-generated-actual-module.md).
 
 A Lean reference elaborator defines the meaning of a source design. `silicon-check validate` compares the `.sil` file of each Rust elaboration with its output, byte for byte after `canonicalize`. [ADR 0011](adr/0011-lean-reference-elaborator.md) gives the reasons. [The front-end spec](design/2026-10-09-frontend.md) gives the stages and their oracles.
 
@@ -50,7 +53,7 @@ The Rust workspace has one crate per pipeline stage. A crate comes into existenc
 6. `typeck`: the generic pre-check. It needs no static values and checks each item.
 7. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR. From slice 5 on (#436), it gives each module of a dependency the package prefix of [ADR 0035](adr/0035-grammar-of-emitted-module-names.md), and it makes the name map.
 8. `backend-circt`: lowers the core IR to the CIRCT dialects `hw`, `comb`, and `seq`.
-9. `driver`: the `silicon` CLI. `silicon names` prints the name map, and `silicon build` writes it next to the core IR.
+9. `driver`: the `silicon` CLI. `silicon names` prints the name map, and `silicon build` writes it next to the core IR. From slice 6a on, `silicon certify` writes the actual module, builds the Lean modules, and runs `silicon-check certify`. `elab` makes the binding schema from the port layout.
 
 [ADR 0012](adr/0012-front-end-layer-order.md) gives the reasons for this order and for the split of the type checks. Two planned crates will support the stages: `diagnostics` (front-end spec, section 6.3) and `lsp`. They are not in the workspace yet. `driver` holds the `silicon` command-line interface (CLI). Two dev-only crates are not pipeline stages. `srcgen` is the source generator of `diff-si`, after `syntax` in the layer order. See [ADR 0018](adr/0018-source-generator-crate.md). `testkit` holds the shared test runners, after `backend-circt`. The list `[workspace.metadata.layers] dev-only` names both. Only `[dev-dependencies]` and the tool `xtask` name a dev-only crate. `cargo xtask check` enforces this (rule `workspace-dev-only`). The names `crates/fmt`, `crates/lint`, and `crates/lsp` are reserved for the Silicon tooling. A crate depends only on earlier layers. `cargo xtask check` enforces this order (rule `workspace-layers`).
 
@@ -93,7 +96,7 @@ These are the architecture paths. `cargo xtask review-scope` reads this list. Ea
 - `doc/architecture.md`, `doc/trust.md`, `doc/adr/`, and `doc/design/`
 - `CONTEXT.md`, `AGENTS.md`, `*/AGENTS.md`, and `crates/*/AGENTS.md`
 - `lean/lakefile.toml`, `lean/lake-manifest.json`, `lean/allowlist.toml`, `lean/Silicon/*/Syntax.lean`, `lean/Silicon/*/Main.lean`, and `lean/Silicon/Main.lean`
-- The normative Lean definitions: `lean/Silicon/Core/Semantics.lean`, `lean/Silicon/Core/Semantics/`, `lean/Silicon/Core/Check.lean`, `lean/Silicon/Core/Names.lean`, `lean/Silicon/Core/Typed.lean`, `lean/Silicon/Core/Deps.lean`, `lean/Silicon/Core/Text.lean`, `lean/Silicon/Core/MemModel.lean`, `lean/Silicon/Core/Lower.lean`, and `lean/Silicon/Core/Mlir/`. The normative source definitions: `lean/Silicon/Source/*.lean` and `lean/Silicon/Source/Eval/`
+- The normative Lean definitions: `lean/Silicon/Core/Semantics.lean`, `lean/Silicon/Core/Semantics/`, `lean/Silicon/Core/Check.lean`, `lean/Silicon/Core/Names.lean`, `lean/Silicon/Core/Typed.lean`, `lean/Silicon/Core/Deps.lean`, `lean/Silicon/Core/Text.lean`, `lean/Silicon/Core/MemModel.lean`, `lean/Silicon/Core/Lower.lean`, and `lean/Silicon/Core/Mlir/`. The normative contract definitions: `lean/Silicon/Contract.lean` and `lean/Silicon/Contract/`. The normative source definitions: `lean/Silicon/Source/*.lean` and `lean/Silicon/Source/Eval/`
 - The statements of the front-end theorems: `lean/Silicon/Source/Proof/ParsePrint.lean`, `lean/Silicon/Source/Proof/ParsePrint/Statement.lean`, `lean/Silicon/Source/Proof/ParsePrint/Erase.lean`, `lean/Silicon/Source/Proof/Names.lean`, `lean/Silicon/Source/Proof/StaticOps.lean`, `lean/Silicon/Source/Proof/WellFormed.lean`, and `lean/Silicon/Source/Proof/Fuel/Cost.lean`. The other proof modules of the front end are not architecture paths
 - `justfile`, `.github/workflows/`, `xtask/`, and `tests/inventory/`
 - The translation validator `crates/driver/src/validate.rs`
