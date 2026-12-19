@@ -1,0 +1,13 @@
+// S007: an index after a call in parentheses is "Index of a call type" at the `(`. Only the first index of a chain reports.
+// TOP M()
+comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S007 @+2
+    // expected-message: a call in a type position gives a complete type, so it takes no index; move the index into the arguments of the call
+    let y: (word(8))[1][2, 3] = x;
+    o := x;
+}

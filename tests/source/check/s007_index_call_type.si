@@ -1,0 +1,18 @@
+// S007: a call in a type position gives a complete type, so an index after it is an error in pass 4. The index `key()` never evaluates, so its `diagnostic` makes no record.
+// TOP M()
+// OBSERVE-NOT: (record
+fn key() -> Nat {
+    diagnostic("key", 0);
+    return 8;
+}
+comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S007 @+2
+    // expected-message: a call in a type position gives a complete type, so it takes no index; move the index into the arguments of the call
+    let y: word(8)[key()] = x;
+    o := x;
+}

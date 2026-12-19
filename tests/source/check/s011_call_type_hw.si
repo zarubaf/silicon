@@ -1,0 +1,13 @@
+// S011: a call in a type position reads no hardware. The own input `x` gives a hardware value, so the error is at `x`.
+// TOP M()
+fn flag(v: UInt[8]) -> Type {
+    return Bool;
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S011 @+2
+    // expected-message: a static position needs a static value, not a value of `UInt[8]`; compute the value from static values, for example from constants and `comptime` parameters
+    let y: flag(x) = true;
+    o := x;
+}

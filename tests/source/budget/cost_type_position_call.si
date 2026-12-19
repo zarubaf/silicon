@@ -1,0 +1,12 @@
+// A call in a type position charges the type node, then the call `word(8)` as an expression (section 5.6).
+// FUEL 80
+// TOP M()
+comptime fn word(w: Nat) -> Type {
+    return UInt[w];
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    let y: word(8) = x;
+    o := x;
+}
