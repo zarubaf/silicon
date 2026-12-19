@@ -391,8 +391,8 @@ impl Parser {
                 let span = self.span();
                 let inst_len = inst.chars().fold(0u32, |n, _| n.saturating_add(1));
                 let port_span = Span {
-                    line: span.line,
                     col: span.col.saturating_add(inst_len).saturating_add(1),
+                    ..span
                 };
                 if is_keyword(&inst) {
                     return Err(self.fail("a name"));

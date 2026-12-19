@@ -3,9 +3,14 @@
 
 use std::fmt;
 
-/// A 1-based source position.
+/// A source position: a file index, then a 1-based line and column (spec section 6.4.1).
+///
+/// The core text sets the file index 0; a front end sets the index of the source file. The
+/// derived order is the one position order of the checker: the lower file index, then the lower
+/// line, then the lower column. Thus the field order is part of the contract.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Span {
+    pub file: u32,
     pub line: u32,
     pub col: u32,
 }
@@ -36,7 +41,8 @@ impl fmt::Display for ErrorCode {
     }
 }
 
-/// An error with its code, its position, and a human-readable message.
+/// An error with its code, its position, and a human-readable message. The display has no file
+/// index, as the core text has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     pub code: ErrorCode,

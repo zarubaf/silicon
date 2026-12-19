@@ -70,7 +70,7 @@ fn error(code: ErrorCode, span: Span, message: impl Into<String>) -> Diagnostic 
     }
 }
 
-/// Fails with the error at the lowest position, if there is one.
+/// Fails with the error at the lowest position in the order of `Span`, if there is one.
 fn first_error(errors: Vec<Diagnostic>) -> Result<(), Diagnostic> {
     match errors.into_iter().min_by_key(|d| d.span) {
         Some(d) => Err(d),

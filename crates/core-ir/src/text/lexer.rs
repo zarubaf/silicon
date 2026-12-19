@@ -76,6 +76,7 @@ struct Cursor<'a> {
 impl Cursor<'_> {
     fn span(&self) -> Span {
         Span {
+            file: 0,
             line: self.line,
             col: self.col,
         }
