@@ -524,6 +524,12 @@ where
 def pathForm (f : String) : Bool :=
   !f.startsWith "/" && !(f.splitOn "/").contains ".."
 
+/-! A path of the map names a file: its last part is not empty and not `.` (section 11.6). -/
+def fileForm (f : String) : Bool :=
+  match (f.splitOn "/").getLast? with
+  | some p => p != "" && p != "."
+  | none => false
+
 /-! The `S023` texts of the package entries (section 6.2). -/
 def indexOrderText (i j : Nat) : String :=
   s!"the entry has the index {i}, but the next index is {j}; number the entries 0, 1, 2, and " ++
@@ -544,6 +550,10 @@ def versionFormText (v p : String) : String :=
 def rootPathText (f : String) : String :=
   s!"the path `{f}` is absolute or leaves the directory of the map; give a relative path " ++
     "under that directory, without `..`"
+
+def noFileText (f : String) : String :=
+  s!"the path `{f}` names no file; give the relative path of the package file, such as " ++
+    "`fifo/lib.si`"
 
 /-! The `S023` texts of the alias tables and of the files (section 6.2). -/
 def secondAliasText (p a : String) : String :=
@@ -608,7 +618,7 @@ def keyCompare (a b : String × String × String) : Ordering :=
 
 /-!
 Step 3 of pass 0: the entries in file order. Each entry checks "Index order", "Package name",
-"Version form", and "Path out of the root", then "Second package entry".
+"Version form", "Path out of the root", and "Path without a file", then "Second package entry".
 -/
 def checkEntries (m : Map) : Except Error Unit := do
   let mut seen : Std.TreeMap (String × String × String) Nat keyCompare := {}
@@ -618,6 +628,7 @@ def checkEntries (m : Map) : Except Error Unit := do
     unless versionForm e.version do
       throw ⟨.S023, e.versionPos, versionFormText e.version e.name⟩
     unless pathForm e.path do throw ⟨.S023, e.pathPos, rootPathText e.path⟩
+    unless fileForm e.path do throw ⟨.S023, e.pathPos, noFileText e.path⟩
     if let some i := seen.get? (e.name, e.version, e.source) then
       throw ⟨.S023, e.indexPos, secondEntryText i k e.name e.version e.source⟩
     seen := seen.insert (e.name, e.version, e.source) k
