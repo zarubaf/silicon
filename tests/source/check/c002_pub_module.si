@@ -1,0 +1,20 @@
+// TOP M()
+// DEPS ../packages/extern_no_domain.deps
+// `C002` of a `pub module` without an attachment is at its `module` keyword, not at `pub` (contracts spec, section 8.6).
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    input b: Bool;
+    output y: UInt[4];
+}
+pub
+// expected-error C002 @+2
+// expected-message: the design of `M` reaches the extern `xa`, which has no model; certify a module without an extern
+module M() domains() {
+    input p: UInt[4];
+    input q: Bool;
+    output o: UInt[4];
+    instance u = A();
+    u.a := p;
+    u.b := q;
+    o := u.y;
+}

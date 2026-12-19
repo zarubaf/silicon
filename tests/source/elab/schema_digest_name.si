@@ -1,0 +1,11 @@
+// A top with a string argument has an emitted name with a digest. The binding schema and the actual module name it in full, and the namespace quotes it (contracts spec, sections 4.1 and 5.1).
+// TOP Top("abc")
+// CHECK: (design Top{{.+}}
+// SCHEMA: (top "Top{{.+}}")
+// ACTUAL: namespace SiliconActual.«Top{{.+}}»
+// ACTUAL: end SiliconActual.«Top{{.+}}»
+module Top(comptime s: String) {
+    input a: UInt[4];
+    output y: UInt[4];
+    y := a;
+}

@@ -1,0 +1,22 @@
+// Two instances of one emitted module: the design holds the module once, and the walk gives a projection for each instance (contracts spec, section 5.1).
+// TOP Top()
+// CHECK-COUNT-1: (module Counter$4
+// ACTUAL-COUNT-1: .module ⟨default, "Counter$4", [
+// ACTUAL: noncomputable def reg.«a.count» : machine.State → BitVec 4 :=
+// ACTUAL: noncomputable def reg.«b.count» : machine.State → BitVec 4 :=
+module Counter(comptime W: Nat) {
+    input enable: Bool;
+    output value: UInt[W];
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+}
+module Top() {
+    input enable: Bool;
+    output value: UInt[4];
+    instance a = Counter(4);
+    instance b = Counter(4);
+    a.enable := enable;
+    b.enable := !enable;
+    value := a.value +% b.value;
+}
