@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Pass 5 (`E009`): one clock input, no clock output, and no value that reads
-//! a clock.
+//! Pass 5 (`E009`): no clock output, and no value that reads a clock. A unit
+//! can have any number of clock inputs.
 
 use super::rx::{ExModule, Never, SizedModule};
 use super::{error, first_error};
@@ -37,25 +37,9 @@ pub(super) fn check<'a>(
 }
 
 fn ports(ports: &[Port]) -> Vec<Diagnostic> {
-    let mut errors = Vec::new();
-    let mut clocks = 0usize;
-    for port in ports.iter().filter(|p| p.ty == Ty::Clock) {
-        if port.dir == Dir::Output {
-            errors.push(error(
-                ErrorCode::E009,
-                port.span,
-                "a clock cannot be an output",
-            ));
-            continue;
-        }
-        clocks += 1;
-        if clocks > 1 {
-            errors.push(error(
-                ErrorCode::E009,
-                port.span,
-                "a unit has at most one clock input",
-            ));
-        }
-    }
-    errors
+    ports
+        .iter()
+        .filter(|p| p.ty == Ty::Clock && p.dir == Dir::Output)
+        .map(|p| error(ErrorCode::E009, p.span, "a clock cannot be an output"))
+        .collect()
 }
