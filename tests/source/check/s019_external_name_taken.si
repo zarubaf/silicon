@@ -1,0 +1,19 @@
+// S019 "External name taken": the error is at the `instance` statement of the second emission of the name.
+// TOP M()
+// DEPS ../packages/s019_external_name_taken.deps
+// expected-error S019 @+12
+// expected-message: the external name `sram` of `"v::sram"` is also the emitted name of `sram` at 15:5; give the extern another name in the map, or rename the module
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module sram() {
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance m = sram();
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

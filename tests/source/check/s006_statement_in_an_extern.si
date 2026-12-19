@@ -1,0 +1,11 @@
+// S006 "Statement in an extern": an extern body has no `reg`, `wire`, `mem`, `instance`, `:=`, or `return`. The error is at the statement.
+// TOP M()
+// DEPS ../packages/s006_statement_in_an_extern.deps
+// expected-error S006 @+4
+// expected-message: an extern module has no reg; declare only ports and static values in an extern module
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    reg r: Bool = false;
+}
+module M() {
+}

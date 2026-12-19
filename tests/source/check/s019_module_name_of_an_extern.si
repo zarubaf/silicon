@@ -1,0 +1,19 @@
+// S019 "Module name of an extern": the error is at the `instance` statement of the second emission of the name.
+// TOP M()
+// DEPS ../packages/s019_module_name_of_an_extern.deps
+// expected-error S019 @+12
+// expected-message: the emitted name `sram` of `sram` is also the external name of `"v::sram"` at 15:5; rename the module, or give the extern another name in the map
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module sram() {
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    instance m = sram();
+    u.addr := a;
+    d := u.rdata;
+}

@@ -1,0 +1,25 @@
+// An output without an entry in `deps` depends on each input of the declaration, in the order of the port layout,
+// and not on the clock or the reset.
+// TOP M()
+// DEPS ../packages/extern_deps_missing.deps
+// CHECK: (inst u xb (CK clock$0clk) (RS clock$0rst) (a p) (b p))
+// CHECK: (extern xb
+// CHECK-NEXT: (input CK clock)
+// CHECK-NEXT: (input RS (bits 1))
+// CHECK-NEXT: (input a (bits 4))
+// CHECK-NEXT: (input b (bits 4))
+// CHECK-NEXT: (output y (bits 4))
+// CHECK-NEXT: (deps y (a b))
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    instance u = B();
+    u.a := p;
+    u.b := p;
+    o := u.y;
+}

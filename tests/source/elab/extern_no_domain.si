@@ -1,0 +1,24 @@
+// An extern without a domain has no clock port and no reset port, and a combinational parent connects no domain.
+// The entry has an empty `(clock)` and an empty `(reset)`.
+// TOP M()
+// DEPS ../packages/extern_no_domain.deps
+// CHECK: (inst u xa (a p) (b q))
+// CHECK: (extern xa
+// CHECK-NEXT: (input a (bits 4))
+// CHECK-NEXT: (input b (bits 1))
+// CHECK-NEXT: (output y (bits 4))
+// CHECK-NEXT: (deps y (a b))
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    input b: Bool;
+    output y: UInt[4];
+}
+module M() domains() {
+    input p: UInt[4];
+    input q: Bool;
+    output o: UInt[4];
+    instance u = A();
+    u.a := p;
+    u.b := q;
+    o := u.y;
+}

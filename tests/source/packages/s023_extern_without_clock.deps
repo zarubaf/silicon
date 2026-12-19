@@ -1,0 +1,2 @@
+(deps (root (aliases))
+  (extern "v::sram" sram (clock) (reset) (deps)))

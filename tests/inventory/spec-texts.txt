@@ -167,7 +167,6 @@ unlisted | S010 an index needs a string | 354
 unlisted | S010 an index needs an array, a list, or a tuple, not | 354
 unlisted | S010 an index of a value has one argument | 354
 unlisted | S010 an instance needs a module | 354
-unlisted | S010 an instance of an extern module is not supported | 442
 unlisted | S010 enum {} has no entry | 354
 unlisted | S010 enum {} has no variant {} | 354
 unlisted | S010 expected UInt[{}], but the value is {} | 354
@@ -312,36 +311,6 @@ pin | S001 Builtin arity {q}=@Struct | 480
 pin | S001 Builtin arity {q}=@field | 480
 pin | S002 Second variant name | 480
 # Slice 5 (#431): the texts enter Lean, Rust, and the pins in the phase of their feature.
-rust | S023 Extern port in `deps` | 442
-pin | S023 Extern port in `deps` | 442
-rust | S023 Input as an output | 442
-pin | S023 Input as an output | 442
-rust | S023 Output as an input | 442
-pin | S023 Output as an input | 442
-rust | S023 Output listed twice | 442
-pin | S023 Output listed twice | 442
-rust | S023 Input listed twice | 442
-pin | S023 Input listed twice | 442
-rust | S023 Extern without clock | 442
-pin | S023 Extern without clock | 442
-rust | S023 Extern clock without domain | 442
-pin | S023 Extern clock without domain | 442
-rust | S006 Statement in an extern | 442
-pin | S006 Statement in an extern | 442
-rust | S010 Extern port type | 442
-pin | S010 Extern port type | 442
-rust | S011 Hardware in an extern module | 442
-pin | S011 Hardware in an extern module | 442
-rust | S019 External name taken | 442
-pin | S019 External name taken | 442
-rust | S019 Module name of an extern | 442
-pin | S019 Module name of an extern | 442
-rust | S019 Extern port name taken | 442
-pin | S019 Extern port name taken | 442
-rust | S019 Two interfaces of one key | 442
-pin | S019 Two interfaces of one key | 442
-rust | S022 Keyword port of an extern | 442
-pin | S022 Keyword port of an extern | 442
 # One text with the code of the caller (#354): section 6.2 has a row for each code, with no fix
 # yet, and no file pins the text.
 fix | S008 Root of a `mut` actual | 354

@@ -1,0 +1,16 @@
+// S023 "Extern without clock" in pass 5 (front-end spec 5.6, 6.2): the error is at the `instance` statement of the extern.
+// TOP M()
+// DEPS ../packages/s023_extern_without_clock.deps
+// expected-error S023 @+9
+// expected-message: the extern module `S` has the domain `clk`, but the entry of `"v::sram"` has no clock port; add `(clock NAME)` to the entry
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

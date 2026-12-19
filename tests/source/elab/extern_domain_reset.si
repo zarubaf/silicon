@@ -1,0 +1,22 @@
+// One domain with a reset (front-end spec 5.6, 7.5): the core extern has the clock port and the reset port of its entry,
+// then the scalar ports. The parent connects them to its own clock and reset. Pass 0 gives the entry; the key is the artifact.
+// TOP M()
+// DEPS ../packages/extern_domain_reset.deps
+// CHECK: (inst u sram (CLK clock$0clk) (RST clock$0rst) (addr a))
+// CHECK: (extern sram
+// CHECK-NEXT: (input CLK clock)
+// CHECK-NEXT: (input RST (bits 1))
+// CHECK-NEXT: (input addr (bits 10))
+// CHECK-NEXT: (output rdata (bits 32))
+// CHECK-NEXT: (deps rdata ())
+extern module S() domains(clk) = "v::sram" {
+    input addr: UInt[10];
+    output rdata: UInt[32];
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

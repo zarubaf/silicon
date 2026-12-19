@@ -1,0 +1,20 @@
+// The `deps` field charges 1 for each name at the `instance`, and the lowering charges each input of an entry. Both front ends charge the same units.
+// FUEL 167
+// TOP M()
+// DEPS ../packages/extern_deps_declared.deps
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+    output z: Bool;
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    output w: Bool;
+    instance u = B();
+    u.a := p;
+    u.b := p;
+    o := u.y;
+    w := u.z;
+}
