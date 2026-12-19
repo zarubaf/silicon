@@ -268,7 +268,13 @@ theorem read_next (s : State (certified raw t h) env m hm) (σ : Mlir.ModuleStat
       apply (cellCorresponds_instance _ n rest name cell).mp
       rw [nextHierarchyState_child _ _ all n child args' fi _ hfind]
       apply childNext rest name cell
-      exact (child_next d env m hm i p n child conns he c found _ _ Event.full) ▸ named
+      have childEq := (child_next d env m hm i p n child conns he c found
+        (s ⟨.inst i p n child conns, he⟩)
+        (connectionValues d m hm (readBack m (all []))
+          (stateMemories m (designChildren d env m hm) s) ⟨.inst i p n child conns, he⟩)
+        (childEvent (Typed.clockConnections conns) Event.full)).trans
+        (by rw [childEvent_full])
+      exact childEq ▸ named
 
 end
 

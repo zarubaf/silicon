@@ -124,6 +124,15 @@ private theorem transportComponent_next {ports other : List Port} {deps otherDep
   cases inputs
   rfl
 
+/-! A transport keeps each state that the next-state function keeps for an event. -/
+theorem transportComponent_hold {ports other : List Port} {deps otherDeps : Deps}
+    (hp : ports = other) (hd : deps = otherDeps) (model : Component ports deps) (event : Event)
+    (hold : ∀ state input, model.next state input event = state) :
+    ∀ state input, (transportComponent hp hd model).next state input event = state := by
+  cases hp
+  cases hd
+  exact hold
+
 def moduleChild (d : Typed.Design) (wf : WellFormed d.erase)
     (m c : Typed.Module) (hm : m ∈ d.bodies) (hc : c ∈ d.bodies)
     (child : String) (name : c.name = child)
@@ -167,6 +176,15 @@ theorem moduleChild_next (d : Typed.Design) (wf : WellFormed d.erase)
     HEq ((moduleChild d wf m c hm hc child name model).next state input event)
       (model.next state' input' event) :=
   transportComponent_next _ _ model state state' input input' states inputs event
+
+theorem moduleChild_hold (d : Typed.Design) (wf : WellFormed d.erase)
+    (m c : Typed.Module) (hm : m ∈ d.bodies) (hc : c ∈ d.bodies)
+    (child : String) (name : c.name = child)
+    (model : Component c.ports (Deps.infer c.erase c.children)) (event : Event)
+    (hold : ∀ state input, model.next state input event = state) :
+    ∀ state input, (moduleChild d wf m c hm hc child name model).next state input event =
+      state :=
+  transportComponent_hold _ _ model event hold
 
 def externChild (d : Typed.Design) (wf : WellFormed d.erase)
     (m : Typed.Module) (hm : m ∈ d.bodies) (e : Extern)
