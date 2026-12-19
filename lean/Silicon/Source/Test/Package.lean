@@ -400,6 +400,46 @@ def map44 : String :=
   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a..b/c\" (aliases)))"
 #guard run map44 == "ok"
 
+/-! "Path without a file": the empty path. -/
+def noFile0 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"\" (aliases)))"
+#guard run noFile0 ==
+  "S023 0:2:98 the path `` names no file; give the relative path of the package file, " ++
+  "such as `fifo/lib.si`"
+
+/-! "Path without a file": `a/`. -/
+def noFile1 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/\" (aliases)))"
+#guard run noFile1 ==
+  "S023 0:2:98 the path `a/` names no file; give the relative path of the package file, " ++
+  "such as `fifo/lib.si`"
+
+/-! "Path without a file": `.`. -/
+def noFile2 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \".\" (aliases)))"
+#guard run noFile2 ==
+  "S023 0:2:98 the path `.` names no file; give the relative path of the package file, " ++
+  "such as `fifo/lib.si`"
+
+/-! "Path without a file": `a/.`. -/
+def noFile3 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/.\" (aliases)))"
+#guard run noFile3 ==
+  "S023 0:2:98 the path `a/.` names no file; give the relative path of the package file, " ++
+  "such as `fifo/lib.si`"
+
+/-! "Path out of the root" before "Path without a file". -/
+def noFile4 : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"/\" (aliases)))"
+#guard run noFile4 ==
+  "S023 0:2:98 the path `/` is absolute or leaves the directory of the map; give a relative " ++
+  "path under that directory, without `..`"
+
 /-! "Second package entry" at the index of the later entry. -/
 def map45 : String :=
   "(deps (root (aliases))\n(package 0 \"axi\" \"1.0.0\" \"registry+main\" " ++
