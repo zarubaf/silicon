@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_path_no_file_dir.deps
+// expected-error S023 @-1
+// expected-message: the path `a/` names no file; give the relative path of the package file, such as `fifo/lib.si`
+// S023 at 2:104 of the map: a path that ends in `/` names no file. An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}
