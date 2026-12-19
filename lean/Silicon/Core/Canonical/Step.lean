@@ -12,14 +12,6 @@ private theorem Component.out_heq_of_eq {ports : List Port} {deps : Deps}
   cases states
   rfl
 
-private theorem Component.next_heq_of_eq {ports : List Port} {deps : Deps}
-    (a b : Component ports deps) (models : a = b) (state : a.State) (state' : b.State)
-    (states : HEq state state') (input : PortValues ports .input) (event : Event) :
-    HEq (a.next state input event) (b.next state' input event) := by
-  cases models
-  cases states
-  rfl
-
 theorem child_ports (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (c : Typed.Module) (child : String)
     (found : d.design.bodies.find? (·.name == child) = some c) :
@@ -70,18 +62,9 @@ theorem designChildren_instance_next (d : CertifiedDesign) (env : Env d.design)
       (state ⟨.inst i p name child inputs, member⟩) input event)
       (Interp.step d env c (List.mem_of_find?_eq_some found) childState childInput event).1 := by
   rw [interp_step]
-  let eq := designChildren_inst_module d env m hm i p name child inputs member c found
-  let model := localComponent d c (List.mem_of_find?_eq_some found)
-    (designChildren d env c (List.mem_of_find?_eq_some found))
-  let transported := moduleChild d.design d.wellFormed m c hm
-    (List.mem_of_find?_eq_some found) child (by simpa using List.find?_some found) model
-  let intermediate : transported.State := cast (congrArg Component.State eq)
-    (state ⟨.inst i p name child inputs, member⟩)
-  have middle : HEq intermediate childState := (cast_heq _ _).trans states
-  exact (Component.next_heq_of_eq _ _ eq _ intermediate (cast_heq _ _).symm input event).trans
-    (moduleChild_next d.design d.wellFormed m c hm (List.mem_of_find?_eq_some found) child
-      (by simpa using List.find?_some found) model intermediate childState input childInput
-      middle sameInput event)
+  exact designChildren_next_heq d env m hm i p name child inputs member c found
+    (state ⟨.inst i p name child inputs, member⟩) childState states input childInput sameInput
+    event
 
 end Silicon.Core.Semantics
 

@@ -11,24 +11,6 @@ inductive NamedCell where
   | register (width : Nat) (value : Value width)
   | memory (width depth : Nat) (values : Fin depth → Value width)
 
-theorem instance_child_exists (d : CertifiedDesign) (noExterns : d.design.externs = [])
-    (m : Typed.Module) (hm : m ∈ d.design.bodies)
-    (index : Nat) (pos : Pos) (name child : String)
-    (inputs : List ((p : {p : Port // p ∈ m.interfaces child}) × Typed.Expr m.ctx p.val.ty))
-    (member : Typed.Equation.inst index pos name child inputs ∈ m.body) :
-    ∃ c, d.design.bodies.find? (·.name == child) = some c := by
-  cases found : d.design.bodies.find? (·.name == child) with
-  | some c => exact ⟨c, rfl⟩
-  | none =>
-    have stmt := instance_member m index pos name child inputs member
-    have resolved := (d.wellFormed.2.1.2 m.erase (module_mem d.design m hm) _ stmt).1
-    obtain ⟨item, hi, _⟩ := resolved
-    have existsItem : ∃ i ∈ d.design.erase.items, Item.name i = child :=
-      ⟨item, List.mem_of_find?_eq_some hi, by
-        simpa [Rules.findItem] using List.find?_some hi⟩
-    obtain ⟨e, he, _⟩ := external_exists d.design child existsItem found
-    simp [noExterns] at he
-
 def namedState (d : CertifiedDesign) (env : Env d.design)
     (noExterns : d.design.externs = []) (m : Typed.Module) (hm : m ∈ d.design.bodies)
     (state : State d env m hm) (path : List String) : Option NamedCell :=
