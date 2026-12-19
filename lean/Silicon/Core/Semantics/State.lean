@@ -34,9 +34,9 @@ abbrev ConnectionValues (m : Typed.Module) :=
   (equation : EquationRef m) → ConnectionType m equation.val
 
 /-!
-The event of a child gives each clock input of the child the edge bit of the parent clock that
-it connects to (core spec section 5.2). The checker connects each clock input of a child
-exactly once (`E011`), so the `any` gives the bit of that one parent clock, in each order of the
+The event of a child gives each clock input of the child the edge bit of its parent clock
+(core spec section 5.2). The checker connects each clock input of a child exactly once
+(`E011`). Thus the `any` gives the bit of that one parent clock, in each order of the
 connections. A name without a connection keeps the bit of the parent at the same name. Thus the
 full event and the empty event map to themselves without a proof of `E011`.
 -/

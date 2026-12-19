@@ -22,8 +22,8 @@ private def parsePairs : List Port → List String → Except String (List (Stri
       if n >= 2 ^ width then throw s!"input {name} exceeds its width"
       return (name, n) :: (← parsePairs ps rest)
 
-/-! The clock inputs with an edge, in port order and each at most once (core spec section
-6.4.3). Each other name is a fault. -/
+/-! The names of the event field are clock inputs with an edge. They come in port order, and
+each name comes at most once. Each other name is a fault (core spec section 6.4.3). -/
 private def parseEdges : List Port → List String → Except String (List String)
   | _, [] => .ok []
   | [], name :: _ => .error s!"unexpected event name {name}"

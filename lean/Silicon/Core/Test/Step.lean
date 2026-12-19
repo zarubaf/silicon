@@ -225,8 +225,8 @@ theorem counter_reset_without_edge :
 
 /-!
 The `#guard` tests run checked texts from the zero state. Each cycle has its input values and
-its event. The checker accepts one clock for each module until phase 4 of section 12 of the
-core spec, so a child clock with another name than its parent clock shows the event map.
+its event. Until phase 4 of section 12 of the core spec, the checker accepts one clock for each
+module. Thus a child clock with another name than its parent clock shows the event map.
 -/
 private def run (text : String) (cycles : List (List (String × Nat) × Event)) :
     Option (List (List Nat)) :=
