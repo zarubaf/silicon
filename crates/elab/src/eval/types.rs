@@ -10,9 +10,7 @@
 //! field types, and charges the metadata. A later use finds the entry and charges nothing more.
 
 use super::place::chain;
-use super::{
-    ArgRec, Evaluator, Out, ROOT, Res, Slot, Stop, at, call_pos, fail, need, need_at, type_pos,
-};
+use super::{ArgRec, Evaluator, Out, ROOT, Res, Slot, Stop, at, fail, need, need_at, type_pos};
 use crate::hw::{Handle, Kind as Resource, Ref, Root, Seen, Val};
 use crate::int::Int;
 use crate::limit;
@@ -243,7 +241,12 @@ impl Evaluator<'_> {
     /// expression of the same text in the structural context of the type, under the record of a
     /// builtin argument. A value that is not a `Type` is `S010` "Call as a type".
     fn call_type(&mut self, pos: Pos, id: NodeId, callee: &Expr, args: &[Expr]) -> Res<TyId> {
-        let node = call_pos(pos, callee);
+        // The call node of a variant constructor is at the start of its path (section 6.2), as
+        // the resolver gives each `Expr::Call` of a variant. The type node keeps the `(`.
+        let node = match callee {
+            Expr::Path { pos, .. } => *pos,
+            _ => pos,
+        };
         let out = self.with_arg(ArgRec::Node, |ev| {
             ev.charge(node, 1)?;
             ev.under_arg(node, |ev, _| ev.call(pos, id, callee, args))
