@@ -145,14 +145,16 @@ pub struct Pkg<T> {
 }
 
 /// A workspace (section 9.7 of the front-end spec), as Lean `Package.Workspace`: the root file
-/// with its alias table, the packages in index order, and the extern entries. The root has the
-/// file index 0. `T` is the content of a file, for example its parse. A command without a
+/// with its alias table, the packages in index order, and the extern entries. `namespaces` maps
+/// the index of each package with a `lean` entry to its Lean namespace (slice 6a). The root has
+/// the file index 0. `T` is the content of a file, for example its parse. A command without a
 /// dependency map has a workspace with the root only.
 pub struct Workspace<T> {
     pub root: T,
     pub aliases: Aliases,
     pub packages: Vec<Pkg<T>>,
     pub externs: Externs,
+    pub namespaces: BTreeMap<usize, String>,
 }
 
 /// A single file is the workspace of its root, as the Lean coercion gives it.
@@ -163,6 +165,7 @@ impl<T> From<T> for Workspace<T> {
             aliases: Aliases::new(),
             packages: Vec::new(),
             externs: Externs::new(),
+            namespaces: BTreeMap::new(),
         }
     }
 }
@@ -248,6 +251,7 @@ impl<T> Workspace<T> {
                 })
                 .collect(),
             externs: self.externs.clone(),
+            namespaces: self.namespaces.clone(),
         }
     }
 
@@ -276,6 +280,7 @@ impl<T> Workspace<T> {
             aliases: self.aliases,
             packages,
             externs: self.externs,
+            namespaces: self.namespaces,
         })
     }
 }
