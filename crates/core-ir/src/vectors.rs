@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The `in=` and `out=` vector lines of `run` (spec section 6.4.3).
+//! The `in=`, `ev=`, and `out=` vector lines of `run` (spec section 6.4.3).
 
 use std::fmt;
 
@@ -25,6 +25,12 @@ pub enum VectorError {
     OutOfOrder(String),
     /// The value of this input does not fit its width.
     TooWide(String),
+    /// The event field names this word, and it is not a clock input of the top module.
+    UnknownEdge(String),
+    /// This clock input is not at its place in the port order of the event field.
+    EdgeOutOfOrder(String),
+    /// The event field names this clock input twice.
+    EdgeTwice(String),
 }
 
 impl fmt::Display for VectorError {
@@ -36,6 +42,13 @@ impl fmt::Display for VectorError {
             VectorError::Unknown(name) => write!(f, "the top module has no input `{name}`"),
             VectorError::OutOfOrder(name) => write!(f, "the input `{name}` is out of port order"),
             VectorError::TooWide(name) => write!(f, "the value of `{name}` does not fit its width"),
+            VectorError::UnknownEdge(name) => {
+                write!(f, "the top module has no clock input `{name}`")
+            }
+            VectorError::EdgeOutOfOrder(name) => {
+                write!(f, "the clock `{name}` is out of port order in `ev=`")
+            }
+            VectorError::EdgeTwice(name) => write!(f, "the clock `{name}` is in `ev=` twice"),
         }
     }
 }
@@ -46,32 +59,80 @@ fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
-/// The name and value tokens of an input line `in=(...)`, without its LF. Only spaces and
-/// tabs separate the tokens. A front end with its own values reads its lines with it.
-///
-/// # Errors
-/// Returns the message of the fault when the line has a CR or an LF, or lacks the form
-/// `in=(...)`.
-pub fn input_tokens(line: &str) -> Result<Vec<&str>, String> {
+fn split_tokens(text: &str) -> Vec<&str> {
+    text.split(is_blank).filter(|t| !t.is_empty()).collect()
+}
+
+/// The tokens of the field `in=(...)` and of the optional event field `ev=(...)` of an input
+/// line, without its LF. One or more spaces or tabs separate the two fields.
+fn line_tokens(line: &str) -> Result<(Vec<&str>, Option<Vec<&str>>), String> {
     if line.contains(['\r', '\n']) {
         return Err("invalid input line ending".to_owned());
     }
-    let body = line
+    let (inputs, rest) = line
         .trim_matches(is_blank)
         .strip_prefix("in=(")
-        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|body| body.split_once(')'))
         .ok_or_else(|| "expected in=(...)".to_owned())?;
-    Ok(body.split(is_blank).filter(|t| !t.is_empty()).collect())
+    if rest.is_empty() {
+        return Ok((split_tokens(inputs), None));
+    }
+    let field = rest.trim_start_matches(is_blank);
+    if field.len() == rest.len() {
+        return Err("expected a space before ev=(...)".to_owned());
+    }
+    let edges = field
+        .strip_prefix("ev=(")
+        .and_then(|names| names.strip_suffix(')'))
+        .ok_or_else(|| "expected ev=(...)".to_owned())?;
+    Ok((split_tokens(inputs), Some(split_tokens(edges))))
+}
+
+/// The name and value tokens of an input line `in=(...)` without an event field, without its
+/// LF. Only spaces and tabs separate the tokens. A front end with its own values reads its
+/// lines with it.
+///
+/// # Errors
+/// Returns the message of the fault when the line has a CR or an LF, lacks the form
+/// `in=(...)`, or has an event field.
+pub fn input_tokens(line: &str) -> Result<Vec<&str>, String> {
+    match line_tokens(line)? {
+        (tokens, None) => Ok(tokens),
+        (_, Some(_)) => Err("unexpected event field".to_owned()),
+    }
+}
+
+/// The event of the names in an event field: the clock inputs of `top` with an edge. They
+/// come in port order, each at most once.
+fn parse_edges(names: &[&str], top: &Module) -> Result<Event, VectorError> {
+    let mut edges = vec![false; top.clocks.len()];
+    // The first clock that the next name can take.
+    let mut next = 0;
+    for &name in names {
+        let Some(clock) = top.clocks.iter().position(|c| c.name == name) else {
+            return Err(VectorError::UnknownEdge(name.into()));
+        };
+        if clock < next {
+            return Err(if edges[clock] {
+                VectorError::EdgeTwice(name.into())
+            } else {
+                VectorError::EdgeOutOfOrder(name.into())
+            });
+        }
+        edges[clock] = true;
+        next = clock + 1;
+    }
+    Ok(Event(edges))
 }
 
 /// Reads one input line, without its LF, into the values of the data inputs
-/// of `top`, in port order, and the event of the step. A line has the full
-/// event.
+/// of `top`, in port order, and the event of the step. A line without the
+/// field `ev=(...)` has the full event.
 ///
 /// # Errors
 /// Returns the first fault of the line.
 pub fn parse_input(line: &str, top: &Module) -> Result<(Inputs, Event), VectorError> {
-    let tokens = input_tokens(line).map_err(|_| VectorError::Syntax)?;
+    let (tokens, edges) = line_tokens(line).map_err(|_| VectorError::Syntax)?;
     let valid = |t: &str| {
         t.chars()
             .all(|c| c.is_ascii_alphanumeric() || "_$".contains(c))
@@ -101,7 +162,11 @@ pub fn parse_input(line: &str, top: &Module) -> Result<(Inputs, Event), VectorEr
     if let Some(port) = top.inputs.get(values.len()) {
         return Err(VectorError::Missing(port.name.clone()));
     }
-    Ok((Inputs(values), Event::full(top)))
+    let event = match edges {
+        None => Event::full(top),
+        Some(names) => parse_edges(&names, top)?,
+    };
+    Ok((Inputs(values), event))
 }
 
 /// The inputs of `top` from one value for each data input, in port order. A front end with
