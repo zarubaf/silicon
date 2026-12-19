@@ -66,7 +66,7 @@ The set of registers and memories that one clock drives. The core IR has no doma
 
 ### event
 
-The set of clock inputs of the top module that have an edge in one step. The step function takes it. For a design without externs, the empty event is a hold step: each state stays. The full event has an edge for each clock. In a core vector line, the field `ev=(...)` gives it.
+The set of clock inputs of the top module that have an edge in one step. The step function takes it. For a design without externs, the empty event is a hold step: each state stays. Externs are excluded, because the environment can change the state of an extern without an edge. The full event has an edge for each clock. In a core vector line, the field `ev=(...)` gives it.
 
 ### .sil file
 
