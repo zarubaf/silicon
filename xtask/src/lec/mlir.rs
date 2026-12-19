@@ -167,10 +167,21 @@ fn by_name(ports: &[Port]) -> Result<BTreeMap<&str, (usize, &Port)>> {
 /// The wrapper of the module `top`, whose ports are `ports`. `other` holds
 /// the ports of the top module on the other side. The wrapper has the data
 /// ports of both sides sorted by name and connects them by name. A constant
-/// drives each clock port: after `--externalize-registers` the clock drives
-/// nothing. `circt-lec` reads no `seq` dialect, so the clock is an `i1`.
+/// drives the clock port: after `--externalize-registers` the clock drives
+/// nothing. A top with more than one clock port is an error. `circt-lec` reads
+/// no `seq` dialect, so the clock is an `i1`.
 /// The value of the port at index `i` of `top` is `%v<i>`.
 pub fn wrapper(top: &str, ports: &[Port], other: &[Port]) -> Result<String> {
+    // TODO(#553): the edge gate of spec section 8.1 replaces the constant clock, and this
+    // refusal goes away with it.
+    let clocks = ports
+        .iter()
+        .filter(|p| p.dir == Dir::In && p.is_clock())
+        .count();
+    ensure!(
+        clocks <= 1,
+        "the top `{top}` has {clocks} clock ports, and LEC drives a single clock until phase 7 (#553)"
+    );
     let sorted: Vec<(usize, &Port)> = matched(ports, other)?
         .into_iter()
         .filter(|(_, p)| !p.is_clock())
