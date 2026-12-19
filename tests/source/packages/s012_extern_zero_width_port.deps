@@ -1,0 +1,2 @@
+(deps (root (aliases))
+  (extern "k::z" xz (clock CK) (reset) (deps)))
