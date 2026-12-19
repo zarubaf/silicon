@@ -2,11 +2,11 @@
 //! The parser of the dependency map (section 11.6 of the front-end spec), as Lean
 //! `Package.parseMap`. The map has its own lexer, because the lexer of the source has no
 //! strings in this form. The lexer and the parser take one step for each character and each
-//! token. Slice 5a has no extern entries, so an extern entry is "Map syntax" at its keyword.
+//! token. The map has package entries and, after them, extern entries (slice 5b).
 
 use syntax::Pos;
 
-use crate::{Code, Error};
+use crate::{Code, Dep, Error, Extern};
 
 /// The tokens of the map. A string without its end is `BadString`.
 #[derive(Debug, PartialEq, Eq)]
@@ -166,10 +166,11 @@ pub(crate) struct Entry {
     pub(crate) aliases: Vec<Alias>,
 }
 
-/// A parsed map: the root table and the package entries in file order.
+/// A parsed map: the root table, the package entries, and the extern entries in file order.
 pub(crate) struct Parsed {
     pub(crate) root: Vec<Alias>,
     pub(crate) entries: Vec<Entry>,
+    pub(crate) externs: Vec<Extern>,
 }
 
 /// The `S023` text "Map syntax" (section 6.2) with the expected tokens `e`.
@@ -344,8 +345,129 @@ impl Parser {
         })
     }
 
-    /// `map ::= "(" "deps" root package* ")"` and `root ::= "(" "root" aliases ")"`. A token
-    /// after the map expects the end of the file.
+    /// `clock ::= "(" "clock" NAME? ")"` and `reset ::= "(" "reset" NAME? ")"`: the port name of
+    /// the field `k`, if it has one.
+    fn port_field(&mut self, k: &str) -> Res<Option<(String, Pos)>> {
+        self.lpar()?;
+        self.keyword(k)?;
+        match self.peek() {
+            Some(Token {
+                kind: Kind::RPar, ..
+            }) => {
+                self.next += 1;
+                Ok(None)
+            }
+            Some(Token {
+                pos,
+                kind: Kind::Atom(a),
+            }) if syntax::is_identifier(a) => {
+                let name = (a.clone(), *pos);
+                self.next += 1;
+                self.rpar()?;
+                Ok(Some(name))
+            }
+            _ => self.expected("a name or `)`"),
+        }
+    }
+
+    /// The names of the inner list of a `dep` after its `(`, up to `)`. Each name takes a token.
+    fn dep_inputs(&mut self) -> Res<Vec<(String, Pos)>> {
+        let mut out = Vec::new();
+        loop {
+            match self.peek() {
+                Some(Token {
+                    kind: Kind::RPar, ..
+                }) => {
+                    self.next += 1;
+                    return Ok(out);
+                }
+                Some(Token {
+                    pos,
+                    kind: Kind::Atom(a),
+                }) if syntax::is_identifier(a) => {
+                    out.push((a.clone(), *pos));
+                    self.next += 1;
+                }
+                _ => return self.expected("a name or `)`"),
+            }
+        }
+    }
+
+    /// `dep ::= "(" NAME "(" NAME* ")" ")"`, after its `(`.
+    fn dep_entry(&mut self) -> Res<Dep> {
+        let (output, output_pos) =
+            self.atom(|s| syntax::is_identifier(s).then(|| s.to_owned()), "a name")?;
+        self.lpar()?;
+        let inputs = self.dep_inputs()?;
+        self.rpar()?;
+        Ok(Dep {
+            output,
+            output_pos,
+            inputs,
+        })
+    }
+
+    /// `extern ::= "(" "extern" STRING NAME clock reset deps ")"` and
+    /// `deps ::= "(" "deps" dep* ")"`, after its `(`.
+    fn extern_entry(&mut self) -> Res<Extern> {
+        self.keyword("extern")?;
+        let (key, key_pos) = self.string()?;
+        let (name, name_pos) =
+            self.atom(|s| syntax::is_identifier(s).then(|| s.to_owned()), "a name")?;
+        let clock = self.port_field("clock")?;
+        let reset = self.port_field("reset")?;
+        self.lpar()?;
+        self.keyword("deps")?;
+        let deps = self.elems(Parser::dep_entry)?;
+        self.rpar()?;
+        Ok(Extern {
+            key,
+            key_pos,
+            name,
+            name_pos,
+            clock,
+            reset,
+            deps,
+        })
+    }
+
+    /// `package* extern* ")"` after the root entry: the package entries, then the extern
+    /// entries. Before the first extern entry, an entry starts with `package` or `extern`. After
+    /// it, only with `extern`. Each entry takes tokens, so the loop ends.
+    fn entry_list(&mut self) -> Res<(Vec<Entry>, Vec<Extern>)> {
+        let mut packages = Vec::new();
+        let mut externs = Vec::new();
+        loop {
+            match self.peek().map(|t| &t.kind) {
+                Some(Kind::LPar) => {
+                    self.next += 1;
+                    let head = match self.peek().map(|t| &t.kind) {
+                        Some(Kind::Atom(a)) => a.clone(),
+                        _ => String::new(),
+                    };
+                    if head == "package" && externs.is_empty() {
+                        packages.push(self.package_entry()?);
+                    } else if head == "extern" {
+                        externs.push(self.extern_entry()?);
+                    } else {
+                        return self.expected(if externs.is_empty() {
+                            "`package` or `extern`"
+                        } else {
+                            "`extern`"
+                        });
+                    }
+                }
+                Some(Kind::RPar) => {
+                    self.next += 1;
+                    return Ok((packages, externs));
+                }
+                _ => return self.expected("`(` or `)`"),
+            }
+        }
+    }
+
+    /// `map ::= "(" "deps" root package* extern* ")"` and `root ::= "(" "root" aliases ")"`. A
+    /// token after the map expects the end of the file.
     fn map(&mut self) -> Res<Parsed> {
         self.lpar()?;
         self.keyword("deps")?;
@@ -353,10 +475,14 @@ impl Parser {
         self.keyword("root")?;
         let root = self.alias_table()?;
         self.rpar()?;
-        let entries = self.elems(Parser::package_entry)?;
+        let (entries, externs) = self.entry_list()?;
         match self.peek() {
             Some(_) => self.expected("the end of the file"),
-            None => Ok(Parsed { root, entries }),
+            None => Ok(Parsed {
+                root,
+                entries,
+                externs,
+            }),
         }
     }
 }

@@ -105,6 +105,32 @@ impl PackageId {
 /// An alias table (section 9.7): an ordered map from an alias to a package index.
 pub type Aliases = BTreeMap<String, usize>;
 
+/// A `deps` entry of an extern entry, as Lean `Package.Dep`: an output and its inputs, each name
+/// with the position of its token in the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dep {
+    pub output: String,
+    pub output_pos: Pos,
+    pub inputs: Vec<(String, Pos)>,
+}
+
+/// An extern entry of the map (section 11.6), as Lean `Package.Extern`: the key, the external
+/// name, the clock and the reset port names, and the `deps` field. Each name has the position of
+/// its token in the map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Extern {
+    pub key: String,
+    pub key_pos: Pos,
+    pub name: String,
+    pub name_pos: Pos,
+    pub clock: Option<(String, Pos)>,
+    pub reset: Option<(String, Pos)>,
+    pub deps: Vec<Dep>,
+}
+
+/// The extern entries of a map by their keys. Pass 0 makes each key unique.
+pub type Externs = BTreeMap<String, Extern>;
+
 /// A package of a workspace, as Lean `Package.Pkg`: its `PackageId`, the path of its file in the
 /// map, its alias table, and the content of its file. The package `i` has the file index `i + 1`.
 pub struct Pkg<T> {
@@ -115,13 +141,14 @@ pub struct Pkg<T> {
 }
 
 /// A workspace (section 9.7 of the front-end spec), as Lean `Package.Workspace`: the root file
-/// with its alias table, and the packages in index order. The root has the file index 0. `T` is
-/// the content of a file, for example its parse. A command without a dependency map has a
-/// workspace with the root only.
+/// with its alias table, the packages in index order, and the extern entries. The root has the
+/// file index 0. `T` is the content of a file, for example its parse. A command without a
+/// dependency map has a workspace with the root only.
 pub struct Workspace<T> {
     pub root: T,
     pub aliases: Aliases,
     pub packages: Vec<Pkg<T>>,
+    pub externs: Externs,
 }
 
 /// A single file is the workspace of its root, as the Lean coercion gives it.
@@ -131,6 +158,7 @@ impl<T> From<T> for Workspace<T> {
             root,
             aliases: Aliases::new(),
             packages: Vec::new(),
+            externs: Externs::new(),
         }
     }
 }
@@ -215,6 +243,7 @@ impl<T> Workspace<T> {
                     file: &p.file,
                 })
                 .collect(),
+            externs: self.externs.clone(),
         }
     }
 
@@ -242,6 +271,7 @@ impl<T> Workspace<T> {
             root,
             aliases: self.aliases,
             packages,
+            externs: self.externs,
         })
     }
 }
