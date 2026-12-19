@@ -189,6 +189,16 @@ def Variant.toks (v : Variant) : List Kind :=
   .ident v.name.name :: Variant.payloadToks v.payload ++ .symbol "=" :: v.tag.toks 0 ++
     [.symbol ","]
 
+/-!
+The kinds of `a.print`: `conforms`, the contract path and its arguments, `using`, and the proof
+path and its arguments.
+-/
+def Attachment.toks (a : Attachment) : List Kind :=
+  .keyword "conforms" :: qualToks a.contractQuals ++ .ident a.contract.name :: .symbol "(" ::
+    argToks (a.contractArgs.map (Expr.toks 0)) ++ .symbol ")" :: .keyword "using" ::
+    qualToks a.proofQuals ++ .ident a.proof.name :: .symbol "(" ::
+    argToks (a.proofArgs.map (Expr.toks 0)) ++ [.symbol ")"]
+
 def Item.toks : Item → List Kind
   | .«import» _ d n => [.keyword "import", .ident d.name, .keyword "as", .ident n.name, .symbol ";"]
   | .pub _ i => .keyword "pub" :: i.toks
@@ -198,14 +208,14 @@ def Item.toks : Item → List Kind
   | .fn _ c n ps r b =>
     (if c then [.keyword "comptime"] else []) ++ [.keyword "fn", .ident n.name, .symbol "("]
       ++ argToks (ps.map Param.toks) ++ [.symbol ")", .symbol "->"] ++ r.toks ++ Stmt.bodyToks b
-  | .module _ n ps ds _ b =>
+  | .module _ n ps ds a b =>
     let domains := match ds with
       | none => []
       | some ds =>
         [.keyword "domains", .symbol "("] ++ argToks (ds.map fun d => [.ident d.name])
           ++ [.symbol ")"]
     [.keyword "module", .ident n.name, .symbol "("] ++ argToks (ps.map Param.toks)
-      ++ .symbol ")" :: domains ++ Stmt.bodyToks b
+      ++ .symbol ")" :: domains ++ (a.map Attachment.toks).getD [] ++ Stmt.bodyToks b
   | .extern _ n ds _ k b =>
     let domains := match ds with
       | none => []

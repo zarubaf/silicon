@@ -1066,6 +1066,25 @@ theorem Lexes.variants {D : Nat} (vs : List Variant) (h : vs.all Variant.printab
     have := (Lexes.variant (D := D) x h.1).append (ih h.2) (Starts.any _)
     simpa using this
 
+/-! An attachment: `conforms`, a path, its arguments, `using`, a path, and its arguments. -/
+theorem Attachment.lexes {D : Nat} (a : Attachment) (h : a.printable = true) :
+    Lexes D .any a.print.toList a.toks := by
+  simp only [Attachment.printable, Bool.and_eq_true, decide_eq_true_eq, Expr.printableAll_eq,
+    List.all_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨-, hcq⟩, hc⟩, hcs⟩, -⟩, hpq⟩, hp⟩, hps⟩ := h
+  have gc : Lexes D .any " conforms ".toList [.keyword "conforms"] := Lexes.glue (by decide)
+  have ho : Lexes D .any "(".toList [.symbol "("] := Lexes.glue (by decide)
+  have a2 := Lexes.argsClose (D := D) a.proofArgs (fun x hx => Expr.lexes x (hps x hx) 0)
+    (Lexes.glue (cs := ")".toList) (ks := [.symbol ")"]) (by decide)) (Starts.lit (by decide))
+  have p2 := (Lexes.module (D := D) a.proofQuals hpq hp).append (ho.append a2 (Starts.any _))
+    (Starts.glue "(" (by decide) _)
+  have a1 := Lexes.argsClose (D := D) a.contractArgs (fun x hx => Expr.lexes x (hcs x hx) 0)
+    (Lexes.glue (cs := ") using ".toList) (ks := [.symbol ")", .keyword "using"]) (by decide))
+    (Starts.lit (by decide))
+  have := gc.append ((Lexes.module (D := D) a.contractQuals hcq hc).append (ho.append
+    (a1.append p2 (Starts.any _)) (Starts.any _)) (Starts.glue "(" (by decide) _)) (Starts.any _)
+  simpa [Attachment.print, Attachment.toks, Print.pathText] using this
+
 theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
     Lexes D .any i.print.toList i.toks := by
   have semi : Lexes D .any ";\n".toList [.symbol ";"] := Lexes.glue (by decide)
@@ -1178,11 +1197,18 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
     simpa using this
   | module p n ps ds a b =>
     simp only [Item.printable, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨hn, hp⟩, hd⟩, hb⟩, -⟩ := h
+    obtain ⟨⟨⟨⟨hn, hp⟩, hd⟩, hb⟩, ha⟩ := h
     rw [Item.print.eq_def, Item.toks.eq_def]
     have g : Lexes D .any "module ".toList [.keyword "module"] := Lexes.glue (by decide)
     have gc : Lexes D .any ")".toList [.symbol ")"] := Lexes.glue (by decide)
-    have tail := sp.append ((body b hb).append nl (Starts.any _)) (Starts.any _)
+    have body' := sp.append ((body b hb).append nl (Starts.any _)) (Starts.any _)
+    have tail : Lexes D .any ((a.map Attachment.print).getD "" ++ " " ++ Stmt.body 0 b ++
+        "\n").toList ((a.map Attachment.toks).getD [] ++ Stmt.bodyToks b) := by
+      cases a with
+      | none => simpa using body'
+      | some a =>
+        simp only [Option.all_some] at ha
+        simpa using (Attachment.lexes (D := D) a ha).append body' (Starts.any _)
     cases ds with
     | none =>
       have := g.append ((Lexes.name hn).append (ho.append ((params true ps hp).append
