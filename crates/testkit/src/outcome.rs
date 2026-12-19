@@ -29,7 +29,10 @@ fn after_line_col(s: &str) -> Option<&str> {
 /// The prefix `error[S0xx]: LINE:COL:` or `error[S0xx]: FILE:LINE:COL:` of the first line of
 /// `stdout`. A file follows the rule of `is_report_file`.
 fn diagnostic_prefix(stdout: &str) -> Option<&str> {
-    let rest = stdout.strip_prefix("error[S")?;
+    // A source code `Sxxx`, or a code `Cxxx` of the checker of slice 6a.
+    let rest = stdout
+        .strip_prefix("error[S")
+        .or_else(|| stdout.strip_prefix("error[C"))?;
     let (digits, rest) = rest.split_at_checked(3)?;
     if !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -114,6 +117,13 @@ mod tests {
                 report: b"error[S001]: 12:5:".to_vec()
             })
         );
+    }
+
+    #[test]
+    fn exit_1_takes_a_code_of_the_checker() {
+        let out = classify(&exited(1, "error[C002]: 11:1: any text\n"));
+        assert_eq!(out.map(|o| o.code), Ok(1));
+        assert!(classify(&exited(1, "error[E002]: 11:1: any text\n")).is_err());
     }
 
     #[test]
