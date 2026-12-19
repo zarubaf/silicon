@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Core.Semantics
+import Silicon.Core.Interp.Named
+import Silicon.Core.Text
 
 /-! Checked designs test cycle outputs and state through the public hierarchy interface. -/
 namespace Silicon.Core.Test.Step
@@ -206,5 +208,82 @@ theorem counter_increment_output :
   rw [show solution counterDesign noExterns counter counter_member
     (counterState (5#8)) (counterInput (0#1)) (.name "r") 8 rfl = 5#8 from reg]
   decide
+
+/-! The empty event holds the state, and a reset without an edge has no effect. -/
+theorem counter_hold :
+    (step counterDesign noExterns counter counter_member
+      (counterState (5#8)) (counterInput (1#1)) Event.empty).1 = counterState (5#8) :=
+  step_hold counterDesign noExterns rfl counter counter_member _ _
+
+theorem counter_reset_without_edge :
+    (step counterDesign noExterns counter counter_member
+      (step counterDesign noExterns counter counter_member
+        (counterState (5#8)) (counterInput (1#1)) Event.empty).1 (counterInput (0#1))
+        Event.full).2 counterQ = 5#8 := by
+  rw [counter_output, step_hold counterDesign noExterns rfl]
+  rfl
+
+/-!
+The `#guard` tests run checked texts from the zero state. Each cycle has its input values and
+its event. The checker accepts one clock for each module until phase 4 of section 12 of the
+core spec, so a child clock with another name than its parent clock shows the event map.
+-/
+private def run (text : String) (cycles : List (List (String × Nat) × Event)) :
+    Option (List (List Nat)) :=
+  match parse text with
+  | .error _ => none
+  | .ok raw =>
+    match accepted : check raw with
+    | .error _ => none
+    | .ok typed =>
+      if noExterns : typed.externs = [] then
+        some ((namedRun (CertifiedDesign.ofCheck raw typed accepted) cycles noExterns).map
+          (List.map Prod.snd))
+      else none
+
+private def edges (names : List String) : Event := fun clock => names.contains clock
+
+private def counterText := "(design counter
+  (module counter
+    (input clk clock) (input rst (bits 1)) (input en (bits 1)) (output q (bits 8))
+    (reg r (bits 8) clk (reset sync rst (const 8 0)))
+    (next r (mux en (add r (const 8 1)) r)) (assign q r)))"
+
+/-! A hold step keeps the count. The outputs of the hold step read the old state. -/
+#guard run counterText [([("en", 1)], Event.full), ([("en", 1)], Event.empty),
+  ([("en", 1)], edges ["clk"]), ([("en", 1)], Event.full)] ==
+    some [[0], [1], [1], [2]]
+
+/-! A reset without an edge has no effect. A reset at an edge acts. -/
+#guard run counterText [([("en", 1)], Event.full), ([("rst", 1)], Event.empty),
+  ([], Event.full)] == some [[0], [1], [1]]
+#guard run counterText [([("en", 1)], Event.full), ([("rst", 1)], Event.full),
+  ([], Event.full)] == some [[0], [1], [0]]
+
+/-! An edge of a name that no register, memory, or instance uses changes nothing. -/
+#guard run counterText [([("en", 1)], edges ["rst", "en", "q", "r"]), ([], Event.full)] ==
+  some [[0], [0]]
+
+private def memoryText := "(design memtest
+  (module memtest
+    (input clk clock) (input a (bits 4)) (input d (bits 8)) (input en (bits 1))
+    (output q (bits 8)) (mem cells (bits 8) 12 clk)
+    (write cells 0 a d en) (assign q (read cells a))))"
+
+/-! A memory applies its writes only at an edge of its clock. -/
+#guard run memoryText [([("a", 3), ("d", 42), ("en", 1)], Event.empty),
+  ([("a", 3)], Event.full), ([("a", 3), ("d", 42), ("en", 1)], Event.full),
+  ([("a", 3)], Event.full)] == some [[0], [0], [0], [42]]
+
+/-! The child clock `ck` connects to the parent clock `clk`. The child reads the edge of `clk`,
+not the edge of its own name. -/
+private def childText := "(design top
+  (module child (input ck clock) (output q (bits 8))
+    (reg r (bits 8) ck) (next r (add r (const 8 1))) (assign q r))
+  (module top (input clk clock) (output q (bits 8))
+    (inst c child (ck clk)) (assign q c.q)))"
+
+#guard run childText [([], edges ["clk"]), ([], edges ["ck"]), ([], Event.empty),
+  ([], edges ["clk"]), ([], Event.full)] == some [[0], [1], [1], [1], [2]]
 
 end Silicon.Core.Test.Step
