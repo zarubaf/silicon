@@ -531,7 +531,17 @@ fn later_slice_syntax_is_s004() {
         ("import a::b as c", 1, 9),
         ("extern module M(comptime W: Nat) = \"m\" { }", 1, 16),
         ("extern module M() = \"m\" { input a: [T; 2]; }", 1, 27),
-        ("module M() conforms A() using B() { }", 1, 12),
+        (
+            "extern module M() conforms A() using B() = \"m\" { }",
+            1,
+            19,
+        ),
+        (
+            "extern module M() domains(c) conforms A() using B() = \"m\" { }",
+            1,
+            30,
+        ),
+        ("module M() conforms a::b::c::C() using P() { }", 1, 28),
         ("module M() domains(a, b) { }", 1, 23),
         ("module M(x: Nat) { }", 1, 10), // S001: a module parameter needs comptime
         ("fn f(x: a::b::c::T) -> T { }", 1, 16),
@@ -1035,7 +1045,7 @@ fn enums_and_paths_dump_like_lean() {
     );
     assert_eq!(
         dump("module M() { instance u = a::b::M(1); instance v = p::M(); }"),
-        "(module \"M\" () none ((inst \"u\" (path \"a\" \"b\" \"M\") ((num 1))) \
+        "(module \"M\" () none none ((inst \"u\" (path \"a\" \"b\" \"M\") ((num 1))) \
          (inst \"v\" (path \"p\" \"M\") ())))\n"
     );
     assert_eq!(
@@ -1742,13 +1752,13 @@ fn a_port_family_entry_has_a_key() {
     let dump = |input: &str| parse(input).dump().unwrap().unwrap().trim_end().to_owned();
     assert_eq!(
         dump("module M(comptime N: Nat) { input req[N + 1]: UInt[8]; output o: Bool; }"),
-        "(module \"M\" ((param comptime \"N\" (name \"Nat\"))) none \
+        "(module \"M\" ((param comptime \"N\" (name \"Nat\"))) none none \
          ((input \"req\" (some (binary add (name \"N\") (num 1))) \
          (index (name \"UInt\") ((num 8)))) (output \"o\" none (name \"Bool\"))))"
     );
     assert_eq!(
         dump("module M() { output g[2]: Bool; }"),
-        "(module \"M\" () none ((output \"g\" (some (num 2)) (name \"Bool\"))))"
+        "(module \"M\" () none none ((output \"g\" (some (num 2)) (name \"Bool\"))))"
     );
     let body = body("input req[i]: T; output g[1]: T;");
     let (
@@ -1795,7 +1805,7 @@ fn an_as_key_is_one_expression_after_the_type() {
     let dump = |input: &str| parse(input).dump().unwrap().unwrap().trim_end().to_owned();
     assert_eq!(
         dump("module M() { input a: UInt[8] as \"x\" + str(N); output b: Bool as k; }"),
-        "(module \"M\" () none ((input \"a\" (keyed (binary add (str \"x\") (call (name \"str\") \
+        "(module \"M\" () none none ((input \"a\" (keyed (binary add (str \"x\") (call (name \"str\") \
          ((name \"N\"))))) (index (name \"UInt\") ((num 8)))) \
          (output \"b\" (keyed (name \"k\")) (name \"Bool\"))))"
     );
@@ -2484,6 +2494,51 @@ fn dump_ok(source: &str) -> String {
     let parsed = parse(source);
     assert_eq!(parsed.errors, []);
     parsed.dump().unwrap().unwrap()
+}
+
+#[test]
+fn an_attachment_dumps_like_lean() {
+    assert_eq!(
+        dump_ok("module M(comptime W: Nat) domains(d) conforms a::C(W, 1) using b::x::P() {}"),
+        "(module \"M\" ((param comptime \"W\" (name \"Nat\"))) (some (\"d\")) (some (attachment \
+         (path \"a\" \"C\") ((name \"W\") (num 1)) (path \"b\" \"x\" \"P\") ())) ())\n"
+    );
+    assert_eq!(
+        dump_ok("module M() conforms C() using D(true,) {}"),
+        "(module \"M\" () none (some (attachment \"C\" () \"D\" ((bool true)))) ())\n"
+    );
+    let parsed = parse("module M() conforms a::C() using b::P() {}");
+    let Some(
+        [
+            Item::Module {
+                attach: Some(a), ..
+            },
+        ],
+    ) = parsed.ast()
+    else {
+        panic!("not one module with an attachment");
+    };
+    assert_eq!((a.pos, a.contract.pos), (pos(1, 12), pos(1, 24)));
+}
+
+#[test]
+fn an_attachment_on_an_extern_is_s004_after_its_parse() {
+    let parsed = parse("extern module M() conforms C() using P() = \"m\" {}");
+    assert_eq!(
+        parsed.errors.first().map(|e| e.message.as_str()),
+        Some(
+            "an extern module takes no contract, because a design with an extern gets no \
+             certificate; remove the attachment"
+        )
+    );
+    assert_eq!(
+        first_error("extern module M() conforms C( using P() = \"m\" {}"),
+        Some((Code::S001, 1, 31))
+    );
+    assert_eq!(
+        first_error("module M() conforms C using P() {}"),
+        Some((Code::S001, 1, 23))
+    );
 }
 
 #[test]
