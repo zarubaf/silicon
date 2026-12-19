@@ -26,12 +26,16 @@ def nextCached (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bod
       rfl
     let childCache := cast (congrArg ((runners e).Cache (state e)) eq)
       (ChildCache.get d m hm children runners state input cache e)
-    let result := (runners e).finish (state e) (connections e) event childCache
+    let result := (runners e).finish (state e) (connections e)
+      (childEvent (Typed.clockConnections inputs) event) childCache
     exact ⟨result.val.1, congrArg Prod.fst result.property⟩
-  | reg _ _ _ _ _ _ reset _ _ next =>
-    exact ⟨nextRegister values memories reset next, rfl⟩
+  | reg i p n w c t reset ni np next =>
+    exact ⟨bif event c then nextRegister values memories reset next
+      else state ⟨.reg i p n w c t reset ni np next, member⟩, rfl⟩
   | mem i p n w size c t writes =>
-    exact ⟨nextMemory values memories (state ⟨.mem i p n w size c t writes, member⟩) writes, rfl⟩
+    exact ⟨bif event c then
+      nextMemory values memories (state ⟨.mem i p n w size c t writes, member⟩) writes
+      else state ⟨.mem i p n w size c t writes, member⟩, rfl⟩
   | let_ | assign => exact ⟨(), rfl⟩
 
 private def equationDecEq (d : CertifiedDesign) (m : Typed.Module) (hm : m ∈ d.design.bodies) :

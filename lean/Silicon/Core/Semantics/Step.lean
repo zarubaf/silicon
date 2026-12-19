@@ -182,4 +182,43 @@ theorem deps_sound (d : CertifiedDesign) (env : Env d.design)
   rw [d.design.dependencies d.wellFormed m hm] at agree
   exact agree
 
+/-!
+For a design without externs, the empty event is a hold step (core spec section 5.2). Each
+register and each memory keeps its value, and each child takes the empty event. An extern can
+change its state without an edge, so the theorem excludes externs.
+-/
+theorem step_hold (d : CertifiedDesign) (env : Env d.design)
+    (noExterns : d.design.externs = []) (m : Typed.Module) (hm : m ∈ d.design.bodies)
+    (state : State d env m hm) (input : Input m) :
+    (step d env m hm state input Event.empty).1 = state := by
+  funext e
+  obtain ⟨equation, member⟩ := e
+  cases equation with
+  | let_ | assign | reg | mem => rfl
+  | inst i p name child inputs =>
+    change (designChildren d env m hm ⟨.inst i p name child inputs, member⟩).next
+      (state ⟨.inst i p name child inputs, member⟩) _
+      (childEvent (Typed.clockConnections inputs) Event.empty) = _
+    rw [childEvent_empty]
+    obtain ⟨c, found⟩ := instance_child_exists d noExterns m hm i p name child inputs member
+    have hc := List.mem_of_find?_eq_some found
+    have hold (model : ChildModel m (.inst i p name child inputs))
+        (equal : model = moduleChild d.design d.wellFormed m c hm hc child
+          (by simpa using List.find?_some found)
+          (localComponent d c hc (designChildren d env c hc))) :
+        ∀ s input, model.next s input Event.empty = s := by
+      subst model
+      exact moduleChild_hold d.design d.wellFormed m c hm hc child _ _ Event.empty
+        (fun s input => step_hold d env noExterns c hc s input)
+    exact hold _ (designChildren_inst_module d env m hm i p name child inputs member c found)
+      _ _
+termination_by moduleLevel d.design.erase d.wellFormed m.name
+decreasing_by
+  have childMem : child ∈ Typed.childNames m.erase :=
+    List.mem_filterMap.mpr ⟨_, instance_member m i p name child inputs member, rfl⟩
+  have named : c.name = child := by simpa using List.find?_some found
+  simpa only [named, Typed.Module.erase] using
+    moduleLevel_lower d.design.erase d.wellFormed m.erase (module_mem d.design m hm) child
+      childMem
+
 end Silicon.Core.Semantics

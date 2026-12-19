@@ -567,11 +567,18 @@ private theorem next_some_reorder (d d' : CertifiedDesign) (env : Env d.design)
               (stateMemories m (designChildren d env m hm) state).named
               reset reset' next next' resetEq.symm nextEq
             rw [Memories.named_typed, memories, Memories.named_typed] at eq
+            have cells := congrFun same [name]
+            rw [namedState_register d env noExterns m hm state i p name width clock target
+              reset ni np next member, namedState_register d' env' noExterns' m' hm' state' j p
+              name width clock target' reset' nj nq next' member'] at cells
+            have held := eq_of_heq (NamedCell.register.inj (Option.some.inj cells)).2
             rw [namedState_register d' env' noExterns' m' hm' _ j p name width clock target'
               reset' nj nq next' member']
-            change some (.register width (nextRegister (values.valuation m'.ctx)
-              (stateMemories m' (designChildren d' env' m' hm') state') reset' next')) = some cell
-            rw [← eq]
+            change some (.register width (bif event clock then nextRegister
+              (values.valuation m'.ctx) (stateMemories m' (designChildren d' env' m' hm') state')
+              reset' next' else state' ⟨.reg j p name width clock target' reset' nj nq next',
+                member'⟩)) = some cell
+            rw [← eq, ← held]
             exact value
           · contradiction
         | mem i p n width depth clock target writes =>
@@ -609,9 +616,11 @@ private theorem next_some_reorder (d d' : CertifiedDesign) (env : Env d.design)
             rw [cellsEq] at eq
             rw [namedState_memory d' env' noExterns' m' hm' _ j p name width depth clock
               target' writes' member']
-            change some (.memory width depth (nextMemory (values.valuation m'.ctx)
-              (stateMemories m' (designChildren d' env' m' hm') state')
-              (state' ⟨.mem j p name width depth clock target' writes', member'⟩) writes')) =
+            change some (.memory width depth (bif event clock then
+              nextMemory (values.valuation m'.ctx)
+                (stateMemories m' (designChildren d' env' m' hm') state')
+                (state' ⟨.mem j p name width depth clock target' writes', member'⟩) writes'
+              else state' ⟨.mem j p name width depth clock target' writes', member'⟩)) =
                 some cell
             rw [← eq, ← cellsEq]
             exact value

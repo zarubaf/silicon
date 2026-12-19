@@ -129,6 +129,67 @@ theorem connectionValues_reorder (d d' : CertifiedDesign)
   exact connectionExpr_erase_reorder d d' m m' hm hm' i i' p name child inputs inputs'
     member member' perm port hp hp' dir
 
+/-! The clock connection of an erased connection. A clock reference erases to a name, and the
+context tells a clock name from a value name. -/
+def erasedClock (ctx : Typed.Ctx) (x : String × Core.Expr) : Option (String × String) :=
+  match x.2 with
+  | .ref _ n => match ctx.lookup (.name n) with
+    | some .clock => some (x.1, n)
+    | _ => none
+  | _ => none
+
+theorem erasedClock_congr {ctx ctx' : Typed.Ctx}
+    (lookup : ∀ node, ctx.lookup node = ctx'.lookup node) :
+    erasedClock ctx = erasedClock ctx' := by
+  funext x
+  simp only [erasedClock, lookup]
+
+private theorem clockName?_map_erase (k : String) (e : Typed.Expr ctx ty) :
+    e.clockName?.map (k, ·) = erasedClock ctx (k, e.erase) := by
+  cases e with
+  | ref p node found =>
+    cases node with
+    | name n => simp [Typed.Expr.clockName?, Typed.Expr.erase, erasedClock, found]
+    | port i n => rfl
+  | clock p n found => simp [Typed.Expr.clockName?, Typed.Expr.erase, erasedClock, found]
+  | _ => rfl
+
+theorem clockConnections_erase {ports : String → List Port} {module : String}
+    (inputs : List ((p : {p : Port // p ∈ ports module}) × Typed.Expr ctx p.val.ty)) :
+    Typed.clockConnections inputs =
+      (inputs.map fun x => (x.1.val.name, x.2.erase)).filterMap (erasedClock ctx) := by
+  induction inputs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [Typed.clockConnections, List.filterMap_cons, List.map_cons] at ih ⊢
+    rw [clockName?_map_erase x.1.val.name x.2, ih]
+
+private theorem any_perm {xs ys : List α} (perm : xs.Perm ys) (f : α → Bool) :
+    xs.any f = ys.any f := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true]
+  exact ⟨fun ⟨x, hx, fx⟩ => ⟨x, perm.mem_iff.mp hx, fx⟩,
+    fun ⟨x, hx, fx⟩ => ⟨x, perm.mem_iff.mpr hx, fx⟩⟩
+
+/-! The event of a child does not depend on the order of the clock connections. -/
+theorem childEvent_perm {xs ys : List (String × String)} (perm : xs.Perm ys) (event : Event) :
+    childEvent xs event = childEvent ys event := by
+  funext k
+  simp only [childEvent, any_perm perm]
+
+theorem childEvent_reorder {ctx ctx' : Typed.Ctx} {ports ports' : String → List Port}
+    {child : String}
+    (lookup : ∀ node, ctx.lookup node = ctx'.lookup node)
+    (inputs : List ((p : {p : Port // p ∈ ports child}) × Typed.Expr ctx p.val.ty))
+    (inputs' : List ((p : {p : Port // p ∈ ports' child}) × Typed.Expr ctx' p.val.ty))
+    (perm : (inputs.map fun x => (x.1.val.name, x.2.erase)).Perm
+      (inputs'.map fun x => (x.1.val.name, x.2.erase)))
+    (event : Event) :
+    childEvent (Typed.clockConnections inputs) event =
+      childEvent (Typed.clockConnections inputs') event := by
+  rw [clockConnections_erase inputs, clockConnections_erase inputs', erasedClock_congr lookup]
+  exact childEvent_perm (perm.filterMap _) event
+
 theorem portValues_heq {ports ports' : List Port} {dir : PortDir}
     (same : ports = ports') (a : PortValues ports dir) (b : PortValues ports' dir)
     (agree : ∀ p hp hp' hd, a ⟨p, hp, hd⟩ = b ⟨p, hp', hd⟩) : HEq a b := by
@@ -233,27 +294,32 @@ private theorem instance_step_of_simulation (d d' : CertifiedDesign) (env : Env 
   have inputEq : HEq input input' := (cast_heq _ _).trans (parentEq.trans (cast_heq _ _).symm)
   have childMember : child ∈ Typed.childNames m.erase :=
     List.mem_filterMap.mpr ⟨_, instance_member m i p name child inputs member, rfl⟩
+  let inner := Semantics.childEvent (Typed.clockConnections inputs) event
+  let inner' := Semantics.childEvent (Typed.clockConnections inputs') event
+  have events : inner = inner' :=
+    childEvent_reorder (order.typed_context m m' hm hm' related) inputs inputs' perm event
   have results := simulate child childMember c c' found found' a b states input input' inputEq
-    event
+    inner
   constructor
   · have left := designChildren_instance_out d env m hm i p name child inputs member c found
-      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm event
+      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm inner
     have right := designChildren_instance_out d' env' m' hm' i' p name child inputs' member'
-      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm event
+      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm inner
     exact left.trans (results.1.trans right.symm)
   · intro path
     rw [namedState_instance d env noExterns m hm _ i p name child inputs member c found,
       namedState_instance d' env' noExterns' m' hm' _ i' p name child inputs' member' c' found']
     have left := designChildren_instance_next d env m hm i p name child inputs member c found
-      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm event
+      state a (cast_heq _ _).symm parentInput input (cast_heq _ _).symm inner
     have right := designChildren_instance_next d' env' m' hm' i' p name child inputs' member'
-      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm event
+      c' found' state' b (cast_heq _ _).symm parentInput' input' (cast_heq _ _).symm inner'
     have leftEq := eq_of_heq ((cast_heq (State_inst_module d env m hm i p name child inputs
       member c found) ((nextFromValues d env m hm state values event)
         ⟨.inst i p name child inputs, member⟩)).trans left)
     have rightEq := eq_of_heq ((cast_heq (State_inst_module d' env' m' hm' i' p name child inputs'
       member' c' found') ((nextFromValues d' env' m' hm' state' values event)
         ⟨.inst i' p name child inputs', member'⟩)).trans right)
+    rw [← events] at rightEq
     rw [leftEq, rightEq]
     exact congrFun results.2 path
 
