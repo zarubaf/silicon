@@ -379,3 +379,6 @@ pin | S023 Lean module form | 524
 lean | S023 Lean module twice | 524
 rust | S023 Lean module twice | 524
 pin | S023 Lean module twice | 524
+lean | S023 Lean namespace twice | 524
+rust | S023 Lean namespace twice | 524
+pin | S023 Lean namespace twice | 524
