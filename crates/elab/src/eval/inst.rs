@@ -40,12 +40,12 @@ use super::{Evaluator, Out, ROOT, Res, Slot, Stop, fail};
 use crate::hw::{Port, PortId, Val};
 use crate::int::Int;
 pub(super) use crate::names::entry_text;
-use crate::names::{Name, Prefix, encode, module_name};
+use crate::names::{Name, Prefix, Sym, encode, module_name};
 use crate::scan::Scan;
 use crate::types::TyId;
 use crate::value::{InstantiationId, Value, int_size};
 use crate::{Budget, Code};
-use parse::ast::{Expr, Item, Pos, UnOp};
+use parse::ast::{Expr, Ident, Item, Pos, UnOp};
 use resolve::Resolved;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -262,6 +262,18 @@ impl Evaluator<'_> {
         Ok(id.serialize(&self.tys))
     }
 
+    /// The domain of a module item with the clause `domains`: the default domain `clock`
+    /// without a clause, else the first name, and none for an empty clause.
+    fn module_domain(&self, domains: Option<&[Ident]>) -> Res<Option<Sym>> {
+        match domains {
+            None => Ok(Some(self.syms.clock)),
+            Some(ds) => match ds.first() {
+                Some(d) => Ok(Some(self.sym(self.decl(d)?))),
+                None => Ok(None),
+            },
+        }
+    }
+
     /// The instantiation of the module item `i` with the converted arguments `args` and their
     /// parameter types, for the statement at `pos`. The parameters bind to them with no
     /// charge. The result is the index of the done instantiation.
@@ -297,13 +309,7 @@ impl Evaluator<'_> {
             Some(Status::Done(k)) => return Ok(*k),
             None => {}
         }
-        let domain = match domains {
-            None => Some(self.syms.clock),
-            Some(ds) => match ds.first() {
-                Some(d) => Some(self.sym(self.decl(d)?)),
-                None => None,
-            },
-        };
+        let domain = self.module_domain(domains.as_deref())?;
         self.nested(pos, |ev| {
             let name = ev.elab.emitted_name(m.pos.file, &id, &key)?;
             ev.charge(pos, u128::from(name.byte_size()))?;
