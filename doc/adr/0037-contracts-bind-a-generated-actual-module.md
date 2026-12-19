@@ -32,8 +32,8 @@ The owner delegated the decisions on 2026-12-19, and each question took its reco
 - For each run of `certify`, both front ends write a generated Lean module, the actual module. It holds the canonical core design as a literal, the Lean schema, and the state projections. Its machine is the core `step` of the design. The kernel checks the design with `decide`, never with `native_decide`.
 - The Lean schema holds only the shape of the ports: their types, their places, and the numbers of domains and events. It holds no name, so one contract serves two tops with equal ports.
 - A certificate gives the after-reset guarantee: the obligations 2 to 5 of v0.1 section 7. Obligation 1 leaves, because the initial state of a design is free. The schema fixes the reset predicate, so a contract cannot choose a false one.
-- `silicon certify` builds the Lean modules with the pinned Lean. `silicon-check certify` treats the build as untrusted input. It loads the toolchain and the library `Silicon` from its own install, and it rejects a file of the build with such a name. It runs no code of a user module.
-- The checker replays each user declaration in the kernel, as `lean4checker` does. It makes the actual module again and compares its text and its values.
+- `silicon certify` only elaborates, validates, and calls `silicon-check certify`. The checker builds the Lean modules of the map and the actual module itself, with the pinned Lean, in a private directory. It loads the toolchain and the library `Silicon` from its own install, and it loads only the files that it built. It runs no code of a user module in its own process.
+- The checker replays each built module in the kernel, in an environment of only its own imports, as `lean4checker` does. The kernel compares the values of the actual module with the values of the checker.
 - The checker builds the contract application, the proof application, and the expected type as `Expr` values. It never elaborates text in the environment of the user. The kernel adds both applications as definitions. Then the checker checks the import rule and the axioms.
 - A certificate covers one top with its children unfolded. Seals and exported child guarantees are a follow-up.
 - An `extern module` takes no attachment (`S004`), and a design with an extern gets no certificate.
@@ -43,7 +43,7 @@ The owner delegated the decisions on 2026-12-19, and each question took its reco
 ## Consequences
 
 - No second model of a design exists: the actual machine is the validated design. A proof about it is a proof about the meaning of the source.
-- The Rust front end and the build stay outside the trust of a certificate. The checker makes each artifact again, and the kernel replays each user declaration. The link from a Lean source file to its declarations stays with the trusted Lean frontend.
+- The Rust front end stays outside the trust of a certificate. The link from a Lean source file to its declarations stays with the trusted Lean frontend. User metaprograms run in that build without a sandbox, with the rights of the user. They cannot make a false declaration pass the replay, but they can attack the build process.
 - A proof is about one instantiation, because it imports the actual module of its top. A package can still prove general lemmas for each width.
 - The kernel time of `decide` on a large design can be high. The corpus uses small designs. A reflective checker with a proof is the fallback.
 - `silicon-check` loads the user modules at run time. It imports no proof module, so the rule `lean-exe-imports` holds.
