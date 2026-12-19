@@ -2449,6 +2449,7 @@ fn workspace(root: &str, sources: &[String]) -> Workspace<parse::Parse> {
                 file: parse(src, i + 1),
             })
             .collect(),
+        externs: package::Externs::new(),
     }
 }
 

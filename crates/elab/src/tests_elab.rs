@@ -1152,6 +1152,7 @@ fn workspace_at(root: &str, packages: &[(&str, &str)], file: &str) -> resolve::R
                 file: parsed(k + 1, text),
             })
             .collect(),
+        externs: package::Externs::new(),
     };
     let Ok(file) = resolve::resolve_files(workspace) else {
         panic!("the workspace must resolve")
