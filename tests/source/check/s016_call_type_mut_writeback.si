@@ -1,0 +1,15 @@
+// S016: a call in a type position is a structural context, so a `mut` formal that the call writes back to a local from before changes that local. The error is at the actual.
+// TOP M()
+fn bump(mut n: Int) -> Type {
+    n = n + 1;
+    return Bool;
+}
+module M() domains() {
+    input x: Bool;
+    output o: Bool;
+    let mut k = 0;
+    // expected-error S016 @+2
+    // expected-message: a type or a constant cannot change `k`; change `k` before it, keep the result in a `let`, and use that name here
+    let y: bump(k) = x;
+    o := y;
+}
