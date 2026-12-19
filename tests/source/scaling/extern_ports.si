@@ -1,0 +1,22 @@
+// An extern with N input ports. Each `instance` compares the ports with the first extern of the key. The lowering
+// makes N ports and the `deps` entry of the output, which holds N inputs because the entry lists none.
+// SCALE extern_ports 16 32 64 128 256
+// TOP M()
+// DEPS ../packages/extern_scaling.deps
+extern module B() domains(clk) = "k::p" {
+// REPEAT i {N}
+    input a{i}: Bool;
+// END
+    output y: Bool;
+}
+module M() {
+    input p: Bool;
+    output o: Bool;
+    instance u = B();
+    instance v = B();
+// REPEAT i {N}
+    u.a{i} := p;
+    v.a{i} := p;
+// END
+    o := u.y;
+}

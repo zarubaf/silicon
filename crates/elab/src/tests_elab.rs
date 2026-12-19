@@ -39,6 +39,33 @@ pub(crate) fn load(src: &str) -> Result<resolve::Resolved, String> {
     }
 }
 
+/// `load` for a file with the dependency map `map`. The map has no package, so its extern entries
+/// are the only change. An empty `map` gives the workspace of the file alone.
+pub(crate) fn load_with_map(src: &str, map: &str) -> Result<resolve::Resolved, String> {
+    if map.is_empty() {
+        return load(src);
+    }
+    let at = |code: &dyn std::fmt::Display, pos: parse::ast::Pos| {
+        format!("{code} {}:{}", pos.line, pos.col)
+    };
+    let map = package::check(map).map_err(|e| at(&e.code, e.pos))?;
+    assert_eq!(map.paths().count(), 0, "a map of a test has no package");
+    let parsed = parse::parse(src).unwrap();
+    if let Some(e) = parsed.errors().first() {
+        return Err(at(&e.code, e.pos));
+    }
+    let file = match resolve::resolve_files(map.workspace(parsed, Vec::new())) {
+        Ok(file) => file,
+        Err(resolve::Failed::Names(e)) => return Err(at(&e[0].code, e[0].pos)),
+        Err(resolve::Failed::Parse(_) | resolve::Failed::Stack(_)) => panic!("no resolve"),
+    };
+    match typeck::check(file) {
+        Ok(file) => Ok(file),
+        Err(typeck::Failed::Errors(e)) => Err(at(&e[0].code, e[0].pos)),
+        Err(typeck::Failed::Stack(e)) => panic!("{e}"),
+    }
+}
+
 /// The elaboration of `src` with the top selection `top`, or the code and the position of
 /// the first error, or `usage`.
 fn run(
