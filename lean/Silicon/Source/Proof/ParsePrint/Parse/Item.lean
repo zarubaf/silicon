@@ -385,7 +385,6 @@ theorem Runs.externItem (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : P
   simp only [List.cons_append, List.append_assoc, List.length_cons, List.length_append]
     at hw hf hd ⊢
   unfold Parse.externItem
-  refine Runs.peek_bind ?_
   refine Runs.kw_bind hw.head ?_
   refine Runs.peek_bind ?_
   simp only [isKw_of hw.tail.head]
