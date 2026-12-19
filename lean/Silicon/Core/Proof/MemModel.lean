@@ -625,7 +625,8 @@ theorem input_port_cases (c : MemConfig) (p : Mlir.Port) (hp : p ∈ (memModel c
 
 /-- Port inputs read back from an environment that types every input port. -/
 def Inputs.ofEnv (c : MemConfig) (env : Env) : Inputs c :=
-  ⟨((env "clk").bind Value.asClock).getD false, fun r => (env.bits s!"r{r}_addr" _).getD 0, fun w => (env.bits s!"w{w}_addr" _).getD 0,
+  ⟨((env "clk").bind Value.asClock).getD false, fun r => (env.bits s!"r{r}_addr" _).getD 0,
+    fun w => (env.bits s!"w{w}_addr" _).getD 0,
     fun w => (env.bits s!"w{w}_data" _).getD 0, fun w => (env.bits s!"w{w}_en" _).getD 0⟩
 
 private theorem bits_of_ty {v : Mlir.Value} {w : Nat} (h : v.ty = .int w) :
