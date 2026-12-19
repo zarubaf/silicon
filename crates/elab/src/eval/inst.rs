@@ -36,7 +36,7 @@
 //! child module `bind` holds the texts of `S018`. The child module `stmt` runs the statements of
 //! a module body.
 
-use super::{Evaluator, Out, ROOT, Res, Slot, Stop, fail};
+use super::{Emitted, Evaluator, Out, ROOT, Res, Slot, Stop, fail};
 use crate::hw::{Port, PortId, Val};
 use crate::int::Int;
 pub(super) use crate::names::entry_text;
@@ -47,10 +47,11 @@ use crate::value::{InstantiationId, Value, int_size};
 use crate::{Budget, Code};
 use parse::ast::{Expr, Ident, Item, Pos, UnOp};
 use resolve::Resolved;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 mod bind;
 mod design;
+mod ext;
 mod family;
 mod public;
 mod stmt;
@@ -58,6 +59,7 @@ mod work;
 pub use design::Design;
 pub(crate) use design::{Bind, Inst, Mem, Sink};
 use design::{Iface, PortDecl};
+use ext::{Emission, Shared};
 pub(super) use family::{child_key, family_value, no_port};
 use work::Work;
 
@@ -68,15 +70,17 @@ enum Status {
 }
 
 /// The state of the instantiations of an elaboration. `table` maps the serialization of each
-/// `InstantiationId` to its state, and `names` holds the emitted name of each instantiation
-/// that is in progress or done. `digest` makes the digest of an emitted name, so a test can
+/// `InstantiationId` to its state, and `names` maps the emitted name of each instantiation that
+/// is in progress or done to its first emission. `externs` maps the key of each emitted extern
+/// to its first extern. `digest` makes the digest of an emitted name, so a test can
 /// replace it. `prefixes` holds the package prefix of each package in index order (section
 /// 7.1), made once with `digest` when the elaboration starts.
 pub(crate) struct Elab {
     digest: fn(&str) -> String,
     prefixes: Vec<Prefix>,
     table: BTreeMap<String, Status>,
-    names: BTreeSet<String>,
+    names: BTreeMap<String, Emission>,
+    externs: BTreeMap<String, Shared>,
     done: Vec<Inst>,
     work: Work,
 }
@@ -91,7 +95,8 @@ impl Elab {
             digest,
             prefixes: ids.iter().map(|p| Prefix::of(digest, p)).collect(),
             table: BTreeMap::new(),
-            names: BTreeSet::new(),
+            names: BTreeMap::new(),
+            externs: BTreeMap::new(),
             done: Vec::new(),
             work: Work::new(None, usize::MAX),
         }
@@ -286,11 +291,14 @@ impl Evaluator<'_> {
             params,
             domains,
             body,
-            ..
+            ext,
         }) = file.ast().get(i)
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
         };
+        if ext.is_some() {
+            return self.instantiate_extern(pos, i);
+        }
         let id = InstantiationId::of_file(m.pos.file, m.name.clone(), vs);
         let key = self.serialize(pos, &id)?;
         match self.elab.table.get(&key) {
@@ -314,16 +322,12 @@ impl Evaluator<'_> {
             let name = ev.elab.emitted_name(m.pos.file, &id, &key)?;
             ev.charge(pos, u128::from(name.byte_size()))?;
             let text = encode(&name);
-            if ev.elab.names.contains(&text) {
-                return fail(
-                    Code::S019,
-                    pos,
-                    format!("two instantiations have the emitted name `{text}`"),
-                );
-            }
+            ev.check_name(pos, &text, &m.name)?;
             ev.elab.table.insert(key.clone(), Status::InProgress);
-            ev.emitted.push(text.clone());
-            ev.elab.names.insert(text);
+            ev.emitted.push(Emitted::Text(text.clone()));
+            ev.elab
+                .names
+                .insert(text, Emission::Module { item: i, pos });
             let parent = std::mem::replace(&mut ev.elab.work, Work::new(domain, i));
             let naming = std::mem::take(&mut ev.naming);
             let start = ev.fuel.left();

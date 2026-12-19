@@ -119,7 +119,8 @@ impl Body {
 /// (section 7.5), inputs first, also an empty port. The interface sorts it once, so a query
 /// reads it with no sort. `item` is the module item. Its port families are the static
 /// families of the resolver (`Syms::families`), which include a family without an entry, and the
-/// families of the public names of its body (`families`).
+/// families of the public names of its body (`families`). An extern has its entry in the map
+/// (`ext`).
 pub(crate) struct Iface {
     pub name: Name,
     pub(super) ports: BTreeMap<PortId, Port>,
@@ -128,6 +129,7 @@ pub(crate) struct Iface {
     pub(in crate::eval) schema: Vec<Port>,
     pub domain: Option<Sym>,
     pub(super) families: BTreeSet<Sym>,
+    pub ext: Option<package::Extern>,
 }
 
 impl Iface {
@@ -171,6 +173,7 @@ impl Iface {
                 .filter(|(_, (form, ..))| matches!(form, Public::Family(_)))
                 .map(|(k, _)| k.0)
                 .collect(),
+            ext: None,
         }
     }
 
@@ -216,11 +219,11 @@ impl Design {
         self.used
     }
 
-    /// The name map of section 7.1, as Lean `Elab.nameMap`: one module line for each
-    /// instantiation, sorted by the bytes of its emitted name, each with an LF. `paths` holds
-    /// the path in the map of each package in index order. Slice 5a has no extern, so the map
-    /// has module lines only. The work is the bytes of the lines, and the sort adds a factor of
-    /// `log n` for `n` instantiations.
+    /// The name map of section 7.1, as Lean `Elab.nameMap`: one line for each
+    /// instantiation, sorted by the bytes of its emitted name, each with an LF. An extern has an
+    /// extern line, once for its key. `paths` holds the path in the map of each package in index
+    /// order. The work is the bytes of the lines, and the sort adds a factor of `log n` for `n`
+    /// instantiations.
     #[must_use]
     pub fn name_map(&self, paths: &[&str]) -> String {
         let mut lines: Vec<(String, String)> = self
@@ -248,8 +251,9 @@ impl Design {
     }
 
     /// The line `(module NAME TOKEN ITEM ARGS FILE LINE COL)` of the done instantiation `i`
-    /// with the emitted name `name`, as Lean `Elab.nameLine`. A position of the root has the
-    /// file `root`, and a position of a dependency has the path of its entry as a string.
+    /// with the emitted name `name`, as Lean `Elab.nameLine`. An extern has the line
+    /// `(extern NAME TOKEN ITEM "KEY" FILE LINE COL)`. A position of the root has the file
+    /// `root`, and a position of a dependency has the path of its entry as a string.
     fn name_line(&self, name: &str, paths: &[&str], i: &Inst) -> String {
         let file = match i.pos.file.checked_sub(1).and_then(|k| paths.get(k)) {
             Some(path) => {
@@ -259,6 +263,17 @@ impl Design {
             }
             None => "root".to_owned(),
         };
+        if let Some(x) = &i.iface.ext {
+            let mut key = String::new();
+            parse::quote(&x.key, &mut key);
+            return format!(
+                "(extern {name} {} {} {key} {file} {} {})",
+                self.tys.token(i.id.package),
+                i.id.module,
+                i.pos.line,
+                i.pos.col
+            );
+        }
         let args: Vec<String> = i.id.args.iter().map(|a| a.serialize(&self.tys)).collect();
         format!(
             "(module {name} {} {} ({}) {file} {} {})",

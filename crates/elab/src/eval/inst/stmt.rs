@@ -14,6 +14,28 @@ use crate::value::Value;
 use parse::ast::{Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
 use resolve::Target as Ref;
 
+/// The keyword of a declaration or a `:=` statement in the text "Hardware in an extern module".
+fn extern_keyword(s: &Stmt) -> &'static str {
+    match s {
+        Stmt::Input { .. } => "input",
+        Stmt::Output { .. } => "output",
+        Stmt::Reg { .. } => "reg",
+        Stmt::Wire { .. } => "wire",
+        Stmt::Mem { .. } => "mem",
+        Stmt::Inst { .. } => "instance",
+        _ => "`:=`",
+    }
+}
+
+/// The `S011` text "Hardware in an extern module": the body of the extern module `m` reaches the
+/// statement of the keyword `s` in the helper `h`.
+fn extern_hardware_text(m: &str, s: &str, h: &str) -> String {
+    format!(
+        "the extern module `{m}` makes no hardware, but its body reaches this {s} in `{h}`; \
+         declare only ports and static values in an extern module"
+    )
+}
+
 impl Evaluator<'_> {
     /// The two checks of a declaration or a `:=` statement before its module steps, with no
     /// charge (section 6.2). Under a guard it is `S016`, and the text names the function of the
@@ -53,7 +75,13 @@ impl Evaluator<'_> {
                      elaborate a module that calls `{here}`"
                 ),
             ),
-            None => Ok(()),
+            // The body of the extern declares its own ports, so only a helper makes hardware.
+            Some(Mode::Ext(m)) if m != self.item => fail(
+                Code::S011,
+                pos,
+                extern_hardware_text(self.item_name(m), extern_keyword(s), here),
+            ),
+            Some(Mode::Ext(_)) | None => Ok(()),
         }
     }
 
@@ -78,6 +106,9 @@ impl Evaluator<'_> {
                 }
                 let tid = self.type_expr(ty)?;
                 let t = self.data_type(*pos, tid)?;
+                if matches!(form, PortForm::Scalar) && matches!(self.mode, Some(Mode::Ext(_))) {
+                    self.extern_port(ty, name, tid)?;
+                }
                 let id = self.decl(name)?;
                 let v = match form {
                     PortForm::Keyed(k) => self.keyed_port(*pos, input, id, (t, tid), k)?,
@@ -275,21 +306,11 @@ impl Evaluator<'_> {
         .unwrap_or(usize::MAX);
         let args = self.arguments(pos, i, args)?;
         let Some(Item::Module {
-            name: m,
-            domains,
-            ext,
-            ..
+            name: m, domains, ..
         }) = self.file.ast().get(i)
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
         };
-        if ext.is_some() {
-            return fail(
-                Code::S010,
-                pos,
-                "an instance of an extern module is not supported yet".to_owned(),
-            );
-        }
         let clocked = domains.as_ref().is_none_or(|d| !d.is_empty());
         if !self.elab.work.clocked() && clocked {
             return fail(

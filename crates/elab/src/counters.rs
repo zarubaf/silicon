@@ -140,6 +140,9 @@ pub(crate) struct Counts {
     /// The lines that the name map wrote, one for each instantiation, and the compares of its
     /// sort.
     pub listed: u64,
+    /// The ports and the names of the `deps` field that the checks of an extern visited, and the
+    /// ports that its lowering made.
+    pub externed: u64,
 }
 
 impl Counts {
@@ -204,6 +207,7 @@ impl Counts {
             generated,
             prefixed,
             listed,
+            externed,
         } = *self;
         [
             scanned,
@@ -262,6 +266,7 @@ impl Counts {
             generated,
             prefixed,
             listed,
+            externed,
         ]
         .iter()
         .fold(0u64, |a, n| a.saturating_add(*n))
@@ -327,6 +332,7 @@ pub(crate) enum Count {
     Generated,
     Prefixed,
     Listed,
+    Externed,
 }
 
 static COUNTS: Mutex<BTreeMap<u64, Counts>> = Mutex::new(BTreeMap::new());
@@ -426,6 +432,7 @@ pub(crate) fn add(count: Count, n: u64) {
             Count::Generated => &mut c.generated,
             Count::Prefixed => &mut c.prefixed,
             Count::Listed => &mut c.listed,
+            Count::Externed => &mut c.externed,
         };
         *field += n;
     }
