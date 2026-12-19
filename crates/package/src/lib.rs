@@ -3,8 +3,12 @@
 //! digest names, the dependency map with the checks of pass 0, and the workspace.
 
 mod check;
+#[cfg(test)]
+mod counters;
 mod map;
 pub mod sha256;
+#[cfg(test)]
+mod tests_scaling;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
