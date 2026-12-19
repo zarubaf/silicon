@@ -1,0 +1,19 @@
+// A `diagnostic` in an extern body makes a record (front-end spec 7.5). The record names the external name `xb`, not the
+// module name `B`, and it comes once for the one instance.
+// TOP M()
+// DEPS ../packages/extern_diagnostic.deps
+// CHECK: (inst u xb (CK clock$0clk) (a p))
+// OBSERVE: (record 11 5 xb () (string "ext") (int 7))
+// OBSERVE-NOT: (record
+extern module B() domains(clk) = "k::b" {
+    input a: UInt[4];
+    output y: UInt[4];
+    diagnostic("ext", 7);
+}
+module M() {
+    input p: UInt[4];
+    output o: UInt[4];
+    instance u = B();
+    u.a := p;
+    o := u.y;
+}
