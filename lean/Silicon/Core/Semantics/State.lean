@@ -44,14 +44,6 @@ def childEvent (connections : List (String × String)) (event : Event) : Event :
   if connections.any (·.1 == k) then connections.any fun c => c.1 == k && event c.2
   else event k
 
-theorem childEvent_full (connections : List (String × String)) :
-    childEvent connections Event.full = Event.full := by
-  funext k
-  unfold childEvent Event.full
-  by_cases connected : connections.any (·.1 == k) = true
-  · simp [connected]
-  · simp [connected]
-
 theorem childEvent_empty (connections : List (String × String)) :
     childEvent connections Event.empty = Event.empty := by
   funext k
