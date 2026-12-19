@@ -336,3 +336,46 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
+# Slice 6a (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 2
+# (#523) has the calls in a type position, `extern fn`, and the new text of an enum with
+# parameters. Phase 3 (#524) has the attachments and the `lean` entries of the map.
+unlisted | S004 an enum with parameters is not supported yet; re | 523
+lean | S004 Enum with parameters | 523
+rust | S004 Enum with parameters | 523
+pin | S004 Enum with parameters | 523
+lean | S001 Extern without module | 523
+rust | S001 Extern without module | 523
+pin | S001 Extern without module | 523
+lean | S010 Call as a type | 523
+rust | S010 Call as a type | 523
+pin | S010 Call as a type | 523
+lean | S007 Index of a call type | 523
+rust | S007 Index of a call type | 523
+pin | S007 Index of a call type | 523
+lean | S004 Contract on an extern | 524
+rust | S004 Contract on an extern | 524
+pin | S004 Contract on an extern | 524
+lean | S003 Contract path | 524
+rust | S003 Contract path | 524
+pin | S003 Contract path | 524
+lean | S003 Contract without Lean modules | 524
+rust | S003 Contract without Lean modules | 524
+pin | S003 Contract without Lean modules | 524
+lean | S010 Contract argument type | 524
+rust | S010 Contract argument type | 524
+pin | S010 Contract argument type | 524
+lean | S023 Lean index | 524
+rust | S023 Lean index | 524
+pin | S023 Lean index | 524
+lean | S023 Second Lean entry | 524
+rust | S023 Second Lean entry | 524
+pin | S023 Second Lean entry | 524
+lean | S023 Lean namespace | 524
+rust | S023 Lean namespace | 524
+pin | S023 Lean namespace | 524
+lean | S023 Lean module form | 524
+rust | S023 Lean module form | 524
+pin | S023 Lean module form | 524
+lean | S023 Lean module twice | 524
+rust | S023 Lean module twice | 524
+pin | S023 Lean module twice | 524
