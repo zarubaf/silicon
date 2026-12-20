@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The differential tests of spec section 8.2. The designs of the corpus
-//! and random designs, with random inputs, drive the Lean interpreter, the
-//! Rust interpreter, and `arcilator` on the Lean reference MLIR. Each tool
-//! starts from the all-zero state.
+//! and random designs, with random inputs and random events, drive the Lean
+//! interpreter, the Rust interpreter, and `arcilator` on the Lean reference
+//! MLIR. Each tool starts from the all-zero state.
 
 mod arcilator;
 
@@ -55,6 +55,42 @@ struct Case {
     steps: Vec<(Inputs, Event)>,
 }
 
+/// What the random designs and their events cover.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Coverage {
+    /// The designs whose top has more than one clock input.
+    multi_clock: u64,
+    /// The steps with no edge.
+    empty: u64,
+    /// The steps with one edge.
+    single: u64,
+    /// The steps with two or more edges.
+    simultaneous: u64,
+}
+
+impl Coverage {
+    fn add(&mut self, case: &Case) {
+        self.multi_clock += u64::from(case.top.clocks().len() > 1);
+        for (_, event) in &case.steps {
+            match event.edges().iter().filter(|&&edge| edge).count() {
+                0 => self.empty += 1,
+                1 => self.single += 1,
+                _ => self.simultaneous += 1,
+            }
+        }
+    }
+}
+
+impl fmt::Display for Coverage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} with more than one clock, events: {} empty, {} single, {} simultaneous",
+            self.multi_clock, self.empty, self.single, self.simultaneous
+        )
+    }
+}
+
 /// A tool ran and rejected the design or gave a malformed result. This is a
 /// failure of the case, not of the tooling.
 #[derive(Debug)]
@@ -94,11 +130,18 @@ pub fn run(repo: &Repo, seed: u64, count: u64) -> Result<bool> {
     let designs = corpus::designs(repo, &tools.silicon, elaborated.path())?;
     let (corpus, skipped) = corpus(designs, seed)?;
     let ran = inventory_entries(&corpus, &skipped);
-    let random = (0..count).map(|k| generate(seed.wrapping_add(k)));
-    for case in corpus.into_iter().map(Ok).chain(random) {
-        if !tools.agree(&case?, dir.path())? {
+    for case in &corpus {
+        if !tools.agree(case, dir.path())? {
             return Ok(false);
         }
+    }
+    let mut coverage = Coverage::default();
+    for k in 0..count {
+        let case = generate(seed.wrapping_add(k))?;
+        if !tools.agree(&case, dir.path())? {
+            return Ok(false);
+        }
+        coverage.add(&case);
     }
     let inventory = paths::diff_inventory();
     let problems = skips::audit(&repo.read(&inventory)?, &ran)?;
@@ -106,7 +149,7 @@ pub fn run(repo: &Repo, seed: u64, count: u64) -> Result<bool> {
         return Ok(false);
     }
     println!(
-        "diff: the corpus and {count} random designs agree (seeds {seed} to {})",
+        "diff: the corpus and {count} random designs agree (seeds {seed} to {}): {coverage}",
         seed.wrapping_add(count - 1)
     );
     Ok(true)
@@ -153,7 +196,7 @@ pub(crate) fn runner(seed: u64) -> TestRunner {
 }
 
 /// The case of the design `text` with `CYCLES` input lines from
-/// `gen::inputs` and `runner`.
+/// `gen::inputs` and `gen::events`, and `runner`.
 fn case(
     name: String,
     repeat: String,
@@ -166,7 +209,9 @@ fn case(
         .get(design.top().index())
         .with_context(|| format!("{name} has no top module"))?
         .clone();
-    let lines = vec(r#gen::inputs(&top), CYCLES)
+    let line = (r#gen::inputs(&top), r#gen::events(&top))
+        .prop_map(|(inputs, event)| format!("{inputs} {event}"));
+    let lines = vec(line, CYCLES)
         .new_tree(runner)
         .map_err(|e| anyhow!("cannot generate inputs for {name}: {e}"))?
         .current();
@@ -184,10 +229,14 @@ fn case(
     })
 }
 
-/// The case of `seed`: a design from `gen::design` and its inputs.
+/// The case of `seed`: a design from `gen::design_with` and its inputs.
 fn generate(seed: u64) -> Result<Case> {
     let mut runner = runner(seed);
-    let design = r#gen::design()
+    let config = r#gen::Config {
+        clocks: r#gen::Clocks::Several,
+        ..r#gen::Config::default()
+    };
+    let design = r#gen::design_with(config)
         .new_tree(&mut runner)
         .map_err(|e| anyhow!("cannot generate a design for seed {seed}: {e}"))?
         .current();
@@ -425,6 +474,37 @@ mod tests {
             compare(&traces).as_deref(),
             Some("cycle 1: lean prints `out=(q 1)`, silicon prints `no line`")
         );
+    }
+
+    /// The seeds that `cargo xtask diff` runs by default are 1 to 200. Each
+    /// kind of step, and the designs with more clocks, stay above the floor.
+    #[test]
+    fn the_fixed_seeds_cover_more_clocks_and_each_kind_of_event() {
+        let mut coverage = Coverage::default();
+        for seed in 1..=200 {
+            coverage.add(&generate(seed).unwrap());
+        }
+        let floors = Coverage {
+            multi_clock: 60,
+            empty: 500,
+            single: 350,
+            simultaneous: 150,
+        };
+        assert!(
+            coverage.multi_clock >= floors.multi_clock
+                && coverage.empty >= floors.empty
+                && coverage.single >= floors.single
+                && coverage.simultaneous >= floors.simultaneous,
+            "{coverage}, below the floors: {floors}"
+        );
+    }
+
+    #[test]
+    fn a_random_step_has_an_event_of_the_top() {
+        let case = generate(7).unwrap();
+        let clocks = case.top.clocks().len();
+        assert!(case.steps.iter().all(|(_, e)| e.edges().len() == clocks));
+        assert!(case.lines.iter().all(|line| line.contains(" ev=(")));
     }
 
     #[test]
