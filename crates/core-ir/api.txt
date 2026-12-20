@@ -29,6 +29,7 @@ fn core_ir::text::is_keyword
 fn core_ir::text::parse
 fn core_ir::text::print
 fn core_ir::typed::address_width
+fn core_ir::vectors::event
 fn core_ir::vectors::input_tokens
 fn core_ir::vectors::inputs
 fn core_ir::vectors::output_line
