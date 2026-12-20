@@ -6,7 +6,7 @@
 use crate::tests_elab::load;
 use crate::types::Ty;
 use crate::{Budget, Failure, check, elaborate};
-use core_ir::interp::{Event, Sim};
+use core_ir::interp::Sim;
 use core_ir::vectors::inputs;
 
 /// The schema and the checked design of `src` with the top `top`, or the code and the
@@ -42,18 +42,17 @@ fn run(src: &str, top: &str, lines: &[&str]) -> String {
         Err(e) => return e,
     };
     let module = &typed.modules()[typed.top().index()];
-    let mut values = Vec::new();
+    let mut steps = Vec::new();
     for line in lines {
-        match schema.parse_line(line) {
-            Ok(v) => values.push(inputs(module, v).unwrap()),
+        match schema.parse_line(line, module) {
+            Ok((v, event)) => steps.push((inputs(module, v).unwrap(), event)),
             Err(m) => return m,
         }
     }
     let mut sim = Sim::new(&typed).unwrap();
-    let full = Event::full(module);
     let mut out = String::new();
-    for v in &values {
-        out.push_str(&schema.print_line(sim.step(v, &full).values()));
+    for (v, event) in &steps {
+        out.push_str(&schema.print_line(sim.step(v, event).values()));
     }
     out
 }
