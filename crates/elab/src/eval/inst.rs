@@ -389,7 +389,7 @@ impl Evaluator<'_> {
                     // The arguments of an attachment run before the first statement (section
                     // 6.2).
                     let line = match attach {
-                        Some(a) => Some(ev.attachment(file, i, a)?),
+                        Some(a) => Some((a.pos, ev.attachment(file, i, a)?)),
                         None => None,
                     };
                     ev.block(*mp, body)?;
