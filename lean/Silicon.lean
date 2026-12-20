@@ -23,6 +23,8 @@ import Silicon.Core.GraphDFSLoop
 import Silicon.Core.GraphComponents
 import Silicon.Core.GraphCycleIndex
 import Silicon.Core.Check
+import Silicon.Core.Kernel.Key
+import Silicon.Core.Kernel.Tree
 import Silicon.Core.Canonical.WellFormed
 import Silicon.Core.Test.Check
 import Silicon.Core.Semantics
