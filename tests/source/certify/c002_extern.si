@@ -1,0 +1,21 @@
+// A top with an attachment whose design reaches an extern: `certify` stops before the build.
+// TOP M()
+// DEPS counter_up.deps
+import demo as demo;
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    input b: Bool;
+    output y: UInt[4];
+}
+module M() domains()
+// expected-error C002 @+2
+// expected-message: the design of `M` reaches the extern `xa`, which has no model; certify a module without an extern
+    conforms demo::CounterStatus(4) using demo::CounterUpProof(4) {
+    input p: UInt[4];
+    input q: Bool;
+    output o: UInt[4];
+    instance u = A();
+    u.a := p;
+    u.b := q;
+    o := u.y;
+}

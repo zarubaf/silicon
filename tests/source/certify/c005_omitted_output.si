@@ -1,0 +1,17 @@
+// A contract of the counter that omits the output `full`: the kernel rejects its application at the
+// schema of the counter.
+// TOP Counter(4)
+// DEPS c005_omitted_output.deps
+// expected-error C005 @+4
+// expected-message: the contract `Demo.CounterValue` is not a `Spec` of the schema of `Counter`; fix the contract or its arguments, see the Lean error below
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::CounterValue(W) using demo::CounterUpProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
