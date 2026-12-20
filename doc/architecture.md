@@ -51,7 +51,7 @@ The Rust workspace has one crate per pipeline stage. A crate comes into existenc
 4. `parse`: the parser with recovery. It makes the lossless syntax tree and the AST.
 5. `resolve`: the item table, the scopes, and the resolved AST. From slice 5 on, it resolves each file of a workspace and the paths across packages.
 6. `typeck`: the generic pre-check. It needs no static values and checks each item.
-7. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR. From slice 5 on (#436), it gives each module of a dependency the package prefix of [ADR 0035](adr/0035-grammar-of-emitted-module-names.md), and it makes the name map.
+7. `elab`: the static evaluator, the checks for each instantiation, and the lowering to core IR. From slice 5 on (#436), it gives each module of a dependency the package prefix of [ADR 0035](adr/0035-grammar-of-emitted-module-names.md), and it makes the name map. From slice 6b on, `elab::tags` runs the tag check on each lowered module with two or more domains, right after its lowering. The Lean module `Source.Tags` defines it, and its path `lean/Silicon/Source/Tags.lean` is an architecture path.
 8. `backend-circt`: lowers the core IR to the CIRCT dialects `hw`, `comb`, and `seq`.
 9. `driver`: the `silicon` CLI. `silicon names` prints the name map, and `silicon build` writes it next to the core IR. From slice 6a on, `silicon certify` runs `silicon-check certify`, which writes the actual module and builds the Lean modules. `elab` makes the binding schema from the port layout.
 
