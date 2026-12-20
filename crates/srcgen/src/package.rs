@@ -15,6 +15,7 @@
 
 use sha2::{Digest, Sha256};
 
+use super::attach::Attach;
 use super::build::BuildFault;
 use super::emitted::{ROOT, digest16};
 use super::eval::Fault;
@@ -24,7 +25,7 @@ use super::program::{Item, Program, SExpr, STy, Stmt, int, module_of, render_ite
 use super::records::records;
 
 /// The alias of the package in the root file.
-const ALIAS: &str = "a";
+pub(crate) const ALIAS: &str = "a";
 /// The path of the map, relative to the root file.
 const MAP: &str = "lib.deps";
 
@@ -61,6 +62,9 @@ pub struct Workspace {
     pub files: Vec<(String, String)>,
     /// The record lines that `observe` prints for the root file.
     pub records: Vec<String>,
+    /// The line that `contract` prints for the root file, or an empty text
+    /// for a root without an attachment.
+    pub contract: String,
 }
 
 impl Program {
@@ -70,7 +74,18 @@ impl Program {
     ///
     /// A walk of the records that faults is a fault of the builder.
     pub fn workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None, Extern::None)
+        self.workspace_of(true, None, Extern::None, Attach::None)
+    }
+
+    /// The workspace with an attachment on the module of the root, and the
+    /// `lean` entry of the package in the map. The program draws the Lean
+    /// namespace, the arguments, and whether the entry lists a module.
+    ///
+    /// # Errors
+    ///
+    /// As `workspace`.
+    pub fn contract_workspace(&self) -> Result<Workspace, BuildFault> {
+        self.workspace_of(true, None, Extern::None, Attach::Valid)
     }
 
     /// The workspace with an extern in the root file: its entry is in the
@@ -84,7 +99,7 @@ impl Program {
     ///
     /// As `workspace`.
     pub fn extern_workspace(&self) -> Result<Workspace, BuildFault> {
-        self.workspace_of(true, None, Extern::Plain)
+        self.workspace_of(true, None, Extern::Plain, Attach::None)
     }
 
     /// The package name, which is also its alias in the map, the import
@@ -100,12 +115,14 @@ impl Program {
     }
 
     /// The workspace with the top `pub` or not, and the import name `import`,
-    /// else the package name. `ext` is the extern of the root.
+    /// else the package name. `ext` is the extern of the root, and `attach`
+    /// is the attachment of its module.
     fn workspace_of(
         &self,
         public: bool,
         import: Option<&str>,
         ext: Extern,
+        attach: Attach,
     ) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
         let (params, clocked, _) =
@@ -161,12 +178,15 @@ impl Program {
             Extern::Looped => Some(External::draw(&content, clocked).looped()),
         };
         let used = external.as_ref().map_or_else(Vec::new, External::uses);
+        let attached = attach.draw(&content, &origin.token, params, &self.args);
+        // The clause stands before the body, which the first ` {` opens.
+        let body = [calls.clone(), forward(via), used].concat();
+        let top = render_items(&[module(body)]).replacen(" {", &(attached.clause + " {"), 1);
         let mut root = format!(
-            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}{}",
+            "// DEPS {MAP}\nimport {} as {ALIAS};\n{}{}{top}",
             import.unwrap_or(name),
             if chain { "import mid as m;\n" } else { "" },
-            external.as_ref().map_or_else(String::new, External::item),
-            render_items(&[module([calls.clone(), forward(via), used].concat())])
+            external.as_ref().map_or_else(String::new, External::item)
         );
         if let Some(f) = &callee {
             root = root.replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("));
@@ -181,19 +201,25 @@ impl Program {
             let digest = Sha256::digest(mid.as_bytes());
             format!("\n  (package 1 \"mid\" \"1.0.0\" \"path+mid\" {digest:x} \"mid/lib.si\" (aliases ({name} 0)))")
         });
+        // The `lean` entry comes before the entry of the extern.
         let ext_entry = external.as_ref().map_or_else(String::new, External::entry);
+        let ext_entry = attached.entry + &ext_entry;
         let map = format!(
             "(deps\n  (root (aliases ({name} 0){}))\n  (package 0 \"{name}\" \"{version}\" \"path+{name}\" {content:x} \"{file}\" (aliases)){mid_entry}{ext_entry})\n",
             if chain { " (mid 1)" } else { "" }
         );
         let mid = mid.map(|mid| ("mid/lib.si".to_owned(), mid));
-        let files = [(file, package)].into_iter().chain(mid);
+        let files = [(file, package)]
+            .into_iter()
+            .chain(mid)
+            .chain(attached.file);
         let calls = callee.is_some().then(|| module(calls));
         let lines = self.workspace_records(calls, &root, &origin)?;
         Ok(Workspace {
             root,
             files: files.chain([(MAP.to_owned(), map)]).collect(),
             records: lines,
+            contract: attached.line,
         })
     }
 }
@@ -270,8 +296,9 @@ pub enum Prediction {
 }
 
 /// A mutation of a workspace. `Private` and `Unknown` are `S003` of the first
-/// file of pass 3 that they change, and `Loop` is `S020`. The workspace has no
-/// other error.
+/// file of pass 3 that they change, and `Loop` is `S020`. The kinds of an
+/// attachment are `S003` of pass 3 and `S010` at the start of the top
+/// instantiation, which always runs. The workspace has no other error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkspaceMutation {
     /// The top of the package has no `pub` ("Private item").
@@ -282,11 +309,20 @@ pub enum WorkspaceMutation {
     /// The input `a` of the extern reads its output `y`, and `y` depends on
     /// `a`. The cycle is `S020` at the `instance` statement of the extern.
     Loop,
+    /// The proof path of the attachment has three parts, one part, or a
+    /// first part that is no import alias ("Contract path").
+    ContractPath,
+    /// The map has no `lean` entry for the package of the contract
+    /// ("Contract without Lean modules").
+    NoLean,
+    /// The first argument of the proof is the type `Bool` ("Contract
+    /// argument type").
+    ContractArg,
 }
 
 /// The mutant `kind` of the workspace of `program`, and the first line of
-/// the report of both front ends. `S003` has the text and the position of
-/// the front-end spec, section 6.2. `S020` has the position only.
+/// the report of both front ends. `S003` and `S010` have the text and the
+/// position of the front-end spec, section 6.2. `S020` has the position only.
 ///
 /// # Errors
 ///
@@ -296,13 +332,14 @@ pub fn mutate_workspace(
     kind: WorkspaceMutation,
 ) -> Result<(Mutant, Workspace, Prediction), BuildFault> {
     let (top, name) = (&program.top, program.naming().0);
+    let attached = |attach| program.workspace_of(true, None, Extern::None, attach);
     // The error is at the end of the text `at` if `skip`, else at its start.
     // It is at the end for the second part of the path and the name after
     // `import`, and at the start for a statement. The report of `S020` ends
     // after the position, because the front-end spec gives no text for it.
     let (workspace, what, at, skip, code, text) = match kind {
         WorkspaceMutation::Private => (
-            program.workspace_of(false, None, Extern::None)?,
+            program.workspace_of(false, None, Extern::None, Attach::None)?,
             format!("the top `{top}` of the package is private"),
             format!("instance u0 = {ALIAS}::"),
             true,
@@ -310,7 +347,7 @@ pub fn mutate_workspace(
             format!("`{top}` is private to the package `{name}`; mark it `pub` in `{name}`, or use a `pub` item"),
         ),
         WorkspaceMutation::Unknown => (
-            program.workspace_of(true, Some("q0"), Extern::None)?,
+            program.workspace_of(true, Some("q0"), Extern::None, Attach::None)?,
             "the root imports the unknown dependency `q0`".to_owned(),
             "import ".to_owned(),
             true,
@@ -318,12 +355,41 @@ pub fn mutate_workspace(
             "`q0` is not a dependency of this package; add it to the aliases of the package in the dependency map".to_owned(),
         ),
         WorkspaceMutation::Loop => (
-            program.workspace_of(true, None, Extern::Looped)?,
+            program.workspace_of(true, None, Extern::Looped, Attach::None)?,
             "the input `a` of the extern reads its output `y`, and the entry `(y ())` of the map becomes `(y (a))`".to_owned(),
             "instance ex = ".to_owned(),
             false,
             "S020",
             String::new(),
+        ),
+        WorkspaceMutation::ContractPath => {
+            let workspace = attached(Attach::Path)?;
+            let path = (workspace.root.split_once("using ").and_then(|(_, rest)| rest.split_once('(')))
+                .map_or_else(String::new, |(path, _)| path.to_owned());
+            (
+                workspace,
+                format!("the proof path of the attachment is `{path}`"),
+                "using ".to_owned(),
+                true,
+                "S003",
+                format!("`{path}` is not a path `a::Name` with an import alias `a`; name the contract and the proof through the import of their package"),
+            )
+        }
+        WorkspaceMutation::NoLean => (
+            attached(Attach::NoLean)?,
+            "the map has no `lean` entry for the package of the contract".to_owned(),
+            "conforms ".to_owned(),
+            true,
+            "S003",
+            format!("the package `{name}` has no Lean modules in the dependency map; add a `lean` entry for `{name}` to the map"),
+        ),
+        WorkspaceMutation::ContractArg => (
+            attached(Attach::Arg)?,
+            "the first argument of the proof of the attachment is the type `Bool`".to_owned(),
+            format!("using {ALIAS}::P0("),
+            true,
+            "S010",
+            "an argument of a contract or a proof is a `Bool`, an integer, a `UInt[W]`, an `SInt[W]`, a `String`, `()`, or an array, a record, or a tuple of two or more of them, not a value of `Type`; pass such a static value".to_owned(),
         ),
     };
     // The first file in index order that holds `at`: the root, then each
@@ -542,6 +608,109 @@ mod tests {
             "reset false",
         ] {
             assert!(seen.get(key).copied().unwrap_or(0) >= 10, "{key}: {seen:?}");
+        }
+    }
+
+    /// The attachment of the fixture: the contract takes the three
+    /// parameters, and the line of `contract` holds their values.
+    #[test]
+    fn a_contract_workspace_attaches_to_the_root_and_predicts_the_line() {
+        let p = program();
+        let plain = p.workspace().unwrap();
+        assert!(plain.contract.is_empty() && !plain.root.contains("conforms"));
+        let w = p.contract_workspace().unwrap();
+        assert_eq!(w.files[0], plain.files[0]);
+        let header = "module M0(comptime P0: Nat, comptime P1: Int, comptime P2: Bool) conforms a::C0(P0, P1, P2) using a::P0(";
+        assert!(w.root.contains(header), "{}", w.root);
+        assert_eq!(w.root.matches("conforms").count(), 1);
+        let map = &w.files.last().unwrap().1;
+        assert!(one_form(map), "{map}");
+        let (_, entry) = map.split_once("\n  (lean 0 ").unwrap();
+        let namespace = entry.split([' ', ')']).next().unwrap();
+        let package = map.lines().find(|l| l.contains("(package 0 ")).unwrap();
+        let parts: Vec<&str> = package.split_whitespace().skip(2).take(4).collect();
+        let token = format!("(package {}", parts.join(" "));
+        let line = format!(
+            "(attachment (contract {token}) \"{namespace}.C0\" ((int 3) (int -5) (bool true))) (proof {token}) \"{namespace}.P0\" ("
+        );
+        assert!(w.contract.starts_with(&line), "{} and {line}", w.contract);
+        assert!(w.contract.ends_with(")))"), "{}", w.contract);
+    }
+
+    /// The forms of an attachment over 64 programs, and each mutant of it:
+    /// the report is at the text that the mutant changed.
+    #[test]
+    fn the_attachments_vary_and_their_mutants_predict_the_report() {
+        use proptest::strategy::{Strategy, ValueTree};
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..64 {
+            let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
+                continue;
+            };
+            let w = p.contract_workspace().unwrap();
+            let map = &w.files.last().unwrap().1;
+            assert!(one_form(map), "{map}");
+            let entry = map.lines().find(|l| l.contains("(lean 0 ")).unwrap();
+            let namespace = entry.split(' ').nth(4).unwrap().trim_end_matches(')');
+            seen.insert(namespace.to_owned());
+            seen.insert(format!("module {}", entry.contains("(module ")));
+            // A listed module has its file, with the digest of the entry.
+            let lean = w
+                .files
+                .iter()
+                .find(|(path, _)| path.ends_with("/Spec.lean"));
+            assert_eq!(lean.is_some(), entry.contains("(module "), "{entry}");
+            if let Some((path, text)) = lean {
+                let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+                assert!(entry.contains(&format!("\"{path}\" {digest})")), "{entry}");
+            }
+            assert!(w.contract.contains(&format!("\"{namespace}.C0\"")));
+            for kind in [
+                WorkspaceMutation::ContractPath,
+                WorkspaceMutation::NoLean,
+                WorkspaceMutation::ContractArg,
+            ] {
+                let (mutant, m, report) = mutate_workspace(&p, kind).unwrap();
+                assert!(matches!(report, Prediction::Line(_)), "{report:?}");
+                let (code, text) = match kind {
+                    WorkspaceMutation::ContractArg => ("S010", "Bool"),
+                    WorkspaceMutation::NoLean => ("S003", "a::C0("),
+                    _ => ("S003", ""),
+                };
+                assert_eq!(mutant.expect, Some(code));
+                let at = line_of(&report)
+                    .strip_prefix(&format!("error[{code}]: "))
+                    .unwrap();
+                let mut at = at.split(':');
+                let line: usize = at.next().unwrap().parse().unwrap();
+                let col: usize = at.next().unwrap().parse().unwrap();
+                let rest = &m.root.lines().nth(line - 1).unwrap()[col - 1..];
+                assert!(rest.starts_with(text), "{rest}");
+                let map = &m.files.last().unwrap().1;
+                assert_eq!(
+                    map.contains("(lean "),
+                    kind != WorkspaceMutation::NoLean,
+                    "{map}"
+                );
+                if kind == WorkspaceMutation::ContractPath {
+                    let path = rest.split('(').next().unwrap();
+                    assert!(line_of(&report).contains(&format!(": `{path}` is not a path")));
+                    seen.insert(path.to_owned());
+                }
+            }
+        }
+        for form in [
+            "Demo",
+            "Spec2",
+            "ax_i",
+            "module true",
+            "module false",
+            "a::x::P0",
+            "P0",
+            "q0::P0",
+        ] {
+            assert!(seen.contains(form), "{form}: {seen:?}");
         }
     }
 

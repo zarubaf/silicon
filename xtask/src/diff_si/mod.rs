@@ -165,7 +165,8 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
                     |case| mutation::verdict(&tools, dir.path(), case, &mut tally),
                     |n, case, message| mutation::report(&tools, dir.path(), n, case, message),
                 )?;
-                (agree, mutation::summary(count, seed, last, &tally))
+                let line = mutation::summary(count, seed, last, &tally);
+                (agree, line + &mutation::attachments(&tally))
             }
             Mode::Budget => {
                 let mut tally = budget::Tally::default();
