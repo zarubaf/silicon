@@ -462,7 +462,7 @@ The loaded set is the built modules: the modules of the source set that are not 
 
 The checker checks the names first, in build order. For each built module, it first checks these rules, in this order:
 
-- A built module whose module name is a module of the toolchain or of the library `Silicon` is `C003` "Reserved Lean name", with the module name as `{c}`.
+- A built module whose module name is a module of the toolchain or of the library `Silicon` is `C003` "Reserved Lean name", with the module name as `{c}`. A module of the toolchain is each module with an `.olean` file in the `.olean` directory of the toolchain. This includes the modules outside the import closure of section 8.1, for example `LakeMain`. A module of the library is each module with an `.olean` file in the library.
 - The names of the declarations of an `.olean` file must equal the names of its list of declarations, in the same order. Else the run is `C003` "Kernel replay" at the first name that differs.
 - The import rule of the toolchain of section 8.1.
 
@@ -588,7 +588,7 @@ These rules apply:
 - A `file` line gives the SHA-256 of a source file. The root file has the token `root`, and a dependency has its path from the map. A `lean` line gives the SHA-256 of a Lean source file of the map. The `file` lines cover each file of the workspace, and the `lean` lines cover each Lean module of the map, also a skipped module. Pass 0 compares each of these digests with the map.
 - The `file` lines sort by the bytes of the path, with `root` first, and the `lean` lines sort by the bytes of the module name. One field stands on each line, with an indent of 2 spaces. The file ends with one LF. The certificate has no time and no host path, so two runs on equal inputs give equal bytes.
 
-The certificate records no digest of an `.olean` file of a user module. The checker builds each such file itself from a source file with a `lean` line, and it replays each declaration (section 8). A certificate is the result of one run. No run accepts an earlier certificate in the place of a check (F62). A failed run writes no certificate, and it deletes an earlier `OUT.cert`. Both `silicon certify` and `silicon-check certify` delete it first, as soon as they know `OUT`, so a source error and a usage error leave none either. The checker writes the certificate to `OUT.cert.tmp`, and then it renames that file to `OUT.cert`.
+The certificate records no digest of an `.olean` file of a user module. The checker builds each such file itself from a source file with a `lean` line, and it replays each declaration (section 8). A certificate is the result of one run. No run accepts an earlier certificate in the place of a check (F62). A failed run writes no certificate, and it deletes an earlier `OUT.cert`. Both `silicon certify` and `silicon-check certify` delete it first, once their arguments parse, so a source error and a later usage error leave none either. A usage error of the argument parse leaves an earlier `OUT.cert`, because the command does not know `OUT` then. The checker also deletes an earlier `OUT.cert.tmp`, and a `OUT.cert.tmp` that is a symbolic link is a usage error. The checker writes the certificate to `OUT.cert.tmp`, and then it renames that file to `OUT.cert`. `silicon certify` gives a usage error for a source path or an `OUT` that is not UTF-8, so both commands act on the same paths.
 
 The Rust `silicon` has no digest in the certificate. It only calls the checker, and the checker makes each artifact again that the claim depends on.
 
