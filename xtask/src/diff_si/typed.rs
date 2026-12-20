@@ -190,7 +190,7 @@ fn contract_check(tools: &Tools, dir: &Path, program: &Program) -> Result<Option
     let top = program.top();
     for (command, want) in [
         ("contract", workspace.contract + "\n"),
-        ("schema", program.schema()),
+        ("schema", program.schema()?),
     ] {
         if let Some(message) = printed(tools, command, &file, &top, &want)? {
             return Ok(Some(message));
@@ -252,7 +252,7 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
     if let Some(message) = validated(tools, &file, &top)? {
         return Ok(Some(message));
     }
-    if let Some(message) = printed(tools, "schema", &file, &top, &program.schema())? {
+    if let Some(message) = printed(tools, "schema", &file, &top, &program.schema()?)? {
         return Ok(Some(message));
     }
     let (expr, value) = program.probe();
