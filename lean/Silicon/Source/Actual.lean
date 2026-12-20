@@ -6,8 +6,10 @@ The text of the actual module (contracts spec, section 5.1): the output of
 `silicon-check schema --lean`. This module defines its bytes, and the Rust front end prints the
 same bytes. The text holds the Lean schema of the top (`Schema.lean`) and the canonical core
 design. The design is a literal with each position `default`. Then come the proof `checked`, the
-machine, and the projections of the registers and the memories. The text names the library
-`Silicon.Contract.Actual`, but this module does not import it, so `silicon-check` does not either.
+machine, and the projections of the registers and the memories. `checked` applies `checkK_sound`
+to a kernel check of `checkK`, so the kernel never reduces `Core.check` (#585). The text imports
+`Silicon.Contract.Actual.Proof.Kernel`, but this module does not import it, so `silicon-check`
+does not either.
 
 A design that reaches an extern has no actual module. It is `C002` at the `conforms` of the top,
 or at its `module` keyword without an attachment (contracts spec, section 8.6).
@@ -137,12 +139,13 @@ def text (d : Elab.Design) (core : Core.Design) : Option (Except Error String) :
     | some m => projections c.items (stateful c.items) c.items.length [] m
     | none => []
   let sections := [
-    "import Silicon.Contract.Actual",
+    "import Silicon.Contract.Actual.Proof.Kernel",
     s!"namespace SiliconActual.«{name}»",
     "def schema : Silicon.Contract.Schema :=\n" ++ schema,
     "def design : Silicon.Core.Design :=\n" ++
       s!"  ⟨{str c.top}, {Schema.leanList 4 (mods.map module)}, default⟩",
-    "theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel",
+    "theorem checked : Silicon.Contract.Actual.accepts design schema = true :=\n" ++
+      "  Silicon.Contract.Actual.checkK_sound (by decide +kernel)",
     "noncomputable def machine : Silicon.Contract.Machine schema :=\n" ++
       "  Silicon.Contract.Actual.machine design schema checked"] ++ parts ++
     [s!"end SiliconActual.«{name}»"]
