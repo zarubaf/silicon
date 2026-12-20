@@ -1,0 +1,16 @@
+// Two Lean modules of the map that declare one name.
+// TOP Counter(4)
+// DEPS c003_two_modules.deps
+// expected-error C003 @+4
+// expected-message: the Lean modules `Demo.Twin` and `Demo.Twin2` both declare `Demo.twin`; rename one of the two declarations
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status(W) using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

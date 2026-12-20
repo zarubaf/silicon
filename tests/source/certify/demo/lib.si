@@ -1,0 +1,3 @@
+// The Silicon part of the package `demo`: its Lean modules hold the contracts and the proofs.
+pub module Unused() domains() {
+}

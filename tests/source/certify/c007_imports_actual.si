@@ -1,0 +1,16 @@
+// A contract module that imports the actual module.
+// TOP Counter(4)
+// DEPS c007_imports_actual.deps
+// expected-error C007 @+4
+// expected-message: the contract module `Demo.Leaky` imports `Silicon.Contract.Actual`, which is the actual module, a proof, or the core; remove this import
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Leaky(W) using demo::LeakyProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

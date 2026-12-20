@@ -1,0 +1,34 @@
+// The counter certifies: the checker builds the contract and the proof, replays them in the
+// kernel, and writes the certificate of section 9 of the contracts spec.
+// TOP Counter(4)
+// DEPS counter.deps
+// CERT: (certificate 1
+// CERT-NEXT: (top "Counter$4")
+// CERT-NEXT: (profile cycle)
+// CERT-NEXT: (policy base)
+// CERT-NEXT: (contract (package "demo" "1.0.0" "path+demo" {{[0-9a-f]+}}) "Demo.Status" ((int 4)))
+// CERT-NEXT: (proof (package "demo" "1.0.0" "path+demo" {{[0-9a-f]+}}) "Demo.Proof" ((int 4)))
+// CERT-NEXT: (machine "SiliconActual.«Counter$4».machine")
+// CERT-NEXT: (axioms{{( "[A-Za-z.]+")*}})
+// CERT-NEXT: (toolchain "{{[0-9]+\.[0-9]+\.[0-9]+.*}}")
+// CERT-NEXT: (digest checker {{[0-9a-f]+}})
+// CERT-NEXT: (digest library {{[0-9a-f]+}})
+// CERT-NEXT: (digest map {{[0-9a-f]+}})
+// CERT-NEXT: (digest sil {{[0-9a-f]+}})
+// CERT-NEXT: (digest schema {{[0-9a-f]+}})
+// CERT-NEXT: (digest actual {{[0-9a-f]+}})
+// CERT-NEXT: (digest file root {{[0-9a-f]+}})
+// CERT-NEXT: (digest file "demo/lib.si" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.Proof" 5711c5883eecb6cee1d4edcd576f0cca09c9bf1af21afc3bfebdb5d82f549e29)
+// CERT-NEXT: (digest lean "Demo.Status" 7d463f7c6c96e4efc2c4eee8468753e7876a42779c7eca62eac47900e6e3f3ea))
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status(W) using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

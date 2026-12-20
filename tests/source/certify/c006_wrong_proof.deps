@@ -1,0 +1,6 @@
+(deps (root (aliases (demo 0))) ; the package `demo` with the Lean modules of the test
+(package 0 "demo" "1.0.0" "path+demo" 11cb44b096486a5a1eb66205b0377161996d599d7667fc3c2c4c7b2c70a2f595 "demo/lib.si" (aliases))
+(lean 0 Demo
+  (module "Demo.Status" "demo/Demo/Status.lean" 7d463f7c6c96e4efc2c4eee8468753e7876a42779c7eca62eac47900e6e3f3ea)
+  (module "Demo.Other" "demo/Demo/Other.lean" 233bf7853ea68603a4bee31212c9a267dd2c583fbe162945238895b3f8961aff)
+  (module "Demo.Wrong" "demo/Demo/Wrong.lean" c33407f09f960ac082d7ec8ec95c230f03ed0af753589274f1034aca03eebac4)))
