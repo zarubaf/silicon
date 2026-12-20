@@ -54,7 +54,7 @@ fn the_actual_module_holds_the_literal_and_the_projection() {
     );
     assert!(text.contains(
         "noncomputable def reg.«count» : machine.State → BitVec 4 :=\n  \
-         Silicon.Contract.Actual.reg design schema checked [\"count\"] 4\n"
+         Silicon.Contract.Actual.reg design schema checked \"Counter$4\" [] \"count\" 4\n"
     ));
     assert!(text.ends_with("end SiliconActual.«Counter$4»\n"));
 }
