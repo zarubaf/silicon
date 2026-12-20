@@ -397,8 +397,9 @@ fn black_box(name: &str, header: &str) -> Result<BlackBox> {
 /// deletes a `seq.compreg` that nothing reads and keeps a `seq.firreg`.
 ///
 /// Each further clock, and the first clock of a black box without a data
-/// port, gets a register of one bit on that clock with the next value 0. The edge gate puts the edge bit of its parent clock into its
-/// next value, so LEC compares each clock connection (spec D23).
+/// port, gets a register of one bit on that clock with the next value 0.
+/// The edge gate puts the edge bit of its parent clock into its next value,
+/// so LEC compares each clock connection (spec D23).
 ///
 /// `verilog_stand_ins` writes the same stand-in in Verilog. `firtool` cannot
 /// make it from this MLIR, because it deletes the registers of the inputs:
