@@ -691,7 +691,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
   let name ← nameText i.pos i.iface.name
   modify fun s => { s with temps := #[], shares := {}, mems := #[] }
   -- The domain ports come for each formal of the domain table, the clock and then the reset.
-  let mut domain : List Core.Port := []
+  let mut domain : Array Core.Port := #[]
   let mut info : Tags.Info := { domains := b.domains }
   -- The declared domain of each wire with one, by its path.
   let wires : Std.HashMap Path Nat :=
@@ -701,7 +701,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
     let clk ← nameText i.pos (clockName d)
     charge i.pos 1
     let rst ← nameText i.pos (resetName d)
-    domain := domain ++ [⟨mp, .input, clk, .clock⟩, ⟨mp, .input, rst, .bits 1⟩]
+    domain := domain.push ⟨mp, .input, clk, .clock⟩ |>.push ⟨mp, .input, rst, .bits 1⟩
     info := { info with clocks := info.clocks.push (clk, k), ports := info.ports.push (rst, k) }
   let mut ports : Array (PortDecl × Array Core.Port) := #[]
   for q in b.ports do
@@ -713,7 +713,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
     ports := ports.push (q, leaves)
     if let some k := q.domain then
       info := { info with ports := leaves.foldl (fun ps l => ps.push (l.name, k)) info.ports }
-  let layout := Layout.arrange domain ports
+  let layout := Layout.arrange domain.toList ports
   let mut body : Array Core.Stmt := #[]
   -- A register and a memory use the clock and the reset of their declared domain.
   for r in b.regs do
