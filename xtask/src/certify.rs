@@ -102,7 +102,10 @@ fn certify(
     let out: PathBuf = dir.join(stem);
     let cert = out.with_extension("cert");
     std::fs::write(&cert, STALE).with_context(|| format!("cannot write {}", cert.display()))?;
+    // The checker takes its toolchain from its own install, so a `LEAN_SYSROOT` that names an
+    // empty directory must change nothing (contracts spec, section 8.1).
     let run = testkit::bins::silicon(silicon)
+        .env("LEAN_SYSROOT", dir)
         .arg("certify")
         .arg(&file)
         .arg("--top")
