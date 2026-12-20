@@ -793,18 +793,54 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × 
   let cports := layout.inputs ++ layout.outputs
   return (⟨mp, name, cports, (body ++ temps).toList⟩, info, { child with ports := cports })
 
+/-! The `inst` statements of a body in canonical order. -/
+def instsInOrder (body : List Core.Stmt) : List Core.Stmt :=
+  (body.filter fun s => s matches .inst ..).mergeSort Tags.before
+
+/-!
+The port dependencies of the item `n` (section 7.5, "Charge of the dependencies"). A module item
+computes them at most once in a run. The items of its own `inst` statements come first, in
+canonical order. Then it charges one unit for each core node of its module at `pos`. The core IR
+then infers the dependencies (core IR spec, section 5.3). An extern has them from its lowering, with
+no charge. Each item comes before its parents, so the fuel of the number of items bounds the
+depth.
+-/
+def childDeps (pos : Pos) : Nat → Std.HashMap String Tags.Child → String →
+    FM (Std.HashMap String Tags.Child)
+  | 0, _, n => defect s!"the dependencies of `{n}` are deeper than the items"
+  | fuel + 1, items, n => do
+    let some c := items[n]? | return items
+    if c.deps.isSome then return items
+    let some m := c.module | return items
+    let mut items := items
+    for s in instsInOrder m.body do
+      if let .inst _ _ cm _ := s then
+        items ← childDeps pos fuel items cm
+    charge pos (Tags.nodeCount m)
+    let deps := Core.Deps.infer m fun k => (items[k]?).bind (·.deps)
+    return items.insert n { c with deps := some deps }
+
 /-!
 The tag check of section 7.5 on the lowered module `m` of the instantiation `i`, with the tables
 `info`. `items` holds each item lowered before it, by its name. It runs only for two or more
-domains. It charges one unit for each core node first, at `pos`, the position of the top
-selection (`1:1`).
+domains. It charges at `pos`, the position of the top selection (`1:1`). The first charge is one
+unit for each core node. Then come the dependencies of each child without a domain in canonical
+order (`childDeps`).
+The result keeps the dependencies that it computed.
 -/
 def tagCheck (pos : Pos) (items : Std.HashMap String Tags.Child) (i : Inst) (m : Core.Module)
-    (info : Tags.Info) : FM Unit := do
-  if i.body.domains.length < 2 then return
+    (info : Tags.Info) : FM (Std.HashMap String Tags.Child) := do
+  if i.body.domains.length < 2 then return items
   charge pos (Tags.nodeCount m)
+  let mapped : Std.HashMap String Unit :=
+    info.links.foldl (fun t l => if l.map.isEmpty then t else t.insert l.name ()) {}
+  let mut items := items
+  for s in instsInOrder m.body do
+    if let .inst _ u cm _ := s then
+      unless mapped.contains u do
+        items ← childDeps pos (items.size + 1) items cm
   match Tags.check info items m with
-  | .ok () => pure ()
+  | .ok () => return items
   | .error (.source e) => throw (.source e)
   | .error (.defect msg) => defect msg
 
@@ -850,7 +886,9 @@ def lowerExtern (i : Inst) (x : Package.Extern) : FM (Core.Extern × Tags.Child)
         | none => ins
       charge q.pos inputs.size
       deps := deps.push ⟨cpos q.pos, q.name, inputs.toList⟩
-  return (⟨mp, x.name, ports.toList, deps.toList⟩, { child with ports := ports.toList })
+  let known : Core.Deps := deps.toList.map fun d => (d.output, d.inputs)
+  return (⟨mp, x.name, ports.toList, deps.toList⟩,
+    { child with ports := ports.toList, deps := some known })
 
 /-! The value of `act` and the fuel that it uses. -/
 def measure (act : FM α) : FM (α × Nat) := do
@@ -880,12 +918,12 @@ def lowerDesign (pos : Pos) (d : Elab.Design) : FM Lowered := do
       children := children.insert e.name c
       units := units.push (i.units + u)
     | none =>
-      let ((m, c), u) ← measure do
+      let ((m, c, known), u) ← measure do
         let (m, info, c) ← lowerInst d.fields i
-        tagCheck pos children i m info
-        return (m, c)
+        let known ← tagCheck pos children i m info
+        return (m, { c with module := some m }, known)
       items := items.push (.module m)
-      children := children.insert m.name c
+      children := known.insert m.name c
       units := units.push (i.units + u)
   charge pos 1
   let some t := d.insts[d.top]? | defect "the top is not a done instantiation"

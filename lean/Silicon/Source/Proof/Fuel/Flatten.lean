@@ -328,9 +328,16 @@ theorem lowerInst_f (fs : Layout.Fields) (i : Elab.Inst) : FFollows (lowerInst f
   ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, externConns_f, value_f, constOf_f,
     foldPort_f, foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]
 
+theorem childDeps_f (pos : Pos) (fuel : Nat) :
+    ∀ (items : Std.HashMap String Tags.Child) (n : String),
+      FFollows (childDeps pos fuel items n) := by
+  induction fuel with
+  | zero => intro items n; unfold childDeps; ffollows
+  | succ fuel ih => intro items n; unfold childDeps; ffollows [ih]
+
 theorem tagCheck_f (pos : Pos) (items : Std.HashMap String Tags.Child) (i : Elab.Inst)
     (m : Core.Module) (info : Tags.Info) : FFollows (tagCheck pos items i m info) := by
-  unfold tagCheck; ffollows
+  unfold tagCheck; ffollows [childDeps_f pos]
 
 theorem lowerDesign_f (pos : Pos) (d : Elab.Design) : FFollows (lowerDesign pos d) := by
   unfold lowerDesign; ffollows [nameText_f, lowerInst_f, lowerExtern_f, tagCheck_f]
