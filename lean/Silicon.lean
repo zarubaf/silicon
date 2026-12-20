@@ -183,6 +183,7 @@ import Silicon.Contract.Actual.Kernel
 import Silicon.Contract.Actual.Proof.Kernel
 import Silicon.Contract.Test.Actual
 import Silicon.Contract.Proof.Trace
+import Silicon.Contract.Proof.Eval
 import Silicon.Source.Certify
 import Silicon.Source.Test.Certify
 import Silicon.Source.Proof.Names
