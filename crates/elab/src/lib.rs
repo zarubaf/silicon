@@ -3,6 +3,7 @@
 //! and the cost model, the instantiations, and the names. See [the front end
 //! design](../../doc/design/2026-10-09-frontend.md), sections 4.4, 4.5, 5, and 7.
 
+mod actual;
 mod agg;
 mod cover;
 mod eval;
@@ -14,6 +15,7 @@ mod limit;
 pub mod names;
 mod ops;
 mod scan;
+mod schema;
 mod serial;
 mod text;
 mod types;
@@ -71,6 +73,23 @@ pub enum Code {
     S022,
     /// An extern entry of the dependency map that does not fit its extern module.
     S023,
+    /// The top module has no attachment (contracts spec, section 8.6). Only the checker reports
+    /// the codes `C001` and `C003` to `C008`; `silicon certify` prints them (slice 6a).
+    C001,
+    /// The design of the top reaches an extern, so it has no actual module.
+    C002,
+    /// A Lean module of the build does not build, or fails the kernel replay.
+    C003,
+    /// The actual module does not have the values of the checker.
+    C004,
+    /// The contract is not a `Spec` of the schema of the run.
+    C005,
+    /// The proof is not a `Cycle` of the contract and the actual machine.
+    C006,
+    /// The import closure of the contract module breaks the import rule.
+    C007,
+    /// The proof uses an axiom outside the evidence policy.
+    C008,
 }
 
 impl fmt::Display for Code {
@@ -93,6 +112,14 @@ impl fmt::Display for Code {
             Code::S021 => "S021",
             Code::S022 => "S022",
             Code::S023 => "S023",
+            Code::C001 => "C001",
+            Code::C002 => "C002",
+            Code::C003 => "C003",
+            Code::C004 => "C004",
+            Code::C005 => "C005",
+            Code::C006 => "C006",
+            Code::C007 => "C007",
+            Code::C008 => "C008",
         })
     }
 }
