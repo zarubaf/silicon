@@ -3,10 +3,12 @@
 //! differential tests need no C++ harness.
 //!
 //! Each `in=` line is one clock cycle of spec section 5.2. The testbench sets
-//! the inputs with the clock low and evaluates the model. It reads the
-//! outputs, and then it raises the clock, which updates the state. The next
-//! cycle lowers the clock again, and a falling edge updates nothing. The
-//! model starts from the all-zero state, with the clock low.
+//! the inputs with every clock low and evaluates the model. It reads the
+//! outputs, and then it raises the clocks of the event in one evaluation
+//! (D25), which updates the state. Simultaneous edges thus read the old
+//! state. The next cycle lowers the clocks again, and a falling edge updates
+//! nothing. A step with an empty event raises no clock and holds the state.
+//! The model starts from the all-zero state, with every clock low.
 //!
 //! This flow does not use `--externalize-registers`, so CIRCT issue #20 does
 //! not apply. A register whose next value is itself, and a memory model
@@ -16,7 +18,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use num_bigint::BigUint;
 
 use core_ir::interp::{Event, Inputs, Outputs};
@@ -87,38 +89,43 @@ pub type Step = (Inputs, Event);
 /// The `func.func @main` that simulates the module `top` for one cycle for
 /// each element of `steps`. It emits the outputs of each cycle in port order.
 fn testbench(top: &typed::Module, steps: &[Step]) -> Result<String> {
-    // TODO(#554): raise each clock of the event in one evaluation. Until then,
-    // a second clock would never have an edge, and the trace would be wrong.
-    if top.clocks().len() > 1 {
-        bail!(
-            "the arcilator testbench drives a single clock, and the top `{}` has {} clock inputs",
-            top.name(),
-            top.clocks().len()
-        );
-    }
     let model = format!("!arc.sim.instance<@{}>", top.name());
     let mut out = format!(
         "func.func @{}() {{\n  arc.sim.instantiate @{} as %m {{\n",
         backend_circt::names::diff_entry(top.name()),
         top.name()
     );
-    let clock = |out: &mut String, cycle: usize, level: u8| -> Result<()> {
-        if let Some(clk) = top.clocks().first() {
-            writeln!(out, "    %clk_{cycle}_{level} = hw.constant {level} : i1")?;
+    let clocks = |out: &mut String, cycle: usize, level: u8, edges: &[bool]| -> Result<()> {
+        let mut changed = false;
+        for (k, (clk, _)) in top
+            .clocks()
+            .iter()
+            .zip(edges)
+            .enumerate()
+            .filter(|(_, (_, edge))| **edge)
+        {
             writeln!(
                 out,
-                "    %clock_{cycle}_{level} = seq.to_clock %clk_{cycle}_{level}"
+                "    %clk_{cycle}_{level}_{k} = hw.constant {level} : i1"
             )?;
             writeln!(
                 out,
-                "    arc.sim.set_input %m, \"{}\" = %clock_{cycle}_{level} : !seq.clock, {model}",
+                "    %clock_{cycle}_{level}_{k} = seq.to_clock %clk_{cycle}_{level}_{k}"
+            )?;
+            writeln!(
+                out,
+                "    arc.sim.set_input %m, \"{}\" = %clock_{cycle}_{level}_{k} : !seq.clock, {model}",
                 clk.name
             )?;
+            changed = true;
+        }
+        if changed {
             writeln!(out, "    arc.sim.step %m : {model}")?;
         }
         Ok(())
     };
-    for (cycle, (inputs, _)) in steps.iter().enumerate() {
+    let all = vec![true; top.clocks().len()];
+    for (cycle, (inputs, event)) in steps.iter().enumerate() {
         for (k, (value, port)) in inputs.values().iter().zip(top.inputs()).enumerate() {
             let (name, width, value) = (&port.name, port.width, value.to_biguint());
             writeln!(out, "    %in_{cycle}_{k} = hw.constant {value} : i{width}")?;
@@ -127,7 +134,7 @@ fn testbench(top: &typed::Module, steps: &[Step]) -> Result<String> {
                 "    arc.sim.set_input %m, \"{name}\" = %in_{cycle}_{k} : i{width}, {model}"
             )?;
         }
-        clock(&mut out, cycle, 0)?;
+        clocks(&mut out, cycle, 0, &all)?;
         if top.clocks().is_empty() {
             writeln!(out, "    arc.sim.step %m : {model}")?;
         }
@@ -142,7 +149,7 @@ fn testbench(top: &typed::Module, steps: &[Step]) -> Result<String> {
                 "    arc.sim.emit \"{name}\", %out_{cycle}_{k} : i{width}"
             )?;
         }
-        clock(&mut out, cycle, 1)?;
+        clocks(&mut out, cycle, 1, event.edges())?;
     }
     out.push_str("  }\n  return\n}\n");
     Ok(out)
