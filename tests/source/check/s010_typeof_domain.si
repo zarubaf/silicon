@@ -1,9 +1,8 @@
-// S010: a domain has no type, so `@TypeOf(clk)` has no answer.
+// Slice 6b: `@TypeOf` of a domain gives the prelude type `Domain`.
 // TOP M()
 module M() domains(clk) {
     output o: Bool;
-    // expected-error S010 @+2
-    // expected-message: `@TypeOf` takes a part with a type, not the domain `clk`; pass a value, a port, or a resource
     let t = @TypeOf(clk);
+    static_assert(t == Domain, "a domain has the type Domain");
     o := true;
 }

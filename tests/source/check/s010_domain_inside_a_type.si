@@ -1,0 +1,8 @@
+// S010: `Domain` is only the whole type of a `let`, a parameter, or a result. An array type of domains is "Domain
+// inside a type" at the type node.
+// TOP M()
+module M() domains(a, b) {
+    // expected-error S010 @+2
+    // expected-message: `[Domain; 2]` holds `Domain` as a part, but a domain is only the whole type of a `let`, a parameter, or a result; pass each domain alone
+    let ds: [Domain; 2] = [a, b];
+}

@@ -329,32 +329,19 @@ unlisted | S007 unscannable lean/Silicon/Source/Check.lean | 354 | 1
 unlisted | Sxxx unscannable lean/Silicon/Source/Check.lean | 354 | 1
 unlisted | Sxxx unscannable lean/Silicon/Source/Eval/Basic.lean | 354 | 2
 unlisted | S001 unscannable lean/Silicon/Source/Lex.lean | 354 | 2
-unlisted | S003 unscannable lean/Silicon/Source/Resolve.lean | 354 | 1
+unlisted | S003 `{}` is not declared | 354
 unlisted | Sxxx unscannable crates/elab/src/eval.rs | 354 | 2
 unlisted | Sxxx unscannable crates/elab/src/lib.rs | 354 | 1
 unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
-# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 12
-# (#598) has the declarations and a missing map entry, then `Domain` and `reset`. Phase 13 (#599)
-# has the tag check. Phase 14 (#600) has the domain maps, and with them the first source that
-# reaches "Extern domains". Phase 16 (#602) has the extern entries.
-lean | S024 Reset without a default domain | 598
-rust | S024 Reset without a default domain | 598
-pin | S024 Reset without a default domain | 598
-lean | S007 Arity of `reset` | 598
-rust | S007 Arity of `reset` | 598
-pin | S007 Arity of `reset` | 598
-lean | S011 Reset in the static mode | 598
-rust | S011 Reset in the static mode | 598
-pin | S011 Reset in the static mode | 598
-lean | S010 Domain type as data | 598
-rust | S010 Domain type as data | 598
-pin | S010 Domain type as data | 598
-lean | S010 Domain inside a type | 598
-rust | S010 Domain inside a type | 598
-pin | S010 Domain inside a type | 598
+# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 13
+# (#599) has the tag check. Phase 14 (#600) has the domain maps, and with them the first source
+# that reaches "Extern domains". Phase 16 (#602) has the extern entries.
+# From slice 6b on, a domain has the type `Domain`, so no source reaches the text "Query without a
+# type" (#354): each root of `@TypeOf` has a type, and `[]` is no root.
+pin | S010 Query without a type | 354
 lean | S024 Mixed domains | 599
 rust | S024 Mixed domains | 599
 pin | S024 Mixed domains | 599
@@ -386,8 +373,3 @@ pin | S024 Extern path across domains | 602
 lean | S024 Crossing input in a path | 602
 rust | S024 Crossing input in a path | 602
 pin | S024 Crossing input in a path | 602
-lean | S010 Domain element | 598
-rust | S010 Domain element | 598
-pin | S010 Domain element | 598
-pin | S010 `@typeInfo` of a value {h}=a domain is a value of the type `Domain`, so write `@typeInfo(Domain)` | 598
-unlisted | S010 the domain `{}` is not an element; a domain has | 598

@@ -1,0 +1,27 @@
+// `reset(d)` and `reset()` (front-end spec, section 5.6): the call reads the reset input `d$0rst` of the domain, and
+// it makes no core node. A `fn` takes a domain as a parameter of the type `Domain` and returns it. Its result
+// `reset(d)` binds as the result of the call. `@typeInfo(Domain)` has the kind tag `domain`.
+// TOP Two()
+// CHECK: (module Two
+// CHECK: (input b$0rst (bits 1))
+// CHECK-NEXT: (output busy (bits 1))
+// CHECK-NEXT: (output idle (bits 1))
+// CHECK-NEXT: (let rst$1c$0ret (bits 1) b$0rst)
+// CHECK-NEXT: (assign busy rst$1c$0ret)
+// CHECK-NEXT: (assign idle a$0rst)))
+// OBSERVE: (record 26 5 Two () (string "kind") (string "domain"))
+fn rst(d: Domain) -> Bool {
+    return reset(d);
+}
+fn pick(d: Domain) -> Domain {
+    return d;
+}
+module Two() domains(a, b) {
+    output busy: Bool in b;
+    output idle: Bool in a;
+    let d: Domain = pick(b);
+    busy := rst(d);
+    idle := a.reset();
+    // The kind tag of `Domain`.
+    diagnostic("kind", @typeInfo(Domain).kind);
+}

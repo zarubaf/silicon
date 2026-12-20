@@ -1,0 +1,9 @@
+// S024: `reset()` reads the reset of the default domain. A module with two domains has none, so the call is
+// "Reset without a default domain" at the call.
+// TOP Two()
+module Two() domains(a, b) {
+    output busy: Bool in b;
+    // expected-error S024 @+2
+    // expected-message: `reset()` reads the reset of the default domain, but this module has 2 domains; write `reset(d)` with a domain `d`
+    busy := reset();
+}

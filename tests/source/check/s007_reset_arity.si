@@ -1,0 +1,8 @@
+// S007: `reset` takes one domain or none. The receiver of `a.reset(b)` is its first argument.
+// TOP M()
+module M() domains(a, b) {
+    output o: Bool in a;
+    // expected-error S007 @+2
+    // expected-message: `reset` takes one domain or none, but the call has 2 arguments; write `reset(d)` or `reset()`
+    o := a.reset(b);
+}
