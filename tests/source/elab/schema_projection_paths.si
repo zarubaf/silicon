@@ -1,0 +1,53 @@
+// The projections of the actual module come in the order of the walk of contracts spec, section 5.1, over the
+// statements in canonical order (core IR spec, section 3.3): the `reg` statements before the `inst` statements. So the
+// register `t` of the top comes before the register `r` two instances down. Its path starts with the instances from the
+// top down: `a`, then `b`. The walk skips the instance `s` of a module without state. `Lonely` has a register, but no
+// instance reaches it, so it has no projection.
+// TOP Top()
+// CHECK: (module Top
+// ACTUAL-NOT: def reg.
+// ACTUAL: noncomputable def reg.«t» : machine.State → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["t"] 4
+// ACTUAL-NOT: def reg.
+// ACTUAL: noncomputable def reg.«a.b.r» : machine.State → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["a", "b", "r"] 4
+// ACTUAL-NOT: noncomputable def
+module Leaf() {
+    input x: UInt[4];
+    output y: UInt[4];
+    reg r: UInt[4] = 0;
+    r := x;
+    y := r;
+}
+module Mid() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance b = Leaf();
+    b.x := x;
+    y := b.y;
+}
+module Pure() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    y := x;
+}
+module Lonely() {
+    input x: UInt[4];
+    output y: UInt[4];
+    reg z: UInt[4] = 0;
+    z := x;
+    y := z;
+}
+module Top() {
+    input x: UInt[4];
+    output y: UInt[4];
+    output w: UInt[4];
+    instance a = Mid();
+    instance s = Pure();
+    reg t: UInt[4] = 0;
+    a.x := x;
+    s.x := x;
+    t := s.y;
+    y := a.y;
+    w := t;
+}
