@@ -669,13 +669,14 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
   charge i.pos 1
   let name ← nameText i.pos i.iface.name
   modify fun s => { s with temps := #[], shares := {} }
+  -- The domain ports come for each formal of the domain table, the clock and then the reset.
   let mut domain : List Core.Port := []
-  if let some d := b.domain then
+  for d in b.domains do
     charge i.pos 1
     let clk ← nameText i.pos (clockName d)
     charge i.pos 1
     let rst ← nameText i.pos (resetName d)
-    domain := [⟨mp, .input, clk, .clock⟩, ⟨mp, .input, rst, .bits 1⟩]
+    domain := domain ++ [⟨mp, .input, clk, .clock⟩, ⟨mp, .input, rst, .bits 1⟩]
   let mut ports : Array (PortDecl × Array Core.Port) := #[]
   for q in b.ports do
     let dir : Core.PortDir := if q.input then .input else .output
@@ -687,7 +688,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
   let layout := Layout.arrange domain ports
   let mut body : Array Core.Stmt := #[]
   for r in b.regs do
-    let some d := b.domain | defect "a register in a combinational module"
+    let some d := b.domains.head? | defect "a register in a combinational module"
     body ← Layout.foldLeaves fs (sub fs r.pos) (fun body l x => do
       charge r.pos 2
       let y ← pathText r.pos l.path
@@ -698,7 +699,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
       return body.push (.reg (cpos r.pos) y (width l.ty) clk (some reset)))
       noFields r.ty.depth r.path r.ty (some (.static r.init)) body
   for m in b.mems do
-    let some d := b.domain | defect "a memory in a combinational module"
+    let some d := b.domains.head? | defect "a memory in a combinational module"
     body ← lowerMem fs d body m
   for l in b.lets do
     charge l.pos 1
@@ -732,8 +733,8 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
     let x ← pathText c.pos c.path
     let m ← nameText c.pos c.iface.name
     let ds ← match c.iface.ext with
-      | some e => externConns c.pos e b.domain
-      | none => domainConns c.pos c.iface.domain b.domain
+      | some e => externConns c.pos e b.domains.head?
+      | none => domainConns c.pos c.iface.domains.head? b.domains.head?
     body := body.push (.inst (cpos c.pos) x m (ds ++ (conns.getD k #[]).toList))
   let temps := (← get).temps
   return ⟨mp, name, layout.inputs ++ layout.outputs, (body ++ temps).toList⟩
@@ -749,7 +750,7 @@ def lowerExtern (i : Inst) (x : Package.Extern) : FM Core.Extern := do
   let mp := cpos i.pos
   charge i.pos (1 + x.name.utf8ByteSize)
   let mut ports : Array Core.Port := #[]
-  if i.body.domain.isSome then
+  if !i.body.domains.isEmpty then
     if let some (c, _) := x.clock then
       charge i.pos (1 + c.utf8ByteSize)
       ports := ports.push ⟨mp, .input, c, .clock⟩

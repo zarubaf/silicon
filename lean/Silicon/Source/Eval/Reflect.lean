@@ -533,7 +533,7 @@ clause of the child, `clock` without a clause, and empty for `domains()`.
 -/
 def portsOf (p : Pos) (pi : Ty) (fs : Array (String × Ty)) (c : Iface) : M Value := do
   let some (_, pk) := fs[0]? | fail .S010 p s!"{pi.text} has no entry"
-  let d := c.domain.getD ""
+  let d := c.domains.head?.getD ""
   charge p c.schema.size
   bounded p (portsDepth pi pk c)
   charge p (c.schema.foldl (fun n q => n + portInfoSize d q) 1)

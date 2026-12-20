@@ -116,17 +116,17 @@ LF. The result is `none` when the top is not a done instantiation.
 def text (d : Elab.Design) : Option String := do
   let top ← d.insts[d.top]?
   let o := ports top.body.ports
-  let dom := top.body.domain
-  let place := match dom with
+  let dom := top.body.domains
+  let place := match dom.head? with
     | some x => s!"(in {Print.quote x})"
     | none => "(comb)"
   let port (q : Elab.PortDecl) : String :=
     s!"(port {Print.quote (Layout.portEntry q)} {form d.parts q.ty.depth q.ty} {place})"
-  let resets := dom.toList.map fun x => s!"(reset {Print.quote x})"
+  let resets := dom.map fun x => s!"(reset {Print.quote x})"
   let lines := [
     "(schema 1",
     s!"  (top {Print.quote (encode top.iface.name)})",
-    "  " ++ Print.node "domains" (dom.toList.map Print.quote),
+    "  " ++ Print.node "domains" (dom.map Print.quote),
     "  (events)",
     "  (timing before-edge)",
     group "input" (resets ++ o.inputs.map port),
@@ -142,10 +142,10 @@ def leanList (k : Nat) : List String → String
 def leanSchema (d : Elab.Design) : Option LeanSchema := do
   let top ← d.insts[d.top]?
   let o := ports top.body.ports
-  let dom := top.body.domain
+  let dom := top.body.domains
   let port (q : Elab.PortDecl) : LeanPort :=
-    ⟨leanTy d.parts q.ty.depth q.ty, if dom.isSome then some 0 else none⟩
-  return ⟨dom.toList.length, 0, o.inputs.map port, o.outputs.map port⟩
+    ⟨leanTy d.parts q.ty.depth q.ty, if dom.isEmpty then none else some 0⟩
+  return ⟨dom.length, 0, o.inputs.map port, o.outputs.map port⟩
 
 /-! The Lean term of a port of the Lean schema. -/
 def LeanPort.text (p : LeanPort) : String :=

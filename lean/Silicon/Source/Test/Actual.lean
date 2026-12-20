@@ -144,9 +144,9 @@ def tyOf (parts : Schema.Parts) : Nat → Ty → Silicon.Contract.Ty
 def schemaOf (d : Elab.Design) : Option Silicon.Contract.Schema := do
   let top ← d.insts[d.top]?
   let o := Schema.ports top.body.ports
-  let place : Silicon.Contract.Place := if top.body.domain.isSome then .domain 0 else .comb
+  let place : Silicon.Contract.Place := if top.body.domains.isEmpty then .comb else .domain 0
   let port (q : Elab.PortDecl) : Silicon.Contract.Port := ⟨tyOf d.parts q.ty.depth q.ty, place⟩
-  return ⟨top.body.domain.toList.length, 0, o.inputs.map port, o.outputs.map port⟩
+  return ⟨top.body.domains.length, 0, o.inputs.map port, o.outputs.map port⟩
 
 /-! `fits` of the canonical design of `src` with the top `t` and its schema, after `change`. -/
 def fitsOf (src t : String) (change : Silicon.Contract.Schema → Silicon.Contract.Schema := id) :

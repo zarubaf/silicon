@@ -143,7 +143,7 @@ def iface (name : Name) (b : Body) (fams : Std.HashMap Nat (Bool × Pos))
     (q, (⟨q.name, q.sym, q.key, q.input, q.ty, q.pos, j⟩ : Port))
   let (ins, outs) := layoutOrder ps (·.1)
   ⟨name, ps.foldl (fun m (_, q) => m.insert q.id q) {}, ((ins ++ outs).map (·.2)).toArray,
-   (b.ports.filter (·.input)).size, b.domain,
+   (b.ports.filter (·.input)).size, b.domains,
    pub.fold (init := fams) (fun m y (f, p, _) => match f with
      | .family i => m.insert y (i, p)
      | .scalar => m), none⟩

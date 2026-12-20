@@ -881,7 +881,7 @@ mutual
       let v ← Elab.port p (s matches .input ..) x.name.name ((← read).binder x.id) t none
       bindLocal x.id ⟨some t, false, v, true⟩
     | .reg p x ty init => do
-      if (← get).inst.work.body.domain.isNone then
+      if (← get).inst.work.body.domains.isEmpty then
         fail .S017 p ("a combinational module has no register; remove `domains()` from the " ++
           "module, or move the register to a clocked module")
       let t ← Elab.dataType p (← typeExpr n ty)
@@ -897,7 +897,7 @@ mutual
       Elab.modifyBody fun b => { b with wires := b.wires.push ⟨path, t, p⟩ }
       bindLocal x.id ⟨some (.wire t), false, ← Elab.resource .wire path t p x.name.name, true⟩
     | .mem p x w d => do
-      if (← get).inst.work.body.domain.isNone then
+      if (← get).inst.work.body.domains.isEmpty then
         fail .S017 p ("a combinational module has no memory; remove `domains()` from the " ++
           "module, or move the memory to a clocked module")
       let t ← memWord p (← typeExpr n w)
@@ -918,7 +918,7 @@ mutual
       let tvs ← arguments (eval n) (typeExpr n) p i xs
       let some (.module _ m _ ds _ _ _) := (← read).items[i]?
         | fail .S010 p "an instance needs a module"
-      if (← get).inst.work.body.domain.isNone && !ds.isEmpty then
+      if (← get).inst.work.body.domains.isEmpty && !ds.isEmpty then
         fail .S017 p (s!"a combinational module has no clocked child `{m.name}`; remove " ++
           "`domains()` from the module, or move the instance to a clocked module")
       let (c, _) ← instantiate n p i tvs
@@ -965,7 +965,7 @@ mutual
       let parent := (← get).inst.work
       let naming := (← get).naming
       modify fun t => { t with
-        inst.work := { body := { domain := ds.head?.map fun (d : Binder) => d.name.name },
+        inst.work := { body := { domains := ds.map fun (d : Binder) => d.name.name },
                        owner := i },
         naming := {} }
       let (_, used) ← measure do
@@ -1025,7 +1025,7 @@ mutual
       modify fun t => { t with
         inst.table := t.inst.table.insert key .inProgress,
         inst.names := t.inst.names.insert text (.module m.name pos),
-        inst.work := { body := { domain := ds.head?.map fun (d : Binder) => d.name.name },
+        inst.work := { body := { domains := ds.map fun (d : Binder) => d.name.name },
                        owner := i },
         naming := {} }
       let ((made, line), used) ← measure do
