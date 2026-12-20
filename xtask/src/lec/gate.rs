@@ -13,14 +13,26 @@ use super::mlir::{self, Dir};
 
 const CLOCK: &str = "!seq.clock";
 
-/// The operations of `seq` that hold no state. Each other operation of
-/// `seq`, `llhd`, and `sv` can hold state, so the gate refuses it.
-const STATELESS: [&str; 5] = [
-    "seq.to_clock",
-    "seq.from_clock",
+/// The operations of `hw` and `seq` that hold no state, besides each
+/// operation of `comb`. Each other operation, of any dialect, can hold
+/// state, so the gate refuses it. `hw.instance` is not on the list: after
+/// the flattening, the top has no instance.
+const STATELESS: [&str; 15] = [
+    "hw.aggregate_constant",
+    "hw.array_concat",
+    "hw.array_create",
+    "hw.array_get",
+    "hw.array_inject",
+    "hw.array_slice",
+    "hw.bitcast",
+    "hw.constant",
+    "hw.output",
+    "hw.wire",
     "seq.clock_inv",
-    "seq.const_clock",
     "seq.clock_mux",
+    "seq.const_clock",
+    "seq.from_clock",
+    "seq.to_clock",
 ];
 
 /// `mlir`, the output of `circt-opt` after step 4 of spec section 8.1, with
@@ -220,10 +232,8 @@ fn register<'a>(op: &Op<'a>) -> Result<Register<'a>, String> {
     })
 }
 
-fn holds_state(name: &str) -> bool {
-    (name.starts_with("seq.") && !STATELESS.contains(&name))
-        || name.starts_with("llhd.")
-        || name.starts_with("sv.")
+fn allowed(name: &str) -> bool {
+    name.starts_with("comb.") || STATELESS.contains(&name)
 }
 
 /// The values that `text` uses, each with its `%`. Quoted text holds none.
@@ -320,11 +330,12 @@ fn gated_body(
             let mut data = vec![reg.next];
             data.extend(reg.reset.into_iter().flat_map(|(s, v)| [s, v]));
             uses.push((*line, data));
-        } else if holds_state(op.name) {
+        } else if !allowed(op.name) {
             return Err(refusal(
                 line,
                 &format!(
-                    "`{}` holds state, and the gate takes only `seq.compreg` and `seq.firreg`",
+                    "`{}` is not on the allow list of the gate, so it can hold state, and the \
+                     gate takes only `seq.compreg` and `seq.firreg` as state",
                     op.name
                 ),
             ));
