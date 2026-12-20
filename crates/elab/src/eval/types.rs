@@ -124,6 +124,15 @@ pub(super) fn family_signature(k: Prelude) -> (usize, &'static str) {
     }
 }
 
+/// The `S010` text "Data type of a handle type" (section 6.2, Lean `familyDataText`): the family
+/// `x` takes a hardware data type, not `t`.
+fn family_data_text(x: &str, t: &str) -> String {
+    format!(
+        "`{x}` takes a hardware data type, not `{t}`; use a fixed-width type, for example \
+         `UInt[8]`"
+    )
+}
+
 /// The result `work` with each of its errors moved to the use at `pos` (Lean `atUse`).
 pub(super) fn at_use<T>(pos: Pos, work: Res<T>) -> Res<T> {
     work.map_err(|stop| match stop {
@@ -462,12 +471,7 @@ impl Evaluator<'_> {
                 return fail(
                     Code::S010,
                     pos,
-                    format!(
-                        "`{}` takes a hardware data type, not `{}`; use a fixed-width type, \
-                         for example `UInt[8]`",
-                        family.name,
-                        self.tys.text(d)
-                    ),
+                    family_data_text(family.name, &self.tys.text(d)),
                 );
             }
             match k {
