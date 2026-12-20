@@ -27,11 +27,32 @@ open Lex Parse Print
 
 /-! ## Monad steps -/
 
-theorem Runs.noDomain {ctx : Ctx} {i : Nat} (h : (tokenAt ctx.input i).kind ≠ .keyword "in") :
+/-!
+A kind that starts the domain annotation `in d` after the type of a declaration (slice 6b). The
+parser reads none yet, so the proof needs only a kind out of this set.
+-/
+def domainStart (k : Kind) : Bool := k == .keyword "in"
+
+theorem Runs.noDomain {ctx : Ctx} {i : Nat} (h : domainStart (tokenAt ctx.input i).kind = false) :
     Runs noDomain ctx i i (fun _ => True) := by
   unfold Parse.noDomain
   refine Runs.peek_bind ?_
-  simp only [isKw, beq_iff_eq, h, ite_false]
+  have h' : isKw "in" (tokenAt ctx.input i) = false := h
+  simp only [h', Bool.false_eq_true, ite_false]
+  exact Runs.pure trivial
+
+/-!
+A kind that starts the domain map `with { ... }` after the arguments of an `instance` (slice 6b).
+The parser reads none yet, so the proof needs only a kind out of this set.
+-/
+def mapStart (k : Kind) : Bool := k == .keyword "with"
+
+theorem Runs.noMap {ctx : Ctx} {i : Nat} (h : mapStart (tokenAt ctx.input i).kind = false) :
+    Runs noMap ctx i i (fun _ => True) := by
+  unfold Parse.noMap
+  refine Runs.peek_bind ?_
+  have h' : isKw "with" (tokenAt ctx.input i) = false := h
+  simp only [h', Bool.false_eq_true, ite_false]
   exact Runs.pure trivial
 
 theorem Ident.erase_of_name {a b : Ident} (h : a.name = b.name) : a.erase = b.erase := by
@@ -566,9 +587,7 @@ theorem Runs.stmt_inst (p : Pos) (n : Ident) (qs : List Ident) (m : Ident) (xs :
   refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := true) hE (fun _ => rfl)
     ctx _ f _ w3.tail.tail (by omega) (fun _ => by omega)) fun ns hns => ?_
   have w2 := w3.tail.tail.drop.tail
-  refine Runs.peek_bind ?_
-  simp only [isKw_of w2.head]
-  reduce_checks
+  refine Runs.bind (Runs.noMap (by rw [w2.head]; decide)) fun _ _ => ?_
   refine Runs.sym_bind w2.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, Ident.erase_of_name (b := m) hr.2, hr.1,
     List.map_map, Function.comp_def, hns.1]
