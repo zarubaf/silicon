@@ -1,0 +1,16 @@
+// Two Lean modules that import each other.
+// TOP Counter(4)
+// DEPS c003_import_cycle.deps
+// expected-error C003 @+4
+// expected-message: the Lean module `Demo.CycA` does not build; fix the first Lean error below
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status(W) using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
