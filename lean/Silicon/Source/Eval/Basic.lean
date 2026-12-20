@@ -1003,7 +1003,9 @@ The parts `ps` in the order of the port layout (section 7.5). `decl` gives the p
 The inputs come first, then the outputs, each in the order of `portBefore`. The layout of the
 lowering (`Layout.arrange`) and the schema of an interface (`iface`) take this one order. The
 sort is `List.mergeSort`. Its lemmas give the proofs two facts. The result is a permutation of
-`ps`. The sort commutes with a map that keeps each port (`Source.Proof.Schema`).
+`ps`. The sort commutes with a map that keeps each port (`Source.Proof.Schema`). With the strict
+`portBefore` as its order, `mergeSort` takes the right element at a tie. The result is the sorted
+order only because the layout has no tie.
 -/
 def layoutOrder (ps : Array α) (decl : α → PortDecl) : List α × List α :=
   let ident (x : α) : String × PortId := ((decl x).name, (decl x).sym, (decl x).key)
