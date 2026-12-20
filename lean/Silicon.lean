@@ -30,6 +30,7 @@ import Silicon.Core.Kernel.Deps
 import Silicon.Core.Kernel.Proof.Key
 import Silicon.Core.Kernel.Proof.Tree
 import Silicon.Core.Kernel.Proof.Check
+import Silicon.Core.Kernel.Proof.Deps
 import Silicon.Core.Canonical.WellFormed
 import Silicon.Core.Test.Check
 import Silicon.Core.Semantics
