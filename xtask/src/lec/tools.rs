@@ -210,6 +210,15 @@ mod tests {
         matches!(verdict, Verdict::Differ(_))
     }
 
+    /// Whether a mutation fails the LEC: the circuits differ, or a port
+    /// clocks a register on one side only.
+    fn fails(result: Result<Verdict>) -> bool {
+        match result {
+            Ok(verdict) => differs(&verdict),
+            Err(e) => format!("{e:#}").contains("clock ports of the registers differ"),
+        }
+    }
+
     /// The mutation of spec section 9: one side gives the register `r` the
     /// input `r_state` as its next value.
     #[test]
@@ -270,11 +279,11 @@ mod tests {
         assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
         let moved = mlir.replace("seq.compreg %reg$$a, %clk_b", "seq.compreg %reg$$a, %clk_a");
         assert_ne!(moved, mlir);
-        assert!(differs(&compare(&moved, &rust, "top").unwrap()));
+        assert!(fails(compare(&moved, &rust, "top")));
         let moved = sv.replace("posedge clk_b)", "posedge clk_a)");
         assert_ne!(moved, sv);
         let moved = import(&moved, "top").unwrap();
-        assert!(differs(&compare(&mlir, &moved, "top").unwrap()));
+        assert!(fails(compare(&mlir, &moved, "top")));
         for (to, why) in [
             ("posedge clk_b or posedge en)", "an asynchronous reset"),
             ("negedge clk_b)", "comes from `seq.clock_inv`"),
@@ -321,8 +330,12 @@ mod tests {
             format!("{error:#}").contains("clock ports of the registers differ"),
             "{error:#}"
         );
-        // A port that is a clock and data on one side fails the gate.
-        let rust = import(&sv("clk", "d & clk"), "top").unwrap();
+        // A port that is a clock and data on one side fails the gate. The
+        // read is outside the process: the import folds a read of `clk`
+        // inside its own `posedge clk` process.
+        let both = sv("clk", "d").replace("assign q = reg$$r;", "assign q = reg$$r ^ {3'b0, clk};");
+        assert_ne!(both, sv("clk", "d"));
+        let rust = import(&both, "top").unwrap();
         let error = compare(&mlir, &rust, "top").unwrap_err();
         assert!(
             format!("{error:#}").contains("the edge gate cannot take"),
@@ -362,7 +375,7 @@ mod tests {
         assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
         let moved = mlir.replace("ca: %clk_b", "ca: %clk_a");
         assert_ne!(moved, mlir);
-        assert!(differs(&compare(&moved, &rust, "top").unwrap()));
+        assert!(fails(compare(&moved, &rust, "top")));
     }
 
     /// Spec D23: the stand-in of a black box with two clocks compares each
@@ -397,12 +410,12 @@ mod tests {
             .replace("(clk_x)", "(clk_b)");
         assert_ne!(swapped, sv);
         let rust = import(&format!("{swapped}{stand_ins}"), "top").unwrap();
-        assert!(differs(&compare(&lean, &rust, "top").unwrap()));
+        assert!(fails(compare(&lean, &rust, "top")));
         // Only the further clock moves: the data registers keep `clk_b`.
         let moved = sv.replace("(clk_a)", "(clk_b)");
         assert_ne!(moved, sv);
         let rust = import(&format!("{moved}{stand_ins}"), "top").unwrap();
-        assert!(differs(&compare(&lean, &rust, "top").unwrap()));
+        assert!(fails(compare(&lean, &rust, "top")));
     }
 
     /// The clock of a top without a register is an `i1` after the import and
