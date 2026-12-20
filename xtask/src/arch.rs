@@ -592,8 +592,9 @@ fn core_modules(repo: &Repo) -> Vec<String> {
         .collect()
 }
 
-/// The Lean files that no architecture path needs to cover: proofs, tests, and executable
-/// support. `doc/architecture.md` names them too. Same syntax as an architecture path.
+/// The Lean files that no architecture path needs to cover: proofs, tests, executable support,
+/// and `Kernel/`, definitions that the kernel reduces, proven sound against the normative rules.
+/// `doc/architecture.md` names them too. Same syntax as an architecture path.
 const NON_NORMATIVE: &[&str] = &[
     "lean/Silicon/Core/Canonical/",
     "lean/Silicon/Core/Interp/",
