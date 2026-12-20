@@ -214,14 +214,80 @@ mod tests {
         );
     }
 
+    /// A register on each clock. The register `rb` copies `ra`.
+    const TWO_CLOCKS: &str = "(design top (module top (input ca clock) (input cb clock) \
+        (output qa (bits 4)) (output qb (bits 4)) (reg ra (bits 4) ca) (reg rb (bits 4) cb) \
+        (next ra (add ra (const 4 1))) (next rb ra) (assign qa ra) (assign qb rb)))";
+
+    /// The reference MLIR of `TWO_CLOCKS`.
+    const TWO_CLOCKS_MLIR: &str = "hw.module @top(in %ca : !seq.clock, in %cb : !seq.clock, \
+        out qa : i4, out qb : i4) {\n\
+        \x20 %one = hw.constant 1 : i4\n\
+        \x20 %next = comb.add %ra, %one : i4\n\
+        \x20 %ra = seq.compreg %next, %ca : i4\n\
+        \x20 %rb = seq.compreg %ra, %cb : i4\n\
+        \x20 hw.output %ra, %rb : i4, i4\n}\n";
+
+    /// The testbench of one cycle of `TWO_CLOCKS` with the event field `ev`.
+    fn two_clock_bench(ev: &str) -> String {
+        let top = top(TWO_CLOCKS);
+        let step = parse_input(&format!("in=() {ev}"), &top).unwrap();
+        testbench(&top, &[step]).unwrap()
+    }
+
+    /// Whether the testbench raises the clock `name` in cycle 0.
+    fn raises(bench: &str, name: &str) -> bool {
+        bench.contains(&format!("\"{name}\" = %clock_0_1"))
+    }
+
     #[test]
-    fn the_testbench_refuses_a_top_with_more_clocks() {
-        let top = top("(design top (module top (input ca clock) (input cb clock) \
-            (output q (bits 1)) (assign q (const 1 0))))");
-        let error = testbench(&top, &[]).unwrap_err();
+    fn the_testbench_raises_no_clock_for_an_empty_event() {
+        let bench = two_clock_bench("ev=()");
+        assert!(!raises(&bench, "ca") && !raises(&bench, "cb"), "{bench}");
+    }
+
+    #[test]
+    fn the_testbench_raises_only_the_clock_of_a_single_edge() {
+        let bench = two_clock_bench("ev=(cb)");
+        assert!(raises(&bench, "cb") && !raises(&bench, "ca"), "{bench}");
+    }
+
+    #[test]
+    fn the_testbench_raises_simultaneous_edges_in_one_evaluation() {
+        let bench = two_clock_bench("ev=(ca cb)");
+        assert!(raises(&bench, "ca") && raises(&bench, "cb"), "{bench}");
+        let first = bench.find("\"ca\" = %clock_0_1").unwrap();
+        let second = bench.find("\"cb\" = %clock_0_1").unwrap();
+        let after = &bench[first.min(second)..];
+        assert_eq!(after.matches("arc.sim.step").count(), 1, "{bench}");
+    }
+
+    #[test]
+    fn arcilator_gives_each_event_the_semantics_of_the_spec() {
+        let top = top(TWO_CLOCKS);
+        let steps: Vec<Step> = [
+            "in=() ev=(ca cb)",
+            "in=() ev=(ca cb)",
+            "in=() ev=(ca)",
+            "in=() ev=()",
+            "in=() ev=(cb)",
+            "in=() ev=()",
+        ]
+        .iter()
+        .map(|line| parse_input(line, &top).unwrap())
+        .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let simulation = simulation_mlir(TWO_CLOCKS_MLIR, "", "top");
         assert_eq!(
-            error.to_string(),
-            "the arcilator testbench drives a single clock, and the top `top` has 2 clock inputs"
+            run(dir.path(), &simulation, &top, &steps).unwrap(),
+            [
+                "out=(qa 0 qb 0)",
+                "out=(qa 1 qb 0)",
+                "out=(qa 2 qb 1)",
+                "out=(qa 3 qb 1)",
+                "out=(qa 3 qb 1)",
+                "out=(qa 3 qb 3)",
+            ]
         );
     }
 
