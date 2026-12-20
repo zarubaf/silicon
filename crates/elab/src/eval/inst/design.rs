@@ -63,12 +63,14 @@ pub(crate) struct Mem {
     pub write_at: Option<Here>,
 }
 
-/// A child instance: its path, the index of its done instantiation, its statement, and its name.
+/// A child instance: its path, the index of its done instantiation, its statement, its name,
+/// and the parent domain of each formal of the child, in clause order (slice 6b).
 pub(crate) struct ChildDecl {
     pub path: PathId,
     pub inst: usize,
     pub pos: Pos,
     pub name: String,
+    pub domains: Vec<usize>,
 }
 
 /// The target of a `:=` binding: an own resource, or an input of the child number `index`. The

@@ -1092,7 +1092,11 @@ impl<'a> Walker<'a> {
             | Stmt::Input { .. }
             | Stmt::Output { .. } => self.resource_stmt(owner, stmt),
             Stmt::Inst {
-                pos, module, args, ..
+                pos,
+                module,
+                args,
+                map,
+                ..
             } => {
                 self.placement(owner, *pos, "instance", "instance");
                 if let Some(Target::Decl(id)) = self.target(module.id)
@@ -1103,6 +1107,9 @@ impl<'a> Walker<'a> {
                 }
                 for arg in args {
                     self.expr(true, arg);
+                }
+                for b in map.iter().flatten() {
+                    self.domain(Some(&b.actual));
                 }
             }
             Stmt::Ret { pos, value } => {

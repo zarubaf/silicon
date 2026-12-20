@@ -364,11 +364,6 @@ impl<'a> Parser<'a> {
         self.report(Code::S001, offset, message.to_owned());
     }
 
-    /// The syntax of a later slice, `S004`, at an offset.
-    pub(crate) fn later_slice(&mut self, offset: usize, what: &str) {
-        self.report(Code::S004, offset, format!("{what} is not supported yet"));
-    }
-
     /// `S004` "Path of four parts" at the third `::` of a path, at an offset.
     pub(crate) fn four_parts(&mut self, offset: usize) {
         self.report(

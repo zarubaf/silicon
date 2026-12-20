@@ -3,8 +3,9 @@
 //! tree that does not have the shape that the parser builds.
 
 use crate::ast::{
-    Arm, Attachment, BinOp, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, Key, Nat, NodeId,
-    Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp, Variant,
+    Arm, Attachment, BinOp, Builtin, BuiltinArgs, DomainBinding, Expr, FnParam, Ident, Item, Key,
+    Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp,
+    Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -128,6 +129,19 @@ impl<'a> Lower<'a> {
 
     fn pos_at(&self, token: &SyntaxToken) -> Pos {
         self.index.pos(usize::from(token.text_range().start()))
+    }
+
+    /// The entries of the domain map of an `instance`, if it has one: its names in pairs.
+    fn domain_map(&self, node: &SyntaxNode) -> Option<Vec<DomainBinding>> {
+        let map = node
+            .children()
+            .find(|n| n.kind() == SyntaxKind::DomainMap)?;
+        let mut names = self.idents_from(&map, 0).into_iter();
+        let mut entries = Vec::new();
+        while let (Some(formal), Some(actual)) = (names.next(), names.next()) {
+            entries.push(DomainBinding { formal, actual });
+        }
+        Some(entries)
     }
 
     /// The names of the `domains` clause of a module or an extern, if it has one.
@@ -405,12 +419,14 @@ impl<'a> Lower<'a> {
                 let name = self.ident(node)?;
                 let mut parts = self.idents_from(node, 1);
                 let module = parts.pop()?;
+                let args = self.args(node)?;
                 Some(Stmt::Inst {
                     pos,
                     name,
                     quals: parts,
                     module,
-                    args: self.args(node)?,
+                    args,
+                    map: self.domain_map(node),
                 })
             }
             ReturnStmt => Some(Stmt::Ret {

@@ -851,6 +851,7 @@ impl Walker {
                 quals,
                 module,
                 args,
+                map,
                 ..
             } => {
                 if quals.is_empty() {
@@ -860,6 +861,11 @@ impl Walker {
                 }
                 for arg in args {
                     self.expr(arg);
+                }
+                // The domain value of an entry resolves as an expression; its formal resolves in
+                // pass 5.
+                for b in map.iter().flatten() {
+                    self.domain(Some(&b.actual));
                 }
                 self.declare(name, Kind::Instance);
             }

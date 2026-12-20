@@ -6,8 +6,8 @@
 //! depth of the parse that made the AST. `Parse::dump` runs it on a stack for that depth.
 
 use crate::ast::{
-    Arm, Attachment, BuiltinArgs, Expr, FnParam, Ident, Item, Param, Pattern, PortForm, Stmt,
-    StructField, TypeExpr, Variant,
+    Arm, Attachment, BuiltinArgs, DomainBinding, Expr, FnParam, Ident, Item, Param, Pattern,
+    PortForm, Stmt, StructField, TypeExpr, Variant,
 };
 use std::fmt::{Debug, Write};
 
@@ -291,6 +291,27 @@ fn head_dump(head: Option<&Ident>, out: &mut String) {
 }
 
 /// The module of an `inst`: its name, or `(path <quals> <module>)`.
+/// The domain map of an `inst`: `none`, or `(some <entries>)` (slice 6b).
+fn domain_map(map: Option<&[DomainBinding]>, out: &mut String) {
+    match map {
+        None => out.push_str("none"),
+        Some(entries) => node("some", out, |out| {
+            out.push(' ');
+            list(entries, out, domain_binding);
+        }),
+    }
+}
+
+/// An entry of a domain map: `(domainbinding <formal> <actual>)` (slice 6b).
+fn domain_binding(b: &DomainBinding, out: &mut String) {
+    node("domainbinding", out, |out| {
+        out.push(' ');
+        ident(&b.formal, out);
+        out.push(' ');
+        ident(&b.actual, out);
+    });
+}
+
 fn module_dump(quals: &[Ident], module: &Ident, out: &mut String) {
     if quals.is_empty() {
         ident(module, out);
@@ -476,10 +497,11 @@ fn stmt(s: &Stmt, out: &mut String) {
             quals,
             module,
             args,
+            map,
             ..
         } => node("inst", out, |out| {
             fields!(out; ident(name, out), module_dump(quals, module, out),
-                list(args, out, expr));
+                list(args, out, expr), domain_map(map.as_deref(), out));
         }),
         Stmt::Ret { value, .. } => node("ret", out, |out| {
             fields!(out; option(value.as_ref(), out, expr));
