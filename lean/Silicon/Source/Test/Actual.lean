@@ -37,7 +37,7 @@ def counter : String := (Test.Elab.counter.splitOn "module Main").head!
   "    (port \"value\" (uint 4) (in \"clock\"))))"]
 
 #guard schema counter "Counter(4)" (lean := true) == text [
-  "import Silicon.Contract.Actual",
+  "import Silicon.Contract.Actual.Proof.Kernel",
   "",
   "namespace SiliconActual.«Counter$4»",
   "",
@@ -63,7 +63,8 @@ def counter : String := (Test.Elab.counter.splitOn "module Main").head!
     "(.const default 4 15)),",
   "      .assign default \"value\" (.ref default \"count\")]⟩], default⟩",
   "",
-  "theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel",
+  "theorem checked : Silicon.Contract.Actual.accepts design schema = true :=",
+  "  Silicon.Contract.Actual.checkK_sound (by decide +kernel)",
   "",
   "noncomputable def machine : Silicon.Contract.Machine schema :=",
   "  Silicon.Contract.Actual.machine design schema checked",
