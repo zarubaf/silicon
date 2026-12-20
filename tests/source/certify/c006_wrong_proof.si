@@ -1,0 +1,16 @@
+// A proof of another contract.
+// TOP Counter(4)
+// DEPS c006_wrong_proof.deps
+// expected-error C006 @+4
+// expected-message: the proof `Demo.Wrong` does not have the type `Cycle` of the contract and the actual machine; fix the proof, see the Lean error below
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status(W) using demo::Wrong(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

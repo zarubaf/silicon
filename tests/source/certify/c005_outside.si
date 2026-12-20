@@ -1,0 +1,16 @@
+// A contract path that names no declaration of the Lean modules of its package.
+// TOP Counter(4)
+// DEPS counter.deps
+// expected-error C005 @+4
+// expected-message: `Demo.Missing` is not a declaration of the Lean modules of the package `demo`; declare the contract there, or fix the path
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Missing(W) using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

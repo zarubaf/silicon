@@ -1,0 +1,16 @@
+// A contract argument of another kind than its Lean binder: a `String` at a `Nat`.
+// TOP Counter(4)
+// DEPS counter.deps
+// expected-error C005 @+4
+// expected-message: the contract `Demo.Status` is not a `Spec` of the schema of `Counter`; fix the contract or its arguments, see the Lean error below
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status("four") using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
