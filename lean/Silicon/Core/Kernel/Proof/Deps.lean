@@ -104,17 +104,10 @@ private theorem mem_zipIdx {l : List String} {x : String} (h : x ∈ l) (n : Nat
     · obtain ⟨j, hj⟩ := ih h (n + 1)
       exact ⟨j, by simp [List.zipIdx_cons, hj]⟩
 
-theorem moduleOk_some {t : Tree Deps} {m : Module} (h : moduleOk t m = true) :
-    ∃ f, search t m = some f ∧ graphOk f (rows t m) m = true := by
-  unfold moduleOk at h
-  split at h
-  · exact ⟨_, ‹_›, h⟩
-  · contradiction
-
 /-! A checked module has the contract of `Deps.infer`, or a larger one. -/
 theorem infer_sub {c : String → Option Deps} {t : Tree Deps} (hc : ChildSub c t.get?)
-    {m : Module} (h : moduleOk t m = true) : Sub (Deps.infer m c) (itemDeps t (.module m)) := by
-  obtain ⟨f, hs, hok⟩ := moduleOk_some h
+    {m : Module} {f : Node → Nat × Nat} (hok : graphOk f (rows t m) m = true) :
+    Sub (Deps.infer m c) (contract (.module m, some f)) := by
   intro o ds hmem
   have entry := Deps.infer_entry_inputs m c o ds hmem
   obtain ⟨p, hp, hsome⟩ := List.mem_filterMap.mp hmem
@@ -123,7 +116,7 @@ theorem infer_sub {c : String → Option Deps} {t : Tree Deps} (hc : ChildSub c 
     simp only [Option.some.injEq, Prod.mk.injEq] at hsome
     obtain ⟨rfl, -⟩ := hsome
     refine ⟨maskInputs m (f (.name p.name)).2, ?_, ?_⟩
-    · simp only [itemDeps, hs]
+    · simp only [contract]
       exact List.mem_filterMap.mpr ⟨p, hp, by simp [hdir]⟩
     · intro x hx
       obtain ⟨hin, len, w⟩ := (entry x).mp hx
@@ -149,41 +142,94 @@ private theorem lookup_sub (items : List Item) (g h : Item → Deps)
       simp only [List.map_cons, List.lookup, hb]
       exact ih fun j hj => hs j (List.mem_cons_of_mem _ hj)
 
-theorem settle_some {d : Design} : ∀ {fuel : Nat} {table : List (String × Deps)} {t : Tree Deps},
-    settle d fuel table = some t → ∃ table, t = Tree.ofList table ∧ nextTable d t = table
-  | 0, _, _, h => by simp [settle] at h
-  | fuel + 1, table, t, h => by
+/-! The table of the contracts of a round. -/
+def table (r : List (Item × Option (Node → Nat × Nat))) : List (String × Deps) :=
+  r.map fun e => (Item.name e.1, contract e)
+
+private theorem outputs_congr (m : Module) (f g : Node → Nat × Nat) : ∀ ps : List Port,
+    (ps.filterMap fun p => if p.dir == .output then some (f (.name p.name)).2 else none) =
+      (ps.filterMap fun p => if p.dir == .output then some (g (.name p.name)).2 else none) →
+    (ps.filterMap fun p =>
+      if p.dir == .output then some (p.name, maskInputs m (f (.name p.name)).2) else none) =
+      (ps.filterMap fun p =>
+        if p.dir == .output then some (p.name, maskInputs m (g (.name p.name)).2) else none)
+  | [], _ => rfl
+  | p :: ps, h => by
+    by_cases hp : (p.dir == .output) = true
+    · simp only [List.filterMap_cons, hp, ↓reduceIte, List.cons.injEq] at h ⊢
+      exact ⟨by rw [h.1], outputs_congr m f g ps h.2⟩
+    · simp only [List.filterMap_cons, hp] at h ⊢
+      exact outputs_congr m f g ps h
+
+/-! Two rounds with the same masks have the same contracts. -/
+private theorem table_congr (search search' : Item → Option (Node → Nat × Nat)) :
+    ∀ items : List Item,
+    (items.map fun i => (i, search i)).map masks = (items.map fun i => (i, search' i)).map masks →
+    table (items.map fun i => (i, search i)) = table (items.map fun i => (i, search' i))
+  | [], _ => rfl
+  | i :: items, h => by
+    simp only [List.map_cons, List.cons.injEq] at h
+    simp only [table, List.map_cons, List.cons.injEq] at ⊢
+    refine ⟨?_, table_congr search search' items h.2⟩
+    cases i with
+    | extern e => rfl
+    | module m =>
+      cases hs : search (.module m) <;> cases hs' : search' (.module m) <;>
+        simp only [masks, hs, hs', reduceCtorEq, Option.some.injEq] at h
+      all_goals first
+        | rfl
+        | exact absurd h.1 id
+        | simp only [contract, outputs_congr m _ _ _ h.1]
+
+/-! A state of the rounds: the tree holds a table, and a round with the masks `ks` gives it. -/
+def Settled (d : Design) (ks : List (Option (List Nat))) (t : Tree Deps) : Prop :=
+  ∃ tb, t = Tree.ofList tb ∧ ((searches d t).map masks = ks → table (searches d t) = tb)
+
+theorem settle_some {d : Design} : ∀ {fuel : Nat} {ks : List (Option (List Nat))}
+    {t t' : Tree Deps} {r : List (Item × Option (Node → Nat × Nat))}, Settled d ks t →
+    settle d fuel ks t = some (t', r) →
+      r = searches d t' ∧ ∃ tb, t' = Tree.ofList tb ∧ table (searches d t') = tb
+  | 0, _, _, _, _, _, h => by simp [settle] at h
+  | fuel + 1, ks, t, t', r, ⟨tb, ht, hs⟩, h => by
     simp only [settle] at h
     split at h
     · rename_i heq
       cases h
-      exact ⟨table, rfl, heq⟩
-    · exact settle_some h
+      exact ⟨rfl, tb, ht, hs (by simpa using heq)⟩
+    · refine settle_some ⟨table (searches d t), rfl, fun hk => ?_⟩ h
+      exact table_congr _ _ d.items hk
+
+private theorem settled_start (d : Design) : Settled d [] (Tree.ofList []) := by
+  refine ⟨[], rfl, fun h => ?_⟩
+  have : d.items = [] := by simpa [searches] using h
+  simp [table, searches, this]
 
 /-! The settled contracts contain the contracts of `designDeps` for each fuel. -/
 theorem designDeps_sub {d : Design} (hn : Names d) {t : Tree Deps}
-    {table : List (String × Deps)} (ht : t = Tree.ofList table) (hround : nextTable d t = table)
-    (hok : ∀ m ∈ Typed.modules d, moduleOk t m = true) :
+    {tb : List (String × Deps)} (ht : t = Tree.ofList tb) (hround : table (searches d t) = tb)
+    (hok : ∀ m ∈ Typed.modules d, ∃ f, search t m = some f ∧ graphOk f (rows t m) m = true) :
     ∀ k, ChildSub (Typed.designDeps d k) t.get?
   | 0 => fun _ => by
     simp only [Typed.designDeps, Typed.dependencyTable, List.lookup]
     exact fun _ _ h => by cases h
   | k + 1 => fun n => by
-    have names : (table.map Prod.fst).Nodup := by
+    have names : (tb.map Prod.fst).Nodup := by
       rw [← hround]
-      simpa [nextTable, List.map_map, Function.comp_def] using hn.1.1
-    have hget : t.get? n = table.lookup n := by
+      simpa [table, searches, List.map_map, Function.comp_def] using hn.1.1
+    have hget : t.get? n = tb.lookup n := by
       rw [ht]
-      exact get?_ofList table names n
+      exact get?_ofList tb names n
     rw [hget, ← hround]
-    simp only [Typed.designDeps, Typed.dependencyTable, nextTable]
+    simp only [Typed.designDeps, Typed.dependencyTable, table, searches, List.map_map,
+      Function.comp_def]
     apply lookup_sub
     intro i hi
     cases i with
     | extern e => exact sub_refl _
     | module m =>
-      exact infer_sub (designDeps_sub hn ht hround hok k)
-        (hok m (List.mem_filterMap.mpr ⟨.module m, hi, rfl⟩))
+      obtain ⟨f, hs, hg⟩ := hok m (List.mem_filterMap.mpr ⟨.module m, hi, rfl⟩)
+      simp only [hs]
+      exact infer_sub (designDeps_sub hn ht hround hok k) hg
 
 private theorem lookup_self {l : List Node} {v : Node → Nat} {x : Node} (h : x ∈ l) :
     (l.map fun n => (n, v n)).lookup x = some (v x) := by
@@ -214,15 +260,28 @@ theorem ranked_sub {f : Node → Nat × Nat} {rs : List (Node × List Node)}
 theorem combinationalOk_sound {d : Design} (hn : Names d) (h : combinationalOk d = true) :
     Combinational d := by
   unfold combinationalOk at h
-  split at h
-  · rename_i t hs
-    obtain ⟨table, ht, hround⟩ := settle_some hs
-    have hok := List.all_eq_true.mp h
+  cases hs : settle d d.depsFuel [] (Tree.ofList []) with
+  | none => simp [hs] at h
+  | some p =>
+    obtain ⟨t, r⟩ := p
+    simp only [hs, List.all_eq_true] at h
+    obtain ⟨rfl, tb, ht, hround⟩ := settle_some (settled_start d) hs
+    have hok : ∀ m ∈ Typed.modules d, ∃ f, search t m = some f ∧
+        graphOk f (rows t m) m = true := by
+      intro m hm
+      have hi : Item.module m ∈ d.items := by
+        obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hm
+        cases i with
+        | module m' => cases he; exact hi
+        | extern _ => cases he
+      have := h (.module m, search t m) (List.mem_map.mpr ⟨_, hi, rfl⟩)
+      cases hf : search t m with
+      | none => simp [hf] at this
+      | some f => exact ⟨f, rfl, by simpa [hf] using this⟩
     have sub := designDeps_sub hn ht hround hok d.depsFuel
     intro m hm
-    obtain ⟨f, -, hr⟩ := moduleOk_some (hok m hm)
+    obtain ⟨f, -, hr⟩ := hok m hm
     exact ranked_sub (graphOk_ranks hr) (graph_sub sub m)
-  · contradiction
 
 theorem hierarchyOk_sound {d : Design} (h : hierarchyOk d = true) : Hierarchy d := by
   simp only [hierarchyOk] at h

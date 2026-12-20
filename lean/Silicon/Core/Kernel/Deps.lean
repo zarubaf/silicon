@@ -90,38 +90,49 @@ def graphOk (f : Node → Nat × Nat) (rs : List (Node × List Node)) (m : Modul
   (rs.all fun row => row.2.all fun dep => ((f dep).2 ||| (f row.1).2) == (f row.1).2) &&
   (Deps.inputs m).zipIdx.all fun e => (f (.name e.1)).2.testBit e.2
 
-def moduleOk (t : Tree Deps) (m : Module) : Bool :=
-  match search t m with
-  | some f => graphOk f (rows t m) m
-  | none => false
-
 /-! The data inputs in the mask `k`. -/
 def maskInputs (m : Module) (k : Nat) : List String :=
   (Deps.inputs m).zipIdx.filterMap fun e => if k.testBit e.2 then some e.1 else none
 
-/-! The contract of an item, as `Typed.dependencyTable` gives it. -/
-def itemDeps (t : Tree Deps) : Item → Deps
-  | .extern e => Typed.externDeps e
-  | .module m => match search t m with
-    | some f => m.ports.filterMap fun p =>
-      if p.dir == .output then some (p.name, maskInputs m (f (.name p.name)).2) else none
-    | none => []
+/-! The search of each item under the contracts `t`. An extern has no search. -/
+def searches (d : Design) (t : Tree Deps) : List (Item × Option (Node → Nat × Nat)) :=
+  d.items.map fun i => (i, match i with
+    | .module m => search t m
+    | .extern _ => none)
 
-def nextTable (d : Design) (t : Tree Deps) : List (String × Deps) :=
-  d.items.map fun i => (Item.name i, itemDeps t i)
+/-! The contract of an item from its search, as `Typed.dependencyTable` gives it. -/
+def contract : Item × Option (Node → Nat × Nat) → Deps
+  | (.extern e, _) => Typed.externDeps e
+  | (.module m, some f) => m.ports.filterMap fun p =>
+    if p.dir == .output then some (p.name, maskInputs m (f (.name p.name)).2) else none
+  | (.module _, none) => []
 
-/-! The rounds start with no contract. They stop when a round changes no contract. -/
-def settle (d : Design) : Nat → List (String × Deps) → Option (Tree Deps)
-  | 0, _ => none
-  | fuel + 1, table =>
-    let t := Tree.ofList table
-    let next := nextTable d t
-    if next = table then some t else settle d fuel next
+/-! The masks of the outputs decide the contract, so a round compares numbers, not names. -/
+def masks : Item × Option (Node → Nat × Nat) → Option (List Nat)
+  | (.module m, some f) => some (m.ports.filterMap fun p =>
+    if p.dir == .output then some (f (.name p.name)).2 else none)
+  | _ => none
+
+/-!
+The rounds start with no contract. They stop when a round changes no mask, with the contracts and
+the searches of the last round, so the check searches no module twice.
+-/
+def settle (d : Design) : Nat → List (Option (List Nat)) → Tree Deps →
+    Option (Tree Deps × List (Item × Option (Node → Nat × Nat)))
+  | 0, _, _ => none
+  | fuel + 1, ks, t =>
+    let r := searches d t
+    let next := r.map masks
+    if next == ks then some (t, r)
+    else settle d fuel next (Tree.ofList (r.map fun e => (Item.name e.1, contract e)))
 termination_by structural fuel => fuel
 
 def combinationalOk (d : Design) : Bool :=
-  match settle d d.depsFuel [] with
-  | some t => (Typed.modules d).all (moduleOk t)
+  match settle d d.depsFuel [] (Tree.ofList []) with
+  | some (t, r) => r.all fun
+    | (.module m, some f) => graphOk f (rows t m) m
+    | (.module _, none) => false
+    | (.extern _, _) => true
   | none => false
 
 /-! ## The rule `Hierarchy` -/
