@@ -2262,7 +2262,8 @@ the pair first, so one unit less stops at the join. A domain is no element (sect
 #guard cost (handleLets "  r := i;\n  let a = [r, w, q];\n") "M" (fuel := 160) == "S015 21:11"
 def domainElem (e : String) : String := s!"module M() domains(clk) \{\n  let a = {e};\n}\n"
 #guard said (domainElem "[clk]") ==
-  "the domain `clk` is not an element; a domain has no value, so remove it from the literal"
+  "the domain `clk` is not an element; a domain is never a part of a value, so remove it " ++
+    "from the literal"
 #guard cost (domainElem "[clk]") "M" (fuel := 30) == "S010 2:12"
 #guard cost (domainElem "[clk]") "M" (fuel := 29) == "S015 2:12"
 #guard cost (domainElem "(1, clk)") "M" (fuel := 32) == "S010 2:15"
@@ -3677,10 +3678,8 @@ def tyWire : String := "(type (wire (struct root P ())))"
       "fn fw(x: Wire[P]) -> Type { return @TypeOf(x); }\n") ==
   [tyRegP, tyWire, tyRegP, tyWire, tyRegP, tyWire, "ok"]
 #guard elabUnits (tyMod "  let t = @TypeOf(w);\n") "M" == 260 + 2
--- A domain has no type: "Query without a type" at the `@`, with the domain in the form `{a}`.
-#guard tyRecords (tyOf "clk") == ["S010 21:19"]
-#guard said (tyMod (tyOf "clk")) == "`@TypeOf` takes a part with a type, not the domain " ++
-  "`clk`; pass a value, a port, or a resource"
+-- A domain has the type `Domain` (slice 6b).
+#guard tyRecords (tyOf "clk") == ["(type domain)", "ok"]
 -- A string has no index in a query: "String index in a query" at the index node, also in a
 -- tuple and for a parameter of the type `String`.
 #guard tyRecords ("  let st = \"ab\";\n" ++ tyOf "st[0]") == ["S010 22:27"]
@@ -3737,7 +3736,7 @@ a key that the child did not declare. A domain has no type.
 #guard tyRecords (tyOf "req") == ["S010 21:27"]
 #guard tyRecords (tyOf "u.e") == ["S010 21:27"]
 #guard tyRecords (tyOf "u.e[5]") == ["S013 21:31"]
-#guard tyRecords (tyOf "clk") == ["S010 21:19"]
+#guard tyRecords (tyOf "clk") == ["(type domain)", "ok"]
 
 /-!
 A key is static (`S011`): a handle gives "Handle at a static position", and another hardware
@@ -3806,10 +3805,10 @@ of a family selection in a query operand is this `S011` too. Without the argumen
 #guard tyRecords "  let t = @typeInfo(rg.a);\n" == ["S010 21:21"]
 #guard said (tyMod "  let t = @typeInfo(rg.a);\n") == "`@typeInfo` takes a type, not a value " ++
   "of `UInt[8]`; bind the value with `let x = ...;` and use `@typeInfo(@TypeOf(x))`"
--- A domain has no type, so the fix removes the `@typeInfo`.
+-- A domain is a value of the type `Domain`, so the fix names `@typeInfo(Domain)`.
 #guard tyRecords "  let t = @typeInfo(clk);\n" == ["S010 21:21"]
 #guard said (tyMod "  let t = @typeInfo(clk);\n") == "`@typeInfo` takes a type, not the " ++
-  "domain `clk`; a domain has no type, so remove the `@typeInfo`"
+  "domain `clk`; a domain is a value of the type `Domain`, so write `@typeInfo(Domain)`"
 #guard tyRecords "  let t = @typeInfo(if (rg.b.0) { Bool } else { Bool });\n" == ["S011 21:25"]
 #guard said (tyMod "  let t = @typeInfo(if (rg.b.0) { Bool } else { Bool });\n") ==
   "a static position needs a static value, not a value of `(Bool, UInt[4])`; compute the " ++
