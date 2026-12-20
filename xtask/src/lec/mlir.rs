@@ -698,6 +698,30 @@ hw.module.extern @mem$$1x4_r0w0(in %clk : !seq.clock)
         );
     }
 
+    /// Without a data port, the first clock gets a stand-in register too,
+    /// so LEC compares its connection.
+    #[test]
+    fn the_first_clock_of_a_black_box_without_data_gets_a_register() {
+        let mlir = "hw.module.extern @tick(in %ca : !seq.clock, in %cb : !seq.clock)\n";
+        assert_eq!(
+            defined(mlir, &BTreeMap::new()).unwrap(),
+            "hw.module @tick(in %ca : !seq.clock, in %cb : !seq.clock) {\n  \
+             %0 = hw.constant 0 : i1\n  \
+             %reg$$tick$$ca = seq.firreg %0 clock %ca : i1\n  \
+             %1 = hw.constant 0 : i1\n  \
+             %reg$$tick$$cb = seq.firreg %1 clock %cb : i1\n  \
+             hw.output\n}\n"
+        );
+        assert_eq!(
+            verilog_stand_ins(mlir).unwrap(),
+            "module tick(\n  input ca,\n  input cb\n);\n  \
+             reg [0:0] reg$$tick$$ca;\n  \
+             always_ff @(posedge ca) begin\n    reg$$tick$$ca <= '0;\n  end\n  \
+             reg [0:0] reg$$tick$$cb;\n  \
+             always_ff @(posedge cb) begin\n    reg$$tick$$cb <= '0;\n  end\nendmodule\n"
+        );
+    }
+
     #[test]
     fn a_black_box_without_a_clock_has_no_stand_in() {
         let error = verilog_stand_ins("hw.module.extern @f(in %a : i1, out y : i1)\n")
