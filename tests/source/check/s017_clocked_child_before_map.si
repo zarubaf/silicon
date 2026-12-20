@@ -1,0 +1,18 @@
+// S017 (front-end spec, section 6.2, step 4 of the `instance` order): a clocked child in a combinational module is
+// this error before the map, so the unknown formal `zz` of the map gives no S024.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains() {
+    input en: Bool;
+    output q: UInt[4];
+    // expected-error S017 @+1
+    instance u = Cnt() with { zz = en };
+    u.en := en;
+    q := u.q;
+}

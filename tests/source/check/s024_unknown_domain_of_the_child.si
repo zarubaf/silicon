@@ -1,0 +1,19 @@
+// S024 "Unknown domain of the child" (front-end spec, section 6.2, domain map order): the left side of an entry
+// names a formal of the child. The child `Cnt` has the one formal `clock`. The error is at the left side.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input en: Bool in a;
+    output q: UInt[4] in a;
+    // expected-error S024 @+2
+    // expected-message: the module `Cnt` has no domain `clk`; map only the domains of the `domains` clause of `Cnt`
+    instance u = Cnt() with { clk = a };
+    u.en := en;
+    q := u.q;
+}

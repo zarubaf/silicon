@@ -1,5 +1,5 @@
 // S024: a child with one formal takes the default domain of a parent with one domain only. A parent with two
-// domains has no default, and `with` comes in phase 14, so the formal `clock` of the child gets no domain.
+// domains has no default, and the instance has no `with` clause, so the formal `clock` of the child gets no domain.
 // TOP Two()
 module Counter(comptime W: Nat) {
     input en: Bool;

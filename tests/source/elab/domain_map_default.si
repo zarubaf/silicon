@@ -1,0 +1,20 @@
+// The default domain of a child (front-end spec, section 5.6): without a `with` clause, a child with one formal takes
+// the default domain of a parent with one domain. The `inst` connects the clock and the reset of the formal `clock`
+// of the child to those of the domain `sys` (section 7.5).
+// TOP Top()
+// CHECK: (module Top
+// CHECK: (inst u Cnt (clock$0clk sys$0clk) (clock$0rst sys$0rst) (en en))
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(sys) {
+    input en: Bool;
+    output q: UInt[4];
+    instance u = Cnt();
+    u.en := en;
+    q := u.q;
+}

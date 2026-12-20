@@ -1,0 +1,19 @@
+// S024 (front-end spec, section 6.2, domain map order): the entries run in source order. The unknown formal of the
+// first entry is the error, before the value of the second entry, which is no domain.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input en: Bool in a;
+    output q: UInt[4] in a;
+    // expected-error S024 @+2
+    // expected-message: the module `Cnt` has no domain `zz`; map only the domains of the `domains` clause of `Cnt`
+    instance u = Cnt() with { zz = a, clock = en };
+    u.en := en;
+    q := u.q;
+}

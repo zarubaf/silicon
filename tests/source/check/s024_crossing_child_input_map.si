@@ -1,0 +1,20 @@
+// S024 "Crossing" at a connection of a child input (front-end spec, section 7.5): the map gives the formal `clock` of
+// `Cnt` the domain `b`, so the input `en` of `u` is a target in `b`. Its value `x` is in `a`. The error is at
+// the `:=` statement that binds the input.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output q: UInt[4] in b;
+    instance u = Cnt() with { clock = b };
+    // expected-error S024 @+2
+    // expected-message: the input `en` of `u` is in the domain `b`, but its value is in the domain `a`; compute the value in `b`, or cross through an extern input with a `crossing` entry
+    u.en := x;
+    q := u.q;
+}

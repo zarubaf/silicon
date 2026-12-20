@@ -1,0 +1,27 @@
+// Two formals of a child map to one domain of the parent (front-end spec, section 5.6). The child keeps its two
+// domains, and both clocks and both resets of the child connect to the domain `a`.
+// TOP Top()
+// CHECK: (module Top
+// CHECK: (inst u Pair (x$0clk a$0clk) (x$0rst a$0rst) (y$0clk a$0clk) (y$0rst a$0rst) (i i) (j i))
+module Pair() domains(x, y) {
+    input i: Bool in x;
+    input j: Bool in y;
+    output o: Bool in x;
+    output p: Bool in y;
+    reg r: Bool in x = false;
+    reg s: Bool in y = false;
+    r := i;
+    s := j;
+    o := r;
+    p := s;
+}
+module Top() domains(a, b) {
+    input i: Bool in a;
+    output o: Bool in a;
+    output p: Bool in a;
+    instance u = Pair() with { x = a, y = a, };
+    u.i := i;
+    u.j := i;
+    o := u.o;
+    p := u.p;
+}

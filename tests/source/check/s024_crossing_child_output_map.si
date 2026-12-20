@@ -1,0 +1,19 @@
+// S024 "Crossing" out of a child output (front-end spec, section 7.5): the map gives the formal `clock` of `Cnt` the
+// domain `b`, so the output `u.q` is a base node in `b`. The output `p` of the domain `a` gets it.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input y: Bool in b;
+    output p: UInt[4] in a;
+    instance u = Cnt() with { clock = b };
+    u.en := y;
+    // expected-error S024 @+2
+    // expected-message: the output `p` is in the domain `a`, but its value is in the domain `b`; compute the value in `a`, or cross through an extern input with a `crossing` entry
+    p := u.q;
+}

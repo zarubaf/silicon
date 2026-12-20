@@ -1,0 +1,25 @@
+// S024 (front-end spec, section 6.2, domain map order): the entries come before the formals without an entry. The
+// value of the entry of `x` is no domain, and that is the error, before the missing entry of `y`.
+// TOP Top()
+module Pair() domains(x, y) {
+    input i: Bool in x;
+    input j: Bool in y;
+    output o: Bool in x;
+    output p: Bool in y;
+    reg r: Bool in x = false;
+    reg s: Bool in y = false;
+    r := i;
+    s := j;
+    o := r;
+    p := s;
+}
+module Top() domains(a, b) {
+    input i: Bool in a;
+    output o: Bool in a;
+    // expected-error S024 @+2
+    // expected-message: the map entry of `x` takes a domain, not a value of `Bool`; name a domain of the `domains` clause, or a local that holds one
+    instance u = Pair() with { x = i };
+    u.i := i;
+    u.j := i;
+    o := u.o;
+}
