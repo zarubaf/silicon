@@ -14,6 +14,7 @@ method srcgen::Program::extern_workspace
 method srcgen::Program::ports
 method srcgen::Program::probe
 method srcgen::Program::records
+method srcgen::Program::schema
 method srcgen::Program::text
 method srcgen::Program::top
 method srcgen::Program::workspace
