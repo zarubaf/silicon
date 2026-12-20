@@ -18,11 +18,12 @@ neutral tag. These rules define it:
 - A `let` and an own output have the tag of their expression: the union of the tags of the names
   that it reads. A `read` reads its address only.
 
-The tags are the least fixed point of these unions (`solve`). Each round recomputes each `let` and
-each output from the tags of the round before, in the order of the body. A round that changes no
-tag ends the iteration. Each other round adds a domain to a tag. Thus the fuel of the number of
-these nodes times the number of domains, plus one round, is enough (section 9.6). The fuel bounds
-the definition, and it is not a charge of the cost model.
+The tags are the least fixed point of these unions (`solve`). A node first takes the domains of the
+base names that it reads. Then a work list joins each tag that grows into each node that reads it.
+Each step takes a node from the list, and only a tag that grows puts a node back. A tag grows at
+most once for each domain. Thus the fuel of the number of these nodes times one more than the
+number of domains, plus one step, is enough (section 9.6). The fuel bounds the definition, and it
+is not a charge of the cost model. A cycle can reach the check before pass 6, so the fuel stays.
 
 The walk (`check`) reads the statements in canonical order (core IR spec, section 3.3). In each
 statement, it walks each expression in post-order. A node with two or more operands mixes when
@@ -70,10 +71,10 @@ input, and `wires` the declared domain of each wire leaf with a domain.
 -/
 structure Info where
   domains : List String
-  ports : List (String × Nat) := []
-  clocks : List (String × Nat) := []
-  wires : List (String × Nat) := []
-  mems : List Memory := []
+  ports : Array (String × Nat) := #[]
+  clocks : Array (String × Nat) := #[]
+  wires : Array (String × Nat) := #[]
+  mems : Array Memory := #[]
 
 /-! The failure of a check: a source error, or a defect of the reference elaborator. -/
 inductive Fault where
@@ -126,30 +127,55 @@ def Env.look (env : Env) (n : String) : Tag :=
   | some d => [d]
   | none => env.graph.getD n []
 
-/-! The tag of an expression: the union of the tags of the names that it reads. -/
-def Env.tagOf (env : Env) : Core.Expr → Tag
-  | .ref _ n => env.look n
-  | .port .. | .const .. => []
-  | .un _ _ a | .extract _ a .. | .replicate _ a _ | .read _ _ a => env.tagOf a
-  | .bin _ _ a b | .icmp _ _ a b => join (env.tagOf a) (env.tagOf b)
-  | .mux _ s a b => join (env.tagOf s) (join (env.tagOf a) (env.tagOf b))
+/-! The names that an expression reads, before `acc`. A `read` reads its address only. -/
+def reads (acc : List String) : Core.Expr → List String
+  | .ref _ n => n :: acc
+  | .port .. | .const .. => acc
+  | .un _ _ a | .extract _ a .. | .replicate _ a _ | .read _ _ a => reads acc a
+  | .bin _ _ a b | .icmp _ _ a b => reads (reads acc b) a
+  | .mux _ s a b => reads (reads (reads acc b) a) s
 
 /-! The graph nodes of a body: each `let` and each own output, with its expression. -/
-def graphNodes (body : List Core.Stmt) : List (String × Core.Expr) :=
-  body.filterMap fun
-    | .let_ _ n _ e | .assign _ n e => some (n, e)
-    | _ => none
+def graphNodes (body : List Core.Stmt) : Array (String × Core.Expr) :=
+  body.foldl (fun ns s => match s with
+    | .let_ _ n _ e | .assign _ n e => ns.push (n, e)
+    | _ => ns) #[]
 
-/-! The least fixed point of the unions, with `fuel` rounds at most (see the module doc). -/
-def solve (base : Std.HashMap String Nat) (ns : List (String × Core.Expr)) :
-    Nat → Std.HashMap String Tag → Std.HashMap String Tag
-  | 0, g => g
-  | fuel + 1, g =>
-    let env : Env := ⟨base, g⟩
-    let (g', changed) := ns.foldl (fun (acc : Std.HashMap String Tag × Bool) (n, e) =>
-      let t := join (acc.1.getD n []) (env.tagOf e)
-      if t == acc.1.getD n [] then acc else (acc.1.insert n t, true)) (g, false)
-    if changed then solve base ns fuel g' else g'
+/-!
+The work list of the fixed point: each step takes the node `j` and joins its tag into each node
+that reads it. A node whose tag grows goes back on the list.
+-/
+def spread (readers : Array (List Nat)) : Nat → List Nat → Array Tag → Array Tag
+  | 0, _, ts => ts
+  | _, [], ts => ts
+  | fuel + 1, j :: rest, ts =>
+    let t := ts.getD j []
+    let (ts, rest) := (readers.getD j []).foldl (fun (acc : Array Tag × List Nat) k =>
+      let old := acc.1.getD k []
+      let u := join old t
+      if u == old then acc else (acc.1.modify k (fun _ => u), k :: acc.2)) (ts, rest)
+    spread readers fuel rest ts
+
+/-! The least fixed point of the unions over the graph nodes `ns` (see the module doc). -/
+def solve (base : Std.HashMap String Nat) (ns : Array (String × Core.Expr)) (domains : Nat) :
+    Std.HashMap String Tag := Id.run do
+  let index : Std.HashMap String Nat :=
+    ns.foldl (fun (acc : Std.HashMap String Nat × Nat) (n, _) => (acc.1.insert n acc.2, acc.2 + 1))
+      ({}, 0) |>.1
+  let mut ts : Array Tag := #[]
+  let mut readers : Array (List Nat) := Array.replicate ns.size []
+  let mut list : List Nat := []
+  for ((_, e), k) in ns.zipIdx do
+    let mut t : Tag := []
+    for n in reads [] e do
+      match base[n]?, index[n]? with
+      | some d, _ => t := join t [d]
+      | none, some j => readers := readers.modify j (k :: ·)
+      | none, none => pure ()
+    ts := ts.push t
+    unless t.isEmpty do list := k :: list
+  let done := spread readers (ns.size * (domains + 1) + 1) list ts
+  return ns.zipIdx.foldl (fun g ((n, _), k) => g.insert n (done.getD k [])) {}
 
 /-! The name of a domain for a message. -/
 def domainName (ds : List String) (d : Nat) : String := ds.getD d ""
@@ -226,46 +252,47 @@ def before (a b : Core.Stmt) : Bool :=
   let (r', n', k') := key b
   r < r' || (r == r' && (n < n' || (n == n' && k < k')))
 
-/-! The ports of the child item `m` of `items`, in port order. -/
-def childPorts (items : List Core.Item) (m : String) : List Core.Port :=
-  match items.find? (·.name == m) with
-  | some it => it.ports
-  | none => []
-
 /-!
 The tag check of the lowered module `m` with the domain table and the tables of `info`. `items`
-are the items lowered before it, with each child of `m`.
+holds the ports of each child item of `m`, by its name.
 -/
-def check (info : Info) (items : List Core.Item) (m : Core.Module) : Except Fault Unit := do
+def check (info : Info) (items : Std.HashMap String (List Core.Port)) (m : Core.Module) :
+    Except Fault Unit := do
   let ds := info.domains
-  let clocks : Std.HashMap String Nat := Std.HashMap.ofList info.clocks
+  let table (xs : Array (String × Nat)) : Std.HashMap String Nat :=
+    xs.foldl (fun t (n, d) => t.insert n d) {}
+  let clocks := table info.clocks
   -- The base names: the port leaves, the reset inputs, and the registers.
-  let mut base : Std.HashMap String Nat := Std.HashMap.ofList info.ports
+  let mut base := table info.ports
   for s in m.body do
     if let .reg _ n _ clk _ := s then
       match clocks[clk]? with
       | some d => base := base.insert n d
       | none => throw (.defect s!"the register `{n}` has no clock of a domain")
   let ns := graphNodes m.body
-  let env : Env := ⟨base, solve base ns (ns.length * ds.length + 1) {}⟩
-  let wires : Std.HashMap String Nat := Std.HashMap.ofList info.wires
-  let ports : Std.HashMap String Nat := Std.HashMap.ofList info.ports
+  let env : Env := ⟨base, solve base ns ds.length⟩
+  let wires := table info.wires
+  let ports := table info.ports
   let block : Std.HashMap String Unit :=
     info.mems.foldl (fun t mm => mm.block.foldl (fun t n => t.insert n ()) t) {}
+  let mems : Std.HashMap String Memory := info.mems.foldl (fun t mm => t.insert mm.name mm) {}
   for s in m.body.mergeSort before do
     match s with
     | .reg .. | .write .. => pure ()
     | .mem _ n _ _ clk =>
       let some d := clocks[clk]? | throw (.defect s!"the memory `{n}` has no clock of a domain")
-      let some mm := info.mems.find? (·.name == n)
+      let some mm := mems[n]?
         | throw (.defect s!"the memory `{n}` has no requests")
       for r in mm.requests do
         walkTo env ds r.value r.pos s!"the memory `{n}`" (some d)
     | .inst _ _ cm cs =>
-      let ps := childPorts items cm
+      let ps := items.getD cm []
       if ps.any (·.ty == .clock) then
         throw (.defect "a child with a domain in a module with two or more domains")
-      let idx (c : String × Core.Expr) : Nat := (ps.findIdx? (·.name == c.1)).getD ps.length
+      let order : Std.HashMap String Nat :=
+        ps.foldl (fun (acc : Std.HashMap String Nat × Nat) p =>
+          (acc.1.insert p.name acc.2, acc.2 + 1)) ({}, 0) |>.1
+      let idx (c : String × Core.Expr) : Nat := order.getD c.1 ps.length
       for c in cs.mergeSort (fun a b => idx a ≤ idx b) do
         discard <| walk env ds c.2
     | .let_ p n _ e =>
