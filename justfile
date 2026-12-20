@@ -60,6 +60,9 @@ diff-si:
 lec:
     cargo xtask lec
 
+actual:
+    cargo xtask actual
+
 test:
     cargo nextest run --workspace --all-features
 

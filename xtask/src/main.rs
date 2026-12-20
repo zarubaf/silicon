@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::print_stdout)] // xtask is a CLI; stdout is its interface.
 
+mod actual;
 mod adr;
 mod api;
 mod arch;
@@ -122,6 +123,8 @@ enum Command {
     },
     /// Run the LEC of the core IR spec, section 8.1, over the corpus.
     Lec,
+    /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
+    Actual,
     /// List the files of the branch that touch an architecture path of `doc/architecture.md`.
     ///
     /// Exit codes: 0 no architecture path changed, 10 an architecture review is due,
@@ -181,6 +184,11 @@ fn main() -> Result<ExitCode> {
             })
         }
         Command::Lec => Ok(if lec::run(&Repo::discover()?)? {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }),
+        Command::Actual => Ok(if actual::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
