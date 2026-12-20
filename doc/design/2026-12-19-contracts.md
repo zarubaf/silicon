@@ -204,21 +204,22 @@ structure Schema where
 
 For each run of `certify`, the checker writes one Lean module: the actual module. Both front ends print its text with `schema --lean`. It holds the actual machine of the top. Its module name and its namespace are `SiliconActual.«T»`, where `T` is the emitted name of the top, for example `SiliconActual.«Counter$4»`. Its file is `OUT.lean/SiliconActual/T.lean`.
 
-The actual module imports only `Silicon.Contract.Actual`. It defines these constants:
+The actual module imports only `Silicon.Contract.Actual.Proof.Kernel`, which imports `Silicon.Contract.Actual`. It defines these constants:
 
-| Constant  | Value                                                                                                                    |
-| --------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `schema`  | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema`                                           |
-| `design`  | The canonical core design of the top, as a literal of type `Silicon.Core.Design`                                         |
-| `checked` | A proof of `accepts`: `design` has no extern, `schema` fits it, and `Silicon.Core.check` accepts it, by `decide +kernel` |
-| `machine` | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `schema`, and `checked`                               |
-| `reg.«p»` | The projection of the register with the path `p` from the state of `machine`                                             |
-| `mem.«p»` | The projection of the memory with the path `p`, a function from `Fin D` to `BitVec w`                                    |
+| Constant  | Value                                                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `schema`  | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema`                                         |
+| `design`  | The canonical core design of the top, as a literal of type `Silicon.Core.Design`                                       |
+| `checked` | A proof of `accepts`: `design` has no extern, `schema` fits it, and `Silicon.Core.check` accepts it, by `checkK_sound` |
+| `machine` | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `schema`, and `checked`                             |
+| `reg.«p»` | The projection of the register with the path `p` from the state of `machine`                                           |
+| `mem.«p»` | The projection of the memory with the path `p`, a function from `Fin D` to `BitVec w`                                  |
 
 These rules apply:
 
 - `design` is the design that `validate` compares: the output of `canonicalize`, with each position erased (`Design.erasePos`). The text of the core IR holds no position, so the two front ends agree on it. Thus the actual machine is the validated design, and no second model of the design exists (front-end spec, section 9.6).
-- `checked` is a proof of `Silicon.Contract.Actual.accepts design schema = true`. `accepts` is `true` when three conditions hold. The design has no extern, the schema fits the design, and `Silicon.Core.check` gives `.ok`. The extern check repeats `C002` in the kernel, because the library gives an extern the output 0. The schema fits when it has as many events as domains for two or more domains, and no event else (section 11). Its leaves and the data ports of the top module must also agree in count and in width, in order. `Silicon.Contract.Actual.fits` checks this. `fits` checks widths only, so it does not see two leaves of equal width in swapped order, for example a reset and a `Bool` input. The planned theorem `schema_leaves` (#529) covers that order, not `fits`. The leaves of the inputs are one `Bool` for each reset, then the leaves of the input ports. A clock and an event have no data port. The kernel reduces `fits` with lists alone. It reduces `Silicon.Core.check` too (#581). Each part of the checker that the compiled code runs with a hash map or with `mergeSort` has a form that the kernel reduces. `@[csimp]` gives the compiled code the fast form. The size of the design limits this check (section 12). The proof is `decide +kernel`, never `native_decide`. The kernel thus evaluates the core checker on the literal, and the elaborator does not. The axiom audit of section 8.5 rejects `native_decide` in each case.
+- `checked` is a proof of `Silicon.Contract.Actual.accepts design schema = true`. `accepts` is `true` when three conditions hold. The design has no extern, the schema fits the design, and `Silicon.Core.check` gives `.ok`. The extern check repeats `C002` in the kernel, because the library gives an extern the output 0. The schema fits when it has as many events as domains for two or more domains, and no event else (section 11). Its leaves and the data ports of the top module must also agree in count and in width, in order. `Silicon.Contract.Actual.fits` checks this. `fits` checks widths only, so it does not see two leaves of equal width in swapped order, for example a reset and a `Bool` input. The planned theorem `schema_leaves` (#529) covers that order, not `fits`. The leaves of the inputs are one `Bool` for each reset, then the leaves of the input ports. A clock and an event have no data port. The proof is `Silicon.Contract.Actual.checkK_sound (by decide +kernel)`. `checkK` is a `Bool` check that the kernel reduces. It runs `noExtern`, `fits`, and one check for each rule of `WellFormed` of the core IR. The checks of the slow passes look up names with `Nat` keys in search trees (#585). `checkK_sound` proves that `checkK design schema = true` gives `accepts design schema = true`. Thus the kernel reduces `checkK` on the literal, and it never reduces `Silicon.Core.check` or the elaboration. The proof is never `native_decide`. The axiom audit of section 8.5 rejects `native_decide` in each case.
+- An earlier form of `checked` was `by decide +kernel` on `accepts`. The kernel then reduced `Silicon.Core.check`. On the 133 KB module of `names_keywords`, it did not finish in 172 s and 43 GB. `checkK` is sound for `accepts`, but no theorem states that it is complete. Thus `just actual` builds the actual module of each corpus design, and a design that `checkK` rejects fails there. On the module of `names_keywords`, the kernel check of `checkK` takes about 25 to 30 s and 7 GB. The time on a module of 1 MB is not measured (section 12).
 - `machine` has the type `Silicon.Contract.Machine schema`. Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1). Its step is the core `step` of the top with the event of section 11. A schema without an event gives the full event: each clock has an edge, as `run` does. Its input maps each reset to `d$0rst`, and each leaf of an input port to its core port, in the port layout. A `Bool` leaf maps to `1#1` for `true`. Its output maps back in the same way. An enum with an empty payload has no payload leaf (front-end spec, section 7.5), so its `BitVec 0` maps to no port. From slice 6b on, the input can have a `Bool` for each event, and the machine passes them to the core `step` (section 11).
 - The machine is total on each design and each schema. A core port without a schema leaf gets the value 0, and so does a schema leaf without a core port. A design that `check` rejects, or that has no top module, gives a machine with one state and the output 0. `checked` excludes these cases for a certificate. Under `fits`, each leaf has exactly one core port of its width. Thus no value falls back to 0, and no value loses bits. The total machine is only the definition under this fact.
 - A path `p` of a projection starts with the names of the instances from the top down. The core name of the register or the memory ends it. A `.` separates the parts, for example `reg.«count»` or `reg.«u.count»`. A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7. A projection that finds no register or memory of its width gives 0. No check finds such a projection, but it cannot make a false certificate: `Cycle` binds only the outputs of the machine, and the relation `R` is free.
@@ -229,7 +230,7 @@ These rules apply:
 The Lean module `Source.Actual` defines the bytes of the text, as `Print.lean` defines the bytes of the AST dump. The source suites compare the text of both front ends byte for byte. Each byte of the text follows from these rules. The text of the counter is this:
 
 ```lean
-import Silicon.Contract.Actual
+import Silicon.Contract.Actual.Proof.Kernel
 
 namespace SiliconActual.«Counter$4»
 
@@ -252,7 +253,8 @@ def design : Silicon.Core.Design :=
       .assign default "full" (.icmp default .eq (.ref default "count") (.const default 4 15)),
       .assign default "value" (.ref default "count")]⟩], default⟩
 
-theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel
+theorem checked : Silicon.Contract.Actual.accepts design schema = true :=
+  Silicon.Contract.Actual.checkK_sound (by decide +kernel)
 
 noncomputable def machine : Silicon.Contract.Machine schema :=
   Silicon.Contract.Actual.machine design schema checked
@@ -265,11 +267,11 @@ end SiliconActual.«Counter$4»
 
 The text has these parts, in this order. One empty line separates two parts, and the text ends with one LF:
 
-1. The line `import Silicon.Contract.Actual`.
+1. The line `import Silicon.Contract.Actual.Proof.Kernel`.
 2. The line `namespace SiliconActual.«T»`.
 3. `schema`: the line `def schema : Silicon.Contract.Schema :=`, then the line of 2 spaces and `⟨D, E, I, O⟩`. `D` is the number of domains, and `E` is the number of events. `I` and `O` are the lists of the input ports and the output ports at the indent 4.
 4. `design`: the line `def design : Silicon.Core.Design :=`, then the line of 2 spaces and `⟨"T", M, default⟩`. `M` is the list of the modules at the indent 4. Each module has the form `.module ⟨default, "N", P, S⟩`, with the list `P` of its ports and the list `S` of its statements at the indent 6.
-5. `checked`: the line `theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel`.
+5. `checked`: the line `theorem checked : Silicon.Contract.Actual.accepts design schema = true :=`, then the line `  Silicon.Contract.Actual.checkK_sound (by decide +kernel)`.
 6. `machine`: the line `noncomputable def machine : Silicon.Contract.Machine schema :=`, then the line `  Silicon.Contract.Actual.machine design schema checked`.
 7. One part for each projection, in the order of the walk below.
 8. The line `end SiliconActual.«T»`.
@@ -563,7 +565,7 @@ The certificate `OUT.cert` is one S-expression. It records the identity of each 
   (contract (package "demo" "1.0.0" "path+demo" <64 hex>) "Demo.CounterStatus" ((int 4)))
   (proof (package "demo" "1.0.0" "path+demo" <64 hex>) "Demo.CounterStatusProof" ((int 4)))
   (machine "SiliconActual.«Counter$4».machine")
-  (axioms "Quot.sound" "propext")
+  (axioms "Classical.choice" "Quot.sound" "propext")
   (toolchain "4.x.y")
   (digest checker <64 hex>)
   (digest library <64 hex>)
@@ -580,7 +582,7 @@ These rules apply:
 
 - The fields come in this order: `top`, `profile`, `policy`, `contract`, `proof`, `machine`, `axioms`, `toolchain`. Then the digests come in this order: `checker`, `library`, `map`, `sil`, `schema`, `actual`, each `file`, and each `lean`.
 - `1` is the version of the format. `profile` is `cycle`, the only profile of slice 6a (F61). `policy` is `base`, the only policy (section 10).
-- `contract` and `proof` are the two parts of the line of the command `contract` (front-end spec, section 8). With `machine`, they name the claim: the definition `SiliconCertificate.cert` of section 6.4. `axioms` lists the axioms of the audit, in the byte order of their names.
+- `contract` and `proof` are the two parts of the line of the command `contract` (front-end spec, section 8). With `machine`, they name the claim: the definition `SiliconCertificate.cert` of section 6.4. `axioms` lists the axioms of the audit, in the byte order of their names. The proof `checked` uses `Classical.choice`, `Quot.sound`, and `propext`, so each certificate lists these three.
 - A Lean name prints in the form of `Name.toString` of the pinned Lean. That form puts `«` and `»` around each part that is not an identifier, for example `«Counter$4»`.
 - `toolchain` is the text `Lean.versionString` of the pinned Lean. The certificate records only this version, and no digest of a file of the toolchain (#544). `checker` is the SHA-256 of the executable `silicon-check`.
 - `library` is the SHA-256 of a text. The text has one line for each `.olean` file of the library `Silicon` in the module import closure of the replayed environment. A line is the module name, a space, the SHA-256 of the file, and an LF, in the byte order of the module names.
@@ -594,7 +596,7 @@ The Rust `silicon` has no digest in the certificate. It only calls the checker, 
 
 ## 10. The evidence policy
 
-Slice 6a has one evidence policy, the base policy of v0.1 section 7. It allows the axioms `propext`, `Quot.sound`, and `Classical.choice` of Lean. Each other axiom is `C008`. A certificate thus never hides an axiom of a user or a native decision.
+Slice 6a has one evidence policy, the base policy of v0.1 section 7. It allows the axioms `propext`, `Quot.sound`, and `Classical.choice` of Lean. The proof `checked` of each actual module uses all three (section 5). Each other axiom is `C008`. A certificate thus never hides an axiom of a user or a native decision.
 
 v0.1 allows another policy as a separately named evidence mode, with its extra trust listed. Slice 6a has no such mode. A later issue can add one with a new name in the field `policy`.
 
@@ -655,7 +657,7 @@ Section 1 of the front-end spec lists each feature of v0.1 that stays out of the
 - **Composition.** A certificate covers one top with its children unfolded (F59). No child exports its guarantees, and no seal exists. v0.1 section 7 allows the unfolded proof. The exported guarantees are a follow-up.
 - **Externs.** An `extern module` takes no attachment (`S004`), and a design with an extern gets no certificate (`C002`). No foreign digital model exists (F60). Q13 of #520 planned a new `S` text in phase 3 for a design with an extern. Such a design is valid source, so the rejection is the checker code `C002` instead.
 - **Event refinement.** The event profile of v0.1 section 8 is not part of the v0.1 front end (F61). Its library document is not in the repository.
-- **Size of the kernel check.** The kernel checks `accepts` of the corpus designs with up to about 10 KB of module text in a few seconds each. It does not finish on the 133 KB module of `names_keywords`. The passes that look up names in lists take most of the time. Thus a large design cannot get a certificate yet. Issue #585 measures a check that takes extra data from the module, then builds it. `just actual` skips this one design by name.
+- **Size of the kernel check.** The time and the memory of the kernel check of `checked` grow with the size of the design. On the 133 KB module of `names_keywords`, the check takes about 25 to 30 s and 7 GB. A module of 1 MB is not measured. `just actual` stops the build of one actual module after 60 s, so a slow corpus design shows.
 - **Complete reset event.** v0.1 section 7 asks for an edge with an asserted reset in each state-owning domain. The schema asks for it in each domain (section 11).
 - **Cache acceptance.** No run accepts an earlier certificate (F62).
 - **Evidence modes.** The base policy is the only policy (section 10).
