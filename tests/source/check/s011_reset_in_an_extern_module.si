@@ -1,0 +1,11 @@
+// S011: the body of an extern module runs in the static mode, so it cannot call `reset`. The text names the extern.
+// TOP M()
+// DEPS ../packages/s011_hardware_in_an_extern_module.deps
+extern module S() domains(clk) = "v::sram" {
+    // expected-error S011 @+2
+    // expected-message: the extern module `S` makes no hardware, so it cannot call `reset`; call `reset` in a `fn` or a module body
+    let r = reset();
+}
+module M() {
+    instance u = S();
+}

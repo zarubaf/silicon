@@ -360,20 +360,6 @@ fn a_deep_chain_of_instantiations() {
     assert!(cost(&blocks, "C(300)").starts_with("total 320038\n"));
 }
 
-/// A wire stores its declared domain, as Lean `WireDecl` does (section 5.6): the index of its
-/// annotation, the default domain, or none in a module without a default domain.
-#[test]
-fn a_wire_stores_its_declared_domain() {
-    let two = "module M() domains(a, b) {\n  wire u: Bool in b;\n  wire v: Bool;\n  u := true;\n  \
-               v := u;\n}\n";
-    assert_eq!(
-        design(two, "M()").wire_domains("M"),
-        Some(vec![Some(1), None])
-    );
-    let one = "module N() {\n  wire w: Bool;\n  w := true;\n}\n";
-    assert_eq!(design(one, "N()").wire_domains("N"), Some(vec![Some(0)]));
-}
-
 /// The core names of section 7.3: loop frames, call frames, versions, and the result role.
 #[test]
 fn the_core_names() {

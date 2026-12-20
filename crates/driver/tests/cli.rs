@@ -781,6 +781,23 @@ fn eval_reports_the_first_error_of_the_file_then_of_the_expression() -> Test {
     Ok(())
 }
 
+/// `reset` under `eval` is `S011` "Reset in the static mode", with the eval command as `{z}`, also
+/// for `reset()`: the mode check comes before the default domain (design section 6.2).
+#[test]
+fn eval_rejects_reset_in_the_static_mode() -> Test {
+    let path = file("eval-reset.si", b"")?;
+    let out = text(&agree("eval", &["reset()"], &path)?);
+    assert!(
+        out.starts_with("error[S011]: ")
+            && out.ends_with(
+                ": the eval command makes no hardware, so it cannot call `reset`; call `reset` in \
+                 a `fn` or a module body\n"
+            ),
+        "{out}"
+    );
+    Ok(())
+}
+
 /// Pass 2 ranks before pass 3 in an expression, as in a file: a repeated binder of a pattern
 /// wins over an unresolved name, also when the name comes first.
 #[test]
