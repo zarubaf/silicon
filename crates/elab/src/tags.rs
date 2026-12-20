@@ -34,7 +34,7 @@
 
 mod deps;
 
-pub(crate) use deps::{Deps, infer};
+pub(crate) use deps::{Deps, infer, read_units};
 
 use crate::flatten::Failure;
 use crate::{Code, Error};
@@ -320,11 +320,14 @@ impl Env<'_> {
 }
 
 /// A name that an expression reads, or an output of a child by its instance and its port. It is
-/// also the key of a graph node (core IR spec, section 5.3).
+/// also the key of a graph node (core IR spec, section 5.3). A connection of an instance to an
+/// input is a key only: no expression reads it, but an output of a child without a domain reads
+/// it through its dependencies.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Read<'m> {
     Name(&'m str),
     Out(&'m str, &'m str),
+    Conn(&'m str, &'m str),
 }
 
 /// The reads of an expression, in any order. The walk keeps its own stack.
@@ -341,17 +344,22 @@ fn reads<'m>(e: &'m Expr, out: &mut Vec<Read<'m>>) {
     }
 }
 
+/// A graph node of the tag check: its expressions, and the other nodes that it reads by key.
+type GraphNode<'m> = (Vec<&'m Expr>, Vec<Read<'m>>);
+
 /// The least fixed point of the unions (section 7.5) over the graph nodes `exprs`, by a work
-/// list. The value of a node is the union of the tags of its expressions. A node gets the union
-/// of the base names it reads first. Then each change of a tag joins it into each reader. A tag
-/// changes at most twice, so the list takes each node at most three times. The fuel of Lean
-/// `Tags.solve` bounds the steps: the number of nodes times one more than the number of
-/// domains, plus one. A list that outlives it is a defect.
-fn solve(env: &mut Env<'_>, exprs: &[Vec<&Expr>]) -> Result<(), Failure> {
+/// list. The value of a node is the union of the tags of its expressions and of the nodes that
+/// it reads by key. A node gets the union of the base names it reads first. Then each change of
+/// a tag joins it into each reader. A tag changes at most twice, so the list takes each node at
+/// most three times. The fuel bounds the steps, by the rule of Lean `Tags.solve`: the number of
+/// nodes times one more than the number of domains, plus one. A list that outlives it is a
+/// defect. A connection to a child without a domain is a node of its own here, so the work of
+/// its expression comes once, not once for each output that reads it.
+fn solve<'m>(env: &mut Env<'m>, exprs: &[GraphNode<'m>]) -> Result<(), Failure> {
     let mut readers: Vec<Vec<usize>> = exprs.iter().map(|_| Vec::new()).collect();
     let mut list = Vec::new();
-    for (k, es) in exprs.iter().enumerate() {
-        let mut names = Vec::new();
+    for (k, (es, links)) in exprs.iter().enumerate() {
+        let mut names = links.clone();
         for e in es {
             reads(e, &mut names);
         }
@@ -362,7 +370,7 @@ fn solve(env: &mut Env<'_>, exprs: &[Vec<&Expr>]) -> Result<(), Failure> {
                     t = join(t, env.out(inst, port));
                     continue;
                 }
-                Read::Out(..) => None,
+                Read::Out(..) | Read::Conn(..) => None,
                 Read::Name(n) => env.base.get(n),
             };
             if let Some(&d) = base {
@@ -505,11 +513,11 @@ impl<'m> Tables<'m> {
             } = s
             {
                 nodes.insert(Read::Name(&name.text), exprs.len());
-                exprs.push(vec![expr]);
+                exprs.push((vec![expr], Vec::new()));
             }
         }
         // The outputs of each child without a domain read the connections in their
-        // dependencies.
+        // dependencies, and each connection is a node of its own.
         for s in &m.stmts {
             if let Stmt::Inst {
                 name,
@@ -522,18 +530,15 @@ impl<'m> Tables<'m> {
                     .get(&module.text)
                     .and_then(|(_, c)| c.deps.as_ref())
             {
-                let mut by_port: BTreeMap<&str, &Expr> = BTreeMap::new();
                 for c in conns {
-                    count(1);
-                    by_port.entry(c.port.text.as_str()).or_insert(&c.expr);
+                    nodes.insert(Read::Conn(&name.text, &c.port.text), exprs.len());
+                    exprs.push((vec![&c.expr], Vec::new()));
                 }
                 for (q, ins) in deps {
-                    let es = ins
-                        .iter()
-                        .filter_map(|i| by_port.get(i.as_str()).copied())
-                        .collect();
+                    count(u64::try_from(ins.len()).unwrap_or(u64::MAX));
+                    let links = ins.iter().map(|i| Read::Conn(&name.text, i)).collect();
                     nodes.insert(Read::Out(&name.text, q), exprs.len());
-                    exprs.push(es);
+                    exprs.push((Vec::new(), links));
                 }
             }
         }

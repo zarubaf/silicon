@@ -1630,7 +1630,12 @@ impl<'d> Lower<'d> {
             if !mapped.contains(name)
                 && let Some(&k) = names.get(module)
             {
-                self.child_deps(k, (items, tables, names))?;
+                self.child_deps(k, (items, &mut *tables, names))?;
+                let units = tables
+                    .get(k)
+                    .and_then(|c| c.deps.as_ref())
+                    .map_or(0, tags::read_units);
+                self.charge(self.design.pos, u128::from(units))?;
             }
         }
         let tables: &[Child] = tables;
@@ -1648,12 +1653,14 @@ impl<'d> Lower<'d> {
         tags::check(info, &children, m)
     }
 
-    /// The port dependencies of the item `root` (section 7.5, "Charge of the dependencies"). A
-    /// module item computes them at most once in a run. The items of its own `inst` statements
-    /// come first, in canonical order. Then it charges one unit for each core node of its module
-    /// at the top selection, and `tags::infer` gives the dependencies (core IR spec, section
-    /// 5.3). An extern has them from its lowering, with no charge. The walk keeps its own stack,
-    /// in the order of the recursion of Lean `childDeps`.
+    /// The port dependencies of the item `root` (section 7.5, "Computation of the
+    /// dependencies"). A module item computes them at most once in a run. The items of its own
+    /// `inst` statements come first, in canonical order. Then it charges at the top selection:
+    /// one unit for each core node of its module, and the read of the dependencies of each
+    /// `inst` in canonical order. `tags::infer` then pays the cone of each output, one unit at a
+    /// time, and gives the dependencies (core IR spec, section 5.3). An extern has them from its
+    /// lowering, with no charge. The walk keeps its own stack, in the order of the recursion of
+    /// Lean `childDeps`.
     fn child_deps(
         &mut self,
         root: usize,
@@ -1684,18 +1691,29 @@ impl<'d> Lower<'d> {
                 }
                 continue;
             }
-            let k = *k;
+            let (k, kids) = (*k, std::mem::take(kids));
             stack.pop();
             let Some(Item::Module(m)) = items.get(k) else {
                 return defect("the dependencies of an item that is no module");
             };
             self.charge(self.design.pos, u128::from(tags::node_count(m)))?;
-            let deps = tags::infer(m, &|name: &str| {
+            for kid in kids {
+                let units = tables
+                    .get(kid)
+                    .and_then(|c| c.deps.as_ref())
+                    .map_or(0, tags::read_units);
+                self.charge(self.design.pos, u128::from(units))?;
+            }
+            let known = |name: &str| {
                 names
                     .get(name)
                     .and_then(|&j| tables.get(j))
                     .and_then(|c| c.deps.as_ref())
-            });
+            };
+            let Some(deps) = tags::infer(m, &known, &mut self.fuel) else {
+                // The fuel ended in a cone, so this charge gives the `S015` of one unit.
+                return self.charge(self.design.pos, 1);
+            };
             if let Some(c) = tables.get_mut(k) {
                 c.deps = Some(deps);
             }
