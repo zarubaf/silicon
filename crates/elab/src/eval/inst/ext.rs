@@ -210,8 +210,8 @@ impl<'a> Evaluator<'a> {
         else {
             return fail(Code::S010, pos, "an instance needs a module".to_owned());
         };
-        let domain = self.module_domain(domains.as_deref())?;
-        let parent = std::mem::replace(&mut self.elab.work, Work::new(domain, i));
+        let table = self.module_domains(domains.as_deref())?;
+        let parent = std::mem::replace(&mut self.elab.work, Work::new(table, i));
         let naming = std::mem::take(&mut self.naming);
         let start = self.fuel.left();
         // The records of the body name the extern by its external name. The entry holds the

@@ -143,8 +143,13 @@ impl Design {
     #[must_use]
     pub fn binding_schema(&self) -> Option<String> {
         let (top, inputs, outputs) = self.layout_ports()?;
-        let domain = top.body.domain.and_then(|d| self.texts.get(d));
-        let place = match domain {
+        let domains: Vec<&str> = top
+            .body
+            .domains
+            .iter()
+            .filter_map(|&d| self.texts.get(d).map(String::as_str))
+            .collect();
+        let place = match domains.first() {
             Some(d) => format!("(in {})", quote(d)),
             None => "(comb)".to_owned(),
         };
@@ -156,20 +161,22 @@ impl Design {
                 self.form(t, false)
             )
         };
-        let mut ins: Vec<String> = domain
+        let mut ins: Vec<String> = domains
+            .iter()
             .map(|d| format!("(reset {})", quote(d)))
-            .into_iter()
             .collect();
         ins.extend(inputs.into_iter().map(port));
         let outs: Vec<String> = outputs.into_iter().map(port).collect();
-        let domains = match domain {
-            Some(d) => format!("(domains {})", quote(d)),
-            None => "(domains)".to_owned(),
-        };
+        let mut node = "(domains".to_owned();
+        for d in &domains {
+            node.push(' ');
+            node.push_str(&quote(d));
+        }
+        node.push(')');
         let lines = [
             "(schema 1".to_owned(),
             format!("  (top {})", quote(&encode(&top.iface.name))),
-            format!("  {domains}"),
+            format!("  {node}"),
             "  (events)".to_owned(),
             "  (timing before-edge)".to_owned(),
             group("input", &ins),
@@ -182,14 +189,14 @@ impl Design {
     /// `def schema ... :=` (contracts spec, section 5.1), as Lean `Schema.lean`. No final LF.
     pub(crate) fn lean_schema(&self) -> Option<String> {
         let (top, inputs, outputs) = self.layout_ports()?;
-        let clocked = top.body.domain.is_some();
+        let clocked = !top.body.domains.is_empty();
         let place = if clocked { "(.domain 0)" } else { ".comb" };
         let port = |(_, _, t): Port| format!("⟨{}, {place}⟩", self.form(t, true));
         let ins: Vec<String> = inputs.into_iter().map(port).collect();
         let outs: Vec<String> = outputs.into_iter().map(port).collect();
         Some(format!(
             "  ⟨{}, 0, {}, {}⟩",
-            usize::from(clocked),
+            top.body.domains.len(),
             lean_list(4, &ins),
             lean_list(4, &outs)
         ))

@@ -45,7 +45,7 @@ impl Design {
         let top = self.insts.get(self.top)?;
         let text = |s: usize| self.texts.get(s).cloned().unwrap_or_default();
         let mut reset = Vec::new();
-        if let Some(d) = top.body.domain {
+        for &d in &top.body.domains {
             let name = encode(&Name {
                 head: text(d),
                 rest: vec![Field::Role(Role::Rst)],
