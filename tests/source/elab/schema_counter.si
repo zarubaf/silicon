@@ -13,7 +13,7 @@
 // SCHEMA-NEXT: (output
 // SCHEMA-NEXT: (port "full" bool (in "clock"))
 // SCHEMA-NEXT: (port "value" (uint 4) (in "clock"))))
-// ACTUAL: import Silicon.Contract.Actual
+// ACTUAL: import Silicon.Contract.Actual.Proof.Kernel
 // ACTUAL: namespace SiliconActual.«Counter$4»
 // ACTUAL: def schema : Silicon.Contract.Schema :=
 // ACTUAL-NEXT: ⟨1, 0, [
@@ -32,7 +32,8 @@
 // ACTUAL-NEXT: .next default "count" (.mux default (.ref default "enable") (.bin default .add (.ref default "count") (.const default 4 1)) (.ref default "count")),
 // ACTUAL-NEXT: .assign default "full" (.icmp default .eq (.ref default "count") (.const default 4 15)),
 // ACTUAL-NEXT: .assign default "value" (.ref default "count")]⟩], default⟩
-// ACTUAL: theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel
+// ACTUAL: theorem checked : Silicon.Contract.Actual.accepts design schema = true :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.checkK_sound (by decide +kernel)
 // ACTUAL: noncomputable def machine : Silicon.Contract.Machine schema :=
 // ACTUAL-NEXT: Silicon.Contract.Actual.machine design schema checked
 // ACTUAL: noncomputable def reg.«count» : machine.State → BitVec 4 :=

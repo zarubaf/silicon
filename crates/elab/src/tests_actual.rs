@@ -42,9 +42,13 @@ fn a_changed_sil_changes_the_digest_of_the_actual_module() {
 fn the_actual_module_holds_the_literal_and_the_projection() {
     let (design, low) = lowered(COUNTER, "Counter(4)", Budget::default().fuel).unwrap();
     let text = design.actual(&canonicalize(&low.design)).unwrap().unwrap();
-    assert!(
-        text.starts_with("import Silicon.Contract.Actual\n\nnamespace SiliconActual.«Counter$4»\n")
-    );
+    assert!(text.starts_with(
+        "import Silicon.Contract.Actual.Proof.Kernel\n\nnamespace SiliconActual.«Counter$4»\n"
+    ));
+    assert!(text.contains(
+        "theorem checked : Silicon.Contract.Actual.accepts design schema = true :=\n  \
+         Silicon.Contract.Actual.checkK_sound (by decide +kernel)\n"
+    ));
     assert!(
         text.contains("      .assign default \"value\" (.ref default \"count\")]⟩], default⟩\n")
     );
