@@ -176,6 +176,7 @@ import Silicon.Source.Actual
 import Silicon.Source.Cli
 import Silicon.Source.Test.Validate
 import Silicon.Source.Test.Actual
+import Silicon.Source.Test.SchemaLeaves
 import Silicon.Contract
 import Silicon.Contract.Actual
 import Silicon.Contract.Actual.Kernel
