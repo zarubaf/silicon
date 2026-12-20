@@ -109,8 +109,8 @@ at `as`, with the text "`as` on an indexed port" of section 6.2.
 #guard stFails "output o[0]: T as k;" .S001 16
 #guard stFails "input i: T as;" .S001 14
 #guard stFails "input i: T as k as j;" .S001 17
-#guard st "instance u = M(8, true);" == "(inst \"u\" \"M\" ((num 8) (bool true)))"
-#guard st "instance u = M();" == "(inst \"u\" \"M\" ())"
+#guard st "instance u = M(8, true);" == "(inst \"u\" \"M\" ((num 8) (bool true)) none)"
+#guard st "instance u = M();" == "(inst \"u\" \"M\" () none)"
 #guard st "return;" == "(ret none)"
 #guard st "return x;" == "(ret (some (name \"x\")))"
 #guard st "comptime if (c) { return; }" == "(ctif (name \"c\") ((ret none)) none)"
@@ -396,7 +396,8 @@ type: the parser accepts it, and pass 4 rejects it.
 
 /-!
 More names in a `domains` clause, and the annotation `in d` after the type of a declaration
-(slice 6b). A `,` can end the clause. The name after `in` is a name. A domain map is `S004`.
+(slice 6b). A `,` can end the clause. The name after `in` is a name. A domain map `with { ... }`
+comes after the arguments of an `instance`: names with `=`, and a `,` can end the list.
 -/
 #guard dump "module M() domains(a, b) {}" == "(module \"M\" () (some (\"a\" \"b\")) none ())\n"
 #guard dump "module M() domains(a, b, c,) {}" ==
@@ -414,7 +415,16 @@ More names in a `domains` clause, and the annotation `in d` after the type of a 
   "(output \"o\" (keyed (str \"p\")) (name \"T\") (some \"d\"))"
 #guard stFails "reg r: T in 1 = 0;" .S001 13
 #guard stFails "input i: T as \"p\" in d;" .S001 19
-#guard stFails "instance u = M() with { clock = d };" .S004 18
+#guard st "instance u = M() with {};" == "(inst \"u\" \"M\" () (some ()))"
+#guard st "instance u = M() with { clock = d };" ==
+  "(inst \"u\" \"M\" () (some ((domainbinding \"clock\" \"d\"))))"
+#guard st "instance u = M(1) with { a = b, c = d, };" ==
+  "(inst \"u\" \"M\" ((num 1)) (some ((domainbinding \"a\" \"b\") (domainbinding \"c\" \"d\"))))"
+#guard stFails "instance u = M() with a = b;" .S001 23
+#guard stFails "instance u = M() with { a b };" .S001 27
+#guard stFails "instance u = M() with { a = b c = d };" .S001 31
+#guard stFails "instance u = M() with { a = 1 };" .S001 29
+#guard stFails "instance u = M() with { , };" .S001 25
 #guard st "@field(a, \"i\") = 1;" ==
   "(assign (builtin field ((name \"a\") (str \"i\"))) (num 1))"
 #guard st "@field(a.b, \"c\") := 1;" ==
@@ -578,8 +588,8 @@ is `S004` "Path of four parts" at it.
 #guard !(dump "fn f(x: a::T) -> T::U {}").startsWith "error"
 #guard fails "fn f() -> a::b::c::d {}" .S004 1 18
 #guard fails "fn f() -> a:: {}" .S001 1 15
-#guard st "instance u = p::M();" == "(inst \"u\" (path \"p\" \"M\") ())"
-#guard st "instance u = a::b::M(1);" == "(inst \"u\" (path \"a\" \"b\" \"M\") ((num 1)))"
+#guard st "instance u = p::M();" == "(inst \"u\" (path \"p\" \"M\") () none)"
+#guard st "instance u = a::b::M(1);" == "(inst \"u\" (path \"a\" \"b\" \"M\") ((num 1)) none)"
 #guard stFails "instance u = a::b::c::M();" .S004 21
 #guard stFails "instance u = p::(M)();" .S001 17
 #guard message "const X: T = a::b::c::d;" == Parse.fourPartsText
@@ -942,7 +952,7 @@ def counter : Item :=
     [.input p (nm "en") .scalar (t "Bool") none, .output p (nm "q") .scalar (uint (v "W")) none,
      .reg p (nm "r") (uint (v "W")) none (n 0), .wire p (nm "w") (t "Bool") none,
      .connect p (v "q") (v "r"), .connect p (.field p (v "u") (nm "d")) (v "w"),
-     .inst p (nm "u") [] (nm "Child") [bin .add (v "W") (n 1)],
+     .inst p (nm "u") [] (nm "Child") [bin .add (v "W") (n 1)] none,
      .expr p (.cond p (v "en") (n 1) (n 0)),
      .ctFor p (nm "i") (n 0) (v "W") [.block p [], .ctIf p (v "c") [] (some [])]]
 

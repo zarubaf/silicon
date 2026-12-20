@@ -105,7 +105,10 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
   "(input \"i\" none (name \"Bool\") none)"
 #guard stmtDump (.output p (nm "o") .scalar (t "Bool") none) ==
   "(output \"o\" none (name \"Bool\") none)"
-#guard stmtDump (.inst p (nm "u") [] (nm "M") [n 8]) == "(inst \"u\" \"M\" ((num 8)))"
+#guard stmtDump (.inst p (nm "u") [] (nm "M") [n 8] none) == "(inst \"u\" \"M\" ((num 8)) none)"
+#guard stmtDump (.inst p (nm "u") [] (nm "M") [] (some [])) == "(inst \"u\" \"M\" () (some ()))"
+#guard stmtDump (.inst p (nm "u") [] (nm "M") [] (some [⟨nm "c", nm "d"⟩, ⟨nm "e", nm "f"⟩])) ==
+  "(inst \"u\" \"M\" () (some ((domainbinding \"c\" \"d\") (domainbinding \"e\" \"f\"))))"
 #guard stmtDump (.ret p none) == "(ret none)"
 #guard stmtDump (.ret p (some (n 1))) == "(ret (some (num 1)))"
 #guard stmtDump (.ctIf p (v "c") [] none) == "(ctif (name \"c\") () none)"
@@ -359,13 +362,32 @@ types prints without parentheses.
   "enum E: UInt[1] {}\n"
 
 /-!
+A domain map prints after the arguments of an `instance` (slice 6b): ` with {}` without entries,
+else ` with { c = p, ... }`. The printed text parses again to the same dump.
+-/
+def mapped : Item :=
+  .module p (nm "Top") [] (some [nm "a", nm "b"]) none
+    [.inst p (nm "u") [] (nm "C") [] (some [⟨nm "clock", nm "a"⟩]),
+     .inst p (nm "w") [] (nm "D") [n 1] (some [⟨nm "x", nm "a"⟩, ⟨nm "y", nm "b"⟩]),
+     .inst p (nm "z") [] (nm "E") [] (some [])]
+
+#guard Print.print [mapped] ==
+  "module Top() domains(a, b) {\n" ++
+  "    instance u = C() with { clock = a };\n" ++
+  "    instance w = D(1) with { x = a, y = b };\n" ++
+  "    instance z = E() with {};\n" ++
+  "}\n"
+#guard (Parse.parseSource Lex.defaultSyntaxDepth (Print.print [mapped])).toOption.map Print.dump ==
+  some (Print.dump [mapped])
+
+/-!
 A `fn` without `comptime` with a register, a wire, a memory, an instance, and a `:=` prints,
 and the printed text parses again to the same dump.
 -/
 def helper : Item :=
   .fn p false (nm "mk") [⟨p, .none, nm "x", t "Bool"⟩] (t "Bool")
     [.reg p (nm "r") (t "Bool") none (v "x"), .wire p (nm "w") (t "Bool") none,
-     .mem p (nm "m") u8 (n 4) none, .inst p (nm "u") [] (nm "C") [n 8],
+     .mem p (nm "m") u8 (n 4) none, .inst p (nm "u") [] (nm "C") [n 8] none,
      .connect p (v "w") (v "r"), .ret p (some (v "w"))]
 
 #guard Print.print [helper] ==
