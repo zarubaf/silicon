@@ -295,6 +295,63 @@ fn the_ports_keep_the_source_order() -> Test {
     Ok(())
 }
 
+/// Each register, memory, instance, and extern takes its own clock (spec
+/// section 7.3). The child and the extern get the clocks in swapped order.
+const TWO_CLOCKS: &str = "
+(design top
+  (extern blk (input ca clock) (input cb clock) (input a (bits 4)) (output y (bits 4)) (deps y (a)))
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output q (bits 4))
+    (reg a (bits 4) ca)
+    (reg b (bits 4) cb)
+    (next a (add a (const 4 1)))
+    (next b a)
+    (assign q b))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input x (bits 4))
+    (output p (bits 4))
+    (output q (bits 4))
+    (output m (bits 4))
+    (reg r (bits 4) clk_b)
+    (next r x)
+    (mem cells (bits 4) 4 clk_b)
+    (write cells 0 (extract x 0 2) x (const 1 1))
+    (inst c child (ca clk_b) (cb clk_a))
+    (inst u blk (ca clk_b) (cb clk_a) (a r))
+    (assign p c.q)
+    (assign q u.y)
+    (assign m (read cells (extract x 0 2)))))
+";
+
+#[test]
+fn each_clock_port_is_emitted() -> Test {
+    let mlir = lowered(TWO_CLOCKS)?;
+    assert_eq!(
+        line(&mlir, "hw.module.extern @blk")?,
+        "hw.module.extern @blk(in %ca : !seq.clock, in %cb : !seq.clock, in %a : i4, out y : i4)"
+    );
+    assert_eq!(
+        line(&mlir, "hw.module @child")?,
+        "hw.module @child(in %ca : !seq.clock, in %cb : !seq.clock, out q : i4) {"
+    );
+    assert!(line(&mlir, "%reg$$a = seq.compreg ")?.ends_with(", %ca : i4"));
+    assert!(line(&mlir, "%reg$$b = seq.compreg ")?.ends_with(", %cb : i4"));
+    assert_eq!(
+        line(&mlir, "hw.module @top")?,
+        "hw.module @top(in %clk_a : !seq.clock, in %clk_b : !seq.clock, in %x : i4, \
+         out p : i4, out q : i4, out m : i4) {"
+    );
+    assert_eq!(line(&mlir, "%reg$$r = seq.compreg ")?, "%reg$$r = seq.compreg %x, %clk_b : i4");
+    assert!(line(&mlir, "%c.q = hw.instance \"c\"")?.contains("(ca: %clk_b: !seq.clock, cb: %clk_a: !seq.clock)"));
+    assert!(line(&mlir, "%u.y = hw.instance \"u\"")?.contains("(ca: %clk_b: !seq.clock, cb: %clk_a: !seq.clock, a: %reg$$r: i4)"));
+    assert!(mlir.contains("@mem$$4x4_r1w1(clk: %clk_b: !seq.clock, "), "{mlir}");
+    Ok(())
+}
+
 #[test]
 fn each_operation_parses() -> Test {
     let mlir = lowered(OPERATIONS)?;
