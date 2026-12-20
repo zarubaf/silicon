@@ -597,6 +597,7 @@ fn core_modules(repo: &Repo) -> Vec<String> {
 const NON_NORMATIVE: &[&str] = &[
     "lean/Silicon/Core/Canonical/",
     "lean/Silicon/Core/Interp/",
+    "lean/Silicon/Core/Kernel/",
     "lean/Silicon/Core/Proof/",
     "lean/Silicon/Core/Test/",
     "lean/Silicon/Source/Proof/",
