@@ -57,12 +57,6 @@ def lineTokens (line : String) : Except String (List String × Option (List Stri
   if edges.getLast? != some ')' then throw "expected ev=(...)"
   return (splitTokens inputs, some (splitTokens edges.dropLast))
 
-/-! The name and value tokens of an input line `in=(...)` without an event field. -/
-def inputTokens (line : String) : Except String (List String) := do
-  match ← lineTokens line with
-  | (tokens, none) => return tokens
-  | (_, some _) => throw "unexpected event field"
-
 /-!
 The input values and the event of an input line. Without the event field, the step has the
 full event, so each input line from before the event field keeps its meaning.
