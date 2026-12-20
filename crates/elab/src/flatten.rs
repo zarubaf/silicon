@@ -1151,9 +1151,10 @@ impl<'d> Lower<'d> {
     /// The registers of `inst`, one for each leaf, each with the reset of its domain. The
     /// reset constant is the leaf of the initial value.
     fn regs(&mut self, inst: &Inst, stmts: &mut Vec<Stmt>) -> R<()> {
+        // A register and a memory use the clock and the reset of their declared domain.
         for reg in &inst.body.regs {
-            let Some(&domain) = inst.body.domains.first() else {
-                return defect("a register in a combinational module");
+            let Some(&domain) = inst.body.domains.get(reg.domain) else {
+                return defect("a register without its domain");
             };
             let at = span(reg.pos);
             let base = self.path(reg.path);
@@ -1188,8 +1189,8 @@ impl<'d> Lower<'d> {
     /// The memories of `inst`, one block each in declaration order.
     fn mems(&mut self, inst: &Inst, stmts: &mut Vec<Stmt>) -> R<()> {
         for mem in &inst.body.mems {
-            let Some(&domain) = inst.body.domains.first() else {
-                return defect("a memory in a combinational module");
+            let Some(&domain) = inst.body.domains.get(mem.domain) else {
+                return defect("a memory without its domain");
             };
             self.mem(domain, mem, stmts)?;
         }
@@ -1422,6 +1423,8 @@ impl<'d> Lower<'d> {
             self.charge(child.pos, 1)?;
             let x = self.name(child.pos, &self.path(child.path))?;
             let module = self.name(child.pos, &done.iface.name)?;
+            // Until a map exists, a child with a formal has one formal in a parent with one
+            // domain (section 5.6), so it takes the domain of the parent.
             let mut all = match &done.iface.ext {
                 Some(x) => self.extern_conns(child.pos, x, body.domains.first().copied())?,
                 None => self.domain_conns(

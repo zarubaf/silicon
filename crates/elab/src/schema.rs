@@ -128,7 +128,7 @@ impl Design {
                 sym: q.sym,
                 key: q.key,
                 input: q.input,
-                leaves: vec![(q.sym, q.key, q.tid)],
+                leaves: vec![(q.sym, q.key, q.tid, q.domain)],
             })
             .collect();
         let ordered = layout::order(declared, &self.texts);
@@ -149,12 +149,13 @@ impl Design {
             .iter()
             .filter_map(|&d| self.texts.get(d).map(String::as_str))
             .collect();
-        let place = match domains.first() {
-            Some(d) => format!("(in {})", quote(d)),
-            None => "(comb)".to_owned(),
-        };
-        let port = |(sym, key, t): Port| {
+        // Each port has the place of its declared domain (contracts spec, section 11).
+        let port = |(sym, key, t, domain): Port| {
             let source = self.texts.get(sym).map_or("", String::as_str);
+            let place = match domain.and_then(|j| domains.get(j)) {
+                Some(d) => format!("(in {})", quote(d)),
+                None => "(comb)".to_owned(),
+            };
             format!(
                 "(port {} {} {place})",
                 quote(&layout::port_entry(source, key)),
@@ -173,11 +174,20 @@ impl Design {
             node.push_str(&quote(d));
         }
         node.push(')');
+        // A top with two or more domains has one event for each domain (F76).
+        let mut events = "(events".to_owned();
+        if domains.len() >= 2 {
+            for d in &domains {
+                events.push(' ');
+                events.push_str(&quote(d));
+            }
+        }
+        events.push(')');
         let lines = [
             "(schema 1".to_owned(),
             format!("  (top {})", quote(&encode(&top.iface.name))),
             format!("  {node}"),
-            "  (events)".to_owned(),
+            format!("  {events}"),
             "  (timing before-edge)".to_owned(),
             group("input", &ins),
             group("output", &outs),
@@ -191,7 +201,7 @@ impl Design {
         let (top, inputs, outputs) = self.layout_ports()?;
         let clocked = !top.body.domains.is_empty();
         let place = if clocked { "(.domain 0)" } else { ".comb" };
-        let port = |(_, _, t): Port| format!("⟨{}, {place}⟩", self.form(t, true));
+        let port = |(_, _, t, _): Port| format!("⟨{}, {place}⟩", self.form(t, true));
         let ins: Vec<String> = inputs.into_iter().map(port).collect();
         let outs: Vec<String> = outputs.into_iter().map(port).collect();
         Some(format!(
@@ -204,7 +214,7 @@ impl Design {
 }
 
 /// A port of the top: the symbol of its public name, its family key, and its type.
-type Port = (Sym, Option<u32>, TyId);
+type Port = (Sym, Option<u32>, TyId, Option<usize>);
 
 /// A step of the walk of `Design::form`: a type to print, or a text.
 enum Step {

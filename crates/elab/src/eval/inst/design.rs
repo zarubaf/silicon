@@ -14,7 +14,8 @@ use parse::StackError;
 use parse::ast::Pos;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A port declaration. A port keeps its source name. A family entry has its key.
+/// A port declaration. A port keeps its source name. A family entry has its key. `domain` is
+/// the declared domain, as an index of the domain table, or none (section 5.6).
 pub(crate) struct PortDecl {
     pub sym: Sym,
     pub key: Option<u32>,
@@ -22,20 +23,23 @@ pub(crate) struct PortDecl {
     pub ty: Ty,
     pub tid: TyId,
     pub pos: Pos,
+    pub domain: Option<usize>,
 }
 
+/// A register. Its declared domain is an index of the domain table (section 5.6).
 pub(crate) struct RegDecl {
     pub path: PathId,
     pub ty: Ty,
     pub init: Value,
     pub pos: Pos,
+    pub domain: usize,
 }
 
 /// A position with the number of the call frame that ran it (`Ev::call`).
 pub(crate) type Here = (Pos, usize);
 
 /// A memory of one instantiation (section 7.6): its name, its path, its word type, its depth,
-/// and its `mem` statement. `read` holds the request of its first `read_port` call: the address
+/// its `mem` statement, and the index of its declared domain. `read` holds the request of its first `read_port` call: the address
 /// and the enable. `write` holds the request of its first `write_port` call: the address, the
 /// data, and the enable. Each part of a request is after its typed use. `read_at` and `write_at`
 /// hold the positions of the first calls, each with its call frame number (section 6.2).
@@ -45,6 +49,7 @@ pub(crate) struct Mem {
     pub word: TyId,
     pub depth: u64,
     pub pos: Pos,
+    pub domain: usize,
     pub read: Option<(Agg, Agg)>,
     pub write: Option<(Agg, Agg, Agg)>,
     pub read_at: Option<Here>,
@@ -152,6 +157,7 @@ impl Iface {
                 ty: q.tid,
                 pos: q.pos,
                 order,
+                domain: q.domain,
             };
             schema.push(port.clone());
             ports.insert(port.id(), port);
@@ -223,14 +229,21 @@ impl Design {
     }
 
     /// The line of the command `contract` (section 8, slice 6a): the attachment of the top, or
-    /// `None` for a top without an attachment.
-    #[must_use]
-    pub fn contract(&self) -> Option<&str> {
-        self.insts
-            .get(self.top)?
-            .attach
-            .as_ref()
-            .map(|(_, line)| line.as_str())
+    /// `None` for a top without an attachment. A top with two or more domains is `C002` until
+    /// phase 16 (section 12.7).
+    ///
+    /// # Errors
+    ///
+    /// The `C002` error "Top with more domains".
+    pub fn contract(&self) -> Result<Option<&str>, crate::Error> {
+        if let Some(e) = self.more_domains() {
+            return Err(e);
+        }
+        Ok(self
+            .insts
+            .get(self.top)
+            .and_then(|t| t.attach.as_ref())
+            .map(|(_, line)| line.as_str()))
     }
 
     /// The name map of section 7.1, as Lean `Elab.nameMap`: one line for each

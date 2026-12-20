@@ -464,33 +464,50 @@ impl<'a> Lower<'a> {
                 pos,
                 name: self.ident(node)?,
                 ty: ty()?,
+                domain: self.domain(node),
                 init: nth_expr(0)?,
             }),
             WireStmt => Some(Stmt::Wire {
                 pos,
                 name: self.ident(node)?,
                 ty: ty()?,
+                domain: self.domain(node),
             }),
             MemStmt => Some(Stmt::Mem {
                 pos,
                 name: self.ident(node)?,
                 word: ty()?,
                 depth: nth_expr(0)?,
+                domain: self.domain(node),
             }),
             InputStmt => Some(Stmt::Input {
                 pos,
                 name: self.ident(node)?,
                 form: self.port_form(node, &exprs)?,
                 ty: ty()?,
+                domain: self.domain(node),
             }),
             OutputStmt => Some(Stmt::Output {
                 pos,
                 name: self.ident(node)?,
                 form: self.port_form(node, &exprs)?,
                 ty: ty()?,
+                domain: self.domain(node),
             }),
             _ => None,
         }
+    }
+
+    /// The domain annotation `in d` of a declaration: the name after the keyword `in`, if any.
+    fn domain(&self, node: &SyntaxNode) -> Option<Ident> {
+        let token = tokens(node)
+            .skip_while(|t| t.kind() != SyntaxKind::InKw)
+            .nth(1)?;
+        Some(Ident {
+            pos: self.pos_at(&token),
+            id: self.id(),
+            name: token.text().to_owned(),
+        })
     }
 
     /// The form of a port from its expressions: the key after `as`, the family key in brackets,

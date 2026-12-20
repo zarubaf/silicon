@@ -20,6 +20,8 @@ use crate::names::{Field, Name, Role, encode};
 use crate::types::Ty;
 use core_ir::Bits;
 use core_ir::ast::{Design as CDesign, Dir, Item, Ty as CTy};
+use core_ir::interp::Event;
+use core_ir::typed::Module;
 use core_ir::vectors::{input_tokens, output_line};
 
 /// One port of the schema: its name in a source vector, its core name, and its type.
@@ -112,13 +114,14 @@ impl Schema {
             && names(Dir::Output).eq(self.outputs.iter().map(|e| e.core.as_str()))
     }
 
-    /// The core input values of a source input line, in schema order. The tokens follow the
-    /// core vector format.
+    /// The core input values of a source input line, in schema order, and the event of the step
+    /// for the clocks of the top core module `top`. The tokens follow the core vector format,
+    /// and the event field passes to the core unchanged (section 11.2).
     ///
     /// # Errors
     /// Returns the message of the first fault of the line.
-    pub fn parse_line(&self, line: &str) -> Result<Vec<Bits>, String> {
-        let tokens = input_tokens(line)?;
+    pub fn parse_line(&self, line: &str, top: &Module) -> Result<(Vec<Bits>, Event), String> {
+        let (tokens, event) = input_tokens(line, top)?;
         let mut rest = tokens.as_slice();
         let mut values = Vec::with_capacity(self.inputs.len());
         for e in &self.inputs {
@@ -132,7 +135,7 @@ impl Schema {
             rest = tail;
         }
         if rest.is_empty() {
-            Ok(values)
+            Ok((values, event))
         } else {
             Err("extra input tokens".to_owned())
         }

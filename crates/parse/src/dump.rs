@@ -425,22 +425,51 @@ fn stmt(s: &Stmt, out: &mut String) {
         Stmt::Connect { target, value, .. } => node("connect", out, |out| {
             fields!(out; expr(target, out), expr(value, out));
         }),
-        Stmt::Reg { name, ty, init, .. } => node("reg", out, |out| {
-            fields!(out; ident(name, out), type_expr(ty, out), expr(init, out));
+        Stmt::Reg {
+            name,
+            ty,
+            domain,
+            init,
+            ..
+        } => node("reg", out, |out| {
+            fields!(out; ident(name, out), type_expr(ty, out),
+                option(domain.as_ref(), out, ident), expr(init, out));
         }),
-        Stmt::Wire { name, ty, .. } => node("wire", out, |out| {
-            fields!(out; ident(name, out), type_expr(ty, out));
+        Stmt::Wire {
+            name, ty, domain, ..
+        } => node("wire", out, |out| {
+            fields!(out; ident(name, out), type_expr(ty, out),
+                option(domain.as_ref(), out, ident));
         }),
         Stmt::Mem {
-            name, word, depth, ..
+            name,
+            word,
+            depth,
+            domain,
+            ..
         } => node("mem", out, |out| {
-            fields!(out; ident(name, out), type_expr(word, out), expr(depth, out));
+            fields!(out; ident(name, out), type_expr(word, out), expr(depth, out),
+                option(domain.as_ref(), out, ident));
         }),
-        Stmt::Input { name, form, ty, .. } => node("input", out, |out| {
-            fields!(out; ident(name, out), port_form(form, out), type_expr(ty, out));
+        Stmt::Input {
+            name,
+            form,
+            ty,
+            domain,
+            ..
+        } => node("input", out, |out| {
+            fields!(out; ident(name, out), port_form(form, out), type_expr(ty, out),
+                option(domain.as_ref(), out, ident));
         }),
-        Stmt::Output { name, form, ty, .. } => node("output", out, |out| {
-            fields!(out; ident(name, out), port_form(form, out), type_expr(ty, out));
+        Stmt::Output {
+            name,
+            form,
+            ty,
+            domain,
+            ..
+        } => node("output", out, |out| {
+            fields!(out; ident(name, out), port_form(form, out), type_expr(ty, out),
+                option(domain.as_ref(), out, ident));
         }),
         Stmt::Inst {
             name,

@@ -49,11 +49,15 @@ pub(super) struct Work {
     owner: usize,
     dup: Option<(Pos, Breach)>,
     spent: u64,
+    /// The index of each domain formal in the domain table, by its symbol (section 9.6).
+    formals: BTreeMap<Sym, usize>,
 }
 
 impl Work {
     pub(super) fn new(domains: Vec<Sym>, owner: usize) -> Work {
+        let formals = domains.iter().enumerate().map(|(j, &d)| (d, j)).collect();
         Work {
+            formals,
             body: Body::new(domains),
             needs: Vec::new(),
             bound: Vec::new(),
@@ -69,6 +73,21 @@ impl Work {
     /// Whether the instantiation has a clock domain.
     pub(super) fn clocked(&self) -> bool {
         !self.body.domains.is_empty()
+    }
+
+    /// The number of the domain formals of the instantiation.
+    pub(super) fn domain_count(&self) -> usize {
+        self.body.domains.len()
+    }
+
+    /// The index of the domain formal `d` in the domain table, if it is a formal.
+    pub(super) fn formal(&self, d: Sym) -> Option<usize> {
+        self.formals.get(&d).copied()
+    }
+
+    /// The module item of the instantiation.
+    pub(super) fn owner(&self) -> usize {
+        self.owner
     }
 
     /// Declares a port.

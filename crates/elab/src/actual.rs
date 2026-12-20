@@ -347,7 +347,29 @@ fn no_model_text(m: &str, x: &str) -> String {
     )
 }
 
+/// The `C002` text "Top with more domains": the top `m` has `n` domains (contracts spec, section
+/// 8.6).
+fn domains_text(m: &str, n: usize) -> String {
+    format!(
+        "the module `{m}` has {n} domains, and a contract on more domains comes in a later phase \
+         (#602); certify a module with one domain or none"
+    )
+}
+
 impl Design {
+    /// The `C002` error of a top with two or more domains, as Lean `Actual.moreDomains` (front-end
+    /// spec, section 12.7). Until phase 16 of section 14.6, such a top has no actual machine. The
+    /// error is at the `conforms` of the top, or at its `module` keyword without an attachment.
+    pub(crate) fn more_domains(&self) -> Option<Error> {
+        let top = self.insts.get(self.top)?;
+        let n = top.body.domains.len();
+        (n >= 2).then(|| Error {
+            code: Code::C002,
+            pos: top.attach.as_ref().map_or(top.pos, |(p, _)| *p),
+            message: domains_text(&top.id.module, n),
+        })
+    }
+
     /// The text of the actual module of the top (contracts spec, section 5.1), with its final
     /// LF, as Lean `Actual.text`. `core` is the canonical core design of the lowering. A design
     /// that reaches an extern is `C002` at the `conforms` of the top, or at its `module` keyword
@@ -355,6 +377,9 @@ impl Design {
     #[must_use]
     pub fn actual(&self, core: &CDesign) -> Option<Result<String, Error>> {
         let top = self.insts.get(self.top)?;
+        if let Some(e) = self.more_domains() {
+            return Some(Err(e));
+        }
         let schema = self.lean_schema()?;
         let extern_name = core.items.iter().find_map(|i| match i {
             Item::Extern(e) => Some(e.name.text.as_str()),

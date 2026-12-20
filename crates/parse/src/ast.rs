@@ -526,34 +526,41 @@ pub enum Stmt {
         target: Expr,
         value: Expr,
     },
+    /// The `domain` of a register, a wire, a memory, or a port is the name of its annotation
+    /// `in d`, or `None` (slice 6b).
     Reg {
         pos: Pos,
         name: Ident,
         ty: TypeExpr,
+        domain: Option<Ident>,
         init: Expr,
     },
     Wire {
         pos: Pos,
         name: Ident,
         ty: TypeExpr,
+        domain: Option<Ident>,
     },
     Mem {
         pos: Pos,
         name: Ident,
         word: TypeExpr,
         depth: Expr,
+        domain: Option<Ident>,
     },
     Input {
         pos: Pos,
         name: Ident,
         form: PortForm,
         ty: TypeExpr,
+        domain: Option<Ident>,
     },
     Output {
         pos: Pos,
         name: Ident,
         form: PortForm,
         ty: TypeExpr,
+        domain: Option<Ident>,
     },
     /// The module of an `instance` is a path: the parts before its last part are in `quals`,
     /// for example `[a]` for `a::M` (slice 5).

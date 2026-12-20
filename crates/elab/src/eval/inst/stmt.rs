@@ -4,11 +4,13 @@
 
 use super::bind::Target;
 use super::design::{ChildDecl, Mem, RegDecl};
+use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
 use crate::eval::typed::Whole;
 use crate::eval::{Evaluator, Mode, Res, Slot, fail, need};
 use crate::hw::{Handle, Kind, Seen, Val};
+use crate::names::Sym;
 use crate::types::{Ty, TyId};
 use crate::value::Value;
 use parse::ast::{Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
@@ -36,7 +38,99 @@ fn extern_hardware_text(m: &str, s: &str, h: &str) -> String {
     )
 }
 
+/// The annotation `in d` of a declaration with the kind of the declaration in a message, and
+/// whether the declaration needs a domain (section 5.6). A port, a register, and a memory need
+/// one. A wire does not.
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct Ann<'a> {
+    pub(in crate::eval) name: Option<&'a Ident>,
+    pub(in crate::eval) kind: &'static str,
+    pub(in crate::eval) need: bool,
+}
+
+impl<'a> Ann<'a> {
+    /// The annotation of a port: `input` or `output`, with the need of a domain.
+    pub(in crate::eval) fn port(input: bool, name: Option<&'a Ident>) -> Ann<'a> {
+        Ann {
+            name,
+            kind: if input { "input" } else { "output" },
+            need: true,
+        }
+    }
+}
+
+/// The `S024` text "Declaration without a domain": the module `m` has `n` domains, and the
+/// declaration of the kind `k` with the name `x` has no annotation.
+fn no_domain_text(m: &str, n: usize, k: &str, x: &str) -> String {
+    format!(
+        "the module `{m}` has {n} domains and no default, so the {k} `{x}` needs a domain; add \
+         `in d` with a domain `d` of the `domains` clause"
+    )
+}
+
+/// The place `{s}` of "Not a domain" for the name of an annotation.
+const IN_PLACE: &str = "`in`";
+
+/// The `S024` text "Not a domain" for the place `s` and the value `a`.
+fn not_domain_text(s: &str, a: &str) -> String {
+    format!(
+        "{s} takes a domain, not {a}; name a domain of the `domains` clause, or a local that \
+         holds one"
+    )
+}
+
+/// The `S024` text "Missing domain map entry": the formal `f` of the child `c` gets no domain of
+/// the parent.
+fn missing_map_text(f: &str, c: &str) -> String {
+    format!(
+        "the domain `{f}` of `{c}` gets no domain of this module; add `{f} = d` to `with {{ ... \
+         }}`, with a domain `d` of this module"
+    )
+}
+
 impl Evaluator<'_> {
+    /// The declared domain of a declaration at `pos` with the annotation `ann` and the name `x`
+    /// (section 5.6, annotation order). The name of an annotation charges as an expression node,
+    /// and its value is a domain, else `S024` "Not a domain" at the name. Without an annotation,
+    /// the default domain is the index 0 of a table of one formal. With two or more formals, a
+    /// declaration that needs a domain is `S024` "Declaration without a domain" at `pos`.
+    pub(in crate::eval) fn decl_domain(
+        &mut self,
+        pos: Pos,
+        ann: Ann<'_>,
+        x: (Sym, Option<u32>),
+    ) -> Res<Option<usize>> {
+        if let Some(d) = ann.name {
+            let e = Expr::Name {
+                pos: d.pos,
+                id: d.id,
+                name: d.name.clone(),
+            };
+            let out = self.eval(&e)?;
+            let out = need(&e, out)?;
+            let domain = if let Seen::Handle(Handle::Domain(id)) = self.store.seen(&out) {
+                self.elab.work.formal(self.sym(*id))
+            } else {
+                None
+            };
+            if domain.is_some() {
+                return Ok(domain);
+            }
+            let a = self.about(self.store.seen(&out));
+            return fail(Code::S024, d.pos, not_domain_text(IN_PLACE, &a));
+        }
+        let n = self.elab.work.domain_count();
+        if n == 1 {
+            return Ok(Some(0));
+        }
+        if ann.need && n >= 2 {
+            let m = self.item_name(self.elab.work.owner());
+            let x = entry_text(self.name_text(x.0), x.1);
+            return fail(Code::S024, pos, no_domain_text(m, n, ann.kind, &x));
+        }
+        Ok(None)
+    }
+
     /// The two checks of a declaration or a `:=` statement before its module steps, with no
     /// charge (section 6.2). Under a guard it is `S016`, and the text names the function of the
     /// outermost call under the guard. In the static mode it is `S011`. A module body has
@@ -93,16 +187,19 @@ impl Evaluator<'_> {
                 name,
                 form,
                 ty,
+                domain,
             }
             | Stmt::Output {
                 pos,
                 name,
                 form,
                 ty,
+                domain,
             } => {
                 let input = matches!(s, Stmt::Input { .. });
+                let ann = Ann::port(input, domain.as_ref());
                 if let PortForm::Indexed(k) = form {
-                    return self.entry_decl(*pos, input, name, k, ty);
+                    return self.entry_decl(*pos, input, name, k, ty, ann);
                 }
                 let tid = self.type_expr(ty)?;
                 let t = self.data_type(*pos, tid)?;
@@ -111,8 +208,8 @@ impl Evaluator<'_> {
                 }
                 let id = self.decl(name)?;
                 let v = match form {
-                    PortForm::Keyed(k) => self.keyed_port(*pos, input, id, (t, tid), k)?,
-                    _ => self.port(*pos, input, self.sym(id), (t, tid), None)?,
+                    PortForm::Keyed(k) => self.keyed_port(*pos, input, id, (t, tid), k, ann)?,
+                    _ => self.port(*pos, input, self.sym(id), (t, tid), None, ann)?,
                 };
                 self.bind(
                     id,
@@ -127,31 +224,22 @@ impl Evaluator<'_> {
                 pos,
                 name,
                 ty,
+                domain,
                 init,
-            } => self.reg_stmt(*pos, name, ty, init)?,
+            } => self.reg_stmt(*pos, name, ty, domain.as_ref(), init)?,
             Stmt::Mem {
                 pos,
                 name,
                 word,
                 depth,
-            } => self.mem_stmt(*pos, name, word, depth)?,
-            Stmt::Wire { pos, name, ty } => {
-                let tid = self.type_expr(ty)?;
-                self.data_type(*pos, tid)?;
-                let id = self.decl(name)?;
-                let path = self.fresh(id);
-                #[cfg(test)]
-                self.elab.work.add_wire(path);
-                let w = self.resource(Kind::Wire, path, tid, *pos, (self.sym(id), None), None);
-                self.bind(
-                    id,
-                    Slot {
-                        ty: Some(tid),
-                        mutable: false,
-                        value: w,
-                    },
-                );
-            }
+                domain,
+            } => self.mem_stmt(*pos, name, word, depth, domain.as_ref())?,
+            Stmt::Wire {
+                pos,
+                name,
+                ty,
+                domain,
+            } => self.wire_stmt(*pos, name, ty, domain.as_ref())?,
             Stmt::Connect { pos, target, value } => {
                 let t = self.connect_target(target)?;
                 let o = self.eval(value)?;
@@ -196,12 +284,46 @@ impl Evaluator<'_> {
         }
     }
 
+    /// A `wire` statement. A wire keeps no declaration, so its declared domain has no user until
+    /// the tag check of phase 13.
+    fn wire_stmt(
+        &mut self,
+        pos: Pos,
+        name: &Ident,
+        ty: &TypeExpr,
+        domain: Option<&Ident>,
+    ) -> Res<()> {
+        let tid = self.type_expr(ty)?;
+        self.data_type(pos, tid)?;
+        let id = self.decl(name)?;
+        let ann = Ann {
+            name: domain,
+            kind: "wire",
+            need: false,
+        };
+        self.decl_domain(pos, ann, (self.sym(id), None))?;
+        let path = self.fresh(id);
+        #[cfg(test)]
+        self.elab.work.add_wire(path);
+        let w = self.resource(Kind::Wire, path, tid, pos, (self.sym(id), None), None);
+        self.bind(
+            id,
+            Slot {
+                ty: Some(tid),
+                mutable: false,
+                value: w,
+            },
+        );
+        Ok(())
+    }
+
     /// A `reg` statement. A register in a combinational module is `S017` before its type.
     pub(super) fn reg_stmt(
         &mut self,
         pos: Pos,
         name: &Ident,
         ty: &TypeExpr,
+        domain: Option<&Ident>,
         init: &Expr,
     ) -> Res<()> {
         if !self.elab.work.clocked() {
@@ -215,18 +337,27 @@ impl Evaluator<'_> {
         }
         let tid = self.type_expr(ty)?;
         let ty = self.data_type(pos, tid)?;
+        let id = self.decl(name)?;
+        let ann = Ann {
+            name: domain,
+            kind: "register",
+            need: true,
+        };
+        let domain = self
+            .decl_domain(pos, ann, (self.sym(id), None))?
+            .unwrap_or(0);
         let out = self.eval(init)?;
         let out = need(init, out)?;
         self.copy(pos, &out)?;
         let out = self.settle(pos, tid, out)?;
         let init = self.conform(pos, tid, out)?;
-        let id = self.decl(name)?;
         let path = self.fresh(id);
         self.elab.work.add_reg(RegDecl {
             path,
             ty: ty.clone(),
             init,
             pos,
+            domain,
         });
         let reg = self.resource(Kind::Reg, path, tid, pos, (self.sym(id), None), None);
         self.bind(
@@ -249,6 +380,7 @@ impl Evaluator<'_> {
         name: &Ident,
         word: &TypeExpr,
         depth: &Expr,
+        domain: Option<&Ident>,
     ) -> Res<()> {
         if !self.elab.work.clocked() {
             return fail(
@@ -267,6 +399,14 @@ impl Evaluator<'_> {
         })?;
         let depth = self.mem_depth(pos, &out)?;
         let id = self.decl(name)?;
+        let ann = Ann {
+            name: domain,
+            kind: "memory",
+            need: true,
+        };
+        let domain = self
+            .decl_domain(pos, ann, (self.sym(id), None))?
+            .unwrap_or(0);
         let path = self.fresh(id);
         let sym = self.sym(id);
         let number = self.elab.work.add_mem(Mem {
@@ -275,6 +415,7 @@ impl Evaluator<'_> {
             word: tid,
             depth,
             pos,
+            domain,
             read: None,
             write: None,
             read_at: None,
@@ -322,6 +463,17 @@ impl Evaluator<'_> {
                     m.name
                 ),
             );
+        }
+        // Until phase 14 of section 14.6, an `instance` has no map. Thus only a child with one
+        // formal in a parent with one domain gets its domains: the default of the parent.
+        let unmapped = match domains.as_deref() {
+            None if self.elab.work.domain_count() != 1 => Some("clock"),
+            Some([d]) if self.elab.work.domain_count() != 1 => Some(d.name.as_str()),
+            Some([d, _, ..]) => Some(d.name.as_str()),
+            _ => None,
+        };
+        if let Some(f) = unmapped {
+            return fail(Code::S024, pos, missing_map_text(f, &m.name));
         }
         // The converted arguments paid for their sizes, so the type adds no charge.
         let values: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();

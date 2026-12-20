@@ -15,6 +15,7 @@
 
 use super::public::Public;
 use super::public::{directions, scalar_family};
+use super::stmt::Ann;
 use super::{PortDecl, entry_text};
 use crate::Code;
 use crate::agg::{Agg, Base};
@@ -322,6 +323,7 @@ impl Evaluator<'_> {
         name: &Ident,
         key: &Expr,
         ty: &TypeExpr,
+        ann: Ann<'_>,
     ) -> Res<()> {
         let o = self.key_out(key)?;
         self.check_static(key.pos(), &o)?;
@@ -330,7 +332,7 @@ impl Evaluator<'_> {
         let t = self.data_type(pos, tid)?;
         let id = self.decl(name)?;
         let sym = self.sym(id);
-        self.declare_entry(pos, input, (sym, k), (t, tid), None)?;
+        self.declare_entry(pos, input, (sym, k), (t, tid), None, ann)?;
         Ok(())
     }
 
@@ -348,6 +350,7 @@ impl Evaluator<'_> {
         (sym, k): (Sym, u32),
         (t, tid): (Ty, TyId),
         binder: Option<Sym>,
+        ann: Ann<'_>,
     ) -> Res<Val> {
         match self.public_of(sym) {
             Some((Public::Scalar, b, _)) => {
@@ -371,6 +374,7 @@ impl Evaluator<'_> {
                 ),
             );
         }
+        let domain = self.decl_domain(pos, ann, (sym, Some(k)))?;
         self.elab.work.add_port(PortDecl {
             sym,
             key: Some(k),
@@ -378,6 +382,7 @@ impl Evaluator<'_> {
             ty: t,
             tid,
             pos,
+            domain,
         });
         let outer = self.paths.child(None, sym);
         let path = self.paths.push(outer, Step::Family(k));

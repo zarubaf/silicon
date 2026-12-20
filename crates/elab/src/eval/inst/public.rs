@@ -14,6 +14,7 @@
 //! at the error that wins.
 
 use super::PortDecl;
+use super::stmt::Ann;
 use crate::Code;
 use crate::agg::{Agg, Base};
 use crate::eval::inst::family::FamKey;
@@ -145,6 +146,7 @@ impl Evaluator<'_> {
         sym: Sym,
         (ty, tid): (Ty, TyId),
         binder: Option<Sym>,
+        ann: Ann<'_>,
     ) -> Res<Val> {
         match self.public_of(sym) {
             Some((Public::Scalar, b, call)) => {
@@ -187,6 +189,7 @@ impl Evaluator<'_> {
                 ),
             );
         }
+        let domain = self.decl_domain(pos, ann, (sym, None))?;
         self.elab.work.add_port(PortDecl {
             sym,
             key: None,
@@ -194,6 +197,7 @@ impl Evaluator<'_> {
             ty,
             tid,
             pos,
+            domain,
         });
         let path = self.paths.child(None, sym);
         self.port_value(pos, input, path, tid, (sym, None), binder)
@@ -316,6 +320,7 @@ impl Evaluator<'_> {
         id: DeclId,
         t: (Ty, TyId),
         key: &Expr,
+        ann: Ann<'_>,
     ) -> Res<Val> {
         let o = self.guarded(GuardKind::Name, |ev| {
             let o = ev.eval(key)?;
@@ -331,8 +336,8 @@ impl Evaluator<'_> {
         let sym = self.syms.symbol_of(x);
         let binder = Some(self.sym(id));
         match index {
-            None => self.port(pos, input, sym, t, binder),
-            Some(k) => self.declare_entry(pos, input, (sym, k), t, binder),
+            None => self.port(pos, input, sym, t, binder, ann),
+            Some(k) => self.declare_entry(pos, input, (sym, k), t, binder, ann),
         }
     }
 }

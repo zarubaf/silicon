@@ -334,12 +334,14 @@ impl Walk<'_> {
                 name,
                 form,
                 ty,
+                ..
             }
             | Stmt::Output {
                 pos,
                 name,
                 form,
                 ty,
+                ..
             } => {
                 if let PortForm::Indexed(k) = form {
                     self.expr(k, d);

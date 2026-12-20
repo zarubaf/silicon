@@ -719,11 +719,27 @@ impl Walker {
     /// The statement `input name[k]: T;` or `output name[k]: T;`, and the same without a key.
     /// An indexed declaration of a module body takes its family, and binds the name in its own
     /// block too (section 5.6). Another port declares a local.
-    fn port(&mut self, name: &Ident, form: &mut PortForm, ty: &mut TypeExpr, kind: Kind) {
+    /// The domain annotation `in d` of a declaration: a name in the scope of an expression
+    /// (slice 6b).
+    fn domain(&mut self, domain: Option<&Ident>) {
+        if let Some(d) = domain {
+            self.value_name(d.pos, d.id, &d.name);
+        }
+    }
+
+    fn port(
+        &mut self,
+        name: &Ident,
+        form: &mut PortForm,
+        ty: &mut TypeExpr,
+        domain: Option<&Ident>,
+        kind: Kind,
+    ) {
         if let PortForm::Indexed(key) = form {
             self.expr(key);
         }
         self.ty(ty);
+        self.domain(domain);
         if let PortForm::Keyed(key) = form {
             self.expr(key);
         }
@@ -757,6 +773,58 @@ impl Walker {
         self.scopes.close();
     }
 
+    /// A declaration of a register, a wire, a memory, or a port. Its name is in scope after it.
+    fn resource_stmt(&mut self, stmt: &mut Stmt) {
+        match stmt {
+            Stmt::Reg {
+                name,
+                ty,
+                domain,
+                init,
+                ..
+            } => {
+                self.ty(ty);
+                self.domain(domain.as_ref());
+                self.expr(init);
+                self.declare(name, Kind::Reg);
+            }
+            Stmt::Wire {
+                name, ty, domain, ..
+            } => {
+                self.ty(ty);
+                self.domain(domain.as_ref());
+                self.declare(name, Kind::Wire);
+            }
+            Stmt::Mem {
+                name,
+                word,
+                depth,
+                domain,
+                ..
+            } => {
+                self.ty(word);
+                self.expr(depth);
+                self.domain(domain.as_ref());
+                self.declare(name, Kind::Mem);
+            }
+            Stmt::Input {
+                name,
+                form,
+                ty,
+                domain,
+                ..
+            } => self.port(name, form, ty, domain.as_ref(), Kind::Input),
+            Stmt::Output {
+                name,
+                form,
+                ty,
+                domain,
+                ..
+            } => self.port(name, form, ty, domain.as_ref(), Kind::Output),
+            _ => {}
+        }
+    }
+
     /// A name is in scope after its statement, so the type and the value cannot use it.
     fn stmt(&mut self, stmt: &mut Stmt) {
         match stmt {
@@ -773,24 +841,11 @@ impl Walker {
                 self.expr(target);
                 self.expr(value);
             }
-            Stmt::Reg { name, ty, init, .. } => {
-                self.ty(ty);
-                self.expr(init);
-                self.declare(name, Kind::Reg);
-            }
-            Stmt::Wire { name, ty, .. } => {
-                self.ty(ty);
-                self.declare(name, Kind::Wire);
-            }
-            Stmt::Mem {
-                name, word, depth, ..
-            } => {
-                self.ty(word);
-                self.expr(depth);
-                self.declare(name, Kind::Mem);
-            }
-            Stmt::Input { name, form, ty, .. } => self.port(name, form, ty, Kind::Input),
-            Stmt::Output { name, form, ty, .. } => self.port(name, form, ty, Kind::Output),
+            Stmt::Reg { .. }
+            | Stmt::Wire { .. }
+            | Stmt::Mem { .. }
+            | Stmt::Input { .. }
+            | Stmt::Output { .. } => self.resource_stmt(stmt),
             Stmt::Inst {
                 name,
                 quals,
