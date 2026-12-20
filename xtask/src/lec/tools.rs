@@ -324,7 +324,10 @@ mod tests {
         // A port that is a clock and data on one side fails the gate.
         let rust = import(&sv("clk", "d & clk"), "top").unwrap();
         let error = compare(&mlir, &rust, "top").unwrap_err();
-        assert!(format!("{error:#}").contains("the edge gate cannot take"), "{error:#}");
+        assert!(
+            format!("{error:#}").contains("the edge gate cannot take"),
+            "{error:#}"
+        );
     }
 
     /// A child clock takes the edge bit of the parent clock that it connects
