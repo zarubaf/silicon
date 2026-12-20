@@ -235,7 +235,11 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
   for h in order do
     let u := h.unit.name
     let d := (data.get? u).getD default
-    if installModules.contains u then
+    -- A module of the install is each module with an `.olean` file there, also outside the
+    -- closure of the roots, for example `LakeMain`.
+    let inInstall ← (modulePath install.toolchain u "olean").pathExists <||>
+      (modulePath install.library u "olean").pathExists
+    if installModules.contains u || inInstall then
       stop .C003 pos (reservedText (nameOf u) (nameOf u))
     let declared := d.constants.map (·.name)
     if declared != d.constNames then
@@ -416,10 +420,17 @@ The result is the exit code, or the message of a usage error.
 -/
 def execute (rest : List String) : IO (Except String UInt32) := do
   let some o := Cli.opts rest {} | return .error Cli.usage
-  -- A failed run, also a usage error, leaves no earlier certificate (section 9).
+  -- Once the arguments parse, a failed run leaves no earlier certificate (section 9).
   if let [_, out] := o.args then
     let cert : System.FilePath := out ++ ".cert"
     if ← cert.pathExists then IO.FS.removeFile cert
+    let tmp : System.FilePath := out ++ ".cert.tmp"
+    match ← (try some <$> tmp.symlinkMetadata catch _ => pure none : IO _) with
+    | some m =>
+      if m.type == .symlink then
+        return .error s!"`{tmp}` is a symbolic link; remove it"
+      IO.FS.removeFile tmp
+    | none => pure ()
   match o.args, o.top, o.names, o.lean with
   | [file, out], some t, none, false =>
     if out.contains ':' then
