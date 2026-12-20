@@ -5,8 +5,7 @@ import Silicon.Core.Kernel.Tree
 /-!
 The kernel forms of the passes `e002` and `e003` (#585). `namesOk` and `resolvedOk` decide that
 a pass finds no error. They look up names with keys and search trees, so the kernel reduces them
-in a time near linear in the size of the design. When a check fails, the kernel form gives the
-errors of the normative pass. Thus each kernel form equals its pass on each design.
+in a time near linear in the size of the design.
 -/
 namespace Silicon.Core.Kernel
 
@@ -29,15 +28,6 @@ def namesOk (d : Design) : Bool :=
 theorem namesOk_sound {d : Design} (h : namesOk d = true) : Names d := by
   simp only [namesOk, Bool.and_eq_true, List.all_eq_true] at h
   exact ⟨unique_sound h.1, fun i hi => unique_sound (h.2 i hi)⟩
-
-def e002K (d : Design) : List Error := if namesOk d then [] else Check.e002 d
-
-theorem e002K_eq (d : Design) : e002K d = Check.e002 d := by
-  unfold e002K
-  split
-  · rename_i h
-    exact ((Check.e002_spec d).mpr (namesOk_sound h)).symm
-  · rfl
 
 /-! ## The look-ups of a module -/
 
@@ -331,16 +321,5 @@ theorem resolvedOk_sound {d : Design} (hn : Names d) (h : resolvedOk d = true) :
     have := hmods m hm s hs
     refine ⟨targetOk_sound spec s this.1, fun e he node hnode => ?_⟩
     exact nodeOk_sound spec node (this.2 e he node hnode)
-
-def e003K (d : Design) : List Error :=
-  if namesOk d && resolvedOk d then [] else Check.e003 d
-
-theorem e003K_eq (d : Design) : e003K d = Check.e003 d := by
-  unfold e003K
-  split
-  · rename_i h
-    simp only [Bool.and_eq_true] at h
-    exact ((Check.e003_spec d).mpr (resolvedOk_sound (namesOk_sound h.1) h.2)).symm
-  · rfl
 
 end Silicon.Core.Kernel
