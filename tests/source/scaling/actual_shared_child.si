@@ -1,0 +1,28 @@
+// The actual module has one projection for each `reg` and `mem` statement (contracts spec, section 5.1). Each module
+// of depth d > 0 has two instances of the module of depth d - 1, so the design has N + 1 modules and 2^N instances of
+// the module of depth 0 with its register. The projections once followed the instance paths, so the output had 2^N
+// projections (#624). At N = 16 that is above the bound. Now the register gives one projection.
+// SCALE actual_shared_child 16 32 64 128 256
+// TOP Top()
+module Node(comptime d: Nat) {
+    input a: UInt[1];
+    output q: UInt[1];
+    comptime if (d == 0) {
+        reg r: UInt[1] = 0;
+        r := a;
+        q := r;
+    } else {
+        instance x = Node(d - 1);
+        instance y = Node(d - 1);
+        x.a := a;
+        y.a := x.q;
+        q := y.q;
+    }
+}
+module Top() {
+    input a: UInt[1];
+    output q: UInt[1];
+    instance n = Node({N});
+    n.a := a;
+    q := n.q;
+}

@@ -1,16 +1,16 @@
-// The projections of the actual module come in the order of the walk of contracts spec, section 5.1, over the
-// statements in canonical order (core IR spec, section 3.3): the `reg` statements before the `inst` statements. So the
-// register `t` of the top comes before the register `r` two instances down. Its path starts with the instances from the
-// top down: `a`, then `b`. The walk skips the instance `s` of a module without state. `Lonely` has a register, but no
-// instance reaches it, so it has no projection.
+// The projections of the actual module come in the order of contracts spec, section 5.1: those of the top first, then
+// those of each other module of the design. Each `reg` and `mem` statement gives one projection, and an `inst` statement
+// gives none. The top keeps its projection without a path. The register `r` of `Leaf` gets one projection with the
+// instance path as its argument, so a proof names it at the instance `a.b` with `reg.«Leaf.r» ["a", "b"]`. `Mid` and
+// `Pure` have no state, so they give no projection. No instance reaches `Lonely`, so it is not in the design.
 // TOP Top()
 // CHECK: (module Top
-// ACTUAL-NOT: def reg.
+// ACTUAL-NOT: Lonely
 // ACTUAL: noncomputable def reg.«t» : machine.State → BitVec 4 :=
-// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["t"] 4
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked "Top" [] "t" 4
 // ACTUAL-NOT: def reg.
-// ACTUAL: noncomputable def reg.«a.b.r» : machine.State → BitVec 4 :=
-// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["a", "b", "r"] 4
+// ACTUAL: noncomputable def reg.«Leaf.r» (p : List String) : machine.State → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked "Leaf" p "r" 4
 // ACTUAL-NOT: noncomputable def
 module Leaf() {
     input x: UInt[4];
