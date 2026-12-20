@@ -4,12 +4,12 @@
 //! design by `decide +kernel`, and `checkK_sound` gives `accepts`. `checkK_sound` is one-way, so
 //! this recipe is the test that `checkK` holds on each valid corpus design.
 //!
-//! Budget: the 133 KB module of `names_keywords` is the slowest, at about 30 s and 7 GB, within
+//! Budget: the 133 KB module of `names_keywords` is the slowest, at about 29 s and 7 GB, within
 //! the 16 GB of the CI job. Each other module builds in a few seconds. A module that takes more
 //! than [`LIMIT`] fails, so a slow design shows.
 
+use std::collections::HashMap;
 use std::fs::File;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -31,8 +31,9 @@ const CHECKED: &str = "theorem checked : Silicon.Contract.Actual.accepts design 
 /// The axioms that `checked` may use: those of the base policy (contracts spec, section 10).
 const AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];
 
-/// The longest build of one actual module. The slowest corpus module takes about 30 s.
-const LIMIT: Duration = Duration::from_secs(60);
+/// The longest build of one actual module. The slowest corpus module takes about 29 s, so the
+/// limit leaves a margin of about 4 for a loaded host.
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// The answer of `silicon schema --lean` for one design.
 #[derive(Debug, PartialEq)]
@@ -74,16 +75,45 @@ fn print_axioms(text: &str) -> Result<String> {
 }
 
 /// Checks the output of `#print axioms` in the build log `log`: `checked` uses only [`AXIOMS`].
+/// Lean can wrap a long list, so the names split at `,` and at white space. A list without its
+/// `]` fails.
 fn axioms(log: &str) -> std::result::Result<(), String> {
     let marker = "depends on axioms: [";
-    let Some(start) = log.find(marker).map(|i| i + marker.len()) else {
+    let Some(rest) = log.find(marker).map(|i| &log[i + marker.len()..]) else {
         return Err(format!("no axioms of `checked` in the build log:\n{log}"));
     };
-    let list = &log[start..log[start..].find(']').map_or(log.len(), |e| start + e)];
-    match list.split(", ").find(|a| !AXIOMS.contains(a)) {
+    let Some(end) = rest.find(']') else {
+        return Err(format!("the axioms of `checked` have no end:\n{log}"));
+    };
+    let mut names = rest[..end]
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|a| !a.is_empty());
+    match names.find(|a| !AXIOMS.contains(a)) {
         Some(a) => Err(format!("`checked` uses the axiom `{a}`")),
         None => Ok(()),
     }
+}
+
+/// The environment of `lake env`: the search path of the library and the toolchain. `build` runs
+/// `lean` itself in this environment, not as a child of `lake`. Thus a timeout stops `lean`, and
+/// an interrupt of the terminal reaches it, as it reaches `xtask`.
+fn lean_env(repo: &Repo) -> Result<HashMap<String, String>> {
+    let out = Command::new("lake")
+        .args(["-d", "lean", "env", "env", "-0"])
+        .current_dir(&repo.root)
+        .output()
+        .context("cannot run lake")?;
+    if !out.status.success() {
+        bail!(
+            "`lake env` failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter_map(|v| v.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect())
 }
 
 /// Runs `silicon schema --lean` on the corpus file `name` (relative to the root).
@@ -104,32 +134,32 @@ fn generate(repo: &Repo, silicon: &Path, name: &Path) -> Result<Module> {
     module(out.status.success(), &String::from_utf8_lossy(&out.stdout))
 }
 
-/// Builds the Lean file `file` against the library within [`LIMIT`]. Returns the seconds of the
-/// build, or the reason of the failure. `lake env` starts `lean` as its child, so the build runs
-/// in its own process group, and a timeout stops the whole group: a `lean` left alive can hold
-/// tens of GB.
-fn build(repo: &Repo, file: &Path) -> Result<std::result::Result<f64, String>> {
+/// Builds the Lean file `file` against the library within [`LIMIT`], with `lean` in the
+/// environment `env` of [`lean_env`]. `lean` is the direct child, so a timeout kills it: a
+/// `lean` left alive can hold tens of GB. Returns the seconds of the build, or the reason of the
+/// failure.
+fn build(
+    repo: &Repo,
+    env: &HashMap<String, String>,
+    file: &Path,
+) -> Result<std::result::Result<f64, String>> {
     let log = file.with_extension("log");
     let out = File::create(&log).with_context(|| format!("cannot write {}", log.display()))?;
     let start = Instant::now();
-    let mut child = Command::new("lake")
-        .args(["-d", "lean", "env", "lean"])
+    let mut child = Command::new("lean")
         .arg(file)
+        .envs(env)
         .current_dir(&repo.root)
         .stdout(Stdio::from(out.try_clone()?))
         .stderr(Stdio::from(out))
-        .process_group(0)
         .spawn()
-        .context("cannot run lake")?;
+        .context("cannot run lean")?;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if start.elapsed() > LIMIT {
-            Command::new("kill")
-                .args(["-KILL", "--", &format!("-{}", child.id())])
-                .status()
-                .context("cannot run kill")?;
+            child.kill()?;
             child.wait()?;
             return Ok(Err(format!(
                 "the build takes more than {} s, the limit of one actual module",
@@ -162,6 +192,7 @@ pub fn run(repo: &Repo) -> Result<bool> {
     if !library.success() {
         return Ok(false);
     }
+    let env = lean_env(repo)?;
     let dir = tempfile::tempdir().context("cannot make a temporary directory")?;
     let mut names: Vec<_> = repo
         .files
@@ -194,7 +225,7 @@ pub fn run(repo: &Repo) -> Result<bool> {
         let file = dir.path().join(stem).with_extension("lean");
         let lean = text.clone() + &print_axioms(&text)?;
         std::fs::write(&file, &lean).with_context(|| format!("cannot write {}", file.display()))?;
-        match build(repo, &file)? {
+        match build(repo, &env, &file)? {
             Ok(seconds) => {
                 built += 1;
                 println!("PASS {shown} ({} bytes, {seconds:.1} s)", text.len());
@@ -263,6 +294,15 @@ mod tests {
         let native = "'A.checked' depends on axioms: [propext, Lean.ofReduceBool]\n";
         assert!(axioms(native).unwrap_err().contains("Lean.ofReduceBool"));
         assert!(axioms("'A.checked' does not depend on any axioms\n").is_err());
+    }
+
+    #[test]
+    fn a_wrapped_list_of_axioms_is_read() {
+        let list = "'A.checked' depends on axioms: [propext,\n Classical.choice,\n Quot.sound]\n";
+        assert_eq!(axioms(list), Ok(()));
+        let native = "'A.checked' depends on axioms: [propext,\n Lean.ofReduceBool]\n";
+        assert!(axioms(native).unwrap_err().contains("Lean.ofReduceBool"));
+        assert!(axioms("'A.checked' depends on axioms: [propext,\n").is_err());
     }
 
     #[test]
