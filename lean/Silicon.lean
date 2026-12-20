@@ -164,6 +164,7 @@ import Silicon.Source.Elab
 import Silicon.Source.Test.Elab
 import Silicon.Source.Test.Extern
 import Silicon.Source.Layout
+import Silicon.Source.Tags
 import Silicon.Source.Flatten
 import Silicon.Source.Test.Flatten
 import Silicon.Source.Proof.StaticOps.Spine
