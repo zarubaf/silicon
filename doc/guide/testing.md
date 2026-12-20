@@ -26,7 +26,7 @@ The core suites are in `tests/core/`. The inventories of LEC and the differentia
 | Compiler against Lean                | Translation validation (build step 2)                                                                                      | Not in `just ci` yet             |
 | Implementations together             | The differential tests: the two corpora and random designs through the Lean interpreter, `silicon run`, and `arcilator`    | `just diff`, in `just ci`        |
 | Emitted Verilog                      | LEC with `circt-lec` against the Lean reference MLIR, on the two corpora                                                   | `just lec`, in `just ci`         |
-| Actual modules                       | The Lean kernel checks `accepts` of each source corpus design without an extern, except one skip (#585)                    | `just actual`, in `just ci`      |
+| Actual modules                       | The Lean kernel checks `checkK` of each source corpus design without an extern, and `checkK_sound` gives `accepts`         | `just actual`, in `just ci`      |
 
 ## Suites
 
