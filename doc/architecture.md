@@ -21,7 +21,7 @@ Silicon is a standalone hardware description language. It is not a domain-specif
 - The semantics of a design is a Mealy machine. The step function has the form `step : State → Input → Event → State × Output`. An event gives each clock of the top an edge bit.
 - Elaboration evaluates parameters, generics, and loops of a rich, pure source language. These constructs do not exist in the core IR. The formal core thus stays small, and the source language can grow.
 - A black box is a primitive with an assumed contract, for example an SRAM macro, a PLL, vendor IP, or a clock gate. Real designs need them.
-- Each clock domain has its own simple semantics. A register or a memory updates only at an edge of its clock. Simultaneous edges read the same old state. The core IR has no domain check, so it accepts a read across clocks. The source type system rejects a crossing without synchronization, and a source crossing goes through an extern. Issue #538 adds the event semantics in phases, and slice 6b of the front end adds the domains. See [ADR 0039](adr/0039-core-step-takes-an-event-of-clock-edges.md) and [the trust document](trust.md).
+- Each clock domain has its own simple semantics. A register or a memory updates only at an edge of its clock. Simultaneous edges read the same old state. The core IR has no domain check, so it accepts a read across clocks. The source type system rejects a crossing without synchronization, and a source crossing goes through an extern. The core IR has this event semantics, and LEC covers a design with more clocks through the edge gate. Slice 6b of the front end adds the domains. See [ADR 0039](adr/0039-core-step-takes-an-event-of-clock-edges.md) and [the trust document](trust.md).
 
 ## Pipeline
 
