@@ -158,8 +158,8 @@ evaluated arguments `vs` (section 5.4). Pass 4 checks the number of arguments, s
 is a defect. The first argument is a type (`S010`). `T` of `Reg`, `Wire`, and `Input` is hardware
 data, which can be empty (`S010`). `Mem` runs the word and depth checks of a `mem` statement. Each
 check reads the metadata, with no charge. Then the type checks its depth and charges its size.
-`Domain` is no data type of a family, also of `Mem`, so it keeps the text of a family first
-(section 5.6).
+`Domain` is no data type of `Reg`, `Wire`, or `Input`, so it keeps the text of a family first.
+`Mem[Domain, N]` runs the word check, which gives "Domain type as data" (section 5.6).
 -/
 def handleTy (p : Pos) (k : PrimType) (vs : List Val) : M Ty := do
   let (x, g, e) := familyText k
@@ -169,7 +169,7 @@ def handleTy (p : Pos) (k : PrimType) (vs : List Val) : M Ty := do
     | some (.static (.type d)) => pure d
     | v => fail .S010 p (s!"the first argument of `{x}` is a type, not " ++
         s!"{(v.map Val.about).getD "`[]`"}; write a type, for example `{e}`")
-  if d == .domain then fail .S010 p (familyDataText x d)
+  if d == .domain && k != .mem then fail .S010 p (familyDataText x d)
   let t ← match k, vs with
     | .mem, [_, n] => do
       let d ← memWord p d

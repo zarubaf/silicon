@@ -274,7 +274,7 @@ def readRef (pos : Pos) (b : Base) (t : Ty) (above : Nat := 0) : M Val := do
 def readHint : Val → String
   | .handle (.mem ..) => "read a word with `read_port`"
   | .handle (.inst ..) => "read an output of the instance, for example `u.q`"
-  | .handle (.domain ..) => "a domain has no value, so remove the `read`"
+  | .handle (.domain ..) => "a domain has no data, so remove the `read`"
   | _ => "use the value directly, without `read`"
 
 /-!

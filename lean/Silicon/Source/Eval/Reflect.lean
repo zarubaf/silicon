@@ -210,8 +210,8 @@ def queryTy (p : Pos) : Query → M Ty
   | .value v none =>
     match v.ty? with
     | some t => pure t
-    | none => fail .S010 p (s!"`@TypeOf` takes a part with a type, not {v.about}; pass a value, " ++
-        "a port, or a resource")
+    -- Each root has a type (section 9.3), so this is a defect.
+    | none => fail .S010 p "the query part has no type"
 
 /-!
 The kind tag of the type `t` in the field `kind` of `TypeInfo` (section 9.3). Each struct type is
