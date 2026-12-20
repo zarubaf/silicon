@@ -1,0 +1,8 @@
+// S010: `Mem[Domain, N]` runs the check of a memory word, so it is "Domain type as data" at the use of the family,
+// as a `mem` statement is.
+// TOP M()
+module M() {
+    // expected-error S010 @+2
+    // expected-message: `Domain` is not hardware data, because a domain has no bits; give the declaration a data type, for example `UInt[8]`
+    let t = Mem[Domain, 4];
+}

@@ -184,6 +184,7 @@ unlisted | S010 the element has no part | 354
 unlisted | S010 the element of a list is a type, not {} | 354
 unlisted | S010 the elements of an array have no common type | 354
 unlisted | S010 the enum item is missing | 354
+unlisted | S010 the query part has no type | 354
 unlisted | S010 the field `{}` has no symbol | 354
 unlisted | S010 the length of an array is a static Nat, not {} | 354
 unlisted | S010 the literal has no value | 354
@@ -339,9 +340,6 @@ lean | S003 Import alias as a value | 354
 # Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 13
 # (#599) has the tag check. Phase 14 (#600) has the domain maps, and with them the first source
 # that reaches "Extern domains". Phase 16 (#602) has the extern entries.
-# From slice 6b on, a domain has the type `Domain`, so no source reaches the text "Query without a
-# type" (#354): each root of `@TypeOf` has a type, and `[]` is no root.
-pin | S010 Query without a type | 354
 lean | S024 Mixed domains | 599
 rust | S024 Mixed domains | 599
 pin | S024 Mixed domains | 599
