@@ -359,6 +359,8 @@ mod tests_elab;
 mod tests_enum;
 
 #[cfg(test)]
+mod tests_actual;
+#[cfg(test)]
 mod tests_extern;
 
 #[cfg(test)]
