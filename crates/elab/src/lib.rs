@@ -416,6 +416,9 @@ mod tests_vectors;
 mod tests_scaling;
 
 #[cfg(test)]
+mod tests_tags;
+
+#[cfg(test)]
 mod tests_work;
 
 #[cfg(test)]
