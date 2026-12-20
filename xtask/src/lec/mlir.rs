@@ -52,7 +52,7 @@ pub fn ports(mlir: &str, name: &str) -> Result<Vec<Port>> {
 }
 
 /// Whether `line` is the header of the module `name`, with or without a body.
-fn declares(line: &str, name: &str) -> bool {
+pub(super) fn declares(line: &str, name: &str) -> bool {
     ["hw.module @", "hw.module private @", "hw.module.extern @"]
         .iter()
         .filter_map(|prefix| line.strip_prefix(prefix))
@@ -77,7 +77,7 @@ fn header_ports(line: &str) -> Result<Vec<Port>> {
 }
 
 /// The index of the first `stop` in `text` outside of brackets and quotes.
-fn top_level(text: &str, stop: char) -> Option<usize> {
+pub(super) fn top_level(text: &str, stop: char) -> Option<usize> {
     let mut depth = 0usize;
     let mut quoted = false;
     for (i, c) in text.char_indices() {
@@ -95,7 +95,7 @@ fn top_level(text: &str, stop: char) -> Option<usize> {
 
 /// One port: `in %ssa : T`, `in %ssa "name" : T`, `out name : T`, or
 /// `out "name" : T`.
-fn port(entry: &str) -> Result<Port> {
+pub(super) fn port(entry: &str) -> Result<Port> {
     let (dir, rest) = if let Some(rest) = entry.strip_prefix("in ") {
         (Dir::In, rest)
     } else if let Some(rest) = entry.strip_prefix("out ") {
@@ -167,21 +167,11 @@ fn by_name(ports: &[Port]) -> Result<BTreeMap<&str, (usize, &Port)>> {
 /// The wrapper of the module `top`, whose ports are `ports`. `other` holds
 /// the ports of the top module on the other side. The wrapper has the data
 /// ports of both sides sorted by name and connects them by name. A constant
-/// drives the clock port: after `--externalize-registers` the clock drives
-/// nothing. A top with more than one clock port is an error. `circt-lec` reads
-/// no `seq` dialect, so the clock is an `i1`.
+/// drives the clock port `clk$$lec` of the edge gate: after
+/// `--externalize-registers` it drives nothing. `circt-lec` reads no `seq`
+/// dialect, so the clock is an `i1`.
 /// The value of the port at index `i` of `top` is `%v<i>`.
 pub fn wrapper(top: &str, ports: &[Port], other: &[Port]) -> Result<String> {
-    // TODO(#553): the edge gate of spec section 8.1 replaces the constant clock, and this
-    // refusal goes away with it.
-    let clocks = ports
-        .iter()
-        .filter(|p| p.dir == Dir::In && p.is_clock())
-        .count();
-    ensure!(
-        clocks <= 1,
-        "the top `{top}` has {clocks} clock ports, and LEC drives a single clock until phase 7 (#553)"
-    );
     let sorted: Vec<(usize, &Port)> = matched(ports, other)?
         .into_iter()
         .filter(|(_, p)| !p.is_clock())

@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use super::mlir;
+use super::{gate, mlir};
 
 /// The tools that the flow runs. The development shell has each of them.
 pub const REQUIRED: [&str; 3] = ["circt-opt", "circt-verilog", "circt-lec"];
@@ -93,25 +93,29 @@ pub fn import(sv: &str, top: &str) -> Result<String> {
     )
 }
 
-/// The passes of spec section 8.1 step 4 on `mlir` with the top module
+/// The passes of spec section 8.1 steps 4 to 6 on `mlir` with the top module
 /// `top`. The Lean modules are public, so the flattening inlines public
 /// modules too. The Verilog import gives each clock as an `i1` that
-/// `seq.to_clock` converts. `--prepare-for-bmc` makes it a clock port again,
-/// because `--externalize-registers` accepts only a clock port. The first
-/// `--canonicalize` removes a register that nothing reads, as firtool does
-/// on the Rust side.
+/// `seq.to_clock` converts. `--prepare-for-bmc` makes it a clock port again.
+/// The first `--canonicalize` removes a register that nothing reads, as
+/// firtool does on the Rust side. The edge gate then gives the top the single
+/// clock port that `--externalize-registers` accepts.
 pub fn externalized(mlir: &str, top: &str) -> Result<String> {
     let prepare = format!("--prepare-for-bmc=top-module={top}");
-    run(
+    let prepared = run(
         "circt-opt",
         &args(&[
             "--hw-flatten-modules=hw-inline-public",
             "--canonicalize",
             &prepare,
-            "--externalize-registers",
             "--canonicalize",
         ]),
         mlir,
+    )?;
+    run(
+        "circt-opt",
+        &args(&["--externalize-registers", "--canonicalize"]),
+        &gate::gate(&prepared, top)?,
     )
 }
 
@@ -124,7 +128,7 @@ pub enum Verdict {
 }
 
 /// Proves the module `top` of `lean` equal to the module `top` of `rust`
-/// (spec section 8.1 steps 4 to 6). Both are MLIR with a definition for
+/// (spec section 8.1 steps 4 to 8). Both are MLIR with a definition for
 /// each module.
 pub fn compare(lean: &str, rust: &str, top: &str) -> Result<Verdict> {
     let lean = externalized(lean, top).context("the Lean side")?;
