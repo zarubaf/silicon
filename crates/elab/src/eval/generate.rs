@@ -11,7 +11,7 @@
 
 use super::name::name_rule;
 use super::place::chain;
-use super::types::at_use;
+use super::types::{at_use, domain_inside_text};
 use super::{ArgRec, Evaluator, GuardKind, Out, Res, at, fail, need};
 use crate::Code;
 use crate::hw::{Part, Seen, Val};
@@ -158,6 +158,20 @@ impl Evaluator<'_> {
         let Some(fields) = field_list(&self.tys, seen) else {
             return self.struct_arg_error(at_arg, out);
         };
+        // A field type `Domain` is "Domain inside a type", after the checks of the argument
+        // (section 5.6).
+        if fields
+            .iter()
+            .any(|(_, t)| matches!(self.tys.get(*t), Ty::Domain))
+        {
+            let names: Vec<String> = fields.iter().map(|(x, _)| (*x).to_owned()).collect();
+            let types: Vec<TyId> = fields.iter().map(|(_, t)| *t).collect();
+            return fail(
+                Code::S010,
+                pos,
+                domain_inside_text(&self.tys.generated_form(&names, &types)),
+            );
+        }
         let mut members = BTreeMap::new();
         let mut order = Vec::with_capacity(fields.len());
         let mut types = Vec::with_capacity(fields.len());

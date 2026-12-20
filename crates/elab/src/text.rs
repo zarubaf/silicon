@@ -64,6 +64,7 @@ impl<'a> Text<'a> {
             Ty::Unit => self.out.push_str("Unit"),
             Ty::Type => self.out.push_str("Type"),
             Ty::String => self.out.push_str("String"),
+            Ty::Domain => self.out.push_str("Domain"),
             Ty::UInt(w) => write!(self.out, "UInt[{w}]").unwrap_or_default(),
             Ty::SInt(w) => write!(self.out, "SInt[{w}]").unwrap_or_default(),
             Ty::Array(elem, len) => {

@@ -13,7 +13,7 @@ use crate::agg::Agg;
 use crate::hw::{Seen, Val};
 use crate::limit;
 use crate::ops;
-use crate::types::TyId;
+use crate::types::{Ty, TyId};
 use crate::value::Value;
 use parse::ast::{Expr, Pos};
 
@@ -39,6 +39,9 @@ impl Evaluator<'_> {
             );
         };
         let elem = *elem;
+        if self.holds_domain(&[elem]) {
+            return self.domain_inside(pos, &Ty::List(elem));
+        }
         let list = Value::List(elem, Vec::new());
         self.bounded(pos, list.depth())?;
         self.charge(pos, 1)?;

@@ -405,8 +405,8 @@ impl Evaluator<'_> {
                 Code::S010,
                 pos,
                 format!(
-                    "the domain `{}` is not an element; a domain has no value, so remove it from \
-                     the literal",
+                    "the domain `{}` is not an element; a domain is never a part of a value, so \
+                     remove it from the literal",
                     self.domain_name(*d)
                 ),
             ),

@@ -84,7 +84,8 @@ pub(crate) fn unpack(tys: &Types, words: &[u64], t: TyId, off: u64) -> Option<Va
                     | Ty::Wire(_)
                     | Ty::Input(_)
                     | Ty::Mem(..)
-                    | Ty::Instance(_) => {
+                    | Ty::Instance(_)
+                    | Ty::Domain => {
                         return None;
                     }
                 }

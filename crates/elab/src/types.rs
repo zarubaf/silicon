@@ -10,7 +10,7 @@
 use crate::int::Int;
 use crate::names::Sym;
 use crate::serial::{self, Item, Len};
-use crate::text::Text;
+use crate::text::{Piece, Text};
 use crate::value::{PackageToken, Value, int_size, width_int, width_size};
 use core_ir::Bits;
 use std::collections::BTreeMap;
@@ -53,6 +53,9 @@ pub enum Ty {
     Mem(TyId, Int),
     /// `Instance[M, args]`, a static type only, by its entry in the table of instance types.
     Instance(InstId),
+    /// `Domain`, the type of a domain value (slice 6b). It has the handle flag, and it is not
+    /// hardware data.
+    Domain,
 }
 
 /// A parameter type of a function type, with its `mut` mark.
@@ -759,7 +762,12 @@ impl Types {
             _ => false,
         };
         let handles = match &ty {
-            Ty::Reg(_) | Ty::Wire(_) | Ty::Input(_) | Ty::Mem(..) | Ty::Instance(_) => true,
+            Ty::Reg(_)
+            | Ty::Wire(_)
+            | Ty::Input(_)
+            | Ty::Mem(..)
+            | Ty::Instance(_)
+            | Ty::Domain => true,
             Ty::Array(elem, _) | Ty::List(elem) => elem.holds_handles(),
             Ty::Tuple(parts) => parts.iter().any(|part| part.holds_handles()),
             _ => false,
@@ -831,7 +839,8 @@ impl Types {
             | Ty::String
             | Ty::Struct(_)
             | Ty::Instance(_)
-            | Ty::Enum(_) => (1, 1),
+            | Ty::Enum(_)
+            | Ty::Domain => (1, 1),
             Ty::UInt(w) | Ty::SInt(w) => (1 + int_size(&width_int(*w)), 1),
             Ty::Array(elem, len) => Types::array_shape(*elem, len),
             Ty::Tuple(parts) => Types::tuple_shape(parts),
@@ -1060,6 +1069,21 @@ impl Types {
     pub fn text_of<'a>(&'a self, ty: &'a Ty) -> String {
         let mut out = Text::default();
         out.ty_node(self, ty);
+        out.finish(self)
+    }
+
+    /// The source form of the generated record type with the field names `names` and the field
+    /// types `types`, before the type exists (design section 5.6).
+    #[must_use]
+    pub(crate) fn generated_form<'a>(&'a self, names: &'a [String], types: &'a [TyId]) -> String {
+        let mut out = Text::default();
+        if names.is_empty() {
+            out.out.push_str("@Struct {}");
+        } else {
+            out.out.push_str("@Struct { ");
+            out.work.push(Piece::Text(" }"));
+            out.work.push(Piece::Fields(names, types));
+        }
         out.finish(self)
     }
 
@@ -1560,7 +1584,8 @@ impl Types {
                     | Ty::Wire(_)
                     | Ty::Input(_)
                     | Ty::Mem(..)
-                    | Ty::Instance(_) => {
+                    | Ty::Instance(_)
+                    | Ty::Domain => {
                         return None;
                     }
                 },
@@ -1594,12 +1619,13 @@ impl Ty {
         matches!(self, Ty::UInt(_) | Ty::SInt(_))
     }
 
-    /// `Reg[T]`, `Wire[T]`, `Input[T]`, `Mem[T, N]`, or `Instance[M, args]`.
+    /// `Reg[T]`, `Wire[T]`, `Input[T]`, `Mem[T, N]`, or `Instance[M, args]`. `Domain` takes a
+    /// typed use as a handle type does (section 5.6).
     #[must_use]
     pub fn is_handle(&self) -> bool {
         matches!(
             self,
-            Ty::Reg(_) | Ty::Wire(_) | Ty::Input(_) | Ty::Mem(..) | Ty::Instance(_)
+            Ty::Reg(_) | Ty::Wire(_) | Ty::Input(_) | Ty::Mem(..) | Ty::Instance(_) | Ty::Domain
         )
     }
 }

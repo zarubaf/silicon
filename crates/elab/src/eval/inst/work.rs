@@ -80,6 +80,14 @@ impl Work {
         self.body.domains.len()
     }
 
+    /// The default domain of the instantiation: its one formal, if it has exactly one.
+    pub(super) fn only_domain(&self) -> Option<Sym> {
+        match self.body.domains.as_slice() {
+            [d] => Some(*d),
+            _ => None,
+        }
+    }
+
     /// The index of the domain formal `d` in the domain table, if it is a formal.
     pub(super) fn formal(&self, d: Sym) -> Option<usize> {
         self.formals.get(&d).copied()
@@ -100,10 +108,12 @@ impl Work {
         self.body.regs.push(reg);
     }
 
-    /// Records the path of a wire. Only the tests read it.
+    /// Records a wire with its declared domain. Only the tests read it.
     #[cfg(test)]
-    pub(super) fn add_wire(&mut self, path: PathId) {
-        self.body.wires.push(path);
+    pub(super) fn add_wire(&mut self, path: PathId, domain: Option<usize>) {
+        self.body
+            .wires
+            .push(super::design::WireDecl { path, domain });
     }
 
     /// Records a `:=` binding.

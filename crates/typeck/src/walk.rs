@@ -250,6 +250,15 @@ fn type_arity(p: Prelude) -> usize {
     }
 }
 
+/// The `S007` text "Arity of `reset`" (design section 6.2): the call has `n` arguments, a
+/// receiver included.
+fn reset_arity_text(n: usize) -> String {
+    format!(
+        "`reset` takes one domain or none, but the call has {n} arguments; write `reset(d)` or \
+         `reset()`"
+    )
+}
+
 /// The signature of a prelude type family, for the fix of its `S007` (design section 6.2).
 fn signature(p: Prelude) -> Option<&'static str> {
     Some(match p {
@@ -341,6 +350,20 @@ impl<'a> Walker<'a> {
             want += k;
         }
         self.arity(pos, &head.text, want, args.len(), &head.fix);
+    }
+
+    /// `S007` at `pos` if the callee with the name node `id` and `want` parameters has `got`
+    /// arguments, a receiver included. The prelude `reset` takes zero or one argument (design
+    /// section 5.6), with the text "Arity of `reset`".
+    fn callee_arity(&mut self, pos: Pos, id: NodeId, name: &str, want: usize, got: usize) {
+        if self.target(id) == Some(Target::Prelude(Prelude::Reset)) {
+            if got > 1 {
+                self.report(Code::S007, pos, reset_arity_text(got));
+            }
+            return;
+        }
+        let fix = self.read_fix(id);
+        self.arity(pos, &format!("`{name}`"), want, got, fix);
     }
 
     /// The fix of the `S007` text of the prelude `read`. Another callee has none.
@@ -463,8 +486,7 @@ impl<'a> Walker<'a> {
             return None;
         };
         let callee = self.callee(*id)?;
-        let fix = self.read_fix(*id);
-        self.arity(pos, &format!("`{name}`"), callee.modes.len(), got, fix);
+        self.callee_arity(pos, *id, name, callee.modes.len(), got);
         Some(callee)
     }
 
@@ -489,8 +511,7 @@ impl<'a> Walker<'a> {
             );
             return None;
         };
-        let fix = self.read_fix(id);
-        self.arity(pos, &format!("`{name}`"), callee.modes.len(), got + 1, fix);
+        self.callee_arity(pos, id, name, callee.modes.len(), got + 1);
         Some((callee, bound))
     }
 

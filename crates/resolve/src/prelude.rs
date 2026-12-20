@@ -6,8 +6,8 @@ use parse::ast::{Expr, Ident, Item, NodeId, Param, ParamMode, Pos, StructField, 
 /// A name of the prelude: the scalar types and functions of slice 1, `Unit` and `len` of the
 /// containers of slice 2, `Type` and `data_bits` of the types as values, and `String`, `List`,
 /// `list`, `push`, `pop`, and `str` of the strings and the lists, and `read_port` and
-/// `write_port` of the memories, `diagnostic` of the records, and `Reg`, `Wire`, `Input`, `Mem`,
-/// `Instance`, and `read` of the handles.
+/// `write_port` of the memories, `diagnostic` of the records, `Reg`, `Wire`, `Input`, `Mem`,
+/// `Instance`, and `read` of the handles, and `Domain` and `reset` of the domains (slice 6b).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prelude {
     Bool,
@@ -37,7 +37,9 @@ pub enum Prelude {
     Input,
     Mem,
     Instance,
+    Domain,
     Read,
+    Reset,
 }
 
 impl Prelude {
@@ -70,7 +72,9 @@ impl Prelude {
             "Input" => Prelude::Input,
             "Mem" => Prelude::Mem,
             "Instance" => Prelude::Instance,
+            "Domain" => Prelude::Domain,
             "read" => Prelude::Read,
+            "reset" => Prelude::Reset,
             _ => return None,
         })
     }
@@ -94,6 +98,7 @@ impl Prelude {
                 | Prelude::Input
                 | Prelude::Mem
                 | Prelude::Instance
+                | Prelude::Domain
         )
     }
 
@@ -139,6 +144,7 @@ impl Prelude {
                 | Prelude::WritePort
                 | Prelude::Diagnostic
                 | Prelude::Read
+                | Prelude::Reset
         )
     }
 }
@@ -174,7 +180,7 @@ pub const RESPONSE: &str = "ReadResponse";
 
 /// The names of the prelude types: the builtin types, then the prelude structs (design section
 /// 5.6). A message names a user struct or enum with one of these names as `crate::X`.
-pub const TYPE_NAMES: [&str; 20] = [
+pub const TYPE_NAMES: [&str; 21] = [
     "Bool",
     "UInt",
     "SInt",
@@ -189,6 +195,7 @@ pub const TYPE_NAMES: [&str; 20] = [
     "Input",
     "Mem",
     "Instance",
+    "Domain",
     "ReadResponse",
     "FieldInfo",
     "TypeInfo",
@@ -398,10 +405,6 @@ pub(crate) const STD: &str = "std";
 
 /// The namespace of `std` that holds the prelude declarations: `std::prelude::x`.
 pub(crate) const NAMESPACE: &str = "prelude";
-
-/// The text of `S003` at `Domain`, which waits for more domains (#11).
-pub(crate) const DOMAIN_TEXT: &str = "`Domain` is not supported yet; it comes with more domains \
-    (#11); a module has one domain or none, so it needs no `Domain` value";
 
 /// The text of `S003` at a first argument of `Instance` that is not a module.
 pub(crate) const INSTANCE_TEXT: &str = "the first argument of `Instance` is not a module; write \
