@@ -1,0 +1,34 @@
+; Two clock inputs of a child connect to one clock of the parent (spec 3.2). Both
+; registers of the child take each edge of clk_a. An edge of clk_b alone does not
+; move them. The register b copies a, and the outputs show the state before the update.
+(design top
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) ca)
+    (reg b (bits 8) cb)
+    (next a (add a (const 8 1)))
+    (next b a)
+    (assign qa a)
+    (assign qb b))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (output qt (bits 8))
+    (reg t (bits 8) clk_b)
+    (inst u child (ca clk_a) (cb clk_a))
+    (next t (add t (const 8 1)))
+    (assign qa u.qa)
+    (assign qb u.qb)
+    (assign qt t)))
+; STEP in=() ev=(clk_a) out=(qa 0 qb 0 qt 0)
+; STEP in=() ev=(clk_a) out=(qa 1 qb 0 qt 0)
+; an edge of clk_b alone moves only t
+; STEP in=() ev=(clk_b) out=(qa 2 qb 1 qt 0)
+; STEP in=() ev=(clk_a clk_b) out=(qa 2 qb 1 qt 1)
+; STEP in=() ev=() out=(qa 3 qb 2 qt 2)
+; STEP in=() out=(qa 3 qb 2 qt 2)
