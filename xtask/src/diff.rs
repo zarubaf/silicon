@@ -418,6 +418,9 @@ fn reproducer(text: &str, lines: &[String], expected: Option<&Trace>) -> String 
 
 #[cfg(test)]
 mod tests {
+    use core_ir::interp::Sim;
+    use core_ir::vectors::print_output;
+
     use super::*;
 
     fn trace(tool: &'static str, lines: &[&str]) -> Trace {
@@ -544,5 +547,189 @@ mod tests {
     fn a_failed_exit_is_a_failure_of_the_case() {
         let error = output(&mut Command::new("false"), "in=()\n").unwrap_err();
         assert!(error.downcast_ref::<ToolFailure>().is_some(), "{error:#}");
+    }
+
+    /// The designs of `tests/core/corpus` as the run builds them: the same
+    /// list, the same order, and the inputs of the default seed.
+    fn core_corpus() -> Vec<Case> {
+        let repo = Repo::discover_in(&paths::this_repo().root).unwrap();
+        corpus(corpus::core_designs(&repo), 1).unwrap().0
+    }
+
+    /// The Rust interpreter in this process on the inputs of `case` and the
+    /// events of `steps`. It stands for a tool of `diff`.
+    fn interpreted(case: &Case, tool: &'static str, steps: &[(Inputs, Event)]) -> Trace {
+        let design = check(&parse(&case.text).unwrap()).unwrap();
+        let mut sim = Sim::new(&design).unwrap();
+        let lines = steps
+            .iter()
+            .map(|(inputs, event)| {
+                let outputs = sim.step(inputs, event);
+                print_output(&case.top, &outputs).trim_end().to_owned()
+            })
+            .collect();
+        Trace { tool, lines }
+    }
+
+    /// The steps of `case` with the edge bits that `edit` gives for the edge
+    /// bits of each step.
+    fn edited(case: &Case, edit: impl Fn(&[bool]) -> Vec<bool>) -> Vec<(Inputs, Event)> {
+        case.lines
+            .iter()
+            .zip(&case.steps)
+            .map(|(line, (_, event))| {
+                let (inputs, _) = line.split_once(" ev=(").unwrap();
+                let names: Vec<&str> = case
+                    .top
+                    .clocks()
+                    .iter()
+                    .zip(edit(event.edges()))
+                    .filter(|(_, edge)| *edge)
+                    .map(|(clock, _)| clock.name.as_str())
+                    .collect();
+                let line = format!("{inputs} ev=({})", names.join(" "));
+                parse_input(&line, &case.top).unwrap()
+            })
+            .collect()
+    }
+
+    /// The steps of `case` with each edge of the clock number `clock` removed.
+    fn without_edges(case: &Case, clock: usize) -> Vec<(Inputs, Event)> {
+        edited(case, |edges| {
+            let mut kept = edges.to_vec();
+            kept[clock] = false;
+            kept
+        })
+    }
+
+    /// The steps of `case` with the edges of the two clocks swapped.
+    fn swapped_edges(case: &Case) -> Vec<(Inputs, Event)> {
+        edited(case, |edges| edges.iter().rev().copied().collect())
+    }
+
+    /// The number of steps of `case` with an edge on the clock number `clock`
+    /// and on no other clock.
+    fn single_edges(case: &Case, clock: usize) -> usize {
+        case.steps
+            .iter()
+            .filter(|(_, event)| {
+                event
+                    .edges()
+                    .iter()
+                    .enumerate()
+                    .all(|(k, &edge)| edge == (k == clock))
+            })
+            .count()
+    }
+
+    /// The corpus designs with two clocks that the interpreters run. The
+    /// design with an extern is a skip of `diff`.
+    const TWO_CLOCK_DESIGNS: [&str; 3] = [
+        "child_swapped_clocks.sil",
+        "mem_second_clock.sil",
+        "two_clocks_counters.sil",
+    ];
+
+    fn two_clock_cases() -> Vec<Case> {
+        let cases: Vec<Case> = core_corpus()
+            .into_iter()
+            .filter(|case| TWO_CLOCK_DESIGNS.iter().any(|d| case.name.ends_with(d)))
+            .collect();
+        assert_eq!(cases.len(), TWO_CLOCK_DESIGNS.len());
+        for case in &cases {
+            assert_eq!(case.top.clocks().len(), 2, "{}", case.name);
+        }
+        cases
+    }
+
+    /// The events of the default seed must reach an output through each
+    /// clock: with no edge of the clock, the trace changes. Else the tools
+    /// of `diff` could not tell a register on this clock from one on another.
+    #[test]
+    fn each_clock_of_the_corpus_reaches_an_output_in_the_default_run() {
+        for case in two_clock_cases() {
+            let real = interpreted(&case, "real", &case.steps);
+            for (k, clock) in case.top.clocks().iter().enumerate() {
+                let muted = interpreted(&case, "muted", &without_edges(&case, k));
+                assert_ne!(
+                    real.lines, muted.lines,
+                    "{}: no output depends on {}",
+                    case.name, clock.name
+                );
+            }
+        }
+    }
+
+    /// A step with an edge on one clock only is the step that tells the two
+    /// clocks apart. Each clock needs one in the default run, else a tool
+    /// that swaps the clocks could pass.
+    #[test]
+    fn the_default_run_has_a_single_edge_of_each_clock_of_the_corpus() {
+        for case in two_clock_cases() {
+            for (k, clock) in case.top.clocks().iter().enumerate() {
+                assert!(
+                    single_edges(&case, k) > 0,
+                    "{}: no step has an edge of {} alone",
+                    case.name,
+                    clock.name
+                );
+            }
+        }
+    }
+
+    /// The first disagreement of the right oracle with a wrong one.
+    fn caught(case: &Case, wrong: &[(Inputs, Event)]) -> Option<String> {
+        let right = interpreted(case, "right", &case.steps);
+        let again = interpreted(case, "again", &case.steps);
+        assert_eq!(compare(&[right, again]), None, "{}", case.name);
+        let right = interpreted(case, "right", &case.steps);
+        compare(&[right, interpreted(case, "wrong", wrong)])
+    }
+
+    /// The mutation tests of the harness: a wrong oracle must disagree with
+    /// the right one on each design with two clocks. The first wrong oracle
+    /// is the Rust interpreter that gives each step the full event. The
+    /// second swaps the two clocks. No design is symmetric under the swap: in
+    /// each, the two registers or the register and the memory count by
+    /// another step. The wrong oracles exist only in this test module, so no
+    /// release run can reach them.
+    #[test]
+    fn an_oracle_with_a_wrong_event_is_caught() {
+        for case in two_clock_cases() {
+            let full = vec![Event::full(&case.top); case.steps.len()];
+            let forced: Vec<_> = case
+                .steps
+                .iter()
+                .zip(full)
+                .map(|((inputs, _), event)| (inputs.clone(), event))
+                .collect();
+            for (what, wrong) in [
+                ("a full event", forced),
+                ("swapped clocks", swapped_edges(&case)),
+            ] {
+                let message = caught(&case, &wrong);
+                assert!(
+                    message.as_deref().is_some_and(|m| m.starts_with("cycle ")),
+                    "{}: {what} is not caught: {message:?}",
+                    case.name
+                );
+            }
+        }
+    }
+
+    /// The second counter of the corpus stops at 2, and the default run
+    /// reaches the stop.
+    #[test]
+    fn the_default_run_reaches_the_stop_of_the_second_counter() {
+        let case = two_clock_cases()
+            .into_iter()
+            .find(|case| case.name.ends_with("two_clocks_counters.sil"))
+            .unwrap();
+        let real = interpreted(&case, "real", &case.steps);
+        assert!(
+            real.lines.iter().any(|line| line.ends_with("qb 2)")),
+            "{:?}",
+            real.lines
+        );
     }
 }
