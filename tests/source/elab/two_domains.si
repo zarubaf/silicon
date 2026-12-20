@@ -1,0 +1,40 @@
+// Two domains (front-end spec, sections 5.6 and 7.5): the domain ports come for each domain in clause order, the
+// clock and then the reset. Each register uses the clock and the reset of its declared domain. The schema lists
+// one event for each domain (contracts spec, section 11).
+// TOP Two()
+// CHECK: (module Two
+// CHECK-NEXT: (input a$0clk clock)
+// CHECK-NEXT: (input a$0rst (bits 1))
+// CHECK-NEXT: (input b$0clk clock)
+// CHECK-NEXT: (input b$0rst (bits 1))
+// CHECK-NEXT: (input x (bits 8))
+// CHECK-NEXT: (input z (bits 8))
+// CHECK-NEXT: (output p (bits 8))
+// CHECK-NEXT: (output q (bits 8))
+// CHECK-DAG: (reg r (bits 8) a$0clk (reset sync a$0rst (const 8 0)))
+// CHECK-DAG: (reg s (bits 8) b$0clk (reset sync b$0rst (const 8 1)))
+// SCHEMA: (schema 1
+// SCHEMA-NEXT: (top "Two")
+// SCHEMA-NEXT: (domains "a" "b")
+// SCHEMA-NEXT: (events "a" "b")
+// SCHEMA-NEXT: (timing before-edge)
+// SCHEMA-NEXT: (input
+// SCHEMA-NEXT: (reset "a")
+// SCHEMA-NEXT: (reset "b")
+// SCHEMA-NEXT: (port "x" (uint 8) (in "a"))
+// SCHEMA-NEXT: (port "z" (uint 8) (in "b")))
+// SCHEMA-NEXT: (output
+// SCHEMA-NEXT: (port "p" (uint 8) (in "a"))
+// SCHEMA-NEXT: (port "q" (uint 8) (in "b"))))
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    output q: UInt[8] in b;
+    reg r: UInt[8] in a = 0;
+    reg s: UInt[8] in b = 1;
+    r := x;
+    s := s +% z;
+    p := r;
+    q := s;
+}

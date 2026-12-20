@@ -1,4 +1,2 @@
-// S004: slice 1 has one domain or none.
-// expected-error S004 @+2
-// expected-message: a second clock domain is not supported yet; it comes with more domains (#11); a module has one domain or none, so keep one name in the `domains` clause
+// Slice 6b: a `domains` clause has more than one name.
 module M() domains(a, b) { }

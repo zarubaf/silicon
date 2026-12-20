@@ -1,0 +1,19 @@
+// S024: a child with one formal takes the default domain of a parent with one domain only. A parent with two
+// domains has no default, and `with` comes in phase 14, so the formal `clock` of the child gets no domain.
+// TOP Two()
+module Counter(comptime W: Nat) {
+    input en: Bool;
+    output q: UInt[W];
+    reg c: UInt[W] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Two() domains(a, b) {
+    input en: Bool in b;
+    output q: UInt[4] in b;
+    // expected-error S024 @+2
+    // expected-message: the domain `clock` of `Counter` gets no domain of this module; add `clock = d` to `with { ... }`, with a domain `d` of this module
+    instance u = Counter(4);
+    u.en := en;
+    q := u.q;
+}

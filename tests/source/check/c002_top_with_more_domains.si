@@ -1,0 +1,10 @@
+// C002: until phase 16, a top with two or more domains has no actual machine, so `schema --lean` gives `C002`
+// (front-end spec, section 12.7). The top has no attachment, so the error is at its `module` keyword.
+// TOP Two()
+// expected-error C002 @+2
+// expected-message: the module `Two` has 2 domains, and a contract on more domains comes in a later phase (#602); certify a module with one domain or none
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    output p: UInt[8] in a;
+    p := x;
+}

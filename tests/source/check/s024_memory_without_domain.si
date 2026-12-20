@@ -1,0 +1,7 @@
+// S024: a memory of a module with two domains needs `in d` after its `]`. The check runs after the depth.
+// TOP M()
+module M() domains(a, b) {
+    // expected-error S024 @+2
+    // expected-message: the module `M` has 2 domains and no default, so the memory `m` needs a domain; add `in d` with a domain `d` of the `domains` clause
+    mem m: [UInt[8]; 4];
+}

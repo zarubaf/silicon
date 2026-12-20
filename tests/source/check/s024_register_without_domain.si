@@ -1,0 +1,11 @@
+// S024: a module with two domains has no default domain, so a register needs `in d` (front-end spec, section 5.6).
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    output p: UInt[8] in a;
+    // expected-error S024 @+2
+    // expected-message: the module `Two` has 2 domains and no default, so the register `t` needs a domain; add `in d` with a domain `d` of the `domains` clause
+    reg t: UInt[8] = 0;
+    t := x;
+    p := t;
+}

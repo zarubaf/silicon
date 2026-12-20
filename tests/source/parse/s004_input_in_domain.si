@@ -1,3 +1,2 @@
-// S004: an input in a named domain belongs to a later slice.
-// expected-error S004 @+1
+// Slice 6b: an input takes the domain annotation `in d` after its type.
 module M() { input i: T in d; }

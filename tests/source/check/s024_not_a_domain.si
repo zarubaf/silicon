@@ -1,0 +1,8 @@
+// S024: the name after `in` names a domain. An input is a value of its type, not a domain.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    // expected-error S024 @+2
+    // expected-message: `in` takes a domain, not a value of `UInt[8]`; name a domain of the `domains` clause, or a local that holds one
+    reg t: Bool in x = false;
+}

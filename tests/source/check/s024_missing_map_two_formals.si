@@ -1,0 +1,15 @@
+// S024: a child with two formals needs a map also in a parent with one domain. The first formal is the error.
+// TOP Top()
+module Pair() domains(fast, slow) {
+    input x: Bool in fast;
+    output y: Bool in fast;
+    y := x;
+}
+module Top() {
+    input x: Bool;
+    output y: Bool;
+    // expected-error S024 @+1
+    instance u = Pair();
+    u.x := x;
+    y := u.y;
+}

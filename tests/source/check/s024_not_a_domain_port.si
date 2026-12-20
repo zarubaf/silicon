@@ -1,0 +1,7 @@
+// S024: on a port, the annotation runs after the public name exists. A parameter is a static value, not a domain.
+// TOP M(3)
+module M(comptime N: Nat) {
+    // expected-error S024 @+1
+    output o: Bool in N;
+    o := false;
+}
