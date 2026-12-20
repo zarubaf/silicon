@@ -73,10 +73,12 @@ def Tree.build : Nat → List (Nat × α) → Tree α
     | (k, v) :: r => .node (build n (l.take (l.length / 2))) k v (build n r)
 termination_by structural n _ => n
 
-/-! ## Maps from names -/
+/-! ## Maps from keys and from names -/
+def Tree.ofKeys (entries : List (Nat × α)) : Tree α :=
+  Tree.build entries.length (sort (fun a b => Nat.ble a.1 b.1) entries.length entries)
+
 def Tree.ofList (entries : List (String × α)) : Tree α :=
-  let keyed := entries.map fun e => (key e.1, e.2)
-  Tree.build keyed.length (sort (fun a b => Nat.ble a.1 b.1) keyed.length keyed)
+  Tree.ofKeys (entries.map fun e => (key e.1, e.2))
 
 def Tree.get? (t : Tree α) (n : String) : Option α := t.find? (key n)
 
