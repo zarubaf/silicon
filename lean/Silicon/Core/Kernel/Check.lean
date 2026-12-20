@@ -3,9 +3,10 @@ import Silicon.Core.Check
 import Silicon.Core.Kernel.Tree
 
 /-!
-The kernel forms of the passes `e002` and `e003` (#585). `namesOk` and `resolvedOk` decide that
-a pass finds no error. They look up names with keys and search trees, so the kernel reduces them
-in a time near linear in the size of the design.
+The kernel forms of the passes `e002`, `e003`, `e009`, and `e011` (#585). `namesOk`,
+`resolvedOk`, `clocksOk`, and `connectionsOk` decide that a pass finds no error. They look up
+names with keys and search trees, so the kernel reduces them in a time near linear in the size of
+the design.
 -/
 namespace Silicon.Core.Kernel
 
@@ -82,5 +83,62 @@ def resolvedOk (d : Design) : Bool :=
   (Typed.modules d).all fun m =>
     let sc := Scope.of items m
     m.body.all fun s => targetOk sc s && (stmtExprs s).all fun e => (exprNodes e).all (nodeOk sc)
+
+/-! ## `e009` -/
+def valueTyK (sc : Scope) (n : String) : Option Ty :=
+  match sc.values.get? n with
+  | some (.value ty) => some ty
+  | some .clock => some .clock
+  | _ => none
+
+def directClockK (sc : Scope) : Expr → Bool
+  | .ref _ n => (sc.ports.get? n).any fun p => p.dir == .input && p.ty == .clock
+  | _ => false
+
+/-! `valueExprs` with the look-ups of the scope. -/
+def valueExprsK (sc : Scope) : Stmt → List Expr
+  | .inst _ _ child xs => xs.filterMap fun x =>
+    let clock := (sc.items.get? child).any fun e => (e.2.get? x.1).any (·.ty == .clock)
+    if clock && directClockK sc x.2 then none else some x.2
+  | s => stmtExprs s
+
+def clockNodeOk (sc : Scope) : Expr → Bool
+  | .ref _ n => valueTyK sc n != some .clock
+  | .port _ i n => !((instancePortK sc i n).any (·.ty == .clock))
+  | _ => true
+
+/-!
+The pass `e009` looks up each name in the list of the context. Thus its cost is the product of
+the names and the uses of a module. `clocksOk` looks up each name in a search tree.
+-/
+def clocksOk (d : Design) : Bool :=
+  let items := itemTree d
+  d.items.all fun i =>
+    (Item.ports i).all (fun p => !(p.dir == .output && p.ty == .clock)) && match i with
+    | .extern _ => true
+    | .module m =>
+      let sc := Scope.of items m
+      m.body.all fun s => (valueExprsK sc s).all fun e => (exprNodes e).all (clockNodeOk sc)
+
+/-! ## `e011` -/
+/-!
+The pass `e011` scans the connections of an instance for each input port of its module, so its
+cost is the product of the two. `connectionsOk` checks three facts. The connections have distinct
+names, each names an input port, and their count is the count of the input ports. Then each input
+port has exactly one connection. A clock input takes a clock input of the parent.
+-/
+def connectionsOk (d : Design) : Bool :=
+  let items := itemTree d
+  (Typed.modules d).all fun m =>
+    let sc := Scope.of items m
+    m.body.all fun s => match s with
+      | .inst _ _ child xs => match items.get? child with
+        | none => true
+        | some (i, ports) =>
+          distinct (xs.map fun x => key x.1) &&
+          ((Item.ports i).filter (·.dir == .input)).length == xs.length &&
+          xs.all fun x => (ports.get? x.1).any fun p =>
+            p.dir == .input && (p.ty != .clock || directClockK sc x.2)
+      | _ => true
 
 end Silicon.Core.Kernel
