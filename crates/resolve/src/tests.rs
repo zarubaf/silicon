@@ -503,17 +503,23 @@ fn the_prelude_structs_of_slice_4_resolve() {
 }
 
 #[test]
-fn domain_is_s003_with_its_own_text() {
+fn domain_and_reset_are_prelude_names() {
+    let src = "fn f(x: Domain) -> Bool { return reset(x); }\n";
+    let r = ok(src);
     assert_eq!(
-        errors("fn f(x: Domain) -> Bool { return true; }\n"),
-        [(S003, 1, 9)]
+        target_at(&r, find(src, "Domain")),
+        Some(Target::Prelude(Prelude::Domain))
     );
     assert_eq!(
-        message("fn f(x: Domain) -> Bool { return true; }\n"),
-        "`Domain` is not supported yet; it comes with more domains (#11); a module has one \
-         domain or none, so it needs no `Domain` value"
+        target_at(&r, find(src, "reset")),
+        Some(Target::Prelude(Prelude::Reset))
     );
+    assert!(Prelude::Domain.is_type() && !Prelude::Domain.is_fn());
+    assert!(Prelude::Reset.is_fn() && !Prelude::Reset.is_type());
+    assert_eq!(Prelude::Reset.receiver(), Some(0));
+    ok("fn f(x: std::prelude::Domain) -> Bool { return std::prelude::reset(x); }\n");
     ok("const Domain: Nat = 1;\nconst N: Nat = Domain;\n");
+    ok("fn reset() -> Bool { return true; }\nconst N: Bool = reset();\n");
 }
 
 #[test]
@@ -2599,11 +2605,6 @@ fn another_path_of_std_has_no_item_at_its_second_part() {
             "fn f() -> Bool { return std::ReadResponse(); }",
             30,
             "ReadResponse",
-        ),
-        (
-            "fn f(x: std::prelude::Domain) -> Bool { return true; }",
-            23,
-            "Domain",
         ),
         ("fn f(x: std::Bool) -> Bool { return true; }", 14, "Bool"),
     ] {
