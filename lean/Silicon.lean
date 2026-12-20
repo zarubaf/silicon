@@ -167,6 +167,7 @@ import Silicon.Source.Layout
 import Silicon.Source.Tags
 import Silicon.Source.Flatten
 import Silicon.Source.Test.Flatten
+import Silicon.Source.Test.Tags
 import Silicon.Source.Proof.StaticOps.Spine
 import Silicon.Source.Proof.StaticOps.Bits
 import Silicon.Source.Proof.StaticOps
