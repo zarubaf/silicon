@@ -185,7 +185,7 @@ fn pos(s: Span) -> Pos {
 struct Env<'m> {
     base: BTreeMap<&'m str, usize>,
     outs: BTreeMap<&'m str, (&'m BTreeMap<String, usize>, &'m [usize])>,
-    nodes: BTreeMap<&'m str, usize>,
+    nodes: BTreeMap<Read<'m>, usize>,
     tags: Vec<Tag>,
     domains: &'m [String],
 }
@@ -197,17 +197,22 @@ impl Env<'_> {
         if let Some(&d) = self.base.get(n) {
             return Tag::One(d);
         }
+        self.node(Read::Name(n))
+    }
+
+    /// The tag of a graph node, else neutral.
+    fn node(&self, r: Read<'_>) -> Tag {
         self.nodes
-            .get(n)
+            .get(&r)
             .and_then(|&k| self.tags.get(k).copied())
             .unwrap_or(Tag::Neutral)
     }
 
     /// The tag of the output `port` of the instance `inst`: the parent domain of its declared
-    /// domain for a child with a domain, else neutral.
+    /// domain for a child with a domain, else the tag of its graph node.
     fn out(&self, inst: &str, port: &str) -> Tag {
         let Some((ds, map)) = self.outs.get(inst) else {
-            return Tag::Neutral;
+            return self.node(Read::Out(inst, port));
         };
         match ds.get(port).and_then(|&k| map.get(k)) {
             Some(&d) => Tag::One(d),
@@ -231,21 +236,27 @@ impl Env<'_> {
                 .map(|a| self.walk(a))
                 .collect::<Result<Vec<Tag>, Failure>>()?,
         };
+        self.mix(&ts, pos(e.span()), || OPERATION.to_owned())
+    }
+
+    /// The mix check of the operation `z` at `at` with the operand tags `ts`. The result is the
+    /// tag of the operation. `{a}` is the domain of the first operand with a domain, and `{b}`
+    /// the domain of the first later operand with another domain.
+    fn mix(&self, ts: &[Tag], at: Pos, z: impl Fn() -> String) -> Result<Tag, Failure> {
         let t = ts.iter().fold(Tag::Neutral, |t, &u| join(t, u));
         if ts.contains(&Tag::Many) {
             return Ok(t);
         }
         let mut first = None;
-        for u in ts {
+        for &u in ts {
             if let Tag::One(d) = u {
                 match first {
                     None => first = Some(d),
                     Some(a) if a != d => {
-                        let z = OPERATION;
                         return Err(Failure::Source(Error {
                             code: Code::S024,
-                            pos: pos(e.span()),
-                            message: mixed_text(z, self.name(a), self.name(d)),
+                            pos: at,
+                            message: mixed_text(&z(), self.name(a), self.name(d)),
                         }));
                     }
                     Some(_) => {}
@@ -270,7 +281,9 @@ impl Env<'_> {
     }
 }
 
-/// A name that an expression reads, or an output of a child by its instance and its port.
+/// A name that an expression reads, or an output of a child by its instance and its port. It is
+/// also the key of a graph node (core IR spec, section 5.3).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Read<'m> {
     Name(&'m str),
     Out(&'m str, &'m str),
@@ -291,28 +304,32 @@ fn reads<'m>(e: &'m Expr, out: &mut Vec<Read<'m>>) {
 }
 
 /// The least fixed point of the unions (section 7.5) over the graph nodes `exprs`, by a work
-/// list. A node gets the union of the base names it reads first. Then each change of a tag
-/// joins it into each reader. A tag changes at most twice, so the list takes each node at most
-/// three times. The fuel of Lean `Tags.solve` bounds the steps: the number of nodes times one
-/// more than the number of domains, plus one. A list that outlives it is a defect.
-fn solve(env: &mut Env<'_>, exprs: &[&Expr]) -> Result<(), Failure> {
+/// list. The value of a node is the union of the tags of its expressions. A node gets the union
+/// of the base names it reads first. Then each change of a tag joins it into each reader. A tag
+/// changes at most twice, so the list takes each node at most three times. The fuel of Lean
+/// `Tags.solve` bounds the steps: the number of nodes times one more than the number of
+/// domains, plus one. A list that outlives it is a defect.
+fn solve(env: &mut Env<'_>, exprs: &[Vec<&Expr>]) -> Result<(), Failure> {
     let mut readers: Vec<Vec<usize>> = exprs.iter().map(|_| Vec::new()).collect();
     let mut list = Vec::new();
-    for (k, e) in exprs.iter().enumerate() {
+    for (k, es) in exprs.iter().enumerate() {
         let mut names = Vec::new();
-        reads(e, &mut names);
+        for e in es {
+            reads(e, &mut names);
+        }
         let mut t = Tag::Neutral;
         for r in names {
-            let n = match r {
-                Read::Out(inst, port) => {
+            let base = match r {
+                Read::Out(inst, port) if env.outs.contains_key(inst) => {
                     t = join(t, env.out(inst, port));
                     continue;
                 }
-                Read::Name(n) => n,
+                Read::Out(..) => None,
+                Read::Name(n) => env.base.get(n),
             };
-            if let Some(&d) = env.base.get(n) {
+            if let Some(&d) = base {
                 t = join(t, Tag::One(d));
-            } else if let Some(&j) = env.nodes.get(n)
+            } else if let Some(&j) = env.nodes.get(&r)
                 && let Some(r) = readers.get_mut(j)
             {
                 r.push(k);
@@ -449,8 +466,8 @@ impl<'m> Tables<'m> {
                 out: name, expr, ..
             } = s
             {
-                nodes.insert(name.text.as_str(), exprs.len());
-                exprs.push(expr);
+                nodes.insert(Read::Name(&name.text), exprs.len());
+                exprs.push(vec![expr]);
             }
         }
         let mut env = Env {
