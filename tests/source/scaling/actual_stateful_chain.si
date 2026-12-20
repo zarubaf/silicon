@@ -1,0 +1,27 @@
+// The generator of the actual module (contracts spec, section 5.1) finds the modules with state, and its
+// projections enter each instance of such a module. A chain of N + 1 modules has its register in the last
+// module, so the output has one projection with a path of N + 1 parts. The search must not scan each module
+// once for each level of the chain. The look-up of a child must not scan the items, and the walk must not
+// copy the path at each level. Each of these makes work in N^2, and the work escapes the bound.
+// SCALE actual_stateful_chain 16 32 64 128 256
+// TOP Top()
+module Chain(comptime d: Nat) {
+    input a: UInt[1];
+    output q: UInt[1];
+    comptime if (d == 0) {
+        reg r: UInt[1] = 0;
+        r := a;
+        q := r;
+    } else {
+        instance c = Chain(d - 1);
+        c.a := a;
+        q := c.q;
+    }
+}
+module Top() {
+    input a: UInt[1];
+    output q: UInt[1];
+    instance c = Chain({N});
+    c.a := a;
+    q := c.q;
+}
