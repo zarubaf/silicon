@@ -335,6 +335,10 @@ def noDomain : P Unit := do
   let t ← peek
   if isKw "in" t then later t "a domain annotation" else pure ()
 
+def noMap : P Unit := do
+  let t ← peek
+  if isKw "with" t then later t "a domain map" else pure ()
+
 def opAt (level : Nat) (t : Token) : Option BinOp :=
   allBinOps.find? fun op => op.level == level && isSym op.text t
 
@@ -943,8 +947,7 @@ mutual
         let (qs, m) ← instModule
         sym "("
         let xs := (← args f ")" true true).map (·.expr)
-        let u ← peek
-        if isKw "with" u then later u "a domain map"
+        noMap
         sym ";"
         return .inst t.pos n qs m xs
       | .keyword "return" =>
