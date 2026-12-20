@@ -1,0 +1,16 @@
+; Purpose: a counter on each of two clocks. Each counter reaches an output, so
+; each oracle sees an edge of each clock. The second counter stops at 200, and
+; its hold is a `mux`, not `(next r r)`. The design has no data input, so
+; the random inputs cannot hide a clock.
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) clk_a)
+    (reg b (bits 8) clk_b)
+    (next a (add a (const 8 1)))
+    (next b (mux (icmp ult b (const 8 200)) (add b (const 8 1)) b))
+    (assign qa a)
+    (assign qb b)))

@@ -1,0 +1,16 @@
+; Purpose: a memory on the second clock, written with the value of a counter
+; on the first clock plus one, which is never 0. The write has a constant
+; address and a constant enable, so each edge of the second clock reaches the
+; output p, whatever the random inputs are.
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output p (bits 8))
+    (reg cnt (bits 8) clk_a)
+    (next cnt (add cnt (const 8 1)))
+    (mem cells (bits 8) 2 clk_b)
+    (write cells 0 (const 1 0) (add cnt (const 8 1)) (const 1 1))
+    (assign qa cnt)
+    (assign p (read cells (const 1 0)))))

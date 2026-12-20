@@ -1,0 +1,22 @@
+; Purpose: a child whose clocks the top connects in swapped order. Each
+; register of the child reaches an output of the top.
+(design top
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) ca)
+    (reg b (bits 8) cb)
+    (next a (add a (const 8 1)))
+    (next b (add b (const 8 10)))
+    (assign qa a)
+    (assign qb b))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (inst u child (ca clk_b) (cb clk_a))
+    (assign qa u.qa)
+    (assign qb u.qb)))
