@@ -199,18 +199,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_keywords_is_skipped_with_its_issue() {
-        let why = skip(Path::new("tests/source/corpus/names_keywords.si")).unwrap();
-        assert!(why.starts_with("#585: "), "{why}");
-        assert_eq!(
-            skip(Path::new("tests/source/corpus/counter_width.si")),
-            None
-        );
-    }
-
-    #[test]
     fn a_text_is_the_module() {
-        let text = "import Silicon.Contract.Actual\n";
+        let text = "import Silicon.Contract.Actual.Proof.Kernel\n\n\
+                    theorem checked : Silicon.Contract.Actual.accepts design schema = true :=\n  \
+                    Silicon.Contract.Actual.checkK_sound (by decide +kernel)\n";
         assert_eq!(module(true, text).unwrap(), Module::Text(text.to_owned()));
     }
 
