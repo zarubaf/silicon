@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The tag check of section 7.5 of the front-end spec (slice 6b), as Lean `Source.Tags`
+//! defines it. `flatten` calls `check` on the lowered core module of each instantiation with two
+//! or more domains, right after its lowering, and it charges `node_count` before it.
+//!
+//! A tag is a set of domains of the owner. The check reads only three facts of a tag: it is
+//! neutral, it holds exactly one domain, or it holds two or more. The union keeps these facts,
+//! so `Tag` holds only them. Each tag thus changes at most twice. The fixed point runs a work
+//! list over the readers of each `let` and each own output, so its work is linear in the size
+//! of the module. Lean iterates the unions in rounds, with the same result.
+//!
+//! The walk reads the statements in canonical order (core IR spec, section 3.3). In each
+//! statement, it walks each expression in post-order. A node with two or more operands mixes
+//! when the tags of its operands hold two different domains, and no operand holds two. After the
+//! expressions of a statement, each target gets its check: a value with exactly one domain,
+//! which is not the domain of the target, is "Crossing". The first error ends the check.
+//!
+//! The walk skips the statements that a memory block of section 7.6 makes. At the `mem`
+//! statement of a memory, it walks the request values of `Memory::requests` instead, each a
+//! target in the domain of the memory. A temporary of a request value is an ordinary `let`.
+
+use crate::flatten::Failure;
+use crate::{Code, Error};
+use core_ir::ast::{Expr, Item, Module, Port, Stmt, Ty as CTy};
+use core_ir::diag::Span;
+use parse::ast::Pos;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A tag: neutral, one domain by its index in the domain table, or two or more domains.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tag {
+    Neutral,
+    One(usize),
+    Many,
+}
+
+/// The union of two tags.
+fn join(a: Tag, b: Tag) -> Tag {
+    match (a, b) {
+        (Tag::Neutral, t) | (t, Tag::Neutral) => t,
+        (Tag::One(x), Tag::One(y)) if x == y => a,
+        _ => Tag::Many,
+    }
+}
+
+/// A request value of a memory: the position of its call, and its lowered value.
+pub(crate) struct Request {
+    pub pos: Pos,
+    pub value: Expr,
+}
+
+/// A memory of the lowered module: its core name, the names of the registers and the request
+/// `let` values of its block, and its request values in the order of section 7.5.
+pub(crate) struct Memory {
+    pub name: String,
+    pub block: Vec<String>,
+    pub requests: Vec<Request>,
+}
+
+/// What the check needs beside the core module, by core name: the names of the domains, the
+/// declared domain of each port leaf with a domain and of each reset input, the domain of each
+/// clock input, the declared domain of each wire leaf with a domain, and the memories.
+#[derive(Default)]
+pub(crate) struct Info {
+    pub domains: Vec<String>,
+    pub ports: Vec<(String, usize)>,
+    pub clocks: Vec<(String, usize)>,
+    pub wires: Vec<(String, usize)>,
+    pub mems: Vec<Memory>,
+}
+
+/// The `S024` text "Mixed domains" of section 6.2, for the operation `z`.
+fn mixed_text(z: &str, a: &str, b: &str) -> String {
+    format!(
+        "{z} mixes the domain `{a}` and the domain `{b}`; compute it in one domain, or cross \
+         through an extern input with a `crossing` entry"
+    )
+}
+
+/// The operation `{z}` of "Mixed domains" at a node.
+const OPERATION: &str = "this operation";
+
+/// The `S024` text "Crossing" of section 6.2, for the target `t`.
+fn crossing_text(t: &str, a: &str, b: &str) -> String {
+    format!(
+        "{t} is in the domain `{a}`, but its value is in the domain `{b}`; compute the value in \
+         `{a}`, or cross through an extern input with a `crossing` entry"
+    )
+}
+
+fn count(n: u64) {
+    #[cfg(test)]
+    crate::counters::add(crate::counters::Count::Tagged, n);
+    #[cfg(not(test))]
+    let _ = n;
+}
+
+/// The operands of an expression node, in the order of the text.
+fn operands(e: &Expr) -> Vec<&Expr> {
+    match e {
+        Expr::Ref(_) | Expr::InstOut { .. } | Expr::Const { .. } => Vec::new(),
+        Expr::Unary { arg, .. }
+        | Expr::Extract { arg, .. }
+        | Expr::Replicate { arg, .. }
+        | Expr::Read { addr: arg, .. } => vec![arg],
+        Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => vec![lhs, rhs],
+        Expr::Mux {
+            cond, then, els, ..
+        } => vec![cond, then, els],
+    }
+}
+
+/// The number of core nodes of an expression. The walk keeps its own stack.
+fn expr_nodes(e: &Expr) -> u64 {
+    let mut n = 0;
+    let mut stack = vec![e];
+    while let Some(e) = stack.pop() {
+        n += 1;
+        stack.extend(operands(e));
+    }
+    count(n);
+    n
+}
+
+/// The charge of the module of section 7.5: one unit for each core node, that is the module,
+/// each port, each statement, each reset, each connection, and each expression node.
+pub(crate) fn node_count(m: &Module) -> u64 {
+    let mut n = 1 + u64::try_from(m.ports.len()).unwrap_or(u64::MAX);
+    for s in &m.stmts {
+        n += 1 + match s {
+            Stmt::Let { expr, .. } | Stmt::Next { expr, .. } | Stmt::Assign { expr, .. } => {
+                expr_nodes(expr)
+            }
+            Stmt::Reg { reset: None, .. } | Stmt::Mem { .. } => 0,
+            Stmt::Reg { reset: Some(r), .. } => 1 + expr_nodes(&r.signal) + expr_nodes(&r.value),
+            Stmt::Write { addr, data, en, .. } => {
+                expr_nodes(addr) + expr_nodes(data) + expr_nodes(en)
+            }
+            Stmt::Inst { conns, .. } => conns.iter().map(|c| 1 + expr_nodes(&c.expr)).sum(),
+        };
+    }
+    n
+}
+
+/// The source position of a core node.
+fn pos(s: Span) -> Pos {
+    Pos {
+        file: usize::try_from(s.file).unwrap_or(usize::MAX),
+        line: usize::try_from(s.line).unwrap_or(usize::MAX),
+        col: usize::try_from(s.col).unwrap_or(usize::MAX),
+    }
+}
+
+/// The names of the base nodes with their domains, and the tag of each graph node.
+struct Env<'m> {
+    base: BTreeMap<&'m str, usize>,
+    nodes: BTreeMap<&'m str, usize>,
+    tags: Vec<Tag>,
+    domains: &'m [String],
+}
+
+impl Env<'_> {
+    /// The tag of a name: a base name has its domain, a graph node its tag, and each other name
+    /// is neutral.
+    fn look(&self, n: &str) -> Tag {
+        if let Some(&d) = self.base.get(n) {
+            return Tag::One(d);
+        }
+        self.nodes
+            .get(n)
+            .and_then(|&k| self.tags.get(k).copied())
+            .unwrap_or(Tag::Neutral)
+    }
+
+    fn name(&self, d: usize) -> &str {
+        self.domains.get(d).map_or("", String::as_str)
+    }
+
+    /// The walk of an expression in post-order. The result is its tag.
+    fn walk(&self, e: &Expr) -> Result<Tag, Failure> {
+        count(1);
+        let ts = match e {
+            Expr::Ref(n) => return Ok(self.look(&n.text)),
+            Expr::InstOut { .. } | Expr::Const { .. } => return Ok(Tag::Neutral),
+            _ => operands(e)
+                .into_iter()
+                .map(|a| self.walk(a))
+                .collect::<Result<Vec<Tag>, Failure>>()?,
+        };
+        let t = ts.iter().fold(Tag::Neutral, |t, &u| join(t, u));
+        if ts.contains(&Tag::Many) {
+            return Ok(t);
+        }
+        let mut first = None;
+        for u in ts {
+            if let Tag::One(d) = u {
+                match first {
+                    None => first = Some(d),
+                    Some(a) if a != d => {
+                        let z = OPERATION;
+                        return Err(Failure::Source(Error {
+                            code: Code::S024,
+                            pos: pos(e.span()),
+                            message: mixed_text(z, self.name(a), self.name(d)),
+                        }));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        Ok(t)
+    }
+
+    /// The walk of an expression, then the check of its target `what` of the domain `d`, if
+    /// it has one, at `at`.
+    fn walk_to(&self, e: &Expr, at: Pos, what: &str, d: Option<usize>) -> Result<(), Failure> {
+        let t = self.walk(e)?;
+        match (d, t) {
+            (Some(d), Tag::One(b)) if b != d => Err(Failure::Source(Error {
+                code: Code::S024,
+                pos: at,
+                message: crossing_text(what, self.name(d), self.name(b)),
+            })),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The names that an expression reads, in any order. The walk keeps its own stack.
+fn reads<'m>(e: &'m Expr, out: &mut Vec<&'m str>) {
+    let mut stack = vec![e];
+    while let Some(e) = stack.pop() {
+        count(1);
+        if let Expr::Ref(n) = e {
+            out.push(&n.text);
+        }
+        stack.extend(operands(e));
+    }
+}
+
+/// The least fixed point of the unions (section 7.5) over the graph nodes `exprs`, by a work
+/// list. A node gets the union of the base names it reads first. Then each change of a tag
+/// joins it into each reader. A tag changes at most twice, so the list takes each node at most
+/// three times.
+fn solve(env: &mut Env<'_>, exprs: &[&Expr]) {
+    let mut readers: Vec<Vec<usize>> = exprs.iter().map(|_| Vec::new()).collect();
+    let mut list = Vec::new();
+    for (k, e) in exprs.iter().enumerate() {
+        let mut names = Vec::new();
+        reads(e, &mut names);
+        let mut t = Tag::Neutral;
+        for n in names {
+            if let Some(&d) = env.base.get(n) {
+                t = join(t, Tag::One(d));
+            } else if let Some(&j) = env.nodes.get(n)
+                && let Some(r) = readers.get_mut(j)
+            {
+                r.push(k);
+            }
+        }
+        if let Some(slot) = env.tags.get_mut(k) {
+            *slot = t;
+        }
+        if t != Tag::Neutral {
+            list.push(k);
+        }
+    }
+    while let Some(j) = list.pop() {
+        let t = env.tags.get(j).copied().unwrap_or(Tag::Neutral);
+        for &k in readers.get(j).map_or(&[][..], Vec::as_slice) {
+            count(1);
+            if let Some(slot) = env.tags.get_mut(k) {
+                let u = join(*slot, t);
+                if u != *slot {
+                    *slot = u;
+                    list.push(k);
+                }
+            }
+        }
+    }
+}
+
+/// The sort key of a statement in canonical order: its kind, its name, and its port.
+fn key(s: &Stmt) -> (u8, &str, u32) {
+    match s {
+        Stmt::Reg { name, .. } => (0, &name.text, 0),
+        Stmt::Mem { name, .. } => (1, &name.text, 0),
+        Stmt::Inst { name, .. } => (2, &name.text, 0),
+        Stmt::Let { name, .. } => (3, &name.text, 0),
+        Stmt::Next { reg, .. } => (4, &reg.text, 0),
+        Stmt::Write { mem, port, .. } => (5, &mem.text, *port),
+        Stmt::Assign { out, .. } => (6, &out.text, 0),
+    }
+}
+
+/// The ports of a child item.
+fn ports_of(item: &Item) -> &[Port] {
+    match item {
+        Item::Module(m) => &m.ports,
+        Item::Extern(x) => &x.ports,
+    }
+}
+
+/// The tables of `info` by core name.
+struct Tables<'m> {
+    clocks: BTreeMap<&'m str, usize>,
+    ports: BTreeMap<&'m str, usize>,
+    wires: BTreeMap<&'m str, usize>,
+    block: BTreeSet<&'m str>,
+}
+
+impl<'m> Tables<'m> {
+    fn new(info: &'m Info) -> Tables<'m> {
+        let by_name = |xs: &'m [(String, usize)]| -> BTreeMap<&'m str, usize> {
+            xs.iter().map(|(n, d)| (n.as_str(), *d)).collect()
+        };
+        Tables {
+            clocks: by_name(&info.clocks),
+            ports: by_name(&info.ports),
+            wires: by_name(&info.wires),
+            block: info
+                .mems
+                .iter()
+                .flat_map(|mm| mm.block.iter().map(String::as_str))
+                .collect(),
+        }
+    }
+
+    /// The domain of the clock `clk` of the statement `what`.
+    fn clock(&self, clk: &str, what: &str) -> Result<usize, Failure> {
+        self.clocks
+            .get(clk)
+            .copied()
+            .ok_or_else(|| Failure::Defect(format!("{what} has no clock of a domain")))
+    }
+
+    /// The environment of the walk: the base names and the fixed point of the graph nodes.
+    fn env(&self, info: &'m Info, m: &'m Module) -> Result<Env<'m>, Failure> {
+        let mut base = self.ports.clone();
+        for s in &m.stmts {
+            if let Stmt::Reg { name, clk, .. } = s {
+                let what = format!("the register `{}`", name.text);
+                base.insert(&name.text, self.clock(&clk.text, &what)?);
+            }
+        }
+        let mut nodes = BTreeMap::new();
+        let mut exprs = Vec::new();
+        for s in &m.stmts {
+            if let Stmt::Let { name, expr, .. }
+            | Stmt::Assign {
+                out: name, expr, ..
+            } = s
+            {
+                nodes.insert(name.text.as_str(), exprs.len());
+                exprs.push(expr);
+            }
+        }
+        let mut env = Env {
+            base,
+            nodes,
+            tags: vec![Tag::Neutral; exprs.len()],
+            domains: &info.domains,
+        };
+        solve(&mut env, &exprs);
+        Ok(env)
+    }
+
+    /// The walk of one statement with the targets of section 7.5.
+    fn stmt(
+        &self,
+        env: &Env<'_>,
+        info: &Info,
+        children: &BTreeMap<String, &Item>,
+        s: &Stmt,
+    ) -> Result<(), Failure> {
+        match s {
+            Stmt::Reg { .. } | Stmt::Write { .. } => Ok(()),
+            Stmt::Mem { name, clk, .. } => {
+                let what = format!("the memory `{}`", name.text);
+                let d = self.clock(&clk.text, &what)?;
+                let Some(mm) = info.mems.iter().find(|mm| mm.name == name.text) else {
+                    return Err(Failure::Defect(format!("{what} has no requests")));
+                };
+                for r in &mm.requests {
+                    env.walk_to(&r.value, r.pos, &what, Some(d))?;
+                }
+                Ok(())
+            }
+            Stmt::Inst { module, conns, .. } => {
+                let ps = children.get(&module.text).map_or(&[][..], |i| ports_of(i));
+                if ps.iter().any(|p| p.ty == CTy::Clock) {
+                    return Err(Failure::Defect(
+                        "a child with a domain in a module with two or more domains".to_owned(),
+                    ));
+                }
+                let index: BTreeMap<&str, usize> = ps
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| (p.name.text.as_str(), k))
+                    .collect();
+                let mut cs: Vec<_> = conns.iter().collect();
+                cs.sort_by_key(|c| {
+                    count(1);
+                    index.get(c.port.text.as_str()).copied().unwrap_or(ps.len())
+                });
+                for c in cs {
+                    env.walk(&c.expr)?;
+                }
+                Ok(())
+            }
+            Stmt::Let {
+                name, expr, span, ..
+            } => {
+                if self.block.contains(name.text.as_str()) {
+                    return Ok(());
+                }
+                let what = format!("the wire `{}`", name.text);
+                let d = self.wires.get(name.text.as_str()).copied();
+                env.walk_to(expr, pos(*span), &what, d)
+            }
+            Stmt::Next { reg, expr, span } => {
+                if self.block.contains(reg.text.as_str()) {
+                    return Ok(());
+                }
+                let what = format!("the register `{}`", reg.text);
+                let d = env.base.get(reg.text.as_str()).copied();
+                env.walk_to(expr, pos(*span), &what, d)
+            }
+            Stmt::Assign { out, expr, span } => {
+                let what = format!("the output `{}`", out.text);
+                let d = self.ports.get(out.text.as_str()).copied();
+                env.walk_to(expr, pos(*span), &what, d)
+            }
+        }
+    }
+}
+
+/// The tag check of the lowered module `m` with the tables of `info`. `children` gives the
+/// item of each child module of `m` by its emitted name.
+pub(crate) fn check(
+    info: &Info,
+    children: &BTreeMap<String, &Item>,
+    m: &Module,
+) -> Result<(), Failure> {
+    let tables = Tables::new(info);
+    let env = tables.env(info, m)?;
+    let mut order: Vec<&Stmt> = m.stmts.iter().collect();
+    order.sort_by(|a, b| {
+        count(1);
+        key(a).cmp(&key(b))
+    });
+    for s in order {
+        tables.stmt(&env, info, children, s)?;
+    }
+    Ok(())
+}

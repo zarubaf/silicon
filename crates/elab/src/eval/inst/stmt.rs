@@ -3,7 +3,7 @@
 //! with the checks that a statement in a `fn` runs before it.
 
 use super::bind::Target;
-use super::design::{ChildDecl, Mem, RegDecl};
+use super::design::{ChildDecl, Mem, RegDecl, WireDecl};
 use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
@@ -363,8 +363,7 @@ impl Evaluator<'_> {
         }
     }
 
-    /// A `wire` statement. A wire keeps no declaration, so its declared domain has no user until
-    /// the tag check of phase 13.
+    /// A `wire` statement. The wire keeps its declared domain for the tag check (section 7.5).
     fn wire_stmt(
         &mut self,
         pos: Pos,
@@ -380,10 +379,9 @@ impl Evaluator<'_> {
             kind: "wire",
             need: false,
         };
-        self.decl_domain(pos, ann, (self.sym(id), None))?;
+        let domain = self.decl_domain(pos, ann, (self.sym(id), None))?;
         let path = self.fresh(id);
-        #[cfg(test)]
-        self.elab.work.add_wire(path);
+        self.elab.work.add_wire(WireDecl { path, domain });
         let w = self.resource(Kind::Wire, path, tid, pos, (self.sym(id), None), None);
         self.bind(
             id,
