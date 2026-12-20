@@ -307,6 +307,7 @@ struct Tables<'m> {
     ports: BTreeMap<&'m str, usize>,
     wires: BTreeMap<&'m str, usize>,
     block: BTreeSet<&'m str>,
+    mems: BTreeMap<&'m str, &'m Memory>,
 }
 
 impl<'m> Tables<'m> {
@@ -323,6 +324,7 @@ impl<'m> Tables<'m> {
                 .iter()
                 .flat_map(|mm| mm.block.iter().map(String::as_str))
                 .collect(),
+            mems: info.mems.iter().map(|mm| (mm.name.as_str(), mm)).collect(),
         }
     }
 
@@ -369,7 +371,6 @@ impl<'m> Tables<'m> {
     fn stmt(
         &self,
         env: &Env<'_>,
-        info: &Info,
         children: &BTreeMap<String, &Item>,
         s: &Stmt,
     ) -> Result<(), Failure> {
@@ -378,7 +379,7 @@ impl<'m> Tables<'m> {
             Stmt::Mem { name, clk, .. } => {
                 let what = format!("the memory `{}`", name.text);
                 let d = self.clock(&clk.text, &what)?;
-                let Some(mm) = info.mems.iter().find(|mm| mm.name == name.text) else {
+                let Some(mm) = self.mems.get(name.text.as_str()) else {
                     return Err(Failure::Defect(format!("{what} has no requests")));
                 };
                 for r in &mm.requests {
@@ -450,7 +451,7 @@ pub(crate) fn check(
         key(a).cmp(&key(b))
     });
     for s in order {
-        tables.stmt(&env, info, children, s)?;
+        tables.stmt(&env, children, s)?;
     }
     Ok(())
 }
