@@ -80,7 +80,7 @@ The certificate does not trust the Rust front end. `silicon certify` only elabor
 6. It checks the import rule (`C007`) and the axiom audit (`C008`).
 7. It writes the certificate `OUT.cert` (section 9) and prints `ok`.
 
-The commands `contract` and `schema` of the front-end spec (section 8) print the attachment and the schema alone. `contract` prints no line for a top without an attachment. `schema --lean` gives `C002` for a design with an extern. Both front ends print them, and the source suites compare them byte for byte.
+The commands `contract` and `schema` of the front-end spec (section 8) print the attachment and the schema alone. `contract` prints no line for a top without an attachment. `schema --lean` gives `C002` for a design with an extern. From phase 12 to phase 15 of the front-end spec, section 14.6, `contract` and `schema --lean` give `C002` for a top with two or more domains too. Both front ends print them, and the source suites compare them byte for byte.
 
 ## 4. The binding schema
 
@@ -509,7 +509,7 @@ The codes of the checker form the family `C`. Each one has the exit code 1, as a
 | Code   | Step | Rule                                                                                                                                                         |
 | ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `C001` | 2    | The top module has an attachment.                                                                                                                            |
-| `C002` | 2    | The design of the top reaches no extern.                                                                                                                     |
+| `C002` | 2    | The design of the top reaches no extern. From phase 12 to phase 15, the top has at most one domain.                                                          |
 | `C003` | 3, 4 | Each Lean module of the build builds and keeps its `.olean` file. It declares no reserved name and no name of another module. It passes the kernel replay.   |
 | `C004` | 4    | The kernel finds the values of the actual module equal to the values of the checker.                                                                         |
 | `C005` | 5    | The contract constant is in the package of its path. The kernel accepts its application at the type `Spec` of the schema of the run.                         |
@@ -524,7 +524,7 @@ The first line of an error has the form `error[C005]: 3:5: <message>`. The posit
 - `C001`: the `module` keyword of the top module.
 - `C005` and `C007`: the first token of the contract path.
 - `C006` and `C008`: the first token of the proof path.
-- `C002`, `C003`, and `C004`: the `conforms` keyword of the top module. A top without an attachment, at `schema --lean`, has `C002` at its `module` keyword.
+- `C002`, `C003`, and `C004`: the `conforms` keyword of the top module. A top without an attachment has `C002` at its `module` keyword, at `schema --lean` and, for a top with more domains, at `contract`.
 
 `{m}` is the source name of the top module, for example `Counter`. In "Top with more domains", `{n}` is the number of its domains. It applies from phase 12 to phase 15 of the front-end spec, section 14.6, and `contract` gives it too. In `C002`, `{x}` is the external name of the extern that comes first in the byte order of the external names of the design. The name map gives the same order (front-end spec, section 7.1).
 
