@@ -1,9 +1,11 @@
-// Two instances of one emitted module: the design holds the module once, and the walk gives a projection for each instance (contracts spec, section 5.1).
+// Two instances of one emitted module: the design holds the module once, and the two instances share its one projection (contracts spec, section 5.1).
 // TOP Top()
 // CHECK-COUNT-1: (module Counter$4
 // ACTUAL-COUNT-1: .module ⟨default, "Counter$4", [
-// ACTUAL: noncomputable def reg.«a.count» : machine.State → BitVec 4 :=
-// ACTUAL: noncomputable def reg.«b.count» : machine.State → BitVec 4 :=
+// ACTUAL-NOT: noncomputable def reg.
+// ACTUAL: noncomputable def reg.«Counter$4.count» (p : List String) : machine.State → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked "Counter$4" p "count" 4
+// ACTUAL-NOT: noncomputable def reg.
 module Counter(comptime W: Nat) {
     input enable: Bool;
     output value: UInt[W];

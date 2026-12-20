@@ -1,0 +1,26 @@
+// The actual module has one projection for each `reg` and `mem` statement (contracts spec, section 5.1). A chain of
+// N + 1 modules has a register in each module. The projections once followed the instance paths, so the chain gave N
+// projections with paths of 1 to N parts, and output in N^2 (#624). Now each module gives one projection, and the
+// output follows the design.
+// SCALE actual_register_chain 16 32 64 128 256
+// TOP Top()
+module Chain(comptime d: Nat) {
+    input a: UInt[1];
+    output q: UInt[1];
+    reg r: UInt[1] = 0;
+    comptime if (d == 0) {
+        r := a;
+    } else {
+        instance c = Chain(d - 1);
+        c.a := a;
+        r := c.q;
+    }
+    q := r;
+}
+module Top() {
+    input a: UInt[1];
+    output q: UInt[1];
+    instance c = Chain({N});
+    c.a := a;
+    q := c.q;
+}

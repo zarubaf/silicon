@@ -37,7 +37,7 @@
 // ACTUAL: noncomputable def machine : Silicon.Contract.Machine schema :=
 // ACTUAL-NEXT: Silicon.Contract.Actual.machine design schema checked
 // ACTUAL: noncomputable def reg.«count» : machine.State → BitVec 4 :=
-// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["count"] 4
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked "Counter$4" [] "count" 4
 // ACTUAL: end SiliconActual.«Counter$4»
 import f as demo;
 pub module Counter(comptime W: Nat)

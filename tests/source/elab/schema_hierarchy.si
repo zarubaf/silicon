@@ -1,13 +1,13 @@
-// A projection of the actual module names a register by the instances from the top down, and a memory has a `mem` projection (contracts spec, section 5.1). A family port keeps its key in the binding schema.
+// A register of a child gets one projection of its module, with the instance path as its argument, and a memory has a `mem` projection (contracts spec, section 5.1). A family port keeps its key in the binding schema.
 // TOP Top()
 // CHECK: (module Top
 // SCHEMA: (port "ra" (uint 3) (in "clock"))
 // SCHEMA-NEXT: (port "req[2]" (uint 4) (in "clock"))
 // SCHEMA-NEXT: (port "req[10]" (uint 4) (in "clock"))
-// ACTUAL: noncomputable def reg.«u.count» : machine.State → BitVec 4 :=
-// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked ["u", "count"] 4
-// ACTUAL: noncomputable def mem.«u.{{.*}}» : machine.State → Fin 8 → BitVec 4 :=
-// ACTUAL-NEXT: Silicon.Contract.Actual.mem design schema checked ["u", "{{[^"]*}}"] 4 8
+// ACTUAL: noncomputable def reg.«Child.count» (p : List String) : machine.State → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.reg design schema checked "Child" p "count" 4
+// ACTUAL: noncomputable def mem.«Child.{{[^»]*}}» (p : List String) : machine.State → Fin 8 → BitVec 4 :=
+// ACTUAL-NEXT: Silicon.Contract.Actual.mem design schema checked "Child" p "{{[^"]*}}" 4 8
 module Child() {
     input a: UInt[4];
     input ra: UInt[3];
