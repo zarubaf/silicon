@@ -72,7 +72,7 @@ commit-msg file:
 commit-check base="origin/main":
     cargo xtask commit-check --base {{ base }}
 
-ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec (commit-check base)
+ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec actual (commit-check base)
 
 setup:
     lefthook install
