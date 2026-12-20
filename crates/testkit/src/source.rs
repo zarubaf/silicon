@@ -715,7 +715,9 @@ fn compare_cost(rust: &Output, lean: &Output) -> Result<(), String> {
 /// each `.si` file, with the top selection of its `// TOP` line, to a temporary `.sil` file,
 /// and the Rust `silicon names` writes its name map to a temporary `.names` file. The Lean
 /// `silicon-check validate --names` must accept both. Then the smoke checks of the `corpus`
-/// suite of `tests/core` run on the core IR. The files carry no other expectations.
+/// suite of `tests/core` run on the core IR. Last, both front ends must print the same
+/// `contract`, `schema`, and `schema --lean` output (slice 6a). The files carry no other
+/// expectations.
 ///
 /// # Errors
 ///
@@ -763,6 +765,7 @@ pub fn corpus(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let _ = std::fs::remove_file(&names);
     result.map_err(in_file)?;
     let deps = strs(&deps);
+    contract_agree(binary, file, &source, &top, &deps).map_err(in_file)?;
     Ok(schema_agree(binary, file, &source, &top, &deps).map_err(in_file)?)
 }
 
