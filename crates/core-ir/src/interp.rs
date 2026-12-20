@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The interpreter: it runs a typed design one clock cycle at a time (spec
-//! section 5.2).
+//! The interpreter: it runs a typed design one step at a time. A step takes
+//! an event, the set of clocks with an edge (spec section 5.2).
 //!
 //! Each module evaluates its nodes in the order of its schedule. An instance
 //! output needs only the child inputs in its dependencies, and the schedule
