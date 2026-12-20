@@ -214,6 +214,52 @@ fn run_stops_at_a_faulty_event_field() -> Test {
     Ok(())
 }
 
+/// Two registers, each on its own clock.
+const TWO_CLOCKS: &str = "\
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input rst (bits 1))
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) clk_a)
+    (reg b (bits 8) clk_b (reset sync rst (const 8 0)))
+    (next a (add a (const 8 1)))
+    (next b a)
+    (assign qa a)
+    (assign qb b)))
+";
+
+/// A fault in the event field is a usage error in `silicon` and in `silicon-check` (spec
+/// section 6.4.3). Both stop at the faulty line, and the lines before it stay on stdout.
+#[test]
+fn both_tools_stop_at_a_faulty_event_field() -> Test {
+    let path = file("bad_event_both.sil", TWO_CLOCKS.as_bytes())?;
+    for fault in [
+        "ev=(clk_b clk_a)",
+        "ev=(clk)",
+        "ev=(rst)",
+        "ev=(clk_a clk_a)",
+        "ev=(clk_a",
+        "ev(clk_a)",
+    ] {
+        let input = format!("in=(rst 0) ev=(clk_a)\nin=(rst 0) {fault}\nin=(rst 0)\n");
+        for (name, mut tool) in [
+            ("silicon", silicon_command()),
+            ("silicon-check", Command::new(bins::silicon_check())),
+        ] {
+            let out = spawn(tool.arg("run").arg(&path), &input)?;
+            assert_eq!(
+                (text(&out).as_str(), out.status.code()),
+                ("out=(qa 0 qb 0)\n", Some(2)),
+                "{name}: {fault}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// LF alone ends a line (spec section 6.4.3): a CR is bad syntax.
 #[test]
 fn run_rejects_a_crlf_input_line() -> Test {
