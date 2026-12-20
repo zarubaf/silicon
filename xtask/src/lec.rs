@@ -4,6 +4,7 @@
 //! MLIR of `silicon lower` (lowering), and each Rust memory model with the
 //! Lean model of its configuration (model).
 
+mod gate;
 mod mlir;
 mod sv;
 mod tools;

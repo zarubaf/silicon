@@ -197,6 +197,44 @@ mod tests {
         assert!(differs(&compare(&mutated, &rust, "top").unwrap()));
     }
 
+    /// The two mutations of spec section 9 for one clock: the Verilog side
+    /// gets an asynchronous reset or an inverted clock. The edge gate refuses
+    /// both, and the correct design passes.
+    #[test]
+    fn an_asynchronous_reset_and_an_inverted_clock_fail_the_edge_gate() {
+        let mlir = lowered(&corpus_file("counter.sil"));
+        let sv = verilog(&mlir).unwrap();
+        let rust = import(&sv, "counter").unwrap();
+        assert_eq!(compare(&mlir, &rust, "counter").unwrap(), Verdict::Equal);
+        for (to, why) in [
+            ("posedge clk or posedge rst)", "an asynchronous reset"),
+            ("negedge clk)", "comes from `seq.clock_inv`"),
+        ] {
+            let mutated = sv.replace("posedge clk)", to);
+            assert_ne!(mutated, sv, "{to}");
+            let rust = import(&mutated, "counter").unwrap();
+            let error = compare(&mlir, &rust, "counter").unwrap_err();
+            assert!(format!("{error:#}").contains(why), "{error:#}");
+        }
+    }
+
+    /// The clock of a top without a register is an `i1` after the import and
+    /// a `!seq.clock` on the Lean side. The edge gate gives both sides an
+    /// `i1` (#296).
+    #[test]
+    fn a_top_without_a_register_passes_the_lec() {
+        let mlir = lowered(
+            "(design top
+  (module top
+    (input clk clock)
+    (input a (bits 4))
+    (output q (bits 4))
+    (assign q a)))",
+        );
+        let rust = import(&verilog(&mlir).unwrap(), "top").unwrap();
+        assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
+    }
+
     /// firtool deletes a register that nothing reads, and the Lean side keeps
     /// it, so the comparison needs the canonicalize pass on both sides (#323).
     #[test]
