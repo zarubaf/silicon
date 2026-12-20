@@ -1,0 +1,38 @@
+// The complement counter of the reference certifies with the contract of the incrementer. Its
+// register holds the complement of the count. Its proof reaches the actual module only through the
+// helper module `Demo.CounterNotStep`, which a proof module can import.
+// TOP CounterNot(4)
+// DEPS counter_not.deps
+// CERT: (certificate 1
+// CERT-NEXT: (top "CounterNot$4")
+// CERT-NEXT: (profile cycle)
+// CERT-NEXT: (policy base)
+// CERT-NEXT: (contract (package "demo" "1.0.0" "path+demo" {{[0-9a-f]+}}) "Demo.CounterStatus" ((int 4)))
+// CERT-NEXT: (proof (package "demo" "1.0.0" "path+demo" {{[0-9a-f]+}}) "Demo.CounterNotProof" ((int 4)))
+// CERT-NEXT: (machine "SiliconActual.«CounterNot$4».machine")
+// CERT-NEXT: (axioms "Classical.choice" "Quot.sound" "propext")
+// CERT-NEXT: (toolchain "{{[0-9]+\.[0-9]+\.[0-9]+.*}}")
+// CERT-NEXT: (digest checker {{[0-9a-f]+}})
+// CERT-NEXT: (digest library {{[0-9a-f]+}})
+// CERT-NEXT: (digest map {{[0-9a-f]+}})
+// CERT-NEXT: (digest sil {{[0-9a-f]+}})
+// CERT-NEXT: (digest schema {{[0-9a-f]+}})
+// CERT-NEXT: (digest actual {{[0-9a-f]+}})
+// CERT-NEXT: (digest file root {{[0-9a-f]+}})
+// CERT-NEXT: (digest file "demo/lib.si" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.Counter" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.CounterNot" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.CounterNotStep" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.CounterView" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.Kernel" {{[0-9a-f]+}}))
+import demo as demo;
+module CounterNot(comptime W: Nat)
+    conforms demo::CounterStatus(W) using demo::CounterNotProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg stored: UInt[W] = UInt[W]((1 << W) - 1);
+    stored := if (enable) { stored -% 1 } else { stored };
+    value := ~stored;
+    full := ~stored == UInt[W]((1 << W) - 1);
+}
