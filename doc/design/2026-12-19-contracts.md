@@ -7,7 +7,7 @@
 
 This spec defines the contracts of slice 6a of the front end. It gives the binding schema, the actual machine, the obligations, the checker, the certificate, and the evidence policy. [The front-end spec](2026-10-09-frontend.md) gives the syntax, the resolution, the arguments, the `S` codes, and the phases (sections 5.6, 12.7, and 14.6). Its decision rows F50 to F67 hold the decisions. Issue #520 holds the plan, and [ADR 0037](../adr/0037-contracts-bind-a-generated-actual-module.md) and [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md) give the reasons.
 
-Slice 6 has two milestones (F50). Slice 6a has the contracts, and slice 6b has more than one domain. This spec covers slice 6a in full. Slice 6b needs the multi-clock semantics of the core IR first, so section 11 gives it in outline only. That outline fixes only the parts of slice 6b that change a format of slice 6a. Each other part of slice 6b is "6b, after the core IR work". A second spec update, phase 0b of #520, writes it.
+Slice 6 has two milestones (F50). Slice 6a has the contracts, and slice 6b has more than one domain. This spec covers slice 6a. Section 11 gives the parts of slice 6b that this spec owns. These are the events of the schema and the actual machine of a top with more domains. The front-end spec gives the other rules of slice 6b, and [ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md) gives the reasons.
 
 A contract is a request to check conformance, as in v0.1 section 7. The parser does not grant it. A design without an attachment elaborates and runs as before, and it gets no certificate.
 
@@ -127,7 +127,7 @@ These rules give the content:
 
 - `1` is the version of the schema format. A change of the format gives a new version.
 - `top` is the emitted name of the top instantiation (front-end spec, section 7.1).
-- `domains` lists the domains of the top in the order of its `domains` clause. In slice 6a, it has one name, or none for a combinational top.
+- `domains` lists the domains of the top in the order of its `domains` clause. In slice 6a, it has one name, or none for a combinational top. From slice 6b on, it can have more names (section 11).
 - `events` lists the domains whose edge the input selects. A domain that the list does not name has an edge at each step. In slice 6a, the list is always empty, because a top has at most one domain. Slice 6b gives it entries (section 11).
 - The field `ev=(...)` of a core vector line has the opposite default. When the field is present, a clock that it does not name has no edge. Section 6.4.3 of the core IR spec gives this rule. Slice 6b maps the `events` list onto this field.
 - `timing` records that each output is the value before the edge (v0.1 section 7).
@@ -198,7 +198,7 @@ structure Schema where
   outputs : List Port
 ```
 
-`Schema.Reset σ i` is the reset predicate: each reset of the input `i` is `true`. A schema without a domain has no reset, so its reset predicate is `True`. The contract cannot choose another reset predicate. Thus no contract can claim reset conformance with a false or partial reset predicate (v0.1 section 7).
+`Schema.Reset σ i` is the reset predicate: each reset and each event of the input `i` is `true`. A schema of slice 6a has no event, so its predicate asks for each reset. A schema without a domain has no reset, so its reset predicate is `True`. The contract cannot choose another reset predicate. Thus no contract can claim reset conformance with a false or partial reset predicate (v0.1 section 7).
 
 ## 5. The actual module
 
@@ -218,8 +218,8 @@ The actual module imports only `Silicon.Contract.Actual`. It defines these const
 These rules apply:
 
 - `design` is the design that `validate` compares: the output of `canonicalize`, with each position erased (`Design.erasePos`). The text of the core IR holds no position, so the two front ends agree on it. Thus the actual machine is the validated design, and no second model of the design exists (front-end spec, section 9.6).
-- `checked` is a proof of `Silicon.Contract.Actual.accepts design schema = true`. `accepts` is `true` when three conditions hold. The design has no extern, the schema fits the design, and `Silicon.Core.check` gives `.ok`. The extern check repeats `C002` in the kernel, because the library gives an extern the output 0. The schema fits when it has no event. Its leaves and the data ports of the top module must also agree in count and in width, in order. `Silicon.Contract.Actual.fits` checks this. `fits` checks widths only, so it does not see two leaves of equal width in swapped order, for example a reset and a `Bool` input. The planned theorem `schema_leaves` (#529) covers that order, not `fits`. Until slice 6b, a schema with an event does not fit, because the machine reads no event. The leaves of the inputs are one `Bool` for each reset, then the leaves of the input ports. A clock and an event have no data port. The kernel reduces `fits` with lists alone. It reduces `Silicon.Core.check` too (#581). Each part of the checker that the compiled code runs with a hash map or with `mergeSort` has a form that the kernel reduces. `@[csimp]` gives the compiled code the fast form. The size of the design limits this check (section 12). The proof is `decide +kernel`, never `native_decide`. The kernel thus evaluates the core checker on the literal, and the elaborator does not. The axiom audit of section 8.5 rejects `native_decide` in each case.
-- `machine` has the type `Silicon.Contract.Machine schema`. Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1). Its step is the core `step` of the top with the full event: each clock has an edge, as `run` does. Its input maps each reset to `d$0rst`, and each leaf of an input port to its core port, in the port layout. A `Bool` leaf maps to `1#1` for `true`. Its output maps back in the same way. An enum with an empty payload has no payload leaf (front-end spec, section 7.5), so its `BitVec 0` maps to no port. In slice 6a, the input has no `Bool` of an event, and the machine reads no `Bool` of an event. Slice 6b must pass the events of the input to the core `step`.
+- `checked` is a proof of `Silicon.Contract.Actual.accepts design schema = true`. `accepts` is `true` when three conditions hold. The design has no extern, the schema fits the design, and `Silicon.Core.check` gives `.ok`. The extern check repeats `C002` in the kernel, because the library gives an extern the output 0. The schema fits when its number of events is 0 or the number of its domains (section 11). Its leaves and the data ports of the top module must also agree in count and in width, in order. `Silicon.Contract.Actual.fits` checks this. `fits` checks widths only, so it does not see two leaves of equal width in swapped order, for example a reset and a `Bool` input. The planned theorem `schema_leaves` (#529) covers that order, not `fits`. The leaves of the inputs are one `Bool` for each reset, then the leaves of the input ports. A clock and an event have no data port. The kernel reduces `fits` with lists alone. It reduces `Silicon.Core.check` too (#581). Each part of the checker that the compiled code runs with a hash map or with `mergeSort` has a form that the kernel reduces. `@[csimp]` gives the compiled code the fast form. The size of the design limits this check (section 12). The proof is `decide +kernel`, never `native_decide`. The kernel thus evaluates the core checker on the literal, and the elaborator does not. The axiom audit of section 8.5 rejects `native_decide` in each case.
+- `machine` has the type `Silicon.Contract.Machine schema`. Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1). Its step is the core `step` of the top with the event of section 11. A schema without an event gives the full event: each clock has an edge, as `run` does. Its input maps each reset to `d$0rst`, and each leaf of an input port to its core port, in the port layout. A `Bool` leaf maps to `1#1` for `true`. Its output maps back in the same way. An enum with an empty payload has no payload leaf (front-end spec, section 7.5), so its `BitVec 0` maps to no port. From slice 6b on, the input can have a `Bool` for each event, and the machine passes them to the core `step` (section 11).
 - The machine is total on each design and each schema. A core port without a schema leaf gets the value 0, and so does a schema leaf without a core port. A design that `check` rejects, or that has no top module, gives a machine with one state and the output 0. `checked` excludes these cases for a certificate. Under `fits`, each leaf has exactly one core port of its width. Thus no value falls back to 0, and no value loses bits. The total machine is only the definition under this fact.
 - A path `p` of a projection starts with the names of the instances from the top down. The core name of the register or the memory ends it. A `.` separates the parts, for example `reg.«count»` or `reg.«u.count»`. A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7. A projection that finds no register or memory of its width gives 0. No check finds such a projection, but it cannot make a false certificate: `Cycle` binds only the outputs of the machine, and the relation `R` is free.
 - An extern has no model in the core semantics (core IR spec, section 5.4). Thus a design that reaches an extern has no actual machine, and it is `C002` (F60). The library still gives each extern a model with one state and the output 0, so that `machine` is total. That model never runs in a certificate.
@@ -598,17 +598,53 @@ Slice 6a has one evidence policy, the base policy of v0.1 section 7. It allows t
 
 v0.1 allows another policy as a separately named evidence mode, with its extra trust listed. Slice 6a has no such mode. A later issue can add one with a new name in the field `policy`.
 
-## 11. Domains (outline, see phase 0b)
+## 11. Domains (slice 6b)
 
-This section is an outline. Phase 0b of #520 writes slice 6b, after the core spec of the multi-clock semantics. Slice 6a fixes only these parts, so that the formats of this spec do not change in slice 6b:
+Slice 6b brings more than one domain (front-end spec, decision rows F68 to F76). It keeps the formats of this spec. These rules give the schema and the actual machine of a top with more domains:
 
-- `domains` of the schema lists each domain of the top, in the order of its clause.
-- `events` lists the domains whose edge the input selects. The input gets one `Bool` for each such domain, after the resets. A step without an edge of a domain holds the state of that domain. Slice 6b decides which domains go in the list.
-- Each port has its own `place`: `(in "d")` for its domain, or `(comb)` for a combinational root input.
-- `input` has one `reset` for each domain, in the order of `domains`.
-- `Schema.Reset` becomes the complete reset event of v0.1 section 7: each state-owning domain has an edge, with its reset asserted.
+- `domains` lists each domain of the top, in the order of its clause.
+- `events` is empty for a top with one domain or none. For a top with two or more domains, it lists each domain, in the order of `domains` (F76). Thus each schema of slice 6a stays.
+- `input` has one `reset` for each domain, in the order of `domains`, and then the ports.
+- Each port has its own `place`: `(in "d")` for its declared domain, or `(comb)` for a port of a combinational top.
+- `Schema.Input σ` has one `Bool` for each reset, then one `Bool` for each event, then the input ports (section 4.2).
+- A Lean schema has the number of events 0 or the number of its domains, else `fits` rejects it. Thus the event `j` is the event of the domain `j`.
+- The step of the actual machine takes the event of the core IR (core IR spec, section 5.2). The clock `d$0clk` of the domain `j` has an edge when the event `j` of the input is `true`. A schema without an event gives an edge to each clock.
+- The outputs do not read the event, as in the core IR (core IR spec, D14).
+- `Schema.Reset σ i` is the complete reset event of v0.1 section 7: each reset and each event of `i` is `true`. It asks for an edge in each domain, also in a domain without state. An input with each bit `true` meets it, so it is never false.
+- A design with a crossing input reaches an extern, so it gets no certificate (`C002`, F60).
 
-Each other rule of slice 6b is "6b, after the core IR work". These are the domain values (F65), the code `S024`, the domain maps, and the tag inference. They also include `reset(d)` and the qualified crossing of an extern.
+The example `Two` of the front-end spec, section 5.6, has this schema:
+
+```text
+(schema 1
+  (top "Two")
+  (domains "a" "b")
+  (events "a" "b")
+  (timing before-edge)
+  (input
+    (reset "a")
+    (reset "b")
+    (port "x" (uint 8) (in "a"))
+    (port "z" (uint 8) (in "b")))
+  (output
+    (port "busy" bool (in "b"))
+    (port "p" (uint 8) (in "a"))
+    (port "q" (uint 8) (in "b"))))
+```
+
+The part `schema` of its actual module is this:
+
+```lean
+def schema : Silicon.Contract.Schema :=
+  ⟨2, 2, [
+    ⟨(.uint 8), (.domain 0)⟩,
+    ⟨(.uint 8), (.domain 1)⟩], [
+    ⟨.bool, (.domain 1)⟩,
+    ⟨(.uint 8), (.domain 0)⟩,
+    ⟨(.uint 8), (.domain 1)⟩]⟩
+```
+
+Its `Schema.Input` is `Bool × (Bool × (Bool × (Bool × (BitVec 8 × (BitVec 8 × Unit)))))`. These are the resets of `a` and `b`, the events of `a` and `b`, and then `x` and `z`. A step with the event of `a` only maps to the core event with an edge of `a$0clk` only. Its reset predicate asks for all four `Bool` values of the resets and the events.
 
 ## 12. Departures from v0.1
 
@@ -620,6 +656,7 @@ Section 1 of the front-end spec lists each feature of v0.1 that stays out of the
 - **Externs.** An `extern module` takes no attachment (`S004`), and a design with an extern gets no certificate (`C002`). No foreign digital model exists (F60). Q13 of #520 planned a new `S` text in phase 3 for a design with an extern. Such a design is valid source, so the rejection is the checker code `C002` instead.
 - **Event refinement.** The event profile of v0.1 section 8 is not part of the v0.1 front end (F61). Its library document is not in the repository.
 - **Size of the kernel check.** The kernel checks `accepts` of the corpus designs with up to about 10 KB of module text in a few seconds each. It does not finish on the 133 KB module of `names_keywords`. The passes that look up names in lists take most of the time. Thus a large design cannot get a certificate yet. Issue #585 measures a check that takes extra data from the module, then builds it. `just actual` skips this one design by name.
+- **Complete reset event.** v0.1 section 7 asks for an edge with an asserted reset in each state-owning domain. The schema asks for it in each domain (section 11).
 - **Cache acceptance.** No run accepts an earlier certificate (F62).
 - **Evidence modes.** The base policy is the only policy (section 10).
 - **Lean module map.** The dependency map gives the Lean modules of a package and their digests (F53). Lattice and Lake metadata do not, because no Lattice exists yet.
