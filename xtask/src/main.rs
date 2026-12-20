@@ -103,7 +103,7 @@ enum Command {
     /// Run the differential tests: random designs through the Lean interpreter, `silicon run`, and `arcilator`.
     Diff {
         /// The seed of the first design. Design `k` uses the seed plus `k`.
-        #[arg(long, default_value_t = 1)]
+        #[arg(long, default_value_t = diff::DEFAULT_SEED)]
         seed: u64,
         /// The number of random designs.
         #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u64).range(1..))]
