@@ -1,8 +1,9 @@
 // A metaprogram that rewrites the schema of the actual module: `schema_eq` fails. The map has no proof module, because the proof does not fit the new schema; C004 comes first.
 // TOP Counter(4)
 // DEPS c004_schema.deps
-// expected-error C004 @+4
+// expected-error C004 @+5
 // expected-message: the actual module `SiliconActual.«Counter$4»` does not have the values of the validated design; check that no metaprogram writes its file, else report a defect of the compiler
+// DETAIL: SiliconCertificate.schema_eq
 import demo as demo;
 module Counter(comptime W: Nat)
     conforms demo::Status(W) using demo::Proof(W) {

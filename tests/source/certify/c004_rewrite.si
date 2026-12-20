@@ -1,8 +1,9 @@
 // A metaprogram that rewrites the source file of the actual module before its build.
 // TOP Counter(4)
 // DEPS c004_rewrite.deps
-// expected-error C004 @+4
+// expected-error C004 @+5
 // expected-message: the actual module `SiliconActual.«Counter$4»` does not have the values of the validated design; check that no metaprogram writes its file, else report a defect of the compiler
+// DETAIL: SiliconCertificate.design_eq
 import demo as demo;
 module Counter(comptime W: Nat)
     conforms demo::Status(W) using demo::Proof(W) {
