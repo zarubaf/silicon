@@ -68,11 +68,20 @@ private theorem lookup_mem {g : List (Node × List Node)} {x : Node} {v : List N
       simp only [List.lookup, hb] at h
       exact List.mem_cons_of_mem _ (ih h)
 
-private theorem graphOk_edges {f : Node → Nat × Nat} {rs : List (Node × List Node)} {m : Module}
-    (h : graphOk f rs m = true) : ∀ row ∈ rs, ∀ dep ∈ row.2,
-      (f dep).1 < (f row.1).1 ∧ ((f dep).2 ||| (f row.1).2) = (f row.1).2 := by
-  simp only [graphOk, Bool.and_eq_true, List.all_eq_true, Nat.blt_eq, beq_iff_eq] at h
-  exact h.1
+private theorem ranksOk_edges {f : Node → Nat × Nat} {rs : List (Node × List Node)}
+    (h : ranksOk f rs = true) : ∀ row ∈ rs, ∀ dep ∈ row.2, (f dep).1 < (f row.1).1 := by
+  simpa only [ranksOk, List.all_eq_true, Nat.blt_eq] using h
+
+private theorem graphOk_ranks {f : Node → Nat × Nat} {rs : List (Node × List Node)}
+    {m : Module} (h : graphOk f rs m = true) : ranksOk f rs = true := by
+  simp only [graphOk, Bool.and_eq_true] at h
+  exact h.1.1
+
+private theorem graphOk_masks {f : Node → Nat × Nat} {rs : List (Node × List Node)}
+    {m : Module} (h : graphOk f rs m = true) : ∀ row ∈ rs, ∀ dep ∈ row.2,
+      ((f dep).2 ||| (f row.1).2) = (f row.1).2 := by
+  simp only [graphOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at h
+  exact h.1.2
 
 private theorem graphOk_inputs {f : Node → Nat × Nat} {rs : List (Node × List Node)}
     {m : Module} (h : graphOk f rs m = true) :
@@ -94,7 +103,7 @@ private theorem mask_walk {f : Node → Nat × Nat} {rs : List (Node × List Nod
     | some ds =>
       rw [hl, Option.getD_some] at hb
       obtain ⟨row', hrow', hk, hsub⟩ := hg (a, ds) (lookup_mem hl)
-      have edge := (graphOk_edges h row' hrow' b (hsub b hb)).2
+      have edge := graphOk_masks h row' hrow' b (hsub b hb)
       rw [hk] at edge
       rw [← edge, Nat.testBit_or, ih hy, Bool.true_or]
 
@@ -202,14 +211,14 @@ private theorem lookup_self {l : List Node} {v : Node → Nat} {x : Node} (h : x
       exact ih (by simpa [hx] using h)
 
 /-! The ranks of the search rank each graph that is part of the checked graph. -/
-theorem ranked_sub {f : Node → Nat × Nat} {rs : List (Node × List Node)} {m : Module}
-    {g : List (Node × List Node)} (h : graphOk f rs m = true) (hg : GraphSub g rs) :
+theorem ranked_sub {f : Node → Nat × Nat} {rs : List (Node × List Node)}
+    {g : List (Node × List Node)} (h : ranksOk f rs = true) (hg : GraphSub g rs) :
     ∃ r, Typed.Ranked g r := by
   let nodes := rs.flatMap fun row => row.1 :: row.2
   refine ⟨nodes.map fun n => (n, (f n).1), fun row hrow dep hdep => ?_⟩
   obtain ⟨row', h', hk, hsub⟩ := hg row hrow
   have hdep' := hsub dep hdep
-  have edge := (graphOk_edges h row' h' dep hdep').1
+  have edge := ranksOk_edges h row' h' dep hdep'
   have hrow' : row'.1 ∈ nodes := List.mem_flatMap.mpr ⟨row', h', List.mem_cons_self ..⟩
   have hdepn : dep ∈ nodes := List.mem_flatMap.mpr ⟨row', h', List.mem_cons_of_mem _ hdep'⟩
   simp only [Typed.rank, lookup_self hdepn, ← hk, lookup_self hrow', Option.getD_some]
@@ -225,7 +234,7 @@ theorem combinationalOk_sound {d : Design} (hn : Names d) (h : combinationalOk d
     have sub := designDeps_sub hn ht hround hok d.depsFuel
     intro m hm
     obtain ⟨f, -, hr⟩ := moduleOk_some (hok m hm)
-    exact ranked_sub hr (graph_sub sub m)
+    exact ranked_sub (graphOk_ranks hr) (graph_sub sub m)
   · contradiction
 
 end Silicon.Core.Kernel
