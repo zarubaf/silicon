@@ -222,6 +222,125 @@ mod tests {
         }
     }
 
+    /// Two clocks, a register on each, and a reset on the second clock.
+    const TWO_CLOCKS: &str = "\
+(design top
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input en (bits 1))
+    (output q (bits 8))
+    (reg a (bits 8) clk_a)
+    (reg b (bits 8) clk_b (reset sync en (const 8 0)))
+    (next a (add a (const 8 1)))
+    (next b a)
+    (assign q b)))
+";
+
+    /// The mutations of spec section 9 for two clocks. A register on the
+    /// wrong clock fails, on the MLIR side and on the Verilog side. The edge
+    /// gate refuses an asynchronous reset and an inverted clock. The correct
+    /// design passes.
+    #[test]
+    fn a_register_on_the_wrong_clock_fails_the_lec() {
+        let mlir = lowered(TWO_CLOCKS);
+        let sv = verilog(&mlir).unwrap();
+        let rust = import(&sv, "top").unwrap();
+        assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
+        let moved = mlir.replace("seq.compreg %reg$$a, %clk_b", "seq.compreg %reg$$a, %clk_a");
+        assert_ne!(moved, mlir);
+        assert!(differs(&compare(&moved, &rust, "top").unwrap()));
+        let moved = sv.replace("posedge clk_b)", "posedge clk_a)");
+        assert_ne!(moved, sv);
+        let moved = import(&moved, "top").unwrap();
+        assert!(differs(&compare(&mlir, &moved, "top").unwrap()));
+        for (to, why) in [
+            ("posedge clk_b or posedge en)", "an asynchronous reset"),
+            ("negedge clk_b)", "comes from `seq.clock_inv`"),
+        ] {
+            let mutated = sv.replace("posedge clk_b)", to);
+            assert_ne!(mutated, sv, "{to}");
+            let rust = import(&mutated, "top").unwrap();
+            let error = compare(&mlir, &rust, "top").unwrap_err();
+            assert!(format!("{error:#}").contains(why), "{error:#}");
+        }
+    }
+
+    /// A child clock takes the edge bit of the parent clock that it connects
+    /// to. One more connection to `clk_a` moves the register `a` of the child
+    /// to the wrong clock.
+    #[test]
+    fn a_child_on_the_wrong_clock_fails_the_lec() {
+        let src = "\
+(design top
+  (module child
+    (input ca clock)
+    (input cb clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (reg a (bits 8) ca)
+    (reg b (bits 8) cb)
+    (next a (add a (const 8 1)))
+    (next b (add b (const 8 10)))
+    (assign qa a)
+    (assign qb b))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output qa (bits 8))
+    (output qb (bits 8))
+    (inst u child (ca clk_b) (cb clk_a))
+    (assign qa u.qa)
+    (assign qb u.qb)))
+";
+        let mlir = lowered(src);
+        let rust = import(&verilog(&mlir).unwrap(), "top").unwrap();
+        assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
+        let moved = mlir.replace("ca: %clk_b", "ca: %clk_a");
+        assert_ne!(moved, mlir);
+        assert!(differs(&compare(&moved, &rust, "top").unwrap()));
+    }
+
+    /// Spec D23: the stand-in of a black box with two clocks compares each
+    /// clock connection, so two swapped clock connections fail.
+    #[test]
+    fn swapped_clocks_of_a_black_box_fail_the_lec() {
+        let src = "\
+(design top
+  (extern blk
+    (input ca clock)
+    (input cb clock)
+    (input a (bits 4))
+    (output y (bits 4))
+    (deps y (a)))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input a (bits 4))
+    (output q (bits 4))
+    (inst u blk (ca clk_b) (cb clk_a) (a a))
+    (assign q u.y)))
+";
+        let mlir = lowered(src);
+        let lean = mlir::defined(&mlir, &std::collections::BTreeMap::new()).unwrap();
+        let stand_ins = mlir::verilog_stand_ins(&mlir).unwrap();
+        let sv = verilog(&mlir).unwrap();
+        let rust = import(&format!("{sv}{stand_ins}"), "top").unwrap();
+        assert_eq!(compare(&lean, &rust, "top").unwrap(), Verdict::Equal);
+        let swapped = sv
+            .replace("(clk_a)", "(clk_x)")
+            .replace("(clk_b)", "(clk_a)")
+            .replace("(clk_x)", "(clk_b)");
+        assert_ne!(swapped, sv);
+        let rust = import(&format!("{swapped}{stand_ins}"), "top").unwrap();
+        assert!(differs(&compare(&lean, &rust, "top").unwrap()));
+        // Only the further clock moves: the data registers keep `clk_b`.
+        let moved = sv.replace("(clk_a)", "(clk_b)");
+        assert_ne!(moved, sv);
+        let rust = import(&format!("{moved}{stand_ins}"), "top").unwrap();
+        assert!(differs(&compare(&lean, &rust, "top").unwrap()));
+    }
+
     /// The clock of a top without a register is an `i1` after the import and
     /// a `!seq.clock` on the Lean side. The edge gate gives both sides an
     /// `i1` (#296).
