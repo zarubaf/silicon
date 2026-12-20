@@ -230,11 +230,21 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
   let names ← Lean.importModules (installRoots.map fun n => { module := n }) {}
   let installHeaders := (names.header.moduleNames.zip names.header.moduleData).foldl
     (fun t (n, d) => t.insert n (d.imports.map (·.module))) {}
+  let installModules : Lean.NameSet := names.header.moduleNames.foldl (·.insert ·) {}
   let mut owner : Std.HashMap Lean.Name Lean.Name := {}
   for h in order do
     let u := h.unit.name
     let d := (data.get? u).getD default
-    for c in d.constNames ++ d.extraConstNames do
+    let declared := d.constants.map (·.name)
+    if declared != d.constNames then
+      let i := ((List.range (max declared.size d.constNames.size)).find? fun k =>
+        declared[k]? != d.constNames[k]?).getD 0
+      let c := (declared[i]? <|> d.constNames[i]?).getD .anonymous
+      stop .C003 pos (replayText (nameOf u) (nameOf c))
+        ["the names of the `.olean` file differ from its declarations"]
+    if installModules.contains u then
+      stop .C003 pos (reservedText (nameOf u) (nameOf u))
+    for c in declared ++ d.extraConstNames do
       if u != actual && reservedRoots.contains c.getRoot then
         stop .C003 pos (reservedText (nameOf u) (nameOf c))
       if let some v := owner.get? c then
@@ -289,6 +299,10 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let actual := Lean.Name.mkStr `SiliconActual emitted
   -- Steps 3 and 4: the build, the load, the names, and the replay.
   let dir : System.FilePath := out ++ ".lean"
+  let link ← (try return (← dir.symlinkMetadata).type == .symlink catch _ => return false : IO Bool)
+  if link then
+    let _ ← (throw (IO.userError s!"`{dir}` is a symbolic link; the checker deletes nothing") :
+      IO Unit)
   if ← dir.pathExists then IO.FS.removeDirAll dir
   IO.FS.createDirAll dir
   let files := sourceSet inputs actual text
@@ -313,7 +327,7 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let packageName (k : Nat) := ((ids[k]?).map (·.name)).getD ""
   let declaring (n : Lean.Name) (k : Nat) : Option Lean.Name :=
     (b.order.find? fun h => h.unit.package == some k &&
-      ((b.data.get? h.unit.name).map (·.constNames.contains n)).getD false).map (·.unit.name)
+      ((b.data.get? h.unit.name).map (·.constants.any (·.name == n))).getD false).map (·.unit.name)
   let cName := moduleName a.contract.name
   let pName := moduleName a.proof.name
   let some cMod := declaring cName a.contract.package

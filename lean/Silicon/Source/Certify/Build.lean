@@ -98,6 +98,8 @@ def digest (b : ByteArray) : String := Sha256.hex (Sha256.hash b)
 
 /-! The toolchain and the library of the install of `silicon-check`. -/
 structure Install where
+  /-- The sysroot of the toolchain. -/
+  root : System.FilePath
   /-- The `lean` executable of the toolchain. -/
   lean : System.FilePath
   /-- The `.olean` directory of the Lean core and `Std`. -/
@@ -106,19 +108,39 @@ structure Install where
   library : System.FilePath
 
 /-!
-The install: the toolchain of `Lean.findSysroot`, and the library next to the executable of
+The sysroot of the `lean` that compiles this module: the directory above the directory of its
+executable. The elaboration of the term reads it, so the build of `silicon-check` fixes it.
+-/
+open Lean Elab Term in
+elab "build_sysroot%" : term => do
+  let some root := (← IO.appPath).parent.bind (·.parent)
+    | throwError "the Lean that compiles this module has no sysroot"
+  return Lean.mkStrLit root.toString
+
+/-!
+The sysroot of the toolchain of the install (contracts spec, section 8.1). The build of
+`silicon-check` fixes it. No environment variable and no search path changes it at run time.
+-/
+def buildSysroot : System.FilePath := build_sysroot%
+
+/-!
+The install: the toolchain at `buildSysroot`, and the library next to the executable of
 `silicon-check`. The `lean` of the toolchain must print the version of the checker, and the
-loader rejects an `.olean` file of another commit of Lean.
+loader rejects an `.olean` file of another commit of Lean. The checker never looks for another
+`lean`.
 -/
 def findInstall : IO Install := do
-  let root ← Lean.findSysroot
+  let root := buildSysroot
   let lean := root / "bin" / "lean"
-  let out ← IO.Process.output { cmd := lean.toString, args := #["--version"] }
-  unless out.stdout.contains Lean.versionString do
+  unless ← lean.pathExists do
+    throw (IO.userError s!"the toolchain of the install has no `lean` at `{lean}`")
+  let out ← IO.Process.output {
+    cmd := lean.toString, args := #["--version"], env := #[("LEAN_SYSROOT", some root.toString)] }
+  unless out.exitCode == 0 && out.stdout.contains Lean.versionString do
     throw (IO.userError s!"the Lean at `{root}` is not version {Lean.versionString}")
   let bin ← IO.appDir
   let some build := bin.parent | throw (IO.userError "silicon-check has no install directory")
-  return ⟨lean, root / "lib" / "lean", build / "lib" / "lean"⟩
+  return ⟨root, lean, root / "lib" / "lean", build / "lib" / "lean"⟩
 
 /-!
 The first error of the output of `lean`: the first line with `: error`, and the lines after it up
@@ -142,7 +164,8 @@ def build (i : Install) (dir : System.FilePath) (u : LeanFile) : IO (Except Stri
   let out ← IO.Process.output {
     cmd := i.lean.toString
     args := #["-R", dir.toString, "-o", olean.toString, src.toString]
-    env := #[("LEAN_PATH", some path), ("LEAN_SRC_PATH", none)] }
+    env := #[("LEAN_PATH", some path), ("LEAN_SRC_PATH", none),
+      ("LEAN_SYSROOT", some i.root.toString)] }
   if out.exitCode != 0 then
     return .error (firstError src.toString (out.stdout ++ out.stderr))
   return .ok (digest (← IO.FS.readBinFile olean))
