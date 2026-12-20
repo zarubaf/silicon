@@ -1,6 +1,7 @@
 // The tag check of a module with two domains (front-end spec, sections 7.5 and 11.4) on two long chains of `let`
-// values, one in each domain. Each `let` reads the one before it, so the tags flow along the chain. The work of the
-// fixed point and of the walk is linear in the core nodes of the module.
+// values, one in each domain. Each `let` reads only the one before it and a constant, so the domain of the input
+// reaches the end of a chain only through each step. The work of the fixed point and of the walk stays linear in
+// the core nodes of the module.
 // SCALE tag_let_chain 32 64 128 256 512
 // TOP Two()
 module Two() domains(a, b) {
@@ -11,8 +12,8 @@ module Two() domains(a, b) {
     let mut u = x;
     let mut v = z;
 // REPEAT i {N}
-    u = u +% x;
-    v = v +% z;
+    u = u +% 1;
+    v = v +% 1;
 // END
     p := u;
     q := v;

@@ -1,0 +1,14 @@
+// S024 "Mixed domains" inside a temporary of the height rule (front-end spec, sections 7.4 and 7.5): a chain of
+// 70 nodes binds its lower part to a temporary at the height 64. The walk reads the temporary as a `let`, so the
+// mix at its bottom gives the error at the start of `r +% s`.
+// TOP Two()
+module Two() domains(a, b) {
+    output p: UInt[8] in a;
+    reg r: UInt[8] in a = 0;
+    reg s: UInt[8] in b = 1;
+    r := r;
+    s := s;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    p := r +% s +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1 +% 1;
+}

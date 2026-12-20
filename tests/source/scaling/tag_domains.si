@@ -1,0 +1,18 @@
+// The tag check of a module with N domains (front-end spec, sections 7.5 and 11.4). Each domain has an input, a
+// register, and an output, and each value stays in its domain. The work of the check stays linear in the core
+// nodes of the module, also when the number of domains grows.
+// SCALE tag_domains 32 64 128 256 512
+// TOP Many()
+module Many() domains(
+// REPEAT i {N}
+    d{i},
+// END
+) {
+// REPEAT i {N}
+    input x{i}: UInt[8] in d{i};
+    output y{i}: UInt[8] in d{i};
+    reg r{i}: UInt[8] in d{i} = 0;
+    r{i} := r{i} +% x{i};
+    y{i} := r{i};
+// END
+}

@@ -1,0 +1,17 @@
+// S024 "Mixed domains" in a connection to a combinational child (front-end spec, section 7.5): the walk reads
+// the connections of an `inst` in the port order of the child. A connection to a child without a domain has no
+// target, but its value still gets the mix check of each node.
+// TOP Two()
+module Inc() domains() {
+    input i: UInt[8];
+    output o: UInt[8];
+    o := i +% 1;
+}
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    instance u = Inc();
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    u.i := x +% z;
+}

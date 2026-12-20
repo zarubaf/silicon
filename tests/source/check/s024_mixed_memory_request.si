@@ -1,0 +1,19 @@
+// S024 "Mixed domains" inside a request value of a memory (front-end spec, section 7.5): the walk reads the request
+// values at the `mem` statement, so the mix in the address comes before the crossing of the register `r`, whose
+// `next` comes later in canonical order. The error is at the start of the node that mixes.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    input ad: UInt[4] in a;
+    input bd: UInt[4] in b;
+    output p: UInt[8] in a;
+    reg r: UInt[8] in a = 0;
+    r := z;
+    mem m: [UInt[8]; 16] in a;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    let v = m.read_port(ad +% bd, true);
+    m.write_port(ad, x, true);
+    p := v.data;
+}
