@@ -22,7 +22,7 @@ use core_ir::Bits;
 use core_ir::ast::{Design as CDesign, Dir, Item, Ty as CTy};
 use core_ir::interp::Event;
 use core_ir::typed::Module;
-use core_ir::vectors::{input_tokens, output_line};
+use core_ir::vectors::{event, input_tokens, output_line};
 
 /// One port of the schema: its name in a source vector, its core name, and its type.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub struct Schema {
 }
 
 impl Design {
-    /// The port schema of the top. The reset of the domain comes before the inputs. The
+    /// The port schema of the top. The reset of each domain comes before the inputs. The
     /// result is `None` when the top is not a done instantiation.
     #[must_use]
     pub fn schema(&self) -> Option<Schema> {
@@ -121,7 +121,7 @@ impl Schema {
     /// # Errors
     /// Returns the message of the first fault of the line.
     pub fn parse_line(&self, line: &str, top: &Module) -> Result<(Vec<Bits>, Event), String> {
-        let (tokens, event) = input_tokens(line, top)?;
+        let (tokens, edges) = input_tokens(line)?;
         let mut rest = tokens.as_slice();
         let mut values = Vec::with_capacity(self.inputs.len());
         for e in &self.inputs {
@@ -134,11 +134,11 @@ impl Schema {
             values.push(parse_value(&e.name, &e.ty, value)?);
             rest = tail;
         }
-        if rest.is_empty() {
-            Ok((values, event))
-        } else {
-            Err("extra input tokens".to_owned())
+        if !rest.is_empty() {
+            return Err("extra input tokens".to_owned());
         }
+        // The values come before the event field, as in a core vector line.
+        Ok((values, event(edges.as_deref(), top)?))
     }
 
     /// The source output line of the core output values `values`, in port order. The schema

@@ -79,7 +79,8 @@ pub enum Code {
     /// The top module has no attachment (contracts spec, section 8.6). Only the checker reports
     /// the codes `C001` and `C003` to `C008`; `silicon certify` prints them (slice 6a).
     C001,
-    /// The design of the top reaches an extern, so it has no actual module.
+    /// The top has no actual module: its design reaches an extern, or it has two or more
+    /// domains (until phase 16 of slice 6b).
     C002,
     /// A Lean module of the build does not build, or fails the kernel replay.
     C003,

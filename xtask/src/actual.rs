@@ -40,8 +40,9 @@ const LIMIT: Duration = Duration::from_secs(120);
 enum Module {
     /// The text of the actual module.
     Text(String),
-    /// `C002`: the design reaches an extern, so it has no actual module.
-    Extern,
+    /// `C002`: the top has no actual module. Its design reaches an extern, or it has two or more
+    /// domains.
+    NoModule,
 }
 
 /// Reads the answer of `silicon schema --lean`. Any error other than `C002` is an error of the
@@ -50,7 +51,7 @@ enum Module {
 fn module(success: bool, stdout: &str) -> Result<Module> {
     if !success {
         if stdout.starts_with("error[C002]") {
-            return Ok(Module::Extern);
+            return Ok(Module::NoModule);
         }
         bail!("`schema --lean` failed:\n{stdout}");
     }
@@ -211,8 +212,8 @@ pub fn run(repo: &Repo) -> Result<bool> {
         let shown = name.display();
         let text = match generate(repo, &silicon, name) {
             Ok(Module::Text(text)) => text,
-            Ok(Module::Extern) => {
-                println!("SKIP {shown} (C002: the design reaches an extern)");
+            Ok(Module::NoModule) => {
+                println!("SKIP {shown} (C002: the top has no actual module)");
                 continue;
             }
             Err(e) => {
@@ -264,7 +265,7 @@ mod tests {
     #[test]
     fn c002_is_a_design_with_an_extern() {
         let out = "error[C002]: a.si:1:1: the design of `M` reaches the extern `x`\n";
-        assert_eq!(module(false, out).unwrap(), Module::Extern);
+        assert_eq!(module(false, out).unwrap(), Module::NoModule);
     }
 
     #[test]
