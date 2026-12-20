@@ -206,14 +206,16 @@ For each run of `certify`, the checker writes one Lean module: the actual module
 
 The actual module imports only `Silicon.Contract.Actual.Proof.Kernel`, which imports `Silicon.Contract.Actual`. It defines these constants:
 
-| Constant  | Value                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `schema`  | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema`                                         |
-| `design`  | The canonical core design of the top, as a literal of type `Silicon.Core.Design`                                       |
-| `checked` | A proof of `accepts`: `design` has no extern, `schema` fits it, and `Silicon.Core.check` accepts it, by `checkK_sound` |
-| `machine` | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `schema`, and `checked`                             |
-| `reg.«p»` | The projection of the register with the path `p` from the state of `machine`                                           |
-| `mem.«p»` | The projection of the memory with the path `p`, a function from `Fin D` to `BitVec w`                                  |
+| Constant    | Value                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `schema`    | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema`                                         |
+| `design`    | The canonical core design of the top, as a literal of type `Silicon.Core.Design`                                       |
+| `checked`   | A proof of `accepts`: `design` has no extern, `schema` fits it, and `Silicon.Core.check` accepts it, by `checkK_sound` |
+| `machine`   | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `schema`, and `checked`                             |
+| `reg.«x»`   | The projection of the register `x` of the top from the state of `machine`                                              |
+| `mem.«x»`   | The projection of the memory `x` of the top, a function from `Fin D` to `BitVec w`                                     |
+| `reg.«M.x»` | The projection of the register `x` of the module `M`, with the path of an instance of `M` as its argument              |
+| `mem.«M.x»` | The projection of the memory `x` of the module `M`, with the path of an instance of `M` as its argument                |
 
 These rules apply:
 
@@ -222,7 +224,10 @@ These rules apply:
 - An earlier form of `checked` was `by decide +kernel` on `accepts`. The kernel then reduced `Silicon.Core.check`. On the 133 KB module of `names_keywords`, it did not finish in 172 s and 43 GB. `checkK` is sound for `accepts`, but no theorem states that it is complete. Thus `just actual` builds the actual module of each corpus design, and a design that `checkK` rejects fails there. On the module of `names_keywords`, the kernel check of `checkK` takes about 29 s and 7 GB. The time on a module of 1 MB is not measured (section 12).
 - `machine` has the type `Silicon.Contract.Machine schema`. Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1). Its step is the core `step` of the top with the event of section 11. A schema without an event gives the full event: each clock has an edge, as `run` does. Its input maps each reset to `d$0rst`, and each leaf of an input port to its core port, in the port layout. A `Bool` leaf maps to `1#1` for `true`. Its output maps back in the same way. An enum with an empty payload has no payload leaf (front-end spec, section 7.5), so its `BitVec 0` maps to no port. The machine passes a `Bool` of the input for each event to the core `step` (section 11). Until phase 16 of the front-end spec, section 14.6 (#602), `fits` allows no event, so each certificate has the full event.
 - The machine is total on each design and each schema. A core port without a schema leaf gets the value 0, and so does a schema leaf without a core port. A design that `check` rejects, or that has no top module, gives a machine with one state and the output 0. `checked` excludes these cases for a certificate. Under `fits`, each leaf has exactly one core port of its width. Thus no value falls back to 0, and no value loses bits. The total machine is only the definition under this fact.
-- A path `p` of a projection starts with the names of the instances from the top down. The core name of the register or the memory ends it. A `.` separates the parts, for example `reg.«count»` or `reg.«u.count»`. The text has one projection for each register and memory on each instance path. Thus its size grows with the number of paths, not with the core modules (#624). A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7. A projection that finds no register or memory of its width gives 0. No check finds such a projection, but it cannot make a false certificate: `Cycle` binds only the outputs of the machine, and the relation `R` is free.
+- A projection reads one register or one memory of one instance. The library function `Silicon.Contract.Actual.reg` takes four arguments: the core name `M` of a module, an instance path `p`, a register name `x`, and a width `w`. The path `p` holds the names of the instances from the top down, and the empty path is the top. The function walks the state of `machine` along `p`. Then it checks that the instance at the end of the path is an instance of `M`. Last, it reads the register `x` of the width `w` there. `Silicon.Contract.Actual.mem` does the same for a memory of the width `w` and the depth `d`. A path that finds no instance gives 0. So does an instance of another module, and a module without a register or memory of that name and width.
+- The text has one projection for each `reg` and `mem` statement of each module of `design` (section 5.1). The projection of a module other than the top takes the path as its argument, so one projection serves each instance of its module. A proof gives the path, for example `reg.«Counter$4.count» ["u"]`. Thus the size of the text follows the size of `design`, not the number of instance paths (#624). A memory response register is a register, so it gets a `reg` projection. The paths are the state ownership of v0.1 section 7.
+- A projection has the type `machine.State → BitVec w`, also for a register of a child. The state of a child has a type that comes from `top design`, and thus from `Silicon.Core.check`. A typed projection from the state of a parent to the state of a child would make Lean reduce `Silicon.Core.check` on the literal. This is the cost that `checkK` avoids. Thus a path is a list of strings, and the module check of the library replaces the type check.
+- No check of `certify` reads a projection (section 8.2). A projection that gives 0 cannot make a false certificate: `Cycle` binds only the outputs of the machine, and the relation `R` is free.
 - An extern has no model in the core semantics (core IR spec, section 5.4). Thus a design that reaches an extern has no actual machine, and it is `C002` (F60). The library still gives each extern a model with one state and the output 0, so that `machine` is total. That model never runs in a certificate.
 
 ### 5.1 The text
@@ -260,7 +265,7 @@ noncomputable def machine : Silicon.Contract.Machine schema :=
   Silicon.Contract.Actual.machine design schema checked
 
 noncomputable def reg.«count» : machine.State → BitVec 4 :=
-  Silicon.Contract.Actual.reg design schema checked ["count"] 4
+  Silicon.Contract.Actual.reg design schema checked "Counter$4" [] "count" 4
 
 end SiliconActual.«Counter$4»
 ```
@@ -273,7 +278,7 @@ The text has these parts, in this order. One empty line separates two parts, and
 4. `design`: the line `def design : Silicon.Core.Design :=`, then the line of 2 spaces and `⟨"T", M, default⟩`. `M` is the list of the modules at the indent 4. Each module has the form `.module ⟨default, "N", P, S⟩`, with the list `P` of its ports and the list `S` of its statements at the indent 6.
 5. `checked`: the line `theorem checked : Silicon.Contract.Actual.accepts design schema = true :=`, then the line `  Silicon.Contract.Actual.checkK_sound (by decide +kernel)`.
 6. `machine`: the line `noncomputable def machine : Silicon.Contract.Machine schema :=`, then the line `  Silicon.Contract.Actual.machine design schema checked`.
-7. One part for each projection, in the order of the walk below.
+7. One part for each projection, in the order below.
 8. The line `end SiliconActual.«T»`.
 
 A list at the indent `k` is `[]` when it is empty. Else it is `[`, then each element on its own line with `k` spaces before it, and a `,` after each element but the last. The `]` follows the last element directly, on its line. The text after the list continues on that line. A list of the connections of an instance and a list of a path stay on one line: `[a, b]`, with `, ` between two elements.
@@ -311,7 +316,30 @@ The modules come in the order of the canonical design: by the bytes of their nam
 
 In this table, a capital letter stands for the Lean form of the part with the lowercase letter. A list of a `tuple` stays on one line, as the connections do. The name of an operation or a predicate is its name in the core text, for example `.add`, `.shru`, `.concat`, or `.ult`.
 
-The walk of the projections starts at the top module. It visits the statements of a module in canonical order. A `reg` statement gives a `reg` part, and a `mem` statement gives a `mem` part. An `inst` statement continues the walk in the module of the instance, with the name of the instance added to the path. The walk skips an instance of a module without state, which has no `reg`, no `mem`, and no instance of a module with state. Such an instance gives no part. A `reg` part has two lines: `noncomputable def reg.«p» : machine.State → BitVec w :=`, then `  Silicon.Contract.Actual.reg design schema checked L w`. A `mem` part has two lines: `noncomputable def mem.«p» : machine.State → Fin d → BitVec w :=`, then `  Silicon.Contract.Actual.mem design schema checked L w d`. `p` is the path with `.` between its parts, and `L` is the list of the parts of the path as strings. `w` is the width, and `d` is the depth of the memory.
+The projections of the top module come first. Then come the projections of each other module of `design`, in the order of the modules in `design`. The projections of one module come in the canonical order of its statements. A `reg` statement gives a `reg` part, and a `mem` statement gives a `mem` part. No other statement gives a part. Thus an `inst` statement gives no part, and the text has one part for each `reg` and `mem` statement of `design`. The work and the size of the text follow the size of `design`.
+
+A part has two lines. In these forms, `T` is the core name of the top module, and `M` is the core name of another module. `x` is the core name of the register or the memory, `w` is the width, and `d` is the depth of the memory:
+
+| Part                    | First line                                                                            | Second line                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| A `reg` of the top      | `noncomputable def reg.«x» : machine.State → BitVec w :=`                             | `  Silicon.Contract.Actual.reg design schema checked "T" [] "x" w`   |
+| A `mem` of the top      | `noncomputable def mem.«x» : machine.State → Fin d → BitVec w :=`                     | `  Silicon.Contract.Actual.mem design schema checked "T" [] "x" w d` |
+| A `reg` of the module M | `noncomputable def reg.«M.x» (p : List String) : machine.State → BitVec w :=`         | `  Silicon.Contract.Actual.reg design schema checked "M" p "x" w`    |
+| A `mem` of the module M | `noncomputable def mem.«M.x» (p : List String) : machine.State → Fin d → BitVec w :=` | `  Silicon.Contract.Actual.mem design schema checked "M" p "x" w d`  |
+
+A core name holds no `.`, and no module has an instance of the top. Thus each name with a `.` names a module other than the top, and no two parts have the same name. The name of a part changes only when the emitted name of its module or the core name of its statement changes. Two modules with a register of one name get two parts, for example `reg.«A.count»` and `reg.«B.count»`. Two instances of one module share the part of the module. Each instantiation of a generic module is its own module of `design` with its own emitted name, for example `Counter$4` and `Counter$2`. So each gets its own parts.
+
+For example, `tests/source/elab/schema_projection_paths.si` has the top `Top` with the register `t`. The instance `a` of `Top` is a `Mid`, and the instance `b` of `Mid` is a `Leaf` with the register `r`. The instance `s` of `Top` is a `Pure` without state, and no instance reaches the module `Lonely`, so `Lonely` is not in `design`. `Mid` and `Pure` have no `reg` and no `mem`, so they give no part. The projections are these:
+
+```lean
+noncomputable def reg.«t» : machine.State → BitVec 4 :=
+  Silicon.Contract.Actual.reg design schema checked "Top" [] "t" 4
+
+noncomputable def reg.«Leaf.r» (p : List String) : machine.State → BitVec 4 :=
+  Silicon.Contract.Actual.reg design schema checked "Leaf" p "r" 4
+```
+
+A proof names the register `t` with `reg.«t» a` and the register `r` of the instance `a.b` with `reg.«Leaf.r» ["a", "b"] a`, for a state `a` of `machine`. A shared child gets one part too. Take a module `Node(d)` with two instances `x` and `y` of `Node(d - 1)`, and with one register `r` in `Node(0)`. The top `Node(3)` has 8 instances of `Node$0`, for example at the path `["x", "y", "x"]`. Its text has the one part `reg.«Node$0.r»` for all 8.
 
 ## 6. The contract and the proof
 
@@ -387,6 +415,8 @@ def SiliconCertificate.cert :
 ```
 
 The checker makes this expected type itself. A proof about another contract, other arguments, or another machine thus fails. A proof module imports the actual module of its top, so a proof is about one instantiation. A proof can use general lemmas of its package for each width.
+
+A proof names the state of the actual machine through the projections of section 5.1. For a state `a`, `reg.«x» a` is the register `x` of the top. `reg.«M.x» p a` is the register `x` of the instance of `M` at the path `p`. Thus a proof about a flat top writes `reg.«count» a`, and a proof about a child gives the path of the child.
 
 ## 7. The obligations
 
@@ -482,7 +512,7 @@ After the replay, the checker checks the values of the actual module. It adds th
 - `SiliconCertificate.design_eq : SiliconActual.«T».design = d`, where `d` is the `Expr` of the canonical design with each position erased that the checker makes.
 - `SiliconCertificate.machine_eq : SiliconActual.«T».machine = Silicon.Contract.Actual.machine SiliconActual.«T».design SiliconActual.«T».schema SiliconActual.«T».checked`.
 
-The kernel accepts each theorem only when the two sides are definitionally equal in the kernel. A rejection is `C004`. `schema_eq` and `design_eq` compare each literal with a value of the same trusted generator. Thus `accepts` in `checked` is the check that the design has no extern and that the schema agrees with the design in count and width (section 5). Thus the text of the actual module needs no fixed `Expr` form. Each literal can elaborate to any term that the kernel reduces to the value of the checker. The certificate records the SHA-256 of the text (section 9).
+The kernel accepts each theorem only when the two sides are definitionally equal in the kernel. A rejection is `C004`. No check reads a projection (section 5.1). A projection is a name for a proof, and the claim of section 2 does not depend on it. `schema_eq` and `design_eq` compare each literal with a value of the same trusted generator. Thus `accepts` in `checked` is the check that the design has no extern and that the schema agrees with the design in count and width (section 5). Thus the text of the actual module needs no fixed `Expr` form. Each literal can elaborate to any term that the kernel reduces to the value of the checker. The certificate records the SHA-256 of the text (section 9).
 
 ### 8.3 The checks of the applications
 
@@ -658,7 +688,7 @@ Section 1 of the front-end spec lists each feature of v0.1 that stays out of the
 - **Composition.** A certificate covers one top with its children unfolded (F59). No child exports its guarantees, and no seal exists. v0.1 section 7 allows the unfolded proof. The exported guarantees are a follow-up.
 - **Externs.** An `extern module` takes no attachment (`S004`), and a design with an extern gets no certificate (`C002`). No foreign digital model exists (F60). Q13 of #520 planned a new `S` text in phase 3 for a design with an extern. Such a design is valid source, so the rejection is the checker code `C002` instead.
 - **Event refinement.** The event profile of v0.1 section 8 is not part of the v0.1 front end (F61). Its library document is not in the repository.
-- **Size of the kernel check.** The time and the memory of the kernel check of `checked` grow with the size of the design. On the 133 KB module of `names_keywords`, the check takes about 29 s and 7 GB. A module of 1 MB is not measured. The text has one projection for each register and memory on each instance path. Thus a shared child with state makes the text grow exponentially in the depth of the hierarchy (#624). `just actual` stops the build of one actual module after 120 s, about 4 times this time. Thus a slow corpus design shows. The pass `e006` is the next pass to convert to a kernel form. It scans the body for each register, and it takes 3.3 s at 133 KB.
+- **Size of the kernel check.** The time and the memory of the kernel check of `checked` grow with the size of the design. On the 133 KB module of `names_keywords`, the check takes about 29 s and 7 GB. A module of 1 MB is not measured. The text has one projection for each `reg` and `mem` statement, also in a shared child with state (#624). Thus its size follows the size of the design. `just actual` stops the build of one actual module after 120 s, about 4 times this time. Thus a slow corpus design shows. The pass `e006` is the next pass to convert to a kernel form. It scans the body for each register, and it takes 3.3 s at 133 KB.
 - **Complete reset event.** v0.1 section 7 asks for an edge with an asserted reset in each state-owning domain. The schema asks for it in each domain (section 11).
 - **Cache acceptance.** No run accepts an earlier certificate (F62).
 - **Evidence modes.** The base policy is the only policy (section 10).
