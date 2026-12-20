@@ -673,7 +673,10 @@ mod tests {
         let error = refused(
             "    %u.y = hw.instance \"u\" @sub(clk: %c: !seq.clock) -> ()\n    hw.output %a : i4\n",
         );
-        assert!(error.contains("`hw.instance` is not on the allow list"), "{error}");
+        assert!(
+            error.contains("`hw.instance` is not on the allow list"),
+            "{error}"
+        );
     }
 
     #[test]
