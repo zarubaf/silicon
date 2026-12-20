@@ -685,3 +685,18 @@ fn faulty_event_fields_are_usage_errors() {
         assert_eq!(parse_input(line, top(&design)), Err(error), "{line:?}");
     }
 }
+
+/// An event of a top module with another number of clocks does not belong to this top module.
+#[test]
+#[should_panic(expected = "the event has 2 bits, and the top module has 1 clock inputs")]
+fn a_step_refuses_an_event_of_another_top() {
+    let design = design(COUNTER);
+    let other = self::design(EVENT_PORTS);
+    let Ok(mut sim) = Sim::new(&design) else {
+        panic!("the design must have no extern");
+    };
+    let Ok((inputs, _)) = parse_input("in=(rst 0 en 1)", top(&design)) else {
+        panic!("the line must parse");
+    };
+    let _ = sim.step(&inputs, &Event::full(top(&other)));
+}
