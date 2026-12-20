@@ -1,0 +1,38 @@
+; A partial event reaches a register two levels down (spec 5.2). The top connects
+; its clocks through `mid` to `leaf`, and each level keeps the clock that it gets.
+; The register r takes clk_b by one, and the register s takes clk_a by ten.
+(design top
+  (module leaf
+    (input x clock)
+    (input y clock)
+    (output ox (bits 8))
+    (output oy (bits 8))
+    (reg r (bits 8) x)
+    (reg s (bits 8) y)
+    (next r (add r (const 8 1)))
+    (next s (add s (const 8 10)))
+    (assign ox r)
+    (assign oy s))
+  (module mid
+    (input p clock)
+    (input q clock)
+    (output ox (bits 8))
+    (output oy (bits 8))
+    (inst l leaf (x q) (y p))
+    (assign ox l.ox)
+    (assign oy l.oy))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (output ox (bits 8))
+    (output oy (bits 8))
+    (inst m mid (p clk_a) (q clk_b))
+    (assign ox m.ox)
+    (assign oy m.oy)))
+; STEP in=() ev=(clk_a) out=(ox 0 oy 0)
+; STEP in=() ev=(clk_b) out=(ox 0 oy 10)
+; STEP in=() ev=(clk_b) out=(ox 1 oy 10)
+; STEP in=() ev=() out=(ox 2 oy 10)
+; STEP in=() ev=(clk_a) out=(ox 2 oy 10)
+; STEP in=() out=(ox 2 oy 20)
+; STEP in=() ev=() out=(ox 3 oy 30)
