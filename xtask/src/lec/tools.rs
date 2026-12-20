@@ -393,9 +393,11 @@ mod tests {
         assert!(differs(&compare(&mlir, &swapped, "top").unwrap()));
     }
 
-    /// The main LEC of the corpus memory on the second clock: the Lean model
-    /// of the memory stands in for the Lean side, and the Rust model for the
-    /// Verilog side. A move of the memory clock on the Verilog side fails.
+    /// The main LEC of the corpus memory on the second clock. The Rust memory
+    /// model stands in for the memory on the Lean side as MLIR and on the
+    /// Verilog side as Verilog. The real run compares the Lean model of each
+    /// configuration with the Rust model in the model LEC. A move of the
+    /// memory clock on the Verilog side fails.
     #[test]
     fn a_memory_on_the_second_clock_passes_and_its_move_fails_the_lec() {
         let design = check(&parse(&corpus_file("mem_second_clock.sil")).unwrap()).unwrap();
