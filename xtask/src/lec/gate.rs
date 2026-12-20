@@ -361,6 +361,8 @@ mod tests {
     const GATED: &str =
         "in %clk$$lec : !seq.clock, in %clk : i1, in %rst : i1, in %a : i4, out q : i4";
 
+    const GATED_WITHOUT_REGISTER: &str = "in %clk : i1, in %rst : i1, in %a : i4, out q : i4";
+
     fn gated(body: &str) -> String {
         gate(&module(PORTS, body), "top").unwrap()
     }
@@ -580,8 +582,8 @@ mod tests {
         assert_eq!(
             error,
             "the edge gate cannot take `%reg$$r = seq.compreg.ce %a, %clk, %rst : i4`: \
-             `seq.compreg.ce` holds state, and the gate takes only `seq.compreg` and \
-             `seq.firreg`"
+             `seq.compreg.ce` is not on the allow list of the gate, so it can hold state, \
+             and the gate takes only `seq.compreg` and `seq.firreg` as state"
         );
     }
 
@@ -594,8 +596,38 @@ mod tests {
         assert_eq!(
             error,
             "the edge gate cannot take `%m = seq.firmem 0, 1, undefined, undefined : <4 x 4>`: \
-             `seq.firmem` holds state, and the gate takes only `seq.compreg` and `seq.firreg`"
+             `seq.firmem` is not on the allow list of the gate, so it can hold state, and the \
+             gate takes only `seq.compreg` and `seq.firreg` as state"
         );
+    }
+
+    #[test]
+    fn an_operation_of_an_unknown_dialect_is_refused() {
+        let error = refused("    %0 = foo.bar %a : i4\n    hw.output %0 : i4\n");
+        assert_eq!(
+            error,
+            "the edge gate cannot take `%0 = foo.bar %a : i4`: `foo.bar` is not on the allow \
+             list of the gate, so it can hold state, and the gate takes only `seq.compreg` and \
+             `seq.firreg` as state"
+        );
+    }
+
+    #[test]
+    fn an_instance_is_refused() {
+        let error = refused(
+            "    %u.y = hw.instance \"u\" @sub(clk: %c: !seq.clock) -> ()\n    hw.output %a : i4\n",
+        );
+        assert!(error.contains("`hw.instance` is not on the allow list"), "{error}");
+    }
+
+    #[test]
+    fn the_operations_on_the_allow_list_stay() {
+        let body = "    %c0_i2 = hw.constant 0 : i2\n    \
+                    %0 = hw.array_create %a, %a : i4\n    \
+                    %1 = hw.array_get %0[%c0_i2] : !hw.array<2xi4>, i2\n    \
+                    %2 = comb.add %1, %a : i4\n    \
+                    hw.output %2 : i4\n";
+        assert_eq!(gated(body), module(GATED_WITHOUT_REGISTER, body));
     }
 
     #[test]
