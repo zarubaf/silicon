@@ -4,8 +4,9 @@
 //! runs the checker `silicon-check certify` and prints its output, so each test runs both.
 //!
 //! A file with an `expected-error` line must fail with that code, on that line, and with the
-//! message of its `expected-message` line. A failed run must delete an earlier certificate. A file
-//! without one must print `ok`, and its certificate must pass `FileCheck` with the prefix `CERT`.
+//! message of its `expected-message` line, which it must have. A failed run must delete an
+//! earlier certificate. A file without an `expected-error` line must print `ok`, and its
+//! certificate must pass `FileCheck` with the prefix `CERT`.
 //! Each `// DETAIL: ` line names a text that the output must hold. Before each run, `OUT.lean/`
 //! holds a symbolic link to a directory outside it, and the file there must stay.
 //!
@@ -43,11 +44,12 @@ fn judge(
                 "expected `{prefix}`, exit {exit:?}, output:\n{stdout}"
             ));
         }
-        if let Some(message) = &want.message {
-            let found = first.splitn(4, ':').nth(3).unwrap_or("").trim_start();
-            if found != message {
-                return Err(format!("expected the message `{message}`, found `{found}`"));
-            }
+        let Some(message) = &want.message else {
+            return Err("the file has no `expected-message` line".to_owned());
+        };
+        let found = first.splitn(4, ':').nth(3).unwrap_or("").trim_start();
+        if found != message {
+            return Err(format!("expected the message `{message}`, found `{found}`"));
         }
         if cert.is_some() {
             return Err("a failed run leaves a certificate".to_owned());
@@ -211,6 +213,12 @@ mod tests {
         assert_eq!(judge(Some(&want), Some(1), out, None), Ok(()));
         assert!(judge(Some(&error(Some("another"))), Some(1), out, None).is_err());
         assert!(judge(Some(&error(None)), Some(1), "error[C008]: 5:1: x\n", None).is_err());
+    }
+
+    #[test]
+    fn an_expected_error_needs_its_message() {
+        let out = "error[C008]: 4:36: x\n";
+        assert!(judge(Some(&error(None)), Some(1), out, None).is_err());
     }
 
     #[test]
