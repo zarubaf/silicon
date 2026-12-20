@@ -58,8 +58,21 @@ impl<'d> Sim<'d> {
     /// `inputs` and `event` must come from [`crate::vectors::parse_input`],
     /// or from [`crate::vectors::inputs`] and [`Event::full`], with the top
     /// module of this design.
+    ///
+    /// # Panics
+    /// Panics if `event` has not one bit for each clock input of the top
+    /// module. The length is the only link between an event and its top
+    /// module, so an event of another top module with the same number of
+    /// clock inputs is not detected.
     #[must_use]
     pub fn step(&mut self, inputs: &Inputs, event: &Event) -> Outputs {
+        let clocks = self.design.modules[self.design.top.index()].clocks.len();
+        assert_eq!(
+            event.0.len(),
+            clocks,
+            "the event has {} bits, and the top module has {clocks} clock inputs",
+            event.0.len()
+        );
         let frames = &mut self.frames;
         frames.begin();
         for (i, value) in inputs.0.iter().enumerate() {
