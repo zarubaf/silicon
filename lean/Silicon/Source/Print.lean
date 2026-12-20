@@ -24,7 +24,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
 - A `UnOp` or a `BinOp` prints as its constructor name, for example `addw` for `+%`.
 - A `List` prints as `(<element> ...)` with one space between two elements, and `()` if it is
   empty.
-- An `Option` prints as `none`, or as `(some <value>)`.
+- An `Option` prints as `none`, or as `(some <value>)`. The `domain` of a declaration is an
+  `Option` of its name (slice 6b).
 - A `PortForm` prints as the `Option` of its family key: `none` for `scalar`, and
   `(some <key>)` for `indexed`. `keyed` prints as `(keyed <key>)`.
 - The `head` of a path of three parts (slice 5) prints as the first name of its node, and a
@@ -198,6 +199,10 @@ def Print.formTo (acc : String) : PortForm Expr → String
   | .indexed k => k.dumpTo (acc ++ "(some ") ++ ")"
   | .keyed k => k.dumpTo (acc ++ "(keyed ") ++ ")"
 
+/-! The domain annotation of a declaration, as the `Option` of its name (slice 6b). -/
+def Print.domainTo (acc : String) : Option Ident → String :=
+  optionTo (fun acc i => acc ++ ident i) acc
+
 mutual
   def Stmt.dumpTo (acc : String) : Stmt → String
     | .local _ m n ty v =>
@@ -205,12 +210,15 @@ mutual
       v.dumpTo (optionTo TypeExpr.dumpTo acc ty ++ " ") ++ ")"
     | .assign _ t v => v.dumpTo (t.dumpTo (acc ++ "(assign ") ++ " ") ++ ")"
     | .connect _ t v => v.dumpTo (t.dumpTo (acc ++ "(connect ") ++ " ") ++ ")"
-    | .reg _ n ty i => i.dumpTo (ty.dumpTo (acc ++ "(reg " ++ ident n ++ " ") ++ " ") ++ ")"
-    | .wire _ n ty => ty.dumpTo (acc ++ "(wire " ++ ident n ++ " ") ++ ")"
-    | .mem _ n ty d => d.dumpTo (ty.dumpTo (acc ++ "(mem " ++ ident n ++ " ") ++ " ") ++ ")"
-    | .input _ n k ty => ty.dumpTo (formTo (acc ++ "(input " ++ ident n ++ " ") k ++ " ") ++ ")"
-    | .output _ n k ty =>
-      ty.dumpTo (formTo (acc ++ "(output " ++ ident n ++ " ") k ++ " ") ++ ")"
+    | .reg _ n ty dm i =>
+      i.dumpTo (domainTo (ty.dumpTo (acc ++ "(reg " ++ ident n ++ " ") ++ " ") dm ++ " ") ++ ")"
+    | .wire _ n ty dm => domainTo (ty.dumpTo (acc ++ "(wire " ++ ident n ++ " ") ++ " ") dm ++ ")"
+    | .mem _ n ty d dm =>
+      domainTo (d.dumpTo (ty.dumpTo (acc ++ "(mem " ++ ident n ++ " ") ++ " ") ++ " ") dm ++ ")"
+    | .input _ n k ty dm =>
+      domainTo (ty.dumpTo (formTo (acc ++ "(input " ++ ident n ++ " ") k ++ " ") ++ " ") dm ++ ")"
+    | .output _ n k ty dm =>
+      domainTo (ty.dumpTo (formTo (acc ++ "(output " ++ ident n ++ " ") k ++ " ") ++ " ") dm ++ ")"
     | .inst _ n qs m xs =>
       listTo Expr.dumpTo (moduleTo (acc ++ "(inst " ++ ident n ++ " ") qs m ++ " ") xs ++ ")"
     | .ret _ v => optionTo Expr.dumpTo (acc ++ "(ret ") v ++ ")"
@@ -430,6 +438,15 @@ def Print.portText (k : PortForm Expr) (ty : String) : String :=
   | .indexed e => "[" ++ e.print 0 ++ "]: " ++ ty
   | .keyed e => ": " ++ ty ++ " as " ++ e.print 0
 
+/-! The text ` in d` of the domain annotation `d`, or no text (slice 6b). -/
+def Print.domainText : Option Ident → String
+  | some d => " in " ++ d.name
+  | none => ""
+
+/-! The text of a port after its name, with its domain annotation `dm` before an `as` key. -/
+def Print.portWith (k : PortForm Expr) (ty : String) (dm : Option Ident) : String :=
+  portText k (ty ++ domainText dm)
+
 mutual
   /-- The lines of a statement at the nesting depth `d`. Each line ends with LF. -/
   def Stmt.print (d : Nat) : Stmt → String
@@ -439,13 +456,14 @@ mutual
       indent d ++ "let " ++ mut_ ++ n.name ++ ty ++ " = " ++ v.print 0 ++ ";\n"
     | .assign _ t v => indent d ++ t.print 0 ++ " = " ++ v.print 0 ++ ";\n"
     | .connect _ t v => indent d ++ t.print 0 ++ " := " ++ v.print 0 ++ ";\n"
-    | .reg _ n ty i => indent d ++ "reg " ++ n.name ++ ": " ++ ty.print ++ " = " ++ i.print 0
+    | .reg _ n ty dm i => indent d ++ "reg " ++ n.name ++ ": " ++ ty.print ++ domainText dm
+      ++ " = " ++ i.print 0 ++ ";\n"
+    | .wire _ n ty dm => indent d ++ "wire " ++ n.name ++ ": " ++ ty.print ++ domainText dm
       ++ ";\n"
-    | .wire _ n ty => indent d ++ "wire " ++ n.name ++ ": " ++ ty.print ++ ";\n"
-    | .mem _ n ty e => indent d ++ "mem " ++ n.name ++ ": [" ++ ty.print ++ "; " ++ e.print 0
-      ++ "];\n"
-    | .input _ n k ty => indent d ++ "input " ++ n.name ++ portText k ty.print ++ ";\n"
-    | .output _ n k ty => indent d ++ "output " ++ n.name ++ portText k ty.print ++ ";\n"
+    | .mem _ n ty e dm => indent d ++ "mem " ++ n.name ++ ": [" ++ ty.print ++ "; " ++ e.print 0
+      ++ "]" ++ domainText dm ++ ";\n"
+    | .input _ n k ty dm => indent d ++ "input " ++ n.name ++ portWith k ty.print dm ++ ";\n"
+    | .output _ n k ty dm => indent d ++ "output " ++ n.name ++ portWith k ty.print dm ++ ";\n"
     | .inst _ n qs m xs => indent d ++ "instance " ++ n.name ++ " = "
       ++ String.join (qs.map (·.name ++ "::")) ++ m.name ++ "("
       ++ args (xs.map (Expr.print 0)) ++ ");\n"

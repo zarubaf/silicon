@@ -87,11 +87,11 @@ mutual
       scanExpr v
       scanBinder b
     | .assign _ t v | .connect _ t v => do scanExpr t; scanExpr v
-    | .reg _ b ty i => do scanType ty; scanExpr i; scanBinder b
-    | .wire _ b ty => do scanType ty; scanBinder b
-    | .input p b k ty => scanPort p b k ty true
-    | .output p b k ty => scanPort p b k ty false
-    | .mem _ b w d => do scanType w; scanExpr d; scanBinder b
+    | .reg _ b ty _ i => do scanType ty; scanExpr i; scanBinder b
+    | .wire _ b ty _ => do scanType ty; scanBinder b
+    | .input p b k ty _ => scanPort p b k ty true
+    | .output p b k ty _ => scanPort p b k ty false
+    | .mem _ b w d _ => do scanType w; scanExpr d; scanBinder b
     | .inst _ b _ _ xs => do
       for x in xs do scanExpr x
       scanBinder b

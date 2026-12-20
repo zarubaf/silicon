@@ -29,17 +29,18 @@ open Lex Parse Print
 
 /-!
 A kind that starts the domain annotation `in d` after the type of a declaration (slice 6b). The
-parser reads none yet, so the proof needs only a kind out of this set.
+precondition admits no annotation until phase 9b of section 14.6, so the proof needs only a kind
+out of this set.
 -/
 def domainStart (k : Kind) : Bool := k == .keyword "in"
 
 theorem Runs.noDomain {ctx : Ctx} {i : Nat} (h : domainStart (tokenAt ctx.input i).kind = false) :
-    Runs noDomain ctx i i (fun _ => True) := by
-  unfold Parse.noDomain
+    Runs domain ctx i i (· = none) := by
+  unfold Parse.domain
   refine Runs.peek_bind ?_
   have h' : isKw "in" (tokenAt ctx.input i) = false := h
   simp only [h', Bool.false_eq_true, ite_false]
-  exact Runs.pure trivial
+  exact Runs.pure rfl
 
 /-!
 A kind that starts the domain map `with { ... }` after the arguments of an `instance` (slice 6b).
@@ -285,15 +286,15 @@ theorem After.dots {c : Nat} : After c (.symbol "..") :=
 theorem After.brace {c : Nat} : After c (.symbol "{") :=
   After.sym (fun op => by cases op <;> decide) (by decide)
 
-theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (v : Expr) :
-    SGoal (.reg p n ty v) := by
+theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) (v : Expr) :
+    SGoal (.reg p n ty dm v) := by
   intro ctx i f t R hp hw ht hf hd
-  simp only [Stmt.printable, Bool.and_eq_true] at hp
-  obtain ⟨⟨hn, hty⟩, hv⟩ := hp
-  have e : (Stmt.reg p n ty v).toks ++ t :: R = .keyword "reg" :: .ident n.name ::
+  simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  obtain ⟨⟨⟨hn, hty⟩, hv⟩, rfl⟩ := hp
+  have e : (Stmt.reg p n ty none v).toks ++ t :: R = .keyword "reg" :: .ident n.name ::
       .symbol ":" :: (ty.toks ++ .symbol "=" :: (v.toks 0 ++ .symbol ";" :: t :: R)) := by
     simp [Stmt.toks]
-  have hT : (Stmt.reg p n ty v).toks.length = ty.toks.length + (v.toks 0).length + 5 := by
+  have hT : (Stmt.reg p n ty none v).toks.length = ty.toks.length + (v.toks 0).length + 5 := by
     simp [Stmt.toks] <;> omega
   rw [e] at hw
   rw [hT] at hf hd ⊢
@@ -307,21 +308,23 @@ theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (v : Expr) :
   refine Runs.bind (Runs.typeAnnotation ty hty ctx _ f _ _ w (by decide) (by omega) (by omega))
     fun ty' hty' => ?_
   have w2 := w.tail.drop
-  refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ _ => ?_
+  refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ hdm => ?_
+  subst hdm
   refine Runs.sym_bind w2.head ?_
   refine Runs.bind (Runs.value v hv ctx _ f _ _ w2.tail After.semi (by omega) (by omega))
     fun v' hv' => ?_
   refine Runs.sym_bind w2.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', hty']
 
-theorem Runs.stmt_wire (p : Pos) (n : Ident) (ty : TypeExpr) : SGoal (.wire p n ty) := by
+theorem Runs.stmt_wire (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) :
+    SGoal (.wire p n ty dm) := by
   intro ctx i f t R hp hw ht hf hd
-  simp only [Stmt.printable, Bool.and_eq_true] at hp
-  obtain ⟨hn, hty⟩ := hp
-  have e : (Stmt.wire p n ty).toks ++ t :: R = .keyword "wire" :: .ident n.name ::
+  simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  obtain ⟨⟨hn, hty⟩, rfl⟩ := hp
+  have e : (Stmt.wire p n ty none).toks ++ t :: R = .keyword "wire" :: .ident n.name ::
       .symbol ":" :: (ty.toks ++ .symbol ";" :: t :: R) := by
     simp [Stmt.toks]
-  have hT : (Stmt.wire p n ty).toks.length = ty.toks.length + 4 := by
+  have hT : (Stmt.wire p n ty none).toks.length = ty.toks.length + 4 := by
     simp [Stmt.toks] <;> omega
   rw [e] at hw
   rw [hT] at hf hd ⊢
@@ -335,21 +338,22 @@ theorem Runs.stmt_wire (p : Pos) (n : Ident) (ty : TypeExpr) : SGoal (.wire p n 
   refine Runs.bind (Runs.typeAnnotation ty hty ctx _ f _ _ w (by decide) (by omega) (by omega))
     fun ty' hty' => ?_
   have w2 := w.tail.drop
-  refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ _ => ?_
+  refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ hdm => ?_
+  subst hdm
   refine Runs.sym_bind w2.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hty']
 
 /-! A memory: `mem`, a name, and `[T; N]`. The brackets belong to the statement. -/
-theorem Runs.stmt_mem (p : Pos) (n : Ident) (ty : TypeExpr) (v : Expr) :
-    SGoal (.mem p n ty v) := by
+theorem Runs.stmt_mem (p : Pos) (n : Ident) (ty : TypeExpr) (v : Expr) (dm : Option Ident) :
+    SGoal (.mem p n ty v dm) := by
   intro ctx i f t R hp hw ht hf hd
-  simp only [Stmt.printable, Bool.and_eq_true] at hp
-  obtain ⟨⟨hn, hty⟩, hv⟩ := hp
-  have e : (Stmt.mem p n ty v).toks ++ t :: R = .keyword "mem" :: .ident n.name ::
+  simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  obtain ⟨⟨⟨hn, hty⟩, hv⟩, rfl⟩ := hp
+  have e : (Stmt.mem p n ty v none).toks ++ t :: R = .keyword "mem" :: .ident n.name ::
       .symbol ":" :: .symbol "[" :: (ty.toks ++ .symbol ";" :: (v.toks 0 ++ .symbol "]" ::
       .symbol ";" :: t :: R)) := by
     simp [Stmt.toks]
-  have hT : (Stmt.mem p n ty v).toks.length = ty.toks.length + (v.toks 0).length + 7 := by
+  have hT : (Stmt.mem p n ty v none).toks.length = ty.toks.length + (v.toks 0).length + 7 := by
     simp [Stmt.toks] <;> omega
   rw [e] at hw
   rw [hT] at hf hd ⊢
@@ -370,7 +374,8 @@ theorem Runs.stmt_mem (p : Pos) (n : Ident) (ty : TypeExpr) (v : Expr) :
     (by omega)) fun v' hv' => ?_
   have w4 := w3.tail.drop
   refine Runs.sym_bind w4.head ?_
-  refine Runs.bind (Runs.noDomain (by rw [w4.tail.head]; decide)) fun _ _ => ?_
+  refine Runs.bind (Runs.noDomain (by rw [w4.tail.head]; decide)) fun _ hdm => ?_
+  subst hdm
   refine Runs.sym_bind w4.tail.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', hty']
 
@@ -413,14 +418,15 @@ read. An `as` key comes only after the type of a port without a family key.
 theorem Runs.portTail {ctx : Ctx} {i f : Nat} (p : Pos) (n : Ident) (key : Option Expr)
     (k : PortForm Expr) (hk : k.printable = true)
     (hkey : key.map Expr.erase = k.index?.map Expr.erase) (ty : TypeExpr)
-    (hty : ty.printable = true) (make : Pos → Ident → PortForm Expr → TypeExpr → Stmt)
+    (hty : ty.printable = true)
+    (make : Pos → Ident → PortForm Expr → TypeExpr → Option Ident → Stmt)
     (t : Kind) (R : List Kind)
     (hw : Win ctx.input i (.symbol ":" :: (ty.toks ++ k.asToks ++ .symbol ";" :: t :: R)))
     (hf : 4 * ty.toks.length + 4 * k.asToks.length ≤ f)
     (hd : ty.toks.length + k.asToks.length ≤ ctx.depth) :
     Runs (portTail f p n key make) ctx i (i + (ty.toks.length + k.asToks.length + 2))
       (fun s' => ∃ k' ty', k'.map Expr.erase = k.map Expr.erase ∧ ty'.erase = ty.erase ∧
-        s' = make p n k' ty') := by
+        s' = make p n k' ty' none) := by
   unfold Parse.portTail
   cases k with
   | keyed e =>
@@ -430,7 +436,8 @@ theorem Runs.portTail {ctx : Ctx} {i f : Nat} (p : Pos) (n : Ident) (key : Optio
     refine Runs.bind (Runs.typeAnnotation ty hty ctx _ f _ _ hw (by decide) (by omega)
       (by omega)) fun ty' hty' => ?_
     have w2 := hw.tail.drop
-    refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ _ => ?_
+    refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ hdm => ?_
+    subst hdm
     refine Runs.peek_bind ?_
     simp only [isKw_of w2.head, Option.isSome_none]
     reduce_checks
@@ -445,7 +452,8 @@ theorem Runs.portTail {ctx : Ctx} {i f : Nat} (p : Pos) (n : Ident) (key : Optio
     refine Runs.bind (Runs.typeAnnotation ty hty ctx _ f _ _ hw (by decide) hf hd)
       fun ty' hty' => ?_
     have w2 := hw.tail.drop
-    refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ _ => ?_
+    refine Runs.bind (Runs.noDomain (by rw [w2.head]; decide)) fun _ hdm => ?_
+    subst hdm
     refine Runs.peek_bind ?_
     simp only [isKw_of w2.head]
     reduce_checks
@@ -456,7 +464,8 @@ theorem Runs.portTail {ctx : Ctx} {i f : Nat} (p : Pos) (n : Ident) (key : Optio
 /-! A port: `input` or `output`, a name, the key of a family entry, a type, and an `as` key. -/
 theorem Runs.port {ctx : Ctx} {i f : Nat} {kw : Kind} (n : Ident) (k : PortForm Expr)
     (hk : k.printable = true) (ty : TypeExpr) (hty : ty.printable = true)
-    (make : Pos → Ident → PortForm Expr → TypeExpr → Stmt) (t : Kind) (R : List Kind)
+    (make : Pos → Ident → PortForm Expr → TypeExpr → Option Ident → Stmt) (t : Kind)
+    (R : List Kind)
     (hw : Win ctx.input i (kw :: .ident n.name :: (portKey k.index? ++ .symbol ":" ::
       (ty.toks ++ k.asToks ++ .symbol ";" :: t :: R))))
     (hf : 4 * (portKey k.index?).length + 4 * ty.toks.length + 4 * k.asToks.length + 2 ≤ f)
@@ -464,7 +473,7 @@ theorem Runs.port {ctx : Ctx} {i f : Nat} {kw : Kind} (n : Ident) (k : PortForm 
     Runs (port f (tokenAt ctx.input i) make) ctx i
       (i + ((portKey k.index?).length + ty.toks.length + k.asToks.length + 4))
       (fun s' => ∃ id k' ty', id.name = n.name ∧ k'.map Expr.erase = k.map Expr.erase ∧
-        ty'.erase = ty.erase ∧ s' = make (tokenAt ctx.input i).pos id k' ty') := by
+        ty'.erase = ty.erase ∧ s' = make (tokenAt ctx.input i).pos id k' ty' none) := by
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   rw [Parse.port]
   have hi : k.index?.all Expr.printable = true := by
@@ -476,15 +485,15 @@ theorem Runs.port {ctx : Ctx} {i f : Nat} {kw : Kind} (n : Ident) (k : PortForm 
   rintro _ ⟨k', ty', hk', hty', rfl⟩
   exact ⟨h.1, k', ty', hh.1, hk', hty', rfl⟩
 
-theorem Runs.stmt_input (p : Pos) (n : Ident) (k : PortForm Expr) (ty : TypeExpr) :
-    SGoal (.input p n k ty) := by
+theorem Runs.stmt_input (p : Pos) (n : Ident) (k : PortForm Expr) (ty : TypeExpr)
+    (dm : Option Ident) : SGoal (.input p n k ty dm) := by
   intro ctx i f t R hp hw ht hf hd
-  simp only [Stmt.printable, Bool.and_eq_true] at hp
-  obtain ⟨⟨hn, hk⟩, hty⟩ := hp
-  have e : (Stmt.input p n k ty).toks ++ t :: R = .keyword "input" :: .ident n.name ::
+  simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  obtain ⟨⟨⟨hn, hk⟩, hty⟩, rfl⟩ := hp
+  have e : (Stmt.input p n k ty none).toks ++ t :: R = .keyword "input" :: .ident n.name ::
       (portKey k.index? ++ .symbol ":" :: (ty.toks ++ k.asToks ++ .symbol ";" :: t :: R)) := by
     simp [Stmt.toks, portKey]
-  have hT : (Stmt.input p n k ty).toks.length =
+  have hT : (Stmt.input p n k ty none).toks.length =
       (portKey k.index?).length + ty.toks.length + k.asToks.length + 4 := by
     simp [Stmt.toks, portKey] <;> omega
   rw [e] at hw
@@ -497,15 +506,15 @@ theorem Runs.stmt_input (p : Pos) (n : Ident) (k : PortForm Expr) (ty : TypeExpr
   rintro _ ⟨id, k', ty', hid, hk', hty', rfl⟩
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hty', hk']
 
-theorem Runs.stmt_output (p : Pos) (n : Ident) (k : PortForm Expr) (ty : TypeExpr) :
-    SGoal (.output p n k ty) := by
+theorem Runs.stmt_output (p : Pos) (n : Ident) (k : PortForm Expr) (ty : TypeExpr)
+    (dm : Option Ident) : SGoal (.output p n k ty dm) := by
   intro ctx i f t R hp hw ht hf hd
-  simp only [Stmt.printable, Bool.and_eq_true] at hp
-  obtain ⟨⟨hn, hk⟩, hty⟩ := hp
-  have e : (Stmt.output p n k ty).toks ++ t :: R = .keyword "output" :: .ident n.name ::
+  simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at hp
+  obtain ⟨⟨⟨hn, hk⟩, hty⟩, rfl⟩ := hp
+  have e : (Stmt.output p n k ty none).toks ++ t :: R = .keyword "output" :: .ident n.name ::
       (portKey k.index? ++ .symbol ":" :: (ty.toks ++ k.asToks ++ .symbol ";" :: t :: R)) := by
     simp [Stmt.toks, portKey]
-  have hT : (Stmt.output p n k ty).toks.length =
+  have hT : (Stmt.output p n k ty none).toks.length =
       (portKey k.index?).length + ty.toks.length + k.asToks.length + 4 := by
     simp [Stmt.toks, portKey] <;> omega
   rw [e] at hw
@@ -1095,11 +1104,11 @@ theorem Runs.stmt_of (s : Stmt) (hIH : ∀ x : Stmt, x.toks.length < s.toks.leng
   | «local» p m n ty v => exact Runs.stmt_local p m n ty v
   | assign p t v => exact Runs.stmt_assign p t v
   | connect p t v => exact Runs.stmt_connect p t v
-  | reg p n ty v => exact Runs.stmt_reg p n ty v
-  | wire p n ty => exact Runs.stmt_wire p n ty
-  | mem p n ty v => exact Runs.stmt_mem p n ty v
-  | input p n k ty => exact Runs.stmt_input p n k ty
-  | output p n k ty => exact Runs.stmt_output p n k ty
+  | reg p n ty dm v => exact Runs.stmt_reg p n ty dm v
+  | wire p n ty dm => exact Runs.stmt_wire p n ty dm
+  | mem p n ty v dm => exact Runs.stmt_mem p n ty v dm
+  | input p n k ty dm => exact Runs.stmt_input p n k ty dm
+  | output p n k ty dm => exact Runs.stmt_output p n k ty dm
   | inst p n qs m xs => exact Runs.stmt_inst p n qs m xs
   | ret p o => cases o with
     | none => exact Runs.stmt_ret_none p

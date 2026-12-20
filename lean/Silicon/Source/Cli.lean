@@ -235,13 +235,18 @@ def nameMapText (source : Files) (c : Checked) : String :=
 
 /-!
 `contract` (section 8, slice 6a): the stages of `elab`, then the line of the attachment of the top,
-or no output for a top without an attachment.
+or no output for a top without an attachment. A top with two or more domains is `C002` until
+phase 16 (section 12.7, `Actual.moreDomains`).
 -/
 def contractText (o : Opts) (source : Files) (t : String) : Outcome :=
   match elabChecked o source t Names.sha16 with
   | .ok c =>
-    let line := (c.elaborated.insts[c.elaborated.top]?.bind (·.attach)).map (·.line ++ "\n")
-    .ok (line.getD "")
+    let top := c.elaborated.insts[c.elaborated.top]?
+    match top.bind fun i => Actual.moreDomains i.body i.pos i.attach i.id.module with
+    | some e => .error e
+    | none =>
+      let line := (top.bind (·.attach)).map (·.line ++ "\n")
+      .ok (line.getD "")
   | .error out => out
 
 /-!
@@ -445,8 +450,7 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
   | "run", [file], some t => withFiles o file fun w => do
     match runSetup o w t with
     | .ok (s, d) =>
-      -- A source input line has no event field yet, so each step has the full event.
-      let parse := fun _ line => (·, Core.Semantics.Event.full) <$> Vectors.parseLine s line
+      let parse := fun m line => Vectors.parseLine s m.ports line
       return .ok (← Core.Cli.runWith parse (Vectors.printLine s) d)
     | .error out => emit w out
   | _, _, _ => return .error usage

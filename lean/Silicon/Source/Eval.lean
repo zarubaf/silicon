@@ -869,42 +869,50 @@ mutual
   -/
   def hwStmt (n : Nat) (s : Resolve.Stmt) : M Unit :=
     match s with
-    | .input p x (.indexed k) ty | .output p x (.indexed k) ty =>
-      entryDecl n p (s matches .input ..) x k ty
-    | .input p x (.keyed k) ty | .output p x (.keyed k) ty => do
+    | .input p x (.indexed k) ty dm | .output p x (.indexed k) ty dm =>
+      entryDecl n p (s matches .input ..) x k ty dm
+    | .input p x (.keyed k) ty dm | .output p x (.keyed k) ty dm => do
+      let input := s matches .input ..
       let t ← Elab.dataType p (← typeExpr n ty)
       let v ← guardedBy .name do return (← need k (← eval n k)).value
-      Elab.keyed p (s matches .input ..) x t k.pos (← static k.pos v)
-    | .input p x .scalar ty | .output p x .scalar ty => do
+      Elab.keyed p input x t k.pos (← static k.pos v) fun y key =>
+        declDomain n p true (Elab.portKind input) (entryText y key) dm
+    | .input p x .scalar ty dm | .output p x .scalar ty dm => do
+      let input := s matches .input ..
       let t ← Elab.dataType p (← typeExpr n ty)
       if (← read).mode matches some (.ext _) then Elab.externPort ty.pos x.name t
-      let v ← Elab.port p (s matches .input ..) x.name.name ((← read).binder x.id) t none
+      let v ← Elab.port p input x.name.name ((← read).binder x.id) t none
+        (declDomain n p true (Elab.portKind input) x.name.name dm)
       bindLocal x.id ⟨some t, false, v, true⟩
-    | .reg p x ty init => do
+    | .reg p x ty dm init => do
       if (← get).inst.work.body.domains.isEmpty then
         fail .S017 p ("a combinational module has no register; remove `domains()` from the " ++
           "module, or move the register to a clocked module")
       let t ← Elab.dataType p (← typeExpr n ty)
+      let j := (← declDomain n p true "register" x.name.name dm).getD 0
       let o ← need init (← eval n init)
       copy p o
       let v ← conform p t (← static p (← settle p t o.value))
       let path ← fresh x.id x.name.name
-      Elab.modifyBody fun b => { b with regs := b.regs.push ⟨path, t, v, p⟩ }
+      Elab.modifyBody fun b => { b with regs := b.regs.push ⟨path, t, v, p, j⟩ }
       bindLocal x.id ⟨some (.reg t), false, ← Elab.resource .reg path t p x.name.name, true⟩
-    | .wire p x ty => do
+    | .wire p x ty dm => do
       let t ← Elab.dataType p (← typeExpr n ty)
+      let j ← declDomain n p false "wire" x.name.name dm
       let path ← fresh x.id x.name.name
-      Elab.modifyBody fun b => { b with wires := b.wires.push ⟨path, t, p⟩ }
+      Elab.modifyBody fun b => { b with wires := b.wires.push ⟨path, t, p, j⟩ }
       bindLocal x.id ⟨some (.wire t), false, ← Elab.resource .wire path t p x.name.name, true⟩
-    | .mem p x w d => do
+    | .mem p x w d dm => do
       if (← get).inst.work.body.domains.isEmpty then
         fail .S017 p ("a combinational module has no memory; remove `domains()` from the " ++
           "module, or move the memory to a clocked module")
       let t ← memWord p (← typeExpr n w)
       let k ← memDepth p (← structural do return (← need d (← eval n d)).value)
+      let j := (← declDomain n p true "memory" x.name.name dm).getD 0
       let path ← fresh x.id x.name.name
       let id := (← get).naming.mems.size
-      let m : Mem := { name := x.name.name, path := path, word := t, depth := k, pos := p }
+      let m : Mem :=
+        { name := x.name.name, path := path, word := t, depth := k, pos := p, domain := j }
       modify fun s => { s with naming.mems := s.naming.mems.push m }
       bindLocal x.id ⟨none, false, .handle (.mem id path t k), true⟩
     | .connect p tgt v => do
@@ -921,6 +929,8 @@ mutual
       if (← get).inst.work.body.domains.isEmpty && !ds.isEmpty then
         fail .S017 p (s!"a combinational module has no clocked child `{m.name}`; remove " ++
           "`domains()` from the module, or move the instance to a clocked module")
+      if let some f := Elab.unmapped (← get).inst.work.body.domains ds then
+        fail .S024 p (Elab.missingMapText f.name.name m.name)
       let (c, _) ← instantiate n p i tvs
       let path ← fresh u.id u.name.name
       let k := (← get).inst.work.body.children.size
@@ -930,20 +940,34 @@ mutual
       let t := Ty.inst i (Package.mark m.pos.file m.name) (tvs.map (·.2)).toArray
       bindLocal u.id ⟨none, false, .handle (.inst k path c t), true⟩
     | _ => pure ()
-  termination_by (n, 5)
+  termination_by (n, 6)
 
   /--
   The declaration of the entry `k` of the family `x` at `p` (section 6.2, entry order). The
   statement charged 1. The key evaluates in a structural context and is static (`S011`), then it
   gets its typed use (`familyKey`). The type gets the checks of a scalar port, and then the entry
-  exists (`Elab.entry`).
+  exists (`Elab.entry`), with the domain of its annotation `dm` (`declDomain`).
   -/
   def entryDecl (n : Nat) (p : Pos) (input : Bool) (x : Binder) (k : Resolve.Expr)
-      (ty : Resolve.TypeExpr) : M Unit := do
+      (ty : Resolve.TypeExpr) (dm : Option Resolve.Expr) : M Unit := do
     let v ← guardedBy .key do return (← need k (← eval n k)).value
     let key ← Elab.familyKey k.pos (← static k.pos v)
     let t ← Elab.dataType p (← typeExpr n ty)
     let _ ← Elab.entry p input x.name.name ((← read).binder x.id) key t none
+      (declDomain n p true (Elab.portKind input) (entryText x.name.name (some key)) dm)
+  termination_by (n, 5)
+
+  /--
+  The declared domain of a declaration at `p` of the kind `k` with the name `x` and the
+  annotation `dm` (section 5.6, annotation order). The name of an annotation charges as an
+  expression node, and its value is a domain (`Elab.annotated`). Without an annotation, the
+  default domain applies (`Elab.defaultDomain`). A port, a register, and a memory `req` one.
+  -/
+  def declDomain (n : Nat) (p : Pos) (req : Bool) (k x : String) (dm : Option Resolve.Expr) :
+      M (Option Nat) := do
+    match dm with
+    | some e => return some (← Elab.annotated e.pos (← need e (← eval n e)).value)
+    | none => Elab.defaultDomain p req k x
   termination_by (n, 4)
 
   /--
@@ -972,13 +996,13 @@ mutual
         nested pos <| inFrame none <| withTheReader Ctx (fun c =>
             { c with item := i, frame := ⟨none, 0⟩, inst := x.name, calls := [], call := 0,
                      mode := some (.ext i) }) do
-          for d in ds do
-            bindLocal d.id ⟨none, false, .handle (.domain d.name.name), true⟩
+          for (d, j) in ds.zipIdx do
+            bindLocal d.id ⟨none, false, .handle (.domain j d.name.name), true⟩
           let _ ← block n mp body
         modify fun t => { t with naming }
       let w := (← get).inst.work
       modify fun t => { t with inst.work := { parent with spent := parent.spent + used } }
-      Elab.externChecks pos m.name (ds.head?.map (·.name.name)) x w.body
+      Elab.externChecks pos m.name (ds.map (·.name.name)) x w.body
       charge pos x.name.utf8ByteSize
       let c := { Elab.iface ⟨x.name, []⟩ w.body {} w.publics with ext := some x }
       let s := (← get).inst
@@ -1033,8 +1057,8 @@ mutual
             { c with item := i, frame := ⟨none, 0⟩, inst := text, calls := [], call := 0 }) do
           for (q, t, v) in ps.zip tvs do
             bindLocal q.name.id ⟨some t, false, .static v, true⟩
-          for d in ds do
-            bindLocal d.id ⟨none, false, .handle (.domain d.name.name), true⟩
+          for (d, j) in ds.zipIdx do
+            bindLocal d.id ⟨none, false, .handle (.domain j d.name.name), true⟩
           -- The arguments of an attachment run before the first statement (section 6.2).
           let line ← attach.mapM fun a => do
             let ids := (← read).ids

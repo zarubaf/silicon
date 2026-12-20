@@ -667,21 +667,28 @@ mutual
       placement o p "`:=`" "`:=`"
       expr false t
       expr false v
-    | .reg p b ty i => do
+    | .reg p b ty dm i => do
       placement o p "register" "reg"
       typeExpr ty
+      dm.forM (expr false)
       expr true i
       declare b (.resource .reg)
-    | .wire p b ty => do placement o p "wire" "wire"; typeExpr ty; declare b (.resource .wire)
-    | .mem p b w d => do
+    | .wire p b ty dm => do
+      placement o p "wire" "wire"
+      typeExpr ty
+      dm.forM (expr false)
+      declare b (.resource .wire)
+    | .mem p b w d dm => do
       placement o p "memory" "mem"
       typeExpr w
       expr true d
+      dm.forM (expr false)
       declare b (.resource .mem)
-    | .input p b k ty | .output p b k ty => do
+    | .input p b k ty dm | .output p b k ty dm => do
       placement o p "port" ""
       if let .indexed k := k then expr true k
       typeExpr ty
+      dm.forM (expr false)
       if let .keyed k := k then expr true k
       declare b (.resource .port)
     | .inst p b m i xs => do

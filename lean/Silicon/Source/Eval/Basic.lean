@@ -243,7 +243,8 @@ abbrev PortId := Nat × Option Nat
 
 /-!
 A port of an instantiation, as its parent sees it. `sym` is the symbol of its name, and `key`
-the key of a family entry. `order` is its number in the declaration order at run time.
+the key of a family entry. `order` is its number in the declaration order at run time. `domain`
+is its declared domain, as an index of the domain table, or `none` (section 9.6).
 -/
 structure Port where
   name : String
@@ -253,6 +254,7 @@ structure Port where
   ty : Ty
   pos : Pos
   order : Nat
+  domain : Option Nat
   deriving Repr, Inhabited
 
 def Port.id (q : Port) : PortId := (q.sym, q.key)
@@ -321,13 +323,13 @@ inductive Handle where
   | mem (id : Nat) (path : Path) (word : Ty) (depth : Nat)
   | inst (id : Nat) (path : Path) (iface : Iface) (ty : Ty)
   | input (inst : Nat) (path : Path) (port : Port)
-  | domain (name : String)
+  | domain (index : Nat) (name : String)
 
 /-! A handle shows its kind and its path. An interface has no `Repr`, so the derive cannot. -/
 instance : Repr Handle where
   reprPrec
     | .res _ _ _ p, _ | .mem _ p .., _ | .inst _ p .., _ | .input _ p _, _ => s!"handle {repr p}"
-    | .domain x, _ => s!"domain {x}"
+    | .domain _ x, _ => s!"domain {x}"
 
 /-!
 The handle type of `h` (section 5.1). It comes from the stored types and the depth, with no
@@ -336,7 +338,7 @@ charge. An own output and a domain have none.
 def Handle.ty? : Handle → Option Ty
   | .res .reg _ t _ => some (.reg t)
   | .res .wire _ t _ => some (.wire t)
-  | .res .output .. | .domain _ => none
+  | .res .output .. | .domain .. => none
   | .mem _ _ w d => some (.mem w d)
   | .inst _ _ _ t => some t
   | .input _ _ q => some (.input q.ty)
@@ -349,7 +351,7 @@ def Handle.text : Handle → String
   | .mem .. => "a memory"
   | .inst .. => "an instance"
   | .input .. => "an input of a child"
-  | .domain _ => "a domain"
+  | .domain .. => "a domain"
 
 /-!
 The stored numbers of a container node of an aggregate: its type, its size, its depth, and the
@@ -631,7 +633,7 @@ text reads no value in full, and each type text is bounded.
 -/
 def Val.about : Val → String
   | .handle (.res .output _ _ path) => s!"the output `{strText (sourceOf path)}`"
-  | .handle (.domain x) => s!"the domain `{x}`"
+  | .handle (.domain _ x) => s!"the domain `{x}`"
   | .handle h => match h.ty? with
     | some t => s!"a handle of `{t.text}`"
     | none => (Val.handle h).text
@@ -940,11 +942,12 @@ def firstBreach (old : Option (Pos × Breach)) (p : Pos) (x : Breach) : Option (
   | none => some (p, x)
 
 /-!
-A memory of one instantiation (section 7.6): its name, its path, its word type, its depth, and
-its `mem` statement. `read` holds the request of its first `read_port` call: the address and the
-enable. `write` holds the request of its first `write_port` call: the address, the data, and the
-enable. Each part of a request is after its typed use. `readAt` and `writeAt` hold the
-positions of the first calls, each with the number of its call frame (`Ctx.call`, section 6.2).
+A memory of one instantiation (section 7.6): its name, its path, its word type, its depth, and its
+`mem` statement. `domain` is the index of its declared domain. `read` holds the request of its first
+`read_port` call: the address and the enable. `write` holds the request of its first `write_port`
+call: the address, the data, and the enable. Each part of a request is after its typed use. `readAt`
+and `writeAt` hold the positions of the first calls, each with the number of its call frame
+(`Ctx.call`, section 6.2).
 -/
 structure Mem where
   name : String
@@ -952,6 +955,7 @@ structure Mem where
   word : Ty
   depth : Nat
   pos : Pos
+  domain : Nat
   read : Option (Agg × Agg) := none
   write : Option (Agg × Agg × Agg) := none
   readAt : Option (Pos × Nat) := none
@@ -983,7 +987,10 @@ namespace Silicon.Source.Elab
 
 open Resolve Names Eval
 
-/-! A port declaration. A port keeps its source name. A family entry has its key. -/
+/-!
+A port declaration. A port keeps its source name. A family entry has its key. `domain` is the
+declared domain, as an index of the domain table, or `none` (section 5.6).
+-/
 structure PortDecl where
   name : String
   sym : Nat
@@ -991,6 +998,7 @@ structure PortDecl where
   input : Bool
   ty : Ty
   pos : Pos
+  domain : Option Nat
 
 /-! The path of a port: its source name, and the field `<k>f` of a family entry (section 7.2). -/
 def PortDecl.path (q : PortDecl) : Path :=
@@ -1012,16 +1020,20 @@ def layoutOrder (ps : Array α) (decl : α → PortDecl) : List α × List α :=
   let sorted := ps.toList.mergeSort fun x y => portBefore (ident x) (ident y)
   (sorted.filter fun x => (decl x).input, sorted.filter fun x => !(decl x).input)
 
+/-! A register. Its declared domain is an index of the domain table (section 5.6). -/
 structure RegDecl where
   path : Path
   ty : Ty
   init : Value
   pos : Pos
+  domain : Nat
 
+/-! A wire. A wire without an annotation in a module without a default domain has none. -/
 structure WireDecl where
   path : Path
   ty : Ty
   pos : Pos
+  domain : Option Nat
 
 /-! A child instance: its path, the interface of its instantiation, its statement, and its name. -/
 structure ChildDecl where

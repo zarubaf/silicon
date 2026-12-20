@@ -236,7 +236,7 @@ struct Family {
 
 /// The codes of later slices that the Rust front end does not report yet; front-end spec,
 /// section 12. No code is later now.
-const LATER: &[&str] = &[];
+const LATER: &[&str] = &["S024"];
 
 const FAMILIES: &[Family] = &[
     Family {

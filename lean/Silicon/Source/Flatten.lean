@@ -687,8 +687,9 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
     ports := ports.push (q, leaves)
   let layout := Layout.arrange domain ports
   let mut body : Array Core.Stmt := #[]
+  -- A register and a memory use the clock and the reset of their declared domain.
   for r in b.regs do
-    let some d := b.domains.head? | defect "a register in a combinational module"
+    let some d := b.domains[r.domain]? | defect "a register without its domain"
     body ← Layout.foldLeaves fs (sub fs r.pos) (fun body l x => do
       charge r.pos 2
       let y ← pathText r.pos l.path
@@ -699,7 +700,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
       return body.push (.reg (cpos r.pos) y (width l.ty) clk (some reset)))
       noFields r.ty.depth r.path r.ty (some (.static r.init)) body
   for m in b.mems do
-    let some d := b.domains.head? | defect "a memory in a combinational module"
+    let some d := b.domains[m.domain]? | defect "a memory without its domain"
     body ← lowerMem fs d body m
   for l in b.lets do
     charge l.pos 1
@@ -732,6 +733,8 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
     charge c.pos 1
     let x ← pathText c.pos c.path
     let m ← nameText c.pos c.iface.name
+    -- Until a map exists, a child with a formal has one formal in a parent with one domain
+    -- (section 5.6, `Elab.unmapped`), so it takes the domain of the parent.
     let ds ← match c.iface.ext with
       | some e => externConns c.pos e b.domains.head?
       | none => domainConns c.pos c.iface.domains.head? b.domains.head?
