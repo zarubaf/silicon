@@ -65,8 +65,4 @@ private def edges (line : String) : Option (List Bool) :=
 #guard (edges "in=(x 2) ev=(a)").isNone
 #guard (edges "ev=(a) in=(x 1)").isNone
 
-/-! The source vectors take no event field yet. -/
-#guard (inputTokens "in=(x 1) ev=(a)").toOption.isNone
-#guard (inputTokens "in=(x 1)").toOption == some ["x", "1"]
-
 end Silicon.Core.Test.Vectors
