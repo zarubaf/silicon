@@ -123,8 +123,9 @@ fn extern_check(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<S
     validated_with(tools, &file, &top, Some(&names))
 }
 
-/// `None` if both front ends print the lines `want` of the generator for
-/// `command` (`contract` or `schema`) on `file`.
+/// `None` if both front ends print the text `want` of the generator for
+/// `command` (`contract` or `schema`) on `file`, byte for byte. The text has
+/// one LF at its end, and no CR.
 fn printed(
     tools: &Tools,
     command: &str,
@@ -132,15 +133,45 @@ fn printed(
     top: &str,
     want: &str,
 ) -> Result<Option<String>> {
-    let traces = [
-        Trace {
-            tool: "gen",
-            lines: want.lines().map(str::to_owned).collect(),
-        },
-        command_trace("silicon", &tools.silicon, command, file, top)?,
-        command_trace("lean", &tools.lean, command, file, top)?,
+    let texts = [
+        ("gen", want.to_owned()),
+        (
+            "silicon",
+            command_output(&tools.silicon, command, file, top)?,
+        ),
+        ("lean", command_output(&tools.lean, command, file, top)?),
     ];
-    Ok(difference(&traces).map(|(_, message)| format!("{command}: {message}")))
+    Ok(same_bytes(&texts).map(|message| format!("{command}: {message}")))
+}
+
+/// `None` if the texts of the tools are equal, byte for byte. Else the first
+/// line that differs. If no line differs, the texts differ only in their line
+/// ends, and the message shows each text with its escapes.
+fn same_bytes(texts: &[(&'static str, String)]) -> Option<String> {
+    let (_, first) = texts.first()?;
+    if texts.iter().all(|(_, text)| text == first) {
+        return None;
+    }
+    let traces: Vec<Trace> = texts
+        .iter()
+        .map(|(tool, text)| Trace {
+            tool,
+            lines: text.lines().map(str::to_owned).collect(),
+        })
+        .collect();
+    Some(difference(&traces).map_or_else(
+        || {
+            let shown: Vec<String> = texts
+                .iter()
+                .map(|(tool, text)| format!("{tool}: {text:?}"))
+                .collect();
+            format!(
+                "the texts differ only in their line ends:\n{}",
+                shown.join("\n")
+            )
+        },
+        |(_, message)| message,
+    ))
 }
 
 /// `None` if the workspace of `program` with an attachment passes its checks.
@@ -158,7 +189,7 @@ fn contract_check(tools: &Tools, dir: &Path, program: &Program) -> Result<Option
     let file = write_workspace(dir, "con.si", &workspace)?;
     let top = program.top();
     for (command, want) in [
-        ("contract", workspace.contract),
+        ("contract", workspace.contract + "\n"),
         ("schema", program.schema()),
     ] {
         if let Some(message) = printed(tools, command, &file, &top, &want)? {
@@ -343,7 +374,7 @@ fn eval_trace(tool: &'static str, binary: &Path, file: &Path, expr: &str) -> Res
     })
 }
 
-/// The trace of `command` (`cost`, `names`, `contract`, or `schema`) for the top selection `top` of
+/// The trace of `command` (`cost` or `names`) for the top selection `top` of
 /// `file`. A nonzero exit is a tool failure.
 fn command_trace(
     tool: &'static str,
@@ -352,18 +383,24 @@ fn command_trace(
     file: &Path,
     top: &str,
 ) -> Result<Trace> {
-    let stdout = output(
+    let stdout = command_output(binary, command, file, top)?;
+    Ok(Trace {
+        tool,
+        lines: stdout.lines().map(str::to_owned).collect(),
+    })
+}
+
+/// The stdout of `command` for the top selection `top` of `file`. A nonzero
+/// exit is a tool failure.
+fn command_output(binary: &Path, command: &str, file: &Path, top: &str) -> Result<String> {
+    output(
         Command::new(binary)
             .arg(command)
             .arg(file)
             .args(["--top", top])
             .args(deps(file)?),
         "",
-    )?;
-    Ok(Trace {
-        tool,
-        lines: stdout.lines().map(str::to_owned).collect(),
-    })
+    )
 }
 
 /// Prints the failure of seed `seed`: the message, the reproducer of the
@@ -477,6 +514,27 @@ mod tests {
 
     fn case(seed: u64) -> Case {
         cases().new_tree(&mut runner(seed)).unwrap().current()
+    }
+
+    #[test]
+    fn a_text_must_match_byte_for_byte() {
+        let texts = |silicon: &str, lean: &str| {
+            [
+                ("gen", "(schema 1\n  (input))\n".to_owned()),
+                ("silicon", silicon.to_owned()),
+                ("lean", lean.to_owned()),
+            ]
+        };
+        let good = "(schema 1\n  (input))\n";
+        assert_eq!(same_bytes(&texts(good, good)), None);
+        assert!(same_bytes(&texts(good, "(schema 1\n  (input))\n\n")).is_some());
+        for bad in ["(schema 1\n  (input))", "(schema 1\r\n  (input))\r\n"] {
+            let message = same_bytes(&texts(good, bad)).expect("a difference");
+            assert!(message.contains(&format!("lean: {bad:?}")), "{message}");
+            assert!(same_bytes(&texts(bad, good)).is_some());
+        }
+        let message = same_bytes(&texts(good, "(schema 2\n  (input))\n")).expect("a difference");
+        assert!(!message.contains("line ends"), "{message}");
     }
 
     #[test]
