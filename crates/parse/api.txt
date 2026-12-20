@@ -47,6 +47,7 @@ struct parse::ParsedExpr
 struct parse::StackError
 struct parse::ast::Arm
 struct parse::ast::Attachment
+struct parse::ast::DomainBinding
 struct parse::ast::FnParam
 struct parse::ast::Ident
 struct parse::ast::Key

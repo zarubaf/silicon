@@ -209,6 +209,8 @@ kinds! {
     InputStmt,
     OutputStmt,
     InstStmt,
+    /// `with { c = p, }` after the arguments of an `instance`: the pairs of names (slice 6b).
+    DomainMap,
     ReturnStmt,
     CtIfStmt,
     CtForStmt,

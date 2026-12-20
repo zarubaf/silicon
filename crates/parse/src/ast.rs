@@ -98,6 +98,14 @@ pub struct Ident {
     pub name: String,
 }
 
+/// An entry `c = p` of a domain map (slice 6b): the domain formal `c` of the child gets the
+/// domain value `p` of the parent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DomainBinding {
+    pub formal: Ident,
+    pub actual: Ident,
+}
+
 /// The prefix operators `!`, `~`, and `-`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnOp {
@@ -563,13 +571,15 @@ pub enum Stmt {
         domain: Option<Ident>,
     },
     /// The module of an `instance` is a path: the parts before its last part are in `quals`,
-    /// for example `[a]` for `a::M` (slice 5).
+    /// for example `[a]` for `a::M` (slice 5). `map` is the domain map `with { ... }`, or `None`
+    /// without a `with` clause (slice 6b).
     Inst {
         pos: Pos,
         name: Ident,
         quals: Vec<Ident>,
         module: Ident,
         args: Vec<Expr>,
+        map: Option<Vec<DomainBinding>>,
     },
     Ret {
         pos: Pos,

@@ -202,10 +202,29 @@ impl<'a> Parser<'a> {
         }
         self.arg_list(RParen, true)?;
         if self.is(WithKw) {
-            self.later_slice(self.offset(), "a domain map");
-            return None;
+            self.domain_map()?;
         }
         self.expect(Semi, "`;`")
+    }
+
+    /// `with { c = p, }`: pairs of names with `=`, and a `,` can end the list (slice 6b).
+    fn domain_map(&mut self) -> Res {
+        self.node(DomainMap, |p| {
+            p.bump();
+            p.expect(LBrace, "`{`")?;
+            loop {
+                if p.eat(RBrace) {
+                    return Some(());
+                }
+                p.expect(Ident, "a name")?;
+                p.expect(Eq, "`=`")?;
+                p.expect(Ident, "a name")?;
+                if p.eat(RBrace) {
+                    return Some(());
+                }
+                p.expect(Comma, "`,` or `}`")?;
+            }
+        })
     }
 
     fn return_stmt(&mut self) -> Res {

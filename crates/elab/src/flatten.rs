@@ -42,7 +42,7 @@ use crate::hw::{HwId, Kind, Op, port_name};
 use crate::int::{Nat, constant, nat};
 use crate::layout::{self, Env, Leaves, Shapes};
 use crate::names::{Field, Name, PathId, Role, Sym, encode};
-use crate::tags::{self, Info, Memory, Request};
+use crate::tags::{self, Child, Info, Memory, Request};
 use crate::types::{Ty, TyId};
 use crate::value::{Value, int_size};
 use crate::{Code, Error};
@@ -979,25 +979,25 @@ impl<'d> Lower<'d> {
         Ok(Expr::Ref(self.name(pos, name)?))
     }
 
-    /// The connections of the domain of a child with the domain `child` in a parent with
-    /// the domain `parent`.
-    fn domain_conns(&mut self, pos: Pos, child: Option<Sym>, parent: Option<Sym>) -> R<Vec<Conn>> {
-        let (Some(child), Some(parent)) = (child, parent) else {
-            return match child {
-                None => Ok(Vec::new()),
-                Some(_) => defect("a clocked child in a combinational module"),
-            };
-        };
-        let mut conns = Vec::with_capacity(2);
-        for role in [Role::Clk, Role::Rst] {
-            self.charge(pos, 1)?;
-            let port = self.name(pos, &self.role(child, role))?;
-            let expr = self.domain_ref(pos, &self.role(parent, role))?;
-            conns.push(Conn {
-                port,
-                expr,
-                span: span(pos),
-            });
+    /// The connections of the domains of a child with the formals `child` that get the parent
+    /// domains `parent` (section 7.5), as Lean `domainConns`. Each formal in clause order gives
+    /// its clock, then its reset.
+    fn domain_conns(&mut self, pos: Pos, child: &[Sym], parent: &[Sym]) -> R<Vec<Conn>> {
+        if child.len() != parent.len() {
+            return defect("a map without a domain for each formal");
+        }
+        let mut conns = Vec::with_capacity(2 * child.len());
+        for (&c, &p) in child.iter().zip(parent) {
+            for role in [Role::Clk, Role::Rst] {
+                self.charge(pos, 1)?;
+                let port = self.name(pos, &self.role(c, role))?;
+                let expr = self.domain_ref(pos, &self.role(p, role))?;
+                conns.push(Conn {
+                    port,
+                    expr,
+                    span: span(pos),
+                });
+            }
         }
         Ok(conns)
     }
@@ -1038,13 +1038,17 @@ impl<'d> Lower<'d> {
     /// empty port gives none. Each port charges 1 and the bytes of its name. Each output gets one
     /// `deps` entry: the inputs of its entry, else each input of the declaration. Each input of
     /// an entry charges 1.
-    fn extern_item(&mut self, inst: &Inst, x: &package::Extern) -> R<(Extern, String)> {
+    fn extern_item(&mut self, inst: &Inst, x: &package::Extern) -> R<(Extern, String, Child)> {
         let at = span(inst.pos);
         self.charge(inst.pos, 1 + x.name.len() as u128)?;
         let mut ports = Vec::new();
+        // The item for the check of a parent: the declared domains and the clock and reset
+        // inputs.
+        let mut child = Child::default();
         if !inst.body.domains.is_empty() {
             if let Some((clock, _)) = &x.clock {
                 self.charge(inst.pos, 1 + clock.len() as u128)?;
+                child.control.insert(clock.clone());
                 ports.push(Port {
                     dir: Dir::Input,
                     name: cname(clock.clone(), at),
@@ -1054,6 +1058,7 @@ impl<'d> Lower<'d> {
             }
             if let Some((reset, _)) = &x.reset {
                 self.charge(inst.pos, 1 + reset.len() as u128)?;
+                child.control.insert(reset.clone());
                 ports.push(Port {
                     dir: Dir::Input,
                     name: cname(reset.clone(), at),
@@ -1075,6 +1080,9 @@ impl<'d> Lower<'d> {
             let name = self.name(q.pos, &port_name(&self.text(q.sym), q.key))?;
             if q.input {
                 inputs.push(name.text.clone());
+            }
+            if let Some(k) = q.domain {
+                child.domains.insert(name.text.clone(), k);
             }
             ports.push(Port {
                 dir: if q.input { Dir::Input } else { Dir::Output },
@@ -1118,12 +1126,13 @@ impl<'d> Lower<'d> {
             deps,
             span: at,
         };
-        Ok((item, name))
+        Ok((item, name, child))
     }
 
     /// The ports of `inst` in the port layout. They lower in declaration order. `info` gets the
-    /// domain of each clock input, each reset input, and each port leaf with a domain.
-    fn ports(&mut self, inst: &Inst, info: &mut Info) -> R<Vec<Port>> {
+    /// domain of each clock input, each reset input, and each port leaf with a domain. `child`
+    /// gets the domain of each port leaf with a domain and the clock and reset inputs.
+    fn ports(&mut self, inst: &Inst, info: &mut Info, child: &mut Child) -> R<Vec<Port>> {
         let body = &inst.body;
         let at = span(inst.pos);
         // The domain ports come for each formal of the domain table, the clock and then the reset.
@@ -1132,6 +1141,7 @@ impl<'d> Lower<'d> {
             for (role, ty) in [(Role::Clk, CTy::Clock), (Role::Rst, CTy::Bits(num(1, at)))] {
                 self.charge(inst.pos, 1)?;
                 let name = self.name(inst.pos, &self.role(d, role))?;
+                child.control.insert(name.text.clone());
                 match role {
                     Role::Clk => info.clocks.push((name.text.clone(), k)),
                     _ => info.ports.push((name.text.clone(), k)),
@@ -1165,6 +1175,9 @@ impl<'d> Lower<'d> {
             }
             if let Some(k) = decl.domain {
                 info.ports
+                    .extend(leaves.iter().map(|l| (l.name.text.clone(), k)));
+                child
+                    .domains
                     .extend(leaves.iter().map(|l| (l.name.text.clone(), k)));
             }
             ports.push(layout::Declared {
@@ -1467,7 +1480,7 @@ impl<'d> Lower<'d> {
     }
 
     /// The core module of one instantiation, its emitted name, and the tables of its tag check.
-    fn module(&mut self, inst: &Inst) -> R<(Module, String, Info)> {
+    fn module(&mut self, inst: &Inst) -> R<(Module, String, Info, Child)> {
         let body = &inst.body;
         let at = span(inst.pos);
         self.charge(inst.pos, 1)?;
@@ -1479,7 +1492,8 @@ impl<'d> Lower<'d> {
             domains: body.domains.iter().map(|&d| self.text(d)).collect(),
             ..Info::default()
         };
-        let ports = self.ports(inst, &mut info)?;
+        let mut child = Child::default();
+        let ports = self.ports(inst, &mut info, &mut child)?;
         let mut stmts = Vec::new();
         self.regs(inst, &mut stmts)?;
         self.mems(inst, &mut stmts)?;
@@ -1520,29 +1534,35 @@ impl<'d> Lower<'d> {
                 }
             }
         }
-        for (child, conns) in body.children.iter().zip(&mut conns) {
-            let Some(done) = self.design.insts.get(child.inst) else {
+        for (decl, conns) in body.children.iter().zip(&mut conns) {
+            let Some(done) = self.design.insts.get(decl.inst) else {
                 return defect("a child is not a done instantiation");
             };
-            self.charge(child.pos, 1)?;
-            let x = self.name(child.pos, &self.path(child.path))?;
-            let module = self.name(child.pos, &done.iface.name)?;
-            // Until a map exists, a child with a formal has one formal in a parent with one
-            // domain (section 5.6), so it takes the domain of the parent.
+            self.charge(decl.pos, 1)?;
+            let x = self.name(decl.pos, &self.path(decl.path))?;
+            let module = self.name(decl.pos, &done.iface.name)?;
+            // The map gives each formal of the child a domain of the parent (section 5.6).
+            let mut parents = Vec::with_capacity(decl.domains.len());
+            for &j in &decl.domains {
+                let Some(&d) = body.domains.get(j) else {
+                    return defect("a map to no domain of the parent");
+                };
+                parents.push(d);
+            }
             let mut all = match &done.iface.ext {
-                Some(x) => self.extern_conns(child.pos, x, body.domains.first().copied())?,
-                None => self.domain_conns(
-                    child.pos,
-                    done.iface.domains.first().copied(),
-                    body.domains.first().copied(),
-                )?,
+                Some(e) => self.extern_conns(decl.pos, e, parents.first().copied())?,
+                None => self.domain_conns(decl.pos, &done.iface.domains, &parents)?,
             };
             all.append(conns);
+            info.links.push(tags::Link {
+                name: x.text.clone(),
+                map: decl.domains.clone(),
+            });
             stmts.push(Stmt::Inst {
                 name: x,
                 module,
                 conns: all,
-                span: span(child.pos),
+                span: span(decl.pos),
             });
         }
         stmts.append(&mut self.temps);
@@ -1554,14 +1574,20 @@ impl<'d> Lower<'d> {
             stmts,
             span: at,
         };
-        Ok((module, text, info))
+        Ok((module, text, info, child))
     }
 
     /// The tag check of section 7.5 on the lowered module `m` of `inst`, with the tables `info`.
-    /// `items` holds the items lowered before it, by the index of their instantiation. It runs
-    /// only for two or more domains. It charges one unit for each core node first, at the top
-    /// selection (`1:1`).
-    fn tag_check(&mut self, inst: &Inst, items: &[Item], m: &Module, info: &Info) -> R<()> {
+    /// `items` holds the items lowered before it, and `tables` their tables, by the index of
+    /// their instantiation. It runs only for two or more domains. It charges one unit for each
+    /// core node first, at the top selection (`1:1`).
+    fn tag_check(
+        &mut self,
+        inst: &Inst,
+        (items, tables): (&[Item], &[Child]),
+        m: &Module,
+        info: &Info,
+    ) -> R<()> {
         if inst.body.domains.len() < 2 {
             return Ok(());
         }
@@ -1569,12 +1595,12 @@ impl<'d> Lower<'d> {
         // The key is the item name, as in Lean: an extern item has the name of its entry.
         let mut children = BTreeMap::new();
         for child in &inst.body.children {
-            if let Some(item) = items.get(child.inst) {
+            if let (Some(item), Some(table)) = (items.get(child.inst), tables.get(child.inst)) {
                 let name = match item {
                     Item::Module(m) => &m.name.text,
                     Item::Extern(x) => &x.name.text,
                 };
-                children.insert(name.clone(), item);
+                children.insert(name.clone(), (item, table));
             }
         }
         tags::check(info, &children, m)
@@ -1758,18 +1784,20 @@ impl<'d> Lower<'d> {
     fn design(&mut self) -> R<(CDesign, Vec<(String, u64)>)> {
         let design = self.design;
         let mut items = Vec::with_capacity(design.insts.len());
+        let mut tables = Vec::with_capacity(design.insts.len());
         let mut units = Vec::with_capacity(design.insts.len());
         for inst in &design.insts {
             let start = self.fuel;
-            let (item, name) = if let Some(x) = &inst.iface.ext {
-                let (e, name) = self.extern_item(inst, x)?;
-                (Item::Extern(e), name)
+            let (item, name, table) = if let Some(x) = &inst.iface.ext {
+                let (e, name, table) = self.extern_item(inst, x)?;
+                (Item::Extern(e), name, table)
             } else {
-                let (m, name, info) = self.module(inst)?;
-                self.tag_check(inst, &items, &m, &info)?;
-                (Item::Module(m), name)
+                let (m, name, info, table) = self.module(inst)?;
+                self.tag_check(inst, (&items, &tables), &m, &info)?;
+                (Item::Module(m), name, table)
             };
             items.push(item);
+            tables.push(table);
             units.push((name, inst.units + (start - self.fuel)));
         }
         self.charge(design.pos, 1)?;

@@ -13,8 +13,9 @@ use crate::hw::{Handle, Kind, Op, Seen, Val};
 use crate::names::{Role, Step, Sym};
 use crate::types::{Ty, TyId};
 use crate::value::Value;
-use parse::ast::{Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
+use parse::ast::{DomainBinding, Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
 use resolve::Target as Ref;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The keyword of a declaration or a `:=` statement in the text "Hardware in an extern module".
 fn extern_keyword(s: &Stmt) -> &'static str {
@@ -86,6 +87,24 @@ fn missing_map_text(f: &str, c: &str) -> String {
         "the domain `{f}` of `{c}` gets no domain of this module; add `{f} = d` to `with {{ ... \
          }}`, with a domain `d` of this module"
     )
+}
+
+/// The `S024` text "Unknown domain of the child": the child `c` has no formal `f`.
+fn unknown_child_domain_text(c: &str, f: &str) -> String {
+    format!(
+        "the module `{c}` has no domain `{f}`; map only the domains of the `domains` clause of \
+         `{c}`"
+    )
+}
+
+/// The `S024` text "Domain mapped twice", for the formal `f` of the child `c`.
+fn mapped_twice_text(f: &str, c: &str) -> String {
+    format!("the map gives the domain `{f}` of `{c}` twice; give each domain of `{c}` one entry")
+}
+
+/// The place `{s}` of "Not a domain" for the right side of the map entry of the formal `f`.
+fn map_place(f: &str) -> String {
+    format!("the map entry of `{f}`")
 }
 
 /// The place `{s}` of "Not a domain" for the argument of `reset`.
@@ -180,23 +199,7 @@ impl Evaluator<'_> {
         x: (Sym, Option<u32>),
     ) -> Res<Option<usize>> {
         if let Some(d) = ann.name {
-            let e = Expr::Name {
-                pos: d.pos,
-                id: d.id,
-                name: d.name.clone(),
-            };
-            let out = self.eval(&e)?;
-            let out = need(&e, out)?;
-            let domain = if let Seen::Handle(Handle::Domain(id)) = self.store.seen(&out) {
-                self.elab.work.formal(self.sym(*id))
-            } else {
-                None
-            };
-            if domain.is_some() {
-                return Ok(domain);
-            }
-            let a = self.about(self.store.seen(&out));
-            return fail(Code::S024, d.pos, not_domain_text(IN_PLACE, &a));
+            return self.domain_value(d, IN_PLACE).map(Some);
         }
         let n = self.elab.work.domain_count();
         if n == 1 {
@@ -208,6 +211,72 @@ impl Evaluator<'_> {
             return fail(Code::S024, pos, no_domain_text(m, n, ann.kind, &x));
         }
         Ok(None)
+    }
+
+    /// The domain of the name `d` at the place `s` (Lean `Elab.annotated` and `Elab.mapped`).
+    /// The name charges as an expression node, and its value is a domain of the owner, else
+    /// `S024` "Not a domain" at the name.
+    fn domain_value(&mut self, d: &Ident, s: &str) -> Res<usize> {
+        let e = Expr::Name {
+            pos: d.pos,
+            id: d.id,
+            name: d.name.clone(),
+        };
+        let out = self.eval(&e)?;
+        let out = need(&e, out)?;
+        let domain = if let Seen::Handle(Handle::Domain(id)) = self.store.seen(&out) {
+            self.elab.work.formal(self.sym(*id))
+        } else {
+            None
+        };
+        if let Some(j) = domain {
+            return Ok(j);
+        }
+        let a = self.about(self.store.seen(&out));
+        fail(Code::S024, d.pos, not_domain_text(s, &a))
+    }
+
+    /// The domain map of an `instance` at `pos` of the child `c` with the formals `formals`
+    /// (section 6.2, domain map order; Lean `domainMap`). The result is the parent domain of
+    /// each formal, in clause order. Without a `with` clause, a child with one formal takes the
+    /// default domain of a parent with one domain. A written map gives no default. Each entry in
+    /// source order checks its formal: a formal of the child, else "Unknown domain of the
+    /// child", and new in the map, else "Domain mapped twice". Then its name charges as an
+    /// expression node, and its value is a domain. Then each formal needs an entry.
+    fn domain_map(
+        &mut self,
+        pos: Pos,
+        c: &str,
+        formals: &[&str],
+        map: Option<&[DomainBinding]>,
+    ) -> Res<Vec<usize>> {
+        let Some(entries) = map else {
+            return match formals {
+                [] => Ok(Vec::new()),
+                [_] if self.elab.work.domain_count() == 1 => Ok(vec![0]),
+                [f, ..] => fail(Code::S024, pos, missing_map_text(f, c)),
+            };
+        };
+        let known: BTreeSet<&str> = formals.iter().copied().collect();
+        let mut got: BTreeMap<&str, usize> = BTreeMap::new();
+        for b in entries {
+            let f = b.formal.name.as_str();
+            if !known.contains(f) {
+                return fail(Code::S024, b.formal.pos, unknown_child_domain_text(c, f));
+            }
+            if got.contains_key(f) {
+                return fail(Code::S024, b.formal.pos, mapped_twice_text(f, c));
+            }
+            let j = self.domain_value(&b.actual, &map_place(f))?;
+            got.insert(f, j);
+        }
+        formals
+            .iter()
+            .map(|f| match got.get(f) {
+                Some(&j) => Ok(j),
+                None => fail(Code::S024, pos, missing_map_text(f, c)),
+            })
+            .collect()
     }
 
     /// The two checks of a declaration or a `:=` statement before its module steps, with no
@@ -337,8 +406,9 @@ impl Evaluator<'_> {
                 name,
                 module,
                 args,
+                map,
                 ..
-            } => self.inst_stmt(*pos, name, module, args)?,
+            } => self.inst_stmt(*pos, name, module, args, map.as_deref())?,
             _ => {}
         }
         Ok(())
@@ -516,6 +586,7 @@ impl Evaluator<'_> {
         name: &Ident,
         module: &Ident,
         args: &[Expr],
+        map: Option<&[DomainBinding]>,
     ) -> Res<()> {
         let i = match self.file.target(module.id) {
             Some(Ref::Decl(id)) => self.items.get(&id).copied(),
@@ -541,17 +612,12 @@ impl Evaluator<'_> {
                 ),
             );
         }
-        // Until phase 14 of section 14.6, an `instance` has no map. Thus only a child with one
-        // formal in a parent with one domain gets its domains: the default of the parent.
-        let unmapped = match domains.as_deref() {
-            None if self.elab.work.domain_count() != 1 => Some("clock"),
-            Some([d]) if self.elab.work.domain_count() != 1 => Some(d.name.as_str()),
-            Some([d, _, ..]) => Some(d.name.as_str()),
-            _ => None,
+        // A module without a `domains` clause has the one formal `clock`.
+        let formals: Vec<&str> = match domains.as_deref() {
+            None => vec!["clock"],
+            Some(ds) => ds.iter().map(|d| d.name.as_str()).collect(),
         };
-        if let Some(f) = unmapped {
-            return fail(Code::S024, pos, missing_map_text(f, &m.name));
-        }
+        let mapped = self.domain_map(pos, &m.name, &formals, map)?;
         // The converted arguments paid for their sizes, so the type adds no charge.
         let values: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
         let done = self.instantiate(pos, i, args)?;
@@ -565,6 +631,7 @@ impl Evaluator<'_> {
             inst: done,
             pos,
             name: name.name.clone(),
+            domains: mapped,
         });
         self.bind(
             id,

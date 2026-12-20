@@ -19,10 +19,18 @@
 //! The walk skips the statements that a memory block of section 7.6 makes. At the `mem`
 //! statement of a memory, it walks the request values of `Memory::requests` instead, each a
 //! target in the domain of the memory. A temporary of a request value is an ordinary `let`.
+//!
+//! An output `u.q` of a child with a domain has the parent domain that the map of `u` gives the
+//! declared domain of `q`. At an `inst`, the walk skips the clock and the reset connections,
+//! which the map makes. Each other connection in port order gets its walk, then the check of
+//! its target. An input of a child with a domain is a target in the parent domain that the map
+//! gives its declared domain, at the `:=` statement that binds it (the span of the connection).
+//! An input of a child without a domain is no target, and its outputs are neutral until phase
+//! 15 of section 14.6.
 
 use crate::flatten::Failure;
 use crate::{Code, Error};
-use core_ir::ast::{Expr, Item, Module, Port, Stmt, Ty as CTy};
+use core_ir::ast::{Expr, Item, Module, Port, Stmt};
 use core_ir::diag::Span;
 use parse::ast::Pos;
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,9 +66,25 @@ pub(crate) struct Memory {
     pub requests: Vec<Request>,
 }
 
+/// A child item for the check of a parent, by core name: the declared domain of each port leaf
+/// with a domain, as the index of a formal of the child, and its clock and reset inputs.
+#[derive(Default)]
+pub(crate) struct Child {
+    pub domains: BTreeMap<String, usize>,
+    pub control: BTreeSet<String>,
+}
+
+/// An `inst` of the lowered module: the core name of the instance, and the parent domain of
+/// each formal of the child in clause order.
+pub(crate) struct Link {
+    pub name: String,
+    pub map: Vec<usize>,
+}
+
 /// What the check needs beside the core module, by core name: the names of the domains, the
 /// declared domain of each port leaf with a domain and of each reset input, the domain of each
-/// clock input, the declared domain of each wire leaf with a domain, and the memories.
+/// clock input, the declared domain of each wire leaf with a domain, the memories, and each
+/// `inst`.
 #[derive(Default)]
 pub(crate) struct Info {
     pub domains: Vec<String>,
@@ -68,7 +92,11 @@ pub(crate) struct Info {
     pub clocks: Vec<(String, usize)>,
     pub wires: Vec<(String, usize)>,
     pub mems: Vec<Memory>,
+    pub links: Vec<Link>,
 }
+
+/// A child item of the module with its tables, by the item name.
+pub(crate) type Children<'m> = BTreeMap<String, (&'m Item, &'m Child)>;
 
 /// The `S024` text "Mixed domains" of section 6.2, for the operation `z`.
 fn mixed_text(z: &str, a: &str, b: &str) -> String {
@@ -152,9 +180,11 @@ fn pos(s: Span) -> Pos {
     }
 }
 
-/// The names of the base nodes with their domains, and the tag of each graph node.
+/// The names of the base nodes with their domains, the outputs of each child with a domain by
+/// the name of its instance, and the tag of each graph node.
 struct Env<'m> {
     base: BTreeMap<&'m str, usize>,
+    outs: BTreeMap<&'m str, (&'m BTreeMap<String, usize>, &'m [usize])>,
     nodes: BTreeMap<&'m str, usize>,
     tags: Vec<Tag>,
     domains: &'m [String],
@@ -173,6 +203,18 @@ impl Env<'_> {
             .unwrap_or(Tag::Neutral)
     }
 
+    /// The tag of the output `port` of the instance `inst`: the parent domain of its declared
+    /// domain for a child with a domain, else neutral.
+    fn out(&self, inst: &str, port: &str) -> Tag {
+        let Some((ds, map)) = self.outs.get(inst) else {
+            return Tag::Neutral;
+        };
+        match ds.get(port).and_then(|&k| map.get(k)) {
+            Some(&d) => Tag::One(d),
+            None => Tag::Neutral,
+        }
+    }
+
     fn name(&self, d: usize) -> &str {
         self.domains.get(d).map_or("", String::as_str)
     }
@@ -182,7 +224,8 @@ impl Env<'_> {
         count(1);
         let ts = match e {
             Expr::Ref(n) => return Ok(self.look(&n.text)),
-            Expr::InstOut { .. } | Expr::Const { .. } => return Ok(Tag::Neutral),
+            Expr::InstOut { inst, port, .. } => return Ok(self.out(&inst.text, &port.text)),
+            Expr::Const { .. } => return Ok(Tag::Neutral),
             _ => operands(e)
                 .into_iter()
                 .map(|a| self.walk(a))
@@ -227,13 +270,21 @@ impl Env<'_> {
     }
 }
 
-/// The names that an expression reads, in any order. The walk keeps its own stack.
-fn reads<'m>(e: &'m Expr, out: &mut Vec<&'m str>) {
+/// A name that an expression reads, or an output of a child by its instance and its port.
+enum Read<'m> {
+    Name(&'m str),
+    Out(&'m str, &'m str),
+}
+
+/// The reads of an expression, in any order. The walk keeps its own stack.
+fn reads<'m>(e: &'m Expr, out: &mut Vec<Read<'m>>) {
     let mut stack = vec![e];
     while let Some(e) = stack.pop() {
         count(1);
-        if let Expr::Ref(n) = e {
-            out.push(&n.text);
+        match e {
+            Expr::Ref(n) => out.push(Read::Name(&n.text)),
+            Expr::InstOut { inst, port, .. } => out.push(Read::Out(&inst.text, &port.text)),
+            _ => {}
         }
         stack.extend(operands(e));
     }
@@ -251,7 +302,14 @@ fn solve(env: &mut Env<'_>, exprs: &[&Expr]) -> Result<(), Failure> {
         let mut names = Vec::new();
         reads(e, &mut names);
         let mut t = Tag::Neutral;
-        for n in names {
+        for r in names {
+            let n = match r {
+                Read::Out(inst, port) => {
+                    t = join(t, env.out(inst, port));
+                    continue;
+                }
+                Read::Name(n) => n,
+            };
             if let Some(&d) = env.base.get(n) {
                 t = join(t, Tag::One(d));
             } else if let Some(&j) = env.nodes.get(n)
@@ -321,6 +379,7 @@ struct Tables<'m> {
     wires: BTreeMap<&'m str, usize>,
     block: BTreeSet<&'m str>,
     mems: BTreeMap<&'m str, &'m Memory>,
+    links: BTreeMap<&'m str, &'m [usize]>,
 }
 
 impl<'m> Tables<'m> {
@@ -338,6 +397,11 @@ impl<'m> Tables<'m> {
                 .flat_map(|mm| mm.block.iter().map(String::as_str))
                 .collect(),
             mems: info.mems.iter().map(|mm| (mm.name.as_str(), mm)).collect(),
+            links: info
+                .links
+                .iter()
+                .map(|l| (l.name.as_str(), l.map.as_slice()))
+                .collect(),
         }
     }
 
@@ -349,13 +413,32 @@ impl<'m> Tables<'m> {
             .ok_or_else(|| Failure::Defect(format!("{what} has no clock of a domain")))
     }
 
-    /// The environment of the walk: the base names and the fixed point of the graph nodes.
-    fn env(&self, info: &'m Info, m: &'m Module) -> Result<Env<'m>, Failure> {
+    /// The environment of the walk: the base names, the outputs of each child with a domain,
+    /// and the fixed point of the graph nodes.
+    fn env(
+        &self,
+        info: &'m Info,
+        children: &'m Children<'m>,
+        m: &'m Module,
+    ) -> Result<Env<'m>, Failure> {
         let mut base = self.ports.clone();
+        let mut outs = BTreeMap::new();
         for s in &m.stmts {
-            if let Stmt::Reg { name, clk, .. } = s {
-                let what = format!("the register `{}`", name.text);
-                base.insert(&name.text, self.clock(&clk.text, &what)?);
+            match s {
+                Stmt::Reg { name, clk, .. } => {
+                    let what = format!("the register `{}`", name.text);
+                    base.insert(&name.text, self.clock(&clk.text, &what)?);
+                }
+                Stmt::Inst { name, module, .. } => {
+                    if let (Some(&map), Some((_, child))) = (
+                        self.links.get(name.text.as_str()),
+                        children.get(&module.text),
+                    ) && !map.is_empty()
+                    {
+                        outs.insert(name.text.as_str(), (&child.domains, map));
+                    }
+                }
+                _ => {}
             }
         }
         let mut nodes = BTreeMap::new();
@@ -372,6 +455,7 @@ impl<'m> Tables<'m> {
         }
         let mut env = Env {
             base,
+            outs,
             nodes,
             tags: vec![Tag::Neutral; exprs.len()],
             domains: &info.domains,
@@ -381,12 +465,7 @@ impl<'m> Tables<'m> {
     }
 
     /// The walk of one statement with the targets of section 7.5.
-    fn stmt(
-        &self,
-        env: &Env<'_>,
-        children: &BTreeMap<String, &Item>,
-        s: &Stmt,
-    ) -> Result<(), Failure> {
+    fn stmt(&self, env: &Env<'_>, children: &Children<'_>, s: &Stmt) -> Result<(), Failure> {
         match s {
             Stmt::Reg { .. } | Stmt::Write { .. } => Ok(()),
             Stmt::Mem { name, clk, .. } => {
@@ -400,13 +479,15 @@ impl<'m> Tables<'m> {
                 }
                 Ok(())
             }
-            Stmt::Inst { module, conns, .. } => {
-                let ps = children.get(&module.text).map_or(&[][..], |i| ports_of(i));
-                if ps.iter().any(|p| p.ty == CTy::Clock) {
-                    return Err(Failure::Defect(
-                        "a child with a domain in a module with two or more domains".to_owned(),
-                    ));
-                }
+            Stmt::Inst {
+                name,
+                module,
+                conns,
+                ..
+            } => {
+                let entry = children.get(&module.text);
+                let ps = entry.map_or(&[][..], |(i, _)| ports_of(i));
+                let map = self.links.get(name.text.as_str());
                 let index: BTreeMap<&str, usize> = ps
                     .iter()
                     .enumerate()
@@ -418,7 +499,27 @@ impl<'m> Tables<'m> {
                     index.get(c.port.text.as_str()).copied().unwrap_or(ps.len())
                 });
                 for c in cs {
-                    env.walk(&c.expr)?;
+                    let port = c.port.text.as_str();
+                    let Some((_, child)) = entry else {
+                        env.walk(&c.expr)?;
+                        continue;
+                    };
+                    if child.control.contains(port) {
+                        continue;
+                    }
+                    // The parent domain of the declared domain of the input, for a child with a
+                    // domain.
+                    let target = child
+                        .domains
+                        .get(port)
+                        .and_then(|&k| map.and_then(|map| map.get(k)))
+                        .copied();
+                    if let Some(d) = target {
+                        let what = format!("the input `{port}` of `{}`", name.text);
+                        env.walk_to(&c.expr, pos(c.span), &what, Some(d))?;
+                    } else {
+                        env.walk(&c.expr)?;
+                    }
                 }
                 Ok(())
             }
@@ -450,14 +551,14 @@ impl<'m> Tables<'m> {
 }
 
 /// The tag check of the lowered module `m` with the tables of `info`. `children` gives the
-/// item of each child module of `m` by its item name.
-pub(crate) fn check(
-    info: &Info,
-    children: &BTreeMap<String, &Item>,
-    m: &Module,
+/// item of each child module of `m` with its tables, by its item name.
+pub(crate) fn check<'m>(
+    info: &'m Info,
+    children: &'m Children<'m>,
+    m: &'m Module,
 ) -> Result<(), Failure> {
     let tables = Tables::new(info);
-    let env = tables.env(info, m)?;
+    let env = tables.env(info, children, m)?;
     let mut order: Vec<&Stmt> = m.stmts.iter().collect();
     order.sort_by(|a, b| {
         count(1);
