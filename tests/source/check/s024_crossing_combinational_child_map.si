@@ -1,0 +1,26 @@
+// S024 "Crossing" through a combinational child under a domain map (front-end spec, section 7.5): `M` has two
+// domains, so its own check reads the dependencies of its child `Inv`. The output `o` of `d` gets `w.y`, which has
+// the domain `c` of `i`. The parent maps `c` to `a` and `d` to `b`, so without this check a value of `a` would reach
+// `b` (#601). The error is in `M`, which lowers before its parent.
+// TOP Top()
+module Inv() domains() {
+    input a: Bool;
+    output y: Bool;
+    y := a;
+}
+module M() domains(c, d) {
+    input i: Bool in c;
+    output o: Bool in d;
+    instance w = Inv();
+    w.a := i;
+    // expected-error S024 @+2
+    // expected-message: the output `o` is in the domain `d`, but its value is in the domain `c`; compute the value in `d`, or cross through an extern input with a `crossing` entry
+    o := w.y;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output z: Bool in b;
+    instance m = M() with { c = a, d = b };
+    m.i := x;
+    z := m.o;
+}

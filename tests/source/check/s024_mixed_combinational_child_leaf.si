@@ -1,0 +1,21 @@
+// S024 "Mixed domains" at an output leaf of a combinational child (front-end spec, sections 6.2 and 7.5): `{z}`
+// names the core name of the output leaf. The dependencies are by leaf, so the leaf `o$0e` reads `i` and `j`, and
+// the leaf `o$1e` reads only `i`. The domains come in the port order of the connections: `i` of `b` first.
+// TOP Two()
+module Pair() domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: (UInt[8], UInt[8]);
+    o := (i +% j, i);
+}
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in b;
+    // expected-error S024 @+2
+    // expected-message: the output `o$0e` of the combinational child `u` mixes the domain `b` and the domain `a`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    instance u = Pair();
+    u.j := x;
+    u.i := z;
+    p := u.o.1;
+}

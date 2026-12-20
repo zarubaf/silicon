@@ -1,0 +1,34 @@
+// S024 "Crossing" through a nested combinational child (front-end spec, section 7.5): `Outer` reads `i` through its
+// own child `Inner` and a `let` chain, so the dependencies of `Outer.o` hold `i`. The check of `Two` computes the
+// dependencies of `Inner` first, then those of `Outer`. The register `r` of `a` gets a value of `b`.
+// TOP Two()
+module Inner() domains() {
+    input i: UInt[8];
+    output o: UInt[8];
+    o := if (i == 0) { 1 } else { i };
+}
+module Outer() domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: UInt[8];
+    output k: UInt[8];
+    instance n = Inner();
+    n.i := i;
+    let t = n.o +% 1;
+    let v = t +% 1;
+    o := v;
+    k := j;
+}
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    reg r: UInt[8] in a = 0;
+    instance w = Outer();
+    w.i := z;
+    w.j := x;
+    // expected-error S024 @+2
+    // expected-message: the register `r` is in the domain `a`, but its value is in the domain `b`; compute the value in `a`, or cross through an extern input with a `crossing` entry
+    r := w.o;
+    p := r +% w.k;
+}

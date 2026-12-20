@@ -1,0 +1,22 @@
+// S024 "Mixed domains" at an output of an extern without a domain (front-end spec, section 7.5): the extern gives its
+// dependencies by its `deps` entries. Its entry lists no inputs for `y`, so `y` depends on each input, and `a` of
+// `a` and `b` of `b` mix at the `instance` statement. The output `z` lists only `b`.
+// TOP Two()
+// DEPS ../packages/tag_extern_child.deps
+extern module C() domains() = "k::c" {
+    input a: UInt[4];
+    input b: UInt[4];
+    output y: UInt[4];
+    output z: UInt[4];
+}
+module Two() domains(a, b) {
+    input x: UInt[4] in a;
+    input w: UInt[4] in b;
+    output q: UInt[4] in b;
+    // expected-error S024 @+2
+    // expected-message: the output `y` of the combinational child `u` mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    instance u = C();
+    u.a := x;
+    u.b := w;
+    q := u.z;
+}

@@ -1,7 +1,7 @@
 // The tag check accepts these values (front-end spec, section 7.5). A constant fits each target. `reset(a)` has the
 // domain `a`. A word of a memory has the domain of the memory. A wire without a domain takes the tag of its value,
-// and the wire `wb` of `b` takes a value of `b`. A combinational child is neutral until phase 15, and a connection
-// to it has no target. Its input and its output stay in `b`, so the design stays valid under the rule of phase 15.
+// and the wire `wb` of `b` takes a value of `b`. A connection to a combinational child has no target, and its
+// output has the domain `b` of the connection in its dependencies, so it fits the register `s` of `b`.
 // Each value stays in its domain, so no node mixes and no target crosses.
 // TOP Two()
 // CHECK: (module Two

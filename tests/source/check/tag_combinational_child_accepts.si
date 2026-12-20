@@ -1,0 +1,85 @@
+// The tag check accepts these children without a domain (front-end spec, section 7.5). The dependencies are by
+// output and by leaf: `Split.o` reads only `i` and `Split.k` only `j`, so each output has one domain, although the
+// child module sees both. `Mix` is used inside the domain `a` only. `Const` has an output that reads no input, so it
+// is neutral and fits each target. `Outer` reads `i` through its own child `Inner`, and its output `k` reads `j`.
+// The second instance of `Split` reuses the dependencies that the first computed. Each instantiation of the generic
+// `Pick` has its own dependencies: `Pick(true).o` reads `i`, and `Pick(false).o` reads `j`.
+// TOP Two()
+module Split() domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: UInt[8];
+    output k: UInt[8];
+    o := i;
+    k := j;
+}
+module Mix() domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: UInt[8];
+    o := i +% j;
+}
+module Const() domains() {
+    input i: UInt[8];
+    output o: UInt[8];
+    output c: UInt[8];
+    o := i;
+    c := 7;
+}
+module Inner() domains() {
+    input i: UInt[8];
+    output o: UInt[8];
+    o := i;
+}
+module Outer() domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: UInt[8];
+    output k: UInt[8];
+    instance n = Inner();
+    n.i := i;
+    o := n.o;
+    k := j;
+}
+module Pick(comptime K: Bool) domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: UInt[8];
+    comptime if (K) {
+        o := i;
+    } else {
+        o := j;
+    }
+}
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    output q: UInt[8] in b;
+    reg r: UInt[8] in a = 0;
+    reg s: UInt[8] in b = 1;
+    instance u = Split();
+    instance v = Split();
+    instance m = Mix();
+    instance c = Const();
+    instance w = Outer();
+    instance g = Pick(true);
+    instance h = Pick(false);
+    u.i := x;
+    u.j := z;
+    v.i := z;
+    v.j := x;
+    m.i := x;
+    m.j := r;
+    c.i := z;
+    w.i := x;
+    w.j := z;
+    g.i := x;
+    g.j := z;
+    h.i := z;
+    h.j := x;
+    r := u.o +% v.k +% m.o +% c.c +% w.o +% g.o +% h.o;
+    s := u.k +% v.o +% c.o +% c.c +% w.k;
+    p := r;
+    q := s;
+}
