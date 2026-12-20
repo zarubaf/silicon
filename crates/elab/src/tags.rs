@@ -530,9 +530,14 @@ impl<'m> Tables<'m> {
                     .get(&module.text)
                     .and_then(|(_, c)| c.deps.as_ref())
             {
+                // The first connection to a port wins, as Lean `List.lookup` reads it.
                 for c in conns {
-                    nodes.insert(Read::Conn(&name.text, &c.port.text), exprs.len());
-                    exprs.push((vec![&c.expr], Vec::new()));
+                    if let std::collections::btree_map::Entry::Vacant(v) =
+                        nodes.entry(Read::Conn(&name.text, &c.port.text))
+                    {
+                        v.insert(exprs.len());
+                        exprs.push((vec![&c.expr], Vec::new()));
+                    }
                 }
                 for (q, ins) in deps {
                     count(u64::try_from(ins.len()).unwrap_or(u64::MAX));
