@@ -1108,9 +1108,30 @@ inductive Status where
   | done (index : Nat)
 
 /-!
+A contract or a proof of an evaluated attachment (slice 6a). It holds the start of its path, the
+index of the package of its alias, its Lean name, and its static arguments.
+-/
+structure Applied where
+  pos : Pos
+  package : Nat
+  name : String
+  args : List Value
+  deriving Inhabited
+
+/-!
+An evaluated attachment: the position of `conforms`, the line of the command `contract` (section
+8), the contract, and the proof. The checker `certify` reads the parts.
+-/
+structure Attached where
+  pos : Pos
+  line : String
+  contract : Applied
+  proof : Applied
+
+/-!
 A done instantiation: its identity, its interface, its description, its units, and the position
-of its module item. `attach` holds the position of `conforms` and the line of the command
-`contract` for a module with an attachment (slice 6a, section 8).
+of its module item. `attach` holds the evaluated attachment of a module with an attachment
+(slice 6a, section 8).
 -/
 structure Inst where
   id : InstantiationId
@@ -1118,7 +1139,7 @@ structure Inst where
   body : Body
   units : Nat
   pos : Pos
-  attach : Option (Pos × String)
+  attach : Option Attached
 
 /-!
 The first emission of an emitted name (section 5.6): a module with its source name, or an extern
