@@ -25,7 +25,10 @@ def findK (t : Tree (Deps.Node × Typed.Kind)) (n : Deps.Node) : Option Typed.Ki
 def contextTree (ctx : Typed.Ctx) : Tree (Deps.Node × Typed.Kind) :=
   Tree.ofKeys (ctx.map fun e => (nodeKey e.1, e))
 
-/-! The type of an expression, as `Typed.inferWith` gives it, without the typed expression. -/
+/-!
+The type of an expression, without the typed expression. `tyOf_sound` proves that each type it
+gives has a typed expression (`Typed.HasExpr`).
+-/
 def tyOf (look : Deps.Node → Option Typed.Kind) : Expr → Option Ty
   | .ref _ n => match look (.name n) with
     | some (.value (.bits w)) => some (.bits w)
