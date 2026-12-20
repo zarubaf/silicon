@@ -12,8 +12,8 @@ numbers (`Eval.portBefore`). A public name is the binder or the name of an `as` 
 scalar port has no key, and no key sorts before each key, so `req[2]` comes before `req[10]`.
 The sort compares two names only when their symbols differ. The leaves of one port follow in
 packing order. Thus the layout order is not the byte order of the core names. One public name
-has one form (section 5.6), and one family has each key once. Thus this order has no ties,
-although `qsort` is not stable.
+has one form (section 5.6), and one family has each key once. Thus this order has no ties, and
+the sort has one result.
 
 `foldLeaves` streams the leaves of a type in packing order: it makes no list of them. A caller
 thus charges each leaf before it makes the leaf. A part without a leaf takes one step, and a

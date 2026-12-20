@@ -1001,11 +1001,13 @@ def PortDecl.path (q : PortDecl) : Path :=
 /-!
 The parts `ps` in the order of the port layout (section 7.5). `decl` gives the port of a part.
 The inputs come first, then the outputs, each in the order of `portBefore`. The layout of the
-lowering (`Layout.arrange`) and the schema of an interface (`iface`) take this one order.
+lowering (`Layout.arrange`) and the schema of an interface (`iface`) take this one order. The
+sort is `List.mergeSort`. Its lemmas give the proofs two facts. The result is a permutation of
+`ps`. The sort commutes with a map that keeps each port (`Source.Proof.Schema`).
 -/
 def layoutOrder (ps : Array α) (decl : α → PortDecl) : List α × List α :=
   let ident (x : α) : String × PortId := ((decl x).name, (decl x).sym, (decl x).key)
-  let sorted := (ps.qsort fun x y => portBefore (ident x) (ident y)).toList
+  let sorted := ps.toList.mergeSort fun x y => portBefore (ident x) (ident y)
   (sorted.filter fun x => (decl x).input, sorted.filter fun x => !(decl x).input)
 
 structure RegDecl where
