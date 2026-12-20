@@ -63,6 +63,9 @@ lec:
 actual:
     cargo xtask actual
 
+certify:
+    cargo xtask certify
+
 test:
     cargo nextest run --workspace --all-features
 
@@ -72,7 +75,7 @@ commit-msg file:
 commit-check base="origin/main":
     cargo xtask commit-check --base {{ base }}
 
-ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec actual (commit-check base)
+ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec actual certify (commit-check base)
 
 setup:
     lefthook install
