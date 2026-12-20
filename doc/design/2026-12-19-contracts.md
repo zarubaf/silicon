@@ -359,7 +359,7 @@ These rules complete the table:
 
 - A value of one kind never fits a row of another kind. Thus a `UInt[w]` value at a `Nat` binder fails, and an `Int` value at a `BitVec` binder fails. A `BitVec` binder needs a value of exactly its width.
 - A tuple of one element matches no row.
-- A structure is an inductive type with one constructor, no index, and no recursion. The rows above take precedence, so `Prod`, `Vector`, `PUnit`, and `BitVec` never use the structure row.
+- A structure is an inductive type with one constructor, no index, and no recursion. The rows above take precedence, so `Prod`, `Vector`, `PUnit`, and `BitVec` never use the structure row. A structure whose type is a `Prop` fails, and so does a structure with a field that is not explicit.
 - The fields of a structure take the values of the record by their order, not by their names. The record has one value for each explicit field of the constructor. A field whose type is a `Prop` fails, because the checker gives no proof. A structure with `extends P` has the field `toP`, so that field takes one nested record of the fields of `P`.
 - Each element and each field gets its `Expr` by the same table, at its own type.
 - The implicit arguments and the universe levels of `Prod.mk`, `Vector.mk`, `Array.mk`, `List.cons`, `List.nil`, and `Eq.refl` come from the binder type, never from unification.
@@ -441,16 +441,17 @@ Take any actual state `a` and a reset input `r`. After the reset step, the actua
 
 ### 8.1 The build of the Lean modules
 
-`silicon-check certify` builds the Lean modules itself. It deletes the directory `OUT.lean/` and makes it again, so the directory is private to the run. It writes the text of the actual module to `OUT.lean/SiliconActual/T.lean`. `silicon certify` builds nothing.
+`silicon-check certify` builds the Lean modules itself. It deletes the directory `OUT.lean/` and makes it again, so the directory is private to the run. It writes the text of the actual module to `OUT.lean/SiliconActual/T.lean`. It copies each Lean source file of the map into `OUT.lean/`, at the path of its module name, for example `OUT.lean/Demo/Counter.lean`. The copy holds the bytes that pass 0 read and checked. It builds these copies, so the module name of each built file is the name in the map. `silicon certify` builds nothing.
 
 The source set of the build is exact. It holds each Lean module of the `lean` entries of the map, from its path in the map, and the actual module. Pass 0 has checked the digest of each source file of the map. The build reads no other Lean source file. A file in a directory of the map that the map does not list is not part of the build.
 
-The checker runs the `lean` executable of the pinned toolchain once for each module, with the `.olean` output in `OUT.lean/`. The search path first holds the Lean core and `Std` of the toolchain and the library `Silicon` of the install of `silicon-check`. Then it holds `OUT.lean/`. The build order is the import order, from the import headers of the source files. Two modules without an order between them come in the byte order of their names.
+The checker runs the `lean` executable of the pinned toolchain once for each module, with the `.olean` output in `OUT.lean/`. The checker finds the toolchain as the Lean function `findSysroot` does: from `LEAN_SYSROOT`, or from the `lean` of the search path of the shell. The `lean --version` of the toolchain must name the version of the checker, else the run is a usage error. The library `Silicon` is the `.olean` directory of the build of `silicon-check`. The search path first holds the Lean core and `Std` of the toolchain and the library `Silicon`. Then it holds `OUT.lean/`. The build order is the import order, from the import headers of the source files. Two modules without an order between them come in the byte order of their names.
 
 A module can import the toolchain, the library `Silicon`, the modules of the source set, and the actual module. These rules apply to the other imports:
 
 - The checker skips a module that imports a module of `SiliconActual` other than the actual module of this run. It also skips a module that imports a skipped module. It neither builds nor loads a skipped module. A package can thus hold the proofs of more than one top.
 - Each other import fails the build of the module, for example a module that the map does not list.
+- A source file with the header `module` fails the build of its module. Such a file of the module system of Lean gives more than one `.olean` file, and the checker loads one file for each module.
 
 A module that does not build is `C003` "Lean build", at the first such module in the build order. The message gives the first error of `lean`. Right after each build, the checker records the SHA-256 of the new `.olean` file. To load a file, it reads the file once into memory. It compares the SHA-256 of that buffer with its record, and it loads the same buffer. A difference is `C003` "Built file changed". The kernel replay stays the main guard of each declaration. An import cycle fails the build. Its `C003` is at the module of the cycle that comes first in the byte order of the names.
 
@@ -458,13 +459,13 @@ A module that does not build is `C003` "Lean build", at the first such module in
 
 The loaded set is the built modules: the modules of the source set that are not skipped, and the actual module. The modules of the toolchain and of the library that they import come from the install of `silicon-check`. The checker loads no other file, and it runs no `initialize` code and no other code of a module.
 
-The checker checks the names first, in build order:
+The checker checks the names first, in build order. In a module, it checks each declaration in the order of the names of the `.olean` file against these rules, in this order:
 
 - A declaration of a built module whose name starts with `Silicon.`, `SiliconCertificate.`, or `SiliconActual.` is `C003` "Reserved Lean name". The declarations of the actual module of the run are the only exception.
 - Two built modules that declare one name are `C003` "Name in two modules", at the later module in build order.
-- A built module that declares a name of the toolchain or of the library `Silicon` is `C003` "Reserved Lean name". Thus a module with `prelude` cannot declare its own `False` or `Classical.choice`. The audit of section 8.5 can then match axioms by their names.
+- A built module that declares a name of the toolchain or of the library `Silicon` is `C003` "Reserved Lean name". Thus a module with `prelude` cannot declare its own `False` or `Classical.choice`. The audit of section 8.5 can then match axioms by their names. The names of the toolchain are the names of the modules `Init`, `Std`, `Lean`, and `Lake` and of their imports. The names of the library are the names of the module `Silicon` and of its imports.
 
-The checker then replays each built module in build order, as `lean4checker` does. For a module `m`, it makes an environment of exactly the modules that the source header of `m` imports. This includes the modules that they import, with their replayed declarations. An `.olean` header that differs from the source header is `C003` "Kernel replay". It adds each declaration of `m` with the kernel, in the order of the `.olean` file. A declaration that the kernel rejects is `C003` "Kernel replay". A declaration that names a constant outside the imports of `m` thus fails too. Thus the import headers of the build are exact, and the import rule of section 8.4 can rely on them. A user module cannot skip the kernel, for example with `debug.skipKernelTC` or with an unsafe `addDecl`.
+The checker then replays each built module in build order, as `lean4checker` does. For a module `m`, it makes an environment of exactly the modules that the source header of `m` imports. This includes the modules that they import, with their replayed declarations. An `.olean` header that differs from the source header is `C003` "Kernel replay". It adds each declaration of `m` with the kernel, in the order of their dependencies. Thus a declaration comes after each built declaration that it names. Two declarations without an order between them come in the order of the `.olean` file. That file holds its declarations in the order of a hash map, not in the order of their dependencies. The kernel makes the constructors and the recursors of an inductive type, and the checker compares them with those of the file. Each imported built module passed its own replay before. Thus its declarations enter the environment of `m` without a second check. A declaration that the kernel rejects is `C003` "Kernel replay". A declaration that names a constant outside the imports of `m` thus fails too. Thus the import headers of the build are exact, and the import rule of section 8.4 can rely on them. A user module cannot skip the kernel, for example with `debug.skipKernelTC` or with an unsafe `addDecl`.
 
 After the replay, the checker checks the values of the actual module. It adds three theorems with the kernel, each with the proof `Eq.refl`:
 
@@ -480,7 +481,7 @@ The replayed environment is the import closure of the actual module, the contrac
 
 ### 8.4 The import rule
 
-The module that declares the contract constant `N.C` is the contract module. The import closure of the contract module includes the contract module. The closure comes from the import headers of the build of the checker, and the replay makes them exact (section 8.2). The closure must not hold the actual module or the module that declares the proof constant. It must not hold a module of `Silicon.Core`, `Silicon.Source`, or `Silicon.Contract.Actual` either. Else the run is `C007`.
+The module that declares the contract constant `N.C` is the contract module. The module that declares the proof constant `M.P` is the proof module. The import closure of the contract module includes the contract module. The closure comes from the import headers of the build of the checker, and the replay makes them exact (section 8.2). The closure must not hold the actual module or the module that declares the proof constant. It must not hold a module of `Silicon.Core`, `Silicon.Source`, or `Silicon.Contract.Actual` either. Else the run is `C007`. Its `{v}` is the first such module in the byte order of the names.
 
 A module that imports the actual module or the proof module is in the closure of that module. Thus the rule also rejects an intermediate module, as v0.1 section 7 requires: `Spec -> Library -> Actual` fails. A proof module can import the contract module and the actual module: `Proof -> Spec/Actual/Contract/Std` is valid.
 
@@ -490,7 +491,7 @@ The rule checks imports only. A contract author can still copy the behavior of t
 
 The checker collects the axioms of the closure of the definitions `SiliconCertificate.spec` and `SiliconCertificate.cert` in the replayed environment, as `#print axioms` does. The closure holds the contract, the proof, the actual machine, and `checked`. Each axiom must be in the evidence policy of section 10. Else the run is `C008`. The message names the first such axiom in the byte order of the full names.
 
-The audit rejects `sorryAx`, so a proof with `sorry` fails. It rejects `Lean.ofReduceBool` and `Lean.trustCompiler`, so a proof with `native_decide` fails. It rejects each axiom of a user module. `implemented_by` and `extern` attributes change only the compiled code, not the kernel terms. They are outside the audit, because the claim is a kernel claim.
+The audit rejects `sorryAx`, so a proof with `sorry` fails. It rejects `Lean.ofReduceBool` and `Lean.trustCompiler`, so a proof with `native_decide` fails. The pinned Lean 4.34 gives each use of `native_decide` its own axiom in the module of the use, for example `Demo.four._native.native_decide.ax_1_1`. The audit rejects that axiom as each axiom of a user module. It rejects each axiom of a user module. `implemented_by` and `extern` attributes change only the compiled code, not the kernel terms. They are outside the audit, because the claim is a kernel claim.
 
 ### 8.6 Codes
 
