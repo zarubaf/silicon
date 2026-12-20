@@ -1,0 +1,10 @@
+// S010: the result type `(Domain, Domain)` is "Domain inside a type" at the tuple type, when the call evaluates the
+// signature of the function.
+// TOP M()
+// expected-error S010 @+1
+fn both(a: Domain, b: Domain) -> (Domain, Domain) {
+    return (a, b);
+}
+module M() domains(a, b) {
+    let p = both(a, b);
+}

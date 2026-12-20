@@ -1,9 +1,9 @@
-// S010: a domain has no type, so `@typeInfo(clk)` has no answer.
+// S010: a domain is a value, not a type, so `@typeInfo(clk)` has no answer. The fix names its type `Domain`.
 // TOP M()
 module M() domains(clk) {
     output o: Bool;
     // expected-error S010 @+2
-    // expected-message: `@typeInfo` takes a type, not the domain `clk`; a domain has no type, so remove the `@typeInfo`
+    // expected-message: `@typeInfo` takes a type, not the domain `clk`; a domain is a value of the type `Domain`, so write `@typeInfo(Domain)`
     let t = @typeInfo(clk);
     o := true;
 }

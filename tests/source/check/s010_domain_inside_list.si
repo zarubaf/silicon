@@ -1,0 +1,7 @@
+// S010: `list(Domain)` makes `List[Domain]`, so it is "Domain inside a type" at the call.
+// TOP M()
+module M() {
+    // expected-error S010 @+2
+    // expected-message: `List[Domain]` holds `Domain` as a part, but a domain is only the whole type of a `let`, a parameter, or a result; pass each domain alone
+    let xs = list(Domain);
+}

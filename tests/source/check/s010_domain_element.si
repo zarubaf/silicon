@@ -1,10 +1,10 @@
-// S010: a domain has no value, so it is no element of a tuple.
+// S010: a domain is never a part of a value, so it is no element of a tuple.
 // TOP M()
 module M() {
     let t = (
         1,
         // expected-error S010 @+2
-        // expected-message: the domain `clock` is not an element; a domain has no value, so remove it from the literal
+        // expected-message: the domain `clock` is not an element; a domain is never a part of a value, so remove it from the literal
         clock,
         2
     );

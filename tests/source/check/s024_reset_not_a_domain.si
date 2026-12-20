@@ -1,0 +1,10 @@
+// S024: the argument of `reset` is a domain. An input is a value of its type, so it is "Not a domain" at the
+// argument.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: Bool in a;
+    output busy: Bool in b;
+    // expected-error S024 @+2
+    // expected-message: `reset` takes a domain, not a value of `Bool`; name a domain of the `domains` clause, or a local that holds one
+    busy := reset(x);
+}

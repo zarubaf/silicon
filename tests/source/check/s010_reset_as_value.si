@@ -1,0 +1,7 @@
+// S010: `reset` takes zero or one argument, so it has no function type. A binding of it is "Builtin as a value"
+// at the name.
+// TOP M()
+module M() {
+    // expected-error S010 @+1
+    let f = reset;
+}

@@ -1,7 +1,8 @@
-// S003: `Domain` is no item of `std::prelude`, also in a type. The error is at `Domain`.
+// S010: `Domain` is an item of `std::prelude`, also in a type. A domain has no bits, so a port of the type `Domain`
+// is "Domain type as data" at the statement.
 // TOP M()
 module M() domains() {
-    // expected-error S003 @+2
-    // expected-message: the package `std` has no item `Domain`; use an item that `std` declares
+    // expected-error S010 @+2
+    // expected-message: `Domain` is not hardware data, because a domain has no bits; give the declaration a data type, for example `UInt[8]`
     input x: std::prelude::Domain;
 }

@@ -1,0 +1,11 @@
+// S010: the specialization `S[Domain]` of a struct with the field `d: T` is "Domain inside a type" at `T`, when its
+// first use evaluates the field types.
+// TOP M()
+struct S(comptime T: Type) {
+    // expected-error S010 @+2
+    // expected-message: `S[Domain]` holds `Domain` as a part, but a domain is only the whole type of a `let`, a parameter, or a result; pass each domain alone
+    d: T,
+}
+module M() {
+    type U = S[Domain];
+}

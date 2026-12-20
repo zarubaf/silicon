@@ -1,0 +1,12 @@
+// S011: a `comptime fn` makes no hardware, so it cannot call `reset`. The mode check comes before the default
+// domain, so `reset()` in a module with two domains gives this text too.
+// TOP M()
+comptime fn g() -> Bool {
+    // expected-error S011 @+2
+    // expected-message: the `comptime fn` `g` makes no hardware, so it cannot call `reset`; call `reset` in a `fn` or a module body
+    return reset();
+}
+module M() domains(a, b) {
+    output o: Bool in a;
+    o := g();
+}

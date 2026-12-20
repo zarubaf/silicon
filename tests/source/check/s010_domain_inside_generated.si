@@ -1,0 +1,8 @@
+// S010: a field of the type `Domain` given to `@Struct` is "Domain inside a type" at the `@`, after the checks of
+// the argument.
+// TOP M()
+module M() {
+    // expected-error S010 @+2
+    // expected-message: `@Struct { d: Domain }` holds `Domain` as a part, but a domain is only the whole type of a `let`, a parameter, or a result; pass each domain alone
+    type R = @Struct([FieldInfo("d", Domain)]);
+}

@@ -1,0 +1,7 @@
+// S010: `Reg[Domain]` keeps the text "Data type of a handle type", at the use of the family.
+// TOP M()
+module M() {
+    // expected-error S010 @+2
+    // expected-message: `Reg` takes a hardware data type, not `Domain`; use a fixed-width type, for example `UInt[8]`
+    let t = Reg[Domain];
+}

@@ -1,7 +1,6 @@
-// S003: `Domain` waits for more domains (#11), so it is no prelude name yet.
+// Slice 6b: `Domain` is a prelude type. An alias names it, and a typed `let` at it takes a domain.
 // TOP M()
 module M() {
-    // expected-error S003 @+2
-    // expected-message: `Domain` is not supported yet; it comes with more domains (#11); a module has one domain or none, so it needs no `Domain` value
     type D = Domain;
+    let d: D = clock;
 }

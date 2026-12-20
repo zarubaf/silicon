@@ -1,0 +1,7 @@
+// S010: a typed use at `Domain` takes only a domain, with the text "Typed use at a handle type".
+// TOP M()
+module M() {
+    // expected-error S010 @+2
+    // expected-message: expected `Domain`, but the value is a value of `Int`; a handle type takes only a handle of exactly this type, so give such a handle or change the type
+    let d: Domain = 1;
+}

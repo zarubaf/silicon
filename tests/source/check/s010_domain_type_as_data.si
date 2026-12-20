@@ -1,0 +1,7 @@
+// S010: a domain has no bits, so a `wire` of the type `Domain` is "Domain type as data" at the statement.
+// TOP M()
+module M() {
+    // expected-error S010 @+2
+    // expected-message: `Domain` is not hardware data, because a domain has no bits; give the declaration a data type, for example `UInt[8]`
+    wire w: Domain;
+}
