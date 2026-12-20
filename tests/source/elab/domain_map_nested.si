@@ -1,0 +1,32 @@
+// Nested domain maps (front-end spec, section 5.6, F71): `Top` maps the formals `s` and `t` of `Mid` to `a` and `b`,
+// and `Mid` maps the formal `clock` of `Cnt` to `t`. Each `inst` connects the clock and the reset of its own map, so
+// the grandchild runs on `b` through the two maps.
+// TOP Top()
+// CHECK: (module Cnt
+// CHECK: (module Mid
+// CHECK: (inst u Cnt
+// CHECK-SAME: (clock$0clk t$0clk) (clock$0rst t$0rst)
+// CHECK: (module Top
+// CHECK: (inst m Mid
+// CHECK-SAME: (s$0clk a$0clk) (s$0rst a$0rst) (t$0clk b$0clk) (t$0rst b$0rst)
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Mid() domains(s, t) {
+    input e: Bool in t;
+    output q: UInt[4] in t;
+    instance u = Cnt() with { clock = t };
+    u.en := e;
+    q := u.q;
+}
+module Top() domains(a, b) {
+    input x: Bool in b;
+    output p: UInt[4] in b;
+    instance m = Mid() with { s = a, t = b };
+    m.e := x;
+    p := m.q;
+}

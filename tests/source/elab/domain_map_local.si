@@ -1,0 +1,20 @@
+// A local `let d: Domain` as the right side of a map entry (front-end spec, section 5.6): the entry takes the domain
+// value of `d`, which is `b`.
+// TOP Top()
+// CHECK: (inst u Cnt
+// CHECK-SAME: (clock$0clk b$0clk) (clock$0rst b$0rst)
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input y: Bool in b;
+    output q: UInt[4] in b;
+    let d: Domain = b;
+    instance u = Cnt() with { clock = d };
+    u.en := y;
+    q := u.q;
+}

@@ -1,0 +1,26 @@
+// The charge of one child with two maps (front-end spec, sections 5.4 and 5.6, F71): the map is not part of the
+// `InstantiationId`, so the two instances `u` and `v` share one instantiation of `Cnt`. Its body runs and lowers
+// once, and the line of `Cnt` in `cost` holds it once. The tag check of `Top` charges its own core nodes, and the
+// child has a domain, so it charges no dependencies. The fuel equal to the total of `cost` succeeds, and one unit
+// less gives `S015`.
+// FUEL 398
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    input y: Bool in b;
+    output p: UInt[4] in a;
+    output q: UInt[4] in b;
+    instance u = Cnt() with { clock = a };
+    instance v = Cnt() with { clock = b };
+    u.en := x;
+    v.en := y;
+    p := u.q;
+    q := v.q;
+}

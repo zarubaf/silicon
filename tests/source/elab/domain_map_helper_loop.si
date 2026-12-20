@@ -1,0 +1,40 @@
+// A domain map inside a helper `fn` and inside a `comptime for` loop (front-end spec, section 5.6): the helper takes
+// the domain as an argument, and each call maps the child to its own domain. Each instance of the loop has the path
+// of its iteration and the map of the loop body.
+// TOP Top()
+// CHECK: (inst count$0c$u Cnt
+// CHECK-SAME: (clock$0clk a$0clk) (clock$0rst a$0rst)
+// CHECK: (inst count$1c$u Cnt
+// CHECK-SAME: (clock$0clk b$0clk) (clock$0rst b$0rst)
+// CHECK: (inst i$0$v Cnt
+// CHECK-SAME: (clock$0clk a$0clk) (clock$0rst a$0rst)
+// CHECK: (inst i$1$v Cnt
+// CHECK-SAME: (clock$0clk a$0clk) (clock$0rst a$0rst)
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+fn count(d: Domain, en: Bool) -> UInt[4] {
+    instance u = Cnt() with { clock = d };
+    u.en := en;
+    return u.q;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    input y: Bool in b;
+    output p: UInt[4] in a;
+    output q: UInt[4] in b;
+    output r: UInt[4] in a;
+    p := count(a, x);
+    q := count(b, y);
+    let mut t: UInt[4] = 0;
+    comptime for i in 0..2 {
+        instance v = Cnt() with { clock = a };
+        v.en := x;
+        t = t +% v.q;
+    }
+    r := t;
+}
