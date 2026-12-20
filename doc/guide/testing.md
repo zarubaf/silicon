@@ -203,9 +203,12 @@ LEC and the differential tests read a source design as core IR. `silicon elab` m
 
 ## Differential tests
 
-`cargo xtask diff` runs the designs of `tests/core/corpus/` and `tests/source/corpus/`, and random designs from the generator of `core-ir`, with random inputs. It sends each design to the Lean interpreter, to `silicon run`, and to `arcilator` on the Lean reference MLIR. Each tool starts from the all-zero state. A disagreement is a failure. The failure prints the design and the input vectors as a `run` file.
+`cargo xtask diff` runs the designs of `tests/core/corpus/` and `tests/source/corpus/`, and random designs from the generator of `core-ir`, with random inputs and random events. It sends each design to the Lean interpreter, to `silicon run`, and to `arcilator` on the Lean reference MLIR. Each tool starts from the all-zero state. A disagreement is a failure. The failure prints the design and the input vectors as a `run` file.
 
 - A source design with a clock domain gets its reset `clock$0rst` as a usual input.
+- The generator gives a module with a clock 1 to 3 clock inputs. A register or a memory takes any clock of its module, and a child connects each clock to any clock of its parent.
+- Each input line has an event field `ev=(...)` with a random subset of the clock inputs of the top: no edge, one edge, or simultaneous edges. The Lean interpreter and `silicon run` read it. The `arcilator` testbench raises the clocks of the event in one evaluation (core IR spec, section 8.2).
+- The success line counts the random designs whose top has more than one clock, and the steps with no edge, one edge, and several edges. The default seeds give 98 designs with more than one clock, 769 empty events, 559 single events, and 272 simultaneous events. A test of `xtask` keeps the counts of the default seeds above the floors 60, 500, 350, and 150.
 - A corpus design with an extern prints `SKIP`. The interpreters reject it with `E014`.
 - The defaults are the seed 1 and 200 random designs. Use `--seed` and `--count` to change them.
 - A failure prints its seed. `cargo xtask diff --seed N --count 1` repeats it.
