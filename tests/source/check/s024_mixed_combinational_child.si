@@ -1,0 +1,24 @@
+// S024 "Mixed domains" at an output of a combinational child (front-end spec, section 7.5): after the connections
+// of an `inst` of a child without a domain, each output leaf of the child gets the mix check over the connections
+// in its dependencies. The output `o` reads `i` of `a` and `j` of `b`, so the error is at the `instance` statement.
+// The output `k` reads only `i`, so it mixes nothing.
+// TOP Two()
+module Mix() domains() {
+    input i: UInt[8];
+    input j: UInt[8];
+    output o: UInt[8];
+    output k: UInt[8];
+    o := i +% j;
+    k := i;
+}
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    // expected-error S024 @+2
+    // expected-message: the output `o` of the combinational child `u` mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    instance u = Mix();
+    u.i := x;
+    u.j := z;
+    p := u.k;
+}

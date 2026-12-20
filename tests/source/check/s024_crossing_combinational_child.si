@@ -1,0 +1,20 @@
+// S024 "Crossing" through a combinational child (front-end spec, section 7.5): the output `u.o` reads `u.i` in the
+// same step, so it has the domain `a` of `x`. The register `rb` of `b` gets it. Before phase 15 the tag check read
+// the output as neutral and accepted this design (#601).
+// TOP Two()
+module Id() domains() {
+    input i: Bool;
+    output o: Bool;
+    o := i;
+}
+module Two() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg rb: Bool in b = false;
+    instance u = Id();
+    u.i := x;
+    // expected-error S024 @+2
+    // expected-message: the register `rb` is in the domain `b`, but its value is in the domain `a`; compute the value in `b`, or cross through an extern input with a `crossing` entry
+    rb := u.o;
+    y := rb;
+}
