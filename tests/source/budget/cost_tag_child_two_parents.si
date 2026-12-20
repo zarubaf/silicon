@@ -1,0 +1,37 @@
+// The dependencies of a child that two parents need (front-end spec, section 7.5): `P` and `Q` each have two domains
+// and an instance of the child `C` without a domain. `P` lowers first, so its check computes the dependencies of `C`
+// and pays for them. The check of `Q` reads the done dependencies and pays only their read. The fuel equal to the
+// total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 589
+// TOP Top()
+module C() domains() {
+    input i: UInt[8];
+    output o: UInt[8];
+    o := i +% 1;
+}
+module P() domains(c, d) {
+    input x: UInt[8] in c;
+    output y: UInt[8] in c;
+    instance u = C();
+    u.i := x;
+    y := u.o;
+}
+module Q() domains(c, d) {
+    input x: UInt[8] in d;
+    output y: UInt[8] in d;
+    instance u = C();
+    u.i := x;
+    y := u.o;
+}
+module Top() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    output q: UInt[8] in b;
+    instance m = P() with { c = a, d = b };
+    instance n = Q() with { c = a, d = b };
+    m.x := x;
+    n.x := z;
+    p := m.y;
+    q := n.y;
+}

@@ -1,0 +1,32 @@
+// The charge of the dependencies of a child without a domain (front-end spec, sections 5.4, 7.5, and 11.4): N
+// outputs each read the sum of N inputs, so the result holds N^2 pairs. The child pays its cones, and the parent
+// pays the read of the N^2 pairs, which its tag check walks again. The work for each unit stays below a constant.
+// SCALE tag_dependency_sum 32 64 128 256 512
+// TOP Two()
+module Sum() domains() {
+// REPEAT k {N}
+    input i{k}: UInt[8];
+    output o{k}: UInt[8];
+// END
+    let mut s: UInt[8] = 0;
+// REPEAT k {N}
+    s = s +% i{k};
+// END
+// REPEAT k {N}
+    o{k} := s;
+// END
+}
+module Two() domains(a, b) {
+    input z: UInt[8] in b;
+    output q: UInt[8] in b;
+// REPEAT k {N}
+    input x{k}: UInt[8] in a;
+    output p{k}: UInt[8] in a;
+// END
+    instance u = Sum();
+// REPEAT k {N}
+    u.i{k} := x{k};
+    p{k} := u.o{k};
+// END
+    q := z;
+}

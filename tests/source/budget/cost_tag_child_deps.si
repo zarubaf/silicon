@@ -1,9 +1,11 @@
 // The charge of the dependencies of the tag check (front-end spec, section 7.5): the check of `Two` charges its own
-// core nodes, then the port dependencies of each child without a domain in canonical order. `Outer` computes those
-// of its child `Inner` first. Each charge is one unit for each core node of the child module, once in a run: the
-// second instance `v` of `Outer` reads the done dependencies and charges nothing. The charges count toward the line
-// of `Two` in `cost`. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
-// FUEL 441
+// core nodes, then the dependencies of each child without a domain in canonical order. `Outer` computes those of its
+// child `Inner` first. A computation pays the core nodes of the child module, the read of the dependencies of each
+// own `inst`, and the cone of each output: 7 + 0 + 2 units for `Inner`, and 12 + 2 + 8 units for `Outer`. Each check
+// pays the read of the dependencies of each `inst`, 4 units for `u` and 4 for `v`. The second instance `v` of `Outer`
+// reads the done dependencies, so it computes nothing. All of it counts toward the line of `Two` in `cost`. The fuel
+// equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 461
 // TOP Two()
 module Inner() domains() {
     input i: UInt[8];

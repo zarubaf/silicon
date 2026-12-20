@@ -1,0 +1,23 @@
+// The tag check reads the dependencies of a child without a domain by core leaf, also for a port family (front-end
+// spec, sections 5.6 and 7.5). The entry `gnt[0]` reads only `req[0]` of `a`, and `gnt[1]` only `req[1]` of `b`, so
+// each entry keeps one domain.
+// TOP Two()
+module F() domains() {
+    input req[0]: UInt[4];
+    input req[1]: UInt[4];
+    output gnt[0]: UInt[4];
+    output gnt[1]: UInt[4];
+    gnt[0] := req[0];
+    gnt[1] := req[1];
+}
+module Two() domains(a, b) {
+    input x: UInt[4] in a;
+    input z: UInt[4] in b;
+    output p: UInt[4] in a;
+    output q: UInt[4] in b;
+    instance u = F();
+    u.req[0] := x;
+    u.req[1] := z;
+    p := u.gnt[0];
+    q := u.gnt[1];
+}
