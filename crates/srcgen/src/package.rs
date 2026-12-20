@@ -188,29 +188,43 @@ impl Program {
         );
         let mid = mid.map(|mid| ("mid/lib.si".to_owned(), mid));
         let files = [(file, package)].into_iter().chain(mid);
-        let top = (self.top.as_str(), self.args.as_slice());
-        let text = self.text();
-        // The calls of the root run before its instance. The walk of the
-        // calls checks no tuple: the module of the root is no module of
-        // the builder.
-        let mut lines = Vec::new();
-        if callee.is_some() {
-            let walk = Origin {
-                file: origin.file.clone(),
-                caller: Some(root.clone()),
-                ..Origin::root()
-            };
-            let mut items = vec![module(calls)];
-            items.extend(self.items.iter().cloned());
-            lines = records(&items, &text, top, &[], &walk).map_err(BuildFault)?;
-        }
-        let package = records(&self.items, &text, top, &self.contexts, &origin);
-        lines.extend(package.map_err(BuildFault)?);
+        let calls = callee.is_some().then(|| module(calls));
+        let lines = self.workspace_records(calls, &root, &origin)?;
         Ok(Workspace {
             root,
             files: files.chain([(MAP.to_owned(), map)]).collect(),
             records: lines,
         })
+    }
+}
+
+impl Program {
+    /// The records of a workspace with the root file `root` and the package
+    /// `origin`. `calls` is the module of the root with only its calls into
+    /// the package. They run before its instance. The walk of the calls
+    /// checks no tuple: the module of the root is no module of the builder.
+    fn workspace_records(
+        &self,
+        calls: Option<Item>,
+        root: &str,
+        origin: &Origin,
+    ) -> Result<Vec<String>, BuildFault> {
+        let top = (self.top.as_str(), self.args.as_slice());
+        let text = self.text();
+        let mut lines = Vec::new();
+        if let Some(calls) = calls {
+            let walk = Origin {
+                file: origin.file.clone(),
+                caller: Some(root.to_owned()),
+                ..Origin::root()
+            };
+            let mut items = vec![calls];
+            items.extend(self.items.iter().cloned());
+            lines = records(&items, &text, top, &[], &walk).map_err(BuildFault)?;
+        }
+        let package = records(&self.items, &text, top, &self.contexts, origin);
+        lines.extend(package.map_err(BuildFault)?);
+        Ok(lines)
     }
 }
 
