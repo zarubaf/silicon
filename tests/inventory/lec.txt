@@ -1,5 +1,9 @@
+tests/core/corpus/child_swapped_clocks.sil main PASS
+tests/core/corpus/child_swapped_clocks.sil lowering PASS
 tests/core/corpus/counter.sil main PASS
 tests/core/corpus/counter.sil lowering PASS
+tests/core/corpus/extern_two_clocks.sil main PASS
+tests/core/corpus/extern_two_clocks.sil lowering PASS
 tests/core/corpus/hierarchy_extern.sil main PASS
 tests/core/corpus/hierarchy_extern.sil lowering PASS
 tests/core/corpus/mem_depth1.sil main PASS
@@ -15,6 +19,9 @@ tests/core/corpus/mem_port_counts.sil lowering PASS
 tests/core/corpus/mem_read_only.sil main SKIP #20
 tests/core/corpus/mem_read_only.sil lowering SKIP #20
 - model mem$$3x4_r1w0 SKIP #20
+tests/core/corpus/mem_second_clock.sil main PASS
+tests/core/corpus/mem_second_clock.sil lowering PASS
+- model mem$$2x8_r1w1 PASS
 tests/core/corpus/names_unreserved.sil main PASS
 tests/core/corpus/names_unreserved.sil lowering PASS
 tests/core/corpus/ops_arith.sil main PASS
@@ -33,6 +40,8 @@ tests/core/corpus/reg_state.sil main PASS
 tests/core/corpus/reg_state.sil lowering PASS
 tests/core/corpus/reg_unread.sil main PASS
 tests/core/corpus/reg_unread.sil lowering PASS
+tests/core/corpus/two_clocks_counters.sil main PASS
+tests/core/corpus/two_clocks_counters.sil lowering PASS
 tests/core/corpus/unused_module.sil main PASS
 tests/core/corpus/unused_module.sil lowering PASS
 tests/core/corpus/wide.sil main PASS
