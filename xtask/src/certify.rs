@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Runs `silicon certify` on each file of `tests/source/certify/` with the pinned Lean
+//! (contracts spec, sections 3, 8, and 9). The Rust command elaborates and validates, then it
+//! runs the checker `silicon-check certify` and prints its output, so each test runs both.
+//!
+//! A file with an `expected-error` line must fail with that code, on that line, and with the
+//! message of its `expected-message` line. A failed run must delete an earlier certificate. A file
+//! without one must print `ok`, and its certificate must pass `FileCheck` with the prefix `CERT`.
+//!
+//! Budget: each run builds the Lean modules of its map and replays them in the kernel, so it
+//! takes some seconds. The recipe prints the time of each run.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use anyhow::{Context, Result, anyhow};
+use testkit::{Expected, Marker};
+
+use crate::repo::Repo;
+use crate::silicon;
+
+/// The suite of the checker, relative to the root.
+const SUITE: &str = "tests/source/certify";
+
+/// The text of a certificate that a run must delete or replace.
+const STALE: &str = "stale\n";
+
+/// Checks the result of one run against the expected error, or the certificate of a success.
+fn judge(
+    want: Option<&Expected>,
+    exit: Option<i32>,
+    stdout: &str,
+    cert: Option<&str>,
+) -> std::result::Result<(), String> {
+    if let Some(want) = want {
+        let first = stdout.lines().next().unwrap_or("");
+        let prefix = format!("error[{}]: {}:", want.code, want.line);
+        if exit != Some(1) || !first.starts_with(&prefix) {
+            return Err(format!(
+                "expected `{prefix}`, exit {exit:?}, output:\n{stdout}"
+            ));
+        }
+        if let Some(message) = &want.message {
+            let found = first.splitn(4, ':').nth(3).unwrap_or("").trim_start();
+            if found != message {
+                return Err(format!("expected the message `{message}`, found `{found}`"));
+            }
+        }
+        if cert.is_some() {
+            return Err("a failed run leaves a certificate".to_owned());
+        }
+        return Ok(());
+    }
+    if exit != Some(0) || stdout != "ok\n" {
+        return Err(format!("expected `ok`, exit {exit:?}, output:\n{stdout}"));
+    }
+    match cert {
+        Some(text) if text != STALE => Ok(()),
+        _ => Err("the run writes no certificate".to_owned()),
+    }
+}
+
+/// Runs `FileCheck --check-prefix=CERT` on the certificate `text` with the checks of `file`.
+fn file_check(file: &Path, text: &str) -> Result<std::result::Result<(), String>> {
+    use std::io::Write as _;
+    let mut child = Command::new("FileCheck")
+        .arg("--check-prefix=CERT")
+        .arg(file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("cannot run FileCheck")?;
+    child
+        .stdin
+        .take()
+        .context("FileCheck has no input")?
+        .write_all(text.as_bytes())?;
+    let out = child.wait_with_output()?;
+    Ok(if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).into_owned())
+    })
+}
+
+/// Runs `silicon certify` on the file `name` (relative to the root), with the output prefix in
+/// `dir`.
+fn certify(
+    repo: &Repo,
+    silicon: &Path,
+    dir: &Path,
+    name: &Path,
+) -> Result<std::result::Result<(), String>> {
+    let file = repo.root.join(name);
+    let source = repo.read(name)?;
+    let want = testkit::expected_error(&source, Marker::Si).map_err(|e| anyhow!("{e}"))?;
+    let top = testkit::top(&source).map_err(|e| anyhow!("{e}"))?;
+    let deps = testkit::source::deps_flags(&file, &source).map_err(|e| anyhow!("{e}"))?;
+    let stem = name.file_stem().context("a test has no name")?;
+    let out: PathBuf = dir.join(stem);
+    let cert = out.with_extension("cert");
+    std::fs::write(&cert, STALE).with_context(|| format!("cannot write {}", cert.display()))?;
+    let run = testkit::bins::silicon(silicon)
+        .arg("certify")
+        .arg(&file)
+        .arg("--top")
+        .arg(&top)
+        .arg(&out)
+        .args(&deps)
+        .output()
+        .with_context(|| format!("cannot run {}", silicon.display()))?;
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let text = std::fs::read_to_string(&cert).ok();
+    if let Err(e) = judge(want.as_ref(), run.status.code(), &stdout, text.as_deref()) {
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        return Ok(Err(format!("{e}\nstderr:\n{stderr}")));
+    }
+    match (want, text) {
+        (None, Some(text)) => file_check(&file, &text),
+        _ => Ok(Ok(())),
+    }
+}
+
+/// Runs the checker on each test of the suite and prints one line for each with its time.
+/// Returns whether each test passed and at least one ran.
+pub fn run(repo: &Repo) -> Result<bool> {
+    let Some(silicon) = silicon::build(&repo.root)? else {
+        return Ok(false);
+    };
+    let build = Command::new("lake")
+        .args(["-d", "lean", "build"])
+        .current_dir(&repo.root)
+        .status()
+        .context("cannot run lake")?;
+    if !build.success() {
+        return Ok(false);
+    }
+    let dir = tempfile::tempdir().context("cannot make a temporary directory")?;
+    let mut names: Vec<_> = repo
+        .files
+        .iter()
+        .map(|f| f.path.clone())
+        .filter(|p| p.parent() == Some(Path::new(SUITE)) && p.extension() == Some("si".as_ref()))
+        .collect();
+    names.sort();
+    let mut passed = true;
+    for name in &names {
+        let start = Instant::now();
+        let result = certify(repo, &silicon, dir.path(), name)?;
+        let seconds = start.elapsed().as_secs_f64();
+        match result {
+            Ok(()) => println!("PASS {} ({seconds:.1} s)", name.display()),
+            Err(why) => {
+                passed = false;
+                println!("FAIL {} ({seconds:.1} s)\n{why}", name.display());
+            }
+        }
+    }
+    Ok(passed && !names.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error(message: Option<&str>) -> Expected {
+        Expected {
+            code: "C008".to_owned(),
+            file: None,
+            line: 4,
+            message: message.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn an_expected_error_passes_with_its_line_and_message() {
+        let out = "error[C008]: 4:36: the proof uses `sorryAx`\ndetail\n";
+        let want = error(Some("the proof uses `sorryAx`"));
+        assert_eq!(judge(Some(&want), Some(1), out, None), Ok(()));
+        assert!(judge(Some(&error(Some("another"))), Some(1), out, None).is_err());
+        assert!(judge(Some(&error(None)), Some(1), "error[C008]: 5:1: x\n", None).is_err());
+    }
+
+    #[test]
+    fn a_failed_run_must_delete_the_certificate() {
+        let out = "error[C008]: 4:36: x\n";
+        assert!(judge(Some(&error(None)), Some(1), out, Some(STALE)).is_err());
+    }
+
+    #[test]
+    fn a_success_needs_ok_and_a_new_certificate() {
+        assert_eq!(
+            judge(None, Some(0), "ok\n", Some("(certificate 1)\n")),
+            Ok(())
+        );
+        assert!(judge(None, Some(0), "ok\n", Some(STALE)).is_err());
+        assert!(judge(None, Some(1), "ok\n", Some("(certificate 1)\n")).is_err());
+    }
+}

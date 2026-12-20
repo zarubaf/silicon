@@ -204,6 +204,12 @@ pub fn in_library(path: &Path) -> bool {
     path == Path::new("lean/Silicon.lean") || path.starts_with("lean/Silicon")
 }
 
+/// True when `path` is a Lean module of a test package of the checker `certify`. Lake does not
+/// build it: the checker builds it in its own directory, and some modules must fail.
+pub fn is_fixture(path: &Path) -> bool {
+    path.starts_with("tests/source/certify")
+}
+
 pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
     let allow_path = Path::new("lean/allowlist.toml");
     let allow = if repo.root.join(allow_path).exists() {
@@ -216,7 +222,7 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
         if file.path.extension().is_none_or(|e| e != "lean") {
             continue;
         }
-        if !in_library(&file.path) {
+        if !in_library(&file.path) && !is_fixture(&file.path) {
             out.push(Violation {
                 path: file.path.clone(),
                 line: None,
@@ -407,6 +413,14 @@ mod tests {
             .map(|v| (v.rule, v.path.display().to_string()))
             .collect();
         assert_eq!(got, [("lean-layout", "lean/Stray.lean".to_owned())]);
+    }
+
+    #[test]
+    fn a_fixture_of_the_checker_is_outside_the_layout_rule() {
+        assert!(is_fixture(Path::new(
+            "tests/source/certify/demo/Demo/Status.lean"
+        )));
+        assert!(!is_fixture(Path::new("tests/source/check/A.lean")));
     }
 
     #[test]

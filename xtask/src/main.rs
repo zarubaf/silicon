@@ -6,6 +6,7 @@ mod adr;
 mod api;
 mod arch;
 mod arch_review;
+mod certify;
 mod commit;
 mod corpus;
 mod diff;
@@ -125,6 +126,8 @@ enum Command {
     Lec,
     /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
     Actual,
+    /// Run the checker `certify` on each test of `tests/source/certify/` with the pinned Lean (contracts spec, sections 8 and 9).
+    Certify,
     /// List the files of the branch that touch an architecture path of `doc/architecture.md`.
     ///
     /// Exit codes: 0 no architecture path changed, 10 an architecture review is due,
@@ -189,6 +192,11 @@ fn main() -> Result<ExitCode> {
             ExitCode::FAILURE
         }),
         Command::Actual => Ok(if actual::run(&Repo::discover()?)? {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }),
+        Command::Certify => Ok(if certify::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
