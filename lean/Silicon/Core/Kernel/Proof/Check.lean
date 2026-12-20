@@ -2,7 +2,10 @@
 import Silicon.Core.Kernel.Check
 import Silicon.Core.Kernel.Proof.Tree
 
-/-! `namesOk` and `resolvedOk` are sound against the rules `Names` and `Resolved`. -/
+/-!
+`namesOk`, `resolvedOk`, `clocksOk`, and `connectionsOk` are sound against the rules `Names`,
+`Resolved`, `Clocks`, and `Connections`.
+-/
 namespace Silicon.Core.Kernel
 
 open Rules
@@ -118,18 +121,18 @@ private theorem stmtEntries_names (m : Module) :
   funext s
   cases definition s <;> rfl
 
-private theorem module_mem {d : Design} {m : Module} (hm : m ∈ Typed.modules d) :
+theorem module_mem {d : Design} {m : Module} (hm : m ∈ Typed.modules d) :
     Item.module m ∈ d.items := by
   obtain ⟨i, hi, hs⟩ := List.mem_filterMap.mp hm
   cases i with
   | module m' => cases hs; exact hi
   | extern _ => cases hs
 
-private theorem ports_nodup {d : Design} (hn : Names d) {i : Item} (hi : i ∈ d.items) :
+theorem ports_nodup {d : Design} (hn : Names d) {i : Item} (hi : i ∈ d.items) :
     ((Item.ports i).map Port.name).Nodup :=
   (List.nodup_append.mp (hn.2 i hi).1).1
 
-private theorem children_spec {d : Design} (hn : Names d) (i : Item) (hi : i ∈ d.items)
+theorem children_spec {d : Design} (hn : Names d) (i : Item) (hi : i ∈ d.items)
     (n : String) : (portTree (Item.ports i)).get? n = (Item.ports i).find? (·.name == n) := by
   unfold portTree
   rw [get?_ofList _ (by simpa [List.map_map, Function.comp_def] using ports_nodup hn hi)]
@@ -155,7 +158,7 @@ theorem scope_spec {d : Design} (hn : Names d) {m : Module} (hm : m ∈ Typed.mo
     rw [get?_ofList _ names, stmtEntries, lookup_filterMap]
     rfl
 
-private theorem instancePortK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
+theorem instancePortK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
     (i n : String) : instancePortK sc i n = instancePort d m i n := by
   unfold instancePortK instancePort
   rw [hs.stmts]
@@ -242,5 +245,162 @@ theorem resolvedOk_sound {d : Design} (hn : Names d) (h : resolvedOk d = true) :
     have := hmods m hm s hs
     refine ⟨targetOk_sound spec s this.1, fun e he node hnode => ?_⟩
     exact nodeOk_sound spec node (this.2 e he node hnode)
+
+/-! ## `Clocks` -/
+private theorem find_any {ps : List Port} (h : (ps.map Port.name).Nodup) (n : String)
+    (q : Port → Bool) :
+    (ps.find? (·.name == n)).any q = ps.any fun p => p.name == n && q p := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [List.map_cons, List.nodup_cons] at h
+    by_cases hp : p.name = n
+    · have out : ∀ x ∈ ps, x.name ≠ n := fun x hx hxn =>
+        h.1 (by rw [hp, ← hxn]; exact List.mem_map_of_mem hx)
+      have rest : (ps.any fun x => x.name == n && q x) = false :=
+        List.any_eq_false.mpr fun x hx => by simp [out x hx]
+      simp [hp, rest]
+    · have hb : (p.name == n) = false := by simpa using hp
+      simp [hb, ih h.2]
+
+theorem directClockK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
+    (e : Expr) : directClockK sc e = directClock m e := by
+  cases e <;> simp only [directClockK, directClock, clockName, hs.ports]
+
+private theorem valueExprsK_eq {d : Design} (hn : Names d) {m : Module} {sc : Scope}
+    (hs : Scope.Spec d m sc) (s : Stmt) : valueExprsK sc s = valueExprs d m s := by
+  cases s with
+  | inst p n child xs =>
+    simp only [valueExprsK, valueExprs, hs.items, directClockK_eq hs]
+    congr 1
+    funext x
+    obtain ⟨k, e⟩ := x
+    cases hf : findItem d child with
+    | none => simp
+    | some i =>
+      have hi : i ∈ d.items := List.mem_of_find?_eq_some hf
+      simp only [Option.map_some, Option.any_some, hs.children i hi, find_any (ports_nodup hn hi)]
+  | _ => rfl
+
+private theorem clockNodeOk_sound {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
+    (e : Expr) (h : clockNodeOk sc e = true) : ClockNode d m e := by
+  cases e with
+  | ref p n =>
+    simp only [clockNodeOk, valueTyK, hs.values] at h
+    simp only [ClockNode, Typed.valueTy]
+    revert h
+    cases (Typed.context d m).lookup (.name n) with
+    | none => simp
+    | some k => cases k <;> simp
+  | port p i n =>
+    simp only [clockNodeOk, instancePortK_eq hs] at h
+    simpa [ClockNode] using h
+  | _ => trivial
+
+theorem clocksOk_sound {d : Design} (hn : Names d) (h : clocksOk d = true) : Clocks d := by
+  simp only [clocksOk, List.all_eq_true, Bool.and_eq_true] at h
+  intro i hi
+  obtain ⟨hp, hb⟩ := h i hi
+  refine ⟨fun p hp' hd hc => by simpa [hd, hc] using hp p hp', ?_⟩
+  cases i with
+  | extern => trivial
+  | module m =>
+    have spec := scope_spec hn (List.mem_filterMap.mpr ⟨.module m, hi, rfl⟩)
+    simp only [List.all_eq_true] at hb
+    intro s hs e he node hnode
+    rw [← valueExprsK_eq hn spec] at he
+    exact clockNodeOk_sound spec node (hb s hs e he node hnode)
+
+/-! ## `Connections` -/
+private theorem eq_of_name {ps : List Port} (h : (ps.map Port.name).Nodup) {a b : Port}
+    (ha : a ∈ ps) (hb : b ∈ ps) (he : a.name = b.name) : a = b := by
+  induction ps with
+  | nil => cases ha
+  | cons c ps ih =>
+    simp only [List.map_cons, List.nodup_cons] at h
+    have out : ∀ x ∈ ps, x.name ≠ c.name := fun x hx hxc =>
+      h.1 (by rw [← hxc]; exact List.mem_map_of_mem hx)
+    rcases List.mem_cons.mp ha with ha | ha <;> rcases List.mem_cons.mp hb with hb | hb
+    · rw [ha, hb]
+    · exact absurd (by rw [← ha]; exact he) (out b hb).symm
+    · exact absurd (by rw [← hb]; exact he) (out a ha)
+    · exact ih h.2 ha hb
+
+/-! Distinct names in `ns` that cover the distinct names `is`, as many as they, are all of them. -/
+private theorem mem_of_cover {ns is : List String} (hn : ns.Nodup) (hi : is.Nodup)
+    (sub : ∀ a ∈ ns, a ∈ is) (len : ns.length = is.length) : ∀ a ∈ is, a ∈ ns := by
+  induction ns generalizing is with
+  | nil =>
+    intro a ha
+    rw [List.eq_nil_of_length_eq_zero len.symm] at ha
+    cases ha
+  | cons x ns ih =>
+    intro a ha
+    have hx : x ∈ is := sub x (by simp)
+    have hn' := List.nodup_cons.mp hn
+    by_cases hax : a = x
+    · subst hax
+      simp
+    · refine List.mem_cons_of_mem _ (ih hn'.2 (hi.erase x) (fun b hb => ?_) ?_ a ?_)
+      · refine hi.mem_erase_iff.mpr ⟨fun hbx => hn'.1 ?_, sub b (List.mem_cons_of_mem _ hb)⟩
+        rw [← hbx]
+        exact hb
+      · rw [List.length_erase_of_mem hx]
+        simp only [List.length_cons] at len
+        omega
+      · exact hi.mem_erase_iff.mpr ⟨hax, ha⟩
+
+theorem connectionsOk_sound {d : Design} (hn : Names d) (h : connectionsOk d = true) :
+    Connections d := by
+  simp only [connectionsOk, List.all_eq_true] at h
+  intro m hm s hs
+  have spec := scope_spec hn hm
+  have hb := h m hm s hs
+  cases s with
+  | inst p n child xs =>
+    intro i hf port hport hdir
+    simp only [itemTree_get? hn, hf, Option.map_some, Bool.and_eq_true, beq_iff_eq,
+      List.all_eq_true] at hb
+    obtain ⟨⟨hdist, hlen⟩, hall⟩ := hb
+    have hi : i ∈ d.items := List.mem_of_find?_eq_some hf
+    have names := ports_nodup hn hi
+    have hk := distinct_nodup hdist
+    have hN : (xs.map Prod.fst).Nodup :=
+      List.pairwise_map.mpr ((List.pairwise_map.mp hk).imp fun hne he => hne (congrArg key he))
+    have hI : (((Item.ports i).filter (·.dir == .input)).map Port.name).Nodup :=
+      List.Nodup.sublist (List.Sublist.map _ List.filter_sublist) names
+    have conn : ∀ x ∈ xs, ∃ q ∈ Item.ports i, q.name = x.1 ∧ q.dir = .input ∧
+        (q.ty != .clock || directClockK (Scope.of (itemTree d) m) x.2) = true := by
+      intro x hx
+      have hx' := hall x hx
+      rw [children_spec hn i hi] at hx'
+      obtain ⟨q, hq, hqok⟩ := (Option.any_eq_true _ _).mp hx'
+      simp only [Bool.and_eq_true, beq_iff_eq] at hqok
+      exact ⟨q, List.mem_of_find?_eq_some hq, by simpa using List.find?_some hq, hqok.1, hqok.2⟩
+    have sub : ∀ a ∈ xs.map Prod.fst,
+        a ∈ ((Item.ports i).filter (·.dir == .input)).map Port.name := by
+      intro a ha
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+      obtain ⟨q, hq, hname, hdir', -⟩ := conn x hx
+      exact List.mem_map.mpr ⟨q, List.mem_filter.mpr ⟨hq, by simp [hdir']⟩, hname⟩
+    have len : (xs.map Prod.fst).length =
+        (((Item.ports i).filter (·.dir == .input)).map Port.name).length := by
+      simp [hlen]
+    have hmem : port.name ∈ xs.map Prod.fst := mem_of_cover hN hI sub len _
+      (List.mem_map.mpr ⟨port, List.mem_filter.mpr ⟨hport, by simp [hdir]⟩, rfl⟩)
+    constructor
+    · have count : (xs.filter (·.1 == port.name)).length = (xs.map Prod.fst).count port.name := by
+        rw [List.count_eq_countP, List.countP_map, List.countP_eq_length_filter]
+        rfl
+      rw [count, hN.count]
+      simp [hmem]
+    · intro hclock x hx hxn
+      obtain ⟨q, hq, hname, -, hok⟩ := conn x hx
+      have hqp : q = port := eq_of_name names hq hport (hname.trans hxn)
+      subst hqp
+      simp only [hclock, bne_self_eq_false, Bool.false_or] at hok
+      rw [← directClockK_eq spec]
+      exact hok
+  | _ => trivial
 
 end Silicon.Core.Kernel
