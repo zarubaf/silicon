@@ -19,7 +19,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use num_bigint::BigUint;
 
-use core_ir::interp::{Inputs, Outputs};
+use core_ir::interp::{Event, Inputs, Outputs};
 use core_ir::vectors::print_output;
 use core_ir::{Bits, typed};
 
@@ -57,15 +57,15 @@ pub fn simulation_mlir(lowered: &str, models: &str, top: &str) -> String {
 }
 
 /// The `out=` lines, without LF, of `arcilator` on the module `simulation`
-/// for one cycle for each element of `cycles`. The files go to `dir`.
+/// for one cycle for each element of `steps`. The files go to `dir`.
 pub fn run(
     dir: &Path,
     simulation: &str,
     top: &typed::Module,
-    cycles: &[Inputs],
+    steps: &[Step],
 ) -> Result<Vec<String>> {
     let mut mlir = simulation.to_owned();
-    mlir.push_str(&testbench(top, cycles)?);
+    mlir.push_str(&testbench(top, steps)?);
     let file = dir.join("bench.mlir");
     std::fs::write(&file, &mlir).with_context(|| format!("cannot write {}", file.display()))?;
     let stdout = output(
@@ -78,12 +78,15 @@ pub fn run(
             .arg(&file),
         "",
     )?;
-    trace(&stdout, top, cycles.len()).map_err(|e| ToolFailure(format!("arcilator: {e:#}")).into())
+    trace(&stdout, top, steps.len()).map_err(|e| ToolFailure(format!("arcilator: {e:#}")).into())
 }
 
+/// The inputs and the event of one cycle.
+pub type Step = (Inputs, Event);
+
 /// The `func.func @main` that simulates the module `top` for one cycle for
-/// each element of `cycles`. It emits the outputs of each cycle in port order.
-fn testbench(top: &typed::Module, cycles: &[Inputs]) -> Result<String> {
+/// each element of `steps`. It emits the outputs of each cycle in port order.
+fn testbench(top: &typed::Module, steps: &[Step]) -> Result<String> {
     // TODO(#554): raise each clock of the event in one evaluation. Until then,
     // a second clock would never have an edge, and the trace would be wrong.
     if top.clocks().len() > 1 {
@@ -115,7 +118,7 @@ fn testbench(top: &typed::Module, cycles: &[Inputs]) -> Result<String> {
         }
         Ok(())
     };
-    for (cycle, inputs) in cycles.iter().enumerate() {
+    for (cycle, (inputs, _)) in steps.iter().enumerate() {
         for (k, (value, port)) in inputs.values().iter().zip(top.inputs()).enumerate() {
             let (name, width, value) = (&port.name, port.width, value.to_biguint());
             writeln!(out, "    %in_{cycle}_{k} = hw.constant {value} : i{width}")?;
@@ -188,10 +191,9 @@ mod tests {
         design.modules()[design.top().index()].clone()
     }
 
-    /// The inputs of one cycle, from an `in=` line.
-    fn cycle(line: &str, top: &typed::Module) -> Inputs {
-        let (inputs, _) = parse_input(line, top).unwrap();
-        inputs
+    /// The inputs and the event of one cycle, from an `in=` line.
+    fn cycle(line: &str, top: &typed::Module) -> Step {
+        parse_input(line, top).unwrap()
     }
 
     const COUNTER: &str = "(design top (module top (input clk clock) (input en (bits 1)) \

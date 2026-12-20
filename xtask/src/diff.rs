@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, anyhow};
 use core_ir::check::check;
 use core_ir::r#gen;
-use core_ir::interp::Inputs;
+use core_ir::interp::{Event, Inputs};
 use core_ir::text::{parse, print};
 use core_ir::typed;
 use core_ir::vectors::parse_input;
@@ -52,7 +52,7 @@ struct Case {
     text: String,
     top: typed::Module,
     lines: Vec<String>,
-    inputs: Vec<Inputs>,
+    steps: Vec<(Inputs, Event)>,
 }
 
 /// A tool ran and rejected the design or gave a malformed result. This is a
@@ -170,14 +170,9 @@ fn case(
         .new_tree(runner)
         .map_err(|e| anyhow!("cannot generate inputs for {name}: {e}"))?
         .current();
-    let inputs = lines
+    let steps = lines
         .iter()
-        .map(|line| {
-            // The lines of `gen::inputs` have no event field, so each step has the full event.
-            parse_input(line, &top)
-                .map(|(inputs, _)| inputs)
-                .map_err(|e| anyhow!("{name}: {line}: {e}"))
-        })
+        .map(|line| parse_input(line, &top).map_err(|e| anyhow!("{name}: {line}: {e}")))
         .collect::<Result<_>>()?;
     Ok(Case {
         name,
@@ -185,7 +180,7 @@ fn case(
         text,
         top,
         lines,
-        inputs,
+        steps,
     })
 }
 
@@ -279,7 +274,7 @@ impl Tools {
             interpreter("silicon", &self.silicon)?,
             Trace {
                 tool: "arcilator",
-                lines: arcilator::run(dir, &simulation, &case.top, &case.inputs)?,
+                lines: arcilator::run(dir, &simulation, &case.top, &case.steps)?,
             },
         ])
     }
