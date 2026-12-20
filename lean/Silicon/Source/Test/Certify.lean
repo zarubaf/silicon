@@ -119,4 +119,9 @@ def names (hs : Array Header) : List String := hs.toList.map (key ·.unit.name)
 #guard libraryText [("Silicon.Contract", "b"), ("Silicon.Core.Syntax", "a")] ==
   "Silicon.Contract b\nSilicon.Core.Syntax a\n"
 
+/-! The build fixes the toolchain of the install: it holds the `lean` that compiles this file. -/
+#eval show IO Unit from do
+  unless ← (buildSysroot / "bin" / "lean").pathExists do
+    throw (IO.userError s!"no `lean` at the sysroot `{buildSysroot}` of the build")
+
 end Silicon.Source.Test.Certify

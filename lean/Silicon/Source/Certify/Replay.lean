@@ -155,7 +155,7 @@ declaration, or the first declaration that fails.
 def replay (env : Lean.Kernel.Environment) (mods : Array Lean.ModuleData) (check : Option Nat) :
     IO (Except ReplayFail Lean.Kernel.Environment) := do
   let verify := match check.bind (mods[·]?) with
-    | some d => d.constNames.foldl (·.insert ·) {}
+    | some d => d.constants.foldl (·.insert ·.name) {}
     | none => {}
   let pending : Std.HashMap Lean.Name Lean.ConstantInfo :=
     mods.foldl (fun m d => d.constants.foldl (fun m c => m.insert c.name c) m) {}
