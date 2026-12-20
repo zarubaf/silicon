@@ -494,16 +494,68 @@ mod tests {
         assert_eq!(gate(&text, "top").unwrap(), text);
     }
 
+    /// Each register takes the edge bit of its own clock port, and the one
+    /// port `clk$$lec` clocks both.
     #[test]
-    fn a_top_with_two_clock_ports_is_refused() {
+    fn each_register_takes_the_edge_bit_of_its_clock() {
         let text = module(
-            "in %clk_a : !seq.clock, in %clk_b : !seq.clock",
-            "    hw.output\n",
+            "in %clk_a : !seq.clock, in %clk_b : !seq.clock, in %rst : i1, in %a : i4, \
+             out q : i4",
+            "    %c0_i4 = hw.constant 0 : i4\n    \
+             %reg$$a = seq.compreg %a, %clk_a : i4  \n    \
+             %reg$$b = seq.compreg %reg$$a, %clk_b reset %rst, %c0_i4 : i4  \n    \
+             %r = seq.firreg %reg$$b clock %clk_a : i4\n    \
+             hw.output %r : i4\n",
+        );
+        assert_eq!(
+            gate(&text, "top").unwrap(),
+            module(
+                "in %clk$$lec : !seq.clock, in %clk_a : i1, in %clk_b : i1, in %rst : i1, \
+                 in %a : i4, out q : i4",
+                "    %c0_i4 = hw.constant 0 : i4\n    \
+                 %0 = comb.mux %clk_a, %a, %reg$$a : i4\n    \
+                 %reg$$a = seq.compreg %0, %clk$$lec : i4\n    \
+                 %1 = comb.mux %rst, %c0_i4, %reg$$a : i4\n    \
+                 %2 = comb.mux %clk_b, %1, %reg$$b : i4\n    \
+                 %reg$$b = seq.compreg %2, %clk$$lec : i4\n    \
+                 %3 = comb.mux %clk_a, %reg$$b, %r : i4\n    \
+                 %r = seq.compreg %3, %clk$$lec : i4\n    \
+                 hw.output %r : i4\n"
+            )
+        );
+    }
+
+    /// A clock port that drives no register still becomes an edge bit, so
+    /// both sides have the same ports.
+    #[test]
+    fn each_clock_port_becomes_an_edge_bit() {
+        let text = module(
+            "in %clk_a : !seq.clock, in %clk_b : !seq.clock, in %a : i4, out q : i4",
+            "    %r = seq.firreg %a clock %clk_b : i4\n    hw.output %r : i4\n",
+        );
+        assert_eq!(
+            gate(&text, "top").unwrap(),
+            module(
+                "in %clk$$lec : !seq.clock, in %clk_a : i1, in %clk_b : i1, in %a : i4, \
+                 out q : i4",
+                "    %0 = comb.mux %clk_b, %a, %r : i4\n    \
+                 %r = seq.compreg %0, %clk$$lec : i4\n    \
+                 hw.output %r : i4\n"
+            )
+        );
+    }
+
+    #[test]
+    fn another_user_of_a_second_clock_port_is_refused() {
+        let text = module(
+            "in %clk_a : !seq.clock, in %clk_b : !seq.clock, in %a : i4, out q : i4",
+            "    %r = seq.firreg %a clock %clk_a : i4\n    \
+             %0 = seq.from_clock %clk_b\n    hw.output %r : i4\n",
         );
         assert_eq!(
             format!("{:#}", gate(&text, "top").unwrap_err()),
-            "the top `top` has 2 clock ports, and the edge gate takes a single clock until \
-             phase 7 (#553)"
+            "the edge gate cannot take `%0 = seq.from_clock %clk_b`: it uses the clock port \
+             `%clk_b`, and only the clock of a register may"
         );
     }
 
