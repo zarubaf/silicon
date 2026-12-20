@@ -1,0 +1,17 @@
+// A module that imports `LakeMain`, a toolchain module outside the closure of the roots.
+// TOP Counter(4)
+// DEPS c003_toolchain_import.deps
+// expected-error C003 @+5
+// expected-message: the Lean module `Demo.Outside` does not build; fix the first Lean error below
+// DETAIL: `LakeMain`
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status(W) using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
