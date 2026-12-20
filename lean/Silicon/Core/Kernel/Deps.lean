@@ -64,10 +64,9 @@ def visit (inputs : Tree Nat) : Nat → Node → Cells → Option (Nat × Nat ×
         some (r + 1, mask, cells.update (fun e => (e.1, .done (r + 1) mask)) k)
 termination_by structural fuel => fuel
 
-/-! The rank and the input mask of each node of the module `m`. -/
-def search (t : Tree Deps) (m : Module) : Option (Node → Nat × Nat) :=
-  let rs := rows t m
-  let inputs := Tree.ofList (Deps.inputs m).zipIdx
+/-! The rank and the input mask of each node of the rows `rs`. -/
+def searchRows (inputs : Tree Nat) (rs : List (Node × List Node)) :
+    Option (Node → Nat × Nat) :=
   let cells := Tree.ofKeys (rs.map fun row => (nodeKey row.1, (row.2, Cell.fresh)))
   match visitAll (visit inputs (rs.length + 1)) (rs.map Prod.fst) 0 0 cells with
   | none => none
@@ -76,11 +75,19 @@ def search (t : Tree Deps) (m : Module) : Option (Node → Nat × Nat) :=
     | some _ => (0, 0)
     | none => (0, inputBit inputs n)
 
+/-! The rank and the input mask of each node of the module `m`. -/
+def search (t : Tree Deps) (m : Module) : Option (Node → Nat × Nat) :=
+  searchRows (Tree.ofList (Deps.inputs m).zipIdx) (rows t m)
+
 /-! ## The check -/
+/-! Each read edge lowers the rank. -/
+def ranksOk (f : Node → Nat × Nat) (rs : List (Node × List Node)) : Bool :=
+  rs.all fun row => row.2.all fun dep => Nat.blt (f dep).1 (f row.1).1
+
 /-! Each read edge lowers the rank and keeps the mask. Each data input is in its own mask. -/
 def graphOk (f : Node → Nat × Nat) (rs : List (Node × List Node)) (m : Module) : Bool :=
-  (rs.all fun row => row.2.all fun dep =>
-    Nat.blt (f dep).1 (f row.1).1 && ((f dep).2 ||| (f row.1).2) == (f row.1).2) &&
+  ranksOk f rs &&
+  (rs.all fun row => row.2.all fun dep => ((f dep).2 ||| (f row.1).2) == (f row.1).2) &&
   (Deps.inputs m).zipIdx.all fun e => (f (.name e.1)).2.testBit e.2
 
 def moduleOk (t : Tree Deps) (m : Module) : Bool :=
