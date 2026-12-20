@@ -145,6 +145,10 @@ pub(crate) struct Counts {
     pub externed: u64,
     /// The parts of the arguments of an attachment that the check of F55 visited (slice 6a).
     pub attached: u64,
+    /// The statements that the walks of the generator of the actual module visited, the names
+    /// that its search of the modules with state took, the parts of the paths that its
+    /// projections wrote, and the steps of the walk of a schema type (slice 6a).
+    pub actual: u64,
 }
 
 impl Counts {
@@ -211,6 +215,7 @@ impl Counts {
             listed,
             externed,
             attached,
+            actual,
         } = *self;
         [
             scanned,
@@ -271,6 +276,7 @@ impl Counts {
             listed,
             externed,
             attached,
+            actual,
         ]
         .iter()
         .fold(0u64, |a, n| a.saturating_add(*n))
@@ -338,6 +344,7 @@ pub(crate) enum Count {
     Listed,
     Externed,
     Attached,
+    Actual,
 }
 
 static COUNTS: Mutex<BTreeMap<u64, Counts>> = Mutex::new(BTreeMap::new());
@@ -439,6 +446,7 @@ pub(crate) fn add(count: Count, n: u64) {
             Count::Listed => &mut c.listed,
             Count::Externed => &mut c.externed,
             Count::Attached => &mut c.attached,
+            Count::Actual => &mut c.actual,
         };
         *field += n;
     }

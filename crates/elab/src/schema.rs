@@ -59,6 +59,8 @@ impl Design {
         let mut out = String::new();
         let mut stack = vec![Step::Ty(root)];
         while let Some(step) = stack.pop() {
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Actual, 1);
             let t = match step {
                 Step::Text(text) => {
                     out.push_str(&text);
