@@ -25,12 +25,20 @@
 //! which the map makes. Each other connection in port order gets its walk, then the check of
 //! its target. An input of a child with a domain is a target in the parent domain that the map
 //! gives its declared domain, at the `:=` statement that binds it (the span of the connection).
-//! An input of a child without a domain is no target, and its outputs are neutral until phase
-//! 15 of section 14.6.
+//!
+//! An input of a child without a domain is no target. An output `u.q` of such a child is a graph
+//! node: it has the union of the tags of the connections to the inputs in the port dependencies
+//! of `q` (`deps`, core IR spec, section 5.3). After the connections of its `inst`, each output
+//! leaf in port order gets the mix check over the tags of those connections in port order, at
+//! the `inst`. `flatten` computes the dependencies before the check.
+
+mod deps;
+
+pub(crate) use deps::{Deps, infer};
 
 use crate::flatten::Failure;
 use crate::{Code, Error};
-use core_ir::ast::{Expr, Item, Module, Port, Stmt};
+use core_ir::ast::{Conn, Expr, Item, Module, Port, Stmt};
 use core_ir::diag::Span;
 use parse::ast::Pos;
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,11 +75,14 @@ pub(crate) struct Memory {
 }
 
 /// A child item for the check of a parent, by core name: the declared domain of each port leaf
-/// with a domain, as the index of a formal of the child, and its clock and reset inputs.
+/// with a domain, as the index of a formal of the child, and its clock and reset inputs. `deps`
+/// holds the port dependencies of the item once they are known: an extern has them from its
+/// lowering, and a module from the first check that needs them.
 #[derive(Default)]
 pub(crate) struct Child {
     pub domains: BTreeMap<String, usize>,
     pub control: BTreeSet<String>,
+    pub deps: Option<Deps>,
 }
 
 /// An `inst` of the lowered module: the core name of the instance, and the parent domain of
@@ -108,6 +119,11 @@ fn mixed_text(z: &str, a: &str, b: &str) -> String {
 
 /// The operation `{z}` of "Mixed domains" at a node.
 const OPERATION: &str = "this operation";
+
+/// The operation `{z}` of "Mixed domains" at the output `q` of the child without a domain `u`.
+fn child_output(q: &str, u: &str) -> String {
+    format!("the output `{q}` of the combinational child `{u}`")
+}
 
 /// The `S024` text "Crossing" of section 6.2, for the target `t`.
 fn crossing_text(t: &str, a: &str, b: &str) -> String {
@@ -278,6 +294,28 @@ impl Env<'_> {
             })),
             _ => Ok(()),
         }
+    }
+
+    /// The mix check of each output of the child without a domain `inst` with the dependencies
+    /// `deps`, at `at`. `tagged` holds the tag of each connection with its place in port order.
+    fn outputs(
+        &self,
+        inst: &str,
+        deps: &Deps,
+        tagged: &BTreeMap<&str, (usize, Tag)>,
+        at: Pos,
+    ) -> Result<(), Failure> {
+        for (q, ins) in deps {
+            let mut ts: Vec<(usize, Tag)> = ins
+                .iter()
+                .filter_map(|i| tagged.get(i.as_str()).copied())
+                .collect();
+            count(u64::try_from(ts.len()).unwrap_or(u64::MAX));
+            ts.sort_by_key(|&(k, _)| k);
+            let ts: Vec<Tag> = ts.into_iter().map(|(_, t)| t).collect();
+            self.mix(&ts, at, || child_output(q, inst))?;
+        }
+        Ok(())
     }
 }
 
@@ -470,6 +508,35 @@ impl<'m> Tables<'m> {
                 exprs.push(vec![expr]);
             }
         }
+        // The outputs of each child without a domain read the connections in their
+        // dependencies.
+        for s in &m.stmts {
+            if let Stmt::Inst {
+                name,
+                module,
+                conns,
+                ..
+            } = s
+                && !outs.contains_key(name.text.as_str())
+                && let Some(deps) = children
+                    .get(&module.text)
+                    .and_then(|(_, c)| c.deps.as_ref())
+            {
+                let mut by_port: BTreeMap<&str, &Expr> = BTreeMap::new();
+                for c in conns {
+                    count(1);
+                    by_port.entry(c.port.text.as_str()).or_insert(&c.expr);
+                }
+                for (q, ins) in deps {
+                    let es = ins
+                        .iter()
+                        .filter_map(|i| by_port.get(i.as_str()).copied())
+                        .collect();
+                    nodes.insert(Read::Out(&name.text, q), exprs.len());
+                    exprs.push(es);
+                }
+            }
+        }
         let mut env = Env {
             base,
             outs,
@@ -500,7 +567,7 @@ impl<'m> Tables<'m> {
                 name,
                 module,
                 conns,
-                ..
+                span,
             } => {
                 let entry = children.get(&module.text);
                 let ps = entry.map_or(&[][..], |(i, _)| ports_of(i));
@@ -510,11 +577,15 @@ impl<'m> Tables<'m> {
                     .enumerate()
                     .map(|(k, p)| (p.name.text.as_str(), k))
                     .collect();
+                let place = |c: &Conn| index.get(c.port.text.as_str()).copied().unwrap_or(ps.len());
                 let mut cs: Vec<_> = conns.iter().collect();
                 cs.sort_by_key(|c| {
                     count(1);
-                    index.get(c.port.text.as_str()).copied().unwrap_or(ps.len())
+                    place(c)
                 });
+                // The tag of each connection to a child without a domain, with its place in
+                // port order.
+                let mut tagged = BTreeMap::new();
                 for c in cs {
                     let port = c.port.text.as_str();
                     let Some((_, child)) = entry else {
@@ -535,8 +606,15 @@ impl<'m> Tables<'m> {
                         let what = format!("the input `{port}` of `{}`", name.text);
                         env.walk_to(&c.expr, pos(c.span), &what, Some(d))?;
                     } else {
-                        env.walk(&c.expr)?;
+                        tagged.insert(port, (place(c), env.walk(&c.expr)?));
                     }
+                }
+                // Each output leaf of a child without a domain mixes the connections in its
+                // dependencies.
+                if let Some(deps) = entry.and_then(|(_, c)| c.deps.as_ref())
+                    && !env.outs.contains_key(name.text.as_str())
+                {
+                    env.outputs(&name.text, deps, &tagged, pos(*span))?;
                 }
                 Ok(())
             }

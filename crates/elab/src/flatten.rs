@@ -424,6 +424,24 @@ struct Low {
     height: u64,
 }
 
+/// The `inst` statements of `m` in canonical order: the name of each instance and of its item.
+fn insts_in_order(m: &Module) -> Vec<(&str, &str)> {
+    let mut insts: Vec<(&str, &str)> = m
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Inst { name, module, .. } => Some((name.text.as_str(), module.text.as_str())),
+            _ => None,
+        })
+        .collect();
+    insts.sort_unstable_by(|a, b| {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Tagged, 1);
+        a.0.cmp(b.0)
+    });
+    insts
+}
+
 fn up(height: u64) -> u64 {
     height + 1
 }
@@ -1119,6 +1137,14 @@ impl<'d> Lower<'d> {
                 span: at,
             });
         }
+        child.deps = Some(
+            deps.iter()
+                .map(|d| {
+                    let ins = d.ins.iter().map(|i| i.text.clone()).collect();
+                    (d.out.text.clone(), ins)
+                })
+                .collect(),
+        );
         let name = encode(&inst.iface.name);
         let item = Extern {
             name: cname(x.name.clone(), at),
@@ -1579,12 +1605,14 @@ impl<'d> Lower<'d> {
 
     /// The tag check of section 7.5 on the lowered module `m` of `inst`, with the tables `info`.
     /// `items` holds the items lowered before it, and `tables` their tables, by the index of
-    /// their instantiation. It runs only for two or more domains. It charges one unit for each
-    /// core node first, at the top selection (`1:1`).
+    /// their instantiation. `names` gives that index by the item name. It runs only for two or
+    /// more domains. It charges one unit for each core node first, then the dependencies of each
+    /// child without a domain in canonical order (`child_deps`), at the top selection (`1:1`).
+    /// `tables` keeps the dependencies that it computes.
     fn tag_check(
         &mut self,
         inst: &Inst,
-        (items, tables): (&[Item], &[Child]),
+        (items, tables, names): (&[Item], &mut [Child], &BTreeMap<String, usize>),
         m: &Module,
         info: &Info,
     ) -> R<()> {
@@ -1592,6 +1620,20 @@ impl<'d> Lower<'d> {
             return Ok(());
         }
         self.charge(self.design.pos, u128::from(tags::node_count(m)))?;
+        let mapped: BTreeSet<&str> = info
+            .links
+            .iter()
+            .filter(|l| !l.map.is_empty())
+            .map(|l| l.name.as_str())
+            .collect();
+        for (name, module) in insts_in_order(m) {
+            if !mapped.contains(name)
+                && let Some(&k) = names.get(module)
+            {
+                self.child_deps(k, (items, tables, names))?;
+            }
+        }
+        let tables: &[Child] = tables;
         // The key is the item name, as in Lean: an extern item has the name of its entry.
         let mut children = BTreeMap::new();
         for child in &inst.body.children {
@@ -1604,6 +1646,61 @@ impl<'d> Lower<'d> {
             }
         }
         tags::check(info, &children, m)
+    }
+
+    /// The port dependencies of the item `root` (section 7.5, "Charge of the dependencies"). A
+    /// module item computes them at most once in a run. The items of its own `inst` statements
+    /// come first, in canonical order. Then it charges one unit for each core node of its module
+    /// at the top selection, and `tags::infer` gives the dependencies (core IR spec, section
+    /// 5.3). An extern has them from its lowering, with no charge. The walk keeps its own stack,
+    /// in the order of the recursion of Lean `childDeps`.
+    fn child_deps(
+        &mut self,
+        root: usize,
+        (items, tables, names): (&[Item], &mut [Child], &BTreeMap<String, usize>),
+    ) -> R<()> {
+        let open = |k: usize, tables: &[Child]| -> Option<(usize, Vec<usize>)> {
+            let Some(Item::Module(m)) = items.get(k) else {
+                return None;
+            };
+            if tables.get(k).is_none_or(|c| c.deps.is_some()) {
+                return None;
+            }
+            let kids = insts_in_order(m)
+                .into_iter()
+                .filter_map(|(_, module)| names.get(module).copied())
+                .collect();
+            Some((k, kids))
+        };
+        let mut stack: Vec<(usize, Vec<usize>, usize)> = Vec::new();
+        if let Some((k, kids)) = open(root, tables) {
+            stack.push((k, kids, 0));
+        }
+        while let Some((k, kids, next)) = stack.last_mut() {
+            if let Some(&kid) = kids.get(*next) {
+                *next += 1;
+                if let Some((j, grand)) = open(kid, tables) {
+                    stack.push((j, grand, 0));
+                }
+                continue;
+            }
+            let k = *k;
+            stack.pop();
+            let Some(Item::Module(m)) = items.get(k) else {
+                return defect("the dependencies of an item that is no module");
+            };
+            self.charge(self.design.pos, u128::from(tags::node_count(m)))?;
+            let deps = tags::infer(m, &|name: &str| {
+                names
+                    .get(name)
+                    .and_then(|&j| tables.get(j))
+                    .and_then(|c| c.deps.as_ref())
+            });
+            if let Some(c) = tables.get_mut(k) {
+                c.deps = Some(deps);
+            }
+        }
+        Ok(())
     }
 
     /// One `:=` binding, one statement for each leaf in packing order: a statement of an own
@@ -1785,6 +1882,8 @@ impl<'d> Lower<'d> {
         let design = self.design;
         let mut items = Vec::with_capacity(design.insts.len());
         let mut tables = Vec::with_capacity(design.insts.len());
+        // The index of each item by its name, for the dependencies of the tag check.
+        let mut names = BTreeMap::new();
         let mut units = Vec::with_capacity(design.insts.len());
         for inst in &design.insts {
             let start = self.fuel;
@@ -1793,9 +1892,14 @@ impl<'d> Lower<'d> {
                 (Item::Extern(e), name, table)
             } else {
                 let (m, name, info, table) = self.module(inst)?;
-                self.tag_check(inst, (&items, &tables), &m, &info)?;
+                self.tag_check(inst, (&items, &mut tables, &names), &m, &info)?;
                 (Item::Module(m), name, table)
             };
+            let key = match &item {
+                Item::Module(m) => &m.name.text,
+                Item::Extern(x) => &x.name.text,
+            };
+            names.insert(key.clone(), items.len());
             items.push(item);
             tables.push(table);
             units.push((name, inst.units + (start - self.fuel)));
