@@ -20,14 +20,14 @@ The owner delegated the decisions on 2026-12-19, and each question took its reco
 
 ## Decision
 
-- A domain is a nonstatic builder value, as a handle is. It is never static and never data. Its type is the prelude type `Domain`. A `fn` can take a domain and return one. No container holds one.
+- A domain is a nonstatic builder value, as a handle is. It is never static and never data. Its type is the prelude type `Domain`. `Domain` is only the whole type of a `let`, of a `fn` parameter, or of a `fn` result, so no type holds it as a part.
 - The identity of a domain value is a domain formal of its owner. A helper gets its domain values from its caller, so they stay in that owner.
 - `reset(d)` gives the reset of the domain `d` as a `Bool` of that domain. `reset()` gives the reset of the one domain of a module with one domain.
-- A new code `S024` in pass 5 reports each domain rule. Its cases are a declaration without a domain, a value that is not a domain, a wrong domain map, and a crossing.
+- A new code `S024` in pass 5 reports each domain rule. Its cases are a declaration without a domain, a value that is not a domain, and `reset()` without a default domain. The other cases are a wrong domain map, a path of an extern across domains, a mix, and a crossing.
 - A domain map does not change the child. The `InstantiationId` holds no map, so a child elaborates once for each argument list, also under two maps.
-- The tag check runs on the lowered core module of each instantiation with a domain. A tag is the set of domains that a value reads through the combinational graph of the core IR. A node that joins two domains is `S024`, and so is a target whose domain differs from its value. The result does not depend on the order of the statements or the bindings.
+- The tag check runs on the lowered core module of each instantiation with two or more domains. With one domain, no value can mix two domains, so the check and its charge stay away from each design of slices 1 to 5. A tag is the set of domains that a value reads through the combinational graph of the core IR. A node that joins two domains is `S024`, and so is a target whose domain differs from its value. The result does not depend on the order of the statements or the bindings.
 - A module without a domain has no tag check. Its parent reads the tags of its outputs through its port dependencies (core IR spec, section 5.3).
-- An extern entry of the dependency map can give more than one domain, each with its clock and its reset. A `(crossing IN FROM TO)` field makes the input `IN` a crossing input. The tag check accepts a value of `FROM` there. No other place accepts a crossing.
+- An extern entry of the dependency map can give more than one domain, each with its clock and its reset. A value crosses a domain only inside an extern, and the front end trusts what the extern does inside. A `(crossing IN FROM TO)` field marks an input `IN` that the parent can drive from `FROM`. In an extern with a domain, each input in the `deps` of an output has the domain of that output.
 - The domain ports of a module come first in the port layout. Each domain gives its clock, then its reset, in the order of the `domains` clause. A source vector line can have the event field of a core vector line.
 - The binding schema of a top with two or more domains lists each domain as an event. A top with one domain keeps no event, so each schema of slice 6a stays. The reset predicate asks for an edge and an asserted reset in each domain.
 
@@ -35,7 +35,7 @@ This ADR partly supersedes [ADR 0036](0036-extern-module-binds-a-locked-artifact
 
 ## Consequences
 
-- A design with two domains passes data between them only through an extern with a `crossing` field. The extern stays a black box, so the core semantics and LEC see no new primitive.
+- A design with two domains passes data between them only through an extern. The parent connects a value of another domain only to a crossing input. The extern stays a black box, so the core semantics and LEC see no new primitive.
 - The tag check reads the lowered core module, so it needs no second walk of the source. Its errors report at the source position that each core node carries.
 - A combination that reaches no output of a combinational module is not checked. It is dead logic, and no crossing reaches a register through it.
 - The domain map is not part of the emitted name. Two maps of one child give one emitted module, and the `inst` statement holds the clock connections.
