@@ -76,6 +76,38 @@ fn header_ports(line: &str) -> Result<Vec<Port>> {
     Ok(ports)
 }
 
+/// `mlir`, the output of `circt-opt` after step 4 of spec section 8.1, with
+/// the module `top` as its only module. After the flattening, the top has no
+/// instance, and the edge gate refuses one, so the other modules are dead.
+/// `--externalize-registers` reads each module, and it rejects a module
+/// with two clock ports, also a dead one.
+pub fn top_only(mlir: &str, top: &str) -> Result<String> {
+    let mut out = String::new();
+    let mut close: Option<String> = None;
+    let mut found = false;
+    for line in mlir.lines() {
+        if let Some(end) = &close {
+            if line == end {
+                close = None;
+            }
+            continue;
+        }
+        let text = line.trim_start();
+        if text.starts_with("hw.module") && !declares(text, top) {
+            if text.ends_with('{') {
+                close = Some(format!("{}}}", &line[..line.len() - text.len()]));
+            }
+            continue;
+        }
+        found |= declares(text, top);
+        out.push_str(line);
+        out.push('\n');
+    }
+    ensure!(close.is_none(), "a module in the MLIR does not end");
+    ensure!(found, "no module `{top}` in the MLIR");
+    Ok(out)
+}
+
 /// The index of the first `stop` in `text` outside of brackets and quotes.
 pub(super) fn top_level(text: &str, stop: char) -> Option<usize> {
     let mut depth = 0usize;
@@ -505,6 +537,20 @@ mod tests {
     #[test]
     fn ports_name_a_missing_module() {
         let error = ports(HEADER, "other").unwrap_err().to_string();
+        assert_eq!(error, "no module `other` in the MLIR");
+    }
+
+    #[test]
+    fn only_the_top_module_stays() {
+        let mlir = "module {\n  hw.module @sub(in %ca : !seq.clock, in %cb : !seq.clock) {\n    \
+                    hw.output\n  }\n  hw.module.extern @ext(in %a : i1)\n  \
+                    hw.module @top(in %a : i1, out q : i1) {\n    hw.output %a : i1\n  }\n  \
+                    hw.module private @topx() {\n    hw.output\n  }\n}\n";
+        assert_eq!(
+            top_only(mlir, "top").unwrap(),
+            "module {\n  hw.module @top(in %a : i1, out q : i1) {\n    hw.output %a : i1\n  }\n}\n"
+        );
+        let error = top_only(mlir, "other").unwrap_err().to_string();
         assert_eq!(error, "no module `other` in the MLIR");
     }
 

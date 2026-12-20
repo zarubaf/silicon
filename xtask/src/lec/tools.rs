@@ -99,7 +99,7 @@ pub fn import(sv: &str, top: &str) -> Result<String> {
 /// `seq.to_clock` converts. `--prepare-for-bmc` makes it a clock port again.
 /// The first `--canonicalize` removes a register that nothing reads, as
 /// firtool does on the Rust side. The edge gate then gives the top the single
-/// clock port that `--externalize-registers` accepts.
+/// clock port that `--externalize-registers` accepts, and only the top stays.
 pub fn externalized(mlir: &str, top: &str) -> Result<String> {
     let prepare = format!("--prepare-for-bmc=top-module={top}");
     let prepared = run(
@@ -115,7 +115,7 @@ pub fn externalized(mlir: &str, top: &str) -> Result<String> {
     run(
         "circt-opt",
         &args(&["--externalize-registers", "--canonicalize"]),
-        &gate::gate(&prepared, top)?,
+        &gate::gate(&mlir::top_only(&prepared, top)?, top)?,
     )
 }
 
