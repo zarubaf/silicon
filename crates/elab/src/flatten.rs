@@ -1566,12 +1566,15 @@ impl<'d> Lower<'d> {
             return Ok(());
         }
         self.charge(self.design.pos, u128::from(tags::node_count(m)))?;
+        // The key is the item name, as in Lean: an extern item has the name of its entry.
         let mut children = BTreeMap::new();
         for child in &inst.body.children {
-            if let (Some(done), Some(item)) =
-                (self.design.insts.get(child.inst), items.get(child.inst))
-            {
-                children.insert(encode(&done.iface.name), item);
+            if let Some(item) = items.get(child.inst) {
+                let name = match item {
+                    Item::Module(m) => &m.name.text,
+                    Item::Extern(x) => &x.name.text,
+                };
+                children.insert(name.clone(), item);
             }
         }
         tags::check(info, &children, m)
