@@ -210,13 +210,10 @@ mod tests {
         matches!(verdict, Verdict::Differ(_))
     }
 
-    /// Whether a mutation fails the LEC: the circuits differ, or a port
-    /// clocks a register on one side only.
-    fn fails(result: Result<Verdict>) -> bool {
-        match result {
-            Ok(verdict) => differs(&verdict),
-            Err(e) => format!("{e:#}").contains("clock ports of the registers differ"),
-        }
+    /// Whether the LEC fails because a port clocks a register on one side
+    /// only.
+    fn clock_ports_differ(result: Result<Verdict>) -> bool {
+        result.is_err_and(|e| format!("{e:#}").contains("clock ports of the registers differ"))
     }
 
     /// The mutation of spec section 9: one side gives the register `r` the
@@ -279,11 +276,19 @@ mod tests {
         assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
         let moved = mlir.replace("seq.compreg %reg$$a, %clk_b", "seq.compreg %reg$$a, %clk_a");
         assert_ne!(moved, mlir);
-        assert!(fails(compare(&moved, &rust, "top")));
+        assert!(clock_ports_differ(compare(&moved, &rust, "top")));
+        // Both registers swap their clocks: each clock still clocks a
+        // register, so only the next functions tell the two sides apart.
+        let swapped = mlir
+            .replace(", %clk_a", ", %clk_x")
+            .replace(", %clk_b", ", %clk_a")
+            .replace(", %clk_x", ", %clk_b");
+        assert_ne!(swapped, mlir);
+        assert!(differs(&compare(&swapped, &rust, "top").unwrap()));
         let moved = sv.replace("posedge clk_b)", "posedge clk_a)");
         assert_ne!(moved, sv);
         let moved = import(&moved, "top").unwrap();
-        assert!(fails(compare(&mlir, &moved, "top")));
+        assert!(clock_ports_differ(compare(&mlir, &moved, "top")));
         for (to, why) in [
             ("posedge clk_b or posedge en)", "an asynchronous reset"),
             ("negedge clk_b)", "comes from `seq.clock_inv`"),
@@ -375,7 +380,7 @@ mod tests {
         assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
         let moved = mlir.replace("ca: %clk_b", "ca: %clk_a");
         assert_ne!(moved, mlir);
-        assert!(fails(compare(&moved, &rust, "top")));
+        assert!(clock_ports_differ(compare(&moved, &rust, "top")));
     }
 
     /// Spec D23: the stand-in of a black box with two clocks compares each
@@ -410,12 +415,13 @@ mod tests {
             .replace("(clk_x)", "(clk_b)");
         assert_ne!(swapped, sv);
         let rust = import(&format!("{swapped}{stand_ins}"), "top").unwrap();
-        assert!(fails(compare(&lean, &rust, "top")));
+        // Both clocks still clock a register, so the next functions differ.
+        assert!(differs(&compare(&lean, &rust, "top").unwrap()));
         // Only the further clock moves: the data registers keep `clk_b`.
         let moved = sv.replace("(clk_a)", "(clk_b)");
         assert_ne!(moved, sv);
         let rust = import(&format!("{moved}{stand_ins}"), "top").unwrap();
-        assert!(fails(compare(&lean, &rust, "top")));
+        assert!(clock_ports_differ(compare(&lean, &rust, "top")));
     }
 
     /// The clock of a top without a register is an `i1` after the import and
