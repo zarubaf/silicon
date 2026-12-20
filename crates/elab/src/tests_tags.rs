@@ -314,6 +314,8 @@ fn agree(design: &core_ir::ast::Design, typed: &core_ir::typed::Design, file: &s
 fn the_search_of_the_dependencies_equals_the_core_ir() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source");
     let mut compared = 0;
+    // The number of files skipped for each reason.
+    let (mut no_top, mut error, mut package, mut lowering, mut core) = (0, 0, 0, 0, 0);
     for suite in ["check", "elab", "run", "corpus"] {
         let mut paths: Vec<PathBuf> = std::fs::read_dir(root.join(suite))
             .unwrap()
@@ -325,9 +327,11 @@ fn the_search_of_the_dependencies_equals_the_core_ir() {
             let src = std::fs::read_to_string(&path).unwrap();
             // A file with an expected error has no design to compare.
             let Some(top) = src.lines().find_map(|l| l.strip_prefix("// TOP ")) else {
+                no_top += 1;
                 continue;
             };
             if src.contains("expected-error") {
+                error += 1;
                 continue;
             }
             let dir = path.parent().unwrap();
@@ -339,18 +343,25 @@ fn the_search_of_the_dependencies_equals_the_core_ir() {
                 });
             // A map with a package needs the files of the package, which this test does not load.
             if map.contains("(package") {
+                package += 1;
                 continue;
             }
             let file = load_with_map(&src, &map);
             let Ok((_, l)) = lowered_in(file, top.trim(), Budget::default().fuel) else {
+                lowering += 1;
                 continue;
             };
             let Ok(typed) = check(&l.design) else {
+                core += 1;
                 continue;
             };
             compared += agree(&l.design, &typed, &path.display().to_string());
         }
     }
     eprintln!("the search equals the core IR on {compared} modules");
+    eprintln!(
+        "skipped: {no_top} without a top, {error} with an expected error, {package} with a \
+         package, {lowering} that do not lower, {core} that the core checker rejects"
+    );
     assert!(compared > 100, "only {compared} modules compared");
 }
