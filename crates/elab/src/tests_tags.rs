@@ -111,6 +111,42 @@ fn constants_resets_and_combinational_children_pass() {
     assert_eq!(said(&format!("{child}{}", two(&rest(body)))), "ok");
 }
 
+/// The child `Cnt` with the one formal `clock`: seven lines before the module `T`, whose body then
+/// starts on line 15.
+const CNT: &str = "module Cnt() {\n    input en: Bool;\n    output q: UInt[4];\n    \
+                   reg c: UInt[4] = 0;\n    c := if (en) { c +% 1 } else { c };\n    q := c;\n}\n";
+
+#[test]
+fn a_map_gives_the_inputs_of_a_child_their_domains() {
+    let body = |map: &str, value: &str| {
+        let first = format!(
+            "    instance u = Cnt() with {{ clock = {map} }};\n    u.en := {value} == 0;\n    \
+             r := x;\n"
+        );
+        format!("{CNT}{}", two(&rest(&first)))
+    };
+    assert_eq!(said(&body("a", "x")), "ok");
+    assert_eq!(said(&body("b", "z")), "ok");
+    assert_eq!(said(&body("a", "z")), "S024 16:5");
+    assert_eq!(said(&body("b", "r")), "S024 16:5");
+}
+
+#[test]
+fn a_map_gives_the_outputs_of_a_child_their_domains() {
+    let wire = |map: &str| {
+        let first = format!(
+            "    instance u = Cnt() with {{ clock = {map} }};\n    u.en := reset({map});\n    \
+             r := x;\n    wire w: Bool in a;\n    w := u.q == 0;\n"
+        );
+        format!("{CNT}{}", two(&rest(&first)))
+    };
+    assert_eq!(said(&wire("a")), "ok");
+    assert_eq!(said(&wire("b")), "S024 19:5");
+    let mix = "    instance u = Cnt() with { clock = b };\n    u.en := reset(b);\n    \
+               r := if (u.q == 0) { x } else { r };\n";
+    assert_eq!(said(&format!("{CNT}{}", two(&rest(mix)))), "S024 17:10");
+}
+
 #[test]
 fn the_charge_counts_each_core_node() {
     let (_, l) = lowered(&two(&rest("    r := x;\n")), "T()", u64::MAX / 2).unwrap();
