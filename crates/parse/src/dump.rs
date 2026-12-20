@@ -729,14 +729,35 @@ mod tests {
         );
         assert_eq!(stmt_of("x = 1;"), "(assign (name \"x\") (num 1))");
         assert_eq!(stmt_of("x := 1;"), "(connect (name \"x\") (num 1))");
-        assert_eq!(stmt_of("reg r: T = 0;"), "(reg \"r\" (name \"T\") (num 0))");
-        assert_eq!(stmt_of("wire w: T;"), "(wire \"w\" (name \"T\"))");
+        assert_eq!(
+            stmt_of("reg r: T = 0;"),
+            "(reg \"r\" (name \"T\") none (num 0))"
+        );
+        assert_eq!(stmt_of("wire w: T;"), "(wire \"w\" (name \"T\") none)");
         assert_eq!(
             stmt_of("mem m: [T; 4];"),
-            "(mem \"m\" (name \"T\") (num 4))"
+            "(mem \"m\" (name \"T\") (num 4) none)"
         );
-        assert_eq!(stmt_of("input i: T;"), "(input \"i\" none (name \"T\"))");
-        assert_eq!(stmt_of("output o: T;"), "(output \"o\" none (name \"T\"))");
+        assert_eq!(
+            stmt_of("input i: T;"),
+            "(input \"i\" none (name \"T\") none)"
+        );
+        assert_eq!(
+            stmt_of("output o: T;"),
+            "(output \"o\" none (name \"T\") none)"
+        );
+        assert_eq!(
+            stmt_of("reg r: T in d = 0;"),
+            "(reg \"r\" (name \"T\") (some \"d\") (num 0))"
+        );
+        assert_eq!(
+            stmt_of("mem m: [T; 4] in d;"),
+            "(mem \"m\" (name \"T\") (num 4) (some \"d\"))"
+        );
+        assert_eq!(
+            stmt_of("output o: T in d as \"p\";"),
+            "(output \"o\" (keyed (str \"p\")) (name \"T\") (some \"d\"))"
+        );
         assert_eq!(
             stmt_of("instance u = Child(1);"),
             "(inst \"u\" \"Child\" ((num 1)))"
