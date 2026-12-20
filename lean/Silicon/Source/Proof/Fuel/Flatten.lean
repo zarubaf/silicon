@@ -327,8 +327,9 @@ theorem lowerInst_f (fs : Layout.Fields) (i : Elab.Inst) : FFollows (lowerInst f
   ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, externConns_f, value_f, constOf_f,
     foldPort_f, foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]
 
-theorem tagCheck_f (pos : Pos) (items : List Core.Item) (i : Elab.Inst) (m : Core.Module)
-    (info : Tags.Info) : FFollows (tagCheck pos items i m info) := by
+theorem tagCheck_f (pos : Pos) (ports : Std.HashMap String (List Core.Port)) (i : Elab.Inst)
+    (m : Core.Module)
+    (info : Tags.Info) : FFollows (tagCheck pos ports i m info) := by
   unfold tagCheck; ffollows
 
 theorem lowerDesign_f (pos : Pos) (d : Elab.Design) : FFollows (lowerDesign pos d) := by

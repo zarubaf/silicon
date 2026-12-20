@@ -693,13 +693,16 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
   -- The domain ports come for each formal of the domain table, the clock and then the reset.
   let mut domain : List Core.Port := []
   let mut info : Tags.Info := { domains := b.domains }
+  -- The declared domain of each wire with one, by its path.
+  let wires : Std.HashMap Path Nat :=
+    b.wires.foldl (fun t w => match w.domain with | some d => t.insert w.path d | none => t) {}
   for (d, k) in b.domains.zipIdx do
     charge i.pos 1
     let clk ← nameText i.pos (clockName d)
     charge i.pos 1
     let rst ← nameText i.pos (resetName d)
     domain := domain ++ [⟨mp, .input, clk, .clock⟩, ⟨mp, .input, rst, .bits 1⟩]
-    info := { info with clocks := info.clocks ++ [(clk, k)], ports := info.ports ++ [(rst, k)] }
+    info := { info with clocks := info.clocks.push (clk, k), ports := info.ports.push (rst, k) }
   let mut ports : Array (PortDecl × Array Core.Port) := #[]
   for q in b.ports do
     let dir : Core.PortDir := if q.input then .input else .output
@@ -709,7 +712,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
       pure (acc.push ⟨cpos q.pos, dir, x, .bits (width l.ty)⟩)) noFields
     ports := ports.push (q, leaves)
     if let some k := q.domain then
-      info := { info with ports := info.ports ++ leaves.toList.map (·.name, k) }
+      info := { info with ports := leaves.foldl (fun ps l => ps.push (l.name, k)) info.ports }
   let layout := Layout.arrange domain ports
   let mut body : Array Core.Stmt := #[]
   -- A register and a memory use the clock and the reset of their declared domain.
@@ -748,11 +751,10 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
         noFields t.depth path t (some bd.value) body
       -- A wire with a declared domain is a target of the tag check.
       if k == .wire then
-        if let some (some d) := (b.wires.find? (·.path == path)).map (·.domain) then
-          let leaves := (body.extract start body.size).toList.filterMap fun
-            | .let_ _ y .. => some (y, d)
-            | _ => none
-          info := { info with wires := info.wires ++ leaves }
+        if let some d := wires[path]? then
+          for s in body.extract start body.size do
+            if let .let_ _ y .. := s then
+              info := { info with wires := info.wires.push (y, d) }
     | .child k inst q t =>
       -- The leaf `l` names the port with its leaf fields. Its target is the instance, then it.
       conns ← Layout.foldLeaves fs (sub fs bd.pos) (fun conns l x => do
@@ -773,19 +775,20 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) :=
       | none => domainConns c.pos c.iface.domains.head? b.domains.head?
     body := body.push (.inst (cpos c.pos) x m (ds ++ (conns.getD k #[]).toList))
   let temps := (← get).temps
-  info := { info with mems := (← get).mems.toList }
+  info := { info with mems := (← get).mems }
   return (⟨mp, name, layout.inputs ++ layout.outputs, (body ++ temps).toList⟩, info)
 
 /-!
 The tag check of section 7.5 on the lowered module `m` of the instantiation `i`, with the tables
-`info` and the items `items` lowered before it. It runs only for two or more domains. It charges
+`info`. `ports` holds the ports of each item lowered before it, by its name. It runs only for two
+or more domains. It charges
 one unit for each core node first, at `pos`, the position of the top selection (`1:1`).
 -/
-def tagCheck (pos : Pos) (items : List Core.Item) (i : Inst) (m : Core.Module)
+def tagCheck (pos : Pos) (ports : Std.HashMap String (List Core.Port)) (i : Inst) (m : Core.Module)
     (info : Tags.Info) : FM Unit := do
   if i.body.domains.length < 2 then return
   charge pos (Tags.nodeCount m)
-  match Tags.check info items m with
+  match Tags.check info ports m with
   | .ok () => pure ()
   | .error (.source e) => throw (.source e)
   | .error (.defect msg) => defect msg
@@ -846,19 +849,22 @@ has the fuel that remains.
 def lowerDesign (pos : Pos) (d : Elab.Design) : FM Lowered := do
   let mut items : Array Core.Item := #[]
   let mut units : Array Nat := #[]
+  -- The ports of each item lowered so far, by its name, for the tag check of a parent.
+  let mut ports : Std.HashMap String (List Core.Port) := {}
   for i in d.insts do
     match i.iface.ext with
     | some x =>
       let (e, u) ← measure (lowerExtern i x)
       items := items.push (.extern e)
+      ports := ports.insert e.name e.ports
       units := units.push (i.units + u)
     | none =>
-      let lowered := items.toList
       let (m, u) ← measure do
         let (m, info) ← lowerInst d.fields i
-        tagCheck pos lowered i m info
+        tagCheck pos ports i m info
         return m
       items := items.push (.module m)
+      ports := ports.insert m.name m.ports
       units := units.push (i.units + u)
   charge pos 1
   let some t := d.insts[d.top]? | defect "the top is not a done instantiation"
