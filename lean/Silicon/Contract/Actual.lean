@@ -8,7 +8,9 @@ this module alone. The machine is the core `step` of the top module of the check
 the full event. Its input maps the resets and the leaves of the input ports, in the port layout,
 to the core input ports other than the clocks. Its output maps the core output ports back.
 
-`accepts` holds when `check` accepts the design and the schema fits the top module (`fits`).
+`accepts` holds when the design has no extern, `check` accepts it, and the schema fits the top
+module (`fits`). The extern check repeats `C002` in the kernel, because each extern gets the
+output 0 here.
 The schema leaves and the core data ports then agree in count, order, and width. `checked` of an
 actual module proves it, so no input or output of a certified machine falls back to 0. Each
 definition is still total on each design and each schema. A core port without a schema leaf gets
@@ -101,19 +103,27 @@ def coreWidths (d : Core.Design) (dir : Core.PortDir) : Option (List Nat) :=
 /-!
 The schema `σ` fits the design `d`. The resets and the leaves of the input ports have the widths
 of the data inputs of the top module, in order. The leaves of the output ports have the widths of
-its outputs. An event selects no port, so it has no width here. The kernel reduces this
-check with lists alone.
+its outputs. Until slice 6b, the schema has no event, because the machine reads no event. The
+kernel reduces this check with lists alone.
 -/
 def fits (d : Core.Design) (σ : Schema) : Bool :=
-  coreWidths d .input == some (List.replicate σ.domains 1 ++ widthsAll (σ.inputs.map (·.ty))) &&
+  σ.events == 0 &&
+    coreWidths d .input == some (List.replicate σ.domains 1 ++ widthsAll (σ.inputs.map (·.ty))) &&
     coreWidths d .output == some (widthsAll (σ.outputs.map (·.ty)))
 
+/-! The design `d` has no extern. -/
+def noExtern (d : Core.Design) : Bool :=
+  d.items.all fun
+    | .module _ => true
+    | .extern _ => false
+
 /-!
-The schema fits the design, and the core checker accepts the design. `checked` of an actual module
-proves it. `fits` comes first, so a design with a schema that does not fit needs no `check`.
+The design has no extern, the schema fits the design, and the core checker accepts the design.
+`checked` of an actual module proves it. The cheap list checks come first, so a design with
+an extern or a schema that does not fit needs no `check`.
 -/
 def accepts (d : Core.Design) (σ : Schema) : Bool :=
-  fits d σ && match Core.check d with
+  noExtern d && fits d σ && match Core.check d with
     | .ok _ => true
     | .error _ => false
 

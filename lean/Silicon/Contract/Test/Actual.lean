@@ -42,6 +42,17 @@ example : fits counter
 example : fits counter ⟨0, 0, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩ = false := by
   decide +kernel
 
+/-! A schema with an event does not fit until slice 6b. -/
+example : fits counter ⟨1, 1, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩ = false := by
+  decide +kernel
+
+/-! A design with an extern fails `accepts` in the kernel without the core check. -/
+def withExtern : Core.Design :=
+  { counter with items := counter.items ++ [.extern ⟨default, "x", [], []⟩] }
+
+example : noExtern counter = true := by decide +kernel
+example : accepts withExtern schema = false := by decide +kernel
+
 /-! A schema that does not fit fails `accepts` in the kernel without the core check. -/
 example : accepts counter ⟨1, 0, [⟨.bool, .domain 0⟩], []⟩ = false := by decide +kernel
 
