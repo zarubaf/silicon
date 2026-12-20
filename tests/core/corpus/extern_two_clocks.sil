@@ -1,6 +1,6 @@
 ; Purpose: an extern with two clock inputs that the top connects in swapped
-; order. A register on each clock of the top samples the output of the
-; extern, so each clock also reaches an output through the parent.
+; order. A register on each clock of the top reaches an output: `ra` samples
+; the output of the extern, and `rb` adds the input `x`.
 (design top
   (extern blk
     (input ca clock)
