@@ -4,6 +4,7 @@ fn backend_circt::memory_configs
 fn backend_circt::memory_model
 fn backend_circt::names::diff_entry
 fn backend_circt::names::is_memory_module
+fn backend_circt::names::lec_clock
 fn backend_circt::names::lec_wrapper
 fn backend_circt::names::memory_register
 fn backend_circt::names::register

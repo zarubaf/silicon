@@ -52,6 +52,13 @@ pub fn lec_wrapper(top: &str) -> String {
     backend("lec", &[top])
 }
 
+/// The name of the clock port that the edge gate of LEC gives the top module
+/// (spec section 8.1).
+#[must_use]
+pub fn lec_clock() -> String {
+    backend("clk", &["lec"])
+}
+
 /// The name of the `arcilator` testbench of the top module `top` (spec
 /// section 8.2).
 #[must_use]
