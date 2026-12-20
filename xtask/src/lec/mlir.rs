@@ -345,8 +345,10 @@ pub fn defined(mlir: &str, models: &BTreeMap<String, String>) -> Result<String> 
 }
 
 /// The black box with the extern `header`: its first clock, each data port
-/// with its width and the name of its stand-in register, and each further
-/// clock with the name of its stand-in register (spec D23).
+/// with its width and the name of its stand-in register, and each clock with
+/// a stand-in register of its own and the name of that register (spec D23):
+/// each further clock, and the first clock of a black box without a data
+/// port.
 struct BlackBox {
     clock: String,
     data: Vec<(Port, NonZeroU32, String)>,
@@ -356,14 +358,15 @@ struct BlackBox {
 /// A stand-in needs the clock of the black box for its registers.
 fn black_box(name: &str, header: &str) -> Result<BlackBox> {
     let ports = header_ports(header).with_context(|| format!("cannot read the extern `{name}`"))?;
-    let mut clocks = ports
+    let clocks: Vec<(String, String)> = ports
         .iter()
         .filter(|p| p.is_clock())
-        .map(|p| (p.name.clone(), names::stand_in_register(name, &p.name)));
-    let (clock, _) = clocks.next().with_context(|| {
+        .map(|p| (p.name.clone(), names::stand_in_register(name, &p.name)))
+        .collect();
+    let (clock, _) = clocks.first().with_context(|| {
         format!("the extern `{name}` has no clock port, so LEC has no stand-in for it")
     })?;
-    let further = clocks.collect();
+    let clock = clock.clone();
     let mut data = Vec::new();
     for port in ports.into_iter().filter(|p| !p.is_clock()) {
         let width = port
@@ -374,6 +377,10 @@ fn black_box(name: &str, header: &str) -> Result<BlackBox> {
         let register = names::stand_in_register(name, &port.name);
         data.push((port, width, register));
     }
+    // Without a data register, only a register of its own compares the
+    // connection of the first clock.
+    let skip = usize::from(!data.is_empty());
+    let further = clocks.into_iter().skip(skip).collect();
     Ok(BlackBox {
         clock,
         data,
@@ -389,8 +396,8 @@ fn black_box(name: &str, header: &str) -> Result<BlackBox> {
 /// `seq.firreg`, as the Verilog import makes them, because `--canonicalize`
 /// deletes a `seq.compreg` that nothing reads and keeps a `seq.firreg`.
 ///
-/// Each further clock gets a register of one bit on that clock with the
-/// next value 0. The edge gate puts the edge bit of its parent clock into its
+/// Each further clock, and the first clock of a black box without a data
+/// port, gets a register of one bit on that clock with the next value 0. The edge gate puts the edge bit of its parent clock into its
 /// next value, so LEC compares each clock connection (spec D23).
 ///
 /// `verilog_stand_ins` writes the same stand-in in Verilog. `firtool` cannot
@@ -448,31 +455,33 @@ pub fn verilog_stand_ins(mlir: &str) -> Result<String> {
             data,
             further,
         } = black_box(name, line)?;
-        let _ = writeln!(out, "module {name}(\n  input {clock},");
-        for (clock, _) in &further {
-            let _ = writeln!(out, "  input {clock},");
-        }
-        let ports: Vec<String> = data
-            .iter()
-            .map(|(p, w, _)| {
-                let dir = if p.dir == Dir::In { "input" } else { "output" };
-                format!("  {dir} [{}:0] {}", w.get() - 1, p.name)
-            })
-            .collect();
-        let _ = writeln!(out, "{}\n);", ports.join(",\n"));
+        let mut ports = vec![format!("  input {clock}")];
+        ports.extend(
+            further
+                .iter()
+                .filter(|(c, _)| *c != clock)
+                .map(|(c, _)| format!("  input {c}")),
+        );
+        ports.extend(data.iter().map(|(p, w, _)| {
+            let dir = if p.dir == Dir::In { "input" } else { "output" };
+            format!("  {dir} [{}:0] {}", w.get() - 1, p.name)
+        }));
+        let _ = writeln!(out, "module {name}(\n{}\n);", ports.join(",\n"));
         for (_, width, reg) in &data {
             let _ = writeln!(out, "  reg [{}:0] {reg};", width.get() - 1);
         }
-        let _ = writeln!(out, "  always_ff @(posedge {clock}) begin");
-        for (port, _, reg) in &data {
-            let next = if port.dir == Dir::In {
-                port.name.as_str()
-            } else {
-                "'0"
-            };
-            let _ = writeln!(out, "    {reg} <= {next};");
+        if !data.is_empty() {
+            let _ = writeln!(out, "  always_ff @(posedge {clock}) begin");
+            for (port, _, reg) in &data {
+                let next = if port.dir == Dir::In {
+                    port.name.as_str()
+                } else {
+                    "'0"
+                };
+                let _ = writeln!(out, "    {reg} <= {next};");
+            }
+            out.push_str("  end\n");
         }
-        out.push_str("  end\n");
         for (clock, reg) in &further {
             let _ = writeln!(
                 out,
