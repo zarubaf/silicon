@@ -523,10 +523,12 @@ fn compare_run(
 
 /// The `run` suite (frontend spec section 11.2): the Rust `silicon run` and the Lean
 /// `silicon-check run` run on each `.si` file with the top selection of its `// TOP` line.
-/// Each `// STEP in=(...) out=(...)` line is one clock cycle: the suite feeds the `in=`
-/// parts to stdin and compares stdout with the `out=` parts byte for byte, in both front
-/// ends. A file without STEP lines holds one `// expected-error` instead. A file that calls
-/// `diagnostic` also gets the compare of `observe`.
+/// Each `// STEP in=(...) out=(...)` line is one step. It can have the event field `ev=(...)`
+/// after `in=(...)` (section 11.2). The suite feeds the `in=` and `ev=` parts to stdin and
+/// compares stdout with the `out=` parts byte for byte, in both front ends. A line without
+/// `ev=` gives each domain an edge, so each older file keeps its meaning. A file without STEP
+/// lines holds one `// expected-error` instead. A file that calls `diagnostic` also gets the
+/// compare of `observe`.
 ///
 /// # Errors
 ///
