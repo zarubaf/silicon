@@ -250,4 +250,18 @@ example : ¬ Printable [.const p (nm "X") (t "T")
 example : ¬ Printable [.fn p false (nm "f") [] (t "T")
     [.assign p (.builtin p (.field (.call p (v "g") []) (.num p 0))) (v "x")]] := by decide
 
+/-!
+Slice 6a: an attachment of a module and a call in a type position. The contract path has one
+part, and the proof path has three parts. Both have arguments.
+-/
+example : Printable [.module p (nm "M") [⟨p, .comptime, nm "W", t "Nat"⟩] none
+    (some ⟨p, [], nm "C", [v "W", .num p 1], [nm "lib", nm "proofs"], nm "P", []⟩)
+    [.output p (nm "q") .scalar (.call p (t "F") [v "W", .num p 2])]] := by decide +kernel
+
+/-! A path of an attachment with four parts, and a keyword in a path of an attachment. -/
+example : ¬ Printable [.module p (nm "M") [] none
+    (some ⟨p, [nm "a", nm "b", nm "c"], nm "C", [], [], nm "P", []⟩) []] := by decide
+example : ¬ Printable [.module p (nm "M") [] none
+    (some ⟨p, [], nm "C", [], [], nm "in", []⟩) []] := by decide
+
 end Silicon.Source.ParsePrint
