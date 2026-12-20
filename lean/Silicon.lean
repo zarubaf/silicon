@@ -26,6 +26,7 @@ import Silicon.Core.Check
 import Silicon.Core.Kernel.Key
 import Silicon.Core.Kernel.Tree
 import Silicon.Core.Kernel.Check
+import Silicon.Core.Kernel.Deps
 import Silicon.Core.Kernel.Proof.Key
 import Silicon.Core.Kernel.Proof.Tree
 import Silicon.Core.Kernel.Proof.Check
