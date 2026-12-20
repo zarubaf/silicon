@@ -10,6 +10,7 @@ fn srcgen::twin
 fn srcgen::typed
 method srcgen::Lifted::vector_in
 method srcgen::Lifted::vector_out
+method srcgen::Program::contract_workspace
 method srcgen::Program::extern_workspace
 method srcgen::Program::ports
 method srcgen::Program::probe

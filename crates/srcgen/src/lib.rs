@@ -204,6 +204,18 @@
 //! `instance` statement of the extern, the first core node on it. The
 //! prediction is the code and the position, because the spec gives no text.
 //!
+//! Slice 6a adds `Program::schema()` and `Program::contract_workspace()`
+//! (front end design, section 11.4). The schema is the text of `schema` for
+//! the top: its emitted name, the domain `clock` of a clocked top, and each
+//! port in the port layout with its schema type. A top port is a `Bool`, a
+//! finite integer, an enum, or `()`. The workspace puts an attachment on the
+//! module of the root and a `lean` entry in the map, and it predicts the line
+//! of `contract`. The digest of the package draws the Lean namespace, the
+//! literals of the proof, and whether the entry lists a module. The contract
+//! takes each parameter of a type of F55. The generator makes no proof. The
+//! mutants `ContractPath`, `NoLean`, and `ContractArg` predict the report of
+//! `S003` and `S010` with its text. An attachment has one domain or none.
+//!
 //! The static evaluator models only the programs that the builder makes. It
 //! works on the typed program, never on source text or on a syntax tree. It can
 //! reject a program that the language accepts, but it must never give a value
@@ -311,6 +323,11 @@
 //!   changes the map too under `(y ())`. In `diff-si`, 256 seeds of the
 //!   mutation mode draw at least 10 mutants of each kind of workspace mutation
 //!   (`Private`, `Unknown`, `Loop`). A test of `xtask` checks this floor.
+//! - Over 64 programs, each Lean namespace, the entry with and without a
+//!   module, and each form of a wrong proof path occur. Each mutant of an
+//!   attachment predicts a report at the text that it changed. In `diff-si`,
+//!   256 seeds of the mutation mode draw at least 5 mutants of each kind of an
+//!   attachment. A test of `xtask` checks this floor.
 //! - A program with no `@field` has the text that it had before the forms of
 //!   `@field`. Each form and each class of held and early keys occurs in at
 //!   least 10% of 256 programs. Each kind of `@field` mutant gets at least 5
@@ -332,6 +349,7 @@
 //!   lane and of the record lane stays on its tape. Each gap kind gets at
 //!   least 5 mutants, and at least 5 predictions if it predicts.
 
+mod attach;
 mod build;
 mod emitted;
 mod eval;

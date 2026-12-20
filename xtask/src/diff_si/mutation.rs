@@ -7,8 +7,9 @@
 //! generator. A mutant that holds a `diagnostic` call also runs `observe`
 //! in both front ends, and the records before the error line must be equal.
 //! One draw in `WORKSPACE_ODDS` mutates the workspace of the program instead:
-//! a private top of the package, an import of an unknown name, or a loop
-//! through the extern of the extern workspace.
+//! a private top of the package, an import of an unknown name, a loop
+//! through the extern of the extern workspace, or one of the three errors of
+//! an attachment.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -44,9 +45,28 @@ const OBSERVED: &str = "observed";
 const PRIVATE: &str = "private top";
 const UNKNOWN: &str = "unknown dependency";
 const LOOP: &str = "extern loop";
+const CONTRACT_PATH: &str = "contract path";
+const NO_LEAN: &str = "contract without Lean modules";
+const CONTRACT_ARG: &str = "contract argument type";
+
+/// The keys that count besides the code of a mutant.
+const BESIDES: [&str; 8] = [
+    ACCEPTED,
+    OBSERVED,
+    PRIVATE,
+    UNKNOWN,
+    LOOP,
+    CONTRACT_PATH,
+    NO_LEAN,
+    CONTRACT_ARG,
+];
 
 /// One draw in this many mutates the workspace of the program.
 const WORKSPACE_ODDS: u32 = 4;
+
+/// The draws of 16 that mutate the attachment of the workspace. No one is a
+/// multiple of `WORKSPACE_ODDS`, so the other kinds keep their seeds.
+const CONTRACT_DRAWS: std::ops::RangeInclusive<u32> = 1..=3;
 
 /// Random typed programs, each with a kind and a site. The program comes
 /// first in the draw, so the seed `n` gives the program of the typed mode.
@@ -99,6 +119,9 @@ pub(super) fn verdict(
             WorkspaceMutation::Private => PRIVATE,
             WorkspaceMutation::Unknown => UNKNOWN,
             WorkspaceMutation::Loop => LOOP,
+            WorkspaceMutation::ContractPath => CONTRACT_PATH,
+            WorkspaceMutation::NoLean => NO_LEAN,
+            WorkspaceMutation::ContractArg => CONTRACT_ARG,
         };
         *tally.entry(key.to_owned()).or_default() += 1;
     }
@@ -126,7 +149,8 @@ struct Drawn {
 
 /// The kind of the mutant of the workspace that `case` draws, or `None` if it
 /// draws a mutant of the program. The site picks the kind, so each of the three
-/// kinds gets one third of the draws of the workspace.
+/// kinds gets one third of the draws of the workspace. The kinds of an
+/// attachment have their own draws, and the site picks one of the three.
 fn workspace_kind(case: &Case) -> Option<WorkspaceMutation> {
     let (_, _, site, workspace) = case;
     workspace
@@ -135,6 +159,15 @@ fn workspace_kind(case: &Case) -> Option<WorkspaceMutation> {
             0 => WorkspaceMutation::Private,
             1 => WorkspaceMutation::Unknown,
             _ => WorkspaceMutation::Loop,
+        })
+        .or_else(|| {
+            CONTRACT_DRAWS
+                .contains(&(workspace % 16))
+                .then(|| match site % 3 {
+                    0 => WorkspaceMutation::ContractPath,
+                    1 => WorkspaceMutation::NoLean,
+                    _ => WorkspaceMutation::ContractArg,
+                })
         })
 }
 
@@ -277,6 +310,17 @@ fn check_file(
     format!("// TOP {top}\n// mutation: {what}\n{line3}{text}")
 }
 
+/// The part of the success line for the mutants of an attachment in `tally`.
+pub(super) fn attachments(tally: &Tally) -> String {
+    let count = |key| tally.get(key).copied().unwrap_or(0);
+    format!(
+        ", {} contract paths, {} contracts without Lean modules, {} contract argument types",
+        count(CONTRACT_PATH),
+        count(NO_LEAN),
+        count(CONTRACT_ARG)
+    )
+}
+
 /// The success line for `count` mutants of the seeds `seed` to `last`.
 pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String {
     let accepted = tally.get(ACCEPTED).copied().unwrap_or(0);
@@ -286,7 +330,7 @@ pub(super) fn summary(count: u64, seed: u64, last: u64, tally: &Tally) -> String
     let looped = tally.get(LOOP).copied().unwrap_or(0);
     let rejected: Vec<(&String, &u64)> = tally
         .iter()
-        .filter(|(code, _)| ![ACCEPTED, OBSERVED, PRIVATE, UNKNOWN, LOOP].contains(&code.as_str()))
+        .filter(|(code, _)| !BESIDES.contains(&code.as_str()))
         .collect();
     let total: u64 = rejected.iter().map(|(_, n)| **n).sum();
     let codes = if rejected.is_empty() {
@@ -400,6 +444,9 @@ mod tests {
         }
         for kind in ["Private", "Unknown", "Loop"] {
             assert!(kinds.get(kind).copied().unwrap_or(0) >= 10, "{kinds:?}");
+        }
+        for kind in ["ContractPath", "NoLean", "ContractArg"] {
+            assert!(kinds.get(kind).copied().unwrap_or(0) >= 5, "{kinds:?}");
         }
     }
 
