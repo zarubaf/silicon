@@ -8,6 +8,7 @@ enum core_ir::ast::Stmt
 enum core_ir::ast::Ty
 enum core_ir::ast::UnOp
 enum core_ir::diag::ErrorCode
+enum core_ir::gen::Clocks
 enum core_ir::gen::Mems
 enum core_ir::gen::Resets
 enum core_ir::typed::Callee
@@ -19,6 +20,7 @@ fn core_ir::check::check
 fn core_ir::deps::infer
 fn core_ir::gen::design
 fn core_ir::gen::design_with
+fn core_ir::gen::events
 fn core_ir::gen::inputs
 fn core_ir::gen::lines
 fn core_ir::gen::resets
@@ -54,6 +56,7 @@ method core_ir::Bits::zero
 method core_ir::ast::Design::without_spans
 method core_ir::ast::Expr::span
 method core_ir::gen::Config::source
+method core_ir::interp::Event::edges
 method core_ir::interp::Event::full
 method core_ir::interp::Inputs::values
 method core_ir::interp::Outputs::new
