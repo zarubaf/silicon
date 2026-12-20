@@ -103,7 +103,8 @@ def names (hs : Array Header) : List String := hs.toList.map (key ·.unit.name)
 #guard certificateText
   { top := "Counter$4", contract := "(contract (package \"demo\") \"Demo.C\" ((int 4)))",
     proof := "(proof (package \"demo\") \"Demo.P\" ((int 4)))",
-    machine := "SiliconActual.«Counter$4».machine", axioms := ["propext", "Quot.sound"],
+    machine := "SiliconActual.«Counter$4».machine",
+    axioms := ["propext", "Quot.sound", "Classical.choice"],
     toolchain := "4.x.y" }
   { checker := "c", library := "l", map := "m", sil := "s", schema := "h", actual := "a",
     root := "r", files := [("z/lib.si", "2"), ("demo/lib.si", "1")],
@@ -111,7 +112,8 @@ def names (hs : Array Header) : List String := hs.toList.map (key ·.unit.name)
   "(certificate 1\n  (top \"Counter$4\")\n  (profile cycle)\n  (policy base)\n" ++
   "  (contract (package \"demo\") \"Demo.C\" ((int 4)))\n" ++
   "  (proof (package \"demo\") \"Demo.P\" ((int 4)))\n" ++
-  "  (machine \"SiliconActual.«Counter$4».machine\")\n  (axioms \"Quot.sound\" \"propext\")\n" ++
+  "  (machine \"SiliconActual.«Counter$4».machine\")\n" ++
+  "  (axioms \"Classical.choice\" \"Quot.sound\" \"propext\")\n" ++
   "  (toolchain \"4.x.y\")\n  (digest checker c)\n  (digest library l)\n  (digest map m)\n" ++
   "  (digest sil s)\n  (digest schema h)\n  (digest actual a)\n  (digest file root r)\n" ++
   "  (digest file \"demo/lib.si\" 1)\n  (digest file \"z/lib.si\" 2)\n" ++
