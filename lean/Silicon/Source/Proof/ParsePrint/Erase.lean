@@ -54,7 +54,8 @@ parts. Such a path is in an expression, a pattern, a type, or the module of an `
 `pub` item is no import and no `pub` item: `Item.plain`. Each part of a pattern path is no `_`:
 `partOk`. The module of an `instance` has at most three parts: `Stmt.printable` at `inst`. It
 covers the calls in a type position of slice 6a, with the parentheses of a function type callee,
-and the attachment `conforms c(xs) using p(ys)` of a module.
+and the attachment `conforms c(xs) using p(ys)` of a module. It covers the domain map
+`with { c = p, ... }` of an `instance` of slice 6b: each entry is two names (`Stmt.mapPrintable`).
 -/
 namespace Silicon.Source
 
@@ -62,6 +63,8 @@ namespace Silicon.Source
 def Pos.zero : Pos := ⟨0, 0, 0⟩
 
 def Ident.erase (i : Ident) : Ident := ⟨Pos.zero, i.name⟩
+
+def DomainBinding.erase (b : DomainBinding) : DomainBinding := ⟨b.formal.erase, b.actual.erase⟩
 
 def Pattern.erase : Pattern → Pattern
   | .wild _ => .wild Pos.zero
@@ -128,7 +131,9 @@ def Stmt.erase : Stmt → Stmt
   | .input _ n k ty dm => .input Pos.zero n.erase (k.map Expr.erase) ty.erase (dm.map Ident.erase)
   | .output _ n k ty dm =>
     .output Pos.zero n.erase (k.map Expr.erase) ty.erase (dm.map Ident.erase)
-  | .inst _ n qs m xs => .inst Pos.zero n.erase (qs.map Ident.erase) m.erase (xs.map Expr.erase)
+  | .inst _ n qs m xs map =>
+    .inst Pos.zero n.erase (qs.map Ident.erase) m.erase (xs.map Expr.erase)
+      (map.map (·.map DomainBinding.erase))
   | .ret _ v => .ret Pos.zero (v.map Expr.erase)
   | .ctIf _ c y none => .ctIf Pos.zero c.erase (y.map Stmt.erase) none
   | .ctIf _ c y (some n) => .ctIf Pos.zero c.erase (y.map Stmt.erase) (some (n.map Stmt.erase))
@@ -274,6 +279,15 @@ def PortForm.printable : PortForm Expr → Bool
   | .scalar => true
   | .indexed k | .keyed k => k.printable
 
+/-! An entry of a domain map: both of its names are names. -/
+def DomainBinding.printable (b : DomainBinding) : Bool :=
+  validName b.formal.name && validName b.actual.name
+
+/-! A domain map, or no map. -/
+def Stmt.mapPrintable : Option (List DomainBinding) → Bool
+  | none => true
+  | some bs => bs.all DomainBinding.printable
+
 mutual
   /-- A statement in a body. -/
   def Stmt.printable : Stmt → Bool
@@ -285,9 +299,9 @@ mutual
     | .mem _ n ty d dm => (validName n.name && ty.printable && d.printable) && dm.isNone
     | .input _ n k ty dm => (validName n.name && k.printable && ty.printable) && dm.isNone
     | .output _ n k ty dm => (validName n.name && k.printable && ty.printable) && dm.isNone
-    | .inst _ n qs m xs =>
+    | .inst _ n qs m xs map =>
       validName n.name && qs.length ≤ 2 && qs.all (validName ·.name) && validName m.name &&
-        Expr.printableAll xs
+        Expr.printableAll xs && Stmt.mapPrintable map
     | .ret _ v => v.all Expr.printable
     | .ctIf _ c y none => c.printable && Stmt.printableAll y
     | .ctIf _ c y (some n) =>
@@ -474,6 +488,8 @@ private theorem erase_erase_all :
     a.erase.list = a.list.map Expr.erase := by
   cases a <;> simp [BuiltinArgs.erase, BuiltinArgs.list]
 
+@[simp] theorem DomainBinding.erase_erase (b : DomainBinding) : b.erase.erase = b.erase := rfl
+
 @[simp] theorem Stmt.erase_erase (s : Stmt) : s.erase.erase = s.erase := by
   induction s using Stmt.erase.induct <;>
     simp_all [Stmt.erase, List.map_map, Option.map_map, Function.comp_def]
@@ -646,6 +662,11 @@ theorem Stmt.body_erase (l : List Stmt) (h : ∀ s ∈ l, ∀ d, s.erase.print d
     Print.domainText (d.map Ident.erase) = Print.domainText d := by
   cases d <;> rfl
 
+@[simp] theorem Print.mapText_erase (map : Option (List DomainBinding)) :
+    Print.mapText (map.map (·.map DomainBinding.erase)) = Print.mapText map := by
+  rcases map with _ | _ | ⟨b, bs⟩ <;>
+    simp [Print.mapText, DomainBinding.erase, Ident.erase, List.map_map, Function.comp_def]
+
 theorem Stmt.print_erase (s : Stmt) : ∀ d, s.erase.print d = s.print d := by
   induction s using Stmt.erase.induct with
   | case10 _ v => intro d; cases v <;> simp [Stmt.erase, Stmt.print, Expr.print_erase]
@@ -816,6 +837,15 @@ private theorem printable_erase_all :
 @[simp] theorem BuiltinArgs.printable_eq (a : BuiltinArgs) :
     a.printable = a.list.all Expr.printable := by
   cases a <;> simp [BuiltinArgs.printable, BuiltinArgs.list]
+
+@[simp] theorem DomainBinding.printable_erase (b : DomainBinding) :
+    b.erase.printable = b.printable := rfl
+
+@[simp] theorem Stmt.mapPrintable_erase (map : Option (List DomainBinding)) :
+    Stmt.mapPrintable (map.map (·.map DomainBinding.erase)) = Stmt.mapPrintable map := by
+  rcases map with _ | bs
+  · rfl
+  · simp [Stmt.mapPrintable, List.all_map, Function.comp_def]
 
 @[simp] theorem Stmt.printable_erase (s : Stmt) :
     s.erase.printable = s.printable := by

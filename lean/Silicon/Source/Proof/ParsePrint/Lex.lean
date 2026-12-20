@@ -813,6 +813,39 @@ theorem Lexes.port {D : Nat} {n : String} {k : PortForm Expr} {t : TypeExpr}
       (Starts.glue " as " (by decide) _)
     simpa [Print.portText, PortForm.asToks, PortForm.index?] using this
 
+/-! An entry `c = p` of a domain map. -/
+theorem DomainBinding.lexes {D : Nat} (b : DomainBinding) (h : b.printable = true) :
+    Lexes D .sep (b.formal.name ++ " = " ++ b.actual.name).toList b.toks := by
+  simp only [DomainBinding.printable, Bool.and_eq_true] at h
+  have eq : Lexes D .any " = ".toList [.symbol "="] := Lexes.glue (by decide)
+  have := (Lexes.name (D := D) h.1).append (eq.append (Lexes.name h.2) (Starts.any _))
+    (Starts.glue " = " (by decide) _)
+  simpa [DomainBinding.toks] using this
+
+/-! The `)` after the arguments of an `instance`, its domain map, and its `;`. -/
+theorem Lexes.mapClose {D : Nat} (map : Option (List DomainBinding))
+    (h : Stmt.mapPrintable map = true) :
+    Lexes D .any (")" ++ Print.mapText map ++ ";\n").toList
+      (.symbol ")" :: Print.mapToks map ++ [.symbol ";"]) := by
+  have hp : Lexes D .any ")".toList [.symbol ")"] := Lexes.glue (by decide)
+  have semi : Lexes D .any ";\n".toList [.symbol ";"] := Lexes.glue (by decide)
+  rcases map with _ | _ | ⟨b, bs⟩
+  · have := hp.append semi (Starts.any _)
+    simpa [Print.mapText, Print.mapToks] using this
+  · have hw : Lexes D .any " with {}".toList [.keyword "with", .symbol "{", .symbol "}"] :=
+      Lexes.glue (by decide)
+    have := hp.append (hw.append semi (Starts.any _)) (Starts.any _)
+    simpa [Print.mapText, Print.mapToks, argToks] using this
+  · simp only [Stmt.mapPrintable, List.all_eq_true] at h
+    have ho : Lexes D .any " with { ".toList [.keyword "with", .symbol "{"] :=
+      Lexes.glue (by decide)
+    have hc : Lexes D .any " }".toList [.symbol "}"] := Lexes.glue (by decide)
+    have ha := Lexes.args (D := D) (fun b : DomainBinding => b.formal.name ++ " = " ++
+      b.actual.name) DomainBinding.toks (b :: bs) (fun x hx => DomainBinding.lexes x (h x hx))
+    have := hp.append (ho.append (ha.append (hc.append semi (Starts.any _))
+      (Starts.glue " }" (by decide) _)) (Starts.any _)) (Starts.any _)
+    simpa [Print.mapText, Print.mapToks] using this
+
 theorem Stmt.lexes {D : Nat} (s : Stmt) :
     s.printable = true → ∀ d, Lexes D .any (s.print d).toList s.toks := by
   have semi : Lexes D .any ";\n".toList [.symbol ";"] := Lexes.glue (by decide)
@@ -917,17 +950,19 @@ theorem Stmt.lexes {D : Nat} (s : Stmt) :
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.port h.1.1 h.1.2 h.2).append
       semi (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.any _)
     simpa [Print.domainText, Print.portWith] using this
-  | case9 p n qs m xs =>
+  | case9 p n qs m xs map =>
     intro h d
     simp only [Stmt.printable, Bool.and_eq_true, decide_eq_true_eq, Expr.printableAll_eq,
       List.all_eq_true] at h
-    obtain ⟨⟨⟨⟨hn, -⟩, hqs⟩, hm⟩, hxs⟩ := h
+    obtain ⟨⟨⟨⟨⟨hn, -⟩, hqs⟩, hm⟩, hxs⟩, hmap⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "instance ".toList [.keyword "instance"] := Lexes.glue (by decide)
     have ho : Lexes D .any "(".toList [.symbol "("] := Lexes.glue (by decide)
+    have hs : Starts .sep (")" ++ Print.mapText map ++ ";\n").toList := by
+      simpa using Starts.glue (f := .sep) ")" (by decide) ((Print.mapText map).toList ++
+        ";\n".toList)
     have ha := Lexes.argsClose (D := D) xs (fun x hx => Expr.lexes x (hxs x hx) 0)
-      (Lexes.glue (cs := ");\n".toList) (ks := [.symbol ")", .symbol ";"])
-        (by decide)) (Starts.lit (by decide))
+      (Lexes.mapClose map hmap) hs
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.name hn).append
       (eq.append ((Lexes.module qs hqs hm).append (ho.append ha (Starts.any _))
       (Starts.glue "(" (by decide) _)) (Starts.any _)) (Starts.glue " = " (by decide) _))

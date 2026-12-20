@@ -243,10 +243,20 @@ def PortForm.map (f : α → β) : PortForm α → PortForm β
   | .keyed k => .keyed (f k)
 
 /-!
+An entry `c = p` of a domain map (slice 6b): the domain formal `c` of the child gets the domain
+value `p` of the parent.
+-/
+structure DomainBinding where
+  formal : Ident
+  actual : Ident
+  deriving Repr, DecidableEq, BEq, Inhabited
+
+/-!
 A statement. A target of `assign` or `connect` is a `name` or a `field` expression. An `alias` is
 the statement `type N = T;`. The module of an `inst` is a path: the parts before its last part
 are in `quals`, for example `[a]` for `a::M` (slice 5). The `domain` of a port, a register, a
-wire, or a memory is the name of its annotation `in d`, or `none` (slice 6b).
+wire, or a memory is the name of its annotation `in d`, or `none` (slice 6b). The `map` of an
+`inst` is its domain map `with { ... }`, or `none` without a `with` clause (slice 6b).
 -/
 inductive Stmt where
   | local (pos : Pos) (mutable : Bool) (name : Ident) (ty : Option TypeExpr) (value : Expr)
@@ -260,6 +270,7 @@ inductive Stmt where
   | output (pos : Pos) (name : Ident) (form : PortForm Expr) (ty : TypeExpr)
       (domain : Option Ident)
   | inst (pos : Pos) (name : Ident) (quals : List Ident) (module : Ident) (args : List Expr)
+      (map : Option (List DomainBinding))
   | ret (pos : Pos) (value : Option Expr)
   | ctIf (pos : Pos) (cond : Expr) (yes : List Stmt) (no : Option (List Stmt))
   | ctFor (pos : Pos) (var : Ident) (lo hi : Expr) (body : List Stmt)

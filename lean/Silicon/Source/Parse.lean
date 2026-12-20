@@ -13,7 +13,7 @@ position order, and it reports the first. This rule also orders a lexical error 
 `S004`. The lexer ends the tokens with an `error` token. The parser reports that token only
 if it gets to it. `S004` is at these tokens:
 
-- The keyword: `with` and `conforms` after their forms.
+- The keyword `conforms` after its form.
 - A later token of the construct. These are the third `::` of a path and the first `::` of the
   path of an import. They are also the `(` after the name of an enum, which is an enum with
   parameters. The path of an import is the one exception
@@ -201,9 +201,6 @@ def unexpected (t : Token) (what : String) : P α :=
   | .error msg => throw ⟨.S001, t.pos, msg⟩
   | _ => throw ⟨.S001, t.pos, "expected " ++ what⟩
 
-def later (t : Token) (what : String) : P α :=
-  throw ⟨.S004, t.pos, what ++ " is not supported yet"⟩
-
 /-! The `S004` texts of section 6.2 with their fix. -/
 def fourPartsText : String :=
   "a path has at most three parts in this slice, for example `a::E::V`; name the item through " ++
@@ -334,10 +331,6 @@ def domain : P (Option Ident) := do
     bump
     return some (← ident)
   else return none
-
-def noMap : P Unit := do
-  let t ← peek
-  if isKw "with" t then later t "a domain map" else pure ()
 
 def opAt (level : Nat) (t : Token) : Option BinOp :=
   allBinOps.find? fun op => op.level == level && isSym op.text t
@@ -896,6 +889,27 @@ def port : Nat → Token → (Pos → Ident → PortForm Expr → TypeExpr → O
     let h ← portHead f
     portTail f t.pos h.1 h.2 make
 
+/-!
+The entries `c = p` of a domain map after its `{`, up to `}` (slice 6b). A `,` can end the list.
+-/
+def mapEntries : Nat → List DomainBinding → P (List DomainBinding)
+  | 0, _ => exhausted
+  | f + 1, acc => do
+    if ← acceptSym "}" then return acc.reverse
+    let c ← ident
+    sym "="
+    let p ← ident
+    if ← acceptSym "}" then return (⟨c, p⟩ :: acc).reverse
+    listComma "}"
+    mapEntries f (⟨c, p⟩ :: acc)
+
+/-! The domain map `with { ... }` after the arguments of an `instance`, or `none` (slice 6b). -/
+def domainMap (f : Nat) : P (Option (List DomainBinding)) := do
+  if ← acceptKw "with" then
+    sym "{"
+    return some (← mapEntries f [])
+  else return none
+
 mutual
   def stmt : Nat → P Stmt
     | 0 => exhausted
@@ -948,9 +962,9 @@ mutual
         let (qs, m) ← instModule
         sym "("
         let xs := (← args f ")" true true).map (·.expr)
-        noMap
+        let map ← domainMap f
         sym ";"
-        return .inst t.pos n qs m xs
+        return .inst t.pos n qs m xs map
       | .keyword "return" =>
         bump
         if ← acceptSym ";" then return .ret t.pos none

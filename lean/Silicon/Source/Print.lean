@@ -25,7 +25,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
 - A `List` prints as `(<element> ...)` with one space between two elements, and `()` if it is
   empty.
 - An `Option` prints as `none`, or as `(some <value>)`. The `domain` of a declaration is an
-  `Option` of its name (slice 6b).
+  `Option` of its name (slice 6b). The `map` of an `inst` is an `Option` of its list of entries,
+  and an entry prints as `(domainbinding <formal> <actual>)`.
 - A `PortForm` prints as the `Option` of its family key: `none` for `scalar`, and
   `(some <key>)` for `indexed`. `keyed` prints as `(keyed <key>)`.
 - The `head` of a path of three parts (slice 5) prints as the first name of its node, and a
@@ -203,6 +204,11 @@ def Print.formTo (acc : String) : PortForm Expr → String
 def Print.domainTo (acc : String) : Option Ident → String :=
   optionTo (fun acc i => acc ++ ident i) acc
 
+/-! The domain map of an `inst`, as the `Option` of its list of entries (slice 6b). -/
+def Print.mapTo (acc : String) : Option (List DomainBinding) → String :=
+  optionTo (listTo fun acc b => acc ++ "(domainbinding " ++ ident b.formal ++ " " ++
+    ident b.actual ++ ")") acc
+
 mutual
   def Stmt.dumpTo (acc : String) : Stmt → String
     | .local _ m n ty v =>
@@ -219,8 +225,9 @@ mutual
       domainTo (ty.dumpTo (formTo (acc ++ "(input " ++ ident n ++ " ") k ++ " ") ++ " ") dm ++ ")"
     | .output _ n k ty dm =>
       domainTo (ty.dumpTo (formTo (acc ++ "(output " ++ ident n ++ " ") k ++ " ") ++ " ") dm ++ ")"
-    | .inst _ n qs m xs =>
-      listTo Expr.dumpTo (moduleTo (acc ++ "(inst " ++ ident n ++ " ") qs m ++ " ") xs ++ ")"
+    | .inst _ n qs m xs map =>
+      let acc := listTo Expr.dumpTo (moduleTo (acc ++ "(inst " ++ ident n ++ " ") qs m ++ " ") xs
+      mapTo (acc ++ " ") map ++ ")"
     | .ret _ v => optionTo Expr.dumpTo (acc ++ "(ret ") v ++ ")"
     | .ctIf _ c y none => Stmt.dumpsTo (c.dumpTo (acc ++ "(ctif ") ++ " (") y ++ ") none)"
     | .ctIf _ c y (some n) =>
@@ -443,6 +450,12 @@ def Print.domainText : Option Ident → String
   | some d => " in " ++ d.name
   | none => ""
 
+/-! The text ` with { c = p, ... }` of a domain map, ` with {}` without entries, or no text. -/
+def Print.mapText : Option (List DomainBinding) → String
+  | none => ""
+  | some [] => " with {}"
+  | some bs => " with { " ++ args (bs.map fun b => b.formal.name ++ " = " ++ b.actual.name) ++ " }"
+
 /-! The text of a port after its name, with its domain annotation `dm` before an `as` key. -/
 def Print.portWith (k : PortForm Expr) (ty : String) (dm : Option Ident) : String :=
   portText k (ty ++ domainText dm)
@@ -464,9 +477,9 @@ mutual
       ++ "]" ++ domainText dm ++ ";\n"
     | .input _ n k ty dm => indent d ++ "input " ++ n.name ++ portWith k ty.print dm ++ ";\n"
     | .output _ n k ty dm => indent d ++ "output " ++ n.name ++ portWith k ty.print dm ++ ";\n"
-    | .inst _ n qs m xs => indent d ++ "instance " ++ n.name ++ " = "
+    | .inst _ n qs m xs map => indent d ++ "instance " ++ n.name ++ " = "
       ++ String.join (qs.map (·.name ++ "::")) ++ m.name ++ "("
-      ++ args (xs.map (Expr.print 0)) ++ ");\n"
+      ++ args (xs.map (Expr.print 0)) ++ ")" ++ mapText map ++ ";\n"
     | .ret _ none => indent d ++ "return;\n"
     | .ret _ (some v) => indent d ++ "return " ++ v.print 0 ++ ";\n"
     | .ctIf _ c y none => indent d ++ "comptime if (" ++ c.print 0 ++ ") " ++ Stmt.body d y

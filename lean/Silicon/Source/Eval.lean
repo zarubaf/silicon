@@ -926,19 +926,19 @@ mutual
         | .own _ _ ty _ => ty
         | .child _ _ q => q.ty
       Elab.bindTarget p t (← sinkValue p ty (← typedUse p ty o.ref o.value .value))
-    | .inst p u _ i xs => do
+    | .inst p u _ i xs map => do
       let tvs ← arguments (eval n) (typeExpr n) p i xs
       let some (.module _ m _ ds _ _ _) := (← read).items[i]?
         | fail .S010 p "an instance needs a module"
       if (← get).inst.work.body.domains.isEmpty && !ds.isEmpty then
         fail .S017 p (s!"a combinational module has no clocked child `{m.name}`; remove " ++
           "`domains()` from the module, or move the instance to a clocked module")
-      if let some f := Elab.unmapped (← get).inst.work.body.domains ds then
-        fail .S024 p (Elab.missingMapText f.name.name m.name)
+      let js ← domainMap n p m.name ds map
       let (c, _) ← instantiate n p i tvs
       let path ← fresh u.id u.name.name
       let k := (← get).inst.work.body.children.size
-      Elab.modifyBody fun b => { b with children := b.children.push ⟨path, c, p, u.name.name⟩ }
+      Elab.modifyBody fun b =>
+        { b with children := b.children.push ⟨path, c, p, u.name.name, js⟩ }
       modify fun s => { s with inst.work.bound := s.inst.work.bound.push 0 }
       -- The converted arguments paid for their sizes, so the type adds no charge.
       let t := Ty.inst i (Package.mark m.pos.file m.name) (tvs.map (·.2)).toArray
@@ -960,6 +960,30 @@ mutual
     let _ ← Elab.entry p input x.name.name ((← read).binder x.id) key t none
       (declDomain n p true (Elab.portKind input) (entryText x.name.name (some key)) dm)
   termination_by (n, 5)
+
+  /--
+  The domain map of an `instance` at `p` of the child `c` with the formals `ds` (section 6.2,
+  domain map order). The result is the parent domain of each formal, in clause order. Without a
+  `with` clause, a child with one formal takes the default domain of a parent with one domain
+  (`Elab.unmapped`). A written map gives no default. Each entry in source order checks its formal
+  (`Elab.mapFormal`), then its name charges as an expression node, and its value is a domain
+  (`Elab.mapped`). Then each formal needs an entry (`Elab.mapComplete`).
+  -/
+  def domainMap (n : Nat) (p : Pos) (c : String) (ds : List Binder)
+      (map : Option (List (Ident × Resolve.Expr))) : M (List Nat) := do
+    match map with
+    | none =>
+      if let some f := Elab.unmapped (← get).inst.work.body.domains ds then
+        fail .S024 p (Elab.missingMapText f.name.name c)
+      return ds.map fun _ => 0
+    | some es =>
+      let formals : Std.HashMap String Unit := ds.foldl (fun t d => t.insert d.name.name ()) {}
+      let mut got : Std.HashMap String Nat := {}
+      for (f, e) in es do
+        Elab.mapFormal c formals got f
+        got := got.insert f.name (← Elab.mapped f.name e.pos (← need e (← eval n e)).value)
+      Elab.mapComplete p c ds got
+  termination_by (n, 4)
 
   /--
   The declared domain of a declaration at `p` of the kind `k` with the name `x` and the

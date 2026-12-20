@@ -274,7 +274,8 @@ theorem noFields_f (b : β) (t : Ty) : FFollows (noFields b t) := by
 theorem domainRef_f (pos : Pos) (n : Names.Name) : FFollows (domainRef pos n) := by
   unfold domainRef; ffollows [nameText_f]
 
-theorem domainConns_f (pos : Pos) (c d : Option String) : FFollows (domainConns pos c d) := by
+theorem domainConns_f (pos : Pos) (cs ps : List String) :
+    FFollows (domainConns pos cs ps) := by
   unfold domainConns; ffollows [nameText_f, domainRef_f]
 
 /-- The walk over the leaves follows itself, by induction on its bound. -/
@@ -327,9 +328,8 @@ theorem lowerInst_f (fs : Layout.Fields) (i : Elab.Inst) : FFollows (lowerInst f
   ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, externConns_f, value_f, constOf_f,
     foldPort_f, foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]
 
-theorem tagCheck_f (pos : Pos) (ports : Std.HashMap String (List Core.Port)) (i : Elab.Inst)
-    (m : Core.Module)
-    (info : Tags.Info) : FFollows (tagCheck pos ports i m info) := by
+theorem tagCheck_f (pos : Pos) (items : Std.HashMap String Tags.Child) (i : Elab.Inst)
+    (m : Core.Module) (info : Tags.Info) : FFollows (tagCheck pos items i m info) := by
   unfold tagCheck; ffollows
 
 theorem lowerDesign_f (pos : Pos) (d : Elab.Design) : FFollows (lowerDesign pos d) := by

@@ -42,20 +42,6 @@ theorem Runs.noDomain {ctx : Ctx} {i : Nat} (h : domainStart (tokenAt ctx.input 
   simp only [h', Bool.false_eq_true, ite_false]
   exact Runs.pure rfl
 
-/-!
-A kind that starts the domain map `with { ... }` after the arguments of an `instance` (slice 6b).
-The parser reads none yet, so the proof needs only a kind out of this set.
--/
-def mapStart (k : Kind) : Bool := k == .keyword "with"
-
-theorem Runs.noMap {ctx : Ctx} {i : Nat} (h : mapStart (tokenAt ctx.input i).kind = false) :
-    Runs noMap ctx i i (fun _ => True) := by
-  unfold Parse.noMap
-  refine Runs.peek_bind ?_
-  have h' : isKw "with" (tokenAt ctx.input i) = false := h
-  simp only [h', Bool.false_eq_true, ite_false]
-  exact Runs.pure trivial
-
 theorem Ident.erase_of_name {a b : Ident} (h : a.name = b.name) : a.erase = b.erase := by
   simp [Ident.erase, h]
 
@@ -564,18 +550,111 @@ theorem Runs.instModule {ctx : Ctx} {i : Nat} {qs : List Ident} {m : String} {R 
       (Runs.pure ⟨by simp [Ident.erase, hy, hx], hz⟩)
   · simp at hq
 
-theorem Runs.stmt_inst (p : Pos) (n : Ident) (qs : List Ident) (m : Ident) (xs : List Expr) :
-    SGoal (.inst p n qs m xs) := by
+/-!
+`mapEntries` reads the entries of a domain map after its `{`, up to its `}` (slice 6b). A `,`
+separates two entries, the separator of `Runs.listComma_bind`.
+-/
+theorem Runs.mapEntries (bs : List DomainBinding) : ∀ (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (acc : List DomainBinding),
+    Win ctx.input i (argToks (bs.map DomainBinding.toks) ++ .symbol "}" :: R) →
+    (argToks (bs.map DomainBinding.toks)).length + 1 ≤ f →
+    Runs (mapEntries f acc) ctx i (i + (argToks (bs.map DomainBinding.toks)).length + 1)
+      (fun r => ∃ ms, r = acc.reverse ++ ms ∧
+        ms.map DomainBinding.erase = bs.map DomainBinding.erase) := by
+  induction bs with
+  | nil =>
+    intro ctx i f R acc hw hf
+    simp only [List.map_nil, Print.argToks, List.intercalate_nil, List.nil_append,
+      List.length_nil] at hw hf ⊢
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.mapEntries]
+    refine Runs.bind (Runs.acceptSym_true hw.head) fun b hb => ?_
+    subst b
+    exact Runs.pure ⟨[], by simp, rfl⟩
+  | cons d ds ih =>
+    intro ctx i f R acc hw hf
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.mapEntries]
+    cases ds with
+    | nil =>
+      simp only [List.map_cons, List.map_nil, argToks_single, DomainBinding.toks,
+        List.length_cons, List.length_nil, List.cons_append, List.nil_append] at hw hf ⊢
+      refine Runs.bind (Runs.acceptSym_false (by rw [hw.head]; simp)) fun b hb => ?_
+      subst b
+      reduce_checks
+      refine Runs.bind (Runs.ident hw.head) fun c hc => ?_
+      refine Runs.sym_bind hw.tail.head ?_
+      refine Runs.bind (Runs.ident hw.tail.tail.head) fun a ha => ?_
+      refine Runs.bind (Runs.acceptSym_true hw.tail.tail.tail.head) fun b hb => ?_
+      subst b
+      reduce_checks
+      exact Runs.idx (by omega) (Runs.pure ⟨[⟨c, a⟩], by simp, by
+        simp [DomainBinding.erase, Ident.erase_of_name (b := d.formal) hc,
+          Ident.erase_of_name (b := d.actual) ha]⟩)
+    | cons d2 ds2 =>
+      simp only [List.map_cons, argToks_cons_cons, DomainBinding.toks, List.cons_append,
+        List.nil_append, List.length_cons] at hw hf ⊢
+      refine Runs.bind (Runs.acceptSym_false (by rw [hw.head]; simp)) fun b hb => ?_
+      subst b
+      reduce_checks
+      refine Runs.bind (Runs.ident hw.head) fun c hc => ?_
+      refine Runs.sym_bind hw.tail.head ?_
+      refine Runs.bind (Runs.ident hw.tail.tail.head) fun a ha => ?_
+      refine Runs.bind (Runs.acceptSym_false (by rw [hw.tail.tail.tail.head]; simp))
+        fun b hb => ?_
+      subst b
+      reduce_checks
+      refine Runs.listComma_bind hw.tail.tail.tail.head ?_
+      have := ih ctx _ f R (⟨c, a⟩ :: acc)
+        (by simpa [List.map_cons, argToks_cons_cons, DomainBinding.toks] using
+          hw.tail.tail.tail.tail)
+        (by simp [List.map_cons, DomainBinding.toks] at hf ⊢; omega)
+      refine Runs.idx (by simp [List.map_cons, DomainBinding.toks]; omega)
+        (Runs.mono this ?_)
+      rintro r ⟨ms, rfl, hms⟩
+      exact ⟨⟨c, a⟩ :: ms, by simp, by
+        simp [DomainBinding.erase, Ident.erase_of_name (b := d.formal) hc,
+          Ident.erase_of_name (b := d.actual) ha, hms]⟩
+
+/-! `domainMap` reads the domain map of an `instance`, or nothing before its `;` (slice 6b). -/
+theorem Runs.domainMap (map : Option (List DomainBinding)) {ctx : Ctx} {i f : Nat}
+    {R : List Kind} (hw : Win ctx.input i (Print.mapToks map ++ .symbol ";" :: R))
+    (hf : (Print.mapToks map).length ≤ f) :
+    Runs (Parse.domainMap f) ctx i (i + (Print.mapToks map).length)
+      (fun r => r.map (·.map DomainBinding.erase) = map.map (·.map DomainBinding.erase)) := by
+  unfold Parse.domainMap
+  rcases map with _ | bs
+  · simp only [Print.mapToks, List.nil_append, List.length_nil, Nat.add_zero] at hw ⊢
+    refine Runs.bind (Runs.acceptKw_false (by rw [hw.head]; simp)) fun b hb => ?_
+    subst b
+    reduce_checks
+    exact Runs.pure rfl
+  · simp only [Print.mapToks, List.cons_append, List.append_assoc, List.length_cons,
+      List.length_append] at hw hf ⊢
+    refine Runs.bind (Runs.acceptKw_true hw.head) fun b hb => ?_
+    subst b
+    reduce_checks
+    refine Runs.sym_bind hw.tail.head ?_
+    have := Runs.mapEntries bs ctx _ f (.symbol ";" :: R) [] hw.tail.tail (by omega)
+    refine Runs.idx (j := i + 1 + 1 + (argToks (bs.map DomainBinding.toks)).length + 1)
+      (by simp; omega) (Runs.bind this fun r hr => ?_)
+    obtain ⟨ms, rfl, hms⟩ := hr
+    exact Runs.pure (by simp [hms])
+
+theorem Runs.stmt_inst (p : Pos) (n : Ident) (qs : List Ident) (m : Ident) (xs : List Expr)
+    (map : Option (List DomainBinding)) : SGoal (.inst p n qs m xs map) := by
   intro ctx i f t R hp hw ht hf hd
   simp only [Stmt.printable, Bool.and_eq_true, decide_eq_true_eq, Expr.printableAll_eq,
     List.all_eq_true] at hp
-  obtain ⟨⟨⟨⟨hn, hq⟩, hqs⟩, hm⟩, hxs⟩ := hp
-  have e : (Stmt.inst p n qs m xs).toks ++ t :: R = .keyword "instance" :: .ident n.name ::
+  obtain ⟨⟨⟨⟨⟨hn, hq⟩, hqs⟩, hm⟩, hxs⟩, -⟩ := hp
+  have e : (Stmt.inst p n qs m xs map).toks ++ t :: R = .keyword "instance" :: .ident n.name ::
       .symbol "=" :: (qualToks qs ++ .ident m.name :: .symbol "(" ::
-      (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: .symbol ";" :: t :: R)) := by
+      (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" ::
+        (Print.mapToks map ++ .symbol ";" :: t :: R))) := by
     simp [Stmt.toks]
-  have hT : (Stmt.inst p n qs m xs).toks.length =
-      (qualToks qs).length + (argToks (xs.map (Expr.toks 0))).length + 7 := by
+  have hT : (Stmt.inst p n qs m xs map).toks.length =
+      (qualToks qs).length + (argToks (xs.map (Expr.toks 0))).length +
+        (Print.mapToks map).length + 7 := by
     simp [Stmt.toks] <;> omega
   rw [e] at hw
   rw [hT] at hf hd ⊢
@@ -596,10 +675,10 @@ theorem Runs.stmt_inst (p : Pos) (n : Ident) (qs : List Ident) (m : Ident) (xs :
   refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := true) hE (fun _ => rfl)
     ctx _ f _ w3.tail.tail (by omega) (fun _ => by omega)) fun ns hns => ?_
   have w2 := w3.tail.tail.drop.tail
-  refine Runs.bind (Runs.noMap (by rw [w2.head]; decide)) fun _ _ => ?_
-  refine Runs.sym_bind w2.head (Runs.idx (by omega) (Runs.pure ?_))
+  refine Runs.bind (Runs.domainMap map w2 (by omega)) fun mp hmp => ?_
+  refine Runs.sym_bind w2.drop.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, Ident.erase_of_name (b := m) hr.2, hr.1,
-    List.map_map, Function.comp_def, hns.1]
+    List.map_map, Function.comp_def, hns.1, hmp]
 
 theorem Runs.stmt_ret_none (p : Pos) : SGoal (.ret p none) := by
   intro ctx i f t R hp hw ht hf hd
@@ -1109,7 +1188,7 @@ theorem Runs.stmt_of (s : Stmt) (hIH : ∀ x : Stmt, x.toks.length < s.toks.leng
   | mem p n ty v dm => exact Runs.stmt_mem p n ty v dm
   | input p n k ty dm => exact Runs.stmt_input p n k ty dm
   | output p n k ty dm => exact Runs.stmt_output p n k ty dm
-  | inst p n qs m xs => exact Runs.stmt_inst p n qs m xs
+  | inst p n qs m xs map => exact Runs.stmt_inst p n qs m xs map
   | ret p o => cases o with
     | none => exact Runs.stmt_ret_none p
     | some v => exact Runs.stmt_ret_some p v

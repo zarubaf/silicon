@@ -708,10 +708,12 @@ mutual
       dm.forM (expr false)
       if let .keyed k := k then expr true k
       declare b (.resource .port)
-    | .inst p b m i xs => do
+    | .inst p b m i xs map => do
       placement o p "instance" "instance"
       if let some (.module k) := (← read)[i]? then arity p s!"`{m.name}`" k xs.length
       for x in xs do expr true x
+      if let some es := map then
+        for (_, e) in es do expr false e
       declare b (.resource .inst)
     | .ret p v => do
       if o == .module then report .S006 p "a module body has no `return`"

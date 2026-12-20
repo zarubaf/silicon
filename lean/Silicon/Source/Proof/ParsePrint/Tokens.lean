@@ -24,6 +24,16 @@ def Print.headToks : Option Ident → List Kind
 def Print.qualToks (qs : List Ident) : List Kind :=
   qs.flatMap fun q => [.ident q.name, .symbol "::"]
 
+/-! The kinds of an entry `c = p` of a domain map. -/
+def DomainBinding.toks (b : DomainBinding) : List Kind :=
+  [.ident b.formal.name, .symbol "=", .ident b.actual.name]
+
+/-! The kinds of `Print.mapText`: `with`, `{`, the entries with a `,` between two, and `}`. -/
+def Print.mapToks : Option (List DomainBinding) → List Kind
+  | none => []
+  | some bs => [.keyword "with", .symbol "{"] ++ argToks (bs.map DomainBinding.toks) ++
+    [.symbol "}"]
+
 def Pattern.binderToks : Option Ident → List Kind
   | none => [.ident "_"]
   | some i => [.ident i.name]
@@ -145,9 +155,10 @@ mutual
     | .output _ n k ty _ =>
       [.keyword "output", .ident n.name] ++ ((k.index?.map fun e => .symbol "[" :: e.toks 0
         ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ k.asToks ++ [.symbol ";"]
-    | .inst _ n qs m xs =>
+    | .inst _ n qs m xs map =>
       [.keyword "instance", .ident n.name, .symbol "="] ++ qualToks qs ++ .ident m.name ::
-        .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")", .symbol ";"]
+        .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: mapToks map ++
+        [.symbol ";"]
     | .ret _ none => [.keyword "return", .symbol ";"]
     | .ret _ (some v) => .keyword "return" :: v.toks 0 ++ [.symbol ";"]
     | .ctIf _ c y none =>
