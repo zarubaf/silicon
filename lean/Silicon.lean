@@ -177,6 +177,7 @@ import Silicon.Source.Test.Actual
 import Silicon.Contract
 import Silicon.Contract.Actual
 import Silicon.Contract.Test.Actual
+import Silicon.Contract.Proof.Trace
 import Silicon.Source.Proof.Names
 import Silicon.Source.Proof.Package
 import Silicon.Source.Proof.WellFormed
