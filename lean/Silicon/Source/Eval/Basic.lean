@@ -289,20 +289,20 @@ def Port.core (q : Port) : Name :=
 
 /-!
 The interface of a done instantiation: its emitted name, its ports by their identity, its
-number of inputs, and its domain. An extern has its entry in the map (`ext`). A combinational
-module has no domain. `schema` holds each port in the order of the port layout (section 7.5),
-also an empty port. The interface fills it once, so no query sorts. `families` gives the
-direction of each port family by the symbol of its name, `true` for an input. It also gives the
-position of the first declaration. It holds each family that the resolver found in the module,
-also without an entry. It holds a family of a helper or a `PortKey` only with an entry (section
-5.6).
+number of inputs, and its domain table (section 9.6). An extern has its entry in the map (`ext`).
+A combinational module has an empty table. `schema` holds each port in the order of the port
+layout (section 7.5), also an empty port. The interface fills it once, so no query sorts.
+`families` gives the direction of each port family by the symbol of its name, `true` for an
+input. It also gives the position of the first declaration. It holds each family that the
+resolver found in the module, also without an entry. It holds a family of a helper or a
+`PortKey` only with an entry (section 5.6).
 -/
 structure Iface where
   name : Names.Name
   ports : Std.HashMap PortId Port
   schema : Array Port
   inputs : Nat
-  domain : Option String
+  domains : List String
   families : Std.HashMap Nat (Bool × Pos)
   ext : Option Package.Extern := none
 
@@ -1041,11 +1041,12 @@ structure Bind where
   pos : Pos
 
 /-!
-The hardware description of one instantiation, in evaluation order. A combinational module
-has no domain.
+The hardware description of one instantiation, in evaluation order. `domains` is the domain
+table: the names of the formals of the `domains` clause, in clause order (section 9.6). A module
+without a clause has the one formal `clock`, and a combinational module has an empty table.
 -/
 structure Body where
-  domain : Option String
+  domains : List String
   ports : Array PortDecl := #[]
   regs : Array RegDecl := #[]
   wires : Array WireDecl := #[]
@@ -1161,7 +1162,7 @@ structure Insts where
   names : Std.HashMap String Emission := {}
   externs : Std.HashMap String (Nat × Pos × Array (String × Bool × String)) := {}
   done : Array Inst := #[]
-  work : Work := { body := { domain := none } }
+  work : Work := { body := { domains := [] } }
 
 end Silicon.Source.Elab
 

@@ -16,7 +16,8 @@ These rules settle the open points of the spec:
 - Schema order is the port layout of `Source.Layout`, without the clock. Each leaf of a port
   has one entry. An enum port thus has the entries `op.tag` and `op.payload`, or only `op.tag`
   when its payload is empty.
-- An input line lists the reset `d$0rst` of the domain `d` first. A combinational top has none.
+- An input line lists the reset `d$0rst` of each domain `d` first, in the order of the domain
+  table. A combinational top has none.
 - The reset is a `Bool` value. The clock has no entry.
 - An input value has the decimal forms of a core value. A `UInt` value and the magnitude of an
   `SInt` value can thus have leading zeros, and `-0` is 0.
@@ -38,7 +39,7 @@ structure Schema where
   outputs : List Entry
 
 /-!
-The port schema of the top of `d`. The reset of the domain comes before the inputs. The result
+The port schema of the top of `d`. The reset of each domain comes before the inputs. The result
 is `none` when the top is not a done instantiation.
 -/
 def schema (d : Elab.Design) : Option Schema := do
@@ -47,9 +48,7 @@ def schema (d : Elab.Design) : Option Schema := do
   let entries (q : Elab.PortDecl) : Array Entry :=
     Id.run (Layout.foldPort d.fields q #[]
       (fun es l => pure (es.push ⟨l.entry, encode l.name, l.ty⟩)) fun es _ => pure es)
-  let reset := match b.domain with
-    | some dom => let x := encode (Flatten.resetName dom); [⟨x, x, .bool⟩]
-    | none => []
+  let reset := b.domains.map fun dom => let x := encode (Flatten.resetName dom); ⟨x, x, .bool⟩
   let layout := Layout.arrange reset (b.ports.map fun q => (q, entries q))
   return ⟨layout.inputs, layout.outputs⟩
 
