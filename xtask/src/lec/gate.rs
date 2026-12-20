@@ -4,6 +4,346 @@
 //! makes each clock port of the top an edge bit, clocks each register with
 //! one new port, and puts the edge bit into the next value of the register.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Context, Result, ensure};
+use backend_circt::names;
+
+use super::mlir::{self, Dir};
+
+const CLOCK: &str = "!seq.clock";
+
+/// The operations of `seq` that hold no state. Each other operation of
+/// `seq`, `llhd`, and `sv` can hold state, so the gate refuses it.
+const STATELESS: [&str; 5] = [
+    "seq.to_clock",
+    "seq.from_clock",
+    "seq.clock_inv",
+    "seq.const_clock",
+    "seq.clock_mux",
+];
+
+/// `mlir`, the output of `circt-opt` after step 4 of spec section 8.1, with
+/// the edge gate on the module `top`. Each clock port of `top` becomes an
+/// `i1` edge bit with the same name. The new port `clk$$lec` clocks each
+/// register, and the next value of a register `r` with the clock `c`, the
+/// next value `n`, and the optional reset `(s, v)` becomes
+/// `mux(c, mux(s, v, n), r)`. Each other form of state is an error, so the
+/// gate never hides a clock.
+pub fn gate(mlir: &str, top: &str) -> Result<String> {
+    let lines: Vec<&str> = mlir.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| {
+            let l = l.trim_start();
+            mlir::declares(l, top) && l.ends_with('{')
+        })
+        .with_context(|| format!("no module `{top}` with a body in the MLIR"))?;
+    let indent = &lines[start][..lines[start].len() - lines[start].trim_start().len()];
+    let close = format!("{indent}}}");
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| *l == close)
+        .map(|i| start + 1 + i)
+        .with_context(|| format!("the module `{top}` does not end"))?;
+    let mut header = header(lines[start], top)?;
+    let body = &lines[start + 1..end];
+    let clock = format!("%{}", names::lec_clock());
+    ensure!(
+        !body.iter().any(|l| values(l).contains(&clock.as_str())),
+        "the top `{top}` already has the value `{clock}`"
+    );
+    let (gated, registers) = gated_body(body, &header.clocks, &clock, top)?;
+    if registers {
+        header.entries.insert(0, format!("in {clock} : {CLOCK}"));
+    }
+    let header = format!(
+        "{}{}{}",
+        header.before,
+        header.entries.join(", "),
+        header.after
+    );
+    let mut out: Vec<&str> = lines[..start].to_vec();
+    out.push(&header);
+    out.extend(gated.iter().map(String::as_str));
+    out.extend(&lines[end..]);
+    let mut out = out.join("\n");
+    if mlir.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// The header of the top: the text before and after its port list, the
+/// ports with each clock as an `i1`, and the values of the clock ports.
+struct Header<'a> {
+    before: &'a str,
+    entries: Vec<String>,
+    after: &'a str,
+    clocks: BTreeSet<&'a str>,
+}
+
+fn header<'a>(line: &'a str, top: &str) -> Result<Header<'a>> {
+    let open = line.find('(').context("the top has no port list")?;
+    let len = mlir::top_level(&line[open + 1..], ')').context("the port list does not end")?;
+    let mut entries = Vec::new();
+    let mut clocks = BTreeSet::new();
+    let mut rest = &line[open + 1..open + 1 + len];
+    while !rest.trim().is_empty() {
+        let end = mlir::top_level(rest, ',').unwrap_or(rest.len());
+        let entry = rest[..end].trim();
+        let port = mlir::port(entry)?;
+        match entry.rsplit_once(" : ") {
+            Some((names, _)) if port.dir == Dir::In && port.ty == CLOCK => {
+                let value = names["in ".len()..].split(' ').next().unwrap_or_default();
+                clocks.insert(value);
+                entries.push(format!("{names} : i1"));
+            }
+            _ => entries.push(entry.to_owned()),
+        }
+        rest = rest.get(end + 1..).unwrap_or("");
+    }
+    // TODO(#553): the gate takes more clock ports in phase 7.
+    ensure!(
+        clocks.len() <= 1,
+        "the top `{top}` has {} clock ports, and the edge gate takes a single clock until \
+         phase 7 (#553)",
+        clocks.len()
+    );
+    Ok(Header {
+        before: &line[..=open],
+        entries,
+        after: &line[open + 1 + len..],
+        clocks,
+    })
+}
+
+/// One operation of the body: its results, its name, and the text after the
+/// name.
+struct Op<'a> {
+    results: Vec<&'a str>,
+    name: &'a str,
+    rest: &'a str,
+}
+
+fn op(line: &str) -> Option<Op<'_>> {
+    let text = line.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let (results, rest) = match text.split_once(" = ") {
+        Some((results, rest)) if text.starts_with('%') => (
+            results
+                .split(", ")
+                .map(|r| r.split(':').next().unwrap_or(r))
+                .collect(),
+            rest,
+        ),
+        _ => (Vec::new(), text),
+    };
+    let rest = rest.trim_start_matches('"');
+    let len = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+        .unwrap_or(rest.len());
+    Some(Op {
+        results,
+        name: &rest[..len],
+        rest: &rest[len..],
+    })
+}
+
+/// A register in one of the forms that the gate accepts.
+struct Register<'a> {
+    result: &'a str,
+    name: Option<&'a str>,
+    next: &'a str,
+    clock: &'a str,
+    reset: Option<(&'a str, &'a str)>,
+    ty: &'a str,
+}
+
+/// The register of `op`, or the reason that the gate refuses it.
+fn register<'a>(op: &Op<'a>) -> Result<Register<'a>, String> {
+    let [result] = op.results[..] else {
+        return Err("a register with more than one result".to_owned());
+    };
+    let (body, ty) = op
+        .rest
+        .trim()
+        .rsplit_once(" : ")
+        .ok_or("a register without a type")?;
+    let (body, mut name) = match body.trim_end().strip_suffix('}') {
+        Some(rest) => {
+            let (body, dict) = rest.rsplit_once('{').ok_or("an unbalanced attribute")?;
+            let name = dict
+                .strip_prefix("name = \"")
+                .and_then(|n| n.strip_suffix('"'))
+                .filter(|n| !n.contains('"'))
+                .ok_or_else(|| format!("the attributes `{{{dict}}}`"))?;
+            (body, Some(name))
+        }
+        None => (body, None),
+    };
+    let mut words: Vec<&str> = body.split([' ', ',']).filter(|w| !w.is_empty()).collect();
+    if words.first() == Some(&"name") && words.len() > 1 {
+        name = Some(words[1].trim_matches('"'));
+        words.drain(..2);
+    }
+    let (next, clock, reset) = match (op.name, words.as_slice()) {
+        ("seq.compreg", [n, c]) | ("seq.firreg", [n, "clock", c]) => (*n, *c, None),
+        ("seq.compreg", [n, c, "reset", s, v]) => (*n, *c, Some((*s, *v))),
+        ("seq.firreg", [_, "clock", _, "reset", "async", ..]) => {
+            return Err("an asynchronous reset".to_owned());
+        }
+        ("seq.firreg", [_, "clock", _, "reset", ..]) => {
+            return Err("a reset operand of a `seq.firreg`".to_owned());
+        }
+        ("seq.firreg", [_, "clock", _, "preset", ..]) => return Err("a preset".to_owned()),
+        (_, words) => {
+            let word = words.iter().find(|w| !w.starts_with('%')).unwrap_or(&"");
+            return Err(format!("the operand `{word}`"));
+        }
+    };
+    let mut operands = [next, clock]
+        .into_iter()
+        .chain(reset.into_iter().flat_map(|(s, v)| [s, v]));
+    if let Some(word) = operands.find(|w| !w.starts_with('%')) {
+        return Err(format!("the operand `{word}`"));
+    }
+    Ok(Register {
+        result,
+        name,
+        next,
+        clock,
+        reset,
+        ty,
+    })
+}
+
+fn holds_state(name: &str) -> bool {
+    (name.starts_with("seq.") && !STATELESS.contains(&name))
+        || name.starts_with("llhd.")
+        || name.starts_with("sv.")
+}
+
+/// The values that `text` uses, each with its `%`. Quoted text holds none.
+fn values(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut quoted = false;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '%' if !quoted => {
+                let rest = &text[i + 1..];
+                let len = rest
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || "_$.-".contains(c)))
+                    .unwrap_or(rest.len());
+                out.push(&text[i..=i + len]);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn refusal(line: &str, why: &str) -> anyhow::Error {
+    anyhow::anyhow!("the edge gate cannot take `{}`: {why}", line.trim())
+}
+
+/// The gated lines of `body`, and whether it has a register. The register
+/// forms and the clocks come first, then the other users of a clock port.
+fn gated_body(
+    body: &[&str],
+    clocks: &BTreeSet<&str>,
+    clock: &str,
+    top: &str,
+) -> Result<(Vec<String>, bool)> {
+    let ops: Vec<(&str, Option<Op<'_>>)> = body.iter().map(|l| (*l, op(l))).collect();
+    let defs: BTreeMap<&str, &str> = ops
+        .iter()
+        .filter_map(|(_, op)| op.as_ref())
+        .flat_map(|op| op.results.iter().map(|r| (*r, op.name)))
+        .collect();
+    let mut fresh = body
+        .iter()
+        .flat_map(|l| values(l))
+        .filter_map(|v| v[1..].parse::<u64>().ok())
+        .max()
+        .map_or(0, |n| n + 1);
+    let mut out = Vec::new();
+    let mut uses = Vec::new();
+    let mut registers = false;
+    for (line, op) in &ops {
+        let Some(op) = op else {
+            out.push((*line).to_owned());
+            continue;
+        };
+        if op.name == "seq.compreg" || op.name == "seq.firreg" {
+            let reg = register(op).map_err(|why| refusal(line, &why))?;
+            if !clocks.contains(reg.clock) {
+                let why = match defs.get(reg.clock) {
+                    Some(from) => format!(
+                        "its clock `{}` comes from `{from}`, not from a clock port of the top \
+                         `{top}`",
+                        reg.clock
+                    ),
+                    None => format!(
+                        "its clock `{}` is not a clock port of the top `{top}`",
+                        reg.clock
+                    ),
+                };
+                return Err(refusal(line, &why));
+            }
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let mut next = reg.next.to_owned();
+            if let Some((s, v)) = reg.reset {
+                out.push(format!(
+                    "{indent}%{fresh} = comb.mux {s}, {v}, {next} : {}",
+                    reg.ty
+                ));
+                next = format!("%{fresh}");
+                fresh += 1;
+            }
+            out.push(format!(
+                "{indent}%{fresh} = comb.mux {}, {next}, {} : {}",
+                reg.clock, reg.result, reg.ty
+            ));
+            let name = reg
+                .name
+                .map_or_else(String::new, |n| format!(" name \"{n}\""));
+            out.push(format!(
+                "{indent}{} = seq.compreg{name} %{fresh}, {clock} : {}",
+                reg.result, reg.ty
+            ));
+            fresh += 1;
+            registers = true;
+            let mut data = vec![reg.next];
+            data.extend(reg.reset.into_iter().flat_map(|(s, v)| [s, v]));
+            uses.push((*line, data));
+        } else if holds_state(op.name) {
+            return Err(refusal(
+                line,
+                &format!(
+                    "`{}` holds state, and the gate takes only `seq.compreg` and `seq.firreg`",
+                    op.name
+                ),
+            ));
+        } else {
+            out.push((*line).to_owned());
+            uses.push((*line, values(op.rest)));
+        }
+    }
+    for (line, used) in uses {
+        if let Some(port) = used.iter().find(|v| clocks.contains(*v)) {
+            return Err(refusal(
+                line,
+                &format!("it uses the clock port `{port}`, and only the clock of a register may"),
+            ));
+        }
+    }
+    Ok((out, registers))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
