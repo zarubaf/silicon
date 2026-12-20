@@ -8,7 +8,7 @@ The Lean model is the normative spec for Silicon.
 
 This directory owns two models. Dispatch Lean work to a fresh Opus subagent.
 
-- `Silicon/Core/` holds the core IR semantics.
+- `Silicon/Core/` holds the core IR semantics. `Silicon/Core/Kernel/` holds definitions that the kernel reduces, and `Kernel/Proof/` proves them sound against the normative rules.
 - `Silicon/Contract.lean` and `Silicon/Contract/` hold the library core of the contracts: the Lean schema, `Spec`, `Machine`, `Cycle`, and `Actual.machine`. `silicon-check` does not import them.
 - `Silicon/Source/` holds the reference front end: the lexer, the parser, the printer, the resolver, the generic pre-check, the evaluator, the elaborator, and the lowering. The evaluator holds the one statement walk: `Eval.stmt` charges a statement, and a module statement then runs in `Eval.hwStmt`, which can instantiate a child (`Eval.instantiate`). `Eval/Inst.lean` and `Eval/Inst/` hold the parts of an instantiation that need no evaluation. The other modules under `Eval/` follow the modules of `crates/elab/src/eval/`, and `Eval` keeps the mutual block. Section 4.3 of the front-end spec says why `Eval/Spec`, `Eval/Query`, and `Eval/Family` have other names. `Eval/Reflect.lean` holds the type steps of `@TypeOf` and the record of `@typeInfo` (spec section 9.3). It also holds the generated record type of `@Struct` and the `PortInfo` list of `@ports`, and `Eval/Field.lean` holds the kind checks of the key of `@field`. `Elab` holds the top selection and the design. `Source/Test/` holds its `#guard` tests. Its spec is [the front-end spec](../doc/design/2026-10-09-frontend.md).
 
