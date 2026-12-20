@@ -288,6 +288,30 @@ The order of the leaves of a hardware data type. Array index 0, tuple element 0,
 
 The order of the core ports of a module: the domain ports, the inputs, then the outputs, each group sorted by source name. The leaves of one port follow in packing order. `Source.Layout` and `elab::layout` define it.
 
+### domain formal
+
+A name of the `domains` clause of a module or an extern module. It binds a domain value of the type `Domain`. A module without a clause has the one formal `clock`.
+
+### declared domain
+
+The domain of a port, a register, a wire, or a memory: its annotation `in d`, or else the default domain of its module.
+
+### domain map
+
+The clause `with { c = p, ... }` of an `instance`. It gives each domain formal `c` of the child the domain `p` of the parent. It is not part of the `InstantiationId`.
+
+### domain tag
+
+The set of domains that a hardware value reads through the combinational graph of its module. A constant has the empty set. It is not the tag of an enum.
+
+### tag check
+
+The check of slice 6b on each lowered module with a domain. It rejects a node that mixes two domains and a value of one domain at a target of another. A violation is `S024`.
+
+### crossing input
+
+An input of an extern that a `crossing` field of its map entry names. It takes a value of another domain. It is the only place where a value crosses from one domain to another.
+
 ### enum
 
 A nominal hardware data type with a tag type and a set of variants. It lowers to two leaves: the tag, then the packed payload. Slice 3 of the front end adds it.
