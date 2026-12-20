@@ -93,6 +93,35 @@ theorem lookup_none {β γ : Type} [BEq β] [LawfulBEq β] {l : List (β × γ)}
     simp only [List.lookup_cons, hq]
     exact ih (fun p hp => h p (by simp [hp]))
 
+theorem mem_of_lookup {β γ : Type} [BEq β] [LawfulBEq β] {l : List (β × γ)} {a : β} {b : γ}
+    (h : l.lookup a = some b) : (a, b) ∈ l := by
+  induction l with
+  | nil => simp at h
+  | cons p l ih =>
+    rcases p with ⟨k, w⟩
+    by_cases hk : a = k
+    · subst hk
+      simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
+      simp [h]
+    · have hb : (a == k) = false := by simpa using hk
+      simp only [List.lookup, hb] at h
+      exact List.mem_cons_of_mem _ (ih h)
+
+theorem lookup_of_mem {β γ : Type} [BEq β] [LawfulBEq β] {l : List (β × γ)}
+    (h : (l.map Prod.fst).Nodup) {a : β} {b : γ} (hm : (a, b) ∈ l) : l.lookup a = some b := by
+  induction l with
+  | nil => cases hm
+  | cons p l ih =>
+    rcases p with ⟨k, w⟩
+    simp only [List.map_cons, List.nodup_cons] at h
+    rcases List.mem_cons.mp hm with he | hl
+    · cases he
+      simp
+    · have hne : a ≠ k := fun hak => h.1 (List.mem_map.mpr ⟨(a, b), hl, hak⟩)
+      have hb : (a == k) = false := by simpa using hne
+      simp only [List.lookup_cons, hb]
+      exact ih h.2 hl
+
 theorem find_build : ∀ (n : Nat) (l : List (Nat × α)) (q : Nat), l.length ≤ n →
     l.Pairwise (fun a b => a.1 < b.1) → (Tree.build n l).find? q = l.lookup q
   | 0, l, q, h, _ => by
@@ -173,27 +202,32 @@ private theorem lookup_key (entries : List (String × α)) (n : String) :
       simp only [List.map_cons, List.lookup_cons, hk, hn]
       exact ih
 
-/-! With distinct names, the tree answers each look-up as the list does. -/
-theorem get?_ofList (entries : List (String × α)) (h : (entries.map Prod.fst).Nodup)
-    (n : String) : (Tree.ofList entries).get? n = entries.lookup n := by
-  let keyed := entries.map fun e => (key e.1, e.2)
+/-! With distinct keys, the tree answers each look-up as the list does. -/
+theorem find?_ofKeys (entries : List (Nat × α)) (h : (entries.map Prod.fst).Nodup) (q : Nat) :
+    (Tree.ofKeys entries).find? q = entries.lookup q := by
   let le := fun (a b : Nat × α) => Nat.ble a.1 b.1
-  have hk : (keyed.map Prod.fst).Nodup := by
-    simp only [keyed, List.map_map]
-    exact List.pairwise_map.mpr ((List.pairwise_map.mp h).imp fun hne e => hne (key_injective e))
-  have perm := sort_perm le keyed.length keyed
+  have perm := sort_perm le entries.length entries
   have sorted := sort_sorted le
     (fun a b c hab hbc => by simp only [le, Nat.ble_eq] at *; omega)
     (fun a b => by simp only [le, Bool.or_eq_true, Nat.ble_eq]; omega)
-    keyed.length keyed (Nat.le_refl _)
-  have hs : ((sort le keyed.length keyed).map Prod.fst).Nodup := hk.perm (perm.map _).symm
-  have strict : (sort le keyed.length keyed).Pairwise (fun a b => a.1 < b.1) := by
+    entries.length entries (Nat.le_refl _)
+  have hs : ((sort le entries.length entries).map Prod.fst).Nodup := h.perm (perm.map _).symm
+  have strict : (sort le entries.length entries).Pairwise (fun a b => a.1 < b.1) := by
     refine (sorted.and (List.pairwise_map.mp hs)).imp ?_
     intro a b ⟨hab, hne⟩
     simp only [le, Nat.ble_eq] at hab
     omega
-  change (Tree.build keyed.length (sort le keyed.length keyed)).find? (key n) = _
-  rw [find_build _ _ _ (Nat.le_of_eq perm.length_eq) strict, ← lookup_key entries n]
+  change (Tree.build entries.length (sort le entries.length entries)).find? q = _
+  rw [find_build _ _ _ (Nat.le_of_eq perm.length_eq) strict]
   exact lookup_perm perm hs _
+
+/-! With distinct names, the tree answers each look-up as the list does. -/
+theorem get?_ofList (entries : List (String × α)) (h : (entries.map Prod.fst).Nodup)
+    (n : String) : (Tree.ofList entries).get? n = entries.lookup n := by
+  have hk : ((entries.map fun e => (key e.1, e.2)).map Prod.fst).Nodup := by
+    simp only [List.map_map]
+    exact List.pairwise_map.mpr ((List.pairwise_map.mp h).imp fun hne e => hne (key_injective e))
+  change (Tree.ofKeys _).find? (key n) = _
+  rw [find?_ofKeys _ hk, lookup_key entries n]
 
 end Silicon.Core.Kernel

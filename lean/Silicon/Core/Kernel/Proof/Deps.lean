@@ -54,20 +54,6 @@ theorem graph_sub {c : String → Option Deps} {t : Tree Deps} (hc : ChildSub c 
   obtain ⟨row', h', hk, hsub⟩ := equations_sub hc s _ he
   exact ⟨row', List.mem_flatMap.mpr ⟨s, hs, h'⟩, hk, fun x hx => hsub x (List.mem_filter.mp hx).1⟩
 
-private theorem lookup_mem {g : List (Node × List Node)} {x : Node} {v : List Node}
-    (h : g.lookup x = some v) : (x, v) ∈ g := by
-  induction g with
-  | nil => simp at h
-  | cons a g ih =>
-    rcases a with ⟨k, w⟩
-    by_cases hk : x = k
-    · subst hk
-      simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
-      simp [h]
-    · have hb : (x == k) = false := by simpa using hk
-      simp only [List.lookup, hb] at h
-      exact List.mem_cons_of_mem _ (ih h)
-
 private theorem ranksOk_edges {f : Node → Nat × Nat} {rs : List (Node × List Node)}
     (h : ranksOk f rs = true) : ∀ row ∈ rs, ∀ dep ∈ row.2, (f dep).1 < (f row.1).1 := by
   simpa only [ranksOk, List.all_eq_true, Nat.blt_eq] using h
@@ -102,7 +88,7 @@ private theorem mask_walk {f : Node → Nat × Nat} {rs : List (Node × List Nod
     | none => simp [hl] at hb
     | some ds =>
       rw [hl, Option.getD_some] at hb
-      obtain ⟨row', hrow', hk, hsub⟩ := hg (a, ds) (lookup_mem hl)
+      obtain ⟨row', hrow', hk, hsub⟩ := hg (a, ds) (mem_of_lookup hl)
       have edge := graphOk_masks h row' hrow' b (hsub b hb)
       rw [hk] at edge
       rw [← edge, Nat.testBit_or, ih hy, Bool.true_or]
