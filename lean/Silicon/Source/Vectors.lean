@@ -38,6 +38,15 @@ structure Schema where
   inputs : List Entry
   outputs : List Entry
 
+/-! The entries of the port `q` of the design `d`: one for each leaf, in packing order. -/
+def entries (d : Elab.Design) (q : Elab.PortDecl) : Array Entry :=
+  Id.run (Layout.foldPort d.fields q #[]
+    (fun es l => pure (es.push ⟨l.entry, encode l.name, l.ty⟩)) fun es _ => pure es)
+
+/-! The reset entry of each domain of the body `b`, in the order of the domain table. -/
+def resets (b : Elab.Body) : List Entry :=
+  b.domains.map fun dom => let x := encode (Flatten.resetName dom); ⟨x, x, .bool⟩
+
 /-!
 The port schema of the top of `d`. The reset of each domain comes before the inputs. The result
 is `none` when the top is not a done instantiation.
@@ -45,11 +54,7 @@ is `none` when the top is not a done instantiation.
 def schema (d : Elab.Design) : Option Schema := do
   let top ← d.insts[d.top]?
   let b := top.body
-  let entries (q : Elab.PortDecl) : Array Entry :=
-    Id.run (Layout.foldPort d.fields q #[]
-      (fun es l => pure (es.push ⟨l.entry, encode l.name, l.ty⟩)) fun es _ => pure es)
-  let reset := b.domains.map fun dom => let x := encode (Flatten.resetName dom); ⟨x, x, .bool⟩
-  let layout := Layout.arrange reset (b.ports.map fun q => (q, entries q))
+  let layout := Layout.arrange (resets b) (b.ports.map fun q => (q, entries d q))
   return ⟨layout.inputs, layout.outputs⟩
 
 /-!

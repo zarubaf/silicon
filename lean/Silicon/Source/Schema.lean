@@ -138,14 +138,16 @@ def leanList (k : Nat) : List String → String
   | [] => "[]"
   | es => "[" ++ ",".intercalate (es.map fun e => "\n" ++ "".pushn ' ' k ++ e) ++ "]"
 
+/-! The port `q` of the Lean schema of `d`, in a top with the domains `dom`. -/
+def leanPort (d : Elab.Design) (dom : List String) (q : Elab.PortDecl) : LeanPort :=
+  ⟨leanTy d.parts q.ty.depth q.ty, if dom.isEmpty then none else some 0⟩
+
 /-! The Lean schema of the top of `d`, or `none` when the top is not a done instantiation. -/
 def leanSchema (d : Elab.Design) : Option LeanSchema := do
   let top ← d.insts[d.top]?
   let o := ports top.body.ports
   let dom := top.body.domains
-  let port (q : Elab.PortDecl) : LeanPort :=
-    ⟨leanTy d.parts q.ty.depth q.ty, if dom.isEmpty then none else some 0⟩
-  return ⟨dom.length, 0, o.inputs.map port, o.outputs.map port⟩
+  return ⟨dom.length, 0, o.inputs.map (leanPort d dom), o.outputs.map (leanPort d dom)⟩
 
 /-! The Lean term of a port of the Lean schema. -/
 def LeanPort.text (p : LeanPort) : String :=
