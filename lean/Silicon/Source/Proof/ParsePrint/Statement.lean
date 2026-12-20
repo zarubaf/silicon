@@ -260,7 +260,7 @@ part, and the proof path has three parts. Both have arguments.
 -/
 example : Printable [.module p (nm "M") [⟨p, .comptime, nm "W", t "Nat"⟩] none
     (some ⟨p, [], nm "C", [v "W", .num p 1], [nm "lib", nm "proofs"], nm "P", [v "W"]⟩)
-    [.output p (nm "q") .scalar (.call p (t "F") [v "W", .num p 2])]] := by decide +kernel
+    [.output p (nm "q") .scalar (.call p (t "F") [v "W", .num p 2]) none]] := by decide +kernel
 
 /-! A path of an attachment with four parts, and a keyword in a path of an attachment. -/
 example : ¬ Printable [.module p (nm "M") [] none
