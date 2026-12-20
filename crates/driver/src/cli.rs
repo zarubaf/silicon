@@ -450,6 +450,12 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
         } => {
             // A failed run leaves no earlier certificate, also a source or usage error (contracts
             // spec, section 9).
+            // Rust and Lean must act on the same paths, so a path that is not UTF-8 stops here.
+            for path in [file, prefix] {
+                if path.to_str().is_none() {
+                    return Err(Usage(format!("{}: the path is not UTF-8", path.display())));
+                }
+            }
             remove_stale(&artifact(prefix, "cert"))?;
             with_files(file, deps, out, |files| {
                 certify_source(file, files, deps, top, budget, prefix)
