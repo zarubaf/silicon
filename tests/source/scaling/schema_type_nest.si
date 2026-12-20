@@ -1,11 +1,14 @@
 // The schema of `schema` and `schema --lean` (contracts spec, sections 4.1 and 5.1) writes the type of each port of the
-// top. A port type nests N arrays, so each schema writes N parts for the type of each port. A walk that restarts from
-// the root of the type at each level makes work in N^2, and the work escapes the bound.
-// SCALE schema_type_nest 16 32 64 128 256
+// top. The type nests N arrays, and the top has N inputs and N outputs of it. The build of the type pays its fuel in
+// N^2 once, and each port reads it again, so the walk of each schema repeats N times. A walk that restarts from the
+// root of the type at each level makes work in N^3, and the work escapes the bound.
+// SCALE schema_type_nest 8 16 32 64 128
 // TOP M()
 type T = NEST{[|Bool|; 1]};
 module M() domains() {
-    input x: T;
-    output o: T;
-    o := x;
+// REPEAT i {N}
+    input x{i}: T;
+    output o{i}: T;
+    o{i} := x{i};
+// END
 }

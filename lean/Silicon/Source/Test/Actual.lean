@@ -83,6 +83,32 @@ def counter : String := (Test.Elab.counter.splitOn "module Main").head!
   Extern.has o ".inst default \"a\" \"Counter$4\" [(\"clock$0clk\", (.ref default \"clock$0clk\"))"
 
 /-!
+A path of two instances lists them from the top down. The `reg` statements of a module come
+before its `inst` statements in canonical order, so the register `t` of the top comes first. The
+walk skips the instance `s` of a module without state. No instance reaches `Lonely`, so its
+register has no projection. `tests/source/elab/schema_projection_paths.si` pins the same lines.
+-/
+def paths : String :=
+  "module Leaf() {\n  input x: UInt[4];\n  output y: UInt[4];\n  reg r: UInt[4] = 0;\n" ++
+  "  r := x;\n  y := r;\n}\n" ++
+  "module Mid() {\n  input x: UInt[4];\n  output y: UInt[4];\n  instance b = Leaf();\n" ++
+  "  b.x := x;\n  y := b.y;\n}\n" ++
+  "module Pure() domains() {\n  input x: UInt[4];\n  output y: UInt[4];\n  y := x;\n}\n" ++
+  "module Lonely() {\n  input x: UInt[4];\n  output y: UInt[4];\n  reg z: UInt[4] = 0;\n" ++
+  "  z := x;\n  y := z;\n}\n" ++
+  "module Top() {\n  input x: UInt[4];\n  output y: UInt[4];\n  output w: UInt[4];\n" ++
+  "  instance a = Mid();\n  instance s = Pure();\n  reg t: UInt[4] = 0;\n" ++
+  "  a.x := x;\n  s.x := x;\n  t := s.y;\n  y := a.y;\n  w := t;\n}\n"
+
+#guard ((schema paths "Top" (lean := true)).splitOn "\n").filter
+    (fun l => l.startsWith "noncomputable def" || l.startsWith "  Silicon.Contract.Actual.reg") == [
+  "noncomputable def machine : Silicon.Contract.Machine schema :=",
+  "noncomputable def reg.«t» : machine.State → BitVec 4 :=",
+  "  Silicon.Contract.Actual.reg design schema checked [\"t\"] 4",
+  "noncomputable def reg.«a.b.r» : machine.State → BitVec 4 :=",
+  "  Silicon.Contract.Actual.reg design schema checked [\"a\", \"b\", \"r\"] 4"]
+
+/-!
 An empty port keeps its place in the binding schema, a struct lists each field, and a
 combinational top has the place `(comb)`.
 -/
