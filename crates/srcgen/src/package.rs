@@ -179,6 +179,7 @@ impl Program {
         };
         let used = external.as_ref().map_or_else(Vec::new, External::uses);
         let attached = attach.draw(&content, &origin.token, params, &self.args);
+        let attached = attached.map_err(BuildFault)?;
         // The clause stands before the body, which the first ` {` opens.
         let body = [calls.clone(), forward(via), used].concat();
         let top = render_items(&[module(body)]).replacen(" {", &(attached.clause + " {"), 1);

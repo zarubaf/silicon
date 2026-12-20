@@ -12,7 +12,7 @@
 use sha2::{Digest, Sha256};
 
 use super::emitted::ROOT;
-use super::eval::{Value, convert};
+use super::eval::{Fault, Value, convert};
 use super::package::ALIAS;
 use super::program::{STy, list};
 
@@ -57,27 +57,31 @@ pub(crate) struct Attachment {
 
 impl Attach {
     /// The attachment that the bytes `d` of a digest draw for the package
-    /// with the token `token`. `params` and `args` are those of the top.
+    /// with the token `token`. `params` and `args` are those of the top. A
+    /// function is no argument of F55, so the contract leaves it out. The
+    /// builder gives a top no parameter of another type, so one is a fault.
     pub(crate) fn draw(
         self,
         d: &[u8],
         token: &str,
         params: &[(String, STy)],
         args: &[Value],
-    ) -> Attachment {
+    ) -> Result<Attachment, Fault> {
         if self == Attach::None {
-            return Attachment::default();
+            return Ok(Attachment::default());
         }
         let namespace = ["Demo", "Spec2", "ax_i"][usize::from(d[6] % 3)];
-        let (names, typed): (Vec<&str>, Vec<String>) = (params.iter().zip(args))
-            .filter(|((_, t), _)| {
-                matches!(
-                    t,
-                    STy::Nat | STy::Int | STy::Bool | STy::UInt(_) | STy::SInt(_)
-                )
-            })
-            .filter_map(|((n, t), v)| Some((n.as_str(), convert(t, v.clone()).ok()?.serial(ROOT))))
-            .unzip();
+        let (mut names, mut typed) = (Vec::new(), Vec::new());
+        for ((name, ty), value) in params.iter().zip(args) {
+            match ty {
+                STy::Nat | STy::Int | STy::Bool | STy::UInt(_) | STy::SInt(_) => {
+                    names.push(name.as_str());
+                    typed.push(convert(ty, value.clone())?.serial(ROOT));
+                }
+                STy::Fn(_) => {}
+                _ => return Err(Fault::Type),
+            }
+        }
         let pick = usize::from(d[7]);
         let literals = (LITERALS.iter().cycle().skip(pick % 5)).take(pick / 5 % 4);
         let bad = (self == Attach::Arg).then_some("Bool");
@@ -105,7 +109,7 @@ impl Attach {
             )
         };
         let listed = self != Attach::NoLean;
-        Attachment {
+        Ok(Attachment {
             clause: format!(
                 " conforms {ALIAS}::C0({}) using {path}({proof})",
                 names.join(", ")
@@ -121,6 +125,6 @@ impl Attach {
                 typed.join(" "),
                 serials.join(" ")
             ),
-        }
+        })
     }
 }

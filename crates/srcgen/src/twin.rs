@@ -27,7 +27,7 @@
 //! `Twin::static_names` finds them: the tests and `diff-si` check each twin
 //! with it, so they show the bug.
 
-use super::build::STATIC_PREFIXES;
+use super::build::{BuildFault, STATIC_PREFIXES};
 use super::emitted::{ROOT, emitted};
 use super::eval::{Env, Fault, Scope, Value, eval, exec_static, leaf_bits, leaves, loop_values};
 use super::program::{
@@ -232,47 +232,56 @@ impl Program {
     /// The binding schema that `schema` prints for the top (contracts spec,
     /// section 4): the emitted name, the one domain `clock` of a clocked top
     /// with its reset, and each port in the port layout, also an empty one.
-    #[must_use]
-    pub fn schema(&self) -> String {
+    ///
+    /// # Errors
+    ///
+    /// A port with a shape that the builder does not make is a fault of the
+    /// builder.
+    pub fn schema(&self) -> Result<String, BuildFault> {
         let twin = twin(self);
         let (domains, reset, place) = if twin.clocked {
             (" \"clock\"", "\n    (reset \"clock\")", "(in \"clock\")")
         } else {
             ("", "", "(comb)")
         };
-        let side = |output: bool| -> String {
+        let side = |output: bool| -> Result<String, BuildFault> {
             let mut ports: Vec<&TwinPort> =
                 twin.ports.iter().filter(|p| p.output == output).collect();
             sort_layout(&mut ports, |p| (p.output, &p.public));
             let line = |p: &&TwinPort| {
-                let ty = schema_type(&p.leaves);
-                format!("\n    (port \"{}\" {ty} {place})", p.public)
+                let ty = schema_type(&p.leaves).map_err(BuildFault)?;
+                Ok(format!("\n    (port \"{}\" {ty} {place})", p.public))
             };
-            ports.iter().map(line).collect::<Vec<_>>().concat()
+            let lines: Result<Vec<String>, BuildFault> = ports.iter().map(line).collect();
+            Ok(lines?.concat())
         };
-        format!(
+        Ok(format!(
             "(schema 1\n  (top \"{}\")\n  (domains{domains})\n  (events)\n  (timing before-edge)\n  (input{reset}{})\n  (output{}))\n",
             emitted(ROOT, &self.top, &self.args),
-            side(false),
-            side(true)
-        )
+            side(false)?,
+            side(true)?
+        ))
     }
 }
 
 /// The schema type of a port with the leaves `leaves`. A port of type `()`
 /// has no leaf. An enum has the leaf `.tag` and, for a payload, the leaf
-/// `.payload`. Another port is one scalar, and `UInt[1]` is not `bool`.
-fn schema_type(leaves: &[(String, Scalar)]) -> String {
-    match leaves {
-        [] => "(tuple)".to_owned(),
-        [(suffix, Scalar::Bool)] if suffix.is_empty() => "bool".to_owned(),
-        [(suffix, Scalar::UInt(w))] if suffix.is_empty() => format!("(uint {w})"),
-        [(suffix, Scalar::SInt(w))] if suffix.is_empty() => format!("(sint {w})"),
-        [(_, tag), payload @ ..] => {
-            let payload = payload.first().map_or(0, |(_, t)| t.bits());
-            format!("(enum {} {payload})", tag.bits())
+/// `.payload`. Another port is one scalar, and `UInt[1]` is not `bool`. The
+/// builder makes no other port, so another list of leaves is a fault: a
+/// record or an array must not read as an enum.
+fn schema_type(leaves: &[(String, Scalar)]) -> Result<String, Fault> {
+    let names: Vec<&str> = leaves.iter().map(|(suffix, _)| suffix.as_str()).collect();
+    Ok(match (names.as_slice(), leaves) {
+        ([], _) => "(tuple)".to_owned(),
+        ([""], [(_, Scalar::Bool)]) => "bool".to_owned(),
+        ([""], [(_, Scalar::UInt(w))]) => format!("(uint {w})"),
+        ([""], [(_, Scalar::SInt(w))]) => format!("(sint {w})"),
+        ([".tag"], [(_, Scalar::UInt(w))]) => format!("(enum {w} 0)"),
+        ([".tag", ".payload"], [(_, Scalar::UInt(w)), (_, Scalar::UInt(p))]) => {
+            format!("(enum {w} {p})")
         }
-    }
+        _ => return Err(Fault::Type),
+    })
 }
 
 /// The items of the twin of `program` and its top selection.
@@ -1679,7 +1688,7 @@ mod tests {
     #[test]
     fn the_schema_lists_the_reset_and_each_port_in_the_layout() {
         assert_eq!(
-            crate::program::tests::program().schema(),
+            crate::program::tests::program().schema().unwrap(),
             "(schema 1\n  (top \"M0$3$5n$1b\")\n  (domains \"clock\")\n  (events)\n  (timing before-edge)\n  (input\n    (reset \"clock\")\n    (port \"i0\" (uint 8) (in \"clock\")))\n  (output\n    (port \"o0\" (uint 8) (in \"clock\"))\n    (port \"o1\" bool (in \"clock\"))))\n"
         );
     }
@@ -1687,6 +1696,7 @@ mod tests {
     #[test]
     fn a_schema_type_follows_the_leaves_of_its_port() {
         let leaf = |suffix: &str, t| (suffix.to_owned(), t);
+        let schema_type = |leaves: &[(String, Scalar)]| super::schema_type(leaves).unwrap();
         assert_eq!(schema_type(&[]), "(tuple)");
         assert_eq!(schema_type(&[leaf("", Scalar::UInt(1))]), "(uint 1)");
         assert_eq!(schema_type(&[leaf("", Scalar::SInt(4))]), "(sint 4)");
@@ -1696,6 +1706,19 @@ mod tests {
             leaf(".payload", Scalar::UInt(9)),
         ];
         assert_eq!(schema_type(&payload), "(enum 2 9)");
+        // The leaves of a record, of an array, or of a signed tag are no enum.
+        for other in [
+            vec![leaf(".a", Scalar::UInt(2))],
+            vec![leaf(".a", Scalar::UInt(2)), leaf(".b", Scalar::UInt(9))],
+            vec![leaf("", Scalar::Bool), leaf("", Scalar::Bool)],
+            vec![leaf(".tag", Scalar::SInt(2))],
+            vec![
+                leaf(".tag", Scalar::UInt(2)),
+                leaf(".payload", Scalar::Bool),
+            ],
+        ] {
+            assert_eq!(super::schema_type(&other), Err(Fault::Type), "{other:?}");
+        }
     }
     use num_bigint::BigInt;
     use proptest::prelude::*;
