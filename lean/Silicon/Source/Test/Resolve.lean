@@ -184,19 +184,18 @@ the items after `ReadResponse`, and a user item of one of their names shadows it
 #guard ok "const TypeInfo: Nat = 1;\nconst N: Nat = TypeInfo;"
 
 /-!
-The handle types and `read` of slice 3 are prelude names (section 5.6). `Domain` stays `S003`
-at the name, with its text of section 6.2. A user item or a local shadows each prelude name.
+The handle types and `read` of slice 3 are prelude names (section 5.6), and so are `Domain` and
+`reset` of slice 6b. A user item or a local shadows each prelude name.
 -/
 #guard ok (fnBody "let xs = read(p);\nreturn p.read();")
 #guard ok (modBody ("reg r: Reg[Bool] = 0;\nwire w: Wire[Bool];\ninput i: Input[Bool];\n" ++
   "let m: Type = Mem[Bool, 2];"))
 #guard ok "const Wire: Nat = 1;\nconst N: Nat = Wire;"
-#guard fails "fn f(x: Domain) -> Bool { return true; }" .S003 1 9
-#guard message "fn f(x: Domain) -> Bool { return true; }" ==
-  "`Domain` is not supported yet; it comes with more domains (#11); a module has one domain " ++
-    "or none, so it needs no `Domain` value"
-#guard fails (modBody "let d = Domain;") .S003 2 9
+#guard ok "fn f(x: Domain) -> Bool { return reset(x); }"
+#guard ok (modBody "let d = Domain;\nlet r = reset();")
 #guard ok "const Domain: Nat = 1;\nconst N: Nat = Domain;"
+#guard ok "fn reset() -> Bool { return true; }\nconst N: Bool = reset();"
+#guard retRef (fnBody "return reset;") == some (.fn .reset)
 #guard retRef (fnBody "return read;") == some (.fn .read)
 #guard retRef (fnBody "return read;" ++ "\nfn read(x: Bool) -> Bool { return x; }") ==
   some (.item 1)
@@ -1101,7 +1100,7 @@ The path then gets the rules of that declaration. The prelude names without a pa
 /-!
 `S003` "No item in the package" with `{p}` = `std` at the second part: `std::x`, `std::y::x` with
 `y` not `prelude`, and `std::prelude`. A name that is no item of `std::prelude` has it at that
-name. `std` and `Domain` are no items of it.
+name. `std` is no item of it.
 -/
 
 #guard fails "fn f() -> Bool { return std::x; }" .S003 1 30
@@ -1134,7 +1133,7 @@ name. `std` and `Domain` are no items of it.
 #guard message "fn f() -> Bool { return std::ReadResponse(); }" ==
   "the package `std` has no item `ReadResponse`; use an item that `std` declares"
 
-#guard fails "fn f(x: std::prelude::Domain) -> Bool { return true; }" .S003 1 23
+#guard ok "fn f(x: std::prelude::Domain) -> Bool { return std::prelude::reset(x); }"
 
 #guard fails "fn f(x: std::Bool) -> Bool { return true; }" .S003 1 14
 
