@@ -4,9 +4,10 @@ import Silicon.Core.Kernel.Tree
 
 /-!
 The kernel forms of the passes `e002`, `e003`, `e009`, and `e011` (#585). `namesOk`,
-`resolvedOk`, `clocksOk`, and `connectionsOk` decide that a pass finds no error. They look up
-names with keys and search trees, so the kernel reduces them in a time near linear in the size of
-the design.
+`resolvedOk`, `clocksOk`, and `connectionsOk` are sound for their rules: when one gives `true`,
+its rule holds (`Kernel/Proof/Check.lean`). No theorem states that each one gives `true` when its
+rule holds. They look up names with keys and search trees, so the kernel reduces them in a time
+near linear in the size of the design.
 -/
 namespace Silicon.Core.Kernel
 

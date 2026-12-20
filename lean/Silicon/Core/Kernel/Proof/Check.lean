@@ -121,14 +121,14 @@ private theorem stmtEntries_names (m : Module) :
   funext s
   cases definition s <;> rfl
 
-theorem module_mem {d : Design} {m : Module} (hm : m ∈ Typed.modules d) :
+private theorem module_mem {d : Design} {m : Module} (hm : m ∈ Typed.modules d) :
     Item.module m ∈ d.items := by
   obtain ⟨i, hi, hs⟩ := List.mem_filterMap.mp hm
   cases i with
   | module m' => cases hs; exact hi
   | extern _ => cases hs
 
-theorem ports_nodup {d : Design} (hn : Names d) {i : Item} (hi : i ∈ d.items) :
+private theorem ports_nodup {d : Design} (hn : Names d) {i : Item} (hi : i ∈ d.items) :
     ((Item.ports i).map Port.name).Nodup :=
   (List.nodup_append.mp (hn.2 i hi).1).1
 
@@ -158,7 +158,7 @@ theorem scope_spec {d : Design} (hn : Names d) {m : Module} (hm : m ∈ Typed.mo
     rw [get?_ofList _ names, stmtEntries, lookup_filterMap]
     rfl
 
-theorem instancePortK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
+private theorem instancePortK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
     (i n : String) : instancePortK sc i n = instancePort d m i n := by
   unfold instancePortK instancePort
   rw [hs.stmts]
@@ -263,7 +263,7 @@ private theorem find_any {ps : List Port} (h : (ps.map Port.name).Nodup) (n : St
     · have hb : (p.name == n) = false := by simpa using hp
       simp [hb, ih h.2]
 
-theorem directClockK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
+private theorem directClockK_eq {d : Design} {m : Module} {sc : Scope} (hs : Scope.Spec d m sc)
     (e : Expr) : directClockK sc e = directClock m e := by
   cases e <;> simp only [directClockK, directClock, clockName, hs.ports]
 
