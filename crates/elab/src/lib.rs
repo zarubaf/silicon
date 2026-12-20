@@ -17,6 +17,7 @@ mod ops;
 mod scan;
 mod schema;
 mod serial;
+mod tags;
 mod text;
 mod types;
 mod unpack;

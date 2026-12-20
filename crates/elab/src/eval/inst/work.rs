@@ -2,11 +2,9 @@
 //! The work state of the current instantiation.
 
 use super::bind::{Breach, Subject};
-use super::design::{Bind, Body, ChildDecl, Here, Inst, Mem, PortDecl, RegDecl};
+use super::design::{Bind, Body, ChildDecl, Here, Inst, Mem, PortDecl, RegDecl, WireDecl};
 use super::public::{PubKey, Public};
 use crate::hw::{PortId, Val};
-#[cfg(test)]
-use crate::names::PathId;
 use crate::names::Sym;
 use parse::ast::Pos;
 use std::collections::BTreeMap;
@@ -108,10 +106,9 @@ impl Work {
         self.body.regs.push(reg);
     }
 
-    /// Records the path of a wire. Only the tests read it.
-    #[cfg(test)]
-    pub(super) fn add_wire(&mut self, path: PathId) {
-        self.body.wires.push(path);
+    /// Declares a wire.
+    pub(super) fn add_wire(&mut self, wire: WireDecl) {
+        self.body.wires.push(wire);
     }
 
     /// Records a `:=` binding.

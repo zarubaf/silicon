@@ -42,6 +42,7 @@ use crate::hw::{HwId, Kind, Op, port_name};
 use crate::int::{Nat, constant, nat};
 use crate::layout::{self, Env, Leaves, Shapes};
 use crate::names::{Field, Name, PathId, Role, Sym, encode};
+use crate::tags::{self, Info, Memory, Request};
 use crate::types::{Ty, TyId};
 use crate::value::{Value, int_size};
 use crate::{Code, Error};
@@ -113,6 +114,7 @@ pub(crate) fn lower(d: &Design) -> Result<Result<Lowered, Failure>, StackError> 
             count: 0,
             shares: BTreeMap::new(),
             shapes: Shapes::default(),
+            mems: Vec::new(),
         };
         let lowered = lower.design();
         lowered.map(|(design, units)| Lowered {
@@ -150,6 +152,25 @@ type R<T> = Result<T, Failure>;
 
 fn defect<T>(msg: &str) -> R<T> {
     Err(Failure::Defect(msg.to_owned()))
+}
+
+/// The request values of the memory `mem` for the tag check (section 7.5): the address and
+/// the enable of the read at its first `read_port` call, then the address, each leaf of the data,
+/// and the enable of the write at its first `write_port` call.
+fn requests(mem: &Mem, read: [Expr; 2], addr: Expr, data: Vec<Expr>, en: Expr) -> Vec<Request> {
+    let rp = mem.read_at.map_or(mem.pos, |h| h.0);
+    let wp = mem.write_at.map_or(mem.pos, |h| h.0);
+    let mut out: Vec<Request> = read
+        .into_iter()
+        .map(|value| Request { pos: rp, value })
+        .collect();
+    out.extend(
+        std::iter::once(addr)
+            .chain(data)
+            .chain(std::iter::once(en))
+            .map(|value| Request { pos: wp, value }),
+    );
+    out
 }
 
 /// Where the value of a leaf comes from, while the walk over the leaves of a type descends: a
@@ -432,6 +453,8 @@ struct Lower<'d> {
     shares: BTreeMap<u64, Name>,
     /// The non-empty parts of the tuple and struct types that the walks over leaves met.
     shapes: Shapes,
+    /// The request values of each memory of the current module, for the tag check.
+    mems: Vec<Memory>,
 }
 
 /// A node that a rule uses twice: its two uses and its effective height.
@@ -1098,16 +1121,21 @@ impl<'d> Lower<'d> {
         Ok((item, name))
     }
 
-    /// The ports of `inst` in the port layout. They lower in declaration order.
-    fn ports(&mut self, inst: &Inst) -> R<Vec<Port>> {
+    /// The ports of `inst` in the port layout. They lower in declaration order. `info` gets the
+    /// domain of each clock input, each reset input, and each port leaf with a domain.
+    fn ports(&mut self, inst: &Inst, info: &mut Info) -> R<Vec<Port>> {
         let body = &inst.body;
         let at = span(inst.pos);
         // The domain ports come for each formal of the domain table, the clock and then the reset.
         let mut domain = Vec::new();
-        for &d in &body.domains {
+        for (k, &d) in body.domains.iter().enumerate() {
             for (role, ty) in [(Role::Clk, CTy::Clock), (Role::Rst, CTy::Bits(num(1, at)))] {
                 self.charge(inst.pos, 1)?;
                 let name = self.name(inst.pos, &self.role(d, role))?;
+                match role {
+                    Role::Clk => info.clocks.push((name.text.clone(), k)),
+                    _ => info.ports.push((name.text.clone(), k)),
+                }
                 domain.push(Port {
                     dir: Dir::Input,
                     name: CName { span: at, ..name },
@@ -1134,6 +1162,10 @@ impl<'d> Lower<'d> {
                     ty: CTy::Bits(num(width(t), at)),
                     span: at,
                 });
+            }
+            if let Some(k) = decl.domain {
+                info.ports
+                    .extend(leaves.iter().map(|l| (l.name.text.clone(), k)));
             }
             ports.push(layout::Declared {
                 sym: decl.sym,
@@ -1262,23 +1294,31 @@ impl<'d> Lower<'d> {
     /// of the word `a` of the type `t` (section 7.6). The loop starts at `l_0` in packing order.
     /// Each step binds the chain so far to a temporary of the target `m` when its effective
     /// height reaches 64, then charges its `concat` node, then lowers its leaf. A word with one
-    /// leaf is that leaf. The chain is the value of the statement, so its top never binds.
-    fn mem_data(&mut self, pos: Pos, m: Target, word: TyId, a: &Agg) -> R<Expr> {
+    /// leaf is that leaf. The chain is the value of the statement, so its top never binds. The
+    /// result also has the lowered value of each leaf in packing order, the request values of
+    /// the tag check.
+    fn mem_data(&mut self, pos: Pos, m: Target, word: TyId, a: &Agg) -> R<(Expr, Vec<Expr>)> {
         let design = self.design;
         let one = design.tys.meta(word).leaves.cmp_u64(1).is_eq();
         let ty = design.tys.get(word).clone();
         let mut chain: Option<(Low, u32)> = None;
+        let mut leaves = Vec::new();
         let mut cursor = self.leaves(&ty, Src::of(a, 0))?;
         while let Some((t, src)) = self.next_leaf(&mut cursor, parts)? {
             let w = width(t);
             chain = Some(match chain.take() {
-                None => (self.leaf_low(m, one, pos, cursor.fields(), (t, &src))?, w),
+                None => {
+                    let low = self.leaf_low(m, one, pos, cursor.fields(), (t, &src))?;
+                    leaves.push(low.expr.clone());
+                    (low, w)
+                }
                 Some((low, bits)) => {
                     let low = self.deep(pos, m, bits, false, low)?;
                     #[cfg(test)]
                     crate::counters::add(crate::counters::Count::Chained, 1);
                     self.charge(pos, 1)?;
                     let high = self.leaf_low(m, false, pos, cursor.fields(), (t, &src))?;
+                    leaves.push(high.expr.clone());
                     let height = up(high.height.max(low.height));
                     let expr = bin(span(pos), CBin::Concat, high.expr, low.expr);
                     (inner(expr, height), bits + w)
@@ -1286,7 +1326,7 @@ impl<'d> Lower<'d> {
             });
         }
         match chain {
-            Some((low, _)) => Ok(low.expr),
+            Some((low, _)) => Ok((low.expr, leaves)),
             None => defect("the memory word has no leaf"),
         }
     }
@@ -1295,10 +1335,12 @@ impl<'d> Lower<'d> {
     /// response registers, the request `let` values, the two `next` statements, and the `write`.
     /// Each core node charges before it exists, at the position of the `mem` statement. The
     /// `write` has the target of the memory, so its temporaries count from 0 over the address,
-    /// the data, and the enable.
+    /// the data, and the enable. The request values go to `mems` for the tag check. They are the
+    /// address and the enable of the read, at the first `read_port` call. Then come the address,
+    /// each data leaf, and the enable of the write, at the first `write_port` call.
     fn mem(&mut self, domain: Sym, mem: &Mem, stmts: &mut Vec<Stmt>) -> R<()> {
         let (pos, at) = (mem.pos, span(mem.pos));
-        let (Some((raddr, ren)), Some((waddr, wdata, wen))) = (&mem.read, &mem.write) else {
+        let (Some((raddr, ren)), Some(_)) = (&mem.read, &mem.write) else {
             return defect("a memory has no read request or no write request");
         };
         let design = self.design;
@@ -1330,8 +1372,15 @@ impl<'d> Lower<'d> {
         });
         stmts.push(self.mem_reg(pos, domain, &rdata, word)?);
         stmts.push(self.mem_reg(pos, domain, &rvalid, 1)?);
-        stmts.push(self.mem_let(pos, &en_name, &Ty::Bool, ren)?);
-        stmts.push(self.mem_let(pos, &addr_name, &Ty::UInt(aw), raddr)?);
+        let en_let = self.mem_let(pos, &en_name, &Ty::Bool, ren)?;
+        let addr_let = self.mem_let(pos, &addr_name, &Ty::UInt(aw), raddr)?;
+        let value = |s: &Stmt| match s {
+            Stmt::Let { expr, .. } => expr.clone(),
+            _ => small(at, 1, 0),
+        };
+        let (raddr_value, ren_value) = (value(&addr_let), value(&en_let));
+        stmts.push(en_let);
+        stmts.push(addr_let);
         self.block_charge(pos, 3)?;
         let reg = self.name(pos, &rdata)?;
         let en = self.name_ref(pos, &en_name)?;
@@ -1365,17 +1414,47 @@ impl<'d> Lower<'d> {
             expr: bin(at, CBin::And, en, in_range),
             span: at,
         });
+        let block = [&rdata, &rvalid, &en_name, &addr_name]
+            .into_iter()
+            .map(encode)
+            .collect();
+        self.mem_write(domain, mem, [raddr_value, ren_value], block, stmts)
+    }
+
+    /// The `write` of the block of the memory `mem` of the domain `domain`, after the read
+    /// requests `read` (section 7.6). It records the memory with its block names `block` and
+    /// its request values in `mems`.
+    fn mem_write(
+        &mut self,
+        domain: Sym,
+        mem: &Mem,
+        read: [Expr; 2],
+        block: Vec<String>,
+        stmts: &mut Vec<Stmt>,
+    ) -> R<()> {
+        let (pos, at) = (mem.pos, span(mem.pos));
+        let Some((waddr, wdata, wen)) = &mem.write else {
+            return defect("a memory has no write request");
+        };
+        let aw = addr_width(mem.depth);
+        let path = self.path(mem.path);
         self.block_charge(pos, 1)?;
         let memory = self.name(pos, &path)?;
         self.count = 0;
         let addr = self.request_leaf(&path, true, pos, &Ty::UInt(aw), waddr)?;
-        let data = self.mem_data(pos, &path, mem.word, wdata)?;
+        let (data, leaves) = self.mem_data(pos, &path, mem.word, wdata)?;
         self.block_charge(pos, 1)?;
         let enable = self.request_leaf(&path, false, pos, &Ty::Bool, wen)?;
         self.block_charge(pos, 1)?;
         let reset = self.domain_ref(pos, &self.role(domain, Role::Rst))?;
         self.block_charge(pos, 1)?;
         let not_reset = bin(at, CBin::Xor, reset, small(at, 1, 1));
+        let requests = requests(mem, read, addr.expr.clone(), leaves, enable.expr.clone());
+        self.mems.push(Memory {
+            name: memory.text.clone(),
+            block,
+            requests,
+        });
         stmts.push(Stmt::Write {
             mem: memory,
             port: 0,
@@ -1387,15 +1466,20 @@ impl<'d> Lower<'d> {
         Ok(())
     }
 
-    /// The core module of one instantiation, and its emitted name.
-    fn module(&mut self, inst: &Inst) -> R<(Module, String)> {
+    /// The core module of one instantiation, its emitted name, and the tables of its tag check.
+    fn module(&mut self, inst: &Inst) -> R<(Module, String, Info)> {
         let body = &inst.body;
         let at = span(inst.pos);
         self.charge(inst.pos, 1)?;
         let name = self.name(inst.pos, &inst.iface.name)?;
         self.temps.clear();
         self.shares.clear();
-        let ports = self.ports(inst)?;
+        self.mems.clear();
+        let mut info = Info {
+            domains: body.domains.iter().map(|&d| self.text(d)).collect(),
+            ..Info::default()
+        };
+        let ports = self.ports(inst, &mut info)?;
         let mut stmts = Vec::new();
         self.regs(inst, &mut stmts)?;
         self.mems(inst, &mut stmts)?;
@@ -1413,8 +1497,28 @@ impl<'d> Lower<'d> {
             });
         }
         let mut conns: Vec<Vec<Conn>> = body.children.iter().map(|_| Vec::new()).collect();
+        // A wire with a declared domain is a target of the tag check.
+        let wires: BTreeMap<PathId, usize> = body
+            .wires
+            .iter()
+            .filter_map(|w| w.domain.map(|d| (w.path, d)))
+            .collect();
         for bind in &body.binds {
+            let start = stmts.len();
             self.bind(bind, &mut stmts, &mut conns)?;
+            if let Sink::Own {
+                kind: Kind::Wire,
+                path,
+                ..
+            } = bind.sink
+                && let Some(&d) = wires.get(&path)
+            {
+                for s in stmts.get(start..).unwrap_or_default() {
+                    if let Stmt::Let { name, .. } = s {
+                        info.wires.push((name.text.clone(), d));
+                    }
+                }
+            }
         }
         for (child, conns) in body.children.iter().zip(&mut conns) {
             let Some(done) = self.design.insts.get(child.inst) else {
@@ -1442,6 +1546,7 @@ impl<'d> Lower<'d> {
             });
         }
         stmts.append(&mut self.temps);
+        info.mems = std::mem::take(&mut self.mems);
         let text = name.text.clone();
         let module = Module {
             name: CName { span: at, ..name },
@@ -1449,7 +1554,27 @@ impl<'d> Lower<'d> {
             stmts,
             span: at,
         };
-        Ok((module, text))
+        Ok((module, text, info))
+    }
+
+    /// The tag check of section 7.5 on the lowered module `m` of `inst`, with the tables `info`.
+    /// `items` holds the items lowered before it, by the index of their instantiation. It runs
+    /// only for two or more domains. It charges one unit for each core node first, at the top
+    /// selection (`1:1`).
+    fn tag_check(&mut self, inst: &Inst, items: &[Item], m: &Module, info: &Info) -> R<()> {
+        if inst.body.domains.len() < 2 {
+            return Ok(());
+        }
+        self.charge(self.design.pos, u128::from(tags::node_count(m)))?;
+        let mut children = BTreeMap::new();
+        for child in &inst.body.children {
+            if let (Some(done), Some(item)) =
+                (self.design.insts.get(child.inst), items.get(child.inst))
+            {
+                children.insert(encode(&done.iface.name), item);
+            }
+        }
+        tags::check(info, &children, m)
     }
 
     /// One `:=` binding, one statement for each leaf in packing order: a statement of an own
@@ -1637,7 +1762,8 @@ impl<'d> Lower<'d> {
                 let (e, name) = self.extern_item(inst, x)?;
                 (Item::Extern(e), name)
             } else {
-                let (m, name) = self.module(inst)?;
+                let (m, name, info) = self.module(inst)?;
+                self.tag_check(inst, &items, &m, &info)?;
                 (Item::Module(m), name)
             };
             items.push(item);

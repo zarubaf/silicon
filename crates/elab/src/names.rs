@@ -403,7 +403,7 @@ pub(crate) fn entry_text(x: &str, key: Option<u32>) -> String {
 }
 
 /// A structural path: an index into the paths of an elaboration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct PathId(usize);
 
 /// A path is its first user field, or a field after a shorter path. A frame and each name

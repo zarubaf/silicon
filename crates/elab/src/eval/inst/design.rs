@@ -35,6 +35,13 @@ pub(crate) struct RegDecl {
     pub domain: usize,
 }
 
+/// A wire. A wire without an annotation in a module without a default domain has no declared
+/// domain (section 5.6). Its declared domain is a target of the tag check (section 7.5).
+pub(crate) struct WireDecl {
+    pub path: PathId,
+    pub domain: Option<usize>,
+}
+
 /// A position with the number of the call frame that ran it (`Ev::call`).
 pub(crate) type Here = (Pos, usize);
 
@@ -95,9 +102,7 @@ pub(crate) struct Body {
     pub domains: Vec<Sym>,
     pub ports: Vec<PortDecl>,
     pub regs: Vec<RegDecl>,
-    /// The paths of the wires. Only the tests read them: a wire lowers through its binding.
-    #[cfg(test)]
-    pub(super) wires: Vec<PathId>,
+    pub wires: Vec<WireDecl>,
     pub lets: Vec<Let>,
     pub mems: Vec<Mem>,
     pub children: Vec<ChildDecl>,
@@ -110,7 +115,6 @@ impl Body {
             domains,
             ports: Vec::new(),
             regs: Vec::new(),
-            #[cfg(test)]
             wires: Vec::new(),
             lets: Vec::new(),
             mems: Vec::new(),
@@ -356,7 +360,7 @@ impl Design {
             .iter()
             .map(|l| l.path)
             .chain(b.regs.iter().map(|r| r.path))
-            .chain(b.wires.iter().copied())
+            .chain(b.wires.iter().map(|w| w.path))
             .chain(b.children.iter().map(|c| c.path));
         Some(
             paths
