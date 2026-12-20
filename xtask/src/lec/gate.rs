@@ -58,7 +58,7 @@ pub fn gate(mlir: &str, top: &str) -> Result<String> {
         .position(|l| *l == close)
         .map(|i| start + 1 + i)
         .with_context(|| format!("the module `{top}` does not end"))?;
-    let mut header = header(lines[start], top)?;
+    let mut header = header(lines[start])?;
     let body = &lines[start + 1..end];
     let clock = format!("%{}", names::lec_clock());
     ensure!(
@@ -95,7 +95,7 @@ struct Header<'a> {
     clocks: BTreeSet<&'a str>,
 }
 
-fn header<'a>(line: &'a str, top: &str) -> Result<Header<'a>> {
+fn header(line: &str) -> Result<Header<'_>> {
     let open = line.find('(').context("the top has no port list")?;
     let len = mlir::top_level(&line[open + 1..], ')').context("the port list does not end")?;
     let mut entries = Vec::new();
@@ -115,13 +115,6 @@ fn header<'a>(line: &'a str, top: &str) -> Result<Header<'a>> {
         }
         rest = rest.get(end + 1..).unwrap_or("");
     }
-    // TODO(#553): the gate takes more clock ports in phase 7.
-    ensure!(
-        clocks.len() <= 1,
-        "the top `{top}` has {} clock ports, and the edge gate takes a single clock until \
-         phase 7 (#553)",
-        clocks.len()
-    );
     Ok(Header {
         before: &line[..=open],
         entries,
