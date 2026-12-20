@@ -544,7 +544,6 @@ fn later_slice_syntax_is_s004() {
         ("module M() conforms a::b::c::C() using P() { }", 1, 28),
         ("module M(x: Nat) { }", 1, 10), // S001: a module parameter needs comptime
         ("fn f(x: a::b::c::T) -> T { }", 1, 16),
-        ("module M() { instance u = A() with { }; }", 1, 31),
         ("module M() { instance u = a::b::c::A(); }", 1, 34),
         ("const X: T = a::b::c::d;", 1, 21),
         ("const X: T::U::V::W = f;", 1, 17),
@@ -991,6 +990,52 @@ fn a_domains_clause_has_names_between_commas() {
     }
 }
 
+#[test]
+fn a_domain_map_has_pairs_of_names() {
+    let cases = [
+        (
+            "module M() { instance u = A() with a = b; }",
+            Code::S001,
+            1,
+            36,
+        ),
+        (
+            "module M() { instance u = A() with { a b }; }",
+            Code::S001,
+            1,
+            40,
+        ),
+        (
+            "module M() { instance u = A() with { a = b c = d }; }",
+            Code::S001,
+            1,
+            44,
+        ),
+        (
+            "module M() { instance u = A() with { a = 1 }; }",
+            Code::S001,
+            1,
+            42,
+        ),
+        (
+            "module M() { instance u = A() with { , }; }",
+            Code::S001,
+            1,
+            38,
+        ),
+    ];
+    for (input, code, line, col) in cases {
+        assert_eq!(first_error(input), Some((code, line, col)), "{input}");
+    }
+    for input in [
+        "module M() { instance u = A() with {}; }",
+        "module M() { instance u = A() with { a = b }; }",
+        "module M() { instance u = A(1) with { a = b, c = d, }; }",
+    ] {
+        assert_eq!(first_error(input), None, "{input}");
+    }
+}
+
 /// The AST of `const X: <ty> = 0;` as its dump, without the item around the type.
 fn type_dump(ty: &str) -> String {
     let parsed = parse(&format!("const X: {ty} = 0;"));
@@ -1049,8 +1094,8 @@ fn enums_and_paths_dump_like_lean() {
     );
     assert_eq!(
         dump("module M() { instance u = a::b::M(1); instance v = p::M(); }"),
-        "(module \"M\" () none none ((inst \"u\" (path \"a\" \"b\" \"M\") ((num 1))) \
-         (inst \"v\" (path \"p\" \"M\") ())))\n"
+        "(module \"M\" () none none ((inst \"u\" (path \"a\" \"b\" \"M\") ((num 1)) none) \
+         (inst \"v\" (path \"p\" \"M\") () none)))\n"
     );
     assert_eq!(
         dump("enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1, Pair(Bool, UInt[4],) = 2, }"),
