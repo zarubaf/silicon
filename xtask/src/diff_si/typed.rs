@@ -10,7 +10,11 @@
 //! run on its workspace, and the records are those of the workspace. Each
 //! program also gets an extern in its root file. Only `validate` checks that
 //! workspace, with `cost` and the name map of both front ends, because the
-//! interpreters reject an extern (`E014`).
+//! interpreters reject an extern (`E014`). Both front ends print the binding
+//! schema that the generator predicts. Each program also gets an attachment in
+//! a third workspace. There both front ends print the predicted line of
+//! `contract` and the predicted schema, they agree on `cost`, and `validate`
+//! accepts the elaboration.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -119,6 +123,58 @@ fn extern_check(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<S
     validated_with(tools, &file, &top, Some(&names))
 }
 
+/// `None` if both front ends print the lines `want` of the generator for
+/// `command` (`contract` or `schema`) on `file`.
+fn printed(
+    tools: &Tools,
+    command: &str,
+    file: &Path,
+    top: &str,
+    want: &str,
+) -> Result<Option<String>> {
+    let traces = [
+        Trace {
+            tool: "gen",
+            lines: want.lines().map(str::to_owned).collect(),
+        },
+        command_trace("silicon", &tools.silicon, command, file, top)?,
+        command_trace("lean", &tools.lean, command, file, top)?,
+    ];
+    Ok(difference(&traces).map(|(_, message)| format!("{command}: {message}")))
+}
+
+/// `None` if the workspace of `program` with an attachment passes its checks.
+/// Both front ends print the line of `contract` and the schema that the
+/// generator predicts, they print one `cost`, and the Lean `validate` accepts
+/// the elaboration. A failure has the prefix `contract:`. The check writes to
+/// its own directory.
+fn contract_verdict(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<String>> {
+    let verdict = verdict_of(contract_check(tools, &dir.join("contract"), program));
+    Ok(verdict?.map(|message| format!("contract: {message}")))
+}
+
+fn contract_check(tools: &Tools, dir: &Path, program: &Program) -> Result<Option<String>> {
+    let workspace = program.contract_workspace()?;
+    let file = write_workspace(dir, "con.si", &workspace)?;
+    let top = program.top();
+    for (command, want) in [
+        ("contract", workspace.contract),
+        ("schema", program.schema()),
+    ] {
+        if let Some(message) = printed(tools, command, &file, &top, &want)? {
+            return Ok(Some(message));
+        }
+    }
+    let traces = [
+        command_trace("silicon", &tools.silicon, "cost", &file, &top)?,
+        command_trace("lean", &tools.lean, "cost", &file, &top)?,
+    ];
+    if let Some((_, message)) = difference(&traces) {
+        return Ok(Some(format!("cost: {message}")));
+    }
+    validated(tools, &file, &top)
+}
+
 /// Whether `case` runs as a workspace with a record of the package that has
 /// a frame in the root: a frame without the file field (front-end spec 8.2).
 pub(super) fn root_frame(case: &Case) -> bool {
@@ -155,11 +211,17 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
     if let Some(message) = extern_verdict(tools, dir, program)? {
         return Ok(Some(message));
     }
+    if let Some(message) = contract_verdict(tools, dir, program)? {
+        return Ok(Some(message));
+    }
     // The probe names items of the file scope, so it runs on the one file.
     let one = write(dir, "one.si", &program.text())?;
     let (file, records) = source(dir, case)?;
     let top = program.top();
     if let Some(message) = validated(tools, &file, &top)? {
+        return Ok(Some(message));
+    }
+    if let Some(message) = printed(tools, "schema", &file, &top, &program.schema())? {
         return Ok(Some(message));
     }
     let (expr, value) = program.probe();
@@ -281,7 +343,7 @@ fn eval_trace(tool: &'static str, binary: &Path, file: &Path, expr: &str) -> Res
     })
 }
 
-/// The trace of `command` (`cost` or `names`) for the top selection `top` of
+/// The trace of `command` (`cost`, `names`, `contract`, or `schema`) for the top selection `top` of
 /// `file`. A nonzero exit is a tool failure.
 fn command_trace(
     tool: &'static str,
@@ -334,6 +396,13 @@ pub(super) fn report(
         println!("// extern root\n{}", ext.root);
         for (path, text) in ext.files {
             println!("// extern file {path}\n{text}");
+        }
+    }
+    if message.starts_with("contract:") {
+        let attached = program.contract_workspace()?;
+        println!("// contract root\n{}", attached.root);
+        for (path, text) in attached.files {
+            println!("// contract file {path}\n{text}");
         }
     }
     let trace = run_trace(

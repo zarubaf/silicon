@@ -28,7 +28,7 @@ use crate::repo::Repo;
 use crate::{lean_check, silicon};
 
 /// The most test runs of one shrink. Each run starts four processes in the
-/// lift mode, fourteen in the typed mode, two in the mutation mode, and at
+/// lift mode, twenty-four in the typed mode, two in the mutation mode, and at
 /// most ten in the budget mode.
 const SHRINK_RUNS: u32 = 256;
 
@@ -132,7 +132,7 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
                 (
                     agree,
                     format!(
-                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), {workspaces} with a dependency, {root_frames} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}",
+                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), each with its schema and an attachment, {workspaces} with a dependency, {root_frames} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}",
                         externs[0][0],
                         externs[0][1],
                         externs[0][2],
