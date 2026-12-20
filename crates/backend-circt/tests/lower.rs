@@ -345,10 +345,22 @@ fn each_clock_port_is_emitted() -> Test {
         "hw.module @top(in %clk_a : !seq.clock, in %clk_b : !seq.clock, in %x : i4, \
          out p : i4, out q : i4, out m : i4) {"
     );
-    assert_eq!(line(&mlir, "%reg$$r = seq.compreg ")?, "%reg$$r = seq.compreg %x, %clk_b : i4");
-    assert!(line(&mlir, "%c.q = hw.instance \"c\"")?.contains("(ca: %clk_b: !seq.clock, cb: %clk_a: !seq.clock)"));
-    assert!(line(&mlir, "%u.y = hw.instance \"u\"")?.contains("(ca: %clk_b: !seq.clock, cb: %clk_a: !seq.clock, a: %reg$$r: i4)"));
-    assert!(mlir.contains("@mem$$4x4_r1w1(clk: %clk_b: !seq.clock, "), "{mlir}");
+    assert_eq!(
+        line(&mlir, "%reg$$r = seq.compreg ")?,
+        "%reg$$r = seq.compreg %x, %clk_b : i4"
+    );
+    assert!(
+        line(&mlir, "%c.q = hw.instance \"c\"")?
+            .contains("(ca: %clk_b: !seq.clock, cb: %clk_a: !seq.clock)")
+    );
+    assert!(
+        line(&mlir, "%u.y = hw.instance \"u\"")?
+            .contains("(ca: %clk_b: !seq.clock, cb: %clk_a: !seq.clock, a: %reg$$r: i4)")
+    );
+    assert!(
+        mlir.contains("@mem$$4x4_r1w1(clk: %clk_b: !seq.clock, "),
+        "{mlir}"
+    );
     Ok(())
 }
 
