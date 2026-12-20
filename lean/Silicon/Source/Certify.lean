@@ -235,6 +235,8 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
   for h in order do
     let u := h.unit.name
     let d := (data.get? u).getD default
+    if installModules.contains u then
+      stop .C003 pos (reservedText (nameOf u) (nameOf u))
     let declared := d.constants.map (·.name)
     if declared != d.constNames then
       let i := ((List.range (max declared.size d.constNames.size)).find? fun k =>
@@ -242,8 +244,12 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
       let c := (declared[i]? <|> d.constNames[i]?).getD .anonymous
       stop .C003 pos (replayText (nameOf u) (nameOf c))
         ["the names of the `.olean` file differ from its declarations"]
-    if installModules.contains u then
-      stop .C003 pos (reservedText (nameOf u) (nameOf u))
+    -- Each module of the install that a built module imports is in the closure of the roots, so
+    -- the name check below sees each name of the install in the environment of each replay.
+    if let some i := h.imports.find? fun i => !data.contains i && !installModules.contains i then
+      stop .C003 pos (leanBuildText (nameOf u))
+        [s!"the module imports `{nameOf i}`, a module of the toolchain outside `Init`, `Std`, " ++
+          "`Lean`, and `Lake`"]
     for c in declared ++ d.extraConstNames do
       if u != actual && reservedRoots.contains c.getRoot then
         stop .C003 pos (reservedText (nameOf u) (nameOf c))
@@ -272,7 +278,6 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
 /-! The run of `silicon-check certify F.si --top T OUT` (section 3). The result is the text. -/
 def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let cert : System.FilePath := out ++ ".cert"
-  if ← cert.pathExists then IO.FS.removeFile cert
   -- Step 1: pass 0 and the elaboration.
   let inputs : Cli.Inputs ← match o.deps with
     | some map => match ← Cli.loadInputs file map with
@@ -301,8 +306,9 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let dir : System.FilePath := out ++ ".lean"
   let link ← (try return (← dir.symlinkMetadata).type == .symlink catch _ => return false : IO Bool)
   if link then
-    let _ ← (throw (IO.userError s!"`{dir}` is a symbolic link; the checker deletes nothing") :
-      IO Unit)
+    let msg := s!"`{dir}` is a symbolic link; the checker deletes no file in it"
+    let _ ← (throw (IO.userError msg) : IO Unit)
+  -- `removeDirAll` of the pinned Lean removes a symbolic link in the tree as a link.
   if ← dir.pathExists then IO.FS.removeDirAll dir
   IO.FS.createDirAll dir
   let files := sourceSet inputs actual text
@@ -390,7 +396,10 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
     files := (paths.zip (inputs.files.map (digest ·.1))).toList
     leans := (inputs.map.leanModules.map (·.name)).toList.zip
       (inputs.leans.map (digest ·.1)).toList }
-  IO.FS.writeFile cert (certificateText claim digests)
+  -- A rename puts the whole certificate in place at once.
+  let tmp : System.FilePath := out ++ ".cert.tmp"
+  IO.FS.writeFile tmp (certificateText claim digests)
+  IO.FS.rename tmp cert
 
 /-! Prints a failure: the error line, then its detail lines. The result is the exit code. -/
 def printStop : Stop → IO (Except String UInt32)
@@ -407,8 +416,14 @@ The result is the exit code, or the message of a usage error.
 -/
 def execute (rest : List String) : IO (Except String UInt32) := do
   let some o := Cli.opts rest {} | return .error Cli.usage
+  -- A failed run, also a usage error, leaves no earlier certificate (section 9).
+  if let [_, out] := o.args then
+    let cert : System.FilePath := out ++ ".cert"
+    if ← cert.pathExists then IO.FS.removeFile cert
   match o.args, o.top, o.names, o.lean with
   | [file, out], some t, none, false =>
+    if out.contains ':' then
+      return .error s!"the output path `{out}` holds `:`, which a Lean search path cannot hold"
     match ← (run o file t out).run with
     | .ok () =>
       (← IO.getStdout).putStrLn "ok"

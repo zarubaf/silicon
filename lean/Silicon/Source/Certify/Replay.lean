@@ -37,9 +37,22 @@ abbrev ReplayM := StateT Replay (ExceptT ReplayFail IO)
 def kernelText (e : Lean.Kernel.Exception) : IO String :=
   (e.toMessageData {}).toString
 
-/-! Adds the declaration `d` of the name `n` with the kernel, with its check if `verify` has `n`. -/
+/-! The names that `d` adds. An inductive type adds its constructors and its recursors. -/
+def declNames : Lean.Declaration → List Lean.Name
+  | .inductDecl _ _ types _ =>
+    types.flatMap fun t => t.name :: Lean.mkRecName t.name :: t.ctors.map (·.name)
+  | .mutualDefnDecl defs => defs.map (·.name)
+  | d => d.getNames
+
+/-!
+Adds the declaration `d` of the name `n` with the kernel, with its check if `verify` has `n`. A
+name that the environment holds already fails, so no built declaration can shadow another
+constant, also when the replay adds it without a check.
+-/
 def addChecked (n : Lean.Name) (d : Lean.Declaration) : ReplayM Unit := do
   let s ← get
+  if let some m := (declNames d).find? fun m => (s.env.find? m).isSome then
+    throw ⟨m, "the environment holds this name already"⟩
   let r := if s.verify.contains n then s.env.addDecl {} d else s.env.addDeclWithoutChecking d
   match r with
   | .ok env => set { s with env }
@@ -78,12 +91,19 @@ mutual
     let s ← get
     if s.added.contains n then return
     let some c := s.pending.get? n | return
-    modify fun s => { s with added := s.added.insert n }
+    -- The kernel makes a constructor or a recursor with its inductive type, which can come later
+    -- in the file. The inductive type marks it as added after the compare.
+    let generated (types : List Lean.Name) : ReplayM Unit := do
+      for t in types do ensure t
+      unless (← get).added.contains n do
+        throw ⟨n, "the file declares it without its inductive type"⟩
+    match c with
+    | .ctorInfo v => generated [v.induct]
+    | .recInfo v => generated v.all
+    | _ => modify fun s => { s with added := s.added.insert n }
     match c with
     | .inductInfo v => addInductive n v
-    | .ctorInfo _ | .recInfo _ =>
-      -- The kernel makes these with their inductive type. One without it is not a declaration.
-      throw ⟨n, "the file declares it without its inductive type"⟩
+    | .ctorInfo _ | .recInfo _ => pure ()
     | .defnInfo v =>
       if v.safety == .safe then
         for r in ConstantRefs c do ensure r

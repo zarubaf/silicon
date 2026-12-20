@@ -44,7 +44,8 @@ structure Opts where
 
 /-!
 The arguments and the flags, in any order. `--syntax-depth N` takes a number from 1 to
-`Lex.maxSyntaxDepth`. `--fuel N` and `--depth N` take a number. Another flag gives `none`.
+`Lex.maxSyntaxDepth`. `--fuel N` and `--depth N` take a number. Another flag gives `none`. After
+`--`, each argument is a positional argument, also one that starts with `--`.
 -/
 def opts : List String → Opts → Option Opts
   | [], o => some { o with args := o.args.reverse }
@@ -54,6 +55,7 @@ def opts : List String → Opts → Option Opts
   | "--fuel" :: n :: rest, o => do opts rest { o with budget.fuel := ← n.toNat? }
   | "--depth" :: n :: rest, o => do opts rest { o with budget.depth := ← n.toNat? }
   | "--top" :: t :: rest, o => opts rest { o with top := some t }
+  | "--" :: rest, o => some { o with args := o.args.reverse ++ rest }
   | "--deps" :: m :: rest, o => opts rest { o with deps := some m }
   | "--names" :: m :: rest, o => opts rest { o with names := some m }
   | "--lean" :: rest, o => opts rest { o with lean := true }
