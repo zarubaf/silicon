@@ -714,6 +714,7 @@ fn registered_memories_with_random_resets_are_rejected() {
         mems: r#gen::Mems::Registered,
         dollar_names: false,
         resets: r#gen::Resets::Random,
+        ..r#gen::Config::default()
     });
 }
 
@@ -722,6 +723,7 @@ fn registered() -> impl Strategy<Value = Design> {
         mems: r#gen::Mems::Registered,
         dollar_names: false,
         resets: r#gen::Resets::Module,
+        ..r#gen::Config::default()
     })
 }
 
