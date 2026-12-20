@@ -1,0 +1,17 @@
+// A proof names a constant of a module of the map that its module does not import. The replay of
+// the module in the environment of its own imports rejects it.
+// TOP Counter(4)
+// DEPS c003_unimported_constant.deps
+// expected-error C003 @+4
+// expected-message: the kernel replay of the Lean module `Demo.Detached` with its own imports fails at `Demo.DetachedProof`; fix the declaration, the import, or the header
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::CounterStatus(W) using demo::DetachedProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
