@@ -33,16 +33,22 @@ fn tracked(repo: &Repo, dir: &Path, ext: &str) -> Vec<PathBuf> {
     files
 }
 
-/// The designs of both corpora. `silicon` elaborates each source file into
-/// the empty directory `dir`. The corpus must elaborate, so a rejection is an
-/// error.
-pub fn designs(repo: &Repo, silicon: &Path, dir: &Path) -> Result<Vec<Design>> {
-    let core = tracked(repo, &paths::corpus_dir(), "sil")
+/// The designs of the core corpus, which need no elaboration.
+pub fn core_designs(repo: &Repo) -> Vec<Design> {
+    tracked(repo, &paths::corpus_dir(), "sil")
         .into_iter()
         .map(|name| Design {
             sil: repo.root.join(&name),
             name,
-        });
+        })
+        .collect()
+}
+
+/// The designs of both corpora. `silicon` elaborates each source file into
+/// the empty directory `dir`. The corpus must elaborate, so a rejection is an
+/// error.
+pub fn designs(repo: &Repo, silicon: &Path, dir: &Path) -> Result<Vec<Design>> {
+    let core = core_designs(repo).into_iter();
     let source = tracked(repo, &paths::source_corpus_dir(), "si")
         .into_iter()
         .map(|name| {
