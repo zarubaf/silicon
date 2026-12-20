@@ -260,6 +260,45 @@ fn both_tools_stop_at_a_faulty_event_field() -> Test {
     Ok(())
 }
 
+/// A source design with two domains (front-end spec, section 11.2).
+const TWO_DOMAINS: &str = "\
+module Two() domains(a, b) {
+    input x: Bool in a;
+    output p: Bool in a;
+    reg r: Bool in a = false;
+    r := x;
+    p := r;
+}
+";
+
+/// A fault in the event field of a source vector is a usage error with exit code 2 in both
+/// tools, after the output lines of the lines before it (front-end spec, section 11.2).
+#[test]
+fn both_tools_stop_at_a_faulty_source_event_field() -> Test {
+    let path = file("bad_event_two.si", TWO_DOMAINS.as_bytes())?;
+    let line = "in=(a$0rst false b$0rst false x true)";
+    for fault in [
+        "ev=(b$0clk a$0clk)",
+        "ev=(c$0clk)",
+        "ev=(a$0clk a$0clk)",
+        "ev=(a$0clk",
+    ] {
+        let input = format!("{line} ev=(a$0clk)\n{line} {fault}\n{line}\n");
+        for (name, mut tool) in [
+            ("silicon", silicon_command()),
+            ("silicon-check", Command::new(bins::silicon_check())),
+        ] {
+            let out = spawn(tool.arg("run").arg(&path).arg("--top").arg("Two()"), &input)?;
+            assert_eq!(
+                (text(&out).as_str(), out.status.code()),
+                ("out=(p false)\n", Some(2)),
+                "{name}: {fault}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// LF alone ends a line (spec section 6.4.3): a CR is bad syntax.
 #[test]
 fn run_rejects_a_crlf_input_line() -> Test {

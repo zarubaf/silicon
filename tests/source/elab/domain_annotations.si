@@ -1,6 +1,7 @@
 // The annotation `in d` on each declaration (front-end spec, section 5.6): a family entry, a keyed port, a wire,
 // and a memory. A memory and its response registers use the clock and the reset of its declared domain. The
-// domain `fast` has no user, so its ports stay. A wire without an annotation needs no domain.
+// domain `fast` has no register, memory, or child, so its ports stay. A wire without an annotation needs no domain,
+// and the wire `v` of `fast` has no user, so no value crosses a domain.
 // TOP Top()
 // CHECK: (module Top
 // CHECK-NEXT: (input fast$0clk clock)
@@ -20,7 +21,7 @@ module Top() domains(fast, slow) {
     v := w;
     mem m: [UInt[8]; 4] in slow;
     let r = m.read_port(req[0], true);
-    write_port(m, req[0], key, v);
+    write_port(m, req[0], key, w);
     data := r.data;
     valid := r.valid;
 }
