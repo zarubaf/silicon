@@ -3,13 +3,13 @@ import Silicon.Core.Typed
 import Silicon.Core.Kernel.Tree
 
 /-!
-The kernel form of the rule `Combinational`, the rule of the pass `e008` (#585). The pass looks
-up graph nodes, cache entries, and child contracts in lists, and `designDeps` runs one round for
-each item. `combinationalOk` finds the contracts of the children in a few rounds, and it searches
-each graph once with a search tree. The search gives each node a rank and the mask of the inputs
-that it reads. The check then needs only two facts. Each read edge lowers the rank and keeps the
-mask. Each data input is in its own mask. The proof uses only these facts, so the search and its
-trees need no proof.
+The kernel forms of the rules `Combinational` and `Hierarchy`, the rules of the passes `e008` and
+`e010` (#585). The pass `e008` looks up graph nodes, cache entries, and child contracts in lists,
+and `designDeps` runs one round for each item. `combinationalOk` finds the contracts of the
+children in a few rounds, and it searches each graph once with a search tree. The search gives
+each node a rank and the mask of the inputs that it reads. The check then needs only two facts.
+Each read edge lowers the rank and keeps the mask. Each data input is in its own mask. The proof
+uses only these facts, so the search and its trees need no proof.
 -/
 namespace Silicon.Core.Kernel
 
@@ -122,6 +122,17 @@ termination_by structural fuel => fuel
 def combinationalOk (d : Design) : Bool :=
   match settle d d.depsFuel [] with
   | some t => (Typed.modules d).all (moduleOk t)
+  | none => false
+
+/-! ## The rule `Hierarchy` -/
+/-!
+The pass `e010` looks up each module and each rank in a list, so its cost is the square of the
+number of modules. The search ranks the instance graph with a search tree instead.
+-/
+def hierarchyOk (d : Design) : Bool :=
+  let g := Typed.hierarchyGraph d
+  match searchRows .leaf g with
+  | some f => ranksOk f g
   | none => false
 
 end Silicon.Core.Kernel

@@ -4,8 +4,9 @@ import Silicon.Core.Kernel.Deps
 import Silicon.Core.Kernel.Proof.Tree
 
 /-!
-`combinationalOk` is sound against the rule `Combinational`. The settled contracts contain the
-contracts of `designDeps` for each fuel, so each graph of the rule is part of a checked graph.
+`combinationalOk` and `hierarchyOk` are sound against the rules `Combinational` and
+`Hierarchy`. The settled contracts contain the contracts of `designDeps` for each fuel, so each
+graph of the rule is part of a checked graph.
 -/
 namespace Silicon.Core.Kernel
 
@@ -221,6 +222,12 @@ theorem combinationalOk_sound {d : Design} (hn : Names d) (h : combinationalOk d
     intro m hm
     obtain ⟨f, -, hr⟩ := moduleOk_some (hok m hm)
     exact ranked_sub (graphOk_ranks hr) (graph_sub sub m)
+  · contradiction
+
+theorem hierarchyOk_sound {d : Design} (h : hierarchyOk d = true) : Hierarchy d := by
+  simp only [hierarchyOk] at h
+  split at h
+  · exact ranked_sub h fun row hrow => ⟨row, hrow, rfl, fun _ hx => hx⟩
   · contradiction
 
 end Silicon.Core.Kernel
