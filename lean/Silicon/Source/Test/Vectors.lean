@@ -23,10 +23,8 @@ def run (src t : String) (lines : List String) : String :=
   | .error _ => "failure"
   | .ok (s, d) =>
     if h : d.design.externs = [] then
-      match lines.mapM (Vectors.parseLine s) with
-      | .ok ins =>
-        let cycles := ins.map (·, Core.Semantics.Event.full)
-        String.join ((Core.namedRun d cycles h).map (Vectors.printLine s))
+      match lines.mapM (Vectors.parseLine s []) with
+      | .ok cycles => String.join ((Core.namedRun d cycles h).map (Vectors.printLine s))
       | .error m => m
     else "extern"
 
@@ -268,7 +266,7 @@ leaf name has two fields. A nested generated record adds one user field for each
 -/
 def genLeaves (fs : List (String × Ty)) : List (String × String) :=
   let (s, t) := ({} : Eval.Specs).generate fs {}
-  let q : Elab.PortDecl := ⟨"p", 0, none, true, t, Pos.root 1 1⟩
+  let q : Elab.PortDecl := ⟨"p", 0, none, true, t, Pos.root 1 1, none⟩
   (Id.run (Layout.foldPort (Elab.fieldsOf s (Elab.leafFields s)) q #[]
     (fun es l => pure (es.push (l.entry, Names.encode l.name))) fun es _ => pure es)).toList
 #guard genLeaves [("a", .uint 8), ("b", .bool)] == [("p.a", "p$a"), ("p.b", "p$b")]
@@ -278,7 +276,7 @@ def genLeaves (fs : List (String × Ty)) : List (String × String) :=
 def nestedLeaves : List (String × String) :=
   let (s, inner) := ({} : Eval.Specs).generate [("c", .bool)] {}
   let (s, t) := s.generate [("a", inner)] {}
-  let q : Elab.PortDecl := ⟨"p", 0, none, false, t, Pos.root 1 1⟩
+  let q : Elab.PortDecl := ⟨"p", 0, none, false, t, Pos.root 1 1, none⟩
   (Id.run (Layout.foldPort (Elab.fieldsOf s (Elab.leafFields s)) q #[]
     (fun es l => pure (es.push (l.entry, Names.encode l.name))) fun es _ => pure es)).toList
 #guard nestedLeaves == [("p.a.c", "p$a$c")]

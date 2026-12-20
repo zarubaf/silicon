@@ -96,13 +96,15 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
 #guard stmtDump (.local p false (nm "x") none (n 1)) == "(local false \"x\" none (num 1))"
 #guard stmtDump (.assign p (v "x") (n 1)) == "(assign (name \"x\") (num 1))"
 #guard stmtDump (.connect p (v "o") (v "x")) == "(connect (name \"o\") (name \"x\"))"
-#guard stmtDump (.reg p (nm "r") (t "Bool") (.bool p false)) ==
-  "(reg \"r\" (name \"Bool\") (bool false))"
-#guard stmtDump (.wire p (nm "w") (t "Bool")) == "(wire \"w\" (name \"Bool\"))"
-#guard stmtDump (.mem p (nm "m") u8 (n 4)) ==
-  "(mem \"m\" (index (name \"UInt\") ((num 8))) (num 4))"
-#guard stmtDump (.input p (nm "i") .scalar (t "Bool")) == "(input \"i\" none (name \"Bool\"))"
-#guard stmtDump (.output p (nm "o") .scalar (t "Bool")) == "(output \"o\" none (name \"Bool\"))"
+#guard stmtDump (.reg p (nm "r") (t "Bool") none (.bool p false)) ==
+  "(reg \"r\" (name \"Bool\") none (bool false))"
+#guard stmtDump (.wire p (nm "w") (t "Bool") none) == "(wire \"w\" (name \"Bool\") none)"
+#guard stmtDump (.mem p (nm "m") u8 (n 4) none) ==
+  "(mem \"m\" (index (name \"UInt\") ((num 8))) (num 4) none)"
+#guard stmtDump (.input p (nm "i") .scalar (t "Bool") none) ==
+  "(input \"i\" none (name \"Bool\") none)"
+#guard stmtDump (.output p (nm "o") .scalar (t "Bool") none) ==
+  "(output \"o\" none (name \"Bool\") none)"
 #guard stmtDump (.inst p (nm "u") [] (nm "M") [n 8]) == "(inst \"u\" \"M\" ((num 8)))"
 #guard stmtDump (.ret p none) == "(ret none)"
 #guard stmtDump (.ret p (some (n 1))) == "(ret (some (num 1)))"
@@ -149,7 +151,7 @@ def fnU8 : TypeExpr := .fn p [.mk false u8, .mk true (t "Bool")] (.unit p)
 /-! Each item kind and the parameter structure. -/
 def counter : Item :=
   .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"]) none
-    [.output p (nm "q") .scalar (.index p (t "UInt") [v "W"])]
+    [.output p (nm "q") .scalar (.index p (t "UInt") [v "W"]) none]
 
 def inc : Item :=
   .fn p false (nm "inc") [⟨p, .none, nm "x", u8⟩] u8 [.ret p (some (bin .addw (v "x") (n 1)))]
@@ -164,7 +166,7 @@ def inc : Item :=
   "(unit) ())"
 #guard counter.dump ==
   "(module \"Counter\" ((param comptime \"W\" (name \"Nat\"))) (some (\"clk\")) none " ++
-  "((output \"q\" none (index (name \"UInt\") ((name \"W\"))))))"
+  "((output \"q\" none (index (name \"UInt\") ((name \"W\"))) none)))"
 
 /-! A struct with parameters and fields, a struct without either, and a type alias. -/
 def packet : Item :=
@@ -323,7 +325,7 @@ type and in an expression. The arrow binds to the right.
 #guard (Stmt.ctFor p (nm "i") (n 0) (n 4) [.block p [.connect p (v "o") (v "i")]]).print 0 ==
   "comptime for i in 0 .. 4 {\n    {\n        o := i;\n    }\n}\n"
 #guard (Stmt.alias p (nm "B") (.tuple p [t "Bool"])).print 1 == "    type B = (Bool,);\n"
-#guard (Stmt.mem p (nm "m") (.array p u8 (n 2)) (bin .add (v "N") (n 1))).print 1 ==
+#guard (Stmt.mem p (nm "m") (.array p u8 (n 2)) (bin .add (v "N") (n 1)) none).print 1 ==
   "    mem m: [[UInt[8]; 2]; N + 1];\n"
 
 /-! Each parameter mode prints its mark. -/
@@ -362,8 +364,8 @@ and the printed text parses again to the same dump.
 -/
 def helper : Item :=
   .fn p false (nm "mk") [⟨p, .none, nm "x", t "Bool"⟩] (t "Bool")
-    [.reg p (nm "r") (t "Bool") (v "x"), .wire p (nm "w") (t "Bool"),
-     .mem p (nm "m") u8 (n 4), .inst p (nm "u") [] (nm "C") [n 8],
+    [.reg p (nm "r") (t "Bool") none (v "x"), .wire p (nm "w") (t "Bool") none,
+     .mem p (nm "m") u8 (n 4) none, .inst p (nm "u") [] (nm "C") [n 8],
      .connect p (v "w") (v "r"), .ret p (some (v "w"))]
 
 #guard Print.print [helper] ==
@@ -381,14 +383,14 @@ def helper : Item :=
 /-! A family entry prints its key in `[ ]` after the name, and the text parses again. -/
 def family : Item :=
   .module p (nm "F") [⟨p, .comptime, nm "N", t "Nat"⟩] none none
-    [.ctFor p (nm "i") (n 0) (v "N") [.input p (nm "req") (.indexed (v "i")) (t "T")],
-     .output p (nm "g") (.indexed (bin .add (v "N") (n 1))) (t "T")]
+    [.ctFor p (nm "i") (n 0) (v "N") [.input p (nm "req") (.indexed (v "i")) (t "T") none],
+     .output p (nm "g") (.indexed (bin .add (v "N") (n 1))) (t "T") none]
 
-#guard (Stmt.input p (nm "req") (.indexed (v "i")) (t "T")).print 0 == "input req[i]: T;\n"
-#guard (Stmt.output p (nm "g") (.indexed (bin .add (v "N") (n 1))) (t "T")).print 1 ==
+#guard (Stmt.input p (nm "req") (.indexed (v "i")) (t "T") none).print 0 == "input req[i]: T;\n"
+#guard (Stmt.output p (nm "g") (.indexed (bin .add (v "N") (n 1))) (t "T") none).print 1 ==
   "    output g[N + 1]: T;\n"
-#guard stmtDump (.input p (nm "req") (.indexed (v "i")) (t "T")) ==
-  "(input \"req\" (some (name \"i\")) (name \"T\"))"
+#guard stmtDump (.input p (nm "req") (.indexed (v "i")) (t "T") none) ==
+  "(input \"req\" (some (name \"i\")) (name \"T\") none)"
 #guard (Parse.parseSource Lex.defaultSyntaxDepth (Print.print [family])).toOption.map Print.dump ==
   some (Print.dump [family])
 
@@ -398,17 +400,18 @@ dump writes the form `(keyed <key>)`.
 -/
 def keyed : List Item :=
   [.module p (nm "K") [] none none
-    [.input p (nm "pin") (.keyed (.str p "req_0")) (t "Bool"),
-     .output p (nm "o") (.keyed (.call p (v "PortKey") [.str p "gnt", .bool p true, n 0])) (t "T")],
+    [.input p (nm "pin") (.keyed (.str p "req_0")) (t "Bool") none,
+     .output p (nm "o") (.keyed (.call p (v "PortKey") [.str p "gnt", .bool p true, n 0])) (t "T")
+       none],
    .fn p false (nm "lane") [] (t "T")
-    [.input p (nm "x") (.keyed (bin .add (.str p "x") (v "s"))) (t "Bool")]]
+    [.input p (nm "x") (.keyed (bin .add (.str p "x") (v "s"))) (t "Bool") none]]
 
-#guard (Stmt.input p (nm "pin") (.keyed (.str p "req_0")) (t "Bool")).print 0 ==
+#guard (Stmt.input p (nm "pin") (.keyed (.str p "req_0")) (t "Bool") none).print 0 ==
   "input pin: Bool as \"req_0\";\n"
-#guard (Stmt.output p (nm "o") (.keyed (v "k")) (.index p (t "UInt") [n 8])).print 1 ==
+#guard (Stmt.output p (nm "o") (.keyed (v "k")) (.index p (t "UInt") [n 8]) none).print 1 ==
   "    output o: UInt[8] as k;\n"
-#guard stmtDump (.input p (nm "pin") (.keyed (.str p "x")) (t "T")) ==
-  "(input \"pin\" (keyed (str \"x\")) (name \"T\"))"
+#guard stmtDump (.input p (nm "pin") (.keyed (.str p "x")) (t "T") none) ==
+  "(input \"pin\" (keyed (str \"x\")) (name \"T\") none)"
 #guard (Parse.parseSource Lex.defaultSyntaxDepth (Print.print keyed)).toOption.map Print.dump ==
   some (Print.dump keyed)
 

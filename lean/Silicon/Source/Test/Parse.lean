@@ -84,15 +84,15 @@ def roundtrip (items : List Item) : Bool :=
 #guard st "let mut x: Bool = true;" == "(local true \"x\" (some (name \"Bool\")) (bool true))"
 #guard st "x = 1;" == "(assign (name \"x\") (num 1))"
 #guard st "u.d := x;" == "(connect (field (name \"u\") \"d\") (name \"x\"))"
-#guard st "reg r: UInt[4] = 0;" == "(reg \"r\" (index (name \"UInt\") ((num 4))) (num 0))"
-#guard st "wire w: Bool;" == "(wire \"w\" (name \"Bool\"))"
-#guard st "input i: Bool;" == "(input \"i\" none (name \"Bool\"))"
-#guard st "output o: Bool;" == "(output \"o\" none (name \"Bool\"))"
+#guard st "reg r: UInt[4] = 0;" == "(reg \"r\" (index (name \"UInt\") ((num 4))) none (num 0))"
+#guard st "wire w: Bool;" == "(wire \"w\" (name \"Bool\") none)"
+#guard st "input i: Bool;" == "(input \"i\" none (name \"Bool\") none)"
+#guard st "output o: Bool;" == "(output \"o\" none (name \"Bool\") none)"
 
 /-! A family entry has one key expression in `[ ]`. `[]` and `[a, b]` are `S001`. -/
-#guard st "input req[i]: T;" == "(input \"req\" (some (name \"i\")) (name \"T\"))"
+#guard st "input req[i]: T;" == "(input \"req\" (some (name \"i\")) (name \"T\") none)"
 #guard st "output g[N + 1]: T;" ==
-  "(output \"g\" (some (binary add (name \"N\") (num 1))) (name \"T\"))"
+  "(output \"g\" (some (binary add (name \"N\") (num 1))) (name \"T\") none)"
 #guard stFails "input req[]: T;" .S001 11
 #guard stFails "input req[a, b]: T;" .S001 12
 #guard stFails "input req[a: T;" .S001 12
@@ -102,10 +102,10 @@ An `as` key is one expression after the type (section 5.6). An indexed port with
 at `as`, with the text "`as` on an indexed port" of section 6.2.
 -/
 #guard st "input pin: Bool as \"req_0\";" ==
-  "(input \"pin\" (keyed (str \"req_0\")) (name \"Bool\"))"
+  "(input \"pin\" (keyed (str \"req_0\")) (name \"Bool\") none)"
 #guard st "output o: T as PortKey(\"gnt\", true, i + 1);" ==
   "(output \"o\" (keyed (call (name \"PortKey\") ((str \"gnt\") (bool true) " ++
-    "(binary add (name \"i\") (num 1))))) (name \"T\"))"
+    "(binary add (name \"i\") (num 1))))) (name \"T\") none)"
 #guard stFails "output o[0]: T as k;" .S001 16
 #guard stFails "input i: T as;" .S001 14
 #guard stFails "input i: T as k as j;" .S001 17
@@ -145,9 +145,9 @@ index with two arguments parses: the type rules reject it.
 #guard stFails "a[] = 1;" .S001 3
 #guard stFails "a.x(1) = 1;" .S001 8
 #guard stFails "x.f().g = 1;" .S001 9
-#guard st "mem m: [T; 4];" == "(mem \"m\" (name \"T\") (num 4))"
+#guard st "mem m: [T; 4];" == "(mem \"m\" (name \"T\") (num 4) none)"
 #guard st "mem m: [UInt[8]; N + 1];" ==
-  "(mem \"m\" (index (name \"UInt\") ((num 8))) (binary add (name \"N\") (num 1)))"
+  "(mem \"m\" (index (name \"UInt\") ((num 8))) (binary add (name \"N\") (num 1)) none)"
 #guard stFails "mem m: T;" .S001 8
 #guard stFails "mem m: [T; 4] = 0;" .S001 15
 #guard st "[T; 4];" == "(expr (arraytype (name \"T\") (num 4)))"
@@ -394,15 +394,26 @@ type: the parser accepts it, and pass 4 rejects it.
     p == Pos.root 1 14 && q == Pos.root 1 14 && f.pos == Pos.root 1 16
   | _ => false
 
-/-! `S004`: the syntax of a later slice, at the token of the module documentation. -/
-#guard fails "module M() domains(a, b) {}" .S004 1 23
+/-!
+More names in a `domains` clause, and the annotation `in d` after the type of a declaration
+(slice 6b). A `,` can end the clause. The name after `in` is a name. A domain map is `S004`.
+-/
+#guard dump "module M() domains(a, b) {}" == "(module \"M\" () (some (\"a\" \"b\")) none ())\n"
+#guard dump "module M() domains(a, b, c,) {}" ==
+  "(module \"M\" () (some (\"a\" \"b\" \"c\")) none ())\n"
+#guard fails "module M() domains(a b) {}" .S001 1 22
+#guard fails "module M() domains(a,, b) {}" .S001 1 22
 #guard st "@TypeOf(x);" == "(expr (builtin TypeOf ((name \"x\"))))"
 #guard st "@typeInfo(T);" == "(expr (builtin typeInfo ((name \"T\"))))"
-#guard stFails "reg r: T in d = 0;" .S004 10
-#guard stFails "wire w: T in d;" .S004 11
-#guard stFails "mem m: [T; 4] in d;" .S004 15
-#guard stFails "input i: T in d;" .S004 12
-#guard stFails "input i[0]: T in d;" .S004 15
+#guard st "reg r: T in d = 0;" == "(reg \"r\" (name \"T\") (some \"d\") (num 0))"
+#guard st "wire w: T in d;" == "(wire \"w\" (name \"T\") (some \"d\"))"
+#guard st "mem m: [T; 4] in d;" == "(mem \"m\" (name \"T\") (num 4) (some \"d\"))"
+#guard st "input i: T in d;" == "(input \"i\" none (name \"T\") (some \"d\"))"
+#guard st "input i[0]: T in d;" == "(input \"i\" (some (num 0)) (name \"T\") (some \"d\"))"
+#guard st "output o: T in d as \"p\";" ==
+  "(output \"o\" (keyed (str \"p\")) (name \"T\") (some \"d\"))"
+#guard stFails "reg r: T in 1 = 0;" .S001 13
+#guard stFails "input i: T as \"p\" in d;" .S001 19
 #guard stFails "instance u = M() with { clock = d };" .S004 18
 #guard st "@field(a, \"i\") = 1;" ==
   "(assign (builtin field ((name \"a\") (str \"i\"))) (num 1))"
@@ -454,7 +465,7 @@ clause. A path of four parts is `S004` at its third `::`. An attachment on an ex
 
 /-! An extern module (slice 5b): no parameters, a `domains` clause, a key, and a body. -/
 #guard dump "extern module M() domains(clk) = \"v::m\" {\ninput a: Bool;\n}" ==
-  "(extern \"M\" (some (\"clk\")) \"v::m\" ((input \"a\" none (name \"Bool\"))))\n"
+  "(extern \"M\" (some (\"clk\")) \"v::m\" ((input \"a\" none (name \"Bool\") none)))\n"
 #guard dump "extern module M() domains() = \"m\" {}" == "(extern \"M\" (some ()) \"m\" ())\n"
 #guard fails "extern module M(comptime N: Nat) = \"m\" {}" .S004 1 16
 #guard fails "extern module M(" .S004 1 16
@@ -928,8 +939,8 @@ def exprs : List Expr :=
 
 def counter : Item :=
   .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"]) none
-    [.input p (nm "en") .scalar (t "Bool"), .output p (nm "q") .scalar (uint (v "W")),
-     .reg p (nm "r") (uint (v "W")) (n 0), .wire p (nm "w") (t "Bool"),
+    [.input p (nm "en") .scalar (t "Bool") none, .output p (nm "q") .scalar (uint (v "W")) none,
+     .reg p (nm "r") (uint (v "W")) none (n 0), .wire p (nm "w") (t "Bool") none,
      .connect p (v "q") (v "r"), .connect p (.field p (v "u") (nm "d")) (v "w"),
      .inst p (nm "u") [] (nm "Child") [bin .add (v "W") (n 1)],
      .expr p (.cond p (v "en") (n 1) (n 0)),
@@ -945,7 +956,7 @@ def helper : Item :=
 #guard roundtrip [counter, helper, .const p (nm "N") (uint (n 4)) (n 3)]
 #guard roundtrip [.module p (nm "C") [] (some []) none [], .module p (nm "D") [] none none []]
 #guard roundtrip
-  [.module p (nm "M") [] none none [.mem p (nm "m") (uint (n 8)) (bin .add (v "N") (n 1))]]
+  [.module p (nm "M") [] none none [.mem p (nm "m") (uint (n 8)) (bin .add (v "N") (n 1)) none]]
 #guard roundtrip []
 #guard roundtrip [.alias p (nm "R") (.builtin p (.struct (v "fs"))),
   .const p (nm "X") (.index p (.builtin p (.typeOf (v "a"))) [n 8]) (.builtin p (.struct (v "fs"))),

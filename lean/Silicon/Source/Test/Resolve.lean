@@ -521,7 +521,7 @@ depth see only the earlier declarations.
 #guard ok (modBody "mem m: [UInt[W]; W + 1];
 let x = m;")
 #guard match firstStmt (modBody "mem m: [UInt[W]; 4];") with
-  | some (.mem _ b (.index _ (.name _ _ (.type .uint)) [.name _ _ (.local 1)]) (.num _ 4)) =>
+  | some (.mem _ b (.index _ (.name _ _ (.type .uint)) [.name _ _ (.local 1)]) (.num _ 4) _) =>
     b.name.name == "m" && b.id == 2
   | _ => false
 #guard fails (modBody "mem m: [T; 4];") .S003 2 9
@@ -802,15 +802,15 @@ def familyLoops : String :=
 
 #guard match users familyLoops with
   | some #[.module _ _ _ _
-      [.ctFor _ ⟨_, 3⟩ _ _ [.input _ ⟨_, 2⟩ (.indexed (.name _ _ (.local 3))) _],
-      .output _ ⟨_, 4⟩ .scalar _,
+      [.ctFor _ ⟨_, 3⟩ _ _ [.input _ ⟨_, 2⟩ (.indexed (.name _ _ (.local 3))) _ _],
+      .output _ ⟨_, 4⟩ .scalar _ _,
       .ctFor _ ⟨_, 5⟩ _ _ [.connect _ _ (.index _ (.name _ _ (.family 2 true)) _)]] _ _] => true
   | _ => false
 
 /-! Each indexed declaration of a name, at each depth, takes the one family binder. -/
 #guard match users (modBody "output g[0]: Bool;\n{\noutput g[1]: Bool;\n}\noutput g[2]: Bool;") with
-  | some #[.module _ _ _ _ [.output _ ⟨_, 2⟩ _ _, .block _ [.output _ ⟨_, 2⟩ _ _],
-      .output _ ⟨_, 2⟩ _ _] _ _] => true
+  | some #[.module _ _ _ _ [.output _ ⟨_, 2⟩ _ _ _, .block _ [.output _ ⟨_, 2⟩ _ _ _],
+      .output _ ⟨_, 2⟩ _ _ _] _ _] => true
   | _ => false
 
 /-! A use before the first declaration resolves. Its key is `S013` at run time. -/
@@ -832,7 +832,7 @@ In a `comptime fn`, an indexed port declares a local at its statement, and `Chec
 (`S006`).
 -/
 #guard match users "comptime fn f(p: Bool) -> Bool {\ninput req[0]: Bool;\nreturn p;\n}" with
-  | some #[.fn _ _ _ _ _ [.input _ ⟨_, 1⟩ (.indexed _) _, _]] => true
+  | some #[.fn _ _ _ _ _ [.input _ ⟨_, 1⟩ (.indexed _) _ _, _]] => true
   | _ => false
 
 /-! `S002` "Family and scalar port", at the later name, at any depth, in each order. -/
@@ -877,7 +877,7 @@ has the scope of the helper body: a loop declares the entries, and a later state
 The parameter `p` is the local 0, so the family takes the local 1 before the loop value.
 -/
 #guard match users (fnBody "comptime for i in 0..2 {\ninput req[i]: Bool;\n}\nreturn req[0];") with
-  | some #[.fn _ false _ _ _ [.ctFor _ ⟨_, 2⟩ _ _ [.input _ ⟨_, 1⟩ (.indexed _) _],
+  | some #[.fn _ false _ _ _ [.ctFor _ ⟨_, 2⟩ _ _ [.input _ ⟨_, 1⟩ (.indexed _) _ _],
       .ret _ (some (.index _ (.name _ _ (.family 1 true)) _))]] => true
   | _ => false
 
