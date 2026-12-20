@@ -5,9 +5,8 @@ import SiliconActual.«Counter$4»
 
 /-!
 A proof that names `Demo.CounterUpProof` of the module `Demo.CounterUp`, which this module does not
-import. A metaprogram adds it without the kernel check. The declaration has its type in the
-environment of all the modules of the map, but not in the environment of the imports of this
-module.
+import. A metaprogram adds it without the kernel check. The declaration checks in the environment
+of all the modules of the map. It does not check in the environment of the imports of this module.
 -/
 open Lean Elab Command Term in
 run_cmd liftTermElabM do

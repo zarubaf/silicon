@@ -5,9 +5,9 @@ import Silicon.Contract
 The contract of the counter of the reference (`doc/reference/README.md`). The schema has one
 reset, the input `enable`, and the outputs `full` and `value`. The contract allows each input.
 
-The claim of a certificate with this contract: after a reset step, the output `value` of each
-cycle is the number of the earlier cycles with `enable` since the last reset, modulo 2^w. A reset
-cycle starts the count again at 0. The output `full` is true exactly when `value` is 2^w - 1.
+A certificate with this contract claims this. After a reset step, `value` in each cycle counts
+the earlier cycles with `enable` since the last reset, modulo 2^w. A reset cycle starts the count
+again at 0. The output `full` is true exactly when `value` is 2^w - 1.
 Each output shows the count before the edge of its cycle.
 -/
 namespace Demo
