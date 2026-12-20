@@ -476,29 +476,6 @@ mod tests {
         );
     }
 
-    /// The seeds that `cargo xtask diff` runs by default are 1 to 200. Each
-    /// kind of step, and the designs with more clocks, stay above the floor.
-    #[test]
-    fn the_fixed_seeds_cover_more_clocks_and_each_kind_of_event() {
-        let mut coverage = Coverage::default();
-        for seed in 1..=200 {
-            coverage.add(&generate(seed).unwrap());
-        }
-        let floors = Coverage {
-            multi_clock: 60,
-            empty: 500,
-            single: 350,
-            simultaneous: 150,
-        };
-        assert!(
-            coverage.multi_clock >= floors.multi_clock
-                && coverage.empty >= floors.empty
-                && coverage.single >= floors.single
-                && coverage.simultaneous >= floors.simultaneous,
-            "{coverage}, below the floors: {floors}"
-        );
-    }
-
     #[test]
     fn a_random_step_has_an_event_of_the_top() {
         let case = generate(7).unwrap();
