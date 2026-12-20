@@ -1,0 +1,15 @@
+// The incrementer of the reference with its contract: `count` counts the cycles with `enable`, and
+// `full` marks the largest count. `tests/source/certify/counter_up.si` certifies a copy of this design: keep the two equal.
+// TOP Counter(4)
+// DEPS ../certify/counter_up.deps
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::CounterStatus(W) using demo::CounterUpProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
