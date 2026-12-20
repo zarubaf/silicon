@@ -173,6 +173,34 @@ def nested : String :=
   "    instance m = M() with { c = a, d = b };\n    m.i := x;\n    z := m.o;\n}\n") ==
   (cross "11:5 the output `o`" "d" "c")
 
+/-! The child `Cnt` with the one formal `clock`: `T` starts on line 8. -/
+def cnt : String :=
+  "module Cnt() {\n    input en: Bool;\n    output q: UInt[4];\n    reg c: UInt[4] = 0;\n" ++
+  "    c := if (en) { c +% 1 } else { c };\n    q := c;\n}\n"
+
+/-! The map of `u` with the value `v` of its input `en`. -/
+def mapIn (map v : String) : String :=
+  cnt ++ two (rest (s!"    instance u = Cnt() with \{ clock = {map} };\n" ++
+    s!"    u.en := {v} == 0;\n    r := x;\n"))
+
+/-! A map gives the input of a child the parent domain of its declared domain. -/
+#guard said (mapIn "a" "x") == "ok"
+#guard said (mapIn "b" "z") == "ok"
+#guard said (mapIn "a" "z") == (cross "16:5 the input `en` of `u`" "a" "b")
+#guard said (mapIn "b" "r") == (cross "16:5 the input `en` of `u`" "b" "a")
+
+/-! The map of `u`, and a wire of `a` that reads its output. -/
+def mapOut (map : String) : String :=
+  cnt ++ two (rest (s!"    instance u = Cnt() with \{ clock = {map} };\n" ++
+    s!"    u.en := reset({map});\n    r := x;\n    wire w: Bool in a;\n    w := u.q == 0;\n"))
+
+/-! A map gives the output of a child the parent domain of its declared domain. -/
+#guard said (mapOut "a") == "ok"
+#guard said (mapOut "b") == (cross "19:5 the wire `w`" "a" "b")
+#guard said (cnt ++ two (rest ("    instance u = Cnt() with { clock = b };\n" ++
+  "    u.en := reset(b);\n    r := if (u.q == 0) { x } else { r };\n"))) ==
+  s!"S024 17:10 {mixed "b" "a"}"
+
 /-! A module with one domain has no check. -/
 #guard said "module T() {\n    input x: UInt[8];\n    output p: UInt[8];\n    p := x;\n}\n" ==
   "ok"
