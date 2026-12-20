@@ -479,6 +479,9 @@ impl Evaluator<'_> {
             _ => {}
         }
         let vs = in_parameter_order(self.args(xs.iter().copied())?, bound);
+        if builtin == Prelude::Reset {
+            return self.reset_call(pos, xs.first().map(|x| x.pos()), &vs);
+        }
         if builtin == Prelude::Len {
             return self.len(pos, vs);
         }

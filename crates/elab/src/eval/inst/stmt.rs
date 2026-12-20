@@ -8,9 +8,9 @@ use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
 use crate::eval::typed::Whole;
-use crate::eval::{Evaluator, Mode, Res, Slot, fail, need};
-use crate::hw::{Handle, Kind, Seen, Val};
-use crate::names::Sym;
+use crate::eval::{Evaluator, Mode, Out, Res, Slot, fail, need};
+use crate::hw::{Handle, Kind, Op, Seen, Val};
+use crate::names::{Role, Step, Sym};
 use crate::types::{Ty, TyId};
 use crate::value::Value;
 use parse::ast::{Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
@@ -88,7 +88,86 @@ fn missing_map_text(f: &str, c: &str) -> String {
     )
 }
 
+/// The place `{s}` of "Not a domain" for the argument of `reset`.
+const RESET_PLACE: &str = "`reset`";
+
+/// The `S007` text "Arity of `reset`" (section 6.2): the call has `n` arguments. Pass 4 gives it
+/// first, so the evaluator meets it only as a defect.
+fn reset_count_text(n: usize) -> String {
+    format!(
+        "`reset` takes one domain or none, but the call has {n} arguments; write `reset(d)` or \
+         `reset()`"
+    )
+}
+
+/// The `S011` text "Reset in the static mode" (section 6.2): `z` makes no hardware.
+fn reset_static_text(z: &str) -> String {
+    format!(
+        "{z} makes no hardware, so it cannot call `reset`; call `reset` in a `fn` or a module body"
+    )
+}
+
+/// The `S024` text "Reset without a default domain" (section 6.2), for an owner with `n`
+/// domains.
+fn reset_default_text(n: usize) -> String {
+    format!(
+        "`reset()` reads the reset of the default domain, but this module has {n} domains; write \
+         `reset(d)` with a domain `d`"
+    )
+}
+
 impl Evaluator<'_> {
+    /// `reset` at `pos` with the results `vs` of its arguments, after its node and its name
+    /// (section 5.6, Lean `resetOf`). The argument at `at_arg` evaluated in the `raw` context.
+    /// Its copy charges 1, and a value that is not a domain is `S024` "Not a domain" at the
+    /// argument. In the static mode, the call is `S011`, also without an argument. Without an
+    /// argument, the domain is the default domain of the owner, else `S024`. The result is a
+    /// hardware `Bool` that refers to the reset input `d$0rst` of the domain `d`.
+    pub(in crate::eval) fn reset_call(
+        &mut self,
+        pos: Pos,
+        at_arg: Option<Pos>,
+        vs: &[Out],
+    ) -> Res<Option<Out>> {
+        let given = match (at_arg, vs) {
+            (Some(q), [v]) => {
+                self.charge(pos, 1)?;
+                match self.store.seen(v) {
+                    Seen::Handle(Handle::Domain(id)) => Some(self.sym(*id)),
+                    s => {
+                        let a = self.about(s);
+                        return fail(Code::S024, q, not_domain_text(RESET_PLACE, &a));
+                    }
+                }
+            }
+            (_, []) => None,
+            _ => return fail(Code::S007, pos, reset_count_text(vs.len())),
+        };
+        if let Some(z) = self.reset_mode() {
+            return fail(Code::S011, pos, reset_static_text(&z));
+        }
+        let Some(d) = given.or_else(|| self.elab.work.only_domain()) else {
+            let n = self.elab.work.domain_count();
+            return fail(Code::S024, pos, reset_default_text(n));
+        };
+        let outer = self.paths.child(None, d);
+        let path = self.paths.push(outer, Step::Role(Role::Rst));
+        let h = self.graph.mk(pos, Ty::Bool, Op::Ref(path), Vec::new());
+        Ok(Some(Out::Named(Val::Hw(h))))
+    }
+
+    /// The static mode `{z}` of "Reset in the static mode" (section 6.2, Lean `resetMode`): the
+    /// outermost `comptime fn` of the call chain, the extern module, or the `eval` command.
+    /// Without the mode, none.
+    fn reset_mode(&self) -> Option<String> {
+        match self.mode {
+            Some(Mode::Static(m)) => Some(format!("the `comptime fn` `{}`", self.item_name(m))),
+            Some(Mode::Ext(m)) => Some(format!("the extern module `{}`", self.item_name(m))),
+            Some(Mode::Eval) => Some("the eval command".to_owned()),
+            None => None,
+        }
+    }
+
     /// The declared domain of a declaration at `pos` with the annotation `ann` and the name `x`
     /// (section 5.6, annotation order). The name of an annotation charges as an expression node,
     /// and its value is a domain, else `S024` "Not a domain" at the name. Without an annotation,
@@ -284,8 +363,8 @@ impl Evaluator<'_> {
         }
     }
 
-    /// A `wire` statement. A wire keeps no declaration, so its declared domain has no user until
-    /// the tag check of phase 13.
+    /// A `wire` statement. The body records the wire with its declared domain, as Lean does, and
+    /// only the tests read the record.
     fn wire_stmt(
         &mut self,
         pos: Pos,
@@ -301,10 +380,12 @@ impl Evaluator<'_> {
             kind: "wire",
             need: false,
         };
-        self.decl_domain(pos, ann, (self.sym(id), None))?;
+        let domain = self.decl_domain(pos, ann, (self.sym(id), None))?;
         let path = self.fresh(id);
         #[cfg(test)]
-        self.elab.work.add_wire(path);
+        self.elab.work.add_wire(path, domain);
+        #[cfg(not(test))]
+        let _ = domain;
         let w = self.resource(Kind::Wire, path, tid, pos, (self.sym(id), None), None);
         self.bind(
             id,

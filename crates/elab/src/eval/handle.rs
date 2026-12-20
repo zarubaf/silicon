@@ -27,7 +27,7 @@ pub(super) fn same_form(a: Seen<'_>, b: Seen<'_>) -> bool {
 impl Evaluator<'_> {
     /// The handle type of the handle `h` (section 5.1), built from the stored ids with no
     /// interning: `Reg[T]`, `Wire[T]`, `Input[T]`, `Mem[T, N]`, or the stored instance type. An
-    /// own output and a domain have none.
+    /// own output has none, and a domain has `Domain` (slice 6b).
     pub(super) fn handle_form(&self, h: &Handle) -> Option<Ty> {
         match h {
             Handle::Res {
@@ -43,8 +43,8 @@ impl Evaluator<'_> {
             Handle::Res {
                 kind: Resource::Output,
                 ..
-            }
-            | Handle::Domain(_) => None,
+            } => None,
+            Handle::Domain(_) => Some(Ty::Domain),
             Handle::Mem(id) => {
                 let m = self.mem(*id)?;
                 Some(Ty::Mem(m.word, Int::from_u64(m.depth)))

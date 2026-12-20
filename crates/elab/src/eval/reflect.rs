@@ -883,7 +883,7 @@ impl Evaluator<'_> {
     }
 
     /// The type of the end of the walk. A handle gives its handle type, except an own output,
-    /// which gives its data type. A domain has no type.
+    /// which gives its data type. A domain gives `Domain`.
     fn ended(&mut self, pos: Pos, ending: Ending) -> Res<TyId> {
         match ending {
             Ending::Ty(t) => Ok(t),

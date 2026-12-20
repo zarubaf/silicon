@@ -159,6 +159,7 @@ fn kind_tag(t: &Ty) -> &'static str {
         Ty::Input(_) => "input",
         Ty::Instance(_) => "instance",
         Ty::Enum(_) => "enum",
+        Ty::Domain => "domain",
     }
 }
 
@@ -390,7 +391,9 @@ impl Evaluator<'_> {
     fn type_info_hint(s: Seen<'_>) -> &'static str {
         const BIND: &str = "bind the value with `let x = ...;` and use `@typeInfo(@TypeOf(x))`";
         match s {
-            Seen::Handle(Handle::Domain(_)) => "a domain has no type, so remove the `@typeInfo`",
+            Seen::Handle(Handle::Domain(_)) => {
+                "a domain is a value of the type `Domain`, so write `@typeInfo(Domain)`"
+            }
             Seen::Static(v @ Value::Tuple(..)) if type_leaves(v) => {
                 "name the tuple type with `type T = (A, B);` and use `@typeInfo(T)`"
             }

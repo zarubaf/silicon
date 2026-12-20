@@ -64,6 +64,7 @@ pub(super) fn prim(pos: Pos, name: &str, k: Prelude) -> Res<Ty> {
         Prelude::Unit => Ok(Ty::Unit),
         Prelude::Type => Ok(Ty::Type),
         Prelude::String => Ok(Ty::String),
+        Prelude::Domain => Ok(Ty::Domain),
         k => {
             let (want, signature) = family_signature(k);
             fail(
@@ -122,6 +123,19 @@ pub(super) fn family_signature(k: Prelude) -> (usize, &'static str) {
         (Prelude::List, _) => (1, "List[T]"),
         _ => (1, ""),
     }
+}
+
+/// The `S010` text "Domain type as data" (section 6.2, Lean `domainDataText`).
+const DOMAIN_DATA_TEXT: &str = "`Domain` is not hardware data, because a domain has no bits; give \
+                                the declaration a data type, for example `UInt[8]`";
+
+/// The `S010` text "Domain inside a type" (section 6.2, Lean `domainInsideText`): the type `t`
+/// holds `Domain` as a part.
+pub(super) fn domain_inside_text(t: &str) -> String {
+    format!(
+        "`{t}` holds `Domain` as a part, but a domain is only the whole type of a `let`, a \
+         parameter, or a result; pass each domain alone"
+    )
 }
 
 /// The `S010` text "Data type of a handle type" (section 6.2, Lean `familyDataText`): the family
@@ -302,7 +316,10 @@ impl Evaluator<'_> {
         let outs = self.store.resume(base);
         let views: Vec<&Value> = outs.iter().map(|o| self.store.value(o)).collect();
         let t = ops::family(k, &views, &mut self.tys).map_err(at(pos))?;
-        if matches!(self.tys.get(t), Ty::List(_)) {
+        if let Ty::List(e) = self.tys.get(t) {
+            if self.holds_domain(&[*e]) {
+                return self.domain_inside(pos, &Ty::List(*e));
+            }
             self.bounded(pos, t.depth())?;
         }
         self.charge(pos, u128::from(t.size()))?;
@@ -324,6 +341,7 @@ impl Evaluator<'_> {
                  read its outputs as `u.q`",
                 self.tys.text(t)
             )),
+            Ty::Domain => Some(DOMAIN_DATA_TEXT.to_owned()),
             _ => None,
         }
     }
@@ -414,7 +432,18 @@ impl Evaluator<'_> {
         }
     }
 
-    /// `S010` at `pos` when `t` is a handle type, with the text of `handle_data`.
+    /// Whether one of the parts `parts` of a new type is `Domain` (Lean `notInside`).
+    pub(super) fn holds_domain(&self, parts: &[TyId]) -> bool {
+        parts.iter().any(|p| matches!(self.tys.get(*p), Ty::Domain))
+    }
+
+    /// `S010` "Domain inside a type" at `pos` for the new type `ty`, which holds `Domain` as a
+    /// part (Lean `notInside`). The type need not be in the table.
+    pub(super) fn domain_inside<T>(&self, pos: Pos, ty: &Ty) -> Res<T> {
+        fail(Code::S010, pos, domain_inside_text(&self.tys.text_of(ty)))
+    }
+
+    /// `S010` at `pos` when `t` is a handle type or `Domain`, with the text of `handle_data`.
     pub(super) fn not_handle(&self, pos: Pos, t: TyId) -> Res<()> {
         match self.handle_data(t) {
             Some(message) => fail(Code::S010, pos, message),
@@ -462,6 +491,14 @@ impl Evaluator<'_> {
             );
         };
         let d = *d;
+        // `Domain` is no data type of a family, also of `Mem` (section 5.6).
+        if matches!(self.tys.get(d), Ty::Domain) {
+            return fail(
+                Code::S010,
+                pos,
+                family_data_text(family.name, &self.tys.text(d)),
+            );
+        }
         let ty = if let (Prelude::Mem, Some(depth)) = (k, outs.get(1)) {
             self.mem_word(pos, d)?;
             Ty::Mem(d, Int::from_u64(self.mem_depth(pos, depth)?))
@@ -601,6 +638,9 @@ impl Evaluator<'_> {
         for elem in elems {
             parts.push(self.type_expr(elem)?);
         }
+        if self.holds_domain(&parts) {
+            return self.domain_inside(pos, &Ty::Tuple(parts));
+        }
         limit::metadata(limit::sum_bits(parts.iter().map(|p| self.tys.meta(*p))))
             .map_err(at(pos))?;
         let (size, depth) = Types::tuple_shape(&parts);
@@ -706,6 +746,9 @@ impl Evaluator<'_> {
                 format!("the length {} is not a Nat", ops::int_text(n)),
             ),
             Value::Int(n) => {
+                if self.holds_domain(&[elem]) {
+                    return self.domain_inside(pos, &Ty::Array(elem, n.clone()));
+                }
                 let (size, depth) = Types::array_shape(elem, n);
                 self.bounded(pos, depth)?;
                 limit::metadata(limit::array_bits(self.tys.meta(elem), n)).map_err(at(pos))?;
@@ -1147,7 +1190,11 @@ impl Evaluator<'_> {
             .begin_spec(&package::mark(name.pos.file, &name.name), i, args, prelude);
         let mut types = Vec::with_capacity(fields.len());
         for f in fields {
-            types.push(self.type_expr(&f.ty)?);
+            let t = self.type_expr(&f.ty)?;
+            if self.holds_domain(&[t]) {
+                return self.domain_inside(type_pos(&f.ty), &Ty::Struct(s));
+            }
+            types.push(t);
         }
         limit::metadata(limit::sum_bits(types.iter().map(|p| self.tys.meta(*p))))
             .map_err(at(pos))?;

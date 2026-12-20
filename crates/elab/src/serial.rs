@@ -239,6 +239,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Unit => out.write_str("unit").unwrap_or_default(),
         Ty::Type => out.write_str("type").unwrap_or_default(),
         Ty::String => out.write_str("string").unwrap_or_default(),
+        Ty::Domain => out.write_str("domain").unwrap_or_default(),
         Ty::UInt(w) => write!(out, "(uint {w})").unwrap_or_default(),
         Ty::SInt(w) => write!(out, "(sint {w})").unwrap_or_default(),
         Ty::Array(elem, len) => {

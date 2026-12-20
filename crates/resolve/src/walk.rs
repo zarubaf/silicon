@@ -3,7 +3,7 @@
 //! of passes 2 and 3 apart, because pass 2 errors rank before pass 3 errors (design
 //! section 6.2). It recurses over the AST, so it runs on the front-end thread.
 
-use crate::prelude::{Built, DOMAIN_TEXT, INSTANCE_TEXT, Leaf, NAMESPACE, Prelude, STD, STRUCTS};
+use crate::prelude::{Built, INSTANCE_TEXT, Leaf, NAMESPACE, Prelude, STD, STRUCTS};
 use crate::scope::Scopes;
 use crate::{
     Call, Code, Decl, DeclId, Error, Kind, LeanRef, Paths, Resolved, Table, Target, VariantNames,
@@ -1437,12 +1437,7 @@ impl Walker {
     }
 
     fn unknown(&mut self, pos: Pos, name: &str) {
-        let message = if name == "Domain" {
-            DOMAIN_TEXT.to_owned()
-        } else {
-            format!("`{name}` is not declared")
-        };
-        self.reject(pos, message);
+        self.reject(pos, format!("`{name}` is not declared"));
     }
 
     /// A name in an expression is anything but a module. The package `std` gets the text of an

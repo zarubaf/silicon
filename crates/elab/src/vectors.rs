@@ -207,7 +207,8 @@ pub(crate) fn parse_value(name: &str, t: &Ty, v: &str) -> Result<Bits, String> {
         | Ty::Wire(_)
         | Ty::Input(_)
         | Ty::Mem(..)
-        | Ty::Instance(_) => {
+        | Ty::Instance(_)
+        | Ty::Domain => {
             return Err(bad());
         }
     };
