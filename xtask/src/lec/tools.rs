@@ -194,7 +194,7 @@ pub fn compare(lean: &str, rust: &str, top: &str) -> Result<Verdict> {
 /// These tests need the CIRCT tools of the development shell.
 #[cfg(test)]
 mod tests {
-    use backend_circt::{MemConfig, lower, memory_model, verilog};
+    use backend_circt::{MemConfig, lower, memory_configs, memory_model, verilog};
     use core_ir::check::check;
     use core_ir::text::parse;
 
@@ -381,6 +381,59 @@ mod tests {
         let moved = mlir.replace("ca: %clk_b", "ca: %clk_a");
         assert_ne!(moved, mlir);
         assert!(clock_ports_differ(compare(&moved, &rust, "top")));
+    }
+
+    /// Swaps the two clocks of the Verilog of the designs with two clocks,
+    /// in each sensitivity list and in each connection.
+    fn swapped_clocks(sv: &str) -> String {
+        let swapped = sv
+            .replace("posedge clk_a", "posedge clk_x")
+            .replace("posedge clk_b", "posedge clk_a")
+            .replace("posedge clk_x", "posedge clk_b")
+            .replace("(clk_a)", "(clk_x)")
+            .replace("(clk_b)", "(clk_a)")
+            .replace("(clk_x)", "(clk_b)");
+        assert_ne!(swapped, sv);
+        swapped
+    }
+
+    /// The child clocks of the corpus design move on the Verilog side. A move
+    /// of both connections to one clock leaves a clock with no register. A swap
+    /// of the connections gives each clock a register and another next
+    /// function.
+    #[test]
+    fn a_child_clock_moved_on_the_verilog_side_fails_the_lec() {
+        let mlir = lowered(&corpus_file("child_swapped_clocks.sil"));
+        let sv = verilog(&mlir).unwrap();
+        let rust = import(&sv, "top").unwrap();
+        assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
+        let moved = sv.replace("(clk_a)", "(clk_b)");
+        assert_ne!(moved, sv);
+        let moved = import(&moved, "top").unwrap();
+        assert!(clock_ports_differ(compare(&mlir, &moved, "top")));
+        let swapped = import(&swapped_clocks(&sv), "top").unwrap();
+        assert!(differs(&compare(&mlir, &swapped, "top").unwrap()));
+    }
+
+    /// The main LEC of the corpus memory on the second clock: the Lean model
+    /// of the memory stands in for the Lean side, and the Rust model for the
+    /// Verilog side. A move of the memory clock on the Verilog side fails.
+    #[test]
+    fn a_memory_on_the_second_clock_passes_and_its_move_fails_the_lec() {
+        let design = check(&parse(&corpus_file("mem_second_clock.sil")).unwrap()).unwrap();
+        let mlir = lower(&design);
+        let configs = memory_configs(&design);
+        let models: String = configs.iter().map(memory_model).collect();
+        let lean = mlir::defined(&mlir, &mlir::modules(&models).unwrap()).unwrap();
+        let sv = verilog(&mlir).unwrap() + &verilog(&models).unwrap();
+        let rust = import(&sv, "top").unwrap();
+        assert_eq!(compare(&lean, &rust, "top").unwrap(), Verdict::Equal);
+        let moved = sv.replace("(clk_b)", "(clk_a)");
+        assert_ne!(moved, sv);
+        let moved = import(&moved, "top").unwrap();
+        assert!(clock_ports_differ(compare(&lean, &moved, "top")));
+        let swapped = import(&swapped_clocks(&sv), "top").unwrap();
+        assert!(differs(&compare(&lean, &swapped, "top").unwrap()));
     }
 
     /// Spec D23: the stand-in of a black box with two clocks compares each
