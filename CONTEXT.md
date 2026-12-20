@@ -306,7 +306,7 @@ The set of domains that a hardware value reads through the combinational graph o
 
 ### tag check
 
-The check of slice 6b on each lowered module with a domain. It rejects a node that mixes two domains and a value of one domain at a target of another. A violation is `S024`.
+The check of slice 6b on each lowered module with two or more domains. It rejects a node that mixes two domains and a value of one domain at a target of another. A violation is `S024`.
 
 ### crossing input
 
