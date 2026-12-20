@@ -197,6 +197,8 @@ pub(crate) struct Port {
     pub pos: Pos,
     /// The number of the port in the declaration order at run time.
     pub order: usize,
+    /// The declared domain, as an index of the domain table of the child (section 9.6).
+    pub domain: Option<usize>,
 }
 
 impl Port {

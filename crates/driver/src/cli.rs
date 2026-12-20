@@ -11,7 +11,7 @@ use backend_circt::{ToolError, lower, memory_configs, memory_model, verilog};
 use clap::{Args, Parser, Subcommand};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
-use core_ir::interp::{Event, Sim};
+use core_ir::interp::Sim;
 use core_ir::text::{canonicalize, parse, print};
 use core_ir::vectors::{parse_input, print_output};
 use core_ir::{ast, typed};
@@ -819,13 +819,13 @@ fn names_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Us
 /// the stages of `elab`, so it accepts a design when `elab` accepts it.
 fn contract_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
     Ok(match checked(files, top, budget)? {
-        Ok(c) => (
-            c.design
-                .contract()
-                .map(|line| format!("{line}\n"))
-                .unwrap_or_default(),
-            Exit::Success,
-        ),
+        Ok(c) => match c.design.contract() {
+            Ok(line) => (
+                line.map(|line| format!("{line}\n")).unwrap_or_default(),
+                Exit::Success,
+            ),
+            Err(e) => error_line(files, e.code, e.pos, &e.message),
+        },
         Err(line) => line,
     })
 }
@@ -1198,16 +1198,15 @@ fn run_source(
         Ok(sim) => sim,
         Err(diagnostic) => return Ok(defect(&diagnostic.to_string()).1),
     };
-    let full = Event::full(top);
     let lines = for_each_line(input, |number, line| {
-        let values = schema
-            .parse_line(line)
+        let (values, event) = schema
+            .parse_line(line, top)
             .map_err(|e| Usage(format!("input line {number}: {e}")))?;
         let inputs = core_ir::vectors::inputs(top, values)
             .ok_or(Halt::Defect("the inputs do not fit the top"))?;
         out.write_all(
             schema
-                .print_line(sim.step(&inputs, &full).values())
+                .print_line(sim.step(&inputs, &event).values())
                 .as_bytes(),
         )
         .map_err(Usage::from)?;

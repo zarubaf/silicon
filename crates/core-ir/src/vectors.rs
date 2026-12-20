@@ -89,17 +89,20 @@ fn line_tokens(line: &str) -> Result<(Vec<&str>, Option<Vec<&str>>), String> {
 }
 
 /// The name and value tokens of an input line `in=(...)` without an event field, without its
-/// LF. Only spaces and tabs separate the tokens. A front end with its own values reads its
-/// lines with it.
+/// LF, and the event of its optional field `ev=(...)` for the clocks of `top`. Only spaces and
+/// tabs separate the tokens. A line without the field has the full event. A front end with its
+/// own values reads its lines with it.
 ///
 /// # Errors
 /// Returns the message of the fault when the line has a CR or an LF, lacks the form
-/// `in=(...)`, or has an event field.
-pub fn input_tokens(line: &str) -> Result<Vec<&str>, String> {
-    match line_tokens(line)? {
-        (tokens, None) => Ok(tokens),
-        (_, Some(_)) => Err("unexpected event field".to_owned()),
-    }
+/// `in=(...)`, or has an event field that does not name the clocks of `top` in port order.
+pub fn input_tokens<'a>(line: &'a str, top: &Module) -> Result<(Vec<&'a str>, Event), String> {
+    let (tokens, edges) = line_tokens(line)?;
+    let event = match edges {
+        None => Event::full(top),
+        Some(names) => parse_edges(&names, top).map_err(|e| e.to_string())?,
+    };
+    Ok((tokens, event))
 }
 
 /// The event of the names in an event field: the clock inputs of `top` with an edge. They

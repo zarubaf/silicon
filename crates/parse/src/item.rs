@@ -338,25 +338,21 @@ impl Parser<'_> {
         })
     }
 
-    /// `domains(d)`. A second name needs the clock domains of a later slice.
+    /// `domains(a, b)`: zero or more names, and a `,` can end the list (slice 6b).
     fn domains_clause(&mut self) -> Res {
         self.node(DomainsClause, |p| {
             p.bump();
             p.expect(LParen, "`(`")?;
-            if p.eat(RParen) {
-                return Some(());
+            loop {
+                if p.eat(RParen) {
+                    return Some(());
+                }
+                p.expect(Ident, "a name")?;
+                if p.eat(RParen) {
+                    return Some(());
+                }
+                p.expect(Comma, "`,` or `)`")?;
             }
-            p.expect(Ident, "a name")?;
-            if p.eat(RParen) {
-                return Some(());
-            }
-            p.expect(Comma, "`,` or `)`")?;
-            // Only a name after the comma is a second domain.
-            if p.is(Ident) {
-                p.second_domain(p.offset());
-                return None;
-            }
-            p.expect(RParen, "`)`")
         })
     }
 }

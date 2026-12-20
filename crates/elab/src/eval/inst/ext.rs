@@ -95,6 +95,16 @@ fn no_clock_text(m: &str, d: &str, k: &str) -> String {
     )
 }
 
+/// The `S023` text "Extern domains": the extern `m` has `n` domains, and its entry of the key
+/// `k` has the form of slice 5b.
+fn extern_domains_text(m: &str, n: usize, k: &str) -> String {
+    format!(
+        "the extern module `{m}` has {n} domains, but the entry of `\"{k}\"` does not give them \
+         in the order of its clause; give one `(domain NAME ...)` field for each of two or more \
+         domains, else `(clock ...)` and `(reset ...)`"
+    )
+}
+
 /// The `S023` text "Extern clock without domain".
 fn clock_no_domain_text(m: &str, k: &str) -> String {
     format!(
@@ -232,11 +242,11 @@ impl<'a> Evaluator<'a> {
         let used = start - self.fuel.left();
         let (body, publics, _) = std::mem::replace(&mut self.elab.work, parent).close();
         self.elab.work.charge_child(used);
-        let domain_name = match domains {
-            None => Some("clock"),
-            Some(ds) => ds.first().map(|d| d.name.as_str()),
+        let names: Vec<&str> = match domains {
+            None => vec!["clock"],
+            Some(ds) => ds.iter().map(|d| d.name.as_str()).collect(),
         };
-        self.extern_checks(pos, &module.name, domain_name, entry, &body)?;
+        self.extern_checks(pos, &module.name, &names, entry, &body)?;
         self.charge(pos, entry.name.len() as u128)?;
         // The interface gets its name and its entry only as the first extern of its key, so a
         // later run copies neither.
@@ -314,12 +324,20 @@ impl<'a> Evaluator<'a> {
         &mut self,
         pos: Pos,
         module: &str,
-        domain: Option<&str>,
+        domains: &[&str],
         entry: &package::Extern,
         body: &Body,
     ) -> Res<()> {
         let key = &entry.key;
-        match (domain, &entry.clock) {
+        // An entry has the form of slice 5b until phase 16 of section 14.6.
+        if domains.len() >= 2 {
+            return fail(
+                Code::S023,
+                pos,
+                extern_domains_text(module, domains.len(), key),
+            );
+        }
+        match (domains.first().copied(), &entry.clock) {
             (Some(d), None) => return fail(Code::S023, pos, no_clock_text(module, d, key)),
             (None, Some(_)) => return fail(Code::S023, pos, clock_no_domain_text(module, key)),
             (None, None) if entry.reset.is_some() => {

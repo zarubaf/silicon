@@ -92,14 +92,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// The `in d` domain annotation belongs to the clock domains of a later slice.
-    fn no_domain_annotation(&mut self) -> Res {
-        if self.is(InKw) {
-            self.later_slice(self.offset(), "a domain annotation");
-            None
-        } else {
-            Some(())
+    /// The domain annotation `in d` after the type of a declaration, if any (slice 6b).
+    fn domain_annotation(&mut self) -> Res {
+        if self.eat(InKw) {
+            self.expect(Ident, "a name")?;
         }
+        Some(())
     }
 
     fn let_stmt(&mut self) -> Res {
@@ -124,7 +122,7 @@ impl<'a> Parser<'a> {
         self.expect(Ident, "a name")?;
         self.expect(Colon, "`:`")?;
         self.type_expr()?;
-        self.no_domain_annotation()?;
+        self.domain_annotation()?;
         if !wire {
             self.expect(Eq, "`=`")?;
             self.expr()?;
@@ -142,7 +140,7 @@ impl<'a> Parser<'a> {
         self.expect(Semi, "`;`")?;
         self.expr()?;
         self.expect(RBracket, "`]`")?;
-        self.no_domain_annotation()?;
+        self.domain_annotation()?;
         self.expect(Semi, "`;`")
     }
 
@@ -170,14 +168,14 @@ impl<'a> Parser<'a> {
         Some((name, indexed))
     }
 
-    /// The type, the domain check, the `as` key, and the `;` of a port declaration. An indexed
+    /// The type, the domain annotation, the `as` key, and the `;` of a port declaration. An indexed
     /// port takes no `as` key (section 5.6), so its `as` is `S001`. The result tells if the port
     /// has an `as` key or an array or tuple type, which an extern module cannot have.
     fn port_tail(&mut self, name: &str, indexed: bool) -> Option<bool> {
         self.expect(Colon, "`:`")?;
         self.type_expr()?;
         let aggregate = self.aggregate;
-        self.no_domain_annotation()?;
+        self.domain_annotation()?;
         let keyed = self.is(AsKw);
         if keyed {
             if indexed {

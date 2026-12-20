@@ -116,14 +116,19 @@ impl Evaluator<'_> {
             None => panic!("a port symbol is interned"),
         };
         let name = |q: &Port| text(q.sym);
-        let domain = iface.domains.first().map_or("", |&d| text(d));
+        // The domain of a port is the name of its declared domain, or empty (section 5.6).
+        let domain = |q: &Port| {
+            q.domain
+                .and_then(|j| iface.domains.get(j))
+                .map_or("", |&d| text(d))
+        };
         self.fuel.pay(schema.len() as u128).map_err(at(pos))?;
         let (mut size, mut types) = (1u128, 0);
         for q in schema {
             // The record, the key record with its name, flag, and number, the type, the direction,
             // and the domain. The number of an entry is a word, so its size is 1.
             let key_size = 1 + (1 + name(q).len() as u128) + 1 + 1;
-            size += 1 + key_size + u128::from(q.ty.size()) + 1 + (1 + domain.len() as u128);
+            size += 1 + key_size + u128::from(q.ty.size()) + 1 + (1 + domain(q).len() as u128);
             types = types.max(q.ty.depth());
         }
         let key_depth = 1 + key.depth().max(1);
@@ -142,7 +147,7 @@ impl Evaluator<'_> {
                 #[cfg(test)]
                 crate::counters::add(
                     crate::counters::Count::TextBytes,
-                    (name(q).len() + domain.len()) as u64,
+                    (name(q).len() + domain(q).len()) as u64,
                 );
                 let number = Int::from_u64(u64::from(q.key.unwrap_or(0)));
                 let port_key = vec![
@@ -156,7 +161,7 @@ impl Evaluator<'_> {
                         Value::Record(key, port_key),
                         Value::Type(q.ty),
                         Value::Bool(q.input),
-                        Value::Str(domain.to_owned()),
+                        Value::Str(domain(q).to_owned()),
                     ],
                 )
             })

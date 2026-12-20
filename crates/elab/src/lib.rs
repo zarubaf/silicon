@@ -73,6 +73,9 @@ pub enum Code {
     S022,
     /// An extern entry of the dependency map that does not fit its extern module.
     S023,
+    /// The domain rule: a declaration without a domain, a value that is not a domain, or a
+    /// child formal without a domain of the parent (slice 6b).
+    S024,
     /// The top module has no attachment (contracts spec, section 8.6). Only the checker reports
     /// the codes `C001` and `C003` to `C008`; `silicon certify` prints them (slice 6a).
     C001,
@@ -112,6 +115,7 @@ impl fmt::Display for Code {
             Code::S021 => "S021",
             Code::S022 => "S022",
             Code::S023 => "S023",
+            Code::S024 => "S024",
             Code::C001 => "C001",
             Code::C002 => "C002",
             Code::C003 => "C003",

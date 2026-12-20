@@ -959,6 +959,81 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// The name of a domain annotation `in d`, as an expression in no static position (slice
+    /// 6b).
+    fn domain(&mut self, domain: Option<&Ident>) {
+        if let Some(d) = domain {
+            let name = Expr::Name {
+                pos: d.pos,
+                id: d.id,
+                name: d.name.clone(),
+            };
+            self.expr(false, &name);
+        }
+    }
+
+    /// A declaration of a register, a wire, a memory, or a port, in source order.
+    fn resource_stmt(&mut self, owner: Owner, stmt: &Stmt) {
+        match stmt {
+            Stmt::Reg {
+                pos,
+                ty,
+                domain,
+                init,
+                ..
+            } => {
+                self.placement(owner, *pos, "register", "reg");
+                self.type_expr(ty);
+                self.domain(domain.as_ref());
+                self.expr(true, init);
+            }
+            Stmt::Wire {
+                pos, ty, domain, ..
+            } => {
+                self.placement(owner, *pos, "wire", "wire");
+                self.type_expr(ty);
+                self.domain(domain.as_ref());
+            }
+            Stmt::Mem {
+                pos,
+                word,
+                depth,
+                domain,
+                ..
+            } => {
+                self.placement(owner, *pos, "memory", "mem");
+                self.type_expr(word);
+                self.expr(true, depth);
+                self.domain(domain.as_ref());
+            }
+            Stmt::Input {
+                pos,
+                form,
+                ty,
+                domain,
+                ..
+            }
+            | Stmt::Output {
+                pos,
+                form,
+                ty,
+                domain,
+                ..
+            } => {
+                self.placement(owner, *pos, "port", "");
+                if let PortForm::Indexed(key) = form {
+                    self.expr(true, key);
+                }
+                self.type_expr(ty);
+                self.domain(domain.as_ref());
+                if let PortForm::Keyed(key) = form {
+                    self.expr(true, key);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn stmt(&mut self, owner: Owner, stmt: &Stmt) {
         match stmt {
             Stmt::Local {
@@ -990,32 +1065,11 @@ impl<'a> Walker<'a> {
                 self.expr(false, target);
                 self.expr(false, value);
             }
-            Stmt::Reg { pos, ty, init, .. } => {
-                self.placement(owner, *pos, "register", "reg");
-                self.type_expr(ty);
-                self.expr(true, init);
-            }
-            Stmt::Wire { pos, ty, .. } => {
-                self.placement(owner, *pos, "wire", "wire");
-                self.type_expr(ty);
-            }
-            Stmt::Mem {
-                pos, word, depth, ..
-            } => {
-                self.placement(owner, *pos, "memory", "mem");
-                self.type_expr(word);
-                self.expr(true, depth);
-            }
-            Stmt::Input { pos, form, ty, .. } | Stmt::Output { pos, form, ty, .. } => {
-                self.placement(owner, *pos, "port", "");
-                if let PortForm::Indexed(key) = form {
-                    self.expr(true, key);
-                }
-                self.type_expr(ty);
-                if let PortForm::Keyed(key) = form {
-                    self.expr(true, key);
-                }
-            }
+            Stmt::Reg { .. }
+            | Stmt::Wire { .. }
+            | Stmt::Mem { .. }
+            | Stmt::Input { .. }
+            | Stmt::Output { .. } => self.resource_stmt(owner, stmt),
             Stmt::Inst {
                 pos, module, args, ..
             } => {
