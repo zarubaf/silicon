@@ -782,7 +782,16 @@ mod tests {
         );
         assert_eq!(
             stmt_of("instance u = Child(1);"),
-            "(inst \"u\" \"Child\" ((num 1)))"
+            "(inst \"u\" \"Child\" ((num 1)) none)"
+        );
+        assert_eq!(
+            stmt_of("instance u = Child() with {};"),
+            "(inst \"u\" \"Child\" () (some ()))"
+        );
+        assert_eq!(
+            stmt_of("instance u = Child() with { c = a, d = b, };"),
+            "(inst \"u\" \"Child\" () (some ((domainbinding \"c\" \"a\") \
+             (domainbinding \"d\" \"b\"))))"
         );
         assert_eq!(stmt_of("return;"), "(ret none)");
         assert_eq!(stmt_of("return 1;"), "(ret (some (num 1)))");
