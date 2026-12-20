@@ -1,0 +1,13 @@
+// S024 "Crossing" at a leaf of an aggregate register (front-end spec, section 7.5): the check reads the core
+// module, so the target names the core name of the leaf. The leaf statement takes the position of the binding.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    reg r: (UInt[8], UInt[8]) in a = (0, 0);
+    // expected-error S024 @+2
+    // expected-message: the register `r$1e` is in the domain `a`, but its value is in the domain `b`; compute the value in `a`, or cross through an extern input with a `crossing` entry
+    r := (x, z);
+    p := r.0;
+}

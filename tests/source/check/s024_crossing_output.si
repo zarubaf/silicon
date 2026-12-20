@@ -1,0 +1,12 @@
+// S024 "Crossing" at `(assign o e)` (front-end spec, section 7.5): the output `q` of the domain `b` gets the
+// register `r` of the domain `a`. The error is at the `:=` statement that binds `q`.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    output q: UInt[8] in b;
+    reg r: UInt[8] in a = 0;
+    r := x;
+    // expected-error S024 @+2
+    // expected-message: the output `q` is in the domain `b`, but its value is in the domain `a`; compute the value in `b`, or cross through an extern input with a `crossing` entry
+    q := r;
+}

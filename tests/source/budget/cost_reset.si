@@ -1,7 +1,7 @@
 // The cost of `reset` (front-end spec, section 5.6): the node and the name charge, the copy of the argument charges
 // 1, and a binding of the result charges its copy, as a read does. The fuel equal to the total of `cost` succeeds,
 // and one unit less gives `S015`.
-// FUEL 95
+// FUEL 105
 // TOP Two()
 module Two() domains(a, b) {
     output busy: Bool in b;

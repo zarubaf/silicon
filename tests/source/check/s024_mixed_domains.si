@@ -1,0 +1,15 @@
+// S024 "Mixed domains" at a node (front-end spec, section 7.5): the `+%` node reads `a` and `b`. The error is at the
+// start of the source expression `r +% s`.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    reg r: UInt[8] in a = 0;
+    reg s: UInt[8] in b = 1;
+    r := x;
+    s := s +% z;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    p := r +% s;
+}
