@@ -291,9 +291,7 @@ impl Evaluator<'_> {
                     Seen::Handle(Handle::Inst { .. }) => {
                         "read an output of the instance, for example `u.q`"
                     }
-                    Seen::Handle(Handle::Domain(_)) => {
-                        "a domain has no value, so remove the `read`"
-                    }
+                    Seen::Handle(Handle::Domain(_)) => "a domain has no data, so remove the `read`",
                     _ => "use the value directly, without `read`",
                 };
                 fail(

@@ -491,8 +491,9 @@ impl Evaluator<'_> {
             );
         };
         let d = *d;
-        // `Domain` is no data type of a family, also of `Mem` (section 5.6).
-        if matches!(self.tys.get(d), Ty::Domain) {
+        // `Domain` is no data type of `Reg`, `Wire`, or `Input`. `Mem[Domain, N]` runs the word
+        // check, which gives "Domain type as data" (section 5.6).
+        if matches!(self.tys.get(d), Ty::Domain) && k != Prelude::Mem {
             return fail(
                 Code::S010,
                 pos,
