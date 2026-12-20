@@ -542,11 +542,8 @@ fn later_slice_syntax_is_s004() {
             30,
         ),
         ("module M() conforms a::b::c::C() using P() { }", 1, 28),
-        ("module M() domains(a, b) { }", 1, 23),
         ("module M(x: Nat) { }", 1, 10), // S001: a module parameter needs comptime
         ("fn f(x: a::b::c::T) -> T { }", 1, 16),
-        ("module M() { reg r: T in d = 0; }", 1, 23),
-        ("module M() { wire w: T in d; }", 1, 24),
         ("module M() { instance u = A() with { }; }", 1, 31),
         ("module M() { instance u = a::b::c::A(); }", 1, 34),
         ("const X: T = a::b::c::d;", 1, 21),
@@ -976,14 +973,21 @@ fn rules_of_the_lean_parser() {
 }
 
 #[test]
-fn a_second_domain_needs_a_name_after_the_comma() {
+fn a_domains_clause_has_names_between_commas() {
     let cases = [
-        ("module M() domains(a, b) { }", Code::S004, 1, 23),
         ("module M() domains(a, 1) { }", Code::S001, 1, 23),
         ("module M() domains(a b) { }", Code::S001, 1, 22),
+        ("module M() domains(a,, b) { }", Code::S001, 1, 22),
     ];
     for (input, code, line, col) in cases {
         assert_eq!(first_error(input), Some((code, line, col)), "{input}");
+    }
+    for input in [
+        "module M() domains(a, b) { }",
+        "module M() domains(a, b, c,) { }",
+        "module M() { reg r: T in d = 0; wire w: T in d; }",
+    ] {
+        assert_eq!(first_error(input), None, "{input}");
     }
 }
 
@@ -1421,7 +1425,6 @@ fn container_forms_give_s001_and_s004_like_lean() {
         ("module M() { a[] = 1; }", Code::S001, 1, 16),
         ("module M() { a.x(1) = 1; }", Code::S001, 1, 21),
         ("module M() { x.f().g = 1; }", Code::S001, 1, 22),
-        ("module M() { mem m: [T; 4] in d; }", Code::S004, 1, 28),
         ("const A: (,) = 0;", Code::S001, 1, 11),
         ("const A: (T U) = 0;", Code::S001, 1, 13),
         ("const A: (T, U V) = 0;", Code::S001, 1, 16),
@@ -1754,11 +1757,11 @@ fn a_port_family_entry_has_a_key() {
         dump("module M(comptime N: Nat) { input req[N + 1]: UInt[8]; output o: Bool; }"),
         "(module \"M\" ((param comptime \"N\" (name \"Nat\"))) none none \
          ((input \"req\" (some (binary add (name \"N\") (num 1))) \
-         (index (name \"UInt\") ((num 8)))) (output \"o\" none (name \"Bool\"))))"
+         (index (name \"UInt\") ((num 8))) none) (output \"o\" none (name \"Bool\") none)))"
     );
     assert_eq!(
         dump("module M() { output g[2]: Bool; }"),
-        "(module \"M\" () none none ((output \"g\" (some (num 2)) (name \"Bool\"))))"
+        "(module \"M\" () none none ((output \"g\" (some (num 2)) (name \"Bool\") none)))"
     );
     let body = body("input req[i]: T; output g[1]: T;");
     let (
@@ -1806,8 +1809,8 @@ fn an_as_key_is_one_expression_after_the_type() {
     assert_eq!(
         dump("module M() { input a: UInt[8] as \"x\" + str(N); output b: Bool as k; }"),
         "(module \"M\" () none none ((input \"a\" (keyed (binary add (str \"x\") (call (name \"str\") \
-         ((name \"N\"))))) (index (name \"UInt\") ((num 8)))) \
-         (output \"b\" (keyed (name \"k\")) (name \"Bool\"))))"
+         ((name \"N\"))))) (index (name \"UInt\") ((num 8))) none) \
+         (output \"b\" (keyed (name \"k\")) (name \"Bool\") none)))"
     );
     for (input, line, col) in [
         ("module M() { input a: T as ; }", 1, 28),
@@ -2545,7 +2548,7 @@ fn an_attachment_on_an_extern_is_s004_after_its_parse() {
 fn an_extern_module_dumps_like_lean() {
     assert_eq!(
         dump_ok("extern module Sram() domains(clk) = \"vendor::sram\" { input a: Bool; }"),
-        "(extern \"Sram\" (some (\"clk\")) \"vendor::sram\" ((input \"a\" none (name \"Bool\"))))\n"
+        "(extern \"Sram\" (some (\"clk\")) \"vendor::sram\" ((input \"a\" none (name \"Bool\") none)))\n"
     );
     assert_eq!(
         dump_ok("pub extern module S() = \"k\" { }"),
