@@ -560,7 +560,10 @@ mod tests {
         );
         let gated = gate(&text, "top").unwrap();
         assert_eq!(gated.clocks, BTreeSet::from(["clk_b".to_owned()]));
-        let text = module("in %clk : !seq.clock, in %a : i4, out q : i4", "    hw.output %a : i4\n");
+        let text = module(
+            "in %clk : !seq.clock, in %a : i4, out q : i4",
+            "    hw.output %a : i4\n",
+        );
         assert!(gate(&text, "top").unwrap().clocks.is_empty());
     }
 
