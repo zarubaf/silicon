@@ -1,6 +1,6 @@
 // A top with an attachment whose design reaches an extern: `certify` stops before the build.
 // TOP M()
-// DEPS counter_up.deps
+// DEPS c002_extern.deps
 import demo as demo;
 extern module A() domains() = "k::a" {
     input a: UInt[4];
