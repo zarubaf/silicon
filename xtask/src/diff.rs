@@ -30,6 +30,9 @@ use crate::{corpus, lean_check, paths, silicon, skips};
 /// The tag of a corpus design with an extern, which the interpreters reject.
 const EXTERN: &str = "E014";
 
+/// The seed of the default run of `cargo xtask diff`.
+pub const DEFAULT_SEED: u64 = 1;
+
 /// The check of a corpus design in the inventory.
 const CHECK: &str = "run";
 
