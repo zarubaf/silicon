@@ -2191,3 +2191,29 @@ fn eval_charges_the_token_of_a_record_of_a_dependency() -> Test {
     );
     Ok(())
 }
+
+/// `silicon certify` writes and validates the artifacts, then prints the output of the checker:
+/// here `C001` at the `module` keyword of a top without an attachment (contracts spec, 8.6).
+#[test]
+fn certify_of_a_top_without_a_contract_is_c001() -> Test {
+    let (dir, path) = build_folder("certify-c001", COUNTER_SI)?;
+    let mut command = silicon_command();
+    command
+        .arg("certify")
+        .arg(&path)
+        .arg("--top")
+        .arg("Counter(4)")
+        .arg(dir.join("x"));
+    let out = spawn(&mut command, "")?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        (
+            "error[C001]: 1:1: the module `Counter` has no contract; add a `conforms` attachment \
+             to `Counter`, or certify another module\n",
+            Some(1)
+        )
+    );
+    assert_eq!(std::fs::read_to_string(dir.join("x.sil"))?, COUNTER_SIL);
+    assert!(!dir.join("x.cert").exists());
+    Ok(())
+}
