@@ -3,7 +3,8 @@
 //! `silicon schema --lean`, with the bytes of Lean `Source.Actual`. The text holds the Lean
 //! schema of the top (`schema`), the canonical core design as a literal with each position
 //! `default`, the proof `checked`, the machine, and the projections of the registers and the
-//! memories. A design that reaches an extern has no actual module: it is `C002`.
+//! memories. `checked` applies `checkK_sound` to a kernel check of `checkK` (#585). A design that
+//! reaches an extern has no actual module: it is `C002`.
 
 use crate::schema::lean_list;
 use crate::{Code, Design, Error};
@@ -383,7 +384,7 @@ impl Design {
             .unwrap_or_default();
         let forms: Vec<String> = mods.iter().map(|m| module(m)).collect();
         let mut sections = vec![
-            "import Silicon.Contract.Actual".to_owned(),
+            "import Silicon.Contract.Actual.Proof.Kernel".to_owned(),
             format!("namespace SiliconActual.«{name}»"),
             format!("def schema : Silicon.Contract.Schema :=\n{schema}"),
             format!(
@@ -391,7 +392,8 @@ impl Design {
                 str_form(&core.top.text),
                 lean_list(4, &forms)
             ),
-            "theorem checked : Silicon.Contract.Actual.accepts design schema = true := by decide +kernel"
+            "theorem checked : Silicon.Contract.Actual.accepts design schema = true :=\n  \
+             Silicon.Contract.Actual.checkK_sound (by decide +kernel)"
                 .to_owned(),
             "noncomputable def machine : Silicon.Contract.Machine schema :=\n  \
              Silicon.Contract.Actual.machine design schema checked"
