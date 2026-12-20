@@ -17,7 +17,7 @@ use core_ir::vectors::{parse_input, print_output};
 use core_ir::{ast, typed};
 use parse::ast::Pos;
 
-use crate::validate::{Elaborated, Verdict, validate, validate_elaboration};
+use crate::validate::{Elaborated, Verdict, certify, validate, validate_elaboration};
 
 #[derive(Parser)]
 #[command(name = "silicon", about = "The Silicon core IR tool")]
@@ -167,6 +167,21 @@ pub enum Command {
         /// The path of both artifacts without the extension `.sil` or `.sv`.
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Elaborate a Silicon source file, write and validate `OUT.sil` and `OUT.names`, then run
+    /// the checker `silicon-check certify`, which writes the certificate `OUT.cert` (slice 6a).
+    /// Print the output of the checker: `ok`, or the first error.
+    Certify {
+        #[command(flatten)]
+        budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
+        file: PathBuf,
+        /// The top selection: a module name, then literal arguments in parentheses.
+        #[arg(long, allow_hyphen_values = true)]
+        top: String,
+        /// The path prefix of the artifacts and of the certificate `OUT.cert`.
+        out: PathBuf,
     },
     /// Print the fuel that the elaboration of a Silicon source file and its lowering use, then
     /// the units of each instantiation, or the first error.
@@ -425,6 +440,15 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
         } => with_files(file, deps, out, |files| {
             let prefix = prefix.clone().unwrap_or_else(|| file.with_extension(""));
             build_source(file, files, deps, top, budget, validation, &prefix)
+        }),
+        Command::Certify {
+            budget,
+            deps,
+            file,
+            top,
+            out: prefix,
+        } => with_files(file, deps, out, |files| {
+            certify_source(file, files, deps, top, budget, prefix)
         }),
         Command::Eval {
             budget,
@@ -905,6 +929,71 @@ fn build_source(
         &flags,
     );
     finish(verdict, &artifacts, backend, &mut io::stderr())
+}
+
+/// `certify` (contracts spec, section 3): the stages of `elab`, then the artifacts `OUT.sil` and
+/// `OUT.names` and their validation, as `build` does. Then `silicon-check certify` builds the Lean
+/// modules, checks the proof, and writes `OUT.cert`. This command builds nothing, and its output
+/// is the output of the checker, which the certificate trusts. A Lean rejection of the
+/// elaboration is a defect of the Rust front end.
+fn certify_source(
+    file: &Path,
+    files: &Files,
+    deps: &Deps,
+    top: &str,
+    budget: &Budgets,
+    prefix: &Path,
+) -> Result<Output, Usage> {
+    let c = match checked(files, top, budget)? {
+        Ok(c) => c,
+        Err(line) => return Ok(line),
+    };
+    let artifacts = Artifacts::of(prefix);
+    for path in [&artifacts.sil, &artifacts.names] {
+        for path in [path.clone(), temp(path)] {
+            if is_same_file(&path, file) {
+                return Err(Usage(format!(
+                    "{}: the output path is the input file",
+                    path.display()
+                )));
+            }
+        }
+    }
+    write_artifact(&artifacts.sil, &canonical(&c.lowered.design))?;
+    write_artifact(&artifacts.names, &name_map(files, &c))?;
+    let mut flags = budget.flags().to_vec();
+    if let Some(map) = &deps.deps {
+        flags.extend(["--deps".to_owned(), map.to_string_lossy().into_owned()]);
+    }
+    let verdict = validate_elaboration(
+        files.root.as_bytes(),
+        top,
+        &artifacts.sil,
+        &artifacts.names,
+        &flags,
+    );
+    match verdict {
+        Ok(Elaborated::Accepted) => {}
+        Ok(Elaborated::Defect(report)) => {
+            // A failed write to stderr has no better channel to report to.
+            let mut err = io::stderr();
+            let _ = write!(err, "silicon: defect of the front end: Lean disagrees: ");
+            let _ = err.write_all(&report);
+            return Ok((String::new(), Exit::Defect));
+        }
+        Err(message) => return Err(Usage(message)),
+    }
+    let certified = certify(file, top, prefix, &flags).map_err(Usage)?;
+    let exit = match certified.code {
+        Some(0) => Exit::Success,
+        Some(1) => Exit::DesignError,
+        Some(3) => Exit::Defect,
+        _ => Exit::UsageError,
+    };
+    Ok((
+        String::from_utf8_lossy(&certified.stdout).into_owned(),
+        exit,
+    ))
 }
 
 /// The Verilog of the core IR text `sil`. The backend gets the text that Lean checks, as
