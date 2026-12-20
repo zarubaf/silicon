@@ -76,7 +76,7 @@ private theorem graphOk_edges {f : Node → Nat × Nat} {rs : List (Node × List
 
 private theorem graphOk_inputs {f : Node → Nat × Nat} {rs : List (Node × List Node)}
     {m : Module} (h : graphOk f rs m = true) :
-    ∀ e ∈ (inputNames m).zipIdx, (f (.name e.1)).2.testBit e.2 = true := by
+    ∀ e ∈ (Deps.inputs m).zipIdx, (f (.name e.1)).2.testBit e.2 = true := by
   simp only [graphOk, Bool.and_eq_true, List.all_eq_true] at h
   exact h.2
 
@@ -97,11 +97,6 @@ private theorem mask_walk {f : Node → Nat × Nat} {rs : List (Node × List Nod
       have edge := (graphOk_edges h row' hrow' b (hsub b hb)).2
       rw [hk] at edge
       rw [← edge, Nat.testBit_or, ih hy, Bool.true_or]
-
-private theorem mem_inputNames {m : Module} {x : String} (h : Deps.IsInput m x) :
-    x ∈ inputNames m := by
-  obtain ⟨p, hp, rfl, hd, w, ht⟩ := h
-  exact List.mem_filterMap.mpr ⟨p, hp, by simp [hd, ht]⟩
 
 private theorem mem_zipIdx {l : List String} {x : String} (h : x ∈ l) (n : Nat) :
     ∃ j, (x, j) ∈ l.zipIdx n := by
@@ -136,7 +131,7 @@ theorem infer_sub {c : String → Option Deps} {t : Tree Deps} (hc : ChildSub c 
       exact List.mem_filterMap.mpr ⟨p, hp, by simp [hdir]⟩
     · intro x hx
       obtain ⟨hin, len, w⟩ := (entry x).mp hx
-      obtain ⟨j, hj⟩ := mem_zipIdx (mem_inputNames hin) 0
+      obtain ⟨j, hj⟩ := mem_zipIdx ((Deps.mem_inputs m x).mpr hin) 0
       have base := graphOk_inputs hok (x, j) hj
       have top := mask_walk hok (graph_sub hc m) w j base
       unfold maskInputs

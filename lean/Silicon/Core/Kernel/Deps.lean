@@ -20,12 +20,6 @@ def nodeKey : Node → Nat
   | .name s => 2 * key s
   | .port i o => 2 * pack (o.toByteArray.data.toList ++ 255 :: i.toByteArray.data.toList) + 1
 
-/-! The data input ports of a module, in port order, as in `Deps.infer`. -/
-def inputNames (m : Module) : List String :=
-  m.ports.filterMap fun p => match p.dir, p.ty with
-    | .input, .bits _ => some p.name
-    | _, _ => none
-
 /-! The graph of a module without the filter of `Deps.graph`. -/
 def rows (t : Tree Deps) (m : Module) : List (Node × List Node) :=
   m.body.flatMap (Deps.equations t.get?)
@@ -73,7 +67,7 @@ termination_by structural fuel => fuel
 /-! The rank and the input mask of each node of the module `m`. -/
 def search (t : Tree Deps) (m : Module) : Option (Node → Nat × Nat) :=
   let rs := rows t m
-  let inputs := Tree.ofList (inputNames m).zipIdx
+  let inputs := Tree.ofList (Deps.inputs m).zipIdx
   let cells := Tree.ofKeys (rs.map fun row => (nodeKey row.1, (row.2, Cell.fresh)))
   match visitAll (visit inputs (rs.length + 1)) (rs.map Prod.fst) 0 0 cells with
   | none => none
@@ -87,7 +81,7 @@ def search (t : Tree Deps) (m : Module) : Option (Node → Nat × Nat) :=
 def graphOk (f : Node → Nat × Nat) (rs : List (Node × List Node)) (m : Module) : Bool :=
   (rs.all fun row => row.2.all fun dep =>
     Nat.blt (f dep).1 (f row.1).1 && ((f dep).2 ||| (f row.1).2) == (f row.1).2) &&
-  (inputNames m).zipIdx.all fun e => (f (.name e.1)).2.testBit e.2
+  (Deps.inputs m).zipIdx.all fun e => (f (.name e.1)).2.testBit e.2
 
 def moduleOk (t : Tree Deps) (m : Module) : Bool :=
   match search t m with
@@ -96,7 +90,7 @@ def moduleOk (t : Tree Deps) (m : Module) : Bool :=
 
 /-! The data inputs in the mask `k`. -/
 def maskInputs (m : Module) (k : Nat) : List String :=
-  (inputNames m).zipIdx.filterMap fun e => if k.testBit e.2 then some e.1 else none
+  (Deps.inputs m).zipIdx.filterMap fun e => if k.testBit e.2 then some e.1 else none
 
 /-! The contract of an item, as `Typed.dependencyTable` gives it. -/
 def itemDeps (t : Tree Deps) : Item → Deps
