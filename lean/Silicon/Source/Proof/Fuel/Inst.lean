@@ -31,7 +31,7 @@ theorem externDeps_f (pos : Pos) (m : String) (x : Package.Extern)
     Follows cap (Elab.externDeps pos m x dirs) (Elab.externDeps pos m x dirs) := by
   unfold Elab.externDeps; follows [Follows.forInArray]
 
-theorem externChecks_f (pos : Pos) (m : String) (d : Option String) (x : Package.Extern)
+theorem externChecks_f (pos : Pos) (m : String) (d : List String) (x : Package.Extern)
     (b : Elab.Body) :
     Follows cap (Elab.externChecks pos m d x b) (Elab.externChecks pos m d x b) := by
   unfold Elab.externChecks; follows [externDeps_f]
@@ -68,14 +68,24 @@ theorem portValue_f (p : Pos) (input : Bool) (x : String) (path : Names.Path) (t
       (Elab.portValue p input x path t key b) := by
   unfold Elab.portValue; follows [resource_f, normalize_f]
 
-theorem port_f (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (b : Option String) :
-    Follows cap (Elab.port p input x y t b) (Elab.port p input x y t b) := by
-  unfold Elab.port
-  follows [publicOf_f, again_f, publish_f, reserve_f, modifyBody_f, portValue_f]
+theorem defaultDomain_f (p : Pos) (req : Bool) (kd x : String) :
+    Follows cap (Elab.defaultDomain p req kd x) (Elab.defaultDomain p req kd x) := by
+  unfold Elab.defaultDomain; follows
 
-theorem entry_f (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (b : Option String) :
-    Follows cap (Elab.entry p input x y k t b) (Elab.entry p input x y k t b) := by
-  unfold Elab.entry; follows [publicOf_f, publish_f, modifyBody_f, portValue_f]
+theorem annotated_f (p : Pos) (v : Val) :
+    Follows cap (Elab.annotated p v) (Elab.annotated p v) := by
+  unfold Elab.annotated; follows
+
+theorem port_f (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (b : Option String)
+    {d d' : M (Option Nat)} (hd : Follows cap d d') :
+    Follows cap (Elab.port p input x y t b d) (Elab.port p input x y t b d') := by
+  unfold Elab.port
+  follows [publicOf_f, again_f, publish_f, reserve_f, modifyBody_f, portValue_f, hd]
+
+theorem entry_f (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (b : Option String)
+    {d d' : M (Option Nat)} (hd : Follows cap d d') :
+    Follows cap (Elab.entry p input x y k t b d) (Elab.entry p input x y k t b d') := by
+  unfold Elab.entry; follows [publicOf_f, publish_f, modifyBody_f, portValue_f, hd]
 
 theorem symbolOf_f (x : String) : Follows cap (symbolOf x) (symbolOf x) := by
   unfold symbolOf; follows [symbolFind_f]
@@ -105,9 +115,10 @@ theorem builtinTy_f (p : Pos) (q : Builtin) (v : Val) :
 theorem callTy_f (p : Pos) (v : Val) : Follows cap (callTy p v) (callTy p v) := by
   unfold callTy; follows
 
-theorem keyed_f (p : Pos) (input : Bool) (b : Binder) (t : Ty) (kp : Pos) (v : Value) :
-    Follows cap (Elab.keyed p input b t kp v) (Elab.keyed p input b t kp v) := by
-  unfold Elab.keyed; follows [nameRule_f, symbolOf_f, port_f, entry_f, bindLocal_f]
+theorem keyed_f (p : Pos) (input : Bool) (b : Binder) (t : Ty) (kp : Pos) (v : Value)
+    {d d' : String → Option Nat → M (Option Nat)} (hd : ∀ y k, Follows cap (d y k) (d' y k)) :
+    Follows cap (Elab.keyed p input b t kp v d) (Elab.keyed p input b t kp v d') := by
+  unfold Elab.keyed; follows [nameRule_f, symbolOf_f, port_f, entry_f, bindLocal_f, hd]
 
 theorem hwCheck_f (p : Pos) (s : Resolve.Stmt) : Follows cap (hwCheck p s) (hwCheck p s) := by
   unfold hwCheck; follows
@@ -245,12 +256,19 @@ theorem queryPart_f (he : ∀ e, Follows m (eval k e) (eval m e))
   follows [he, name_f he ht, constItem_f he ht, queryWalk_f he, need_f, guardedBy_f,
     selectionKey_f, entryVal_f]
 
+theorem declDomain_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (req : Bool)
+    (kd x : String) (dm : Option Resolve.Expr) :
+    Follows m (declDomain k p req kd x dm) (declDomain m p req kd x dm) := by
+  rw [declDomain.eq_def k, declDomain.eq_def m]
+  follows [he, need_f, annotated_f, defaultDomain_f]
+
 theorem entryDecl_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (input : Bool) (x : Binder)
-    (e : Resolve.Expr) (ty : Resolve.TypeExpr) :
-    Follows m (entryDecl k p input x e ty) (entryDecl m p input x e ty) := by
+    (e : Resolve.Expr) (ty : Resolve.TypeExpr) (dm : Option Resolve.Expr) :
+    Follows m (entryDecl k p input x e ty dm) (entryDecl m p input x e ty dm) := by
   rw [entryDecl.eq_def k, entryDecl.eq_def m]
-  follows [he, ht, need_f, guardedBy_f, static_f, familyKey_f, dataType_f, entry_f]
+  follows [he, ht, need_f, guardedBy_f, static_f, familyKey_f, dataType_f, entry_f,
+    declDomain_f he]
 
 theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t))
@@ -260,7 +278,7 @@ theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
   follows [he, ht, instantiate_f he hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
     lit_f, fresh_f, bindLocal_f, dataType_f, memWord_f, memDepth_f, port_f, resource_f,
     modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, settle_f, structural_f,
-    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f]
+    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f, declDomain_f he]
 
 end walk
 

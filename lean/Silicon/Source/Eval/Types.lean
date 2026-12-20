@@ -263,7 +263,7 @@ def Handle.staticText (s : String) : Handle → String
   | .mem _ path .. => held "memory" (sourceOf path)
   | .inst _ path .. => held "instance" (sourceOf path)
   | .input _ path q => held "input" s!"{sourceOf path}.{strText q.text}"
-  | .domain x =>
+  | .domain _ x =>
     s!"{s} holds the domain `{x}`, but a domain is never static; remove it from this static " ++
       "position"
 where held (k r : String) : String :=

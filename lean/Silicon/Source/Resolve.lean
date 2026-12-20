@@ -384,11 +384,13 @@ inductive Stmt where
   | local (pos : Pos) (mutable : Bool) (name : Binder) (ty : Option TypeExpr) (value : Expr)
   | assign (pos : Pos) (target value : Expr)
   | connect (pos : Pos) (target value : Expr)
-  | reg (pos : Pos) (name : Binder) (ty : TypeExpr) (init : Expr)
-  | wire (pos : Pos) (name : Binder) (ty : TypeExpr)
-  | mem (pos : Pos) (name : Binder) (word : TypeExpr) (depth : Expr)
+  | reg (pos : Pos) (name : Binder) (ty : TypeExpr) (domain : Option Expr) (init : Expr)
+  | wire (pos : Pos) (name : Binder) (ty : TypeExpr) (domain : Option Expr)
+  | mem (pos : Pos) (name : Binder) (word : TypeExpr) (depth : Expr) (domain : Option Expr)
   | input (pos : Pos) (name : Binder) (form : PortForm Expr) (ty : TypeExpr)
+      (domain : Option Expr)
   | output (pos : Pos) (name : Binder) (form : PortForm Expr) (ty : TypeExpr)
+      (domain : Option Expr)
   | inst (pos : Pos) (name : Binder) (module : Ident) (item : Nat) (args : List Expr)
   | ret (pos : Pos) (value : Option Expr)
   | ctIf (pos : Pos) (cond : Expr) (yes : List Stmt) (no : Option (List Stmt))
@@ -767,8 +769,8 @@ resolve.
 -/
 mutual
   def famStmt : Source.Stmt → M Unit
-    | .input _ n k _ => famPort n k true
-    | .output _ n k _ => famPort n k false
+    | .input _ n k .. => famPort n k true
+    | .output _ n k .. => famPort n k false
     | .ctIf _ _ y n => do
       famStmts y
       match n with
@@ -1251,19 +1253,30 @@ def moduleText (qs : List Ident) (m : Ident) : String :=
   String.join (qs.map (·.name ++ "::")) ++ m.name
 
 /-!
-The key and the type of a port, in source order: a family key comes before the type, and an `as`
-key after it.
+The domain annotation `in d` of a declaration (slice 6b). The name resolves by the ordinary
+scoping of an expression (section 5.6).
 -/
-def portParts (k : PortForm Source.Expr) (ty : Source.TypeExpr) :
-    M (PortForm Expr × TypeExpr) :=
+def domainRef (d : Option Ident) : M (Option Expr) :=
+  d.mapM fun x => expr (.name x.pos x.name)
+
+/-!
+The key, the type, and the domain annotation of a port, in source order. A family key comes
+before the type, and an `as` key comes after the annotation.
+-/
+def portParts (k : PortForm Source.Expr) (ty : Source.TypeExpr) (d : Option Ident) :
+    M (PortForm Expr × TypeExpr × Option Expr) :=
   match k with
-  | .scalar => return (.scalar, ← typeExpr ty)
+  | .scalar => do
+    let ty ← typeExpr ty
+    return (.scalar, ty, ← domainRef d)
   | .indexed e => do
     let e ← expr e
-    return (.indexed e, ← typeExpr ty)
+    let ty ← typeExpr ty
+    return (.indexed e, ty, ← domainRef d)
   | .keyed e => do
     let ty ← typeExpr ty
-    return (.keyed (← expr e), ty)
+    let d ← domainRef d
+    return (.keyed (← expr e), ty, d)
 
 mutual
   def stmt : Source.Stmt → M Stmt
@@ -1273,21 +1286,26 @@ mutual
       return .local p m (← declare n) ty v
     | .assign p t v => return .assign p (← expr t) (← expr v)
     | .connect p t v => return .connect p (← expr t) (← expr v)
-    | .reg p n ty i => do
+    | .reg p n ty dm i => do
       let ty ← typeExpr ty
+      let dm ← domainRef dm
       let i ← expr i
-      return .reg p (← declare n) ty i
-    | .wire p n ty => do let ty ← typeExpr ty; return .wire p (← declare n) ty
-    | .mem p n w d => do
+      return .reg p (← declare n) ty dm i
+    | .wire p n ty dm => do
+      let ty ← typeExpr ty
+      let dm ← domainRef dm
+      return .wire p (← declare n) ty dm
+    | .mem p n w d dm => do
       let w ← typeExpr w
       let d ← expr d
-      return .mem p (← declare n) w d
-    | .input p n k ty => do
-      let (k, ty) ← portParts k ty
-      return .input p (← port n k) k ty
-    | .output p n k ty => do
-      let (k, ty) ← portParts k ty
-      return .output p (← port n k) k ty
+      let dm ← domainRef dm
+      return .mem p (← declare n) w d dm
+    | .input p n k ty dm => do
+      let (k, ty, dm) ← portParts k ty dm
+      return .input p (← port n k) k ty dm
+    | .output p n k ty dm => do
+      let (k, ty, dm) ← portParts k ty dm
+      return .output p (← port n k) k ty dm
     | .inst p n qs m xs => do
       let i ← moduleRef qs m
       let xs ← xs.mapM expr

@@ -117,17 +117,20 @@ def text (d : Elab.Design) : Option String := do
   let top ← d.insts[d.top]?
   let o := ports top.body.ports
   let dom := top.body.domains
-  let place := match dom.head? with
+  -- Each port has the place of its declared domain (contracts spec, section 11).
+  let place (q : Elab.PortDecl) : String := match q.domain.bind fun j => dom[j]? with
     | some x => s!"(in {Print.quote x})"
     | none => "(comb)"
   let port (q : Elab.PortDecl) : String :=
-    s!"(port {Print.quote (Layout.portEntry q)} {form d.parts q.ty.depth q.ty} {place})"
+    s!"(port {Print.quote (Layout.portEntry q)} {form d.parts q.ty.depth q.ty} {place q})"
   let resets := dom.map fun x => s!"(reset {Print.quote x})"
+  -- A top with two or more domains has one event for each domain (F76).
+  let events := if dom.length ≥ 2 then dom.map Print.quote else []
   let lines := [
     "(schema 1",
     s!"  (top {Print.quote (encode top.iface.name)})",
     "  " ++ Print.node "domains" (dom.map Print.quote),
-    "  (events)",
+    "  " ++ Print.node "events" events,
     "  (timing before-edge)",
     group "input" (resets ++ o.inputs.map port),
     group "output" (o.outputs.map port)]

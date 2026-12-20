@@ -117,18 +117,19 @@ The port at `p` with the binder `b`, the type `t`, and the static `as` key `v` a
 before the scan of the name rule and the look-up of the symbol. A name that is not an identifier
 is `S022` "Name rule", and a keyword is `S022` "Keyword name" (`nameRule`). Then the port
 exists by its public name, as a scalar port (`port`) or a family entry (`entry`). The binder
-refers to it. The port keeps the name with no copy.
+refers to it. The port keeps the name with no copy. `dom` gives the declared domain of the
+public name (section 5.6, annotation order).
 -/
-def keyed (p : Pos) (input : Bool) (b : Binder) (t : Ty) (kp : Pos) (v : Value) :
-    Eval.M Unit := do
+def keyed (p : Pos) (input : Bool) (b : Binder) (t : Ty) (kp : Pos) (v : Value)
+    (dom : String → Option Nat → Eval.M (Option Nat)) : Eval.M Unit := do
   let (x, key) ← lift kp (portKey v)
   charge kp (1 + x.length)
   nameRule kp x "port"
   let y ← symbolOf x
   let binder := some b.name.name
   let w ← match key with
-    | none => port p input x y t binder
-    | some k => entry p input x y k t binder
+    | none => port p input x y t binder (dom x none)
+    | some k => entry p input x y k t binder (dom x (some k))
   bindLocal b.id ⟨some t, false, w, true⟩
 
 /-!
@@ -140,7 +141,7 @@ the port layout (`layoutOrder`).
 def iface (name : Name) (b : Body) (fams : Std.HashMap Nat (Bool × Pos))
     (pub : Std.HashMap Nat (Public × Pos × Nat)) : Iface :=
   let ps := b.ports.zipIdx.map fun (q, j) =>
-    (q, (⟨q.name, q.sym, q.key, q.input, q.ty, q.pos, j⟩ : Port))
+    (q, (⟨q.name, q.sym, q.key, q.input, q.ty, q.pos, j, q.domain⟩ : Port))
   let (ins, outs) := layoutOrder ps (·.1)
   ⟨name, ps.foldl (fun m (_, q) => m.insert q.id q) {}, ((ins ++ outs).map (·.2)).toArray,
    (b.ports.filter (·.input)).size, b.domains,
@@ -193,6 +194,12 @@ def clockNoDomainText (m k : String) : String :=
   s!"the extern module `{m}` has no domain, but the entry of `\"{k}\"` names a clock or a reset " ++
     "port; empty `(clock)` and `(reset)`, or give the extern a domain"
 
+/-! The `S023` text "Extern domains" of section 6.2, for the `n` domains of the extern `m`. -/
+def externDomainsText (m : String) (n : Nat) (k : String) : String :=
+  s!"the extern module `{m}` has {n} domains, but the entry of `\"{k}\"` does not give them " ++
+    "in the order of its clause; give one `(domain NAME ...)` field for each of two or more " ++
+    "domains, else `(clock ...)` and `(reset ...)`"
+
 /-! The `S019` texts of an extern (section 6.2). -/
 def externalTakenText (n k x : String) (b : Pos) : String :=
   s!"the external name `{n}` of `\"{k}\"` is also the emitted name of `{x}` at {atText b}; give " ++
@@ -242,12 +249,15 @@ def externDeps (pos : Pos) (m : String) (x : Package.Extern)
 
 /-!
 Steps 2 to 4 of the checks of an extern run at the `instance` statement `pos` (section 5.6). They
-check the clock and the domain `d`, then the `deps` field. Then they check the clock name and the
-reset name against the ports of the body `b`. A port name taken is at the port declaration.
+check the domains `ds` of the clause first. Until phase 16 of section 14.6, an entry has the form of
+slice 5b, so two or more domains are "Extern domains". Then they check the clock and the domain,
+then the `deps` field. Then they check the clock name and the reset name against the ports of the
+body `b`. A port name taken is at the port declaration.
 -/
-def externChecks (pos : Pos) (m : String) (d : Option String) (x : Package.Extern) (b : Body) :
+def externChecks (pos : Pos) (m : String) (ds : List String) (x : Package.Extern) (b : Body) :
     Eval.M Unit := do
-  match d, x.clock with
+  if ds.length ≥ 2 then fail .S023 pos (externDomainsText m ds.length x.key)
+  match ds.head?, x.clock with
   | some d, none => fail .S023 pos (noClockText m d x.key)
   | none, some _ => fail .S023 pos (clockNoDomainText m x.key)
   | none, none => if x.reset.isSome then fail .S023 pos (clockNoDomainText m x.key)

@@ -245,17 +245,20 @@ def PortForm.map (f : α → β) : PortForm α → PortForm β
 /-!
 A statement. A target of `assign` or `connect` is a `name` or a `field` expression. An `alias` is
 the statement `type N = T;`. The module of an `inst` is a path: the parts before its last part
-are in `quals`, for example `[a]` for `a::M` (slice 5).
+are in `quals`, for example `[a]` for `a::M` (slice 5). The `domain` of a port, a register, a
+wire, or a memory is the name of its annotation `in d`, or `none` (slice 6b).
 -/
 inductive Stmt where
   | local (pos : Pos) (mutable : Bool) (name : Ident) (ty : Option TypeExpr) (value : Expr)
   | assign (pos : Pos) (target value : Expr)
   | connect (pos : Pos) (target value : Expr)
-  | reg (pos : Pos) (name : Ident) (ty : TypeExpr) (init : Expr)
-  | wire (pos : Pos) (name : Ident) (ty : TypeExpr)
-  | mem (pos : Pos) (name : Ident) (word : TypeExpr) (depth : Expr)
+  | reg (pos : Pos) (name : Ident) (ty : TypeExpr) (domain : Option Ident) (init : Expr)
+  | wire (pos : Pos) (name : Ident) (ty : TypeExpr) (domain : Option Ident)
+  | mem (pos : Pos) (name : Ident) (word : TypeExpr) (depth : Expr) (domain : Option Ident)
   | input (pos : Pos) (name : Ident) (form : PortForm Expr) (ty : TypeExpr)
+      (domain : Option Ident)
   | output (pos : Pos) (name : Ident) (form : PortForm Expr) (ty : TypeExpr)
+      (domain : Option Ident)
   | inst (pos : Pos) (name : Ident) (quals : List Ident) (module : Ident) (args : List Expr)
   | ret (pos : Pos) (value : Option Expr)
   | ctIf (pos : Pos) (cond : Expr) (yes : List Stmt) (no : Option (List Stmt))
@@ -317,7 +320,7 @@ structure Attachment where
 A top-level item. A `struct` without parameters has an empty list of parameters. An `alias` is
 the item `type N = T;`. The `domains` of a module are `none` without a `domains` clause, which
 means the one default domain `clock`. An empty list means no domain: a combinational module.
-The list holds at most one name in slice 1. An `enum` has its tag type and its variants. An
+An `enum` has its tag type and its variants. An
 `import` binds the import alias `name` to the dependency `dep` (slice 5). A `pub` item holds the
 item after `pub`. An `extern module` has no parameters, its `domains` as a module has, its artifact
 key `key` at `keyPos`, and its body (slice 5b). The `attach` of a module is its attachment or
@@ -345,7 +348,7 @@ the checker are in section 8.6 of the contracts spec (slice 6a).
 inductive ErrorCode where
   | S001 | S002 | S003 | S004 | S005 | S006 | S007 | S008
   | S010 | S011 | S012 | S013 | S014 | S015 | S016 | S017 | S018 | S019 | S020
-  | S021 | S022 | S023
+  | S021 | S022 | S023 | S024
   | C001 | C002 | C003 | C004 | C005 | C006 | C007 | C008
   deriving Repr, DecidableEq, BEq, Inhabited
 
@@ -355,7 +358,7 @@ def ErrorCode.toString : ErrorCode → String
   | .S010 => "S010" | .S011 => "S011" | .S012 => "S012" | .S013 => "S013"
   | .S014 => "S014" | .S015 => "S015" | .S016 => "S016" | .S017 => "S017"
   | .S018 => "S018" | .S019 => "S019" | .S020 => "S020" | .S021 => "S021"
-  | .S022 => "S022" | .S023 => "S023"
+  | .S022 => "S022" | .S023 => "S023" | .S024 => "S024"
   | .C001 => "C001" | .C002 => "C002" | .C003 => "C003" | .C004 => "C004"
   | .C005 => "C005" | .C006 => "C006" | .C007 => "C007" | .C008 => "C008"
 

@@ -345,6 +345,60 @@ theorem Runs.noAttachment {ctx : Ctx} {i f : Nat}
   unfold Parse.noAttachment
   exact Runs.bind (Runs.attachment_none h) fun x hx => by subst hx; exact Runs.pure trivial
 
+/-!
+`domainNames` reads the names of a `domains` clause after its `(`, up to its `)` (slice 6b). A `,`
+separates two names, the separator of `Runs.listComma_bind`.
+-/
+theorem Runs.domainNames (ds : List Ident) : ∀ (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (acc : List Ident),
+    Win ctx.input i (argToks (ds.map fun d => [Kind.ident d.name]) ++ .symbol ")" :: R) →
+    (argToks (ds.map fun d => [Kind.ident d.name])).length + 1 ≤ f →
+    Runs (domainNames f acc) ctx i
+      (i + (argToks (ds.map fun d => [Kind.ident d.name])).length + 1)
+      (fun r => ∃ ms, r = acc.reverse ++ ms ∧ ms.map Ident.erase = ds.map Ident.erase) := by
+  induction ds with
+  | nil =>
+    intro ctx i f R acc hw hf
+    simp only [List.map_nil, Print.argToks, List.intercalate_nil, List.nil_append,
+      List.length_nil] at hw hf ⊢
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.domainNames]
+    refine Runs.bind (Runs.acceptSym_true hw.head) fun b hb => ?_
+    subst b
+    exact Runs.pure ⟨[], by simp, rfl⟩
+  | cons d ds ih =>
+    intro ctx i f R acc hw hf
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.domainNames]
+    cases ds with
+    | nil =>
+      simp only [List.map_cons, List.map_nil, argToks_single, List.length_singleton,
+        List.cons_append, List.nil_append] at hw hf ⊢
+      refine Runs.bind (Runs.acceptSym_false (by rw [hw.head]; simp)) fun b hb => ?_
+      subst b
+      reduce_checks
+      refine Runs.bind (Runs.ident hw.head) fun d' hd' => ?_
+      refine Runs.bind (Runs.acceptSym_true hw.tail.head) fun b hb => ?_
+      subst b
+      reduce_checks
+      exact Runs.idx (by omega)
+        (Runs.pure ⟨[d'], by simp, by simp [Ident.erase_of_name (b := d) hd']⟩)
+    | cons d2 ds2 =>
+      simp only [List.map_cons, argToks_cons_cons, List.cons_append, List.nil_append,
+        List.length_cons] at hw hf ⊢
+      refine Runs.bind (Runs.acceptSym_false (by rw [hw.head]; simp)) fun b hb => ?_
+      subst b
+      reduce_checks
+      refine Runs.bind (Runs.ident hw.head) fun d' hd' => ?_
+      refine Runs.bind (Runs.acceptSym_false (by rw [hw.tail.head]; simp)) fun b hb => ?_
+      subst b
+      reduce_checks
+      refine Runs.listComma_bind hw.tail.head ?_
+      have := ih ctx _ f R (d' :: acc) (by simpa using hw.tail.tail) (by simp; omega)
+      refine Runs.idx (by simp; omega) (Runs.mono this ?_)
+      rintro r ⟨ms, rfl, hms⟩
+      exact ⟨d' :: ms, by simp, by simp [Ident.erase_of_name (b := d) hd', hms]⟩
+
 theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (List Ident))
     (a : Option Attachment) (b : List Stmt) (hp : (Item.module p n ps ds a b).printable = true)
     (ctx : Ctx) (i f : Nat) (R : List Kind) (start : Pos)
@@ -386,38 +440,20 @@ theorem Runs.moduleItem (p : Pos) (n : Ident) (ps : List Param) (ds : Option (Li
     refine Runs.idx (by omega) (Runs.pure ?_)
     simp [Item.erase, Ident.erase_of_name (b := n) hid, hms, hb', hx]
   | some ds =>
-    simp only [Option.all, Bool.and_eq_true, decide_eq_true_eq] at hds
-    obtain ⟨hlen, -⟩ := hds
     simp only [domToks, List.cons_append, List.append_assoc, List.nil_append, List.length_cons,
       List.length_append, List.length_nil] at w2 hf hd ⊢
     refine Runs.bind (Runs.acceptKw_true w2.head) fun x hx => ?_
     subst x
     reduce_checks
     have w3 := w2.tail
-    have hdn : Runs domainNames ctx (i + 1 + 1 + 1 + (argToks (ps.map Param.toks)).length +
-        1 + 1 + 1) (i + 1 + 1 + 1 + (argToks (ps.map Param.toks)).length + 1 + 1 + 1 +
+    have hdn : Runs (Parse.domainNames f []) ctx
+        (i + 1 + 1 + 1 + (argToks (ps.map Param.toks)).length + 1 + 1 + 1)
+        (i + 1 + 1 + 1 + (argToks (ps.map Param.toks)).length + 1 + 1 + 1 +
         (argToks (ds.map fun d => [Kind.ident d.name])).length + 1)
-        (fun r => r.map Ident.erase = ds.map Ident.erase) := by
-      have w4 := w3.tail
-      unfold Parse.domainNames
-      match ds, hlen with
-      | [], _ =>
-        simp only [List.map_nil, Print.argToks, List.intercalate_nil, List.nil_append,
-          List.length_nil] at w4 ⊢
-        refine Runs.bind (Runs.acceptSym_true w4.head) fun x hx => ?_
-        subst x
-        exact Runs.idx (by omega) (Runs.pure rfl)
-      | [d], _ =>
-        simp only [List.map_cons, List.map_nil, argToks_single, List.length_singleton,
-          List.cons_append, List.nil_append] at w4 ⊢
-        refine Runs.bind (Runs.acceptSym_false (by rw [w4.head]; simp)) fun x hx => ?_
-        subst x
-        reduce_checks
-        refine Runs.bind (Runs.ident w4.head) fun d' hd' => ?_
-        refine Runs.bind (Runs.acceptSym_true w4.tail.head) fun x hx => ?_
-        subst x
-        reduce_checks
-        exact Runs.idx (by omega) (Runs.pure (by simp [Ident.erase_of_name (b := d) hd']))
+        (fun r => r.map Ident.erase = ds.map Ident.erase) :=
+      Runs.mono (Runs.domainNames ds ctx _ f _ [] w3.tail (by omega)) (by
+        rintro _ ⟨ms, rfl, hms⟩
+        simpa using hms)
     have w5 := w3.tail.drop.tail
     refine Runs.bind (Runs.seqRight (Runs.sym w3.head) (Runs.map (g := some) hdn)) ?_
     rintro _ ⟨ds', hds', rfl⟩
@@ -502,38 +538,19 @@ theorem Runs.externItem (p : Pos) (n : Ident) (ds : Option (List Ident)) (kp : P
     exact Runs.idx (by omega) (Runs.externTail p n none kp k b hb hx ctx _ f R start id hid none
       rfl w2 (by omega) (by omega))
   | some ds =>
-    simp only [Option.all, Bool.and_eq_true, decide_eq_true_eq] at hds
-    obtain ⟨hlen, -⟩ := hds
     simp only [domToks, List.cons_append, List.append_assoc, List.nil_append, List.length_cons,
       List.length_append, List.length_nil] at w2 hf hd ⊢
     refine Runs.bind (Runs.acceptKw_true w2.head) fun x hx' => ?_
     subst x
     reduce_checks
     have w3 := w2.tail
-    have hdn : Runs domainNames ctx (i + 1 + 1 + 1 + 1 + 1 + 1 + 1)
+    have hdn : Runs (Parse.domainNames f []) ctx (i + 1 + 1 + 1 + 1 + 1 + 1 + 1)
         (i + 1 + 1 + 1 + 1 + 1 + 1 + 1 + (argToks (ds.map fun d => [Kind.ident d.name])).length
           + 1)
-        (fun r => r.map Ident.erase = ds.map Ident.erase) := by
-      have w4 := w3.tail
-      unfold Parse.domainNames
-      match ds, hlen with
-      | [], _ =>
-        simp only [List.map_nil, Print.argToks, List.intercalate_nil, List.nil_append,
-          List.length_nil] at w4 ⊢
-        refine Runs.bind (Runs.acceptSym_true w4.head) fun x hx => ?_
-        subst x
-        exact Runs.idx (by omega) (Runs.pure rfl)
-      | [d], _ =>
-        simp only [List.map_cons, List.map_nil, argToks_single, List.length_singleton,
-          List.cons_append, List.nil_append] at w4 ⊢
-        refine Runs.bind (Runs.acceptSym_false (by rw [w4.head]; simp)) fun x hx => ?_
-        subst x
-        reduce_checks
-        refine Runs.bind (Runs.ident w4.head) fun d' hd' => ?_
-        refine Runs.bind (Runs.acceptSym_true w4.tail.head) fun x hx => ?_
-        subst x
-        reduce_checks
-        exact Runs.idx (by omega) (Runs.pure (by simp [Ident.erase_of_name (b := d) hd']))
+        (fun r => r.map Ident.erase = ds.map Ident.erase) :=
+      Runs.mono (Runs.domainNames ds ctx _ f _ [] w3.tail (by omega)) (by
+        rintro _ ⟨ms, rfl, hms⟩
+        simpa using hms)
     have w5 := w3.tail.drop.tail
     refine Runs.bind (Runs.seqRight (Runs.sym w3.head) (Runs.map (g := some) hdn)) ?_
     rintro _ ⟨ds', hds', rfl⟩

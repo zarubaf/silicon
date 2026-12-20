@@ -79,18 +79,20 @@ new
 family enters the table. The entry is one whole port with the core name `<x>$<k>f`. It goes into
 the table of entries (`Work.entries`) by its public identity, not into a frame slot. The field
 `<k>f` keeps its name apart from each other name (section 7.2), so it takes no version. An
-output with an `as` key has its `binder` for its `S018` text. The result is the value of the
-entry (`portValue`).
+output with an `as` key has its `binder` for its `S018` text. After step 7, `dom` gives its
+declared domain (section 5.6, annotation order). The result is the value of the entry
+(`portValue`).
 -/
-def entry (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (binder : Option String) :
-    Eval.M Val := do
+def entry (p : Pos) (input : Bool) (x : String) (y k : Nat) (t : Ty) (binder : Option String)
+    (dom : Eval.M (Option Nat)) : Eval.M Val := do
   match ← publicOf y with
   | some (.scalar, b, _) => fail .S019 p (scalarFamilyText x b)
   | some (.family i, b, _) => if i != input then fail .S019 p (directionsText x b)
   | none => publish y (.family input) p
   if let some (_, q) := (← get).inst.work.entries[(y, k)]? then
     fail .S019 p (keyTwiceText x k q)
-  modifyBody fun d => { d with ports := d.ports.push ⟨x, y, some k, input, t, p⟩ }
+  let j ← dom
+  modifyBody fun d => { d with ports := d.ports.push ⟨x, y, some k, input, t, p, j⟩ }
   let v ← portValue p input x ⟨x, [.family k]⟩ t (some k) binder
   modify fun s => { s with inst.work.entries := s.inst.work.entries.insert (y, k) (v, p) }
   return v

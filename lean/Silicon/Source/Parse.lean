@@ -13,10 +13,10 @@ position order, and it reports the first. This rule also orders a lexical error 
 `S004`. The lexer ends the tokens with an `error` token. The parser reports that token only
 if it gets to it. `S004` is at these tokens:
 
-- The keyword: `in`, `with`, and `conforms` after their forms.
+- The keyword: `with` and `conforms` after their forms.
 - A later token of the construct. These are the third `::` of a path and the first `::` of the
-  path of an import. They are also the second name in a `domains` clause, and the `(` after the
-  name of an enum, which is an enum with parameters. The path of an import is the one exception
+  path of an import. They are also the `(` after the name of an enum, which is an enum with
+  parameters. The path of an import is the one exception
   to the position order. Its `S004` text names the import alias, so the parser reads the path,
   `as`, and the alias first. A syntax error up to the alias wins.
 
@@ -217,10 +217,6 @@ def importPathText (a z : String) : String :=
 def enumParamsText : String :=
   "an enum has no parameters; remove the parameters, and give each payload a fixed type"
 
-def secondDomainText : String :=
-  "a second clock domain is not supported yet; it comes with more domains (#11); a module has " ++
-    "one domain or none, so keep one name in the `domains` clause"
-
 /-! The `S001` text "Extern without module" (slice 6a). -/
 def externModuleText : String := "`extern` declares only an extern module; write `extern module`"
 
@@ -331,9 +327,13 @@ def builtinCheck (u : Token) (b : Builtin) (o : Pos) (xs : List Expr) : P Builti
   unless a.ok do throw ⟨.S001, o, queryOperandText b⟩
   return a
 
-def noDomain : P Unit := do
+/-! The domain annotation `in d` after the type of a declaration, or `none` (slice 6b). -/
+def domain : P (Option Ident) := do
   let t ← peek
-  if isKw "in" t then later t "a domain annotation" else pure ()
+  if isKw "in" t then
+    bump
+    return some (← ident)
+  else return none
 
 def noMap : P Unit := do
   let t ← peek
@@ -872,24 +872,25 @@ def portHead (f : Nat) : P (Ident × Option Expr) := do
   return (n, none)
 
 /-!
-The tail of a port declaration: the type, the domain check, the `as` key, and `;`. An indexed
+The tail of a port declaration: the type, the domain annotation, the `as` key, and `;`. An indexed
 port takes no `as` key (section 5.6), so `as` after its type is `S001`.
 -/
 def portTail (f : Nat) (p : Pos) (n : Ident) (k : Option Expr)
-    (make : Pos → Ident → PortForm Expr → TypeExpr → Stmt) : P Stmt := do
+    (make : Pos → Ident → PortForm Expr → TypeExpr → Option Ident → Stmt) : P Stmt := do
   let ty ← typeAnnotation f
-  noDomain
+  let d ← domain
   let u ← peek
   if isKw "as" u then
     if k.isSome then throw ⟨.S001, u.pos, asIndexedText n.name⟩
     bump
     let e ← value f
     sym ";"
-    return make p n (.keyed e) ty
+    return make p n (.keyed e) ty d
   sym ";"
-  return make p n (.ofIndex k) ty
+  return make p n (.ofIndex k) ty d
 
-def port : Nat → Token → (Pos → Ident → PortForm Expr → TypeExpr → Stmt) → P Stmt
+def port : Nat → Token → (Pos → Ident → PortForm Expr → TypeExpr → Option Ident → Stmt) →
+    P Stmt
   | 0, _, _ => exhausted
   | f + 1, t, make => do
     let h ← portHead f
@@ -914,18 +915,18 @@ mutual
         bump
         let n ← ident
         let ty ← typeAnnotation f
-        noDomain
+        let dm ← domain
         sym "="
         let v ← value f
         sym ";"
-        return .reg t.pos n ty v
+        return .reg t.pos n ty dm v
       | .keyword "wire" =>
         bump
         let n ← ident
         let ty ← typeAnnotation f
-        noDomain
+        let dm ← domain
         sym ";"
-        return .wire t.pos n ty
+        return .wire t.pos n ty dm
       | .keyword "mem" =>
         bump
         let n ← ident
@@ -935,9 +936,9 @@ mutual
         sym ";"
         let d ← value f
         sym "]"
-        noDomain
+        let dm ← domain
         sym ";"
-        return .mem t.pos n ty d
+        return .mem t.pos n ty d dm
       | .keyword "input" => port f t .input
       | .keyword "output" => port f t .output
       | .keyword "instance" =>
@@ -1028,16 +1029,15 @@ def params : Nat → Bool → List Param → P (List Param)
     listComma ")"
     params f static (p :: acc)
 
-/-! The names of a `domains` clause after its `(`. A second name is a later slice. -/
-def domainNames : P (List Ident) := do
-  if ← acceptSym ")" then return []
-  let n ← ident
-  if ← acceptSym ")" then return [n]
-  listComma ")"
-  let t ← peek
-  if t.kind matches .ident _ then throw ⟨.S004, t.pos, secondDomainText⟩
-  sym ")"
-  return [n]
+/-! The names of a `domains` clause after its `(`, up to `)`. A `,` can end the list. -/
+def domainNames : Nat → List Ident → P (List Ident)
+  | 0, _ => exhausted
+  | f + 1, acc => do
+    if ← acceptSym ")" then return acc.reverse
+    let n ← ident
+    if ← acceptSym ")" then return (n :: acc).reverse
+    listComma ")"
+    domainNames f (n :: acc)
 
 def fnRest (f : Nat) (start : Pos) (comptime : Bool) : P Item := do
   kw "fn"
@@ -1077,7 +1077,7 @@ def moduleItem (f : Nat) (start : Pos) : P Item := do
   let n ← ident
   sym "("
   let ps ← params f true []
-  let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames else pure none
+  let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames f [] else pure none
   let a ← attachment f
   return .module start n ps ds a (← block f)
 
@@ -1173,7 +1173,7 @@ def externPortOk (k : PortForm Expr) (t : TypeExpr) : Bool :=
 mutual
   /-- The position of the first port of `s` that an extern cannot have, in source order. -/
   def externPort : Stmt → Option Pos
-    | .input p _ k t | .output p _ k t => if externPortOk k t then none else some p
+    | .input p _ k t _ | .output p _ k t _ => if externPortOk k t then none else some p
     | .ctIf _ _ y none => externPorts y
     | .ctIf _ _ y (some n) =>
       match externPorts y with
@@ -1231,7 +1231,7 @@ def externItem (f : Nat) (start : Pos) : P Item := do
   sym "("
   let close ← acceptSym ")"
   unless close do throw ⟨.S004, lp.pos, externParamsText⟩
-  let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames else pure none
+  let ds ← if ← acceptKw "domains" then sym "(" *> some <$> domainNames f [] else pure none
   noAttachment f
   externRest f start n ds
 

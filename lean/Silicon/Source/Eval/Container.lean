@@ -274,7 +274,7 @@ def readRef (pos : Pos) (b : Base) (t : Ty) (above : Nat := 0) : M Val := do
 def readHint : Val → String
   | .handle (.mem ..) => "read a word with `read_port`"
   | .handle (.inst ..) => "read an output of the instance, for example `u.q`"
-  | .handle (.domain _) => "a domain has no value, so remove the `read`"
+  | .handle (.domain ..) => "a domain has no value, so remove the `read`"
   | _ => "use the value directly, without `read`"
 
 /-!
@@ -904,7 +904,7 @@ with the text of section 6.2.
 -/
 def element (pos : Pos) : Val → M (Part × Option Pos)
   | .pending q p => pure (p, some q)
-  | .handle (.domain x) =>
+  | .handle (.domain _ x) =>
     fail .S010 pos (s!"the domain `{x}` is not an element; a domain has no value, so remove " ++
       "it from the literal")
   | v@(.handle (.res .output ..)) => do
@@ -1186,7 +1186,7 @@ def Handle.render (ids : Array Package.Id) : Handle → String
   | .mem _ path t k => Print.node "mem" [(Ty.array t k).serialize ids, encode path.name]
   | .inst _ path i _ => Print.node "instance" [encode i.name, encode path.name]
   | .input _ path q => Print.node "input" [q.ty.serialize ids, encode path.name, q.text]
-  | .domain d => Print.node "domain" [d]
+  | .domain _ d => Print.node "domain" [d]
 
 /-!
 The text of the aggregate `a` in a record (section 8.2). A static part is its canonical

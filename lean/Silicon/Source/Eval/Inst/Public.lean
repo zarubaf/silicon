@@ -73,6 +73,60 @@ def takenText (x : String) : String :=
     "an instance of this module; rename that declaration or the port"
 
 /-!
+The `S024` text "Declaration without a domain" of section 6.2. The module `m` has `n` domains, and
+the declaration of the kind `k` with the name `x` has no annotation.
+-/
+def noDomainText (m : String) (n : Nat) (k x : String) : String :=
+  s!"the module `{m}` has {n} domains and no default, so the {k} `{x}` needs a domain; add " ++
+    "`in d` with a domain `d` of the `domains` clause"
+
+/-! The `S024` text "Not a domain" of section 6.2, for the place `s` and the value `a`. -/
+def notDomainText (s a : String) : String :=
+  s!"{s} takes a domain, not {a}; name a domain of the `domains` clause, or a local that holds one"
+
+/-!
+The declared domain of a declaration without an annotation (section 5.6). With one domain, it is
+the index 0. With no domain, it is none. With two or more domains, a port, a register, and a
+memory need an annotation, so they are `S024` at `p`. A wire is none.
+-/
+def defaultDomain (p : Pos) (need : Bool) (k x : String) : Eval.M (Option Nat) := do
+  let w := (← get).inst.work
+  let n := w.body.domains.length
+  if n == 1 then return some 0
+  if need && n ≥ 2 then fail .S024 p (noDomainText ((← read).itemName w.owner) n k x)
+  return none
+
+/-! The kind of a port in a message: `input` or `output`. -/
+def portKind (input : Bool) : String := if input then "input" else "output"
+
+/-!
+The `S024` text "Missing domain map entry" of section 6.2: the formal `f` of the child module `c`
+gets no domain of the parent.
+-/
+def missingMapText (f c : String) : String :=
+  s!"the domain `{f}` of `{c}` gets no domain of this module; add `{f} = d` to `with \{ ... }`, " ++
+    "with a domain `d` of this module"
+
+/-!
+The first formal of `ds` of a child without a domain of the parent, if one exists (section 5.6).
+`parent` is the domain table of the parent. Until phase 14 of section 14.6, an
+`instance` has no map. Thus only a child with one formal in a parent with one domain gets its
+domains: the default domain of the parent.
+-/
+def unmapped (parent : List String) : List Binder → Option Binder
+  | [] => none
+  | [d] => if parent.length == 1 then none else some d
+  | d :: _ => some d
+
+/-! The place `{s}` of "Not a domain" for the name of an annotation. -/
+def inPlace : String := "`in`"
+
+/-! The index of the domain value `v` of the annotation at `p`, else `S024` "Not a domain". -/
+def annotated (p : Pos) : Val → Eval.M Nat
+  | .handle (.domain j _) => pure j
+  | v => fail .S024 p (notDomainText inPlace v.about)
+
+/-!
 The value of the port `x` at `p` with the core path `path` and the type `t` (section 5.6). An
 output is a resource that needs one binding, with the key `key` of a family entry and its `binder`
 for its `S018` text. An input refers to its name: a scalar is hardware, and an aggregate a lazy
@@ -86,17 +140,17 @@ def portValue (p : Pos) (input : Bool) (x : String) (path : Path) (t : Ty) (key 
   else normalize p (.ref (.name path) t)
 
 /-!
-The port at `p` with the public name `x` of the symbol `y` (section 6.2, steps 9 to 11 of the
-port order). The table of public names of the owner holds no other port of the name. A scalar
-port there is "Public name twice". When one statement of a function runs again in another call,
-it is "Public name twice in a helper" (`again`). A family there is "Scalar port and port
-family". Then the name
-takes its core name in the root frame. An earlier binding of the module body with the name
-gives "Port name taken". The port has no call frame (section 7.3). An output with an `as` key
-has its `binder` for its `S018` text.
+The port at `p` with the public name `x` of the symbol `y` (section 6.2, steps 9 to 11 of the port
+order). After step 10, `dom` gives its declared domain (section 5.6, annotation order). The table of
+public names of the owner holds no other port of the name. A scalar port there is "Public name
+twice". When one statement of a function runs again in another call, it is "Public name twice in a
+helper" (`again`). A family there is "Scalar port and port family". Then the name takes its core
+name in the root frame. An earlier binding of the module body with the name gives "Port name taken".
+The port has no call frame (section 7.3). An output with an `as` key has its `binder` for its `S018`
+text.
 -/
-def port (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (binder : Option String) :
-    Eval.M Val := do
+def port (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (binder : Option String)
+    (dom : Eval.M (Option Nat)) : Eval.M Val := do
   match ← publicOf y with
   | some (.scalar, b, n) =>
     match ← again p (b, n) with
@@ -105,7 +159,8 @@ def port (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (binder : Opti
   | some (.family _, b, _) => fail .S019 p (scalarFamilyText x b)
   | none => publish y .scalar p
   if ← reserve y then fail .S019 p (takenText x)
-  modifyBody fun d => { d with ports := d.ports.push ⟨x, y, none, input, t, p⟩ }
+  let j ← dom
+  modifyBody fun d => { d with ports := d.ports.push ⟨x, y, none, input, t, p, j⟩ }
   portValue p input x ⟨x, []⟩ t none binder
 
 /-! The `S010` text "Port key type" of section 6.2, for the key `a`. -/

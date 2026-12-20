@@ -99,9 +99,20 @@ def pairs : List Entry → List String → Except String (List (String × Nat))
     return (e.core, ← parseValue e.name e.ty value) :: (← pairs es rest)
   | _ :: _, _ => .error "missing input"
 
-/-! The core input values of a source input line. The tokens follow the core vector format. -/
-def parseLine (s : Schema) (line : String) : Except String (List (String × Nat)) := do
-  pairs s.inputs (← Core.inputTokens line)
+/-!
+The core input values and the event of a source input line for the core ports `ports` of the top.
+The tokens follow the core vector format. The event field names clock ports of the top, and it
+passes to the core unchanged (section 11.2). Without it, each clock has an edge.
+-/
+def parseLine (s : Schema) (ports : List Core.Port) (line : String) :
+    Except String (List (String × Nat) × Core.Semantics.Event) := do
+  let (tokens, edges) ← Core.lineTokens line
+  let values ← pairs s.inputs tokens
+  match edges with
+  | none => return (values, Core.Semantics.Event.full)
+  | some names =>
+    let names ← Core.parseEdges ports names
+    return (values, fun clock => names.contains clock)
 
 /-! The source text of the core value `n` of type `t`. -/
 def valueText (t : Ty) (n : Nat) : String :=

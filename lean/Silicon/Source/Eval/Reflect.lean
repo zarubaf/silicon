@@ -316,7 +316,7 @@ type. A tuple or an array with only type leaves names its type. Each other value
 with `@TypeOf`.
 -/
 def typeInfoHint : Val → String
-  | .handle (.domain _) => "a domain has no type, so remove the `@typeInfo`"
+  | .handle (.domain ..) => "a domain has no type, so remove the `@typeInfo`"
   | .static v@(.tuple _) =>
     if typeLeaves v then "name the tuple type with `type T = (A, B);` and use `@typeInfo(T)`"
     else bindHint
@@ -528,16 +528,16 @@ def portInfoSize (d : String) (q : Port) : Nat :=
 call charges 1 for each port, from the stored schema. This charge pays for the measure of the
 result: its depth gets its check (`S015`, `portsDepth`), then its recursive size charges
 (`portInfoSize`). A name and a domain are ASCII, so a string has the size 1 plus its length. Only
-then the list exists, in the order of the schema. The domain is the name of the `domains(d)`
-clause of the child, `clock` without a clause, and empty for `domains()`.
+then the list exists, in the order of the schema. The domain of a port is the name of its
+declared domain in the table of the child. A port without a domain has the empty name.
 -/
 def portsOf (p : Pos) (pi : Ty) (fs : Array (String × Ty)) (c : Iface) : M Value := do
   let some (_, pk) := fs[0]? | fail .S010 p s!"{pi.text} has no entry"
-  let d := c.domains.head?.getD ""
+  let d (q : Port) : String := ((q.domain.bind fun j => c.domains[j]?)).getD ""
   charge p c.schema.size
   bounded p (portsDepth pi pk c)
-  charge p (c.schema.foldl (fun n q => n + portInfoSize d q) 1)
-  return .list pi (c.schema.map (portInfo pi pk d))
+  charge p (c.schema.foldl (fun n q => n + portInfoSize (d q) q) 1)
+  return .list pi (c.schema.map fun q => portInfo pi pk (d q) q)
 
 /-!
 The fix `{h}` of "Builtin as a type" for the builtin `q` (section 6.2). `@TypeOf` and `@Struct`

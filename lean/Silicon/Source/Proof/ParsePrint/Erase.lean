@@ -21,7 +21,9 @@ a check here:
 - No tuple is empty: `Expr.printable` and `TypeExpr.printable` at `tuple`. The printer writes an
   empty tuple as `()`, which is the unit value or the unit type.
 - Each module parameter and each struct parameter has `comptime`: `Param.printable true`.
-- A `domains` declaration has at most one name: `Item.printable` at `module`.
+- A `domains` declaration has any number of names. A `,` separates two names (slice 6b).
+- No declaration has a domain annotation `in d`: `Stmt.printable` (slice 6b). Phase 9b of section
+  14.6 adds the case of the annotation.
 - Each path of an attachment has at most three parts, each a name: `Attachment.printable`. The
   arguments of an attachment are expressions.
 - Each assignment and connection target is a place: `Expr.place`.
@@ -120,11 +122,12 @@ def Stmt.erase : Stmt → Stmt
   | .local _ m n ty v => .local Pos.zero m n.erase (ty.map TypeExpr.erase) v.erase
   | .assign _ t v => .assign Pos.zero t.erase v.erase
   | .connect _ t v => .connect Pos.zero t.erase v.erase
-  | .reg _ n ty i => .reg Pos.zero n.erase ty.erase i.erase
-  | .wire _ n ty => .wire Pos.zero n.erase ty.erase
-  | .mem _ n ty d => .mem Pos.zero n.erase ty.erase d.erase
-  | .input _ n k ty => .input Pos.zero n.erase (k.map Expr.erase) ty.erase
-  | .output _ n k ty => .output Pos.zero n.erase (k.map Expr.erase) ty.erase
+  | .reg _ n ty dm i => .reg Pos.zero n.erase ty.erase (dm.map Ident.erase) i.erase
+  | .wire _ n ty dm => .wire Pos.zero n.erase ty.erase (dm.map Ident.erase)
+  | .mem _ n ty d dm => .mem Pos.zero n.erase ty.erase d.erase (dm.map Ident.erase)
+  | .input _ n k ty dm => .input Pos.zero n.erase (k.map Expr.erase) ty.erase (dm.map Ident.erase)
+  | .output _ n k ty dm =>
+    .output Pos.zero n.erase (k.map Expr.erase) ty.erase (dm.map Ident.erase)
   | .inst _ n qs m xs => .inst Pos.zero n.erase (qs.map Ident.erase) m.erase (xs.map Expr.erase)
   | .ret _ v => .ret Pos.zero (v.map Expr.erase)
   | .ctIf _ c y none => .ctIf Pos.zero c.erase (y.map Stmt.erase) none
@@ -277,11 +280,11 @@ mutual
     | .local _ _ n ty v => validName n.name && ty.all TypeExpr.printable && v.printable
     | .assign _ t v => t.place && t.printable && v.printable
     | .connect _ t v => t.place && t.printable && v.printable
-    | .reg _ n ty i => validName n.name && ty.printable && i.printable
-    | .wire _ n ty => validName n.name && ty.printable
-    | .mem _ n ty d => validName n.name && ty.printable && d.printable
-    | .input _ n k ty => validName n.name && k.printable && ty.printable
-    | .output _ n k ty => validName n.name && k.printable && ty.printable
+    | .reg _ n ty dm i => (validName n.name && ty.printable && i.printable) && dm.isNone
+    | .wire _ n ty dm => (validName n.name && ty.printable) && dm.isNone
+    | .mem _ n ty d dm => (validName n.name && ty.printable && d.printable) && dm.isNone
+    | .input _ n k ty dm => (validName n.name && k.printable && ty.printable) && dm.isNone
+    | .output _ n k ty dm => (validName n.name && k.printable && ty.printable) && dm.isNone
     | .inst _ n qs m xs =>
       validName n.name && qs.length ≤ 2 && qs.all (validName ·.name) && validName m.name &&
         Expr.printableAll xs
@@ -332,10 +335,10 @@ def Item.printable : Item → Bool
   | .fn _ _ n ps r b => validName n.name && ps.all (Param.printable false) && r.printable
       && Stmt.printableAll b
   | .module _ n ps ds a b => validName n.name && ps.all (Param.printable true)
-      && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
+      && ds.all (fun ds => ds.all (validName ·.name))
       && Stmt.printableAll b && a.all Attachment.printable
   | .extern _ n ds _ k b => validName n.name
-      && ds.all (fun ds => ds.length ≤ 1 && ds.all (validName ·.name))
+      && ds.all (fun ds => ds.all (validName ·.name))
       && k.toList.all printableChar && Stmt.printableAll b && (Parse.externPorts b).isNone
   | .struct _ n ps fs => validName n.name && ps.all (Param.printable true)
       && fs.all (fun f => validName f.name.name && f.ty.printable)
@@ -639,11 +642,15 @@ theorem Stmt.body_erase (l : List Stmt) (h : ∀ s ∈ l, ∀ d, s.erase.print d
     Print.portText (k.map Expr.erase) ty = Print.portText k ty := by
   cases k <;> simp [Print.portText, PortForm.map, Expr.print_erase]
 
+@[simp] theorem Print.domainText_erase (d : Option Ident) :
+    Print.domainText (d.map Ident.erase) = Print.domainText d := by
+  cases d <;> rfl
+
 theorem Stmt.print_erase (s : Stmt) : ∀ d, s.erase.print d = s.print d := by
   induction s using Stmt.erase.induct with
   | case10 _ v => intro d; cases v <;> simp [Stmt.erase, Stmt.print, Expr.print_erase]
   | _ => intro d; simp_all [Stmt.erase, Stmt.print, Expr.print_erase, TypeExpr.print_erase,
-      List.map_map, Function.comp_def, Stmt.body_erase]
+      List.map_map, Function.comp_def, Stmt.body_erase, Print.portWith]
 
 theorem Param.print_erase (p : Param) : p.erase.print = p.print := by
   simp only [Param.erase, Param.print, TypeExpr.print_erase, Ident.erase_name]
@@ -831,7 +838,7 @@ private theorem printable_erase_all :
     rw [all_congr_mem ih]
   | case1 _ _ _ ty _ => cases ty <;> simp [Stmt.erase, Stmt.printable]
   | case10 _ v => cases v <;> simp [Stmt.erase, Stmt.printable]
-  | case7 _ _ k _ | case8 _ _ k _ =>
+  | case7 _ _ k _ _ | case8 _ _ k _ _ =>
     cases k <;> simp [Stmt.erase, Stmt.printable, PortForm.map, PortForm.printable]
   | _ => simp [Stmt.erase, Stmt.printable, Expr.printableAll_eq, List.all_map,
       Function.comp_def]
@@ -854,7 +861,7 @@ mutual
       (Parse.externPort s.erase).isNone = (Parse.externPort s).isNone
     | .local .. | .assign .. | .connect .. | .reg .. | .wire .. | .mem .. | .inst ..
     | .ret .. | .expr .. | .alias .. => by simp [Stmt.erase, Parse.externPort]
-    | .input _ _ k t | .output _ _ k t => by
+    | .input _ _ k t _ | .output _ _ k t _ => by
       cases k <;> cases t <;>
         simp [Stmt.erase, Parse.externPort, Parse.externPortOk, PortForm.map, TypeExpr.erase]
     | .ctIf _ _ y none => by

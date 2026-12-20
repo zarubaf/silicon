@@ -132,17 +132,17 @@ mutual
         ++ [.symbol ";"]
     | .assign _ t v => t.toks 0 ++ .symbol "=" :: v.toks 0 ++ [.symbol ";"]
     | .connect _ t v => t.toks 0 ++ .symbol ":=" :: v.toks 0 ++ [.symbol ";"]
-    | .reg _ n ty i =>
+    | .reg _ n ty _ i =>
       [.keyword "reg", .ident n.name, .symbol ":"] ++ ty.toks ++ .symbol "=" :: i.toks 0
         ++ [.symbol ";"]
-    | .wire _ n ty => [.keyword "wire", .ident n.name, .symbol ":"] ++ ty.toks ++ [.symbol ";"]
-    | .mem _ n ty d =>
+    | .wire _ n ty _ => [.keyword "wire", .ident n.name, .symbol ":"] ++ ty.toks ++ [.symbol ";"]
+    | .mem _ n ty d _ =>
       [.keyword "mem", .ident n.name, .symbol ":", .symbol "["] ++ ty.toks
         ++ .symbol ";" :: d.toks 0 ++ [.symbol "]", .symbol ";"]
-    | .input _ n k ty =>
+    | .input _ n k ty _ =>
       [.keyword "input", .ident n.name] ++ ((k.index?.map fun e => .symbol "[" :: e.toks 0
         ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ k.asToks ++ [.symbol ";"]
-    | .output _ n k ty =>
+    | .output _ n k ty _ =>
       [.keyword "output", .ident n.name] ++ ((k.index?.map fun e => .symbol "[" :: e.toks 0
         ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ k.asToks ++ [.symbol ";"]
     | .inst _ n qs m xs =>

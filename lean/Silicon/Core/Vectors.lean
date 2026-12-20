@@ -24,7 +24,7 @@ private def parsePairs : List Port → List String → Except String (List (Stri
 
 /-! The names of the event field are clock inputs with an edge. They come in port order, and
 each name comes at most once. Each other name is a fault (core spec section 6.4.3). -/
-private def parseEdges : List Port → List String → Except String (List String)
+def parseEdges : List Port → List String → Except String (List String)
   | _, [] => .ok []
   | [], name :: _ => .error s!"unexpected event name {name}"
   | p :: ps, name :: rest => do

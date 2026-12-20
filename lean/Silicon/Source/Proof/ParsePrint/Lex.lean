@@ -866,26 +866,29 @@ theorem Stmt.lexes {D : Nat} (s : Stmt) :
       ((Expr.lexes v h.2 0).append semi (Starts.glue ";\n" (by decide) _)) (Starts.any _))
       (Starts.glue " := " (by decide) _)) (Starts.any _)
     simpa using this
-  | case4 p n ty i =>
+  | case4 p n ty dm i =>
     intro h d
-    simp only [Stmt.printable, Bool.and_eq_true] at h
+    simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨h, rfl⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "reg ".toList [.keyword "reg"] := Lexes.glue (by decide)
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.decl h.1.1 h.1.2).append
       (eq.append ((Expr.lexes i h.2 0).append semi (Starts.glue ";\n" (by decide) _))
       (Starts.any _)) (Starts.glue " = " (by decide) _)) (Starts.any _)) (Starts.any _)
-    simpa using this
-  | case5 p n ty =>
+    simpa [Print.domainText, Print.portWith] using this
+  | case5 p n ty dm =>
     intro h d
-    simp only [Stmt.printable, Bool.and_eq_true] at h
+    simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨h, rfl⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "wire ".toList [.keyword "wire"] := Lexes.glue (by decide)
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.decl h.1 h.2).append
       semi (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.any _)
-    simpa using this
-  | case6 p n ty v =>
+    simpa [Print.domainText, Print.portWith] using this
+  | case6 p n ty v dm =>
     intro h d
-    simp only [Stmt.printable, Bool.and_eq_true] at h
+    simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨h, rfl⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "mem ".toList [.keyword "mem"] := Lexes.glue (by decide)
     have ho : Lexes D .any ": [".toList [.symbol ":", .symbol "["] := Lexes.glue (by decide)
@@ -895,23 +898,25 @@ theorem Stmt.lexes {D : Nat} (s : Stmt) :
       (ho.append ((TypeExpr.lexes ty h.1.2).append (hs.append ((Expr.lexes v h.2 0).append hc
       (Starts.lit (by decide))) (Starts.any _)) (Starts.glue "; " (by decide) _))
       (Starts.any _)) (Starts.glue ": [" (by decide) _)) (Starts.any _)) (Starts.any _)
-    simpa using this
-  | case7 p n k ty =>
+    simpa [Print.domainText, Print.portWith] using this
+  | case7 p n k ty dm =>
     intro h d
-    simp only [Stmt.printable, Bool.and_eq_true] at h
+    simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨h, rfl⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "input ".toList [.keyword "input"] := Lexes.glue (by decide)
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.port h.1.1 h.1.2 h.2).append
       semi (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.any _)
-    simpa using this
-  | case8 p n k ty =>
+    simpa [Print.domainText, Print.portWith] using this
+  | case8 p n k ty dm =>
     intro h d
-    simp only [Stmt.printable, Bool.and_eq_true] at h
+    simp only [Stmt.printable, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨h, rfl⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "output ".toList [.keyword "output"] := Lexes.glue (by decide)
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.port h.1.1 h.1.2 h.2).append
       semi (Starts.glue ";\n" (by decide) _)) (Starts.any _)) (Starts.any _)
-    simpa using this
+    simpa [Print.domainText, Print.portWith] using this
   | case9 p n qs m xs =>
     intro h d
     simp only [Stmt.printable, Bool.and_eq_true, decide_eq_true_eq, Expr.printableAll_eq,
@@ -1216,11 +1221,11 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
         (Starts.glue "(" (by decide) _)) (Starts.any _)
       simpa using this
     | some ds =>
-      simp only [Option.all_some, Bool.and_eq_true, List.all_eq_true] at hd
+      simp only [Option.all_some, List.all_eq_true] at hd
       have gd : Lexes D .any " domains(".toList [.keyword "domains", .symbol "("] :=
         Lexes.glue (by decide)
       have hds := Lexes.args (D := D) (·.name) (fun d : Ident => [.ident d.name]) ds
-        fun x hx => Lexes.name (hd.2 x hx)
+        fun x hx => Lexes.name (hd x hx)
       have := g.append ((Lexes.name hn).append (ho.append ((params true ps hp).append
         (gc.append (gd.append (hds.append (gc.append tail (Starts.any _))
         (Starts.glue ")" (by decide) _)) (Starts.any _)) (Starts.any _))
@@ -1243,11 +1248,11 @@ theorem Item.lexes {D : Nat} (i : Item) (h : i.printable = true) :
         (Starts.glue "()" (by decide) _)) (Starts.any _)
       simpa using this
     | some ds =>
-      simp only [Option.all_some, Bool.and_eq_true, List.all_eq_true] at hd
+      simp only [Option.all_some, List.all_eq_true] at hd
       have gd : Lexes D .any " domains(".toList [.keyword "domains", .symbol "("] :=
         Lexes.glue (by decide)
       have hds := Lexes.args (D := D) (·.name) (fun d : Ident => [.ident d.name]) ds
-        fun x hx => Lexes.name (hd.2 x hx)
+        fun x hx => Lexes.name (hd x hx)
       have := g.append ((Lexes.name hn).append (gp.append (gd.append (hds.append
         (gc.append tail (Starts.any _)) (Starts.glue ")" (by decide) _)) (Starts.any _))
         (Starts.any _)) (Starts.glue "()" (by decide) _)) (Starts.any _)
