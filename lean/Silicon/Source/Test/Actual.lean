@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Source.Test.Extern
 import Silicon.Source.Test.Flatten
+import Silicon.Contract.Actual
 
 /-!
 These tests check the command `schema` (slice 6a). It prints the binding schema of section 4.1
@@ -119,5 +120,55 @@ without an attachment. `schema` alone still prints the binding schema.
     "certify a module without an extern"
 #guard Extern.has (schema (Extern.sram ++ Extern.top) "Top" (es := [Extern.withReset]))
   "(port \"d\" (uint 32) (in \"clock\"))"
+
+/-!
+The schema of the elaborated top as a value of `Silicon.Contract.Schema`, as `Schema.lean` prints
+it. The tests below run `fits` of the library on designs and schemas that the front end made.
+Thus the output of the generator fits before the kernel can check it (#581).
+-/
+def tyOf (parts : Schema.Parts) : Nat → Ty → Silicon.Contract.Ty
+  | 0, _ => .tuple []
+  | b + 1, t => match t with
+    | .bool => .bool
+    | .uint w => .uint w
+    | .sint w => .sint w
+    | .array e n => .array (tyOf parts b e) n
+    | .tuple ⟨ts⟩ => .tuple (ts.map (tyOf parts b))
+    | .struct .. => .tuple (((parts t).getD #[]).toList.map fun (_, u) => tyOf parts b u)
+    | .enum .. =>
+      let ps := (parts t).getD #[]
+      .enum (Schema.enumWidth ps 0) (Schema.enumWidth ps 1)
+    | _ => .tuple []
+
+def schemaOf (d : Elab.Design) : Option Silicon.Contract.Schema := do
+  let top ← d.insts[d.top]?
+  let o := Schema.ports top.body.ports
+  let place : Silicon.Contract.Place := if top.body.domain.isSome then .domain 0 else .comb
+  let port (q : Elab.PortDecl) : Silicon.Contract.Port := ⟨tyOf d.parts q.ty.depth q.ty, place⟩
+  return ⟨top.body.domain.toList.length, 0, o.inputs.map port, o.outputs.map port⟩
+
+/-! `fits` of the canonical design of `src` with the top `t` and its schema, after `change`. -/
+def fitsOf (src t : String) (change : Silicon.Contract.Schema → Silicon.Contract.Schema := id) :
+    Bool :=
+  match Cli.elabChecked {} (Extern.files src []) t Names.sha16 with
+  | .ok c => match schemaOf c.elaborated with
+    | some σ => Silicon.Contract.Actual.fits (Core.canonicalize c.design) (change σ)
+    | none => false
+  | .error _ => false
+
+def memory : String :=
+  "module Top() {\n  input ra: UInt[2];\n  input wa: UInt[2];\n  input w: UInt[8];\n" ++
+  "  input we: Bool;\n  output data: UInt[8];\n  mem m: [UInt[8]; 4];\n" ++
+  "  let r = m.read_port(ra, true);\n  write_port(m, wa, w, we);\n  data := r.data;\n}\n"
+
+/-! A clocked top, a struct, an enum, and empty ports on a combinational top, a memory, a child. -/
+#guard fitsOf counter "Counter(4)"
+#guard fitsOf shapes "Top"
+#guard fitsOf memory "Top"
+#guard fitsOf Flatten.twoCounters "Main"
+
+/-! A schema with another output order or another width does not fit. -/
+#guard !fitsOf counter "Counter(4)" fun σ => { σ with outputs := σ.outputs.reverse }
+#guard !fitsOf counter "Counter(4)" fun σ => { σ with inputs := [⟨.uint 2, .domain 0⟩] }
 
 end Silicon.Source.Test.Actual
