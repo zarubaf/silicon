@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Core.Syntax
+import Silicon.Core.Deps
 import Silicon.Source.Syntax
 import Std.Data.HashMap
 
@@ -161,36 +162,40 @@ def outTag (outs : Outs) (u q : String) : Tag :=
     | none => []
   | none => []
 
+/-!
+A graph node, as the core IR names it (core IR spec, section 5.3): a `let` or an own output by its
+name, or an output `u.q` of a child.
+-/
+abbrev Node := Core.Deps.Node
+
 /-! The tags of the base names, of the outputs of the children, and of the graph nodes. -/
 structure Env where
   base : Std.HashMap String Nat
   outs : Outs
-  graph : Std.HashMap String Tag
+  graph : Std.HashMap Node Tag
 
 /-! The tag of a name: a base name has its domain, and a graph node its tag. -/
 def Env.look (env : Env) (n : String) : Tag :=
   match env.base[n]? with
   | some d => [d]
-  | none => env.graph.getD n []
-
-/-! A name that an expression reads, or an output `u.q` of a child. -/
-inductive Read where
-  | name (n : String)
-  | out (inst port : String)
+  | none => env.graph.getD (.name n) []
 
 /-! The reads of an expression, before `acc`. A `read` reads its address only. -/
-def reads (acc : List Read) : Core.Expr → List Read
+def reads (acc : List Node) : Core.Expr → List Node
   | .ref _ n => .name n :: acc
-  | .port _ u q => .out u q :: acc
+  | .port _ u q => .port u q :: acc
   | .const .. => acc
   | .un _ _ a | .extract _ a .. | .replicate _ a _ | .read _ _ a => reads acc a
   | .bin _ _ a b | .icmp _ _ a b => reads (reads acc b) a
   | .mux _ s a b => reads (reads (reads acc b) a) s
 
-/-! The graph nodes of a body: each `let` and each own output, with its expression. -/
-def graphNodes (body : List Core.Stmt) : Array (String × Core.Expr) :=
+/-!
+The graph nodes of a body: each `let` and each own output, with its expression. The value of a
+node is the union of the tags of its expressions.
+-/
+def graphNodes (body : List Core.Stmt) : Array (Node × List Core.Expr) :=
   body.foldl (fun ns s => match s with
-    | .let_ _ n _ e | .assign _ n e => ns.push (n, e)
+    | .let_ _ n _ e | .assign _ n e => ns.push (.name n, [e])
     | _ => ns) #[]
 
 /-!
@@ -213,21 +218,23 @@ def spread (readers : Array (List Nat)) : Nat → List Nat → Array Tag → Opt
 The least fixed point of the unions over the graph nodes `ns` (see the module doc). The result is
 `none` when the fuel ends before the work list.
 -/
-def solve (base : Std.HashMap String Nat) (outs : Outs) (ns : Array (String × Core.Expr))
-    (domains : Nat) : Option (Std.HashMap String Tag) := Id.run do
-  let index : Std.HashMap String Nat :=
-    ns.foldl (fun (acc : Std.HashMap String Nat × Nat) (n, _) => (acc.1.insert n acc.2, acc.2 + 1))
+def solve (base : Std.HashMap String Nat) (outs : Outs) (ns : Array (Node × List Core.Expr))
+    (domains : Nat) : Option (Std.HashMap Node Tag) := Id.run do
+  let index : Std.HashMap Node Nat :=
+    ns.foldl (fun (acc : Std.HashMap Node Nat × Nat) (n, _) => (acc.1.insert n acc.2, acc.2 + 1))
       ({}, 0) |>.1
   let mut ts : Array Tag := #[]
   let mut readers : Array (List Nat) := Array.replicate ns.size []
   let mut list : List Nat := []
-  for ((_, e), k) in ns.zipIdx do
+  for ((_, es), k) in ns.zipIdx do
     let mut t : Tag := []
-    for r in reads [] e do
+    for r in es.foldl reads [] do
       match r with
-      | .out u q => t := join t (outTag outs u q)
+      | .port u q =>
+        if outs.contains u then t := join t (outTag outs u q)
+        else if let some j := index[r]? then readers := readers.modify j (k :: ·)
       | .name n =>
-        match base[n]?, index[n]? with
+        match base[n]?, index[r]? with
         | some d, _ => t := join t [d]
         | none, some j => readers := readers.modify j (k :: ·)
         | none, none => pure ()
@@ -243,18 +250,18 @@ def domainName (ds : List String) (d : Nat) : String := ds.getD d ""
 def srcPos (p : Core.Pos) : Pos := ⟨p.file, p.line, p.col⟩
 
 /-!
-The mix check of a node at `p` with the operand tags `ts`. The result is the tag of the node. `{a}`
-is the domain of the first operand with a domain, and `{b}` the domain of the first later operand
-with another domain.
+The mix check of the operation `z` at `p` with the operand tags `ts`. The result is the tag of the
+operation. `{a}` is the domain of the first operand with a domain, and `{b}` the domain of the first
+later operand with another domain.
 -/
-def mix (ds : List String) (p : Core.Pos) (ts : List Tag) : Except Fault Tag := do
+def mix (ds : List String) (z : String) (p : Pos) (ts : List Tag) : Except Fault Tag := do
   let t := ts.foldl join []
   if ts.any (·.length ≥ 2) then return t
   match ts.filterMap (·.head?) with
   | a :: rest =>
     match rest.find? (· != a) with
     | some b =>
-      throw (.source ⟨.S024, srcPos p, mixedText operation (domainName ds a)
+      throw (.source ⟨.S024, p, mixedText z (domainName ds a)
         (domainName ds b)⟩)
     | none => return t
   | [] => return t
@@ -262,18 +269,19 @@ def mix (ds : List String) (p : Core.Pos) (ts : List Tag) : Except Fault Tag := 
 /-! The walk of an expression in post-order. The result is its tag. -/
 def walk (env : Env) (ds : List String) : Core.Expr → Except Fault Tag
   | .ref _ n => pure (env.look n)
-  | .port _ u q => pure (outTag env.outs u q)
+  | .port _ u q =>
+    pure (if env.outs.contains u then outTag env.outs u q else env.graph.getD (.port u q) [])
   | .const .. => pure []
   | .un _ _ a | .extract _ a .. | .replicate _ a _ | .read _ _ a => walk env ds a
   | .bin p _ a b | .icmp p _ a b => do
     let ta ← walk env ds a
     let tb ← walk env ds b
-    mix ds p [ta, tb]
+    mix ds operation (srcPos p) [ta, tb]
   | .mux p s a b => do
     let ts ← walk env ds s
     let ta ← walk env ds a
     let tb ← walk env ds b
-    mix ds p [ts, ta, tb]
+    mix ds operation (srcPos p) [ts, ta, tb]
 
 /-!
 The target check: the value of the tag `t` goes to the target `what` of the domain `d`, at the
