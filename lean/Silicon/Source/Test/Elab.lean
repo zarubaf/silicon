@@ -2334,7 +2334,7 @@ def directly : String := "use the value directly, without `read`"
 #guard cost (readLets "  let a = read(i);\n") "M" (fuel := 155) == "S010 21:11"
 #guard cost (readLets "  let a = read(i);\n") "M" (fuel := 154) == "S015 21:11"
 #guard said (readLets "  let a = read(clock);\n") ==
-  readText "the domain `clock`" "a domain has no value, so remove the `read`"
+  readText "the domain `clock`" "a domain has no data, so remove the `read`"
 #guard cost (readLets "  let a = read(clock);\n") "M" (fuel := 155) == "S010 21:11"
 #guard cost (readLets "  let a = read(clock);\n") "M" (fuel := 154) == "S015 21:11"
 def readMem : String := memBody "  mem m: [UInt[8]; 4];\n  let a = read(m);\n"
