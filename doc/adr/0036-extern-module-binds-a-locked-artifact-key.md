@@ -1,6 +1,6 @@
 # 36. An extern module binds a locked artifact key
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0040
 - Date: 2026-12-17
 
 ## Context
