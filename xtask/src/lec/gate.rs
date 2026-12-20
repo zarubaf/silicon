@@ -538,6 +538,21 @@ mod tests {
         );
     }
 
+    /// Only the ports that clock a register are in the names, so a port
+    /// that clocks nothing and a data port are not.
+    #[test]
+    fn the_gate_names_the_ports_that_clock_a_register() {
+        let text = module(
+            "in %clk_a : !seq.clock, in %clk_b : !seq.clock, in %d : i1, in %a : i4, \
+             out q : i4",
+            "    %r = seq.firreg %a clock %clk_b : i4\n    hw.output %r : i4\n",
+        );
+        let gated = gate(&text, "top").unwrap();
+        assert_eq!(gated.clocks, BTreeSet::from(["clk_b".to_owned()]));
+        let text = module("in %clk : !seq.clock, in %a : i4, out q : i4", "    hw.output %a : i4\n");
+        assert!(gate(&text, "top").unwrap().clocks.is_empty());
+    }
+
     #[test]
     fn another_user_of_a_second_clock_port_is_refused() {
         let text = module(

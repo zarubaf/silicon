@@ -266,6 +266,46 @@ mod tests {
         }
     }
 
+    /// The register `r` on `clk` with the next value `mux(d, h, r)`. The
+    /// Verilog side swaps the roles of `clk` and `d`: both gate to the same
+    /// next function, so only the clock ports of the registers tell them
+    /// apart.
+    #[test]
+    fn a_clock_and_a_data_pin_with_swapped_roles_fail_the_lec() {
+        let mlir = lowered(
+            "(design top
+  (module top
+    (input clk clock)
+    (input d (bits 1))
+    (input h (bits 4))
+    (output q (bits 4))
+    (reg r (bits 4) clk)
+    (next r (mux d h r))
+    (assign q r)))",
+        );
+        let sv = |clock: &str, select: &str| {
+            format!(
+                "module top(input {}, input {}, input [3:0] h, output [3:0] q);\n  \
+                 reg [3:0] reg$$r;\n  \
+                 always_ff @(posedge {clock}) reg$$r <= {select} ? h : reg$$r;\n  \
+                 assign q = reg$$r;\nendmodule\n",
+                "clk", "d"
+            )
+        };
+        let rust = import(&sv("clk", "d"), "top").unwrap();
+        assert_eq!(compare(&mlir, &rust, "top").unwrap(), Verdict::Equal);
+        let rust = import(&sv("d", "clk"), "top").unwrap();
+        let error = compare(&mlir, &rust, "top").unwrap_err();
+        assert!(
+            format!("{error:#}").contains("clock ports of the registers differ"),
+            "{error:#}"
+        );
+        // A port that is a clock and data on one side fails the gate.
+        let rust = import(&sv("clk", "d & clk"), "top").unwrap();
+        let error = compare(&mlir, &rust, "top").unwrap_err();
+        assert!(format!("{error:#}").contains("the edge gate cannot take"), "{error:#}");
+    }
+
     /// A child clock takes the edge bit of the parent clock that it connects
     /// to. One more connection to `clk_a` moves the register `a` of the child
     /// to the wrong clock.
