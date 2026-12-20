@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The judge of the scaling templates (issue #292, front-end spec 11.4). A template runs at five
 //! growing sizes with the test counters. The work `W` is the sum of all counters of the run, its
-//! lowering, and its name map. The fuel `F` is the fuel that the run used. Two checks hold. The work stays
-//! within `C * B(F, s)`, with `B = (F + s) * max(1, log2(F + s))` and `s` the source length.
-//! The work for each unit of fuel does not grow when a size doubles. The checks count work and
+//! lowering, its name map, its schema, and its actual module. The fuel `F` is the fuel that the
+//! run used. Two checks hold. The work stays within `C * B(F, s)`, with
+//! `B = (F + s) * max(1, log2(F + s))` and `s` the source length. The work for each unit of fuel
+//! does not grow when a size doubles. The checks count work and
 //! never time, so the result is exact and the same on each machine.
 //!
 //! The absolute check guards against a regression. It does not show that the bound holds,
@@ -129,6 +130,10 @@ fn measure(src: &str, map: &str, top: &str) -> Result<Point, String> {
     let (design, run) = lowered_in(load_with_map(src, map), top, fuel)?;
     // The name map of `names` (front-end spec 7.1) joins the work of the run.
     let _ = design.name_map(&[]);
+    // The schema of `schema` and the actual module of `schema --lean` (contracts spec, sections
+    // 4 and 5) join the work too.
+    let _ = design.binding_schema();
+    let _ = design.actual(&core_ir::text::canonicalize(&run.design));
     let counts = last();
     Ok(Point {
         w: counts.total(),
