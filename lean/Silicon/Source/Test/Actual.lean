@@ -70,23 +70,28 @@ def counter : String := (Test.Elab.counter.splitOn "module Main").head!
   "  Silicon.Contract.Actual.machine design schema checked",
   "",
   "noncomputable def reg.«count» : machine.State → BitVec 4 :=",
-  "  Silicon.Contract.Actual.reg design schema checked [\"count\"] 4",
+  "  Silicon.Contract.Actual.reg design schema checked \"Counter$4\" [] \"count\" 4",
   "",
   "end SiliconActual.«Counter$4»"]
 
-/-! A projection path starts with the instance names from the top down. -/
+/-!
+Each instantiation of a generic module is its own module, so each gets its own projection. A
+projection of a module other than the top takes the instance path as its argument.
+-/
 #guard let o := schema Flatten.twoCounters "Main" (lean := true)
-  Extern.has o ("noncomputable def reg.«a.count» : machine.State → BitVec 4 :=\n" ++
-    "  Silicon.Contract.Actual.reg design schema checked [\"a\", \"count\"] 4") &&
-  Extern.has o "noncomputable def reg.«b.count» : machine.State → BitVec 2 :=" &&
+  Extern.has o ("noncomputable def reg.«Counter$4.count» (p : List String) : " ++
+    "machine.State → BitVec 4 :=\n" ++
+    "  Silicon.Contract.Actual.reg design schema checked \"Counter$4\" p \"count\" 4") &&
+  Extern.has o ("noncomputable def reg.«Counter$2.count» (p : List String) : " ++
+    "machine.State → BitVec 2 :=") &&
   Extern.has o "    .module ⟨default, \"Counter$2\", [" &&
   Extern.has o ".inst default \"a\" \"Counter$4\" [(\"clock$0clk\", (.ref default \"clock$0clk\"))"
 
 /-!
-A path of two instances lists them from the top down. The `reg` statements of a module come
-before its `inst` statements in canonical order, so the register `t` of the top comes first. The
-walk skips the instance `s` of a module without state. No instance reaches `Lonely`, so its
-register has no projection. `tests/source/elab/schema_projection_paths.si` pins the same lines.
+The projections of the top come first and take no path. `Leaf` has the register `r`, so it gets
+one projection with a path argument, and a proof gives the path `["a", "b"]`. `Mid` and `Pure`
+have no `reg` and no `mem`, so they get none. No instance reaches `Lonely`, so it is not in the
+design. `tests/source/elab/schema_projection_paths.si` pins the same lines.
 -/
 def paths : String :=
   "module Leaf() {\n  input x: UInt[4];\n  output y: UInt[4];\n  reg r: UInt[4] = 0;\n" ++
@@ -104,9 +109,23 @@ def paths : String :=
     (fun l => l.startsWith "noncomputable def" || l.startsWith "  Silicon.Contract.Actual.reg") == [
   "noncomputable def machine : Silicon.Contract.Machine schema :=",
   "noncomputable def reg.«t» : machine.State → BitVec 4 :=",
-  "  Silicon.Contract.Actual.reg design schema checked [\"t\"] 4",
-  "noncomputable def reg.«a.b.r» : machine.State → BitVec 4 :=",
-  "  Silicon.Contract.Actual.reg design schema checked [\"a\", \"b\", \"r\"] 4"]
+  "  Silicon.Contract.Actual.reg design schema checked \"Top\" [] \"t\" 4",
+  "noncomputable def reg.«Leaf.r» (p : List String) : machine.State → BitVec 4 :=",
+  "  Silicon.Contract.Actual.reg design schema checked \"Leaf\" p \"r\" 4"]
+
+/-!
+A child with state that two instances share at each level gets one projection, not one for each
+of its 2^3 instance paths (#624).
+-/
+def shared : String :=
+  "module Node(comptime d: Nat) {\n  input a: UInt[1];\n  output q: UInt[1];\n" ++
+  "  comptime if (d == 0) {\n    reg r: UInt[1] = 0;\n    r := a;\n    q := r;\n" ++
+  "  } else {\n    instance x = Node(d - 1);\n    instance y = Node(d - 1);\n" ++
+  "    x.a := a;\n    y.a := x.q;\n    q := y.q;\n  }\n}\n"
+
+#guard ((schema shared "Node(3)" (lean := true)).splitOn "\n").filter
+    (fun l => l.startsWith "noncomputable def reg") ==
+  ["noncomputable def reg.«Node$0.r» (p : List String) : machine.State → BitVec 1 :="]
 
 /-!
 An empty port keeps its place in the binding schema, a struct lists each field, and a
