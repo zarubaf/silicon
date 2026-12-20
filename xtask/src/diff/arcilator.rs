@@ -188,6 +188,12 @@ mod tests {
         design.modules()[design.top().index()].clone()
     }
 
+    /// The inputs of one cycle, from an `in=` line.
+    fn cycle(line: &str, top: &typed::Module) -> Inputs {
+        let (inputs, _) = parse_input(line, top).unwrap();
+        inputs
+    }
+
     const COUNTER: &str = "(design top (module top (input clk clock) (input en (bits 1)) \
         (output q (bits 4)) (output w (bits 70)) (reg r (bits 4) clk) \
         (next r (mux en (add r (const 4 1)) r)) (assign q r) (assign w (const 70 0))))";
@@ -220,7 +226,7 @@ mod tests {
     #[test]
     fn the_testbench_reads_the_outputs_before_the_rising_edge() {
         let top = top(COUNTER);
-        let bench = testbench(&top, &[parse_input("in=(en 1)", &top).unwrap().0]).unwrap();
+        let bench = testbench(&top, &[cycle("in=(en 1)", &top)]).unwrap();
         let set = bench.find("\"en\" = %in_0_0").unwrap();
         let low = bench.find("\"clk\" = %clock_0_0").unwrap();
         let read = bench.find("get_port %m, \"q\"").unwrap();
@@ -272,8 +278,8 @@ mod tests {
     fn simulate(simulation: &str) -> Vec<String> {
         let top = top(HIERARCHY);
         let inputs = [
-            parse_input("in=(a 3)", &top).unwrap().0,
-            parse_input("in=(a 15)", &top).unwrap().0,
+            cycle("in=(a 3)", &top),
+            cycle("in=(a 15)", &top),
         ];
         let dir = tempfile::tempdir().unwrap();
         run(dir.path(), simulation, &top, &inputs).unwrap()
@@ -320,7 +326,7 @@ mod tests {
         let lowered = "hw.module @main(out q : i1) {\n\
             \x20 %one = hw.constant 1 : i1\n\
             \x20 hw.output %one : i1\n}\n";
-        let inputs = [parse_input("in=()", &top).unwrap().0];
+        let inputs = [cycle("in=()", &top)];
         let dir = tempfile::tempdir().unwrap();
         let simulation = simulation_mlir(lowered, "", "main");
         assert_eq!(
