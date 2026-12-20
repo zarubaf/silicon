@@ -2217,3 +2217,24 @@ fn certify_of_a_top_without_a_contract_is_c001() -> Test {
     assert!(!dir.join("x.cert").exists());
     Ok(())
 }
+
+/// A failed run leaves no earlier certificate: `silicon certify` deletes `OUT.cert` before the
+/// source error `S003` (contracts spec, section 9).
+#[test]
+fn certify_with_a_source_error_deletes_an_earlier_certificate() -> Test {
+    let src = "module M() domains() {\n  output q: Bool;\n  q := missing;\n}\n";
+    let (dir, path) = build_folder("certify-stale", src)?;
+    std::fs::write(dir.join("x.cert"), "stale\n")?;
+    let mut command = silicon_command();
+    command
+        .arg("certify")
+        .arg(&path)
+        .arg("--top")
+        .arg("M()")
+        .arg(dir.join("x"));
+    let out = spawn(&mut command, "")?;
+    assert!(text(&out).starts_with("error[S003]: "), "{}", text(&out));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!dir.join("x.cert").exists());
+    Ok(())
+}
