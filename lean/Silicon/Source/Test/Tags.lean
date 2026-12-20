@@ -44,6 +44,11 @@ def mixed (a b : String) : String :=
   s!"this operation mixes the domain `{a}` and the domain `{b}`; compute it in one domain, " ++
     "or cross through an extern input with a `crossing` entry"
 
+/-! "Mixed domains" at the output `q` of the child without a domain `u`. -/
+def childMixed (q u a b : String) : String :=
+  s!"the output `{q}` of the combinational child `{u}` mixes the domain `{a}` and the domain " ++
+    s!"`{b}`; compute it in one domain, or cross through an extern input with a `crossing` entry"
+
 /-! The example `Two` passes. -/
 #guard said (two (rest "    r := x;\n")) == "ok"
 
@@ -108,10 +113,65 @@ def mixed (a b : String) : String :=
   "    let v = m.read_port(x, true);\n    m.write_port(x, r, true);\n    p := v.data;\n" ++
   "    q := s;\n")) == "ok"
 
-/-! A combinational child is neutral until phase 15, and a connection to it has no target. -/
+/-! The output of a combinational child has the tag of the connection in its dependencies. -/
 #guard said ("module C() domains() {\n    input i: UInt[8];\n    output o: UInt[8];\n" ++
   "    o := i;\n}\n" ++ two ("    instance u = C();\n    u.i := z;\n    r := u.o;\n" ++
-  "    s := s +% z;\n    p := r;\n    q := s;\n")) == "ok"
+  "    s := s +% z;\n    p := r;\n    q := s;\n")) == (cross "15:5 the register `r`" "a" "b")
+
+/-! A child `C` without a domain: `o` reads `i` and `j`, and `k` reads `i`. `T` starts on line 9. -/
+def mixer : String :=
+  "module C() domains() {\n    input i: UInt[8];\n    input j: UInt[8];\n" ++
+  "    output o: UInt[8];\n    output k: UInt[8];\n    o := i +% j;\n    k := i;\n}\n"
+
+/-! The connections in the dependencies of `o` hold `a` and `b`, so the instance mixes. -/
+#guard said (mixer ++ two (rest "    instance u = C();\n    u.i := x;\n    u.j := z;\n" ++
+  "    r := x;\n")) == s!"S024 16:5 {childMixed "o" "u" "a" "b"}"
+
+/-! The domains of the message come in the port order of the inputs. -/
+#guard said (mixer ++ two (rest "    instance u = C();\n    u.j := x;\n    u.i := z;\n" ++
+  "    r := x;\n")) == s!"S024 16:5 {childMixed "o" "u" "b" "a"}"
+
+/-! A child used in one domain passes. -/
+#guard said (mixer ++ two (rest "    instance u = C();\n    u.i := x;\n    u.j := x;\n" ++
+  "    r := u.o +% u.k;\n")) == "ok"
+
+/-! A child `D` whose outputs read disjoint inputs: each output has one domain. -/
+def split : String :=
+  "module D() domains() {\n    input i: UInt[8];\n    input j: UInt[8];\n" ++
+  "    output o: UInt[8];\n    output k: UInt[8];\n    o := i;\n    k := j;\n}\n"
+
+/-! The dependencies are by output, so `o` stays in `a` and `k` in `b`. -/
+#guard said (split ++ two ("    instance u = D();\n    u.i := x;\n    u.j := z;\n" ++
+  "    r := u.o;\n    s := s +% u.k;\n    p := r;\n    q := s;\n")) == "ok"
+
+/-! `k` reads only `j`, so it carries `b` into a register of `a`. -/
+#guard said (split ++ two ("    instance u = D();\n    u.i := x;\n    u.j := z;\n" ++
+  "    r := u.k;\n    s := s +% z;\n    p := r;\n    q := s;\n")) ==
+  (cross "19:5 the register `r`" "a" "b")
+
+/-! A child `W` without a domain reads `i` through its own child `N`. `T` starts on line 16. -/
+def nested : String :=
+  "module N() domains() {\n    input i: UInt[8];\n    output o: UInt[8];\n    o := i;\n}\n" ++
+  "module W() domains() {\n    input i: UInt[8];\n    input j: UInt[8];\n" ++
+  "    output o: UInt[8];\n    output k: UInt[8];\n    instance n = N();\n    n.i := i;\n" ++
+  "    o := n.o;\n    k := j;\n}\n"
+
+/-! The dependency of `o` on `i` passes through `N`. -/
+#guard said (nested ++ two ("    instance w = W();\n    w.i := z;\n    w.j := x;\n" ++
+  "    r := w.o;\n    s := s +% z;\n    p := r;\n    q := s;\n")) ==
+  (cross "26:5 the register `r`" "a" "b")
+
+#guard said (nested ++ two ("    instance w = W();\n    w.i := z;\n    w.j := x;\n" ++
+  "    r := w.k;\n    s := s +% w.o;\n    p := r;\n    q := s;\n")) == "ok"
+
+/-! A child with two domains checks its own combinational child, under a map of its parent. -/
+#guard said ("module Inv() domains() {\n    input a: Bool;\n    output y: Bool;\n" ++
+  "    y := a;\n}\n" ++
+  "module M() domains(c, d) {\n    input i: Bool in c;\n    output o: Bool in d;\n" ++
+  "    instance w = Inv();\n    w.a := i;\n    o := w.y;\n}\n" ++
+  "module T() domains(a, b) {\n    input x: Bool in a;\n    output z: Bool in b;\n" ++
+  "    instance m = M() with { c = a, d = b };\n    m.i := x;\n    z := m.o;\n}\n") ==
+  (cross "11:5 the output `o`" "d" "c")
 
 /-! A module with one domain has no check. -/
 #guard said "module T() {\n    input x: UInt[8];\n    output p: UInt[8];\n    p := x;\n}\n" ==
