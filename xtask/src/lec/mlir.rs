@@ -312,24 +312,26 @@ pub fn defined(mlir: &str, models: &BTreeMap<String, String>) -> Result<String> 
     Ok(out)
 }
 
-/// The black box with the extern `header`: its clock, and each data port
-/// with its width and the name of its stand-in register.
+/// The black box with the extern `header`: its first clock, each data port
+/// with its width and the name of its stand-in register, and each further
+/// clock with the name of its stand-in register (spec D23).
 struct BlackBox {
     clock: String,
     data: Vec<(Port, NonZeroU32, String)>,
+    further: Vec<(String, String)>,
 }
 
 /// A stand-in needs the clock of the black box for its registers.
 fn black_box(name: &str, header: &str) -> Result<BlackBox> {
     let ports = header_ports(header).with_context(|| format!("cannot read the extern `{name}`"))?;
-    let clock = ports
+    let mut clocks = ports
         .iter()
-        .find(|p| p.is_clock())
-        .with_context(|| {
-            format!("the extern `{name}` has no clock port, so LEC has no stand-in for it")
-        })?
-        .name
-        .clone();
+        .filter(|p| p.is_clock())
+        .map(|p| (p.name.clone(), names::stand_in_register(name, &p.name)));
+    let (clock, _) = clocks.next().with_context(|| {
+        format!("the extern `{name}` has no clock port, so LEC has no stand-in for it")
+    })?;
+    let further = clocks.collect();
     let mut data = Vec::new();
     for port in ports.into_iter().filter(|p| !p.is_clock()) {
         let width = port
@@ -340,7 +342,11 @@ fn black_box(name: &str, header: &str) -> Result<BlackBox> {
         let register = names::stand_in_register(name, &port.name);
         data.push((port, width, register));
     }
-    Ok(BlackBox { clock, data })
+    Ok(BlackBox {
+        clock,
+        data,
+        further,
+    })
 }
 
 /// The MLIR stand-in for the black box with the extern `header`. A register
@@ -351,11 +357,19 @@ fn black_box(name: &str, header: &str) -> Result<BlackBox> {
 /// `seq.firreg`, as the Verilog import makes them, because `--canonicalize`
 /// deletes a `seq.compreg` that nothing reads and keeps a `seq.firreg`.
 ///
+/// Each further clock gets a register of one bit on that clock with the
+/// next value 0. The edge gate puts the edge bit of its parent clock into its
+/// next value, so LEC compares each clock connection (spec D23).
+///
 /// `verilog_stand_ins` writes the same stand-in in Verilog. `firtool` cannot
 /// make it from this MLIR, because it deletes the registers of the inputs:
 /// nothing reads them.
 fn stand_in(name: &str, header: &str) -> Result<String> {
-    let BlackBox { clock, data } = black_box(name, header)?;
+    let BlackBox {
+        clock,
+        data,
+        further,
+    } = black_box(name, header)?;
     let mut out = format!(
         "{} {{\n",
         header.replacen("hw.module.extern", "hw.module", 1)
@@ -379,6 +393,11 @@ fn stand_in(name: &str, header: &str) -> Result<String> {
             }
         }
     }
+    for (clock, reg) in &further {
+        let _ = writeln!(out, "  %{zeros} = hw.constant 0 : i1");
+        let _ = writeln!(out, "  %{reg} = seq.firreg %{zeros} clock %{clock} : i1");
+        zeros += 1;
+    }
     let (values, types): (Vec<String>, Vec<String>) = outputs.into_iter().unzip();
     out.push_str(&output(&values, &types));
     Ok(out)
@@ -392,8 +411,15 @@ pub fn verilog_stand_ins(mlir: &str) -> Result<String> {
         let Some(name) = extern_header(line).filter(|n| !is_memory(n)) else {
             continue;
         };
-        let BlackBox { clock, data } = black_box(name, line)?;
+        let BlackBox {
+            clock,
+            data,
+            further,
+        } = black_box(name, line)?;
         let _ = writeln!(out, "module {name}(\n  input {clock},");
+        for (clock, _) in &further {
+            let _ = writeln!(out, "  input {clock},");
+        }
         let ports: Vec<String> = data
             .iter()
             .map(|(p, w, _)| {
@@ -415,6 +441,12 @@ pub fn verilog_stand_ins(mlir: &str) -> Result<String> {
             let _ = writeln!(out, "    {reg} <= {next};");
         }
         out.push_str("  end\n");
+        for (clock, reg) in &further {
+            let _ = writeln!(
+                out,
+                "  reg [0:0] {reg};\n  always_ff @(posedge {clock}) begin\n    {reg} <= '0;\n  end"
+            );
+        }
         for (port, _, reg) in data.iter().filter(|(p, _, _)| p.dir == Dir::Out) {
             let _ = writeln!(out, "  assign {} = {reg};", port.name);
         }
