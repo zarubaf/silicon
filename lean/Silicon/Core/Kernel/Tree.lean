@@ -18,16 +18,19 @@ def split : List α → List α × List α
     let p := split rest
     (a :: p.1, b :: p.2)
   | l => (l, [])
+termination_by structural l => l
 
 /-! `rest` is the merge of the tail of the left list, so each recursion is structural. -/
 def mergeInto (le : α → α → Bool) (x : α) (xs : List α) (rest : List α → List α) :
     List α → List α
   | [] => x :: xs
   | y :: ys => if le x y then x :: rest (y :: ys) else y :: mergeInto le x xs rest ys
+termination_by structural ys => ys
 
 def merge (le : α → α → Bool) : List α → List α → List α
   | [], ys => ys
-  | x :: xs, ys => mergeInto le x xs (merge le xs) ys
+  | x :: xs, ys => mergeInto le x xs (fun zs => merge le xs zs) ys
+termination_by structural xs _ => xs
 
 /-! The fuel `l.length` is enough to sort `l` (`sort_sorted`). -/
 def sort (le : α → α → Bool) : Nat → List α → List α
@@ -35,6 +38,7 @@ def sort (le : α → α → Bool) : Nat → List α → List α
     let p := split rest
     merge le (sort le n (a :: p.1)) (sort le n (b :: p.2))
   | _, l => l
+termination_by structural n _ => n
 
 theorem merge_eq (le : α → α → Bool) (xs ys : List α) :
     merge le xs ys = List.merge xs ys le := by
@@ -95,21 +99,31 @@ theorem sort_sorted (le : α → α → Bool) (trans : ∀ a b c, le a b → le 
 
 /-! ## Distinct keys -/
 
-def ascending : List Nat → Bool
-  | a :: b :: rest => Nat.blt a b && ascending (b :: rest)
-  | _ => true
+/-! Each key after `a` is greater than the key before it. -/
+def ascendingFrom (a : Nat) : List Nat → Bool
+  | [] => true
+  | b :: rest => Nat.blt a b && ascendingFrom b rest
+termination_by structural l => l
 
-private theorem ascending_pairwise : ∀ {l : List Nat}, ascending l = true → l.Pairwise (· < ·)
-  | [], _ => .nil
-  | [_], _ => List.pairwise_singleton _ _
-  | a :: b :: rest, h => by
-    simp only [ascending, Bool.and_eq_true, Nat.blt_eq] at h
-    have ih := ascending_pairwise h.2
+def ascending : List Nat → Bool
+  | [] => true
+  | a :: rest => ascendingFrom a rest
+
+private theorem ascendingFrom_pairwise : ∀ {a : Nat} {l : List Nat},
+    ascendingFrom a l = true → (a :: l).Pairwise (· < ·)
+  | _, [], _ => List.pairwise_singleton _ _
+  | a, b :: rest, h => by
+    simp only [ascendingFrom, Bool.and_eq_true, Nat.blt_eq] at h
+    have ih := ascendingFrom_pairwise h.2
     refine List.Pairwise.cons ?_ ih
     intro c hc
     rcases List.mem_cons.mp hc with rfl | hc
     · exact h.1
     · exact Nat.lt_trans h.1 (List.rel_of_pairwise_cons ih hc)
+
+private theorem ascending_pairwise : ∀ {l : List Nat}, ascending l = true → l.Pairwise (· < ·)
+  | [], _ => .nil
+  | _ :: _, h => ascendingFrom_pairwise h
 
 /-! The keys are distinct when the sorted keys ascend strictly. -/
 def distinct (keys : List Nat) : Bool := ascending (sort Nat.ble keys.length keys)
@@ -127,6 +141,7 @@ def Tree.find? : Tree α → Nat → Option α
   | .leaf, _ => none
   | .node l k v r, q =>
     if Nat.blt q k then l.find? q else if Nat.blt k q then r.find? q else some v
+termination_by structural t _ => t
 
 /-! The middle entry of the sorted list is the root. The fuel `l.length` is enough. -/
 def Tree.build : Nat → List (Nat × α) → Tree α
@@ -135,6 +150,7 @@ def Tree.build : Nat → List (Nat × α) → Tree α
     match l.drop (l.length / 2) with
     | [] => .leaf
     | (k, v) :: r => .node (build n (l.take (l.length / 2))) k v (build n r)
+termination_by structural n _ => n
 
 theorem lookup_none {β γ : Type} [BEq β] [LawfulBEq β] {l : List (β × γ)} {q : β}
     (h : ∀ p ∈ l, p.1 ≠ q) : l.lookup q = none := by

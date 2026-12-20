@@ -13,6 +13,7 @@ namespace Silicon.Core.Kernel
 def pack : List UInt8 → Nat
   | [] => 1
   | b :: bs => pack bs * 256 + b.toNat
+termination_by structural bs => bs
 
 def key (s : String) : Nat := pack s.toByteArray.data.toList
 
@@ -48,6 +49,7 @@ def restBytes : List UInt8 → Bool
   | b :: bs =>
     (if b.toNat == 36 then (match bs with | d :: _ => fieldByte d | [] => false)
       else fieldByte b) && restBytes bs
+termination_by structural bs => bs
 
 def nameBytes : List UInt8 → Bool
   | [] => false
