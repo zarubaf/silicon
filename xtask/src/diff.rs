@@ -556,7 +556,7 @@ mod tests {
     /// list, the same order, and the inputs of the default seed.
     fn core_corpus() -> Vec<Case> {
         let repo = Repo::discover_in(&paths::this_repo().root).unwrap();
-        corpus(corpus::core_designs(&repo), 1).unwrap().0
+        corpus(corpus::core_designs(&repo), DEFAULT_SEED).unwrap().0
     }
 
     /// The Rust interpreter in this process on the inputs of `case` and the
@@ -611,9 +611,10 @@ mod tests {
     }
 
     /// The number of steps of `case` with an edge on the clock number `clock`
-    /// and on no other clock.
+    /// and on no other clock. The last step is out: each `out=` line shows the
+    /// state before its update, so no line shows the effect of that step.
     fn single_edges(case: &Case, clock: usize) -> usize {
-        case.steps
+        case.steps[..case.steps.len() - 1]
             .iter()
             .filter(|(_, event)| {
                 event
@@ -625,23 +626,15 @@ mod tests {
             .count()
     }
 
-    /// The corpus designs with two clocks that the interpreters run. The
-    /// design with an extern is a skip of `diff`.
-    const TWO_CLOCK_DESIGNS: [&str; 3] = [
-        "child_swapped_clocks.sil",
-        "mem_second_clock.sil",
-        "two_clocks_counters.sil",
-    ];
-
+    /// The corpus designs with two clocks that the interpreters run. A design
+    /// with an extern is not a case: the interpreters reject it (`E014`), and
+    /// `diff` skips it.
     fn two_clock_cases() -> Vec<Case> {
         let cases: Vec<Case> = core_corpus()
             .into_iter()
-            .filter(|case| TWO_CLOCK_DESIGNS.iter().any(|d| case.name.ends_with(d)))
+            .filter(|case| case.top.clocks().len() == 2)
             .collect();
-        assert_eq!(cases.len(), TWO_CLOCK_DESIGNS.len());
-        for case in &cases {
-            assert_eq!(case.top.clocks().len(), 2, "{}", case.name);
-        }
+        assert!(!cases.is_empty());
         cases
     }
 
@@ -692,9 +685,9 @@ mod tests {
     /// The mutation tests of the harness: a wrong oracle must disagree with
     /// the right one on each design with two clocks. The first wrong oracle
     /// is the Rust interpreter that gives each step the full event. The
-    /// second swaps the two clocks. No design is symmetric under the swap: in
-    /// each, the two registers or the register and the memory count by
-    /// another step. The wrong oracles exist only in this test module, so no
+    /// second swaps the two clocks. No design is symmetric under the swap:
+    /// the two clocks drive state with another update rule (an increment by
+    /// one, an increment by ten, a stop, or a memory write). The wrong oracles exist only in this test module, so no
     /// release run can reach them.
     #[test]
     fn an_oracle_with_a_wrong_event_is_caught() {
@@ -720,19 +713,22 @@ mod tests {
         }
     }
 
-    /// The second counter of the corpus stops at 2, and the default run
-    /// reaches the stop.
+    /// The second counter of the corpus stops at 2, and the default run shows
+    /// the stop: a step with an edge of the second clock while `qb` is 2, and
+    /// `qb` is 2 in the next line. A counter with no bound would show 3.
     #[test]
-    fn the_default_run_reaches_the_stop_of_the_second_counter() {
+    fn the_default_run_shows_the_stop_of_the_second_counter() {
         let case = two_clock_cases()
             .into_iter()
             .find(|case| case.name.ends_with("two_clocks_counters.sil"))
             .unwrap();
+        let second = 1;
         let real = interpreted(&case, "real", &case.steps);
-        assert!(
-            real.lines.iter().any(|line| line.ends_with("qb 2)")),
-            "{:?}",
-            real.lines
-        );
+        let shown = (0..real.lines.len() - 1).any(|k| {
+            real.lines[k].ends_with("qb 2)")
+                && case.steps[k].1.edges()[second]
+                && real.lines[k + 1].ends_with("qb 2)")
+        });
+        assert!(shown, "{:?}", real.lines);
     }
 }
