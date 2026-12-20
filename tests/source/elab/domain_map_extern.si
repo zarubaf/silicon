@@ -1,0 +1,21 @@
+// An extern with one domain under a map (front-end spec, sections 5.6 and 7.5): the map gives its formal `clk` the
+// domain `b` of the parent, so the clock port and the reset port of its entry connect to `b$0clk` and `b$0rst`.
+// TOP Top()
+// DEPS ../packages/domain_map_extern.deps
+// CHECK: (inst u xr
+// CHECK-SAME: (CK b$0clk)
+// CHECK-SAME: (RST b$0rst)
+// CHECK: (extern xr
+// CHECK-NEXT: (input CK clock)
+// CHECK-NEXT: (input RST (bits 1))
+extern module R() domains(clk) = "k::r" {
+    input d: UInt[4];
+    output q: UInt[4];
+}
+module Top() domains(a, b) {
+    input x: UInt[4] in b;
+    output p: UInt[4] in b;
+    instance u = R() with { clk = b };
+    u.d := x;
+    p := u.q;
+}
