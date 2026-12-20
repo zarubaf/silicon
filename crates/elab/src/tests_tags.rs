@@ -3,11 +3,13 @@
 //! targets of "Crossing", the mix of "Mixed domains", their positions, the order of the walk,
 //! the accepted cases, and the count of the core nodes that the check charges.
 
-use crate::tags::node_count;
-use crate::tests_elab::load;
-use crate::tests_flatten::{lowered, sil};
-use crate::{Budget, Failure, elaborate};
+use crate::tags::{Deps, infer, node_count};
+use crate::tests_elab::{load, load_with_map};
+use crate::tests_flatten::{lowered, lowered_in, sil};
+use crate::{Budget, Failure, check, elaborate};
 use core_ir::ast::Item;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 /// A module `T` with the domains `a` and `b`, the declarations of `Two`, and the body `body`.
 fn two(body: &str) -> String {
@@ -252,4 +254,103 @@ fn the_charge_counts_each_core_node() {
     // The module, 8 ports, 2 registers with a reset, a reference, and a constant each, the
     // `next` of `r` and of `s`, and the two outputs.
     assert_eq!(node_count(m), 1 + 8 + 2 * 4 + 2 + 4 + 2 + 2);
+}
+
+/// The dependencies of the search of `tags::infer` and of `core_ir::deps::infer` (by the
+/// checker) for each module of `design`, by leaf. The result is the number of modules compared.
+fn agree(design: &core_ir::ast::Design, typed: &core_ir::typed::Design, file: &str) -> usize {
+    let mut known: BTreeMap<String, Deps> = BTreeMap::new();
+    let mut compared = 0;
+    for item in &design.items {
+        match item {
+            Item::Extern(x) => {
+                let deps = x
+                    .deps
+                    .iter()
+                    .map(|d| {
+                        let ins = d.ins.iter().map(|i| i.text.clone()).collect();
+                        (d.out.text.clone(), ins)
+                    })
+                    .collect();
+                known.insert(x.name.text.clone(), deps);
+            }
+            Item::Module(m) => {
+                let mut fuel = u64::MAX;
+                let ours = infer(m, &|k: &str| known.get(k), &mut fuel).unwrap();
+                let core = typed
+                    .modules()
+                    .iter()
+                    .find(|t| t.name() == m.name.text)
+                    .unwrap();
+                let theirs: BTreeMap<String, BTreeSet<String>> = core
+                    .outputs()
+                    .iter()
+                    .zip(core.deps())
+                    .map(|(o, ds)| {
+                        let ins = ds
+                            .iter()
+                            .map(|i| core.inputs()[i.index()].name.clone())
+                            .collect();
+                        (o.name.clone(), ins)
+                    })
+                    .collect();
+                let mine: BTreeMap<String, BTreeSet<String>> = ours
+                    .iter()
+                    .map(|(o, ins)| (o.clone(), ins.iter().cloned().collect()))
+                    .collect();
+                assert_eq!(mine, theirs, "{file}: module {}", m.name.text);
+                known.insert(m.name.text.clone(), ours);
+                compared += 1;
+            }
+        }
+    }
+    compared
+}
+
+/// The oracle of the search of the tag check: for each design of the `check`, `elab`, `run`, and
+/// `corpus` suites that passes the core checker, the dependencies of `tags::infer` equal those
+/// of the core IR on each module, by leaf.
+#[test]
+fn the_search_of_the_dependencies_equals_the_core_ir() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source");
+    let mut compared = 0;
+    for suite in ["check", "elab", "run", "corpus"] {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(root.join(suite))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "si"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let src = std::fs::read_to_string(&path).unwrap();
+            // A file with an expected error has no design to compare.
+            let Some(top) = src.lines().find_map(|l| l.strip_prefix("// TOP ")) else {
+                continue;
+            };
+            if src.contains("expected-error") {
+                continue;
+            }
+            let dir = path.parent().unwrap();
+            let map = src
+                .lines()
+                .find_map(|l| l.strip_prefix("// DEPS "))
+                .map_or_else(String::new, |d| {
+                    std::fs::read_to_string(dir.join(d.trim())).unwrap()
+                });
+            // A map with a package needs the files of the package, which this test does not load.
+            if map.contains("(package") {
+                continue;
+            }
+            let file = load_with_map(&src, &map);
+            let Ok((_, l)) = lowered_in(file, top.trim(), Budget::default().fuel) else {
+                continue;
+            };
+            let Ok(typed) = check(&l.design) else {
+                continue;
+            };
+            compared += agree(&l.design, &typed, &path.display().to_string());
+        }
+    }
+    eprintln!("the search equals the core IR on {compared} modules");
+    assert!(compared > 100, "only {compared} modules compared");
 }
