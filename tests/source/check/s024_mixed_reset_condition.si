@@ -1,0 +1,12 @@
+// S024 "Mixed domains" with `reset(d)` (front-end spec, section 7.5): a use of `reset(b)` makes no core node, so
+// the mix reports at the node that reads it, the `if`. `{a}` is the domain of its first operand with a domain.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    output p: UInt[8] in a;
+    reg r: UInt[8] in a = 0;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `b` and the domain `a`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    r := if (reset(b)) { x } else { r };
+    p := r;
+}

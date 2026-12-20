@@ -1,0 +1,14 @@
+// S024 "Crossing" at a request value of a memory (front-end spec, section 7.5): the memory `m` of the domain `a`
+// gets an address of the domain `b`. The error is at the `read_port` call that the memory keeps.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    mem m: [UInt[8]; 256] in a;
+    // expected-error S024 @+2
+    // expected-message: the memory `m` is in the domain `a`, but its value is in the domain `b`; compute the value in `a`, or cross through an extern input with a `crossing` entry
+    let v = m.read_port(z, true);
+    m.write_port(x, x, false);
+    p := v.data;
+}

@@ -1,0 +1,14 @@
+// S024 "Mixed domains" in a `let` without a use (front-end spec, section 7.5): the walk reads each `let`, so the
+// unused `t` still gives the error. It comes before the `next` of `r` in canonical order, which crosses too.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    reg r: UInt[8] in a = 0;
+    reg s: UInt[8] in b = 1;
+    r := z;
+    s := s +% z;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    let t = r +% s;
+}

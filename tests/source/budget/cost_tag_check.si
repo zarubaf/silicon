@@ -1,0 +1,19 @@
+// The charge of the tag check (front-end spec, section 7.5): after the lowering of a module with two or more domains,
+// the check charges one unit for each core node of the module, before its walk. The check is part of the lowering,
+// so its `S015` is at `1:1`. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 236
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    output q: UInt[8] in b;
+    reg r: UInt[8] in a = 0;
+    reg s: UInt[8] in b = 1;
+    wire w: UInt[8] in b;
+    w := s +% z;
+    r := x;
+    s := w;
+    p := r;
+    q := s;
+}

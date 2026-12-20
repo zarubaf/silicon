@@ -1,0 +1,12 @@
+// S024 "Crossing" at the `let` of a wire (front-end spec, section 7.5): the wire `w` of the domain `b` gets the
+// input `x` of the domain `a`. The error is at the `:=` statement that binds the wire, not at its declaration.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    output q: UInt[8] in b;
+    wire w: UInt[8] in b;
+    // expected-error S024 @+2
+    // expected-message: the wire `w` is in the domain `b`, but its value is in the domain `a`; compute the value in `b`, or cross through an extern input with a `crossing` entry
+    w := x;
+    q := w;
+}

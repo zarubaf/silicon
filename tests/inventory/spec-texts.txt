@@ -337,15 +337,9 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
-# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 13
-# (#599) has the tag check. Phase 14 (#600) has the domain maps, and with them the first source
-# that reaches "Extern domains". Phase 16 (#602) has the extern entries.
-lean | S024 Mixed domains | 599
-rust | S024 Mixed domains | 599
-pin | S024 Mixed domains | 599
-lean | S024 Crossing | 599
-rust | S024 Crossing | 599
-pin | S024 Crossing | 599
+# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 14
+# (#600) has the domain maps, and with them the first source that reaches "Extern domains". Phase 16
+# (#602) has the extern entries.
 lean | S024 Unknown domain of the child | 600
 rust | S024 Unknown domain of the child | 600
 pin | S024 Unknown domain of the child | 600
