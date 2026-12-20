@@ -120,3 +120,7 @@ tests/source/corpus/regfile_struct.si lowering PASS
 - model mem$$2x13_r1w1 PASS
 tests/source/corpus/register_resets.si main PASS
 tests/source/corpus/register_resets.si lowering PASS
+tests/source/corpus/contract_counter_not.si main PASS
+tests/source/corpus/contract_counter_not.si lowering PASS
+tests/source/corpus/contract_counter_up.si main PASS
+tests/source/corpus/contract_counter_up.si lowering PASS

@@ -1,0 +1,15 @@
+// The complement counter of the reference with the contract of the incrementer: `stored` holds the
+// complement of the count. `tests/source/certify/counter_not.si` certifies it.
+// TOP CounterNot(4)
+// DEPS ../certify/counter_not.deps
+import demo as demo;
+module CounterNot(comptime W: Nat)
+    conforms demo::CounterStatus(W) using demo::CounterNotProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg stored: UInt[W] = UInt[W]((1 << W) - 1);
+    stored := if (enable) { stored -% 1 } else { stored };
+    value := ~stored;
+    full := ~stored == UInt[W]((1 << W) - 1);
+}
