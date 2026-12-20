@@ -1,0 +1,17 @@
+// The proof of the incrementer on the complement counter. The proof module imports the actual
+// module of `Counter$4`, so the run of `CounterNot$4` skips it, and the proof is not in the package.
+// TOP CounterNot(4)
+// DEPS counter_up.deps
+// expected-error C006 @+4
+// expected-message: `Demo.CounterUpProof` is not a declaration of the Lean modules of the package `demo`; declare the proof there, or fix the path
+import demo as demo;
+module CounterNot(comptime W: Nat)
+    conforms demo::CounterStatus(W) using demo::CounterUpProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg stored: UInt[W] = UInt[W]((1 << W) - 1);
+    stored := if (enable) { stored -% 1 } else { stored };
+    value := ~stored;
+    full := ~stored == UInt[W]((1 << W) - 1);
+}
