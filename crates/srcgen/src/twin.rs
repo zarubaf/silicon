@@ -28,6 +28,7 @@
 //! with it, so they show the bug.
 
 use super::build::STATIC_PREFIXES;
+use super::emitted::{ROOT, emitted};
 use super::eval::{Env, Fault, Scope, Value, eval, exec_static, leaf_bits, leaves, loop_values};
 use super::program::{
     EnumDef, FTy, FieldTy, FwdPort, HBin, HExpr, Item, Match, PTy, Pattern, Place, Port, Ports,
@@ -224,6 +225,53 @@ pub fn twin(program: &Program) -> Twin {
             clocked: program.ports.clocked,
             ports: Vec::new(),
         },
+    }
+}
+
+impl Program {
+    /// The binding schema that `schema` prints for the top (contracts spec,
+    /// section 4): the emitted name, the one domain `clock` of a clocked top
+    /// with its reset, and each port in the port layout, also an empty one.
+    #[must_use]
+    pub fn schema(&self) -> String {
+        let twin = twin(self);
+        let (domains, reset, place) = if twin.clocked {
+            (" \"clock\"", "\n    (reset \"clock\")", "(in \"clock\")")
+        } else {
+            ("", "", "(comb)")
+        };
+        let side = |output: bool| -> String {
+            let mut ports: Vec<&TwinPort> =
+                twin.ports.iter().filter(|p| p.output == output).collect();
+            sort_layout(&mut ports, |p| (p.output, &p.public));
+            let line = |p: &&TwinPort| {
+                let ty = schema_type(&p.leaves);
+                format!("\n    (port \"{}\" {ty} {place})", p.public)
+            };
+            ports.iter().map(line).collect::<Vec<_>>().concat()
+        };
+        format!(
+            "(schema 1\n  (top \"{}\")\n  (domains{domains})\n  (events)\n  (timing before-edge)\n  (input{reset}{})\n  (output{}))\n",
+            emitted(ROOT, &self.top, &self.args),
+            side(false),
+            side(true)
+        )
+    }
+}
+
+/// The schema type of a port with the leaves `leaves`. A port of type `()`
+/// has no leaf. An enum has the leaf `.tag` and, for a payload, the leaf
+/// `.payload`. Another port is one scalar, and `UInt[1]` is not `bool`.
+fn schema_type(leaves: &[(String, Scalar)]) -> String {
+    match leaves {
+        [] => "(tuple)".to_owned(),
+        [(suffix, Scalar::Bool)] if suffix.is_empty() => "bool".to_owned(),
+        [(suffix, Scalar::UInt(w))] if suffix.is_empty() => format!("(uint {w})"),
+        [(suffix, Scalar::SInt(w))] if suffix.is_empty() => format!("(sint {w})"),
+        [(_, tag), payload @ ..] => {
+            let payload = payload.first().map_or(0, |(_, t)| t.bits());
+            format!("(enum {} {payload})", tag.bits())
+        }
     }
 }
 
@@ -1627,6 +1675,28 @@ mod tests {
         Stmt, StructDef, Ty,
     };
     use super::*;
+
+    #[test]
+    fn the_schema_lists_the_reset_and_each_port_in_the_layout() {
+        assert_eq!(
+            crate::program::tests::program().schema(),
+            "(schema 1\n  (top \"M0$3$5n$1b\")\n  (domains \"clock\")\n  (events)\n  (timing before-edge)\n  (input\n    (reset \"clock\")\n    (port \"i0\" (uint 8) (in \"clock\")))\n  (output\n    (port \"o0\" (uint 8) (in \"clock\"))\n    (port \"o1\" bool (in \"clock\"))))\n"
+        );
+    }
+
+    #[test]
+    fn a_schema_type_follows_the_leaves_of_its_port() {
+        let leaf = |suffix: &str, t| (suffix.to_owned(), t);
+        assert_eq!(schema_type(&[]), "(tuple)");
+        assert_eq!(schema_type(&[leaf("", Scalar::UInt(1))]), "(uint 1)");
+        assert_eq!(schema_type(&[leaf("", Scalar::SInt(4))]), "(sint 4)");
+        assert_eq!(schema_type(&[leaf(".tag", Scalar::UInt(2))]), "(enum 2 0)");
+        let payload = [
+            leaf(".tag", Scalar::UInt(2)),
+            leaf(".payload", Scalar::UInt(9)),
+        ];
+        assert_eq!(schema_type(&payload), "(enum 2 9)");
+    }
     use num_bigint::BigInt;
     use proptest::prelude::*;
     use proptest::strategy::{Strategy, ValueTree};
