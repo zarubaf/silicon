@@ -22,7 +22,8 @@ def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
   "observe FILE --top T|names FILE --top T|contract FILE --top T|" ++
   "schema FILE --top T [--lean]|run FILE --top T|" ++
-  "validate FILE --top T OUT [--names NAMES]} [--fuel N] [--depth N] [--syntax-depth N] " ++
+  "validate FILE --top T OUT [--names NAMES]|certify FILE --top T OUT} [--fuel N] [--depth N] " ++
+  "[--syntax-depth N] " ++
   "[--deps MAP]"
 
 /-!

@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Core.Main
 import Silicon.Source.Cli
+import Silicon.Source.Certify
 
 /-!
 The root of `silicon-check`. It dispatches each command to the core IR or to the front end,
@@ -35,6 +36,10 @@ def main (args : List String) : IO UInt32 := do
       | "schema" :: rest => source "schema" rest
       | "run" :: rest => source "run" rest
       | "validate" :: rest => source "validate" rest
+      | "certify" :: rest => do
+        match ← Source.Certify.execute rest with
+        | .ok code => pure code
+        | .error msg => Core.Cli.usageError msg
       | _ => usage
     (← IO.getStdout).flush
     return code
