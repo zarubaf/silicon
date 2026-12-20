@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Core.Check
 import Silicon.Source.Layout
+import Silicon.Source.Tags
 
 /-!
 The lowering of section 7 of the front-end spec. `flatten` maps the hardware descriptions of
@@ -73,13 +74,15 @@ inductive Failure where
 /-!
 The fuel, the temporaries of the current module, and the number of the next temporary of the
 current statement. `shares` holds the temporary of each shared operand (`Op.share`) of the
-current module that a statement already bound.
+current module that a statement already bound. `mems` holds the request values of each memory of
+the current module, for the tag check (`Source.Tags`).
 -/
 structure St where
   fuel : Nat
   temps : Array Core.Stmt := #[]
   count : Nat := 0
   shares : Std.HashMap Nat Path := {}
+  mems : Array Tags.Memory := #[]
 
 abbrev FM := StateT St (Except Failure)
 
@@ -585,28 +588,36 @@ The write data of a memory at `pos`: `(concat l_(n-1) (concat ... l_0))` over th
 word `a` of the type `t` (section 7.6). The loop starts at `l_0` in packing order. Each step
 charges its `concat` node, then lowers its leaf. Before that, the chain so far binds to a
 temporary of the target `m` when its effective height reaches 64. A word with one leaf is that
-leaf. The chain is the value of the statement, so its top never binds.
+leaf. The chain is the value of the statement, so its top never binds. The result also has the
+lowered value of each leaf in packing order, the request values of the tag check.
 -/
-def memData (fs : Layout.Fields) (pos : Pos) (m : Path) (t : Ty) (a : Agg) : FM Core.Expr := do
+def memData (fs : Layout.Fields) (pos : Pos) (m : Path) (t : Ty) (a : Agg) :
+    FM (Core.Expr × Array Core.Expr) := do
   let one := t.info.leaves == 1
-  let acc ← Layout.foldLeaves fs (sub fs pos) (fun (acc : Option (Low × Nat)) l x => do
-    match acc with
-    | none => return some (← lower m one (← leafHw pos l.ty x), width l.ty)
+  let acc ← Layout.foldLeaves fs (sub fs pos)
+    (fun (acc : Option (Low × Nat) × Array Core.Expr) l x => do
+    match acc.1 with
+    | none =>
+      let r ← lower m one (← leafHw pos l.ty x)
+      return (some (r, width l.ty), acc.2.push r.expr)
     | some (lo, w) =>
       let lo ← deep pos m w false lo
       charge pos 1
       let r ← lower m false (← leafHw pos l.ty x)
       let e := Core.Expr.bin (cpos pos) .concat r.expr lo.expr
-      return some (⟨e, none, max r.height lo.height + 1⟩, w + width l.ty))
-    noFields t.depth m t (some a) none
-  let some (lo, _) := acc | defect s!"the memory word {t.text} has no leaf"
-  return lo.expr
+      return (some (⟨e, none, max r.height lo.height + 1⟩, w + width l.ty), acc.2.push r.expr))
+    noFields t.depth m t (some a) (none, #[])
+  let (some (lo, _), leaves) := acc | defect s!"the memory word {t.text} has no leaf"
+  return (lo.expr, leaves)
 
 /-!
 The block of the memory `m` of the domain `d` (section 7.6): the core memory, the response
 registers, the request `let` values, the two `next` statements, and the `write`. Each core node
 charges before it exists, at the position of the `mem` statement. The `write` has the target
-`m`, so its temporaries count from 0 over the address, the data, and the enable.
+`m`, so its temporaries count from 0 over the address, the data, and the enable. The request
+values go to `St.mems` for the tag check. They are the address and the enable of the read, at the
+first `read_port` call. Then come the address, each data leaf, and the enable of the write, at the
+first `write_port` call.
 -/
 def lowerMem (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m : Mem) :
     FM (Array Core.Stmt) := do
@@ -626,8 +637,9 @@ def lowerMem (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m : Mem
   let mut body := body.push (.mem c x w m.depth clk)
   body := body.push (← memReg p d rdata w)
   body := body.push (← memReg p d rvalid 1)
-  body := body.push (← memLet p enPath .bool ren)
-  body := body.push (← memLet p addrPath (.uint aw) raddr)
+  let enLet ← memLet p enPath .bool ren
+  let addrLet ← memLet p addrPath (.uint aw) raddr
+  body := body.push enLet |>.push addrLet
   charge p 3
   let y ← pathText p rdata
   let en ← nameRef p enPath
@@ -649,13 +661,22 @@ def lowerMem (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m : Mem
   let mx ← pathText p m.path
   modify fun s => { s with count := 0 }
   let a ← lower m.path true (← leafHw p (.uint aw) (some waddr))
-  let dt ← memData fs p m.path m.word wdata
+  let (dt, leaves) ← memData fs p m.path m.word wdata
   charge p 1
   let e ← lower m.path false (← leafHw p .bool (some wen))
   charge p 1
   let rst ← domainRef p (resetName d)
   charge p 1
   let en := Core.Expr.bin c .and e.expr (.bin c .xor rst (.const c 1 1))
+  let rp := (m.readAt.map (·.1)).getD p
+  let wp := (m.writeAt.map (·.1)).getD p
+  let value : Core.Stmt → Core.Expr
+    | .let_ _ _ _ v => v
+    | _ => .const c 1 0
+  let reqs : List Tags.Request := [⟨rp, value addrLet⟩, ⟨rp, value enLet⟩, ⟨wp, a.expr⟩] ++
+    leaves.toList.map (⟨wp, ·⟩) ++ [⟨wp, e.expr⟩]
+  let block := [rdata, rvalid, enPath, addrPath].map (encode ·.name)
+  modify fun s => { s with mems := s.mems.push ⟨x, block, reqs⟩ }
   return body.push (.write c mx 0 a.expr dt en)
 
 /-!
@@ -663,20 +684,22 @@ The core module of one instantiation. `fs` names the parts of each struct and en
 register, and `:=` binding lowers one leaf at a time in packing order, and each leaf charges
 before it exists. An empty one lowers to nothing.
 -/
-def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
+def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info) := do
   let b := i.body
   let mp := cpos i.pos
   charge i.pos 1
   let name ← nameText i.pos i.iface.name
-  modify fun s => { s with temps := #[], shares := {} }
+  modify fun s => { s with temps := #[], shares := {}, mems := #[] }
   -- The domain ports come for each formal of the domain table, the clock and then the reset.
   let mut domain : List Core.Port := []
-  for d in b.domains do
+  let mut info : Tags.Info := { domains := b.domains }
+  for (d, k) in b.domains.zipIdx do
     charge i.pos 1
     let clk ← nameText i.pos (clockName d)
     charge i.pos 1
     let rst ← nameText i.pos (resetName d)
     domain := domain ++ [⟨mp, .input, clk, .clock⟩, ⟨mp, .input, rst, .bits 1⟩]
+    info := { info with clocks := info.clocks ++ [(clk, k)], ports := info.ports ++ [(rst, k)] }
   let mut ports : Array (PortDecl × Array Core.Port) := #[]
   for q in b.ports do
     let dir : Core.PortDir := if q.input then .input else .output
@@ -685,6 +708,8 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
       let x ← nameText q.pos l.name
       pure (acc.push ⟨cpos q.pos, dir, x, .bits (width l.ty)⟩)) noFields
     ports := ports.push (q, leaves)
+    if let some k := q.domain then
+      info := { info with ports := info.ports ++ leaves.toList.map (·.name, k) }
   let layout := Layout.arrange domain ports
   let mut body : Array Core.Stmt := #[]
   -- A register and a memory use the clock and the reset of their declared domain.
@@ -711,6 +736,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
     let p := cpos bd.pos
     match bd.sink with
     | .own k t path =>
+      let start := body.size
       body ← Layout.foldLeaves fs (sub fs bd.pos) (fun body l x => do
         charge bd.pos 1
         let y ← pathText bd.pos l.path
@@ -720,6 +746,13 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
           | .wire => .let_ p y (width l.ty) e
           | .output => .assign p y e)
         noFields t.depth path t (some bd.value) body
+      -- A wire with a declared domain is a target of the tag check.
+      if k == .wire then
+        if let some (some d) := (b.wires.find? (·.path == path)).map (·.domain) then
+          let leaves := (body.extract start body.size).toList.filterMap fun
+            | .let_ _ y .. => some (y, d)
+            | _ => none
+          info := { info with wires := info.wires ++ leaves }
     | .child k inst q t =>
       -- The leaf `l` names the port with its leaf fields. Its target is the instance, then it.
       conns ← Layout.foldLeaves fs (sub fs bd.pos) (fun conns l x => do
@@ -740,7 +773,22 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM Core.Module := do
       | none => domainConns c.pos c.iface.domains.head? b.domains.head?
     body := body.push (.inst (cpos c.pos) x m (ds ++ (conns.getD k #[]).toList))
   let temps := (← get).temps
-  return ⟨mp, name, layout.inputs ++ layout.outputs, (body ++ temps).toList⟩
+  info := { info with mems := (← get).mems.toList }
+  return (⟨mp, name, layout.inputs ++ layout.outputs, (body ++ temps).toList⟩, info)
+
+/-!
+The tag check of section 7.5 on the lowered module `m` of the instantiation `i`, with the tables
+`info` and the items `items` lowered before it. It runs only for two or more domains. It charges
+one unit for each core node first, at `pos`, the position of the top selection (`1:1`).
+-/
+def tagCheck (pos : Pos) (items : List Core.Item) (i : Inst) (m : Core.Module)
+    (info : Tags.Info) : FM Unit := do
+  if i.body.domains.length < 2 then return
+  charge pos (Tags.nodeCount m)
+  match Tags.check info items m with
+  | .ok () => pure ()
+  | .error (.source e) => throw (.source e)
+  | .error (.defect msg) => defect msg
 
 /-!
 The core extern of the done extern `i` with the entry `x` (section 7.5). The clock port and the
@@ -805,7 +853,11 @@ def lowerDesign (pos : Pos) (d : Elab.Design) : FM Lowered := do
       items := items.push (.extern e)
       units := units.push (i.units + u)
     | none =>
-      let (m, u) ← measure (lowerInst d.fields i)
+      let lowered := items.toList
+      let (m, u) ← measure do
+        let (m, info) ← lowerInst d.fields i
+        tagCheck pos lowered i m info
+        return m
       items := items.push (.module m)
       units := units.push (i.units + u)
   charge pos 1

@@ -327,8 +327,12 @@ theorem lowerInst_f (fs : Layout.Fields) (i : Elab.Inst) : FFollows (lowerInst f
   ffollows [nameText_f, pathText_f, domainRef_f, domainConns_f, externConns_f, value_f, constOf_f,
     foldPort_f, foldLeaves_f, leafHw_f, leafConst_f, noFields_f, lowerMem_f]
 
+theorem tagCheck_f (pos : Pos) (items : List Core.Item) (i : Elab.Inst) (m : Core.Module)
+    (info : Tags.Info) : FFollows (tagCheck pos items i m info) := by
+  unfold tagCheck; ffollows
+
 theorem lowerDesign_f (pos : Pos) (d : Elab.Design) : FFollows (lowerDesign pos d) := by
-  unfold lowerDesign; ffollows [nameText_f, lowerInst_f, lowerExtern_f]
+  unfold lowerDesign; ffollows [nameText_f, lowerInst_f, lowerExtern_f, tagCheck_f]
 
 theorem flatten_apply (fuel : Nat) (pos : Pos) (d : Elab.Design) :
     flatten fuel pos d = match lowerDesign pos d { fuel } with
