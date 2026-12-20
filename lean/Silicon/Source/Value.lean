@@ -63,6 +63,8 @@ These rules settle the open points of the spec:
   `Instance[M, args]` holds the index of the module item, its name, and its converted arguments.
   It serializes as `(instance root <name> (<argument> ...))`, the form of an `InstantiationId`.
   Its size is 1 plus the sizes of its arguments, as for a struct type.
+- `Domain` (slice 6b) serializes as `domain`, has the size 1 and the depth 1, and prints as
+  `Domain`. It has the handle flag, and it is not hardware data.
 - A text of a type or a value in a message has at most 1024 bytes and then `...`. Each integer
   in it is decimal up to 256 bits. Each string argument in it has the limit of a string in a
   message (`strText`, section 5.5).
@@ -101,7 +103,8 @@ mutual
   `String` and `List[T]` are static types only. A function type is its parameter types with
   their `mut` marks, and its result type. The handle types `Reg[T]`, `Wire[T]`, `Input[T]`,
   `Mem[T, N]`, and `Instance[M, args]` are static types too (section 5.1). An instance type is
-  the index of its module item, its name, and its converted arguments.
+  the index of its module item, its name, and its converted arguments. `Domain` is the type of a
+  domain value (slice 6b).
   -/
   inductive Ty where
     | bool | nat | int
@@ -121,6 +124,7 @@ mutual
     | input (data : Ty)
     | mem (word : Ty) (depth : Nat)
     | inst (item : Nat) (name : String) (args : Array Value)
+    | domain
 
   /--
   The origin of a struct type (section 5.6): a struct item (`user`), a prelude struct
@@ -181,6 +185,7 @@ mutual
     | .reg s, .reg t | .wire s, .wire t | .input s, .input t => Ty.beq s t
     | .mem s n, .mem t m => Ty.beq s t && n == m
     | .inst a i ⟨xs⟩, .inst b j ⟨ys⟩ => a == b && i == j && Value.beqs xs ys
+    | .domain, .domain => true
     | _, _ => false
 
   def Ty.beqs : List Ty → List Ty → Bool
@@ -229,7 +234,7 @@ end
 mutual
   theorem Ty.eq_of_beq : ∀ a b : Ty, a.beq b = true → a = b
     | .bool, b, h | .nat, b, h | .int, b, h | .unit, b, h | .type, b, h | .uint _, b, h
-    | .sint _, b, h | .string, b, h => by
+    | .sint _, b, h | .string, b, h | .domain, b, h => by
       cases b <;> simp_all [Ty.beq]
     | .array s n, b, h => by
       cases b <;> simp [Ty.beq] at h ⊢
@@ -239,18 +244,18 @@ mutual
       exact Ty.eq_of_beq _ _ h
     | .tuple ⟨xs⟩, b, h => by
       rcases b with _ | _ | _ | _ | _ | _ | _ | _ | ⟨⟨ys⟩⟩ | ⟨_, _, ⟨ys⟩, _, _⟩ | _ | _ | _ | _
-        | _ | _ | _ | _ | ⟨_, _, ⟨ys⟩⟩ <;>
+        | _ | _ | _ | _ | ⟨_, _, ⟨ys⟩⟩ | _ <;>
         simp [Ty.beq] at h ⊢
       rw [Ty.eqs_of_beqs _ _ h]
     | .struct _ _ ⟨xs⟩ _ _, b, h => by
       rcases b with _ | _ | _ | _ | _ | _ | _ | _ | ⟨⟨ys⟩⟩ | ⟨_, _, ⟨ys⟩, _, _⟩ | _ | _ | _ | _
-        | _ | _ | _ | _ | ⟨_, _, ⟨ys⟩⟩ <;>
+        | _ | _ | _ | _ | ⟨_, _, ⟨ys⟩⟩ | _ <;>
         simp [Ty.beq] at h ⊢
       exact ⟨h.1.1.1.1, h.1.1.1.2, by rw [Value.eqs_of_beqs _ _ h.1.1.2], h.1.2,
         Origin.eq_of_beq _ _ h.2⟩
     | .fn ⟨ps⟩ _, b, h => by
       rcases b with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | ⟨⟨qs⟩, _⟩ | _
-        | _ | _ | _ | _ | _ <;>
+        | _ | _ | _ | _ | _ | _ <;>
         simp [Ty.beq] at h ⊢
       exact ⟨by rw [TyParam.eqs_of_beqs _ _ h.1], Ty.eq_of_beq _ _ h.2⟩
     | .enum .., b, h => by
@@ -263,7 +268,7 @@ mutual
       exact ⟨Ty.eq_of_beq _ _ h.1, h.2⟩
     | .inst _ _ ⟨xs⟩, b, h => by
       rcases b with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _
-        | _ | _ | _ | _ | ⟨_, _, ⟨ys⟩⟩ <;>
+        | _ | _ | _ | _ | ⟨_, _, ⟨ys⟩⟩ | _ <;>
         simp [Ty.beq] at h ⊢
       exact ⟨h.1.1, h.1.2, by rw [Value.eqs_of_beqs _ _ h.2]⟩
 
@@ -330,7 +335,8 @@ end
 
 mutual
   theorem Ty.beq_self : ∀ a : Ty, a.beq a = true
-    | .bool | .nat | .int | .unit | .type | .uint _ | .sint _ | .string => by simp [Ty.beq]
+    | .bool | .nat | .int | .unit | .type | .uint _ | .sint _ | .string | .domain => by
+      simp [Ty.beq]
     | .array s _ | .list s => by simp [Ty.beq, Ty.beq_self s]
     | .tuple ⟨xs⟩ => by simp [Ty.beq, Ty.beqs_self xs]
     | .struct _ _ ⟨xs⟩ _ o => by simp [Ty.beq, Value.beqs_self xs, Origin.beq_self o]
@@ -382,7 +388,7 @@ def Ty.form : Ty → Nat
   | .bool => 0 | .nat => 1 | .int => 2 | .uint _ => 3 | .sint _ => 4 | .unit => 5 | .type => 6
   | .array .. => 7 | .tuple _ => 8 | .struct .. => 9 | .string => 10 | .list _ => 11
   | .fn .. => 12 | .enum .. => 13 | .reg _ => 14 | .wire _ => 15 | .input _ => 16
-  | .mem .. => 17 | .inst .. => 18
+  | .mem .. => 17 | .inst .. => 18 | .domain => 19
 
 def Value.form : Value → Nat
   | .int _ => 0 | .bool _ => 1 | .str _ => 2 | .uint .. => 3 | .sint .. => 4 | .type _ => 5
@@ -612,6 +618,7 @@ mutual
     | .fn ⟨ps⟩ r => Meta.fn (TyParam.infoAll ps) r.info
     | .enum _ _ m => m
     | .inst _ _ ⟨xs⟩ => { Meta.static with depth := 1 + Value.depthAll xs, handles := true }
+    | .domain => { Meta.static with handles := true }
 
   def Ty.infoAll : List Ty → List Meta
     | [] => []
@@ -661,6 +668,7 @@ mutual
     | .mem t n => Print.node "mem" [t.serialize ids, toString n]
     | .inst _ x ⟨xs⟩ =>
       Print.node "instance" (itemToken ids x ++ [Print.list (Value.serializeAll ids xs)])
+    | .domain => "domain"
 
   def Ty.serializeAll (ids : Array Package.Id) : List Ty → List String
     | [] => []
@@ -714,7 +722,7 @@ the same number, and each read of it goes into a charge, so the charges agree.
 -/
 mutual
   def Ty.size : Ty → Nat
-    | .bool | .nat | .int | .unit | .type | .string => 1
+    | .bool | .nat | .int | .unit | .type | .string | .domain => 1
     | .uint w | .sint w => 1 + intSize w
     | .array t n => 1 + t.size + intSize n
     | .list t => 1 + t.size
@@ -846,6 +854,7 @@ mutual
     | .mem t n => t.put (o ++ "Mem[") ++ s!", {intText n}]"
     | .inst _ x ⟨[]⟩ => o ++ "Instance[" ++ x ++ "]"
     | .inst _ x ⟨xs⟩ => Value.putAll (o ++ "Instance[" ++ x ++ ", ") xs ++ "]"
+    | .domain => o ++ "Domain"
 
   /-- The types `ts` with `, ` between them. -/
   def Ty.putAll (o : String) (ts : List Ty) : String :=

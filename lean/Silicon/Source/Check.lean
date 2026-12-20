@@ -235,14 +235,14 @@ def arity (pos : Pos) (what : String) (want got : Nat) (fix := "") : M Unit :=
 def typeArity : PrimType → Nat
   | .uint | .sint | .list | .reg | .wire | .input | .instance => 1
   | .mem => 2
-  | .bool | .nat | .int | .unit | .type | .string => 0
+  | .bool | .nat | .int | .unit | .type | .string | .domain => 0
 
 /-! The signature of a prelude type family, for the fix of its `S007` (section 6.2). -/
 def signature : PrimType → Option String
   | .uint => some "UInt[W]" | .sint => some "SInt[W]" | .list => some "List[T]"
   | .reg => some "Reg[T]" | .wire => some "Wire[T]" | .input => some "Input[T]"
   | .mem => some "Mem[T, N]" | .instance => some "Instance[M, args]"
-  | .bool | .nat | .int | .unit | .type | .string => none
+  | .bool | .nat | .int | .unit | .type | .string | .domain => none
 
 /-!
 True for each static argument of a prelude function, by its index. A `comptime` parameter is
@@ -403,6 +403,23 @@ def readFix : Ref → String
   | _ => ""
 
 /-!
+The `S007` text "Arity of `reset`" (section 6.2): `reset` takes one domain or none, but its call
+has `n` arguments, a receiver included.
+-/
+def resetArityText (n : Nat) : String :=
+  s!"`reset` takes one domain or none, but the call has {n} arguments; write `reset(d)` or " ++
+    "`reset()`"
+
+/-!
+`S007` at `pos` if the callee `r` with the parameters of `c` has `got` arguments, not their
+number. The prelude `reset` takes zero or one argument (section 5.6).
+-/
+def calleeArity (pos : Pos) (g : String) (r : Ref) (c : Callee) (got : Nat) : M Unit :=
+  if r == .fn .reset then
+    if got ≤ 1 then pure () else report .S007 pos (resetArityText got)
+  else arity pos s!"`{g}`" c.modes.size got (readFix r)
+
+/-!
 The `S007` text of a struct constructor with `n` fields and `m` arguments (section 6.2). Pass 4
 and pass 5 both give it.
 -/
@@ -430,7 +447,7 @@ def call (pos : Pos) (f : Resolve.Expr) (h : Option Head) (got : Nat) : M (Optio
     | .unknown => return none
   | none, .name _ g r =>
     let c ← callee r
-    if let some c := c then arity pos s!"`{g}`" c.modes.size got (readFix r)
+    if let some c := c then calleeArity pos g r c got
     return c
   | none, _ => return none
 
@@ -447,7 +464,7 @@ def receiver (pos : Pos) (m : Ident) (r : Ref) (b : Option Nat) (got : Nat) :
     report .S007 pos s!"`{m.name}` has no parameter without `comptime` for the receiver"
     return none
   | some b =>
-    arity pos s!"`{m.name}`" c.modes.size (got + 1) (readFix r)
+    calleeArity pos m.name r c (got + 1)
     return some (c, b)
 
 /-! The local of the root of a place, if the expression is a place with a local root. -/

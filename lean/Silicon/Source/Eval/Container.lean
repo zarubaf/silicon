@@ -899,14 +899,14 @@ def conformAgg (pos : Pos) (t : Ty) : Agg → M Agg
 /-!
 An element of a container literal at `pos`, and the position of its first `[]` if it waits for
 its type. An element is in the `raw` context (section 9.2), so a handle is a handle leaf. An own
-output has no handle type, so it reads as data (`data`). A domain has no value, so it is `S010`,
-with the text of section 6.2.
+output has no handle type, so it reads as data (`data`). A domain is never a part of a value, so
+it is `S010`, with the text "Domain element" of section 6.2.
 -/
 def element (pos : Pos) : Val → M (Part × Option Pos)
   | .pending q p => pure (p, some q)
   | .handle (.domain _ x) =>
-    fail .S010 pos (s!"the domain `{x}` is not an element; a domain has no value, so remove " ++
-      "it from the literal")
+    fail .S010 pos (s!"the domain `{x}` is not an element; a domain is never a part of a value, " ++
+      "so remove it from the literal")
   | v@(.handle (.res .output ..)) => do
     match (← baseData pos v).agg? with
     | some a => pure (.value a, none)

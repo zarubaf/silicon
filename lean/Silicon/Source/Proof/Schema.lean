@@ -161,7 +161,7 @@ theorem fold_leafList {α : Sort u} {γ : Type} (fs : Layout.Fields)
           refine foldl_pure π _ _ (fun x : Nat × String × Ty => leafList fs d x.2.2) ?_ acc
           intro y acc; exact ih _ _ _ acc
       | nat | int | unit | type | string | list _ | fn _ _ | reg _ | wire _ | input _
-        | mem _ _ | inst _ _ _ =>
+        | mem _ _ | inst _ _ _ | domain =>
         simp [Layout.foldLeaves, leafList, h0]
 
 /-! ## The schema type and the layout -/
@@ -231,7 +231,7 @@ theorem leaves_zero (specs : Specs) : ∀ (b : Nat) (t : Ty), Counted specs.part
       simp only [Ty.info] at hm h0
       by_cases hp0 : p = 0 <;> simp [hp0, Ty.info, Meta.finite] at hm <;> omega
     | nat | int | unit | type | string | list _ | fn _ _ | reg _ | wire _ | input _
-      | mem _ _ | inst _ _ _ =>
+      | mem _ _ | inst _ _ _ | domain =>
       simp [leanTy, LeanTy.leaves, LeanTy.leavesAll]
 
 theorem leafParts_flatMap (ps : Array (String × Ty)) (g : Ty → List β) :
@@ -300,7 +300,7 @@ theorem leaves_leafList (specs : Specs) (fs : Layout.Fields)
             simp [leanTy, leafList, h0, hfs, hp, hp0, enumWidth, leafParts, LeanTy.leaves,
               leafTy, Ty.info, Meta.finite]
       | nat | int | unit | type | string | list _ | fn _ _ | reg _ | wire _ | input _
-        | mem _ _ | inst _ _ _ =>
+        | mem _ _ | inst _ _ _ | domain =>
         simp [leanTy, leafList, LeanTy.leaves, LeanTy.leavesAll]
 
 /-! ## The order of the ports -/
@@ -450,6 +450,6 @@ theorem Counted.check_sound (parts : Parts) :
         exact ⟨ps, hp, h.1, h.2⟩
       · simp at h
     | bool | nat | int | uint _ | sint _ | unit | type | string | list _ | fn _ _ | reg _
-      | wire _ | input _ | mem _ _ | inst _ _ _ => simp [Counted]
+      | wire _ | input _ | mem _ _ | inst _ _ _ | domain => simp [Counted]
 
 end Silicon.Source.Schema

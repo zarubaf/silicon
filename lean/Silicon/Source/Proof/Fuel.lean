@@ -353,6 +353,10 @@ theorem bounded_f (p : Pos) (d : Nat) : Follows cap (bounded p d) (bounded p d) 
 theorem notHandle_f (p : Pos) (t : Ty) : Follows cap (notHandle p t) (notHandle p t) := by
   unfold notHandle; follows
 
+theorem notInside_f (p : Pos) (t : Ty) (es : List Ty) :
+    Follows cap (notInside p t es) (notInside p t es) := by
+  unfold notInside; follows
+
 theorem staticHandle_f (p : Pos) (s : String) (t : Ty) :
     Follows cap (staticHandle p s t) (staticHandle p s t) := by
   unfold staticHandle; follows
@@ -582,7 +586,7 @@ theorem typeOf_f (p : Pos) (x : String) (v : Val) :
   unfold typeOf; follows
 
 theorem tupleTy_f (p : Pos) (ts : List Ty) : Follows cap (tupleTy p ts) (tupleTy p ts) := by
-  unfold tupleTy; follows [bounded_f, sums_f]
+  unfold tupleTy; follows [notInside_f, bounded_f, sums_f]
 
 theorem fnTy_f (p : Pos) (ps : List TyParam) (r : Ty) :
     Follows cap (fnTy p ps r) (fnTy p ps r) := by
@@ -590,7 +594,7 @@ theorem fnTy_f (p : Pos) (ps : List TyParam) (r : Ty) :
 
 theorem arrayTy_f (p q : Pos) (e : Ty) (v : Value) :
     Follows cap (arrayTy p q e v) (arrayTy p q e v) := by
-  unfold arrayTy; follows [bounded_f]
+  unfold arrayTy; follows [notInside_f, bounded_f]
 
 theorem selectAt_f (p q : Pos) (i : Nat) (v : Val) :
     Follows cap (selectAt p q i v) (selectAt p q i v) := by
@@ -958,11 +962,15 @@ theorem readOf_f (p : Pos) (g : String) (vs : List Val) :
     Follows cap (readOf p g vs) (readOf p g vs) := by
   unfold readOf; follows [readRef_f]
 
+theorem resetOf_f (p : Pos) (q : Option Pos) (vs : List Val) :
+    Follows cap (resetOf p q vs) (resetOf p q vs) := by
+  unfold resetOf; follows
+
 theorem primCall_f (p : Pos) (g : String) (h : PrimFn) (vs : List Val) :
     Follows cap (primCall p g h vs) (primCall p g h vs) := by
   unfold primCall
   follows [lenOf_f, dataBitsOf_f, static_f, data_f, apply_f, hwConvert_f, bounded_f,
-    diagnose_f, recast_f, readOf_f]
+    diagnose_f, recast_f, readOf_f, notInside_f]
 
 theorem bindParams_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
     (p : Pos) (s : String) (ps : List Resolve.Param) (args : List Val) :
@@ -975,7 +983,7 @@ theorem specOf_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (t
     (pre : Bool) (args : List Val) :
     Follows cap (specOf ty p i x ps fs pre args) (specOf ty' p i x ps fs pre args) := by
   unfold specOf
-  follows [h, bindParams_f h, specialize_f, nested_f, inFrame_f, atUse_f]
+  follows [h, bindParams_f h, specialize_f, nested_f, inFrame_f, atUse_f, notInside_f]
 
 theorem arguments_f {ev ev' : Resolve.Expr → M (Option Out)} {ty ty' : Resolve.TypeExpr → M Ty}
     (he : ∀ e, Follows cap (ev e) (ev' e)) (ht : ∀ t, Follows cap (ty t) (ty' t)) (p : Pos)
@@ -1193,7 +1201,8 @@ theorem index_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (kd : PrimType)
     (xs : List Resolve.Expr) : Follows m (index k p kd xs) (index m p kd xs) := by
   rw [index.eq_def k, index.eq_def m]
-  follows [he, operands_f he, static_f, need_f, bounded_f, handleTy_f, instanceTy_f he ht]
+  follows [he, operands_f he, static_f, need_f, bounded_f, handleTy_f, instanceTy_f he ht,
+    notInside_f]
 
 theorem spec_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (i : Nat)
@@ -1264,7 +1273,7 @@ theorem call_f (he : ∀ e, Follows m (eval k e) (eval m e))
     Follows m (call k p f xs b j) (call m p f xs b j) := by
   rw [call.eq_def k, call.eq_def m]
   follows [he, placeAt_f he, args_f he, ctor_f he, actuals_f he, invoke_f ht hb, need_f,
-    hold_f, release_f, shut_f, pushOnto_f, popFrom_f, primCall_f,
+    hold_f, release_f, shut_f, pushOnto_f, popFrom_f, primCall_f, resetOf_f,
     portCall_f (responseTy_f ht _)]
 
 end evaluator

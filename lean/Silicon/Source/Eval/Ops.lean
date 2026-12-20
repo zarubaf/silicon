@@ -126,6 +126,7 @@ def prim (pos : Pos) (x : String) : PrimType → M Ty
   | .unit => pure .unit
   | .type => pure .type
   | .string => pure .string
+  | .domain => pure .domain
 
 /-!
 A string, an own output, and a domain have no `Ty`, so an assignment to a local without a type

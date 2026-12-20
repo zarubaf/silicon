@@ -430,7 +430,8 @@ mutual
   A use of the prelude type family `k` at `p`, in a type or an expression. The base charged its
   node. The arguments evaluate from left to right. `UInt`, `SInt`, and `List` take static
   arguments. A handle type family checks its arguments after they evaluate (`handleTy`), and
-  `Instance` takes its module and the typed uses of its arguments (`instanceTy`).
+  `Instance` takes its module and the typed uses of its arguments (`instanceTy`). `List[Domain]`
+  is `S010` before its depth check (`notInside`).
   -/
   def index (n : Nat) (p : Pos) (k : PrimType) (xs : List Resolve.Expr) : M Ty := do
     match k, xs with
@@ -443,7 +444,9 @@ mutual
     | _, _ =>
       let args ← operands n xs fun _ o => static p o.value
       let t ← lift p (family k args)
-      if t matches .list _ then bounded p t.depth
+      if let .list e := t then
+        notInside p t [e]
+        bounded p t.depth
       charge p (Value.type t).size
       return t
   termination_by (n + 1, 0)
@@ -766,6 +769,7 @@ mutual
       let pl ← placeAt n l.pos .S008 l
       shut pl.id
       popFrom p g pl
+    | .prim _ .reset => resetOf p (xs.head?.map (·.pos)) (← args n b xs)
     | .prim g h =>
       if h.port then portCall p g h (← args n b xs) (responseTy (fun t => typeExpr n t) p)
       else primCall p g h (← args n b xs)

@@ -382,7 +382,7 @@ names as `crate::X`. The tests of the resolver hold this list equal to its two t
 -/
 def preludeTypeNames : List String :=
   ["Bool", "UInt", "SInt", "Nat", "Int", "Unit", "Type", "String", "List", "Reg", "Wire",
-   "Input", "Mem", "Instance", "ReadResponse", "FieldInfo", "TypeInfo", "VariantInfo",
+   "Input", "Mem", "Instance", "Domain", "ReadResponse", "FieldInfo", "TypeInfo", "VariantInfo",
    "PortKey", "PortInfo"]
 
 end Silicon.Source
