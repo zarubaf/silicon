@@ -6,12 +6,13 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use core_ir::ast;
 use core_ir::check::check;
 use core_ir::r#gen::{self, Config};
-use core_ir::interp::Sim;
+use core_ir::interp::{Event, Inputs, Sim};
 use core_ir::text::print;
+use core_ir::typed;
 use core_ir::vectors::parse_input;
 use proptest::collection::vec;
 use proptest::prelude::any;
@@ -87,11 +88,23 @@ fn reference(
     let mut sim = Sim::new(&typed).map_err(|e| anyhow!("the core interpreter rejects it: {e}"))?;
     let mut steps = Vec::new();
     for line in lines {
-        let (inputs, event) = parse_input(line, top).map_err(|e| anyhow!("{line}: {e}"))?;
-        let outputs = sim.step(&inputs, &event);
+        let inputs = full_event_inputs(line, top)?;
+        let outputs = sim.step(&inputs, &Event::full(top));
         steps.push((lifted.vector_in(&inputs)?, lifted.vector_out(&outputs)?));
     }
     Ok(Ok(steps))
+}
+
+/// The inputs of the line `line` of the top module `top`. The source vector
+/// has no event field, so the source run steps with the full event. A line
+/// with another event is an error: the reference would run a step that the
+/// source run cannot repeat.
+fn full_event_inputs(line: &str, top: &typed::Module) -> Result<Inputs> {
+    let (inputs, event) = parse_input(line, top).map_err(|e| anyhow!("{line}: {e}"))?;
+    if event != Event::full(top) {
+        bail!("{line}: the source vector has no event field, so the step needs the full event");
+    }
+    Ok(inputs)
 }
 
 /// The lift of `case`, or the message of the rejection.
@@ -188,6 +201,26 @@ mod tests {
         assert_eq!(
             tally.summary(1, 100),
             "diff-si: 100 lifted designs agree (seeds 1 to 100): 41 with memories, 58 with aggregate ports, 30 with aggregate registers, 35 with aggregate wires"
+        );
+    }
+
+    #[test]
+    fn a_line_with_a_partial_event_is_an_error() {
+        let design = check(
+            &core_ir::text::parse(
+                "(design top (module top (input ca clock) (input cb clock) \
+                 (output q (bits 1)) (assign q (const 1 0))))",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let top = &design.modules()[design.top().index()];
+        assert!(full_event_inputs("in=()", top).is_ok());
+        assert!(full_event_inputs("in=() ev=(ca cb)", top).is_ok());
+        let error = full_event_inputs("in=() ev=(ca)", top).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "in=() ev=(ca): the source vector has no event field, so the step needs the full event"
         );
     }
 
