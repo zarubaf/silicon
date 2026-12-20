@@ -867,3 +867,101 @@ fn registered_designs_often_have_a_memory() {
         .count();
     assert!(with_memory * 10 >= 256 * 3, "{with_memory} of 256");
 }
+
+fn several_clocks() -> impl Strategy<Value = Design> {
+    r#gen::design_with(r#gen::Config {
+        clocks: r#gen::Clocks::Several,
+        ..r#gen::Config::default()
+    })
+}
+
+/// The number of clock ports of a module.
+fn clock_ports(m: &Module) -> usize {
+    m.ports.iter().filter(|p| p.ty == Ty::Clock).count()
+}
+
+/// The modules of the designs of 400 samples of `strategy`.
+fn modules_of(strategy: impl Strategy<Value = Design>) -> Vec<Module> {
+    let mut runner = TestRunner::deterministic();
+    (0..400)
+        .flat_map(|_| {
+            let design = draw(&strategy, &mut runner);
+            design.items.into_iter().filter_map(|item| match item {
+                Item::Module(m) => Some(m),
+                Item::Extern(_) => None,
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_default_generator_makes_modules_with_at_most_one_clock() {
+    assert!(
+        modules_of(r#gen::design())
+            .iter()
+            .all(|m| clock_ports(m) <= 1)
+    );
+}
+
+#[test]
+fn several_clocks_make_designs_that_check() {
+    let mut runner = TestRunner::deterministic();
+    for _ in 0..400 {
+        checked(&draw(&several_clocks(), &mut runner));
+    }
+}
+
+#[test]
+fn several_clocks_make_modules_with_one_to_three_clocks() {
+    let counts: BTreeSet<usize> = modules_of(several_clocks())
+        .iter()
+        .map(clock_ports)
+        .collect();
+    assert_eq!(counts, BTreeSet::from([0, 1, 2, 3]));
+}
+
+#[test]
+fn several_clocks_spread_registers_memories_and_connections() {
+    let modules = modules_of(several_clocks());
+    let stmts = || modules.iter().flat_map(|m| &m.stmts);
+    let on_later_clock = |clk: &str| clk != "clk";
+    assert!(stmts().any(|s| matches!(s, Stmt::Reg { clk, .. } if on_later_clock(&clk.text))));
+    assert!(stmts().any(|s| matches!(s, Stmt::Mem { clk, .. } if on_later_clock(&clk.text))));
+    // A child whose clocks connect to different clocks of the parent.
+    assert!(stmts().any(|s| {
+        let Stmt::Inst { conns, .. } = s else {
+            return false;
+        };
+        let parents: BTreeSet<&str> = conns
+            .iter()
+            .filter(|c| c.port.text.starts_with("clk"))
+            .filter_map(|c| match &c.expr {
+                Expr::Ref(n) => Some(n.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        parents.len() > 1
+    }));
+}
+
+#[test]
+fn random_events_hold_empty_single_and_simultaneous_edges() {
+    let mut runner = TestRunner::deterministic();
+    let top = loop {
+        let typed = checked(&draw(&several_clocks(), &mut runner));
+        let top = typed.modules()[typed.top().index()].clone();
+        if top.clocks().len() == 3 {
+            break top;
+        }
+    };
+    let inputs = draw(&r#gen::inputs(&top), &mut runner);
+    let mut kinds = BTreeSet::new();
+    for _ in 0..200 {
+        let event = draw(&r#gen::events(&top), &mut runner);
+        let Ok((_, parsed)) = parse_input(&format!("{inputs} {event}"), &top) else {
+            panic!("`{event}` is no event field of the top");
+        };
+        kinds.insert(parsed.edges().iter().filter(|&&edge| edge).count());
+    }
+    assert_eq!(kinds, BTreeSet::from([0, 1, 2, 3]));
+}
