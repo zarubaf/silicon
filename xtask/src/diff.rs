@@ -55,27 +55,33 @@ struct Case {
     steps: Vec<(Inputs, Event)>,
 }
 
-/// What the random designs and their events cover.
+/// What the random designs and their events cover. The event counts are for
+/// the steps of the designs whose top has more than one clock: only there can
+/// an event be partial.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Coverage {
     /// The designs whose top has more than one clock input.
     multi_clock: u64,
     /// The steps with no edge.
     empty: u64,
-    /// The steps with one edge.
-    single: u64,
-    /// The steps with two or more edges.
-    simultaneous: u64,
+    /// The steps with an edge on some clocks, not on all.
+    partial: u64,
+    /// The steps with an edge on each clock.
+    full: u64,
 }
 
 impl Coverage {
     fn add(&mut self, case: &Case) {
-        self.multi_clock += u64::from(case.top.clocks().len() > 1);
+        let clocks = case.top.clocks().len();
+        if clocks < 2 {
+            return;
+        }
+        self.multi_clock += 1;
         for (_, event) in &case.steps {
             match event.edges().iter().filter(|&&edge| edge).count() {
                 0 => self.empty += 1,
-                1 => self.single += 1,
-                _ => self.simultaneous += 1,
+                n if n == clocks => self.full += 1,
+                _ => self.partial += 1,
             }
         }
     }
@@ -85,8 +91,8 @@ impl fmt::Display for Coverage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} with more than one clock, events: {} empty, {} single, {} simultaneous",
-            self.multi_clock, self.empty, self.single, self.simultaneous
+            "{} with more than one clock, events on them: {} empty, {} partial, {} full",
+            self.multi_clock, self.empty, self.partial, self.full
         )
     }
 }
@@ -473,6 +479,29 @@ mod tests {
         assert_eq!(
             compare(&traces).as_deref(),
             Some("cycle 1: lean prints `out=(q 1)`, silicon prints `no line`")
+        );
+    }
+
+    /// The seeds that `cargo xtask diff` runs by default are 1 to 200. Each
+    /// kind of step, and the designs with more clocks, stay above the floor.
+    #[test]
+    fn the_fixed_seeds_cover_more_clocks_and_each_kind_of_event() {
+        let mut coverage = Coverage::default();
+        for seed in 1..=200 {
+            coverage.add(&generate(seed).unwrap());
+        }
+        let floors = Coverage {
+            multi_clock: 60,
+            empty: 150,
+            partial: 200,
+            full: 140,
+        };
+        assert!(
+            coverage.multi_clock >= floors.multi_clock
+                && coverage.empty >= floors.empty
+                && coverage.partial >= floors.partial
+                && coverage.full >= floors.full,
+            "{coverage}, below the floors: {floors}"
         );
     }
 
