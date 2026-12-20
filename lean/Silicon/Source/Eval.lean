@@ -1039,8 +1039,10 @@ mutual
           let line ← attach.mapM fun a => do
             let ids := (← read).ids
             let mut parts : Array String := #[]
+            let mut applied : Array Elab.Applied := #[]
             for (kind, app) in [("contract", a.contract), ("proof", a.proof)] do
               let mut xs : Array String := #[]
+              let mut vs : Array Value := #[]
               for x in app.args do
                 let v ← static x.pos (← structural do return (← need x (← eval n x)).value)
                 unless Elab.contractArg v do
@@ -1049,8 +1051,11 @@ mutual
                 let s := Value.serialize ids v
                 charge x.pos s.utf8ByteSize
                 xs := xs.push s
+                vs := vs.push v
               parts := parts.push (Elab.applicationText kind ids app.package app.name xs.toList)
-            return (a.pos, Print.node "attachment" parts.toList)
+              applied := applied.push ⟨app.pos, app.package, app.name, vs.toList⟩
+            return ({ pos := a.pos, line := Print.node "attachment" parts.toList,
+                      contract := applied[0]!, proof := applied[1]! } : Elab.Attached)
           let _ ← block n mp body
           return line
         Elab.bindings

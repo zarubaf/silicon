@@ -128,7 +128,7 @@ def text (d : Elab.Design) (core : Core.Design) : Option (Except Error String) :
   let externs := c.items.filterMap fun | .extern e => some e.name | _ => none
   if let some x := externs.head? then
     let pos := match top.attach with
-      | some (p, _) => p
+      | some a => a.pos
       | none => top.pos
     return .error ⟨.C002, pos, noModelText top.id.module x⟩
   let mods := c.items.filterMap fun | .module m => some m | _ => none

@@ -46,24 +46,55 @@ def form (parts : Parts) : Nat → Ty → String
     | _ => "(tuple)"
 
 /-!
-The schema type of the type `t` as a Lean term of `Silicon.Contract.Ty` (contracts spec, section
-5.1). A record is the tuple of its field types.
+A schema type of the Lean schema (contracts spec, section 4.2): the shape of
+`Silicon.Contract.Ty`. A record is the tuple of its field types. This module does not import the
+library, so it keeps its own copy of the shape. The text of the actual module and the `Expr` of the
+checker both come from this value.
 -/
-def leanForm (parts : Parts) : Nat → Ty → String
-  | 0, _ => "(.tuple [])"
+inductive LeanTy where
+  | bool
+  | uint (width : Nat)
+  | sint (width : Nat)
+  | array (elem : LeanTy) (length : Nat)
+  | tuple (elems : List LeanTy)
+  | enum (tag payload : Nat)
+  deriving Inhabited
+
+/-! A port of the Lean schema: its type, and the index of its domain or `none` for `comb`. -/
+structure LeanPort where
+  ty : LeanTy
+  domain : Option Nat
+
+/-! The Lean schema of a top: the shape of `Silicon.Contract.Schema`. -/
+structure LeanSchema where
+  domains : Nat
+  events : Nat
+  inputs : List LeanPort
+  outputs : List LeanPort
+
+/-! The schema type of the type `t` in the Lean schema. The bound `b` is the depth of `t`. -/
+def leanTy (parts : Parts) : Nat → Ty → LeanTy
+  | 0, _ => .tuple []
   | b + 1, t => match t with
-    | .bool => ".bool"
-    | .uint w => s!"(.uint {w})"
-    | .sint w => s!"(.sint {w})"
-    | .array e n => s!"(.array {leanForm parts b e} {n})"
-    | .tuple ⟨ts⟩ => "(.tuple [" ++ ", ".intercalate (ts.map (leanForm parts b)) ++ "])"
-    | .struct .. =>
-      let fs := ((parts t).getD #[]).toList
-      "(.tuple [" ++ ", ".intercalate (fs.map fun (_, u) => leanForm parts b u) ++ "])"
+    | .bool => .bool
+    | .uint w => .uint w
+    | .sint w => .sint w
+    | .array e n => .array (leanTy parts b e) n
+    | .tuple ⟨ts⟩ => .tuple (ts.map (leanTy parts b))
+    | .struct .. => .tuple (((parts t).getD #[]).toList.map fun (_, u) => leanTy parts b u)
     | .enum .. =>
       let ps := (parts t).getD #[]
-      s!"(.enum {enumWidth ps 0} {enumWidth ps 1})"
-    | _ => "(.tuple [])"
+      .enum (enumWidth ps 0) (enumWidth ps 1)
+    | _ => .tuple []
+
+/-! The Lean term of a schema type, as a term of `Silicon.Contract.Ty` (contracts spec, 5.1). -/
+def LeanTy.text : LeanTy → String
+  | .bool => ".bool"
+  | .uint w => s!"(.uint {w})"
+  | .sint w => s!"(.sint {w})"
+  | .array e n => s!"(.array {e.text} {n})"
+  | .tuple ts => "(.tuple [" ++ ", ".intercalate (ts.map LeanTy.text) ++ "])"
+  | .enum w p => s!"(.enum {w} {p})"
 
 /-! The declared ports `ps` of the top in layout order. -/
 def ports (ps : Array Elab.PortDecl) : Layout.Ports Elab.PortDecl :=
@@ -107,17 +138,29 @@ def leanList (k : Nat) : List String → String
   | [] => "[]"
   | es => "[" ++ ",".intercalate (es.map fun e => "\n" ++ "".pushn ' ' k ++ e) ++ "]"
 
+/-! The Lean schema of the top of `d`, or `none` when the top is not a done instantiation. -/
+def leanSchema (d : Elab.Design) : Option LeanSchema := do
+  let top ← d.insts[d.top]?
+  let o := ports top.body.ports
+  let dom := top.body.domain
+  let port (q : Elab.PortDecl) : LeanPort :=
+    ⟨leanTy d.parts q.ty.depth q.ty, if dom.isSome then some 0 else none⟩
+  return ⟨dom.toList.length, 0, o.inputs.map port, o.outputs.map port⟩
+
+/-! The Lean term of a port of the Lean schema. -/
+def LeanPort.text (p : LeanPort) : String :=
+  let place := match p.domain with
+    | some i => s!"(.domain {i})"
+    | none => ".comb"
+  s!"⟨{p.ty.text}, {place}⟩"
+
 /-!
 The Lean schema of the top of `d` as a term of `Silicon.Contract.Schema`, on the line after
 `def schema ... :=` (contracts spec, section 5.1). It has no final LF.
 -/
 def lean (d : Elab.Design) : Option String := do
-  let top ← d.insts[d.top]?
-  let o := ports top.body.ports
-  let dom := top.body.domain
-  let place := if dom.isSome then "(.domain 0)" else ".comb"
-  let port (q : Elab.PortDecl) : String := s!"⟨{leanForm d.parts q.ty.depth q.ty}, {place}⟩"
-  return s!"  ⟨{dom.toList.length}, 0, {leanList 4 (o.inputs.map port)}, " ++
-    s!"{leanList 4 (o.outputs.map port)}⟩"
+  let s ← leanSchema d
+  return s!"  ⟨{s.domains}, {s.events}, {leanList 4 (s.inputs.map LeanPort.text)}, " ++
+    s!"{leanList 4 (s.outputs.map LeanPort.text)}⟩"
 
 end Silicon.Source.Schema

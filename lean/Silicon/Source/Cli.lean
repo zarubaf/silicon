@@ -237,7 +237,7 @@ or no output for a top without an attachment.
 def contractText (o : Opts) (source : Files) (t : String) : Outcome :=
   match elabChecked o source t Names.sha16 with
   | .ok c =>
-    let line := (c.elaborated.insts[c.elaborated.top]?.bind (·.attach)).map (·.2 ++ "\n")
+    let line := (c.elaborated.insts[c.elaborated.top]?.bind (·.attach)).map (·.line ++ "\n")
     .ok (line.getD "")
   | .error out => out
 
@@ -364,13 +364,29 @@ def underMap (map f : String) : String :=
   | none => f
 
 /-!
+The inputs that pass 0 reads: the map, its bytes, and the text of the root file. Also the bytes
+and the text of each package file and of each Lean file of the map.
+-/
+structure Inputs where
+  map : Package.Map
+  mapBytes : ByteArray
+  root : String
+  files : Array (ByteArray × String)
+  leans : Array (ByteArray × String)
+
+/-! The workspace of the inputs of pass 0. -/
+def Inputs.workspace (i : Inputs) : Files :=
+  Package.workspace i.map i.root (i.files.map (·.2))
+
+/-!
 Pass 0 (section 6.2) on the map at the host path `map` and the root file `file`. An IO error is a
 usage error with exit code 2: a missing file or a file that is not valid UTF-8. The map file comes
 first, then the checks of the map (`Package.check`) and the root file. Then come the package files
 in index order, the Lean files in file order (slice 6a), and the digests.
 -/
-def loadFiles (file map : String) : IO (Except Error Files) := do
-  match Package.check (← IO.FS.readFile map) with
+def loadInputs (file map : String) : IO (Except Error Inputs) := do
+  let mapText ← IO.FS.readFile map
+  match Package.check mapText with
   | .error e => return .error e
   | .ok m =>
     let root ← IO.FS.readFile file
@@ -382,7 +398,11 @@ def loadFiles (file map : String) : IO (Except Error Files) := do
     let files ← m.entries.mapM (read ·.path)
     let leans ← m.leanModules.mapM (read ·.path)
     return (Package.checkDigests m (files.map (·.1)) (leans.map (·.1))).map fun _ =>
-      Package.workspace m root (files.map (·.2))
+      { map := m, mapBytes := mapText.toUTF8, root, files, leans }
+
+/-! Pass 0 on the map at the host path `map` and the root file `file`: the workspace. -/
+def loadFiles (file map : String) : IO (Except Error Files) :=
+  return (← loadInputs file map).map (·.workspace)
 
 /-!
 Runs `k` on the source files of the root file `file`: the root only, or the workspace of the map
