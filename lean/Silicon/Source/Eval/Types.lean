@@ -115,6 +115,14 @@ def familyText : PrimType → String × String × String
   | .instance => ("Instance", "Instance[M, args]", "Instance[Counter, 8]")
   | .bool | .uint | .sint | .nat | .int | .unit | .type | .string | .list => ("", "", "")
 
+/-!
+The `S010` text "Data type of a handle type" of section 6.2: the family `x` takes a hardware data
+type, not `t`.
+-/
+def familyDataText (x : String) (t : Ty) : String :=
+  s!"`{x}` takes a hardware data type, not `{t.text}`; use a fixed-width type, for example " ++
+    "`UInt[8]`"
+
 /-! The `S007` text of a type family `x` with the signature `g`, `n` arguments, and `m` uses. -/
 def familyArity (x g : String) (n m : Nat) : String :=
   s!"`{x}` takes {n} argument(s), but it has {m}; write `{g}`"
@@ -140,9 +148,7 @@ def handleTy (p : Pos) (k : PrimType) (vs : List Val) : M Ty := do
       pure (Ty.mem d (← memDepth p n))
     | _, _ => do
       notHandle p d
-      unless d.info.data do
-        fail .S010 p (s!"`{x}` takes a hardware data type, not `{d.text}`; use a fixed-width " ++
-          "type, for example `UInt[8]`")
+      unless d.info.data do fail .S010 p (familyDataText x d)
       pure (if k == .reg then Ty.reg d else if k == .wire then Ty.wire d else Ty.input d)
   bounded p t.depth
   charge p t.size
