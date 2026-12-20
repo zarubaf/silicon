@@ -1,0 +1,25 @@
+; Purpose: an extern with two clock inputs that the top connects in swapped
+; order. A register on each clock of the top samples the output of the
+; extern, so each clock also reaches an output through the parent.
+(design top
+  (extern blk
+    (input ca clock)
+    (input cb clock)
+    (input a (bits 4))
+    (output y (bits 4))
+    (deps y (a)))
+  (module top
+    (input clk_a clock)
+    (input clk_b clock)
+    (input x (bits 4))
+    (output q (bits 4))
+    (output qa (bits 4))
+    (output qb (bits 4))
+    (reg ra (bits 4) clk_a)
+    (reg rb (bits 4) clk_b)
+    (inst u blk (ca clk_b) (cb clk_a) (a x))
+    (next ra u.y)
+    (next rb (add rb x))
+    (assign q u.y)
+    (assign qa ra)
+    (assign qb rb)))
