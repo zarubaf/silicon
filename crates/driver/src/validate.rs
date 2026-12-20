@@ -84,6 +84,36 @@ pub fn validate_elaboration(
     elaborated(&output).map_err(|()| failed(&checker.to_string_lossy(), &output))
 }
 
+/// What `silicon-check certify` printed: its stdout and its exit code. A signal has no code.
+pub struct Certified {
+    pub stdout: Vec<u8>,
+    pub code: Option<i32>,
+}
+
+/// Runs `silicon-check certify` on the source file `file` with the output prefix `out`
+/// (contracts spec, section 3). The checker reads the files itself and builds its own
+/// artifacts, so `silicon` gives it no bytes. `flags` hold the budget flags and `--deps`. The
+/// stderr of the checker goes to the stderr of `silicon`. The error is a usage error message.
+pub fn certify(file: &Path, top: &str, out: &Path, flags: &[String]) -> Result<Certified, String> {
+    let checker = checker();
+    let shown = checker.to_string_lossy();
+    let output = Command::new(&checker)
+        .arg("certify")
+        .args(flags)
+        .arg(file)
+        .arg("--top")
+        .arg(top)
+        .arg(out)
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| start_error(&shown, &e))?;
+    Ok(Certified {
+        stdout: output.stdout,
+        code: output.status.code(),
+    })
+}
+
 /// The arguments of `silicon-check validate`: the budget flags come before the file.
 fn validate_args<'a>(top: &'a str, sil: &'a Path, budget: &'a [String]) -> Vec<&'a OsStr> {
     let mut args = vec![OsStr::new("validate")];
