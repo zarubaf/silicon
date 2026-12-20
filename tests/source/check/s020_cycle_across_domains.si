@@ -1,0 +1,12 @@
+// A combinational cycle across two domains (front-end spec, section 7.5): each node of the cycle has an operand
+// with two domains, so no node mixes and the tag check reports nothing. Pass 6 rejects the cycle with `S020`.
+// TOP Two()
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    wire w: UInt[8];
+    wire v: UInt[8];
+    // expected-error S020 @+1
+    w := v +% x;
+    v := w +% z;
+}

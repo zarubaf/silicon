@@ -1,7 +1,8 @@
 // The tag check accepts these values (front-end spec, section 7.5). A constant fits each target. `reset(a)` has the
-// domain `a`. A word of a memory has the domain of the memory. A wire without a domain takes the tag of its value.
-// A combinational child is neutral until phase 15, and a connection to it has no target. Each value stays in its
-// domain, so no node mixes and no target crosses.
+// domain `a`. A word of a memory has the domain of the memory. A wire without a domain takes the tag of its value,
+// and the wire `wb` of `b` takes a value of `b`. A combinational child is neutral until phase 15, and a connection
+// to it has no target. Its input and its output stay in `b`, so the design stays valid under the rule of phase 15.
+// Each value stays in its domain, so no node mixes and no target crosses.
 // TOP Two()
 // CHECK: (module Two
 // CHECK: (inst u Inc (i z))
@@ -21,15 +22,17 @@ module Two() domains(a, b) {
     reg r: UInt[8] in a = 0;
     reg s: UInt[8] in b = 1;
     wire w: UInt[8];
+    wire wb: UInt[8] in b;
     mem m: [UInt[8]; 16] in a;
     let v = m.read_port(ad, true);
     m.write_port(ad, r, !reset(a));
     w := s +% 2;
+    wb := w +% z;
     instance u = Inc();
     u.i := z;
     r := if (reset(a)) { 0 } else { v.data +% x };
     s := u.o;
     p := r;
-    q := w;
+    q := wb;
     busy := reset(b);
 }
