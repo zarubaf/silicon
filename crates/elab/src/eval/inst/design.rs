@@ -88,15 +88,6 @@ pub(crate) struct Bind {
     pub pos: Pos,
 }
 
-/// A wire, as Lean `WireDecl`: its path, and the index of its declared domain. A wire without an
-/// annotation in a module without a default domain has none (section 5.6). Only the tests read
-/// it: a wire lowers through its binding.
-#[cfg(test)]
-pub(crate) struct WireDecl {
-    pub path: PathId,
-    pub domain: Option<usize>,
-}
-
 /// The hardware description of one instantiation, in evaluation order. `domains` is the domain
 /// table: the formals of the `domains` clause, in clause order (section 9.6). A module without a
 /// clause has the one formal `clock`, and a combinational module has an empty table.
@@ -104,9 +95,9 @@ pub(crate) struct Body {
     pub domains: Vec<Sym>,
     pub ports: Vec<PortDecl>,
     pub regs: Vec<RegDecl>,
-    /// The wires. Only the tests read them: a wire lowers through its binding.
+    /// The paths of the wires. Only the tests read them: a wire lowers through its binding.
     #[cfg(test)]
-    pub(super) wires: Vec<WireDecl>,
+    pub(super) wires: Vec<PathId>,
     pub lets: Vec<Let>,
     pub mems: Vec<Mem>,
     pub children: Vec<ChildDecl>,
@@ -350,18 +341,6 @@ impl Design {
         self.insts.iter().map(|i| encode(&i.iface.name)).collect()
     }
 
-    /// The declared domain of each wire of the instantiation with the emitted name `module`, in
-    /// declaration order.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn wire_domains(&self, module: &str) -> Option<Vec<Option<usize>>> {
-        let i = self
-            .insts
-            .iter()
-            .find(|i| encode(&i.iface.name) == module)?;
-        Some(i.body.wires.iter().map(|w| w.domain).collect())
-    }
-
     /// The core names of the named bindings, the registers, the wires, and the children of
     /// the instantiation with the emitted name `module`.
     #[cfg(test)]
@@ -377,7 +356,7 @@ impl Design {
             .iter()
             .map(|l| l.path)
             .chain(b.regs.iter().map(|r| r.path))
-            .chain(b.wires.iter().map(|w| w.path))
+            .chain(b.wires.iter().copied())
             .chain(b.children.iter().map(|c| c.path));
         Some(
             paths

@@ -83,15 +83,10 @@ enum Ending {
     Pending,
 }
 
-/// The `S010` "Query without a type" of section 6.2 at `pos`, for the part `about`.
-fn no_type<T>(pos: Pos, about: &str) -> Res<T> {
-    fail(
-        Code::S010,
-        pos,
-        format!(
-            "`@TypeOf` takes a part with a type, not {about}; pass a value, a port, or a resource"
-        ),
-    )
+/// The defect of a query part without a type: each root of `@TypeOf` has a type (section 9.3),
+/// as Lean `queryTy` says.
+fn typeless<T>(pos: Pos) -> Res<T> {
+    fail(Code::S010, pos, "the query part has no type".to_owned())
 }
 
 /// The fix `{h}` of "String index in a query" for the query `q` (Lean `stringIndexHint`).
@@ -279,10 +274,10 @@ impl Evaluator<'_> {
             Val::Hw(h) => Part::Entry(self.tys.mk(self.graph.ty(h))),
             Val::Agg(a) => match *a {
                 Agg::Ref(_, t) => Part::Entry(t),
-                node => return no_type(pos, &self.about(Seen::Agg(&node))),
+                _ => return typeless(pos),
             },
             Val::Handle(h) => Part::Handle(h),
-            other => return no_type(pos, &self.about(other.seen())),
+            _ => return typeless(pos),
         };
         Ok(Walk::new(part, Known::Not))
     }
@@ -543,10 +538,7 @@ impl Evaluator<'_> {
                         return Ok(Some(from + 1));
                     }
                     self.step_value(q, key, Seen::Handle(handle))?;
-                    return no_type(
-                        super::place::key_pos(key),
-                        &self.about(Seen::Handle(handle)),
-                    );
+                    return typeless(super::place::key_pos(key));
                 };
                 self.only_id(only)
             }
@@ -887,7 +879,7 @@ impl Evaluator<'_> {
     fn ended(&mut self, pos: Pos, ending: Ending) -> Res<TyId> {
         match ending {
             Ending::Ty(t) => Ok(t),
-            Ending::Pending => no_type(pos, "`[]`"),
+            Ending::Pending => typeless(pos),
             Ending::Handle(h) => match &h {
                 Handle::Res {
                     kind: Resource::Output,
@@ -896,7 +888,7 @@ impl Evaluator<'_> {
                 } => Ok(*ty),
                 h => match self.handle_ty(h) {
                     Some(t) => Ok(t),
-                    None => no_type(pos, &self.about(Seen::Handle(h))),
+                    None => typeless(pos),
                 },
             },
         }

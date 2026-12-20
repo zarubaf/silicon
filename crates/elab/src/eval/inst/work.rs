@@ -108,12 +108,10 @@ impl Work {
         self.body.regs.push(reg);
     }
 
-    /// Records a wire with its declared domain. Only the tests read it.
+    /// Records the path of a wire. Only the tests read it.
     #[cfg(test)]
-    pub(super) fn add_wire(&mut self, path: PathId, domain: Option<usize>) {
-        self.body
-            .wires
-            .push(super::design::WireDecl { path, domain });
+    pub(super) fn add_wire(&mut self, path: PathId) {
+        self.body.wires.push(path);
     }
 
     /// Records a `:=` binding.

@@ -363,8 +363,8 @@ impl Evaluator<'_> {
         }
     }
 
-    /// A `wire` statement. The body records the wire with its declared domain, as Lean does, and
-    /// only the tests read the record.
+    /// A `wire` statement. A wire keeps no declaration, so its declared domain has no user until
+    /// the tag check of phase 13.
     fn wire_stmt(
         &mut self,
         pos: Pos,
@@ -380,12 +380,10 @@ impl Evaluator<'_> {
             kind: "wire",
             need: false,
         };
-        let domain = self.decl_domain(pos, ann, (self.sym(id), None))?;
+        self.decl_domain(pos, ann, (self.sym(id), None))?;
         let path = self.fresh(id);
         #[cfg(test)]
-        self.elab.work.add_wire(path, domain);
-        #[cfg(not(test))]
-        let _ = domain;
+        self.elab.work.add_wire(path);
         let w = self.resource(Kind::Wire, path, tid, pos, (self.sym(id), None), None);
         self.bind(
             id,
