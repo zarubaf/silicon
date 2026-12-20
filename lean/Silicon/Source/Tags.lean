@@ -22,8 +22,9 @@ The tags are the least fixed point of these unions (`solve`). A node first takes
 base names that it reads. Then a work list joins each tag that grows into each node that reads it.
 Each step takes a node from the list, and only a tag that grows puts a node back. A tag grows at
 most once for each domain. Thus the fuel of the number of these nodes times one more than the
-number of domains, plus one step, is enough (section 9.6). The fuel bounds the definition, and it
-is not a charge of the cost model. A cycle can reach the check before pass 6, so the fuel stays.
+number of domains, plus one step, is enough (section 9.6). The fuel exists for the termination
+proof of Lean, and it is not a charge of the cost model. The work list ends on a cycle too. A work
+list that is not empty when the fuel ends is a defect, so the check never accepts in silence.
 
 The walk (`check`) reads the statements in canonical order (core IR spec, section 3.3). In each
 statement, it walks each expression in post-order. A node with two or more operands mixes when
@@ -143,11 +144,12 @@ def graphNodes (body : List Core.Stmt) : Array (String × Core.Expr) :=
 
 /-!
 The work list of the fixed point: each step takes the node `j` and joins its tag into each node
-that reads it. A node whose tag grows goes back on the list.
+that reads it. A node whose tag grows goes back on the list. The result is `none` when the fuel
+ends before the list.
 -/
-def spread (readers : Array (List Nat)) : Nat → List Nat → Array Tag → Array Tag
-  | 0, _, ts => ts
-  | _, [], ts => ts
+def spread (readers : Array (List Nat)) : Nat → List Nat → Array Tag → Option (Array Tag)
+  | _, [], ts => some ts
+  | 0, _ :: _, _ => none
   | fuel + 1, j :: rest, ts =>
     let t := ts.getD j []
     let (ts, rest) := (readers.getD j []).foldl (fun (acc : Array Tag × List Nat) k =>
@@ -156,9 +158,12 @@ def spread (readers : Array (List Nat)) : Nat → List Nat → Array Tag → Arr
       if u == old then acc else (acc.1.modify k (fun _ => u), k :: acc.2)) (ts, rest)
     spread readers fuel rest ts
 
-/-! The least fixed point of the unions over the graph nodes `ns` (see the module doc). -/
+/-!
+The least fixed point of the unions over the graph nodes `ns` (see the module doc). The result is
+`none` when the fuel ends before the work list.
+-/
 def solve (base : Std.HashMap String Nat) (ns : Array (String × Core.Expr)) (domains : Nat) :
-    Std.HashMap String Tag := Id.run do
+    Option (Std.HashMap String Tag) := Id.run do
   let index : Std.HashMap String Nat :=
     ns.foldl (fun (acc : Std.HashMap String Nat × Nat) (n, _) => (acc.1.insert n acc.2, acc.2 + 1))
       ({}, 0) |>.1
@@ -174,8 +179,8 @@ def solve (base : Std.HashMap String Nat) (ns : Array (String × Core.Expr)) (do
       | none, none => pure ()
     ts := ts.push t
     unless t.isEmpty do list := k :: list
-  let done := spread readers (ns.size * (domains + 1) + 1) list ts
-  return ns.zipIdx.foldl (fun g ((n, _), k) => g.insert n (done.getD k [])) {}
+  let some done := spread readers (ns.size * (domains + 1) + 1) list ts | return none
+  return some (ns.zipIdx.foldl (fun g ((n, _), k) => g.insert n (done.getD k [])) {})
 
 /-! The name of a domain for a message. -/
 def domainName (ds : List String) (d : Nat) : String := ds.getD d ""
@@ -270,7 +275,9 @@ def check (info : Info) (items : Std.HashMap String (List Core.Port)) (m : Core.
       | some d => base := base.insert n d
       | none => throw (.defect s!"the register `{n}` has no clock of a domain")
   let ns := graphNodes m.body
-  let env : Env := ⟨base, solve base ns ds.length⟩
+  let some graph := solve base ns ds.length
+    | throw (.defect "the fuel of the tag solver ended before its work list")
+  let env : Env := ⟨base, graph⟩
   let wires := table info.wires
   let ports := table info.ports
   let block : Std.HashMap String Unit :=
