@@ -11,7 +11,7 @@ These rules settle open points of the front-end spec:
 - `str(n)` charges the copy of `n`, the square of the size of `n`, and then the size of its
   result.
 - `list(T)` charges the copy of `T`, checks the depth of the empty list, and charges 1 for
-  it.
+  it. `list(Domain)` is `S010` before the depth check (`notInside`).
 - The write-backs of a call run after its result, in the order of the parameters. Each checks
   the mutation rule (`S016`). A static value then checks the new depth of the root from the
   value and the number of steps of the place (`S015`). Each then charges the size of the final
@@ -150,6 +150,58 @@ def readOf (p : Pos) (g : String) (vs : List Val) : M (Option Out) := do
     fail .S017 p (inputText path q)
   | v => fail .S010 p s!"`{g}` takes a register or a wire, not {v.about}; {readHint v}"
 
+/-! The `S011` text "Reset in the static mode" of section 6.2: `z` makes no hardware. -/
+def resetStaticText (z : String) : String :=
+  s!"{z} makes no hardware, so it cannot call `reset`; call `reset` in a `fn` or a module body"
+
+/-!
+The `S024` text "Reset without a default domain" of section 6.2, for an owner with `n` domains.
+-/
+def resetDefaultText (n : Nat) : String :=
+  s!"`reset()` reads the reset of the default domain, but this module has {n} domains; write " ++
+    "`reset(d)` with a domain `d`"
+
+/-! The place `{s}` of "Not a domain" for the argument of `reset` (section 6.2). -/
+def resetPlace : String := "`reset`"
+
+/-!
+The static mode `{z}` of "Reset in the static mode" in the context `c` (section 6.2). It names
+the outermost `comptime fn` of the call chain, the extern module, or the `eval` command. Without
+the mode, it is none.
+-/
+def resetMode (c : Ctx) : Option String :=
+  match c.mode with
+  | some (.static m) => some s!"the `comptime fn` `{c.itemName m}`"
+  | some (.ext m) => some s!"the extern module `{c.itemName m}`"
+  | some .eval => some "the eval command"
+  | none => none
+
+/-!
+`reset` at `p` with the values `vs` of its arguments, after its node and its name (section 5.6).
+The argument at `q` evaluated in the `raw` context. Its copy charges 1, and a value that is not a
+domain is `S024` "Not a domain" at `q`. In the static mode, the call is `S011`, also without an
+argument. Without an argument, the domain is the default domain of the owner, else `S024`. The
+result is a hardware `Bool` that refers to the reset input `d$0rst` of the domain `d`. It makes no
+node, and the lowering refers to the input.
+-/
+def resetOf (p : Pos) (q : Option Pos) (vs : List Val) : M (Option Out) := do
+  let given ← match q, vs with
+    | some q, [v] => do
+      charge p 1
+      match v with
+      | .handle (.domain _ x) => pure (some x)
+      | v => fail .S024 q (Elab.notDomainText resetPlace v.about)
+    | _, [] => pure none
+    | _, _ => fail .S007 p (Check.resetArityText vs.length)
+  if let some z := resetMode (← read) then fail .S011 p (resetStaticText z)
+  let d ← match given with
+    | some x => pure x
+    | none =>
+      match (← get).inst.work.body.domains with
+      | [d] => pure d
+      | ds => fail .S024 p (resetDefaultText ds.length)
+  return some ⟨.hw (.mk p .bool (.ref ⟨d, [.role .rst]⟩) []), true, none⟩
+
 /-!
 A call at `p` of the prelude function `h` other than `push` and `pop`, with the values `vs` of
 its arguments in the order of the parameters. `g` is the name of the callee. `len` only refers
@@ -191,6 +243,7 @@ def primCall (p : Pos) (g : String) (h : PrimFn) (vs : List Val) : M (Option Out
     | .list, [t] =>
       match ← static p t with
       | .type t =>
+        notInside p (.list t) [t]
         let v := Value.list t #[]
         bounded p v.depth
         charge p 1

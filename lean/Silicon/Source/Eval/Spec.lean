@@ -79,7 +79,9 @@ def instanceTy (ev : Resolve.Expr → M (Option Out)) (ty : Resolve.TypeExpr →
 /-!
 The use at `p` of the struct item `i` with the name `x`, the parameters `ps`, the fields `fs`,
 and the prelude flag `pre`, with the values `args` of its arguments (`spec`). `ty` evaluates a
-type expression. It gives the type and its fields (`specialize`).
+type expression. It gives the type and its fields (`specialize`). A field type `Domain` is
+`S010` at the field type, right after it evaluates (`notInside`). The text names the struct type
+`st` before it exists.
 -/
 def specOf (ty : Resolve.TypeExpr → M Ty) (p : Pos) (i : Nat) (x : Ident)
     (ps : List Resolve.Param) (fs : List Resolve.StructField) (pre : Bool) (args : List Val) :
@@ -93,8 +95,12 @@ def specOf (ty : Resolve.TypeExpr → M Ty) (p : Pos) (i : Nat) (x : Ident)
     let keys ← withReader (fun c => { c with binding := i :: c.binding }) <|
       bindParams ty p "a comptime parameter" ps args
     let o : Origin := if pre then .prelude else .user
-    specialize p (Package.mark x.pos.file x.name) i o (keys.map (·.2))
-      (fs.mapM fun f => return (f.name.name, ← ty f.ty))
+    let item := Package.mark x.pos.file x.name
+    let st := Ty.struct 0 item (keys.map (·.2)).toArray Meta.static o
+    specialize p item i o (keys.map (·.2)) <| fs.mapM fun f => do
+      let u ← ty f.ty
+      notInside f.ty.pos st [u]
+      return (f.name.name, u)
   if pre then atUse p work else work
 
 /-!

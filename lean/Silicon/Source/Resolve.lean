@@ -85,8 +85,7 @@ A position that needs a fixed kind gets a name of that kind, else `S003`:
   `module` item, as the first part of a variant path does. Another first argument is `S003` at
   its start, with the text of section 6.2.
 - A name in an expression is not a module. Only an `instance` and `Instance` use a module.
-- `Domain` is `S003` until more domains come (#11). A user item or a local can shadow each prelude
-  name, also `read`.
+- A user item or a local can shadow each prelude name, also `read` and `reset`.
 
 A function item is a name in an expression too: a callee, or a function value in another
 position. Whether it is a value of the right kind, not generic and not a builtin, is the type
@@ -135,16 +134,17 @@ type families `Reg`, `Wire`, `Input`, `Mem`, and `Instance` of slice 3.
 -/
 inductive PrimType where
   | bool | uint | sint | nat | int | unit | type | string | list
-  | reg | wire | input | mem | «instance»
+  | reg | wire | input | mem | «instance» | domain
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
 The prelude functions of slice 1, and `len`, `data_bits`, `list`, `push`, `pop`, `str`,
-`read_port`, `write_port`, and `diagnostic` of slice 2, and `read` of slice 3.
+`read_port`, `write_port`, and `diagnostic` of slice 2, `read` of slice 3, and `reset` of slice
+6b.
 -/
 inductive PrimFn where
   | resize | reinterpret | staticAssert | error | len | dataBits | list | push | pop | str
-  | readPort | writePort | diagnostic | read
+  | readPort | writePort | diagnostic | read | reset
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
@@ -170,7 +170,7 @@ def fnModes : PrimFn → Array ParamMode
   | .push => #[.mut, .none]
   | .pop => #[.mut]
   | .staticAssert | .diagnostic => #[.none, .none]
-  | .error | .len | .dataBits | .str | .read => #[.none]
+  | .error | .len | .dataBits | .str | .read | .reset => #[.none]
   | .readPort => #[.none, .none, .none]
   | .writePort => #[.none, .none, .none, .none]
 
@@ -186,6 +186,7 @@ names of the containers of slice 2, and `Type` and `data_bits`, the names of the
 The names of the strings and the lists are `String`, `List`, `list`, `push`, `pop`, and `str`.
 The memory ports are `read_port` and `write_port`, and `diagnostic` makes a record. The handle
 type families are `Reg`, `Wire`, `Input`, `Mem`, and `Instance`, and `read` reads a handle.
+`Domain` is the type of a domain value, and `reset` reads the reset of a domain (slice 6b).
 `true` and `false` are keywords, and `T(n)` is syntax, so they need no name. The prelude structs
 are items (`preludeStructs`).
 -/
@@ -198,15 +199,11 @@ def prelude : List (String × Ref) :=
    ("pop", .fn .pop), ("str", .fn .str), ("read_port", .fn .readPort),
    ("write_port", .fn .writePort), ("diagnostic", .fn .diagnostic), ("Reg", .type .reg),
    ("Wire", .type .wire), ("Input", .type .input), ("Mem", .type .mem),
-   ("Instance", .type .instance), ("read", .fn .read)]
+   ("Instance", .type .instance), ("Domain", .type .domain), ("read", .fn .read),
+   ("reset", .fn .reset)]
 
 /-! The name of the built-in package `std` of the prelude, with the namespace `prelude` (F46). -/
 def stdName : String := "std"
-
-/-! `Domain` waits for more domains (#11), so its `S003` has its own text. -/
-def domainText : String :=
-  "`Domain` is not supported yet; it comes with more domains (#11); a module has one domain " ++
-    "or none, so it needs no `Domain` value"
 
 /-! The `S003` text of a first argument of `Instance` that is not a module (section 6.2). -/
 def instanceText : String :=
@@ -805,8 +802,7 @@ def inScope (act : M α) : M α := do
 
 /-! `S003` at `pos` for the name `n` that is neither declared nor in the prelude. -/
 def missing (pos : Pos) (n : String) : M Unit :=
-  let msg := if n == "Domain" then domainText else s!"`{n}` is not declared"
-  recordUnknown ⟨.S003, pos, msg⟩
+  recordUnknown ⟨.S003, pos, s!"`{n}` is not declared"⟩
 
 /-!
 The prelude declaration of the name `n`. A prelude struct is an item after the user items

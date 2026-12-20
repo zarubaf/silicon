@@ -201,7 +201,7 @@ def builtTy (p : Pos) (v : Value) : M Ty := do
 /-!
 The type of the part `q` at the end of the walk, at the node `p` of `@TypeOf` (section 9.3).
 A declared type and a type of the walk are the result. A value gives its type: a static value by
-`builtTy`, an own output its data type, and a handle its handle type. A domain has no type.
+`builtTy`, an own output its data type, a handle its handle type, and a domain `Domain`.
 -/
 def queryTy (p : Pos) : Query → M Ty
   | .type t | .value _ (some t) => pure t
@@ -237,6 +237,7 @@ def kindTag : Ty → String
   | .input _ => "input"
   | .inst .. => "instance"
   | .enum .. => "enum"
+  | .domain => "domain"
 
 /-!
 The parts of a `TypeInfo` record before it exists (section 9.3). These are the kind tag, the
@@ -311,12 +312,13 @@ mutual
 end
 
 /-!
-The fix `{h}` of "`@typeInfo` of a value" for the argument `v` (section 6.2). A domain has no
-type. A tuple or an array with only type leaves names its type. Each other value takes its type
-with `@TypeOf`.
+The fix `{h}` of "`@typeInfo` of a value" for the argument `v` (section 6.2). A domain names its
+type `Domain`. A tuple or an array with only type leaves names its type. Each other value takes
+its type with `@TypeOf`.
 -/
 def typeInfoHint : Val → String
-  | .handle (.domain ..) => "a domain has no type, so remove the `@typeInfo`"
+  | .handle (.domain ..) =>
+    "a domain is a value of the type `Domain`, so write `@typeInfo(Domain)`"
   | .static v@(.tuple _) =>
     if typeLeaves v then "name the tuple type with `type T = (A, B);` and use `@typeInfo(T)`"
     else bindHint
@@ -439,9 +441,11 @@ for a tuple type. Its depth needs no check: it is less than the depth of the arg
 passed its own check. Then the size of the new type term charges, then the metadata sums. The
 look-up in the table of generated record types comes last (`Specs.generate`), so a hit charges
 the same as a miss. The walk reads the stored metadata of each field type, and it never goes
-into a field type.
+into a field type. A field type `Domain` is `S010` first, after the checks of the argument
+(`notInside`).
 -/
 def generated (p : Pos) (xs : List (String × Ty)) : M Ty := do
+  notInside p (Ty.struct 0 "" #[] Meta.static (.gen xs)) (xs.map (·.2))
   let (ms, fs) ← genFields p xs {} #[]
   let fs := fs.toList
   let parts := fs.map (·.2.info)

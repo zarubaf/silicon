@@ -60,9 +60,18 @@ def bounded (pos : Pos) (d : Nat) : M Unit := do
       s!"the depth {d} goes above the nesting depth {c.limit}; raise --depth to at least {d}"
 
 /-!
+The `S010` text "Domain type as data" of section 6.2: `Domain` where a declaration or a use needs
+hardware data.
+-/
+def domainDataText : String :=
+  "`Domain` is not hardware data, because a domain has no bits; give the declaration a data " ++
+    "type, for example `UInt[8]`"
+
+/-!
 The text of a handle type `t` where a position needs hardware data, if `t` is a handle type
 (section 6.2). It names the data type to use. An instance type has no data type. A container
-that holds a handle type is not a handle type, so its position keeps its own text.
+that holds a handle type is not a handle type, so its position keeps its own text. `Domain` has
+its own text (slice 6b).
 -/
 def handleData : Ty → Option String
   | t@(.reg d) | t@(.wire d) | t@(.input d) | t@(.mem d _) =>
@@ -70,9 +79,24 @@ def handleData : Ty → Option String
   | t@(.inst ..) =>
     some (s!"`{t.text}` is a handle type, not hardware data; an instance has no data type, " ++
       "so read its outputs as `u.q`")
+  | .domain => some domainDataText
   | _ => none
 
-/-! `S010` at `p` when `t` is a handle type, with the text of `handleData`. -/
+/-!
+The `S010` text "Domain inside a type" of section 6.2: the type `t` holds `Domain` as a part.
+-/
+def domainInsideText (t : Ty) : String :=
+  s!"`{t.text}` holds `Domain` as a part, but a domain is only the whole type of a `let`, a " ++
+    "parameter, or a result; pass each domain alone"
+
+/-!
+`S010` "Domain inside a type" at `p` when one of the parts `es` of the new type `t` is `Domain`
+(section 5.6). The check reads only the parts, and it comes before each check and charge of `t`.
+-/
+def notInside (p : Pos) (t : Ty) (es : List Ty) : M Unit := do
+  if es.any (· == .domain) then fail .S010 p (domainInsideText t)
+
+/-! `S010` at `p` when `t` is a handle type or `Domain`, with the text of `handleData`. -/
 def notHandle (p : Pos) (t : Ty) : M Unit := do
   if let some m := handleData t then fail .S010 p m
 
@@ -113,7 +137,8 @@ def familyText : PrimType → String × String × String
   | .input => ("Input", "Input[T]", "Input[UInt[8]]")
   | .mem => ("Mem", "Mem[T, N]", "Mem[UInt[8], 16]")
   | .instance => ("Instance", "Instance[M, args]", "Instance[Counter, 8]")
-  | .bool | .uint | .sint | .nat | .int | .unit | .type | .string | .list => ("", "", "")
+  | .bool | .uint | .sint | .nat | .int | .unit | .type | .string | .list | .domain =>
+    ("", "", "")
 
 /-!
 The `S010` text "Data type of a handle type" of section 6.2: the family `x` takes a hardware data
@@ -133,6 +158,8 @@ evaluated arguments `vs` (section 5.4). Pass 4 checks the number of arguments, s
 is a defect. The first argument is a type (`S010`). `T` of `Reg`, `Wire`, and `Input` is hardware
 data, which can be empty (`S010`). `Mem` runs the word and depth checks of a `mem` statement. Each
 check reads the metadata, with no charge. Then the type checks its depth and charges its size.
+`Domain` is no data type of a family, also of `Mem`, so it keeps the text of a family first
+(section 5.6).
 -/
 def handleTy (p : Pos) (k : PrimType) (vs : List Val) : M Ty := do
   let (x, g, e) := familyText k
@@ -142,6 +169,7 @@ def handleTy (p : Pos) (k : PrimType) (vs : List Val) : M Ty := do
     | some (.static (.type d)) => pure d
     | v => fail .S010 p (s!"the first argument of `{x}` is a type, not " ++
         s!"{(v.map Val.about).getD "`[]`"}; write a type, for example `{e}`")
+  if d == .domain then fail .S010 p (familyDataText x d)
   let t ← match k, vs with
     | .mem, [_, n] => do
       let d ← memWord p d
@@ -216,9 +244,12 @@ def containerTy : Ty → Bool
   | .array .. | .tuple _ | .list _ | .struct .. => true
   | _ => false
 
-/-! A handle type: `Reg[T]`, `Wire[T]`, `Input[T]`, `Mem[T, N]`, or `Instance[M, args]`. -/
+/-!
+A handle type: `Reg[T]`, `Wire[T]`, `Input[T]`, `Mem[T, N]`, or `Instance[M, args]`. `Domain`
+takes a typed use as a handle type does (section 5.6).
+-/
 def handleTy? : Ty → Bool
-  | .reg _ | .wire _ | .input _ | .mem .. | .inst .. => true
+  | .reg _ | .wire _ | .input _ | .mem .. | .inst .. | .domain => true
   | _ => false
 
 /-!
@@ -429,16 +460,18 @@ def zeroOf (specs : Specs) : Nat → Ty → Option Value
       let (w, p) ← specs.widths t
       return .enum t w 0 p 0
     | .nat | .int | .type | .string | .list _ | .fn .. | .reg _ | .wire _ | .input _ | .mem ..
-    | .inst .. => none
+    | .inst .. | .domain => none
 
 /-!
 The array type `[e; k]` at `pos`. The length at `q` is a static `Nat`. After the depth check, the
-products of its metadata get the size limit. Then it charges its size and the products.
+products of its metadata get the size limit. Then it charges its size and the products. An
+element type `Domain` is `S010` before the depth check (`notInside`).
 -/
 def arrayTy (pos q : Pos) (e : Ty) : Value → M Ty
   | .int k => do
     if k < 0 then fail .S012 q s!"the length {intText k} is not a Nat"
     let t := Ty.array e k.toNat
+    notInside pos t [e]
     bounded pos t.depth
     if over (arrayBits e.info k.toNat) then fail .S015 pos metaLimitText
     charge pos (t.size + e.info.arrayCharge k.toNat)
@@ -446,12 +479,14 @@ def arrayTy (pos q : Pos) (e : Ty) : Value → M Ty
   | v => fail .S010 q s!"the length of an array is a static Nat, not {v.text}"
 
 /-!
-The tuple type of `ts` at `pos`. The bound of its metadata sums gets the size limit first. Then
-it checks its depth and charges its size and the sums of its metadata.
+The tuple type of `ts` at `pos`. An element type `Domain` is `S010` first (`notInside`). The
+bound of its metadata sums gets the size limit next. Then it checks its depth and charges its
+size and the sums of its metadata.
 -/
 def tupleTy (pos : Pos) (ts : List Ty) : M Ty := do
-  if over (sumBits (ts.map Ty.info)) then fail .S015 pos metaLimitText
   let t := Ty.tuple ts.toArray
+  notInside pos t ts
+  if over (sumBits (ts.map Ty.info)) then fail .S015 pos metaLimitText
   bounded pos t.depth
   charge pos t.size
   sums pos (ts.map Ty.info) t.info

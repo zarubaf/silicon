@@ -333,12 +333,13 @@ instance : Repr Handle where
 
 /-!
 The handle type of `h` (section 5.1). It comes from the stored types and the depth, with no
-charge. An own output and a domain have none.
+charge. An own output has none. A domain has the type `Domain` (slice 6b).
 -/
 def Handle.ty? : Handle → Option Ty
   | .res .reg _ t _ => some (.reg t)
   | .res .wire _ t _ => some (.wire t)
-  | .res .output .. | .domain .. => none
+  | .res .output .. => none
+  | .domain .. => some .domain
   | .mem _ _ w d => some (.mem w d)
   | .inst _ _ _ t => some t
   | .input _ _ q => some (.input q.ty)
