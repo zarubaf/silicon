@@ -73,6 +73,14 @@ def Tree.build : Nat → List (Nat × α) → Tree α
     | (k, v) :: r => .node (build n (l.take (l.length / 2))) k v (build n r)
 termination_by structural n _ => n
 
+/-! The value of the key `q` after the change `f`. The tree keeps its shape. -/
+def Tree.update (f : α → α) : Tree α → Nat → Tree α
+  | .leaf, _ => .leaf
+  | .node l k v r, q =>
+    if Nat.blt q k then .node (l.update f q) k v r
+    else if Nat.blt k q then .node l k v (r.update f q) else .node l k (f v) r
+termination_by structural t _ => t
+
 /-! ## Maps from keys and from names -/
 def Tree.ofKeys (entries : List (Nat × α)) : Tree α :=
   Tree.build entries.length (sort (fun a b => Nat.ble a.1 b.1) entries.length entries)
