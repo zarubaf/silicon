@@ -1,0 +1,31 @@
+// The charge of the dependencies of a child without a domain (front-end spec, sections 5.4, 7.5, and 11.4): N
+// outputs read one chain of N `let` values, so the cones overlap and the search from each output walks its part of
+// the chain. The work is N^2, and the charge of the cones is N^2 too, so the work for each unit stays below a
+// constant.
+// SCALE tag_dependency_chain 32 64 128 256 512
+// TOP Two()
+module Chain() domains() {
+    input i: UInt[8];
+// REPEAT k {N}
+    output o{k}: UInt[8];
+// END
+    let mut t = i;
+// REPEAT k {N}
+    t = t +% 1;
+    o{k} := t;
+// END
+}
+module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output q: UInt[8] in b;
+// REPEAT k {N}
+    output p{k}: UInt[8] in a;
+// END
+    instance u = Chain();
+    u.i := x;
+// REPEAT k {N}
+    p{k} := u.o{k};
+// END
+    q := z;
+}
