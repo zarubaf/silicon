@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
-import Silicon.Contract.Actual
+import Silicon.Contract.Actual.Proof.Kernel
 
 /-!
-These tests check the actual machine of `Silicon.Contract.Actual` (contracts spec, section 5). A
-schema that does not fit the top module fails `accepts` before the core check runs. The leaves of
-a value map to numbers and back, and the core input takes each number at its data port. The
-projections find the registers of the top module. This module is outside the imports of
-`silicon-check`.
+These tests check the actual machine of `Silicon.Contract.Actual` (contracts spec, section 5) and
+the kernel check `checkK`. A schema that does not fit the top module fails `accepts` before the
+core check runs. The leaves of a value map to numbers and back, and the core input takes each
+number at its data port. The projections find the registers of the top module. This module is
+outside the imports of `silicon-check`.
 -/
 
 namespace Silicon.Contract.Test.Actual
@@ -31,6 +31,45 @@ def schema : Schema := ⟨1, 0, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0
 /-! The schema of the counter fits, and the kernel finds it with lists alone. -/
 example : fits counter schema = true := by decide +kernel
 #guard accepts counter schema
+
+/-!
+`checkK` holds on each valid design, so a kernel check that wrongly rejects a valid design fails
+here. `checkK_sound` is one-way, so only such a test shows it. In the second design, a child
+has a clock input and a memory with a read and a write. A register holds the output of the child.
+The proof of `accepts` has the form of `checked` of an actual module (contracts spec, section 5.1).
+-/
+example : checkK counter schema = true := by decide +kernel
+
+def withChild : Core.Design :=
+  ⟨"top", [
+    .module ⟨default, "child", [
+      ⟨default, .input, "clk", .clock⟩,
+      ⟨default, .input, "a", (.bits 2)⟩,
+      ⟨default, .input, "d", (.bits 8)⟩,
+      ⟨default, .input, "we", (.bits 1)⟩,
+      ⟨default, .output, "q", (.bits 8)⟩], [
+      .mem default "cells" 8 4 "clk",
+      .write default "cells" 0 (.ref default "a") (.ref default "d") (.ref default "we"),
+      .assign default "q" (.read default "cells" (.ref default "a"))]⟩,
+    .module ⟨default, "top", [
+      ⟨default, .input, "clk", .clock⟩,
+      ⟨default, .input, "rst", (.bits 1)⟩,
+      ⟨default, .input, "a", (.bits 2)⟩,
+      ⟨default, .input, "d", (.bits 8)⟩,
+      ⟨default, .input, "we", (.bits 1)⟩,
+      ⟨default, .output, "q", (.bits 8)⟩], [
+      .inst default "u" "child" [("a", (.ref default "a")), ("clk", (.ref default "clk")),
+        ("d", (.ref default "d")), ("we", (.ref default "we"))],
+      .reg default "r" 8 "clk" (some ⟨.sync, (.ref default "rst"), (.const default 8 0)⟩),
+      .next default "r" (.port default "u" "q"),
+      .assign default "q" (.ref default "r")]⟩], default⟩
+
+def withChildSchema : Schema :=
+  ⟨1, 0, [⟨.uint 2, .domain 0⟩, ⟨.uint 8, .domain 0⟩, ⟨.bool, .domain 0⟩], [⟨.uint 8, .domain 0⟩]⟩
+
+#guard accepts withChild withChildSchema
+example : checkK withChild withChildSchema = true := by decide +kernel
+example : accepts withChild withChildSchema = true := checkK_sound (by decide +kernel)
 
 /-! A wrong width, a missing output, an extra input, and a missing reset do not fit. -/
 example : fits counter ⟨1, 0, [⟨.bool, .domain 0⟩], [⟨.uint 3, .domain 0⟩]⟩ = false := by
