@@ -1215,13 +1215,21 @@ def graphRanks (g : Graph) : Nat → Ranks
 def Ranked (g : Graph) (r : Ranks) : Prop :=
   ∀ row ∈ g, ∀ dep ∈ row.2, rank r dep < rank r row.1
 
+/-! The kernel reduces the list form, so `decide +kernel` can check a literal design. -/
 private def ranked (g : Graph) (r : Ranks) : Bool :=
+  g.all fun row => row.2.all fun dep => rank r dep < rank r row.1
+
+private def indexedRanked (g : Graph) (r : Ranks) : Bool :=
   let index := firstIndex r
   g.all fun row => row.2.all fun dep => (index[dep]?).getD 0 < (index[row.1]?).getD 0
 
-private theorem ranked_iff (g : Graph) (r : Ranks) : ranked g r = true ↔ Ranked g r := by
-  simp only [ranked, List.all_eq_true, decide_eq_true_eq, firstIndex_lookup, Ranked]
+@[csimp] private theorem ranked_indexed : ranked = indexedRanked := by
+  funext g r
+  simp only [ranked, indexedRanked, firstIndex_lookup, rank]
   rfl
+
+private theorem ranked_iff (g : Graph) (r : Ranks) : ranked g r = true ↔ Ranked g r := by
+  simp only [ranked, List.all_eq_true, decide_eq_true_eq, Ranked]
 
 instance (g : Graph) (r : Ranks) : Decidable (Ranked g r) :=
   decidable_of_iff (ranked g r = true) (ranked_iff g r)
@@ -1416,8 +1424,8 @@ namespace FastRanks
 
 abbrev Cache := Std.HashMap Deps.Node Nat
 abbrev GraphIndex := Std.HashMap Deps.Node (List Deps.Node)
-def inputs (visit : Deps.Node → Cache → Option (Nat × Cache)) :
-    List Deps.Node → Nat → Cache → Option (Nat × Cache)
+def inputs {C : Type} (visit : Deps.Node → C → Option (Nat × C)) :
+    List Deps.Node → Nat → C → Option (Nat × C)
   | [], best, cache => some (best, cache)
   | n :: ns, best, cache => do
     let (v, cache) ← visit n cache
@@ -1503,8 +1511,8 @@ theorem visit_total (g : GraphIndex) (q : Deps.Node → Nat)
             cases hv
             rfl
           · exact hs k v hv
-def rows (f : Deps.Node → Cache → Option (Nat × Cache)) :
-    List Deps.Node → Cache → Option (Ranks × Cache)
+def rows {C : Type} (f : Deps.Node → C → Option (Nat × C)) :
+    List Deps.Node → C → Option (Ranks × C)
   | [], cache => some ([], cache)
   | n :: ns, cache => do
     let (v, cache) ← f n cache
@@ -1525,9 +1533,137 @@ theorem rows_total (q : Deps.Node → Nat) (ns : List Deps.Node)
     refine ⟨out, ?_, hs⟩
     simp [rows, hm, ho]
 
+/-!
+The same walk with association lists for the graph and the cache. The kernel reduces it, so
+`decide +kernel` can check a literal design. The compiled checker runs `visit` instead.
+-/
+def visitList (g : Graph) : Nat → Deps.Node → Ranks → Option (Nat × Ranks)
+  | 0, _, _ => none
+  | fuel + 1, n, cache => do
+    match cache.lookup n with
+    | some v => some (v, cache)
+    | none =>
+      let (best, cache) ← match g.lookup n with
+        | none => some (0, cache)
+        | some edges => inputs (visitList g fuel) edges 0 cache
+      let v := if (g.lookup n).isSome then best + 1 else 0
+      some (v, (n, v) :: cache)
+
 def certificate (g : Graph) : Option Ranks := do
+  let (r, _) ← rows (visitList g (g.length + 1)) (g.map Prod.fst) []
+  if Ranked g r then some r else none
+
+private def indexedCertificate (g : Graph) : Option Ranks := do
   let (r, _) ← rows (visit (firstIndex g) (g.length + 1)) (g.map Prod.fst) {}
   if Ranked g r then some r else none
+
+/-! A hash cache and an association list that answer each query equally. -/
+private def Agree (c : Cache) (l : Ranks) : Prop := ∀ n, c[n]? = l.lookup n
+
+/-! Both walks fail, or both give one value with agreeing caches. -/
+private def Same {α : Type} : Option (α × Cache) → Option (α × Ranks) → Prop
+  | none, none => True
+  | some (v, c), some (w, l) => v = w ∧ Agree c l
+  | _, _ => False
+
+private theorem agree_insert {c : Cache} {l : Ranks} (h : Agree c l) (n : Deps.Node)
+    (v : Nat) :
+    Agree (c.insert n v) ((n, v) :: l) := by
+  intro k
+  by_cases e : n = k
+  · subst e
+    simp
+  · have e₁ : (n == k) = false := beq_eq_false_iff_ne.mpr e
+    have e₂ : (k == n) = false := beq_eq_false_iff_ne.mpr (Ne.symm e)
+    simp [Std.HashMap.getElem?_insert, List.lookup_cons, e₁, e₂, h k]
+
+/-! Two walks that agree stay in agreement through one more step of the monad. -/
+private theorem same_bind {α β : Type} (x : Option (α × Cache)) (y : Option (α × Ranks))
+    (h : Same x y) (k : α × Cache → Option (β × Cache)) (k' : α × Ranks → Option (β × Ranks))
+    (hk : ∀ a c l, Agree c l → Same (k (a, c)) (k' (a, l))) : Same (x >>= k) (y >>= k') := by
+  cases x with
+  | none =>
+    cases y with
+    | none => exact trivial
+    | some _ => exact False.elim h
+  | some p =>
+    cases y with
+    | none => exact False.elim h
+    | some q =>
+      obtain ⟨a, c⟩ := p
+      obtain ⟨b, l⟩ := q
+      have same : a = b ∧ Agree c l := h
+      obtain ⟨rfl, agree⟩ := same
+      exact hk a c l agree
+
+private theorem inputs_same (f : Deps.Node → Cache → Option (Nat × Cache))
+    (f' : Deps.Node → Ranks → Option (Nat × Ranks))
+    (hf : ∀ n c l, Agree c l → Same (f n c) (f' n l)) (xs : List Deps.Node) :
+    ∀ best c l, Agree c l → Same (inputs f xs best c) (inputs f' xs best l) := by
+  induction xs with
+  | nil =>
+    intro best c l h
+    simp only [inputs]
+    exact And.intro rfl h
+  | cons n ns ih =>
+    intro best c l h
+    simp only [inputs]
+    exact same_bind _ _ (hf n c l h) _ _ fun a c l h => ih (max best a) c l h
+
+private theorem visit_same (g : Graph) (fuel : Nat) :
+    ∀ n c l, Agree c l → Same (visit (firstIndex g) fuel n c) (visitList g fuel n l) := by
+  induction fuel with
+  | zero => intro n c l h; exact trivial
+  | succ fuel ih =>
+    intro n c l h
+    simp only [visit, visitList, h n, firstIndex_lookup]
+    cases l.lookup n with
+    | some v => exact And.intro rfl h
+    | none =>
+      cases g.lookup n with
+      | none => exact And.intro rfl (agree_insert h n _)
+      | some edges =>
+        exact same_bind _ _ (inputs_same _ _ ih edges 0 c l h) _ _ fun a c l h =>
+          And.intro rfl (agree_insert h n _)
+
+private theorem rows_same (f : Deps.Node → Cache → Option (Nat × Cache))
+    (f' : Deps.Node → Ranks → Option (Nat × Ranks))
+    (hf : ∀ n c l, Agree c l → Same (f n c) (f' n l)) (xs : List Deps.Node) :
+    ∀ c l, Agree c l → Same (rows f xs c) (rows f' xs l) := by
+  induction xs with
+  | nil =>
+    intro c l h
+    simp only [rows]
+    exact And.intro rfl h
+  | cons n ns ih =>
+    intro c l h
+    simp only [rows]
+    exact same_bind _ _ (hf n c l h) _ _ fun a c l h =>
+      same_bind _ _ (ih c l h) _ _ fun rest c l h => And.intro rfl h
+
+@[csimp] private theorem certificate_indexed : certificate = indexedCertificate := by
+  funext g
+  have hs := rows_same (visit (firstIndex g) (g.length + 1)) (visitList g (g.length + 1))
+    (visit_same g _) (g.map Prod.fst) {} [] (by intro n; simp)
+  simp only [certificate, indexedCertificate]
+  revert hs
+  generalize rows (visit (firstIndex g) (g.length + 1)) (g.map Prod.fst) {} = x
+  generalize rows (visitList g (g.length + 1)) (g.map Prod.fst) [] = y
+  intro hs
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some _ => exact False.elim hs
+  | some p =>
+    cases y with
+    | none => exact False.elim hs
+    | some q =>
+      obtain ⟨r, c⟩ := p
+      obtain ⟨r', l⟩ := q
+      have hs : r = r' ∧ Agree c l := hs
+      obtain ⟨rfl, _⟩ := hs
+      rfl
 
 theorem certificate_sound (g : Graph) (r : Ranks) (h : certificate g = some r) : Ranked g r := by
   simp only [certificate, bind, Option.bind_eq_some_iff] at h
@@ -1553,6 +1689,7 @@ theorem certificate_of_height (g : Graph) (q : Deps.Node → Nat)
     (bounded : ∀ n, q n ≤ g.length)
     (decreasing : ∀ row ∈ g, ∀ dep ∈ row.2, q dep < q row.1) :
     ∃ r, certificate g = some r := by
+  rw [certificate_indexed]
   obtain ⟨cache, hc, _⟩ := rows_total q (g.map Prod.fst)
     (visit (firstIndex g) (g.length + 1)) (by
       intro n _ cache hs
@@ -1576,7 +1713,7 @@ theorem certificate_of_height (g : Graph) (q : Deps.Node → Nat)
     intro row hr dep hd
     simpa only [ranks] using decreasing row hr dep hd
   refine ⟨(g.map Prod.fst).map (fun k => (k, q k)), ?_⟩
-  simp only [certificate, hc, bind, Option.bind_some, ite_eq_left ranked]
+  simp only [indexedCertificate, hc, bind, Option.bind_some, ite_eq_left ranked]
 
 private theorem fold_max_bound (xs : List Nat) (bound base : Nat)
     (members : ∀ x ∈ xs, x ≤ bound) (initial : base ≤ bound) :
@@ -1747,6 +1884,72 @@ theorem Design.module_context (d : Design) (m : Module) (hm : m ∈ d.bodies) :
   exact m.context_eq.trans (congrArg (fun ps => contextFromPorts ps m.erase) env.1)
 
 
+/-! The kernel reduces this form of `equationsErase`, because it sorts by insertion. -/
+def sortedErase (body : List (Equation ctx ports)) : List Core.Stmt :=
+  ((body.flatMap Equation.parts).insertionSortBy (fun a b => a.1 ≤ b.1)).map (fun s => s.2.erase)
+
+theorem sortedErase_eq (body : List (Equation ctx ports)) :
+    sortedErase body = equationsErase body := by
+  unfold sortedErase equationsErase
+  rw [List.insertionSortBy_eq_mergeSort]
+  · intro a b c hab hbc
+    simp only [decide_eq_true_eq] at hab hbc ⊢
+    omega
+  · intro a b
+    simp only [Bool.or_eq_true, decide_eq_true_eq]
+    omega
+
+@[csimp] private theorem sortedErase_merge : @sortedErase = @equationsErase := by
+  funext ctx ports body
+  exact sortedErase_eq body
+
+/-!
+`elaborateModules` decides the erasure of its groups with this instance, so `decide +kernel`
+can check a literal design. The compiled checker still sorts with `mergeSort`.
+-/
+instance (priority := high) (body : List (Equation ctx ports)) (raw : List Core.Stmt) :
+    Decidable (equationsErase body = raw) :=
+  decidable_of_iff (sortedErase body = raw) (by rw [sortedErase_eq])
+
+/-! `Module.erase` with the insertion sort, which the kernel reduces. -/
+def Module.sortedErase (m : Module) : Core.Module :=
+  ⟨m.pos, m.name, m.ports, Typed.sortedErase m.body⟩
+
+theorem Module.sortedErase_eq : Module.sortedErase = Module.erase := by
+  funext m
+  simp only [Module.sortedErase, Module.erase, Typed.sortedErase_eq]
+
+/-! `assembleDesign` with `Module.sortedErase`, which the kernel reduces. -/
+def sortedAssemble (top : String) (itemNames : List String) (externs : List Extern)
+    (bodies : List Module) (topPos : Pos) : Core.Design :=
+  let items := itemNames.filterMap fun n =>
+    match bodies.find? (·.name == n) with
+    | some m => some (.module m.sortedErase)
+    | none => (externs.find? (·.name == n)).map Item.extern
+  ⟨top, items, topPos⟩
+
+theorem sortedAssemble_eq (top : String) (itemNames : List String) (externs : List Extern)
+    (bodies : List Module) (topPos : Pos) :
+    sortedAssemble top itemNames externs bodies topPos =
+      assembleDesign top itemNames externs bodies topPos := by
+  simp only [sortedAssemble, assembleDesign, Module.sortedErase_eq]
+
+@[csimp] private theorem sortedAssemble_merge : sortedAssemble = assembleDesign := by
+  funext top itemNames externs bodies topPos
+  exact sortedAssemble_eq top itemNames externs bodies topPos
+
+/-! `elaborateDesign` decides the hierarchy order and the assembled design with these. -/
+instance (priority := high) (seen : List String) (bodies : List Module) :
+    Decidable (ordered seen (bodies.map Module.erase) = true) :=
+  decidable_of_iff (ordered seen (bodies.map Module.sortedErase) = true)
+    (by rw [Module.sortedErase_eq])
+
+instance (priority := high) (top : String) (itemNames : List String) (externs : List Extern)
+    (bodies : List Module) (topPos : Pos) (d : Core.Design) :
+    Decidable (assembleDesign top itemNames externs bodies topPos = d) :=
+  decidable_of_iff (sortedAssemble top itemNames externs bodies topPos = d)
+    (by rw [sortedAssemble_eq])
+
 def orderModules : Nat → List String → List Core.Module → Option (List Core.Module)
   | 0, _, pending => if pending.isEmpty then some [] else none
   | fuel + 1, seen, pending =>
@@ -1860,13 +2063,11 @@ def elaborateDesign (d : Core.Design) : Option Design := do
       let externs := d.items.filterMap fun i => match i with
         | .extern e => some e | _ => none
       if hh : ordered (externs.map (·.name)) (bodies.map Module.erase) = true then
-        let raw := assembleDesign d.top (d.items.map Item.name) externs bodies d.topPos
-        if he : raw = d then
+        if he : assembleDesign d.top (d.items.map Item.name) externs bodies d.topPos = d then
           have environment : ∀ m ∈ bodies,
-              m.interfaces = portsOf raw ∧ m.children = designDeps raw raw.depsFuel ∧
-                Core.Item.module m.erase ∈ raw.items := by
+              m.interfaces = portsOf d ∧ m.children = designDeps d d.depsFuel ∧
+                Core.Item.module m.erase ∈ d.items := by
             intro m hm
-            rw [he]
             obtain ⟨hi, hd⟩ := elaborateModules_environment d sorted bodies hb m hm
             refine ⟨hi, hd, ?_⟩
             have mem : m.erase ∈ modules d := hc.mem_iff.mp (by
@@ -1875,7 +2076,8 @@ def elaborateDesign (d : Core.Design) : Option Design := do
             obtain ⟨item, mem, eq⟩ := List.mem_filterMap.mp mem
             cases item <;> cases eq
             exact mem
-          some ⟨d.top, d.items.map Item.name, externs, bodies, d.topPos, hh, environment⟩
+          some ⟨d.top, d.items.map Item.name, externs, bodies, d.topPos, hh,
+            by rw [he]; exact environment⟩
         else none
       else none
   else none
