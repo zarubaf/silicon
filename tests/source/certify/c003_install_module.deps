@@ -1,0 +1,3 @@
+(deps (root (aliases (demo 0))) ; a package whose Lean namespace is `LakeMain`
+(package 0 "demo" "1.0.0" "path+demo" 11cb44b096486a5a1eb66205b0377161996d599d7667fc3c2c4c7b2c70a2f595 "demo/lib.si" (aliases))
+(lean 0 LakeMain (module "LakeMain" "demo/LakeMain.lean" f7688699405b4b80e9598697fd5954db2569d59f49947ed0f9d445ca9a5a8015)))

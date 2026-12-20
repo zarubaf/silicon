@@ -1,0 +1,16 @@
+// A user module with the name `LakeMain` of a module of the toolchain outside the closure of its roots.
+// TOP Counter(4)
+// DEPS c003_install_module.deps
+// expected-error C003 @+4
+// expected-message: the Lean module `LakeMain` declares `LakeMain`, a name of the compiler or of the toolchain; rename the declaration
+import demo as demo;
+module Counter(comptime W: Nat)
+    conforms demo::Status(W) using demo::Proof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}
