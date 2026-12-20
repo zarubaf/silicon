@@ -51,7 +51,8 @@ def equations (children : String → Option Deps) : Stmt → List (Node × List 
         ((inputs.lookup input).toList.flatMap reads))
   | _ => []
 
-private def inputs (m : Module) : List String :=
+/-! The data input ports of a module, in port order. -/
+def inputs (m : Module) : List String :=
   m.ports.filterMap fun p => match p.dir, p.ty with
     | .input, .bits _ => some p.name
     | _, _ => none
@@ -60,7 +61,7 @@ private def inputs (m : Module) : List String :=
 def IsInput (m : Module) (name : String) : Prop :=
   ∃ port ∈ m.ports, port.name = name ∧ port.dir = .input ∧ ∃ width, port.ty = .bits width
 
-private theorem mem_inputs (m : Module) (name : String) :
+theorem mem_inputs (m : Module) (name : String) :
     name ∈ inputs m ↔ IsInput m name := by
   simp only [inputs, List.mem_filterMap, IsInput]
   constructor
