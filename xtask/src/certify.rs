@@ -6,6 +6,8 @@
 //! A file with an `expected-error` line must fail with that code, on that line, and with the
 //! message of its `expected-message` line. A failed run must delete an earlier certificate. A file
 //! without one must print `ok`, and its certificate must pass `FileCheck` with the prefix `CERT`.
+//! Each `// DETAIL: ` line names a text that the output must hold. Before each run, `OUT.lean/`
+//! holds a symbolic link to a directory outside it, and the file there must stay.
 //!
 //! Budget: each run builds the Lean modules of its map and replays them in the kernel, so it
 //! takes some seconds. The recipe prints the time of each run.
@@ -61,6 +63,11 @@ fn judge(
     }
 }
 
+/// The texts of the `// DETAIL: ` lines of `source`: each must be in the output of the run.
+fn details(source: &str) -> impl Iterator<Item = &str> {
+    source.lines().filter_map(|l| l.strip_prefix("// DETAIL: "))
+}
+
 /// Runs `FileCheck --check-prefix=CERT` on the certificate `text` with the checks of `file`.
 fn file_check(file: &Path, text: &str) -> Result<std::result::Result<(), String>> {
     use std::io::Write as _;
@@ -102,6 +109,16 @@ fn certify(
     let out: PathBuf = dir.join(stem);
     let cert = out.with_extension("cert");
     std::fs::write(&cert, STALE).with_context(|| format!("cannot write {}", cert.display()))?;
+    // An earlier `OUT.lean/` holds a symbolic link to a directory outside it. The delete of
+    // `OUT.lean/` must remove the link, not the file of the link (contracts spec, section 8.1).
+    let kept = dir.join(format!("kept-{}", stem.to_string_lossy()));
+    std::fs::create_dir_all(&kept)?;
+    std::fs::write(kept.join("file"), "kept\n")?;
+    let tree = out.with_extension("lean");
+    std::fs::create_dir_all(&tree)?;
+    let link = tree.join("link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&kept, &link)?;
     // The checker takes its toolchain from its own install, so a `LEAN_SYSROOT` that names an
     // empty directory must change nothing (contracts spec, section 8.1).
     let run = testkit::bins::silicon(silicon)
@@ -116,6 +133,16 @@ fn certify(
         .with_context(|| format!("cannot run {}", silicon.display()))?;
     let stdout = String::from_utf8_lossy(&run.stdout);
     let text = std::fs::read_to_string(&cert).ok();
+    if !kept.join("file").exists() {
+        return Ok(Err(
+            "the delete of `OUT.lean/` removes the file of a link".to_owned()
+        ));
+    }
+    if let Some(missing) = details(&source).find(|d| !stdout.contains(d)) {
+        return Ok(Err(format!(
+            "the output has no detail `{missing}`:\n{stdout}"
+        )));
+    }
     if let Err(e) = judge(want.as_ref(), run.status.code(), &stdout, text.as_deref()) {
         let stderr = String::from_utf8_lossy(&run.stderr);
         return Ok(Err(format!("{e}\nstderr:\n{stderr}")));
@@ -184,6 +211,12 @@ mod tests {
         assert_eq!(judge(Some(&want), Some(1), out, None), Ok(()));
         assert!(judge(Some(&error(Some("another"))), Some(1), out, None).is_err());
         assert!(judge(Some(&error(None)), Some(1), "error[C008]: 5:1: x\n", None).is_err());
+    }
+
+    #[test]
+    fn a_detail_line_names_a_text_of_the_output() {
+        let source = "// DETAIL: schema_eq\n// TOP M()\n// DETAIL: b\n";
+        assert_eq!(details(source).collect::<Vec<_>>(), ["schema_eq", "b"]);
     }
 
     #[test]
