@@ -42,7 +42,7 @@ const STATELESS: [&str; 15] = [
 /// next value `n`, and the optional reset `(s, v)` becomes
 /// `mux(c, mux(s, v, n), r)`. Each other form of state is an error, so the
 /// gate never hides a clock.
-pub fn gate(mlir: &str, top: &str) -> Result<String> {
+pub fn gate(mlir: &str, top: &str) -> Result<Gated> {
     let lines: Vec<&str> = mlir.lines().collect();
     let start = lines
         .iter()
@@ -65,8 +65,9 @@ pub fn gate(mlir: &str, top: &str) -> Result<String> {
         !body.iter().any(|l| values(l).contains(&clock.as_str())),
         "the top `{top}` already has the value `{clock}`"
     );
-    let (gated, registers) = gated_body(body, &header.clocks, &clock, top)?;
-    if registers {
+    let (gated, clocked) = gated_body(body, &header.clocks, &clock, top)?;
+    let clocks = clocked.iter().map(|v| header.clocks[*v].clone()).collect();
+    if !clocked.is_empty() {
         header.entries.insert(0, format!("in {clock} : {CLOCK}"));
     }
     let header = format!(
@@ -83,23 +84,33 @@ pub fn gate(mlir: &str, top: &str) -> Result<String> {
     if mlir.ends_with('\n') {
         out.push('\n');
     }
-    Ok(out)
+    Ok(Gated { mlir: out, clocks })
+}
+
+/// The gated MLIR, and the names of the top ports that clock a register.
+/// The gate makes each clock port an `i1`, so the names keep the role of
+/// each port for the comparison of the two sides (spec section 8.1).
+#[derive(Debug)]
+pub struct Gated {
+    pub mlir: String,
+    pub clocks: BTreeSet<String>,
 }
 
 /// The header of the top: the text before and after its port list, the
-/// ports with each clock as an `i1`, and the values of the clock ports.
+/// ports with each clock as an `i1`, and the port name of the value of each
+/// clock port.
 struct Header<'a> {
     before: &'a str,
     entries: Vec<String>,
     after: &'a str,
-    clocks: BTreeSet<&'a str>,
+    clocks: BTreeMap<&'a str, String>,
 }
 
 fn header(line: &str) -> Result<Header<'_>> {
     let open = line.find('(').context("the top has no port list")?;
     let len = mlir::top_level(&line[open + 1..], ')').context("the port list does not end")?;
     let mut entries = Vec::new();
-    let mut clocks = BTreeSet::new();
+    let mut clocks = BTreeMap::new();
     let mut rest = &line[open + 1..open + 1 + len];
     while !rest.trim().is_empty() {
         let end = mlir::top_level(rest, ',').unwrap_or(rest.len());
@@ -108,7 +119,7 @@ fn header(line: &str) -> Result<Header<'_>> {
         match entry.rsplit_once(" : ") {
             Some((names, _)) if port.dir == Dir::In && port.ty == CLOCK => {
                 let value = names["in ".len()..].split(' ').next().unwrap_or_default();
-                clocks.insert(value);
+                clocks.insert(value, port.name.clone());
                 entries.push(format!("{names} : i1"));
             }
             _ => entries.push(entry.to_owned()),
@@ -253,15 +264,15 @@ fn refusal(line: &str, why: &str) -> anyhow::Error {
     anyhow::anyhow!("the edge gate cannot take `{}`: {why}", line.trim())
 }
 
-/// The gated lines of `body`, and whether it has a register. The register
+/// The gated lines of `body`, and the clock ports of its registers. The register
 /// forms and the clocks come first, then the other users of a clock port.
-fn gated_body(
-    body: &[&str],
-    clocks: &BTreeSet<&str>,
+fn gated_body<'a>(
+    body: &[&'a str],
+    clocks: &BTreeMap<&str, String>,
     clock: &str,
     top: &str,
-) -> Result<(Vec<String>, bool)> {
-    let ops: Vec<(&str, Option<Op<'_>>)> = body.iter().map(|l| (*l, op(l))).collect();
+) -> Result<(Vec<String>, BTreeSet<&'a str>)> {
+    let ops: Vec<(&str, Option<Op<'a>>)> = body.iter().map(|&l| (l, op(l))).collect();
     let defs: BTreeMap<&str, &str> = ops
         .iter()
         .filter_map(|(_, op)| op.as_ref())
@@ -275,7 +286,7 @@ fn gated_body(
         .map_or(0, |n| n + 1);
     let mut out = Vec::new();
     let mut uses = Vec::new();
-    let mut registers = false;
+    let mut clocked = BTreeSet::new();
     for (line, op) in &ops {
         let Some(op) = op else {
             out.push((*line).to_owned());
@@ -283,7 +294,7 @@ fn gated_body(
         };
         if op.name == "seq.compreg" || op.name == "seq.firreg" {
             let reg = register(op).map_err(|why| refusal(line, &why))?;
-            if !clocks.contains(reg.clock) {
+            if !clocks.contains_key(reg.clock) {
                 let why = match defs.get(reg.clock) {
                     Some(from) => format!(
                         "its clock `{}` comes from `{from}`, not from a clock port of the top \
@@ -319,7 +330,7 @@ fn gated_body(
                 reg.result, reg.ty
             ));
             fresh += 1;
-            registers = true;
+            clocked.insert(reg.clock);
             let mut data = vec![reg.next];
             data.extend(reg.reset.into_iter().flat_map(|(s, v)| [s, v]));
             uses.push((*line, data));
@@ -338,14 +349,14 @@ fn gated_body(
         }
     }
     for (line, used) in uses {
-        if let Some(port) = used.iter().find(|v| clocks.contains(*v)) {
+        if let Some(port) = used.iter().find(|v| clocks.contains_key(*v)) {
             return Err(refusal(
                 line,
                 &format!("it uses the clock port `{port}`, and only the clock of a register may"),
             ));
         }
     }
-    Ok((out, registers))
+    Ok((out, clocked))
 }
 
 #[cfg(test)]
@@ -368,7 +379,7 @@ mod tests {
     const GATED_WITHOUT_REGISTER: &str = "in %clk : i1, in %rst : i1, in %a : i4, out q : i4";
 
     fn gated(body: &str) -> String {
-        gate(&module(PORTS, body), "top").unwrap()
+        gate(&module(PORTS, body), "top").unwrap().mlir
     }
 
     fn refused(body: &str) -> String {
@@ -484,7 +495,7 @@ mod tests {
     #[test]
     fn a_top_without_a_clock_port_stays_the_same() {
         let text = module("in %a : i4, out q : i4", "    hw.output %a : i4\n");
-        assert_eq!(gate(&text, "top").unwrap(), text);
+        assert_eq!(gate(&text, "top").unwrap().mlir, text);
     }
 
     /// Each register takes the edge bit of its own clock port, and the one
@@ -501,7 +512,7 @@ mod tests {
              hw.output %r : i4\n",
         );
         assert_eq!(
-            gate(&text, "top").unwrap(),
+            gate(&text, "top").unwrap().mlir,
             module(
                 "in %clk$$lec : !seq.clock, in %clk_a : i1, in %clk_b : i1, in %rst : i1, \
                  in %a : i4, out q : i4",
@@ -527,7 +538,7 @@ mod tests {
             "    %r = seq.firreg %a clock %clk_b : i4\n    hw.output %r : i4\n",
         );
         assert_eq!(
-            gate(&text, "top").unwrap(),
+            gate(&text, "top").unwrap().mlir,
             module(
                 "in %clk$$lec : !seq.clock, in %clk_a : i1, in %clk_b : i1, in %a : i4, \
                  out q : i4",

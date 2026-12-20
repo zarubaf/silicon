@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The CIRCT tools of the LEC flow, run as processes.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 use super::{gate, mlir};
 
@@ -100,7 +101,8 @@ pub fn import(sv: &str, top: &str) -> Result<String> {
 /// The first `--canonicalize` removes a register that nothing reads, as
 /// firtool does on the Rust side. The edge gate then gives the top the single
 /// clock port that `--externalize-registers` accepts, and only the top stays.
-pub fn externalized(mlir: &str, top: &str) -> Result<String> {
+/// The second result names the top ports that clock a register.
+pub fn externalized(mlir: &str, top: &str) -> Result<(String, BTreeSet<String>)> {
     let prepare = format!("--prepare-for-bmc=top-module={top}");
     let prepared = run(
         "circt-opt",
@@ -112,11 +114,22 @@ pub fn externalized(mlir: &str, top: &str) -> Result<String> {
         ]),
         mlir,
     )?;
-    run(
+    let gated = gate::gate(&mlir::top_only(&prepared, top)?, top)?;
+    let mlir = run(
         "circt-opt",
         &args(&["--externalize-registers", "--canonicalize"]),
-        &gate::gate(&mlir::top_only(&prepared, top)?, top)?,
-    )
+        &gated.mlir,
+    )?;
+    Ok((mlir, gated.clocks))
+}
+
+/// The names of `ports` for a message, or `none`.
+fn listed(ports: &BTreeSet<String>) -> String {
+    if ports.is_empty() {
+        return "none".to_owned();
+    }
+    let names: Vec<String> = ports.iter().map(|p| format!("`{p}`")).collect();
+    names.join(", ")
 }
 
 /// The result of one equivalence check.
@@ -131,8 +144,16 @@ pub enum Verdict {
 /// (spec section 8.1 steps 4 to 8). Both are MLIR with a definition for
 /// each module.
 pub fn compare(lean: &str, rust: &str, top: &str) -> Result<Verdict> {
-    let lean = externalized(lean, top).context("the Lean side")?;
-    let rust = externalized(rust, top).context("the Rust side")?;
+    let (lean, lean_clocks) = externalized(lean, top).context("the Lean side")?;
+    let (rust, rust_clocks) = externalized(rust, top).context("the Rust side")?;
+    // The gate makes each clock an `i1`, so a port that clocks a register on
+    // one side and is data on the other would match by name and type.
+    ensure!(
+        lean_clocks == rust_clocks,
+        "the clock ports of the registers differ: {} on the Lean side, {} on the Rust side",
+        listed(&lean_clocks),
+        listed(&rust_clocks)
+    );
     let lean_ports = mlir::ports(&lean, top).context("the Lean side")?;
     let rust_ports = mlir::ports(&rust, top).context("the Rust side")?;
     let dir = tempfile::tempdir().context("cannot make a temporary directory")?;
