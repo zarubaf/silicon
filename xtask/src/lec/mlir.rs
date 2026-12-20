@@ -592,6 +592,34 @@ hw.module.extern @mem$$1x4_r0w0(in %clk : !seq.clock)
         );
     }
 
+    const TWO_CLOCKS: &str =
+        "hw.module.extern @blk(in %ca : !seq.clock, in %a : i4, in %cb : !seq.clock, out y : i2)\n";
+
+    /// Spec D23: the data registers use the first clock, and each further
+    /// clock gets one register with the next value 0.
+    #[test]
+    fn a_further_clock_of_a_black_box_gets_a_stand_in_register() {
+        assert_eq!(
+            defined(TWO_CLOCKS, &BTreeMap::new()).unwrap(),
+            "hw.module @blk(in %ca : !seq.clock, in %a : i4, in %cb : !seq.clock, out y : i2) {\n  \
+             %reg$$blk$$a = seq.firreg %a clock %ca : i4\n  \
+             %0 = hw.constant 0 : i2\n  \
+             %reg$$blk$$y = seq.firreg %0 clock %ca : i2\n  \
+             %1 = hw.constant 0 : i1\n  \
+             %reg$$blk$$cb = seq.firreg %1 clock %cb : i1\n  \
+             hw.output %reg$$blk$$y : i2\n}\n"
+        );
+        assert_eq!(
+            verilog_stand_ins(TWO_CLOCKS).unwrap(),
+            "module blk(\n  input ca,\n  input cb,\n  input [3:0] a,\n  output [1:0] y\n);\n  \
+             reg [3:0] reg$$blk$$a;\n  reg [1:0] reg$$blk$$y;\n  \
+             always_ff @(posedge ca) begin\n    reg$$blk$$a <= a;\n    reg$$blk$$y <= '0;\n  end\n  \
+             reg [0:0] reg$$blk$$cb;\n  \
+             always_ff @(posedge cb) begin\n    reg$$blk$$cb <= '0;\n  end\n  \
+             assign y = reg$$blk$$y;\nendmodule\n"
+        );
+    }
+
     #[test]
     fn a_black_box_without_a_clock_has_no_stand_in() {
         let error = verilog_stand_ins("hw.module.extern @f(in %a : i1, out y : i1)\n")
