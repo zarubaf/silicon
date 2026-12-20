@@ -298,6 +298,48 @@ mod tests {
         );
     }
 
+    /// The swapped pair of `TWO_CLOCKS`: the register `ra` copies `rb`, and
+    /// `rb` counts. Both orders of the pair read the old state.
+    #[test]
+    fn arcilator_reads_the_old_state_in_both_orders_of_a_pair() {
+        let design = "(design top (module top (input ca clock) (input cb clock) \
+            (output qa (bits 4)) (output qb (bits 4)) (reg ra (bits 4) ca) \
+            (reg rb (bits 4) cb) (next ra rb) (next rb (add rb (const 4 1))) \
+            (assign qa ra) (assign qb rb)))";
+        let mlir = "hw.module @top(in %ca : !seq.clock, in %cb : !seq.clock, \
+            out qa : i4, out qb : i4) {\n\
+            \x20 %one = hw.constant 1 : i4\n\
+            \x20 %next = comb.add %rb, %one : i4\n\
+            \x20 %ra = seq.compreg %rb, %ca : i4\n\
+            \x20 %rb = seq.compreg %next, %cb : i4\n\
+            \x20 hw.output %ra, %rb : i4, i4\n}\n";
+        let top = top(design);
+        let steps: Vec<Step> = [
+            "in=() ev=(ca cb)",
+            "in=() ev=(ca cb)",
+            "in=() ev=(ca)",
+            "in=() ev=()",
+            "in=() ev=(cb)",
+            "in=() ev=()",
+        ]
+        .iter()
+        .map(|line| parse_input(line, &top).unwrap())
+        .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let simulation = simulation_mlir(mlir, "", "top");
+        assert_eq!(
+            run(dir.path(), &simulation, &top, &steps).unwrap(),
+            [
+                "out=(qa 0 qb 0)",
+                "out=(qa 0 qb 1)",
+                "out=(qa 1 qb 2)",
+                "out=(qa 2 qb 2)",
+                "out=(qa 2 qb 2)",
+                "out=(qa 2 qb 3)",
+            ]
+        );
+    }
+
     #[test]
     fn the_testbench_reads_the_outputs_before_the_rising_edge() {
         let top = top(COUNTER);
