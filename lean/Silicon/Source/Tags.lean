@@ -3,6 +3,7 @@ import Silicon.Core.Syntax
 import Silicon.Core.Deps
 import Silicon.Source.Syntax
 import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-!
 The tag check of section 7.5 of the front-end spec (slice 6b). `Flatten` calls `check` on the
@@ -209,6 +210,58 @@ def graphNodes (body : List Core.Stmt) : Array (Node × List Core.Expr) :=
   body.foldl (fun ns s => match s with
     | .let_ _ n _ e | .assign _ n e => ns.push (.name n, [e])
     | _ => ns) #[]
+
+/-! The read of the dependencies `d` (section 7.5): one unit for each entry and each input. -/
+def readUnits (d : List (String × List String)) : Nat :=
+  d.foldl (fun n (_, ins) => n + 1 + ins.length) 0
+
+/-! A node of the graph of the charge (section 7.5, "Cone of an output"). -/
+inductive Key where
+  | name (n : String)
+  | out (w q : String)
+  | conn (w i : String)
+  deriving BEq, Hashable
+
+/-! The edge of a read: a name reaches a `let` or an output, and `w.q` its output node. -/
+def Key.ofRead : Node → Key
+  | .name n => .name n
+  | .port w q => .out w q
+
+/-!
+The graph of the charge of the module `m`: the number of edges and the targets of each node.
+`deps` gives the dependencies of each child item by its name. The first equation of a key wins.
+-/
+def chargeGraph (m : Core.Module) (deps : String → Option (List (String × List String))) :
+    Std.HashMap Key (Nat × List Key) := Id.run do
+  let mut g : Std.HashMap Key (Nat × List Key) := {}
+  let add (g : Std.HashMap Key (Nat × List Key)) (k : Key) (rs : List Key) :=
+    if g.contains k then g else g.insert k (rs.length, rs)
+  for s in m.body do
+    match s with
+    | .let_ _ n _ e | .assign _ n e => g := add g (.name n) ((reads [] e).map Key.ofRead)
+    | .inst _ w cm cs =>
+      for (i, e) in cs do
+        g := add g (.conn w i) ((reads [] e).map Key.ofRead)
+      for (q, ins) in (deps cm).getD [] do
+        g := add g (.out w q) (ins.map (Key.conn w))
+    | _ => pure ()
+  return g
+
+/-!
+The units of the cone of the output `o` in the graph `g`. Each node that `o` reaches costs one unit,
+`o` included, and each edge of such a node costs one unit. The fuel is the number of edges plus
+one, which bounds the steps of the search.
+-/
+def coneUnits (g : Std.HashMap Key (Nat × List Key)) (o : String) : Nat :=
+  go (g.fold (fun n _ v => n + v.1) 1) [.name o] {} 0
+where
+  go : Nat → List Key → Std.HashSet Key → Nat → Nat
+    | 0, _, _, n => n
+    | _, [], _, n => n
+    | fuel + 1, k :: rest, seen, n =>
+      match seen.contains k, g[k]? with
+      | false, some (e, ts) => go fuel (ts ++ rest) (seen.insert k) (n + 1 + e)
+      | _, _ => go fuel rest seen n
 
 /-!
 The work list of the fixed point: each step takes the node `j` and joins its tag into each node

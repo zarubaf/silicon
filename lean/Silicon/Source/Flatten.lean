@@ -798,12 +798,13 @@ def instsInOrder (body : List Core.Stmt) : List Core.Stmt :=
   (body.filter fun s => s matches .inst ..).mergeSort Tags.before
 
 /-!
-The port dependencies of the item `n` (section 7.5, "Charge of the dependencies"). A module item
-computes them at most once in a run. The items of its own `inst` statements come first, in
-canonical order. Then it charges one unit for each core node of its module at `pos`. The core IR
-then infers the dependencies (core IR spec, section 5.3). An extern has them from its lowering, with
-no charge. Each item comes before its parents, so the fuel of the number of items bounds the
-depth.
+The port dependencies of the item `n` (section 7.5, "Computation of the dependencies"). A module
+item computes them at most once in a run. The items of its own `inst` statements come first, in
+canonical order. Then it charges at `pos`. It pays one unit for each core node of its module. Then
+it pays the read of the dependencies of each `inst` in canonical order. Last, it pays the cone of
+each output in port order, and each unit of a cone charges on its own. The core IR then infers the
+dependencies (core IR spec, section 5.3). An extern has them from its lowering, with no charge.
+Each item comes before its parents, so the fuel of the number of items bounds the depth.
 -/
 def childDeps (pos : Pos) : Nat → Std.HashMap String Tags.Child → String →
     FM (Std.HashMap String Tags.Child)
@@ -817,15 +818,24 @@ def childDeps (pos : Pos) : Nat → Std.HashMap String Tags.Child → String →
       if let .inst _ _ cm _ := s then
         items ← childDeps pos fuel items cm
     charge pos (Tags.nodeCount m)
-    let deps := Core.Deps.infer m fun k => (items[k]?).bind (·.deps)
+    let known := fun k => (items[k]?).bind (·.deps)
+    for s in instsInOrder m.body do
+      if let .inst _ _ cm _ := s then
+        charge pos (Tags.readUnits ((known cm).getD []))
+    let g := Tags.chargeGraph m known
+    for p in m.ports do
+      if p.dir == .output then
+        for _ in [0:Tags.coneUnits g p.name] do
+          charge pos 1
+    let deps := Core.Deps.infer m known
     return items.insert n { c with deps := some deps }
 
 /-!
 The tag check of section 7.5 on the lowered module `m` of the instantiation `i`, with the tables
 `info`. `items` holds each item lowered before it, by its name. It runs only for two or more
 domains. It charges at `pos`, the position of the top selection (`1:1`). The first charge is one
-unit for each core node. Then come the dependencies of each child without a domain in canonical
-order (`childDeps`).
+unit for each core node. Then each child without a domain in canonical order gets its dependencies
+(`childDeps`), and the check pays their read.
 The result keeps the dependencies that it computed.
 -/
 def tagCheck (pos : Pos) (items : Std.HashMap String Tags.Child) (i : Inst) (m : Core.Module)
@@ -839,6 +849,7 @@ def tagCheck (pos : Pos) (items : Std.HashMap String Tags.Child) (i : Inst) (m :
     if let .inst _ u cm _ := s then
       unless mapped.contains u do
         items ← childDeps pos (items.size + 1) items cm
+        charge pos (Tags.readUnits (((items[cm]?).bind (·.deps)).getD []))
   match Tags.check info items m with
   | .ok () => return items
   | .error (.source e) => throw (.source e)
