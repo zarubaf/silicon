@@ -15,9 +15,12 @@ neutral tag. These rules define it:
 - An input leaf has its declared domain, and the reset input `d$0rst` has the domain `d`. A
   register has the domain of its clock. An output `u.q` of a child with a domain has the parent
   domain that the map of `u` gives the declared domain of `q`. A constant and each other name are
-  neutral. Until phase 15 of section 14.6, an output of a child without a domain is neutral.
+  neutral.
 - A `let` and an own output have the tag of their expression: the union of the tags of the names
   that it reads. A `read` reads its address only.
+- An output `u.q` of a child without a domain has the union of the tags of some connections of
+  `u`. These are the connections to the inputs in the port dependencies of `q` (core IR spec,
+  section 5.3). `Child.deps` holds them, and `Flatten` computes them before the check.
 
 The tags are the least fixed point of these unions (`solve`). A node first takes the domains of the
 base names that it reads. Then a work list joins each tag that grows into each node that reads it.
@@ -40,7 +43,9 @@ the memory. A temporary of a request value is an ordinary `let`.
 At an `inst`, the walk skips the clock and the reset connections, which the map makes. Each other
 connection in port order gets its walk, then the check of its target. An input of a child with a
 domain is a target in the parent domain of its declared domain. Its position is the `:=`
-statement that binds it. An input of a child without a domain is no target.
+statement that binds it. An input of a child without a domain is no target. Instead, each output
+leaf of such a child gets the mix check after the connections, in port order, at the `inst`. Its
+operands are the tags of the connections in its dependencies, in port order.
 -/
 namespace Silicon.Source.Tags
 
@@ -74,12 +79,16 @@ structure Memory where
 /-!
 A child item for the check of a parent, by core name. It holds its core ports, the declared domain
 of each port leaf with a domain, and its clock and reset inputs. A declared domain is the index of
-a formal of the child.
+a formal of the child. `deps` holds the port dependencies of the item once they are known. An
+extern has them from its lowering, and a module from the first check that needs them. `module`
+holds the core module of a module item, for that computation.
 -/
 structure Child where
   ports : List Core.Port
   domains : Std.HashMap String Nat := {}
   control : Std.HashMap String Unit := {}
+  deps : Option (List (String × List String)) := none
+  module : Option Core.Module := none
 
 /-!
 An `inst` of the lowered module. It holds the core name of the instance and the parent domain of
@@ -117,6 +126,9 @@ def mixedText (z a b : String) : String :=
 
 /-! The operation `{z}` of "Mixed domains" at a node. -/
 def operation : String := "this operation"
+
+/-! The operation `{z}` of "Mixed domains" at the output `q` of the child without a domain `u`. -/
+def childOutput (q u : String) : String := s!"the output `{q}` of the combinational child `{u}`"
 
 /-! The `S024` text "Crossing" of section 6.2, for the target `t`. -/
 def crossingText (t a b : String) : String :=
@@ -163,8 +175,8 @@ def outTag (outs : Outs) (u q : String) : Tag :=
   | none => []
 
 /-!
-A graph node, as the core IR names it (core IR spec, section 5.3): a `let` or an own output by its
-name, or an output `u.q` of a child.
+A graph node, as the core IR names it (core IR spec, section 5.3). It is a `let` or an own output
+by its name, or an output `u.q` of a child.
 -/
 abbrev Node := Core.Deps.Node
 
@@ -344,7 +356,13 @@ def check (info : Info) (items : Std.HashMap String Child) (m : Core.Module) :
     if let .inst _ u cm _ := s then
       if let (some l, some c) := (links[u]?, items[cm]?) then
         unless l.map.isEmpty do outs := outs.insert u (c.domains, l.map)
-  let ns := graphNodes m.body
+  -- The outputs of each child without a domain read the connections in their dependencies.
+  let mut ns := graphNodes m.body
+  for s in m.body do
+    if let .inst _ u cm cs := s then
+      if let (false, some deps) := (outs.contains u, (items[cm]?).bind (·.deps)) then
+        for (q, ins) in deps do
+          ns := ns.push (.port u q, ins.filterMap fun i => List.lookup i cs)
   let some graph := solve base outs ns ds.length
     | throw (.defect "the fuel of the tag solver ended before its work list")
   let env : Env := ⟨base, outs, graph⟩
@@ -362,7 +380,7 @@ def check (info : Info) (items : Std.HashMap String Child) (m : Core.Module) :
         | throw (.defect s!"the memory `{n}` has no requests")
       for r in mm.requests do
         walkTo env ds r.value r.pos s!"the memory `{n}`" (some d)
-    | .inst _ u cm cs =>
+    | .inst p u cm cs =>
       let ch := items.getD cm { ports := [] }
       let ps := ch.ports
       let order : Std.HashMap String Nat :=
@@ -370,6 +388,8 @@ def check (info : Info) (items : Std.HashMap String Child) (m : Core.Module) :
           (acc.1.insert p.name acc.2, acc.2 + 1)) ({}, 0) |>.1
       let idx (c : String × Core.Expr) : Nat := order.getD c.1 ps.length
       let link := links[u]?
+      -- The tag of each connection to a child without a domain, with its place in port order.
+      let mut tagged : Std.HashMap String (Nat × Tag) := {}
       for c in cs.mergeSort (fun a b => idx a ≤ idx b) do
         unless ch.control.contains c.1 do
           -- The parent domain of the declared domain of the input, for a child with a domain.
@@ -379,7 +399,14 @@ def check (info : Info) (items : Std.HashMap String Child) (m : Core.Module) :
             let some p := l.binds[c.1]?
               | throw (.defect s!"the input `{c.1}` of `{u}` has no binding")
             walkTo env ds c.2 p s!"the input `{c.1}` of `{u}`" (some d)
-          | _, _ => discard <| walk env ds c.2
+          | _, _ =>
+            let t ← walk env ds c.2
+            tagged := tagged.insert c.1 (idx c, t)
+      -- Each output leaf of a child without a domain mixes the connections in its dependencies.
+      if let (false, some deps) := (outs.contains u, ch.deps) then
+        for (q, ins) in deps do
+          let ts := (ins.filterMap tagged.get?).mergeSort (fun a b => a.1 ≤ b.1)
+          discard <| mix ds (childOutput q u) (srcPos p) (ts.map (·.2))
     | .let_ p n _ e =>
       unless block.contains n do
         walkTo env ds e (srcPos p) s!"the wire `{n}`" wires[n]?
