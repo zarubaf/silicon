@@ -352,10 +352,7 @@ mod tests {
     /// The `out=` lines of arcilator on `simulation` for `HIERARCHY`.
     fn simulate(simulation: &str) -> Vec<String> {
         let top = top(HIERARCHY);
-        let inputs = [
-            cycle("in=(a 3)", &top),
-            cycle("in=(a 15)", &top),
-        ];
+        let inputs = [cycle("in=(a 3)", &top), cycle("in=(a 15)", &top)];
         let dir = tempfile::tempdir().unwrap();
         run(dir.path(), simulation, &top, &inputs).unwrap()
     }
