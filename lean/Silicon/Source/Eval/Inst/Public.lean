@@ -108,15 +108,42 @@ def missingMapText (f c : String) : String :=
     "with a domain `d` of this module"
 
 /-!
-The first formal of `ds` of a child without a domain of the parent, if one exists (section 5.6).
-`parent` is the domain table of the parent. Until phase 14 of section 14.6, an
-`instance` has no map. Thus only a child with one formal in a parent with one domain gets its
-domains: the default domain of the parent.
+The first formal of `ds` of a child without a domain of the parent, for an `instance` without a
+`with` clause (section 5.6). `parent` is the domain table of the parent. Only a child with one
+formal in a parent with one domain gets its domain: the default domain of the parent.
 -/
 def unmapped (parent : List String) : List Binder → Option Binder
   | [] => none
   | [d] => if parent.length == 1 then none else some d
   | d :: _ => some d
+
+/-! The `S024` text "Unknown domain of the child" of section 6.2: `c` has no formal `f`. -/
+def unknownChildDomainText (c f : String) : String :=
+  s!"the module `{c}` has no domain `{f}`; map only the domains of the `domains` clause of `{c}`"
+
+/-! The `S024` text "Domain mapped twice" of section 6.2, for the formal `f` of the child `c`. -/
+def mappedTwiceText (f c : String) : String :=
+  s!"the map gives the domain `{f}` of `{c}` twice; give each domain of `{c}` one entry"
+
+/-!
+The checks of the formal `f` of an entry of a domain map of the child `c` (section 6.2, domain map
+order). `f` is a formal of the child (`formals`), else "Unknown domain of the child". Then it is
+new in the map (`got`), else "Domain mapped twice". Both are at `f`.
+-/
+def mapFormal (c : String) (formals : Std.HashMap String Unit) (got : Std.HashMap String Nat)
+    (f : Ident) : Eval.M Unit := do
+  unless formals.contains f.name do fail .S024 f.pos (unknownChildDomainText c f.name)
+  if got.contains f.name then fail .S024 f.pos (mappedTwiceText f.name c)
+
+/-!
+The parent domain of each formal of `ds`, in clause order, from the entries `got` of a written
+map of the child `c` at `p`. The first formal without an entry is "Missing domain map entry".
+-/
+def mapComplete (p : Pos) (c : String) (ds : List Binder) (got : Std.HashMap String Nat) :
+    Eval.M (List Nat) :=
+  ds.mapM fun d => match got[d.name.name]? with
+    | some j => pure j
+    | none => fail .S024 p (missingMapText d.name.name c)
 
 /-! The place `{s}` of "Not a domain" for the name of an annotation. -/
 def inPlace : String := "`in`"
@@ -125,6 +152,17 @@ def inPlace : String := "`in`"
 def annotated (p : Pos) : Val → Eval.M Nat
   | .handle (.domain j _) => pure j
   | v => fail .S024 p (notDomainText inPlace v.about)
+
+/-! The place `{s}` of "Not a domain" for the right side of the map entry of the formal `f`. -/
+def mapPlace (f : String) : String := s!"the map entry of `{f}`"
+
+/-!
+The index of the domain value `v` of the right side at `p` of the map entry of the formal `f`,
+else `S024` "Not a domain".
+-/
+def mapped (f : String) (p : Pos) : Val → Eval.M Nat
+  | .handle (.domain j _) => pure j
+  | v => fail .S024 p (notDomainText (mapPlace f) v.about)
 
 /-!
 The value of the port `x` at `p` with the core path `path` and the type `t` (section 5.6). An

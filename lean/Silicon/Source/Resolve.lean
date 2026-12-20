@@ -374,7 +374,8 @@ mutual
 end
 
 /-!
-The resolved statement. Each declaration has a `Binder`. An `inst` has its module item. An
+The resolved statement. Each declaration has a `Binder`. An `inst` has its module item, and each
+entry of its domain map has the formal of the child and the resolved domain value (slice 6b). An
 `alias` is a local of type `Type`.
 -/
 inductive Stmt where
@@ -389,6 +390,7 @@ inductive Stmt where
   | output (pos : Pos) (name : Binder) (form : PortForm Expr) (ty : TypeExpr)
       (domain : Option Expr)
   | inst (pos : Pos) (name : Binder) (module : Ident) (item : Nat) (args : List Expr)
+      (map : Option (List (Ident × Expr)))
   | ret (pos : Pos) (value : Option Expr)
   | ctIf (pos : Pos) (cond : Expr) (yes : List Stmt) (no : Option (List Stmt))
   | ctFor (pos : Pos) (var : Binder) (lo hi : Expr) (body : List Stmt)
@@ -1302,11 +1304,14 @@ mutual
     | .output p n k ty dm => do
       let (k, ty, dm) ← portParts k ty dm
       return .output p (← port n k) k ty dm
-    | .inst p n qs m xs => do
+    | .inst p n qs m xs map => do
       let i ← moduleRef qs m
       let xs ← xs.mapM expr
+      -- The domain value of an entry resolves as an expression; its formal resolves in pass 5.
+      let map ← map.mapM (·.mapM fun b => do
+        return (b.formal, ← expr (.name b.actual.pos b.actual.name)))
       let pos := (qs.head?.map (·.pos)).getD m.pos
-      return .inst p (← declare n) ⟨pos, moduleText qs m⟩ i xs
+      return .inst p (← declare n) ⟨pos, moduleText qs m⟩ i xs map
     | .ret p v => return .ret p (← v.mapM expr)
     | .ctIf p c y n => do
       let c ← expr c

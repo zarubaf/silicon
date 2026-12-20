@@ -1036,12 +1036,16 @@ structure WireDecl where
   pos : Pos
   domain : Option Nat
 
-/-! A child instance: its path, the interface of its instantiation, its statement, and its name. -/
+/-!
+A child instance: its path, the interface of its instantiation, its statement, and its name.
+`domains` holds the parent domain of each formal of the child, in clause order (slice 6b).
+-/
 structure ChildDecl where
   path : Path
   iface : Iface
   pos : Pos
   name : String
+  domains : List Nat
 
 /-!
 The target of a `:=` binding: an own resource, or an input of the child number `index`. The

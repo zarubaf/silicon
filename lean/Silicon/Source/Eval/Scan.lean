@@ -92,7 +92,7 @@ mutual
     | .input p b k ty _ => scanPort p b k ty true
     | .output p b k ty _ => scanPort p b k ty false
     | .mem _ b w d _ => do scanType w; scanExpr d; scanBinder b
-    | .inst _ b _ _ xs => do
+    | .inst _ b _ _ xs _ => do
       for x in xs do scanExpr x
       scanBinder b
     | .ret _ v => v.forM scanExpr

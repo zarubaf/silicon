@@ -12,9 +12,9 @@ A tag is a set of domains of the owner, as indices of its domain table. The empt
 neutral tag. These rules define it:
 
 - An input leaf has its declared domain, and the reset input `d$0rst` has the domain `d`. A
-  register has the domain of its clock. A constant, an output of a child, and each other name are
+  register has the domain of its clock. An output `u.q` of a child with a domain has the parent
+  domain that the map of `u` gives the declared domain of `q`. A constant and each other name are
   neutral. Until phase 15 of section 14.6, an output of a child without a domain is neutral.
-  Until phase 14, no module with two or more domains has a child with a domain.
 - A `let` and an own output have the tag of their expression: the union of the tags of the names
   that it reads. A `read` reads its address only.
 
@@ -35,6 +35,11 @@ expressions of a statement, each target gets its check. A value with exactly one
 The walk skips the statements that a memory block of section 7.6 makes. At the `mem` statement of
 a memory, it walks the request values of `Memory.requests` instead, each a target in the domain of
 the memory. A temporary of a request value is an ordinary `let`.
+
+At an `inst`, the walk skips the clock and the reset connections, which the map makes. Each other
+connection in port order gets its walk, then the check of its target. An input of a child with a
+domain is a target in the parent domain of its declared domain. Its position is the `:=`
+statement that binds it. An input of a child without a domain is no target.
 -/
 namespace Silicon.Source.Tags
 
@@ -66,9 +71,30 @@ structure Memory where
   requests : List Request
 
 /-!
+A child item for the check of a parent, by core name. It holds its core ports, the declared domain
+of each port leaf with a domain, and its clock and reset inputs. A declared domain is the index of
+a formal of the child.
+-/
+structure Child where
+  ports : List Core.Port
+  domains : Std.HashMap String Nat := {}
+  control : Std.HashMap String Unit := {}
+
+/-!
+An `inst` of the lowered module. It holds the core name of the instance and the parent domain of
+each formal of the child, in clause order. `binds` holds the position of the `:=` statement of
+each input leaf.
+-/
+structure Link where
+  name : String
+  map : Array Nat
+  binds : Std.HashMap String Pos := {}
+
+/-!
 The tables of the check beside the core module, by core name. `ports` holds the declared domain of
 each port leaf with a domain and of each reset input. `clocks` holds the domain of each clock
-input, and `wires` the declared domain of each wire leaf with a domain.
+input, and `wires` the declared domain of each wire leaf with a domain. `links` holds each
+`inst`.
 -/
 structure Info where
   domains : List String
@@ -76,6 +102,7 @@ structure Info where
   clocks : Array (String × Nat) := #[]
   wires : Array (String × Nat) := #[]
   mems : Array Memory := #[]
+  links : Array Link := #[]
 
 /-! The failure of a check: a source error, or a defect of the reference elaborator. -/
 inductive Fault where
@@ -117,9 +144,27 @@ module, each port, each statement, each reset, each connection, and each express
 def nodeCount (m : Core.Module) : Nat :=
   m.body.foldl (fun n s => n + stmtNodes s) (1 + m.ports.length)
 
-/-! The tags of the base names and of the graph nodes. -/
+/-!
+The outputs of the children with a domain, by the core name of the instance. Each holds the
+declared domain of each output leaf of the child, and the map of the instance.
+-/
+abbrev Outs := Std.HashMap String (Std.HashMap String Nat × Array Nat)
+
+/-! The tag of the output `q` of the instance `u`: the parent domain of its declared domain. -/
+def outTag (outs : Outs) (u q : String) : Tag :=
+  match outs[u]? with
+  | some (ds, map) =>
+    match ds[q]? with
+    | some k => match map[k]? with
+      | some d => [d]
+      | none => []
+    | none => []
+  | none => []
+
+/-! The tags of the base names, of the outputs of the children, and of the graph nodes. -/
 structure Env where
   base : Std.HashMap String Nat
+  outs : Outs
   graph : Std.HashMap String Tag
 
 /-! The tag of a name: a base name has its domain, and a graph node its tag. -/
@@ -128,10 +173,16 @@ def Env.look (env : Env) (n : String) : Tag :=
   | some d => [d]
   | none => env.graph.getD n []
 
-/-! The names that an expression reads, before `acc`. A `read` reads its address only. -/
-def reads (acc : List String) : Core.Expr → List String
-  | .ref _ n => n :: acc
-  | .port .. | .const .. => acc
+/-! A name that an expression reads, or an output `u.q` of a child. -/
+inductive Read where
+  | name (n : String)
+  | out (inst port : String)
+
+/-! The reads of an expression, before `acc`. A `read` reads its address only. -/
+def reads (acc : List Read) : Core.Expr → List Read
+  | .ref _ n => .name n :: acc
+  | .port _ u q => .out u q :: acc
+  | .const .. => acc
   | .un _ _ a | .extract _ a .. | .replicate _ a _ | .read _ _ a => reads acc a
   | .bin _ _ a b | .icmp _ _ a b => reads (reads acc b) a
   | .mux _ s a b => reads (reads (reads acc b) a) s
@@ -162,8 +213,8 @@ def spread (readers : Array (List Nat)) : Nat → List Nat → Array Tag → Opt
 The least fixed point of the unions over the graph nodes `ns` (see the module doc). The result is
 `none` when the fuel ends before the work list.
 -/
-def solve (base : Std.HashMap String Nat) (ns : Array (String × Core.Expr)) (domains : Nat) :
-    Option (Std.HashMap String Tag) := Id.run do
+def solve (base : Std.HashMap String Nat) (outs : Outs) (ns : Array (String × Core.Expr))
+    (domains : Nat) : Option (Std.HashMap String Tag) := Id.run do
   let index : Std.HashMap String Nat :=
     ns.foldl (fun (acc : Std.HashMap String Nat × Nat) (n, _) => (acc.1.insert n acc.2, acc.2 + 1))
       ({}, 0) |>.1
@@ -172,11 +223,14 @@ def solve (base : Std.HashMap String Nat) (ns : Array (String × Core.Expr)) (do
   let mut list : List Nat := []
   for ((_, e), k) in ns.zipIdx do
     let mut t : Tag := []
-    for n in reads [] e do
-      match base[n]?, index[n]? with
-      | some d, _ => t := join t [d]
-      | none, some j => readers := readers.modify j (k :: ·)
-      | none, none => pure ()
+    for r in reads [] e do
+      match r with
+      | .out u q => t := join t (outTag outs u q)
+      | .name n =>
+        match base[n]?, index[n]? with
+        | some d, _ => t := join t [d]
+        | none, some j => readers := readers.modify j (k :: ·)
+        | none, none => pure ()
     ts := ts.push t
     unless t.isEmpty do list := k :: list
   let some done := spread readers (ns.size * (domains + 1) + 1) list ts | return none
@@ -208,7 +262,8 @@ def mix (ds : List String) (p : Core.Pos) (ts : List Tag) : Except Fault Tag := 
 /-! The walk of an expression in post-order. The result is its tag. -/
 def walk (env : Env) (ds : List String) : Core.Expr → Except Fault Tag
   | .ref _ n => pure (env.look n)
-  | .port .. | .const .. => pure []
+  | .port _ u q => pure (outTag env.outs u q)
+  | .const .. => pure []
   | .un _ _ a | .extract _ a .. | .replicate _ a _ | .read _ _ a => walk env ds a
   | .bin p _ a b | .icmp p _ a b => do
     let ta ← walk env ds a
@@ -259,9 +314,9 @@ def before (a b : Core.Stmt) : Bool :=
 
 /-!
 The tag check of the lowered module `m` with the domain table and the tables of `info`. `items`
-holds the ports of each child item of `m`, by its name.
+holds each child item of `m`, by its item name.
 -/
-def check (info : Info) (items : Std.HashMap String (List Core.Port)) (m : Core.Module) :
+def check (info : Info) (items : Std.HashMap String Child) (m : Core.Module) :
     Except Fault Unit := do
   let ds := info.domains
   let table (xs : Array (String × Nat)) : Std.HashMap String Nat :=
@@ -274,10 +329,17 @@ def check (info : Info) (items : Std.HashMap String (List Core.Port)) (m : Core.
       match clocks[clk]? with
       | some d => base := base.insert n d
       | none => throw (.defect s!"the register `{n}` has no clock of a domain")
+  let links : Std.HashMap String Link := info.links.foldl (fun t l => t.insert l.name l) {}
+  -- The outputs of each child with a domain.
+  let mut outs : Outs := {}
+  for s in m.body do
+    if let .inst _ u cm _ := s then
+      if let (some l, some c) := (links[u]?, items[cm]?) then
+        unless l.map.isEmpty do outs := outs.insert u (c.domains, l.map)
   let ns := graphNodes m.body
-  let some graph := solve base ns ds.length
+  let some graph := solve base outs ns ds.length
     | throw (.defect "the fuel of the tag solver ended before its work list")
-  let env : Env := ⟨base, graph⟩
+  let env : Env := ⟨base, outs, graph⟩
   let wires := table info.wires
   let ports := table info.ports
   let block : Std.HashMap String Unit :=
@@ -292,16 +354,24 @@ def check (info : Info) (items : Std.HashMap String (List Core.Port)) (m : Core.
         | throw (.defect s!"the memory `{n}` has no requests")
       for r in mm.requests do
         walkTo env ds r.value r.pos s!"the memory `{n}`" (some d)
-    | .inst _ _ cm cs =>
-      let ps := items.getD cm []
-      if ps.any (·.ty == .clock) then
-        throw (.defect "a child with a domain in a module with two or more domains")
+    | .inst _ u cm cs =>
+      let ch := items.getD cm { ports := [] }
+      let ps := ch.ports
       let order : Std.HashMap String Nat :=
         ps.foldl (fun (acc : Std.HashMap String Nat × Nat) p =>
           (acc.1.insert p.name acc.2, acc.2 + 1)) ({}, 0) |>.1
       let idx (c : String × Core.Expr) : Nat := order.getD c.1 ps.length
+      let link := links[u]?
       for c in cs.mergeSort (fun a b => idx a ≤ idx b) do
-        discard <| walk env ds c.2
+        unless ch.control.contains c.1 do
+          -- The parent domain of the declared domain of the input, for a child with a domain.
+          let d : Option Nat := link.bind fun l => (ch.domains[c.1]?).bind fun k => l.map[k]?
+          match d, link with
+          | some d, some l =>
+            let some p := l.binds[c.1]?
+              | throw (.defect s!"the input `{c.1}` of `{u}` has no binding")
+            walkTo env ds c.2 p s!"the input `{c.1}` of `{u}`" (some d)
+          | _, _ => discard <| walk env ds c.2
     | .let_ p n _ e =>
       unless block.contains n do
         walkTo env ds e (srcPos p) s!"the wire `{n}`" wires[n]?

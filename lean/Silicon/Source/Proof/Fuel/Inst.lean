@@ -76,6 +76,19 @@ theorem annotated_f (p : Pos) (v : Val) :
     Follows cap (Elab.annotated p v) (Elab.annotated p v) := by
   unfold Elab.annotated; follows
 
+theorem mapped_f (f : String) (p : Pos) (v : Val) :
+    Follows cap (Elab.mapped f p v) (Elab.mapped f p v) := by
+  unfold Elab.mapped; follows
+
+theorem mapFormal_f (c : String) (formals : Std.HashMap String Unit)
+    (got : Std.HashMap String Nat) (f : Ident) :
+    Follows cap (Elab.mapFormal c formals got f) (Elab.mapFormal c formals got f) := by
+  unfold Elab.mapFormal; follows
+
+theorem mapComplete_f (p : Pos) (c : String) (ds : List Binder) (got : Std.HashMap String Nat) :
+    Follows cap (Elab.mapComplete p c ds got) (Elab.mapComplete p c ds got) := by
+  unfold Elab.mapComplete; follows
+
 theorem port_f (p : Pos) (input : Bool) (x : String) (y : Nat) (t : Ty) (b : Option String)
     {d d' : M (Option Nat)} (hd : Follows cap d d') :
     Follows cap (Elab.port p input x y t b d) (Elab.port p input x y t b d') := by
@@ -262,6 +275,12 @@ theorem declDomain_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (re
   rw [declDomain.eq_def k, declDomain.eq_def m]
   follows [he, need_f, annotated_f, defaultDomain_f]
 
+theorem domainMap_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (c : String)
+    (ds : List Binder) (map : Option (List (Ident × Resolve.Expr))) :
+    Follows m (domainMap k p c ds map) (domainMap m p c ds map) := by
+  rw [domainMap.eq_def k, domainMap.eq_def m]
+  follows [he, need_f, mapped_f, mapFormal_f, mapComplete_f]
+
 theorem entryDecl_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t)) (p : Pos) (input : Bool) (x : Binder)
     (e : Resolve.Expr) (ty : Resolve.TypeExpr) (dm : Option Resolve.Expr) :
@@ -278,7 +297,7 @@ theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
   follows [he, ht, instantiate_f he hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
     lit_f, fresh_f, bindLocal_f, dataType_f, memWord_f, memDepth_f, port_f, resource_f,
     modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, settle_f, structural_f,
-    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f, declDomain_f he]
+    entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f, declDomain_f he, domainMap_f he]
 
 end walk
 
