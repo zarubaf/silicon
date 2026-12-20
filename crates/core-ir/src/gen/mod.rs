@@ -8,8 +8,8 @@
 //!
 //! Each design passes the checker by construction:
 //!
-//! - The names are a kind prefix and a number, or `clk`, so they are unique,
-//!   never a keyword, and match the name pattern.
+//! - The names are a kind prefix and a number, or `clk` and `clk1`, so they
+//!   are unique, never a keyword, and match the name pattern.
 //! - Each expression is built for its target width, and each operation gets
 //!   operands of the widths that it needs.
 //! - The `let` bindings and the instances form a sequence. An expression of
@@ -57,8 +57,8 @@ const DEPTH: u32 = 20;
 /// The widths are 1 to `NARROW`, and sometimes up to `WIDE`.
 const NARROW: u32 = 64;
 const WIDE: u32 = 300;
-/// The clock input of each module that has one.
-const CLOCK: &str = "clk";
+/// The most clock inputs of a module, with `Clocks::Several`.
+const CLOCKS: u32 = 3;
 /// The reset input of each module that has a clock, with `Resets::Module`.
 pub const RESET: &str = "rst";
 
@@ -69,6 +69,25 @@ pub enum Resets {
     Random,
     /// Each register resets on the reset input of its module to a constant.
     Module,
+}
+
+/// How many clock inputs a module with a clock has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clocks {
+    /// One clock input, `clk`.
+    One,
+    /// 1 to 3 clock inputs, `clk`, `clk1`, and `clk2`. A register or a memory
+    /// takes any clock of its module, and an instance connects each clock of
+    /// the child to any clock of the parent.
+    Several,
+}
+
+/// The name of clock input `k` of a module.
+fn clock_name(k: usize) -> String {
+    match k {
+        0 => "clk".to_owned(),
+        k => format!("clk{k}"),
+    }
 }
 
 /// Which memories a design has.
@@ -96,6 +115,8 @@ pub struct Config {
     pub dollar_names: bool,
     /// How registers reset.
     pub resets: Resets,
+    /// How many clocks a module has.
+    pub clocks: Clocks,
 }
 
 impl Config {
@@ -107,6 +128,7 @@ impl Config {
             mems: Mems::Registered,
             dollar_names: false,
             resets: Resets::Module,
+            clocks: Clocks::One,
         }
     }
 }
@@ -117,6 +139,7 @@ impl Default for Config {
             mems: Mems::Core,
             dollar_names: true,
             resets: Resets::Random,
+            clocks: Clocks::One,
         }
     }
 }
@@ -167,6 +190,30 @@ pub fn inputs(top: &typed::Module) -> impl Strategy<Value = String> + use<> {
         })
         .collect();
     ports.prop_map(|pairs| format!("in=({})", pairs.join(" ")))
+}
+
+/// A random event field `ev=(...)` for the module `top` of a checked design:
+/// each clock input of `top` with an edge, in port order. A draw is empty,
+/// a single edge, the full event, or any subset, each with probability 1/4.
+/// For a top with one clock, the single edge and the full event are equal.
+pub fn events(top: &typed::Module) -> impl Strategy<Value = String> + use<> {
+    let names: Vec<String> = top.clocks.iter().map(|clock| clock.name.clone()).collect();
+    (0..4u8, any::<usize>(), vec(any::<bool>(), names.len())).prop_map(
+        move |(kind, pick, subset)| {
+            let edges: Vec<&str> = names
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| match kind {
+                    0 => false,
+                    1 => *k == pick % names.len(),
+                    2 => true,
+                    _ => subset[*k],
+                })
+                .map(|(_, name)| name.as_str())
+                .collect();
+            format!("ev=({})", edges.join(" "))
+        },
+    )
 }
 
 /// Whether the reset is active in each of `cycles` input lines. The first
@@ -243,7 +290,7 @@ fn reference(text: &str) -> Expr {
 
 /// A port of a generated module.
 enum Pin {
-    Clock,
+    Clock(usize),
     /// The module reset, with `Resets::Module`. It is no data input.
     Reset,
     Input(String, u32),
@@ -253,14 +300,14 @@ enum Pin {
 impl Pin {
     fn port(&self) -> Port {
         let (dir, port, ty) = match self {
-            Pin::Clock => (Dir::Input, CLOCK, Ty::Clock),
-            Pin::Reset => (Dir::Input, RESET, Ty::Bits(num(1))),
-            Pin::Input(port, width) => (Dir::Input, port.as_str(), Ty::Bits(num(*width))),
-            Pin::Output(port, width) => (Dir::Output, port.as_str(), Ty::Bits(num(*width))),
+            Pin::Clock(k) => (Dir::Input, clock_name(*k), Ty::Clock),
+            Pin::Reset => (Dir::Input, RESET.to_owned(), Ty::Bits(num(1))),
+            Pin::Input(port, width) => (Dir::Input, port.clone(), Ty::Bits(num(*width))),
+            Pin::Output(port, width) => (Dir::Output, port.clone(), Ty::Bits(num(*width))),
         };
         Port {
             dir,
-            name: name(port.to_owned()),
+            name: name(port),
             ty,
             span: Span::default(),
         }
@@ -272,7 +319,8 @@ struct Interface {
     name: String,
     /// The ports in port order.
     pins: Vec<Pin>,
-    has_clock: bool,
+    /// The number of clock inputs.
+    clocks: usize,
     /// For each output in port order, the positions of the data inputs that
     /// it reads combinationally.
     deps: Vec<BTreeSet<usize>>,
@@ -328,6 +376,20 @@ impl Tape {
         (self.numbers.next().unwrap_or(0) as usize)
             .checked_rem(len)
             .unwrap_or(0)
+    }
+
+    /// The number of clock inputs of a module with a clock.
+    fn clock_count(&mut self) -> usize {
+        match self.config.clocks {
+            Clocks::One => 1,
+            Clocks::Several => self.between(1, CLOCKS) as usize,
+        }
+    }
+
+    /// The name of a clock of a module with `clocks` clock inputs. A module
+    /// with one clock takes no number of the tape.
+    fn pick_clock(&mut self, clocks: usize) -> String {
+        clock_name(if clocks > 1 { self.index(clocks) } else { 0 })
     }
 
     fn flag(&mut self) -> bool {
@@ -395,12 +457,13 @@ impl Tape {
         required: &[usize],
         levels: u32,
     ) -> (Interface, Module, Vec<usize>) {
-        let has_clock = self.flag() || required.iter().any(|&c| library[c].has_clock);
-        let pins = self.pins(has_clock);
+        let has_clock = self.flag() || required.iter().any(|&c| library[c].clocks > 0);
+        let clocks = if has_clock { self.clock_count() } else { 0 };
+        let pins = self.pins(clocks);
         let mut body = Body::default();
         let inputs = pins.iter().filter_map(|pin| match pin {
             Pin::Input(port, width) => Some((port, *width)),
-            Pin::Clock | Pin::Reset | Pin::Output(..) => None,
+            Pin::Clock(_) | Pin::Reset | Pin::Output(..) => None,
         });
         for (i, (port, width)) in inputs.enumerate() {
             body.scope.values.push(Value {
@@ -423,7 +486,7 @@ impl Tape {
         let registered = self.config.mems == Mems::Registered;
 
         let eligible: Vec<usize> = (0..library.len())
-            .filter(|&c| library[c].levels < levels && (has_clock || !library[c].has_clock))
+            .filter(|&c| library[c].levels < levels && (has_clock || library[c].clocks == 0))
             .collect();
         let mut chosen = required.to_vec();
         if !eligible.is_empty() {
@@ -432,14 +495,14 @@ impl Tape {
             }
         }
         let children: Vec<&Interface> = chosen.iter().map(|&c| &library[c]).collect();
-        self.definitions(&children, &mut body);
+        self.definitions(&children, clocks, &mut body);
         let (deps, assigns) = self.outputs(&pins, &mut body);
 
         let scope = &body.scope;
         let mut stmts = std::mem::take(&mut body.stmts);
         stmts.extend(assigns);
         for (reg, width) in &regs {
-            stmts.push(self.reg(reg, *width, scope));
+            stmts.push(self.reg(reg, *width, clocks, scope));
             stmts.push(Stmt::Next {
                 reg: name(reg.clone()),
                 expr: self.expr(scope, *width, NESTING),
@@ -448,11 +511,13 @@ impl Tape {
         }
         if registered {
             for (mem, (data, valid)) in mems.iter().zip(&responses) {
-                self.registered_mem(mem, data, valid, scope, &mut stmts);
+                let clock = self.pick_clock(clocks);
+                self.registered_mem(mem, data, valid, &clock, scope, &mut stmts);
             }
         } else {
             for mem in &mems {
-                self.mem(mem, scope, &mut stmts);
+                let clock = self.pick_clock(clocks);
+                self.mem(mem, &clock, scope, &mut stmts);
             }
         }
         for mut inst in std::mem::take(&mut body.insts) {
@@ -468,7 +533,7 @@ impl Tape {
 
         let interface = Interface {
             name: format!("m{k}"),
-            has_clock,
+            clocks,
             deps,
             levels: children.iter().map(|c| c.levels + 1).max().unwrap_or(0),
             pins,
@@ -547,13 +612,10 @@ impl Tape {
     }
 
     /// The ports of a module in a random order.
-    fn pins(&mut self, has_clock: bool) -> Vec<Pin> {
-        let mut pins = Vec::new();
-        if has_clock {
-            pins.push(Pin::Clock);
-            if self.config.resets == Resets::Module {
-                pins.push(Pin::Reset);
-            }
+    fn pins(&mut self, clocks: usize) -> Vec<Pin> {
+        let mut pins: Vec<Pin> = (0..clocks).map(Pin::Clock).collect();
+        if clocks > 0 && self.config.resets == Resets::Module {
+            pins.push(Pin::Reset);
         }
         for i in 0..self.below(INPUTS + 1) {
             pins.push(Pin::Input(self.label("i", i), self.width()));
@@ -567,14 +629,14 @@ impl Tape {
 
     /// The `let` bindings and the instances of `children` in a random
     /// sequence, then the deferred connections.
-    fn definitions(&mut self, children: &[&Interface], body: &mut Body) {
+    fn definitions(&mut self, children: &[&Interface], clocks: usize, body: &mut Body) {
         let lets = self.below(LETS + 1) as usize;
         let mut steps: Vec<Option<&Interface>> = children.iter().copied().map(Some).collect();
         steps.resize(children.len() + lets, None);
         self.shuffle(&mut steps);
         for step in steps {
             match step {
-                Some(child) => self.inst(child, body),
+                Some(child) => self.inst(child, clocks, body),
                 None => self.binding(body),
             }
         }
@@ -615,19 +677,23 @@ impl Tape {
 
     /// The next instance of `child`. A data connection reads the scope now,
     /// or it waits for the complete scope. The outputs of the instance join
-    /// the scope after the connections that read the scope now.
-    fn inst(&mut self, child: &Interface, body: &mut Body) {
+    /// the scope after the connections that read the scope now. Each clock of
+    /// the child connects to a clock of the parent, which has `clocks`.
+    fn inst(&mut self, child: &Interface, clocks: usize, body: &mut Body) {
         let inst = self.label("u", body.insts.len());
         let outputs: Vec<usize> = child.deps.iter().map(|_| body.graph.node()).collect();
         let mut conns = Vec::new();
         let mut position = 0;
         for pin in &child.pins {
             match pin {
-                Pin::Clock => conns.push(Conn {
-                    port: name(CLOCK.to_owned()),
-                    expr: reference(CLOCK),
-                    span: Span::default(),
-                }),
+                Pin::Clock(k) => {
+                    let clock = self.pick_clock(clocks);
+                    conns.push(Conn {
+                        port: name(clock_name(*k)),
+                        expr: reference(&clock),
+                        span: Span::default(),
+                    });
+                }
                 Pin::Reset => conns.push(Conn {
                     port: name(RESET.to_owned()),
                     expr: reference(RESET),
@@ -667,7 +733,7 @@ impl Tape {
         }
         let ports = child.pins.iter().filter_map(|pin| match pin {
             Pin::Output(port, width) => Some((port, *width)),
-            Pin::Clock | Pin::Reset | Pin::Input(..) => None,
+            Pin::Clock(_) | Pin::Reset | Pin::Input(..) => None,
         });
         for ((port, width), node) in ports.zip(outputs) {
             body.scope.values.push(Value {
@@ -688,12 +754,12 @@ impl Tape {
     }
 
     /// A memory and its write ports.
-    fn mem(&mut self, mem: &Mem, scope: &Scope, stmts: &mut Vec<Stmt>) {
+    fn mem(&mut self, mem: &Mem, clock: &str, scope: &Scope, stmts: &mut Vec<Stmt>) {
         stmts.push(Stmt::Mem {
             name: name(mem.name.clone()),
             width: num(mem.width),
             depth: num(mem.depth),
-            clk: name(CLOCK.to_owned()),
+            clk: name(clock.to_owned()),
             span: Span::default(),
         });
         for port in 0..self.below(WRITES + 1) {
@@ -715,6 +781,7 @@ impl Tape {
         mem: &Mem,
         data: &str,
         valid: &str,
+        clock: &str,
         scope: &Scope,
         stmts: &mut Vec<Stmt>,
     ) {
@@ -736,14 +803,14 @@ impl Tape {
             name: name(mem.name.clone()),
             width: num(mem.width),
             depth: num(mem.depth),
-            clk: name(CLOCK.to_owned()),
+            clk: name(clock.to_owned()),
             span,
         });
         for (reg, width) in [(data, mem.width), (valid, 1)] {
             stmts.push(Stmt::Reg {
                 name: name(reg.to_owned()),
                 width: num(width),
-                clk: name(CLOCK.to_owned()),
+                clk: name(clock.to_owned()),
                 reset: Some(Reset {
                     signal: reference(RESET),
                     value: constant(width, 0),
@@ -795,7 +862,7 @@ impl Tape {
         });
     }
 
-    fn reg(&mut self, reg: &str, width: u32, scope: &Scope) -> Stmt {
+    fn reg(&mut self, reg: &str, width: u32, clocks: usize, scope: &Scope) -> Stmt {
         let reset = match self.config.resets {
             Resets::Random => self.flag().then(|| Reset {
                 signal: self.expr(scope, 1, NESTING),
@@ -816,7 +883,7 @@ impl Tape {
         Stmt::Reg {
             name: name(reg.to_owned()),
             width: num(width),
-            clk: name(CLOCK.to_owned()),
+            clk: name(self.pick_clock(clocks)),
             reset,
             span: Span::default(),
         }

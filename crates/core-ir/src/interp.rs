@@ -113,6 +113,12 @@ impl Event {
     pub fn full(top: &Module) -> Event {
         Event(vec![true; top.clocks.len()])
     }
+
+    /// The edge bit of each clock input of the top module, in port order.
+    #[must_use]
+    pub fn edges(&self) -> &[bool] {
+        &self.0
+    }
 }
 
 /// The values of the outputs of a top module for one cycle, in port order.
