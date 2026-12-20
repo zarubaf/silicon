@@ -100,9 +100,11 @@ pub fn certify(file: &Path, top: &str, out: &Path, flags: &[String]) -> Result<C
     let output = Command::new(&checker)
         .arg("certify")
         .args(flags)
-        .arg(file)
         .arg("--top")
         .arg(top)
+        // A path that starts with `-` stays a path after `--`.
+        .arg("--")
+        .arg(file)
         .arg(out)
         .stdin(Stdio::null())
         .stderr(Stdio::inherit())

@@ -447,9 +447,14 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
             top,
             out: prefix,
-        } => with_files(file, deps, out, |files| {
-            certify_source(file, files, deps, top, budget, prefix)
-        }),
+        } => {
+            // A failed run leaves no earlier certificate, also a source or usage error (contracts
+            // spec, section 9).
+            remove_stale(&artifact(prefix, "cert"))?;
+            with_files(file, deps, out, |files| {
+                certify_source(file, files, deps, top, budget, prefix)
+            })
+        }
         Command::Eval {
             budget,
             deps,
@@ -931,6 +936,16 @@ fn build_source(
     finish(verdict, &artifacts, backend, &mut io::stderr())
 }
 
+/// Removes the file `path` if it exists. Another failure is a usage error.
+fn remove_stale(path: &Path) -> Result<(), Usage> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            Err(Usage(format!("{}: {e}", path.display())))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// `certify` (contracts spec, section 3): the stages of `elab`, then the artifacts `OUT.sil` and
 /// `OUT.names` and their validation, as `build` does. Then `silicon-check certify` builds the Lean
 /// modules, checks the proof, and writes `OUT.cert`. This command builds nothing, and its output
@@ -963,7 +978,13 @@ fn certify_source(
     write_artifact(&artifacts.names, &name_map(files, &c))?;
     let mut flags = budget.flags().to_vec();
     if let Some(map) = &deps.deps {
-        flags.extend(["--deps".to_owned(), map.to_string_lossy().into_owned()]);
+        let Some(map) = map.to_str() else {
+            return Err(Usage(format!(
+                "{}: the map path is not UTF-8",
+                map.display()
+            )));
+        };
+        flags.extend(["--deps".to_owned(), map.to_owned()]);
     }
     let verdict = validate_elaboration(
         files.root.as_bytes(),
