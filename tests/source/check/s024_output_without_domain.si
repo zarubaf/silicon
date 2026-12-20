@@ -1,0 +1,9 @@
+// S024: an output of a module with three domains needs `in d`. The check runs at the statement, before the binding.
+// TOP M()
+module M() domains(a, b, c) {
+    input x: Bool in c;
+    // expected-error S024 @+2
+    // expected-message: the module `M` has 3 domains and no default, so the output `q` needs a domain; add `in d` with a domain `d` of the `domains` clause
+    output q: Bool;
+    q := x;
+}

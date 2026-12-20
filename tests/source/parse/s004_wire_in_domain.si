@@ -1,3 +1,2 @@
-// S004: a wire in a named domain belongs to a later slice.
-// expected-error S004 @+1
+// Slice 6b: a wire takes the domain annotation `in d` after its type.
 module M() { wire w: T in d; }

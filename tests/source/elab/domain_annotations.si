@@ -1,0 +1,26 @@
+// The annotation `in d` on each declaration (front-end spec, section 5.6): a family entry, a keyed port, a wire,
+// and a memory. A memory and its response registers use the clock and the reset of its declared domain. The
+// domain `fast` has no user, so its ports stay. A wire without an annotation needs no domain.
+// TOP Top()
+// CHECK: (module Top
+// CHECK-NEXT: (input fast$0clk clock)
+// CHECK-NEXT: (input fast$0rst (bits 1))
+// CHECK-NEXT: (input slow$0clk clock)
+// CHECK-NEXT: (input slow$0rst (bits 1))
+// CHECK-DAG: (reg m$0rvalid (bits 1) slow$0clk (reset sync slow$0rst (const 1 0)))
+// CHECK-DAG: (mem m (bits 8) 4 slow$0clk)
+module Top() domains(fast, slow) {
+    input req[0]: UInt[2] in slow;
+    input key: UInt[8] in slow as "k";
+    output data: UInt[8] in slow;
+    output valid: Bool in slow;
+    wire w: Bool;
+    wire v: Bool in fast;
+    w := true;
+    v := w;
+    mem m: [UInt[8]; 4] in slow;
+    let r = m.read_port(req[0], true);
+    write_port(m, req[0], key, v);
+    data := r.data;
+    valid := r.valid;
+}

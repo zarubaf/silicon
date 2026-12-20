@@ -1,0 +1,8 @@
+// S024: a family entry names its port as `req[1]` in the text.
+// TOP M()
+module M() domains(a, b) {
+    input req[0]: Bool in a;
+    // expected-error S024 @+2
+    // expected-message: the module `M` has 2 domains and no default, so the input `req[1]` needs a domain; add `in d` with a domain `d` of the `domains` clause
+    input req[1]: Bool;
+}

@@ -337,23 +337,12 @@ unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
 # Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 12
-# (#598) has the declarations, `Domain`, `reset`, and a missing map entry. Phase 13 (#599) has the
-# tag check. Phase 14 (#600) has the domain maps. Phase 16 (#602) has the extern entries. Section
-# 6.2 no longer lists "Second clock domain", so its old text stays unlisted until phase 12 removes
-# it.
-unlisted | S004 a second clock domain is not supported yet; it c | 598
-lean | S024 Declaration without a domain | 598
-rust | S024 Declaration without a domain | 598
-pin | S024 Declaration without a domain | 598
-lean | S024 Not a domain | 598
-rust | S024 Not a domain | 598
-pin | S024 Not a domain | 598
+# (#598) has the declarations and a missing map entry, then `Domain` and `reset`. Phase 13 (#599)
+# has the tag check. Phase 14 (#600) has the domain maps, and with them the first source that
+# reaches "Extern domains". Phase 16 (#602) has the extern entries.
 lean | S024 Reset without a default domain | 598
 rust | S024 Reset without a default domain | 598
 pin | S024 Reset without a default domain | 598
-lean | S024 Missing domain map entry | 598
-rust | S024 Missing domain map entry | 598
-pin | S024 Missing domain map entry | 598
 lean | S007 Arity of `reset` | 598
 rust | S007 Arity of `reset` | 598
 pin | S007 Arity of `reset` | 598
@@ -378,9 +367,7 @@ pin | S024 Unknown domain of the child | 600
 lean | S024 Domain mapped twice | 600
 rust | S024 Domain mapped twice | 600
 pin | S024 Domain mapped twice | 600
-lean | S023 Extern domains | 598
-rust | S023 Extern domains | 598
-pin | S023 Extern domains | 598
+pin | S023 Extern domains | 600
 lean | S023 Extern port name twice | 602
 rust | S023 Extern port name twice | 602
 pin | S023 Extern port name twice | 602
