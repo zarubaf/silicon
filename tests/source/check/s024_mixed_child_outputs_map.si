@@ -1,0 +1,22 @@
+// S024 "Mixed domains" (front-end spec, section 7.5): two instances of one child with two maps give outputs in two
+// domains. A node that reads both mixes them. The error is at the start of `u.q +% v.q`.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    input y: Bool in b;
+    output p: UInt[4] in a;
+    instance u = Cnt() with { clock = a };
+    instance v = Cnt() with { clock = b };
+    u.en := x;
+    v.en := y;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `a` and the domain `b`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    p := u.q +% v.q;
+}

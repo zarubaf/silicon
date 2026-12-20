@@ -60,7 +60,6 @@ unlisted | S002 `{}` is already declared in this scope | 354
 unlisted | S002 the field `{}` is already declared | 354
 unlisted | S003 `{}` is not {} | 354
 unlisted | S003 unscannable crates/resolve/src/walk.rs | 354 | 1
-unlisted | S004 {} is not supported yet | 354
 unlisted | S005 `{}` is {}; a static position needs a static val | 354
 unlisted | S006 a `comptime fn` has no memory port call | 354
 unlisted | S006 a `comptime fn` has no {} | 354
@@ -337,16 +336,8 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
-# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 14
-# (#600) has the domain maps, and with them the first source that reaches "Extern domains". Phase 16
+# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 16
 # (#602) has the extern entries.
-lean | S024 Unknown domain of the child | 600
-rust | S024 Unknown domain of the child | 600
-pin | S024 Unknown domain of the child | 600
-lean | S024 Domain mapped twice | 600
-rust | S024 Domain mapped twice | 600
-pin | S024 Domain mapped twice | 600
-pin | S023 Extern domains | 600
 lean | S023 Extern port name twice | 602
 rust | S023 Extern port name twice | 602
 pin | S023 Extern port name twice | 602

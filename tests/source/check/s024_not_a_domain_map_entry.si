@@ -1,0 +1,19 @@
+// S024 "Not a domain" (front-end spec, section 6.2): the right side of a map entry names a domain of the parent. An
+// input is a value of its type, not a domain. The error is at the right side.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input en: Bool in a;
+    output q: UInt[4] in a;
+    // expected-error S024 @+2
+    // expected-message: the map entry of `clock` takes a domain, not a value of `Bool`; name a domain of the `domains` clause, or a local that holds one
+    instance u = Cnt() with { clock = en };
+    u.en := en;
+    q := u.q;
+}

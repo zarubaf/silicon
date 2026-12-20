@@ -1,0 +1,26 @@
+// S024 "Missing domain map entry" (front-end spec, section 6.2): a written map names each formal of the child. After
+// the last entry, the formals follow in clause order, and the first one without an entry is the error, at the
+// `instance` statement.
+// TOP Top()
+module Pair() domains(x, y) {
+    input i: Bool in x;
+    input j: Bool in y;
+    output o: Bool in x;
+    output p: Bool in y;
+    reg r: Bool in x = false;
+    reg s: Bool in y = false;
+    r := i;
+    s := j;
+    o := r;
+    p := s;
+}
+module Top() domains(a, b) {
+    input i: Bool in a;
+    output o: Bool in a;
+    // expected-error S024 @+2
+    // expected-message: the domain `y` of `Pair` gets no domain of this module; add `y = d` to `with { ... }`, with a domain `d` of this module
+    instance u = Pair() with { x = a };
+    u.i := i;
+    u.j := i;
+    o := u.o;
+}

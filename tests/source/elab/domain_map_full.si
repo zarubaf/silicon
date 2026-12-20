@@ -1,0 +1,29 @@
+// A complete domain map (front-end spec, sections 5.6 and 7.5): each formal of the child gets one domain of the
+// parent. The `inst` connects the clock and the reset of each formal in clause order. The tag check applies the map:
+// the inputs and the outputs of the child are in the domains that the map gives their declared domains.
+// TOP Top()
+// CHECK: (module Top
+// CHECK: (inst u Pair (x$0clk b$0clk) (x$0rst b$0rst) (y$0clk a$0clk) (y$0rst a$0rst) (i j) (j i))
+module Pair() domains(x, y) {
+    input i: Bool in x;
+    input j: Bool in y;
+    output o: Bool in x;
+    output p: Bool in y;
+    reg r: Bool in x = false;
+    reg s: Bool in y = false;
+    r := i;
+    s := j;
+    o := r;
+    p := s;
+}
+module Top() domains(a, b) {
+    input i: Bool in a;
+    input j: Bool in b;
+    output o: Bool in b;
+    output p: Bool in a;
+    instance u = Pair() with { y = a, x = b };
+    u.i := j;
+    u.j := i;
+    o := u.o;
+    p := u.p;
+}

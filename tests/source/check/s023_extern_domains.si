@@ -1,0 +1,18 @@
+// S023 "Extern domains" in pass 5 (front-end spec, sections 5.6 and 6.2): an extern with two domains needs one
+// `(domain NAME ...)` field for each domain. Until phase 16 of section 14.6, an entry has only the form of slice 5b.
+// The map of the instance is complete, so the error is at the `instance` statement of the extern.
+// TOP Cdc()
+// DEPS ../packages/s023_extern_domains.deps
+extern module Sync2() domains(src, dst) = "v::sync2" {
+    input d: Bool in src;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    // expected-error S023 @+2
+    // expected-message: the extern module `Sync2` has 2 domains, but the entry of `"v::sync2"` does not give them in the order of its clause; give one `(domain NAME ...)` field for each of two or more domains, else `(clock ...)` and `(reset ...)`
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := x;
+    y := s.q;
+}

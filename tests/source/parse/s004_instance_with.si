@@ -1,3 +1,3 @@
-// S004: instance with belongs to a later slice.
-// expected-error S004 @+1
-module M() { instance u = A() with { }; }
+// Slice 6b: an `instance` takes the domain map `with { c = p, ... }` after its arguments. A map can be empty, and a
+// `,` can end the list.
+module M() { instance u = A() with { }; instance v = B(1) with { a = b, c = d, }; instance w = C() with { e = f }; }

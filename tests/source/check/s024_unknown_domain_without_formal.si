@@ -1,0 +1,19 @@
+// S024 "Unknown domain of the child": a combinational child has no formal, so each entry of its map is this error.
+// `with {}` is valid for it.
+// TOP Top()
+module Inv() domains() {
+    input a: Bool;
+    output y: Bool;
+    y := !a;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in a;
+    instance w = Inv() with {};
+    // expected-error S024 @+2
+    // expected-message: the module `Inv` has no domain `a`; map only the domains of the `domains` clause of `Inv`
+    instance u = Inv() with { a = a };
+    w.a := x;
+    u.a := x;
+    y := u.y;
+}

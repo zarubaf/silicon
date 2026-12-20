@@ -1,0 +1,39 @@
+// A parent with two domains drives two instances of one child, each in its own domain (front-end spec, sections 5.6
+// and 7.5). The map of `u` gives the formal `clock` the domain `a`, and the map of `v` gives it `b`. An edge of one
+// domain moves only the counter of its instance, and a reset of one domain clears only its counter. Each output line
+// reads the state before the edge.
+// Inputs: a$0rst, b$0rst, x, y. Outputs: p, q.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    input y: Bool in b;
+    output p: UInt[4] in a;
+    output q: UInt[4] in b;
+    instance u = Cnt() with { clock = a };
+    instance v = Cnt() with { clock = b };
+    u.en := x;
+    v.en := y;
+    p := u.q;
+    q := v.q;
+}
+// both resets: both counters are 0 after the edge
+// STEP in=(a$0rst true b$0rst true x true y true) out=(p 0 q 0)
+// an edge of a only: u counts to 1, and v holds 0
+// STEP in=(a$0rst false b$0rst false x true y true) ev=(a$0clk) out=(p 0 q 0)
+// STEP in=(a$0rst false b$0rst false x true y true) ev=(a$0clk) out=(p 1 q 0)
+// an edge of b only: v counts to 1, and u holds 2
+// STEP in=(a$0rst false b$0rst false x false y true) ev=(b$0clk) out=(p 2 q 0)
+// no edge: both hold
+// STEP in=(a$0rst false b$0rst false x true y true) ev=() out=(p 2 q 1)
+// both edges: u counts to 3, and v counts to 2
+// STEP in=(a$0rst false b$0rst false x true y true) ev=(a$0clk b$0clk) out=(p 2 q 1)
+// both edges with the reset of a only: u is 0, and v counts to 3
+// STEP in=(a$0rst true b$0rst false x false y true) ev=(a$0clk b$0clk) out=(p 3 q 2)
+// STEP in=(a$0rst false b$0rst false x false y false) ev=() out=(p 0 q 3)

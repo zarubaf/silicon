@@ -1,0 +1,19 @@
+// S024 "Missing domain map entry" (front-end spec, section 5.6): a written map gives no default, so `with {}` for a
+// child with the formal `clock` is this error, also in a parent with one domain.
+// TOP Top()
+module Cnt() {
+    input en: Bool;
+    output q: UInt[4];
+    reg c: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    q := c;
+}
+module Top() {
+    input en: Bool;
+    output q: UInt[4];
+    // expected-error S024 @+2
+    // expected-message: the domain `clock` of `Cnt` gets no domain of this module; add `clock = d` to `with { ... }`, with a domain `d` of this module
+    instance u = Cnt() with {};
+    u.en := en;
+    q := u.q;
+}
