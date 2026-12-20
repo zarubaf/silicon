@@ -100,7 +100,7 @@ impl Elab {
             names: BTreeMap::new(),
             externs: BTreeMap::new(),
             done: Vec::new(),
-            work: Work::new(None, usize::MAX),
+            work: Work::new(Vec::new(), usize::MAX),
         }
     }
 
@@ -303,15 +303,12 @@ impl Evaluator<'_> {
         Ok(id.serialize(&self.tys))
     }
 
-    /// The domain of a module item with the clause `domains`: the default domain `clock`
-    /// without a clause, else the first name, and none for an empty clause.
-    fn module_domain(&self, domains: Option<&[Ident]>) -> Res<Option<Sym>> {
+    /// The domain table of a module item with the clause `domains` (section 9.6): the default
+    /// domain `clock` without a clause, else the names of the clause in clause order.
+    fn module_domains(&self, domains: Option<&[Ident]>) -> Res<Vec<Sym>> {
         match domains {
-            None => Ok(Some(self.syms.clock)),
-            Some(ds) => match ds.first() {
-                Some(d) => Ok(Some(self.sym(self.decl(d)?))),
-                None => Ok(None),
-            },
+            None => Ok(vec![self.syms.clock]),
+            Some(ds) => ds.iter().map(|d| Ok(self.sym(self.decl(d)?))).collect(),
         }
     }
 
@@ -354,7 +351,7 @@ impl Evaluator<'_> {
             Some(Status::Done(k)) => return Ok(*k),
             None => {}
         }
-        let domain = self.module_domain(domains.as_deref())?;
+        let domains = self.module_domains(domains.as_deref())?;
         self.nested(pos, |ev| {
             let name = ev.elab.emitted_name(m.pos.file, &id, &key)?;
             ev.charge(pos, u128::from(name.byte_size()))?;
@@ -365,7 +362,7 @@ impl Evaluator<'_> {
             ev.elab
                 .names
                 .insert(text, Emission::Module { item: i, pos });
-            let parent = std::mem::replace(&mut ev.elab.work, Work::new(domain, i));
+            let parent = std::mem::replace(&mut ev.elab.work, Work::new(domains, i));
             let naming = std::mem::take(&mut ev.naming);
             let start = ev.fuel.left();
             let args = id.args.clone();

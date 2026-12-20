@@ -52,9 +52,9 @@ pub(super) struct Work {
 }
 
 impl Work {
-    pub(super) fn new(domain: Option<Sym>, owner: usize) -> Work {
+    pub(super) fn new(domains: Vec<Sym>, owner: usize) -> Work {
         Work {
-            body: Body::new(domain),
+            body: Body::new(domains),
             needs: Vec::new(),
             bound: Vec::new(),
             inputs: BTreeMap::new(),
@@ -68,7 +68,7 @@ impl Work {
 
     /// Whether the instantiation has a clock domain.
     pub(super) fn clocked(&self) -> bool {
-        self.body.domain.is_some()
+        !self.body.domains.is_empty()
     }
 
     /// Declares a port.

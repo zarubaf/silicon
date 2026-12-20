@@ -1019,7 +1019,7 @@ impl<'d> Lower<'d> {
         let at = span(inst.pos);
         self.charge(inst.pos, 1 + x.name.len() as u128)?;
         let mut ports = Vec::new();
-        if inst.body.domain.is_some() {
+        if !inst.body.domains.is_empty() {
             if let Some((clock, _)) = &x.clock {
                 self.charge(inst.pos, 1 + clock.len() as u128)?;
                 ports.push(Port {
@@ -1102,8 +1102,9 @@ impl<'d> Lower<'d> {
     fn ports(&mut self, inst: &Inst) -> R<Vec<Port>> {
         let body = &inst.body;
         let at = span(inst.pos);
+        // The domain ports come for each formal of the domain table, the clock and then the reset.
         let mut domain = Vec::new();
-        if let Some(d) = body.domain {
+        for &d in &body.domains {
             for (role, ty) in [(Role::Clk, CTy::Clock), (Role::Rst, CTy::Bits(num(1, at)))] {
                 self.charge(inst.pos, 1)?;
                 let name = self.name(inst.pos, &self.role(d, role))?;
@@ -1151,7 +1152,7 @@ impl<'d> Lower<'d> {
     /// reset constant is the leaf of the initial value.
     fn regs(&mut self, inst: &Inst, stmts: &mut Vec<Stmt>) -> R<()> {
         for reg in &inst.body.regs {
-            let Some(domain) = inst.body.domain else {
+            let Some(&domain) = inst.body.domains.first() else {
                 return defect("a register in a combinational module");
             };
             let at = span(reg.pos);
@@ -1187,7 +1188,7 @@ impl<'d> Lower<'d> {
     /// The memories of `inst`, one block each in declaration order.
     fn mems(&mut self, inst: &Inst, stmts: &mut Vec<Stmt>) -> R<()> {
         for mem in &inst.body.mems {
-            let Some(domain) = inst.body.domain else {
+            let Some(&domain) = inst.body.domains.first() else {
                 return defect("a memory in a combinational module");
             };
             self.mem(domain, mem, stmts)?;
@@ -1422,8 +1423,12 @@ impl<'d> Lower<'d> {
             let x = self.name(child.pos, &self.path(child.path))?;
             let module = self.name(child.pos, &done.iface.name)?;
             let mut all = match &done.iface.ext {
-                Some(x) => self.extern_conns(child.pos, x, body.domain)?,
-                None => self.domain_conns(child.pos, done.iface.domain, body.domain)?,
+                Some(x) => self.extern_conns(child.pos, x, body.domains.first().copied())?,
+                None => self.domain_conns(
+                    child.pos,
+                    done.iface.domains.first().copied(),
+                    body.domains.first().copied(),
+                )?,
             };
             all.append(conns);
             stmts.push(Stmt::Inst {

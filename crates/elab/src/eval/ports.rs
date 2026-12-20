@@ -116,7 +116,7 @@ impl Evaluator<'_> {
             None => panic!("a port symbol is interned"),
         };
         let name = |q: &Port| text(q.sym);
-        let domain = iface.domain.map_or("", text);
+        let domain = iface.domains.first().map_or("", |&d| text(d));
         self.fuel.pay(schema.len() as u128).map_err(at(pos))?;
         let (mut size, mut types) = (1u128, 0);
         for q in schema {

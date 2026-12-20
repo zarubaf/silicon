@@ -83,10 +83,11 @@ pub(crate) struct Bind {
     pub pos: Pos,
 }
 
-/// The hardware description of one instantiation, in evaluation order. A combinational
-/// module has no domain.
+/// The hardware description of one instantiation, in evaluation order. `domains` is the domain
+/// table: the formals of the `domains` clause, in clause order (section 9.6). A module without a
+/// clause has the one formal `clock`, and a combinational module has an empty table.
 pub(crate) struct Body {
-    pub domain: Option<Sym>,
+    pub domains: Vec<Sym>,
     pub ports: Vec<PortDecl>,
     pub regs: Vec<RegDecl>,
     /// The paths of the wires. Only the tests read them: a wire lowers through its binding.
@@ -99,9 +100,9 @@ pub(crate) struct Body {
 }
 
 impl Body {
-    pub(super) fn new(domain: Option<Sym>) -> Body {
+    pub(super) fn new(domains: Vec<Sym>) -> Body {
         Body {
-            domain,
+            domains,
             ports: Vec::new(),
             regs: Vec::new(),
             #[cfg(test)]
@@ -115,7 +116,7 @@ impl Body {
 }
 
 /// The interface of a done instantiation: its emitted name, its ports by their identity, its
-/// number of inputs, its domain, and its `schema`: each port in the order of the port layout
+/// number of inputs, its domain table, and its `schema`: each port in the order of the port layout
 /// (section 7.5), inputs first, also an empty port. The interface sorts it once, so a query
 /// reads it with no sort. `item` is the module item. Its port families are the static
 /// families of the resolver (`Syms::families`), which include a family without an entry, and the
@@ -127,7 +128,7 @@ pub(crate) struct Iface {
     pub item: usize,
     pub(super) inputs: usize,
     pub(crate) schema: Vec<Port>,
-    pub domain: Option<Sym>,
+    pub domains: Vec<Sym>,
     pub(super) families: BTreeSet<Sym>,
     pub ext: Option<package::Extern>,
 }
@@ -167,7 +168,7 @@ impl Iface {
             item,
             inputs,
             schema,
-            domain: b.domain,
+            domains: b.domains.clone(),
             families: publics
                 .iter()
                 .filter(|(_, (form, ..))| matches!(form, Public::Family(_)))
