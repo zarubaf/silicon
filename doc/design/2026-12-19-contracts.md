@@ -526,7 +526,7 @@ The first line of an error has the form `error[C005]: 3:5: <message>`. The posit
 - `C006` and `C008`: the first token of the proof path.
 - `C002`, `C003`, and `C004`: the `conforms` keyword of the top module. A top without an attachment, at `schema --lean`, has `C002` at its `module` keyword.
 
-`{m}` is the source name of the top module, for example `Counter`. In `C002`, `{x}` is the external name of the extern that comes first in the byte order of the external names of the design. The name map gives the same order (front-end spec, section 7.1).
+`{m}` is the source name of the top module, for example `Counter`. In "Top with more domains", `{n}` is the number of its domains. It applies from phase 12 to phase 15 of the front-end spec, section 14.6, and `contract` gives it too. In `C002`, `{x}` is the external name of the extern that comes first in the byte order of the external names of the design. The name map gives the same order (front-end spec, section 7.1).
 
 The message ends with its fix. The lines after the first line give the detail, for example the first error of `lean` for `C003`. The tests compare the code, the line, the column, and the message of the first line. They do not compare the detail lines.
 
@@ -536,6 +536,7 @@ The message ends with its fix. The lines after the first line give the detail, f
 | ------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `C001` | No attachment                | the module `{m}` has no contract; add a `conforms` attachment to `{m}`, or certify another module                                                         |
 | `C002` | Extern in the design         | the design of `{m}` reaches the extern `{x}`, which has no model; certify a module without an extern                                                      |
+| `C002` | Top with more domains        | the module `{m}` has {n} domains, and a contract on more domains comes in a later phase (#602); certify a module with one domain or none                  |
 | `C003` | Lean build                   | the Lean module `{u}` does not build; fix the first Lean error below                                                                                      |
 | `C003` | Built file changed           | the built file of the Lean module `{u}` changed after its build; remove the code that writes it                                                           |
 | `C003` | Reserved Lean name           | the Lean module `{u}` declares `{c}`, a name of the compiler or of the toolchain; rename the declaration                                                  |
