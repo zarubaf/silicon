@@ -7,7 +7,8 @@
 //! neutral, it holds exactly one domain, or it holds two or more. The union keeps these facts,
 //! so `Tag` holds only them. Each tag thus changes at most twice. The fixed point runs a work
 //! list over the readers of each `let` and each own output, so its work is linear in the size
-//! of the module. Lean iterates the unions in rounds, with the same result.
+//! of the module. Lean runs the same work list over the full sets, with the same result. Both
+//! take the fuel of Lean, and a work list that is not empty when the fuel ends is a defect.
 //!
 //! The walk reads the statements in canonical order (core IR spec, section 3.3). In each
 //! statement, it walks each expression in post-order. A node with two or more operands mixes
@@ -241,8 +242,9 @@ fn reads<'m>(e: &'m Expr, out: &mut Vec<&'m str>) {
 /// The least fixed point of the unions (section 7.5) over the graph nodes `exprs`, by a work
 /// list. A node gets the union of the base names it reads first. Then each change of a tag
 /// joins it into each reader. A tag changes at most twice, so the list takes each node at most
-/// three times.
-fn solve(env: &mut Env<'_>, exprs: &[&Expr]) {
+/// three times. The fuel of Lean `Tags.solve` bounds the steps: the number of nodes times one
+/// more than the number of domains, plus one. A list that outlives it is a defect.
+fn solve(env: &mut Env<'_>, exprs: &[&Expr]) -> Result<(), Failure> {
     let mut readers: Vec<Vec<usize>> = exprs.iter().map(|_| Vec::new()).collect();
     let mut list = Vec::new();
     for (k, e) in exprs.iter().enumerate() {
@@ -265,7 +267,17 @@ fn solve(env: &mut Env<'_>, exprs: &[&Expr]) {
             list.push(k);
         }
     }
+    let mut fuel = exprs
+        .len()
+        .saturating_mul(env.domains.len().saturating_add(1))
+        .saturating_add(1);
     while let Some(j) = list.pop() {
+        if fuel == 0 {
+            return Err(Failure::Defect(
+                "the fuel of the tag solver ended before its work list".to_owned(),
+            ));
+        }
+        fuel -= 1;
         let t = env.tags.get(j).copied().unwrap_or(Tag::Neutral);
         for &k in readers.get(j).map_or(&[][..], Vec::as_slice) {
             count(1);
@@ -278,6 +290,7 @@ fn solve(env: &mut Env<'_>, exprs: &[&Expr]) {
             }
         }
     }
+    Ok(())
 }
 
 /// The sort key of a statement in canonical order: its kind, its name, and its port.
@@ -363,7 +376,7 @@ impl<'m> Tables<'m> {
             tags: vec![Tag::Neutral; exprs.len()],
             domains: &info.domains,
         };
-        solve(&mut env, &exprs);
+        solve(&mut env, &exprs)?;
         Ok(env)
     }
 
@@ -437,7 +450,7 @@ impl<'m> Tables<'m> {
 }
 
 /// The tag check of the lowered module `m` with the tables of `info`. `children` gives the
-/// item of each child module of `m` by its emitted name.
+/// item of each child module of `m` by its item name.
 pub(crate) fn check(
     info: &Info,
     children: &BTreeMap<String, &Item>,
