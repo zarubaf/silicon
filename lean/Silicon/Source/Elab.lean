@@ -32,12 +32,13 @@ def leafParts (ps : Array (String × Ty)) : Array (Nat × String × Ty) :=
 
 /-!
 The fields with a leaf of each done struct specialization, by its number. `elaborate` makes the
-table once, from the fields that each specialization paid for when it completed.
+table once, from the fields that each specialization paid for when it completed. The entry holds
+them, so the table agrees with `Specs.parts` at each struct type.
 -/
 def leafFields (specs : Specs) : Array (Option (Array (Nat × String × Ty))) :=
   specs.entries.map fun e => do
-    let .done t _ := e.state | none
-    return leafParts (← specs.parts t)
+    let .done _ fs := e.state | none
+    return leafParts fs
 
 /-!
 The named parts with a leaf of the type `t`. A struct type reads them from the table `table`.
