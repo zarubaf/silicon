@@ -257,16 +257,15 @@ def childCell (m : Core.Typed.Module) (hm : m ∈ d.design.bodies)
   | _ => none
 
 /-!
-The cell at the path `path` in the state `s` of the module `m`: `cell` reads the last part of
-the path in its module. The parts before it name the instances from `m` down.
+The cell of the instance at the path `path` in the state `s` of the module `m`. The path names the
+instances from `m` down, and `cell` reads the cell in the module of the last instance.
 -/
 def walk (β : Type) (zero : β)
     (cell : (c : Core.Typed.Module) → (hc : c ∈ d.design.bodies) →
-      Core.Semantics.State d env c hc → String → Option β) :
+      Core.Semantics.State d env c hc → Option β) :
     List String → (m : Core.Typed.Module) → (hm : m ∈ d.design.bodies) →
       Core.Semantics.State d env m hm → β
-  | [], _, _, _ => zero
-  | [x], m, hm, s => (cell m hm s x).getD zero
+  | [], m, hm, s => (cell m hm s).getD zero
   | u :: rest, m, hm, s =>
     match (findInst m u).bind (childCell d env m hm s) with
     | some ⟨c, hc, s'⟩ => walk β zero cell rest c hc s'
@@ -274,31 +273,39 @@ def walk (β : Type) (zero : β)
 
 end Projections
 
-/-! The register of the width `w` at the path `path` of the state of a top, or 0. -/
-def regOf (σ : Schema) (path : List String) (w : Nat) :
+/-!
+The register `x` of the width `w` of the instance of the module `mod` at the path `path` of the
+state of a top, or 0. The instance must be an instance of `mod`.
+-/
+def regOf (σ : Schema) (mod : String) (path : List String) (x : String) (w : Nat) :
     (o : Option Top) → (machineOf σ o).State → BitVec w
   | some t, s =>
     walk t.design (zeroEnv t.design.design) (BitVec w) 0
-      (fun c _ s x => (findReg c x).bind (regCell c _ s w)) path t.module t.member s
+      (fun c _ s => if c.name == mod then (findReg c x).bind (regCell c _ s w) else none)
+      path t.module t.member s
   | none, _ => 0
 
-/-! The memory of the width `w` and the depth `n` at the path `path` of a top, or 0. -/
-def memOf (σ : Schema) (path : List String) (w n : Nat) :
+/-! The memory `x` of the width `w` and the depth `n` of the instance of `mod` at `path`, or 0. -/
+def memOf (σ : Schema) (mod : String) (path : List String) (x : String) (w n : Nat) :
     (o : Option Top) → (machineOf σ o).State → Fin n → BitVec w
   | some t, s =>
     walk t.design (zeroEnv t.design.design) (Fin n → BitVec w) (fun _ => 0)
-      (fun c _ s x => (findMem c x).bind (memCell c _ s w n)) path t.module t.member s
+      (fun c _ s => if c.name == mod then (findMem c x).bind (memCell c _ s w n) else none)
+      path t.module t.member s
   | none, _ => fun _ => 0
 
-/-! The projection of the register at the path `path` (contracts spec, section 5). -/
-def reg (d : Core.Design) (σ : Schema) (h : accepts d σ = true) (path : List String) (w : Nat) :
-    (machine d σ h).State → BitVec w :=
-  regOf σ path w (top d)
+/-!
+The projection of the register `x` of the instance of the module `mod` at the instance path
+`path` (contracts spec, section 5). The empty path is the top.
+-/
+def reg (d : Core.Design) (σ : Schema) (h : accepts d σ = true) (mod : String)
+    (path : List String) (x : String) (w : Nat) : (machine d σ h).State → BitVec w :=
+  regOf σ mod path x w (top d)
 
-/-! The projection of the memory at the path `path` (contracts spec, section 5). -/
-def mem (d : Core.Design) (σ : Schema) (h : accepts d σ = true) (path : List String)
-    (w n : Nat) : (machine d σ h).State → Fin n → BitVec w :=
-  memOf σ path w n (top d)
+/-! The projection of the memory `x` of the instance of `mod` at `path` (contracts spec, 5). -/
+def mem (d : Core.Design) (σ : Schema) (h : accepts d σ = true) (mod : String)
+    (path : List String) (x : String) (w n : Nat) : (machine d σ h).State → Fin n → BitVec w :=
+  memOf σ mod path x w n (top d)
 
 end
 
