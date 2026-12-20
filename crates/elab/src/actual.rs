@@ -10,7 +10,6 @@ use crate::schema::lean_list;
 use crate::{Code, Design, Error};
 use core_ir::Pred;
 use core_ir::ast::{BinOp, Design as CDesign, Dir, Expr, Item, Module, Port, Stmt, Ty, UnOp};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// The Lean form of a core name: the name in double quotes. A core name needs no escape.
 fn str_form(s: &str) -> String {
@@ -247,118 +246,74 @@ fn module(m: &Module) -> String {
     )
 }
 
-/// The two lines of the projection of a register or a memory with the name `last` in the
-/// instance at the path `path`.
-fn projection(path: &[String], last: &str, rest: &str, kind: &str, ty: &str) -> String {
+/// The two lines of the projection of a register or a memory `x` of the module `m`, as Lean
+/// `Actual.projection` (contracts spec, section 5.1). A projection of the top takes no path. A
+/// projection of another module takes the path `p` of an instance of the module as its argument.
+fn projection(top: bool, m: &str, x: &str, rest: &str, kind: &str, ty: &str) -> String {
     #[cfg(test)]
-    crate::counters::add(crate::counters::Count::Actual, path.len() as u64 + 1);
-    let names: Vec<&str> = path.iter().map(String::as_str).chain([last]).collect();
-    let parts: Vec<String> = names.iter().map(|p| str_form(p)).collect();
+    crate::counters::add(crate::counters::Count::Actual, 1);
+    let (name, arg, path) = if top {
+        (x.to_owned(), "", "[]")
+    } else {
+        (format!("{m}.{x}"), " (p : List String)", "p")
+    };
     format!(
-        "noncomputable def {kind}.«{}» : machine.State → {ty} :=\n  \
-         Silicon.Contract.Actual.{kind} design schema checked [{}] {rest}",
-        names.join("."),
-        parts.join(", ")
+        "noncomputable def {kind}.«{name}»{arg} : machine.State → {ty} :=\n  \
+         Silicon.Contract.Actual.{kind} design schema checked {} {path} {} {rest}",
+        str_form(m),
+        str_form(x)
     )
 }
 
-/// The modules of the core items `items` by name, as Lean `Actual.modules`. The first module of
-/// a name wins.
-fn modules(items: &[Item]) -> BTreeMap<&str, &Module> {
-    let mut out = BTreeMap::new();
-    for i in items {
-        if let Item::Module(m) = i {
-            out.entry(m.name.text.as_str()).or_insert(m);
-        }
-    }
-    out
-}
-
-/// The names of the modules with state, as Lean `Actual.stateful`: a module with a `reg` or a
-/// `mem`, or with an instance of a module with state. The walk starts at each module with a
-/// `reg` or a `mem` and goes up to each module with an instance of a module that it found. It
-/// enters each module once, so its work follows the number of statements.
-fn stateful(items: &[Item]) -> BTreeSet<&str> {
-    let mut parents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut todo: Vec<&str> = Vec::new();
-    for i in items {
-        let Item::Module(m) = i else { continue };
-        #[cfg(test)]
-        crate::counters::add(crate::counters::Count::Actual, m.stmts.len() as u64 + 1);
-        let name = m.name.text.as_str();
-        for s in &m.stmts {
-            match s {
-                Stmt::Reg { .. } | Stmt::Mem { .. } => todo.push(name),
-                Stmt::Inst { module, .. } => {
-                    parents.entry(module.text.as_str()).or_default().push(name);
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut known = BTreeSet::new();
-    while let Some(n) = todo.pop() {
-        #[cfg(test)]
-        crate::counters::add(crate::counters::Count::Actual, 1);
-        if known.insert(n)
-            && let Some(ps) = parents.get(n)
-        {
-            todo.extend(ps);
-        }
-    }
-    known
-}
-
-/// The projections of the module `top` and of each module that its instances reach, in the
-/// order of the walk of section 5.1, as Lean `Actual.projections`. The walk keeps its own
-/// stack of the statements that remain in each module, and `path` holds the name of the
-/// instance of each frame below the top. The hierarchy has no cycle, so the depth of the stack
-/// is at most the number of modules. The walk enters only an instance of a module with state,
-/// and only a projection copies the path, so its work follows the length of its output.
-fn projections(items: &[Item], top: &Module) -> Vec<String> {
-    let st = stateful(items);
-    let mods = modules(items);
-    let mut out = Vec::new();
-    let mut path: Vec<String> = Vec::new();
-    let mut stack: Vec<std::slice::Iter<'_, Stmt>> = vec![top.stmts.iter()];
-    while let Some(rest) = stack.last_mut() {
-        let Some(s) = rest.next() else {
-            stack.pop();
-            path.pop();
-            continue;
-        };
+/// The projections of the `reg` and `mem` statements of the module `m`, in statement order, as
+/// Lean `Actual.moduleProjections`.
+fn module_projections(top: bool, m: &Module, out: &mut Vec<String>) {
+    let name = m.name.text.as_str();
+    for s in &m.stmts {
         #[cfg(test)]
         crate::counters::add(crate::counters::Count::Actual, 1);
         match s {
-            Stmt::Reg { name, width, .. } => out.push(projection(
-                &path,
-                &name.text,
+            Stmt::Reg { name: x, width, .. } => out.push(projection(
+                top,
+                name,
+                &x.text,
                 &width.value.to_string(),
                 "reg",
                 &format!("BitVec {}", width.value),
             )),
             Stmt::Mem {
-                name, width, depth, ..
+                name: x,
+                width,
+                depth,
+                ..
             } => out.push(projection(
-                &path,
-                &name.text,
+                top,
+                name,
+                &x.text,
                 &format!("{} {}", width.value, depth.value),
                 "mem",
                 &format!("Fin {} → BitVec {}", depth.value, width.value),
             )),
-            Stmt::Inst {
-                name, module: m, ..
-            } => {
-                let child = m.text.as_str();
-                if st.contains(child)
-                    && let Some(c) = mods.get(child)
-                {
-                    path.push(name.text.clone());
-                    stack.push(c.stmts.iter());
-                }
-            }
             _ => {}
         }
+    }
+}
+
+/// The projections of the modules `mods` with the top `top`, as Lean `Actual.projections`: those
+/// of the top first, then those of each other module in the order of `mods`. Each `reg` and
+/// `mem` statement gives one projection, so the work follows the number of statements, not the
+/// number of instance paths (#624).
+fn projections(top: &str, mods: &[&Module]) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in mods.iter().filter(|m| m.name.text == top) {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Actual, 1);
+        module_projections(true, m, &mut out);
+    }
+    for m in mods.iter().filter(|m| m.name.text != top) {
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Actual, 1);
+        module_projections(false, m, &mut out);
     }
     out
 }
@@ -426,11 +381,7 @@ impl Design {
             })
             .collect();
         let name = crate::names::encode(&top.iface.name);
-        let parts = mods
-            .iter()
-            .find(|m| m.name.text == core.top.text)
-            .map(|m| projections(&core.items, m))
-            .unwrap_or_default();
+        let parts = projections(&core.top.text, &mods);
         let forms: Vec<String> = mods.iter().map(|m| module(m)).collect();
         let mut sections = vec![
             "import Silicon.Contract.Actual.Proof.Kernel".to_owned(),
