@@ -102,7 +102,7 @@ These are the architecture paths. `cargo xtask review-scope` reads this list. Ea
 - The translation validator `crates/driver/src/validate.rs`
 - The toolchain pins `flake.nix` and `flake.lock`
 
-These Lean modules are not normative, so they are not architecture paths. They are proofs, tests, and executable support for the normative definitions. Their directories are `lean/Silicon/Core/Canonical/`, `lean/Silicon/Core/Interp/`, `lean/Silicon/Core/Kernel/`, `lean/Silicon/Core/Proof/`, `lean/Silicon/Core/Test/`, `lean/Silicon/Source/Proof/`, and `lean/Silicon/Source/Test/`. These files in `lean/Silicon/Core/` are not normative either: `Interp.lean`, `Vectors.lean`, `Complete.lean`, `DependencyTable.lean`, `DepsReach.lean`, `Graph*.lean`, `Index.lean`, `List.lean`, `Order.lean`, `Reassemble.lean`, and `StatementOrder.lean`.
+These Lean modules are not normative, so they are not architecture paths. They are proofs, tests, and executable support for the normative definitions. Their directories are `lean/Silicon/Core/Canonical/`, `lean/Silicon/Core/Interp/`, `lean/Silicon/Core/Proof/`, `lean/Silicon/Core/Test/`, `lean/Silicon/Source/Proof/`, and `lean/Silicon/Source/Test/`. These files in `lean/Silicon/Core/` are not normative either: `Interp.lean`, `Vectors.lean`, `Complete.lean`, `DependencyTable.lean`, `DepsReach.lean`, `Graph*.lean`, `Index.lean`, `List.lean`, `Order.lean`, `Reassemble.lean`, and `StatementOrder.lean`. The directory `lean/Silicon/Core/Kernel/` is not normative either. It holds definitions that the kernel reduces, and `Kernel/Proof/` proves them sound against the normative rules.
 
 ## Verification against existing SystemVerilog
 
