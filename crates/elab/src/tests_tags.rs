@@ -363,5 +363,11 @@ fn the_search_of_the_dependencies_equals_the_core_ir() {
         "skipped: {no_top} without a top, {error} with an expected error, {package} with a \
          package, {lowering} that do not lower, {core} that the core checker rejects"
     );
+    // A file with an expected error has no design, so that count grows with the `check` suite. The
+    // other reasons are rare, and a growth beyond these counts fails the test.
+    assert!(no_top == 0, "{no_top} files without a top");
+    assert!(package <= 25, "{package} files with a package");
+    assert!(lowering <= 1, "{lowering} files that do not lower");
+    assert!(core == 0, "{core} files that the core checker rejects");
     assert!(compared > 100, "only {compared} modules compared");
 }
