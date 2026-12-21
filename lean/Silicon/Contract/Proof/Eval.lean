@@ -46,6 +46,15 @@ theorem solution_eq_iterate {α : Type} {V : α → Type} (s : EquationSolution.
     EquationSolution.solution s = EquationSolution.iterate s k :=
   funext fun n => EquationSolution.stable s _ _ n (Nat.lt_succ_self _) (h n)
 
+/-!
+A schema without an event gives the full event (contracts spec, section 11). Thus the machine of a
+top with one domain or none steps each clock in each cycle, as before slice 6b.
+-/
+theorem inputEvent_full (ps : List Core.Port) (σ : Schema) (i : σ.Input) (h : σ.events = 0) :
+    inputEvent ps σ i = Event.full := by
+  funext c
+  simp [inputEvent, h, Event.full]
+
 noncomputable section
 
 /-! The step of the top `t` with the event of the input and `rankBound` iterations. -/

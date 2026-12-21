@@ -101,16 +101,24 @@ def coreWidths (d : Core.Design) (dir : Core.PortDir) : Option (List Nat) :=
       | _, _ => none)
   | _ => none
 
+/-! The number of clock inputs of the top module of `d`. -/
+def coreClocks (d : Core.Design) : Option Nat :=
+  match d.items.find? (·.name == d.top) with
+  | some (.module m) => some (m.ports.filter fun p => p.dir == .input && p.ty == .clock).length
+  | _ => none
+
 /-!
 The schema `σ` fits the design `d`. It has one event for each domain when it has two or more
 domains, and no event else (contracts spec, section 11). The resets and the leaves of the input
 ports have the widths of the data inputs of the top module, in order. The leaves of the output
-ports have the widths of its outputs. The kernel reduces this check with lists alone.
+ports have the widths of its outputs. The top module has one clock input for each domain, so the
+event `j` finds the clock of the domain `j`. The kernel reduces this check with lists alone.
 -/
 def fits (d : Core.Design) (σ : Schema) : Bool :=
   σ.events == (if 2 ≤ σ.domains then σ.domains else 0) &&
     coreWidths d .input == some (List.replicate σ.domains 1 ++ widthsAll (σ.inputs.map (·.ty))) &&
-    coreWidths d .output == some (widthsAll (σ.outputs.map (·.ty)))
+    coreWidths d .output == some (widthsAll (σ.outputs.map (·.ty))) &&
+    coreClocks d == some σ.domains
 
 /-! The design `d` has no extern. -/
 def noExtern (d : Core.Design) : Bool :=
