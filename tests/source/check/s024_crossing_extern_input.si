@@ -1,0 +1,19 @@
+// S024 "Crossing" at an extern input (front-end spec, section 7.5): the entry has no `crossing` field, so the input `d`
+// takes a value of `b`, the parent domain of `dst`. The register `ra` has the domain `a`, so `s.d := ra;` is the error.
+// TOP Cdc()
+// DEPS ../packages/s024_crossing_extern_input.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg ra: Bool in a = false;
+    ra := x;
+    instance s = Sync2() with { src = a, dst = b };
+    // expected-error S024 @+2
+    // expected-message: the input `d` of `s` is in the domain `b`, but its value is in the domain `a`; compute the value in `b`, or cross through an extern input with a `crossing` entry
+    s.d := ra;
+    y := s.q;
+}

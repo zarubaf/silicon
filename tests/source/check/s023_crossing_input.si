@@ -1,0 +1,19 @@
+// S023 "Crossing input" in pass 5 (front-end spec, sections 5.6 and 6.2): the crossing of `d` goes to `src`, but `d` has the
+// declared domain `dst`. The error is at the `instance` statement of the extern.
+// TOP Cdc()
+// DEPS ../packages/s023_crossing_input.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg ra: Bool in a = false;
+    ra := x;
+    // expected-error S023 @+2
+    // expected-message: the crossing of `"vendor::sync2"` names `d`, but `Sync2` has no input `d` in the domain `src`; name an input that `Sync2` declares with `in src`
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := ra;
+    y := s.q;
+}

@@ -1,5 +1,5 @@
 // S023 "Extern domains" in pass 5 (front-end spec, sections 5.6 and 6.2): an extern with two domains needs one
-// `(domain NAME ...)` field for each domain. Until phase 16 of section 14.6, an entry has only the form of slice 5b.
+// `(domain NAME ...)` field for each domain, in clause order. An entry of the form of slice 5b is this error.
 // The map of the instance is complete, so the error is at the `instance` statement of the extern.
 // TOP Cdc()
 // DEPS ../packages/s023_extern_domains.deps

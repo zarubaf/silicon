@@ -1,0 +1,19 @@
+// S023 "Crossing domains" in pass 5 (front-end spec, sections 5.6 and 6.2): the crossing of `d` goes from `dst` to `dst`,
+// but a crossing names two different domains of the clause. The error is at the `instance` statement of the extern.
+// TOP Cdc()
+// DEPS ../packages/s023_crossing_domains.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg ra: Bool in a = false;
+    ra := x;
+    // expected-error S023 @+2
+    // expected-message: the crossing of `d` in `"vendor::sync2"` goes from `dst` to `dst`, but `Sync2` has no two such different domains; name two different domains of the clause of `Sync2`
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := ra;
+    y := s.q;
+}

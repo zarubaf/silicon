@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; the reset of the second domain repeats the clock of the first
+(extern "vendor::sync2" sync2 (domain src (clock CLK) (reset)) (domain dst (clock CLK_D) (reset CLK)) (deps (q ())) (crossing d src dst)))
