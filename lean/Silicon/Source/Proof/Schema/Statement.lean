@@ -16,7 +16,10 @@ the two propositions of this module:
   `q`. Thus a swap of two ports of one type contradicts it, as a lost or a doubled port does.
   The leaves of the schema type of each port are the types of its entries, in order. Thus a lost
   or a doubled leaf contradicts it. The inputs of the vectors start with one `Bool` reset for
-  each domain.
+  each domain. The Lean schema has one event for each domain of a top with two or more domains,
+  and no event else. Thus its input (`Schema.inputTypes`) holds one `Bool` for each event after
+  the resets (contracts spec, section 11). An event has no entry in the vectors, because its edge is
+  the field `ev=` of a vector line.
 
 A leaf of the Lean schema is a scalar schema type: `bool`, `uint W`, or `sint W`. An enum type
 `enum W P` has the leaves `uint W` and `uint P`, or only `uint W` when `P` is 0 (section 5.1).
@@ -109,7 +112,8 @@ def Leaves : Prop :=
       v.inputs = Vectors.resets top.body ++
           (ports top.body.ports).inputs.flatMap (fun q => (Vectors.entries d q).toList) ∧
         v.outputs = (ports top.body.ports).outputs.flatMap (fun q => (Vectors.entries d q).toList) ∧
-        s = ⟨top.body.domains.length, 0,
+        s = ⟨top.body.domains.length,
+          if 2 ≤ top.body.domains.length then top.body.domains.length else 0,
           (ports top.body.ports).inputs.map (leanPort d top.body.domains),
           (ports top.body.ports).outputs.map (leanPort d top.body.domains)⟩ ∧
         (∀ e ∈ Vectors.resets top.body, e.ty = .bool) ∧

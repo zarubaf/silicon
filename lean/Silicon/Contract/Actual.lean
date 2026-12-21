@@ -3,10 +3,12 @@ import Silicon.Contract
 import Silicon.Core.Semantics
 
 /-!
-The actual machine of a design (contracts spec, section 5). The actual module of a top imports
-this module alone. The machine is the core `step` of the top module of the checked design, with
-the full event. Its input maps the resets and the leaves of the input ports, in the port layout,
-to the core input ports other than the clocks. Its output maps the core output ports back.
+The actual machine of a design (contracts spec, sections 5 and 11). The actual module of a top
+imports this module alone. The machine is the core `step` of the top module of the checked design,
+with the event of its input. Its input maps the resets and the leaves of the input ports, in the
+port layout, to the core input ports other than the clocks. The `Bool` of the event `j` gives the
+edge of the clock input at the place `j` among the clock inputs. A clock without an event has an
+edge. Its output maps the core output ports back.
 
 `accepts` holds when the design has no extern, `check` accepts it, and the schema fits the top
 module (`fits`). The extern check repeats `C002` in the kernel, because each extern gets the
@@ -17,8 +19,7 @@ definition is still total on each design and each schema. A core port without a 
 0, and so does a schema leaf without a core port. A design without a top module gives a machine
 with one state and the output 0. Each extern gets a model with one state and the output 0. A
 design that reaches an extern has no actual module (`C002`), so that model never runs in a
-certificate. The machine takes the full event, and it reads no `Bool` of an event: slice 6b must
-pass the events to the step.
+certificate.
 
 This module is outside the import closure of `silicon-check`.
 -/
@@ -101,13 +102,13 @@ def coreWidths (d : Core.Design) (dir : Core.PortDir) : Option (List Nat) :=
   | _ => none
 
 /-!
-The schema `σ` fits the design `d`. The resets and the leaves of the input ports have the widths
-of the data inputs of the top module, in order. The leaves of the output ports have the widths of
-its outputs. Until slice 6b, the schema has no event, because the machine reads no event. The
-kernel reduces this check with lists alone.
+The schema `σ` fits the design `d`. It has one event for each domain when it has two or more
+domains, and no event else (contracts spec, section 11). The resets and the leaves of the input
+ports have the widths of the data inputs of the top module, in order. The leaves of the output
+ports have the widths of its outputs. The kernel reduces this check with lists alone.
 -/
 def fits (d : Core.Design) (σ : Schema) : Bool :=
-  σ.events == 0 &&
+  σ.events == (if 2 ≤ σ.domains then σ.domains else 0) &&
     coreWidths d .input == some (List.replicate σ.domains 1 ++ widthsAll (σ.inputs.map (·.ty))) &&
     coreWidths d .output == some (widthsAll (σ.outputs.map (·.ty)))
 
@@ -178,12 +179,23 @@ def Top.input (t : Top) (σ : Schema) (i : σ.Input) : Core.Semantics.Input t.mo
   let ns := natsAll σ.inputTypes i
   coreInput t.module.ports (ns.take σ.domains ++ ns.drop (σ.domains + σ.events))
 
-/-! The core step of the top `t` with the full event. -/
+/-!
+The core event of the input `i` of the schema `σ` for the clock inputs `ports` (contracts spec,
+section 11). The clock at the place `j` among the clock inputs has an edge when the event `j` of
+`i` is `true`. A clock without an event, and so each clock of a schema without an event, has an
+edge.
+-/
+def inputEvent (ports : List Core.Port) (σ : Schema) (i : σ.Input) : Core.Semantics.Event :=
+  let edges := ((natsAll σ.inputTypes i).drop σ.domains).take σ.events
+  let clocks := (ports.filter fun p => p.dir == .input && p.ty == .clock).map (·.name)
+  fun c => edges.getD (clocks.idxOf c) 1 != 0
+
+/-! The core step of the top `t` with the event of the input `i`. -/
 def Top.step (t : Top) (σ : Schema)
     (s : Core.Semantics.State t.design (zeroEnv t.design.design) t.module t.member)
     (i : σ.Input) :=
   Core.Semantics.step t.design (zeroEnv t.design.design) t.module t.member s (t.input σ i)
-    Core.Semantics.Event.full
+    (inputEvent t.module.ports σ i)
 
 /-! The actual machine of the top `t` with the schema `σ`. -/
 def Top.machine (t : Top) (σ : Schema) : Machine σ where

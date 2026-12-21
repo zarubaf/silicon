@@ -141,16 +141,21 @@ def leanList (k : Nat) : List String → String
   | [] => "[]"
   | es => "[" ++ ",".intercalate (es.map fun e => "\n" ++ "".pushn ' ' k ++ e) ++ "]"
 
-/-! The port `q` of the Lean schema of `d`, in a top with the domains `dom`. -/
+/-!
+The port `q` of the Lean schema of `d`, in a top with the domains `dom`. Its place is the index of
+its declared domain, or `none` in a top without a domain (contracts spec, section 11).
+-/
 def leanPort (d : Elab.Design) (dom : List String) (q : Elab.PortDecl) : LeanPort :=
-  ⟨leanTy d.parts q.ty.depth q.ty, if dom.isEmpty then none else some 0⟩
+  ⟨leanTy d.parts q.ty.depth q.ty, if dom.isEmpty then none else some (q.domain.getD 0)⟩
 
 /-! The Lean schema of the top of `d`, or `none` when the top is not a done instantiation. -/
 def leanSchema (d : Elab.Design) : Option LeanSchema := do
   let top ← d.insts[d.top]?
   let o := ports top.body.ports
   let dom := top.body.domains
-  return ⟨dom.length, 0, o.inputs.map (leanPort d dom), o.outputs.map (leanPort d dom)⟩
+  -- A top with two or more domains has one event for each domain (F76).
+  let events := if 2 ≤ dom.length then dom.length else 0
+  return ⟨dom.length, events, o.inputs.map (leanPort d dom), o.outputs.map (leanPort d dom)⟩
 
 /-! The Lean term of a port of the Lean schema. -/
 def LeanPort.text (p : LeanPort) : String :=

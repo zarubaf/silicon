@@ -105,22 +105,6 @@ def noModelText (m x : String) : String :=
   s!"the design of `{m}` reaches the extern `{x}`, which has no model; " ++
     "certify a module without an extern"
 
-/-! The `C002` text "Top with more domains" for the top `m` with `n` domains (section 8.6). -/
-def domainsText (m : String) (n : Nat) : String :=
-  s!"the module `{m}` has {n} domains, and a contract on more domains comes in a later phase " ++
-    "(#602); certify a module with one domain or none"
-
-/-!
-The `C002` error of a top with two or more domains (front-end spec, section 12.7). Until phase 16
-of section 14.6, such a top has no actual machine. The error is at the `conforms` of the top, or
-at its `module` keyword without an attachment, as each `C002`.
--/
-def moreDomains (body : Elab.Body) (pos : Pos) (attach : Option Elab.Attached) (m : String) :
-    Option Error :=
-  let n := body.domains.length
-  if n < 2 then none
-  else some ⟨.C002, (attach.map (·.pos)).getD pos, domainsText m n⟩
-
 /-!
 The text of the actual module of the top of the elaborated design `d`, with its final LF
 (contracts spec, section 5.1). `core` is the lowered core design. A design that reaches an
@@ -128,7 +112,6 @@ extern is `C002`. The result is `none` when the top is not a done instantiation.
 -/
 def text (d : Elab.Design) (core : Core.Design) : Option (Except Error String) := do
   let top ← d.insts[d.top]?
-  if let some e := moreDomains top.body top.pos top.attach top.id.module then return .error e
   let schema ← Schema.lean d
   let c := Core.canonicalize core
   let externs := c.items.filterMap fun | .extern e => some e.name | _ => none
