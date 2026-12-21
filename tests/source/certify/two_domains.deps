@@ -3,4 +3,4 @@
 (lean 0 Demo
   (module "Demo.TwoStatus" "demo/Demo/TwoStatus.lean" 3e398b82ac3a7a2339d1e95db6d0835027eabae5a18aa53284f1f4bc722acea2)
   (module "Demo.Kernel" "demo/Demo/Kernel.lean" 9c24471e7c6d1f08555d6535886d14f29db63bdff5b2c09184d1da2e825e96ff)
-  (module "Demo.TwoProof" "demo/Demo/TwoProof.lean" efdd5a77f7f38a5cebd31c7d593114064b3717c1ce457ef801f7093db0cd3fe2)))
+  (module "Demo.TwoProof" "demo/Demo/TwoProof.lean" a57ec546c91f578bf9948b520f300cd97ed7885cbad0202e554f6cad27acfde4)))

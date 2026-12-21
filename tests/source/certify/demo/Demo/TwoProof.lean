@@ -7,8 +7,8 @@ import SiliconActual.«Two$8»
 /-!
 The proof that the top `Two(8)` with the domains `a` and `b` refines `Demo.TwoStatus 8`. The
 registers `r` of `a` and `s` of `b` hold the two counts of the contract. The kernel evaluates one
-step of the actual machine for each reset and each event of a domain, with the bits of the other
-domain free. Thus the lemmas show the events: a register moves only with the edge of its domain,
+step of the actual machine for each reset and each event of a domain. The bits of the other domain
+stay free. Thus the lemmas show the events: a register moves only with the edge of its domain,
 and a reset without an edge leaves it.
 -/
 namespace Demo.Two
