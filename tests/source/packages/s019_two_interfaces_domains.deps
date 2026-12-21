@@ -1,0 +1,2 @@
+(deps (root (aliases))
+  (extern "k::x" x (domain p (clock CP) (reset)) (domain q (clock CQ) (reset)) (deps (o ()))))

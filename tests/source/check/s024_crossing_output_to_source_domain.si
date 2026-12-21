@@ -1,0 +1,22 @@
+// S024 "Crossing" at an output of a crossing extern (front-end spec, section 7.5): the output `q` of `Sync2` has the
+// declared domain `dst`, and the map gives it `b`. A register of `a` takes it, so `r := s.q;` is the error. The
+// crossing field lets a value enter `dst` only, never leave it.
+// TOP Cdc()
+// DEPS ../packages/extern_cdc.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in a;
+    reg ra: Bool in a = false;
+    reg r: Bool in a = false;
+    ra := x;
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := ra;
+    // expected-error S024 @+2
+    // expected-message: the register `r` is in the domain `a`, but its value is in the domain `b`; compute the value in `a`, or cross through an extern input with a `crossing` entry
+    r := s.q;
+    y := r;
+}

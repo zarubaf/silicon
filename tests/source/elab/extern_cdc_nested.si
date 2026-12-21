@@ -1,0 +1,27 @@
+// A crossing extern inside a child with two domains (front-end spec, sections 5.6 and 7.5): `Mid` maps `src` to its
+// `c` and `dst` to its `e`, and `Top` maps `c` to `a` and `e` to `b`. The tag check of `Mid` accepts `s.d := rc`,
+// because `d` crosses from `src`, which `Mid` maps to `c`. The clocks of the extern connect to those of `Mid`.
+// TOP Top()
+// DEPS ../packages/extern_cdc.deps
+// CHECK: (inst s sync2 (CLK_S c$0clk) (CLK_D e$0clk) (RST_D e$0rst) (d rc))
+// CHECK: (inst m Mid (c$0clk a$0clk) (c$0rst a$0rst) (e$0clk b$0clk) (e$0rst b$0rst) (i x))
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Mid() domains(c, e) {
+    input i: Bool in c;
+    output o: Bool in e;
+    reg rc: Bool in c = false;
+    rc := i;
+    instance s = Sync2() with { src = c, dst = e };
+    s.d := rc;
+    o := s.q;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    instance m = Mid() with { c = a, e = b };
+    m.i := x;
+    y := m.o;
+}

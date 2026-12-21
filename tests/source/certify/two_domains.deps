@@ -1,5 +1,6 @@
 (deps (root (aliases (demo 0))) ; the package `demo` with the Lean modules of the test
 (package 0 "demo" "1.0.0" "path+demo" 11cb44b096486a5a1eb66205b0377161996d599d7667fc3c2c4c7b2c70a2f595 "demo/lib.si" (aliases))
 (lean 0 Demo
-  (module "Demo.TwoStatus" "demo/Demo/TwoStatus.lean" 8563da294b22e31cbd5d19f419e61d291cf88d2946c5541632aff25b17bbbc06)
-  (module "Demo.TwoProof" "demo/Demo/TwoProof.lean" 72f45279260314054e9a6d0cd15d3b92ccce94560e9f984219db8f86e993eb16)))
+  (module "Demo.TwoStatus" "demo/Demo/TwoStatus.lean" 3e398b82ac3a7a2339d1e95db6d0835027eabae5a18aa53284f1f4bc722acea2)
+  (module "Demo.Kernel" "demo/Demo/Kernel.lean" 9c24471e7c6d1f08555d6535886d14f29db63bdff5b2c09184d1da2e825e96ff)
+  (module "Demo.TwoProof" "demo/Demo/TwoProof.lean" efdd5a77f7f38a5cebd31c7d593114064b3717c1ce457ef801f7093db0cd3fe2)))
