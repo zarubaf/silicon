@@ -92,8 +92,34 @@ structure Dep where
   deriving Repr, BEq, Inhabited
 
 /-!
+A `domain` field of an extern entry (slice 6b): the name of a domain formal, and the clock and the
+reset port names of that domain.
+-/
+structure DomainField where
+  name : String
+  namePos : Pos
+  clock : Option (String × Pos)
+  reset : Option (String × Pos)
+  deriving Repr, BEq, Inhabited
+
+/-!
+A `crossing` field of an extern entry (slice 6b): the input `input` and the domains `src` (`FROM`)
+and `dst` (`TO`), each name with the position of its token.
+-/
+structure Crossing where
+  input : String
+  inputPos : Pos
+  src : String
+  srcPos : Pos
+  dst : String
+  dstPos : Pos
+  deriving Repr, BEq, Inhabited
+
+/-!
 An extern entry of the map (section 11.6). It holds the key, the external name, the clock and the
-reset port names, and the `deps` field. Each name has the position of its token.
+reset port names, and the `deps` field. Each name has the position of its token. An entry with
+`domain` fields (slice 6b) has them in `domains`, and no `clock` and no `reset`. `crossings` holds
+the `crossing` fields in entry order.
 -/
 structure Extern where
   key : String
@@ -103,7 +129,17 @@ structure Extern where
   clock : Option (String × Pos)
   reset : Option (String × Pos)
   deps : Array Dep
+  domains : Array DomainField := #[]
+  crossings : Array Crossing := #[]
   deriving Repr, BEq, Inhabited
+
+/-!
+The clock and the reset port names of each field of the extern entry `x`, in entry order. The form
+of slice 5b has one pair, and the other form has one pair for each `domain` field.
+-/
+def Extern.fields (x : Extern) : List (Option (String × Pos) × Option (String × Pos)) :=
+  if x.domains.isEmpty then [(x.clock, x.reset)]
+  else x.domains.toList.map fun d => (d.clock, d.reset)
 
 /-! The extern entries of a map by their keys. Pass 0 makes each key unique. -/
 abbrev Externs := Std.TreeMap String Extern compare
@@ -442,13 +478,8 @@ def leanEntry : MapP LeanEntry := do
     return ({ name, namePos, path, pathPos, digest, digestPos } : LeanModule)
   return { index, indexPos, ns, nsPos, modules }
 
-/-!
-`clock ::= "(" "clock" NAME? ")"` and `reset ::= "(" "reset" NAME? ")"`: the port name of the field
-`k`, if it has one.
--/
-def portField (k : String) : MapP (Option (String × Pos)) := do
-  lpar "`(`"
-  keyword k
+/-! The port name of a `clock` or `reset` field after its keyword, up to its `)`. -/
+def portName : MapP (Option (String × Pos)) := do
   match ← peek with
   | some ⟨_, .rpar⟩ =>
     skip
@@ -459,6 +490,15 @@ def portField (k : String) : MapP (Option (String × Pos)) := do
     rpar
     return some (a, p)
   | _ => expected "a name or `)`"
+
+/-!
+`clock ::= "(" "clock" NAME? ")"` and `reset ::= "(" "reset" NAME? ")"`: the port name of the field
+`k`, if it has one.
+-/
+def portField (k : String) : MapP (Option (String × Pos)) := do
+  lpar "`(`"
+  keyword k
+  portName
 
 /-! The names of the inner list of a `dep` after its `(`, up to `)`. Each name takes a token. -/
 def depInputs : MapP (Array (String × Pos)) := do
@@ -483,20 +523,66 @@ def depEntry : MapP Dep := do
   rpar
   return { output, outputPos, inputs }
 
+/-! `domain ::= "(" "domain" NAME clock reset ")"` (slice 6b), after its keyword. -/
+def domainField : MapP DomainField := do
+  let (name, namePos) ← atomOf Lex.identifier "a name"
+  let clock ← portField "clock"
+  let reset ← portField "reset"
+  rpar
+  return { name, namePos, clock, reset }
+
 /-!
-`extern ::= "(" "extern" STRING NAME clock reset deps ")"` and `deps ::= "(" "deps" dep* ")"`.
+The `domain` fields of an extern entry after the `(` and the keyword of the first one, up to the
+keyword `deps`, which the loop takes. Each field takes a token, so the bound of the loop is the
+number of tokens.
+-/
+def domainFields : MapP (Array DomainField) := do
+  let mut out := #[← domainField]
+  for _ in [0:(← read).toks.size + 1] do
+    lpar "`(`"
+    match ← peek with
+    | some ⟨_, .atom "domain"⟩ =>
+      skip
+      out := out.push (← domainField)
+    | some ⟨_, .atom "deps"⟩ =>
+      skip
+      return out
+    | _ => expected "`domain` or `deps`"
+  expected "`domain` or `deps`"
+
+/-! `crossing ::= "(" "crossing" NAME NAME NAME ")"` (slice 6b), after its `(`. -/
+def crossingEntry : MapP Crossing := do
+  keyword "crossing"
+  let (input, inputPos) ← atomOf Lex.identifier "a name"
+  let (src, srcPos) ← atomOf Lex.identifier "a name"
+  let (dst, dstPos) ← atomOf Lex.identifier "a name"
+  rpar
+  return { input, inputPos, src, srcPos, dst, dstPos }
+
+/-!
+`extern ::= "(" "extern" STRING NAME clocks deps crossing* ")"`, `clocks ::= clock reset | domain+`,
+and `deps ::= "(" "deps" dep* ")"`.
 -/
 def externEntry : MapP Extern := do
   keyword "extern"
   let (key, keyPos) ← string
   let (name, namePos) ← atomOf Lex.identifier "a name"
-  let clock ← portField "clock"
-  let reset ← portField "reset"
   lpar "`(`"
-  keyword "deps"
+  let (clock, reset, domains) ← match ← peek with
+    | some ⟨_, .atom "clock"⟩ => do
+      skip
+      let clock ← portName
+      let reset ← portField "reset"
+      lpar "`(`"
+      keyword "deps"
+      pure (clock, reset, #[])
+    | some ⟨_, .atom "domain"⟩ => do
+      skip
+      pure (none, none, ← domainFields)
+    | _ => expected "`clock` or `domain`"
   let deps ← elems depEntry
-  rpar
-  return { key, keyPos, name, namePos, clock, reset, deps }
+  let crossings ← elems crossingEntry
+  return { key, keyPos, name, namePos, clock, reset, deps, domains, crossings }
 
 /-!
 The entry keywords that can come after the entries `ls` and `xs`, in the order of the grammar.
@@ -647,17 +733,29 @@ def clockResetText (k n : String) : String :=
   s!"the entry of `\"{k}\"` gives the clock and the reset the name `{n}`; give the reset port " ++
     "another name"
 
+def portTwiceText (k u : String) : String :=
+  s!"the entry of `\"{k}\"` gives two clock or reset ports the name `{u}`; give each port its " ++
+    "own name"
+
 /-! A name of an extern entry: an ASCII identifier that is not a core keyword (section 5.6). -/
 def coreName (s : String) : Bool := Lex.identifier s && !Core.keywords.contains s
 
-/-! The names of an extern entry in field order: the external name, the clock, then the reset. -/
+/-! The clock and the reset port names of an extern entry in entry order. -/
+def Extern.ports (x : Extern) : List (String × Pos) :=
+  x.fields.flatMap fun (c, r) => c.toList ++ r.toList
+
+/-!
+The names of an extern entry in field order: the external name, then the clock and the reset of
+each field.
+-/
 def Extern.names (x : Extern) : List (String × Pos) :=
-  (x.name, x.namePos) :: x.clock.toList ++ x.reset.toList
+  (x.name, x.namePos) :: x.ports
 
 /-!
 The extern entries of step 3 in file order, after the package entries. Each entry checks "Extern
-name form" on each name in field order. Then it checks "Clock and reset with one name", "Second
-extern entry", and "External name twice".
+name form" on each name in field order. Then it checks "Clock and reset with one name" on each
+field in entry order. Then it checks "Extern port name twice" on the port names in entry order.
+Then it checks "Second extern entry" and "External name twice".
 -/
 def checkExterns (m : Map) : Except Error Unit := do
   let mut keys : Std.TreeMap String Unit compare := {}
@@ -665,8 +763,13 @@ def checkExterns (m : Map) : Except Error Unit := do
   for x in m.externs do
     for (n, p) in x.names do
       unless coreName n do throw ⟨.S023, p, externNameText n x.key⟩
-    if let (some (c, _), some (r, p)) := (x.clock, x.reset) then
-      if c == r then throw ⟨.S023, p, clockResetText x.key r⟩
+    for f in x.fields do
+      if let (some (c, _), some (r, p)) := f then
+        if c == r then throw ⟨.S023, p, clockResetText x.key r⟩
+    let mut seen : Std.TreeMap String Unit compare := {}
+    for (n, p) in x.ports do
+      if seen.contains n then throw ⟨.S023, p, portTwiceText x.key n⟩
+      seen := seen.insert n ()
     if keys.contains x.key then throw ⟨.S023, x.keyPos, secondExternText x.key⟩
     if let some k := names.get? x.name then
       throw ⟨.S023, x.keyPos, externalTwiceText x.name k x.key⟩

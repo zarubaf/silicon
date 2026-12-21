@@ -200,6 +200,30 @@ def externDomainsText (m : String) (n : Nat) (k : String) : String :=
     "in the order of its clause; give one `(domain NAME ...)` field for each of two or more " ++
     "domains, else `(clock ...)` and `(reset ...)`"
 
+/-! The `S023` texts of a `crossing` field (slice 6b, section 6.2). -/
+def crossingDomainsText (u k d e m : String) : String :=
+  s!"the crossing of `{u}` in `\"{k}\"` goes from `{d}` to `{e}`, but `{m}` has no two such " ++
+    s!"different domains; name two different domains of the clause of `{m}`"
+
+def crossingInputText (k u m e : String) : String :=
+  s!"the crossing of `\"{k}\"` names `{u}`, but `{m}` has no input `{u}` in the domain `{e}`; " ++
+    s!"name an input that `{m}` declares with `in {e}`"
+
+def crossingTwiceText (k u : String) : String :=
+  s!"the entry of `\"{k}\"` has two crossings of the input `{u}`; keep one crossing for each " ++
+    "input"
+
+/-! The `S024` texts of the paths of an extern (slice 6b, section 6.2). -/
+def crossingPathText (m u q k : String) : String :=
+  s!"the extern module `{m}` lists the crossing input `{u}` in the dependencies of the output " ++
+    s!"`{q}`; a crossing input feeds only state, so remove `{u}` from the dependencies of `{q}` " ++
+    s!"in `\"{k}\"`"
+
+def pathAcrossText (m u d q e k : String) : String :=
+  s!"the extern module `{m}` lists the input `{u}` of the domain `{d}` in the dependencies of " ++
+    s!"the output `{q}` of the domain `{e}`; remove the input from the dependencies of `{q}` in " ++
+    s!"`\"{k}\"`, or give both ports one domain"
+
 /-! The `S019` texts of an extern (section 6.2). -/
 def externalTakenText (n k x : String) (b : Pos) : String :=
   s!"the external name `{n}` of `\"{k}\"` is also the emitted name of `{x}` at {atText b}; give " ++
@@ -248,25 +272,79 @@ def externDeps (pos : Pos) (m : String) (x : Package.Extern)
       ins := ins.insert u ()
 
 /-!
+The `crossing` fields of the extern entry `x` of the extern module `m` with the domains `ds` and
+the body `b`, in entry order (slice 6b, section 5.6). Each field charges 1 at the `instance`
+statement `pos`, then checks "Crossing domains", "Crossing input", and "Crossing input twice". The
+result holds the crossing inputs.
+-/
+def externCrossings (pos : Pos) (m : String) (ds : List String) (x : Package.Extern) (b : Body) :
+    Eval.M (Std.TreeMap String Unit compare) := do
+  let mut crossed : Std.TreeMap String Unit compare := {}
+  for c in x.crossings do
+    charge pos 1
+    unless ds.contains c.src && ds.contains c.dst && c.src != c.dst do
+      fail .S023 pos (crossingDomainsText c.input x.key c.src c.dst m)
+    let ok := b.ports.any fun q =>
+      q.name == c.input && q.input && (q.domain.bind (ds[·]?)) == some c.dst
+    unless ok do fail .S023 pos (crossingInputText x.key c.input m c.dst)
+    if crossed.contains c.input then fail .S023 pos (crossingTwiceText x.key c.input)
+    crossed := crossed.insert c.input ()
+  return crossed
+
+/-!
+The paths of the extern module `m` with the domains `ds`, the entry `x`, the body `b`, and the
+crossing inputs `crossed` (slice 6b, section 5.6). Each output in the order of the declarations
+visits each input in that order, and each pair charges 1 at the `instance` statement `pos`. A
+crossing input in the dependencies of the output is "Crossing input in a path". Another input
+there is "Extern path across domains" when its domain is not that of the output.
+-/
+def externPaths (pos : Pos) (m : String) (ds : List String) (x : Package.Extern) (b : Body)
+    (crossed : Std.TreeMap String Unit compare) : Eval.M Unit := do
+  let byOut : Std.TreeMap String Package.Dep compare :=
+    x.deps.foldl (fun t d => if t.contains d.output then t else t.insert d.output d) {}
+  let ins := b.ports.filter (·.input)
+  let name (k : Option Nat) : String := (k.bind (ds[·]?)).getD ""
+  for o in b.ports do
+    unless o.input do
+      let listed := (byOut.get? o.name).map fun d =>
+        d.inputs.foldl (fun t (u, _) => t.insert u ()) (∅ : Std.TreeMap String Unit compare)
+      for u in ins do
+        charge pos 1
+        if listed.all (·.contains u.name) then
+          if crossed.contains u.name then fail .S024 pos (crossingPathText m u.name o.name x.key)
+          unless u.domain == o.domain do
+            fail .S024 pos (pathAcrossText m u.name (name u.domain) o.name (name o.domain) x.key)
+
+/-!
 Steps 2 to 4 of the checks of an extern run at the `instance` statement `pos` (section 5.6). They
-check the domains `ds` of the clause first. Until phase 16 of section 14.6, an entry has the form of
-slice 5b, so two or more domains are "Extern domains". Then they check the clock and the domain,
-then the `deps` field. Then they check the clock name and the reset name against the ports of the
-body `b`. A port name taken is at the port declaration.
+check the domains `ds` of the clause first. Two or more domains need one `domain` field for each,
+in clause order. One domain or none needs the form of slice 5b. Then they check the clock of
+each domain and "Extern clock without domain", then the `deps` field. Slice 6b adds the `crossing`
+fields and the paths of an extern with two or more domains. Then they check each clock name and
+each reset name in entry order against the ports of the body `b`. A port name taken is at the port
+declaration.
 -/
 def externChecks (pos : Pos) (m : String) (ds : List String) (x : Package.Extern) (b : Body) :
     Eval.M Unit := do
-  if ds.length ≥ 2 then fail .S023 pos (externDomainsText m ds.length x.key)
-  match ds.head?, x.clock with
-  | some d, none => fail .S023 pos (noClockText m d x.key)
-  | none, some _ => fail .S023 pos (clockNoDomainText m x.key)
-  | none, none => if x.reset.isSome then fail .S023 pos (clockNoDomainText m x.key)
-  | some _, some _ => pure ()
+  let form := if ds.length ≥ 2 then x.domains.toList.map (·.name) == ds else x.domains.isEmpty
+  unless form do fail .S023 pos (externDomainsText m ds.length x.key)
+  if ds.length ≥ 2 then
+    for d in x.domains do
+      if d.clock.isNone then fail .S023 pos (noClockText m d.name x.key)
+  else
+    match ds.head?, x.clock with
+    | some d, none => fail .S023 pos (noClockText m d x.key)
+    | none, some _ => fail .S023 pos (clockNoDomainText m x.key)
+    | none, none => if x.reset.isSome then fail .S023 pos (clockNoDomainText m x.key)
+    | some _, some _ => pure ()
   externDeps pos m x (externDirs b)
-  for (r, c) in [("clock", x.clock), ("reset", x.reset)] do
-    if let some (n, _) := c then
-      if let some q := b.ports.find? (·.name == n) then
-        fail .S019 q.pos (portTakenText r n x.key m)
+  let crossed ← externCrossings pos m ds x b
+  if ds.length ≥ 2 then externPaths pos m ds x b crossed
+  for (c, r) in x.fields do
+    for (k, n) in [("clock", c), ("reset", r)] do
+      if let some (n, _) := n then
+        if let some q := b.ports.find? (·.name == n) then
+          fail .S019 q.pos (portTakenText k n x.key m)
 
 /-! The interface of an extern for "Two interfaces of one key": each port in layout order. -/
 def externSig (c : Iface) : Array (String × Bool × String) :=
