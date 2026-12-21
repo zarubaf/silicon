@@ -111,8 +111,10 @@ def coreClocks (d : Core.Design) : Option Nat :=
 The schema `σ` fits the design `d`. It has one event for each domain when it has two or more
 domains, and no event else (contracts spec, section 11). The resets and the leaves of the input
 ports have the widths of the data inputs of the top module, in order. The leaves of the output
-ports have the widths of its outputs. The top module has one clock input for each domain, so the
-event `j` finds the clock of the domain `j`. The kernel reduces this check with lists alone.
+ports have the widths of its outputs. The top module has one clock input for each domain. This
+conjunct checks only the count of the clock inputs, not their names. Thus the event `j` drives the
+clock input at the place `j`, by the port order of the lowering. The kernel reduces this check with
+lists alone.
 -/
 def fits (d : Core.Design) (σ : Schema) : Bool :=
   σ.events == (if 2 ≤ σ.domains then σ.domains else 0) &&
