@@ -1,0 +1,28 @@
+// S019 "Two interfaces of one key" (front-end spec, sections 5.6 and 6.2): `P` and `Q` share the key "k::x" and their
+// port names, directions, and types, but the input `i` has the domain `p` in `P` and `q` in `Q`. Equal ports
+// include the declared domains, so the second `instance` of the key is the error, in each order (P, then Q).
+// TOP Top()
+// DEPS ../packages/s019_two_interfaces_domains.deps
+extern module P() domains(p, q) = "k::x" {
+    input i: Bool in p;
+    output o: Bool in p;
+}
+extern module Q() domains(p, q) = "k::x" {
+    input i: Bool in q;
+    output o: Bool in p;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in a;
+    output z: Bool in a;
+    reg ra: Bool in a = false;
+    ra := x;
+    instance u = P() with { p = a, q = b };
+    // expected-error S019 @+2
+    // expected-message: the extern `"k::x"` has other ports here than at 20:5; declare one interface for each key
+    instance v = Q() with { p = a, q = b };
+    u.i := ra;
+    v.i := ra;
+    y := u.o;
+    z := v.o;
+}

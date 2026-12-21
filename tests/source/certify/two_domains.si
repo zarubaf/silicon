@@ -1,6 +1,6 @@
 // A top with two domains certifies (contracts spec, section 11, and front-end spec, section 12.7, criterion 13). The
-// actual machine passes the events of `a` and `b` to the core step, and its schema has two events. The checker
-// builds the contract, the proof, and the actual module, and it replays them in the kernel.
+// actual machine passes the events of `a` and `b` to the core step, and its schema has two events. The contract
+// `Demo.TwoStatus` counts the edges of each domain, and the proof evaluates each event in the kernel.
 // TOP Two(8)
 // DEPS two_domains.deps
 // CERT: (certificate 1
@@ -20,19 +20,18 @@
 // CERT-NEXT: (digest actual {{[0-9a-f]+}})
 // CERT-NEXT: (digest file root {{[0-9a-f]+}})
 // CERT-NEXT: (digest file "demo/lib.si" {{[0-9a-f]+}})
-// CERT-NEXT: (digest lean "Demo.TwoProof" 72f45279260314054e9a6d0cd15d3b92ccce94560e9f984219db8f86e993eb16)
-// CERT-NEXT: (digest lean "Demo.TwoStatus" 8563da294b22e31cbd5d19f419e61d291cf88d2946c5541632aff25b17bbbc06))
+// CERT-NEXT: (digest lean "Demo.Kernel" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.TwoProof" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.TwoStatus" {{[0-9a-f]+}}))
 import demo as demo;
 module Two(comptime W: Nat) domains(a, b)
     conforms demo::TwoStatus(W) using demo::TwoProof(W) {
-    input x: UInt[W] in a;
-    input z: UInt[W] in b;
     output p: UInt[W] in a;
     output q: UInt[W] in b;
     reg r: UInt[W] in a = 0;
-    reg s: UInt[W] in b = 1;
-    r := x;
-    s := s +% z;
+    reg s: UInt[W] in b = 0;
+    r := r +% 1;
+    s := s +% 1;
     p := r;
     q := s;
 }

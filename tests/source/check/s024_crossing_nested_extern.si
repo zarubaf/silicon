@@ -1,0 +1,27 @@
+// S024 "Crossing" at a crossing extern inside a child with two domains (front-end spec, section 7.5): `Mid` maps
+// `src` to its `e`, so the crossing input `d` takes values of `e`. The register `rc` has the domain `c`, so the
+// tag check of `Mid` rejects `s.d := rc;`, whatever domains `Top` gives `c` and `e`.
+// TOP Top()
+// DEPS ../packages/extern_cdc.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Mid() domains(c, e) {
+    input i: Bool in c;
+    output o: Bool in c;
+    reg rc: Bool in c = false;
+    rc := i;
+    instance s = Sync2() with { src = e, dst = c };
+    // expected-error S024 @+2
+    // expected-message: the input `d` of `s` is in the domain `e`, but its value is in the domain `c`; compute the value in `e`, or cross through an extern input with a `crossing` entry
+    s.d := rc;
+    o := s.q;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in a;
+    instance m = Mid() with { c = a, e = b };
+    m.i := x;
+    y := m.o;
+}

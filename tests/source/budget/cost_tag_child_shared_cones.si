@@ -1,10 +1,10 @@
 // The cone charge of the dependencies on shared shapes (front-end spec, section 7.5). In `W`, the outputs `y` and `z`
 // have overlapping cones: both reach the output `c.o` of the instance `c`, and `c.o` reaches the `let` value `s`
-// through the connection `c.i`. `y` reads `s` twice in one expression, and each read is one edge. Each own output
-// reads the output `c.o` of a child, and two nodes read `c.o`. A cone is a set, so a node that two cones reach costs
-// once in each cone. Lean and Rust give the same `cost` total. The fuel equal to the total of `cost` succeeds, and one
-// unit less gives `S015`.
-// FUEL 466
+// through the connection `c.i`. `y` reads `s` twice in one expression, and each read is one edge. The output `z` reads
+// the output `y`, so the cone of `z` holds the cone of `y`. Two nodes read `c.o`. A cone is a set, so a node that two
+// cones reach costs once in each cone. Lean and Rust give the same `cost` total. The fuel equal to the total of `cost`
+// succeeds, and one unit less gives `S015`.
+// FUEL 481
 // TOP Top()
 module C() domains() {
     input i: UInt[8];
@@ -22,7 +22,7 @@ module W() domains() {
     c.i := s;
     c.j := b;
     y := (s +% s) +% c.o;
-    z := c.o +% a;
+    z := (y +% c.o) +% a;
 }
 module Top() domains(a, b) {
     input x: UInt[8] in a;
