@@ -113,6 +113,55 @@ fn clock_no_domain_text(m: &str, k: &str) -> String {
     )
 }
 
+/// The `S023` text "Crossing domains".
+fn crossing_domains_text(input: &str, key: &str, from: &str, to: &str, module: &str) -> String {
+    format!(
+        "the crossing of `{input}` in `\"{key}\"` goes from `{from}` to `{to}`, but `{module}` has \
+         no two such different domains; name two different domains of the clause of `{module}`"
+    )
+}
+
+/// The `S023` text "Crossing input".
+fn crossing_input_text(k: &str, u: &str, m: &str, e: &str) -> String {
+    format!(
+        "the crossing of `\"{k}\"` names `{u}`, but `{m}` has no input `{u}` in the domain `{e}`; \
+         name an input that `{m}` declares with `in {e}`"
+    )
+}
+
+/// The `S023` text "Crossing input twice".
+fn crossing_twice_text(k: &str, u: &str) -> String {
+    format!(
+        "the entry of `\"{k}\"` has two crossings of the input `{u}`; keep one crossing for each \
+         input"
+    )
+}
+
+/// The `S024` text "Crossing input in a path".
+fn crossing_path_text(m: &str, u: &str, q: &str, k: &str) -> String {
+    format!(
+        "the extern module `{m}` lists the crossing input `{u}` in the dependencies of the output \
+         `{q}`; a crossing input feeds only state, so remove `{u}` from the dependencies of `{q}` \
+         in `\"{k}\"`"
+    )
+}
+
+/// The `S024` text "Extern path across domains".
+fn path_across_text(
+    module: &str,
+    input: &str,
+    from: &str,
+    output: &str,
+    to: &str,
+    key: &str,
+) -> String {
+    format!(
+        "the extern module `{module}` lists the input `{input}` of the domain `{from}` in the \
+         dependencies of the output `{output}` of the domain `{to}`; remove the input from the \
+         dependencies of `{output}` in `\"{key}\"`, or give both ports one domain"
+    )
+}
+
 /// The `S019` text "External name taken". `b` is the position of the first emission.
 fn external_taken_text(n: &str, k: &str, x: &str, b: Pos) -> String {
     format!(
@@ -316,10 +365,14 @@ impl<'a> Evaluator<'a> {
                 .all(|(a, b)| (a.sym, a.input, a.ty) == (b.sym, b.input, b.ty)))
     }
 
-    /// Steps 2 to 4 of the checks of an extern at the `instance` statement `pos` (section 5.6).
-    /// They check the clock and the domain `domain` of the extern module `module`, then the
-    /// `deps` field of the entry `entry`. Then they check the clock name and the reset name
-    /// against the ports of the `body`. A port name taken is at the port declaration.
+    /// Steps 2 to 4 of the checks of an extern at the `instance` statement `pos` (section 5.6),
+    /// as Lean `Elab.externChecks`. They check the domains `domains` of the clause of the extern
+    /// module `module` first: two or more domains need one `domain` field for each, in clause
+    /// order, and one domain or none needs the form of slice 5b. Then they check the clock of
+    /// each domain and "Extern clock without domain", then the `deps` field of the entry
+    /// `entry`. Slice 6b adds the `crossing` fields and the paths of an extern with two or more
+    /// domains. Then they check each clock name and each reset name in entry order against the
+    /// ports of the `body`. A port name taken is at the port declaration.
     fn extern_checks(
         &mut self,
         pos: Pos,
@@ -329,31 +382,155 @@ impl<'a> Evaluator<'a> {
         body: &Body,
     ) -> Res<()> {
         let key = &entry.key;
-        // An entry has the form of slice 5b until phase 16 of section 14.6.
-        if domains.len() >= 2 {
+        let form = if domains.len() >= 2 {
+            entry.domains.len() == domains.len()
+                && entry.domains.iter().zip(domains).all(|(f, d)| f.name == *d)
+        } else {
+            entry.domains.is_empty()
+        };
+        if !form {
             return fail(
                 Code::S023,
                 pos,
                 extern_domains_text(module, domains.len(), key),
             );
         }
-        match (domains.first().copied(), &entry.clock) {
-            (Some(d), None) => return fail(Code::S023, pos, no_clock_text(module, d, key)),
-            (None, Some(_)) => return fail(Code::S023, pos, clock_no_domain_text(module, key)),
-            (None, None) if entry.reset.is_some() => {
-                return fail(Code::S023, pos, clock_no_domain_text(module, key));
+        if domains.len() >= 2 {
+            if let Some(f) = entry.domains.iter().find(|f| f.clock.is_none()) {
+                return fail(Code::S023, pos, no_clock_text(module, &f.name, key));
             }
-            _ => {}
+        } else {
+            match (domains.first().copied(), &entry.clock) {
+                (Some(d), None) => return fail(Code::S023, pos, no_clock_text(module, d, key)),
+                (None, Some(_)) => {
+                    return fail(Code::S023, pos, clock_no_domain_text(module, key));
+                }
+                (None, None) if entry.reset.is_some() => {
+                    return fail(Code::S023, pos, clock_no_domain_text(module, key));
+                }
+                _ => {}
+            }
         }
         self.extern_deps(pos, module, entry, body)?;
-        for (role, named) in [("clock", &entry.clock), ("reset", &entry.reset)] {
-            let Some((n, _)) = named else { continue };
-            let taken = body
-                .ports
-                .iter()
-                .find(|q| self.syms.texts.get(q.sym).is_some_and(|t| t == n));
-            if let Some(q) = taken {
-                return fail(Code::S019, q.pos, port_taken_text(role, n, key, module));
+        let crossed = self.extern_crossings(pos, module, domains, entry, body)?;
+        if domains.len() >= 2 {
+            self.extern_paths(pos, module, domains, entry, body, &crossed)?;
+        }
+        for (c, r) in entry.fields() {
+            for (role, named) in [("clock", c), ("reset", r)] {
+                let Some((n, _)) = named else { continue };
+                let taken = body
+                    .ports
+                    .iter()
+                    .find(|q| self.syms.texts.get(q.sym).is_some_and(|t| t == n));
+                if let Some(q) = taken {
+                    return fail(Code::S019, q.pos, port_taken_text(role, n, key, module));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The `crossing` fields of the entry `entry` of the extern module `module` with the domains
+    /// `domains` and the `body`, in entry order (slice 6b, section 5.6), as Lean
+    /// `Elab.externCrossings`. Each field charges 1 at the `instance` statement `pos`, then
+    /// checks "Crossing domains", "Crossing input", and "Crossing input twice". The result holds
+    /// the crossing inputs.
+    fn extern_crossings<'e>(
+        &mut self,
+        pos: Pos,
+        module: &str,
+        domains: &[&str],
+        entry: &'e package::Extern,
+        body: &Body,
+    ) -> Res<BTreeSet<&'e str>> {
+        let mut crossed = BTreeSet::new();
+        for c in &entry.crossings {
+            self.fuel.pay(1).map_err(at(pos))?;
+            let has = |d: &str| domains.contains(&d);
+            if !(has(c.src.as_str()) && has(c.dst.as_str()) && c.src != c.dst) {
+                return fail(
+                    Code::S023,
+                    pos,
+                    crossing_domains_text(&c.input, &entry.key, &c.src, &c.dst, module),
+                );
+            }
+            let texts = &self.syms.texts;
+            let ok = body.ports.iter().any(|q| {
+                #[cfg(test)]
+                crate::counters::add(crate::counters::Count::Externed, 1);
+                q.input
+                    && texts.get(q.sym).is_some_and(|t| *t == c.input)
+                    && q.domain.and_then(|k| domains.get(k)) == Some(&c.dst.as_str())
+            });
+            if !ok {
+                return fail(
+                    Code::S023,
+                    pos,
+                    crossing_input_text(&entry.key, &c.input, module, &c.dst),
+                );
+            }
+            if !crossed.insert(c.input.as_str()) {
+                return fail(Code::S023, pos, crossing_twice_text(&entry.key, &c.input));
+            }
+        }
+        Ok(crossed)
+    }
+
+    /// The paths of the extern module `module` with the domains `domains`, the entry `entry`,
+    /// the `body`, and the crossing inputs `crossed` (slice 6b, section 5.6), as Lean
+    /// `Elab.externPaths`. Each output in the order of the declarations visits each input in
+    /// that order, and each pair charges 1 at the `instance` statement `pos`. An input in the
+    /// dependencies of the output is "Crossing input in a path" when it is a crossing input, else
+    /// "Extern path across domains" when its domain is not that of the output.
+    fn extern_paths(
+        &mut self,
+        pos: Pos,
+        module: &str,
+        domains: &[&str],
+        entry: &package::Extern,
+        body: &Body,
+        crossed: &BTreeSet<&str>,
+    ) -> Res<()> {
+        let texts = &self.syms.texts;
+        let name = |q: &super::design::PortDecl| texts.get(q.sym).map_or("", String::as_str);
+        let domain = |k: Option<usize>| k.and_then(|k| domains.get(k)).copied().unwrap_or("");
+        let mut by_out: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for d in &entry.deps {
+            by_out
+                .entry(d.output.as_str())
+                .or_insert_with(|| d.inputs.iter().map(|(u, _)| u.as_str()).collect());
+        }
+        let ins: Vec<&super::design::PortDecl> = body.ports.iter().filter(|q| q.input).collect();
+        for o in body.ports.iter().filter(|q| !q.input) {
+            let listed = by_out.get(name(o));
+            for u in &ins {
+                self.fuel.pay(1).map_err(at(pos))?;
+                #[cfg(test)]
+                crate::counters::add(crate::counters::Count::Externed, 1);
+                if listed.is_none_or(|l| l.contains(name(u))) {
+                    if crossed.contains(name(u)) {
+                        return fail(
+                            Code::S024,
+                            pos,
+                            crossing_path_text(module, name(u), name(o), &entry.key),
+                        );
+                    }
+                    if u.domain != o.domain {
+                        return fail(
+                            Code::S024,
+                            pos,
+                            path_across_text(
+                                module,
+                                name(u),
+                                domain(u.domain),
+                                name(o),
+                                domain(o.domain),
+                                &entry.key,
+                            ),
+                        );
+                    }
+                }
             }
         }
         Ok(())
