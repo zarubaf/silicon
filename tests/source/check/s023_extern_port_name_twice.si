@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_extern_port_name_twice.deps
+// expected-error S023 @-1
+// expected-message: the entry of `"vendor::sync2"` gives two clock or reset ports the name `CLK`; give each port its own name
+// S023 at 2:97 of the map: the second of the two names (front-end spec 6.2). An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

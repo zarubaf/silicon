@@ -1,0 +1,19 @@
+// S024 "Crossing input in a path" (front-end spec, sections 5.6 and 6.2): the crossing input `d` stands in the `deps`
+// entry of `q`. The check runs at each `instance` statement of the extern, so the error is at that statement.
+// TOP Cdc()
+// DEPS ../packages/s024_crossing_input_in_a_path.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg ra: Bool in a = false;
+    ra := x;
+    // expected-error S024 @+2
+    // expected-message: the extern module `Sync2` lists the crossing input `d` in the dependencies of the output `q`; a crossing input feeds only state, so remove `d` from the dependencies of `q` in `"vendor::sync2"`
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := ra;
+    y := s.q;
+}

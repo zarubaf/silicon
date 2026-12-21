@@ -1,0 +1,19 @@
+// S024 "Extern path across domains" (front-end spec, sections 5.6 and 6.2): the input `d` of `src` stands in the `deps`
+// entry of the output `q` of `dst`, and the entry has no crossing. The error is at the `instance` statement of the extern.
+// TOP Cdc()
+// DEPS ../packages/s024_extern_path_across_domains.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in src;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg ra: Bool in a = false;
+    ra := x;
+    // expected-error S024 @+2
+    // expected-message: the extern module `Sync2` lists the input `d` of the domain `src` in the dependencies of the output `q` of the domain `dst`; remove the input from the dependencies of `q` in `"vendor::sync2"`, or give both ports one domain
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := ra;
+    y := s.q;
+}

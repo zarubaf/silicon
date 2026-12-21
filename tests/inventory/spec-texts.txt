@@ -336,23 +336,3 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
-# Slice 6b (#520): the texts enter Lean, Rust, and the pins in the phase of their feature. Phase 16
-# (#602) has the extern entries.
-lean | S023 Extern port name twice | 602
-rust | S023 Extern port name twice | 602
-pin | S023 Extern port name twice | 602
-lean | S023 Crossing domains | 602
-rust | S023 Crossing domains | 602
-pin | S023 Crossing domains | 602
-lean | S023 Crossing input | 602
-rust | S023 Crossing input | 602
-pin | S023 Crossing input | 602
-lean | S023 Crossing input twice | 602
-rust | S023 Crossing input twice | 602
-pin | S023 Crossing input twice | 602
-lean | S024 Extern path across domains | 602
-rust | S024 Extern path across domains | 602
-pin | S024 Extern path across domains | 602
-lean | S024 Crossing input in a path | 602
-rust | S024 Crossing input in a path | 602
-pin | S024 Crossing input in a path | 602

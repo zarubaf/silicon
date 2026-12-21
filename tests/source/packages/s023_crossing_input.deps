@@ -1,0 +1,2 @@
+(deps (root (aliases))
+  (extern "vendor::sync2" sync2 (domain src (clock CLK_S) (reset)) (domain dst (clock CLK_D) (reset RST_D)) (deps (q ())) (crossing d dst src)))

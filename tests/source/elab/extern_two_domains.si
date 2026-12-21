@@ -1,0 +1,40 @@
+// An extern with two domains and no crossing (front-end spec, sections 5.6 and 7.5): each `deps` path stays in one
+// domain. The map gives `p` the domain `b` and `q` the domain `a`, so the clock and the reset of each field connect to
+// those of the mapped domain, and each output is a base node of its mapped domain in the tag check. A second instance
+// maps both formals to `a`.
+// TOP Top()
+// DEPS ../packages/extern_two_domains.deps
+// CHECK: (inst u pair (CP b$0clk) (RP b$0rst) (CQ a$0clk) (ip y) (iq x))
+// CHECK: (inst v pair (CP a$0clk) (RP a$0rst) (CQ a$0clk) (ip x) (iq x))
+// CHECK: (extern pair
+// CHECK-NEXT: (input CP clock)
+// CHECK-NEXT: (input RP (bits 1))
+// CHECK-NEXT: (input CQ clock)
+// CHECK-NEXT: (input ip (bits 4))
+// CHECK-NEXT: (input iq (bits 4))
+// CHECK-NEXT: (output op (bits 4))
+// CHECK-NEXT: (output oq (bits 4))
+// CHECK-NEXT: (deps op (ip))
+// CHECK-NEXT: (deps oq (iq))
+extern module Pair() domains(p, q) = "k::pair" {
+    input ip: UInt[4] in p;
+    input iq: UInt[4] in q;
+    output op: UInt[4] in p;
+    output oq: UInt[4] in q;
+}
+module Top() domains(a, b) {
+    input x: UInt[4] in a;
+    input y: UInt[4] in b;
+    output s: UInt[4] in a;
+    output t: UInt[4] in b;
+    output w: UInt[4] in a;
+    instance u = Pair() with { p = b, q = a };
+    instance v = Pair() with { p = a, q = a };
+    u.ip := y;
+    u.iq := x;
+    v.ip := x;
+    v.iq := x;
+    t := u.op;
+    s := u.oq;
+    w := v.op +% v.oq;
+}

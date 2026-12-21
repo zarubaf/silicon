@@ -1,0 +1,27 @@
+// The CDC example of the front-end spec, section 7.5: an extern with two domains and a crossing input. The entry gives
+// one `domain` field for each domain, in clause order, and `(crossing d src dst)`. The `inst` connects the clock and
+// the reset of each field to those of the parent domain that the map gives, and the tag check accepts `(d ra)`,
+// because `d` is a crossing input from `src`, and the map gives `src` the domain `a`.
+// TOP Cdc()
+// DEPS ../packages/extern_cdc.deps
+// CHECK: (inst s sync2 (CLK_S a$0clk) (CLK_D b$0clk) (RST_D b$0rst) (d ra))
+// CHECK: (extern sync2
+// CHECK-NEXT: (input CLK_S clock)
+// CHECK-NEXT: (input CLK_D clock)
+// CHECK-NEXT: (input RST_D (bits 1))
+// CHECK-NEXT: (input d (bits 1))
+// CHECK-NEXT: (output q (bits 1))
+// CHECK-NEXT: (deps q ())
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Cdc() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    reg ra: Bool in a = false;
+    ra := x;
+    instance s = Sync2() with { src = a, dst = b };
+    s.d := ra;
+    y := s.q;
+}
