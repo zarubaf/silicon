@@ -437,7 +437,8 @@ impl<'a> Evaluator<'a> {
     /// `domains` and the `body`, in entry order (slice 6b, section 5.6), as Lean
     /// `Elab.externCrossings`. Each field charges 1 at the `instance` statement `pos`, then
     /// checks "Crossing domains", "Crossing input", and "Crossing input twice". The result holds
-    /// the crossing inputs.
+    /// the crossing inputs. One pass over the ports gives the set of the inputs with their
+    /// domains, so a field looks its input up and scans no port.
     fn extern_crossings<'e>(
         &mut self,
         pos: Pos,
@@ -447,9 +448,25 @@ impl<'a> Evaluator<'a> {
         body: &Body,
     ) -> Res<BTreeSet<&'e str>> {
         let mut crossed = BTreeSet::new();
+        if entry.crossings.is_empty() {
+            return Ok(crossed);
+        }
+        let texts = &self.syms.texts;
+        let known: BTreeSet<&str> = domains.iter().copied().collect();
+        let mut inputs: BTreeSet<(&str, &str)> = BTreeSet::new();
+        for q in body.ports.iter().filter(|q| q.input) {
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Externed, 1);
+            let domain = q.domain.and_then(|k| domains.get(k));
+            if let (Some(name), Some(d)) = (texts.get(q.sym), domain) {
+                inputs.insert((name.as_str(), *d));
+            }
+        }
         for c in &entry.crossings {
             self.fuel.pay(1).map_err(at(pos))?;
-            let has = |d: &str| domains.contains(&d);
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Externed, 1);
+            let has = |d: &str| known.contains(d);
             if !(has(c.src.as_str()) && has(c.dst.as_str()) && c.src != c.dst) {
                 return fail(
                     Code::S023,
@@ -457,15 +474,7 @@ impl<'a> Evaluator<'a> {
                     crossing_domains_text(&c.input, &entry.key, &c.src, &c.dst, module),
                 );
             }
-            let texts = &self.syms.texts;
-            let ok = body.ports.iter().any(|q| {
-                #[cfg(test)]
-                crate::counters::add(crate::counters::Count::Externed, 1);
-                q.input
-                    && texts.get(q.sym).is_some_and(|t| *t == c.input)
-                    && q.domain.and_then(|k| domains.get(k)) == Some(&c.dst.as_str())
-            });
-            if !ok {
+            if !inputs.contains(&(c.input.as_str(), c.dst.as_str())) {
                 return fail(
                     Code::S023,
                     pos,
