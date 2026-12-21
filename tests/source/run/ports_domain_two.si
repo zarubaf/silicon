@@ -1,0 +1,37 @@
+// The domain of a port of a child with two domains is its declared domain: a formal of the `domains(s, t)` clause
+// of the child, not the domain of the parent that the map gives (front-end spec, sections 5.6 and 9.3).
+// TOP M()
+module C() domains(s, t) {
+    input a: Bool in s;
+    input b: Bool in t;
+    output q: Bool in t;
+    output w: Bool in s;
+    reg r: Bool in s = false;
+    reg v: Bool in t = false;
+    r := a;
+    v := b;
+    q := v;
+    w := r;
+}
+module M() domains(x, y) {
+    input i: Bool in y;
+    input j: Bool in x;
+    output o: Bool in x;
+    output u: Bool in y;
+    instance c = C() with { s = y, t = x };
+    c.a := i;
+    c.b := j;
+    let ps = @ports(c);
+    static_assert(ps[0].domain == "s", "the input a");
+    static_assert(ps[1].domain == "t", "the input b");
+    static_assert(ps[2].domain == "t", "the output q");
+    static_assert(ps[3].domain == "s", "the output w");
+    o := c.q;
+    u := c.w;
+}
+// STEP in=(x$0rst true y$0rst true i false j false) out=(o false u false)
+// an edge of y only: r takes i
+// STEP in=(x$0rst false y$0rst false i true j false) ev=(y$0clk) out=(o false u false)
+// an edge of x only: v takes j
+// STEP in=(x$0rst false y$0rst false i false j true) ev=(x$0clk) out=(o false u true)
+// STEP in=(x$0rst false y$0rst false i false j false) out=(o true u true)
