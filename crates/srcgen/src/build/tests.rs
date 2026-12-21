@@ -26,6 +26,7 @@ fn an_empty_tape_gives_the_smallest_program() {
     assert_eq!(p.probe(), ("0".to_owned(), "(int 0)".to_owned()));
     let ports = Ports {
         clocked: false,
+        domains: Vec::new(),
         inputs: vec![],
         outputs: vec![("o0".to_owned(), Scalar::Bool)],
     };
@@ -276,16 +277,32 @@ fn programs_cover_slice_1() {
     assert!(shape.contexts * 10 >= 400, "{shape:?}");
 }
 
-/// The mean program stays small: at most 6200 bytes over these 256 tapes.
+/// The text of a program before the items of the top with domains, which
+/// come last (`domains.rs`): the program of the other tapes.
+fn before_domains(text: &str) -> &str {
+    let starts = ["fn dmh0(", "module Ek0(", "module Ec0(", "module Doms("];
+    let at = starts.iter().filter_map(|s| text.find(s)).min();
+    at.map_or(text, |at| &text[..at])
+}
+
+/// The mean program stays small: at most 6200 bytes over these 256 tapes
+/// before the top with domains, and at most 1600 bytes more for that top.
 #[test]
 fn the_mean_program_stays_small() {
     const TAPES: usize = 256;
-    let total: usize = tapes(TAPES)
+    let texts: Vec<String> = tapes(TAPES)
         .into_iter()
         .filter_map(|tape| build(tape).ok())
-        .map(|p| p.text().len())
-        .sum();
+        .map(|p| p.text())
+        .collect();
+    let total: usize = texts.iter().map(|t| before_domains(t).len()).sum();
     assert!(total / TAPES <= 6200, "the mean is {} bytes", total / TAPES);
+    let all: usize = texts.iter().map(String::len).sum();
+    assert!(
+        (all - total) / TAPES <= 1600,
+        "the mean grows by {} bytes",
+        (all - total) / TAPES
+    );
 }
 
 /// The most levels of container types in `t`.
@@ -624,6 +641,7 @@ impl Shape {
 fn lines_put_the_reset_first() {
     let ports = Ports {
         clocked: true,
+        domains: Vec::new(),
         inputs: vec![
             ("a".to_owned(), Scalar::Bool),
             ("b".to_owned(), Scalar::SInt(4)),
@@ -658,6 +676,7 @@ fn lines_put_the_reset_first() {
     }
     let empty = Ports {
         clocked: false,
+        domains: Vec::new(),
         inputs: vec![],
         outputs: vec![("o0".to_owned(), Scalar::Bool)],
     };
@@ -678,6 +697,7 @@ fn top_ports_are_evaluated_and_sorted() {
         name: "M0".to_owned(),
         params: vec![("P0".to_owned(), STy::Nat)],
         clocked: false,
+        domains: Vec::new(),
         body: vec![
             Stmt::Input("i1".to_owned(), Ty::UInt(width)),
             Stmt::Input("i0".to_owned(), Ty::Bool),
@@ -767,6 +787,7 @@ fn a_write_to_a_root_drops_the_type_of_a_register_driver() {
         name: "M0".to_owned(),
         params: vec![],
         clocked: true,
+        domains: Vec::new(),
         body: out,
     }];
     let text = render_items(&items);
@@ -1004,7 +1025,7 @@ fn matches_stay_within_the_work_caps() {
     for tape in tapes(TAPES) {
         let mut b = Builder::new(tape);
         let Ok(p) = b.program() else { continue };
-        text = text.max(p.text().len());
+        text = text.max(before_domains(&p.text()).len());
         arms = arms.max(b.stats.max_arms);
         assert_eq!(b.match_level, 0);
         levels = levels.max(b.stats.max_level);
@@ -1246,7 +1267,7 @@ fn the_plan_gives_the_ports_of_the_top() {
         let Ok(p) = b.program() else { continue };
         let Some(sig) = b.sigs.first() else { continue };
         let env = Env::of(&sig.params, &p.args);
-        let ports = p.ports();
+        let ports = &ports_of_m0(&p);
         let mut inputs: BTreeSet<String> = sig
             .inputs
             .iter()
@@ -1288,7 +1309,7 @@ fn the_rows_of_the_top_follow_the_port_order() {
         let mut b = Builder::new(tape);
         let Ok(p) = b.program() else { continue };
         let Some(sig) = b.sigs.first() else { continue };
-        let ports = p.ports();
+        let ports = &ports_of_m0(&p);
         // A record port has one leaf per field, in a row.
         let mut owners: Vec<String> = Vec::new();
         for (n, _) in ports.inputs.iter().chain(&ports.outputs) {
@@ -1655,8 +1676,9 @@ fn a_program_without_field_forms_keeps_its_text() {
     let mut kept = 0;
     for (tape, pinned) in tapes(256).into_iter().zip(PINNED) {
         let text = build(tape).map_or_else(|e| e.to_string(), |p| p.text());
-        if !text.contains("@field") && !has_query(&text) {
-            assert_eq!(fingerprint(&text), pinned, "{text}");
+        let text = before_domains(&text);
+        if !text.contains("@field") && !has_query(text) {
+            assert_eq!(fingerprint(text), pinned, "{text}");
             kept += 1;
         }
     }
@@ -2021,8 +2043,9 @@ fn a_program_without_queries_keeps_its_text() {
     let mut kept = 0;
     for (tape, pinned) in tapes(256).into_iter().zip(PINNED_QUERY) {
         let text = build(tape).map_or_else(|e| e.to_string(), |p| p.text());
-        if !has_query(&text) && !has_record(&text) {
-            assert_eq!(fingerprint(&text), pinned, "{text}");
+        let text = before_domains(&text);
+        if !has_query(text) && !has_record(text) {
+            assert_eq!(fingerprint(text), pinned, "{text}");
             kept += 1;
         }
     }
@@ -2238,4 +2261,72 @@ fn programs_cover_the_gaps_of_field_and_queries() {
         };
         assert!(n >= &least, "{form} occurs in {n} of {TAPES}: {with:?}");
     }
+}
+
+/// A top with domains occurs in at least 20% of 256 programs and each of its
+/// forms in 1 program in 32. Its twin keeps the clause, and its lines have the
+/// reset of each domain and an event field.
+#[test]
+fn programs_cover_the_top_with_domains() {
+    let mut seen = BTreeMap::<&str, usize>::new();
+    for tape in tapes(256) {
+        let Ok(p) = build(tape) else { continue };
+        let domains = &p.ports().domains;
+        if domains.len() < 2 {
+            continue;
+        }
+        let (text, twin) = (p.text(), crate::twin::twin(&p).text);
+        let clause = format!("domains({})", domains.join(", "));
+        assert!(twin.contains(&clause), "{twin}");
+        let line = |start: &str| text.lines().find(|l| l.trim_start().starts_with(start));
+        let wire = line("wire dmw0");
+        let map = line("instance dmu0 = Ek0()").unwrap_or_default();
+        let same = ["ea", "eb", "ec", "dml0"]
+            .iter()
+            .any(|d| map.contains(&format!("ep = {d}, eq = {d} ")));
+        let forms = [
+            ("top", true),
+            ("three domains", domains.len() == 3),
+            ("local", text.contains("let dml0 = ")),
+            ("helper", text.contains("dmh0(")),
+            ("reset", text.contains("reset(e")),
+            ("two formals", !map.is_empty()),
+            ("one domain for two formals", same),
+            (
+                "combinational child",
+                text.contains("instance dmu1 = Ec0()"),
+            ),
+            (
+                "combinational top",
+                text.contains("instance u0 = M0(") && !text.contains("with { clock"),
+            ),
+            ("wire in a domain", wire.is_some_and(|w| w.contains(" in "))),
+            (
+                "wire without a domain",
+                wire.is_some_and(|w| !w.contains(" in ")),
+            ),
+        ];
+        for (form, there) in forms {
+            *seen.entry(form).or_default() += usize::from(there);
+        }
+        let lines = lines(p.ports(), 6).new_tree(&mut TestRunner::deterministic());
+        for l in lines.map(|t| t.current()).unwrap_or_default() {
+            assert!(l.starts_with(&format!("in=({}$0rst ", domains[0])), "{l}");
+            assert!(l.contains(" ev=("), "{l}");
+        }
+    }
+    assert!(seen.get("top").copied().unwrap_or(0) * 5 >= 256, "{seen:?}");
+    assert!(
+        seen.values().all(|n| n * 32 >= 256) && seen.len() == 11,
+        "{seen:?}"
+    );
+}
+
+/// The ports of the top without the own ports `dm*` of a top with domains:
+/// the ports of `M0`, which that top forwards.
+fn ports_of_m0(p: &Program) -> Ports {
+    let mut ports = p.ports().clone();
+    ports.inputs.retain(|(n, _)| !n.starts_with("dm"));
+    ports.outputs.retain(|(n, _)| !n.starts_with("dm"));
+    ports
 }
