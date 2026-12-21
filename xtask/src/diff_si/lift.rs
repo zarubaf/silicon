@@ -289,6 +289,7 @@ mod tests {
     #[test]
     fn the_seeds_draw_designs_with_more_clocks_and_each_event() {
         let (mut two, mut three, mut hold, mut full, mut partial) = (0, 0, 0, 0, 0);
+        let mut plain = 0;
         for seed in 1..=100 {
             let ((design, lines, tape), _) = case(seed);
             let lifted = lift(&design, &tape).unwrap();
@@ -298,6 +299,9 @@ mod tests {
             };
             assert_eq!(top.clocks().len(), lifted.domains, "seed {seed}");
             assert_eq!(lines.len(), CYCLES, "seed {seed}");
+            // An instance of a part with no clock has no domain map.
+            let joined = lifted.text.split_once("module top()").unwrap().1;
+            plain += usize::from(joined.contains("();\n"));
             two += usize::from(lifted.domains == 2);
             three += usize::from(lifted.domains == 3);
             for line in &lines {
@@ -312,8 +316,8 @@ mod tests {
                 );
             }
         }
-        let counts = [two, three, hold, full, partial];
-        assert!(two >= 5 && three >= 5, "{counts:?}");
+        let counts = [two, three, hold, full, partial, plain];
+        assert!(two >= 5 && three >= 5 && plain >= 2, "{counts:?}");
         assert!(hold >= 20 && full >= 20 && partial >= 20, "{counts:?}");
     }
 
