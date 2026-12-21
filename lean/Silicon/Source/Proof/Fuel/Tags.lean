@@ -12,9 +12,9 @@ gives the number of units of each charge, for a run that succeeds.
   it charges one unit for each core node of the module (`Tags.nodeCount`). Then each `inst` of a
   child without a map, in canonical order, pays the dependencies of the child and their read
   (`tagUnits`).
-- `childDeps_units`: the dependencies of a child module that no run computed before cost the
-  dependencies of its own children, one unit for each core node, the read of the dependencies of
-  each `inst`, and the cone of each output (`depsUnits`). A child with dependencies costs nothing.
+- `childDeps_units`: a child module gets its dependencies once (`depsUnits`). First its own
+  children get theirs. Then it pays one unit for each core node, the read of the dependencies of
+  each `inst`, and the cone of each output. A child with dependencies costs nothing.
 - `externCrossings_units`: one unit for each `crossing` field of the entry.
 - `externPaths_units`: one unit for each pair of an output and an input of the extern.
 
@@ -120,8 +120,8 @@ def coneOf (g : Std.HashMap Tags.Key (Nat × List Tags.Key)) (p : Core.Port) : N
 
 /--
 The items and the units of `childDeps fuel items n` (section 7.5, "Computation of the
-dependencies"). A child module without dependencies pays the dependencies of its own children in
-canonical order, one unit for each core node, the read of the dependencies of each `inst`, and
+dependencies"). First the children of a child module without dependencies get theirs, in canonical
+order. Then the module pays one unit for each core node and the read of each `inst`. Last, it pays
 the cone of each output in port order.
 -/
 def depsUnits : Nat → Std.HashMap String Tags.Child → String → Std.HashMap String Tags.Child × Nat
