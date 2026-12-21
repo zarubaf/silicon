@@ -22,8 +22,8 @@ a check here:
   empty tuple as `()`, which is the unit value or the unit type.
 - Each module parameter and each struct parameter has `comptime`: `Param.printable true`.
 - A `domains` declaration has any number of names. A `,` separates two names (slice 6b).
-- No declaration has a domain annotation `in d`: `Stmt.printable` (slice 6b). Phase 9b of section
-  14.6 adds the case of the annotation.
+- The domain annotation `in d` of a declaration names a domain: `Stmt.domainPrintable` (slice
+  6b). The first clause covers this name.
 - Each path of an attachment has at most three parts, each a name: `Attachment.printable`. The
   arguments of an attachment are expressions.
 - Each assignment and connection target is a place: `Expr.place`.
@@ -283,6 +283,11 @@ def PortForm.printable : PortForm Expr → Bool
 def DomainBinding.printable (b : DomainBinding) : Bool :=
   validName b.formal.name && validName b.actual.name
 
+/-! A domain annotation, or no annotation: its name is a name. -/
+def Stmt.domainPrintable : Option Ident → Bool
+  | none => true
+  | some d => validName d.name
+
 /-! A domain map, or no map. -/
 def Stmt.mapPrintable : Option (List DomainBinding) → Bool
   | none => true
@@ -294,11 +299,15 @@ mutual
     | .local _ _ n ty v => validName n.name && ty.all TypeExpr.printable && v.printable
     | .assign _ t v => t.place && t.printable && v.printable
     | .connect _ t v => t.place && t.printable && v.printable
-    | .reg _ n ty dm i => (validName n.name && ty.printable && i.printable) && dm.isNone
-    | .wire _ n ty dm => (validName n.name && ty.printable) && dm.isNone
-    | .mem _ n ty d dm => (validName n.name && ty.printable && d.printable) && dm.isNone
-    | .input _ n k ty dm => (validName n.name && k.printable && ty.printable) && dm.isNone
-    | .output _ n k ty dm => (validName n.name && k.printable && ty.printable) && dm.isNone
+    | .reg _ n ty dm i =>
+      (validName n.name && ty.printable && i.printable) && Stmt.domainPrintable dm
+    | .wire _ n ty dm => (validName n.name && ty.printable) && Stmt.domainPrintable dm
+    | .mem _ n ty d dm =>
+      (validName n.name && ty.printable && d.printable) && Stmt.domainPrintable dm
+    | .input _ n k ty dm =>
+      (validName n.name && k.printable && ty.printable) && Stmt.domainPrintable dm
+    | .output _ n k ty dm =>
+      (validName n.name && k.printable && ty.printable) && Stmt.domainPrintable dm
     | .inst _ n qs m xs map =>
       validName n.name && qs.length ≤ 2 && qs.all (validName ·.name) && validName m.name &&
         Expr.printableAll xs && Stmt.mapPrintable map
@@ -840,6 +849,10 @@ private theorem printable_erase_all :
 
 @[simp] theorem DomainBinding.printable_erase (b : DomainBinding) :
     b.erase.printable = b.printable := rfl
+
+@[simp] theorem Stmt.domainPrintable_erase (d : Option Ident) :
+    Stmt.domainPrintable (d.map Ident.erase) = Stmt.domainPrintable d := by
+  cases d <;> rfl
 
 @[simp] theorem Stmt.mapPrintable_erase (map : Option (List DomainBinding)) :
     Stmt.mapPrintable (map.map (·.map DomainBinding.erase)) = Stmt.mapPrintable map := by

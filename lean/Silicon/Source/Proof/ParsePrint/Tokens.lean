@@ -28,6 +28,11 @@ def Print.qualToks (qs : List Ident) : List Kind :=
 def DomainBinding.toks (b : DomainBinding) : List Kind :=
   [.ident b.formal.name, .symbol "=", .ident b.actual.name]
 
+/-! The kinds of `Print.domainText`: `in` and the name of the domain, or nothing. -/
+def Print.domainToks : Option Ident → List Kind
+  | none => []
+  | some d => [.keyword "in", .ident d.name]
+
 /-! The kinds of `Print.mapText`: `with`, `{`, the entries with a `,` between two, and `}`. -/
 def Print.mapToks : Option (List DomainBinding) → List Kind
   | none => []
@@ -142,19 +147,22 @@ mutual
         ++ [.symbol ";"]
     | .assign _ t v => t.toks 0 ++ .symbol "=" :: v.toks 0 ++ [.symbol ";"]
     | .connect _ t v => t.toks 0 ++ .symbol ":=" :: v.toks 0 ++ [.symbol ";"]
-    | .reg _ n ty _ i =>
-      [.keyword "reg", .ident n.name, .symbol ":"] ++ ty.toks ++ .symbol "=" :: i.toks 0
-        ++ [.symbol ";"]
-    | .wire _ n ty _ => [.keyword "wire", .ident n.name, .symbol ":"] ++ ty.toks ++ [.symbol ";"]
-    | .mem _ n ty d _ =>
+    | .reg _ n ty dm i =>
+      [.keyword "reg", .ident n.name, .symbol ":"] ++ ty.toks ++ domainToks dm
+        ++ .symbol "=" :: i.toks 0 ++ [.symbol ";"]
+    | .wire _ n ty dm =>
+      [.keyword "wire", .ident n.name, .symbol ":"] ++ ty.toks ++ domainToks dm ++ [.symbol ";"]
+    | .mem _ n ty d dm =>
       [.keyword "mem", .ident n.name, .symbol ":", .symbol "["] ++ ty.toks
-        ++ .symbol ";" :: d.toks 0 ++ [.symbol "]", .symbol ";"]
-    | .input _ n k ty _ =>
+        ++ .symbol ";" :: d.toks 0 ++ .symbol "]" :: domainToks dm ++ [.symbol ";"]
+    | .input _ n k ty dm =>
       [.keyword "input", .ident n.name] ++ ((k.index?.map fun e => .symbol "[" :: e.toks 0
-        ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ k.asToks ++ [.symbol ";"]
-    | .output _ n k ty _ =>
+        ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ domainToks dm ++ k.asToks
+        ++ [.symbol ";"]
+    | .output _ n k ty dm =>
       [.keyword "output", .ident n.name] ++ ((k.index?.map fun e => .symbol "[" :: e.toks 0
-        ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ k.asToks ++ [.symbol ";"]
+        ++ [.symbol "]"]).getD []) ++ .symbol ":" :: ty.toks ++ domainToks dm ++ k.asToks
+        ++ [.symbol ";"]
     | .inst _ n qs m xs map =>
       [.keyword "instance", .ident n.name, .symbol "="] ++ qualToks qs ++ .ident m.name ::
         .symbol "(" :: argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: mapToks map ++
