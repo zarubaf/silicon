@@ -565,6 +565,44 @@ fn the_checks_of_a_crossing_entry_run_in_the_order_of_the_spec() {
     assert!(has(&core(&src, &[sync2_entry(&[], None, Q)]), "(d ra)"));
 }
 
+/// The work of the checks and of the lowering of an extern with two domains, `n` input ports, and
+/// one `crossing` field for each input: the counter `externed`.
+fn crossing_work(n: usize) -> u64 {
+    let ports = (0..n).fold(String::new(), |mut out, i| {
+        let _ = writeln!(out, "  input a{i}: Bool in dst;");
+        out
+    });
+    let binds = (0..n).fold(String::new(), |mut out, i| {
+        let _ = writeln!(out, "  s.a{i} := x;");
+        out
+    });
+    let src = format!(
+        "extern module B() domains(src, dst) = \"k\" {{\n{ports}  output q: Bool in dst;\n}}\n\
+         module Top() domains(a, b) {{\n  input x: Bool in a;\n  output y: Bool in b;\n  \
+         instance s = B() with {{ src = a, dst = b }};\n{binds}  y := s.q;\n}}\n"
+    );
+    let names: Vec<String> = (0..n).map(|i| format!("a{i}")).collect();
+    let mut e = entry("k", "xk", None, None, Q);
+    e.domains = vec![dom("src", Some("CS"), None), dom("dst", Some("CD"), None)];
+    e.crossings = names.iter().map(|u| cross(u, "src", "dst")).collect();
+    let d = elaborated(&src, &[e], "Top").unwrap();
+    let before = crate::counters::last().externed;
+    assert!(d.lower().unwrap().is_ok());
+    let after = crate::counters::last().externed;
+    assert!(after > before);
+    after
+}
+
+/// The check of the `crossing` fields visits each port and each field a constant number of
+/// times, so the work doubles with the inputs. A scan of the ports for each field makes four
+/// times the work.
+#[test]
+fn the_work_of_the_crossings_of_an_extern_is_linear_in_its_inputs() {
+    let (small, large) = (crossing_work(100), crossing_work(200));
+    assert!(small >= 100, "{small}");
+    assert!(large <= 2 * small + 16, "{small} {large}");
+}
+
 #[test]
 fn both_domains_of_an_extern_under_one_parent_domain_keep_the_crossing_inside() {
     let src = format!(
