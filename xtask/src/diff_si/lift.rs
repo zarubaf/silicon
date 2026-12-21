@@ -248,10 +248,11 @@ mod tests {
             aggregates: 58,
             registers: 30,
             wires: 35,
+            clocks: 24,
         };
         assert_eq!(
             tally.summary(1, 100),
-            "diff-si: 100 lifted designs agree (seeds 1 to 100): 41 with memories, 58 with aggregate ports, 30 with aggregate registers, 35 with aggregate wires"
+            "diff-si: 100 lifted designs agree (seeds 1 to 100): 41 with memories, 58 with aggregate ports, 30 with aggregate registers, 35 with aggregate wires, 24 with more clocks"
         );
     }
 
