@@ -130,4 +130,44 @@ def finds (d : Core.Design) (find : (m : Core.Typed.Module) → String →
 #guard !finds counter findReg "v"
 #guard !finds counter findMem "count"
 
+/-!
+A top with two domains (contracts spec, section 11): it fits with one event for each domain, and
+with no other number of events. The event `j` gives the edge of the clock at the place `j` among
+the clock inputs. A schema without an event gives an edge to each clock.
+-/
+def two : Core.Design :=
+  ⟨"T", [
+    .module ⟨default, "T", [
+      ⟨default, .input, "a$0clk", .clock⟩,
+      ⟨default, .input, "a$0rst", (.bits 1)⟩,
+      ⟨default, .input, "b$0clk", .clock⟩,
+      ⟨default, .input, "b$0rst", (.bits 1)⟩,
+      ⟨default, .input, "x", (.bits 1)⟩,
+      ⟨default, .output, "y", (.bits 1)⟩], [
+      .assign default "y" (.ref default "x")]⟩], default⟩
+
+def twoSchema (e : Nat) : Schema := ⟨2, e, [⟨.bool, .domain 0⟩], [⟨.bool, .domain 1⟩]⟩
+
+example : fits two (twoSchema 2) = true := by decide +kernel
+example : fits two (twoSchema 0) = false := by decide +kernel
+example : fits two (twoSchema 1) = false := by decide +kernel
+#guard accepts two (twoSchema 2)
+
+def twoPorts : List Core.Port :=
+  [⟨default, .input, "a$0clk", .clock⟩, ⟨default, .input, "a$0rst", .bits 1⟩,
+    ⟨default, .input, "b$0clk", .clock⟩, ⟨default, .input, "b$0rst", .bits 1⟩,
+    ⟨default, .input, "x", .bits 1⟩]
+
+/-! The resets of `a` and `b`, the events of `a` and `b`, then `x`: only `b` has an edge. -/
+def onlyB : (twoSchema 2).Input := (true, true, false, true, false, ())
+
+example : inputEvent twoPorts (twoSchema 2) onlyB "a$0clk" = false := by decide +kernel
+example : inputEvent twoPorts (twoSchema 2) onlyB "b$0clk" = true := by decide +kernel
+example : inputEvent ports schema (true, true, ()) "clk" = true := by decide +kernel
+
+/-! The reset predicate asks for each reset and each event. -/
+example : (twoSchema 2).Reset (true, true, true, true, false, ()) :=
+  ⟨rfl, rfl, rfl, rfl, trivial⟩
+example : ¬ (twoSchema 2).Reset onlyB := fun h => Bool.false_ne_true h.2.2.1
+
 end Silicon.Contract.Test.Actual
