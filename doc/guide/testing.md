@@ -206,7 +206,7 @@ LEC and the differential tests read a source design as core IR. `silicon elab` m
 
 `cargo xtask diff` runs the designs of `tests/core/corpus/` and `tests/source/corpus/`, and random designs from the generator of `core-ir`, with random inputs and random events. It sends each design to the Lean interpreter, to `silicon run`, and to `arcilator` on the Lean reference MLIR. Each tool starts from the all-zero state. A disagreement is a failure. The failure prints the design and the input vectors as a `run` file.
 
-- A source design with a clock domain gets its reset `clock$0rst` as a usual input.
+- Each domain `d` of a source design gives its reset `d$0rst` as a usual input.
 - The generator gives a module with a clock 1 to 3 clock inputs. A register or a memory takes any clock of its module, and a child connects each clock to any clock of its parent.
 - Each input line has an event field `ev=(...)` with a random subset of the clock inputs of the top: no edge, one edge, or simultaneous edges. The Lean interpreter and `silicon run` read it. The `arcilator` testbench raises the clocks of the event in one evaluation (core IR spec, section 8.2).
 - The success line counts the random designs whose top has more than one clock. It also counts the steps of these designs with no edge, with an edge on some clocks, and with an edge on each clock. A test of `xtask` keeps the counts of the default seeds above the floors: 60 designs, 150 empty events, 200 partial events, and 140 full events.
