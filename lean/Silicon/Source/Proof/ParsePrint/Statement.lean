@@ -117,8 +117,21 @@ example : ¬ Printable [.const p (nm "X") (t "Type") (.arrayType p (.tuple p [])
 /-! A module parameter without `comptime`. Two domains, and a domain annotation (slice 6b). -/
 example : ¬ Printable [.module p (nm "M") [⟨p, .none, nm "W", t "Nat"⟩] none none []] := by decide
 example : Printable [.module p (nm "M") [] (some [nm "a", nm "b"]) none []] := by decide +kernel
-example : ¬ Printable
+example : Printable
     [.fn p false (nm "f") [] (t "T") [.wire p (nm "w") (t "T") (some (nm "d"))]] := by decide
+
+/-!
+The annotation `in d` on each of the five declarations, also before an `as` key. A keyword as the
+name of a domain.
+-/
+example : Printable [.module p (nm "M") [] (some [nm "a", nm "b"]) none
+    [.input p (nm "i") .scalar (t "T") (some (nm "a")),
+     .output p (nm "o") (.keyed (.str p "k")) (t "T") (some (nm "b")),
+     .output p (nm "e") (.indexed (.num p 0)) (t "T") (some (nm "b")),
+     .reg p (nm "r") (t "T") (some (nm "a")) (.num p 0),
+     .mem p (nm "m") (t "T") (.num p 4) (some (nm "b"))]] := by decide +kernel
+example : ¬ Printable
+    [.fn p false (nm "f") [] (t "T") [.wire p (nm "w") (t "T") (some (nm "in"))]] := by decide
 
 /-! A port in each `fn`, with or without `comptime`. -/
 example : Printable [.fn p false (nm "f") [] (t "T") [.input p (nm "i") .scalar (t "T") none]] :=
