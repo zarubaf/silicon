@@ -72,6 +72,10 @@ const BESIDES: [&str; 12] = [
     CROSSING,
 ];
 
+/// A top with domains gives one draw of its program mutants in this many to a
+/// mutant of `S024`.
+const DOMAIN_ODDS: u32 = 4;
+
 /// One draw in this many mutates the workspace of the program.
 const WORKSPACE_ODDS: u32 = 4;
 
@@ -195,8 +199,8 @@ fn workspace_kind(case: &Case) -> Option<WorkspaceMutation> {
 }
 
 /// The kind of the mutant of `S024` that `case` draws: a top with domains has
-/// no workspace, so it takes the draws of a workspace, and the site picks the
-/// kind.
+/// no workspace, so it takes the draws of a workspace. It also takes one draw
+/// of the program in `DOMAIN_ODDS`. The site picks the kind.
 fn domain_kind(case: &Case) -> Option<DomainMutation> {
     let (Ok(program), _, site, _) = case else {
         return None;
@@ -207,8 +211,8 @@ fn domain_kind(case: &Case) -> Option<DomainMutation> {
         DomainMutation::Missing,
         DomainMutation::Crossing,
     ];
-    (super::typed::has_domains(program) && workspace_kind(case).is_some())
-        .then(|| kinds[(site % 4) as usize])
+    let drawn = workspace_kind(case).is_some() || case.1 % DOMAIN_ODDS == DOMAIN_ODDS - 1;
+    (super::typed::has_domains(program) && drawn).then(|| kinds[(site % 4) as usize])
 }
 
 /// The counts of the mutants of `S024` by kind, in the order of the kinds.

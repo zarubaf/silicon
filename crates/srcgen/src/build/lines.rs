@@ -39,14 +39,15 @@ pub fn lines(ports: &Ports, cycles: usize) -> impl Strategy<Value = Vec<String>>
 /// 6b): the reset of each domain in clause order, each with the bias of
 /// `core_ir::gen::resets`, then the inputs, then the event field. The event
 /// of a line is empty, the edge of one domain, or the edge of each domain, as
-/// the core `diff` draws it.
+/// the core `diff` draws it. Half of the full events have no field, which
+/// gives each domain an edge too.
 fn events(ports: &Ports, cycles: usize) -> BoxedStrategy<Vec<String>> {
     let domains = ports.domains.clone();
     let names: Vec<String> = ports.inputs.iter().map(|(n, _)| n.clone()).collect();
     let values: Vec<BoxedStrategy<String>> =
         ports.inputs.iter().map(|(_, t)| port_value(*t)).collect();
     let resets = vec(core_ir::r#gen::resets(cycles), domains.len());
-    let events = vec((0..3u8, any::<prop::sample::Index>()), cycles);
+    let events = vec((0..4u8, any::<prop::sample::Index>()), cycles);
     (resets, vec(values, cycles), events)
         .prop_map(move |(resets, rows, events)| {
             let lines = rows.into_iter().zip(events).enumerate();
@@ -63,6 +64,10 @@ fn events(ports: &Ports, cycles: usize) -> BoxedStrategy<Vec<String>> {
                     };
                     let edges: Vec<String> = edges.iter().map(|d| format!("{d}$0clk")).collect();
                     let line = in_line(&reset, names.iter().zip(row));
+                    // A line without the field has an edge in each domain.
+                    if kind == 3 {
+                        return line;
+                    }
                     format!("{line} ev=({})", edges.join(" "))
                 })
                 .collect()

@@ -217,7 +217,7 @@
 //! `S003` and `S010` with its text. An attachment has one domain or none.
 //!
 //! Slice 6b adds a top with two or three domains (`build/domains.rs`). One
-//! program in three gets the module `Doms`, which instantiates `M0` in one
+//! program in four gets the module `Doms`, which instantiates `M0` in one
 //! domain and forwards its ports with `in d`. Each domain has its own inputs,
 //! a register, and an output. The top can have a wire, a local that holds a
 //! domain, `reset(d)`, the helper `dmh0` with a `Domain` parameter, the child

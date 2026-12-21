@@ -70,8 +70,10 @@ pub(super) fn events(case: &Case) -> Option<[u64; 3]> {
     let n = program.ports().domains.len();
     let mut counts = [0; 3];
     for line in lines {
-        let edges = line.split_once(" ev=(")?.1.trim_end_matches(')');
-        let edges = edges.split_whitespace().count();
+        // A line without the field has an edge in each domain.
+        let edges = line.split_once(" ev=(").map_or(n, |(_, e)| {
+            e.trim_end_matches(')').split_whitespace().count()
+        });
         counts[usize::from(edges > 0) + usize::from(edges == n)] += 1;
     }
     (n > 1).then_some(counts)
