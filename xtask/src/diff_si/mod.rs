@@ -7,6 +7,7 @@
 //! The budget mode runs them at the fuel of their cost.
 
 mod budget;
+mod compose;
 mod lift;
 mod mutation;
 mod typed;
