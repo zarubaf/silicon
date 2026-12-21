@@ -95,7 +95,8 @@
 //!   (`IndexBuiltinType`) is `S007`, and a port in a key of a query
 //!   (`KeyHardware`) is `S005`, in all code. The kinds of pass 5 are certain
 //!   where the site always runs: the domain as the operand of `@TypeOf`
-//!   (`NoType`), a string index in a query (`StringIndex`), a comparison of
+//!   inside `data_bits` (`NoType`; another use of `Domain` can be valid
+//!   from slice 6b on, so it predicts nothing), a string index in a query (`StringIndex`), a comparison of
 //!   ports as the argument of `@typeInfo` (`QueryHardware`, `S011`), a value
 //!   there (`TypeInfoValue`), an own port as the operand of `@ports`
 //!   (`PortsValue`), the `TypeInfo` of a type in a type position
