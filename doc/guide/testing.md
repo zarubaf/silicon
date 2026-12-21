@@ -221,6 +221,14 @@ LEC and the differential tests read a source design as core IR. `silicon elab` m
 
 The lift mode lifts random core designs to source programs. The generator of `core-ir` runs with the source configuration, which makes only designs that have a source form. `lift` of the crate `srcgen` writes each design as a source program. A shape tape groups adjacent ports into tuple, array, and record ports. A core memory with a registered read becomes a source memory. The success line counts the designs with a memory and with an aggregate port. The core interpreter runs the original design with random inputs. It is the oracle.
 
+One lifted design in four has two or three clocks (front-end spec, section 11.4, slice 6b). The generator of `core-ir` with more clocks lets a register of one clock read a value of another clock. The source rejects that as a crossing (`S024`). Thus the lift mode joins two or three designs, each with one clock or none, below one core top. The top has a clock and then a reset for each part, and it connects no part to another part. `lift` writes that top with one domain for each clock:
+
+- A domain has the name of its clock. Its reset is the port after the clock, as in the port layout.
+- Each instance with a clock gets the map `with { clock = d }`. A part with no clock goes to the first domain.
+- Each port gets `in d` with the domain of its instance. A group of adjacent ports stays in one domain.
+
+The core interpreter runs the joined design, so it stays the oracle. Each input line gets an event from `gen::events` of `core-ir`. The event is empty, one edge, each edge, or any subset of the edges. The source line lists the reset of each domain, then the inputs, then the event field. The success line counts the designs with more clocks. The lift has these limits. The top of such a design holds only instances and their connections, and each child has one domain or none. Thus a lifted module with more domains has no register, no wire, and no memory of its own.
+
 - `silicon run` and `silicon-check run` run the source program. Both must print the `out=` lines of the core interpreter. `silicon elab` writes the core IR of the program, and `silicon-check validate` must print `ok`.
 
 The typed mode builds random typed source programs. The builder is `typed()` of the crate `srcgen`. A program has parameters, `const` items, `comptime` functions, helpers, `comptime if`, `comptime for`, and instances. It also has the forms of slice 2: static containers, records, strings, lists, functions with a `mut` formal, function values, and `diagnostic` statements. A function that runs a `diagnostic` is effectful. The builder calls it only at a statement of a module body. The typed mode checks these oracles of the front-end spec, section 11.4:
@@ -267,7 +275,6 @@ A top with domains runs in one file. The workspaces forward a top with one domai
 - An extern with domains or with a `crossing` field. The interpreters reject an extern (`E014`).
 - A contract on a top with domains. The generator makes no proof (F67).
 - The texts "Not a domain", "Domain mapped twice", "Reset without a default domain", and "Mixed domains". No generated program and no mutant has a mix.
-- The lift mode with more clocks (#604). The generator of `core-ir` with more clocks lets a register of one clock read a value of another clock. The source rejects that as a crossing (`S024`), so no lifted design has two domains yet.
 
 The mutation mode changes one site of a typed program and sends the mutant to both front ends. `mutate` of the crate `srcgen` makes the mutant. The kind and the site come from the tape, so they shrink with it. The kinds are `Delete`, `Duplicate`, `Rename`, `DropArg`, `AddArg`, `Widen`, `ZeroWidth`, `Fault`, and seven kinds for `S008` and `S016`. A kind with no site gives way to the next kind. The seven kinds are:
 
