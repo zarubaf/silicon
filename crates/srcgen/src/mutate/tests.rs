@@ -34,6 +34,7 @@ fn module(n: &str, body: Vec<Stmt>) -> Item {
         name: n.to_owned(),
         params: vec![],
         clocked: false,
+        domains: Vec::new(),
         body,
     }
 }
@@ -47,6 +48,7 @@ fn of(items: Vec<Item>) -> Program {
         args: vec![],
         ports: Ports {
             clocked: false,
+            domains: Vec::new(),
             inputs: vec![],
             outputs: vec![],
         },
@@ -1557,6 +1559,7 @@ fn handle_program(top: Vec<Stmt>) -> Program {
         name: "M0".to_owned(),
         params: vec![],
         clocked: true,
+        domains: Vec::new(),
         body,
     });
     of(items)
@@ -2364,4 +2367,30 @@ fn immutable_follows_a_chain_of_field_steps_to_the_root_of_a_mut_actual() {
         }
     }
     assert!(predicted >= 1, "{predicted}");
+}
+
+/// Each mutant of `S024` occurs at least 5 times over the programs, and its
+/// report is a whole line of `S024` with a position.
+#[test]
+fn each_kind_of_s024_has_mutants() {
+    use crate::package::Prediction;
+    let kinds = [
+        DomainMutation::Annotation,
+        DomainMutation::Unknown,
+        DomainMutation::Missing,
+        DomainMutation::Crossing,
+    ];
+    let mut seen = [0; 4];
+    for (n, p) in programs().iter().enumerate() {
+        for (k, kind) in kinds.iter().enumerate() {
+            let site = u32::try_from(n).unwrap();
+            if let Some((m, Prediction::Line(line), got)) = mutate_domain(p, *kind, site) {
+                assert_eq!(m.expect, Some("S024"));
+                assert!(line.starts_with("error[S024]: "), "{line}");
+                assert_ne!(m.text, p.text(), "{}", m.what);
+                seen[k] += usize::from(got == *kind);
+            }
+        }
+    }
+    assert!(seen.iter().all(|n| *n >= 5), "{seen:?}");
 }
