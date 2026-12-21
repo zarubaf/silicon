@@ -286,7 +286,7 @@ The order of the leaves of a hardware data type. Array index 0, tuple element 0,
 
 ### port layout
 
-The order of the core ports of a module: the domain ports, the inputs, then the outputs, each group sorted by source name. The leaves of one port follow in packing order. `Source.Layout` and `elab::layout` define it.
+The order of the core ports of a module: the domain ports, the inputs, then the outputs. The domain ports follow the clause order (`d$0clk`, then `d$0rst`). The inputs and the outputs each sort by source name. The leaves of one port follow in packing order. `Source.Layout` and `elab::layout` define it.
 
 ### domain formal
 
