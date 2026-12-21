@@ -1181,7 +1181,8 @@ instantiation.
 structure Insts where
   table : Std.HashMap String Status := {}
   names : Std.HashMap String Emission := {}
-  externs : Std.HashMap String (Nat × Pos × Array (String × Bool × String)) := {}
+  externs : Std.HashMap String
+    (Nat × Pos × Nat × Array (String × Bool × String × Option Nat)) := {}
   done : Array Inst := #[]
   work : Work := { body := { domains := [] } }
 

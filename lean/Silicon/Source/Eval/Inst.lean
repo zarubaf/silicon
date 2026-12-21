@@ -346,9 +346,13 @@ def externChecks (pos : Pos) (m : String) (ds : List String) (x : Package.Extern
         if let some q := b.ports.find? (·.name == n) then
           fail .S019 q.pos (portTakenText k n x.key m)
 
-/-! The interface of an extern for "Two interfaces of one key": each port in layout order. -/
-def externSig (c : Iface) : Array (String × Bool × String) :=
-  c.schema.map fun q => (q.name, q.input, q.ty.text)
+/-!
+The interface of an extern for "Two interfaces of one key": the number of names of its `domains`
+clause `ds`, and each port in layout order with its declared domain by its place (section 6.2).
+-/
+def externSig (ds : List String) (c : Iface) :
+    Nat × Array (String × Bool × String × Option Nat) :=
+  (ds.length, c.schema.map fun q => (q.name, q.input, q.ty.text, q.domain))
 
 /-!
 A static value of F55 (slice 6a, section 5.6). A `Bool`, an integer, a `String`, a `UInt[W]`, an
