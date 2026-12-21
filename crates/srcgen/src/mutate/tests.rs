@@ -2394,3 +2394,30 @@ fn each_kind_of_s024_has_mutants() {
     }
     assert!(seen.iter().all(|n| *n >= 5), "{seen:?}");
 }
+
+/// `@TypeOf(clock)` gives `Domain` from slice 6b on (mutation seed 222 of
+/// `diff-si` used it validly). `NoType` predicts `S010` only inside
+/// `data_bits`, "Domain type as data", and nothing for another use.
+#[test]
+fn no_type_predicts_only_inside_data_bits() {
+    let (mut certain, mut free) = (0, 0);
+    for p in programs() {
+        for site in 0..sites(Kind::NoType, &p.items, &p.top).min(4) {
+            let mut items = p.items.clone();
+            let Some((_, expect)) = apply(Kind::NoType, &mut items, &p.top, site) else {
+                continue;
+            };
+            let text = crate::program::render_items(&items);
+            let bits = text.contains("data_bits(@TypeOf(clock))");
+            match expect {
+                Some(code) => {
+                    assert_eq!(code, "S010");
+                    assert!(bits, "{text}");
+                    certain += 1;
+                }
+                None => free += usize::from(!bits),
+            }
+        }
+    }
+    assert!(certain >= 5 && free >= 1, "{certain} {free}");
+}
