@@ -80,6 +80,23 @@ def stx (p : Nat) (e : String) : String :=
 #guard run (ext "(extern \"k\" x (clock C) (reset C) (deps))") ==
   "S023 0:1:55 the entry of `\"k\"` gives the clock and the reset the name `C`; give the reset " ++
   "port another name"
+/-! The `domain` and `crossing` fields of slice 6b: their syntax and "Extern port name twice". -/
+#guard match check (ext ("(extern \"k\" x (domain a (clock A) (reset)) " ++
+    "(domain b (clock B) (reset R)) (deps (q ())) (crossing d a b))")) with
+  | .ok m => m.externs.map (fun x => (x.clock.isNone, x.reset.isNone,
+      x.domains.map (fun d => (d.name, d.clock.map (·.1), d.reset.map (·.1))),
+      x.crossings.map fun c => (c.input, c.src, c.dst))) ==
+    #[(true, true, #[("a", some "A", none), ("b", some "B", some "R")], #[("d", "a", "b")])]
+  | .error _ => false
+#guard run (ext "(extern \"k\" x (foo) (reset) (deps))") == stx 39 "`clock` or `domain`"
+#guard run (ext "(extern \"k\" x (domain a (clock A) (reset)) (clock B) (reset) (deps))") ==
+  stx 68 "`domain` or `deps`"
+#guard run (ext "(extern \"k\" x (clock) (reset) (deps) x)") == stx 61 "`(` or `)`"
+#guard run (ext "(extern \"k\" x (clock) (reset) (deps) (cross d a b))") == stx 62 "`crossing`"
+#guard run (ext ("(extern \"k\" x (domain a (clock A) (reset R)) " ++
+  "(domain b (clock B) (reset A)) (deps))")) == s!"S023 0:1:96 {portTwiceText "k" "A"}"
+#guard run (ext ("(extern \"k\" x (domain a (clock A) (reset A)) " ++
+  "(domain b (clock B) (reset)) (deps))")) == s!"S023 0:1:65 {clockResetText "k" "A"}"
 /-! "Second extern entry" and "External name twice": at the key of the later entry. -/
 #guard run (ext ("(extern \"k\" x (clock) (reset) (deps)) " ++
   "(extern \"k\" y (clock) (reset) (deps))")) ==

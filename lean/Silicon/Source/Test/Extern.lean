@@ -140,4 +140,66 @@ def clash (first : Bool) : String := sram ++
 /-! A top selection that names an extern is a usage error. -/
 #guard (core (sram ++ top) [withReset] "S").startsWith "usage"
 
+/-! Slice 6b: an extern with two domains and a crossing input (section 7.5, the CDC example). -/
+def sync2 (din : String := "dst") (q : String := "dst") : String :=
+  "extern module Sync2() domains(src, dst) = \"vendor::sync2\" {\n" ++
+  s!"  input d: Bool in {din};\n  output q: Bool in {q};\n}\n"
+def cdc : String :=
+  "module Cdc() domains(a, b) {\n  input x: Bool in a;\n  output y: Bool in b;\n" ++
+  "  reg ra: Bool in a = false;\n  ra := x;\n  instance s = Sync2() with { src = a, dst = b };\n" ++
+  "  s.d := ra;\n  y := s.q;\n}\n"
+def dom (n c : String) (r : Option String := none) : Package.DomainField :=
+  { name := n, namePos := default, clock := some (c, default), reset := r.map (·, default) }
+def cross (u f t : String) : Package.Crossing :=
+  { input := u, inputPos := default, src := f, srcPos := default, dst := t, dstPos := default }
+def sync2Entry (cs : List Package.Crossing := [cross "d" "src" "dst"])
+    (ds : List Package.DomainField := [dom "src" "CLK_S", dom "dst" "CLK_D" "RST_D"])
+    (deps : List (String × List String) := [("q", [])]) : Package.Extern :=
+  { entry "vendor::sync2" "sync2" none none deps with
+    domains := ds.toArray, crossings := cs.toArray }
+def cdcCore (e : Package.Extern) (s : String := sync2) : String := core (s ++ cdc) [e] "Cdc"
+/-! The design lowers to the core design of section 7.5. -/
+#guard let o := cdcCore (sync2Entry)
+  has o "(inst s sync2 (CLK_S a$0clk) (CLK_D b$0clk) (RST_D b$0rst) (d ra))" &&
+  has o "(input CLK_S clock)\n    (input CLK_D clock)\n    (input RST_D (bits 1))\n    (input d" &&
+  has o "(deps q ())"
+/-! Without the `crossing` field, `s.d := ra;` is "Crossing". -/
+#guard (cdcCore (sync2Entry [])).startsWith "S024 11:"
+/-! The form of the entry: a field of slice 5b, and domains out of clause order. -/
+#guard cdcCore (entry "vendor::sync2" "sync2" "C" none [("q", [])]) ==
+  s!"S023 10:3 {Elab.externDomainsText "Sync2" 2 "vendor::sync2"}"
+#guard cdcCore (sync2Entry [] [dom "dst" "CLK_D", dom "src" "CLK_S"]) ==
+  s!"S023 10:3 {Elab.externDomainsText "Sync2" 2 "vendor::sync2"}"
+#guard cdcCore (sync2Entry [] [dom "src" "CLK_S", { dom "dst" "" with clock := none }]) ==
+  s!"S023 10:3 {Elab.noClockText "Sync2" "dst" "vendor::sync2"}"
+/-! The crossing checks in their order. -/
+#guard cdcCore (sync2Entry [cross "d" "src" "src"]) ==
+  s!"S023 10:3 {Elab.crossingDomainsText "d" "vendor::sync2" "src" "src" "Sync2"}"
+#guard cdcCore (sync2Entry [cross "d" "src" "zz"]) ==
+  s!"S023 10:3 {Elab.crossingDomainsText "d" "vendor::sync2" "src" "zz" "Sync2"}"
+#guard cdcCore (sync2Entry [cross "d" "dst" "src"]) ==
+  s!"S023 10:3 {Elab.crossingInputText "vendor::sync2" "d" "Sync2" "src"}"
+#guard cdcCore (sync2Entry [cross "q" "src" "dst"]) ==
+  s!"S023 10:3 {Elab.crossingInputText "vendor::sync2" "q" "Sync2" "dst"}"
+#guard cdcCore (sync2Entry [cross "d" "src" "dst", cross "d" "src" "dst"]) ==
+  s!"S023 10:3 {Elab.crossingTwiceText "vendor::sync2" "d"}"
+/-! The paths: a crossing input in a `deps` entry, or in the dependencies of an output without
+an entry. -/
+#guard cdcCore (sync2Entry (deps := [("q", ["d"])])) ==
+  s!"S024 10:3 {Elab.crossingPathText "Sync2" "d" "q" "vendor::sync2"}"
+#guard cdcCore (sync2Entry (deps := [])) ==
+  s!"S024 10:3 {Elab.crossingPathText "Sync2" "d" "q" "vendor::sync2"}"
+/-! An input of `src` in the dependencies of an output of `dst`, with no crossing. -/
+#guard cdcCore (sync2Entry [] (deps := [("q", ["d"])])) (sync2 "src") ==
+  s!"S024 10:3 {Elab.pathAcrossText "Sync2" "d" "src" "q" "dst" "vendor::sync2"}"
+/-! An input of `src` without a crossing takes a value of the parent domain of `src`. -/
+#guard has (cdcCore (sync2Entry []) (sync2 "src")) "(d ra)"
+/-! Both domains of the extern under one parent domain: the crossing stays inside the extern. -/
+#guard has (core (sync2 ++ "module Cdc() domains(a, b) {\n  input x: Bool in a;\n" ++
+    "  output y: Bool in a;\n  instance s = Sync2() with { src = a, dst = a };\n  s.d := x;\n" ++
+    "  y := s.q;\n}\n") [sync2Entry] "Cdc") "(CLK_S a$0clk) (CLK_D a$0clk) (RST_D a$0rst) (d x)"
+/-! A port name taken by a clock of the second domain. -/
+#guard cdcCore (sync2Entry [] [dom "src" "CLK_S", dom "dst" "q"]) ==
+  s!"S019 3:3 {Elab.portTakenText "clock" "q" "vendor::sync2" "Sync2"}"
+
 end Silicon.Source.Test.Extern
