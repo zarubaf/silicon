@@ -28,8 +28,8 @@ module Top() domains(a, b) {
     ib.x := rb;
     pair.l := x;
     pair.r := z;
-    ra := if (reset(a)) { 7 } else { ia.y +% pair.lo };
+    ra := ia.y +% pair.lo;
     rb := ib.y ^ pair.ro;
-    p := ra;
+    p := if (reset(a)) { 7 } else { ra };
     q := rb;
 }
