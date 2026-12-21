@@ -10,6 +10,7 @@ fn srcgen::mutate_domain
 fn srcgen::mutate_workspace
 fn srcgen::twin
 fn srcgen::typed
+method srcgen::Lifted::event_field
 method srcgen::Lifted::vector_in
 method srcgen::Lifted::vector_out
 method srcgen::Program::contract_workspace

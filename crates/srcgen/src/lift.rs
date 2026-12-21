@@ -24,6 +24,9 @@ pub enum Unsupported {
     Reset(String),
     /// A name with a `$` or a keyword, or a name that nothing declares.
     Name(String),
+    /// A module with more clocks that does more than connect its ports to
+    /// instances of one clock each, or a port of it that no instance has.
+    Clocks(String),
 }
 
 impl fmt::Display for Unsupported {
@@ -33,6 +36,7 @@ impl fmt::Display for Unsupported {
             Unsupported::Memory(n) => write!(f, "the design has a memory {n}"),
             Unsupported::Reset(n) => write!(f, "{n} has a reset that source cannot express"),
             Unsupported::Name(n) => write!(f, "the name {n} is not a source name"),
+            Unsupported::Clocks(n) => write!(f, "{n} has more clocks and no one domain"),
         }
     }
 }
@@ -51,6 +55,8 @@ pub struct Lifted {
     pub aggregate_regs: usize,
     /// The aggregate wires of the design.
     pub aggregate_wires: usize,
+    /// The domains of the top module.
+    pub domains: usize,
     top: Layout,
 }
 
@@ -74,6 +80,19 @@ impl Lifted {
     /// of the top module.
     pub fn vector_out(&self, outputs: &interp::Outputs) -> Result<String, VectorLen> {
         self.top.vector_out(outputs)
+    }
+
+    /// The event field of a source line for the core event `event`, with
+    /// the space before it. A top with one domain or none gets no field,
+    /// so its line is right only for the full event.
+    #[must_use]
+    pub fn event_field(&self, event: &interp::Event) -> String {
+        let domains = &self.top.domains;
+        if domains.len() < 2 {
+            return String::new();
+        }
+        let edges = domains.iter().zip(event.edges()).filter(|(_, edge)| **edge);
+        super::event_field(edges.map(|(d, _)| d))
     }
 }
 
@@ -190,7 +209,13 @@ pub fn lift(design: &Design, tape: &[u32]) -> Result<Lifted, Unsupported> {
                 .filter(|p| !is_reset(&domains, &p.name.text))
                 .filter_map(|p| Some((p.name.text.clone(), Home::Port(p.dir), width(p)?)))
                 .collect();
-            let mut shape = shape::draw(&ports, &mut numbers, &mut ids);
+            // A group of ports stays in one domain.
+            let tags = tags(m, &modules).unwrap_or_default();
+            let mut shape = Shape::default();
+            for run in ports.chunk_by(|a, b| tags.get(a.0.as_str()) == tags.get(b.0.as_str())) {
+                let groups = shape::draw(run, &mut numbers, &mut ids).groups;
+                shape.groups.extend(groups);
+            }
             let state = state_names(m, &modules);
             shape
                 .groups
@@ -278,21 +303,23 @@ pub(super) fn lift_shaped(
         .flat_map(|m| &m.stmts)
         .filter(|s| matches!(s, Stmt::Mem { .. }))
         .count();
+    let top = Layout::of(
+        modules
+            .get(design.top.text.as_str())
+            .ok_or_else(|| Unsupported::Name(design.top.text.clone()))?,
+        shapes
+            .get(design.top.text.as_str())
+            .cloned()
+            .unwrap_or_default(),
+    );
     Ok(Lifted {
         text,
         memories,
         aggregates: count_homes(shapes, |h| matches!(h, Home::Port(_))),
         aggregate_regs: count_homes(shapes, |h| h == Home::Reg),
         aggregate_wires: count_homes(shapes, |h| h == Home::Wire),
-        top: Layout::of(
-            modules
-                .get(design.top.text.as_str())
-                .ok_or_else(|| Unsupported::Name(design.top.text.clone()))?,
-            shapes
-                .get(design.top.text.as_str())
-                .cloned()
-                .unwrap_or_default(),
-        ),
+        domains: top.domains.len(),
+        top,
     })
 }
 
@@ -365,6 +392,7 @@ fn env_of<'a>(
 ) -> Result<Env<'a>, Unsupported> {
     let mut env = Env {
         domains: domains(m),
+        tags: tags(m, modules)?,
         widths: HashMap::new(),
         insts: HashMap::new(),
         alias: HashMap::new(),
@@ -398,8 +426,11 @@ fn module<'a>(
     modules: &HashMap<&str, &'a Module>,
     shapes: &'a HashMap<&'a str, Shape>,
 ) -> Result<String, Unsupported> {
-    let has_port = |name: &str| m.ports.iter().any(|p| p.name.text == name);
-    if !domains(m).iter().all(|(_, reset)| has_port(reset)) {
+    let is_bit = |name: &str| {
+        let mut inputs = m.ports.iter().filter(|p| p.dir == Dir::Input);
+        inputs.any(|p| p.name.text == name && width(p) == Some(1))
+    };
+    if !domains(m).iter().all(|(_, reset)| is_bit(reset)) {
         return Err(Unsupported::Reset(m.name.text.clone()));
     }
     let shape = shapes
@@ -443,9 +474,10 @@ fn module<'a>(
                 continue;
             };
             let kw = if dir == Dir::Input { "input" } else { "output" };
+            let tag = annotation(&env, &p.name.text)?;
             let line = match shape.group_of(&p.name.text) {
-                None => format!("    {kw} {}: UInt[{w}];", name(&p.name.text)?),
-                Some((g, 0)) => format!("    {kw} {}: {};", name(&g.name)?, g.ty()),
+                None => format!("    {kw} {}: UInt[{w}]{tag};", name(&p.name.text)?),
+                Some((g, 0)) => format!("    {kw} {}: {}{tag};", name(&g.name)?, g.ty()),
                 Some(_) => continue,
             };
             sections.ports.push(line);
@@ -472,11 +504,7 @@ fn module<'a>(
     for g in &shape.groups {
         group_lines(g, m, &env, &mut sections)?;
     }
-    let clause = if env.domains.is_empty() {
-        " domains()"
-    } else {
-        ""
-    };
+    let clause = clause(&env.domains)?;
     let mut text = format!("module {}(){clause} {{\n", name(&m.name.text)?);
     for line in [
         &sections.ports,
@@ -494,6 +522,26 @@ fn module<'a>(
     }
     text.push_str("}\n");
     Ok(text)
+}
+
+/// The `domains` clause of a module, with the space before it. A module with
+/// one domain has no clause.
+fn clause(domains: &[(&str, &str)]) -> Result<String, Unsupported> {
+    if let [_] = domains {
+        return Ok(String::new());
+    }
+    let formals: Result<Vec<&str>, _> = domains.iter().map(|d| name(d.0)).collect();
+    Ok(format!(" domains({})", formals?.join(", ")))
+}
+
+/// The annotation `in d` of the port `port`, with the space before it. A
+/// module with one domain or none has no annotation.
+fn annotation(env: &Env<'_>, port: &str) -> Result<String, Unsupported> {
+    match env.tags.get(port).and_then(|k| env.domains.get(*k)) {
+        Some(d) => Ok(format!(" in {}", d.0)),
+        None if env.domains.len() > 1 => Err(Unsupported::Clocks(port.to_owned())),
+        None => Ok(String::new()),
+    }
 }
 
 /// The lines of the aggregate `g` of `m`: its declaration and its one `:=`.
@@ -658,12 +706,19 @@ fn statement(s: &Stmt, env: &Env<'_>, out: &mut Sections) -> Result<(), Unsuppor
             ..
         } => {
             let n = name(&n.text)?;
-            out.insts
-                .push(format!("    instance {n} = {}();", name(&module.text)?));
-            let child_shape = env
-                .insts
-                .get(n)
-                .and_then(|child| env.shapes.get(child.name.text.as_str()));
+            let child = env.insts.get(n);
+            // A child with a clock needs a map in a parent with more domains.
+            let map = match env.tags.get(n).and_then(|k| env.domains.get(*k)) {
+                Some(d) if child.is_some_and(|c| !domains(c).is_empty()) => {
+                    format!(" with {{ {CLOCK} = {} }}", d.0)
+                }
+                _ => String::new(),
+            };
+            out.insts.push(format!(
+                "    instance {n} = {}(){map};",
+                name(&module.text)?
+            ));
+            let child_shape = child.and_then(|child| env.shapes.get(child.name.text.as_str()));
             let grouped = |port: &str| child_shape.is_some_and(|s| s.group_of(port).is_some());
             for c in conns.iter().filter(|c| !grouped(&c.port.text)) {
                 if let Some(line) = connection(n, c, env)? {
@@ -708,7 +763,8 @@ fn connection(inst: &str, c: &Conn, env: &Env<'_>) -> Result<Option<String>, Uns
         .get(inst)
         .ok_or_else(|| Unsupported::Name(inst.to_owned()))?;
     let child_domains = domains(child);
-    let reset = env.domains.first().map(|(_, reset)| *reset);
+    let domain = env.tags.get(inst).copied().unwrap_or(0);
+    let reset = env.domains.get(domain).map(|(_, reset)| *reset);
     let reads_reset = matches!(&c.expr, Expr::Ref(n) if Some(n.text.as_str()) == reset);
     if reads_reset && child_domains.is_empty() {
         return Err(Unsupported::Reset(inst.to_owned()));
@@ -734,13 +790,100 @@ fn connection(inst: &str, c: &Conn, env: &Env<'_>) -> Result<Option<String>, Uns
 /// The name of the domain of a module with one clock.
 const CLOCK: &str = "clock";
 
-/// The domains of `m`: the source name and the reset input of each.
+/// The domains of `m`: the source name and the reset input of each. A
+/// module with one clock has the domain `clock` and the reset [`RESET`].
+/// With more clocks, a domain has the name of its clock, and its reset is
+/// the port after the clock, as in the port layout of section 7.5.
 fn domains(m: &Module) -> Vec<(&str, &str)> {
-    if m.ports.iter().any(|p| p.ty == Ty::Clock) {
+    let clocks = m
+        .ports
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.ty == Ty::Clock);
+    let pairs: Vec<(&str, &str)> = clocks
+        .map(|(i, clock)| {
+            let reset = m.ports.get(i + 1).map_or("", |p| p.name.text.as_str());
+            (clock.name.text.as_str(), reset)
+        })
+        .collect();
+    if pairs.len() == 1 {
         vec![(CLOCK, RESET)]
     } else {
-        Vec::new()
+        pairs
     }
+}
+
+/// The domain of each instance and of each data port of a module with more
+/// clocks, as an index of its domains. Such a module only connects its
+/// ports to instances. An instance takes the domain of its clock, or the
+/// first domain if it has no clock. A port takes the domain of its instance.
+fn tags<'a>(
+    m: &'a Module,
+    modules: &HashMap<&str, &'a Module>,
+) -> Result<HashMap<&'a str, usize>, Unsupported> {
+    let own = domains(m);
+    let mut tags = HashMap::new();
+    if own.len() < 2 {
+        return Ok(tags);
+    }
+    let unplaced = || Unsupported::Clocks(m.name.text.clone());
+    // A name with two domains is a crossing.
+    let mut place = |name: &'a str, domain: usize| match tags.insert(name, domain) {
+        Some(old) if old != domain => Err(unplaced()),
+        _ => Ok(()),
+    };
+    let mut insts = HashMap::new();
+    for s in &m.stmts {
+        match s {
+            Stmt::Inst {
+                name,
+                module,
+                conns,
+                ..
+            } => {
+                let child = modules
+                    .get(module.text.as_str())
+                    .ok_or_else(|| Unsupported::Name(module.text.clone()))?;
+                let is_clock = |c: &&Conn| {
+                    let mut ports = child.ports.iter().filter(|p| p.ty == Ty::Clock);
+                    ports.any(|p| p.name.text == c.port.text)
+                };
+                let domain = match conns.iter().find(is_clock).map(|c| &c.expr) {
+                    None => 0,
+                    Some(Expr::Ref(clock)) => own
+                        .iter()
+                        .position(|(d, _)| *d == clock.text)
+                        .ok_or_else(unplaced)?,
+                    Some(_) => return Err(unplaced()),
+                };
+                let child_domains = domains(child);
+                if child_domains.len() > 1 {
+                    return Err(unplaced());
+                }
+                insts.insert(name.text.as_str(), domain);
+                let data = |c: &&Conn| !is_clock(c) && !is_reset(&child_domains, &c.port.text);
+                for c in conns.iter().filter(data) {
+                    let Expr::Ref(input) = &c.expr else {
+                        return Err(unplaced());
+                    };
+                    place(&input.text, domain)?;
+                }
+            }
+            Stmt::Assign { .. } => {}
+            _ => return Err(unplaced()),
+        }
+    }
+    for s in &m.stmts {
+        if let Stmt::Assign { out, expr, .. } = s {
+            let Expr::InstOut { inst, .. } = expr else {
+                return Err(unplaced());
+            };
+            let domain = insts.get(inst.text.as_str()).copied();
+            place(&out.text, domain.ok_or_else(unplaced)?)?;
+        }
+    }
+    tags.extend(insts);
+    Ok(tags)
 }
 
 /// Whether the input `name` is the reset of a domain of `domains`: the
@@ -1426,6 +1569,137 @@ mod tests {
         };
         let state = state_names(m, &modules_of(&design).unwrap());
         assert_eq!(state, vec![("r0".to_owned(), Home::Reg, 4)]);
+    }
+
+    /// The children of [`two_clocks`]: `m0` with a clock and two inputs, and
+    /// `m1` with no clock.
+    const CHILDREN: &str = "(module m0 (input clk clock) (input rst (bits 1)) \
+        (input i0 (bits 4)) (input i1 (bits 4)) (output o0 (bits 4)) \
+        (reg r0 (bits 4) clk (reset sync rst (const 4 0))) (next r0 (add i0 i1)) (assign o0 r0)) \
+        (module m1 (input i0 (bits 2)) (output o0 (bits 2)) (assign o0 i0))";
+
+    /// A design whose top `top` has the clocks `clk` and `clk1` with the
+    /// resets `ra` and `rb`, the given data ports, and the given statements.
+    fn two_clocks(ports: &str, stmts: &str) -> String {
+        format!(
+            "(design top {CHILDREN} (module top (input clk clock) (input ra (bits 1)) \
+             (input clk1 clock) (input rb (bits 1)) {ports} {stmts}))"
+        )
+    }
+
+    /// The top of [`two_clocks`] that puts one `m0` in each domain and `m1`
+    /// in no domain.
+    fn two_domains() -> String {
+        two_clocks(
+            "(input a (bits 4)) (input a2 (bits 4)) (input b (bits 4)) (input b2 (bits 4)) \
+             (input c (bits 2)) (output x (bits 4)) (output y (bits 4)) (output z (bits 2))",
+            "(inst u0 m0 (clk clk) (rst ra) (i0 a) (i1 a2)) \
+             (inst u1 m0 (clk clk1) (rst rb) (i0 b) (i1 b2)) (inst u2 m1 (i0 c)) \
+             (assign x u0.o0) (assign y u1.o0) (assign z u2.o0)",
+        )
+    }
+
+    #[test]
+    fn a_top_with_more_clocks_gets_one_domain_for_each_clock() {
+        let text = lifted(&two_domains()).unwrap();
+        let top = text.split_once("module top()").unwrap().1;
+        assert_eq!(
+            top,
+            " domains(clk, clk1) {\n    input a: UInt[4] in clk;\n    input a2: UInt[4] in clk;\n    \
+             input b: UInt[4] in clk1;\n    input b2: UInt[4] in clk1;\n    \
+             input c: UInt[2] in clk;\n    output x: UInt[4] in clk;\n    \
+             output y: UInt[4] in clk1;\n    output z: UInt[2] in clk;\n    \
+             instance u0 = m0() with { clock = clk };\n    \
+             instance u1 = m0() with { clock = clk1 };\n    instance u2 = m1();\n    \
+             u0.i0 := a;\n    u0.i1 := a2;\n    u1.i0 := b;\n    u1.i1 := b2;\n    u2.i0 := c;\n    \
+             x := u0.o0;\n    y := u1.o0;\n    z := u2.o0;\n}\n"
+        );
+        assert!(lex(&text, 4096).errors.is_empty(), "{text}");
+    }
+
+    #[test]
+    fn a_line_of_more_domains_has_each_reset_and_the_event() {
+        let ast = parse(&two_domains()).unwrap();
+        let design = check(&ast).unwrap();
+        let top = &design.modules()[design.top().index()];
+        let lifted = lift(&ast, &[]).unwrap();
+        assert_eq!(lifted.domains, 2);
+        let line = |core: &str| {
+            let (inputs, event) = vectors::parse_input(core, top).unwrap();
+            let values = lifted.vector_in(&inputs).unwrap();
+            format!("{values}{}", lifted.event_field(&event))
+        };
+        assert_eq!(
+            line("in=(ra 1 rb 0 a 1 a2 2 b 3 b2 4 c 1) ev=(clk1)"),
+            "in=(clk$0rst true clk1$0rst false a 1 a2 2 b 3 b2 4 c 1) ev=(clk1$0clk)"
+        );
+        assert_eq!(
+            line("in=(ra 0 rb 1 a 1 a2 2 b 3 b2 4 c 1) ev=()"),
+            "in=(clk$0rst false clk1$0rst true a 1 a2 2 b 3 b2 4 c 1) ev=()"
+        );
+        assert_eq!(
+            line("in=(ra 0 rb 0 a 1 a2 2 b 3 b2 4 c 1)"),
+            "in=(clk$0rst false clk1$0rst false a 1 a2 2 b 3 b2 4 c 1) ev=(clk$0clk clk1$0clk)"
+        );
+    }
+
+    #[test]
+    fn a_top_with_one_clock_gets_no_event_field() {
+        let core = "(design m0 (module m0 (input clk clock) (input rst (bits 1))))";
+        let ast = parse(core).unwrap();
+        let design = check(&ast).unwrap();
+        let top = &design.modules()[design.top().index()];
+        let lifted = lift(&ast, &[]).unwrap();
+        assert_eq!(lifted.domains, 1);
+        assert_eq!(lifted.event_field(&interp::Event::full(top)), "");
+    }
+
+    #[test]
+    fn a_group_of_ports_stays_in_one_domain() {
+        // Each choice 1 makes an array of the longest run of ports.
+        let text = lift(&parse(&two_domains()).unwrap(), &[1; 64])
+            .unwrap()
+            .text;
+        let top = text.split_once("module top()").unwrap().1;
+        assert!(
+            top.contains("    input g_a: [UInt[4]; 2] in clk;\n"),
+            "{top}"
+        );
+        assert!(
+            top.contains("    input g_b: [UInt[4]; 2] in clk1;\n"),
+            "{top}"
+        );
+        assert!(top.contains("    input c: UInt[2] in clk;\n"), "{top}");
+        assert!(top.contains("    output x: UInt[4] in clk;\n"), "{top}");
+        assert!(top.contains("    output y: UInt[4] in clk1;\n"), "{top}");
+    }
+
+    #[test]
+    fn a_top_with_more_clocks_only_connects_instances() {
+        let top = || Unsupported::Clocks("top".into());
+        let wire = two_clocks("(output x (bits 4))", "(assign x (const 4 0))");
+        assert_eq!(lifted(&wire), Err(top()));
+        let state = two_clocks(
+            "",
+            "(reg r0 (bits 4) clk (reset sync ra (const 4 0))) (next r0 r0)",
+        );
+        assert_eq!(lifted(&state), Err(top()));
+        let crossing = two_clocks(
+            "(input a (bits 4))",
+            "(inst u0 m0 (clk clk) (rst ra) (i0 a) (i1 a)) \
+             (inst u1 m0 (clk clk1) (rst rb) (i0 a) (i1 a))",
+        );
+        assert_eq!(lifted(&crossing), Err(top()));
+        let unused = two_clocks("(input a (bits 4))", "");
+        assert_eq!(lifted(&unused), Err(Unsupported::Clocks("a".into())));
+        let other_reset = two_clocks(
+            "(input a (bits 4))",
+            "(inst u0 m0 (clk clk) (rst rb) (i0 a) (i1 a))",
+        );
+        assert_eq!(lifted(&other_reset), Err(Unsupported::Reset("u0".into())));
+        let no_reset = "(design top (module top (input clk clock) (input ra (bits 1)) \
+                        (input clk1 clock)))";
+        assert_eq!(lifted(no_reset), Err(Unsupported::Reset("top".into())));
     }
 
     /// The lifted designs of 256 random tapes.
