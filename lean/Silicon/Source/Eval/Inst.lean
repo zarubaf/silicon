@@ -347,8 +347,8 @@ def externChecks (pos : Pos) (m : String) (ds : List String) (x : Package.Extern
           fail .S019 q.pos (portTakenText k n x.key m)
 
 /-!
-The interface of an extern for "Two interfaces of one key": the number of names of its `domains`
-clause `ds`, and each port in layout order with its declared domain by its place (section 6.2).
+The interface of an extern for "Two interfaces of one key" (section 6.2). It holds the number of
+names of the `domains` clause `ds`. It also holds each port in layout order with its domain.
 -/
 def externSig (ds : List String) (c : Iface) :
     Nat × Array (String × Bool × String × Option Nat) :=
