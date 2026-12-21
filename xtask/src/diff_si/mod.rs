@@ -113,34 +113,18 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
     for &mode in mode.modes() {
         let (agree, line) = match mode {
             Mode::Typed => {
-                let (mut workspaces, mut root_frames, mut externs) = (0u64, 0u64, [[0u64; 3]; 2]);
+                let mut counts = typed::Counts::default();
                 let agree = search(
                     typed::cases(),
                     seed,
                     count,
                     |case| {
-                        workspaces += u64::from(case.2);
-                        root_frames += u64::from(typed::root_frame(case));
-                        if let Some((deps, domain)) = typed::extern_forms(case) {
-                            externs[0][deps] += 1;
-                            externs[1][domain] += 1;
-                        }
+                        counts.add(case);
                         typed::verdict(&tools, dir.path(), case)
                     },
                     |n, case, message| typed::report(&tools, dir.path(), n, case, message),
                 )?;
-                (
-                    agree,
-                    format!(
-                        "diff-si: {count} typed programs agree (seeds {seed} to {last}), each with its schema and an attachment, {workspaces} with a dependency, {root_frames} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}",
-                        externs[0][0],
-                        externs[0][1],
-                        externs[0][2],
-                        externs[1][0],
-                        externs[1][1],
-                        externs[1][2]
-                    ),
-                )
+                (agree, counts.line(count, seed, last))
             }
             Mode::Lift => {
                 let mut tally = lift::Tally::default();
@@ -166,7 +150,11 @@ pub fn run(repo: &Repo, mode: Mode, seed: u64, count: u64) -> Result<bool> {
                     |n, case, message| mutation::report(&tools, dir.path(), n, case, message),
                 )?;
                 let line = mutation::summary(count, seed, last, &tally);
-                (agree, line + &mutation::attachments(&tally))
+                let domains = mutation::domain_summary(&tally);
+                (
+                    agree,
+                    line + &mutation::attachments(&tally) + "\n" + &domains,
+                )
             }
             Mode::Budget => {
                 let mut tally = budget::Tally::default();

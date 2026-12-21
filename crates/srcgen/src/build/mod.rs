@@ -56,6 +56,7 @@ mod container;
 mod datarec;
 mod declare;
 mod diagnostics;
+pub(crate) mod domains;
 mod enum_hw;
 mod enums;
 mod field;
@@ -652,6 +653,8 @@ struct Builder {
     /// queries draw from it.
     query: Tape,
     rec: Tape,
+    /// The tape of the top with domains (`domains.rs`).
+    dom: Tape,
     /// The tape that `on_side`, `on_hand`, or `on_port` has swapped into
     /// `tape`, if any.
     swapped: Option<Lane>,
@@ -806,6 +809,7 @@ impl Builder {
             field: mixed_tape(&tape, 0xC2B2_AE35, 13),
             query: mixed_tape(&tape, 0x27D4_EB2F, 14),
             rec: mixed_tape(&tape, 0x1656_67B1, 16),
+            dom: mixed_tape(&tape, 0x2545_F491, 15),
             tape: Tape {
                 numbers: tape.into_iter(),
             },
@@ -892,7 +896,8 @@ impl Builder {
         let probe = self.probe();
         let mut items = self.items();
         self.spell_hardware(&mut items);
-        let ports = ports(&items, "M0", &args)?;
+        let top = self.domains(&mut items)?;
+        let ports = ports(&items, &top, &args)?;
         let named: Vec<(String, Vec<Vec<Value>>)> = self
             .sigs
             .iter()
@@ -902,13 +907,13 @@ impl Builder {
         let records = records(
             &items,
             &render_items(&items),
-            ("M0", &args),
+            (&top, &args),
             &named,
             &Origin::root(),
         )?;
         Ok(Program {
             items,
-            top: "M0".to_owned(),
+            top,
             args,
             ports,
             probe,
@@ -974,6 +979,7 @@ impl Builder {
                 name: s.name.clone(),
                 params: s.params.clone(),
                 clocked: s.clocked,
+                domains: Vec::new(),
                 body: body.clone(),
             })
         });

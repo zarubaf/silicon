@@ -216,6 +216,17 @@
 //! mutants `ContractPath`, `NoLean`, and `ContractArg` predict the report of
 //! `S003` and `S010` with its text. An attachment has one domain or none.
 //!
+//! Slice 6b adds a top with two or three domains (`build/domains.rs`). One
+//! program in three gets the module `Doms`, which instantiates `M0` in one
+//! domain and forwards its ports with `in d`. Each domain has its own inputs,
+//! a register, and an output. The top can have a wire, a local that holds a
+//! domain, `reset(d)`, the helper `dmh0` with a `Domain` parameter, the child
+//! `Ek0` with two formals and a map, and the combinational child `Ec0`. A
+//! value stays in its domain, so no node mixes and no target crosses. The
+//! twin keeps each domain part, and each input line has an event field.
+//! `mutate_domain` makes the four mutants of `S024` and predicts the whole
+//! first line of the report. A top with domains gets no workspace.
+//!
 //! The static evaluator models only the programs that the builder makes. It
 //! works on the typed program, never on source text or on a syntax tree. It can
 //! reject a program that the language accepts, but it must never give a value
@@ -340,6 +351,9 @@
 //!   argument of a module. A twin has no `@`. Each kind of query mutant gets
 //!   at least 5 mutants, and at least 5 predictions if it predicts. The text
 //!   of a program stays below 17 KiB.
+//! - A top with domains occurs in at least 20% of 256 programs, and each of
+//!   its forms in at least 1 program in 32. Its twin has the same clause.
+//!   Each mutant of `S024` occurs at least 5 times in 256 programs.
 //! - Each group of records of hardware data occurs in at least 10% of 256
 //!   programs. A record wire, a record register, and a `mut` actual of a leaf
 //!   each occur in 1 program in 32. A chain with a call in its key occurs in
@@ -367,22 +381,22 @@ mod twin;
 
 pub use build::{BuildFault, lines, typed};
 pub use lift::{Lifted, Unsupported, VectorLen, lift};
-pub use mutate::{Mutant, mutate};
+pub use mutate::{DomainMutation, Mutant, mutate, mutate_domain};
 pub use package::{Prediction, Workspace, WorkspaceMutation, mutate_workspace};
 pub use program::{Ports, Program, Scalar};
 pub use twin::{LineError, Twin, twin};
 
 use std::fmt::Display;
 
-/// The `in=` line of a source run: the domain reset `clock$0rst` first if
-/// `reset` has a value, then the `pairs` of input name and value, in the
-/// given order. No LF. Both generators write source vectors with it.
+/// The `in=` line of a source run: the reset `d$0rst` of each domain `d` of
+/// `resets` first, in their order, then the `pairs` of input name and value,
+/// in the given order. No LF. Both generators write source vectors with it.
 fn in_line<N: Display, V: Display>(
-    reset: Option<bool>,
+    resets: &[(&str, bool)],
     pairs: impl IntoIterator<Item = (N, V)>,
 ) -> String {
-    let reset = reset.map(|r| format!("clock$0rst {r}"));
+    let resets = resets.iter().map(|(d, r)| format!("{d}$0rst {r}"));
     let pairs = pairs.into_iter().map(|(n, v)| format!("{n} {v}"));
-    let entries: Vec<String> = reset.into_iter().chain(pairs).collect();
+    let entries: Vec<String> = resets.chain(pairs).collect();
     format!("in=({})", entries.join(" "))
 }

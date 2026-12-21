@@ -31,9 +31,9 @@ use super::build::{BuildFault, STATIC_PREFIXES};
 use super::emitted::{ROOT, emitted};
 use super::eval::{Env, Fault, Scope, Value, eval, exec_static, leaf_bits, leaves, loop_values};
 use super::program::{
-    EnumDef, FTy, FieldTy, FwdPort, HBin, HExpr, Item, Match, PTy, Pattern, Place, Port, Ports,
-    Program, Radix, SExpr, STy, Scalar, Stmt, StructDef, Ty, helper_of, is_resource_helper,
-    module_of, render_items,
+    Dom, EnumDef, FTy, FieldTy, FwdPort, HBin, HExpr, Item, Match, PTy, Pattern, Place, Port,
+    Ports, Program, Radix, SExpr, STy, Scalar, Stmt, StructDef, Ty, domains_of, helper_of,
+    is_resource_helper, module_of, render_items,
 };
 use super::public::{Public, sort_layout};
 use num_bigint::{BigInt, BigUint, Sign};
@@ -47,6 +47,8 @@ pub struct Twin {
     pub text: String,
     pub top: String,
     clocked: bool,
+    /// The domain formals of a top with two or more domains.
+    domains: Vec<String>,
     ports: Vec<TwinPort>,
 }
 
@@ -58,10 +60,12 @@ struct TwinPort {
     name: String,
     output: bool,
     leaves: Vec<(String, Scalar)>,
+    /// The annotation of the port in a top with two or more domains.
+    domain: Option<String>,
 }
 
-/// The reset entry of a clocked top, which a vector line lists first.
-const RESET: &str = "clock$0rst";
+/// The suffix of a reset entry, which a vector line lists first.
+const RESET: &str = "$0rst";
 
 /// The pairs of the program name and the twin name of some leaves.
 type LeafNames = Vec<(String, String)>;
@@ -132,6 +136,9 @@ impl Twin {
     /// direction: an output line of the twin goes to the program.
     fn map_line(&self, kind: &str, line: &str, to_program: bool) -> Result<String, LineError> {
         let bad = |why: String| LineError(format!("`{line}`: {why}"));
+        let (line, event) = line
+            .split_once(" ev=")
+            .map_or((line, None), |(l, e)| (l, Some(e)));
         let inner = line
             .strip_prefix(kind)
             .and_then(|l| l.strip_prefix("=("))
@@ -142,13 +149,13 @@ impl Twin {
             return Err(bad("an entry has no value".to_owned()));
         }
         let mut entries: BTreeMap<&str, &str> = BTreeMap::new();
-        let mut reset = None;
+        let mut resets = Vec::new();
         for pair in words.chunks(2) {
             let [name, value] = pair else {
                 return Err(bad("an entry has no value".to_owned()));
             };
-            if *name == RESET && !to_program {
-                reset = Some(*value);
+            if name.ends_with(RESET) && !to_program {
+                resets.push(format!("{name} {value}"));
             } else if entries.insert(name, value).is_some() {
                 return Err(bad(format!("the name `{name}` occurs twice")));
             }
@@ -161,7 +168,7 @@ impl Twin {
         } else {
             twin_order.iter().map(|(p, t)| (p, t)).collect()
         };
-        let mut out: Vec<String> = reset.into_iter().map(|r| format!("{RESET} {r}")).collect();
+        let mut out = resets;
         for (have, give) in pairs {
             let Some(value) = entries.remove(have.as_str()) else {
                 return Err(bad(format!("the name `{have}` is missing")));
@@ -171,7 +178,8 @@ impl Twin {
         if let Some(name) = entries.keys().next() {
             return Err(bad(format!("the name `{name}` is no port of the twin")));
         }
-        Ok(format!("{kind}=({})", out.join(" ")))
+        let event = event.map_or_else(String::new, |e| format!(" ev={e}"));
+        Ok(format!("{kind}=({}){event}", out.join(" ")))
     }
 
     /// The static names left in the text: identifiers of a static prefix
@@ -215,6 +223,7 @@ pub fn twin(program: &Program) -> Twin {
             text: render_items(&w.items),
             top: w.top,
             clocked: w.clocked,
+            domains: w.domains,
             ports: w.ports,
         },
         // A container argument is a fault of the builder; the static names
@@ -223,6 +232,7 @@ pub fn twin(program: &Program) -> Twin {
             text: render_items(&program.items),
             top: program.top(),
             clocked: program.ports.clocked,
+            domains: program.ports.domains.clone(),
             ports: Vec::new(),
         },
     }
@@ -239,10 +249,27 @@ impl Program {
     /// builder.
     pub fn schema(&self) -> Result<String, BuildFault> {
         let twin = twin(self);
-        let (domains, reset, place) = if twin.clocked {
-            (" \"clock\"", "\n    (reset \"clock\")", "(in \"clock\")")
+        let mut domains = twin.domains.clone();
+        if domains.is_empty() && twin.clocked {
+            domains.push("clock".to_owned());
+        }
+        let quoted = domains
+            .iter()
+            .map(|d| format!(" \"{d}\""))
+            .collect::<Vec<_>>()
+            .concat();
+        let events = if domains.len() > 1 {
+            quoted.as_str()
         } else {
-            ("", "", "(comb)")
+            ""
+        };
+        let reset = (domains.iter())
+            .map(|d| format!("\n    (reset \"{d}\")"))
+            .collect::<Vec<_>>()
+            .concat();
+        let place = |p: &TwinPort| match (&p.domain, domains.first()) {
+            (Some(d), _) | (None, Some(d)) => format!("(in \"{d}\")"),
+            (None, None) => "(comb)".to_owned(),
         };
         let side = |output: bool| -> Result<String, BuildFault> {
             let mut ports: Vec<&TwinPort> =
@@ -250,13 +277,13 @@ impl Program {
             sort_layout(&mut ports, |p| (p.output, &p.public));
             let line = |p: &&TwinPort| {
                 let ty = schema_type(&p.leaves).map_err(BuildFault)?;
-                Ok(format!("\n    (port \"{}\" {ty} {place})", p.public))
+                Ok(format!("\n    (port \"{}\" {ty} {})", p.public, place(p)))
             };
             let lines: Result<Vec<String>, BuildFault> = ports.iter().map(line).collect();
             Ok(lines?.concat())
         };
         Ok(format!(
-            "(schema 1\n  (top \"{}\")\n  (domains{domains})\n  (events)\n  (timing before-edge)\n  (input{reset}{})\n  (output{}))\n",
+            "(schema 1\n  (top \"{}\")\n  (domains{quoted})\n  (events{events})\n  (timing before-edge)\n  (input{reset}{})\n  (output{}))\n",
             emitted(ROOT, &self.top, &self.args),
             side(false)?,
             side(true)?
@@ -321,6 +348,7 @@ pub(crate) fn ports(items: &[Item], top: &str, args: &[Value]) -> Result<Ports, 
     };
     Ok(Ports {
         clocked: w.clocked,
+        domains: w.domains,
         inputs: side(false),
         outputs: side(true),
     })
@@ -331,6 +359,7 @@ struct Walked {
     items: Vec<Item>,
     top: String,
     clocked: bool,
+    domains: Vec<String>,
     ports: Vec<TwinPort>,
     /// Whether a static position of a port had no value.
     fault: bool,
@@ -362,6 +391,8 @@ fn walk(items: &[Item], top: &str, args: &[Value], scope: Scope) -> Option<Walke
             .collect(),
         in_top: false,
         clocked: false,
+        domains: Vec::new(),
+        domain: None,
         ports: Vec::new(),
         fault: Cell::new(false),
         hoisted: Vec::new(),
@@ -408,6 +439,7 @@ fn walk(items: &[Item], top: &str, args: &[Value], scope: Scope) -> Option<Walke
         items: enums.chain(helpers).chain(modules).collect(),
         top: format!("{top}()"),
         clocked: w.clocked,
+        domains: w.domains,
         ports: w.ports,
         fault: w.fault.get(),
     })
@@ -534,6 +566,10 @@ struct Writer<'a> {
     in_top: bool,
     /// Whether the top is clocked.
     clocked: bool,
+    /// The domain formals of a top with two or more domains.
+    domains: Vec<String>,
+    /// The annotation of the declaration under the walk.
+    domain: Option<String>,
     /// The ports of the top, in the order of the walk.
     ports: Vec<TwinPort>,
     /// Whether a port had no concrete type, name, or key.
@@ -566,12 +602,15 @@ impl Writer<'_> {
                 name,
                 params: Vec::new(),
                 clocked: false,
+                domains: Vec::new(),
                 body: vec![Stmt::Error(format!("no module {module}"))],
             };
         };
         self.lists.clear();
+        let domains = domains_of(self.items, module).to_vec();
         if self.in_top {
             self.clocked = clocked;
+            self.domains.clone_from(&domains);
         }
         self.hoisted.clear();
         let mut fr = Frame {
@@ -583,6 +622,7 @@ impl Writer<'_> {
             name,
             params: Vec::new(),
             clocked,
+            domains,
             body: std::mem::take(&mut self.hoisted)
                 .into_iter()
                 .chain(stmts)
@@ -606,6 +646,7 @@ impl Writer<'_> {
                 name: name.to_owned(),
                 output,
                 leaves,
+                domain: self.domain.clone(),
             }),
             Err(_) => self.fault.set(true),
         }
@@ -1046,6 +1087,7 @@ impl Writer<'_> {
 
     fn stmt(&mut self, s: &Stmt, fr: &mut Frame, out: &mut Vec<Stmt>) {
         match s {
+            Stmt::Dom(dom, inner) => self.domain_part(dom, inner, fr, out),
             Stmt::Input(n, t) => {
                 let t = self.ty(t, fr);
                 self.record(Public::scalar(n), n, false, Some(&t));
@@ -1146,6 +1188,35 @@ impl Writer<'_> {
         }
     }
 
+    /// A declaration with its annotation, or an `instance` with its map. The
+    /// twin keeps both, with the domain that a local names.
+    fn domain_part(&mut self, dom: &Dom, inner: &Stmt, fr: &mut Frame, out: &mut Vec<Stmt>) {
+        let dom = match dom {
+            Dom::In(d) => Dom::In(fr.name(d)),
+            Dom::With(map) => Dom::With(map.iter().map(|(c, p)| (c.clone(), fr.name(p))).collect()),
+        };
+        let outer = self.domain.take();
+        if let Dom::In(d) = &dom {
+            self.domain = Some(d.clone());
+        }
+        let (start, mut made) = (self.hoisted.len(), Vec::new());
+        self.stmt(inner, fr, &mut made);
+        self.domain = outer;
+        let wrap = |s: Stmt| match s {
+            Stmt::Input(..)
+            | Stmt::Output(..)
+            | Stmt::Port(_)
+            | Stmt::Reg(..)
+            | Stmt::Wire(..)
+            | Stmt::Mem(..)
+            | Stmt::Instance(..) => Stmt::Dom(dom.clone(), Box::new(s)),
+            s => s,
+        };
+        let hoisted: Vec<Stmt> = self.hoisted.drain(start..).collect();
+        self.hoisted.extend(hoisted.into_iter().map(wrap));
+        out.extend(made.into_iter().map(wrap));
+    }
+
     /// The ports that a wrapper forwards, written out: a port with the name
     /// of the child port, and the `:=` between it and the child. The twin has
     /// no loop and no `@ports`.
@@ -1160,6 +1231,7 @@ impl Writer<'_> {
             match &p.ty {
                 PTy::Data(t) => {
                     let t = self.ty(t, fr);
+                    self.record(p.public.clone(), &name, p.output, Some(&t));
                     let (decl, connect) = if p.output {
                         let read = HExpr::Field(child.clone(), name.clone());
                         (
@@ -1176,6 +1248,7 @@ impl Writer<'_> {
                     out.push(connect);
                 }
                 PTy::Unit => {
+                    self.record(p.public.clone(), &name, p.output, None);
                     self.hoisted.push(Stmt::Port(Port {
                         output: p.output,
                         name: name.clone(),
@@ -1770,6 +1843,7 @@ mod tests {
                 .map(|(n, t)| ((*n).to_owned(), t.clone()))
                 .collect(),
             clocked,
+            domains: Vec::new(),
             body,
         }
     }
@@ -1783,6 +1857,7 @@ mod tests {
             args,
             ports: Ports {
                 clocked: false,
+                domains: Vec::new(),
                 inputs: Vec::new(),
                 outputs: Vec::new(),
             },

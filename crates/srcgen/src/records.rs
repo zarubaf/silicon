@@ -186,6 +186,7 @@ impl Walk<'_> {
                         self.lines.push(line);
                     }
                 }
+                Stmt::Dom(_, inner) => self.run(std::slice::from_ref(inner), env, frame)?,
                 Stmt::Instance(_, child, args) => {
                     let args = self.converted(child, args, env)?;
                     if !self.done.iter().any(|(n, t)| n == child && *t == args) {
@@ -307,6 +308,7 @@ mod tests {
             name: name.to_owned(),
             params: params.iter().map(|p| ((*p).to_owned(), STy::Int)).collect(),
             clocked: false,
+            domains: Vec::new(),
             body,
         }
     }
@@ -518,6 +520,7 @@ mod tests {
             name: "M1".to_owned(),
             params: vec![("P0".to_owned(), STy::UInt(8))],
             clocked: false,
+            domains: Vec::new(),
             body: vec![Stmt::Diagnostic("d0".to_owned(), name("P0"))],
         };
         let converted = SExpr::Convert(STy::UInt(8), Box::new(int(1)));

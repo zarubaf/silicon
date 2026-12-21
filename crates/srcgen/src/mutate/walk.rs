@@ -568,7 +568,7 @@ impl<'a> Walk<'a> {
             }
             // The loop of a wrapper has no site: a change would hide in the
             // twin.
-            Stmt::Error(_) | Stmt::Forward { .. } | Stmt::TypeLet(..) => {}
+            Stmt::Error(_) | Stmt::Forward { .. } | Stmt::TypeLet(..) | Stmt::Dom(..) => {}
             Stmt::Block(body) => self.stmts(body, false),
             Stmt::Call(..)
             | Stmt::HList(..)
@@ -1317,7 +1317,7 @@ impl<'a> Walk<'a> {
             }
             FTy::Array(t, _) | FTy::List(t) => self.fty(t),
             FTy::Struct(name) => self.rename(name),
-            FTy::Unit | FTy::Static(_) => {}
+            FTy::Unit | FTy::Static(_) | FTy::Domain => {}
         }
     }
 

@@ -19,7 +19,8 @@ use anyhow::{Context, Result, anyhow};
 use proptest::prelude::any;
 use proptest::strategy::{Just, Strategy};
 use srcgen::{
-    BuildFault, Mutant, Prediction, Program, WorkspaceMutation, mutate, mutate_workspace, typed,
+    BuildFault, DomainMutation, Mutant, Prediction, Program, WorkspaceMutation, mutate,
+    mutate_domain, mutate_workspace, typed,
 };
 use testkit::source::{compare_observe, makes_records};
 use testkit::{Outcome, Report, parse_report};
@@ -49,8 +50,14 @@ const CONTRACT_PATH: &str = "contract path";
 const NO_LEAN: &str = "contract without Lean modules";
 const CONTRACT_ARG: &str = "contract argument type";
 
+/// The keys of the mutants of `S024` of a top with domains.
+const ANNOTATION: &str = "declaration without a domain";
+const UNKNOWN_FORMAL: &str = "unknown domain of the child";
+const MISSING_ENTRY: &str = "missing domain map entry";
+const CROSSING: &str = "crossing";
+
 /// The keys that count besides the code of a mutant.
-const BESIDES: [&str; 8] = [
+const BESIDES: [&str; 12] = [
     ACCEPTED,
     OBSERVED,
     PRIVATE,
@@ -59,6 +66,10 @@ const BESIDES: [&str; 8] = [
     CONTRACT_PATH,
     NO_LEAN,
     CONTRACT_ARG,
+    ANNOTATION,
+    UNKNOWN_FORMAL,
+    MISSING_ENTRY,
+    CROSSING,
 ];
 
 /// One draw in this many mutates the workspace of the program.
@@ -90,6 +101,7 @@ pub(super) fn verdict(
         file,
         records,
         workspace,
+        domain,
         report,
         unchanged,
         ..
@@ -125,6 +137,15 @@ pub(super) fn verdict(
         };
         *tally.entry(key.to_owned()).or_default() += 1;
     }
+    if let Some(kind) = domain {
+        let key = match kind {
+            DomainMutation::Annotation => ANNOTATION,
+            DomainMutation::Unknown => UNKNOWN_FORMAL,
+            DomainMutation::Missing => MISSING_ENTRY,
+            DomainMutation::Crossing => CROSSING,
+        };
+        *tally.entry(key.to_owned()).or_default() += 1;
+    }
     *tally.entry(code).or_default() += 1;
     Ok(None)
 }
@@ -138,8 +159,10 @@ struct Drawn {
     records: bool,
     /// The kind of a mutant of the workspace.
     workspace: Option<WorkspaceMutation>,
+    /// The kind of a mutant of `S024` of a top with domains.
+    domain: Option<DomainMutation>,
     /// The first report line that the generator predicts, with the text and
-    /// the position: only for a mutant of the workspace.
+    /// the position: only for a mutant of the workspace or of `S024`.
     report: Option<Prediction>,
     /// The files besides the root, each with its path and its text.
     files: Vec<(String, String)>,
@@ -171,16 +194,60 @@ fn workspace_kind(case: &Case) -> Option<WorkspaceMutation> {
         })
 }
 
+/// The kind of the mutant of `S024` that `case` draws: a top with domains has
+/// no workspace, so it takes the draws of a workspace, and the site picks the
+/// kind.
+fn domain_kind(case: &Case) -> Option<DomainMutation> {
+    let (Ok(program), _, site, _) = case else {
+        return None;
+    };
+    let kinds = [
+        DomainMutation::Annotation,
+        DomainMutation::Unknown,
+        DomainMutation::Missing,
+        DomainMutation::Crossing,
+    ];
+    (super::typed::has_domains(program) && workspace_kind(case).is_some())
+        .then(|| kinds[(site % 4) as usize])
+}
+
+/// The counts of the mutants of `S024` by kind, in the order of the kinds.
+pub(super) fn domain_summary(tally: &Tally) -> String {
+    let count = |key| tally.get(key).copied().unwrap_or(0);
+    format!(
+        "diff-si: mutants of S024: {} without a domain, {} unknown domains of the child, {} missing map entries, {} crossings",
+        count(ANNOTATION),
+        count(UNKNOWN_FORMAL),
+        count(MISSING_ENTRY),
+        count(CROSSING)
+    )
+}
+
 /// The mutant of `case`. A mutant of a workspace writes the workspace.
 fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<Drawn> {
     let (_, kind, site, _) = case;
-    if let Some(kind) = workspace_kind(case) {
+    if let Some(pick) = domain_kind(case)
+        && let Some((mutant, report, kind)) = mutate_domain(program, pick, *site / 4)
+    {
+        return Ok(Drawn {
+            file: write(dir, "mutant.si", &mutant.text)?,
+            records: makes_records(&mutant.text),
+            workspace: None,
+            domain: Some(kind),
+            report: Some(report),
+            files: Vec::new(),
+            unchanged: mutant.text == program.text(),
+            mutant,
+        });
+    }
+    if let Some(kind) = workspace_kind(case).filter(|_| !super::typed::has_domains(program)) {
         let (mutant, workspace, report) = mutate_workspace(program, kind)?;
         let accepted = program.workspace()?;
         return Ok(Drawn {
             file: write_workspace(dir, "ws-mutant.si", &workspace)?,
             records: workspace.files.iter().any(|(_, text)| makes_records(text)),
             workspace: Some(kind),
+            domain: None,
             report: Some(report),
             unchanged: workspace.root == accepted.root && workspace.files == accepted.files,
             files: workspace.files,
@@ -192,6 +259,7 @@ fn mutant(dir: &Path, program: &Program, case: &Case) -> Result<Drawn> {
         file: write(dir, "mutant.si", &mutant.text)?,
         records: makes_records(&mutant.text),
         workspace: None,
+        domain: None,
         report: None,
         files: Vec::new(),
         unchanged: mutant.text == program.text(),
