@@ -40,8 +40,7 @@ const LIMIT: Duration = Duration::from_secs(120);
 enum Module {
     /// The text of the actual module.
     Text(String),
-    /// `C002`: the top has no actual module. Its design reaches an extern, or it has two or more
-    /// domains.
+    /// `C002`: the top has no actual module, because its design reaches an extern.
     NoModule,
 }
 
