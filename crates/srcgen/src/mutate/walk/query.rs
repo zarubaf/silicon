@@ -10,7 +10,7 @@
 //! first error, and on its text.
 
 use super::super::{EFFECT_FN, Effect, KEEP_FN, Kind};
-use super::{Domain, LOCAL, Walk};
+use super::{Domain, LOCAL, Parent, Walk};
 use crate::program::{FieldTy, Item, QExpr, Query, SExpr, STy, StructDef, list_text};
 
 /// The name of 70 characters that a message cuts at 64 (section 5.5).
@@ -55,9 +55,18 @@ impl Walk<'_> {
 
     /// The sites of one node.
     fn node_sites(&mut self, node: &mut QExpr) -> bool {
+        // The pre-order visits the operand of `data_bits` right after the call.
+        if let QExpr::Call(f, inner) = node {
+            self.parent = if *f == "data_bits" && matches!(&**inner, QExpr::Builtin(..)) {
+                Parent::DataBits
+            } else {
+                Parent::Other
+            };
+        }
         let QExpr::Builtin(name, args) = node else {
             return false;
         };
+        let bits = std::mem::replace(&mut self.parent, Parent::Other) == Parent::DataBits;
         if self.site(Kind::BuiltinName) {
             let long = self.seen.is_multiple_of(2);
             *name = if long {
@@ -79,7 +88,7 @@ impl Walk<'_> {
         }
         let operand = matches!(name.as_str(), "TypeOf" | "ports");
         if let (true, [QExpr::Text(text)]) = (operand, &mut args[..])
-            && self.operand_sites(name, text)
+            && self.operand_sites(name, text, bits)
         {
             return true;
         }
@@ -93,7 +102,8 @@ impl Walk<'_> {
     }
 
     /// The sites of the operand `text` of `@TypeOf` or `@ports`.
-    fn operand_sites(&mut self, builtin: &str, text: &mut String) -> bool {
+    /// `bits` says whether the builtin is the operand of `data_bits`.
+    fn operand_sites(&mut self, builtin: &str, text: &mut String, bits: bool) -> bool {
         if self.site(Kind::QueryOperand) {
             "(1 + 1)".clone_into(text);
             self.query_hit("make the operand of a query an operator", "S001", true);
@@ -110,7 +120,14 @@ impl Walk<'_> {
         }
         if builtin == "TypeOf" && self.domain == Domain::Clocked && self.site(Kind::NoType) {
             "clock".clone_into(text);
-            self.query_hit("ask @TypeOf for the type of the domain", "S010", false);
+            // `@TypeOf(d)` gives `Domain` (slice 6b). Only `data_bits` of it is
+            // certain, "Domain type as data"; another use can be valid.
+            let what = "ask @TypeOf for the type of the domain";
+            if bits {
+                self.query_hit(what, "S010", false);
+            } else {
+                self.hit(format!("{what} in {}", self.item), Effect::Code(None));
+            }
             return true;
         }
         if let Some(s) = self.strs.first().cloned()

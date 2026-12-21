@@ -25,6 +25,13 @@ const DELETE_BINDING_SITES: usize = 32;
 /// of a child, or a hardware value.
 const LOCAL: &str = "gp0";
 
+/// The parent of a query node: `data_bits` or another node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Parent {
+    DataBits,
+    Other,
+}
+
 /// A pre-order walk over the sites of one kind: items in order, then
 /// statements in order, then expressions left to right. Without a target
 /// it only counts the sites (and, for `Rename`, collects the names); with
@@ -63,6 +70,8 @@ pub(super) struct Walk<'a> {
     /// Whether the site being walked always runs: it is in the top frame of
     /// a module, and in no lazy operand or branch.
     always: bool,
+    /// The parent of the query node under the walk.
+    parent: Parent,
     /// The names of the enum items.
     enum_names: Vec<String>,
     /// The ports, registers, and wires of the module, with their types.
@@ -138,6 +147,7 @@ impl<'a> Walk<'a> {
             arm: false,
             reach: false,
             always: false,
+            parent: Parent::Other,
             enum_names: Vec::new(),
             typed: Vec::new(),
             used: Vec::new(),
