@@ -347,7 +347,8 @@ impl<'a> Evaluator<'a> {
     }
 
     /// Whether the interface `iface` has the ports of the done extern `done`, in the order of the
-    /// port layout: the same names, directions, and types (Lean `externSig`). A text has one
+    /// port layout: the same names, directions, types, and declared domains by their places, and
+    /// the same number of domains (Lean `externSig`). A text has one
     /// symbol and a type has one id, so the comparison copies no text. A shared key holds the
     /// index of an interface that exists, so an absent index is a defect.
     fn same_ports(&self, done: usize, iface: &Iface) -> Res<bool> {
@@ -357,12 +358,13 @@ impl<'a> Evaluator<'a> {
             .elab
             .interface(done)
             .ok_or_else(|| Stop::Defect(format!("the shared extern {done} has no interface")))?;
-        Ok(first.schema.len() == iface.schema.len()
+        Ok(first.domains.len() == iface.domains.len()
+            && first.schema.len() == iface.schema.len()
             && first
                 .schema
                 .iter()
                 .zip(&iface.schema)
-                .all(|(a, b)| (a.sym, a.input, a.ty) == (b.sym, b.input, b.ty)))
+                .all(|(a, b)| (a.sym, a.input, a.ty, a.domain) == (b.sym, b.input, b.ty, b.domain)))
     }
 
     /// Steps 2 to 4 of the checks of an extern at the `instance` statement `pos` (section 5.6),
