@@ -1,0 +1,17 @@
+// S024: the ports of an extern module follow the rules of a module (front-end spec, section 5.6). The extern `X` has
+// two domains, so its output `o` needs `in d`. The error is at the port statement in the body of the extern.
+// TOP Top()
+// DEPS ../packages/s024_extern_port_without_domain.deps
+extern module X() domains(s, t) = "k::x" {
+    input i: Bool in s;
+    // expected-error S024 @+2
+    // expected-message: the module `X` has 2 domains and no default, so the output `o` needs a domain; add `in d` with a domain `d` of the `domains` clause
+    output o: Bool;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    instance u = X() with { s = a, t = b };
+    u.i := x;
+    y := u.o;
+}

@@ -1,0 +1,17 @@
+// S024 "Extern path across domains" (front-end spec, sections 5.6 and 6.2): the output `o` of `t` has no `deps`
+// entry, so it depends on each input, also on `i` of `s`. The error is at the `instance` statement of the extern.
+// TOP Top()
+// DEPS ../packages/s024_extern_path_without_deps_entry.deps
+extern module X() domains(s, t) = "k::x" {
+    input i: Bool in s;
+    output o: Bool in t;
+}
+module Top() domains(a, b) {
+    input x: Bool in a;
+    output y: Bool in b;
+    // expected-error S024 @+2
+    // expected-message: the extern module `X` lists the input `i` of the domain `s` in the dependencies of the output `o` of the domain `t`; remove the input from the dependencies of `o` in `"k::x"`, or give both ports one domain
+    instance u = X() with { s = a, t = b };
+    u.i := x;
+    y := u.o;
+}
