@@ -697,7 +697,8 @@ mod tests {
                         line.starts_with(&format!("in=({first}")),
                         "seed {seed}: {line}"
                     );
-                    assert!(line.contains(") ev=("), "seed {seed}: {line}");
+                    // The event field is optional: without it, each domain has an edge.
+                    assert!(line.ends_with(')'), "seed {seed}: {line}");
                     continue;
                 }
                 let rest = if let Some(rest) = body.strip_prefix("clock$0rst ") {
