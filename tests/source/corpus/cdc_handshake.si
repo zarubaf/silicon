@@ -1,0 +1,27 @@
+// A handshake between the domains `a` and `b`. Each direction crosses through a synchronizer, an `extern module`
+// with a `crossing` entry in the map. The two instances have opposite domain maps.
+// TOP Handshake()
+// DEPS ../packages/cdc_handshake.deps
+extern module Sync2() domains(src, dst) = "vendor::sync2" {
+    input d: Bool in dst;
+    output q: Bool in dst;
+}
+module Handshake() domains(a, b) {
+    input send: Bool in a;
+    output idle: Bool in a;
+    output got: UInt[4] in b;
+    reg req: Bool in a = false;
+    reg ack: Bool in b = false;
+    reg count: UInt[4] in b = 0;
+    instance fwd = Sync2() with { src = a, dst = b };
+    instance back = Sync2() with { src = b, dst = a };
+    fwd.d := req;
+    back.d := ack;
+    let free = if (req) { back.q } else { !back.q };
+    let edge = if (fwd.q) { !ack } else { ack };
+    req := if (send && free) { !req } else { req };
+    ack := fwd.q;
+    count := if (edge) { count +% 1 } else { count };
+    idle := free;
+    got := count;
+}

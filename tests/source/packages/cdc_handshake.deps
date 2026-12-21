@@ -1,0 +1,4 @@
+; The extern entry of a synchronizer with two domains. Its input `d` crosses from `src` to `dst`, and its output
+; `q` depends on no input in the same cycle. Only the domain `dst` has a reset.
+(deps (root (aliases))
+  (extern "vendor::sync2" sync2 (domain src (clock CLK_S) (reset)) (domain dst (clock CLK_D) (reset RST_D)) (deps (q ())) (crossing d src dst)))
