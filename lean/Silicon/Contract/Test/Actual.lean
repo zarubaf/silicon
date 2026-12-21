@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Contract.Actual.Proof.Kernel
+import Silicon.Contract.Proof.Eval
 
 /-!
 These tests check the actual machine of `Silicon.Contract.Actual` (contracts spec, section 5) and
@@ -81,7 +82,7 @@ example : fits counter
 example : fits counter ⟨0, 0, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩ = false := by
   decide +kernel
 
-/-! A schema with an event does not fit until slice 6b. -/
+/-! A schema with one domain and an event does not fit (contracts spec, section 11). -/
 example : fits counter ⟨1, 1, [⟨.bool, .domain 0⟩], [⟨.uint 4, .domain 0⟩]⟩ = false := by
   decide +kernel
 
@@ -164,6 +165,9 @@ def onlyB : (twoSchema 2).Input := (true, true, false, true, false, ())
 example : inputEvent twoPorts (twoSchema 2) onlyB "a$0clk" = false := by decide +kernel
 example : inputEvent twoPorts (twoSchema 2) onlyB "b$0clk" = true := by decide +kernel
 example : inputEvent ports schema (true, true, ()) "clk" = true := by decide +kernel
+/-! Each input of a schema without an event gives the full event. -/
+example (i : schema.Input) : inputEvent ports schema i = Core.Semantics.Event.full :=
+  inputEvent_full ports schema i rfl
 
 /-! The reset predicate asks for each reset and each event. -/
 example : (twoSchema 2).Reset (true, true, true, true, false, ()) :=
