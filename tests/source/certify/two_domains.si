@@ -1,0 +1,38 @@
+// A top with two domains certifies (contracts spec, section 11, and front-end spec, section 12.7, criterion 13). The
+// actual machine passes the events of `a` and `b` to the core step, and its schema has two events. The checker
+// builds the contract, the proof, and the actual module, and it replays them in the kernel.
+// TOP Two(8)
+// DEPS two_domains.deps
+// CERT: (certificate 1
+// CERT-NEXT: (top "Two$8")
+// CERT-NEXT: (profile cycle)
+// CERT-NEXT: (policy base)
+// CERT-NEXT: (contract (package "demo" "1.0.0" "path+demo" {{[0-9a-f]+}}) "Demo.TwoStatus" ((int 8)))
+// CERT-NEXT: (proof (package "demo" "1.0.0" "path+demo" {{[0-9a-f]+}}) "Demo.TwoProof" ((int 8)))
+// CERT-NEXT: (machine "SiliconActual.«Two$8».machine")
+// CERT-NEXT: (axioms{{( "[A-Za-z.]+")*}})
+// CERT-NEXT: (toolchain "{{[0-9]+\.[0-9]+\.[0-9]+.*}}")
+// CERT-NEXT: (digest checker {{[0-9a-f]+}})
+// CERT-NEXT: (digest library {{[0-9a-f]+}})
+// CERT-NEXT: (digest map {{[0-9a-f]+}})
+// CERT-NEXT: (digest sil {{[0-9a-f]+}})
+// CERT-NEXT: (digest schema {{[0-9a-f]+}})
+// CERT-NEXT: (digest actual {{[0-9a-f]+}})
+// CERT-NEXT: (digest file root {{[0-9a-f]+}})
+// CERT-NEXT: (digest file "demo/lib.si" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "Demo.TwoProof" 72f45279260314054e9a6d0cd15d3b92ccce94560e9f984219db8f86e993eb16)
+// CERT-NEXT: (digest lean "Demo.TwoStatus" 8563da294b22e31cbd5d19f419e61d291cf88d2946c5541632aff25b17bbbc06))
+import demo as demo;
+module Two(comptime W: Nat) domains(a, b)
+    conforms demo::TwoStatus(W) using demo::TwoProof(W) {
+    input x: UInt[W] in a;
+    input z: UInt[W] in b;
+    output p: UInt[W] in a;
+    output q: UInt[W] in b;
+    reg r: UInt[W] in a = 0;
+    reg s: UInt[W] in b = 1;
+    r := x;
+    s := s +% z;
+    p := r;
+    q := s;
+}
