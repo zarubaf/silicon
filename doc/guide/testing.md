@@ -251,6 +251,23 @@ The workspace has these limits. Each one keeps `srcgen` below its size limit (ru
 
 The input lines come from `lines()`. They follow the ports of the top. The reset of the domain is likely in the first cycle and rare after it, in both modes. Thus the state of a design lives for several cycles.
 
+One program in three gets a top with two or three domains (front-end spec, section 11.4, slice 6b). The top `Doms` has the parameters of `M0` and the clause `domains(ea, eb)` or `domains(ea, eb, ec)`. It instantiates `M0` in one domain, with a map for a clocked `M0`. It forwards each port of `M0` with the loop of the wrapper and `in d`. Each domain gets inputs, a register, and an output, each with `in d`. The top can also have these forms:
+
+- A wire with `in d` or with no annotation.
+- A local that holds a domain, `let dml0 = eb;`. The annotations of a register and a wire, the maps, and `reset` then use the local. A port keeps the formal, which the schema names.
+- `reset(d)` as the condition of an `if`, and the helper `dmh0` with a parameter of type `Domain` that reads `reset(d)`.
+- The child `Ek0` with two formals and a map. The map can give both formals one domain.
+- The combinational child `Ec0`. Each of its two outputs reads one input, so each path can be in another domain.
+
+A value reads only values of its own domain, so the generator makes no mix and no crossing. The twin keeps the clause, the annotations, the maps, and the local. The predicted schema lists each domain, each event, each reset, and the domain of each port. An input line of such a top lists the reset of each domain, then the inputs, then an event field. The event is empty, the edge of one domain, or the edge of each domain, one third each. The success line counts the programs with two or more domains and the events of each kind.
+
+A top with domains runs in one file. The workspaces forward a top with one domain or none, so a top with domains gets no dependency, no extern, and no attachment. These forms of slice 6b have no generator. The corpus files of `tests/source/` are their only tests:
+
+- A `mem` with `in d`, `reset()`, and a helper that declares a resource with `in d`.
+- An extern with domains or with a `crossing` field. The interpreters reject an extern (`E014`).
+- A contract on a top with domains. The generator makes no proof (F67).
+- The texts "Not a domain", "Domain mapped twice", "Reset without a default domain", and "Mixed domains".
+
 The mutation mode changes one site of a typed program and sends the mutant to both front ends. `mutate` of the crate `srcgen` makes the mutant. The kind and the site come from the tape, so they shrink with it. The kinds are `Delete`, `Duplicate`, `Rename`, `DropArg`, `AddArg`, `Widen`, `ZeroWidth`, `Fault`, and seven kinds for `S008` and `S016`. A kind with no site gives way to the next kind. The seven kinds are:
 
 - `Immutable` changes the `let mut` root of a `mut` actual to `let`. The prediction is `S008` if a named function, a `push`, or a `pop` has the root as its `mut` actual. A call through a function value gives no prediction. An assignment to the root gives no prediction, even with a named `mut` actual.
@@ -265,6 +282,11 @@ A prediction of these four kinds holds only where the site always runs, in the t
 - A mutant that holds a `diagnostic` call also runs `observe` in both front ends. The compare is `compare_observe` of `testkit`: the records before the error line must be equal, byte for byte, and the first error must agree. A difference is a failure that names the kind of the mutant and prints both outputs. The success line counts these mutants as `with records`. A mutant without `diagnostic` keeps the cheap compare.
 - One draw in four of the mutation mode changes the workspace of the program. `mutate_workspace` of the crate `srcgen` makes the top of the package private. Or it makes the root file import `q0`, which the map does not hold. Or it binds the input `a` of the extern to its output `y`, under the `deps` entry `(y (a))` or with no entry, so the design has a combinational loop. The generator predicts the first line of the report of both front ends. For the first two kinds, this line holds the code `S003`, the file, the line, and the column. It also holds the text of section 6.2, "Private item" or "Unknown dependency". For the loop, the line holds the code `S020` and the position of the `instance` statement of the extern, the first core node on the cycle. It holds no text, because the spec gives none. The text and the position come from the code of the generator, not from a front end. The prediction of the loop is a position, so both front ends must print a first line that starts with it. A longer column or another code fails. The text of the first two kinds must match the whole line. The kind comes from the site, one third each. Of 256 seeds, each kind gets at least 10 mutants, and a test of `xtask` checks it. The success line counts the three kinds. The reproducer of a mutant of a workspace also prints the package files and the map.
 - Three draws in 16 of the mutation mode change the attachment of the third workspace. The proof path gets three parts, one part, or a first part that is no import alias. Or the map loses its `lean` entry. Or the first argument of the proof becomes the type `Bool`. The generator predicts the whole first line of the report. The first two kinds give `S003` in pass 3, with the text "Contract path" or "Contract without Lean modules". The third kind gives `S010` "Contract argument type" at the argument. The arguments evaluate at the start of the top instantiation, so this site always runs. Of 256 seeds, each of these kinds gets at least 5 mutants, and a test of `xtask` checks it. The success line counts the three kinds.
+- A top with domains has no workspace. Thus the draws of a workspace and of an attachment, 7 of 16, give it a mutant of `S024`. The site picks one of four kinds. A kind with no site gives way to the next kind. Of 256 seeds, each kind gets at least 5 mutants, and a test of `xtask` checks it. A second success line counts the four kinds. The mutants of the program keep 9 draws of 16. Each kind changes the top frame of `Doms`, which always runs, and the mutant has no other error. Thus the generator predicts the whole first line of the report:
+  - `Annotation` removes `in d` from an input, an output, or a register. The line has "Declaration without a domain" at the statement.
+  - `Unknown` adds the entry `ez = ea` at the end of a map. The line has "Unknown domain of the child" at `ez`.
+  - `Missing` removes one entry of a map. The line has "Missing domain map entry" at the `instance` statement, for the formal of that entry.
+  - `Crossing` gives a register, an output, or an input of `Ek0` an input of another domain as its value. The line has "Crossing" at the `:=` statement. A wire and an input of `Ec0` pass their value to other nodes, so they are no site.
 - Some errors of an attachment have no mutation kind. This is a gap. The corpus files of `tests/source/` are their only tests:
   - `S004` "Contract on an extern".
   - `S005`, `S011`, and `S016` of an argument.
