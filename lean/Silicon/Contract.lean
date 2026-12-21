@@ -68,17 +68,22 @@ abbrev Schema.Input (σ : Schema) : Type := Ty.product σ.inputTypes
 /-! One output of a step: the value of each output port in schema order. -/
 abbrev Schema.Output (σ : Schema) : Type := Ty.product (σ.outputs.map (·.ty))
 
-/-! The first `n` values of a product that starts with `n` copies of `Bool` are all `true`. -/
-def allTrue : (n : Nat) → (rest : List Ty) → Ty.product (bools n ++ rest) → Prop
-  | 0, _, _ => True
-  | n + 1, rest, i => i.1 = true ∧ allTrue n rest i.2
+/-!
+The first `n` values of a product that starts with `n` copies of `Bool` are all `true`, and the
+rest of the product meets `k`.
+-/
+def allTrue : (n : Nat) → (rest : List Ty) → (Ty.product rest → Prop) →
+    Ty.product (bools n ++ rest) → Prop
+  | 0, _, k, i => k i
+  | n + 1, rest, k, i => i.1 = true ∧ allTrue n rest k i.2
 
 /-!
-The reset predicate (contracts spec, section 4.2): each reset of the input `i` is `true`. A
-schema without a domain has no reset, so its predicate is `True`.
+The reset predicate (contracts spec, sections 4.2 and 11): each reset and each event of the input
+`i` is `true`. A schema without a domain has no reset and no event, so its predicate is `True`.
 -/
 def Schema.Reset (σ : Schema) (i : σ.Input) : Prop :=
-  allTrue σ.domains (bools σ.events ++ σ.inputs.map (·.ty)) i
+  allTrue σ.domains (bools σ.events ++ σ.inputs.map (·.ty))
+    (allTrue σ.events (σ.inputs.map (·.ty)) fun _ => True) i
 
 /-! The independent specification of a contract (contracts spec, section 6.1). -/
 structure Spec (σ : Schema) where

@@ -48,14 +48,14 @@ theorem solution_eq_iterate {α : Type} {V : α → Type} (s : EquationSolution.
 
 noncomputable section
 
-/-! The step of the top `t` with the full event and `rankBound` iterations. -/
+/-! The step of the top `t` with the event of the input and `rankBound` iterations. -/
 def Top.evalStep (t : Top) (σ : Schema)
     (s : State t.design (zeroEnv t.design.design) t.module t.member) (i : σ.Input) :=
   stepWithValues t.design (zeroEnv t.design.design) t.module t.member s
     (curryValues (EquationSolution.iterate
       (localSystem t.design t.module t.member
         (designChildren t.design (zeroEnv t.design.design) t.module t.member) s (t.input σ i))
-      (rankBound t.module))) Event.full
+      (rankBound t.module))) (inputEvent t.module.ports σ i)
 
 theorem Top.step_eq_evalStep (t : Top) (σ : Schema)
     (s : State t.design (zeroEnv t.design.design) t.module t.member) (i : σ.Input) :
