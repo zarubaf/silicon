@@ -1030,13 +1030,14 @@ mutual
         modify fun t => { t with naming }
       let w := (← get).inst.work
       modify fun t => { t with inst.work := { parent with spent := parent.spent + used } }
-      Elab.externChecks pos m.name (ds.map (·.name.name)) x w.body
+      let names := ds.map (·.name.name)
+      Elab.externChecks pos m.name names x w.body
       charge pos x.name.utf8ByteSize
       let c := { Elab.iface ⟨x.name, []⟩ w.body {} w.publics with ext := some x }
       let s := (← get).inst
       match s.externs[x.key]? with
       | some (k, b, sig) =>
-        unless sig == Elab.externSig c do fail .S019 pos (Elab.twoIfacesText x.key b)
+        unless sig == Elab.externSig names c do fail .S019 pos (Elab.twoIfacesText x.key b)
         match s.done[k]? with
         | some d => return (d.iface, k)
         | none => fail .S019 pos s!"the extern `{m.name}` is not in the table"
@@ -1046,7 +1047,7 @@ mutual
         let k := s.done.size
         modify fun t => { t with
           inst.names := t.inst.names.insert x.name (.extern x.key pos),
-          inst.externs := t.inst.externs.insert x.key (k, pos, Elab.externSig c),
+          inst.externs := t.inst.externs.insert x.key (k, pos, Elab.externSig names c),
           inst.done := t.inst.done.push
             ⟨⟨.ofFile m.pos.file, m.name, []⟩, c, w.body, used, mp, none⟩ }
         return (c, k)
