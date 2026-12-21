@@ -44,6 +44,7 @@ tests/source/corpus/fifo_generic.si run PASS
 tests/source/corpus/fn_alu_table.si run PASS
 tests/source/corpus/helper_lanes.si run PASS
 tests/source/corpus/hierarchy_parameters.si run PASS
+tests/source/corpus/hierarchy_two_domains.si run PASS
 tests/source/corpus/lane_keyed_ports.si run PASS
 tests/source/corpus/list_scrambler.si run PASS
 tests/source/corpus/match_wide_address.si run PASS
