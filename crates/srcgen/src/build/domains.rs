@@ -21,7 +21,7 @@ use crate::eval::Fault;
 use crate::program::{Dom, FTy, FwdPort, HBin, HExpr, Item, Place, SExpr, Stmt, Ty, int};
 
 /// One program in this many gets a top with domains.
-const ODDS: u32 = 3;
+const ODDS: u32 = 4;
 
 /// The domain formals of the top, and of the child with two formals.
 const FORMALS: [&str; 3] = ["ea", "eb", "ec"];
@@ -151,7 +151,8 @@ impl Doms<'_> {
                 ),
             });
         }
-        if self.tape.flag() {
+        // Three programs in four get `Ek0`: its map gives most sites of `Missing`.
+        if self.tape.below(4) != 0 {
             let ks = [
                 self.tape.index(self.pools.len()),
                 self.tape.index(self.pools.len()),
