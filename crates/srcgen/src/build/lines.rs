@@ -3,8 +3,8 @@
 //! independent of `elab::vectors`, so that the oracle does not reuse the
 //! code under test.
 
-use crate::in_line;
 use crate::program::{Ports, Scalar};
+use crate::{event_field, in_line};
 use num_bigint::{BigInt, BigUint};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -62,13 +62,12 @@ fn events(ports: &Ports, cycles: usize) -> BoxedStrategy<Vec<String>> {
                         1 => vec![pick.get(&domains)],
                         _ => domains.iter().collect(),
                     };
-                    let edges: Vec<String> = edges.iter().map(|d| format!("{d}$0clk")).collect();
                     let line = in_line(&reset, names.iter().zip(row));
                     // A line without the field has an edge in each domain.
                     if kind == 3 {
                         return line;
                     }
-                    format!("{line} ev=({})", edges.join(" "))
+                    format!("{line}{}", event_field(edges))
                 })
                 .collect()
         })

@@ -400,3 +400,10 @@ fn in_line<N: Display, V: Display>(
     let entries: Vec<String> = resets.chain(pairs).collect();
     format!("in=({})", entries.join(" "))
 }
+
+/// The event field of an input line, with the space before it: the clock
+/// `d$0clk` of each domain `d` of `edges`, in the given order.
+fn event_field<D: Display>(edges: impl IntoIterator<Item = D>) -> String {
+    let clocks: Vec<String> = edges.into_iter().map(|d| format!("{d}$0clk")).collect();
+    format!(" ev=({})", clocks.join(" "))
+}
