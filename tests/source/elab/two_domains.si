@@ -1,6 +1,7 @@
 // Two domains (front-end spec, sections 5.6 and 7.5): the domain ports come for each domain in clause order, the
 // clock and then the reset. Each register uses the clock and the reset of its declared domain. The schema lists
-// one event for each domain (contracts spec, section 11).
+// one event for each domain, and the Lean schema of the actual module has two events and the domain of each port
+// (contracts spec, section 11).
 // TOP Two()
 // CHECK: (module Two
 // CHECK-NEXT: (input a$0clk clock)
@@ -26,6 +27,12 @@
 // SCHEMA-NEXT: (output
 // SCHEMA-NEXT: (port "p" (uint 8) (in "a"))
 // SCHEMA-NEXT: (port "q" (uint 8) (in "b"))))
+// ACTUAL: def schema : Silicon.Contract.Schema :=
+// ACTUAL-NEXT: ⟨2, 2, [
+// ACTUAL-NEXT: ⟨(.uint 8), (.domain 0)⟩,
+// ACTUAL-NEXT: ⟨(.uint 8), (.domain 1)⟩], [
+// ACTUAL-NEXT: ⟨(.uint 8), (.domain 0)⟩,
+// ACTUAL-NEXT: ⟨(.uint 8), (.domain 1)⟩]⟩
 module Two() domains(a, b) {
     input x: UInt[8] in a;
     input z: UInt[8] in b;
