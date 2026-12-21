@@ -17,6 +17,9 @@ use std::collections::HashMap;
 pub(super) struct Env<'a> {
     /// The source name and the reset input of each domain of the module.
     pub domains: Vec<(&'a str, &'a str)>,
+    /// The domain of each port and each instance of a module with more
+    /// clocks, as an index of `domains`. It is empty with one domain.
+    pub tags: HashMap<&'a str, usize>,
     pub widths: HashMap<&'a str, u32>,
     pub insts: HashMap<&'a str, &'a Module>,
     /// A name that source spells as another text, for example the
