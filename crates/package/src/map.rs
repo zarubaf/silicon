@@ -7,7 +7,7 @@
 
 use syntax::Pos;
 
-use crate::{Code, Dep, Error, Extern};
+use crate::{Code, Crossing, Dep, DomainField, Error, Extern};
 
 /// The tokens of the map. A string without its end is `BadString`.
 #[derive(Debug, PartialEq, Eq)]
@@ -419,6 +419,11 @@ impl Parser {
     fn port_field(&mut self, k: &str) -> Res<Option<(String, Pos)>> {
         self.lpar()?;
         self.keyword(k)?;
+        self.port_name()
+    }
+
+    /// The port name of a `clock` or `reset` field after its keyword, up to its `)`.
+    fn port_name(&mut self) -> Res<Option<(String, Pos)>> {
         match self.peek() {
             Some(Token {
                 kind: Kind::RPar, ..
@@ -476,19 +481,95 @@ impl Parser {
         })
     }
 
-    /// `extern ::= "(" "extern" STRING NAME clock reset deps ")"` and
-    /// `deps ::= "(" "deps" dep* ")"`, after its `(`.
+    /// A name of the grammar with the position of its token.
+    fn name(&mut self) -> Res<(String, Pos)> {
+        self.atom(|s| syntax::is_identifier(s).then(|| s.to_owned()), "a name")
+    }
+
+    /// The keyword at the next token, if it is an atom.
+    fn head(&self) -> Option<&str> {
+        match self.peek().map(|t| &t.kind) {
+            Some(Kind::Atom(a)) => Some(a.as_str()),
+            _ => None,
+        }
+    }
+
+    /// `domain ::= "(" "domain" NAME clock reset ")"` (slice 6b), after its keyword.
+    fn domain_field(&mut self) -> Res<DomainField> {
+        let (name, name_pos) = self.name()?;
+        let clock = self.port_field("clock")?;
+        let reset = self.port_field("reset")?;
+        self.rpar()?;
+        Ok(DomainField {
+            name,
+            name_pos,
+            clock,
+            reset,
+        })
+    }
+
+    /// The `domain` fields of an extern entry after the `(` and the keyword of the first one, up
+    /// to the keyword `deps`, which the loop takes, as Lean `Package.domainFields`. Each field
+    /// takes tokens, so the loop ends.
+    fn domain_fields(&mut self) -> Res<Vec<DomainField>> {
+        let mut out = vec![self.domain_field()?];
+        loop {
+            self.lpar()?;
+            match self.head() {
+                Some("domain") => {
+                    self.next += 1;
+                    out.push(self.domain_field()?);
+                }
+                Some("deps") => {
+                    self.next += 1;
+                    return Ok(out);
+                }
+                _ => return self.expected("`domain` or `deps`"),
+            }
+        }
+    }
+
+    /// `crossing ::= "(" "crossing" NAME NAME NAME ")"` (slice 6b), after its `(`.
+    fn crossing_entry(&mut self) -> Res<Crossing> {
+        self.keyword("crossing")?;
+        let (input, input_pos) = self.name()?;
+        let (src, src_pos) = self.name()?;
+        let (dst, dst_pos) = self.name()?;
+        self.rpar()?;
+        Ok(Crossing {
+            input,
+            input_pos,
+            src,
+            src_pos,
+            dst,
+            dst_pos,
+        })
+    }
+
+    /// `extern ::= "(" "extern" STRING NAME clocks deps crossing* ")"`,
+    /// `clocks ::= clock reset | domain+`, and `deps ::= "(" "deps" dep* ")"`, after its `(`.
     fn extern_entry(&mut self) -> Res<Extern> {
         self.keyword("extern")?;
         let (key, key_pos) = self.string()?;
-        let (name, name_pos) =
-            self.atom(|s| syntax::is_identifier(s).then(|| s.to_owned()), "a name")?;
-        let clock = self.port_field("clock")?;
-        let reset = self.port_field("reset")?;
+        let (name, name_pos) = self.name()?;
         self.lpar()?;
-        self.keyword("deps")?;
+        let (clock, reset, domains) = match self.head() {
+            Some("clock") => {
+                self.next += 1;
+                let clock = self.port_name()?;
+                let reset = self.port_field("reset")?;
+                self.lpar()?;
+                self.keyword("deps")?;
+                (clock, reset, Vec::new())
+            }
+            Some("domain") => {
+                self.next += 1;
+                (None, None, self.domain_fields()?)
+            }
+            _ => return self.expected("`clock` or `domain`"),
+        };
         let deps = self.elems(Parser::dep_entry)?;
-        self.rpar()?;
+        let crossings = self.elems(Parser::crossing_entry)?;
         Ok(Extern {
             key,
             key_pos,
@@ -497,6 +578,8 @@ impl Parser {
             clock,
             reset,
             deps,
+            domains,
+            crossings,
         })
     }
 

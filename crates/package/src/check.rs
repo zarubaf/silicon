@@ -308,24 +308,28 @@ fn clock_reset_text(k: &str, n: &str) -> String {
     )
 }
 
+fn port_twice_text(k: &str, u: &str) -> String {
+    format!(
+        "the entry of `\"{k}\"` gives two clock or reset ports the name `{u}`; give each port its \
+         own name"
+    )
+}
+
 /// A name of an extern entry: an ASCII identifier that is not a core keyword (section 5.6).
 fn core_name(s: &str) -> bool {
     syntax::is_identifier(s) && !core_ir::text::is_keyword(s)
 }
 
-/// The names of an extern entry in field order: the external name, the clock, then the reset.
+/// The names of an extern entry in field order: the external name, then the clock and the reset
+/// of each field.
 fn extern_names(x: &Extern) -> impl Iterator<Item = (&str, Pos)> {
-    std::iter::once((x.name.as_str(), x.name_pos)).chain(
-        [&x.clock, &x.reset]
-            .into_iter()
-            .flatten()
-            .map(|(n, p)| (n.as_str(), *p)),
-    )
+    std::iter::once((x.name.as_str(), x.name_pos)).chain(x.ports().map(|(n, p)| (n.as_str(), *p)))
 }
 
 /// The extern entries of step 3 in file order, after the package entries. Each entry checks
 /// "Extern name form" on each name in field order. Then it checks "Clock and reset with one
-/// name", "Second extern entry", and "External name twice".
+/// name" on each field in entry order, and "Extern port name twice" on the port names in entry
+/// order (slice 6b). Then it checks "Second extern entry" and "External name twice".
 fn check_externs(externs: &[Extern]) -> Result<(), crate::Error> {
     let mut keys = BTreeSet::new();
     let mut names: BTreeMap<&str, &str> = BTreeMap::new();
@@ -341,10 +345,18 @@ fn check_externs(externs: &[Extern]) -> Result<(), crate::Error> {
                 return Err(error(p, extern_name_text(n, &x.key)));
             }
         }
-        if let (Some((c, _)), Some((r, p))) = (&x.clock, &x.reset)
-            && c == r
-        {
-            return Err(error(*p, clock_reset_text(&x.key, r)));
+        for (c, r) in x.fields() {
+            if let (Some((c, _)), Some((r, p))) = (c, r)
+                && c == r
+            {
+                return Err(error(*p, clock_reset_text(&x.key, r)));
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for (n, p) in x.ports() {
+            if !seen.insert(n.as_str()) {
+                return Err(error(*p, port_twice_text(&x.key, n)));
+            }
         }
         if keys.contains(x.key.as_str()) {
             return Err(error(x.key_pos, second_extern_text(&x.key)));
