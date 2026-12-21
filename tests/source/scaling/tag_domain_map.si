@@ -1,0 +1,36 @@
+// A domain map with N formals (front-end spec, sections 5.6, 7.5, and 11.4). The child has N domains with an input,
+// a register, and an output in each. The map of the parent gives each formal one of its two domains, and the tag
+// check applies the map to each port of the child.
+// SCALE tag_domain_map 32 64 128 256 512
+// TOP Two()
+module Many() domains(
+// REPEAT i {N}
+    d{i},
+// END
+) {
+// REPEAT i {N}
+    input x{i}: UInt[8] in d{i};
+    output y{i}: UInt[8] in d{i};
+    reg r{i}: UInt[8] in d{i} = 0;
+    r{i} := r{i} +% x{i};
+    y{i} := r{i};
+// END
+}
+module Two() domains(a, b) {
+    input z: UInt[8] in b;
+    output q: UInt[8] in b;
+// REPEAT i {N}
+    input x{i}: UInt[8] in a;
+    output p{i}: UInt[8] in a;
+// END
+    instance u = Many() with {
+// REPEAT i {N}
+        d{i} = a,
+// END
+    };
+// REPEAT i {N}
+    u.x{i} := x{i};
+    p{i} := u.y{i};
+// END
+    q := z;
+}
