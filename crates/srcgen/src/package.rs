@@ -489,6 +489,10 @@ mod tests {
             let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
                 continue;
             };
+            // A top with domains has no workspace.
+            if !p.ports().domains.is_empty() {
+                continue;
+            }
             names.insert(p.naming());
             let w = p.workspace().unwrap();
             if let Some((_, mid)) = w.files.iter().find(|(path, _)| path == "mid/lib.si") {
@@ -549,6 +553,10 @@ mod tests {
             let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
                 continue;
             };
+            // A top with domains has no workspace.
+            if !p.ports().domains.is_empty() {
+                continue;
+            }
             let plain = p.workspace().unwrap();
             let w = p.extern_workspace().unwrap();
             assert_eq!(w.files[0], plain.files[0]);
@@ -654,6 +662,10 @@ mod tests {
             let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
                 continue;
             };
+            // A top with domains has no workspace.
+            if !p.ports().domains.is_empty() {
+                continue;
+            }
             let w = p.contract_workspace().unwrap();
             let map = &w.files.last().unwrap().1;
             assert!(one_form(map), "{map}");
@@ -772,6 +784,10 @@ mod tests {
             let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
                 continue;
             };
+            // A top with domains has no workspace.
+            if !p.ports().domains.is_empty() {
+                continue;
+            }
             let (mutant, w, report) = mutate_workspace(&p, WorkspaceMutation::Loop).unwrap();
             let map = &w.files.last().unwrap().1;
             assert!(!map.contains("(y ())"), "{map}");
