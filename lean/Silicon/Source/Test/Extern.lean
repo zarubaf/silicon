@@ -202,4 +202,19 @@ an entry. -/
 #guard cdcCore (sync2Entry [] [dom "src" "CLK_S", dom "dst" "q"]) ==
   s!"S019 3:3 {Elab.portTakenText "clock" "q" "vendor::sync2" "Sync2"}"
 
+/-! Two externs of one key with other declared domains are "Two interfaces of one key". -/
+def pq (first second : String) : String :=
+  "extern module P() domains(p, q) = \"k::x\" {\n  input i: Bool in p;\n" ++
+  "  output o: Bool in p;\n}\n" ++
+  "extern module Q() domains(p, q) = \"k::x\" {\n  input i: Bool in q;\n" ++
+  "  output o: Bool in p;\n}\n" ++
+  "module Top() domains(a, b) {\n  input x: Bool in a;\n  output y: Bool in a;\n" ++
+  s!"  instance u = {first}() with \{ p = a, q = b };\n" ++
+  s!"  instance v = {second}() with \{ p = a, q = b };\n" ++
+  "  u.i := x;\n  v.i := x;\n  y := u.o;\n}\n"
+def pqEntry : Package.Extern :=
+  { entry "k::x" "x" none none [("o", [])] with domains := #[dom "p" "CP", dom "q" "CQ"] }
+#guard core (pq "P" "Q") [pqEntry] == s!"S019 13:3 {Elab.twoIfacesText "k::x" ⟨0, 12, 3⟩}"
+#guard core (pq "Q" "P") [pqEntry] == s!"S019 13:3 {Elab.twoIfacesText "k::x" ⟨0, 12, 3⟩}"
+
 end Silicon.Source.Test.Extern
