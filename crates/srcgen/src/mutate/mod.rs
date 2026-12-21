@@ -19,6 +19,9 @@
 //!   finds it when the call runs: `S007` where the site always runs (the
 //!   top frame of a module, outside a lazy operand or branch), else no
 //!   prediction. A `const` runs at its first use, so it predicts nothing.
+//!   `reset()` is a legal form (slice 6b). The drop of the argument of
+//!   `reset(d)` is thus a site only in the top frame of a module with two or
+//!   more domains: `S024` "Reset without a default domain" (pass 5).
 //! - A deleted `:=` in the top frame of a module body is `S018` (pass 5):
 //!   each module of a program has a context, so its top frame runs, and
 //!   nothing else fails.

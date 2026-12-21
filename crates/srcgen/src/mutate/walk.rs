@@ -70,6 +70,9 @@ pub(super) struct Walk<'a> {
     /// Whether the site being walked always runs: it is in the top frame of
     /// a module, and in no lazy operand or branch.
     always: bool,
+    /// The number of domains of the current module: two or more give no
+    /// default domain.
+    domains: usize,
     /// The parent of the query node under the walk.
     parent: Parent,
     /// The names of the enum items.
@@ -147,6 +150,7 @@ impl<'a> Walk<'a> {
             arm: false,
             reach: false,
             always: false,
+            domains: 0,
             parent: Parent::Other,
             enum_names: Vec::new(),
             typed: Vec::new(),
@@ -307,6 +311,10 @@ impl<'a> Walk<'a> {
             _ => Vec::new(),
         };
         self.always = false;
+        self.domains = match item {
+            Item::Module { domains, .. } => domains.len(),
+            _ => 0,
+        };
         self.reach = false;
         self.arm = false;
         self.scope.clear();
@@ -1295,10 +1303,15 @@ impl<'a> Walk<'a> {
         } else {
             Some("S007")
         };
-        if !args.is_empty() && self.site(Kind::DropArg) {
+        // `reset()` is a legal form (spec 5.6), so its drop is a site only
+        // where "Reset without a default domain" is certain.
+        let reset = callee == "reset";
+        let certain = !reset || (self.always && self.domains >= 2);
+        if !args.is_empty() && certain && self.site(Kind::DropArg) {
             let what = format!("drop argument {} of {callee} in {}", args.len(), self.item);
             args.pop();
-            self.hit(what, Effect::Code(code));
+            let dropped = if reset { Some("S024") } else { code };
+            self.hit(what, Effect::Code(dropped));
         }
         if self.site(Kind::AddArg) {
             args.push(zero);
