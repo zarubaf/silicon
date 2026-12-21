@@ -125,6 +125,10 @@ impl Program {
         attach: Attach,
     ) -> Result<Workspace, BuildFault> {
         let (name, file, chain) = self.naming();
+        // The root forwards a top with one domain or none.
+        if !self.ports.domains.is_empty() {
+            return Err(BuildFault(Fault::Type));
+        }
         let (params, clocked, _) =
             module_of(&self.items, &self.top).ok_or(BuildFault(Fault::Type))?;
         let (callee, calls) =
@@ -158,6 +162,7 @@ impl Program {
             name: self.top.clone(),
             params: params.to_vec(),
             clocked,
+            domains: Vec::new(),
             body,
         };
         let forward = |alias: &str| {

@@ -48,14 +48,89 @@ pub(super) fn cases() -> impl Strategy<Value = Case> {
     })
 }
 
+/// Whether the top of `program` has two or more domains. Such a program
+/// runs in one file only: the workspaces forward a top with one domain or
+/// none (`doc/guide/testing.md`).
+pub(super) fn has_domains(program: &Program) -> bool {
+    program.ports().domains.len() > 1
+}
+
+/// Whether `case` runs as a workspace with a dependency.
+pub(super) fn in_workspace(case: &Case) -> bool {
+    matches!(case, (Ok(program), _, true) if !has_domains(program))
+}
+
+/// The number of input lines of `case` with an empty event, with the edge
+/// of one domain, and with the edge of each domain, or `None` for a top with
+/// one domain or none.
+pub(super) fn events(case: &Case) -> Option<[u64; 3]> {
+    let (Ok(program), lines, _) = case else {
+        return None;
+    };
+    let n = program.ports().domains.len();
+    let mut counts = [0; 3];
+    for line in lines {
+        let edges = line.split_once(" ev=(")?.1.trim_end_matches(')');
+        let edges = edges.split_whitespace().count();
+        counts[usize::from(edges > 0) + usize::from(edges == n)] += 1;
+    }
+    (n > 1).then_some(counts)
+}
+
+/// The counts of the success line of the typed mode.
+#[derive(Default)]
+pub(super) struct Counts {
+    workspaces: u64,
+    root_frames: u64,
+    /// The forms of `deps` and the domains of the externs (`extern_forms`).
+    externs: [[u64; 3]; 2],
+    domains: u64,
+    /// The empty, single, and full events (`events`).
+    events: [u64; 3],
+}
+
+impl Counts {
+    pub(super) fn add(&mut self, case: &Case) {
+        self.workspaces += u64::from(in_workspace(case));
+        if let Some(counts) = events(case) {
+            self.domains += 1;
+            self.events
+                .iter_mut()
+                .zip(counts)
+                .for_each(|(e, c)| *e += c);
+        }
+        self.root_frames += u64::from(root_frame(case));
+        if let Some((deps, domain)) = extern_forms(case) {
+            self.externs[0][deps] += 1;
+            self.externs[1][domain] += 1;
+        }
+    }
+
+    pub(super) fn line(&self, count: u64, seed: u64, last: u64) -> String {
+        let (e, v) = (self.externs, self.events);
+        format!(
+            "diff-si: {count} typed programs agree (seeds {seed} to {last}), each with its schema and an attachment, {} with a dependency, {} with a frame from the root into it, externs with deps (y (a)) {}, (y ()) {}, no entry {}, with a domain {}, with no domain in a clocked top {}, with no domain in a top with no clock {}, {} with two or more domains, with events empty {}, single {}, full {}",
+            self.workspaces,
+            self.root_frames,
+            e[0][0],
+            e[0][1],
+            e[0][2],
+            e[1][0],
+            e[1][1],
+            e[1][2],
+            self.domains,
+            v[0],
+            v[1],
+            v[2]
+        )
+    }
+}
+
 /// The root file of `case` and the records that `observe` must print: the
 /// workspace, or the program in one file.
 fn source(dir: &Path, case: &Case) -> Result<(PathBuf, Vec<String>)> {
-    let (program, _, workspace) = case;
-    let program = program
-        .as_ref()
-        .map_err(|e| anyhow::Error::new(e.clone()))?;
-    if *workspace {
+    let program = case.0.as_ref().map_err(|e| anyhow::Error::new(e.clone()))?;
+    if in_workspace(case) {
         let workspace = program.workspace()?;
         Ok((
             write_workspace(dir, "ws.si", &workspace)?,
@@ -78,6 +153,9 @@ pub(super) fn extern_forms(case: &Case) -> Option<(usize, usize)> {
     let (Ok(program), ..) = case else {
         return None;
     };
+    if has_domains(program) {
+        return None;
+    }
     let mut files = program.extern_workspace().ok()?;
     let map = files.files.pop()?.1;
     let deps = if map.contains("(y (a))") {
@@ -212,6 +290,9 @@ pub(super) fn root_frame(case: &Case) -> bool {
     let (Ok(program), _, true) = case else {
         return false;
     };
+    if has_domains(program) {
+        return false;
+    }
     let records = program.workspace().map(|w| w.records).unwrap_or_default();
     records.iter().any(|r| frame_in_root(r))
 }
@@ -239,11 +320,13 @@ fn try_verdict(tools: &Tools, dir: &Path, case: &Case) -> Result<Option<String>>
     let program = program
         .as_ref()
         .map_err(|e| anyhow::Error::new(e.clone()))?;
-    if let Some(message) = extern_verdict(tools, dir, program)? {
-        return Ok(Some(message));
-    }
-    if let Some(message) = contract_verdict(tools, dir, program)? {
-        return Ok(Some(message));
+    if !has_domains(program) {
+        if let Some(message) = extern_verdict(tools, dir, program)? {
+            return Ok(Some(message));
+        }
+        if let Some(message) = contract_verdict(tools, dir, program)? {
+            return Ok(Some(message));
+        }
     }
     // The probe names items of the file scope, so it runs on the one file.
     let one = write(dir, "one.si", &program.text())?;
@@ -416,14 +499,14 @@ pub(super) fn report(
 ) -> Result<()> {
     println!("FAIL seed {seed} (typed): {message}");
     // A failure has a program: a builder fault is an error, not a failure.
-    let (Ok(program), input, workspace) = case else {
+    let (Ok(program), input, _) = case else {
         return Ok(());
     };
     let top = program.top();
     let (file, _) = source(dir, case)?;
     let source = std::fs::read_to_string(&file)
         .with_context(|| format!("cannot read {}", file.display()))?;
-    if *workspace {
+    if in_workspace(case) {
         for (path, text) in program.workspace()?.files {
             println!("// file {path}\n{text}");
         }

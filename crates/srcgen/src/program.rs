@@ -231,6 +231,8 @@ pub(crate) enum FTy {
     Tuple(Vec<FTy>),
     /// `[A; N]`.
     Array(Box<FTy>, u32),
+    /// `Domain`: a domain value of the owner of the caller.
+    Domain,
     /// A struct with handle fields, by name.
     Struct(String),
     /// `List[A]`.
@@ -512,8 +514,21 @@ pub(crate) enum Place {
     ChildEntry(String, String, SExpr),
 }
 
+/// The domain part of a declaration or of an `instance` (front-end spec
+/// 5.6, slice 6b).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Dom {
+    /// `in d` after the type of a port, a `reg`, or a `wire`.
+    In(String),
+    /// The map `with { c = p, ... }` of the formals `c` of the child.
+    With(Vec<(String, String)>),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Stmt {
+    /// A declaration or a forward loop with `in d`, or an `instance` with a
+    /// domain map.
+    Dom(Dom, Box<Stmt>),
     Input(String, Ty),
     Output(String, Ty),
     /// A port with a key, an entry of a family, or an empty entry.
@@ -711,6 +726,17 @@ pub(crate) fn helper_of<'a>(items: &'a [Item], name: &str) -> Option<HelperParts
 /// clock, and its body.
 pub(crate) type ModuleParts<'a> = (&'a [(String, STy)], bool, &'a [Stmt]);
 
+/// The domain formals of the module `name` with two or more domains.
+pub(crate) fn domains_of<'a>(items: &'a [Item], name: &str) -> &'a [String] {
+    let found = items.iter().find_map(|item| match item {
+        Item::Module {
+            name: n, domains, ..
+        } if n == name => Some(domains.as_slice()),
+        _ => None,
+    });
+    found.unwrap_or_default()
+}
+
 /// The module `name` among `items`.
 pub(crate) fn module_of<'a>(items: &'a [Item], name: &str) -> Option<ModuleParts<'a>> {
     items.iter().find_map(|item| match item {
@@ -719,6 +745,7 @@ pub(crate) fn module_of<'a>(items: &'a [Item], name: &str) -> Option<ModuleParts
             params,
             clocked,
             body,
+            ..
         } if n == name => Some((params.as_slice(), *clocked, body.as_slice())),
         _ => None,
     })
@@ -766,10 +793,13 @@ pub(crate) enum Item {
     },
     /// A module with `comptime` parameters. A clocked module has no domain
     /// clause, so its domain is `clock`; a combinational one has `domains()`.
+    /// A module with two or more domains lists them in `domains`, and then
+    /// `clocked` holds.
     Module {
         name: String,
         params: Vec<(String, STy)>,
         clocked: bool,
+        domains: Vec<String>,
         body: Vec<Stmt>,
     },
 }
@@ -786,9 +816,25 @@ pub enum Scalar {
 /// by public name, then the leaves of one port in packing order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ports {
+    /// Whether the top has a domain.
     pub clocked: bool,
+    /// The domain formals of a top with two or more domains, in clause
+    /// order. A top with one domain or none has none here.
+    pub domains: Vec<String>,
     pub inputs: Vec<(String, Scalar)>,
     pub outputs: Vec<(String, Scalar)>,
+}
+
+impl Ports {
+    /// The domains whose resets an input line lists first, in clause order:
+    /// `clock` for a top with one domain.
+    #[must_use]
+    pub(crate) fn resets(&self) -> Vec<String> {
+        match (&self.domains[..], self.clocked) {
+            ([], true) => vec!["clock".to_owned()],
+            (domains, _) => domains.to_vec(),
+        }
+    }
 }
 
 /// A generated program: its items, the top selection, the ports of the top,
@@ -922,10 +968,15 @@ fn render_item(out: &mut String, item: &Item) {
             name,
             params,
             clocked,
+            domains,
             body,
         } => {
             let params = list(params, |(n, t)| format!("comptime {n}: {}", t.text()));
-            let domains = if *clocked { "" } else { " domains()" };
+            let domains = match (*clocked, domains.is_empty()) {
+                (_, false) => format!(" domains({})", domains.join(", ")),
+                (true, true) => String::new(),
+                (false, true) => " domains()".to_owned(),
+            };
             line(out, 0, &format!("module {name}({params}){domains} {{"));
             stmts(out, 1, body);
             line(out, 0, "}");
@@ -1050,6 +1101,7 @@ fn place_text(place: &Place) -> String {
 
 fn stmt(out: &mut String, depth: usize, s: &Stmt) {
     let text = match s {
+        Stmt::Dom(dom, inner) => return domain_stmt(out, depth, dom, inner),
         Stmt::Input(n, t) => format!("input {n}: {};", ty(t)),
         Stmt::Output(n, t) => format!("output {n}: {};", ty(t)),
         Stmt::Port(p) => port(p),
@@ -1141,6 +1193,44 @@ fn stmt(out: &mut String, depth: usize, s: &Stmt) {
     line(out, depth, &text);
 }
 
+/// The statement `inner` with the domain part `dom`.
+fn domain_stmt(out: &mut String, depth: usize, dom: &Dom, inner: &Stmt) {
+    let mut text = String::new();
+    stmt(&mut text, depth, inner);
+    out.extend(text.lines().map(|l| domain_part(l, dom) + "\n"));
+}
+
+/// The line `l` with the domain part `dom`. An annotation stands before an
+/// `as` key, before the `=` of a `reg`, or else before the `;` of a
+/// declaration. A map stands before the `;` of the `instance`.
+fn domain_part(l: &str, dom: &Dom) -> String {
+    let at = |i: usize, part: &str| format!("{}{part}{}", &l[..i], &l[i..]);
+    let end = l.rfind(';').unwrap_or(l.len());
+    match dom {
+        Dom::With(map) => {
+            let entries = list(map, |(c, p)| format!("{c} = {p}"));
+            let map = if map.is_empty() {
+                "{}".to_owned()
+            } else {
+                format!("{{ {entries} }}")
+            };
+            at(end, &format!(" with {map}"))
+        }
+        Dom::In(d) => {
+            let decl = ["input ", "output ", "reg ", "wire ", "mem "];
+            if !decl.iter().any(|k| l.trim_start().starts_with(k)) {
+                return l.to_owned();
+            }
+            let reset = l
+                .trim_start()
+                .starts_with("reg ")
+                .then(|| l.find(" = "))
+                .flatten();
+            at(l.find(" as ").or(reset).unwrap_or(end), &format!(" in {d}"))
+        }
+    }
+}
+
 /// The loop that forwards each port of the instance `inst`: an input is a
 /// port of the wrapper that binds the input of the child, and an output is
 /// a port that reads the output of the child. The list is in port-layout
@@ -1213,6 +1303,7 @@ fn fty(t: &FTy) -> String {
         FTy::Struct(name) => name.clone(),
         FTy::List(t) => format!("List[{}]", fty(t)),
         FTy::Static(t) => t.text(),
+        FTy::Domain => "Domain".to_owned(),
     }
 }
 
@@ -1544,6 +1635,7 @@ pub(crate) mod tests {
                 ("P2".to_owned(), STy::Bool),
             ],
             clocked: true,
+            domains: Vec::new(),
             body: vec![
                 Stmt::Input("i0".to_owned(), u8()),
                 Stmt::Output("o0".to_owned(), u8()),
@@ -1632,6 +1724,7 @@ pub(crate) mod tests {
             name: "M1".to_owned(),
             params: vec![("P0".to_owned(), STy::Nat)],
             clocked: false,
+            domains: Vec::new(),
             body: vec![
                 Stmt::Input("i0".to_owned(), Ty::UInt(dec(4))),
                 Stmt::Output("o0".to_owned(), Ty::UInt(dec(4))),
@@ -1658,6 +1751,7 @@ pub(crate) mod tests {
             ],
             ports: Ports {
                 clocked: true,
+                domains: Vec::new(),
                 inputs: vec![("i0".to_owned(), Scalar::UInt(8))],
                 outputs: vec![
                     ("o0".to_owned(), Scalar::UInt(8)),
@@ -1736,6 +1830,7 @@ module M1(comptime P0: Nat) domains() {
             name: "M1".to_owned(),
             params: Vec::new(),
             clocked: false,
+            domains: Vec::new(),
             body: vec![
                 port(false, "a0", Some(dec(1)), None, PTy::Data(u8())),
                 port(true, "z0", Some(dec(3)), None, PTy::Unit),
@@ -1754,6 +1849,7 @@ module M1(comptime P0: Nat) domains() {
             name: "M0".to_owned(),
             params: vec![("P0".to_owned(), STy::Nat)],
             clocked: false,
+            domains: Vec::new(),
             body: vec![
                 Stmt::For(
                     "j0".to_owned(),

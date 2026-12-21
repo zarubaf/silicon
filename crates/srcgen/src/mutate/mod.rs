@@ -116,8 +116,11 @@
 use super::program::{Item, Program, render_items};
 use walk::Walk;
 
+mod domains;
 mod uses;
 mod walk;
+
+pub use domains::{DomainMutation, mutate_domain};
 
 #[cfg(test)]
 mod tests;

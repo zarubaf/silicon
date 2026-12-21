@@ -139,7 +139,8 @@ impl Layout {
                 others.push((name.as_str(), value.to_biguint().to_string()));
             }
         }
-        Ok(super::in_line(reset, self.shape.layout(others)))
+        let reset = reset.map(|r| ("clock", r));
+        Ok(super::in_line(reset.as_slice(), self.shape.layout(others)))
     }
 
     fn vector_out(&self, outputs: &interp::Outputs) -> Result<String, VectorLen> {
