@@ -118,9 +118,35 @@ pub struct Dep {
     pub inputs: Vec<(String, Pos)>,
 }
 
+/// A `domain` field of an extern entry (slice 6b), as Lean `Package.DomainField`: the name of a
+/// domain formal, and the clock and the reset port names of that domain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DomainField {
+    pub name: String,
+    pub name_pos: Pos,
+    pub clock: Option<(String, Pos)>,
+    pub reset: Option<(String, Pos)>,
+}
+
+/// A `crossing` field of an extern entry (slice 6b), as Lean `Package.Crossing`: the input and
+/// the domains `FROM` (`src`) and `TO` (`dst`), each name with the position of its token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crossing {
+    pub input: String,
+    pub input_pos: Pos,
+    pub src: String,
+    pub src_pos: Pos,
+    pub dst: String,
+    pub dst_pos: Pos,
+}
+
+/// The clock and the reset port names of one field of an extern entry.
+pub type Field<'a> = (&'a Option<(String, Pos)>, &'a Option<(String, Pos)>);
+
 /// An extern entry of the map (section 11.6), as Lean `Package.Extern`: the key, the external
 /// name, the clock and the reset port names, and the `deps` field. Each name has the position of
-/// its token in the map.
+/// its token in the map. An entry with `domain` fields (slice 6b) has them in `domains`, and no
+/// `clock` and no `reset`. `crossings` holds the `crossing` fields in entry order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extern {
     pub key: String,
@@ -130,6 +156,28 @@ pub struct Extern {
     pub clock: Option<(String, Pos)>,
     pub reset: Option<(String, Pos)>,
     pub deps: Vec<Dep>,
+    pub domains: Vec<DomainField>,
+    pub crossings: Vec<Crossing>,
+}
+
+impl Extern {
+    /// The clock and the reset port names of each field, in entry order, as Lean
+    /// `Extern.fields`: one pair for the form of slice 5b, else one pair for each `domain` field.
+    #[must_use]
+    pub fn fields(&self) -> Vec<Field<'_>> {
+        if self.domains.is_empty() {
+            vec![(&self.clock, &self.reset)]
+        } else {
+            self.domains.iter().map(|d| (&d.clock, &d.reset)).collect()
+        }
+    }
+
+    /// The clock and the reset port names in entry order, as Lean `Extern.ports`.
+    pub fn ports(&self) -> impl Iterator<Item = &(String, Pos)> {
+        self.fields()
+            .into_iter()
+            .flat_map(|(c, r)| c.iter().chain(r.iter()))
+    }
 }
 
 /// The extern entries of a map by their keys. Pass 0 makes each key unique.

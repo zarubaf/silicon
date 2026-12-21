@@ -4,6 +4,8 @@ fn package::mark
 fn package::sha256::hash
 fn package::sha256::hex
 fn package::unmark
+method package::Extern::fields
+method package::Extern::ports
 method package::Map::check_digests
 method package::Map::lean_paths
 method package::Map::paths
@@ -15,7 +17,9 @@ method package::Workspace::files
 method package::Workspace::path
 method package::Workspace::try_map
 mod package::sha256
+struct package::Crossing
 struct package::Dep
+struct package::DomainField
 struct package::Error
 struct package::Extern
 struct package::Map
@@ -24,3 +28,4 @@ struct package::Pkg
 struct package::Workspace
 type package::Aliases
 type package::Externs
+type package::Field
