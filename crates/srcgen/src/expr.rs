@@ -15,6 +15,8 @@ use std::collections::HashMap;
 /// What the expressions of one module can name: the widths of its ports,
 /// lets, and registers, and the module of each instance.
 pub(super) struct Env<'a> {
+    /// The source name and the reset input of each domain of the module.
+    pub domains: Vec<(&'a str, &'a str)>,
     pub widths: HashMap<&'a str, u32>,
     pub insts: HashMap<&'a str, &'a Module>,
     /// A name that source spells as another text, for example the

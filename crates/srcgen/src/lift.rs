@@ -99,17 +99,16 @@ impl std::error::Error for VectorLen {}
 /// The ports of the top module in vector order, and their groups.
 struct Layout {
     shape: Shape,
-    /// The data inputs with a flag for the domain reset.
-    inputs: Vec<(String, bool)>,
+    /// The source name of each domain.
+    domains: Vec<String>,
+    /// The data inputs. The reset of a domain has the index of its domain.
+    inputs: Vec<(String, Option<usize>)>,
     outputs: Vec<String>,
 }
 
 impl Layout {
     fn of(top: &Module, shape: Shape) -> Self {
-        let clocked = top
-            .ports
-            .iter()
-            .any(|p| p.dir == Dir::Input && p.ty == Ty::Clock);
+        let domains = domains(top);
         let data = |dir| {
             top.ports
                 .iter()
@@ -120,27 +119,26 @@ impl Layout {
             inputs: data(Dir::Input)
                 .map(|p| {
                     let name = p.name.text.clone();
-                    let reset = is_domain_reset(clocked, &name);
+                    let reset = domains.iter().position(|(_, r)| *r == name);
                     (name, reset)
                 })
                 .collect(),
+            domains: domains.iter().map(|(d, _)| (*d).to_owned()).collect(),
             outputs: data(Dir::Output).map(|p| p.name.text.clone()).collect(),
         }
     }
 
     fn vector_in(&self, inputs: &interp::Inputs) -> Result<String, VectorLen> {
         let values = checked(self.inputs.len(), inputs.values())?;
-        let mut reset = None;
+        let mut resets = Vec::new();
         let mut others = Vec::new();
-        for ((name, is_reset), value) in self.inputs.iter().zip(values) {
-            if *is_reset {
-                reset = Some(value.to_biguint().bits() != 0);
-            } else {
-                others.push((name.as_str(), value.to_biguint().to_string()));
+        for ((name, reset), value) in self.inputs.iter().zip(values) {
+            match reset.and_then(|k| self.domains.get(k)) {
+                Some(d) => resets.push((d.as_str(), value.to_biguint().bits() != 0)),
+                None => others.push((name.as_str(), value.to_biguint().to_string())),
             }
         }
-        let reset = reset.map(|r| ("clock", r));
-        Ok(super::in_line(reset.as_slice(), self.shape.layout(others)))
+        Ok(super::in_line(&resets, self.shape.layout(others)))
     }
 
     fn vector_out(&self, outputs: &interp::Outputs) -> Result<String, VectorLen> {
@@ -185,11 +183,11 @@ pub fn lift(design: &Design, tape: &[u32]) -> Result<Lifted, Unsupported> {
     let mut shapes = HashMap::new();
     for item in &design.items {
         if let Item::Module(m) = item {
-            let clocked = m.ports.iter().any(|p| p.ty == Ty::Clock);
+            let domains = domains(m);
             let ports: Vec<_> = m
                 .ports
                 .iter()
-                .filter(|p| !is_domain_reset(clocked, &p.name.text))
+                .filter(|p| !is_reset(&domains, &p.name.text))
                 .filter_map(|p| Some((p.name.text.clone(), Home::Port(p.dir), width(p)?)))
                 .collect();
             let mut shape = shape::draw(&ports, &mut numbers, &mut ids);
@@ -222,12 +220,7 @@ fn modules_of(design: &Design) -> Result<HashMap<&str, &Module>, Unsupported> {
 /// of its group. A register of a memory block stays with its block. A module that the lift rejects has no state names.
 fn state_names(m: &Module, modules: &HashMap<&str, &Module>) -> Vec<(String, Home, u32)> {
     let shapes = HashMap::new();
-    let Ok(env) = env_of(
-        m,
-        m.ports.iter().any(|p| p.ty == Ty::Clock),
-        modules,
-        &shapes,
-    ) else {
+    let Ok(env) = env_of(m, modules, &shapes) else {
         return Vec::new();
     };
     let Ok(memories) = memory::find(m, &env) else {
@@ -367,11 +360,11 @@ struct Sections {
 
 fn env_of<'a>(
     m: &'a Module,
-    clocked: bool,
     modules: &HashMap<&str, &'a Module>,
     shapes: &'a HashMap<&'a str, Shape>,
 ) -> Result<Env<'a>, Unsupported> {
     let mut env = Env {
+        domains: domains(m),
         widths: HashMap::new(),
         insts: HashMap::new(),
         alias: HashMap::new(),
@@ -379,7 +372,7 @@ fn env_of<'a>(
     };
     for p in &m.ports {
         // The reset of a clocked module is its domain, not a value.
-        if let (Some(w), false) = (width(p), is_domain_reset(clocked, &p.name.text)) {
+        if let (Some(w), false) = (width(p), is_reset(&env.domains, &p.name.text)) {
             env.widths.insert(p.name.text.as_str(), w);
         }
     }
@@ -405,15 +398,15 @@ fn module<'a>(
     modules: &HashMap<&str, &'a Module>,
     shapes: &'a HashMap<&'a str, Shape>,
 ) -> Result<String, Unsupported> {
-    let clocked = m.ports.iter().any(|p| p.ty == Ty::Clock);
-    if clocked && !m.ports.iter().any(|p| p.name.text == RESET) {
+    let has_port = |name: &str| m.ports.iter().any(|p| p.name.text == name);
+    if !domains(m).iter().all(|(_, reset)| has_port(reset)) {
         return Err(Unsupported::Reset(m.name.text.clone()));
     }
     let shape = shapes
         .get(m.name.text.as_str())
         .cloned()
         .unwrap_or_default();
-    let mut env = env_of(m, clocked, modules, shapes)?;
+    let mut env = env_of(m, modules, shapes)?;
     let named = m.stmts.iter().filter_map(|s| match s {
         Stmt::Reg { name, .. } | Stmt::Let { name, .. } => Some(name),
         _ => None,
@@ -446,7 +439,7 @@ fn module<'a>(
     for dir in [Dir::Input, Dir::Output] {
         for p in m.ports.iter().filter(|p| p.dir == dir) {
             // The clock and the reset are the domain of the module.
-            let (Some(w), false) = (width(p), is_domain_reset(clocked, &p.name.text)) else {
+            let (Some(w), false) = (width(p), is_reset(&env.domains, &p.name.text)) else {
                 continue;
             };
             let kw = if dir == Dir::Input { "input" } else { "output" };
@@ -479,8 +472,12 @@ fn module<'a>(
     for g in &shape.groups {
         group_lines(g, m, &env, &mut sections)?;
     }
-    let domains = if clocked { "" } else { " domains()" };
-    let mut text = format!("module {}(){domains} {{\n", name(&m.name.text)?);
+    let clause = if env.domains.is_empty() {
+        " domains()"
+    } else {
+        ""
+    };
+    let mut text = format!("module {}(){clause} {{\n", name(&m.name.text)?);
     for line in [
         &sections.ports,
         &sections.regs,
@@ -710,18 +707,18 @@ fn connection(inst: &str, c: &Conn, env: &Env<'_>) -> Result<Option<String>, Uns
         .insts
         .get(inst)
         .ok_or_else(|| Unsupported::Name(inst.to_owned()))?;
-    if matches!(&c.expr, Expr::Ref(n) if n.text == RESET) && !env.widths.contains_key(RESET) {
-        let child_clocked = child.ports.iter().any(|p| p.ty == Ty::Clock);
-        if !child_clocked {
-            return Err(Unsupported::Reset(inst.to_owned()));
-        }
+    let child_domains = domains(child);
+    let reset = env.domains.first().map(|(_, reset)| *reset);
+    let reads_reset = matches!(&c.expr, Expr::Ref(n) if Some(n.text.as_str()) == reset);
+    if reads_reset && child_domains.is_empty() {
+        return Err(Unsupported::Reset(inst.to_owned()));
     }
     let child_port = child.ports.iter().find(|p| p.name.text == port);
     if child_port.is_some_and(|p| p.ty == Ty::Clock) {
         return Ok(None);
     }
-    if port == RESET && child.ports.iter().any(|p| p.ty == Ty::Clock) {
-        return if matches!(&c.expr, Expr::Ref(n) if n.text == RESET) {
+    if is_reset(&child_domains, port) {
+        return if reads_reset {
             Ok(None)
         } else {
             Err(Unsupported::Reset(inst.to_owned()))
@@ -734,10 +731,22 @@ fn connection(inst: &str, c: &Conn, env: &Env<'_>) -> Result<Option<String>, Uns
     )))
 }
 
-/// Whether the input `name` of a module is its domain reset: the source has
-/// no declaration for it.
-fn is_domain_reset(clocked: bool, name: &str) -> bool {
-    clocked && name == RESET
+/// The name of the domain of a module with one clock.
+const CLOCK: &str = "clock";
+
+/// The domains of `m`: the source name and the reset input of each.
+fn domains(m: &Module) -> Vec<(&str, &str)> {
+    if m.ports.iter().any(|p| p.ty == Ty::Clock) {
+        vec![(CLOCK, RESET)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether the input `name` is the reset of a domain of `domains`: the
+/// source has no declaration for it.
+fn is_reset(domains: &[(&str, &str)], name: &str) -> bool {
+    domains.iter().any(|(_, reset)| *reset == name)
 }
 
 #[cfg(test)]
