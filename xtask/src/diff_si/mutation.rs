@@ -518,6 +518,40 @@ mod tests {
         }
     }
 
+    /// A top with domains takes the draws of a workspace for its mutants of
+    /// `S024`. Each kind of `S024` gets at least 5 of 256 seeds, and each kind
+    /// of a workspace and of an attachment keeps its floor.
+    #[test]
+    fn the_seeds_draw_each_kind_of_domain_mutant() {
+        use proptest::strategy::ValueTree;
+        let mut kinds = BTreeMap::<String, usize>::new();
+        for seed in 1..=256 {
+            let case = cases().new_tree(&mut runner(seed)).unwrap().current();
+            let Ok(program) = &case.0 else { continue };
+            let kind = match (domain_kind(&case), workspace_kind(&case)) {
+                (Some(pick), _) => mutate_domain(program, pick, case.2 / 4)
+                    .map_or("none".to_owned(), |(.., k)| format!("domain {k:?}")),
+                (None, Some(k)) => format!("{k:?}"),
+                (None, None) => "program".to_owned(),
+            };
+            *kinds.entry(kind).or_default() += 1;
+        }
+        for kind in ["Annotation", "Unknown", "Missing", "Crossing"] {
+            let n = kinds.get(&format!("domain {kind}")).copied().unwrap_or(0);
+            assert!(n >= 5, "{kinds:?}");
+        }
+        for (kind, floor) in [
+            ("Private", 10),
+            ("Unknown", 10),
+            ("Loop", 10),
+            ("ContractPath", 5),
+            ("NoLean", 5),
+            ("ContractArg", 5),
+        ] {
+            assert!(kinds.get(kind).copied().unwrap_or(0) >= floor, "{kinds:?}");
+        }
+    }
+
     #[test]
     fn a_record_difference_fails_the_observe_compare() {
         let record = |n: u8| format!("(record 3 5 M0 () (string \"d0\") (int {n}))\n");

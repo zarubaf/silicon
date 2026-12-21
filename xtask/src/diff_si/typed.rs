@@ -689,6 +689,15 @@ mod tests {
             for line in &lines {
                 let body = line.strip_prefix("in=(").and_then(|l| l.strip_suffix(')'));
                 let body = body.unwrap_or_else(|| panic!("seed {seed}: {line}"));
+                if has_domains(&program) {
+                    let first = format!("{}$0rst ", ports.domains[0]);
+                    assert!(
+                        line.starts_with(&format!("in=({first}")),
+                        "seed {seed}: {line}"
+                    );
+                    assert!(line.contains(") ev=("), "seed {seed}: {line}");
+                    continue;
+                }
                 let rest = if let Some(rest) = body.strip_prefix("clock$0rst ") {
                     assert!(ports.clocked, "seed {seed}: {line}");
                     rest.split_once(' ').map_or("", |(_, rest)| rest)
