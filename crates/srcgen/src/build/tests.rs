@@ -2312,7 +2312,7 @@ fn programs_cover_the_top_with_domains() {
         let lines = lines(p.ports(), 6).new_tree(&mut TestRunner::deterministic());
         for l in lines.map(|t| t.current()).unwrap_or_default() {
             assert!(l.starts_with(&format!("in=({}$0rst ", domains[0])), "{l}");
-            assert!(l.contains(" ev=("), "{l}");
+            assert!(l.ends_with(')'), "{l}");
         }
     }
     assert!(seen.get("top").copied().unwrap_or(0) * 5 >= 256, "{seen:?}");
