@@ -1043,6 +1043,75 @@ mod tests {
     }
 
     #[test]
+    fn domain_and_crossing_fields_parse_and_check() {
+        let text = ext(
+            "(extern \"k\" x (domain a (clock A) (reset)) (domain b (clock B) (reset R)) \
+             (deps (q ())) (crossing d a b))",
+        );
+        let Ok(map) = check(&text) else {
+            panic!("the map must check")
+        };
+        let w = map.workspace((), Vec::new());
+        let Some(x) = w.externs.get("k") else {
+            panic!("the entry of `k` is missing")
+        };
+        let domains: Vec<_> = x
+            .domains
+            .iter()
+            .map(|d| {
+                (
+                    d.name.as_str(),
+                    d.clock.as_ref().map(|c| c.0.as_str()),
+                    d.reset.as_ref().map(|r| r.0.as_str()),
+                )
+            })
+            .collect();
+        let crossings: Vec<_> = x
+            .crossings
+            .iter()
+            .map(|c| (c.input.as_str(), c.src.as_str(), c.dst.as_str()))
+            .collect();
+        assert_eq!(
+            (x.clock.is_none(), x.reset.is_none(), domains, crossings),
+            (
+                true,
+                true,
+                vec![("a", Some("A"), None), ("b", Some("B"), Some("R"))],
+                vec![("d", "a", "b")]
+            )
+        );
+        let cases = [
+            (
+                "(extern \"k\" x (foo) (reset) (deps))",
+                syntax_text(39, "`clock` or `domain`"),
+            ),
+            (
+                "(extern \"k\" x (domain a (clock A) (reset)) (clock B) (reset) (deps))",
+                syntax_text(68, "`domain` or `deps`"),
+            ),
+            (
+                "(extern \"k\" x (clock) (reset) (deps) x)",
+                syntax_text(61, "`(` or `)`"),
+            ),
+            (
+                "(extern \"k\" x (clock) (reset) (deps) (cross d a b))",
+                syntax_text(62, "`crossing`"),
+            ),
+            (
+                "(extern \"k\" x (domain a (clock A) (reset R)) (domain b (clock B) (reset A)) (deps))",
+                "S023 0:1:96 the entry of `\"k\"` gives two clock or reset ports the name `A`; give each port its own name".to_owned(),
+            ),
+            (
+                "(extern \"k\" x (domain a (clock A) (reset A)) (domain b (clock B) (reset)) (deps))",
+                "S023 0:1:65 the entry of `\"k\"` gives the clock and the reset the name `A`; give the reset port another name".to_owned(),
+            ),
+        ];
+        for (entries, expected) in cases {
+            assert_eq!(run(&ext(entries)), expected, "{entries}");
+        }
+    }
+
+    #[test]
     fn extern_entries_have_their_own_checks() {
         let form = |col: usize, n: &str| {
             format!(
