@@ -529,6 +529,8 @@ mod tests {
     fn the_seeds_draw_each_kind_of_domain_mutant() {
         use proptest::strategy::ValueTree;
         let mut kinds = BTreeMap::<String, usize>::new();
+        // The seeds of `just ci`, 1 to 100, draw each kind of `S024` too.
+        let mut ci = BTreeMap::<String, usize>::new();
         for seed in 1..=256 {
             let case = cases().new_tree(&mut runner(seed)).unwrap().current();
             let Ok(program) = &case.0 else { continue };
@@ -538,11 +540,16 @@ mod tests {
                 (None, Some(k)) => format!("{k:?}"),
                 (None, None) => "program".to_owned(),
             };
+            if seed <= 100 {
+                *ci.entry(kind.clone()).or_default() += 1;
+            }
             *kinds.entry(kind).or_default() += 1;
         }
         for kind in ["Annotation", "Unknown", "Missing", "Crossing"] {
             let n = kinds.get(&format!("domain {kind}")).copied().unwrap_or(0);
             assert!(n >= 5, "{kinds:?}");
+            let n = ci.get(&format!("domain {kind}")).copied().unwrap_or(0);
+            assert!(n >= 1, "{ci:?}");
         }
         for (kind, floor) in [
             ("Private", 10),
