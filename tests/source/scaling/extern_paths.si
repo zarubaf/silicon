@@ -1,0 +1,20 @@
+// The paths of an extern with two domains, N inputs, and N outputs (front-end spec, sections 5.6 and 11.4). The
+// entry lists no dependency, so each output depends on each input. The check charges 1 for each of the N^2 pairs.
+// SCALE extern_paths 8 16 32 64 128
+// TOP M()
+// DEPS extern_paths.deps
+extern module B() domains(src, dst) = "k::q" {
+// REPEAT i {N}
+    input a{i}: Bool in dst;
+    output y{i}: Bool in dst;
+// END
+}
+module M() domains(a, b) {
+    input p: Bool in b;
+    output o: Bool in b;
+    instance u = B() with { src = a, dst = b };
+// REPEAT i {N}
+    u.a{i} := p;
+// END
+    o := u.y0;
+}
