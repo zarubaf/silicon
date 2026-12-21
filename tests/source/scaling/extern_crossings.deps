@@ -1,0 +1,6 @@
+(deps (root (aliases))
+  (extern "k::c" xc (domain src (clock CS) (reset)) (domain dst (clock CD) (reset)) (deps (q ()))
+// REPEAT i {N}
+    (crossing a{i} src dst)
+// END
+  ))

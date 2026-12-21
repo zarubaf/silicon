@@ -1,0 +1,20 @@
+// An extern with two domains, N inputs, and one `crossing` field for each input (front-end spec, sections 5.6 and
+// 11.4). Each field charges 1 and looks its input up in one set of the inputs, so the check scans no port again.
+// SCALE extern_crossings 256 512 1024 2048 4096
+// TOP M()
+// DEPS extern_crossings.deps
+extern module B() domains(src, dst) = "k::c" {
+// REPEAT i {N}
+    input a{i}: Bool in dst;
+// END
+    output q: Bool in dst;
+}
+module M() domains(a, b) {
+    input p: Bool in a;
+    output o: Bool in b;
+    instance u = B() with { src = a, dst = b };
+// REPEAT i {N}
+    u.a{i} := p;
+// END
+    o := u.q;
+}
