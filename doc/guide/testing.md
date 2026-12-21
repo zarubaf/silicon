@@ -276,10 +276,10 @@ A value reads only values of its own domain, so the generator makes no mix and n
 
 A top with domains runs in one file. The workspaces forward a top with one domain or none, so a top with domains gets no dependency, no extern, and no attachment. Thus one typed seed in four has no check of a workspace. These forms of slice 6b have no generator. The corpus files of `tests/source/` are their only tests:
 
-- A `mem` with `in d`, `reset()`, and a helper that declares a resource with `in d`.
+- A `mem` with `in d`, a valid `reset()`, and a helper that declares a resource with `in d`.
 - An extern with domains or with a `crossing` field. The interpreters reject an extern (`E014`).
 - A contract on a top with domains. The generator makes no proof (F67).
-- The texts "Not a domain", "Domain mapped twice", "Reset without a default domain", and "Mixed domains". No generated program and no mutant has a mix.
+- The texts "Not a domain", "Domain mapped twice", "Reset without a default domain", and "Mixed domains". No generated program and no mutant has a mix. The kind `DropArg` makes `reset()` from `reset(d)` in the top frame of `Doms`. It predicts only the code `S024` of "Reset without a default domain", not the text.
 
 The mutation mode changes one site of a typed program and sends the mutant to both front ends. `mutate` of the crate `srcgen` makes the mutant. The kind and the site come from the tape, so they shrink with it. The kinds are `Delete`, `Duplicate`, `Rename`, `DropArg`, `AddArg`, `Widen`, `ZeroWidth`, `Fault`, and seven kinds for `S008` and `S016`. A kind with no site gives way to the next kind. The seven kinds are:
 
