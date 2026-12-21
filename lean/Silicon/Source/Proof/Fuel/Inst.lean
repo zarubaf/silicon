@@ -31,10 +31,21 @@ theorem externDeps_f (pos : Pos) (m : String) (x : Package.Extern)
     Follows cap (Elab.externDeps pos m x dirs) (Elab.externDeps pos m x dirs) := by
   unfold Elab.externDeps; follows [Follows.forInArray]
 
+theorem externCrossings_f (pos : Pos) (m : String) (d : List String) (x : Package.Extern)
+    (b : Elab.Body) :
+    Follows cap (Elab.externCrossings pos m d x b) (Elab.externCrossings pos m d x b) := by
+  unfold Elab.externCrossings; follows [Follows.forInArray]
+
+theorem externPaths_f (pos : Pos) (m : String) (d : List String) (x : Package.Extern)
+    (b : Elab.Body) (c : Std.TreeMap String Unit compare) :
+    Follows cap (Elab.externPaths pos m d x b c) (Elab.externPaths pos m d x b c) := by
+  unfold Elab.externPaths; follows [Follows.forInArray]
+
 theorem externChecks_f (pos : Pos) (m : String) (d : List String) (x : Package.Extern)
     (b : Elab.Body) :
     Follows cap (Elab.externChecks pos m d x b) (Elab.externChecks pos m d x b) := by
-  unfold Elab.externChecks; follows [externDeps_f]
+  unfold Elab.externChecks
+  follows [Follows.forInArray, externDeps_f, externCrossings_f, externPaths_f]
 
 theorem modifyBody_f (f : Elab.Body → Elab.Body) :
     Follows cap (Elab.modifyBody f) (Elab.modifyBody f) := by

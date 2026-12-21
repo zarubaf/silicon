@@ -547,24 +547,25 @@ def domainConns (pos : Pos) (cs ps : List String) : FM (List (String × Core.Exp
   return acc.toList
 
 /-!
-The connections of the domain of a child extern with the entry `x` in a parent with the domain
-`d` (section 7.5). They are the clock port of the entry, then its reset port, if it has one. Each
-name charges 1 and its bytes.
+The connections of the domains of a child extern with the entry `x` whose formals get the parent
+domains `ps`, in clause order (section 7.5). Each field of the entry gives its clock port, then its
+reset port, if it has one. Each name charges 1 and its bytes. A field without a clock belongs to an
+extern without a domain, so it gives no connection.
 -/
-def externConns (pos : Pos) (x : Package.Extern) (d : Option String) :
+def externConns (pos : Pos) (x : Package.Extern) (ps : List String) :
     FM (List (String × Core.Expr)) := do
-  match x.clock, d with
-  | some (c, _), some d =>
-    charge pos (1 + c.utf8ByteSize)
-    let y ← domainRef pos (clockName d)
-    match x.reset with
-    | some (r, _) =>
-      charge pos (1 + r.utf8ByteSize)
-      let z ← domainRef pos (resetName d)
-      return [(c, y), (r, z)]
-    | none => return [(c, y)]
-  | none, _ => return []
-  | some _, none => defect "a clocked child in a combinational module"
+  let mut acc : Array (String × Core.Expr) := #[]
+  for ((c, r), k) in x.fields.zipIdx do
+    if let some (c, _) := c then
+      let some d := ps[k]? | defect "a clocked child in a combinational module"
+      charge pos (1 + c.utf8ByteSize)
+      let y ← domainRef pos (clockName d)
+      acc := acc.push (c, y)
+      if let some (r, _) := r then
+        charge pos (1 + r.utf8ByteSize)
+        let z ← domainRef pos (resetName d)
+        acc := acc.push (r, z)
+  return acc.toList
 
 /-! A reference to the core name `path` at `pos`: one node and the bytes of the name. -/
 def nameRef (pos : Pos) (path : Path) : FM Core.Expr := do
@@ -782,7 +783,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × 
       let some d := b.domains[j]? | defect "a map to no domain of the parent"
       ps := ps.push d
     let ds ← match c.iface.ext with
-      | some e => externConns c.pos e ps[0]?
+      | some e => externConns c.pos e ps.toList
       | none => domainConns c.pos c.iface.domains ps.toList
     let cs := conns.getD k #[]
     body := body.push (.inst (cpos c.pos) x m (ds ++ (cs.map fun (y, e, _) => (y, e)).toList))
@@ -857,10 +858,11 @@ def tagCheck (pos : Pos) (items : Std.HashMap String Tags.Child) (i : Inst) (m :
 
 /-!
 The core extern of the done extern `i` with the entry `x` (section 7.5). The clock port and the
-reset port of the entry come first, if the extern has a domain. The scalar ports follow in the
-order of the port layout, and an empty port gives none. Each port charges 1 and the bytes of its
-name. Each output gets one `deps` entry: the inputs of its entry, else each input of the
-declaration. Each input of an entry charges 1.
+reset port of each field of the entry come first, in entry order, if the extern has a domain.
+The scalar ports follow in the order of the port layout, and an empty port gives none. Each port
+charges 1 and the bytes of its name. Each output gets one `deps` entry: the inputs of its entry,
+else each input of the declaration. Each input of an entry charges 1. For the tag check of a
+parent, a crossing input has the domain `FROM` of its `crossing` field (slice 6b).
 -/
 def lowerExtern (i : Inst) (x : Package.Extern) : FM (Core.Extern × Tags.Child) := do
   let mp := cpos i.pos
@@ -869,14 +871,20 @@ def lowerExtern (i : Inst) (x : Package.Extern) : FM (Core.Extern × Tags.Child)
   -- The item for the check of a parent: the declared domains and the clock and reset inputs.
   let mut child : Tags.Child := { ports := [] }
   if !i.body.domains.isEmpty then
-    if let some (c, _) := x.clock then
-      charge i.pos (1 + c.utf8ByteSize)
-      ports := ports.push ⟨mp, .input, c, .clock⟩
-      child := { child with control := child.control.insert c () }
-    if let some (r, _) := x.reset then
-      charge i.pos (1 + r.utf8ByteSize)
-      ports := ports.push ⟨mp, .input, r, .bits 1⟩
-      child := { child with control := child.control.insert r () }
+    for (c, r) in x.fields do
+      if let some (c, _) := c then
+        charge i.pos (1 + c.utf8ByteSize)
+        ports := ports.push ⟨mp, .input, c, .clock⟩
+        child := { child with control := child.control.insert c () }
+      if let some (r, _) := r then
+        charge i.pos (1 + r.utf8ByteSize)
+        ports := ports.push ⟨mp, .input, r, .bits 1⟩
+        child := { child with control := child.control.insert r () }
+  -- The domain `FROM` of each crossing input, by its public name.
+  let froms : Std.TreeMap String Nat compare := x.crossings.foldl (fun t c =>
+    match i.body.domains.findIdx? (· == c.src) with
+    | some k => t.insert c.input k
+    | none => t) {}
   let mut ins : Array String := #[]
   for q in i.iface.schema do
     unless width q.ty == 0 do
@@ -884,7 +892,7 @@ def lowerExtern (i : Inst) (x : Package.Extern) : FM (Core.Extern × Tags.Child)
       let y ← nameText q.pos q.core
       ports := ports.push ⟨cpos q.pos, if q.input then .input else .output, y, .bits (width q.ty)⟩
       if q.input then ins := ins.push y
-      if let some k := q.domain then
+      if let some k := (froms.get? q.name).orElse fun _ => q.domain then
         child := { child with domains := child.domains.insert y k }
   let byOut : Std.TreeMap String Package.Dep compare :=
     x.deps.foldl (fun t d => t.insert d.output d) {}

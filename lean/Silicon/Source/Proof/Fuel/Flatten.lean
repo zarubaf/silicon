@@ -316,7 +316,7 @@ theorem lowerMem_f (fs : Layout.Fields) (d : String) (body : Array Core.Stmt) (m
   ffollows [pathText_f, nameText_f, memReg_f, memLet_f, nameRef_f, memData_f, domainRef_f,
     lower_f _ _ _ (Nat.le_refl _), leafHw_f]
 
-theorem externConns_f (pos : Pos) (x : Package.Extern) (d : Option String) :
+theorem externConns_f (pos : Pos) (x : Package.Extern) (d : List String) :
     FFollows (externConns pos x d) := by
   unfold externConns; ffollows [domainRef_f]
 
