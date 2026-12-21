@@ -239,6 +239,8 @@ fn extern_run(src: &str) -> Option<(Code, usize, usize, String)> {
             clock: None,
             reset: None,
             deps: Vec::new(),
+            domains: Vec::new(),
+            crossings: Vec::new(),
         },
     );
     let resolved = resolve::resolve_files(workspace).ok().unwrap();

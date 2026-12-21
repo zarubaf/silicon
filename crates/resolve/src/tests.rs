@@ -2686,6 +2686,8 @@ fn extern_entry(key: &str, name: &str) -> package::Extern {
         clock: None,
         reset: None,
         deps: Vec::new(),
+        domains: Vec::new(),
+        crossings: Vec::new(),
     }
 }
 
