@@ -35,6 +35,8 @@ fn entry(
                 inputs: is.iter().map(|i| ((*i).to_owned(), at)).collect(),
             })
             .collect(),
+        domains: Vec::new(),
+        crossings: Vec::new(),
     }
 }
 
@@ -408,4 +410,171 @@ fn the_work_of_an_extern_is_linear_in_its_ports_and_deps() {
     let (small, large) = (extern_work(100), extern_work(200));
     assert!(small >= 100, "{small}");
     assert!(large <= 2 * small + 16, "{small} {large}");
+}
+
+/// The extern `Sync2` of the CDC example of section 7.5 with the domain of `d` and of `q`.
+fn sync2(d: &str, q: &str) -> String {
+    format!(
+        "extern module Sync2() domains(src, dst) = \"vendor::sync2\" {{\n  input d: Bool in {d};\n  \
+         output q: Bool in {q};\n}}\n"
+    )
+}
+
+/// The parent of the CDC example, named `Top`.
+const CDC: &str = "module Top() domains(a, b) {\n  input x: Bool in a;\n  output y: Bool in b;\n  \
+    reg ra: Bool in a = false;\n  ra := x;\n  instance s = Sync2() with { src = a, dst = b };\n  \
+    s.d := ra;\n  y := s.q;\n}\n";
+
+fn dom(n: &str, c: Option<&str>, r: Option<&str>) -> package::DomainField {
+    let at = Pos::root(0, 0);
+    package::DomainField {
+        name: n.to_owned(),
+        name_pos: at,
+        clock: c.map(|c| (c.to_owned(), at)),
+        reset: r.map(|r| (r.to_owned(), at)),
+    }
+}
+
+fn cross(u: &str, f: &str, t: &str) -> package::Crossing {
+    let at = Pos::root(0, 0);
+    package::Crossing {
+        input: u.to_owned(),
+        input_pos: at,
+        src: f.to_owned(),
+        src_pos: at,
+        dst: t.to_owned(),
+        dst_pos: at,
+    }
+}
+
+/// The entry of `Sync2` with the crossings `cs`, the domain fields `ds`, and the `deps` field.
+fn sync2_entry(
+    cs: &[(&str, &str, &str)],
+    ds: Option<Vec<package::DomainField>>,
+    deps: &[(&str, &[&str])],
+) -> package::Extern {
+    let mut e = entry("vendor::sync2", "sync2", None, None, deps);
+    e.domains = ds.unwrap_or_else(|| {
+        vec![
+            dom("src", Some("CLK_S"), None),
+            dom("dst", Some("CLK_D"), Some("RST_D")),
+        ]
+    });
+    e.crossings = cs.iter().map(|(u, f, t)| cross(u, f, t)).collect();
+    e
+}
+
+const D: (&str, &str, &str) = ("d", "src", "dst");
+const Q: &[(&str, &[&str])] = &[("q", &[])];
+
+fn cdc(e: package::Extern) -> String {
+    core(&format!("{}{CDC}", sync2("dst", "dst")), &[e])
+}
+
+#[test]
+fn the_cdc_example_lowers_with_the_clocks_of_each_domain() {
+    let o = cdc(sync2_entry(&[D], None, Q));
+    for part in [
+        "(inst s sync2 (CLK_S a$0clk) (CLK_D b$0clk) (RST_D b$0rst) (d ra))",
+        "(input CLK_S clock)\n    (input CLK_D clock)\n    (input RST_D (bits 1))\n    (input d",
+        "(deps q ())",
+    ] {
+        assert!(has(&o, part), "{part} in {o}");
+    }
+    // Without the crossing, the connection of `d` crosses from `a` to `b`.
+    assert!(cdc(sync2_entry(&[], None, Q)).starts_with("S024 11:"));
+}
+
+#[test]
+fn the_checks_of_a_crossing_entry_run_in_the_order_of_the_spec() {
+    let k = "vendor::sync2";
+    let cases: Vec<(package::Extern, String)> = vec![
+        (
+            entry(k, "sync2", Some("C"), None, Q),
+            "S023 10:3 the extern module `Sync2` has 2 domains, but".to_owned(),
+        ),
+        (
+            sync2_entry(
+                &[],
+                Some(vec![
+                    dom("dst", Some("CLK_D"), None),
+                    dom("src", Some("CLK_S"), None),
+                ]),
+                Q,
+            ),
+            "S023 10:3 the extern module `Sync2` has 2 domains, but".to_owned(),
+        ),
+        (
+            sync2_entry(
+                &[],
+                Some(vec![dom("src", Some("CLK_S"), None), dom("dst", None, None)]),
+                Q,
+            ),
+            "S023 10:3 the extern module `Sync2` has the domain `dst`, but".to_owned(),
+        ),
+        (
+            sync2_entry(&[("d", "src", "src")], None, Q),
+            "S023 10:3 the crossing of `d` in `\"vendor::sync2\"` goes from `src` to `src`".to_owned(),
+        ),
+        (
+            sync2_entry(&[("d", "src", "zz")], None, Q),
+            "S023 10:3 the crossing of `d` in `\"vendor::sync2\"` goes from `src` to `zz`".to_owned(),
+        ),
+        (
+            sync2_entry(&[("d", "dst", "src")], None, Q),
+            "S023 10:3 the crossing of `\"vendor::sync2\"` names `d`, but `Sync2` has no input `d` in the domain `src`".to_owned(),
+        ),
+        (
+            sync2_entry(&[("q", "src", "dst")], None, Q),
+            "S023 10:3 the crossing of `\"vendor::sync2\"` names `q`, but `Sync2` has no input `q` in the domain `dst`".to_owned(),
+        ),
+        (
+            sync2_entry(&[D, D], None, Q),
+            "S023 10:3 the entry of `\"vendor::sync2\"` has two crossings of the input `d`".to_owned(),
+        ),
+        (
+            sync2_entry(&[D], None, &[("q", &["d"])]),
+            "S024 10:3 the extern module `Sync2` lists the crossing input `d` in the dependencies of the output `q`".to_owned(),
+        ),
+        (
+            sync2_entry(&[D], None, &[]),
+            "S024 10:3 the extern module `Sync2` lists the crossing input `d` in the dependencies of the output `q`".to_owned(),
+        ),
+        (
+            sync2_entry(
+                &[],
+                Some(vec![dom("src", Some("CLK_S"), None), dom("dst", Some("q"), None)]),
+                Q,
+            ),
+            "S019 3:3 the clock name `q` in the entry of `\"vendor::sync2\"` is also a port".to_owned(),
+        ),
+    ];
+    for (e, want) in cases {
+        let got = cdc(e);
+        assert!(got.starts_with(&want), "{got}");
+    }
+    // An input of `src` in the dependencies of an output of `dst`, with no crossing.
+    let src = format!("{}{CDC}", sync2("src", "dst"));
+    assert!(
+        core(&src, &[sync2_entry(&[], None, &[("q", &["d"])])]).starts_with(
+            "S024 10:3 the extern module `Sync2` lists the input `d` of the domain `src` in the \
+             dependencies of the output `q` of the domain `dst`"
+        )
+    );
+    // Without a path, an input of `src` takes a value of the parent domain of `src`.
+    assert!(has(&core(&src, &[sync2_entry(&[], None, Q)]), "(d ra)"));
+}
+
+#[test]
+fn both_domains_of_an_extern_under_one_parent_domain_keep_the_crossing_inside() {
+    let src = format!(
+        "{}module Top() domains(a, b) {{\n  input x: Bool in a;\n  output y: Bool in a;\n  \
+         instance s = Sync2() with {{ src = a, dst = a }};\n  s.d := x;\n  y := s.q;\n}}\n",
+        sync2("dst", "dst")
+    );
+    let o = core(&src, &[sync2_entry(&[D], None, Q)]);
+    assert!(
+        has(&o, "(CLK_S a$0clk) (CLK_D a$0clk) (RST_D a$0rst) (d x)"),
+        "{o}"
+    );
 }
