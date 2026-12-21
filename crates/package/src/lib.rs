@@ -173,7 +173,7 @@ impl Extern {
     }
 
     /// The clock and the reset port names in entry order, as Lean `Extern.ports`.
-    pub fn ports(&self) -> impl Iterator<Item = &(String, Pos)> {
+    pub(crate) fn ports(&self) -> impl Iterator<Item = &(String, Pos)> {
         self.fields()
             .into_iter()
             .flat_map(|(c, r)| c.iter().chain(r.iter()))
