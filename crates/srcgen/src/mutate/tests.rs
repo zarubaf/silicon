@@ -2421,3 +2421,61 @@ fn no_type_predicts_only_inside_data_bits() {
     }
     assert!(certain >= 5 && free >= 1, "{certain} {free}");
 }
+
+/// `reset()` is a legal form from slice 6b on (mutation seed 434 of `diff-si`
+/// predicted `S007` for it). The drop of the argument of `reset(d)` predicts
+/// `S024` in the top frame of a module with two or more domains. A helper
+/// and a module with one domain have no such site, and one argument more
+/// stays `S007`.
+#[test]
+fn a_dropped_argument_of_reset_predicts_s024_only_without_a_default_domain() {
+    let reset = || HExpr::Call("reset".to_owned(), vec![name("d")]);
+    let helper = Item::Helper {
+        name: "h0".to_owned(),
+        params: vec![("d".to_owned(), FTy::Domain)],
+        mut_first: false,
+        ret: FTy::Data(Ty::Bool),
+        body: Vec::new(),
+        result: reset(),
+    };
+    let top = |domains: &[&str]| Item::Module {
+        name: "M0".to_owned(),
+        params: vec![],
+        clocked: true,
+        domains: domains.iter().map(|d| (*d).to_owned()).collect(),
+        body: vec![
+            Stmt::Output("o0".to_owned(), Ty::Bool),
+            connect("o0", reset()),
+        ],
+    };
+    let p = of(vec![helper.clone(), top(&["d", "e"])]);
+    let drops = all(&p, Kind::DropArg);
+    assert_eq!(drops.len(), 1);
+    assert_eq!(drops[0].expect, Some("S024"));
+    assert_eq!(drops[0].what, "drop argument 1 of reset in M0");
+    assert!(
+        drops[0].text.contains("o0 := reset();"),
+        "{}",
+        drops[0].text
+    );
+    assert_eq!(expects(&p, Kind::AddArg), [Some("S007"); 2]);
+    let p = of(vec![helper, top(&["d"])]);
+    assert!(all(&p, Kind::DropArg).is_empty());
+}
+
+/// No generated mutant drops the argument of `reset` with another prediction
+/// than `S024`, and the programs have at least 5 such mutants.
+#[test]
+fn the_generated_drops_of_reset_predict_s024() {
+    let mut seen = 0;
+    for p in programs() {
+        for m in all(&p, Kind::DropArg) {
+            if m.what.contains(" of reset in ") {
+                assert_eq!(m.expect, Some("S024"), "{}", m.what);
+                assert!(m.what.ends_with(" in Doms"), "{}", m.what);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen >= 5, "{seen}");
+}
