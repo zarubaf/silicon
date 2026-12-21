@@ -1,0 +1,59 @@
+// A hierarchy across two domains with hand-written vectors (front-end spec, sections 5.6 and 11.2). `Top` maps the
+// domains of `Pair` in swapped order: `fast` is `b`, and `slow` is `a`. Thus an edge of `b` moves only `f`, and an
+// edge of `a` moves only `s`. A reset without an edge of its domain changes no register. Each output line reads the
+// state before the edge. `tests/source/corpus/hierarchy_two_domains.si` is a copy of this design: keep the two equal.
+// Inputs: a$0rst, b$0rst, d, en, step, in the order of the port layout. Outputs: fsum, ssum.
+// TOP Top()
+module Acc(comptime W: Nat) {
+    input en: Bool;
+    input d: UInt[W];
+    output sum: UInt[W];
+    reg total: UInt[W] = 1;
+    total := if (en) { total +% d } else { total };
+    sum := total;
+}
+module Pair() domains(fast, slow) {
+    input en: Bool in fast;
+    input d: UInt[8] in fast;
+    input step: UInt[8] in slow;
+    output fsum: UInt[8] in fast;
+    output ssum: UInt[8] in slow;
+    instance f = Acc(8) with { clock = fast };
+    instance s = Acc(8) with { clock = slow };
+    f.en := en;
+    f.d := d;
+    s.en := true;
+    s.d := step;
+    fsum := f.sum;
+    ssum := s.sum;
+}
+module Top() domains(a, b) {
+    input en: Bool in b;
+    input d: UInt[8] in b;
+    input step: UInt[8] in a;
+    output fsum: UInt[8] in b;
+    output ssum: UInt[8] in a;
+    instance p = Pair() with { fast = b, slow = a };
+    p.en := en;
+    p.d := d;
+    p.step := step;
+    fsum := p.fsum;
+    ssum := p.ssum;
+}
+// both resets: f and s are 1 after the edge
+// STEP in=(a$0rst true b$0rst true d 5 en true step 3) out=(fsum 0 ssum 0)
+// an edge of b only: f takes 1 + 5, and s holds 1
+// STEP in=(a$0rst false b$0rst false d 5 en true step 3) ev=(b$0clk) out=(fsum 1 ssum 1)
+// an edge of a only: s takes 1 + 3, and f holds 6
+// STEP in=(a$0rst false b$0rst false d 5 en true step 3) ev=(a$0clk) out=(fsum 6 ssum 1)
+// an edge of a only with the reset of b: f holds 6, because b has no edge, and s takes 4 + 3
+// STEP in=(a$0rst false b$0rst true d 5 en true step 3) ev=(a$0clk) out=(fsum 6 ssum 4)
+// no edge: both hold
+// STEP in=(a$0rst false b$0rst false d 5 en true step 3) ev=() out=(fsum 6 ssum 7)
+// both edges: f holds 6 without `en`, and s takes 7 + 10
+// STEP in=(a$0rst false b$0rst false d 9 en false step 10) ev=(a$0clk b$0clk) out=(fsum 6 ssum 7)
+// an edge of b only with the reset of a: f wraps to 6 + 250 - 256, and s holds 17
+// STEP in=(a$0rst true b$0rst false d 250 en true step 0) ev=(b$0clk) out=(fsum 6 ssum 17)
+// both edges with the reset of a only: f takes 0 + 2, and s is 1
+// STEP in=(a$0rst true b$0rst false d 2 en true step 9) out=(fsum 0 ssum 17)
+// STEP in=(a$0rst false b$0rst false d 0 en false step 0) ev=() out=(fsum 2 ssum 1)

@@ -1,0 +1,40 @@
+// A hierarchy across the domains `a` and `b`. `Pair` has two instances of one clocked child `Acc`, one in each of its
+// domains, and `Top` maps the domains of `Pair` in swapped order. `tests/source/run/hierarchy_two_domains.si` runs a
+// copy of this design with events: keep the two equal.
+// TOP Top()
+module Acc(comptime W: Nat) {
+    input en: Bool;
+    input d: UInt[W];
+    output sum: UInt[W];
+    reg total: UInt[W] = 1;
+    total := if (en) { total +% d } else { total };
+    sum := total;
+}
+module Pair() domains(fast, slow) {
+    input en: Bool in fast;
+    input d: UInt[8] in fast;
+    input step: UInt[8] in slow;
+    output fsum: UInt[8] in fast;
+    output ssum: UInt[8] in slow;
+    instance f = Acc(8) with { clock = fast };
+    instance s = Acc(8) with { clock = slow };
+    f.en := en;
+    f.d := d;
+    s.en := true;
+    s.d := step;
+    fsum := f.sum;
+    ssum := s.sum;
+}
+module Top() domains(a, b) {
+    input en: Bool in b;
+    input d: UInt[8] in b;
+    input step: UInt[8] in a;
+    output fsum: UInt[8] in b;
+    output ssum: UInt[8] in a;
+    instance p = Pair() with { fast = b, slow = a };
+    p.en := en;
+    p.d := d;
+    p.step := step;
+    fsum := p.fsum;
+    ssum := p.ssum;
+}

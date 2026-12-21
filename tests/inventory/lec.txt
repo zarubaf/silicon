@@ -103,6 +103,8 @@ tests/source/corpus/counter_width.si main PASS
 tests/source/corpus/counter_width.si lowering PASS
 tests/source/corpus/hierarchy_parameters.si main PASS
 tests/source/corpus/hierarchy_parameters.si lowering PASS
+tests/source/corpus/hierarchy_two_domains.si main PASS
+tests/source/corpus/hierarchy_two_domains.si lowering PASS
 tests/source/corpus/list_scrambler.si main PASS
 tests/source/corpus/list_scrambler.si lowering PASS
 tests/source/corpus/match_wide_address.si main PASS
