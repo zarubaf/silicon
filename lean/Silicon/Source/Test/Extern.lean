@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Silicon.Source.Cli
+import Silicon.Source.Proof.WellFormed
 
 /-!
 These tests check `extern module` (slice 5b). They check its run at each `instance` and the
@@ -163,6 +164,17 @@ def cdcCore (e : Package.Extern) (s : String := sync2) : String := core (s ++ cd
   has o "(inst s sync2 (CLK_S a$0clk) (CLK_D b$0clk) (RST_D b$0rst) (d ra))" &&
   has o "(input CLK_S clock)\n    (input CLK_D clock)\n    (input RST_D (bits 1))\n    (input d" &&
   has o "(deps q ())"
+/-! The design has the clocks of both domains, and it passes the check of pass 6. -/
+#guard let o := cdcCore (sync2Entry)
+  has o "(input a$0clk clock)" && has o "(input b$0clk clock)"
+/--
+`elab_wellFormed` applies to this design with two clocks, a domain map, and a crossing input: the
+theorem has no hypothesis on the number of clocks.
+-/
+example (c : Cli.Checked)
+    (h : Cli.elabChecked {} (files (sync2 ++ cdc) [sync2Entry]) "Cdc" Names.sha16 = .ok c) :
+    Core.WellFormed c.design :=
+  (Proof.elab_wellFormed _ _ _ _ c h).elim fun _ w => w.2
 /-! Without the `crossing` field, `s.d := ra;` is "Crossing". -/
 #guard (cdcCore (sync2Entry [])).startsWith "S024 11:"
 /-! The form of the entry: a field of slice 5b, and domains out of clause order. -/
