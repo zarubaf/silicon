@@ -1,0 +1,35 @@
+// Children without a domain under a parent with the domains `a` and `b`. `Inc` has one instance in each domain.
+// `Pair` has one instance for both: each of its outputs depends on one input only.
+// TOP Top()
+module Inc(comptime W: Nat) domains() {
+    input x: UInt[W];
+    output y: UInt[W];
+    y := x +% 1;
+}
+module Pair() domains() {
+    input l: UInt[8];
+    input r: UInt[8];
+    output lo: UInt[8];
+    output ro: UInt[8];
+    lo := l ^ 85;
+    ro := r -% 3;
+}
+module Top() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output p: UInt[8] in a;
+    output q: UInt[8] in b;
+    reg ra: UInt[8] in a = 0;
+    reg rb: UInt[8] in b = 1;
+    instance ia = Inc(8);
+    instance ib = Inc(8);
+    instance pair = Pair();
+    ia.x := ra;
+    ib.x := rb;
+    pair.l := x;
+    pair.r := z;
+    ra := if (reset(a)) { 7 } else { ia.y +% pair.lo };
+    rb := ib.y ^ pair.ro;
+    p := ra;
+    q := rb;
+}
