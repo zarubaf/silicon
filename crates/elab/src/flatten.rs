@@ -1020,42 +1020,63 @@ impl<'d> Lower<'d> {
         Ok(conns)
     }
 
-    /// The connections of the domain of a child extern with the entry `x` in a parent with the
-    /// domain `parent`, as Lean `externConns`: the clock port of the entry, then its reset port,
-    /// if it has one. Each name charges 1 and its bytes.
-    fn extern_conns(&mut self, pos: Pos, x: &package::Extern, parent: Option<Sym>) -> R<Vec<Conn>> {
-        let (Some((clock, _)), Some(parent)) = (&x.clock, parent) else {
-            return match x.clock {
-                None => Ok(Vec::new()),
-                Some(_) => defect("a clocked child in a combinational module"),
-            };
-        };
+    /// The connections of the domains of a child extern with the entry `x` whose formals get
+    /// the parent domains `parents`, in clause order, as Lean `externConns`. Each field of the
+    /// entry gives its clock port, then its reset port, if it has one. Each name charges 1 and
+    /// its bytes. A field without a clock belongs to an extern without a domain, so it gives no
+    /// connection.
+    fn extern_conns(&mut self, pos: Pos, x: &package::Extern, parents: &[Sym]) -> R<Vec<Conn>> {
         let at = span(pos);
-        self.charge(pos, 1 + clock.len() as u128)?;
-        let expr = self.domain_ref(pos, &self.role(parent, Role::Clk))?;
-        let mut conns = vec![Conn {
-            port: cname(clock.clone(), at),
-            expr,
-            span: at,
-        }];
-        if let Some((reset, _)) = &x.reset {
-            self.charge(pos, 1 + reset.len() as u128)?;
-            let expr = self.domain_ref(pos, &self.role(parent, Role::Rst))?;
+        let mut conns = Vec::new();
+        for (k, (clock, reset)) in x.fields().into_iter().enumerate() {
+            let Some((clock, _)) = clock else { continue };
+            let Some(&parent) = parents.get(k) else {
+                return defect("a clocked child in a combinational module");
+            };
+            self.charge(pos, 1 + clock.len() as u128)?;
+            let expr = self.domain_ref(pos, &self.role(parent, Role::Clk))?;
             conns.push(Conn {
-                port: cname(reset.clone(), at),
+                port: cname(clock.clone(), at),
                 expr,
                 span: at,
             });
+            if let Some((reset, _)) = reset {
+                self.charge(pos, 1 + reset.len() as u128)?;
+                let expr = self.domain_ref(pos, &self.role(parent, Role::Rst))?;
+                conns.push(Conn {
+                    port: cname(reset.clone(), at),
+                    expr,
+                    span: at,
+                });
+            }
         }
         Ok(conns)
     }
 
+    /// The domain `FROM` of each crossing input of the entry `x` of the done extern `inst`, by
+    /// its public name, as an index of the domain table of the extern.
+    fn crossing_froms<'x>(&self, inst: &Inst, x: &'x package::Extern) -> BTreeMap<&'x str, usize> {
+        let mut froms = BTreeMap::new();
+        for c in &x.crossings {
+            let src = inst
+                .body
+                .domains
+                .iter()
+                .position(|&d| self.design.texts.get(d).is_some_and(|t| *t == c.src));
+            if let Some(k) = src {
+                froms.insert(c.input.as_str(), k);
+            }
+        }
+        froms
+    }
+
     /// The core extern of the done extern `inst` with the entry `x` (section 7.5), as Lean
-    /// `lowerExtern`, and its name. The clock port and the reset port of the entry come first, if
-    /// the extern has a domain. The scalar ports follow in the order of the port layout, and an
-    /// empty port gives none. Each port charges 1 and the bytes of its name. Each output gets one
-    /// `deps` entry: the inputs of its entry, else each input of the declaration. Each input of
-    /// an entry charges 1.
+    /// `lowerExtern`, and its name. The clock port and the reset port of each field of the entry
+    /// come first, in entry order, if the extern has a domain. The scalar ports follow in the
+    /// order of the port layout, and an empty port gives none. Each port charges 1 and the bytes
+    /// of its name. Each output gets one `deps` entry: the inputs of its entry, else each input
+    /// of the declaration. Each input of an entry charges 1. For the tag check of a parent, a
+    /// crossing input has the domain `FROM` of its `crossing` field (slice 6b).
     fn extern_item(&mut self, inst: &Inst, x: &package::Extern) -> R<(Extern, String, Child)> {
         let at = span(inst.pos);
         self.charge(inst.pos, 1 + x.name.len() as u128)?;
@@ -1064,27 +1085,30 @@ impl<'d> Lower<'d> {
         // inputs.
         let mut child = Child::default();
         if !inst.body.domains.is_empty() {
-            if let Some((clock, _)) = &x.clock {
-                self.charge(inst.pos, 1 + clock.len() as u128)?;
-                child.control.insert(clock.clone());
-                ports.push(Port {
-                    dir: Dir::Input,
-                    name: cname(clock.clone(), at),
-                    ty: CTy::Clock,
-                    span: at,
-                });
-            }
-            if let Some((reset, _)) = &x.reset {
-                self.charge(inst.pos, 1 + reset.len() as u128)?;
-                child.control.insert(reset.clone());
-                ports.push(Port {
-                    dir: Dir::Input,
-                    name: cname(reset.clone(), at),
-                    ty: CTy::Bits(num(1, at)),
-                    span: at,
-                });
+            for (clock, reset) in x.fields() {
+                if let Some((clock, _)) = clock {
+                    self.charge(inst.pos, 1 + clock.len() as u128)?;
+                    child.control.insert(clock.clone());
+                    ports.push(Port {
+                        dir: Dir::Input,
+                        name: cname(clock.clone(), at),
+                        ty: CTy::Clock,
+                        span: at,
+                    });
+                }
+                if let Some((reset, _)) = reset {
+                    self.charge(inst.pos, 1 + reset.len() as u128)?;
+                    child.control.insert(reset.clone());
+                    ports.push(Port {
+                        dir: Dir::Input,
+                        name: cname(reset.clone(), at),
+                        ty: CTy::Bits(num(1, at)),
+                        span: at,
+                    });
+                }
             }
         }
+        let froms = self.crossing_froms(inst, x);
         let mut inputs: Vec<String> = Vec::new();
         for q in &inst.iface.schema {
             let w = width(self.design.tys.get(q.ty));
@@ -1099,7 +1123,7 @@ impl<'d> Lower<'d> {
             if q.input {
                 inputs.push(name.text.clone());
             }
-            if let Some(k) = q.domain {
+            if let Some(k) = froms.get(self.text(q.sym).as_str()).copied().or(q.domain) {
                 child.domains.insert(name.text.clone(), k);
             }
             ports.push(Port {
@@ -1576,7 +1600,7 @@ impl<'d> Lower<'d> {
                 parents.push(d);
             }
             let mut all = match &done.iface.ext {
-                Some(e) => self.extern_conns(decl.pos, e, parents.first().copied())?,
+                Some(e) => self.extern_conns(decl.pos, e, &parents)?,
                 None => self.domain_conns(decl.pos, &done.iface.domains, &parents)?,
             };
             all.append(conns);
