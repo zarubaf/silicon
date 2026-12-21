@@ -1,0 +1,18 @@
+// S023 "Extern domains" in pass 5 (front-end spec, sections 5.6 and 6.2): an extern with one domain keeps the fields
+// `(clock ...)` and `(reset ...)` of slice 5b. An entry with a `domain` field is this error, also when the field
+// names the domain of the clause. The error is at the `instance` statement of the extern.
+// TOP Top()
+// DEPS ../packages/s023_extern_domains_one_domain.deps
+extern module R() domains(clk) = "k::r" {
+    input d: UInt[4];
+    output q: UInt[4];
+}
+module Top() {
+    input x: UInt[4];
+    output p: UInt[4];
+    // expected-error S023 @+2
+    // expected-message: the extern module `R` has 1 domains, but the entry of `"k::r"` does not give them in the order of its clause; give one `(domain NAME ...)` field for each of two or more domains, else `(clock ...)` and `(reset ...)`
+    instance u = R();
+    u.d := x;
+    p := u.q;
+}
