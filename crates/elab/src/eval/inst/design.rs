@@ -235,21 +235,13 @@ impl Design {
     }
 
     /// The line of the command `contract` (section 8, slice 6a): the attachment of the top, or
-    /// `None` for a top without an attachment. A top with two or more domains is `C002` until
-    /// phase 16 (section 12.7).
-    ///
-    /// # Errors
-    ///
-    /// The `C002` error "Top with more domains".
-    pub fn contract(&self) -> Result<Option<&str>, crate::Error> {
-        if let Some(e) = self.more_domains() {
-            return Err(e);
-        }
-        Ok(self
-            .insts
+    /// `None` for a top without an attachment.
+    #[must_use]
+    pub fn contract(&self) -> Option<&str> {
+        self.insts
             .get(self.top)
             .and_then(|t| t.attach.as_ref())
-            .map(|(_, line)| line.as_str()))
+            .map(|(_, line)| line.as_str())
     }
 
     /// The name map of section 7.1, as Lean `Elab.nameMap`: one line for each

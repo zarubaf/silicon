@@ -819,13 +819,13 @@ fn names_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Us
 /// the stages of `elab`, so it accepts a design when `elab` accepts it.
 fn contract_source(files: &Files, top: &str, budget: &Budgets) -> Result<Output, Usage> {
     Ok(match checked(files, top, budget)? {
-        Ok(c) => match c.design.contract() {
-            Ok(line) => (
-                line.map(|line| format!("{line}\n")).unwrap_or_default(),
-                Exit::Success,
-            ),
-            Err(e) => error_line(files, e.code, e.pos, &e.message),
-        },
+        Ok(c) => (
+            c.design
+                .contract()
+                .map(|line| format!("{line}\n"))
+                .unwrap_or_default(),
+            Exit::Success,
+        ),
         Err(line) => line,
     })
 }

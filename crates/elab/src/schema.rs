@@ -201,14 +201,23 @@ impl Design {
     /// `def schema ... :=` (contracts spec, section 5.1), as Lean `Schema.lean`. No final LF.
     pub(crate) fn lean_schema(&self) -> Option<String> {
         let (top, inputs, outputs) = self.layout_ports()?;
-        let clocked = !top.body.domains.is_empty();
-        let place = if clocked { "(.domain 0)" } else { ".comb" };
-        let port = |(_, _, t, _): Port| format!("⟨{}, {place}⟩", self.form(t, true));
+        let n = top.body.domains.len();
+        // Each port has the index of its declared domain, or `comb` in a top without a domain
+        // (contracts spec, section 11).
+        let port = |(_, _, t, domain): Port| {
+            let place = if n == 0 {
+                ".comb".to_owned()
+            } else {
+                format!("(.domain {})", domain.unwrap_or(0))
+            };
+            format!("⟨{}, {place}⟩", self.form(t, true))
+        };
         let ins: Vec<String> = inputs.into_iter().map(port).collect();
         let outs: Vec<String> = outputs.into_iter().map(port).collect();
+        // A top with two or more domains has one event for each domain (F76).
+        let events = if n >= 2 { n } else { 0 };
         Some(format!(
-            "  ⟨{}, 0, {}, {}⟩",
-            top.body.domains.len(),
+            "  ⟨{n}, {events}, {}, {}⟩",
             lean_list(4, &ins),
             lean_list(4, &outs)
         ))
