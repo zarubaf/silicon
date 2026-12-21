@@ -5,10 +5,10 @@
 //! another part. Thus no value crosses a clock, and the source accepts the
 //! lift ([ADR 0040](../../../doc/adr/0040-domains-are-values-and-cross-only-at-an-extern.md)).
 //!
-//! Part `k` has the clock `dK` and then the reset `rK`, in the order of the
-//! domain ports of the front-end spec, section 7.5. The lift reads a domain
-//! from this order. Its data ports follow with the prefix `pK`, and its
-//! modules have this prefix too.
+//! Part `k` has the clock `dK`, the reset `rK`, and then its data ports with
+//! the prefix `pK`. Each clock is followed by its reset, as `d$0clk`,
+//! `d$0rst` in the front-end spec, section 7.5. The lift reads a domain from
+//! this order. The modules of the part have the prefix `pK` too.
 
 use core_ir::ast::{Conn, Design, Dir, Expr, Item, Module, Name, Num, Port, Stmt, Ty};
 use core_ir::diag::Span;
