@@ -58,3 +58,25 @@ fn the_actual_module_holds_the_literal_and_the_projection() {
     ));
     assert!(text.ends_with("end SiliconActual.«Counter$4»\n"));
 }
+
+/// A top with two domains has an actual module (contracts spec, section 11): its Lean schema has
+/// one event for each domain, and each port has the index of its declared domain. The command
+/// `contract` gives no line for a top without an attachment.
+#[test]
+fn a_top_with_two_domains_has_events_and_the_place_of_each_port() {
+    let src = "module Two() domains(a, b) {
+    input x: UInt[8] in a;
+    input z: UInt[8] in b;
+    output q: UInt[8] in b;
+    reg s: UInt[8] in b = 1;
+    s := s +% z;
+    q := s;
+}
+";
+    let (design, low) = lowered(src, "Two()", Budget::default().fuel).unwrap();
+    let text = design.actual(&canonicalize(&low.design)).unwrap().unwrap();
+    let schema = "  ⟨2, 2, [\n    ⟨(.uint 8), (.domain 0)⟩,\n    ⟨(.uint 8), (.domain 1)⟩], [\n    \
+                  ⟨(.uint 8), (.domain 1)⟩]⟩";
+    assert!(text.contains(schema), "{text}");
+    assert_eq!(design.contract(), None);
+}
