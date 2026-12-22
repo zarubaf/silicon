@@ -59,7 +59,7 @@ mod stmt;
 mod tests_attach;
 mod work;
 pub use design::Design;
-pub(crate) use design::{Bind, Inst, Mem, Sink};
+pub(crate) use design::{Bind, ContractDecl, Inst, Mem, Sink};
 use design::{Iface, PortDecl};
 use ext::{Emission, Shared};
 pub(super) use family::{child_key, family_value, no_port};

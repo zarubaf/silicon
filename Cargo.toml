@@ -12,6 +12,7 @@ members = [
   "crates/typeck",
   "crates/syntax",
   "crates/testkit",
+  "crates/verify",
   "xtask",
 ]
 
@@ -30,6 +31,7 @@ order = [
   "typeck",
   "elab",
   "backend-circt",
+  "verify",
   "testkit",
   "driver",
 ]

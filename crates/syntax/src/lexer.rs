@@ -387,9 +387,9 @@ mod tests {
     fn every_keyword_of_the_grammar() {
         let words = "import as pub const type struct comptime fn module extern let mut return \
                      if else for in conforms using true false reg wire mem input output \
-                     instance domains with enum match";
+                     instance domains with enum match requires ensures invariant";
         let lexed = kinds(words);
-        assert_eq!(lexed.len(), 31);
+        assert_eq!(lexed.len(), 34);
         assert!(lexed.iter().all(|k| format!("{k:?}").ends_with("Kw")));
     }
 

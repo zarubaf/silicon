@@ -25,7 +25,7 @@ pub mod value;
 pub mod vectors;
 
 pub use eval::Design;
-pub use flatten::{Failure, Lowered, check};
+pub use flatten::{ContractKind, Failure, Lowered, LoweredContract, check};
 
 use eval::Literal;
 use parse::StackError;

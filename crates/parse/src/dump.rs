@@ -6,8 +6,8 @@
 //! depth of the parse that made the AST. `Parse::dump` runs it on a stack for that depth.
 
 use crate::ast::{
-    Arm, Attachment, BuiltinArgs, DomainBinding, Expr, FnParam, Ident, Item, Param, Pattern,
-    PortForm, Stmt, StructField, TypeExpr, Variant,
+    Arm, Attachment, BuiltinArgs, ContractKind, DomainBinding, Expr, FnParam, Ident, Item, Param,
+    Pattern, PortForm, Stmt, StructField, TypeExpr, Variant,
 };
 use std::fmt::{Debug, Write};
 
@@ -428,6 +428,14 @@ fn attachment(a: &Attachment, out: &mut String) {
     });
 }
 
+fn contract_tag(kind: ContractKind) -> &'static str {
+    match kind {
+        ContractKind::Requires => "requires",
+        ContractKind::Ensures => "ensures",
+        ContractKind::Invariant => "invariant",
+    }
+}
+
 fn stmt(s: &Stmt, out: &mut String) {
     match s {
         Stmt::Local {
@@ -523,6 +531,9 @@ fn stmt(s: &Stmt, out: &mut String) {
         }),
         Stmt::Alias { name, ty, .. } => node("alias", out, |out| {
             fields!(out; ident(name, out), type_expr(ty, out));
+        }),
+        Stmt::Contract { kind, cond, .. } => node(contract_tag(*kind), out, |out| {
+            fields!(out; expr(cond, out));
         }),
     }
 }

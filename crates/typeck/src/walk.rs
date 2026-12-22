@@ -4,8 +4,8 @@
 
 use crate::{Code, Error};
 use parse::ast::{
-    Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern,
-    PortForm, Pos, Stmt, TypeExpr,
+    Arm, Builtin, BuiltinArgs, ContractKind, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode,
+    Pattern, PortForm, Pos, Stmt, TypeExpr,
 };
 use resolve::{DeclId, Kind, Prelude, Resolved, ResolvedExpr, Target};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1138,6 +1138,15 @@ impl<'a> Walker<'a> {
             Stmt::Block { body, .. } => self.stmts(owner, body),
             Stmt::Expr { value, .. } => self.expr(false, value),
             Stmt::Alias { ty, .. } => self.type_expr(ty),
+            Stmt::Contract { pos, kind, cond } => {
+                let (what, keyword) = match kind {
+                    ContractKind::Requires => ("`requires`", "requires"),
+                    ContractKind::Ensures => ("`ensures`", "ensures"),
+                    ContractKind::Invariant => ("`invariant`", "invariant"),
+                };
+                self.placement(owner, *pos, what, keyword);
+                self.expr(false, cond);
+            }
         }
     }
 

@@ -37,7 +37,7 @@
 //! design that it makes is at most 256 levels deep.
 
 use crate::agg::{Agg, Base};
-use crate::eval::{Bind, Design, Inst, Mem, Sink, addr_width};
+use crate::eval::{Bind, ContractDecl, Design, Inst, Mem, Sink, addr_width};
 use crate::hw::{HwId, Kind, Op, port_name};
 use crate::int::{Nat, constant, nat};
 use crate::layout::{self, Env, Leaves, Shapes};
@@ -53,6 +53,7 @@ use core_ir::ast::{
 use core_ir::diag::{ErrorCode, Span};
 use core_ir::{Bits, Pred};
 use parse::StackError;
+pub use parse::ast::ContractKind;
 use parse::ast::{BinOp, Pos, UnOp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -64,10 +65,21 @@ pub enum Failure {
     Defect(String),
 }
 
+/// A lowered inline contract clause kept separate from `Lowered::design` so RTL output is erased.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoweredContract {
+    pub module: String,
+    pub kind: ContractKind,
+    pub pos: Pos,
+    pub lets: Vec<Stmt>,
+    pub expr: Expr,
+}
+
 /// A lowered design: the core design, the emitted name and the units of each instantiation
 /// in the order they finish, and the fuel of the elaboration with the lowering.
 pub struct Lowered {
     pub design: CDesign,
+    contracts: Vec<LoweredContract>,
     units: Vec<(String, u64)>,
     used: u64,
 }
@@ -77,6 +89,12 @@ impl Lowered {
     #[must_use]
     pub fn used(&self) -> u64 {
         self.used
+    }
+
+    /// The lowered inline contracts, kept outside `design` for clean RTL erasure.
+    #[must_use]
+    pub fn contracts(&self) -> &[LoweredContract] {
+        &self.contracts
     }
 
     /// The output of `cost` (section 8): the total, then the units of each instantiation,
@@ -115,10 +133,12 @@ pub(crate) fn lower(d: &Design) -> Result<Result<Lowered, Failure>, StackError> 
             shares: BTreeMap::new(),
             shapes: Shapes::default(),
             mems: Vec::new(),
+            contracts: Vec::new(),
         };
         let lowered = lower.design();
         lowered.map(|(design, units)| Lowered {
             design,
+            contracts: lower.contracts,
             units,
             used: d.used() + (d.left - lower.fuel),
         })
@@ -473,6 +493,8 @@ struct Lower<'d> {
     shapes: Shapes,
     /// The request values of each memory of the current module, for the tag check.
     mems: Vec<Memory>,
+    /// Lowered inline contracts collected outside `CDesign`.
+    contracts: Vec<LoweredContract>,
 }
 
 /// A node that a rule uses twice: its two uses and its effective height.
@@ -1935,6 +1957,10 @@ impl<'d> Lower<'d> {
             } else {
                 let (m, name, info, table) = self.module(inst)?;
                 self.tag_check(inst, (&items, &mut tables, &names), &m, &info)?;
+                for (idx, c) in inst.body.contracts.iter().enumerate() {
+                    let lowered = self.contract(&name, idx, c)?;
+                    self.contracts.push(lowered);
+                }
                 (Item::Module(m), name, table)
             };
             let key = match &item {
@@ -1959,5 +1985,31 @@ impl<'d> Lower<'d> {
             },
             units,
         ))
+    }
+
+    /// Lowers one inline contract into a self-contained `LoweredContract` without leaking
+    /// temporaries or shared conditions into `Module::stmts`.
+    fn contract(&mut self, module_name: &str, idx: usize, c: &ContractDecl) -> R<LoweredContract> {
+        let saved_temps = std::mem::take(&mut self.temps);
+        let saved_count = self.count;
+        let saved_shares = std::mem::take(&mut self.shares);
+        let target = Name {
+            head: "contract".to_owned(),
+            rest: vec![Field::Call(u64::try_from(idx).unwrap_or(u64::MAX))],
+        };
+        self.count = 0;
+        let res = self.request_leaf(&target, true, c.pos, &Ty::Bool, &c.cond);
+        let lets = std::mem::take(&mut self.temps);
+        self.temps = saved_temps;
+        self.count = saved_count;
+        self.shares = saved_shares;
+        let low = res?;
+        Ok(LoweredContract {
+            module: module_name.to_owned(),
+            kind: c.kind,
+            pos: c.pos,
+            lets,
+            expr: low.expr,
+        })
     }
 }

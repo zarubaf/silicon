@@ -898,6 +898,7 @@ impl Walker {
                 self.ty(ty);
                 self.declare(name, Kind::Alias);
             }
+            Stmt::Contract { cond, .. } => self.expr(cond),
         }
     }
 

@@ -7,3 +7,4 @@ result*
 .direnv/
 .vale/styles/config/vocabularies/
 .superpowers/
+.silicon-cache/

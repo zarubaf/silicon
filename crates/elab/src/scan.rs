@@ -388,6 +388,9 @@ impl Walk<'_> {
             Stmt::Expr { value, .. } => {
                 self.expr(value, d);
             }
+            Stmt::Contract { cond, .. } => {
+                self.expr(cond, d);
+            }
         }
     }
 

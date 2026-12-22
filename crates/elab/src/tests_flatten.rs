@@ -813,3 +813,97 @@ fn an_enum_memory_word_packs_the_tag_in_the_low_bits() {
         ]
     );
 }
+
+#[test]
+fn inline_contracts_elaborate_and_erase_cleanly_from_core_ir() {
+    let without = "\
+module Counter() {
+  input en: Bool;
+  input x: UInt[8];
+  output y: UInt[8];
+  reg r: UInt[8] = 0;
+  r := if (en) { r +% 1 } else { r };
+  y := r;
+}
+";
+    let with = "\
+module Counter() {
+  input en: Bool;
+  input x: UInt[8];
+  output y: UInt[8];
+  reg r: UInt[8] = 0;
+  r := if (en) { r +% 1 } else { r };
+  y := r;
+  requires x < 200;
+  requires true;
+  ensures y == r;
+  invariant r < 255;
+}
+";
+    let parsed = parse::parse(with).unwrap();
+    let dump = parsed.dump().unwrap().unwrap();
+    assert!(dump.contains("(requires (binary lt (name \"x\") (num 200)))"));
+    assert!(dump.contains("(requires (bool true))"));
+    assert!(dump.contains("(ensures (binary eq (name \"y\") (name \"r\")))"));
+    assert!(dump.contains("(invariant (binary lt (name \"r\") (num 255)))"));
+
+    let Ok((_, low_without)) = lowered(without, "Counter", Budget::default().fuel) else {
+        panic!("without contracts failed");
+    };
+    let Ok((_, low_with)) = lowered(with, "Counter", Budget::default().fuel) else {
+        panic!("with contracts failed");
+    };
+    check(&low_with.design).unwrap();
+    check(&low_without.design).unwrap();
+    assert_eq!(print(&low_with.design), print(&low_without.design));
+    let contracts = low_with.contracts();
+    assert_eq!(contracts.len(), 4);
+    assert_eq!(contracts[0].module, "Counter");
+    assert_eq!(contracts[0].kind, crate::ContractKind::Requires);
+    assert_eq!(contracts[1].kind, crate::ContractKind::Requires);
+    assert_eq!(contracts[2].kind, crate::ContractKind::Ensures);
+    assert_eq!(contracts[3].kind, crate::ContractKind::Invariant);
+    assert!(matches!(
+        contracts[1].expr,
+        core_ir::ast::Expr::Const { .. }
+    ));
+}
+
+#[test]
+fn inline_contracts_isolate_temporaries_from_module_stmts() {
+    let base = "\
+module M() {
+  input a: UInt[8];
+  input b: UInt[8];
+  output y: UInt[8];
+  y := a;
+}
+";
+    let chain = (0..70).map(|_| "(a +% b)").collect::<Vec<_>>().join(" ^ ");
+    let with_deep = format!(
+        "module M() {{\n  input a: UInt[8];\n  input b: UInt[8];\n  output y: UInt[8];\n  y := a;\n  ensures ({chain}) == y;\n}}\n"
+    );
+    let Ok((_, low_base)) = lowered(base, "M", Budget::default().fuel) else {
+        panic!("base failed");
+    };
+    let Ok((_, low_deep)) = lowered(&with_deep, "M", Budget::default().fuel) else {
+        panic!("with_deep failed");
+    };
+    check(&low_deep.design).unwrap();
+    check(&low_base.design).unwrap();
+    assert_eq!(print(&low_deep.design), print(&low_base.design));
+    let c = &low_deep.contracts()[0];
+    assert_eq!(c.kind, crate::ContractKind::Ensures);
+    assert!(!c.lets.is_empty());
+}
+
+#[test]
+fn inline_contracts_enforce_bool_type_and_placement() {
+    let bad_ty = "module M() { input x: UInt[8]; requires x; }\n";
+    assert!(sil(bad_ty, "M").starts_with("S010 "));
+    let in_comptime = "comptime fn f() -> Bool { requires true; return true; }\nmodule M() {}\n";
+    assert!(sil(in_comptime, "M").starts_with("S006 "));
+    let in_arm = "fn h() -> UInt[8] { requires true; return 1; }\n\
+                  module M() { input c: Bool; output y: UInt[8]; y := if (c) { h() } else { 0 }; }\n";
+    assert!(sil(in_arm, "M").starts_with("S016 "));
+}

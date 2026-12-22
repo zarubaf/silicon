@@ -19,6 +19,9 @@ fn starts_stmt(kind: SyntaxKind) -> bool {
             | InstanceKw
             | ReturnKw
             | ComptimeKw
+            | RequiresKw
+            | EnsuresKw
+            | InvariantKw
     )
 }
 
@@ -83,6 +86,9 @@ impl<'a> Parser<'a> {
             ComptimeKw => self.comptime_stmt(),
             TypeKw => self.node(AliasStmt, Self::alias_item),
             MemKw => self.node(MemStmt, Self::mem_stmt),
+            RequiresKw => self.node(RequiresStmt, Self::contract_stmt),
+            EnsuresKw => self.node(EnsuresStmt, Self::contract_stmt),
+            InvariantKw => self.node(InvariantStmt, Self::contract_stmt),
             LBrace => self.block(),
             Error => {
                 self.bump();
@@ -232,6 +238,13 @@ impl<'a> Parser<'a> {
         if !self.is(Semi) {
             self.expr()?;
         }
+        self.expect(Semi, "`;`")
+    }
+
+    /// `requires <expr>;`, `ensures <expr>;`, or `invariant <expr>;`.
+    fn contract_stmt(&mut self) -> Res {
+        self.bump();
+        self.expr()?;
         self.expect(Semi, "`;`")
     }
 
