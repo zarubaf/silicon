@@ -154,6 +154,9 @@ pub struct Resolved {
     /// The contract and the proof of each module item with an attachment, by the index of the
     /// item (slice 6a).
     attachments: BTreeMap<usize, (LeanRef, LeanRef)>,
+    /// The implicit domain `clock` of each module item without a `domains` clause, by the index
+    /// of the item.
+    implicit_domains: BTreeMap<usize, DeclId>,
     /// The look-ups of the item tables, the item scopes, and the paths (`walk::run`).
     steps: u64,
     /// The `PackageId` of each package in index order.
@@ -269,6 +272,14 @@ impl Resolved {
         self.attachments.get(&i)
     }
 
+    /// The declaration of the implicit domain `clock` of the module item `i` of
+    /// [`Resolved::ast`]. No name node declares it, so only this method gives it. It is `None`
+    /// for a module with a `domains` clause and for an item that is no module.
+    #[must_use]
+    pub fn implicit_domain(&self, i: usize) -> Option<DeclId> {
+        self.implicit_domains.get(&i).copied()
+    }
+
     /// The syntax depth of the parse, which sizes the stack of each pass over the AST.
     #[must_use]
     pub fn depth(&self) -> usize {
@@ -380,6 +391,7 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
         paths: table.paths,
         extern_entries: table.extern_entries,
         attachments: table.attachments,
+        implicit_domains: table.implicit_domains,
         steps: table.steps,
         ids,
         map_paths,
@@ -483,6 +495,7 @@ struct Table {
     paths: Paths,
     extern_entries: BTreeMap<usize, package::Extern>,
     attachments: BTreeMap<usize, (LeanRef, LeanRef)>,
+    implicit_domains: BTreeMap<usize, DeclId>,
     steps: u64,
 }
 
