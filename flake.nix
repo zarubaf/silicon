@@ -38,6 +38,7 @@
             gh
             git
             circt
+            verilator
             z3
             llvmPackages.libllvm
             (python3.withPackages (ps: [
