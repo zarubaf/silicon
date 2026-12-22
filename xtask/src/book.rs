@@ -303,20 +303,31 @@ mod tests {
     use super::*;
     use crate::repo::TrackedFile;
 
-    const FILE: &str = "// A counter.\n// TOP C()\n// BEGIN module\nmodule C() {\n    // BEGIN body\n    reg r: Bool = false;\n    // END body\n}\n// END module\n// STEP in=() out=()\n";
+    const FILE: &str = "// A counter.\n// TOP C()\n// BEGIN module\nmodule C() {\n    reg r: Bool = false;\n}\n// END module\n// BEGIN steps\n// STEP in=() out=()\n// END steps\n";
 
     /// The problems of `chapter` when `a.si` holds `FILE` and no other file exists.
     fn found(chapter: &str) -> Vec<(usize, String)> {
-        problems(chapter, &|path| {
-            Ok((path == "a.si").then(|| FILE.to_owned()))
-        })
+        problems(
+            chapter,
+            &|path| Ok((path == "a.si").then(|| FILE.to_owned())),
+            &mut BTreeSet::new(),
+        )
         .unwrap()
+    }
+
+    /// The one problem of `chapter`: its line, and a check that its message holds `part`.
+    fn one(chapter: &str, part: &str) -> usize {
+        let got = found(chapter);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].1.contains(part), "{}", got[0].1);
+        got[0].0
     }
 
     #[test]
     fn a_block_equal_to_its_region_passes() {
         let chapter = "# T\n\n```si a.si#module\nmodule C() {\n    reg r: Bool = false;\n}\n```\n";
         assert_eq!(found(chapter), []);
+        assert_eq!(found("```si a.si#steps\n// STEP in=() out=()\n```\n"), []);
     }
 
     #[test]
@@ -326,23 +337,14 @@ mod tests {
     }
 
     #[test]
-    fn a_nested_region_keeps_its_indent() {
-        assert_eq!(
-            found("```si a.si#body\n    reg r: Bool = false;\n```\n"),
-            []
-        );
-        assert_eq!(
-            found("```si a.si#body\nreg r: Bool = false;\n```\n").len(),
-            1
-        );
+    fn a_block_keeps_the_indent_of_its_lines() {
+        let chapter = "```si a.si#module\nmodule C() {\nreg r: Bool = false;\n}\n```\n";
+        assert_eq!(one(chapter, "the block differs"), 3);
     }
 
     #[test]
     fn a_block_with_no_file_fails() {
-        let got = found("text\n\n```si\nmodule C() {}\n```\n");
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].0, 3);
-        assert!(got[0].1.contains("names no file"), "{}", got[0].1);
+        assert_eq!(one("text\n\n```si\nmodule C() {}\n```\n", "names no file"), 3);
     }
 
     #[test]
@@ -359,13 +361,7 @@ mod tests {
 
     #[test]
     fn a_block_with_a_missing_region_fails() {
-        let got = found("```si a.si#none\nmodule C() {}\n```\n");
-        assert_eq!(got.len(), 1);
-        assert!(
-            got[0].1.contains("has no line `// BEGIN none`"),
-            "{}",
-            got[0].1
-        );
+        one("```si a.si#none\nmodule C() {}\n```\n", "has no region `none`");
     }
 
     #[test]
@@ -374,76 +370,117 @@ mod tests {
         let got = found(chapter);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, 4);
-        assert!(
-            got[0].1.contains("`    reg r: Bool = true;`"),
-            "{}",
-            got[0].1
-        );
-        assert!(
-            got[0].1.contains("`    reg r: Bool = false;`"),
-            "{}",
-            got[0].1
-        );
+        assert!(got[0].1.contains("`    reg r: Bool = true;`"), "{}", got[0].1);
+        assert!(got[0].1.contains("`    reg r: Bool = false;`"), "{}", got[0].1);
     }
 
     #[test]
     fn a_block_that_is_too_short_or_too_long_fails() {
-        let short = found("```si a.si#module\nmodule C() {\n    reg r: Bool = false;\n```\n");
-        assert_eq!(short.len(), 1);
-        assert_eq!(short[0].0, 4);
-        assert!(
-            short[0].1.contains("the block has no line"),
-            "{}",
-            short[0].1
-        );
-        let long = found("```si a.si#body\n    reg r: Bool = false;\n}\n```\n");
-        assert_eq!(long.len(), 1);
-        assert!(long[0].1.contains("the file has no line"), "{}", long[0].1);
+        let short = "```si a.si#module\nmodule C() {\n    reg r: Bool = false;\n```\n";
+        assert_eq!(one(short, "the block has no line"), 4);
+        let long = "```si a.si#steps\n// STEP in=() out=()\n}\n```\n";
+        one(long, "the file has no line");
     }
 
     #[test]
-    fn a_region_with_two_starts_or_a_wrong_order_fails() {
-        let twice = "// BEGIN a\n// BEGIN a\n// END a\n";
-        assert!(
-            shown(twice, Some("a"))
-                .unwrap_err()
-                .contains("more than one")
-        );
-        let order = "// END a\n// BEGIN a\n";
-        assert!(
-            shown(order, Some("a"))
-                .unwrap_err()
-                .contains("before its start")
-        );
+    fn a_tilde_fence_fails() {
+        assert_eq!(one("~~~si a.si\nmodule X() {}\n~~~\n", "tilde fence"), 1);
+        // A tilde block must not hide a later block of backticks.
+        let hidden = "~~~text\n\n```si a.si#steps\n// STEP wrong\n```\n";
+        let got = found(hidden);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got[0].1.contains("tilde fence"));
+        assert!(got[1].1.contains("the block differs"));
     }
 
     #[test]
-    fn only_si_blocks_count_and_a_longer_fence_holds_a_fence() {
-        let chapter = "```text\n```si\n```\n\n````md\n```si\nx\n```\n````\n\n```sh\nsilicon\n```\n";
-        assert_eq!(blocks(chapter), []);
-        assert_eq!(found(chapter), []);
+    fn a_fence_that_is_open_at_the_end_fails() {
+        let chapter = "text\n\n```si a.si#steps\n// STEP in=() out=()\n";
+        assert_eq!(one(chapter, "no closing fence"), 3);
+        assert_eq!(one("```text\nx\n", "no closing fence"), 1);
     }
 
     #[test]
-    fn a_block_in_a_list_loses_the_indent_of_its_fence() {
-        let chapter = "- Item:\n\n  ```si a.si#body\n      reg r: Bool = false;\n  ```\n";
-        assert_eq!(found(chapter), []);
+    fn a_tab_after_the_language_still_gives_a_checked_block() {
+        assert_eq!(found("```si\ta.si#steps\n// STEP in=() out=()\n```\n"), []);
+        one("```si\ta.si#steps\n// STEP wrong\n```\n", "the block differs");
     }
 
     #[test]
-    fn the_check_reads_only_tracked_chapters_and_tracked_examples() {
+    fn another_form_of_the_language_si_fails() {
+        for info in ["si,ignore a.si", "si{.x} a.si", "si:a.si"] {
+            let chapter = format!("```{info}\nmodule X() {{}}\n```\n");
+            assert_eq!(one(&chapter, "is not supported"), 1, "{info}");
+        }
+        one("```si a.si extra\nmodule X() {}\n```\n", "one word after `si`");
+    }
+
+    #[test]
+    fn a_fence_after_a_quote_mark_or_an_indent_fails() {
+        for chapter in [
+            "> ```si a.si\n> module X() {}\n> ```\n",
+            "- Item:\n\n  ```si a.si#steps\n  // STEP in=() out=()\n  ```\n",
+            "\t```text\n\t```\n",
+        ] {
+            let got = found(chapter);
+            assert!(!got.is_empty(), "{chapter}");
+            assert!(got.iter().all(|p| p.1.contains("starts its line")), "{got:?}");
+        }
+        // A renderer closes a block at an indented fence, so the rule cannot read on in the block.
+        let closing = "```si a.si#steps\n// STEP in=() out=()\n  ```\n";
+        assert_eq!(one(closing, "starts its line"), 3);
+    }
+
+    #[test]
+    fn other_languages_are_not_compared_and_a_longer_fence_holds_a_fence() {
+        let chapter = "```text\n```si\n```\n\n````md\n```si\nx\n```\n````\n\n```sil\n(design X)\n```\n\n```sh\nsilicon\n```\n";
+        assert_eq!(scan(chapter), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn a_marker_line_has_one_name_and_no_other_text() {
+        assert_eq!(marker("  // BEGIN a-1_b", BEGIN), Some("a-1_b"));
+        assert_eq!(marker("// END a", END), Some("a"));
+        for line in ["// BEGIN", "// BEGIN a b", "// BEGIN of the list.", "// BEGINa", "x // BEGIN a"] {
+            assert_eq!(marker(line, BEGIN), None, "{line}");
+        }
+        // Such a comment is a usual line: the whole file and a region both show it.
+        let text = "// BEGIN of the list.\n// BEGIN a\n// END of the list.\n// END a\n";
+        assert_eq!(shown(text, None).unwrap(), ["// BEGIN of the list.", "// END of the list."]);
+        assert_eq!(shown(text, Some("a")).unwrap(), ["// END of the list."]);
+    }
+
+    #[test]
+    fn a_file_with_malformed_regions_fails_for_each_block_of_it() {
+        for (text, part) in [
+            ("// BEGIN a\n// END a\n// BEGIN a\n// END a\n", "more than one time"),
+            ("// END a\n// BEGIN a\n", "without its start"),
+            ("// BEGIN a\n// BEGIN b\n// END b\n// END a\n", "inside the region `a`"),
+            ("// BEGIN a\n// BEGIN b\n// END a\n// END b\n", "inside the region `a`"),
+            ("// BEGIN a\nx\n", "does not end the region `a`"),
+        ] {
+            for region in [None, Some("a")] {
+                let error = shown(text, region).unwrap_err();
+                assert!(error.contains(part), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_check_reads_tracked_chapters_and_fails_on_an_example_that_no_block_shows() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         std::fs::create_dir_all(dir.join("doc/book")).unwrap();
-        std::fs::create_dir_all(dir.join("tests/source/book")).unwrap();
+        std::fs::create_dir_all(dir.join("tests/source/book/ch01")).unwrap();
         let write = |p: &str, t: &str| std::fs::write(dir.join(p), t).unwrap();
         write(
             "doc/book/01.md",
-            "```si a.si#body\n    reg r: Bool = false;\n```\n\n```si b.si\n```\n",
+            "```si ch01/a.si#steps\n// STEP in=() out=()\n```\n\n```si b.si\n```\n",
         );
         write("doc/other.md", "```si\n```\n");
-        write("tests/source/book/a.si", FILE);
+        write("tests/source/book/ch01/a.si", FILE);
         write("tests/source/book/b.si", "");
+        write("tests/source/book/unused.si", FILE);
         let file = |p: &str| TrackedFile {
             path: p.into(),
             is_symlink: false,
@@ -454,14 +491,18 @@ mod tests {
             vec![
                 file("doc/book/01.md"),
                 file("doc/other.md"),
-                file("tests/source/book/a.si"),
+                file("tests/source/book/ch01/a.si"),
+                file("tests/source/book/unused.si"),
+                file("tests/source/book/README.md"),
             ],
         );
-        let got = check(&repo).unwrap();
-        assert_eq!(got.len(), 1);
+        let got: Vec<String> = check(&repo).unwrap().iter().map(ToString::to_string).collect();
         assert_eq!(
-            got[0].to_string(),
-            "doc/book/01.md:5: [book-examples] `tests/source/book/b.si` is not a tracked file"
+            got,
+            [
+                "doc/book/01.md:5: [book-examples] `tests/source/book/b.si` is not a tracked file",
+                "tests/source/book/unused.si: [book-examples] no `si` block of `doc/book/` shows this file; show it in a chapter, or remove it",
+            ]
         );
     }
 }
