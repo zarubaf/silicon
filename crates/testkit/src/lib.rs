@@ -2,6 +2,7 @@
 //! Helpers that the test suites of the compiler share.
 
 pub mod bins;
+pub mod book;
 pub mod core;
 pub(crate) mod directive;
 pub(crate) mod outcome;
