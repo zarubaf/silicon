@@ -274,6 +274,9 @@ fn s006_an_extern_has_ports_and_static_values_only() {
         ("return;", 3, 1, "return"),
         ("{\nwire w: Bool;\n}", 4, 1, "wire"),
         ("comptime for i in 0..2 {\nreturn;\n}", 4, 1, "return"),
+        ("requires a;", 3, 1, "requires"),
+        ("ensures a;", 3, 1, "ensures"),
+        ("invariant a;", 3, 1, "invariant"),
     ] {
         assert_eq!(
             extern_run(&extern_body(stmt)),
