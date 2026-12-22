@@ -700,6 +700,15 @@ fn the_module_of_an_instance_needs_a_module_item() {
 fn a_module_without_a_domains_clause_has_the_domain_clock() {
     let r = ok("module M() {\n  let c = clock;\n}\n");
     assert_eq!(decl_at_use(&r, pos(2, 11)), Kind::Domain);
+    // The item gives the declaration, because no name node declares it.
+    let implicit = r.implicit_domain(0);
+    assert_eq!(target_at(&r, pos(2, 11)), implicit.map(Target::Decl));
+    assert!(implicit.is_some());
+    let r = ok(
+        "const N: Nat = 1;\nmodule A() domains(clock) {}\nmodule B() domains() {}\nmodule C() {}\n",
+    );
+    let found: Vec<bool> = (0..4).map(|i| r.implicit_domain(i).is_some()).collect();
+    assert_eq!(found, [false, false, false, true]);
     assert_eq!(
         errors("module M() {\n  wire clock: Bool;\n}\n"),
         [(S002, 2, 8)]
