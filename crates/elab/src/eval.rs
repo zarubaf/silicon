@@ -66,7 +66,7 @@ mod types;
 
 pub use inst::Design;
 use inst::family_value;
-pub(crate) use inst::{Bind, Elab, Inst, Literal, Mem, Sink, elaborate};
+pub(crate) use inst::{Bind, ContractDecl, Elab, Inst, Literal, Mem, Sink, elaborate};
 pub(crate) use mem::addr_width;
 use store::{ConstStatus, Slot, Store};
 use typed::Whole;
@@ -420,7 +420,8 @@ fn stmt_pos(s: &Stmt) -> Pos {
         | Stmt::CtFor { pos, .. }
         | Stmt::Block { pos, .. }
         | Stmt::Expr { pos, .. }
-        | Stmt::Alias { pos, .. } => *pos,
+        | Stmt::Alias { pos, .. }
+        | Stmt::Contract { pos, .. } => *pos,
     }
 }
 
@@ -1550,7 +1551,8 @@ impl Evaluator<'_> {
             | Stmt::Mem { pos, .. }
             | Stmt::Inst { pos, .. }
             | Stmt::Input { pos, .. }
-            | Stmt::Output { pos, .. } => {
+            | Stmt::Output { pos, .. }
+            | Stmt::Contract { pos, .. } => {
                 self.hardware_checks(*pos, s)?;
                 self.module_stmt(s)?;
                 Ok(None)

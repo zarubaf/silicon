@@ -11,7 +11,7 @@ use crate::names::{Name, PathId, Paths, Sym, encode};
 use crate::types::{Ty, TyId, Types};
 use crate::value::{InstantiationId, Value};
 use parse::StackError;
-use parse::ast::Pos;
+use parse::ast::{ContractKind, Pos};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A port declaration. A port keeps its source name. A family entry has its key. `domain` is
@@ -97,6 +97,13 @@ pub(crate) struct Bind {
     pub pos: Pos,
 }
 
+/// An inline contract clause (`requires`, `ensures`, or `invariant`) elaborated as a `Bool`.
+pub(crate) struct ContractDecl {
+    pub pos: Pos,
+    pub kind: ContractKind,
+    pub cond: Agg,
+}
+
 /// The hardware description of one instantiation, in evaluation order. `domains` is the domain
 /// table: the formals of the `domains` clause, in clause order (section 9.6). A module without a
 /// clause has the one formal `clock`, and a combinational module has an empty table.
@@ -109,6 +116,7 @@ pub(crate) struct Body {
     pub mems: Vec<Mem>,
     pub children: Vec<ChildDecl>,
     pub binds: Vec<Bind>,
+    pub contracts: Vec<ContractDecl>,
 }
 
 impl Body {
@@ -122,6 +130,7 @@ impl Body {
             mems: Vec::new(),
             children: Vec::new(),
             binds: Vec::new(),
+            contracts: Vec::new(),
         }
     }
 }

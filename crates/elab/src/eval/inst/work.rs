@@ -2,7 +2,9 @@
 //! The work state of the current instantiation.
 
 use super::bind::{Breach, Subject};
-use super::design::{Bind, Body, ChildDecl, Here, Inst, Mem, PortDecl, RegDecl, WireDecl};
+use super::design::{
+    Bind, Body, ChildDecl, ContractDecl, Here, Inst, Mem, PortDecl, RegDecl, WireDecl,
+};
 use super::public::{PubKey, Public};
 use crate::hw::{PortId, Val};
 use crate::names::Sym;
@@ -114,6 +116,11 @@ impl Work {
     /// Records a `:=` binding.
     pub(super) fn add_bind(&mut self, bind: Bind) {
         self.body.binds.push(bind);
+    }
+
+    /// Records an elaborated inline contract clause.
+    pub(super) fn add_contract(&mut self, contract: ContractDecl) {
+        self.body.contracts.push(contract);
     }
 
     /// Declares a memory. The result is its number.

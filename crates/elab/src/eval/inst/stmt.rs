@@ -3,7 +3,7 @@
 //! with the checks that a statement in a `fn` runs before it.
 
 use super::bind::Target;
-use super::design::{ChildDecl, Mem, RegDecl, WireDecl};
+use super::design::{ChildDecl, ContractDecl, Mem, RegDecl, WireDecl};
 use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
@@ -13,9 +13,18 @@ use crate::hw::{Handle, Kind, Op, Seen, Val};
 use crate::names::{Role, Step, Sym};
 use crate::types::{Ty, TyId};
 use crate::value::Value;
-use parse::ast::{DomainBinding, Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
+use parse::ast::{ContractKind, DomainBinding, Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
 use resolve::Target as Ref;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The keyword of a contract clause in diagnostics.
+fn contract_keyword(kind: ContractKind) -> &'static str {
+    match kind {
+        ContractKind::Requires => "requires",
+        ContractKind::Ensures => "ensures",
+        ContractKind::Invariant => "invariant",
+    }
+}
 
 /// The keyword of a declaration or a `:=` statement in the text "Hardware in an extern module".
 fn extern_keyword(s: &Stmt) -> &'static str {
@@ -26,6 +35,7 @@ fn extern_keyword(s: &Stmt) -> &'static str {
         Stmt::Wire { .. } => "wire",
         Stmt::Mem { .. } => "mem",
         Stmt::Inst { .. } => "instance",
+        Stmt::Contract { kind, .. } => contract_keyword(*kind),
         _ => "`:=`",
     }
 }
@@ -296,6 +306,7 @@ impl Evaluator<'_> {
             Stmt::Inst { .. } => "instance",
             Stmt::Input { .. } => "input",
             Stmt::Output { .. } => "output",
+            Stmt::Contract { kind, .. } => contract_keyword(*kind),
             _ => "`:=`",
         };
         match self.mode {
@@ -409,6 +420,18 @@ impl Evaluator<'_> {
                 map,
                 ..
             } => self.inst_stmt(*pos, name, module, args, map.as_deref())?,
+            Stmt::Contract { pos, kind, cond } => {
+                let o = self.eval(cond)?;
+                let o = need(cond, o)?;
+                let bool_ty = self.tys.mk(Ty::Bool);
+                let v = self.typed_use(*pos, bool_ty, o.is_ref(), o, Whole)?;
+                let cond = self.sink_value(*pos, bool_ty, v)?;
+                self.elab.work.add_contract(ContractDecl {
+                    pos: *pos,
+                    kind: *kind,
+                    cond,
+                });
+            }
             _ => {}
         }
         Ok(())

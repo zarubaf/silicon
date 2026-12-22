@@ -24,11 +24,12 @@ fn elab::value::int_size
 fn elab::value::width_size
 method elab::Design::actual
 method elab::Design::binding_schema
-method elab::Design::lower
 method elab::Design::contract
+method elab::Design::lower
 method elab::Design::name_map
 method elab::Design::schema
 method elab::Design::used
+method elab::Lowered::contracts
 method elab::Lowered::cost
 method elab::Lowered::used
 method elab::int::Int::add
@@ -100,6 +101,7 @@ struct elab::Budget
 struct elab::Design
 struct elab::Error
 struct elab::Lowered
+struct elab::LoweredContract
 struct elab::Observed
 struct elab::int::Int
 struct elab::names::Name
@@ -109,3 +111,4 @@ struct elab::value::InstantiationId
 struct elab::vectors::Entry
 struct elab::vectors::Schema
 type elab::int::Nat
+use parse::ast::ContractKind as elab::ContractKind
