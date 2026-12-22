@@ -1,0 +1,13 @@
+// Chapter 9: the bound of a loop is a static position, so it does not name an array port.
+// TOP ArraySum(3)
+module ArraySum(comptime N: Nat) domains() {
+    input word: [UInt[8]; N];
+    output sum: UInt[8];
+    let mut acc = UInt[8](0);
+    // expected-error S005 @+2
+    // expected-message: `word` is a port; a static position needs a static value
+    comptime for k in 0..len(word) {
+        acc = acc +% word[k];
+    }
+    sum := acc;
+}

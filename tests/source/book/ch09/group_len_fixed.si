@@ -1,0 +1,15 @@
+// Chapter 9: a `let` holds the length of an array port, and the loop uses the `let`.
+// TOP ArraySum(3)
+// BEGIN sum
+module ArraySum(comptime N: Nat) domains() {
+    input word: [UInt[8]; N];
+    output sum: UInt[8];
+    let n = len(word);
+    let mut acc = UInt[8](0);
+    comptime for k in 0..n {
+        acc = acc +% word[k];
+    }
+    sum := acc;
+}
+// END sum
+// STEP in=(word.0 1 word.1 2 word.2 3) out=(sum 6)

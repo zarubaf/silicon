@@ -1,0 +1,17 @@
+// Chapter 9: a `:=` binds the whole array input of a child, not one element.
+// TOP Both()
+module ArraySum() domains() {
+    input word: [UInt[8]; 2];
+    output sum: UInt[8];
+    sum := word[0] +% word[1];
+}
+module Both() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    instance a = ArraySum();
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
+    a.word[0] := x;
+    a.word[1] := x;
+    y := a.sum;
+}

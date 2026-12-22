@@ -1,0 +1,32 @@
+// Chapter 9: `@ports` gives one record for an array port and one record for each entry of a family.
+// TOP Count()
+// BEGIN mixed
+module Mixed() domains() {
+    input word: [UInt[8]; 2];
+    input lane[7]: UInt[8];
+    input lane[0]: Bool;
+    output y: UInt[8];
+    y := if (lane[0]) { lane[7] } else { word[0] +% word[1] };
+}
+// END mixed
+// BEGIN count
+module Count() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    instance m = Mixed();
+    m.word := [x, x];
+    m.lane[0] := x == 0;
+    m.lane[7] := 7;
+    y := m.y;
+    let ports = @ports(m);
+    static_assert(len(ports) == 4, "the array port, two entries, and the output");
+    static_assert(ports[0].key.index == 0, "the entry `lane[0]`");
+    static_assert(ports[0].ty == Bool, "an entry has its own type");
+    static_assert(ports[1].key.index == 7, "the entry `lane[7]`");
+    static_assert(ports[1].ty == UInt[8], "an entry has its own type");
+    static_assert(!ports[2].key.indexed, "the array port has no key");
+    static_assert(ports[2].ty == [UInt[8]; 2], "the array port is one port");
+}
+// END count
+// STEP in=(x 0) out=(y 7)
+// STEP in=(x 3) out=(y 6)
