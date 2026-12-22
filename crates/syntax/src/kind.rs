@@ -66,6 +66,12 @@ kinds! {
     EnumKw,
     /// `match` of slice 3 (ADR 0021).
     MatchKw,
+    /// `requires` contract clause.
+    RequiresKw,
+    /// `ensures` contract clause.
+    EnsuresKw,
+    /// `invariant` contract clause.
+    InvariantKw,
     // Operators of two characters.
     ColonEq,
     ColonColon,
@@ -217,6 +223,12 @@ kinds! {
     ExprStmt,
     /// `type N = T;` at a statement.
     AliasStmt,
+    /// `requires <expr>;`.
+    RequiresStmt,
+    /// `ensures <expr>;`.
+    EnsuresStmt,
+    /// `invariant <expr>;`.
+    InvariantStmt,
 }
 
 impl SyntaxKind {
@@ -255,6 +267,9 @@ impl SyntaxKind {
             "with" => Self::WithKw,
             "enum" => Self::EnumKw,
             "match" => Self::MatchKw,
+            "requires" => Self::RequiresKw,
+            "ensures" => Self::EnsuresKw,
+            "invariant" => Self::InvariantKw,
             _ => return None,
         })
     }
