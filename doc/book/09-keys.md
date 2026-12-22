@@ -2,7 +2,7 @@
 
 Chapter 8 ended with a limit. A helper can declare a port, but the port keeps the name that the helper gives it. A second call thus declares the same port again. A port name is a part of the interface, so the compiler does not make one up. This chapter lets the program compute the name.
 
-The chapter first gives a port a name from a string, with an `as` key. Then it builds one bus in three steps: a port family in a module, a helper with a `PortKey`, and the public names of the result. A section shows why a family is not an array. The last sections give two builtins, `@TypeOf` and `@field`, and one generic helper that uses both on the bus.
+The chapter first gives a port a name from a string, with an `as` key. Then it builds one bus in three steps: a port family in a module, a helper with a `PortKey`, and the public names of the result. A section shows why a family is not an array, and the next section tells you when to use each of the two. The last sections give two builtins, `@TypeOf` and `@field`, and one generic helper that uses both on the bus.
 
 The examples are in [`tests/source/book/ch09/`](../../tests/source/book/ch09). The link above an example names its file.
 
@@ -247,7 +247,7 @@ module Pick() domains() {
 }
 ```
 
-`S005` is the code of the context rule of chapter 3. A key is a static position, as a width is. `word[which]` with an array `word` is a multiplexer. With a family, the key only names one port, and a name is a matter of elaboration. For a selection by a signal, build the multiplexer in a loop over the keys, or use one port of an array type. The function `select` of chapter 5 shows such a loop for an array.
+`S005` is the code of the context rule of chapter 3. A key is a static position, as a width is. An index of an array is a static position too, as chapter 5 showed. The key only names one port, and a name is a matter of elaboration. For a selection by a signal, build the multiplexer in a loop over the keys. The function `select` of chapter 5 shows such a loop for an array.
 
 **A key exists only after its declaration.** [`family_key.si`](../../tests/source/book/ch09/family_key.si) reads one entry too many:
 
@@ -269,18 +269,141 @@ module Last(comptime N: Nat) domains() {
 
 A family is also not a value. `len(word)`, a `let` with the bare name `word`, and a family as an argument are the error `S010`. The message tells you to select one port.
 
-The table compares the two forms of a group of ports:
+[The next section](#an-array-port-or-a-port-family) compares the two forms of a group of ports.
 
-| Question                              | A port of an array type, `input w: [T; N];` | A port family, `input w[k]: T;` |
-| ------------------------------------- | ------------------------------------------- | ------------------------------- |
-| How many ports?                       | One, with `N` leaves                        | One for each declared key       |
-| Which types do the parts have?        | One element type                            | A type for each entry           |
-| Can a signal select a part?           | Yes                                         | No                              |
-| Can a function take the whole?        | Yes, it is a value                          | No                              |
-| Can a helper add a part in each call? | No                                          | Yes                             |
-| Which name does a source vector use?  | `w.0`                                       | `w[0]`                          |
+## An array port or a port family
 
-Use an array for data that the logic treats as one value. Use a family for the ports of a generator, where each pass or each call adds its own ports.
+A port of an array type and a port family both give the body a name with an index, `word[k]`. The index is static in both forms. [`group.si`](../../tests/source/book/ch09/group.si) has one function and two modules that call it. The function adds the `N` words of an array:
+
+```si ch09/group.si#total
+fn total(comptime N: Nat, words: [UInt[8]; N]) -> UInt[8] {
+    let mut sum = UInt[8](0);
+    comptime for k in 0..N {
+        sum = sum +% words[k];
+    }
+    return sum;
+}
+```
+
+`ArraySum` gets the words through one port of an array type:
+
+```si ch09/group.si#array
+module ArraySum(comptime N: Nat) domains() {
+    input word: [UInt[8]; N];
+    output sum: UInt[8];
+    sum := total(N, word);
+}
+```
+
+The port `word` is one value, so the call passes it whole. `FamilySum` gets the words through a family:
+
+```si ch09/group.si#family
+module FamilySum(comptime N: Nat) domains() {
+    output sum: UInt[8];
+    let mut words = [UInt[8]; N]();
+    comptime for k in 0..N {
+        input word[k]: UInt[8];
+        words[k] = word[k];
+    }
+    sum := total(N, words);
+}
+```
+
+A family is not a value. The loop that declares the entries thus also collects them in the array `words`, and the call passes that array. The parent of the two modules shows the same difference:
+
+```si ch09/group.si#both
+module Both() domains() {
+    input x: [UInt[8]; 3];
+    output by_array: UInt[8];
+    output by_family: UInt[8];
+    instance a = ArraySum(3);
+    instance f = FamilySum(3);
+    a.word := x;
+    comptime for k in 0..3 {
+        f.word[k] := x[k];
+    }
+    by_array := a.sum;
+    by_family := f.sum;
+}
+```
+
+One `:=` binds the array input of `a`. Each entry of the family of `f` is an input of its own, and it gets its own `:=`.
+
+```si ch09/group.si#steps
+// STEP in=(x.0 1 x.1 2 x.2 3) out=(by_array 6 by_family 6)
+// STEP in=(x.0 100 x.1 100 x.2 100) out=(by_array 44 by_family 44)
+```
+
+The two sums are equal in each step. The sum of the second step is 300, which wraps to 44.
+
+```sh
+silicon elab tests/source/book/ch09/group.si --top 'Both()' | grep -E 'module|input|inst'
+```
+
+```text
+  (module ArraySum$3
+    (input word$0e (bits 8))
+    (input word$1e (bits 8))
+    (input word$2e (bits 8))
+  (module Both
+    (input x$0e (bits 8))
+    (input x$1e (bits 8))
+    (input x$2e (bits 8))
+    (inst a ArraySum$3 (word$0e x$0e) (word$1e x$1e) (word$2e x$2e))
+    (inst f FamilySum$3 (word$0f x$0e) (word$1f x$1e) (word$2f x$2e))
+  (module FamilySum$3
+    (input word$0f (bits 8))
+    (input word$1f (bits 8))
+    (input word$2f (bits 8))
+```
+
+The core IR has one input for each element of the array port, with the letter `e` after the index: `word$0e`. An entry of the family has the letter `f`: `word$0f`. The SystemVerilog keeps these ports. Build the design, and `out/group.sv` starts with the two modules:
+
+```sh
+mkdir -p out
+silicon build tests/source/book/ch09/group.si --top 'Both()' --out out/group
+```
+
+```systemverilog
+// Generated by CIRCT refs/tags/firtool-1.160.0
+module ArraySum$3(
+  input  [7:0] word$0e,
+               word$1e,
+               word$2e,
+  output [7:0] sum
+);
+
+  assign sum = word$0e + word$1e + word$2e;
+endmodule
+
+module FamilySum$3(
+  input  [7:0] word$0f,
+               word$1f,
+               word$2f,
+  output [7:0] sum
+);
+
+  assign sum = word$0f + word$1f + word$2f;
+endmodule
+```
+
+Neither module has an array port in the SystemVerilog. The two forms give the same circuit and the same kind of ports, so the output does not decide between them. The source decides. The table compares the two forms:
+
+| Question                                              | A port of an array type, `input w: [T; N];`                       | A port family, `input w[k]: T;`                           |
+| ----------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------- |
+| How many ports does the source declare?               | One, with `N` elements                                            | One for each declared key                                 |
+| Which types do the parts have?                        | One element type                                                  | A type for each entry                                     |
+| Which keys exist?                                     | 0 to `N - 1`                                                      | The keys of the declarations, in each order and with gaps |
+| Is the whole a value?                                 | Yes: a `let`, an argument, and a register can hold it             | No: the error `S010`                                      |
+| How many `:=` bind an output or an input of a child?  | One for the whole port. A `:=` to one element is the error `S017` | One for each entry                                        |
+| What does `len(w)` give?                              | `N`                                                               | The error `S010`                                          |
+| What does `@ports(u)` give for a child `u`?           | One `PortInfo` with the type `[T; N]`                             | One `PortInfo` for each entry, with its key               |
+| Can a signal select a part?                           | No: an index is static                                            | No: a key is static                                       |
+| Can a helper add a part in each call?                 | No                                                                | Yes, with a `PortKey`                                     |
+| Which name does a source vector use?                  | `w.0`                                                             | `w[0]`                                                    |
+| Which port do the core IR and the SystemVerilog have? | `w$0e`                                                            | `w$0f`                                                    |
+
+Use a port of an array type when the parts have one type and the logic uses them as one value. Use a port family when a generator makes the interface. Each pass of a loop or each call of a helper then adds its own ports, with its own types and keys. When both forms fit, use the array, because its type gives the number of the parts and one `:=` binds them.
 
 ## `@TypeOf`: the type of a name
 
