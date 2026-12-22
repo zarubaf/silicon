@@ -649,7 +649,7 @@ One elaboration has two budgets:
 | Nesting depth | Calls, instantiations, and constants in progress | 1000      | `--depth` |
 | Fuel          | The work of the elaboration, in cost units       | 100000000 | `--fuel`  |
 
-The nesting depth counts some more kinds of work in progress. [The front-end spec](../design/2026-10-09-frontend.md), section 5.4, gives the full list.
+The nesting depth counts some more kinds of work in progress. [The cost spec of the front end](../design/2026-12-22-frontend-cost.md), section C2, gives the full list.
 
 `S015` is the code for both. The function above goes above the nesting depth. A module that instantiates itself with an argument that grows goes above it too. A loop with too many passes uses up the fuel.
 
