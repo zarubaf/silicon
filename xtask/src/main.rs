@@ -29,6 +29,7 @@ mod skips;
 mod spec_texts;
 mod srcgen_size;
 mod subset;
+mod svsim;
 #[cfg(test)]
 mod testgit;
 mod tree;
@@ -134,6 +135,8 @@ enum Command {
     },
     /// Run the LEC of the core IR spec, section 8.1, over the corpus.
     Lec,
+    /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run` and `book` in Verilator, against its vectors.
+    Svsim,
     /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
     Actual,
     /// Run the checker `certify` on each test of `tests/source/certify/` with the pinned Lean (contracts spec, sections 8 and 9).
@@ -202,6 +205,11 @@ fn main() -> Result<ExitCode> {
             ExitCode::FAILURE
         }),
         Command::Lec => Ok(if lec::run(&Repo::discover()?)? {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }),
+        Command::Svsim => Ok(if svsim::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
