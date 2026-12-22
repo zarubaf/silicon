@@ -494,8 +494,8 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
     }
 }
 
-/// The MLIR of one memory model for each memory configuration of `design`, sorted by module
-/// name. A design without a memory gives the empty text.
+/// The MLIR of one memory model for each memory configuration of `design`, each once. A design
+/// without a memory gives the empty text.
 fn memory_models(design: &typed::Design) -> String {
     memory_configs(design).iter().map(memory_model).collect()
 }
@@ -1034,17 +1034,28 @@ fn certify_source(
 /// are the texts of `verilog` and of `verilog --models`, which LEC reads (core IR spec, section
 /// 8.1). The backend gets the text that Lean checks, as `lower` and `verilog` do, so a text
 /// that Rust cannot parse or check is a defect.
-fn backend(sil: &str) -> Result<Result<String, Output>, Usage> {
+fn backend(sil: &str) -> Result<Result<Verilog, Output>, Usage> {
     let typed = match parse(sil).and_then(|raw| check(&raw)) {
         Ok(typed) => typed,
         Err(diagnostic) => return Ok(Err(defect(&diagnostic.to_string()))),
     };
-    let mut sv = verilog(&lower(&typed))?;
+    let design = verilog(&lower(&typed))?;
     let models = memory_models(&typed);
-    if !models.is_empty() {
-        sv.push_str(&verilog(&models)?);
-    }
-    Ok(Ok(sv))
+    let models = if models.is_empty() {
+        None
+    } else {
+        Some(verilog(&models)?)
+    };
+    Ok(Ok(Verilog { design, models }))
+}
+
+/// The Verilog of one build.
+struct Verilog {
+    /// The text of the design, as `verilog` prints it.
+    design: String,
+    /// The text of the memory models, as `verilog --models` prints it. A design without a
+    /// memory has none.
+    models: Option<String>,
 }
 
 /// The step after the verdict of Lean: run `backend` and write the Verilog if Lean accepted.
@@ -1053,7 +1064,7 @@ fn backend(sil: &str) -> Result<Result<String, Output>, Usage> {
 fn finish(
     verdict: Result<Elaborated, String>,
     artifacts: &Artifacts,
-    backend: impl FnOnce() -> Result<Result<String, Output>, Usage>,
+    backend: impl FnOnce() -> Result<Result<Verilog, Output>, Usage>,
     err: &mut impl Write,
 ) -> Result<Output, Usage> {
     match verdict {
@@ -1074,12 +1085,15 @@ fn finish(
 
 /// Runs `backend`, writes its Verilog, and prints `status`. A failure removes the artifacts.
 fn emit(
-    backend: impl FnOnce() -> Result<Result<String, Output>, Usage>,
+    backend: impl FnOnce() -> Result<Result<Verilog, Output>, Usage>,
     artifacts: &Artifacts,
     status: &str,
 ) -> Result<Output, Usage> {
-    let output = backend().and_then(|sv| match sv {
-        Ok(sv) => write_artifact(&artifacts.sv, &sv).map(|()| (status.to_owned(), Exit::Success)),
+    let output = backend().and_then(|verilog| match verilog {
+        Ok(verilog) => {
+            let sv = [verilog.design.as_str(), verilog.models.as_deref().unwrap_or("")].concat();
+            write_artifact(&artifacts.sv, &sv).map(|()| (status.to_owned(), Exit::Success))
+        }
         Err(output) => Ok(output),
     });
     if !matches!(output, Ok((_, Exit::Success))) {
@@ -1410,8 +1424,16 @@ mod tests {
         Ok((Folder(dir), artifacts))
     }
 
+    /// The Verilog of a design without a memory.
+    fn design(text: &str) -> Verilog {
+        Verilog {
+            design: text.to_owned(),
+            models: None,
+        }
+    }
+
     /// A backend that fails as a missing `firtool` does.
-    fn no_firtool() -> Result<Result<String, Output>, Usage> {
+    fn no_firtool() -> Result<Result<Verilog, Output>, Usage> {
         Err(Usage("cannot run `firtool`".to_owned()))
     }
 
@@ -1440,7 +1462,7 @@ mod tests {
         let (_folder, a) = artifacts("defect")?;
         let mut err = Vec::new();
         let verdict = Ok(Elaborated::Defect(b"mismatch at line 1: x\n".to_vec()));
-        let output = finish(verdict, &a, || Ok(Ok("new".to_owned())), &mut err)
+        let output = finish(verdict, &a, || Ok(Ok(design("new"))), &mut err)
             .map_err(|u| io::Error::other(u.0))?;
         assert_eq!(output, (String::new(), Exit::Defect));
         assert!(!a.sil.exists() && !a.sv.exists());
@@ -1458,7 +1480,7 @@ mod tests {
         let Err(Usage(message)) = finish(
             Err("no checker".to_owned()),
             &a,
-            || Ok(Ok("new".to_owned())),
+            || Ok(Ok(design("new"))),
             &mut err,
         ) else {
             return Err(io::Error::other("expected a usage error"));
@@ -1477,7 +1499,7 @@ mod tests {
         let result = finish(
             Ok(Elaborated::Accepted),
             &a,
-            || Ok(Ok("new".to_owned())),
+            || Ok(Ok(design("new"))),
             &mut Vec::new(),
         );
         assert!(result.is_err());
@@ -1492,7 +1514,7 @@ mod tests {
         let output = finish(
             Ok(Elaborated::Accepted),
             &a,
-            || Ok(Ok("new".to_owned())),
+            || Ok(Ok(design("new"))),
             &mut Vec::new(),
         )
         .map_err(|u| io::Error::other(u.0))?;
