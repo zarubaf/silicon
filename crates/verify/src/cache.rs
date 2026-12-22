@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Two-key content-addressed proof certificate cache.
+//! Two-key content-addressed proof certificate cache isolated by evidence mode.
 //!
-//! Certificates are stored at `<root>/v1/<proof_key>.cert` in a deterministic
-//! S-expression format with no timestamps or host paths.
+//! Certificates are stored at `<root>/v1/<proof_key>.<mode_tag>.cert` in a deterministic
+//! S-expression format with no timestamps or host paths. `Unproved` is never cached,
+//! and weaker evidence modes never satisfy stronger engine requests or overwrite
+//! stronger certificates.
 
 use std::fmt::Write;
 use std::fs;
 use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 
+use crate::engine::{EngineKind, EvidenceMode};
 use crate::hash::ProofKey;
 use crate::opacity::OpaqueModuleUnit;
 
-/// A stored proof certificate for one module unit.
+/// A stored proof certificate for one module unit and evidence mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CachedCert {
     pub module: String,
@@ -32,10 +35,30 @@ pub enum CacheStatus {
     Miss { reason: String },
 }
 
-/// Content-addressed directory holding proof certificates.
+/// Content-addressed directory holding proof certificates keyed by `(proof_key, mode_tag)`.
 #[derive(Clone, Debug)]
 pub struct ProofCache {
     root: PathBuf,
+}
+
+/// Returns the filename tag for a cacheable evidence mode, or `None` for `Unproved`.
+#[must_use]
+pub fn mode_tag(evidence: EvidenceMode) -> Option<&'static str> {
+    match evidence {
+        EvidenceMode::LeanKernel => Some("lean"),
+        EvidenceMode::NativeExhaustive => Some("native-ex"),
+        EvidenceMode::NativeBounded => Some("native-bd"),
+        EvidenceMode::Unproved => None,
+    }
+}
+
+fn parse_evidence_str(s: &str) -> EvidenceMode {
+    match s {
+        "lean-kernel" => EvidenceMode::LeanKernel,
+        "native-exhaustive" => EvidenceMode::NativeExhaustive,
+        "native-bounded" => EvidenceMode::NativeBounded,
+        _ => EvidenceMode::Unproved,
+    }
 }
 
 impl ProofCache {
@@ -55,15 +78,54 @@ impl ProofCache {
         &self.root
     }
 
+    /// Returns the certificate path for `key` and a cacheable evidence mode tag.
     #[must_use]
-    pub fn cert_path(&self, key: &ProofKey) -> PathBuf {
-        self.root.join("v1").join(format!("{}.cert", key.as_str()))
+    pub fn cert_path(&self, key: &ProofKey, evidence: EvidenceMode) -> PathBuf {
+        let tag = mode_tag(evidence).unwrap_or("unproved");
+        self.root
+            .join("v1")
+            .join(format!("{}.{tag}.cert", key.as_str()))
     }
 
-    /// Looks up a certificate for `unit` and validates key, interface hash, and toolchain.
+    /// Looks up the strongest acceptable certificate for `unit` and requested `engine`.
     #[must_use]
-    pub fn lookup(&self, unit: &OpaqueModuleUnit, toolchain: &str) -> CacheStatus {
-        let path = self.cert_path(&unit.proof_key);
+    pub fn lookup(
+        &self,
+        unit: &OpaqueModuleUnit,
+        toolchain: &str,
+        engine: EngineKind,
+    ) -> CacheStatus {
+        let candidates: &[EvidenceMode] = match engine {
+            EngineKind::Lean => &[EvidenceMode::LeanKernel],
+            EngineKind::Auto | EngineKind::Native => &[
+                EvidenceMode::LeanKernel,
+                EvidenceMode::NativeExhaustive,
+                EvidenceMode::NativeBounded,
+            ],
+        };
+        let mut last_reason = format!("no certificate for proof key {}", unit.proof_key.short());
+        for &mode in candidates {
+            match self.lookup_mode(unit, toolchain, mode) {
+                CacheStatus::Hit(cert) => return CacheStatus::Hit(cert),
+                CacheStatus::Miss { reason } => {
+                    if !reason.starts_with("no certificate") {
+                        last_reason = reason;
+                    }
+                }
+            }
+        }
+        CacheStatus::Miss {
+            reason: last_reason,
+        }
+    }
+
+    fn lookup_mode(
+        &self,
+        unit: &OpaqueModuleUnit,
+        toolchain: &str,
+        mode: EvidenceMode,
+    ) -> CacheStatus {
+        let path = self.cert_path(&unit.proof_key, mode);
         let text = match fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -95,6 +157,15 @@ impl ProofCache {
                 reason: "interface hash mismatch in cache entry".to_owned(),
             };
         }
+        if parse_evidence_str(&cert.evidence_mode) != mode {
+            return CacheStatus::Miss {
+                reason: format!(
+                    "evidence mode mismatch in cache entry (expected {}, got `{}`)",
+                    mode.as_str(),
+                    cert.evidence_mode
+                ),
+            };
+        }
         if cert.toolchain != toolchain {
             return CacheStatus::Miss {
                 reason: format!(
@@ -106,20 +177,24 @@ impl ProofCache {
         CacheStatus::Hit(cert)
     }
 
-    /// Atomically writes `cert` to `<root>/v1/<proof_key>.cert`.
+    /// Atomically writes `cert` to `<root>/v1/<proof_key>.<mode_tag>.cert`.
     ///
     /// # Errors
-    /// Returns an error if creating the directory, writing the temporary file, or renaming fails.
+    /// Returns an error if `evidence_mode` is `unproved` or if directory creation, write, or rename fails.
     pub fn store(&self, cert: &CachedCert) -> Result<(), String> {
+        let mode = parse_evidence_str(&cert.evidence_mode);
+        let Some(tag) = mode_tag(mode) else {
+            return Err("refusing to cache unproved certificate".to_owned());
+        };
         let key = ProofKey(cert.proof_key.clone());
-        let path = self.cert_path(&key);
+        let path = self.cert_path(&key, mode);
         let dir = path
             .parent()
             .ok_or_else(|| "certificate path has no parent directory".to_owned())?;
         fs::create_dir_all(dir)
             .map_err(|e| format!("cannot create cache dir `{}`: {e}", dir.display()))?;
         let tmp = dir.join(format!(
-            "{}.cert.tmp.{}",
+            "{}.{tag}.cert.tmp.{}",
             cert.proof_key,
             std::process::id()
         ));
@@ -311,10 +386,13 @@ impl Sexp<'_> {
         self.expect(b'"')?;
         let mut out = String::new();
         while let Some(b) = self.peek() {
-            self.pos += 1;
             match b {
-                b'"' => return Ok(out),
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(out);
+                }
                 b'\\' => {
+                    self.pos += 1;
                     let esc = self.peek().ok_or_else(|| "truncated escape".to_owned())?;
                     self.pos += 1;
                     match esc {
@@ -323,7 +401,22 @@ impl Sexp<'_> {
                         other => return Err(format!("invalid escape `\\{}`", other as char)),
                     }
                 }
-                _ => out.push(b as char),
+                _ if b < 0x80 => {
+                    self.pos += 1;
+                    out.push(b as char);
+                }
+                _ => {
+                    let start = self.pos;
+                    while let Some(nb) = self.peek() {
+                        if nb == b'"' || nb == b'\\' || nb < 0x80 {
+                            break;
+                        }
+                        self.pos += 1;
+                    }
+                    let slice = std::str::from_utf8(&self.bytes[start..self.pos])
+                        .map_err(|_| "invalid UTF-8 in quoted string".to_owned())?;
+                    out.push_str(slice);
+                }
             }
         }
         Err("unterminated quoted string".to_owned())

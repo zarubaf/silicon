@@ -93,12 +93,13 @@ pub fn encode_shutdown(id: u64) -> String {
     format!("{{\"id\":{id},\"method\":\"shutdown\"}}")
 }
 
-/// Decodes a handshake response JSON line.
+/// Decodes a handshake response JSON line and verifies its response `id`.
 ///
 /// # Errors
-/// Returns an error message when the JSON is malformed or missing required fields.
-pub fn decode_handshake(line: &str) -> Result<HandshakeResponse, String> {
+/// Returns an error message when JSON is malformed, required fields are missing, or `id` mismatches.
+pub fn decode_handshake(line: &str, expected_id: u64) -> Result<HandshakeResponse, String> {
     let obj = parse_object(line)?;
+    check_id(&obj, expected_id)?;
     let protocol = get_u64(&obj, "protocol")
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| "handshake response missing integer `protocol`".to_owned())?;
@@ -112,12 +113,13 @@ pub fn decode_handshake(line: &str) -> Result<HandshakeResponse, String> {
     })
 }
 
-/// Decodes a verify response JSON line.
+/// Decodes a verify response JSON line and verifies its response `id`.
 ///
 /// # Errors
-/// Returns an error message when the JSON is malformed or missing required fields.
-pub fn decode_verify(line: &str) -> Result<VerifyResponse, String> {
+/// Returns an error message when JSON is malformed, required fields are missing, or `id` mismatches.
+pub fn decode_verify(line: &str, expected_id: u64) -> Result<VerifyResponse, String> {
     let obj = parse_object(line)?;
+    check_id(&obj, expected_id)?;
     let ok =
         get_bool(&obj, "ok").ok_or_else(|| "verify response missing boolean `ok`".to_owned())?;
     let proved = get_bool(&obj, "proved").unwrap_or(false);
@@ -133,6 +135,17 @@ pub fn decode_verify(line: &str) -> Result<VerifyResponse, String> {
         line: line_num,
         col,
     })
+}
+
+fn check_id(obj: &BTreeMap<String, Json>, expected_id: u64) -> Result<(), String> {
+    let got =
+        get_u64(obj, "id").ok_or_else(|| "JSON-RPC response missing integer `id`".to_owned())?;
+    if got != expected_id {
+        return Err(format!(
+            "JSON-RPC response id mismatch: expected {expected_id}, got {got}"
+        ));
+    }
+    Ok(())
 }
 
 fn parse_object(input: &str) -> Result<BTreeMap<String, Json>, String> {
@@ -290,8 +303,28 @@ impl Parser<'_> {
                         b'f' => out.push('\u{000c}'),
                         b'u' => {
                             let code = self.hex4()?;
-                            let ch = char::from_u32(u32::from(code)).unwrap_or('\u{FFFD}');
-                            out.push(ch);
+                            if (0xD800..=0xDBFF).contains(&code) {
+                                if self.bytes.get(self.pos..self.pos + 2) != Some(b"\\u") {
+                                    return Err("unpaired UTF-16 high surrogate".to_owned());
+                                }
+                                self.pos += 2;
+                                let low = self.hex4()?;
+                                if !(0xDC00..=0xDFFF).contains(&low) {
+                                    return Err("invalid UTF-16 low surrogate".to_owned());
+                                }
+                                let scalar = 0x10000
+                                    + ((u32::from(code) - 0xD800) << 10)
+                                    + (u32::from(low) - 0xDC00);
+                                let ch = char::from_u32(scalar)
+                                    .ok_or_else(|| "invalid unicode scalar value".to_owned())?;
+                                out.push(ch);
+                            } else if (0xDC00..=0xDFFF).contains(&code) {
+                                return Err("unpaired UTF-16 low surrogate".to_owned());
+                            } else {
+                                let ch = char::from_u32(u32::from(code))
+                                    .ok_or_else(|| "invalid unicode scalar value".to_owned())?;
+                                out.push(ch);
+                            }
                         }
                         _ => return Err(format!("invalid escape `\\{}`", esc as char)),
                     }

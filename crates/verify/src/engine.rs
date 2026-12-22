@@ -7,15 +7,16 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use core_ir::Pred;
 use core_ir::ast::{Dir, Expr, Stmt, Ty};
 use parse::ast::Pos;
 
 use crate::bv::{
-    Env, bits_from_u128, data_ports, eval_clause_bool, eval_expr, format_bits, is_one,
-    settle_module, zero_bits,
+    Env, EvalError, bits_from_u128, data_ports, eval_clause_bool, eval_expr, format_bits, is_one,
+    settle_module,
 };
 use crate::diag::VerifyDiagnostic;
 use crate::hash::{InterfaceHash, ProofKey};
@@ -25,6 +26,9 @@ use crate::protocol::{
     PROTOCOL_VERSION, VerifyRequest, decode_handshake, decode_verify, encode_handshake,
     encode_shutdown, encode_verify,
 };
+
+/// Standard Lean kernel axioms permitted in verified proofs.
+pub const ALLOWED_AXIOMS: [&str; 3] = ["propext", "Quot.sound", "Classical.choice"];
 
 /// Strength of verification evidence produced for a module unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +154,19 @@ pub trait VerificationEngine {
     ) -> Result<UnitResult, String>;
 }
 
+/// Validates that every axiom reported by the Lean kernel is in `ALLOWED_AXIOMS`.
+///
+/// # Errors
+/// Returns an error naming the first disallowed axiom (such as `sorryAx` or `Lean.ofReduceBool`).
+pub fn validate_axioms(axioms: &[String]) -> Result<(), String> {
+    for ax in axioms {
+        if !ALLOWED_AXIOMS.contains(&ax.as_str()) {
+            return Err(format!("disallowed axiom `{ax}` used in proof"));
+        }
+    }
+    Ok(())
+}
+
 /// Persistent JSON-RPC client talking to `silicon-check serve` without temp files.
 pub struct LeanDaemonEngine {
     child: Child,
@@ -225,6 +242,13 @@ impl Drop for LeanDaemonEngine {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         let _ = self.send_line(&encode_shutdown(id));
+        for _ in 0..50 {
+            if matches!(self.child.try_wait(), Ok(Some(_)) | Err(_)) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
@@ -238,7 +262,7 @@ impl VerificationEngine for LeanDaemonEngine {
         self.next_id = self.next_id.saturating_add(1);
         self.send_line(&encode_handshake(id))?;
         let line = self.recv_line()?;
-        let resp = decode_handshake(&line)?;
+        let resp = decode_handshake(&line, id)?;
         if resp.protocol != PROTOCOL_VERSION {
             return Err(format!(
                 "incompatible silicon-check serve protocol: expected {PROTOCOL_VERSION}, got {}",
@@ -273,9 +297,32 @@ impl VerificationEngine for LeanDaemonEngine {
         self.next_id = self.next_id.saturating_add(1);
         self.send_line(&encode_verify(id, &req))?;
         let line = self.recv_line()?;
-        let resp = decode_verify(&line)?;
+        let resp = decode_verify(&line, id)?;
         let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         if resp.ok && resp.proved {
+            if let Err(axiom_err) = validate_axioms(&resp.axioms) {
+                return Ok(UnitResult {
+                    module: unit.module.name.text.clone(),
+                    interface_hash: unit.interface_hash.clone(),
+                    proof_key: unit.proof_key.clone(),
+                    evidence: EvidenceMode::Unproved,
+                    tactic: "bv_decide".to_owned(),
+                    obligations_checked: targets.len(),
+                    failure: Some(VerifyDiagnostic {
+                        code: "V001",
+                        pos: Pos::root(1, 1),
+                        file: None,
+                        message: axiom_err,
+                        clause: None,
+                        counterexample: None,
+                        hint: Some(
+                            "remove `sorry`, `native_decide`, or custom axioms from the proof"
+                                .to_owned(),
+                        ),
+                    }),
+                    elapsed_ms,
+                });
+            }
             return Ok(UnitResult {
                 module: unit.module.name.text.clone(),
                 interface_hash: unit.interface_hash.clone(),
@@ -374,7 +421,7 @@ impl VerificationEngine for NativeBvEngine {
             })
             .collect();
         let reset_sigs = collect_reset_signals(&unit.module.stmts);
-        let derived_child_outs = find_derived_child_outputs(&unit.children);
+        let derived_child_outs = find_derived_child_outputs(unit);
         let free_child_outs: Vec<(String, String, u32)> = collect_child_outputs(&unit.children)
             .into_iter()
             .filter(|(inst, port, _)| {
@@ -404,6 +451,7 @@ impl VerificationEngine for NativeBvEngine {
             return Ok(make_result(unit, evidence, 0, None, start));
         }
 
+        let child_deps = compute_child_deps(unit);
         let mut child_valid_seen: BTreeMap<String, bool> = unit
             .children
             .iter()
@@ -429,10 +477,11 @@ impl VerificationEngine for NativeBvEngine {
             free_child_outs: &free_child_outs,
             reset_sigs: &reset_sigs,
             derived_child_outs: &derived_child_outs,
+            child_deps: &child_deps,
             exhaustive,
         };
         for iter_idx in 0..total_iters {
-            let sample = build_sample_env(&ctx, iter_idx, boundary_vecs.get(iter_idx), &mut rng);
+            let sample = build_sample_env(&ctx, iter_idx, boundary_vecs.get(iter_idx), &mut rng)?;
             if let Some(diag) = check_sample(
                 &ctx,
                 sample,
@@ -470,6 +519,7 @@ struct SampleCtx<'a> {
     free_child_outs: &'a [(String, String, u32)],
     reset_sigs: &'a [&'a Expr],
     derived_child_outs: &'a DerivedMap,
+    child_deps: &'a BTreeMap<String, BTreeSet<String>>,
     exhaustive: bool,
 }
 
@@ -510,7 +560,7 @@ fn build_sample_env(
     iter_idx: usize,
     preset: Option<&Vec<u128>>,
     rng: &mut XorShift64,
-) -> SampleEnv {
+) -> Result<SampleEnv, String> {
     let mut env = Env::default();
     let mut input_map = BTreeMap::new();
     let mut reg_map = BTreeMap::new();
@@ -547,29 +597,35 @@ fn build_sample_env(
             ctx.derived_child_outs,
             &mut env,
             &mut child_out_map,
-        );
+        )?;
     }
-    SampleEnv {
+    Ok(SampleEnv {
         env,
         input_map,
         reg_map,
         child_out_map,
-    }
+    })
 }
 
-fn check_reset(ctx: &SampleCtx<'_>, sample: &SampleEnv) -> Option<VerifyDiagnostic> {
+fn check_reset(
+    ctx: &SampleCtx<'_>,
+    sample: &SampleEnv,
+) -> Result<Option<VerifyDiagnostic>, String> {
     let unit = ctx.unit;
     if ctx.reset_sigs.is_empty() || unit.invariants.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let in_reset = ctx
-        .reset_sigs
-        .iter()
-        .any(|r| eval_expr(r, &sample.env).is_ok_and(|v| is_one(&v)));
+    let mut in_reset = false;
+    for r in ctx.reset_sigs {
+        if is_one(&eval_expr(r, &sample.env)?) {
+            in_reset = true;
+            break;
+        }
+    }
     if !in_reset {
-        return None;
+        return Ok(None);
     }
-    let (outs, next_regs) = settle_module(&unit.module, &mut sample.env.clone()).ok()?;
+    let (outs, next_regs) = settle_module(&unit.module, &mut sample.env.clone())?;
     let mut reset_env = sample.env.clone();
     for (k, v) in &next_regs {
         reset_env.insert(k.clone(), v.clone());
@@ -577,7 +633,7 @@ fn check_reset(ctx: &SampleCtx<'_>, sample: &SampleEnv) -> Option<VerifyDiagnost
     for (k, v) in &outs {
         reset_env.insert(k.clone(), v.clone());
     }
-    check_clauses(
+    Ok(check_clauses(
         &unit.invariants,
         &reset_env,
         "V001",
@@ -587,7 +643,7 @@ fn check_reset(ctx: &SampleCtx<'_>, sample: &SampleEnv) -> Option<VerifyDiagnost
         &sample.reg_map,
         &sample.child_out_map,
         &outs,
-    )
+    ))
 }
 
 fn check_sample(
@@ -597,10 +653,9 @@ fn check_sample(
     child_valid_seen: &mut BTreeMap<String, bool>,
 ) -> Result<Option<VerifyDiagnostic>, String> {
     let unit = ctx.unit;
-    if let Some(diag) = check_reset(ctx, &sample) {
+    if let Some(diag) = check_reset(ctx, &sample)? {
         return Ok(Some(diag));
     }
-
     if !clauses_all_hold(&unit.requires, &sample.env)?
         || !clauses_all_hold(&unit.invariants, &sample.env)?
     {
@@ -609,23 +664,25 @@ fn check_sample(
     *saw_valid_parent_state = true;
 
     let (outputs, next_regs) = settle_module(&unit.module, &mut sample.env)?;
-
-    // Check child `ensures` (strictly opaque: never runs child RTL).
-    let mut all_children_ok = true;
+    let mut child_ok: BTreeMap<String, bool> = BTreeMap::new();
     for child in &unit.children {
         let cenv = build_child_env(child, &sample.env);
-        let ok = clauses_all_hold(&child.view.ensures, &cenv).unwrap_or(false);
-        if ok {
-            if let Some(flag) = child_valid_seen.get_mut(&child.inst_name) {
-                *flag = true;
-            }
-        } else {
-            all_children_ok = false;
+        let ok = clauses_all_hold(&child.view.ensures, &cenv)?;
+        child_ok.insert(child.inst_name.clone(), ok);
+        if ok && let Some(flag) = child_valid_seen.get_mut(&child.inst_name) {
+            *flag = true;
         }
     }
 
-    // 2. Check ChildRequires for every child.
+    // Check ChildRequires only when every sibling instance feeding its inputs satisfies `ensures`.
     for child in &unit.children {
+        let deps_ok = ctx.child_deps.get(&child.inst_name).is_none_or(|deps| {
+            deps.iter()
+                .all(|d| child_ok.get(d).copied().unwrap_or(true))
+        });
+        if !deps_ok {
+            continue;
+        }
         let cenv = build_child_env(child, &sample.env);
         let kind = ObligationKind::ChildRequires {
             inst: child.inst_name.clone(),
@@ -649,11 +706,10 @@ fn check_sample(
         }
     }
 
-    if !all_children_ok {
+    if !child_ok.values().all(|&ok| ok) {
         return Ok(None);
     }
 
-    // 3. Check Ensures.
     if let Some(diag) = check_clauses(
         &unit.ensures,
         &sample.env,
@@ -671,7 +727,6 @@ fn check_sample(
         return Ok(Some(diag));
     }
 
-    // 4. Check InvariantPreserve.
     if !unit.invariants.is_empty() && !next_regs.is_empty() {
         let mut next_env = sample.env.clone();
         for (k, v) in &next_regs {
@@ -753,12 +808,102 @@ fn collect_child_outputs(children: &[OpaqueChildInstance]) -> Vec<(String, Strin
     out
 }
 
-/// Extracts simple `out == rhs` equality derivations from opaque child `ensures` clauses.
-fn find_derived_child_outputs(
-    children: &[OpaqueChildInstance],
-) -> BTreeMap<(String, String), (OpaqueChildInstance, Vec<Stmt>, Expr)> {
-    let mut map = BTreeMap::new();
-    for child in children {
+/// Computes the transitive sibling child instances whose outputs feed each child's inputs.
+fn compute_child_deps(unit: &OpaqueModuleUnit) -> BTreeMap<String, BTreeSet<String>> {
+    let let_map: BTreeMap<&str, &Expr> = unit
+        .module
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Let { name, expr, .. } => Some((name.text.as_str(), expr)),
+            _ => None,
+        })
+        .collect();
+    let mut direct: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for child in &unit.children {
+        let mut deps = BTreeSet::new();
+        let mut seen_lets = BTreeSet::new();
+        for conn in &child.conns {
+            collect_inst_deps(&conn.expr, &let_map, &mut seen_lets, &mut deps);
+        }
+        direct.insert(child.inst_name.clone(), deps);
+    }
+    let mut transitive = BTreeMap::new();
+    for child in &unit.children {
+        let mut all = BTreeSet::new();
+        let mut stack: Vec<String> = direct
+            .get(&child.inst_name)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        while let Some(d) = stack.pop() {
+            if all.insert(d.clone())
+                && let Some(next) = direct.get(&d)
+            {
+                stack.extend(next.iter().cloned());
+            }
+        }
+        transitive.insert(child.inst_name.clone(), all);
+    }
+    transitive
+}
+
+fn collect_inst_deps<'a>(
+    expr: &'a Expr,
+    lets: &BTreeMap<&'a str, &'a Expr>,
+    seen_lets: &mut BTreeSet<&'a str>,
+    deps: &mut BTreeSet<String>,
+) {
+    match expr {
+        Expr::InstOut { inst, .. } => {
+            deps.insert(inst.text.clone());
+        }
+        Expr::Ref(n) => {
+            if let Some(&body) = lets.get(n.text.as_str())
+                && seen_lets.insert(n.text.as_str())
+            {
+                collect_inst_deps(body, lets, seen_lets, deps);
+            }
+        }
+        Expr::Unary { arg, .. }
+        | Expr::Extract { arg, .. }
+        | Expr::Replicate { arg, .. }
+        | Expr::Read { addr: arg, .. } => collect_inst_deps(arg, lets, seen_lets, deps),
+        Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => {
+            collect_inst_deps(lhs, lets, seen_lets, deps);
+            collect_inst_deps(rhs, lets, seen_lets, deps);
+        }
+        Expr::Mux {
+            cond, then, els, ..
+        } => {
+            collect_inst_deps(cond, lets, seen_lets, deps);
+            collect_inst_deps(then, lets, seen_lets, deps);
+            collect_inst_deps(els, lets, seen_lets, deps);
+        }
+        Expr::Const { .. } => {}
+    }
+}
+
+/// Extracts acyclic `out == rhs` equality derivations from opaque child `ensures` clauses.
+///
+/// Rejects self-referencing, output-dependent, or cross-instance cyclic derivations so
+/// unsound substitutions never enter `solve_derived_outputs`.
+fn find_derived_child_outputs(unit: &OpaqueModuleUnit) -> DerivedMap {
+    let deps = compute_child_deps(unit);
+    let mut map: DerivedMap = BTreeMap::new();
+    for child in &unit.children {
+        // Skip deriving if the child's input connections transitively depend on itself.
+        if deps
+            .get(&child.inst_name)
+            .is_some_and(|d| d.contains(&child.inst_name))
+        {
+            continue;
+        }
+        let in_names: BTreeSet<&str> = data_ports(&child.view.ports, Dir::Input)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
         let out_names: BTreeSet<&str> = data_ports(&child.view.ports, Dir::Output)
             .into_iter()
             .map(|(n, _)| n)
@@ -771,16 +916,31 @@ fn find_derived_child_outputs(
                 ..
             } = &ens.expr
             {
-                match (lhs.as_ref(), rhs.as_ref()) {
+                let pair = match (lhs.as_ref(), rhs.as_ref()) {
                     (Expr::Ref(n), other) if out_names.contains(n.text.as_str()) => {
-                        map.entry((child.inst_name.clone(), n.text.clone()))
-                            .or_insert_with(|| (child.clone(), ens.lets.clone(), other.clone()));
+                        Some((n.text.as_str(), other))
                     }
                     (other, Expr::Ref(n)) if out_names.contains(n.text.as_str()) => {
-                        map.entry((child.inst_name.clone(), n.text.clone()))
-                            .or_insert_with(|| (child.clone(), ens.lets.clone(), other.clone()));
+                        Some((n.text.as_str(), other))
                     }
-                    _ => {}
+                    _ => None,
+                };
+                if let Some((out_name, rhs_expr)) = pair {
+                    let mut allowed: BTreeSet<&str> = in_names.clone();
+                    let mut valid = true;
+                    for s in &ens.lets {
+                        if let Stmt::Let { name, expr, .. } = s {
+                            if !expr_uses_only(expr, &allowed) {
+                                valid = false;
+                                break;
+                            }
+                            allowed.insert(name.text.as_str());
+                        }
+                    }
+                    if valid && expr_uses_only(rhs_expr, &allowed) {
+                        map.entry((child.inst_name.clone(), out_name.to_owned()))
+                            .or_insert_with(|| (child.clone(), ens.lets.clone(), rhs_expr.clone()));
+                    }
                 }
             }
         }
@@ -788,23 +948,48 @@ fn find_derived_child_outputs(
     map
 }
 
+fn expr_uses_only(expr: &Expr, allowed: &BTreeSet<&str>) -> bool {
+    match expr {
+        Expr::Ref(n) => allowed.contains(n.text.as_str()),
+        Expr::Const { .. } => true,
+        Expr::InstOut { .. } | Expr::Read { .. } => false,
+        Expr::Unary { arg, .. } | Expr::Extract { arg, .. } | Expr::Replicate { arg, .. } => {
+            expr_uses_only(arg, allowed)
+        }
+        Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => {
+            expr_uses_only(lhs, allowed) && expr_uses_only(rhs, allowed)
+        }
+        Expr::Mux {
+            cond, then, els, ..
+        } => {
+            expr_uses_only(cond, allowed)
+                && expr_uses_only(then, allowed)
+                && expr_uses_only(els, allowed)
+        }
+    }
+}
+
 fn solve_derived_outputs(
     unit: &OpaqueModuleUnit,
-    derived: &BTreeMap<(String, String), (OpaqueChildInstance, Vec<Stmt>, Expr)>,
+    derived: &DerivedMap,
     env: &mut Env,
     child_out_map: &mut BTreeMap<String, String>,
-) {
+) -> Result<(), String> {
     let max_rounds = derived.len() + unit.module.stmts.len() + 2;
     for _ in 0..max_rounds {
         let mut progressed = false;
-        // Let bindings may feed child inputs.
         for s in &unit.module.stmts {
             if let Stmt::Let { name, expr, .. } = s
                 && env.get(&name.text).is_none()
-                && let Ok(v) = eval_expr(expr, env)
             {
-                env.insert(name.text.clone(), v);
-                progressed = true;
+                match eval_expr(expr, env) {
+                    Ok(v) => {
+                        env.insert(name.text.clone(), v);
+                        progressed = true;
+                    }
+                    Err(EvalError::Unbound(_)) => {}
+                    Err(EvalError::Fatal(msg)) => return Err(msg),
+                }
             }
         }
         for ((inst, port), (child, lets, rhs)) in derived {
@@ -812,35 +997,49 @@ fn solve_derived_outputs(
                 continue;
             }
             let mut cenv = build_child_env(child, env);
+            let mut ready = true;
             for s in lets {
-                if let Stmt::Let { name, expr, .. } = s
-                    && let Ok(v) = eval_expr(expr, &cenv)
-                {
-                    cenv.insert(name.text.clone(), v);
+                if let Stmt::Let { name, expr, .. } = s {
+                    match eval_expr(expr, &cenv) {
+                        Ok(v) => cenv.insert(name.text.clone(), v),
+                        Err(EvalError::Unbound(_)) => {
+                            ready = false;
+                            break;
+                        }
+                        Err(EvalError::Fatal(msg)) => return Err(msg),
+                    }
                 }
             }
-            if let Ok(v) = eval_expr(rhs, &cenv) {
-                env.insert_inst_out(inst, port, v.clone());
-                child_out_map.insert(format!("{inst}.{port}"), format_bits(&v));
-                progressed = true;
+            if !ready {
+                continue;
             }
+            match eval_expr(rhs, &cenv) {
+                Ok(v) => {
+                    env.insert_inst_out(inst, port, v.clone());
+                    child_out_map.insert(format!("{inst}.{port}"), format_bits(&v));
+                    progressed = true;
+                }
+                Err(EvalError::Unbound(_)) => {}
+                Err(EvalError::Fatal(msg)) => return Err(msg),
+            }
+        }
+        if derived.keys().all(|k| env.inst_outs.contains_key(k)) {
+            return Ok(());
         }
         if !progressed {
             break;
         }
     }
-    // Any unresolved derived output falls back to zero so callers still evaluate cleanly.
-    for ((inst, port), (child, _, _)) in derived {
-        if !env.inst_outs.contains_key(&(inst.clone(), port.clone())) {
-            let w = data_ports(&child.view.ports, Dir::Output)
-                .into_iter()
-                .find(|(n, _)| n == port)
-                .map_or(1, |(_, w)| w);
-            let z = zero_bits(w);
-            env.insert_inst_out(inst, port, z.clone());
-            child_out_map.insert(format!("{inst}.{port}"), format_bits(&z));
-        }
-    }
+    let unresolved: Vec<String> = derived
+        .keys()
+        .filter(|k| !env.inst_outs.contains_key(*k))
+        .map(|(i, p)| format!("{i}.{p}"))
+        .collect();
+    Err(format!(
+        "failed to resolve derived child outputs in `{}`: {}",
+        unit.module.name.text,
+        unresolved.join(", ")
+    ))
 }
 
 fn build_child_env(child: &OpaqueChildInstance, parent_env: &Env) -> Env {

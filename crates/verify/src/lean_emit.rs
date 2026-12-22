@@ -5,10 +5,11 @@
 //! and universal quantification over child outputs against child `ensures`. Zero
 //! child RTL ever appears in a parent obligation file.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use core_ir::Pred;
-use core_ir::ast::{BinOp, Dir, Expr, Port, Stmt, Ty, UnOp};
+use core_ir::ast::{BinOp, Dir, Expr, Port, Reset, Stmt, Ty, UnOp};
 
 use crate::opacity::{ContractClause, OpaqueChildInstance, OpaqueModuleUnit};
 
@@ -60,126 +61,270 @@ pub fn emit_lean_module(unit: &OpaqueModuleUnit, source_file: Option<&str>) -> S
     let data_inputs = data_ports(&unit.module.ports, Dir::Input);
     let data_outputs = data_ports(&unit.module.ports, Dir::Output);
     let regs = collect_regs(&unit.module.stmts);
+    let child_out_names = build_child_out_names(unit);
+    let binders = build_universal_binders(&data_inputs, &regs, &unit.children, &child_out_names);
+    let body_lets = build_body_lets(&unit.module.stmts, &child_out_names);
+    let ctx = EmitCtx {
+        requires: &unit.requires,
+        invariants: &unit.invariants,
+        children: &unit.children,
+        body_lets: &body_lets,
+        child_out_names: &child_out_names,
+    };
 
     emit_child_contract_decls(&mut out, &unit.children);
-    emit_binders_comment(&mut out, &data_inputs, &data_outputs, &regs);
+    let _ = writeln!(
+        out,
+        "-- ports: {} inputs, {} outputs, {} regs\n",
+        data_inputs.len(),
+        data_outputs.len(),
+        regs.len()
+    );
 
-    let binders = build_universal_binders(&data_inputs, &regs, &unit.children);
-    let body_lets = build_body_lets(&unit.module.stmts);
-
-    // 1. InvariantReset
-    for (i, inv) in unit.invariants.iter().enumerate() {
-        emit_theorem(
-            &mut out,
-            &format!("{mod_id}_inv_reset_{i}"),
-            &format!(
-                "{file_label}:{}:{} {mod_name}.inv_reset.{i}",
-                inv.pos.line, inv.pos.col
-            ),
-            &binders,
-            &unit.requires,
-            &[],
-            &unit.children,
-            &body_lets,
-            &emit_clause_expr(inv),
-            true,
-        );
-    }
-
-    // 2. ChildRequires (opaque to child RTL)
-    for child in &unit.children {
-        let inst_id = sanitize_ident(&child.inst_name);
-        for (i, creq) in child.view.requires.iter().enumerate() {
-            emit_theorem(
-                &mut out,
-                &format!("{mod_id}_child_{inst_id}_req_{i}"),
-                &format!(
-                    "{file_label}:{}:{} {mod_name}.{}.requires.{i}",
-                    creq.pos.line, creq.pos.col, child.inst_name
-                ),
-                &binders,
-                &unit.requires,
-                &unit.invariants,
-                &unit.children,
-                &body_lets,
-                &emit_child_expr_subst(child, creq),
-                false,
-            );
-        }
-    }
-
-    // 3. Ensures
-    for (i, ens) in unit.ensures.iter().enumerate() {
-        emit_theorem(
-            &mut out,
-            &format!("{mod_id}_ensures_{i}"),
-            &format!(
-                "{file_label}:{}:{} {mod_name}.ensures.{i}",
-                ens.pos.line, ens.pos.col
-            ),
-            &binders,
-            &unit.requires,
-            &unit.invariants,
-            &unit.children,
-            &body_lets,
-            &emit_clause_expr(ens),
-            false,
-        );
-    }
-
-    // 4. InvariantPreserve
-    for (i, inv) in unit.invariants.iter().enumerate() {
-        emit_theorem(
-            &mut out,
-            &format!("{mod_id}_inv_preserve_{i}"),
-            &format!(
-                "{file_label}:{}:{} {mod_name}.inv_preserve.{i}",
-                inv.pos.line, inv.pos.col
-            ),
-            &binders,
-            &unit.requires,
-            &unit.invariants,
-            &unit.children,
-            &body_lets,
-            &emit_clause_expr(inv),
-            false,
-        );
-    }
+    emit_reset_theorems(&mut out, unit, &mod_id, file_label, &binders, &ctx);
+    emit_child_req_theorems(&mut out, unit, &mod_id, file_label, &binders, &ctx);
+    emit_ensures_theorems(&mut out, unit, &mod_id, file_label, &binders, &ctx);
+    emit_preserve_theorems(&mut out, unit, &mod_id, file_label, &binders, &ctx);
 
     let _ = writeln!(out, "end Silicon.Obligations.{mod_id}");
     out
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_theorem(
+struct EmitCtx<'a> {
+    requires: &'a [ContractClause],
+    invariants: &'a [ContractClause],
+    children: &'a [OpaqueChildInstance],
+    body_lets: &'a [String],
+    child_out_names: &'a BTreeMap<(String, String), String>,
+}
+
+fn emit_reset_theorems(
     out: &mut String,
-    thm: &str,
-    span_tag: &str,
+    unit: &OpaqueModuleUnit,
+    mod_id: &str,
+    file_label: &str,
     binders: &str,
-    requires: &[ContractClause],
-    invariants: &[ContractClause],
-    children: &[OpaqueChildInstance],
-    body_lets: &[String],
-    goal: &str,
-    hint_omega: bool,
+    ctx: &EmitCtx<'_>,
 ) {
-    let _ = writeln!(out, "-- @silicon-span {span_tag}");
-    let _ = writeln!(out, "theorem {thm} {binders} :");
-    if invariants.is_empty() {
-        emit_hyps(out, requires, children, body_lets, true);
-    } else {
-        emit_parent_hyps(out, requires, invariants, children, body_lets);
+    let reset_regs: Vec<(&str, &Reset)> = unit
+        .module
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Reg {
+                name,
+                reset: Some(rst),
+                ..
+            } => Some((name.text.as_str(), rst)),
+            _ => None,
+        })
+        .collect();
+    let mut reset_hyps = Vec::new();
+    let mut seen_rst = BTreeSet::new();
+    for (_, rst) in &reset_regs {
+        let sig = emit_expr(&rst.signal, ctx.child_out_names);
+        if seen_rst.insert(sig.clone()) {
+            reset_hyps.push(format!("(hrst_{} : {sig} = 1#1) →", reset_hyps.len()));
+        }
     }
-    let _ = writeln!(out, "    {goal} = 1#1 := by");
-    if hint_omega {
+    let mut post_reset_lets = Vec::new();
+    for (reg, rst) in &reset_regs {
+        let r_id = sanitize_ident(reg);
+        let sig = emit_expr(&rst.signal, ctx.child_out_names);
+        let val = emit_expr(&rst.value, ctx.child_out_names);
+        post_reset_lets.push(format!(
+            "let __rst_{r_id} := (if {sig} == 1#1 then {val} else {r_id});"
+        ));
+    }
+    for (reg, _) in &reset_regs {
+        let r_id = sanitize_ident(reg);
+        post_reset_lets.push(format!("let {r_id} := __rst_{r_id};"));
+    }
+
+    for (i, inv) in unit.invariants.iter().enumerate() {
+        let span_tag = format!(
+            "{file_label}:{}:{} {}.inv_reset.{i}",
+            inv.pos.line, inv.pos.col, unit.module.name.text
+        );
+        emit_theorem_header(out, &format!("{mod_id}_inv_reset_{i}"), &span_tag, binders);
+        for l in ctx.body_lets {
+            let _ = writeln!(out, "    {l}");
+        }
+        emit_child_ensures_hyps(out, ctx.children, ctx.child_out_names);
+        for h in &reset_hyps {
+            let _ = writeln!(out, "    {h}");
+        }
+        for l in &post_reset_lets {
+            let _ = writeln!(out, "    {l}");
+        }
+        let goal = emit_clause_expr(inv, ctx.child_out_names);
+        let _ = writeln!(out, "    {goal} = 1#1 := by");
         let _ = writeln!(
             out,
             "  -- Use `omega` or `decide` if a goal falls outside `bv_decide`."
         );
+        let _ = writeln!(out, "  intros\n  bv_decide\n");
     }
-    let _ = writeln!(out, "  intros");
-    let _ = writeln!(out, "  bv_decide");
-    let _ = writeln!(out);
+}
+
+fn emit_child_req_theorems(
+    out: &mut String,
+    unit: &OpaqueModuleUnit,
+    mod_id: &str,
+    file_label: &str,
+    binders: &str,
+    ctx: &EmitCtx<'_>,
+) {
+    for child in ctx.children {
+        let inst_id = sanitize_ident(&child.inst_name);
+        for (i, creq) in child.view.requires.iter().enumerate() {
+            let span_tag = format!(
+                "{file_label}:{}:{} {}.{}.requires.{i}",
+                creq.pos.line, creq.pos.col, unit.module.name.text, child.inst_name
+            );
+            emit_theorem_header(
+                out,
+                &format!("{mod_id}_child_{inst_id}_req_{i}"),
+                &span_tag,
+                binders,
+            );
+            emit_parent_hyps(out, ctx);
+            let goal = emit_child_expr_subst(child, creq, ctx.child_out_names);
+            let _ = writeln!(out, "    {goal} = 1#1 := by\n  intros\n  bv_decide\n");
+        }
+    }
+}
+
+fn emit_ensures_theorems(
+    out: &mut String,
+    unit: &OpaqueModuleUnit,
+    mod_id: &str,
+    file_label: &str,
+    binders: &str,
+    ctx: &EmitCtx<'_>,
+) {
+    for (i, ens) in unit.ensures.iter().enumerate() {
+        let span_tag = format!(
+            "{file_label}:{}:{} {}.ensures.{i}",
+            ens.pos.line, ens.pos.col, unit.module.name.text
+        );
+        emit_theorem_header(out, &format!("{mod_id}_ensures_{i}"), &span_tag, binders);
+        emit_parent_hyps(out, ctx);
+        let goal = emit_clause_expr(ens, ctx.child_out_names);
+        let _ = writeln!(out, "    {goal} = 1#1 := by\n  intros\n  bv_decide\n");
+    }
+}
+
+fn emit_preserve_theorems(
+    out: &mut String,
+    unit: &OpaqueModuleUnit,
+    mod_id: &str,
+    file_label: &str,
+    binders: &str,
+    ctx: &EmitCtx<'_>,
+) {
+    let reset_map: BTreeMap<&str, &Reset> = unit
+        .module
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Reg {
+                name,
+                reset: Some(rst),
+                ..
+            } => Some((name.text.as_str(), rst)),
+            _ => None,
+        })
+        .collect();
+    let next_stmts: Vec<(&str, &Expr)> = unit
+        .module
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Next { reg, expr, .. } => Some((reg.text.as_str(), expr)),
+            _ => None,
+        })
+        .collect();
+    let mut next_lets = Vec::new();
+    for (reg, next_expr) in &next_stmts {
+        let r_id = sanitize_ident(reg);
+        let next_s = emit_expr(next_expr, ctx.child_out_names);
+        let val = if let Some(rst) = reset_map.get(reg) {
+            let sig = emit_expr(&rst.signal, ctx.child_out_names);
+            let rval = emit_expr(&rst.value, ctx.child_out_names);
+            format!("(if {sig} == 1#1 then {rval} else {next_s})")
+        } else {
+            next_s
+        };
+        // Compute all next-state values into fresh temporaries before shadowing any reg name.
+        next_lets.push(format!("let __next_{r_id} := {val};"));
+    }
+    for (reg, _) in &next_stmts {
+        let r_id = sanitize_ident(reg);
+        next_lets.push(format!("let {r_id} := __next_{r_id};"));
+    }
+
+    for (i, inv) in unit.invariants.iter().enumerate() {
+        let span_tag = format!(
+            "{file_label}:{}:{} {}.inv_preserve.{i}",
+            inv.pos.line, inv.pos.col, unit.module.name.text
+        );
+        emit_theorem_header(
+            out,
+            &format!("{mod_id}_inv_preserve_{i}"),
+            &span_tag,
+            binders,
+        );
+        emit_parent_hyps(out, ctx);
+        for l in &next_lets {
+            let _ = writeln!(out, "    {l}");
+        }
+        let goal = emit_clause_expr(inv, ctx.child_out_names);
+        let _ = writeln!(out, "    {goal} = 1#1 := by\n  intros\n  bv_decide\n");
+    }
+}
+
+fn emit_theorem_header(out: &mut String, thm: &str, span_tag: &str, binders: &str) {
+    let _ = writeln!(out, "-- @silicon-span {span_tag}");
+    let _ = writeln!(out, "theorem {thm} {binders} :");
+}
+
+fn emit_parent_hyps(out: &mut String, ctx: &EmitCtx<'_>) {
+    for l in ctx.body_lets {
+        let _ = writeln!(out, "    {l}");
+    }
+    for (i, req) in ctx.requires.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "    (hreq_{i} : {} = 1#1) →",
+            emit_clause_expr(req, ctx.child_out_names)
+        );
+    }
+    for (i, inv) in ctx.invariants.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "    (hinv_{i} : {} = 1#1) →",
+            emit_clause_expr(inv, ctx.child_out_names)
+        );
+    }
+    emit_child_ensures_hyps(out, ctx.children, ctx.child_out_names);
+}
+
+fn emit_child_ensures_hyps(
+    out: &mut String,
+    children: &[OpaqueChildInstance],
+    child_out_names: &BTreeMap<(String, String), String>,
+) {
+    for child in children {
+        let inst_id = sanitize_ident(&child.inst_name);
+        for (i, ens) in child.view.ensures.iter().enumerate() {
+            let _ = writeln!(
+                out,
+                "    (hchild_{inst_id}_ens_{i} : {} = 1#1) →",
+                emit_child_expr_subst(child, ens, child_out_names)
+            );
+        }
+    }
 }
 
 fn sanitize_ident(raw: &str) -> String {
@@ -218,6 +363,40 @@ fn collect_regs(stmts: &[Stmt]) -> Vec<(String, u32)> {
         .collect()
 }
 
+fn build_child_out_names(unit: &OpaqueModuleUnit) -> BTreeMap<(String, String), String> {
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    for p in &unit.module.ports {
+        used.insert(sanitize_ident(&p.name.text));
+    }
+    for s in &unit.module.stmts {
+        match s {
+            Stmt::Let { name, .. } | Stmt::Reg { name, .. } => {
+                used.insert(sanitize_ident(&name.text));
+            }
+            _ => {}
+        }
+    }
+    let mut map = BTreeMap::new();
+    for child in &unit.children {
+        for (out_name, _) in data_ports(&child.view.ports, Dir::Output) {
+            let base = format!(
+                "__sv_out_{}_{}",
+                sanitize_ident(&child.inst_name),
+                sanitize_ident(&out_name)
+            );
+            let mut candidate = base.clone();
+            let mut suffix = 0usize;
+            while used.contains(&candidate) {
+                candidate = format!("{base}_{suffix}");
+                suffix += 1;
+            }
+            used.insert(candidate.clone());
+            map.insert((child.inst_name.clone(), out_name), candidate);
+        }
+    }
+    map
+}
+
 fn emit_child_contract_decls(out: &mut String, children: &[OpaqueChildInstance]) {
     if children.is_empty() {
         return;
@@ -238,26 +417,11 @@ fn emit_child_contract_decls(out: &mut String, children: &[OpaqueChildInstance])
     let _ = writeln!(out);
 }
 
-fn emit_binders_comment(
-    out: &mut String,
-    inputs: &[(String, u32)],
-    outputs: &[(String, u32)],
-    regs: &[(String, u32)],
-) {
-    let _ = writeln!(
-        out,
-        "-- ports: {} inputs, {} outputs, {} regs",
-        inputs.len(),
-        outputs.len(),
-        regs.len()
-    );
-    let _ = writeln!(out);
-}
-
 fn build_universal_binders(
     inputs: &[(String, u32)],
     regs: &[(String, u32)],
     children: &[OpaqueChildInstance],
+    child_out_names: &BTreeMap<(String, String), String>,
 ) -> String {
     let mut parts = Vec::new();
     for (name, w) in inputs {
@@ -268,94 +432,105 @@ fn build_universal_binders(
     }
     for child in children {
         for (out_name, w) in data_ports(&child.view.ports, Dir::Output) {
-            parts.push(format!(
-                "({}_{} : BitVec {w})",
-                sanitize_ident(&child.inst_name),
-                sanitize_ident(&out_name)
-            ));
+            let ident = child_out_names
+                .get(&(child.inst_name.clone(), out_name.clone()))
+                .cloned()
+                .unwrap_or_else(|| {
+                    format!(
+                        "__sv_out_{}_{}",
+                        sanitize_ident(&child.inst_name),
+                        sanitize_ident(&out_name)
+                    )
+                });
+            parts.push(format!("({ident} : BitVec {w})"));
         }
     }
     parts.join(" ")
 }
 
-fn build_body_lets(stmts: &[Stmt]) -> Vec<String> {
-    let mut out = Vec::new();
+fn build_body_lets(
+    stmts: &[Stmt],
+    child_out_names: &BTreeMap<(String, String), String>,
+) -> Vec<String> {
+    let mut defs: Vec<(String, &Expr)> = Vec::new();
     for s in stmts {
         match s {
-            Stmt::Let { name, expr, .. } => {
-                out.push(format!(
-                    "let {} := {};",
-                    sanitize_ident(&name.text),
-                    emit_expr(expr)
-                ));
-            }
-            Stmt::Assign { out: o, expr, .. } => {
-                out.push(format!(
-                    "let {} := {};",
-                    sanitize_ident(&o.text),
-                    emit_expr(expr)
-                ));
-            }
+            Stmt::Let { name, expr, .. } => defs.push((name.text.clone(), expr)),
+            Stmt::Assign { out, expr, .. } => defs.push((out.text.clone(), expr)),
             _ => {}
         }
     }
-    out
+    let by_name: BTreeMap<&str, usize> = defs
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _))| (n.as_str(), i))
+        .collect();
+    let mut state = vec![0u8; defs.len()];
+    let mut order = Vec::with_capacity(defs.len());
+    for i in 0..defs.len() {
+        topo_visit_def(i, &defs, &by_name, &mut state, &mut order);
+    }
+    order
+        .into_iter()
+        .map(|i| {
+            let (name, expr) = &defs[i];
+            format!(
+                "let {} := {};",
+                sanitize_ident(name),
+                emit_expr(expr, child_out_names)
+            )
+        })
+        .collect()
 }
 
-fn emit_hyps(
-    out: &mut String,
-    requires: &[ContractClause],
-    children: &[OpaqueChildInstance],
-    body_lets: &[String],
-    _reset_only: bool,
+fn topo_visit_def(
+    idx: usize,
+    defs: &[(String, &Expr)],
+    by_name: &BTreeMap<&str, usize>,
+    state: &mut [u8],
+    order: &mut Vec<usize>,
 ) {
-    for l in body_lets {
-        let _ = writeln!(out, "    {l}");
+    if state[idx] != 0 {
+        return;
     }
-    for (i, req) in requires.iter().enumerate() {
-        let _ = writeln!(out, "    (hreq_{i} : {} = 1#1) →", emit_clause_expr(req));
-    }
-    for child in children {
-        let inst_id = sanitize_ident(&child.inst_name);
-        for (i, ens) in child.view.ensures.iter().enumerate() {
-            let _ = writeln!(
-                out,
-                "    (hchild_{inst_id}_ens_{i} : {} = 1#1) →",
-                emit_child_expr_subst(child, ens)
-            );
+    state[idx] = 1;
+    let mut refs = Vec::new();
+    collect_expr_refs(defs[idx].1, &mut refs);
+    for dep in refs {
+        if let Some(&dep_idx) = by_name.get(dep) {
+            topo_visit_def(dep_idx, defs, by_name, state, order);
         }
     }
+    state[idx] = 2;
+    order.push(idx);
 }
 
-fn emit_parent_hyps(
-    out: &mut String,
-    requires: &[ContractClause],
-    invariants: &[ContractClause],
-    children: &[OpaqueChildInstance],
-    body_lets: &[String],
-) {
-    for l in body_lets {
-        let _ = writeln!(out, "    {l}");
-    }
-    for (i, req) in requires.iter().enumerate() {
-        let _ = writeln!(out, "    (hreq_{i} : {} = 1#1) →", emit_clause_expr(req));
-    }
-    for (i, inv) in invariants.iter().enumerate() {
-        let _ = writeln!(out, "    (hinv_{i} : {} = 1#1) →", emit_clause_expr(inv));
-    }
-    for child in children {
-        let inst_id = sanitize_ident(&child.inst_name);
-        for (i, ens) in child.view.ensures.iter().enumerate() {
-            let _ = writeln!(
-                out,
-                "    (hchild_{inst_id}_ens_{i} : {} = 1#1) →",
-                emit_child_expr_subst(child, ens)
-            );
+fn collect_expr_refs<'a>(expr: &'a Expr, out: &mut Vec<&'a str>) {
+    match expr {
+        Expr::Ref(n) => out.push(n.text.as_str()),
+        Expr::Unary { arg, .. }
+        | Expr::Extract { arg, .. }
+        | Expr::Replicate { arg, .. }
+        | Expr::Read { addr: arg, .. } => collect_expr_refs(arg, out),
+        Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => {
+            collect_expr_refs(lhs, out);
+            collect_expr_refs(rhs, out);
         }
+        Expr::Mux {
+            cond, then, els, ..
+        } => {
+            collect_expr_refs(cond, out);
+            collect_expr_refs(then, out);
+            collect_expr_refs(els, out);
+        }
+        Expr::InstOut { .. } | Expr::Const { .. } => {}
     }
 }
 
-fn emit_clause_expr(clause: &ContractClause) -> String {
+fn emit_clause_expr(
+    clause: &ContractClause,
+    child_out_names: &BTreeMap<(String, String), String>,
+) -> String {
     let mut out = String::new();
     for s in &clause.lets {
         if let Stmt::Let { name, expr, .. } = s {
@@ -363,51 +538,71 @@ fn emit_clause_expr(clause: &ContractClause) -> String {
                 out,
                 "let {} := {}; ",
                 sanitize_ident(&name.text),
-                emit_expr(expr)
+                emit_expr(expr, child_out_names)
             );
         }
     }
-    out.push_str(&emit_expr(&clause.expr));
+    out.push_str(&emit_expr(&clause.expr, child_out_names));
     out
 }
 
-fn emit_child_expr_subst(child: &OpaqueChildInstance, clause: &ContractClause) -> String {
+fn emit_child_expr_subst(
+    child: &OpaqueChildInstance,
+    clause: &ContractClause,
+    child_out_names: &BTreeMap<(String, String), String>,
+) -> String {
     let inst_id = sanitize_ident(&child.inst_name);
     let mut out = String::new();
-    for conn in &child.conns {
+    // Evaluate all connection RHS expressions into fresh temporaries first to prevent capture.
+    for (idx, conn) in child.conns.iter().enumerate() {
         let _ = write!(
             out,
-            "let {} := {}; ",
-            sanitize_ident(&conn.port.text),
-            emit_expr(&conn.expr)
+            "let __c_{inst_id}_{idx} := {}; ",
+            emit_expr(&conn.expr, child_out_names)
+        );
+    }
+    for (idx, conn) in child.conns.iter().enumerate() {
+        let _ = write!(
+            out,
+            "let {} := __c_{inst_id}_{idx}; ",
+            sanitize_ident(&conn.port.text)
         );
     }
     for (p, _) in data_ports(&child.view.ports, Dir::Output) {
         let pid = sanitize_ident(&p);
-        let _ = write!(out, "let {pid} := {inst_id}_{pid}; ");
+        let mapped = child_out_names
+            .get(&(child.inst_name.clone(), p))
+            .map_or_else(|| format!("__sv_out_{inst_id}_{pid}"), String::clone);
+        let _ = write!(out, "let {pid} := {mapped}; ");
     }
-    out.push_str(&emit_clause_expr(clause));
+    out.push_str(&emit_clause_expr(clause, child_out_names));
     out
 }
 
-fn emit_expr(expr: &Expr) -> String {
+fn emit_expr(expr: &Expr, child_out_names: &BTreeMap<(String, String), String>) -> String {
     match expr {
         Expr::Ref(n) => sanitize_ident(&n.text),
-        Expr::InstOut { inst, port, .. } => {
-            format!(
-                "{}_{}",
-                sanitize_ident(&inst.text),
-                sanitize_ident(&port.text)
-            )
-        }
+        Expr::InstOut { inst, port, .. } => child_out_names
+            .get(&(inst.text.clone(), port.text.clone()))
+            .cloned()
+            .unwrap_or_else(|| {
+                format!(
+                    "__sv_out_{}_{}",
+                    sanitize_ident(&inst.text),
+                    sanitize_ident(&port.text)
+                )
+            }),
         Expr::Const { width, value, .. } => {
             format!("(BitVec.ofNat {} {value})", width.value)
         }
         Expr::Unary {
             op: UnOp::Not, arg, ..
-        } => format!("(~~~ {})", emit_expr(arg)),
+        } => format!("(~~~ {})", emit_expr(arg, child_out_names)),
         Expr::Binary { op, lhs, rhs, .. } => {
-            let (l, r) = (emit_expr(lhs), emit_expr(rhs));
+            let (l, r) = (
+                emit_expr(lhs, child_out_names),
+                emit_expr(rhs, child_out_names),
+            );
             match op {
                 BinOp::Add => format!("({l} + {r})"),
                 BinOp::Sub => format!("({l} - {r})"),
@@ -422,7 +617,10 @@ fn emit_expr(expr: &Expr) -> String {
             }
         }
         Expr::Icmp { pred, lhs, rhs, .. } => {
-            let (l, r) = (emit_expr(lhs), emit_expr(rhs));
+            let (l, r) = (
+                emit_expr(lhs, child_out_names),
+                emit_expr(rhs, child_out_names),
+            );
             let cmp = match pred {
                 Pred::Eq => format!("({l} == {r})"),
                 Pred::Ne => format!("({l} != {r})"),
@@ -441,25 +639,29 @@ fn emit_expr(expr: &Expr) -> String {
             cond, then, els, ..
         } => format!(
             "(if {} == 1#1 then {} else {})",
-            emit_expr(cond),
-            emit_expr(then),
-            emit_expr(els)
+            emit_expr(cond, child_out_names),
+            emit_expr(then, child_out_names),
+            emit_expr(els, child_out_names)
         ),
         Expr::Extract { arg, lo, width, .. } => {
             format!(
                 "(BitVec.extractLsb' {lo} {} {})",
                 width.value,
-                emit_expr(arg)
+                emit_expr(arg, child_out_names)
             )
         }
         Expr::Replicate { arg, count, .. } => {
-            format!("(BitVec.replicate {} {})", count.value, emit_expr(arg))
+            format!(
+                "(BitVec.replicate {} {})",
+                count.value,
+                emit_expr(arg, child_out_names)
+            )
         }
         Expr::Read { mem, addr, .. } => {
             format!(
                 "(mem_read_{} {})",
                 sanitize_ident(&mem.text),
-                emit_expr(addr)
+                emit_expr(addr, child_out_names)
             )
         }
     }

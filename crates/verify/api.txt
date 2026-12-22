@@ -1,5 +1,7 @@
+const verify::ALLOWED_AXIOMS
 const verify::DEFAULT_SEED
 const verify::DEFAULT_TOOLCHAIN
+const verify::engine::ALLOWED_AXIOMS
 const verify::engine::DEFAULT_MAX_SAMPLES
 const verify::engine::DEFAULT_SEED
 const verify::engine::EXHAUSTIVE_BIT_LIMIT
@@ -14,17 +16,20 @@ enum verify::engine::EngineKind
 enum verify::engine::EvidenceMode
 enum verify::engine::ObligationKind
 fn verify::cache::format_cert
+fn verify::cache::mode_tag
 fn verify::cache::parse_cert
 fn verify::compute_interface_hash
 fn verify::compute_proof_key
 fn verify::diag::render
 fn verify::emit_lean_module
+fn verify::engine::validate_axioms
 fn verify::extract_units
 fn verify::fuzz_contracts
 fn verify::hash::compute_interface_hash
 fn verify::hash::compute_proof_key
 fn verify::lean_emit::emit_lean_module
 fn verify::lean_emit::target_names
+fn verify::mode_tag
 fn verify::opacity::extract_units
 fn verify::protocol::decode_handshake
 fn verify::protocol::decode_verify
@@ -34,6 +39,7 @@ fn verify::protocol::encode_verify
 fn verify::render_diagnostic
 fn verify::sim::fuzz_contracts
 fn verify::target_names
+fn verify::validate_axioms
 fn verify::verify_design
 method verify::ContractSim::new
 method verify::ContractSim::step

@@ -26,11 +26,12 @@ use core_ir::ast::Design as AstDesign;
 use core_ir::typed::Design as TypedDesign;
 use elab::LoweredContract;
 
-pub use cache::{CacheStatus, CachedCert, ProofCache};
+pub use cache::{CacheStatus, CachedCert, ProofCache, mode_tag};
 pub use diag::{VerifyDiagnostic, render as render_diagnostic};
 pub use engine::{
-    Counterexample, DEFAULT_SEED, EngineInfo, EngineKind, EvidenceMode, LeanDaemonEngine,
-    NativeBvEngine, ObligationId, ObligationKind, UnitResult, VerificationEngine,
+    ALLOWED_AXIOMS, Counterexample, DEFAULT_SEED, EngineInfo, EngineKind, EvidenceMode,
+    LeanDaemonEngine, NativeBvEngine, ObligationId, ObligationKind, UnitResult, VerificationEngine,
+    validate_axioms,
 };
 pub use hash::{InterfaceHash, ProofKey, compute_interface_hash, compute_proof_key};
 pub use lean_emit::{emit_lean_module, target_names};
@@ -185,7 +186,7 @@ pub fn verify_design(
             contracts,
             opts.fuzz_cycles,
             DEFAULT_SEED,
-        ) {
+        )? {
             Ok(n) => fuzz_cycles_passed = n,
             Err(v) => {
                 let mut diag = VerifyDiagnostic {
@@ -228,7 +229,7 @@ pub fn verify_design(
     }
 
     let mut engine: Box<dyn VerificationEngine> = select_engine(opts.engine)?;
-    let _ = engine.handshake();
+    engine.handshake()?;
 
     let root_file = opts.source_files.get(&0).map(|(p, _)| p.as_str());
     let mut reports = Vec::with_capacity(units.len());
@@ -283,18 +284,19 @@ fn run_unit(
     let cache_reason = if opts.no_cache {
         Some("cache disabled via --no-cache".to_owned())
     } else {
-        match cache.lookup(unit, &opts.toolchain) {
+        match cache.lookup(unit, &opts.toolchain, opts.engine) {
             CacheStatus::Hit(cert) => {
+                let ev = parse_evidence(&cert.evidence_mode);
                 return Ok(ModuleReport {
                     module: unit.module.name.text.clone(),
                     status: ModuleStatus::Cached,
-                    evidence: parse_evidence(&cert.evidence_mode),
+                    evidence: ev,
                     interface_hash: unit.interface_hash.clone(),
                     proof_key: unit.proof_key.clone(),
                     elapsed_ms: 0,
                     cache_reason: Some(format!(
                         "hit {}",
-                        cache.cert_path(&unit.proof_key).display()
+                        cache.cert_path(&unit.proof_key, ev).display()
                     )),
                     failure: None,
                 });
@@ -319,7 +321,7 @@ fn run_unit(
         });
     }
 
-    if !opts.no_cache {
+    if !opts.no_cache && res.evidence != EvidenceMode::Unproved {
         let cert = CachedCert {
             module: unit.module.name.text.clone(),
             interface_hash: unit.interface_hash.as_str().to_owned(),
@@ -339,7 +341,7 @@ fn run_unit(
                 .collect(),
             toolchain: opts.toolchain.clone(),
         };
-        let _ = cache.store(&cert);
+        cache.store(&cert)?;
     }
 
     Ok(ModuleReport {

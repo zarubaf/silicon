@@ -8,6 +8,21 @@ use core_ir::ast::{BinOp, Dir, Expr, Module, Port, Stmt, Ty, UnOp};
 use core_ir::{Bits, Pred};
 use num_bigint::BigUint;
 
+/// Evaluation error distinguishing unsettled signals from hard semantic errors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum EvalError {
+    Unbound(String),
+    Fatal(String),
+}
+
+impl From<EvalError> for String {
+    fn from(err: EvalError) -> Self {
+        match err {
+            EvalError::Unbound(msg) | EvalError::Fatal(msg) => msg,
+        }
+    }
+}
+
 /// Returns `true` when a 1-bit value equals `1`.
 pub(crate) fn is_one(b: &Bits) -> bool {
     b.value() == &BigUint::from(1u8)
@@ -82,22 +97,28 @@ impl Env {
     }
 }
 
-/// Evaluates `expr` against `env`. Returns `Err` if a referenced signal or memory is unavailable.
-pub(crate) fn eval_expr(expr: &Expr, env: &Env) -> Result<Bits, String> {
+/// Evaluates `expr` against `env`, distinguishing unbound signals from fatal errors.
+pub(crate) fn eval_expr(expr: &Expr, env: &Env) -> Result<Bits, EvalError> {
     match expr {
         Expr::Ref(n) => env
             .get(&n.text)
             .cloned()
-            .ok_or_else(|| format!("unbound signal `{}`", n.text)),
+            .ok_or_else(|| EvalError::Unbound(format!("unbound signal `{}`", n.text))),
         Expr::InstOut { inst, port, .. } => env
             .inst_outs
             .get(&(inst.text.clone(), port.text.clone()))
             .cloned()
-            .ok_or_else(|| format!("unbound instance output `{}.{}`", inst.text, port.text)),
+            .ok_or_else(|| {
+                EvalError::Unbound(format!(
+                    "unbound instance output `{}.{}`",
+                    inst.text, port.text
+                ))
+            }),
         Expr::Const { width, value, .. } => {
             let w = width.value.max(1);
             let mask = (BigUint::from(1u8) << w) - 1u8;
-            Bits::new(w, value & mask).ok_or_else(|| "invalid constant width".to_owned())
+            Bits::new(w, value & mask)
+                .ok_or_else(|| EvalError::Fatal("invalid constant width".to_owned()))
         }
         Expr::Unary {
             op: UnOp::Not, arg, ..
@@ -106,11 +127,11 @@ pub(crate) fn eval_expr(expr: &Expr, env: &Env) -> Result<Bits, String> {
             let a = eval_expr(lhs, env)?;
             let b = eval_expr(rhs, env)?;
             if *op != BinOp::Concat && a.width() != b.width() {
-                return Err(format!(
+                return Err(EvalError::Fatal(format!(
                     "width mismatch in {op:?}: {} vs {}",
                     a.width(),
                     b.width()
-                ));
+                )));
             }
             Ok(match op {
                 BinOp::Add => a.add(&b),
@@ -129,11 +150,11 @@ pub(crate) fn eval_expr(expr: &Expr, env: &Env) -> Result<Bits, String> {
             let a = eval_expr(lhs, env)?;
             let b = eval_expr(rhs, env)?;
             if a.width() != b.width() {
-                return Err(format!(
+                return Err(EvalError::Fatal(format!(
                     "width mismatch in icmp {pred:?}: {} vs {}",
                     a.width(),
                     b.width()
-                ));
+                )));
             }
             Ok(a.icmp(*pred, &b))
         }
@@ -150,21 +171,21 @@ pub(crate) fn eval_expr(expr: &Expr, env: &Env) -> Result<Bits, String> {
         Expr::Extract { arg, lo, width, .. } => {
             let a = eval_expr(arg, env)?;
             if width.value == 0 || lo.saturating_add(width.value) > a.width() {
-                return Err("extract out of range".to_owned());
+                return Err(EvalError::Fatal("extract out of range".to_owned()));
             }
             Ok(a.extract(*lo, width.value))
         }
         Expr::Replicate { arg, count, .. } => {
             let a = eval_expr(arg, env)?;
             if count.value == 0 {
-                return Err("replicate count is zero".to_owned());
+                return Err(EvalError::Fatal("replicate count is zero".to_owned()));
             }
             Ok(a.replicate(count.value))
         }
-        Expr::Read { mem, .. } => Err(format!(
+        Expr::Read { mem, .. } => Err(EvalError::Fatal(format!(
             "memory read `{}` not supported in BV evaluator",
             mem.text
-        )),
+        ))),
     }
 }
 
@@ -181,8 +202,9 @@ pub(crate) fn eval_clause_bool(lets: &[Stmt], expr: &Expr, base: &Env) -> Result
     Ok(is_one(&val))
 }
 
-/// Evaluates a module's `let`s, `assign`s, and `next` register values by fixed-point iteration
-/// (handles arbitrary declaration order without touching child RTL).
+/// Evaluates a module's `let`s, `assign`s, and `next` register values by fixed-point iteration.
+///
+/// Retries only on `EvalError::Unbound`; hard errors (`EvalError::Fatal`) propagate immediately.
 pub(crate) fn settle_module(module: &Module, env: &mut Env) -> Result<Settled, String> {
     let mut pending_lets: Vec<(&str, &Expr)> = Vec::new();
     let mut pending_assigns: Vec<(&str, &Expr)> = Vec::new();
@@ -210,22 +232,26 @@ pub(crate) fn settle_module(module: &Module, env: &mut Env) -> Result<Settled, S
         let mut progressed = false;
         let mut remaining_lets = Vec::new();
         for (name, expr) in pending_lets {
-            if let Ok(v) = eval_expr(expr, env) {
-                env.insert(name, v);
-                progressed = true;
-            } else {
-                remaining_lets.push((name, expr));
+            match eval_expr(expr, env) {
+                Ok(v) => {
+                    env.insert(name, v);
+                    progressed = true;
+                }
+                Err(EvalError::Unbound(_)) => remaining_lets.push((name, expr)),
+                Err(EvalError::Fatal(msg)) => return Err(msg),
             }
         }
         pending_lets = remaining_lets;
 
         let mut remaining_assigns = Vec::new();
         for (name, expr) in pending_assigns {
-            if let Ok(v) = eval_expr(expr, env) {
-                env.insert(name, v);
-                progressed = true;
-            } else {
-                remaining_assigns.push((name, expr));
+            match eval_expr(expr, env) {
+                Ok(v) => {
+                    env.insert(name, v);
+                    progressed = true;
+                }
+                Err(EvalError::Unbound(_)) => remaining_assigns.push((name, expr)),
+                Err(EvalError::Fatal(msg)) => return Err(msg),
             }
         }
         pending_assigns = remaining_assigns;
