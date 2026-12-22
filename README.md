@@ -36,3 +36,4 @@ The `justfile` is the only entry point.
 
 - [`AGENTS.md`](AGENTS.md): the rules for each contributor and each agent.
 - [`doc/architecture.md`](doc/architecture.md): the pipeline and the trust boundary.
+- [`doc/book/README.md`](doc/book/README.md): the Silicon book, a tutorial for the language.

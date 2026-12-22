@@ -46,6 +46,7 @@ Each rule is one list line. It ends with `Check:` and the check. A rule without 
 - Keep the non-test code of `srcgen` at or below 83% of the lines of the non-test code of `elab`. `srcgen` is the test oracle of `elab`, so it must stay small enough to review. Check: `cargo xtask check` (rule `srcgen-size`).
 - An accepted ADR changes only in its `- Status:` line. A new ADR supersedes it. Check: `cargo xtask check` (rule `adr-frozen`).
 - List the public items of each library crate in `crates/<crate>/api.txt`. A new public item needs a reviewed change of the list. Check: `cargo xtask check` (rule `api-allowlist`).
+- Keep each `si` code block of `doc/book/` equal to its file, or to its marked region, under `tests/source/book/`. Check: `cargo xtask check` (rule `book-examples`).
 - Format all files with the pinned tools. Check: `just check`.
 - Write Markdown prose in ASD-STE100. Check: `vale`.
 - Keep the error codes of the spec, Lean, and Rust equal. The Rust front end can lack the codes of later slices that `LATER` in `xtask/src/arch.rs` lists. Check: `cargo xtask check` (rule `arch-codes`).
@@ -80,5 +81,6 @@ Each rule is one list line. It ends with `Check:` and the check. A rule without 
 | How do I orchestrate agents? Which model? | `doc/guide/agents.md`  |
 | How do I write commits and branches?      | `doc/guide/commits.md` |
 | How do I write prose and format files?    | `doc/guide/style.md`   |
+| How do I learn the language?              | `doc/book/README.md`   |
 | What is the test oracle for a layer?      | `doc/guide/testing.md` |
 | What does a term mean?                    | `CONTEXT.md`           |
