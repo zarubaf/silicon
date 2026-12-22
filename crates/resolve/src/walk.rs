@@ -68,6 +68,7 @@ pub(crate) fn run(
         paths,
         extern_entries,
         attachments,
+        implicit_domains,
         steps,
         ..
     } = walker;
@@ -88,6 +89,7 @@ pub(crate) fn run(
             paths,
             extern_entries,
             attachments,
+            implicit_domains,
             steps,
         });
     }
@@ -164,6 +166,9 @@ struct Walker {
     /// The contract and the proof of each module item with an attachment, by the index of the
     /// item.
     attachments: BTreeMap<usize, (LeanRef, LeanRef)>,
+    /// The implicit domain `clock` of each module item without a `domains` clause, by the index
+    /// of the item.
+    implicit_domains: BTreeMap<usize, DeclId>,
     /// The index of the file that the walk is in: 0 for the root.
     file: usize,
     /// The map look-ups of the item tables, the item scopes, and the paths, for the tests of
@@ -370,18 +375,22 @@ impl Walker {
         }
     }
 
-    /// Declares a name that has no token. Its position is the module, and no node points to it.
-    fn declare_implicit(&mut self, pos: Pos, name: &str, kind: Kind) {
+    /// Declares the domain `clock` of the module `module` without a `domains` clause. The name
+    /// has no token: its position is the module, and no node declares it.
+    fn declare_implicit_domain(&mut self, pos: Pos, module: &Ident) {
         let id = DeclId(self.decls.len());
         self.decls.push(Decl {
-            kind,
+            kind: Kind::Domain,
             receiver: None,
-            name: name.to_owned(),
+            name: "clock".to_owned(),
             pos,
             generic: false,
         });
         // The scope is new, so the name cannot repeat.
-        let _ = self.scopes.declare_local(name, id);
+        let _ = self.scopes.declare_local("clock", id);
+        if let Some(Target::Decl(item)) = self.names.get(&module.id) {
+            self.implicit_domains.insert(item.0, id);
+        }
     }
 
     fn item(&mut self, item: &mut Item) {
@@ -441,7 +450,7 @@ impl Walker {
                 // Without a `domains` clause, the module has the default domain `clock`. It
                 // comes first, so a repeat of the name is an error at the later declaration.
                 if domains.is_none() {
-                    self.declare_implicit(*pos, "clock", Kind::Domain);
+                    self.declare_implicit_domain(*pos, name);
                 }
                 self.params(params);
                 for domain in domains.iter().flatten() {
