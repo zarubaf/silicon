@@ -221,7 +221,8 @@
 //! domain and forwards its ports with `in d`. Each domain has its own inputs,
 //! a register, and an output. The top can have a wire, a local that holds a
 //! domain, `reset(d)`, the helper `dmh0` with a `Domain` parameter, the child
-//! `Ek0` with two formals and a map, and the combinational child `Ec0`. A
+//! `Ek0` with two formals and a map, the combinational child `Ec0`, and the
+//! child `Ei0` without a clause, which names its implicit domain `clock`. A
 //! value stays in its domain, so no node mixes and no target crosses. The
 //! twin keeps each domain part, and each input line has an event field.
 //! `mutate_domain` makes the four mutants of `S024` and predicts the whole
