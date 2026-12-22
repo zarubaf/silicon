@@ -166,10 +166,10 @@ theorem ModuleContract.toSpec_sound {σ : Schema} (C : ModuleContract σ)
 /-- Bridges a `Cycle` refinement proof into a `SatisfiesContract` proof. -/
 def Cycle.toSatisfiesContract {σ : Schema} {S : Spec σ} {A : Machine σ}
     (c : Cycle S A) :
-    SatisfiesContract A {
-      requires := fun i => ∀ s, S.allowed s i = true
-      ensures := fun i o => ∃ s, S.allowed s i = true ∧ o = S.output s i
-    } where
+    SatisfiesContract A
+      ({ requires := fun i => ∀ s, S.allowed s i = true
+         ensures := fun i o => ∃ s, S.allowed s i = true ∧ o = S.output s i }
+        : ModuleContract σ) where
   Inv a := ∃ s, c.R a s
   inv_reset a r hr := ⟨S.start, c.reset_actual a r hr⟩
   inv_preserve a i hinv hreq := by

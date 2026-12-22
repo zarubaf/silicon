@@ -91,20 +91,22 @@ def WireEquiv.packBitVec (m n : Nat) : WireEquiv (BitVec m × BitVec n) (BitVec 
       intro i hi
       have hlt : ¬ (n + i < n) := by omega
       rw [getLsbD_extract, decide_eq_true hi, Bool.true_and,
-        BitVec.append_eq, BitVec.getLsbD_append, if_neg hlt, Nat.add_sub_cancel_left]
+        BitVec.append_eq, BitVec.getLsbD_append]
+      simp [hlt]
     · apply BitVec.eq_of_getLsbD_eq
       intro i hi
       rw [getLsbD_extract, decide_eq_true hi, Bool.true_and, Nat.zero_add,
-        BitVec.append_eq, BitVec.getLsbD_append, if_pos hi]
+        BitVec.append_eq, BitVec.getLsbD_append]
+      simp [hi]
   right_inv x := by
     apply BitVec.eq_of_getLsbD_eq
     intro i hi
     rw [BitVec.append_eq, BitVec.getLsbD_append]
     by_cases h : i < n
-    · rw [if_pos h, getLsbD_extract, decide_eq_true h, Bool.true_and, Nat.zero_add]
+    · simp [h]
     · have him : i - n < m := by omega
       have hadd : n + (i - n) = i := by omega
-      rw [if_neg h, getLsbD_extract, decide_eq_true him, Bool.true_and, hadd]
+      simp only [h, ↓reduceIte, getLsbD_extract, decide_eq_true him, Bool.true_and, hadd]
 
 /-- An equivalence between two interface schemas preserving the reset predicate. -/
 structure SchemaEquiv (σ₁ σ₂ : Schema) where

@@ -46,7 +46,7 @@ private def firstMessageError (messages : Lean.MessageLog) : IO (String × Nat �
     return ("verification failed with unknown error", 0, 0)
 
 private def disallowedImport (n : Lean.Name) : Bool :=
-  [`Lean, `Lake].contains n.getRoot || `Lean.Elab.isPrefixOf n
+  [`Lean, `Lake].contains n.getRoot || (`Lean.Elab).isPrefixOf n
 
 private def isTargetDecl : Option Lean.ConstantInfo → Bool
   | some (.thmInfo _) | some (.defnInfo _) => true
