@@ -6,6 +6,7 @@ enum testkit::Marker
 fn testkit::bins::silicon
 fn testkit::bins::silicon_check
 fn testkit::bins::under_test
+fn testkit::book::run
 fn testkit::core::check
 fn testkit::core::corpus
 fn testkit::core::lower
@@ -34,6 +35,7 @@ fn testkit::texts::same_text
 fn testkit::top
 method testkit::Marker::prefix
 mod testkit::bins
+mod testkit::book
 mod testkit::core
 mod testkit::source
 mod testkit::spawn
