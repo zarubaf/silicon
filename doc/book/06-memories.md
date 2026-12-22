@@ -121,6 +121,51 @@ The two fields of the response are these two registers. This explains the vector
 
 The `write` line has one more detail. Its enable is true only when `write_enable` is true and `clock$0rst` is false. The section on the reset shows the effect.
 
+The command `build` writes the SystemVerilog of the design:
+
+```sh
+mkdir -p out
+silicon build tests/source/book/ch06/ram.si --top 'Ram()' --out out/ram
+```
+
+`out/ram.sv` holds two modules. The module `Ram` holds the two registers and one instance of the memory:
+
+```systemverilog
+  mem$$16x8_r1w1 store (
+    .clk     (clock$0clk),
+    .r0_addr (read_address),
+    .r0_data (_store_r0_data),
+    .w0_addr (write_address),
+    .w0_data (write_data),
+    .w0_en   (write_enable & ~clock$0rst)
+  );
+```
+
+The name `mem$$16x8_r1w1` gives the configuration of the memory: 16 words of 8 bits, one read port, and one write port. The second module of the file is the model of this configuration:
+
+```systemverilog
+module mem$$16x8_r1w1(
+  input        clk,
+  input  [3:0] r0_addr,
+  output [7:0] r0_data,
+  input  [3:0] w0_addr,
+  input  [7:0] w0_data,
+  input        w0_en
+);
+
+  reg [15:0][7:0] reg$$mem;
+  always_ff @(posedge clk) begin
+    automatic logic [15:0][7:0] _GEN;
+    _GEN = reg$$mem;
+    _GEN[w0_addr] = w0_data;
+    reg$$mem <= w0_en ? _GEN : reg$$mem;
+  end // always_ff @(posedge)
+  assign r0_data = reg$$mem[r0_addr];
+endmodule
+```
+
+The file thus defines each module that it instantiates, and a simulator reads it alone. The build writes one model for each configuration, so two memories with the same configuration share one module. The model is a model for simulation. A flow that uses a RAM macro replaces the module with a module of the same name and the same ports.
+
 ## A read and a write of one word
 
 The next three steps of the file read the word 3 and write it in the same cycle:

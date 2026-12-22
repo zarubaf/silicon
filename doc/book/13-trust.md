@@ -422,7 +422,6 @@ The project records each known gap with an issue. These are the gaps that touch 
 | No theorem relates the order of the values in a binding schema to the order of the ports of the core IR                                    | [#618](https://github.com/zarubaf/silicon/issues/618) |
 | The mutations of the tests do not reach the rejections with the codes `S006`, `S014`, and `S020`                                           | [#130](https://github.com/zarubaf/silicon/issues/130) |
 | The kernel can compute a contract proof only for a flat design without a memory                                                            | [#613](https://github.com/zarubaf/silicon/issues/613) |
-| `build` does not write a memory model. The SystemVerilog of a design with a memory instantiates a module that the build does not define    | [#654](https://github.com/zarubaf/silicon/issues/654) |
 | LEC skips a design with a register whose next value is the register itself, and a memory model without a write port                        | [#20](https://github.com/zarubaf/silicon/issues/20)   |
 | The main LEC skips a design whose SystemVerilog has an array lookup for a chain of choices                                                 | [#197](https://github.com/zarubaf/silicon/issues/197) |
 | LEC reports a false failure for a name that is a SystemVerilog keyword. It never reports a false pass for it                               | [#21](https://github.com/zarubaf/silicon/issues/21)   |
