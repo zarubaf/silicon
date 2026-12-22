@@ -65,14 +65,14 @@ fn push_json_str(out: &mut String, s: &str) {
 /// Encodes a handshake request line as JSON.
 #[must_use]
 pub fn encode_handshake(id: u64) -> String {
-    format!("{{\"id\":{id},\"method\":\"handshake\",\"protocol\":{PROTOCOL_VERSION}}}")
+    format!("{{\"id\":{id},\"op\":\"handshake\",\"protocol\":{PROTOCOL_VERSION}}}")
 }
 
 /// Encodes a verify request line as JSON.
 #[must_use]
 pub fn encode_verify(id: u64, req: &VerifyRequest) -> String {
     let mut out = String::new();
-    let _ = write!(out, "{{\"id\":{id},\"method\":\"verify\",\"module\":");
+    let _ = write!(out, "{{\"id\":{id},\"op\":\"verify\",\"module\":");
     push_json_str(&mut out, &req.module);
     out.push_str(",\"source\":");
     push_json_str(&mut out, &req.source);
@@ -90,7 +90,7 @@ pub fn encode_verify(id: u64, req: &VerifyRequest) -> String {
 /// Encodes a shutdown request line as JSON.
 #[must_use]
 pub fn encode_shutdown(id: u64) -> String {
-    format!("{{\"id\":{id},\"method\":\"shutdown\"}}")
+    format!("{{\"id\":{id},\"op\":\"shutdown\"}}")
 }
 
 /// Decodes a handshake response JSON line and verifies its response `id`.

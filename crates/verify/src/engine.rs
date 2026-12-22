@@ -154,13 +154,21 @@ pub trait VerificationEngine {
     ) -> Result<UnitResult, String>;
 }
 
-/// Validates that every axiom reported by the Lean kernel is in `ALLOWED_AXIOMS`.
+fn is_bv_decide_axiom(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts
+        .windows(3)
+        .any(|w| w[0] == "_native" && w[1] == "bv_decide" && w[2].starts_with("ax"))
+}
+
+/// Validates that every axiom reported by the Lean kernel is in `ALLOWED_AXIOMS` or is a
+/// `bv_decide` LRAT reflection axiom (`Serve.lean` verifies its `verifyBVExpr _ _ = true` type).
 ///
 /// # Errors
 /// Returns an error naming the first disallowed axiom (such as `sorryAx` or `Lean.ofReduceBool`).
 pub fn validate_axioms(axioms: &[String]) -> Result<(), String> {
     for ax in axioms {
-        if !ALLOWED_AXIOMS.contains(&ax.as_str()) {
+        if !ALLOWED_AXIOMS.contains(&ax.as_str()) && !is_bv_decide_axiom(ax) {
             return Err(format!("disallowed axiom `{ax}` used in proof"));
         }
     }

@@ -17,21 +17,22 @@ use crate::opacity::{ContractClause, OpaqueChildInstance, OpaqueModuleUnit};
 #[must_use]
 pub fn target_names(unit: &OpaqueModuleUnit) -> Vec<String> {
     let mod_id = sanitize_ident(&unit.module.name.text);
+    let ns = format!("Silicon.Obligations.{mod_id}");
     let mut out = Vec::new();
     for (i, _) in unit.invariants.iter().enumerate() {
-        out.push(format!("{mod_id}_inv_reset_{i}"));
+        out.push(format!("{ns}.{mod_id}_inv_reset_{i}"));
     }
     for child in &unit.children {
         let inst_id = sanitize_ident(&child.inst_name);
         for (i, _) in child.view.requires.iter().enumerate() {
-            out.push(format!("{mod_id}_child_{inst_id}_req_{i}"));
+            out.push(format!("{ns}.{mod_id}_child_{inst_id}_req_{i}"));
         }
     }
     for (i, _) in unit.ensures.iter().enumerate() {
-        out.push(format!("{mod_id}_ensures_{i}"));
+        out.push(format!("{ns}.{mod_id}_ensures_{i}"));
     }
     for (i, _) in unit.invariants.iter().enumerate() {
-        out.push(format!("{mod_id}_inv_preserve_{i}"));
+        out.push(format!("{ns}.{mod_id}_inv_preserve_{i}"));
     }
     out
 }
