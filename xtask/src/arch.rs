@@ -19,6 +19,8 @@ const ARCHITECTURE: &str = "doc/architecture.md";
 const TRUST: &str = "doc/trust.md";
 const LAKEFILE: &str = "lean/lakefile.toml";
 const EXE: &str = "silicon-check";
+/// The appendix of the book that lists the error codes of a source design.
+const APPENDIX: &str = "doc/book/B-error-codes.md";
 
 fn error(path: &str, line: Option<usize>, rule: &'static str, message: String) -> Violation {
     Violation {
@@ -209,6 +211,18 @@ pub fn spec_codes(text: &str, path: &str, number: &str, letter: char) -> Result<
     nonempty(out, path)
 }
 
+/// The error codes with the prefix `letter` in the first cell of each table row of the Markdown
+/// text `text`. A code in prose or in another cell does not count.
+pub fn row_codes(text: &str, letter: char) -> Result<Codes> {
+    let mut out = Codes::new();
+    for (index, row) in text.lines().enumerate() {
+        if let Some(code) = row.starts_with('|').then(|| first_cell(row)).flatten() {
+            out.extend(codes_in(std::iter::once(code), index + 1, letter)?);
+        }
+    }
+    Ok(out)
+}
+
 /// The text between the backticks of the first cell of the table row `row`, if that cell holds
 /// one code span and no other text.
 fn first_cell(row: &str) -> Option<&str> {
@@ -236,6 +250,8 @@ struct Family {
     rust: &'static [(&'static str, &'static str)],
     /// The codes that the Rust side does not define yet.
     later: &'static [&'static str],
+    /// True when a user of the language gets the codes, so the appendix of the book lists them.
+    book: bool,
 }
 
 /// The codes of later slices that the Rust front end does not report yet; front-end spec,
@@ -250,6 +266,7 @@ const FAMILIES: &[Family] = &[
         lean: "lean/Silicon/Core/Syntax.lean",
         rust: &[("crates/core-ir/src/diag.rs", "ErrorCode")],
         later: &[],
+        book: false,
     },
     Family {
         letter: 'S',
@@ -264,6 +281,7 @@ const FAMILIES: &[Family] = &[
             ("crates/elab/src/lib.rs", "Code"),
         ],
         later: LATER,
+        book: true,
     },
     // The checker of slice 6a. The Rust code type holds all eight codes, because `silicon
     // certify` prints the errors of the checker (front-end spec, section 12.7).
@@ -274,6 +292,7 @@ const FAMILIES: &[Family] = &[
         lean: "lean/Silicon/Source/Syntax.lean",
         rust: &[("crates/elab/src/lib.rs", "Code")],
         later: &[],
+        book: true,
     },
 ];
 
@@ -283,7 +302,8 @@ struct Side {
     files: Vec<(&'static str, Codes)>,
 }
 
-/// Rule `arch-codes`: the spec and an implementation define the same set of error codes.
+/// Rule `arch-codes`: the spec and an implementation define the same set of error codes. The
+/// appendix of the book is a side too: it lists each code of the spec, and no other code.
 ///
 /// `later` lists the spec codes that the side does not define yet. The side must not define
 /// one, so the list cannot go stale.
@@ -354,6 +374,16 @@ fn family_violations(repo: &Repo, family: &Family) -> Result<Vec<Violation>> {
     }
     let mut out = codes_violations(family.spec, &spec, &lean, &[]);
     out.extend(codes_violations(family.spec, &spec, &rust, family.later));
+    if family.book {
+        let book = Side {
+            name: "the appendix of the book",
+            files: vec![(
+                APPENDIX,
+                row_codes(&repo.read(Path::new(APPENDIX))?, letter)?,
+            )],
+        };
+        out.extend(codes_violations(family.spec, &spec, &book, &[]));
+    }
     Ok(out)
 }
 
@@ -808,6 +838,25 @@ mod tests {
         let got = codes_violations("s.md", &spec, &stale, &["S008"]);
         assert_eq!(got.len(), 1);
         assert!(got[0].message.contains("remove it from `LATER`"));
+    }
+
+    #[test]
+    fn the_appendix_of_the_book_lists_each_code_of_the_spec_and_no_other() {
+        let appendix = "# B\n\nProse names `S003`.\n\n| Code | Rule | Chapter |\n| --- | --- | --- |\n| `S001` | x | 2 |\n| `C001` | y, not `S002` | 12 |\n| `S077` | z | 13 |\n";
+        let book = row_codes(appendix, 'S').unwrap();
+        assert_eq!(keys(&book), ["S001", "S077"]);
+        assert_eq!(keys(&row_codes(appendix, 'C').unwrap()), ["C001"]);
+        let side = side("the appendix of the book", vec![("B.md", book)]);
+        let got = codes_violations("spec.md", &codes(&["S001", "S002"]), &side, &[]);
+        let messages: Vec<&str> = got.iter().map(|v| v.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "`S002` is in the spec but not in the appendix of the book",
+                "`S077` is in the appendix of the book but not in the spec",
+            ]
+        );
+        assert_eq!(got[1].line, Some(9));
     }
 
     #[test]
