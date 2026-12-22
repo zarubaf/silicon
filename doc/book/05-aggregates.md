@@ -182,15 +182,12 @@ struct Pixel {
 ```
 
 ```si ch05/struct.si#blend
-fn average(a: UInt[8], b: UInt[8]) -> UInt[8] {
-    return (a & b) +% ((a ^ b) >> 1);
-}
 module Blend() domains() {
     input a: Pixel;
     input b: Pixel;
     output mix: Pixel;
     output same: Bool;
-    mix := Pixel(average(a.red, b.red), average(a.green, b.green), average(a.blue, b.blue));
+    mix := Pixel(a.red, b.green, b.blue);
     same := a == b;
 }
 ```
@@ -202,10 +199,12 @@ A `struct` item has a name and a list of fields with their types. Its uses follo
 - `a.red` selects a field.
 - `==` and `!=` compare two values of one aggregate type, element by element. The hardware `if` selects between two such values in the same way.
 
+`mix` takes the red field of `a` and the other two fields of `b`.
+
 In a source vector, a field has the name of the port, a dot, and the name of the field:
 
 ```si ch05/struct.si#steps
-// STEP in=(a.red 10 a.green 20 a.blue 30 b.red 30 b.green 20 b.blue 10) out=(mix.red 20 mix.green 20 mix.blue 20 same false)
+// STEP in=(a.red 10 a.green 20 a.blue 30 b.red 30 b.green 20 b.blue 10) out=(mix.red 10 mix.green 20 mix.blue 10 same false)
 // STEP in=(a.red 1 a.green 2 a.blue 3 b.red 1 b.green 2 b.blue 3) out=(mix.red 1 mix.green 2 mix.blue 3 same true)
 ```
 
@@ -338,7 +337,7 @@ module Hold() {
 }
 ```
 
-The module is correct, but it serves only a `UInt[8]`. A second module for a pixel differs in three places: the two ports and the register. The logic is the same.
+The module is correct, but it serves only a `UInt[8]`. A second module for a pixel differs in four places: the types of the two ports, the type of the register, and the reset value. The logic is the same.
 
 ### Step 2: the type becomes a parameter
 
@@ -355,7 +354,7 @@ module Hold(comptime T: Type) {
 }
 ```
 
-Each `UInt[8]` became `T`. One more change was necessary: the reset value. [`hold_literal.si`](../../tests/source/book/ch05/hold_literal.si) keeps the literal `0` and selects the type `Bool`:
+Each `UInt[8]` became `T`, and the reset value `0` became `T()`. The fourth change is easy to forget. [`hold_literal.si`](../../tests/source/book/ch05/hold_literal.si) keeps the literal `0` and selects the type `Bool`:
 
 ```si ch05/hold_literal.si
 // Chapter 5: a literal reset value does not fit each type.
@@ -483,7 +482,7 @@ module Hold(comptime T: Type, comptime Reset: T) {
 ```
 
 - `comptime Reset: T` is a parameter whose type is the parameter before it. The argument for `Reset` must be a value of the type that the first argument names.
-- `data_bits(T)` in the `static_assert` rejects a type that is too large for this module.
+- `data_bits(T)` in the `static_assert` rejects a type that is too large for this module. The message joins strings with `+` and `str`, which [the section on strings](#strings) explains.
 - `x != value` compares two values of the type `T`, element by element.
 
 The parent passes a number for a `UInt[8]` and a pixel for a `Pixel`:
@@ -764,7 +763,7 @@ The stages do not change. `least` is a name of elaboration that points to a node
 
 The function has the result type `()`, because its work is the change of its arguments. It still ends with a `return`, which gives the unit value.
 
-Note: the v0.1 language proposal lets a function with the result type `()` end without a `return`. The compiler needs `return ();` at the end of each such function.
+Note: the v0.1 language proposal lets a function with the result type `()` end without a `return`. The compiler needs `return ();` at the end of each such function. It rejects the short form `return;` too. [Issue #651](https://github.com/zarubaf/silicon/issues/651) tracks the decision.
 
 The built-in `push` and `pop` take their list as a `mut` parameter. This explains why `result` in `powers` is a `let mut` local.
 
@@ -787,9 +786,30 @@ module Scale() domains() {
 }
 ```
 
-The outer call `gains.push(...)` takes `gains` as its `mut` argument. Before the call runs, it must compute its other argument, and that argument changes `gains` with `pop`. One local then has two changes in progress at one time, and the language does not permit that. The message calls the time between the start of a call and its last argument the window of the `mut` argument. `S008` is the code of this rule: in the window, no other call and no assignment changes the same local.
+The outer call is a receiver call, so its receiver `gains` comes first. `gains` is the `mut` argument of `push`, and the call fixes it before it computes the other argument. That other argument then changes `gains` with `pop`. One local then has two changes in progress at one time, and the language does not permit that.
 
-The rule removes a question that has no good answer: which of the two changes counts. The fix is a local that ends the first change before the second starts. [`mut_window_fixed.si`](../../tests/source/book/ch05/mut_window_fixed.si) has it:
+The message calls this time the window of the `mut` argument. The window starts at the `mut` argument, and it ends after the last argument of the call. `S008` is the code of this rule: in the window, no other call and no assignment changes the same local.
+
+An argument before the `mut` argument is thus outside the window. [`mut_window_order.si`](../../tests/source/book/ch05/mut_window_order.si) has a function with its `mut` parameter in the last position:
+
+```si ch05/mut_window_order.si#scale
+fn append(x: Nat, mut xs: List[Nat]) -> () {
+    xs.push(x);
+    return ();
+}
+module Scale() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    let mut gains = list(Nat);
+    gains.push(3);
+    append(gains.pop() * 2, gains);
+    y := x *% gains[0];
+}
+```
+
+`gains.pop()` is complete before the window of `gains` starts, so this call is valid. The receiver call `gains.push(...)` cannot have this order, because a receiver comes first.
+
+The rule removes a question that has no good answer: which of the two changes counts. The fix that works for each order is a local. It ends the first change before the second starts. [`mut_window_fixed.si`](../../tests/source/book/ch05/mut_window_fixed.si) has it:
 
 ```si ch05/mut_window_fixed.si#scale
 module Scale() domains() {

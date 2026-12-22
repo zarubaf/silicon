@@ -1,6 +1,6 @@
 # Modules and hierarchy
 
-A design is a tree of modules. This chapter puts one module into another, passes static arguments to it, and reads the names that the compiler gives to the results. It ends with the budgets, which stop an elaboration that does not end by itself.
+A design is a tree of modules. This chapter puts one module into another, passes static arguments to it, and reads the names that the compiler gives to the results. It also gives the budgets, which stop an elaboration that does not end by itself. A larger example ends the chapter.
 
 The examples are in [`tests/source/book/ch04/`](../../tests/source/book/ch04). The link above an example names its file.
 
@@ -537,10 +537,12 @@ module Divider(comptime N: Nat) {
 
 One elaboration has two budgets:
 
-| Budget        | Limit                                                 | Default   | Flag      |
-| ------------- | ----------------------------------------------------- | --------- | --------- |
-| Nesting depth | The calls and the instantiations that are in progress | 1000      | `--depth` |
-| Fuel          | The work of the elaboration, in cost units            | 100000000 | `--fuel`  |
+| Budget        | Limit                                            | Default   | Flag      |
+| ------------- | ------------------------------------------------ | --------- | --------- |
+| Nesting depth | Calls, instantiations, and constants in progress | 1000      | `--depth` |
+| Fuel          | The work of the elaboration, in cost units       | 100000000 | `--fuel`  |
+
+The nesting depth counts some more kinds of work in progress. [The front-end spec](../design/2026-10-09-frontend.md), section 5.4, gives the full list.
 
 `S015` is the code for both. The function above goes above the nesting depth. A module that instantiates itself with an argument that grows goes above it too. A loop with too many passes uses up the fuel.
 
@@ -647,7 +649,7 @@ The source vectors use `Clock(2, 3)`: two cycles in a second, and three seconds 
 
 `seconds` changes each second cycle. After three seconds, it goes back to 0, and `minutes` goes up. The last line shows `overflow` in the last cycle of the last minute.
 
-`Clock(2, 3)` has three instances and two instantiations, because `second` and `minute` have equal arguments. With `Clock(3, 3)`, the three instances share one module:
+`Clock(2, 3)` has three instances and two instantiations of `Divider`, because `second` and `minute` have equal arguments. With `Clock(3, 3)`, the three instances share one module:
 
 ```sh
 silicon names tests/source/book/ch04/clock.si --top 'Clock(2, 3)'
