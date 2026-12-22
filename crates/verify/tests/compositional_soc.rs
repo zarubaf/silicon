@@ -456,13 +456,8 @@ module Top() {
 }
 ";
     let (l3, t3) = compile_si(child_rtl_edit, "Top()");
-    let r3 = verify_design(
-        &l3.design,
-        Some(&t3),
-        l3.contracts(),
-        &opts(child_rtl_edit),
-    )
-    .unwrap_or_else(|e| unreachable!("incremental Lean verify failed: {e}"));
+    let r3 = verify_design(&l3.design, Some(&t3), l3.contracts(), &opts(child_rtl_edit))
+        .unwrap_or_else(|e| unreachable!("incremental Lean verify failed: {e}"));
     assert!(r3.is_ok());
     assert_eq!(r3.reports[0].status, ModuleStatus::Verified);
     assert_eq!(r3.reports[0].evidence, EvidenceMode::LeanKernel);
