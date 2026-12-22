@@ -40,7 +40,7 @@ The type `Nat` is an integer that is 0 or more. The type `Int` is an integer wit
 
 - `+`, `-`, and `*` give the exact result.
 - `/` drops the fraction, and `%` gives the remainder. A division by zero is an error with the code `S013`.
-- `<<` multiplies by a power of 2 and drops no high bit. Thus `1 << 100` is a number with 31 digits. `>>` divides by a power of 2.
+- `<<` multiplies by a power of 2 and drops no high bit. Thus `1 << 100` is a number with 31 digits. `>>` drops low bits, so it rounds toward minus infinity. `/` rounds toward zero. Thus `-7 >> 1` is -4, and `-7 / 2` is -3.
 - The comparisons and `&&`, `||`, and `!` work as for hardware. They give a static `Bool`.
 
 Chapter 2 showed the other side of this rule: `+` does not accept a hardware value, and `+%` does.
@@ -50,6 +50,7 @@ The command `eval` computes one static expression in the scope of a file. Use it
 ```sh
 silicon eval tests/source/book/ch03/const.si 'PERIOD * 2'
 silicon eval tests/source/book/ch03/const.si '-7 / 2'
+silicon eval tests/source/book/ch03/const.si '-7 >> 1'
 silicon eval tests/source/book/ch03/const.si '1 << 100'
 silicon eval tests/source/book/ch03/const.si 'PERIOD > 3 && CLOCK_HZ == 12'
 ```
@@ -57,11 +58,12 @@ silicon eval tests/source/book/ch03/const.si 'PERIOD > 3 && CLOCK_HZ == 12'
 ```text
 (int 12)
 (int -3)
+(int -4)
 (int 1267650600228229401496703205376)
 (bool true)
 ```
 
-Each output line gives the type and the value. The second line shows that `/` rounds toward zero.
+Each output line gives the type and the value. The second and third lines show the two ways to round a negative number.
 
 Look at what the constants leave in the circuit:
 
@@ -256,33 +258,6 @@ module Tick(comptime Period: Nat) {
 
 Write a `static_assert` for each limit of a parameter. It is the documentation that the compiler reads.
 
-### `error`: stop in a function
-
-`error(message)` stops elaboration when a statement executes it. Use it in a function for a case that has no result. [`error.si`](../../tests/source/book/ch03/error.si) gives a shift count for a gain of 2 or 4:
-
-```si ch03/error.si
-// Chapter 3: `error` stops elaboration when a function reaches a case that it does not support.
-// TOP Scale(3)
-comptime fn shift_for(gain: Nat) -> Nat {
-    comptime if (gain == 2) {
-        return 1;
-    }
-    comptime if (gain == 4) {
-        return 2;
-    }
-    // expected-error S014 @+2
-    // expected-message: error: the gain is 2 or 4
-    error("the gain is 2 or 4");
-}
-module Scale(comptime Gain: Nat) domains() {
-    input x: UInt[8];
-    output y: UInt[8];
-    y := x << shift_for(Gain);
-}
-```
-
-The top selection `Scale(3)` reaches the `error` call, which has the code `S014` too. `Scale(4)` returns before it and gives a valid design. A `comptime if` in a function can thus end the function early with a `return`.
-
 ## `comptime if`: select statements
 
 The hardware `if` of chapter 2 selects a value in each cycle. A `comptime if` selects statements one time, in elaboration. [`comptime_if.si`](../../tests/source/book/ch03/comptime_if.si) has a register only when its parameter asks for one:
@@ -355,6 +330,33 @@ The source vectors of the file use `Stage(true)`. The output shows each input on
 // STEP in=(clock$0rst false x 7) out=(y 6)
 ```
 
+### `error`: stop in a function
+
+`error(message)` stops elaboration when a statement executes it. Use it in a branch that has no valid result. [`error.si`](../../tests/source/book/ch03/error.si) gives a shift count for a gain of 2 or 4:
+
+```si ch03/error.si
+// Chapter 3: `error` stops elaboration when a function reaches a case that it does not support.
+// TOP Scale(3)
+comptime fn shift_for(gain: Nat) -> Nat {
+    comptime if (gain == 2) {
+        return 1;
+    }
+    comptime if (gain == 4) {
+        return 2;
+    }
+    // expected-error S014 @+2
+    // expected-message: error: the gain is 2 or 4
+    error("the gain is 2 or 4");
+}
+module Scale(comptime Gain: Nat) domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    y := x << shift_for(Gain);
+}
+```
+
+The top selection `Scale(3)` reaches the `error` call, which has the code `S014` too. `Scale(4)` returns before it and gives a valid design. A `comptime if` in a function can thus end the function early with a `return`.
+
 ## `comptime for`: repeat statements
 
 A `comptime for` executes its body one time for each integer of a range. [`comptime_for.si`](../../tests/source/book/ch03/comptime_for.si) counts the bits of its input that are 1:
@@ -414,7 +416,7 @@ The first value of `sum` is `UInt[8](0)`, a static value with a hardware type. T
 // STEP in=(x 255) out=(count 8)
 ```
 
-The target of `=` is a `let mut` local. [`reg_assign.si`](../../tests/source/book/ch03/reg_assign.si) uses `=` on a register, as a SystemVerilog habit suggests:
+The target of `=` is a `let mut` local. Chapter 5 adds one more target, a function parameter with `mut`. [`reg_assign.si`](../../tests/source/book/ch03/reg_assign.si) uses `=` on a register, as a SystemVerilog habit suggests:
 
 ```si ch03/reg_assign.si
 // Chapter 3: `=` changes a local of elaboration. It does not bind a register.
@@ -429,7 +431,7 @@ module Count() {
 }
 ```
 
-The message says that the left side of `=` must be a `let mut` local. A register gets its next value with `:=`.
+The message says that the left side of `=` must start at a `let mut` local. A register gets its next value with `:=`.
 
 ### Declarations in a loop
 
@@ -494,7 +496,7 @@ module Clamp() domains() {
 }
 ```
 
-A call of a helper is not an instance of a module. Elaboration executes the body of the helper in the module that calls it. The nodes of the body thus become nodes of that module. The core IR shows them with the name of the function and the number of the call:
+A call of a helper is not an instance of a module. Elaboration executes the body of the helper in the module that calls it. The nodes of the body thus become nodes of that module. The core IR shows them with the name of the function and the number of the call. The numbers count the calls of a body from the outside in. `min` is the outer call, so it is call 0, and `max` in its argument is call 1:
 
 ```sh
 silicon elab tests/source/book/ch03/fn.si --top 'Clamp()'
@@ -662,7 +664,7 @@ One loop builds the registers and both conditions, for each number of samples. T
 | Code   | Rule                                                              | Example                        |
 | ------ | ----------------------------------------------------------------- | ------------------------------ |
 | `S005` | A static position does not name a port, a register, or a wire     | `stage_port.si`                |
-| `S010` | The target of `=` is a `let mut` local                            | `reg_assign.si`                |
+| `S010` | The target of `=` is a `let mut` local or a `mut` parameter       | `reg_assign.si`                |
 | `S011` | A static position gets a static value                             | `stage.si`                     |
 | `S012` | A value fits its type, also a value that comes from a parameter   | `parameter_fit.si`             |
 | `S014` | A `static_assert` condition is true, and no `error` call executes | `static_assert.si`, `error.si` |
