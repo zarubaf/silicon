@@ -166,6 +166,8 @@ pub fn check(dir: &Path, base: &str) -> Result<Outcome> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
     use crate::testgit::{init, run};
 
@@ -228,7 +230,10 @@ mod tests {
             .collect();
         assert_eq!(named, ["f6", "f5", "f3", "f4", "f2"]);
         assert!(problem.contains("split the change"), "{problem}");
-        assert!(problem.contains("`Size-Exempt: <reason>`"), "{problem}");
+        assert!(
+            problem.contains("`Size-Exempt: #123 <reason>`"),
+            "{problem}"
+        );
         assert!(got.notes.is_empty(), "{:?}", got.notes);
     }
 
@@ -242,11 +247,13 @@ mod tests {
 
     #[test]
     fn an_exemption_in_one_commit_passes_and_prints_the_reason() {
+        let trailers =
+            "Reviewed-by: A <a@example.com>\nSize-Exempt: #675 one large table\nRefs: #1";
         let got = outcome(
             &[],
             &[
                 ("feat: x", &[("a.rs", 2000)]),
-                ("feat: y\n\nWhy.\n\nSize-Exempt: one generated table", &[]),
+                (&format!("feat: y\n\nWhy.\n\n{trailers}"), &[]),
             ],
         );
         assert!(got.problems.is_empty(), "{:?}", got.problems);
@@ -254,29 +261,92 @@ mod tests {
             panic!("{:?}", got.notes)
         };
         assert!(note.contains("[commit-size] exempt with 2000 changed lines"));
-        assert!(note.ends_with(": one generated table"), "{note}");
+        assert!(note.ends_with(": #675 one large table"), "{note}");
     }
 
     #[test]
-    fn an_exemption_without_a_reason_fails() {
-        for trailer in ["Size-Exempt:", "Size-Exempt:   ", "size-exempt :"] {
+    fn an_exemption_without_an_issue_or_a_reason_fails() {
+        for trailer in [
+            "Size-Exempt:",
+            "Size-Exempt: one large table",
+            "Size-Exempt: #675",
+            "Size-Exempt: #x one large table",
+            "Size-Exempt: #675one large table",
+        ] {
             let msg = format!("feat: x\n\n{trailer}");
             let got = outcome(&[], &[(&msg, &[("a.rs", 2000)])]);
-            let [empty, size] = got.problems.as_slice() else {
+            let [form, size] = got.problems.as_slice() else {
                 panic!("{trailer}: {:?}", got.problems)
             };
-            assert!(empty.contains("[commit-size] the trailer `Size-Exempt` states no reason"));
+            assert!(form.contains("[commit-size] the trailer `Size-Exempt` needs an issue"));
+            assert!(form.ends_with("`Size-Exempt: #123 <reason>`"), "{form}");
             assert!(size.starts_with("[commit-size] the change has 2000"));
             assert!(got.notes.is_empty(), "{:?}", got.notes);
         }
     }
 
     #[test]
-    fn a_trailer_key_inside_a_sentence_is_no_exemption() {
-        let msg = "feat: x\n\nThe Size-Exempt: trailer states a reason.";
-        let got = outcome(&[], &[(msg, &[("a.rs", 2000)])]);
+    fn a_line_that_git_does_not_read_as_a_trailer_is_no_exemption() {
+        for msg in [
+            "Size-Exempt: #675 in the subject",
+            "feat: x\n\nSize-Exempt: #675 in the middle\n\nMore text of the body.",
+            "feat: x\n\nThe Size-Exempt: #675 trailer states a reason.",
+        ] {
+            let got = outcome(&[], &[("feat: w", &[("a.rs", 2000)]), (msg, &[])]);
+            let [size] = got.problems.as_slice() else {
+                panic!("{msg}: {:?}", got.problems)
+            };
+            assert!(size.starts_with("[commit-size] the change has 2000"));
+            assert!(got.notes.is_empty(), "{:?}", got.notes);
+        }
+    }
+
+    #[test]
+    fn a_file_with_the_attribute_no_diff_counts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        init(d);
+        std::fs::write(d.join(".gitattributes"), "*.rs -diff\n").unwrap();
+        run(d, &["add", "-A"]);
+        run(d, &["commit", "--quiet", "-m", "feat: base"]);
+        write(d, &[("a.rs", 1501)]);
+        run(d, &["commit", "--quiet", "-m", "feat: x"]);
+        let got = check(d, "HEAD~1").unwrap();
         assert_eq!(got.problems.len(), 1, "{:?}", got.problems);
-        assert!(got.notes.is_empty(), "{:?}", got.notes);
+    }
+
+    #[test]
+    fn a_move_with_an_edit_to_an_excluded_path_counts() {
+        let text = |changed: usize| -> String {
+            let mut out = String::new();
+            for i in 0..2000 {
+                let word = if i < changed { "new" } else { "old" };
+                writeln!(out, "{word} {i}").unwrap();
+            }
+            out
+        };
+        let moved = |from: &str, to: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let d = tmp.path();
+            init(d);
+            for file in [from, to] {
+                std::fs::create_dir_all(d.join(file).parent().unwrap()).unwrap();
+            }
+            std::fs::write(d.join(from), text(0)).unwrap();
+            run(d, &["add", "-A"]);
+            run(d, &["commit", "--quiet", "-m", "feat: base"]);
+            run(d, &["mv", from, to]);
+            std::fs::write(d.join(to), text(800)).unwrap();
+            run(d, &["add", "-A"]);
+            run(d, &["commit", "--quiet", "-m", "feat: x"]);
+            check(d, "HEAD~1").unwrap().problems
+        };
+        // 800 changed lines of 2000 keep the move, and each one is a removed and an added line.
+        let hidden = moved("src/x.rs", "tests/source/a/x.si");
+        assert_eq!(hidden.len(), 1, "{hidden:?}");
+        assert!(hidden[0].contains("1600 changed lines"), "{hidden:?}");
+        let data = moved("tests/core/x.sil", "tests/source/a/x.si");
+        assert!(data.is_empty(), "{data:?}");
     }
 
     #[test]
@@ -285,7 +355,6 @@ mod tests {
             ("tests/source/parse/a.si", 1000),
             ("tests/core/check/a.sil", 1000),
             ("crates/a/tests/snapshots/a.snap", 1000),
-            ("crates/a/src/tests.rs", 1000),
             ("Cargo.lock", 1000),
             ("flake.lock", 1000),
             ("lean/lake-manifest.json", 1000),
@@ -299,8 +368,27 @@ mod tests {
     }
 
     #[test]
+    fn rust_test_code_counts() {
+        for file in [
+            "crates/a/src/tests.rs",
+            "crates/a/src/tests_eval.rs",
+            "crates/a/tests/run.rs",
+        ] {
+            let got = outcome(&[], &[("test: x", &[(file, 1501)])]);
+            assert_eq!(got.problems.len(), 1, "{file}: {:?}", got.problems);
+        }
+    }
+
+    #[test]
     fn a_pattern_matches_whole_components_from_the_root() {
-        for path in ["Cargo.lock", "crates/elab/api.txt"] {
+        for path in [
+            "Cargo.lock",
+            "crates/elab/api.txt",
+            "tests/source/book/ch01/a.si",
+            "tests/inventory/lec.txt",
+            "snapshots/a.snap",
+            "crates/a/src/snapshots/deep/a.snap",
+        ] {
             assert!(is_excluded(Path::new(path)), "{path}");
         }
         for path in [
@@ -311,6 +399,8 @@ mod tests {
             "doc/Cargo.lock.md",
             "crates/a/src/lib.rs",
             "doc/guide/commits.md",
+            "tests/other/a.si",
+            "crates/a/tests/source/a.si",
         ] {
             assert!(!is_excluded(Path::new(path)), "{path}");
         }
@@ -346,6 +436,10 @@ mod tests {
         for base in ["", &"0".repeat(40)] {
             let got = check(d, base).unwrap();
             assert!(got.problems.is_empty(), "{:?}", got.problems);
+            let [note] = got.notes.as_slice() else {
+                panic!("{:?}", got.notes)
+            };
+            assert!(note.starts_with("[commit-size] skipped: the base names no revision"));
         }
     }
 }
