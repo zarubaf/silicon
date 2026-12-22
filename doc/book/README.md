@@ -13,9 +13,9 @@ A chapter without a link does not exist yet.
 | 0   | [Introduction](00-introduction.md)       | What Silicon is, the reader, how to read the book                                                                                                   |
 | 1   | [Getting started](01-getting-started.md) | The setup, a first counter, the commands `elab`, `run`, and `build`                                                                                 |
 | 2   | [Hardware basics](02-hardware-basics.md) | Ports, `reg`, `wire`, `:=`, `Bool`, `UInt`, `SInt`, operators, widths, `resize`, hardware `if`, implicit reads                                      |
-| 3   | Comptime                                 | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
-| 4   | Modules and hierarchy                    | `instance`, static arguments, emitted names, the budgets and `cost`                                                                                 |
-| 5   | Aggregates and types                     | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values                          |
+| 3   | [Comptime](03-comptime.md)               | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
+| 4   | [Modules and hierarchy](04-hierarchy.md) | `instance`, static arguments, emitted names, the budgets and `cost`                                                                                 |
+| 5   | [Aggregates and types](05-aggregates.md) | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values                          |
 | 6   | Memories                                 | `mem`, `read_port`, `write_port`                                                                                                                    |
 | 7   | Enums and `match`                        | Tags, payloads, patterns, the coverage rule                                                                                                         |
 | 8   | Generators                               | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
