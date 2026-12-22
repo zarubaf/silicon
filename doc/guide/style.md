@@ -74,10 +74,22 @@ Zensical renders [the Silicon book](../book/README.md) as a site. The Nix flake 
 Both recipes run `cargo xtask book`. The command first writes a copy of the book to `out/book/docs/`. Zensical builds the site from the copy, because it cannot read two forms of the book:
 
 - The opening fence of a `si` block names its file. In the copy, the fence names the lexer of Zig, and the file is the title of the block. Zensical has no lexer for Silicon, and the lexer of Zig gives near colors.
-- A link that leaves `doc/book/` has no target in the site. In the copy, the link goes to the file on the branch `main` of the repository. The command fails if the file does not exist.
+- A link that leaves `doc/book/` has no target in the site. In the copy, the link goes to the file on the branch `main` of the repository.
 
 Strict mode fails on a link to a page or to a heading that the book does not have. Zensical makes the navigation from the files of the book, so the navigation holds each chapter. A new chapter needs no entry in the configuration.
 
-The preview server shows the copy, not the book. After an edit, run `just book` in a second shell. The server then shows the new text.
+The command fails before the build in these cases:
 
-Write a link that leaves the book in the form `](../PATH)`. The command reads no other form.
+- The rule `book-examples` rejects a fence of the chapter.
+- A link that leaves the book has another form than `](../PATH)` or `](../PATH#HEADING)`. A title, a target between `<` and `>`, and a link definition are other forms.
+- The target of a link that leaves the book does not exist.
+- A link that leaves the book has a fragment, and its target is not a Markdown file.
+- The fragment is not the anchor that GitHub gives to a heading of the target. The command reads only a heading that starts with `#` and has no markup outside a code span.
+- An image is outside the book.
+- A chapter has a `mermaid` block.
+
+The command changes no text in a code block or in a code span.
+
+The site makes no request to another server. The configuration loads no font, and the theme loads a script from another server only for a `mermaid` block. The build fails on such a block, so the site stays without a request.
+
+The preview server shows the copy, not the book. After an edit, run `just book` in a second shell. The server then shows the new text.
