@@ -18,7 +18,7 @@ use crate::violation::{Severity, Violation};
 
 const RULE: &str = "book-examples";
 /// The directory of the chapters.
-const BOOK: &str = "doc/book";
+pub const BOOK: &str = "doc/book";
 /// The directory of the examples. A reference of a block is relative to it.
 const EXAMPLES: &str = "tests/source/book";
 /// The language of a checked block.
@@ -31,22 +31,22 @@ const AT_START: &str =
     "a fence of the book starts its line; remove the indent or the `>` before it";
 
 /// A problem of a chapter, with its 1-based line.
-type Problem = (usize, String);
+pub type Problem = (usize, String);
 
 /// A `si` code block: the 1-based line of its opening fence, the reference of its info string,
 /// and its lines.
 #[derive(Debug, PartialEq, Eq)]
-struct Block<'a> {
-    line: usize,
-    reference: &'a str,
-    body: Vec<&'a str>,
+pub struct Block<'a> {
+    pub line: usize,
+    pub reference: &'a str,
+    pub body: Vec<&'a str>,
 }
 
 /// The `si` code blocks of the Markdown text `text`, and the problems of its fences. A fence is
 /// a problem if the rule cannot be sure that it reads the block as a Markdown renderer does:
 /// a tilde fence, a fence after an indent or a `>`, a fence without its closing fence, and an
 /// info string that starts with `si` in another form than `si FILE` or `si FILE#REGION`.
-fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
+pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
     let mut blocks = Vec::new();
     let mut problems = Vec::new();
     // The open fence: its backticks, its line, and its block if the rule compares it.
