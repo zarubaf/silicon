@@ -36,6 +36,24 @@ pub struct Language {
     end: &'static str,
     /// The Pygments lexer for a block of the language on the site of the book.
     pub lexer: &'static str,
+    /// Other words for the language. A fence with such a word is a problem: a renderer colors
+    /// the block as the language, and the rule does not compare it.
+    aliases: &'static [&'static str],
+}
+
+impl Language {
+    /// True if the first word `word` of an info string is not the name of the language, but a
+    /// reader or a renderer takes it for the language: the name in another case or after
+    /// marks such as `{.`, the name before a mark such as `,`, or an alias.
+    fn looks_like(&self, word: &str) -> bool {
+        let bare = word
+            .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+            .to_ascii_lowercase();
+        let named = bare
+            .strip_prefix(self.name)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()));
+        word != self.name && (named || self.aliases.contains(&bare.as_str()))
+    }
 }
 
 /// The languages of the checked blocks. Pygments has no lexer for Silicon. Silicon shares its
@@ -47,12 +65,14 @@ const LANGUAGES: &[Language] = &[
         begin: "// BEGIN ",
         end: "// END ",
         lexer: "zig",
+        aliases: &["silicon"],
     },
     Language {
         name: "lean",
         begin: "-- BEGIN ",
         end: "-- END ",
         lexer: "lean4",
+        aliases: &["lean3", "lean4"],
     },
 ];
 
@@ -106,8 +126,8 @@ fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
 /// The code blocks of the Markdown text `text`, and the problems of its fences. A fence is
 /// a problem if the rule cannot be sure that it reads the block as a Markdown renderer does:
 /// a tilde fence, a fence after an indent or a `>`, a fence without its closing fence, and an
-/// info string that starts with a checked language, for example `si`, in another form than
-/// `si FILE` or `si FILE#REGION`.
+/// info string whose first word looks like a checked language, for example `si,ignore`, `Lean`,
+/// or `lean4`, and is not the one form `si FILE` or `si FILE#REGION`.
 pub fn fences(text: &str) -> (Vec<Fence<'_>>, Vec<Problem>) {
     let mut blocks = Vec::new();
     let mut problems = Vec::new();
@@ -163,11 +183,7 @@ pub fn fences(text: &str) -> (Vec<Fence<'_>>, Vec<Problem>) {
                     format!("a `{name}` block has one word after `{name}`: FILE or FILE#REGION"),
                 )),
             }
-        } else if let Some(near) = LANGUAGES.iter().find(|l| {
-            language
-                .strip_prefix(l.name)
-                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
-        }) {
+        } else if let Some(near) = LANGUAGES.iter().find(|l| l.looks_like(language)) {
             problems.push((
                 at,
                 format!(
@@ -553,11 +569,34 @@ mod tests {
             other[0].1.contains("write `lean`, then a space"),
             "{other:?}"
         );
-        // The rule does not compare a block of the language `lean4`.
-        assert_eq!(
-            scan("```lean4\ndef C : Nat := 4\n```\n"),
-            (Vec::new(), Vec::new())
-        );
+        // A renderer colors a block of the language `lean4` as Lean, so the rule rejects it.
+        let alias = found_lean("```lean4\ndef C : Nat := 4\n```\n");
+        assert_eq!(alias.len(), 1, "{alias:?}");
+        assert!(alias[0].1.contains("is not supported"), "{alias:?}");
+    }
+
+    #[test]
+    fn a_word_that_looks_like_a_checked_language_fails() {
+        for info in [
+            "lean3",
+            "Lean",
+            "LEAN a.lean",
+            "{.lean}",
+            ".lean",
+            "lean:a",
+            "SI a.si",
+            "{.si}",
+            "silicon",
+        ] {
+            let chapter = format!("```{info}\ndef C : Nat := 5\n```\n");
+            let got = found_lean(&chapter);
+            assert_eq!(got.len(), 1, "{info}: {got:?}");
+            assert!(got[0].1.contains("is not supported"), "{info}: {got:?}");
+        }
+        // Another language that starts with the letters of a checked one stays.
+        for info in ["sil", "sh", "simple", "leanprover", "text", "systemverilog"] {
+            assert_eq!(found_lean(&format!("```{info}\nx\n```\n")), [], "{info}");
+        }
     }
 
     #[test]
