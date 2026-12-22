@@ -197,7 +197,7 @@ A child needs a map in these cases:
 | One domain          | No map: the child takes the domain of the parent | A map with one entry                             |
 | Two or more domains | A map with an entry for each domain of the child | A map with an entry for each domain of the child |
 
-The instances of chapter 4 are in the second row and the first column. [`map_missing.si`](../../tests/source/book/ch11/map_missing.si) is in the second row and the second column, without its map:
+The instances of chapter 4 are in the cell of a child with one domain and a parent with one domain. [`map_missing.si`](../../tests/source/book/ch11/map_missing.si) has a child with one domain and a parent with two domains, without the map:
 
 ```si ch11/map_missing.si
 // Chapter 11: a parent with two domains has no default domain, so the child needs a domain map.
@@ -306,7 +306,7 @@ The check gives each hardware value a **domain tag**: the set of domains that th
 
 Two rules use the tag:
 
-- **A target takes a value of its own domain.** A target is a register, an output, a wire with an annotation, an input of a child, or a port of a memory. A value with an empty tag fits each target. `crossing.si` breaks this rule.
+- **A target takes a value of its own domain.** A target is a register, an output, a wire with an annotation, or a port of a memory. An input of a child with a domain is a target too. A value with an empty tag fits each target. `crossing.si` breaks this rule.
 - **An operation does not mix two domains.** [`mixed.si`](../../tests/source/book/ch11/mixed.si) breaks this one.
 
 ```si ch11/mixed.si
@@ -326,6 +326,8 @@ module Pair() domains(fast, slow) {
 ```
 
 The sum has no domain in which it is stable, so no annotation of `total` can make the module valid.
+
+A combinational child, a module with `domains()`, has no domain, so its inputs are no targets. The check looks at each output of such a child in the place of its inputs. The inputs that the output depends on must have values of one domain, and the output then has the tag of these values. If they have two domains, the `instance` statement of the child is the error `S024`.
 
 The check runs on each module with two or more domains. A module with one domain needs no check, because each of its values is in that domain or in none.
 
@@ -375,7 +377,7 @@ The entry has the fields of chapter 10, with two changes:
 - An extern with two or more domains has one `domain` field for each domain, in the order of its clause. Each field gives the clock port and the reset port of that domain. Here `sender` has no reset port.
 - The field `(crossing d sender receiver)` makes `d` a **crossing input**. It tells the compiler that the input `d` takes a value of the domain `sender`, and that the part moves it to the domain `receiver`.
 
-With that field, the target `bridge.d` has the domain that the map gives `sender`, which is `fast`. The check still runs: a value of the domain `slow` at `bridge.d` is now the error. A crossing input also stands in no `deps` entry, so no combinational path leads from it to an output. The value can only go into state of the extern.
+With that field, the target `bridge.d` has the domain that the map gives `sender`, which is `fast`. The check still runs: a value of the domain `slow` at `bridge.d` is now the error. The compiler also enforces a rule on the entry: a crossing input stands in the `deps` list of no output. No combinational path then leads from it to an output, and the value can only go into state of the extern. An output without a `deps` list depends on each input, so each output of such an extern needs its list, as `(q ())` here. An entry that breaks the rule is the error `S024` at the `instance` statement.
 
 ```sh
 silicon elab tests/source/book/ch11/flag.si --top 'Flag()' --deps tests/source/book/ch11/flag.deps
@@ -486,7 +488,7 @@ The intent of the rules is this. In a design that the compiler accepts, a value 
 
 **The core IR has no domains.** The file with the extension `.sil` holds the clocks of each register, and no annotation. A tool that reads only the core IR cannot repeat the tag check.
 
-The guarantee is thus narrow, and it is still worth much. The compiler rejects the crossing that a designer did not intend in Silicon logic, which is the usual defect. Each intended crossing is at an instance of an extern, and the map lists each extern.
+The guarantee is thus narrow. The intent of the tag check is to reject each crossing in Silicon logic, which is the usual defect of a design with two clocks. Tests support that intent, and no proof does, as issue #639 records. Each crossing that the check permits is at an instance of an extern, and the map lists each extern.
 
 ## Departures from the proposal
 

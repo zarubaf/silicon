@@ -58,12 +58,16 @@ A scaling template has the placeholder `{N}` for the size of the run, and `{N2}`
 
 ## Examples of the book
 
-[The Silicon book](../book/README.md) shows each example from a file of `tests/source/book/`. The directory has one directory for each chapter, for example `ch02/`. The suite `book` runs each file as the suite `run` does, so a file has `STEP` lines or one `expected-error`. An example of an error has an `expected-message` line too.
+[The Silicon book](../book/README.md) shows each example from a file of `tests/source/book/`. The directory has one directory for each chapter, for example `ch02/`. An example of an error has an `expected-message` line too.
 
-An example can have a dependency map. Its `DEPS` line names the map, and the map is a file of the chapter directory with the extension `.deps`. The suite has two more kinds of file:
+The pattern of the suite `book` takes each `.si` file and each `.deps` file of the directory. `book::run` of the crate `testkit` checks a file by its kind:
 
-- **An example with an extern.** The interpreters reject an extern (`E014`), so such an example cannot run. The suite runs a file with an `extern module` item as the suite `check` does. Both front ends must give the same design, or the expected error. Such a file has no `STEP` line.
-- **A package file.** A file in a directory below the chapter directory, for example `ch10/counters/lib.si`, is the file of a package. It has no top selection. Its test passes only if the map of an example of its chapter names the file. Pass 0 then reads the file in the test of that example, and it compares the digest of the map with the bytes.
+- **An example.** A `.si` file of a chapter directory runs as a file of the suite `run`. It has `STEP` lines or one `expected-error`. Its `DEPS` line can name a dependency map, with a path relative to the file.
+- **An example with an extern.** The interpreters reject an extern (`E014`), so such an example cannot run. A file with an `extern module` item runs as a file of the suite `check`. Both front ends must give the same design, or the expected error. The runner `check` does not read `STEP` lines, so a `STEP` line in such a file fails the test.
+- **A dependency map.** A `.deps` file passes only if the `DEPS` line of an example of its chapter names it. A map that no example names fails, because no command reads it.
+- **A package file.** A `.si` file in a directory below a chapter directory, for example `ch10/counters/lib.si`, is the file of a package. It has no top selection. It passes only if an example of its chapter without an `expected-error` lists it in its map, by its path relative to the map. That example elaborates. Thus both front ends compare the digest of the file, parse it, and check each of its items. An example that expects an error does not count, because an error of pass 0 comes before the parse of a package file.
+
+The unit tests of `crates/testkit/src/book.rs` have a negative case for each of the last three kinds.
 
 The rule `book-examples` of `cargo xtask check` reads each code block with the language `si` in a Markdown file of `doc/book/`. The opening fence names the file of the block, relative to `tests/source/book/`:
 
