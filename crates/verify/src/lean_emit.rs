@@ -552,16 +552,25 @@ fn emit_child_expr_subst(
     child_out_names: &BTreeMap<(String, String), String>,
 ) -> String {
     let inst_id = sanitize_ident(&child.inst_name);
+    let data_ins: Vec<String> = data_ports(&child.view.ports, Dir::Input)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    let conns: Vec<_> = child
+        .conns
+        .iter()
+        .filter(|c| data_ins.iter().any(|p| p == &c.port.text))
+        .collect();
     let mut out = String::new();
     // Evaluate all connection RHS expressions into fresh temporaries first to prevent capture.
-    for (idx, conn) in child.conns.iter().enumerate() {
+    for (idx, conn) in conns.iter().enumerate() {
         let _ = write!(
             out,
             "let __c_{inst_id}_{idx} := {}; ",
             emit_expr(&conn.expr, child_out_names)
         );
     }
-    for (idx, conn) in child.conns.iter().enumerate() {
+    for (idx, conn) in conns.iter().enumerate() {
         let _ = write!(
             out,
             "let {} := __c_{inst_id}_{idx}; ",
