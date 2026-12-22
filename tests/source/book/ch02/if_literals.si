@@ -1,0 +1,9 @@
+// Chapter 2: two literal arms are static values, and a hardware `if` cannot select one of them.
+// TOP Step()
+module Step() domains() {
+    input fast: Bool;
+    output step: UInt[8];
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give the part one value and type in each arm, or move it out of the `if`
+    step := if (fast) { 2 } else { 1 };
+}

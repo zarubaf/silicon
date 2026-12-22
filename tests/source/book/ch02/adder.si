@@ -1,0 +1,13 @@
+// Chapter 2: a combinational module. The sum wraps at 2^8.
+// TOP Adder()
+// BEGIN adder
+module Adder() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output sum: UInt[8];
+    sum := a +% b;
+}
+// END adder
+// STEP in=(a 3 b 4) out=(sum 7)
+// STEP in=(a 200 b 100) out=(sum 44)
+// STEP in=(a 255 b 1) out=(sum 0)

@@ -1,0 +1,13 @@
+// Chapter 2: a wire has one binding. A default and a later binding are two bindings.
+// TOP Gate()
+module Gate() domains() {
+    input data: UInt[8];
+    input open: Bool;
+    output y: UInt[8];
+    wire gated: UInt[8];
+    gated := 0;
+    // expected-error S018 @+2
+    // expected-message: `gated` has a second binding; the first binding is at 8:5, and the declaration is at 7:5; remove one of the two bindings
+    gated := data;
+    y := gated;
+}

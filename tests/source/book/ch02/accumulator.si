@@ -1,0 +1,50 @@
+// Chapter 2: the larger example. A signed accumulator that saturates at the limits of its type.
+// TOP Accumulator()
+// BEGIN accumulator
+module Accumulator() {
+    input clear: Bool;
+    input enable: Bool;
+    input delta: SInt[8];
+    output total: SInt[10];
+    output saturated: Bool;
+
+    reg sum: SInt[10] = 0;
+
+    // One more bit holds each possible result.
+    wire wide: SInt[11];
+    wide := resize(SInt[11], sum) +% resize(SInt[11], delta);
+
+    wire above: Bool;
+    wire below: Bool;
+    above := wide > 511;
+    below := wide < -512;
+
+    wire limited: SInt[10];
+    limited := if (above) { 511 } else {
+        if (below) { -512 } else { resize(SInt[10], wide) }
+    };
+
+    sum := if (clear) { 0 } else {
+        if (enable) { limited } else { sum }
+    };
+    total := sum;
+    saturated := enable && (above || below);
+}
+// END accumulator
+// BEGIN steps
+// STEP in=(clock$0rst true clear false delta 0 enable false) out=(saturated false total 0)
+// STEP in=(clock$0rst false clear false delta 127 enable true) out=(saturated false total 0)
+// STEP in=(clock$0rst false clear false delta 127 enable true) out=(saturated false total 127)
+// STEP in=(clock$0rst false clear false delta 127 enable false) out=(saturated false total 254)
+// STEP in=(clock$0rst false clear false delta 127 enable true) out=(saturated false total 254)
+// STEP in=(clock$0rst false clear false delta 127 enable true) out=(saturated false total 381)
+// STEP in=(clock$0rst false clear false delta 127 enable true) out=(saturated true total 508)
+// STEP in=(clock$0rst false clear false delta -1 enable true) out=(saturated false total 511)
+// STEP in=(clock$0rst false clear true delta -1 enable true) out=(saturated false total 510)
+// STEP in=(clock$0rst false clear false delta -128 enable true) out=(saturated false total 0)
+// STEP in=(clock$0rst false clear false delta -128 enable true) out=(saturated false total -128)
+// STEP in=(clock$0rst false clear false delta -128 enable true) out=(saturated false total -256)
+// STEP in=(clock$0rst false clear false delta -128 enable true) out=(saturated false total -384)
+// STEP in=(clock$0rst false clear false delta -128 enable true) out=(saturated true total -512)
+// STEP in=(clock$0rst false clear false delta -128 enable true) out=(saturated true total -512)
+// END steps

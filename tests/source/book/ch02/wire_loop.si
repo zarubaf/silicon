@@ -1,0 +1,11 @@
+// Chapter 2: a wire that reads its own value is a combinational cycle.
+// TOP Sum()
+module Sum() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    wire total: UInt[8];
+    // expected-error S020 @+2
+    // expected-message: the lowered design has a combinational cycle
+    total := total +% x;
+    y := total;
+}

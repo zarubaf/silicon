@@ -1,0 +1,11 @@
+// Chapter 2: `T(n)` gives a literal a hardware type.
+// TOP Step()
+// BEGIN step
+module Step() domains() {
+    input fast: Bool;
+    output step: UInt[8];
+    step := if (fast) { UInt[8](2) } else { UInt[8](1) };
+}
+// END step
+// STEP in=(fast true) out=(step 2)
+// STEP in=(fast false) out=(step 1)

@@ -1,0 +1,19 @@
+// Chapter 2: the hardware `if` is an expression. An `else` arm holds the next `if`.
+// TOP Select()
+// BEGIN select
+module Select() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input mode: UInt[2];
+    output y: UInt[8];
+    y := if (mode == 0) { a } else {
+        if (mode == 1) { b } else {
+            if (mode == 2) { a +% b } else { 0 }
+        }
+    };
+}
+// END select
+// STEP in=(a 5 b 9 mode 0) out=(y 5)
+// STEP in=(a 5 b 9 mode 1) out=(y 9)
+// STEP in=(a 5 b 9 mode 2) out=(y 14)
+// STEP in=(a 5 b 9 mode 3) out=(y 0)

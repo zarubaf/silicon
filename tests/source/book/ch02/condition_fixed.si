@@ -1,0 +1,13 @@
+// Chapter 2: a comparison makes a Bool from an integer.
+// TOP Pick()
+// BEGIN pick
+module Pick() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input sel: UInt[1];
+    output y: UInt[8];
+    y := if (sel == 1) { a } else { b };
+}
+// END pick
+// STEP in=(a 7 b 9 sel 1) out=(y 7)
+// STEP in=(a 7 b 9 sel 0) out=(y 9)

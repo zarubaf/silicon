@@ -1,0 +1,31 @@
+// Chapter 2: the operators on hardware values.
+// TOP Operators()
+// BEGIN operators
+module Operators() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input s: SInt[8];
+    input n: UInt[3];
+    output difference: UInt[8];
+    output product: UInt[8];
+    output flipped: UInt[8];
+    output left: UInt[8];
+    output right: UInt[8];
+    output signed_right: SInt[8];
+    output negated: SInt[8];
+    output in_range: Bool;
+    difference := a -% b;
+    product := a *% b;
+    flipped := ~a ^ b;
+    left := a << n;
+    right := a >> 2;
+    signed_right := s >> 2;
+    negated := -s;
+    in_range := a >= 10 && a < 100 || a == 255;
+}
+// END operators
+// BEGIN steps
+// STEP in=(a 3 b 5 n 1 s -100) out=(difference 254 flipped 249 in_range false left 6 negated 100 product 15 right 0 signed_right -25)
+// STEP in=(a 20 b 20 n 7 s 64) out=(difference 0 flipped 255 in_range true left 0 negated -64 product 144 right 5 signed_right 16)
+// STEP in=(a 255 b 2 n 3 s -128) out=(difference 253 flipped 2 in_range true left 248 negated -128 product 254 right 63 signed_right -32)
+// END steps

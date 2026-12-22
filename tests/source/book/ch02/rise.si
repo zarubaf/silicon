@@ -1,0 +1,18 @@
+// Chapter 2: an output reads an input and a register in one cycle.
+// TOP Rise()
+// BEGIN rise
+module Rise() {
+    input x: Bool;
+    output rise: Bool;
+    reg last: Bool = false;
+    last := x;
+    rise := x && !last;
+}
+// END rise
+// BEGIN steps
+// STEP in=(clock$0rst true x false) out=(rise false)
+// STEP in=(clock$0rst false x true) out=(rise true)
+// STEP in=(clock$0rst false x true) out=(rise false)
+// STEP in=(clock$0rst false x false) out=(rise false)
+// STEP in=(clock$0rst false x true) out=(rise true)
+// END steps

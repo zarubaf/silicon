@@ -1,0 +1,22 @@
+// Chapter 2: each next value reads the old state, so two registers swap without a temporary.
+// TOP Swap()
+// BEGIN swap
+module Swap() {
+    input swap: Bool;
+    output first: UInt[8];
+    output second: UInt[8];
+    reg a: UInt[8] = 1;
+    reg b: UInt[8] = 2;
+    a := if (swap) { b } else { a };
+    b := if (swap) { a } else { b };
+    first := a;
+    second := b;
+}
+// END swap
+// BEGIN steps
+// STEP in=(clock$0rst false swap false) out=(first 0 second 0)
+// STEP in=(clock$0rst true swap false) out=(first 0 second 0)
+// STEP in=(clock$0rst false swap true) out=(first 1 second 2)
+// STEP in=(clock$0rst false swap false) out=(first 2 second 1)
+// STEP in=(clock$0rst false swap true) out=(first 2 second 1)
+// END steps

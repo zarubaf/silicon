@@ -1,0 +1,10 @@
+// Chapter 2: `+` is the operator of the static integers, not of hardware.
+// TOP Adder()
+module Adder() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output sum: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `+` accepts only Int and Nat; hardware has `+%`, `-%`, and `*%`
+    sum := a + b;
+}
