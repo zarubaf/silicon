@@ -1,0 +1,9 @@
+// The implicit domain `clock` as the argument of `reset` (front-end spec, section 5.6): the call reads the reset
+// input `clock$0rst` of a module without a `domains` clause (#659).
+// TOP M()
+module M() {
+    output y: Bool;
+    y := reset(clock);
+}
+// STEP in=(clock$0rst true) out=(y true)
+// STEP in=(clock$0rst false) out=(y false)

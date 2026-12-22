@@ -1,0 +1,8 @@
+// S002: a module without a `domains` clause has the formal `clock` in the scope of its parameters, so a parameter
+// `clock` is a second declaration, as it is with `domains(clock)`.
+// TOP M(1)
+// expected-error S002 @+1
+module M(comptime clock: Nat) {
+    output y: Bool;
+    y := reset();
+}

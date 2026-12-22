@@ -1,0 +1,20 @@
+// `in clock` on each declaration of a module without a `domains` clause (front-end spec, section 5.6): an input,
+// an entry of a family, an output, a register, a wire, and a memory. The annotation names the one formal `clock`.
+// TOP M()
+module M() {
+    input a: UInt[2] in clock;
+    comptime for i in 0..2 {
+        input x[i]: UInt[8] in clock;
+    }
+    output y: UInt[8] in clock;
+    output valid: Bool in clock;
+    reg r: UInt[8] in clock = 0;
+    wire w: UInt[8] in clock;
+    mem m: [UInt[8]; 4] in clock;
+    let p = m.read_port(a, true);
+    write_port(m, a, x[0], true);
+    w := x[1] +% p.data;
+    r := w;
+    y := r;
+    valid := p.valid;
+}

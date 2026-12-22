@@ -1,0 +1,12 @@
+// The implicit domain `clock` is in the scope of the module, so it shadows an item `clock` of the file (front-end
+// spec, section 5.6). The annotation and the argument of `reset` thus name the domain, not the constant.
+// TOP M()
+const clock: Nat = 3;
+module M() {
+    output y: UInt[4];
+    output z: Bool;
+    reg r: UInt[4] in clock = 0;
+    r := r +% 1;
+    y := r;
+    z := reset(clock);
+}

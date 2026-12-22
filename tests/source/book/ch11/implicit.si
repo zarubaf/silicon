@@ -1,0 +1,17 @@
+// Chapter 11: a module without a `domains` clause can name its one domain `clock`.
+// TOP Count()
+// BEGIN count
+module Count() {
+    output value: UInt[4] in clock;
+    output ready: Bool;
+    reg count: UInt[4] in clock = 0;
+    count := count +% 1;
+    value := count;
+    ready := !reset(clock);
+}
+// END count
+// BEGIN steps
+// STEP in=(clock$0rst true) out=(ready false value 0)
+// STEP in=(clock$0rst false) out=(ready true value 0)
+// STEP in=(clock$0rst false) out=(ready true value 1)
+// END steps
