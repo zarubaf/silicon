@@ -36,10 +36,10 @@ pub type Problem = (usize, String);
 /// A `si` code block: the 1-based line of its opening fence, the reference of its info string,
 /// and its lines.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Block<'a> {
-    pub line: usize,
-    pub reference: &'a str,
-    pub body: Vec<&'a str>,
+struct Block<'a> {
+    line: usize,
+    reference: &'a str,
+    body: Vec<&'a str>,
 }
 
 /// A code block of any language: the 1-based line of its opening fence, the first word of its
@@ -54,7 +54,7 @@ pub struct Fence<'a> {
 
 /// The `si` code blocks of the Markdown text `text` that the rule compares, and the problems of
 /// its fences.
-pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
+fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
     let (fences, problems) = fences(text);
     let blocks = fences
         .into_iter()
