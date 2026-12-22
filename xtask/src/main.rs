@@ -6,6 +6,7 @@ mod adr;
 mod api;
 mod arch;
 mod arch_review;
+mod book;
 mod certify;
 mod commit;
 mod corpus;
@@ -56,6 +57,7 @@ const CHECKS: &[Check] = &[
     api::check,
     spec_texts::check,
     srcgen_size::check,
+    book::check,
 ];
 
 #[derive(Parser)]
