@@ -109,7 +109,7 @@ The first cycle applies the reset. `run` starts each register at zero, but that 
 
 ## `build`: write SystemVerilog
 
-The command `build` writes the artifacts of a design. `--out` gives the path of the artifacts without an extension.
+The command `build` writes the artifacts of a design. It makes the SystemVerilog with CIRCT, the open-source compiler framework for hardware that also holds the tool `firtool`. `--out` gives the path of the artifacts without an extension.
 
 ```sh
 mkdir -p out
@@ -152,7 +152,7 @@ module Counter(
 endmodule
 ```
 
-The SystemVerilog keeps the names of the core IR. The character `$` is legal in a SystemVerilog name, and no Silicon name holds it. A generated name thus cannot collide with a name of the source.
+Each port keeps its name of the core IR. The register `count` has the name `reg$$count`, because the backend puts `reg$$` before the name of each register. The character `$` is legal in a SystemVerilog name, and no Silicon name holds it. A generated name thus cannot collide with a name of the source.
 
 ## A first error
 
@@ -192,19 +192,21 @@ The exit code of a command tells a script what happened:
 
 ## The examples are tests
 
-Each example file of this book has comment lines that a test reads. These comment lines are directives:
-
-```text
-// TOP Counter()
-// STEP in=(clock$0rst false enable true) out=(value 1)
-// expected-error S018 @+2
-// expected-message: `value` has no binding; bind it with `value := ...;`, or remove its declaration
-```
+Each example file of this book has comment lines that a test reads. These comment lines are directives. The file of the first error above shows three of them:
 
 - `TOP` gives the top selection.
-- `STEP` gives one cycle: the input line and the output line that `run` must print.
 - `expected-error` gives the code of the first error and the distance to its line. `@+2` is two lines below the directive.
 - `expected-message` gives the exact message.
+
+The file of the counter has the fourth directive. `STEP` gives one cycle: the input line and the output line that `run` must print. These are the `STEP` lines of [`counter.si`](../../tests/source/book/ch01/counter.si), the same vectors as in the section on `run`:
+
+```si ch01/counter.si#steps
+// STEP in=(clock$0rst true enable false) out=(value 0)
+// STEP in=(clock$0rst false enable true) out=(value 0)
+// STEP in=(clock$0rst false enable true) out=(value 1)
+// STEP in=(clock$0rst false enable false) out=(value 2)
+// STEP in=(clock$0rst false enable true) out=(value 2)
+```
 
 A file has `STEP` lines or one expected error. This command runs each example of the book with the Rust front end and with the Lean front end:
 

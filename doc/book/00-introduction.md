@@ -8,7 +8,7 @@ Three decisions make Silicon different from SystemVerilog:
 
 - **The source describes a circuit, not a simulation.** A module has no process and no sensitivity list. Each statement adds a part to the circuit: a port, a register, a wire, or a connection.
 - **Each value has two states.** A bit is 0 or 1. The language has no `X` and no `Z`. An operator is thus a total function, and two tools cannot disagree about an unknown value.
-- **The language has a formal meaning.** A Lean 4 program defines what each design does. The compiler is a Rust program. For each build, the Lean program checks the output of the compiler.
+- **The language has a formal meaning.** A Lean 4 program defines what each design does. The compiler is a Rust program. For each build, the Lean program elaborates the same source and compares its core IR with the core IR of the compiler. The step from the core IR to SystemVerilog has its own checks on a corpus of designs, not on each build. [The trust boundary](../trust.md) gives the status of each part.
 
 The third decision does not change how you write a module. You do not write Lean in this book before the chapter on contracts. You only see the effect: the command `build` prints `validated`.
 
@@ -35,14 +35,7 @@ Read the chapters in order. Each chapter uses the constructs of the chapters bef
 
 Run the examples. Each example is a file in [`tests/source/book/`](../../tests/source/book), in the directory of its chapter. The text names the file of each example. [Chapter 1](01-getting-started.md) shows the commands.
 
-An example of an error shows the full file with two comment lines above the faulty line:
-
-```text
-// expected-error S018 @+2
-// expected-message: `value` has no binding; bind it with `value := ...;`, or remove its declaration
-```
-
-The first line gives the error code and the distance to the faulty line in lines. The second line gives the message. These lines are directives of the test of the example. A test thus fails if a front end reports another code or another message.
+An example of an error shows the full file with two comment lines above the faulty line. The first line starts with `expected-error`. It gives the error code and the distance to the faulty line in lines. The second line starts with `expected-message` and gives the message. These lines are directives of the test of the example. A test thus fails if a front end reports another code or another message. [Chapter 1](01-getting-started.md#a-first-error) shows the first such file.
 
 The book teaches the language that the compiler accepts today. The compiler grows in slices, and the v0.1 language proposal describes more than the compiler has. A note tells you where the compiler departs from the proposal.
 
