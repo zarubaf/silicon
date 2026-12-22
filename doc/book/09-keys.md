@@ -387,23 +387,122 @@ module FamilySum$3(
 endmodule
 ```
 
-Neither module has an array port in the SystemVerilog. The two forms give the same circuit and the same kind of ports, so the output does not decide between them. The source decides. The table compares the two forms:
+Neither module has an array port in the SystemVerilog. Here, the two forms give the same circuit and the same kind of ports, so the circuit does not decide between them. The names differ. A change from one form to the other changes each port name of the SystemVerilog: `word$0e` becomes `word$0f`. It also changes each name of a source vector: `word.0` becomes `word[0]`. A user of the SystemVerilog thus sees a new interface, so select the form before another design uses the module. The table compares the two forms:
 
-| Question                                              | A port of an array type, `input w: [T; N];`                       | A port family, `input w[k]: T;`                           |
-| ----------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------- |
-| How many ports does the source declare?               | One, with `N` elements                                            | One for each declared key                                 |
-| Which types do the parts have?                        | One element type                                                  | A type for each entry                                     |
-| Which keys exist?                                     | 0 to `N - 1`                                                      | The keys of the declarations, in each order and with gaps |
-| Is the whole a value?                                 | Yes: a `let`, an argument, and a register can hold it             | No: the error `S010`                                      |
-| How many `:=` bind an output or an input of a child?  | One for the whole port. A `:=` to one element is the error `S017` | One for each entry                                        |
-| What does `len(w)` give?                              | `N`                                                               | The error `S010`                                          |
-| What does `@ports(u)` give for a child `u`?           | One `PortInfo` with the type `[T; N]`                             | One `PortInfo` for each entry, with its key               |
-| Can a signal select a part?                           | No: an index is static                                            | No: a key is static                                       |
-| Can a helper add a part in each call?                 | No                                                                | Yes, with a `PortKey`                                     |
-| Which name does a source vector use?                  | `w.0`                                                             | `w[0]`                                                    |
-| Which port do the core IR and the SystemVerilog have? | `w$0e`                                                            | `w$0f`                                                    |
+| Question                                              | A port of an array type, `input w: [T; N];`                                         | A port family, `input w[k]: T;`                          |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| How many ports does the source declare?               | One, with `N` elements                                                              | One for each declared key                                |
+| Which types do the parts have?                        | One element type                                                                    | A type for each entry                                    |
+| Which keys exist?                                     | 0 to `N - 1`                                                                        | The keys of the declarations, in any order and with gaps |
+| Is the whole a value?                                 | Yes: a `let` and a register can hold it, and a function can take it as an argument  | No: the error `S010`                                     |
+| How many `:=` bind an output or an input of a child?  | One for the whole port. A `:=` to one element is the error `S017` (`group_part.si`) | One for each entry                                       |
+| What does `len(w)` give?                              | `N`. For a static position, hold it in a `let` first (`group_len_fixed.si`)         | The error `S010`                                         |
+| What does `@ports(u)` give for a child `u`?           | One `PortInfo` with the type `[T; N]` (`group_ports.si`)                            | One `PortInfo` for each entry, with its key              |
+| Can a signal select a part?                           | No: an index is static                                                              | No: a key is static                                      |
+| Can a helper add a part in each call?                 | No                                                                                  | Yes, with an indexed declaration or a `PortKey`          |
+| Which name does a source vector use?                  | `w.0`                                                                               | `w[0]`                                                   |
+| Which port do the core IR and the SystemVerilog have? | `w$0e`                                                                              | `w$0f`                                                   |
 
 Use a port of an array type when the parts have one type and the logic uses them as one value. Use a port family when a generator makes the interface. Each pass of a loop or each call of a helper then adds its own ports, with its own types and keys. When both forms fit, use the array, because its type gives the number of the parts and one `:=` binds them.
+
+The length of an array is static, and a parameter can give it. An array thus also fits a number of equal lines that changes with a parameter, for example the interrupt lines of a controller. Parts with names are a third case. A bank of registers with named fields is a port of a struct type, as [the structs of chapter 5](05-aggregates.md#structs) show.
+
+### Three rows of the table as tests
+
+**One `:=` for an array input.** [`group_part.si`](../../tests/source/book/ch09/group_part.si) binds the elements of an array input of a child one by one:
+
+```si ch09/group_part.si
+// Chapter 9: a `:=` binds the whole array input of a child, not one element.
+// TOP Both()
+module ArraySum() domains() {
+    input word: [UInt[8]; 2];
+    output sum: UInt[8];
+    sum := word[0] +% word[1];
+}
+module Both() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    instance a = ArraySum();
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
+    a.word[0] := x;
+    a.word[1] := x;
+    y := a.sum;
+}
+```
+
+`S017` is the code of the resource rule. Chapter 5 showed it for a register, and an input of a child follows the same rule. Build the array first, and bind the input one time: `a.word := [x, x];`.
+
+**The length in a loop.** `len(word)` gives the length of an array port. The bound of a `comptime for` is a static position, and a static position does not name a port. [`group_len.si`](../../tests/source/book/ch09/group_len.si) has the call in the bound:
+
+```si ch09/group_len.si
+// Chapter 9: the bound of a loop is a static position, so it does not name an array port.
+// TOP ArraySum(3)
+module ArraySum(comptime N: Nat) domains() {
+    input word: [UInt[8]; N];
+    output sum: UInt[8];
+    let mut acc = UInt[8](0);
+    // expected-error S005 @+2
+    // expected-message: `word` is a port; a static position needs a static value
+    comptime for k in 0..len(word) {
+        acc = acc +% word[k];
+    }
+    sum := acc;
+}
+```
+
+[`group_len_fixed.si`](../../tests/source/book/ch09/group_len_fixed.si) holds the length in a `let` before the loop:
+
+```si ch09/group_len_fixed.si#sum
+module ArraySum(comptime N: Nat) domains() {
+    input word: [UInt[8]; N];
+    output sum: UInt[8];
+    let n = len(word);
+    let mut acc = UInt[8](0);
+    comptime for k in 0..n {
+        acc = acc +% word[k];
+    }
+    sum := acc;
+}
+```
+
+The length is a part of the type, so it is static in both files. Only the place of the name `word` differs. [Issue #651](https://github.com/zarubaf/silicon/issues/651) tracks this limit.
+
+**`@ports` and keys with gaps.** [`group_ports.si`](../../tests/source/book/ch09/group_ports.si) has a child with one array port and one family. The family has the keys 7 and 0, and its two entries have different types:
+
+```si ch09/group_ports.si#mixed
+module Mixed() domains() {
+    input word: [UInt[8]; 2];
+    input lane[7]: UInt[8];
+    input lane[0]: Bool;
+    output y: UInt[8];
+    y := if (lane[0]) { lane[7] } else { word[0] +% word[1] };
+}
+```
+
+The parent reads the ports of the child with `@ports`:
+
+```si ch09/group_ports.si#count
+module Count() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    instance m = Mixed();
+    m.word := [x, x];
+    m.lane[0] := x == 0;
+    m.lane[7] := 7;
+    y := m.y;
+    let ports = @ports(m);
+    static_assert(len(ports) == 4, "the array port, two entries, and the output");
+    static_assert(ports[0].key.index == 0, "the entry `lane[0]`");
+    static_assert(ports[0].ty == Bool, "an entry has its own type");
+    static_assert(ports[1].key.index == 7, "the entry `lane[7]`");
+    static_assert(ports[1].ty == UInt[8], "an entry has its own type");
+    static_assert(!ports[2].key.indexed, "the array port has no key");
+    static_assert(ports[2].ty == [UInt[8]; 2], "the array port is one port");
+}
+```
+
+Each `static_assert` holds. The list has four records: the two entries, the array port, and the output. The inputs come first, in the order of their names and then of their keys. The array port is one record with the type `[UInt[8]; 2]`.
 
 ## `@TypeOf`: the type of a name
 
@@ -606,9 +705,10 @@ Note: the v0.1 language proposal has the port families, the keys, and the five b
 
 | Code   | Rule                                                                   | Example                                  |
 | ------ | ---------------------------------------------------------------------- | ---------------------------------------- |
-| `S005` | A key of a family is a static position                                 | `family_index.si`                        |
+| `S005` | A key of a family and the bound of a loop are static positions         | `family_index.si`, `group_len.si`        |
 | `S010` | A handle type is not hardware data, and a key names a part that exists | `typeof_register.si`, `field_missing.si` |
 | `S013` | A selection names a key that the body declared before it               | `family_key.si`                          |
+| `S017` | A `:=` binds the whole array input of a child                          | `group_part.si`                          |
 | `S022` | A public name is an identifier, and it is not a keyword                | `keyed_name.si`                          |
 
 Chapter 10 puts modules into packages, and it brings a module that has no Silicon body: the `extern module`.
