@@ -6,7 +6,7 @@ The `verify` crate holds the compositional contract verifier for Silicon. It com
 
 ## Owns
 
-This crate owns strict opacity validation for `requires` and `ensures`, two-key content-addressed proof caching (`InterfaceHash` and `ProofKey`), standalone Lean 4 obligation emission, the persistent `silicon-check serve` JSON-RPC client, the opaque native 2-state bitvector engine, contract-checked simulation and fuzzing, and `.si` span diagnostic rendering.
+This crate owns strict opacity checks for `requires` and `ensures`, plus two-key proof caching (`InterfaceHash` and `ProofKey`). It also owns Lean 4 obligation emission, the `silicon-check serve` JSON-RPC client, the native 2-state bitvector engine, contract simulation, fuzzing, and `.si` span diagnostics.
 
 ## Invariants
 
