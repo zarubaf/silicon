@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `cargo xtask svsim`: the simulation of the emitted Verilog. For
+//! each file with `STEP` lines of the suites `run` and `book`, `silicon
+//! build` writes the design, and Verilator simulates the emitted files alone
+//! under a testbench with the vectors of the file. The outputs must equal
+//! the expected outputs of the vectors, which the two interpreters check in
+//! the suites.
+//!
+//! Verilator has two states and starts each variable at 0 with `--x-initial
+//! 0`. This is the all-zero start state of the interpreters (core IR spec,
+//! section 6.4.3), so each output of each step compares.
+
+mod bench;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use anyhow::{Context, Result, anyhow, bail};
+use core_ir::check::check;
+use core_ir::text::parse;
+use core_ir::typed::{Callee, Design, Module};
+use testkit::Marker;
+
+use crate::repo::Repo;
+use crate::{corpus, paths, silicon};
+
+/// The kinds of design that the corpus must hold (#679). A run without a
+/// design of a kind fails, so a kind cannot leave the corpus unseen.
+const KINDS: [&str; 5] = [
+    "a memory",
+    "two memory configurations",
+    "a memory in a child",
+    "a hierarchy",
+    "two domains",
+];
+
+/// A design that fails for a known defect: its file, the issue, and a text
+/// of its failure. The design must fail with that text. A design that passes
+/// or fails in another way fails the run, so the list can only shrink.
+const KNOWN: [(&str, &str, &str); 1] = [
+    // TODO(#21): `firtool` renames the port `byte`, a SystemVerilog keyword, to `byte_0`, and
+    // no file of `build` gives the new name.
+    (
+        "tests/source/book/ch07/sender.si",
+        "#21",
+        "Pin not found: 'byte'",
+    ),
+];
+
+/// What one design that passed adds to the summary.
+struct Passed {
+    steps: usize,
+    /// Whether the design is of each kind of [`KINDS`].
+    kinds: [bool; KINDS.len()],
+}
+
+/// Whether `design` is of each kind of [`KINDS`]. `models` is the text of
+/// its models file, which has one module for each memory configuration.
+fn kinds(design: &Design, models: &str) -> [bool; KINDS.len()] {
+    let top = design.top().index();
+    let has_memory = |(_, m): (usize, &Module)| !m.mems().is_empty();
+    let modules = || design.modules().iter().enumerate();
+    let top_module = design.modules().get(top);
+    [
+        modules().any(has_memory),
+        models.lines().filter(|l| l.starts_with("module ")).count() >= 2,
+        modules().filter(|(k, _)| *k != top).any(has_memory),
+        top_module.is_some_and(|m| {
+            m.insts()
+                .iter()
+                .any(|i| matches!(i.callee, Callee::Module(_)))
+        }),
+        top_module.is_some_and(|m| m.clocks().len() >= 2),
+    ]
+}
+
+/// Runs `command` and returns its standard output.
+fn output(command: &mut Command) -> Result<String> {
+    let shown = command.get_program().to_string_lossy().into_owned();
+    let out = command
+        .output()
+        .with_context(|| format!("cannot run `{shown}`"))?;
+    if !out.status.success() {
+        bail!(
+            "`{shown}` failed ({}):\n{}{}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The object files of the Verilator runtime in the build directory
+/// `objects` of a design. They do not depend on the design.
+fn runtime(objects: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(objects) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.starts_with("verilated") && name.ends_with(".o")
+        })
+        .collect()
+}
+
+/// Builds the simulation of the files `sources` with Verilator in the
+/// directory `objects`, and runs it. Returns its output. A copy of each
+/// object of `runtime` goes to `objects`, and `make` does not build it
+/// again. The compile of the runtime is most of the cost of a small design.
+fn verilate(sources: &[PathBuf], objects: &Path, runtime: &[PathBuf]) -> Result<String> {
+    std::fs::create_dir_all(objects)?;
+    let mut kept = Vec::new();
+    for object in runtime {
+        let name = object.file_name().context("an object has no name")?;
+        std::fs::copy(object, objects.join(name))?;
+        kept.push(format!("-o {}", name.to_string_lossy()));
+    }
+    let mut build = Command::new("verilator");
+    build
+        .args(["--binary", "--timing", "-j", "1", "-Wno-fatal"])
+        .args(["--x-initial", "0", "--x-assign", "0", "-CFLAGS", "-O0"])
+        .args(["--prefix", "Vsvsim", "-o", "sim"])
+        .args(["--top-module", bench::NAME, "--Mdir"])
+        .arg(objects)
+        .args(sources);
+    if !kept.is_empty() {
+        build.arg("-MAKEFLAGS").arg(kept.join(" "));
+    }
+    output(&mut build)?;
+    output(&mut Command::new(objects.join("sim")))
+}
+
+/// Builds the design of the file `name` with `silicon` in the directory
+/// `dir` and simulates it against the `STEP` lines of the file.
+fn simulate(
+    silicon: &Path,
+    root: &Path,
+    name: &Path,
+    dir: &Path,
+    runtime: &[PathBuf],
+) -> Result<Passed> {
+    let file = root.join(name);
+    let source = std::fs::read_to_string(&file)?;
+    let top = testkit::top(&source).map_err(|e| anyhow!(e))?;
+    let (stdin, stdout) = testkit::steps(&source, Marker::Si).map_err(|e| anyhow!(e))?;
+    let deps = testkit::source::deps_flags(&file, &source).map_err(|e| anyhow!(e))?;
+    std::fs::create_dir_all(dir)?;
+    let prefix = dir.join("design");
+    // The suites compare the elaboration with Lean. This check starts after it.
+    output(
+        Command::new(silicon)
+            .arg("build")
+            .arg(&file)
+            .args(["--top", &top, "--no-validate", "--out"])
+            .arg(&prefix)
+            .args(&deps),
+    )?;
+    let sil = std::fs::read_to_string(prefix.with_extension("sil"))?;
+    let design = parse(&sil)
+        .and_then(|ast| check(&ast))
+        .map_err(|e| anyhow!("the core design of `build`: {e}"))?;
+    let top = design
+        .modules()
+        .get(design.top().index())
+        .context("the core design of `build` has no top")?;
+    let steps = bench::steps(top, &stdin, &stdout)?;
+    let bench = dir.join("bench.sv");
+    std::fs::write(&bench, bench::testbench(top, &steps))?;
+    // A design without a memory has no models file.
+    let models = prefix.with_extension("models.sv");
+    let mut sources = vec![prefix.with_extension("sv")];
+    sources.extend(models.exists().then(|| models.clone()));
+    sources.push(bench);
+    let simulated = verilate(&sources, &dir.join("obj"), runtime)?;
+    bench::compare(top, &steps, &stdin, &simulated)?;
+    Ok(Passed {
+        steps: steps.len(),
+        kinds: kinds(
+            &design,
+            &std::fs::read_to_string(models).unwrap_or_default(),
+        ),
+    })
+}
+
+/// The files of the suites `run` and `book` with a `STEP` line, and the
+/// number of the other `.si` files. A file without a `STEP` line expects an
+/// error, has an extern without a definition, or is a package file.
+fn designs(repo: &Repo) -> Result<(Vec<PathBuf>, usize)> {
+    let mut with_steps = Vec::new();
+    let mut others = 0;
+    for dir in paths::vector_dirs() {
+        for name in corpus::tracked(repo, &dir, "si") {
+            let source = repo.read(&name)?;
+            let (stdin, _) = testkit::steps(&source, Marker::Si)
+                .map_err(|e| anyhow!("{}: {e}", name.display()))?;
+            if stdin.is_empty() {
+                others += 1;
+            } else {
+                with_steps.push(name);
+            }
+        }
+    }
+    Ok((with_steps, others))
+}
+
+/// Calls `work` on each item of `items` with its index, on each processor,
+/// and returns the results in the order of the items.
+fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Result<Vec<R>> {
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else {
+                            return done;
+                        };
+                        done.push((index, work(index, item)));
+                    }
+                })
+            })
+            .collect();
+        let mut results = Vec::new();
+        for handle in handles {
+            results.extend(handle.join().map_err(|_| anyhow!("a worker panicked"))?);
+        }
+        anyhow::Ok(results)
+    })?;
+    results.sort_by_key(|(index, _)| *index);
+    Ok(results.into_iter().map(|(_, result)| result).collect())
+}
+
+/// Simulates each design and prints each failure, then the summary. Returns
+/// whether each design passed or failed as [`KNOWN`] says, and the corpus
+/// has a design of each kind of [`KINDS`].
+pub fn run(repo: &Repo) -> Result<bool> {
+    let Some(silicon) = silicon::build(&repo.root)? else {
+        return Ok(false);
+    };
+    let (names, others) = designs(repo)?;
+    let work = tempfile::tempdir().context("cannot make a temporary directory")?;
+    let dir = |index: usize| work.path().join(index.to_string());
+    let Some((first, rest)) = names.split_first() else {
+        bail!("no file of the suites `run` and `book` has a `STEP` line");
+    };
+    // The first design compiles the runtime of Verilator for each later one.
+    let mut results = vec![simulate(&silicon, &repo.root, first, &dir(0), &[])];
+    let runtime = runtime(&dir(0).join("obj"));
+    results.extend(each(rest, |index, name| {
+        simulate(&silicon, &repo.root, name, &dir(index + 1), &runtime)
+    })?);
+    let mut steps = 0;
+    let mut passed = 0;
+    let mut known = 0;
+    let mut counts = [0; KINDS.len()];
+    for (name, result) in names.iter().zip(&results) {
+        let name = name.to_string_lossy();
+        let failure = result.as_ref().map_err(|e| format!("{e:#}"));
+        let defect = KNOWN.iter().find(|(file, _, _)| *file == name);
+        match (failure, defect) {
+            (Ok(design), None) => {
+                passed += 1;
+                steps += design.steps;
+                for (count, kind) in counts.iter_mut().zip(design.kinds) {
+                    *count += usize::from(kind);
+                }
+            }
+            (Err(e), Some((_, issue, text))) if e.contains(text) => {
+                known += 1;
+                println!("KNOWN {name} ({issue})");
+            }
+            (Ok(_), Some((_, issue, _))) => {
+                println!(
+                    "FAIL {name}\nthe design passes; remove its entry of {issue} from `KNOWN`"
+                );
+            }
+            (Err(e), _) => println!("FAIL {name}\n{}", e.trim_end()),
+        }
+    }
+    let with: Vec<String> = counts
+        .iter()
+        .zip(KINDS)
+        .map(|(count, kind)| format!("{count} with {kind}"))
+        .collect();
+    println!(
+        "svsim: {passed} of {} designs pass in Verilator ({steps} steps), and {known} fail for a known defect: {}; {others} files have no `STEP` line",
+        names.len(),
+        with.join(", ")
+    );
+    for (count, kind) in counts.iter().zip(KINDS) {
+        if *count == 0 {
+            println!("svsim: no design with {kind} passed");
+        }
+    }
+    Ok(passed + known == names.len() && counts.iter().all(|count| *count > 0))
+}
