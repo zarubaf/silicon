@@ -137,6 +137,27 @@ The second step ends the reset of `fast` only, and only `fast_ready` becomes tru
 
 The value `reset(d)` is in the domain `d`, as an input with `in d` is. In a module with one domain, `reset()` without an argument gives the reset of the default domain. In a module with two domains, `reset()` is an error, because no default domain exists.
 
+A module without a `domains` clause has the name of its domain too. The name is `clock`, and the module can write it. [`implicit.si`](../../tests/source/book/ch11/implicit.si) has no clause, and it names `clock` in an annotation and in `reset`:
+
+```si ch11/implicit.si#count
+module Count() {
+    output value: UInt[4] in clock;
+    output ready: Bool;
+    reg count: UInt[4] in clock = 0;
+    count := count +% 1;
+    value := count;
+    ready := !reset(clock);
+}
+```
+
+```si ch11/implicit.si#steps
+// STEP in=(clock$0rst true) out=(ready false value 0)
+// STEP in=(clock$0rst false) out=(ready true value 0)
+// STEP in=(clock$0rst false) out=(ready true value 1)
+```
+
+The annotations change nothing here, because `clock` is the default domain. The name is a name of the module body. Thus a parameter, a port, or a local with the name `clock` is a second declaration (`S002`) in a module without a clause. A helper `fn` does not see the name. It takes the domain as a parameter, as a later section shows.
+
 ## Domain maps: the domains of a child
 
 A child has its own `domains` clause. The parent decides which of its domains each domain of the child gets. [`map.si`](../../tests/source/book/ch11/map.si) uses a counter with the one domain `clock` two times:
