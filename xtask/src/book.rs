@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The rule `book-examples`: each `si` code block of the book equals a tested file.
+//! The rule `book-examples`: each `si` and each `lean` code block of the book equals a tested
+//! file.
 //!
-//! The source runner of `testkit` runs each file of `tests/source/book/` in both front ends. A
-//! code block that equals its file thus cannot show code that the front ends do not accept, or
-//! an error that they do not report.
+//! The source runner of `testkit` runs each `.si` file of `tests/source/book/` in both front
+//! ends. A code block that equals its file thus cannot show code that the front ends do not
+//! accept, or an error that they do not report. A `.lean` file there is a Lean module of a
+//! dependency map of chapter 12, and `cargo xtask certify` builds it.
 //!
 //! The rule accepts one form of a code block, so that no block escapes the compare: a fence of
 //! backticks at the start of its line. Each other form fails.
@@ -37,13 +39,21 @@ pub struct Language {
 
 /// The languages of the checked blocks. Pygments has no lexer for Silicon. Silicon shares its
 /// comments, its numbers, `comptime`, the builtins with `@`, and operators such as `+%` with
-/// Zig, so the site takes the lexer of Zig.
-const LANGUAGES: &[Language] = &[Language {
-    name: "si",
-    begin: "// BEGIN ",
-    end: "// END ",
-    lexer: "zig",
-}];
+/// Zig, so the site takes the lexer of Zig. A marker line of a Lean file is a Lean line comment.
+const LANGUAGES: &[Language] = &[
+    Language {
+        name: "si",
+        begin: "// BEGIN ",
+        end: "// END ",
+        lexer: "zig",
+    },
+    Language {
+        name: "lean",
+        begin: "-- BEGIN ",
+        end: "-- END ",
+        lexer: "lean4",
+    },
+];
 
 /// The message for a fence that does not start its line.
 const AT_START: &str =
@@ -499,6 +509,67 @@ mod tests {
             "```si a.si extra\nmodule X() {}\n```\n",
             "one word after `si`",
         );
+    }
+
+    /// A Lean module of an example, with one region.
+    const LEAN: &str = "-- A contract.\n-- BEGIN spec\ndef C : Nat :=\n  4\n-- END spec\n";
+
+    /// The problems of `chapter` when `a.lean` holds `LEAN` and no other file exists.
+    fn found_lean(chapter: &str) -> Vec<(usize, String)> {
+        problems(
+            chapter,
+            &|path| Ok((path == "a.lean").then(|| LEAN.to_owned())),
+            &mut BTreeSet::new(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_lean_block_equals_its_region_or_its_file() {
+        assert_eq!(
+            found_lean("```lean a.lean#spec\ndef C : Nat :=\n  4\n```\n"),
+            []
+        );
+        assert_eq!(
+            found_lean("```lean a.lean\n-- A contract.\ndef C : Nat :=\n  4\n```\n"),
+            []
+        );
+        let got = found_lean("```lean a.lean#spec\ndef C : Nat :=\n  5\n```\n");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, 3);
+        assert!(got[0].1.contains("the block differs"), "{}", got[0].1);
+    }
+
+    #[test]
+    fn a_lean_block_has_the_one_form_of_a_checked_block() {
+        let none = found_lean("```lean\ndef C : Nat := 4\n```\n");
+        assert!(
+            none[0].1.contains("a `lean` block names no file"),
+            "{none:?}"
+        );
+        let other = found_lean("```lean,ignore a.lean\ndef C : Nat := 4\n```\n");
+        assert!(
+            other[0].1.contains("write `lean`, then a space"),
+            "{other:?}"
+        );
+        // The rule does not compare a block of the language `lean4`.
+        assert_eq!(
+            scan("```lean4\ndef C : Nat := 4\n```\n"),
+            (Vec::new(), Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_marker_line_has_the_comment_of_its_language() {
+        // A marker line of Silicon is a usual line of a Lean file.
+        let text = "// BEGIN a\n-- BEGIN b\nx\n-- END b\n// END a\n";
+        let lean = &LANGUAGES[1];
+        assert_eq!(shown(text, Some("b"), lean).unwrap(), ["x"]);
+        assert_eq!(
+            shown(text, None, lean).unwrap(),
+            ["// BEGIN a", "x", "// END a"]
+        );
+        assert!(shown(text, Some("a"), lean).is_err());
     }
 
     #[test]
