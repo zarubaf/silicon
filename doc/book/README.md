@@ -6,8 +6,6 @@ The book is a tutorial. It explains why a rule exists, and it shows the errors t
 
 ## Chapters
 
-A chapter without a link does not exist yet.
-
 | No. | Chapter                                  | Content                                                                                                                                             |
 | --- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | [Introduction](00-introduction.md)       | What Silicon is, the reader, how to read the book                                                                                                   |
@@ -22,10 +20,10 @@ A chapter without a link does not exist yet.
 | 9   | [Port families and builtins](09-keys.md) | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
 | 10  | [Packages and externs](10-packages.md)   | `import`, `pub`, the dependency map, `extern module`                                                                                                |
 | 11  | [Clock domains](11-clock-domains.md)     | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
-| 12  | Contracts                                | `conforms`, `using`, the binding schema, `certify`                                                                                                  |
-| 13  | Diagnostics and trust                    | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says                                                                      |
-| A   | For SystemVerilog users                  | A table of SystemVerilog forms and their Silicon forms                                                                                              |
-| B   | Error codes                              | Each code with one example and a link to its chapter                                                                                                |
+| 12  | [Contracts](12-contracts.md)             | `conforms`, `using`, the binding schema, `certify`                                                                                                  |
+| 13  | [Diagnostics and trust](13-trust.md)     | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says                                                                      |
+| A   | [For SystemVerilog users](A-verilog.md)  | A table of SystemVerilog forms and their Silicon forms                                                                                              |
+| B   | [Error codes](B-error-codes.md)          | Each code with one example and a link to its chapter                                                                                                |
 
 ## The examples
 
