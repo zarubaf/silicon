@@ -158,7 +158,7 @@ These operators work on hardware values:
 - `<`, `<=`, `>`, and `>=` compare two integers of one type and give a `Bool`. For two `SInt` values, the comparison uses the sign.
 - `!`, `&&`, and `||` take `Bool` operands and give a `Bool`.
 
-A shift count is a `UInt` of any width or a literal. The language has no division for hardware, because a divider is an architecture decision and not an operator.
+A shift count is a `UInt` of any width, or a static integer that is not negative, for example a literal. The language has no division for hardware, because a divider is an architecture decision and not an operator.
 
 [`operators.si`](../../tests/source/book/ch02/operators.si) uses them:
 
@@ -382,7 +382,7 @@ module Gate() domains() {
 }
 ```
 
-In an `always_comb` block of SystemVerilog, this pattern is usual: a default first, then an assignment that wins. It works there because the statements of a block run in order. A Silicon module body is not a sequence of events. Each `:=` is a connection, and two connections to one wire are a short circuit. The condition `open` belongs into the value, as in [`wire_gate.si`](../../tests/source/book/ch02/wire_gate.si):
+In an `always_comb` block of SystemVerilog, this pattern is usual: a default first, then an assignment that wins. It works there because the statements of a block run in order. A Silicon module body is not a sequence of events. Each `:=` is a connection, and two connections to one wire are a short circuit. The condition `open` belongs in the value, as in [`wire_gate.si`](../../tests/source/book/ch02/wire_gate.si):
 
 ```si ch02/wire_gate.si#gate
 module Gate() domains() {
@@ -417,7 +417,7 @@ module Sum() domains() {
 }
 ```
 
-A wire has no state. Its value in a cycle depends only on its binding in that cycle, so this binding has no solution. `S020` is the code of a combinational cycle. The check runs on the whole design, so it also finds a cycle that goes through more than one module. A value that depends on its own past needs a register.
+A wire has no state. Its value in a cycle depends only on its binding in that cycle. Here the value of `total` depends on `total` in the same cycle, and that is a combinational cycle. `S020` is its code. The check runs on the whole design, so it also finds a cycle that goes through more than one module. A value that depends on its own past needs a register.
 
 ## Registers
 
@@ -509,36 +509,9 @@ module Rise() {
 
 ## Implicit reads
 
-The name of a register does not always mean its value. On the left side of `:=`, `total` names the register itself, and on the right side it names the value. The name is a handle: a value that refers to the register. A position that needs data reads the handle. The language calls this an implicit read.
+The name of a register or of a wire has two uses. On the left side of `:=`, the name is the target of the connection. In an expression, the name gives the value: for a register, the value before the clock edge, and for a wire, the value of the cycle. The language calls the second use an implicit read. The examples of this chapter use it in each `total +% x` and in each `y := total;`.
 
-You only see the difference when you give a register another name. [`reads.si`](../../tests/source/book/ch02/reads.si) does it with `let`, which binds a name during elaboration:
-
-```si ch02/reads.si#reads
-module Reads() {
-    input x: UInt[8];
-    output now: UInt[8];
-    output plus_one: UInt[8];
-    reg r: UInt[8] = 0;
-    let alias = r;
-    let value: UInt[8] = r;
-    alias := x;
-    now := read(alias);
-    plus_one := value +% 1;
-}
-```
-
-- `let alias = r;` has no type, so `alias` keeps the handle. `alias := x;` binds the register `r`.
-- `let value: UInt[8] = r;` has a data type, so it reads the register. `value` is the value of `r`.
-- `read(alias)` reads a handle explicitly. It gives the same value as `alias` in a data position.
-
-```si ch02/reads.si#steps
-// STEP in=(clock$0rst true x 4) out=(now 0 plus_one 1)
-// STEP in=(clock$0rst false x 4) out=(now 0 plus_one 1)
-// STEP in=(clock$0rst false x 9) out=(now 4 plus_one 5)
-// STEP in=(clock$0rst false x 0) out=(now 9 plus_one 10)
-```
-
-These positions read a register or a wire: an operand of an operator, a condition, the right side of `:=`, and a `let` with a data type. A `let` without a type and the left side of `:=` keep the handle. The rule looks small here. It matters in chapter 8, where a function gets registers as arguments and binds them.
+You need no more for the modules of this chapter. The rule has more parts when a name of a register goes into a `let` or into a function. Chapter 8 gives them, with the explicit form `read`.
 
 ## A larger example
 
