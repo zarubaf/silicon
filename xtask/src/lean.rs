@@ -204,10 +204,11 @@ pub fn in_library(path: &Path) -> bool {
     path == Path::new("lean/Silicon.lean") || path.starts_with("lean/Silicon")
 }
 
-/// True when `path` is a Lean module of a test package of the checker `certify`. Lake does not
-/// build it: the checker builds it in its own directory, and some modules must fail.
+/// True when `path` is a Lean module of a test package of the checker `certify`: a module of the
+/// suite of the checker, or a module of an example of the book. Lake does not build it: the
+/// checker builds it in its own directory, and some modules must fail.
 pub fn is_fixture(path: &Path) -> bool {
-    path.starts_with("tests/source/certify")
+    path.starts_with("tests/source/certify") || path.starts_with("tests/source/book")
 }
 
 pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
@@ -419,6 +420,9 @@ mod tests {
     fn a_fixture_of_the_checker_is_outside_the_layout_rule() {
         assert!(is_fixture(Path::new(
             "tests/source/certify/demo/Demo/Status.lean"
+        )));
+        assert!(is_fixture(Path::new(
+            "tests/source/book/ch12/spec/CounterSpec/Proof.lean"
         )));
         assert!(!is_fixture(Path::new("tests/source/check/A.lean")));
     }
