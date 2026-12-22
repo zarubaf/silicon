@@ -403,3 +403,71 @@ fn emit_obligations_standalone_opaque_lean_modules() {
 
     let _ = fs::remove_dir_all(&out_dir);
 }
+
+#[test]
+fn live_lean_kernel_soc_and_cache_isolation() {
+    let Ok(bin) = std::env::var("SILICON_CHECK") else {
+        return;
+    };
+    if !PathBuf::from(&bin).is_file() {
+        return;
+    }
+    let cache = temp_dir("lean-live-cache");
+    let opts = |s: &str| {
+        let mut o = opts_with_source(s, "soc.si", Some(cache.clone()));
+        o.engine = EngineKind::Lean;
+        o
+    };
+
+    let (l1, t1) = compile_si(SOC_SRC, "Top()");
+    let r1 = verify_design(&l1.design, Some(&t1), l1.contracts(), &opts(SOC_SRC))
+        .unwrap_or_else(|e| unreachable!("live Lean verify failed: {e}"));
+    assert!(r1.is_ok(), "expected Lean kernel to prove SoC:\n{r1:?}");
+    assert_eq!(r1.reports[0].evidence, EvidenceMode::LeanKernel);
+    assert_eq!(r1.reports[1].evidence, EvidenceMode::LeanKernel);
+    assert_eq!(r1.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(r1.reports[1].status, ModuleStatus::Verified);
+
+    let r2 = verify_design(&l1.design, Some(&t1), l1.contracts(), &opts(SOC_SRC))
+        .unwrap_or_else(|e| unreachable!("warm Lean verify failed: {e}"));
+    assert_eq!(r2.reports[0].status, ModuleStatus::Cached);
+    assert_eq!(r2.reports[1].status, ModuleStatus::Cached);
+
+    let child_rtl_edit = r"
+module Inc() {
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 7;
+    ensures y == x +% 1;
+    let masked: UInt[3] = x ^ 0;
+    y := masked +% 1;
+}
+
+module Top() {
+    input a: UInt[3];
+    output z: UInt[3];
+    requires a < 6;
+    ensures z == a +% 2;
+    instance u1 = Inc();
+    instance u2 = Inc();
+    u1.x := a;
+    u2.x := u1.y;
+    z := u2.y;
+}
+";
+    let (l3, t3) = compile_si(child_rtl_edit, "Top()");
+    let r3 = verify_design(
+        &l3.design,
+        Some(&t3),
+        l3.contracts(),
+        &opts(child_rtl_edit),
+    )
+    .unwrap_or_else(|e| unreachable!("incremental Lean verify failed: {e}"));
+    assert!(r3.is_ok());
+    assert_eq!(r3.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(r3.reports[0].evidence, EvidenceMode::LeanKernel);
+    assert_eq!(r3.reports[1].status, ModuleStatus::Cached);
+    assert_eq!(r3.reports[1].evidence, EvidenceMode::LeanKernel);
+
+    let _ = fs::remove_dir_all(&cache);
+}

@@ -454,14 +454,16 @@ fn lean_emitter_is_opaque_and_matches_target_names() {
     // Child internal RTL must never leak into parent obligation file.
     assert!(!src.contains("secret_tmp"));
     for t in target_names(parent) {
-        assert!(src.contains(&format!("theorem {t} ")), "missing {t}");
+        let short = t.rsplit('.').next().unwrap_or(&t);
+        assert!(src.contains(&format!("theorem {short} ")), "missing {t}");
+        assert!(t.starts_with("Silicon.Obligations."), "unqualified {t}");
     }
 }
 
 #[test]
 fn json_rpc_protocol_round_trips_cleanly() {
     let hs = encode_handshake(1);
-    assert!(hs.contains("\"method\":\"handshake\""));
+    assert!(hs.contains("\"op\":\"handshake\""));
     let Ok(parsed_hs) = decode_handshake(
         r#"{"id":1,"protocol":1,"lean":"4.19.0","capabilities":["verify"]}"#,
         1,
