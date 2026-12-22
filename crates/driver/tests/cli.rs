@@ -1653,19 +1653,20 @@ fn instances(sv: &str, name: &str) -> usize {
 
 /// The artifacts `x.sv` and `x.models.sv` of a build in `dir`, after the checks that hold for
 /// each build: `x.sv` has the bytes of `silicon verilog x.sil`, and `x.models.sv` has the bytes
-/// of `silicon verilog --models x.sil`. A design without a memory has no models file.
+/// of `silicon verilog --models x.sil`. A design without a memory has no models file, and
+/// `silicon verilog --models` then prints no module.
 fn verilog_artifacts(dir: &Path) -> Result<(String, Option<String>), Box<dyn std::error::Error>> {
     let sil = dir.join("x.sil");
     let sv = std::fs::read(dir.join("x.sv"))?;
     assert_eq!(sv, silicon(&["verilog"], &sil, "")?.stdout);
     let printed = silicon(&["verilog", "--models"], &sil, "")?.stdout;
-    let models = if printed.is_empty() {
-        assert!(!dir.join("x.models.sv").exists());
-        None
-    } else {
+    let models = if String::from_utf8_lossy(&printed).contains("module ") {
         let models = std::fs::read(dir.join("x.models.sv"))?;
         assert_eq!(models, printed);
         Some(String::from_utf8(models)?)
+    } else {
+        assert!(!dir.join("x.models.sv").exists());
+        None
     };
     Ok((String::from_utf8(sv)?, models))
 }
