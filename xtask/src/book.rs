@@ -282,9 +282,7 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
             .path
             .strip_prefix(EXAMPLES)
             .is_ok_and(|rest| used.contains(&*rest.to_string_lossy()));
-        if file.path.starts_with(EXAMPLES)
-            && file.path.extension() == Some("si".as_ref())
-            && !shown
+        if file.path.starts_with(EXAMPLES) && file.path.extension() == Some("si".as_ref()) && !shown
         {
             out.push(violation(
                 &file.path,
@@ -344,7 +342,10 @@ mod tests {
 
     #[test]
     fn a_block_with_no_file_fails() {
-        assert_eq!(one("text\n\n```si\nmodule C() {}\n```\n", "names no file"), 3);
+        assert_eq!(
+            one("text\n\n```si\nmodule C() {}\n```\n", "names no file"),
+            3
+        );
     }
 
     #[test]
@@ -361,7 +362,10 @@ mod tests {
 
     #[test]
     fn a_block_with_a_missing_region_fails() {
-        one("```si a.si#none\nmodule C() {}\n```\n", "has no region `none`");
+        one(
+            "```si a.si#none\nmodule C() {}\n```\n",
+            "has no region `none`",
+        );
     }
 
     #[test]
@@ -370,8 +374,16 @@ mod tests {
         let got = found(chapter);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, 4);
-        assert!(got[0].1.contains("`    reg r: Bool = true;`"), "{}", got[0].1);
-        assert!(got[0].1.contains("`    reg r: Bool = false;`"), "{}", got[0].1);
+        assert!(
+            got[0].1.contains("`    reg r: Bool = true;`"),
+            "{}",
+            got[0].1
+        );
+        assert!(
+            got[0].1.contains("`    reg r: Bool = false;`"),
+            "{}",
+            got[0].1
+        );
     }
 
     #[test]
@@ -384,7 +396,9 @@ mod tests {
 
     #[test]
     fn a_tilde_fence_fails() {
-        assert_eq!(one("~~~si a.si\nmodule X() {}\n~~~\n", "tilde fence"), 1);
+        let got = found("~~~si a.si\nmodule X() {}\n~~~\n");
+        assert_eq!(got.iter().map(|p| p.0).collect::<Vec<_>>(), [1, 3]);
+        assert!(got.iter().all(|p| p.1.contains("tilde fence")), "{got:?}");
         // A tilde block must not hide a later block of backticks.
         let hidden = "~~~text\n\n```si a.si#steps\n// STEP wrong\n```\n";
         let got = found(hidden);
@@ -403,7 +417,10 @@ mod tests {
     #[test]
     fn a_tab_after_the_language_still_gives_a_checked_block() {
         assert_eq!(found("```si\ta.si#steps\n// STEP in=() out=()\n```\n"), []);
-        one("```si\ta.si#steps\n// STEP wrong\n```\n", "the block differs");
+        one(
+            "```si\ta.si#steps\n// STEP wrong\n```\n",
+            "the block differs",
+        );
     }
 
     #[test]
@@ -412,7 +429,10 @@ mod tests {
             let chapter = format!("```{info}\nmodule X() {{}}\n```\n");
             assert_eq!(one(&chapter, "is not supported"), 1, "{info}");
         }
-        one("```si a.si extra\nmodule X() {}\n```\n", "one word after `si`");
+        one(
+            "```si a.si extra\nmodule X() {}\n```\n",
+            "one word after `si`",
+        );
     }
 
     #[test]
@@ -424,7 +444,10 @@ mod tests {
         ] {
             let got = found(chapter);
             assert!(!got.is_empty(), "{chapter}");
-            assert!(got.iter().all(|p| p.1.contains("starts its line")), "{got:?}");
+            assert!(
+                got.iter().all(|p| p.1.contains("starts its line")),
+                "{got:?}"
+            );
         }
         // A renderer closes a block at an indented fence, so the rule cannot read on in the block.
         let closing = "```si a.si#steps\n// STEP in=() out=()\n  ```\n";
@@ -441,22 +464,40 @@ mod tests {
     fn a_marker_line_has_one_name_and_no_other_text() {
         assert_eq!(marker("  // BEGIN a-1_b", BEGIN), Some("a-1_b"));
         assert_eq!(marker("// END a", END), Some("a"));
-        for line in ["// BEGIN", "// BEGIN a b", "// BEGIN of the list.", "// BEGINa", "x // BEGIN a"] {
+        for line in [
+            "// BEGIN",
+            "// BEGIN a b",
+            "// BEGIN of the list.",
+            "// BEGINa",
+            "x // BEGIN a",
+        ] {
             assert_eq!(marker(line, BEGIN), None, "{line}");
         }
         // Such a comment is a usual line: the whole file and a region both show it.
         let text = "// BEGIN of the list.\n// BEGIN a\n// END of the list.\n// END a\n";
-        assert_eq!(shown(text, None).unwrap(), ["// BEGIN of the list.", "// END of the list."]);
+        assert_eq!(
+            shown(text, None).unwrap(),
+            ["// BEGIN of the list.", "// END of the list."]
+        );
         assert_eq!(shown(text, Some("a")).unwrap(), ["// END of the list."]);
     }
 
     #[test]
     fn a_file_with_malformed_regions_fails_for_each_block_of_it() {
         for (text, part) in [
-            ("// BEGIN a\n// END a\n// BEGIN a\n// END a\n", "more than one time"),
+            (
+                "// BEGIN a\n// END a\n// BEGIN a\n// END a\n",
+                "more than one time",
+            ),
             ("// END a\n// BEGIN a\n", "without its start"),
-            ("// BEGIN a\n// BEGIN b\n// END b\n// END a\n", "inside the region `a`"),
-            ("// BEGIN a\n// BEGIN b\n// END a\n// END b\n", "inside the region `a`"),
+            (
+                "// BEGIN a\n// BEGIN b\n// END b\n// END a\n",
+                "inside the region `a`",
+            ),
+            (
+                "// BEGIN a\n// BEGIN b\n// END a\n// END b\n",
+                "inside the region `a`",
+            ),
             ("// BEGIN a\nx\n", "does not end the region `a`"),
         ] {
             for region in [None, Some("a")] {
@@ -496,7 +537,11 @@ mod tests {
                 file("tests/source/book/README.md"),
             ],
         );
-        let got: Vec<String> = check(&repo).unwrap().iter().map(ToString::to_string).collect();
+        let got: Vec<String> = check(&repo)
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         assert_eq!(
             got,
             [
