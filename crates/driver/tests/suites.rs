@@ -62,8 +62,31 @@ mod source {
     }
 
     /// An example of the book is a `run` file: source vectors, or one expected error.
+    ///
+    /// An example that expects a code of the checker of contracts, `C001` to `C008`, is a test
+    /// of `cargo xtask certify`. Its source has no error, so both front ends must elaborate it
+    /// to the same design here.
     pub fn book(file: &Path) -> datatest_stable::Result<()> {
-        testkit::source::run(silicon(), file)
+        let source = std::fs::read_to_string(file)?;
+        let want = testkit::expected_error(&source, testkit::Marker::Si)?;
+        if !want.is_some_and(|want| want.code.starts_with('C')) {
+            return testkit::source::run(silicon(), file);
+        }
+        let top = testkit::top(&source)?;
+        let deps = testkit::source::deps_flags(file, &source)?;
+        let mut args = vec!["--top", top.as_str()];
+        args.extend(deps.iter().map(String::as_str));
+        let out = testkit::source::agreed(silicon(), "elab", file, &args)?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "{}: an example of the checker has a source error: {}",
+                file.display(),
+                String::from_utf8_lossy(&out.stdout)
+            )
+            .into())
+        }
     }
 }
 
