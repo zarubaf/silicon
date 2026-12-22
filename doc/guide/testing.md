@@ -110,7 +110,7 @@ An example that expects a code `C001` to `C008` has no source error, so `run` ca
 
 Each Rust task of a front-end phase that adds or changes evaluation work follows this list. The review checks each item.
 
-1. **Charge before work.** Each operation charges its cost before it does the work, as the front-end spec, section 5.4, gives. The charge is known before the work. The work of the charge itself stays within the charge.
+1. **Charge before work.** Each operation charges its cost before it does the work, as [the cost spec of the front end](../design/2026-12-22-frontend-cost.md), section C2, gives. The charge is known before the work. The work of the charge itself stays within the charge.
 2. **Linear walks.** A walk goes once from the root. No step walks again from the root.
 3. **Indices, not copies.** A check stores an index or a symbol. It copies a name or a text only at the error that wins.
 4. **Work counters.** The module `counters` of the crate `elab` counts each new walk. A test of the crate checks the counts. The module `counters` of the crate `package` counts the work of pass 0.
@@ -165,7 +165,7 @@ Three measures find a missing test. Each has an inventory of known gaps in `test
 - **Error code.** At least 2 different files in the suite whose command reports the code. This suite is `check`, except for `E014`, which only `run` reports. The codes come from the code tables of the two specs, as rule `arch-codes` reads them. The intent is a minimal case and a case in another context. The review checks the intent.
 - **Construct.** At least 1 file in each behavior suite. These are `run` and `lower` for the core IR, and `run` and `elab` for the source.
 - **Command.** At least 1 suite or CLI test for each command of `silicon` and `silicon-check`.
-- **Budget.** For each budget of the front-end spec, section 5.4, a file that passes at the limit and fails one unit below it.
+- **Budget.** For each budget of the cost spec, section C2, a file that passes at the limit and fails one unit below it.
 
 A construct ID is `LANG:Enum::Variant`, for example `core:BinOp::Shrs` or `source:Item::Fn`. The enums are `Item`, `Stmt`, `Expr`, `UnOp`, `BinOp`, and `Pred` of `core-ir`, and `Item`, `Stmt`, `Expr`, `TypeExpr`, `UnOp`, and `BinOp` of `parse`. Each operator variant is a separate construct.
 
