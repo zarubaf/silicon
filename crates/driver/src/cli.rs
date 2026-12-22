@@ -484,7 +484,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
         } => with_validated_design(file, validation, out, |_, design, out| {
             let mlir = if *models {
-                memory_configs(&design).iter().map(memory_model).collect()
+                memory_models(&design)
             } else {
                 lower(&design)
             };
@@ -492,6 +492,12 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             Ok(Exit::Success)
         }),
     }
+}
+
+/// The MLIR of one memory model for each memory configuration of `design`, sorted by module
+/// name. A design without a memory gives the empty text.
+fn memory_models(design: &typed::Design) -> String {
+    memory_configs(design).iter().map(memory_model).collect()
 }
 
 /// The source files of a command: the root alone, or the workspace of a dependency map.
