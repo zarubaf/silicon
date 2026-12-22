@@ -4,7 +4,9 @@
 //!
 //! - An example is a `.si` file of a chapter directory. It runs as a file of the suite `run`.
 //!   The interpreters reject an extern, so an example with an `extern module` runs as a file of
-//!   the suite `check`, and it has no `STEP` line.
+//!   the suite `check`, and it has no `STEP` line. An example of the chapter of contracts that
+//!   expects a code of the checker, `C001` to `C008`, has no source error. `cargo xtask certify`
+//!   checks its code, and both front ends must elaborate it to one design here.
 //! - A dependency map is a `.deps` file. The `DEPS` line of an example of its chapter names it.
 //! - A package file is a `.si` file below a chapter directory. An example of its chapter that
 //!   expects no error lists it in its map. That example elaborates, so both front ends read
@@ -12,14 +14,53 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::directive::{Marker, deps, expected_error};
+use crate::directive::{Marker, deps, expected_error, top};
 use crate::{source, suite};
+
+/// The chapter directory whose examples `cargo xtask certify` runs through `silicon certify`.
+pub const CERTIFY: &str = "ch12";
 
 /// The suite whose runner takes an example.
 #[derive(Debug, PartialEq, Eq)]
 enum Runner {
     Run,
     Check,
+    /// `cargo xtask certify` checks the expected code. The source must elaborate.
+    Certify,
+}
+
+/// Whether the example `source` expects a code of the checker of contracts, `C001` to `C008`.
+/// No command of the suites `run` and `check` reports such a code.
+///
+/// # Errors
+///
+/// Returns a message when the example is not in the chapter directory `CERTIFY`. No test checks
+/// the code of such a file. It also returns a malformed `expected-error` line.
+fn expects_checker(source: &str, chapter: &str) -> Result<bool, String> {
+    let checker = expected_error(source, Marker::Si)?.is_some_and(|w| w.code.starts_with('C'));
+    if checker && chapter != CERTIFY {
+        return Err(format!(
+            "an example expects a code of the checker of contracts, but only the examples directly in `{CERTIFY}/` run through `certify`, so no test checks the code; move the example to `{CERTIFY}/`"
+        ));
+    }
+    Ok(checker)
+}
+
+/// Requires that both front ends elaborate the example `file` with the text `text` to one
+/// design.
+fn elaborates(binary: &Path, file: &Path, text: &str) -> Result<(), String> {
+    let top = top(text)?;
+    let deps = source::deps_flags(file, text)?;
+    let mut args = vec!["--top", top.as_str()];
+    args.extend(deps.iter().map(String::as_str));
+    let out = source::agreed(binary, "elab", file, &args)?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "an example of the checker has a source error: {}",
+        String::from_utf8_lossy(&out.stdout)
+    ))
 }
 
 /// The runner of the example `source`: `check` for an example with an `extern module` item,
@@ -114,8 +155,8 @@ fn reads_package(examples: &[Example], file: &Path) -> Result<bool, String> {
 ///
 /// # Errors
 ///
-/// Returns an error when an example fails its runner, when an example with an extern has a
-/// `STEP` line, when no example names a dependency map, or when no example that expects no
+/// Returns an error when an example fails its runner, when an example outside `CERTIFY` expects
+/// a code of the checker, when an example with an extern has a `STEP` line, when no example names a dependency map, or when no example that expects no
 /// error lists a package file in its map.
 pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let root = Path::new(&suite::root("source", "book")).canonicalize()?;
@@ -124,9 +165,18 @@ pub fn run(binary: &Path, file: &Path) -> datatest_stable::Result<()> {
     let is_map = file.extension() == Some("deps".as_ref());
     if !is_map && inner.components().count() == 2 {
         let text = std::fs::read_to_string(&file)?;
-        return match runner(&text).map_err(|e| format!("{}: {e}", file.display()))? {
+        let in_file = |e: String| format!("{}: {e}", file.display());
+        let chapter = inner.components().next().ok_or("a file of no chapter")?;
+        let chapter = chapter.as_os_str().to_string_lossy();
+        let runner = if expects_checker(&text, &chapter).map_err(in_file)? {
+            Runner::Certify
+        } else {
+            runner(&text).map_err(in_file)?
+        };
+        return match runner {
             Runner::Run => source::run(binary, &file),
             Runner::Check => source::check(binary, &file),
+            Runner::Certify => Ok(elaborates(binary, &file, &text).map_err(in_file)?),
         };
     }
     let chapter = root.join(inner.components().next().ok_or("a file of no chapter")?);
@@ -183,6 +233,19 @@ mod tests {
     fn an_example_with_an_extern_has_no_step_line() {
         let source = format!("{EXTERN}// STEP in=(a 1) out=(q 2)\n");
         assert!(runner(&source).is_err_and(|e| e.contains("`STEP` line")));
+    }
+
+    #[test]
+    fn a_checker_code_needs_the_chapter_that_certify_runs() {
+        let checker = "// TOP M()\n// expected-error C001 @+1\nmodule M() {\n}\n";
+        assert_eq!(expects_checker(checker, CERTIFY), Ok(true));
+        assert!(expects_checker(checker, "ch13").is_err_and(|e| e.contains("no test checks")));
+        let source = "// TOP M()\n// expected-error S003 @+1\nmodule M() {\n}\n";
+        assert_eq!(expects_checker(source, "ch13"), Ok(false));
+        assert_eq!(
+            expects_checker("// TOP M()\nmodule M() {\n}\n", "ch13"),
+            Ok(false)
+        );
     }
 
     #[test]

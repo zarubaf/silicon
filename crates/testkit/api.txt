@@ -1,4 +1,5 @@
 const testkit::bins::CHECK_VARIABLE
+const testkit::book::CERTIFY
 const testkit::source::MESSAGE_SUITES
 const testkit::texts::SECTION
 const testkit::texts::SPEC
