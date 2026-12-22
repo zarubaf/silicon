@@ -40,6 +40,27 @@ fn the_example_two_passes() {
     assert_eq!(said(&two(&rest("    r := x;\n"))), "ok");
 }
 
+/// A module without a `domains` clause names its one formal `clock` (section 5.6): in an
+/// annotation, in a local, in `reset`, and on the right side of a map entry.
+#[test]
+fn the_implicit_domain_clock_is_a_domain_value() {
+    let src = "module C() domains(k) {\n    output q: Bool;\n    reg c: Bool in k = false;\n    \
+               c := !c;\n    q := c;\n}\nmodule T() {\n    output y: Bool in clock;\n    \
+               output z: Bool;\n    let d = clock;\n    reg r: Bool in d = false;\n    \
+               instance u = C() with { k = clock };\n    r := u.q;\n    y := r;\n    \
+               z := reset(clock);\n}\n";
+    let out = sil(src, "T()");
+    assert!(
+        out.contains("(k$0clk clock$0clk) (k$0rst clock$0rst)"),
+        "{out}"
+    );
+    assert!(out.contains("(assign z clock$0rst)"), "{out}");
+    // A symbol of another name would make the reset input of that name.
+    let first = "fn rst(d: Domain) -> Bool {\n    return reset(d);\n}\nmodule T() {\n    \
+                 output y: Bool;\n    y := rst(clock);\n}\n";
+    assert!(sil(first, "T()").contains("clock$0rst)"));
+}
+
 #[test]
 fn a_crossing_is_at_its_statement() {
     assert_eq!(said(&two(&rest("    r := z;\n"))), "S024 8:5");
