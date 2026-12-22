@@ -1,0 +1,35 @@
+// Chapter 8, step 2: a list holds the handles of the registers that a loop declares.
+// TOP Line(3)
+// BEGIN slots
+fn slot(comptime Start: UInt[8]) -> Reg[UInt[8]] {
+    reg value: UInt[8] = Start;
+    return value;
+}
+fn slots(comptime N: Nat) -> List[Reg[UInt[8]]] {
+    let mut result = list(Reg[UInt[8]]);
+    comptime for i in 0..N {
+        result.push(slot(i));
+    }
+    return result;
+}
+// END slots
+// BEGIN line
+module Line(comptime N: Nat) {
+    input x: UInt[8];
+    input load: Bool;
+    output last: UInt[8];
+    let all = slots(N);
+    all[0] := if (load) { x } else { all[0] };
+    comptime for i in 1..N {
+        all[i] := if (load) { all[i - 1] } else { all[i] };
+    }
+    last := all[N - 1];
+}
+// END line
+// BEGIN steps
+// STEP in=(clock$0rst true load false x 0) out=(last 0)
+// STEP in=(clock$0rst false load true x 7) out=(last 2)
+// STEP in=(clock$0rst false load true x 8) out=(last 1)
+// STEP in=(clock$0rst false load true x 9) out=(last 0)
+// STEP in=(clock$0rst false load false x 0) out=(last 7)
+// END steps

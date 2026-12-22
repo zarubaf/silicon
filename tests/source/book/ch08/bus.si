@@ -1,0 +1,46 @@
+// Chapter 8: a helper declares ports. The ports belong to the module that calls the helper.
+// TOP Bank(3)
+fn slot(comptime Start: UInt[8]) -> Reg[UInt[8]] {
+    reg value: UInt[8] = Start;
+    return value;
+}
+fn slots(comptime N: Nat) -> List[Reg[UInt[8]]] {
+    let mut result = list(Reg[UInt[8]]);
+    comptime for i in 0..N {
+        result.push(slot(i));
+    }
+    return result;
+}
+// BEGIN bus
+fn write_bus(all: List[Reg[UInt[8]]]) -> () {
+    input write_address: UInt[8];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    comptime for i in 0..all.len() {
+        all[i] := if (write_enable && write_address == i) { write_data } else { all[i] };
+    }
+    return ();
+}
+fn read_bus(all: List[Reg[UInt[8]]]) -> () {
+    input read_address: UInt[8];
+    output read_data: UInt[8];
+    let mut result = read(all[0]);
+    comptime for i in 1..all.len() {
+        result = if (read_address == i) { all[i] } else { result };
+    }
+    read_data := result;
+    return ();
+}
+// END bus
+// BEGIN bank
+module Bank(comptime N: Nat) {
+    let all = slots(N);
+    write_bus(all);
+    read_bus(all);
+}
+// END bank
+// BEGIN steps
+// STEP in=(clock$0rst true read_address 0 write_address 0 write_data 0 write_enable false) out=(read_data 0)
+// STEP in=(clock$0rst false read_address 2 write_address 1 write_data 50 write_enable true) out=(read_data 2)
+// STEP in=(clock$0rst false read_address 1 write_address 2 write_data 60 write_enable false) out=(read_data 50)
+// END steps

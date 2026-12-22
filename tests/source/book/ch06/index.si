@@ -1,0 +1,10 @@
+// Chapter 6: a memory is not an array. An index does not read a word.
+// TOP Rom()
+module Rom() {
+    input address: UInt[4];
+    output data: UInt[8];
+    mem store: [UInt[8]; 16];
+    // expected-error S005 @+2
+    // expected-message: `address` is a port; a static position needs a static value
+    data := store[address];
+}

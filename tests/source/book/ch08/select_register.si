@@ -1,0 +1,14 @@
+// Chapter 8: a signal does not select a register. The arms of a hardware `if` hold data.
+// TOP Route()
+module Route() {
+    input second: Bool;
+    input x: UInt[8];
+    output sum: UInt[8];
+    reg a: UInt[8] = 0;
+    reg b: UInt[8] = 0;
+    let target = if (second) { b } else { a };
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a wire, a register, an own output, or a child input, not a value of `UInt[8]`; select one of these, or assign a local with `=`
+    target := x;
+    sum := a +% b;
+}

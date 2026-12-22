@@ -1,0 +1,16 @@
+// Chapter 6: a memory has one read port.
+// TOP Ram()
+module Ram() {
+    input first_address: UInt[4];
+    input second_address: UInt[4];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    output first: UInt[8];
+    output second: UInt[8];
+    mem store: [UInt[8]; 16];
+    store.write_port(first_address, write_data, write_enable);
+    first := store.read_port(first_address, true).data;
+    // expected-error S018 @+2
+    // expected-message: the memory `store` has a second `read_port`; the first call is at 12:14; call `read_port` once and keep its response in a `let`
+    second := store.read_port(second_address, true).data;
+}

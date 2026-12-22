@@ -1,0 +1,15 @@
+// Chapter 8: a helper that declares a register does not run in an arm of a hardware `if`.
+// TOP Top()
+fn delayed(x: UInt[8]) -> UInt[8] {
+    // expected-error S016 @+2
+    // expected-message: a hardware arm has no graph effect such as `delayed`; call `delayed` before the `if` or `match`, and use its result in the arm
+    reg value: UInt[8] = 0;
+    value := x;
+    return value;
+}
+module Top() {
+    input x: UInt[8];
+    input slow: Bool;
+    output y: UInt[8];
+    y := if (slow) { delayed(x) } else { x };
+}

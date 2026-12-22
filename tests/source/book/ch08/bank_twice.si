@@ -1,0 +1,18 @@
+// Chapter 8: a register has one binding, through each of its names.
+// TOP Top()
+fn held(x: UInt[8], load: Bool) -> Reg[UInt[8]] {
+    reg value: UInt[8] = 0;
+    value := if (load) { x } else { value };
+    return value;
+}
+module Top() {
+    input x: UInt[8];
+    input load: Bool;
+    input clear: Bool;
+    output y: UInt[8];
+    let state = held(x, load);
+    // expected-error S018 @+2
+    // expected-message: `value` has a second binding; the first binding is at 5:5, and the declaration is at 4:5; remove one of the two bindings
+    state := if (clear) { 0 } else { state };
+    y := state;
+}

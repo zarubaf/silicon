@@ -1,0 +1,58 @@
+// Chapter 8: a list holds instances. A helper binds their inputs after the loop that declares them.
+// TOP Digits(2)
+// BEGIN divider
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output value: UInt[4];
+    output tick: Bool;
+    reg count: UInt[4] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    value := count;
+    tick := enable && last;
+}
+// END divider
+// BEGIN chain
+fn chain(digits: List[Instance[Divider, 10]], enable: Bool) -> Bool {
+    let mut carry = enable;
+    comptime for i in 0..digits.len() {
+        digits[i].enable := carry;
+        carry = digits[i].tick;
+    }
+    return carry;
+}
+// END chain
+// BEGIN digits
+module Digits(comptime N: Nat) {
+    input enable: Bool;
+    output value: [UInt[4]; N];
+    output overflow: Bool;
+    let mut digits = list(Instance[Divider, 10]);
+    comptime for i in 0..N {
+        instance digit = Divider(10);
+        digits.push(digit);
+    }
+    overflow := chain(digits, enable);
+    let mut shown = [UInt[4]; N]();
+    comptime for i in 0..N {
+        shown[i] = digits[i].value;
+    }
+    value := shown;
+}
+// END digits
+// BEGIN steps
+// STEP in=(clock$0rst true enable false) out=(overflow false value.0 0 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 0 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 1 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 2 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 3 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 4 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 5 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 6 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 7 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 8 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 9 value.1 0)
+// STEP in=(clock$0rst false enable true) out=(overflow false value.0 0 value.1 1)
+// END steps

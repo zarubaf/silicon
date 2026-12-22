@@ -1,0 +1,16 @@
+// Chapter 7: each arm matches a value that no earlier arm matches.
+// TOP Select()
+module Select() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input mode: UInt[2];
+    output y: UInt[8];
+    y := match (mode) {
+        0 => a,
+        1 => b,
+        // expected-error S021 @+2
+        // expected-message: this arm matches `1`, and the arm at 10:9 matches it too; remove one of the two patterns
+        1 => a +% b,
+        _ => 0,
+    };
+}

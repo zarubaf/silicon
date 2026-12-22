@@ -1,0 +1,61 @@
+// Chapter 8: the larger example. A queue of stages that closes its gaps.
+// TOP Queue(3)
+// BEGIN stage
+struct Stage {
+    full: Reg[Bool],
+    data: Reg[UInt[8]],
+}
+fn stage() -> Stage {
+    reg full: Bool = false;
+    reg data: UInt[8] = 0;
+    return Stage(full, data);
+}
+// END stage
+// BEGIN advance
+fn advance(stages: List[Stage], push: Bool, x: UInt[8], pop: Bool) -> Bool {
+    let mut free = pop;
+    comptime for k in 0..stages.len() {
+        let i = stages.len() - 1 - k;
+        let current = stages[i];
+        let takes = free || !current.full;
+        let next_full: Bool = if (i == 0) { push } else { stages[i - 1].full };
+        let next_data: UInt[8] = if (i == 0) { x } else { stages[i - 1].data };
+        current.full := if (takes) { next_full } else { current.full };
+        current.data := if (takes) { next_data } else { current.data };
+        free = takes;
+    }
+    return free;
+}
+// END advance
+// BEGIN queue
+module Queue(comptime N: Nat) {
+    input push: Bool;
+    input x: UInt[8];
+    input pop: Bool;
+    output ready: Bool;
+    output valid: Bool;
+    output y: UInt[8];
+    static_assert(N >= 1, "a queue has at least one stage");
+    let mut stages = list(Stage);
+    comptime for i in 0..N {
+        stages.push(stage());
+    }
+    ready := advance(stages, push, x, pop);
+    let last = stages[N - 1];
+    valid := last.full;
+    y := last.data;
+}
+// END queue
+// BEGIN steps
+// STEP in=(clock$0rst true pop false push false x 0) out=(ready true valid false y 0)
+// STEP in=(clock$0rst false pop false push true x 1) out=(ready true valid false y 0)
+// STEP in=(clock$0rst false pop false push false x 0) out=(ready true valid false y 0)
+// STEP in=(clock$0rst false pop false push true x 2) out=(ready true valid false y 0)
+// STEP in=(clock$0rst false pop false push true x 3) out=(ready true valid true y 1)
+// STEP in=(clock$0rst false pop false push true x 4) out=(ready false valid true y 1)
+// STEP in=(clock$0rst false pop true push true x 5) out=(ready true valid true y 1)
+// STEP in=(clock$0rst false pop true push false x 0) out=(ready true valid true y 2)
+// STEP in=(clock$0rst false pop true push false x 0) out=(ready true valid true y 3)
+// STEP in=(clock$0rst false pop true push false x 0) out=(ready true valid true y 5)
+// STEP in=(clock$0rst false pop true push false x 0) out=(ready true valid false y 0)
+// END steps

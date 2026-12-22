@@ -1,0 +1,30 @@
+// Chapter 7: an enum at a port. A tag that no variant declares can come in.
+// TOP Total()
+// BEGIN total
+enum Command: UInt[2] {
+    Keep = 0,
+    Load(SInt[8]) = 1,
+    Add(SInt[4]) = 2,
+}
+module Total() {
+    input command: Command;
+    output total: SInt[8];
+    reg sum: SInt[8] = 0;
+    sum := match (command) {
+        Command::Keep => sum,
+        Command::Load(value) => value,
+        Command::Add(step) => sum +% resize(SInt[8], step),
+        _ => sum,
+    };
+    total := sum;
+}
+// END total
+// BEGIN steps
+// STEP in=(clock$0rst true command.tag 0 command.payload 0) out=(total 0)
+// STEP in=(clock$0rst false command.tag 1 command.payload 100) out=(total 0)
+// STEP in=(clock$0rst false command.tag 2 command.payload 3) out=(total 100)
+// STEP in=(clock$0rst false command.tag 2 command.payload 15) out=(total 103)
+// STEP in=(clock$0rst false command.tag 2 command.payload 255) out=(total 102)
+// STEP in=(clock$0rst false command.tag 3 command.payload 77) out=(total 101)
+// STEP in=(clock$0rst false command.tag 0 command.payload 0) out=(total 101)
+// END steps

@@ -1,0 +1,11 @@
+// Chapter 8: a port carries data. A handle type is not hardware data.
+// TOP Share()
+module Share() {
+    input x: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `Reg[UInt[8]]` is a handle type, not hardware data; use its data type `UInt[8]`
+    output state: Reg[UInt[8]];
+    reg value: UInt[8] = 0;
+    value := x;
+    state := value;
+}

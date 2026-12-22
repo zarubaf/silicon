@@ -1,0 +1,48 @@
+// Chapter 7: a variant with a payload. The state `Run` holds the cycles that remain.
+// TOP Timer()
+// BEGIN state
+enum State: UInt[2] {
+    Idle = 0,
+    Run(UInt[4]) = 1,
+    Done = 2,
+}
+// END state
+// BEGIN timer
+module Timer() {
+    input start: Bool;
+    input length: UInt[4];
+    input ack: Bool;
+    output busy: Bool;
+    output done: Bool;
+    output left: UInt[4];
+    reg state: State = State::Idle;
+    state := match (state) {
+        State::Idle => if (start) { State::Run(length) } else { State::Idle },
+        State::Run(n) => if (n == 0) { State::Done } else { State::Run(n -% 1) },
+        State::Done => if (ack) { State::Idle } else { State::Done },
+        _ => State::Idle,
+    };
+    busy := match (state) {
+        State::Run(_) => true,
+        _ => false,
+    };
+    done := match (state) {
+        State::Done => true,
+        _ => false,
+    };
+    left := match (state) {
+        State::Run(n) => n,
+        _ => 0,
+    };
+}
+// END timer
+// BEGIN steps
+// STEP in=(clock$0rst true ack false length 0 start false) out=(busy false done false left 0)
+// STEP in=(clock$0rst false ack false length 2 start true) out=(busy false done false left 0)
+// STEP in=(clock$0rst false ack false length 9 start true) out=(busy true done false left 2)
+// STEP in=(clock$0rst false ack false length 0 start false) out=(busy true done false left 1)
+// STEP in=(clock$0rst false ack false length 0 start false) out=(busy true done false left 0)
+// STEP in=(clock$0rst false ack false length 0 start false) out=(busy false done true left 0)
+// STEP in=(clock$0rst false ack true length 0 start false) out=(busy false done true left 0)
+// STEP in=(clock$0rst false ack false length 0 start false) out=(busy false done false left 0)
+// END steps

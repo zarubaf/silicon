@@ -1,0 +1,42 @@
+// Chapter 7: a state machine with an enum and a `match`.
+// TOP Handshake()
+// BEGIN state
+enum State: UInt[2] {
+    Idle = 0,
+    Run = 1,
+    Done = 2,
+}
+// END state
+// BEGIN handshake
+module Handshake() {
+    input start: Bool;
+    input finish: Bool;
+    input ack: Bool;
+    output busy: Bool;
+    output done: Bool;
+    reg state: State = State::Idle;
+    state := match (state) {
+        State::Idle => if (start) { State::Run } else { State::Idle },
+        State::Run => if (finish) { State::Done } else { State::Run },
+        State::Done => if (ack) { State::Idle } else { State::Done },
+        _ => State::Idle,
+    };
+    busy := match (state) {
+        State::Run => true,
+        _ => false,
+    };
+    done := match (state) {
+        State::Done => true,
+        _ => false,
+    };
+}
+// END handshake
+// BEGIN steps
+// STEP in=(clock$0rst true ack false finish false start false) out=(busy false done false)
+// STEP in=(clock$0rst false ack false finish false start true) out=(busy false done false)
+// STEP in=(clock$0rst false ack false finish false start false) out=(busy true done false)
+// STEP in=(clock$0rst false ack false finish true start false) out=(busy true done false)
+// STEP in=(clock$0rst false ack false finish false start true) out=(busy false done true)
+// STEP in=(clock$0rst false ack true finish false start false) out=(busy false done true)
+// STEP in=(clock$0rst false ack false finish false start false) out=(busy false done false)
+// END steps
