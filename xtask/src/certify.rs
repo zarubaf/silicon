@@ -2,6 +2,8 @@
 //! Runs `silicon certify` on each file of `tests/source/certify/` with the pinned Lean
 //! (contracts spec, sections 3, 8, and 9). The Rust command elaborates and validates, then it
 //! runs the checker `silicon-check certify` and prints its output, so each test runs both.
+//! The examples of chapter 12 of the book in `tests/source/book/ch12/` run in the same way, so
+//! the book shows only a certificate and an error that the checker gives.
 //!
 //! A file with an `expected-error` line must fail with that code, on that line, and with the
 //! message of its `expected-message` line, which it must have. A failed run must delete an
@@ -23,8 +25,17 @@ use testkit::{Expected, Marker};
 use crate::repo::Repo;
 use crate::silicon;
 
-/// The suite of the checker, relative to the root.
-const SUITE: &str = "tests/source/certify";
+/// The suites of the checker, relative to the root: its own tests, and the examples of chapter
+/// 12 of the book. A test is a `.si` file directly in one of these directories.
+const SUITES: [&str; 2] = ["tests/source/certify", "tests/source/book/ch12"];
+
+/// True when the tracked file `path` is a test of a suite of the checker.
+fn is_test(path: &Path) -> bool {
+    let in_suite = SUITES
+        .iter()
+        .any(|suite| path.parent() == Some(Path::new(suite)));
+    in_suite && path.extension() == Some("si".as_ref())
+}
 
 /// The text of a certificate that a run must delete or replace.
 const STALE: &str = "stale\n";
@@ -108,6 +119,9 @@ fn certify(
     let top = testkit::top(&source).map_err(|e| anyhow!("{e}"))?;
     let deps = testkit::source::deps_flags(&file, &source).map_err(|e| anyhow!("{e}"))?;
     let stem = name.file_stem().context("a test has no name")?;
+    // Two suites can hold a file of one name, so each suite has its own directory.
+    let dir = &dir.join(name.parent().and_then(Path::file_name).unwrap_or_default());
+    std::fs::create_dir_all(dir)?;
     let out: PathBuf = dir.join(stem);
     let cert = out.with_extension("cert");
     std::fs::write(&cert, STALE).with_context(|| format!("cannot write {}", cert.display()))?;
@@ -174,7 +188,7 @@ pub fn run(repo: &Repo) -> Result<bool> {
         .files
         .iter()
         .map(|f| f.path.clone())
-        .filter(|p| p.parent() == Some(Path::new(SUITE)) && p.extension() == Some("si".as_ref()))
+        .filter(|p| is_test(p))
         .collect();
     names.sort();
     let mut passed = true;
@@ -225,6 +239,20 @@ mod tests {
     fn a_detail_line_names_a_text_of_the_output() {
         let source = "// DETAIL: schema_eq\n// TOP M()\n// DETAIL: b\n";
         assert_eq!(details(source).collect::<Vec<_>>(), ["schema_eq", "b"]);
+    }
+
+    #[test]
+    fn a_test_is_a_source_file_directly_in_a_suite() {
+        assert!(is_test(Path::new("tests/source/certify/counter.si")));
+        assert!(is_test(Path::new("tests/source/book/ch12/counter.si")));
+        for other in [
+            "tests/source/certify/counter.deps",
+            "tests/source/certify/demo/lib.si",
+            "tests/source/book/ch12/spec/lib.si",
+            "tests/source/book/ch01/counter.si",
+        ] {
+            assert!(!is_test(Path::new(other)), "{other}");
+        }
     }
 
     #[test]
