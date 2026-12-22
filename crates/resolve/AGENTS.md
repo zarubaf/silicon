@@ -16,7 +16,7 @@ The module `prelude` owns the prelude names. It also owns the parameter modes of
 
 - The position of `S002` is the name in the later declaration. Check: `cargo nextest run -p resolve`.
 
-- Each name resolves. A type name is a prelude type, a `struct` item, a `type` item, an `enum` item, or a local, such as a `type` statement or a parameter of type `Type`. `elab` rejects a local that holds no type. The module of an `instance` is a module item, and a name in an expression is not a module, but the first argument of `Instance`. A local is in scope after its statement. A module without a `domains` clause has the domain `clock`. Items have no order. Check: `cargo nextest run -p resolve`.
+- Each name resolves. A type name is a prelude type, a `struct` item, a `type` item, an `enum` item, or a local, such as a `type` statement or a parameter of type `Type`. `elab` rejects a local that holds no type. The module of an `instance` is a module item, and a name in an expression is not a module, but the first argument of `Instance`. A local is in scope after its statement. A module without a `domains` clause has the domain `clock`. No name node declares it, so `Resolved::implicit_domain` gives its declaration. Items have no order. Check: `cargo nextest run -p resolve`.
 
 - The parameters of a struct and its field types share one scope. A second field with one name is `S002`. A variant name is in no scope: a second variant of one enum with the name is `S002` at it. Check: `cargo nextest run -p resolve`.
 
