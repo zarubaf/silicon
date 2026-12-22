@@ -9,8 +9,10 @@ module Counter() {
     value := count;
 }
 // END counter
+// BEGIN steps
 // STEP in=(clock$0rst true enable false) out=(value 0)
 // STEP in=(clock$0rst false enable true) out=(value 0)
 // STEP in=(clock$0rst false enable true) out=(value 1)
 // STEP in=(clock$0rst false enable false) out=(value 2)
 // STEP in=(clock$0rst false enable true) out=(value 2)
+// END steps
