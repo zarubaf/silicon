@@ -84,6 +84,9 @@ pub enum Command {
         /// Emit standalone Lean 4 obligation modules into this directory.
         #[arg(long)]
         emit_obligations: Option<PathBuf>,
+        /// Emit non-synthesizable SVA contract monitors and `bind` directives to this file.
+        #[arg(long)]
+        emit_sva: Option<PathBuf>,
         /// Run deterministic contract fuzzing for this many cycles before verifying.
         #[arg(long, default_value_t = 0)]
         fuzz: usize,
@@ -450,6 +453,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             unproved,
             engine,
             emit_obligations,
+            emit_sva,
             fuzz,
         } => with_files(file, deps, out, |files| {
             verify_source(
@@ -463,6 +467,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
                 *unproved,
                 (*engine).into(),
                 emit_obligations.clone(),
+                emit_sva.clone(),
                 *fuzz,
             )
         }),
@@ -1284,6 +1289,7 @@ fn verify_source(
     unproved: bool,
     engine: verify::EngineKind,
     emit_obligations: Option<PathBuf>,
+    emit_sva: Option<PathBuf>,
     fuzz_cycles: usize,
 ) -> Result<Output, Usage> {
     let c = match checked(files, top, budget)? {
@@ -1298,6 +1304,7 @@ fn verify_source(
         unproved,
         engine,
         emit_obligations,
+        emit_sva,
         fuzz_cycles,
         toolchain: verify::DEFAULT_TOOLCHAIN.to_owned(),
         source_files: source_files.clone(),
