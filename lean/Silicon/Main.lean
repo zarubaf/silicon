@@ -12,7 +12,8 @@ namespace Silicon
 
 def usage : IO UInt32 :=
   Core.Cli.usageError
-    ("usage: silicon-check {check|run|lower [--models]|serve} FILE\n" ++ Source.Cli.usage)
+    ("usage: silicon-check {check|run|lower [--models]} FILE\n" ++
+      "       silicon-check serve\n" ++ Source.Cli.usage)
 
 /-! A front-end command. -/
 def source (cmd : String) (rest : List String) : IO UInt32 := do
@@ -41,7 +42,10 @@ def main (args : List String) : IO UInt32 := do
         match ← Source.Certify.execute rest with
         | .ok code => pure code
         | .error msg => Core.Cli.usageError msg
-      | "serve" :: rest => Source.Serve.execute rest
+      | "serve" :: rest => do
+        match ← Source.Serve.execute rest with
+        | .ok code => pure code
+        | .error msg => Core.Cli.usageError msg
       | _ => usage
     (← IO.getStdout).flush
     return code

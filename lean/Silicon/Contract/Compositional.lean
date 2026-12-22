@@ -124,25 +124,44 @@ def compose_sound {σc σp : Schema}
     P.ensures_holds s.1 i (Achild.output s.2 (P.childIn s.1 i)) hinv.1 hreq cens
 
 /--
-Embeds a decidable `ModuleContract` into a `Silicon.Contract.Spec` using the provided transition
-and output functions.
+Embeds a `ModuleContract` into a `Silicon.Contract.Spec` using transition and output functions
+proven to respect `C.requires` and `C.ensures` on every allowed step.
 -/
 def ModuleContract.toSpec {σ : Schema} (C : ModuleContract σ)
-    [DecidablePred C.requires] (S : Type) (start : S)
-    (next : S → σ.Input → S) (output : S → σ.Input → σ.Output) : Spec σ where
+    (S : Type) (start : S)
+    (next : S → σ.Input → S) (output : S → σ.Input → σ.Output)
+    (allowed : S → σ.Input → Bool)
+    (_h_req : ∀ s i, allowed s i = true → C.requires i)
+    (_h_ens : ∀ s i, allowed s i = true → C.ensures i (output s i)) : Spec σ where
   State := S
   start := start
   next := next
   output := output
-  allowed _ i := decide (C.requires i)
+  allowed := allowed
 
-/-- The `allowed` predicate of `ModuleContract.toSpec` matches `C.requires`. -/
-theorem ModuleContract.toSpec_allowed {σ : Schema} (C : ModuleContract σ)
-    [DecidablePred C.requires] (S : Type) (start : S)
+/-- Every allowed step of `ModuleContract.toSpec` satisfies `C.requires`. -/
+theorem ModuleContract.toSpec_requires {σ : Schema} (C : ModuleContract σ)
+    (S : Type) (start : S)
     (next : S → σ.Input → S) (output : S → σ.Input → σ.Output)
-    (s : S) (i : σ.Input) :
-    (C.toSpec S start next output).allowed s i = true ↔ C.requires i :=
-  ⟨of_decide_eq_true, decide_eq_true⟩
+    (allowed : S → σ.Input → Bool)
+    (h_req : ∀ s i, allowed s i = true → C.requires i)
+    (h_ens : ∀ s i, allowed s i = true → C.ensures i (output s i))
+    (s : S) (i : σ.Input)
+    (h : (C.toSpec S start next output allowed h_req h_ens).allowed s i = true) :
+    C.requires i :=
+  h_req s i h
+
+/-- Every allowed step of `ModuleContract.toSpec` satisfies `C.ensures` on its output. -/
+theorem ModuleContract.toSpec_sound {σ : Schema} (C : ModuleContract σ)
+    (S : Type) (start : S)
+    (next : S → σ.Input → S) (output : S → σ.Input → σ.Output)
+    (allowed : S → σ.Input → Bool)
+    (h_req : ∀ s i, allowed s i = true → C.requires i)
+    (h_ens : ∀ s i, allowed s i = true → C.ensures i (output s i))
+    (s : S) (i : σ.Input)
+    (h : (C.toSpec S start next output allowed h_req h_ens).allowed s i = true) :
+    C.ensures i ((C.toSpec S start next output allowed h_req h_ens).output s i) :=
+  h_ens s i h
 
 /-- Bridges a `Cycle` refinement proof into a `SatisfiesContract` proof. -/
 def Cycle.toSatisfiesContract {σ : Schema} {S : Spec σ} {A : Machine σ}

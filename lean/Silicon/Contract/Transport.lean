@@ -194,6 +194,7 @@ structure RetimedCycle {σ : Schema} (latency : Nat) (S : Spec σ) (A : Machine 
   output : ∀ a s q i, R a s q → S.allowed s i = true →
     A.output a i = (q ++ [S.output s i]).head (by cases q <;> simp)
   reset_actual : ∀ a r, σ.Reset r → ∃ q₀, R (A.next a r) S.start q₀
+  reset_spec : ∀ s i, σ.Reset i → S.next s i = S.start
 
 /-- From related states with pipeline queue `q`, `A` emits `q ++ S.run s is` truncated to `is`. -/
 theorem RetimedCycle.run_eq {σ : Schema} {latency : Nat} {S : Spec σ} {A : Machine σ}
