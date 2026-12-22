@@ -1,0 +1,15 @@
+// `in clock` on the ports of an extern module without a `domains` clause (front-end spec, section 5.6): the extern
+// has the domain `clock`, as a module has, and its ports follow the rules of an annotation.
+// TOP M()
+// DEPS ../packages/extern_domain_reset.deps
+extern module S() = "v::sram" {
+    input addr: UInt[10] in clock;
+    output rdata: UInt[32] in clock;
+}
+module M() {
+    input a: UInt[10];
+    output d: UInt[32];
+    instance u = S();
+    u.addr := a;
+    d := u.rdata;
+}

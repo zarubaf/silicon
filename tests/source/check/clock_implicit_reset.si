@@ -1,0 +1,29 @@
+// The implicit domain `clock` as a value (front-end spec, section 5.6): the argument and the receiver of `reset`,
+// a local with and without the type `Domain`, and the argument of a helper that takes a `Domain`.
+// TOP M()
+fn rst(d: Domain) -> Bool {
+    return reset(d);
+}
+fn counter(d: Domain) -> UInt[4] {
+    reg c: UInt[4] in d = 0;
+    c := c +% 1;
+    return c;
+}
+module M() {
+    output a: Bool;
+    output b: Bool;
+    output c: Bool;
+    output e: Bool;
+    output f: Bool;
+    output n: UInt[4];
+    let d = clock;
+    let t: Domain = d;
+    reg r: Bool in d = false;
+    r := !r;
+    a := reset(clock);
+    b := clock.reset();
+    c := reset(t);
+    f := r;
+    e := rst(clock);
+    n := counter(clock);
+}

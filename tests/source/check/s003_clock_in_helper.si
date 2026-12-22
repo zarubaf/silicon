@@ -1,0 +1,11 @@
+// S003: the implicit domain `clock` is a name of the module, not of a helper. A helper takes a domain as a
+// parameter of the type `Domain`.
+// TOP M()
+fn f() -> Bool {
+    // expected-error S003 @+1
+    return reset(clock);
+}
+module M() {
+    output y: Bool;
+    y := f();
+}

@@ -1,0 +1,8 @@
+// S010: the implicit domain `clock` is a domain value, so it is not data.
+// TOP M()
+module M() {
+    output y: Bool;
+    // expected-error S010 @+2
+    // expected-message: a domain is not data
+    y := clock;
+}

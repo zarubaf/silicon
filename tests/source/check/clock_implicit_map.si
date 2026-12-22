@@ -1,0 +1,37 @@
+// The implicit domain `clock` in a domain map (front-end spec, section 5.6). The left side `clock` names the formal
+// of a child without a `domains` clause. The right side `clock` names the formal of the parent `Mid`, which has no
+// clause too. `Leaf` names its own `clock` below a parent with two domains.
+// TOP M()
+module Leaf() {
+    output q: UInt[4];
+    output z: Bool;
+    reg r: UInt[4] in clock = 0;
+    r := r +% 1;
+    q := r;
+    z := reset(clock);
+}
+module Named() domains(k) {
+    output q: UInt[4];
+    reg r: UInt[4] in k = 0;
+    r := r +% 1;
+    q := r;
+}
+module Mid() {
+    output q: UInt[4];
+    output z: Bool;
+    instance u = Leaf() with { clock = clock };
+    instance v = Named() with { k = clock };
+    instance w = Leaf();
+    q := u.q +% v.q +% w.q;
+    z := u.z;
+}
+module M() domains(a, b) {
+    output y: UInt[4] in b;
+    output z: Bool in b;
+    output s: UInt[4] in a;
+    instance u = Mid() with { clock = b };
+    instance v = Leaf() with { clock = a };
+    y := u.q;
+    z := u.z;
+    s := v.q;
+}

@@ -1,0 +1,13 @@
+// S024 "Not a domain": a helper is outside the scope of the implicit domain `clock`, so the name `clock` in it is
+// the constant of the file.
+// TOP M()
+const clock: Nat = 3;
+fn f() -> Bool {
+    // expected-error S024 @+2
+    // expected-message: `reset` takes a domain, not a value of `Int`; name a domain of the `domains` clause, or a local that holds one
+    return reset(clock);
+}
+module M() {
+    output y: Bool;
+    y := f();
+}

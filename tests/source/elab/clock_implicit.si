@@ -1,0 +1,16 @@
+// The implicit domain `clock` of a module without a `domains` clause is a domain value (front-end spec, section
+// 5.6): `in clock` gives the declared domain, and `reset(clock)` refers to the input `clock$0rst` (#659).
+// TOP M()
+// CHECK: (module M
+// CHECK-NEXT: (input clock$0clk clock)
+// CHECK-NEXT: (input clock$0rst (bits 1))
+// CHECK: (reg r (bits 4) clock$0clk (reset sync clock$0rst (const 4 0)))
+// CHECK: (assign z clock$0rst)
+module M() {
+    output y: UInt[4] in clock;
+    output z: Bool;
+    reg r: UInt[4] in clock = 0;
+    r := r +% 1;
+    y := r;
+    z := reset(clock);
+}

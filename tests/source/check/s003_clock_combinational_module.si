@@ -1,0 +1,7 @@
+// S003: a module with `domains()` has no domain, so it has no name `clock`.
+// TOP M()
+module M() domains() {
+    output y: Bool;
+    // expected-error S003 @+1
+    y := reset(clock);
+}

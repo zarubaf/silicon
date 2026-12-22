@@ -1,0 +1,8 @@
+// S002: a port `clock` in a module without a `domains` clause repeats the name of the implicit domain.
+// TOP M()
+module M() {
+    // expected-error S002 @+1
+    input clock: Bool;
+    output y: Bool;
+    y := clock;
+}

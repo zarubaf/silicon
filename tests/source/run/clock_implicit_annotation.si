@@ -1,0 +1,13 @@
+// The implicit domain `clock` in an annotation (front-end spec, section 5.6): a module without a `domains` clause
+// has the one formal `clock`, and its body can name it. Both front ends accept the source (#659).
+// TOP M()
+module M() {
+    output y: UInt[4];
+    reg r: UInt[4] in clock = 0;
+    r := r +% 1;
+    y := r;
+}
+// STEP in=(clock$0rst true) out=(y 0)
+// STEP in=(clock$0rst false) out=(y 0)
+// STEP in=(clock$0rst false) out=(y 1)
+// STEP in=(clock$0rst false) out=(y 2)
