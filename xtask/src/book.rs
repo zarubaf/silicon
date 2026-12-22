@@ -5,7 +5,8 @@
 //! The source runner of `testkit` runs each `.si` file of `tests/source/book/` in both front
 //! ends. A code block that equals its file thus cannot show code that the front ends do not
 //! accept, or an error that they do not report. A `.lean` file there is a Lean module of a
-//! dependency map of chapter 12, and `cargo xtask certify` builds it.
+//! dependency map of an example of chapter 12, and `cargo xtask certify` builds it. The rule
+//! `lean-layout` rejects each other `.lean` file there.
 //!
 //! The rule accepts one form of a code block, so that no block escapes the compare: a fence of
 //! backticks at the start of its line. Each other form fails.

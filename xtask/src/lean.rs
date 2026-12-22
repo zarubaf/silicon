@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
+use regex::Regex;
 
 use crate::repo::Repo;
 use crate::violation::{Severity, Violation};
@@ -204,10 +206,50 @@ pub fn in_library(path: &Path) -> bool {
     path == Path::new("lean/Silicon.lean") || path.starts_with("lean/Silicon")
 }
 
-/// True when `path` is a Lean module of a test package of the checker `certify`. Lake does not
-/// build it: the checker builds it in its own directory, and some modules must fail.
+/// True when `path` is a Lean module of a test package of the suite of the checker `certify`.
+/// Lake does not build it: the checker builds it in its own directory, and some modules must
+/// fail.
 pub fn is_fixture(path: &Path) -> bool {
     path.starts_with("tests/source/certify")
+}
+
+/// The directory of the examples of the book.
+const BOOK: &str = "tests/source/book";
+
+/// The paths of the Lean modules of the `lean` entries of the dependency map `map`, relative to
+/// the directory of the map.
+fn map_modules(map: &str) -> Result<Vec<PathBuf>> {
+    let module = Regex::new(r#"\(\s*module\s+"[^"]*"\s+"([^"]*)""#)?;
+    Ok(module
+        .captures_iter(map)
+        .map(|found| PathBuf::from(&found[1]))
+        .collect())
+}
+
+/// The Lean modules that `cargo xtask certify` builds for the examples of the book. An example
+/// that runs through `certify` names a dependency map, and the checker builds each Lean module
+/// of that map. The checker builds nothing before the code `C003`. Thus an example counts only
+/// if it expects a certificate or a code `C003` to `C008`.
+fn book_modules(repo: &Repo) -> Result<BTreeSet<PathBuf>> {
+    let mut out = BTreeSet::new();
+    for file in &repo.files {
+        if !crate::certify::is_book_test(&file.path) {
+            continue;
+        }
+        let source = repo.read(&file.path)?;
+        let want = testkit::expected_error(&source, testkit::Marker::Si).map_err(|e| anyhow!(e))?;
+        let builds = want.is_none_or(|w| ("C003"..="C008").contains(&w.code.as_str()));
+        let flags = testkit::source::deps_flags(&file.path, &source).map_err(|e| anyhow!(e))?;
+        let Some(map) = flags.get(1).filter(|_| builds) else {
+            continue;
+        };
+        let map = Path::new(map);
+        let dir = map.parent().unwrap_or(Path::new(""));
+        for module in map_modules(&repo.read(map)?)? {
+            out.insert(dir.join(module));
+        }
+    }
+    Ok(out)
 }
 
 pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
@@ -218,11 +260,25 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
         Allowlist::default()
     };
     let mut out = Vec::new();
+    let book = book_modules(repo)?;
     for file in &repo.files {
         if file.path.extension().is_none_or(|e| e != "lean") {
             continue;
         }
-        if !in_library(&file.path) && !is_fixture(&file.path) {
+        if file.path.starts_with(BOOK) {
+            if !book.contains(&file.path) {
+                out.push(Violation {
+                    path: file.path.clone(),
+                    line: None,
+                    rule: "lean-layout",
+                    severity: Severity::Error,
+                    message: format!(
+                        "no example of `{BOOK}/{}/` that `certify` builds lists this Lean module in its dependency map, so no tool builds it; list it in such a map, or remove the file",
+                        testkit::book::CERTIFY
+                    ),
+                });
+            }
+        } else if !in_library(&file.path) && !is_fixture(&file.path) {
             out.push(Violation {
                 path: file.path.clone(),
                 line: None,
@@ -421,6 +477,76 @@ mod tests {
             "tests/source/certify/demo/Demo/Status.lean"
         )));
         assert!(!is_fixture(Path::new("tests/source/check/A.lean")));
+        assert!(!is_fixture(Path::new("tests/source/book/ch12/A.lean")));
+    }
+
+    #[test]
+    fn a_lean_module_of_the_book_needs_a_map_of_an_example_that_certify_builds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let map = |module: &str| {
+            format!(
+                "(deps (root (aliases))\n(lean 0 P\n  (module \"P.{module}\" \"p/P/{module}.lean\" 00)))\n"
+            )
+        };
+        let files = [
+            // An example that gets a certificate, one that fails in the build, and one that
+            // fails before the build.
+            (
+                "tests/source/book/ch12/a.si",
+                "// TOP M()\n// DEPS a.deps\n",
+            ),
+            ("tests/source/book/ch12/a.deps", &*map("Built")),
+            (
+                "tests/source/book/ch12/b.si",
+                "// TOP M()\n// DEPS b.deps\n// expected-error C008 @+1\n// expected-message: x\n",
+            ),
+            ("tests/source/book/ch12/b.deps", &*map("Audited")),
+            (
+                "tests/source/book/ch12/c.si",
+                "// TOP M()\n// DEPS c.deps\n// expected-error S003 @+1\n// expected-message: x\n",
+            ),
+            ("tests/source/book/ch12/c.deps", &*map("Early")),
+            ("tests/source/book/ch12/unused.deps", &*map("Unused")),
+            // A package file is no example, and another chapter does not run through `certify`.
+            ("tests/source/book/ch12/p/lib.si", "// DEPS ../d.deps\n"),
+            ("tests/source/book/ch12/d.deps", &*map("Package")),
+            (
+                "tests/source/book/ch13/e.si",
+                "// TOP M()\n// DEPS e.deps\n",
+            ),
+            ("tests/source/book/ch13/e.deps", &*map("Other")),
+        ];
+        let lean = [
+            "tests/source/book/ch12/p/P/Built.lean",
+            "tests/source/book/ch12/p/P/Audited.lean",
+            "tests/source/book/ch12/p/P/Early.lean",
+            "tests/source/book/ch12/p/P/Unused.lean",
+            "tests/source/book/ch12/p/P/Package.lean",
+            "tests/source/book/ch12/p/P/Bogus.lean",
+            "tests/source/book/ch13/p/P/Other.lean",
+            "tests/source/book/ch13/Stray.lean",
+        ];
+        let mut all = Vec::new();
+        for (path, text) in files {
+            write(root, path, text);
+            all.push(tracked(path));
+        }
+        for path in lean {
+            write(root, path, "sorry\n");
+            all.push(tracked(path));
+        }
+        let repo = Repo::from_parts(root.to_path_buf(), all);
+        let got: Vec<_> = check(&repo)
+            .unwrap()
+            .iter()
+            .map(|v| (v.rule, v.path.display().to_string()))
+            .collect();
+        let want: Vec<_> = lean[2..]
+            .iter()
+            .map(|path| ("lean-layout", (*path).to_owned()))
+            .collect();
+        assert_eq!(got, want);
     }
 
     #[test]

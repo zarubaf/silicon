@@ -25,16 +25,24 @@ use testkit::{Expected, Marker};
 use crate::repo::Repo;
 use crate::silicon;
 
-/// The suites of the checker, relative to the root: its own tests, and the examples of chapter
-/// 12 of the book. A test is a `.si` file directly in one of these directories.
-const SUITES: [&str; 2] = ["tests/source/certify", "tests/source/book/ch12"];
+/// The suite of the checker, relative to the root.
+const SUITE: &str = "tests/source/certify";
 
-/// True when the tracked file `path` is a test of a suite of the checker.
+/// The directory of the examples of the book, relative to the root.
+const BOOK: &str = "tests/source/book";
+
+/// True when the tracked file `path` is an example of the book that runs through `certify`: a
+/// `.si` file directly in the chapter directory `testkit::book::CERTIFY`.
+pub fn is_book_test(path: &Path) -> bool {
+    path.parent() == Some(&Path::new(BOOK).join(testkit::book::CERTIFY))
+        && path.extension() == Some("si".as_ref())
+}
+
+/// True when the tracked file `path` is a test of the checker: a `.si` file directly in its
+/// suite, or an example of the book that runs through `certify`.
 fn is_test(path: &Path) -> bool {
-    let in_suite = SUITES
-        .iter()
-        .any(|suite| path.parent() == Some(Path::new(suite)));
-    in_suite && path.extension() == Some("si".as_ref())
+    let in_suite = path.parent() == Some(Path::new(SUITE));
+    is_book_test(path) || in_suite && path.extension() == Some("si".as_ref())
 }
 
 /// The text of a certificate that a run must delete or replace.
