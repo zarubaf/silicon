@@ -56,7 +56,8 @@ pub(crate) struct Syms {
     /// The symbol of each text. The scan fills it, and a name that the run computes extends it
     /// (`symbol_of`), so each text has one symbol.
     table: BTreeMap<String, Sym>,
-    /// The symbol of each declaration of a binder of the AST.
+    /// The symbol of each declaration of a binder of the AST, and of the implicit domain `clock`
+    /// of each module without a `domains` clause.
     pub decls: BTreeMap<DeclId, Sym>,
     /// The symbol of each field name, by its node id.
     pub fields: BTreeMap<NodeId, Sym>,
@@ -138,7 +139,11 @@ pub(crate) fn of(file: &Resolved, top: Option<&ResolvedExpr>) -> Scan {
     walk.syms.clock = walk.intern("clock");
     walk.syms.tag = walk.intern("tag");
     walk.syms.payload = walk.intern("payload");
-    for item in file.ast() {
+    for (i, item) in file.ast().iter().enumerate() {
+        // The implicit domain `clock` has no binder in the AST, so its symbol comes from here.
+        if let Some(id) = file.implicit_domain(i) {
+            walk.syms.decls.insert(id, walk.syms.clock);
+        }
         walk.item(item);
     }
     Scan {
