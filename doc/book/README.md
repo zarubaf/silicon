@@ -16,9 +16,9 @@ A chapter without a link does not exist yet.
 | 3   | [Comptime](03-comptime.md)               | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
 | 4   | [Modules and hierarchy](04-hierarchy.md) | `instance`, static arguments, emitted names, the budgets and `cost`                                                                                 |
 | 5   | [Aggregates and types](05-aggregates.md) | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values                          |
-| 6   | Memories                                 | `mem`, `read_port`, `write_port`                                                                                                                    |
-| 7   | Enums and `match`                        | Tags, payloads, patterns, the coverage rule                                                                                                         |
-| 8   | Generators                               | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
+| 6   | [Memories](06-memories.md)               | `mem`, `read_port`, `write_port`                                                                                                                    |
+| 7   | [Enums and `match`](07-enums.md)         | Tags, payloads, patterns, the coverage rule                                                                                                         |
+| 8   | [Generators](08-generators.md)           | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
 | 9   | Port families and builtins               | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
 | 10  | Packages and externs                     | `import`, `pub`, the dependency map, `extern module`                                                                                                |
 | 11  | Clock domains                            | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
