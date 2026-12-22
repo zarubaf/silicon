@@ -1,0 +1,17 @@
+// Chapter 2: a register breaks the cycle. The sum of each `x` so far.
+// TOP Sum()
+// BEGIN sum
+module Sum() {
+    input x: UInt[8];
+    output y: UInt[8];
+    reg total: UInt[8] = 0;
+    total := total +% x;
+    y := total;
+}
+// END sum
+// BEGIN steps
+// STEP in=(clock$0rst true x 9) out=(y 0)
+// STEP in=(clock$0rst false x 5) out=(y 0)
+// STEP in=(clock$0rst false x 7) out=(y 5)
+// STEP in=(clock$0rst false x 1) out=(y 12)
+// END steps

@@ -1,0 +1,17 @@
+// Chapter 2: a wire names a value that two outputs use.
+// TOP Average()
+// BEGIN average
+module Average() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output mean: UInt[8];
+    output odd: Bool;
+    wire total: UInt[9];
+    total := resize(UInt[9], a) +% resize(UInt[9], b);
+    mean := resize(UInt[8], total >> 1);
+    odd := (total & 1) == 1;
+}
+// END average
+// STEP in=(a 200 b 100) out=(mean 150 odd false)
+// STEP in=(a 255 b 254) out=(mean 254 odd true)
+// STEP in=(a 0 b 0) out=(mean 0 odd false)

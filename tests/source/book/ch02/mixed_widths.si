@@ -1,0 +1,10 @@
+// Chapter 2: an operator takes two operands of one type.
+// TOP Scale()
+module Scale() domains() {
+    input sample: UInt[8];
+    input gain: UInt[4];
+    output scaled: UInt[12];
+    // expected-error S010 @+2
+    // expected-message: `*%` does not accept UInt[8] and UInt[4]
+    scaled := sample *% gain;
+}

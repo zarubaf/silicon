@@ -1,0 +1,11 @@
+// Chapter 2: the language has no `else if`. An `else` arm is a block.
+// TOP Select()
+module Select() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input mode: UInt[2];
+    output y: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: expected `{`
+    y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
+}

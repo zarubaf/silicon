@@ -1,0 +1,22 @@
+// Chapter 2: the three scalar types and their literals.
+// TOP Types()
+// BEGIN types
+module Types() domains() {
+    input level: UInt[8];
+    input offset: SInt[8];
+    input valid: Bool;
+    output high: Bool;
+    output below_zero: Bool;
+    output masked: UInt[8];
+    output centered: SInt[8];
+    high := valid && level >= 128;
+    below_zero := offset < 0;
+    masked := level & 0x0F;
+    centered := offset -% 100;
+}
+// END types
+// BEGIN steps
+// STEP in=(level 200 offset 5 valid true) out=(below_zero false centered -95 high true masked 8)
+// STEP in=(level 200 offset -5 valid false) out=(below_zero true centered -105 high false masked 8)
+// STEP in=(level 127 offset -30 valid true) out=(below_zero true centered 126 high false masked 15)
+// END steps

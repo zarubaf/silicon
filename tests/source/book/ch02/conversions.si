@@ -1,0 +1,23 @@
+// Chapter 2: `resize` and `reinterpret`.
+// TOP Conversions()
+// BEGIN conversions
+module Conversions() domains() {
+    input u: UInt[8];
+    input s: SInt[8];
+    output wide_u: UInt[16];
+    output wide_s: SInt[16];
+    output low: UInt[4];
+    output pattern: UInt[8];
+    output magnitude: UInt[8];
+    wide_u := resize(UInt[16], u);
+    wide_s := resize(SInt[16], s);
+    low := resize(UInt[4], u);
+    pattern := reinterpret(UInt[8], s);
+    magnitude := reinterpret(UInt[8], if (s < 0) { -s } else { s });
+}
+// END conversions
+// BEGIN steps
+// STEP in=(s -3 u 200) out=(low 8 magnitude 3 pattern 253 wide_s -3 wide_u 200)
+// STEP in=(s 100 u 18) out=(low 2 magnitude 100 pattern 100 wide_s 100 wide_u 18)
+// STEP in=(s -128 u 255) out=(low 15 magnitude 128 pattern 128 wide_s -128 wide_u 255)
+// END steps

@@ -60,6 +60,11 @@ mod source {
     pub fn corpus(file: &Path) -> datatest_stable::Result<()> {
         testkit::source::corpus(silicon(), file)
     }
+
+    /// An example of the book is a `run` file: source vectors, or one expected error.
+    pub fn book(file: &Path) -> datatest_stable::Result<()> {
+        testkit::source::run(silicon(), file)
+    }
 }
 
 datatest_stable::harness! {
@@ -73,4 +78,5 @@ datatest_stable::harness! {
     { test = source::elab, root = testkit::root("source", "elab"), pattern = r"\.si$" },
     { test = source::budget, root = testkit::root("source", "budget"), pattern = r"\.si$" },
     { test = source::corpus, root = testkit::root("source", "corpus"), pattern = r"\.si$" },
+    { test = source::book, root = testkit::root("source", "book"), pattern = r"\.si$" },
 }

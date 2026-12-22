@@ -1,0 +1,12 @@
+// Chapter 2: `resize` makes the widths equal before the operation.
+// TOP Scale()
+// BEGIN scale
+module Scale() domains() {
+    input sample: UInt[8];
+    input gain: UInt[4];
+    output scaled: UInt[12];
+    scaled := resize(UInt[12], sample) *% resize(UInt[12], gain);
+}
+// END scale
+// STEP in=(gain 15 sample 255) out=(scaled 3825)
+// STEP in=(gain 2 sample 100) out=(scaled 200)

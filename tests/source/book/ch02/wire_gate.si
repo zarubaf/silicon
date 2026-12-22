@@ -1,0 +1,14 @@
+// Chapter 2: one binding with a hardware `if` replaces a default and a later binding.
+// TOP Gate()
+// BEGIN gate
+module Gate() domains() {
+    input data: UInt[8];
+    input open: Bool;
+    output y: UInt[8];
+    wire gated: UInt[8];
+    gated := if (open) { data } else { 0 };
+    y := gated;
+}
+// END gate
+// STEP in=(data 77 open true) out=(y 77)
+// STEP in=(data 77 open false) out=(y 0)

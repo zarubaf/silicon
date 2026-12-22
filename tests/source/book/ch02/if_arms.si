@@ -1,0 +1,11 @@
+// Chapter 2: the two arms of a hardware `if` have one type.
+// TOP Select()
+module Select() domains() {
+    input a: UInt[8];
+    input b: UInt[4];
+    input first: Bool;
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: the arms of an `if` have one type, not hardware UInt[8] and hardware UInt[4]
+    y := if (first) { a } else { b };
+}

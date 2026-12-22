@@ -1,0 +1,9 @@
+// Chapter 2: a literal must fit the type of its use.
+// TOP Fit()
+module Fit() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    // expected-error S012 @+2
+    // expected-message: 256 does not fit UInt[8]; use a value in the range of UInt[8]
+    y := a +% 256;
+}

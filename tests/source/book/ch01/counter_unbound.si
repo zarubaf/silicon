@@ -1,0 +1,10 @@
+// Chapter 1: the first error of the book. The output `value` has no binding.
+// TOP Counter()
+module Counter() {
+    input enable: Bool;
+    // expected-error S018 @+2
+    // expected-message: `value` has no binding; bind it with `value := ...;`, or remove its declaration
+    output value: UInt[4];
+    reg count: UInt[4] = 0;
+    count := if (enable) { count +% 1 } else { count };
+}
