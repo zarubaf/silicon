@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use backend_circt::{ToolError, lower, memory_configs, memory_model, verilog};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
 use core_ir::interp::Sim;
@@ -52,6 +52,41 @@ pub enum Command {
         /// parentheses.
         #[arg(long, allow_hyphen_values = true)]
         top: Option<String>,
+        /// Check inline contracts on the top module every simulation cycle.
+        #[arg(long)]
+        check_contracts: bool,
+    },
+    /// Verify inline contracts compositionally using the two-key proof cache.
+    Verify {
+        #[command(flatten)]
+        budget: Budgets,
+        #[command(flatten)]
+        deps: Deps,
+        file: PathBuf,
+        /// The top selection: a module name, then literal arguments in parentheses.
+        #[arg(long, allow_hyphen_values = true)]
+        top: String,
+        /// Directory for content-addressed proof certificates.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Bypass reading and writing the proof cache.
+        #[arg(long)]
+        no_cache: bool,
+        /// Print cache hit/miss explanations.
+        #[arg(long)]
+        explain_cache: bool,
+        /// Emit obligations and report unproved without discharging proofs.
+        #[arg(long)]
+        unproved: bool,
+        /// Verification engine backend.
+        #[arg(long, value_enum, default_value_t = VerifyEngineArg::Auto)]
+        engine: VerifyEngineArg,
+        /// Emit standalone Lean 4 obligation modules into this directory.
+        #[arg(long)]
+        emit_obligations: Option<PathBuf>,
+        /// Run deterministic contract fuzzing for this many cycles before verifying.
+        #[arg(long, default_value_t = 0)]
+        fuzz: usize,
     },
     /// Print the MLIR of a checked design, with each memory as an extern.
     Lower {
@@ -215,6 +250,24 @@ pub enum Command {
     },
 }
 
+/// Verification engine selection for `silicon verify`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum VerifyEngineArg {
+    Auto,
+    Lean,
+    Native,
+}
+
+impl From<VerifyEngineArg> for verify::EngineKind {
+    fn from(arg: VerifyEngineArg) -> Self {
+        match arg {
+            VerifyEngineArg::Auto => Self::Auto,
+            VerifyEngineArg::Lean => Self::Lean,
+            VerifyEngineArg::Native => Self::Native,
+        }
+    }
+}
+
 /// The dependency map of a source command (front-end spec, sections 8 and 11.6).
 #[derive(Args)]
 pub struct Deps {
@@ -366,6 +419,14 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
                 .to_owned(),
         )),
         Command::Run {
+            check_contracts: true,
+            top: None,
+            ..
+        } => Err(Usage(
+            "the flag `--check-contracts` needs `--top`: `run` without `--top` reads a core IR file"
+                .to_owned(),
+        )),
+        Command::Run {
             file, top: None, ..
         } => with_design(file, out, |_, design, out| simulate(&design, input, out)),
         Command::Run {
@@ -373,10 +434,38 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             deps,
             file,
             top: Some(top),
+            check_contracts,
         } => match read_files(file, deps)? {
-            Ok(files) => run_source(&files, top, budget, input, out),
+            Ok(files) => run_source(file, &files, top, budget, *check_contracts, input, out),
             Err(line) => write_output(line, out),
         },
+        Command::Verify {
+            budget,
+            deps,
+            file,
+            top,
+            cache_dir,
+            no_cache,
+            explain_cache,
+            unproved,
+            engine,
+            emit_obligations,
+            fuzz,
+        } => with_files(file, deps, out, |files| {
+            verify_source(
+                file,
+                files,
+                top,
+                budget,
+                cache_dir.clone(),
+                *no_cache,
+                *explain_cache,
+                *unproved,
+                (*engine).into(),
+                emit_obligations.clone(),
+                *fuzz,
+            )
+        }),
         Command::Elab {
             budget,
             deps,
@@ -1169,12 +1258,79 @@ fn mismatch(reference: &str, got: &str, what: &str) -> String {
     }
 }
 
-/// `run` of a source file: one source output line for each source input line of `input`,
-/// from the zero state. A bad input line is a usage error after the earlier output lines.
-fn run_source(
+/// Builds the source-file map keyed by `Pos::file` index for span diagnostic rendering.
+fn source_file_map(
+    file: &Path,
+    files: &Files,
+) -> std::collections::BTreeMap<usize, (String, String)> {
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(0, (file.display().to_string(), files.root.clone()));
+    for (i, pkg) in files.packages.iter().enumerate() {
+        map.insert(i + 1, (pkg.path.clone(), pkg.file.clone()));
+    }
+    map
+}
+
+/// The output and exit code of `verify`.
+#[allow(clippy::too_many_arguments)]
+fn verify_source(
+    file: &Path,
     files: &Files,
     top: &str,
     budget: &Budgets,
+    cache_dir: Option<PathBuf>,
+    no_cache: bool,
+    explain_cache: bool,
+    unproved: bool,
+    engine: verify::EngineKind,
+    emit_obligations: Option<PathBuf>,
+    fuzz_cycles: usize,
+) -> Result<Output, Usage> {
+    let c = match checked(files, top, budget)? {
+        Ok(c) => c,
+        Err(line) => return Ok(line),
+    };
+    let source_files = source_file_map(file, files);
+    let opts = verify::VerifyOptions {
+        cache_dir,
+        no_cache,
+        explain_cache,
+        unproved,
+        engine,
+        emit_obligations,
+        fuzz_cycles,
+        toolchain: verify::DEFAULT_TOOLCHAIN.to_owned(),
+        source_files: source_files.clone(),
+    };
+    let report = verify::verify_design(
+        &c.lowered.design,
+        Some(&c.typed),
+        c.lowered.contracts(),
+        &opts,
+    )
+    .map_err(Usage)?;
+    let mut out = report.format_table(explain_cache);
+    if report.is_ok() {
+        Ok((out, Exit::Success))
+    } else {
+        for diag in &report.diagnostics {
+            let src = source_files
+                .get(&diag.pos.file)
+                .map(|(_, text)| text.as_str());
+            out.push_str(&verify::render_diagnostic(diag, src));
+        }
+        Ok((out, Exit::DesignError))
+    }
+}
+
+/// `run` of a source file: one source output line for each source input line of `input`,
+/// from the zero state. A bad input line is a usage error after the earlier output lines.
+fn run_source(
+    file: &Path,
+    files: &Files,
+    top: &str,
+    budget: &Budgets,
+    check_contracts: bool,
     input: impl BufRead,
     out: &mut impl Write,
 ) -> Result<Exit, Usage> {
@@ -1194,6 +1350,63 @@ fn run_source(
     let Ok(top) = top_module(&c.typed) else {
         return Ok(defect("the design has no top module").1);
     };
+    if check_contracts {
+        let source_files = source_file_map(file, files);
+        let mut csim =
+            match verify::ContractSim::new(&c.typed, &c.lowered.design, c.lowered.contracts()) {
+                Ok(s) => s,
+                Err(msg) => return Ok(defect(&msg).1),
+            };
+        let mut violated: Option<verify::ContractViolation> = None;
+        let lines = for_each_line(input, |number, line| {
+            let (values, event) = schema
+                .parse_line(line, top)
+                .map_err(|e| Usage(format!("input line {number}: {e}")))?;
+            let inputs = core_ir::vectors::inputs(top, values)
+                .ok_or(Halt::Defect("the inputs do not fit the top"))?;
+            match csim.step(&inputs, &event) {
+                Ok(outputs) => {
+                    out.write_all(schema.print_line(outputs.values()).as_bytes())
+                        .map_err(Usage::from)?;
+                    Ok(())
+                }
+                Err(v) => {
+                    violated = Some(v);
+                    Err(Halt::Contract)
+                }
+            }
+        });
+        return match lines {
+            Ok(()) => Ok(Exit::Success),
+            Err(Halt::Contract) => {
+                if let Some(v) = violated {
+                    let diag = verify::VerifyDiagnostic {
+                        code: "V001",
+                        pos: v.pos,
+                        file: source_files.get(&v.pos.file).map(|(p, _)| p.clone()),
+                        message: format!(
+                            "`{:?}` contract violated in `{}` at cycle {}",
+                            v.kind, v.module, v.cycle
+                        ),
+                        clause: Some(format!("{:?}", v.kind).to_lowercase()),
+                        counterexample: Some(verify::Counterexample {
+                            inputs: v.assignments,
+                            regs: std::collections::BTreeMap::new(),
+                            child_outputs: std::collections::BTreeMap::new(),
+                            outputs: std::collections::BTreeMap::new(),
+                            note: format!("cycle {}", v.cycle),
+                        }),
+                        hint: Some("fix the RTL or refine the module contract".to_owned()),
+                    };
+                    let src = source_files.get(&v.pos.file).map(|(_, text)| text.as_str());
+                    out.write_all(verify::render_diagnostic(&diag, src).as_bytes())?;
+                }
+                Ok(Exit::DesignError)
+            }
+            Err(Halt::Usage(usage)) => Err(usage),
+            Err(Halt::Defect(message)) => Ok(defect(message).1),
+        };
+    }
     let mut sim = match Sim::new(&c.typed) {
         Ok(sim) => sim,
         Err(diagnostic) => return Ok(defect(&diagnostic.to_string()).1),
@@ -1214,6 +1427,7 @@ fn run_source(
     });
     match lines {
         Ok(()) => Ok(Exit::Success),
+        Err(Halt::Contract) => Ok(Exit::DesignError),
         Err(Halt::Usage(usage)) => Err(usage),
         Err(Halt::Defect(message)) => Ok(defect(message).1),
     }
@@ -1224,6 +1438,7 @@ fn run_source(
 enum Halt {
     Usage(Usage),
     Defect(&'static str),
+    Contract,
 }
 
 impl From<Usage> for Halt {

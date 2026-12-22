@@ -21,6 +21,7 @@ package = { path = "../package" }
 parse = { path = "../parse" }
 resolve = { path = "../resolve" }
 typeck = { path = "../typeck" }
+verify = { path = "../verify" }
 
 [dev-dependencies]
 datatest-stable = "0.3.3"
