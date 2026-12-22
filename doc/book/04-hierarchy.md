@@ -1,6 +1,6 @@
 # Modules and hierarchy
 
-A design is a tree of modules. This chapter puts one module into another, passes static arguments to it, and reads the names that the compiler gives to the results. It also gives the budgets, which stop an elaboration that does not end by itself. A larger example ends the chapter.
+A design is a tree of modules. This chapter puts one module into another, passes static arguments to it, and reads the names that the compiler gives to the results. It compares a module with a function. It also gives the budgets, which stop an elaboration that does not end by itself. A larger example ends the chapter.
 
 The examples are in [`tests/source/book/ch04/`](../../tests/source/book/ch04). The link above an example names its file.
 
@@ -508,6 +508,113 @@ module Chain(comptime N: Nat) {
 ```
 
 `Chain(3)` needs `Chain(3)`, which is still in progress. A module that holds itself has no end, and no hardware has this form. `S019` is the code of the identity rule: an instantiation does not depend on itself.
+
+## A module or a function
+
+A module is close to a function that makes an instance. Chapter 3 gave a second way to use hardware again: a `fn` that builds hardware in the module that calls it. [`rise.si`](../../tests/source/book/ch04/rise.si) has one circuit in both forms. Its output is true in the first cycle of each run of cycles in which its input is true. The function comes first:
+
+```si ch04/rise.si#fn
+fn rise(x: Bool) -> Bool {
+    reg last: Bool = false;
+    last := x;
+    return x && !last;
+}
+```
+
+The function declares a register. Chapter 8 teaches such functions, and this section needs only the two statements above. The module has the same register and the same expression:
+
+```si ch04/rise.si#module
+module Rise() {
+    input x: Bool;
+    output y: Bool;
+    reg last: Bool = false;
+    last := x;
+    y := x && !last;
+}
+```
+
+`Edges` uses each form one time:
+
+```si ch04/rise.si#edges
+module Edges() {
+    input a: Bool;
+    input b: Bool;
+    output by_fn: Bool;
+    output by_module: Bool;
+    by_fn := rise(a);
+    instance detect = Rise();
+    detect.x := b;
+    by_module := detect.y;
+}
+```
+
+```si ch04/rise.si#steps
+// STEP in=(clock$0rst true a false b false) out=(by_fn false by_module false)
+// STEP in=(clock$0rst false a true b true) out=(by_fn true by_module true)
+// STEP in=(clock$0rst false a true b true) out=(by_fn false by_module false)
+// STEP in=(clock$0rst false a false b false) out=(by_fn false by_module false)
+// STEP in=(clock$0rst false a true b true) out=(by_fn true by_module true)
+```
+
+The steps give `a` and `b` equal values, and the two outputs agree in each step. The hardware is the same. The core IR shows where it is:
+
+```sh
+silicon elab tests/source/book/ch04/rise.si --top 'Edges()'
+```
+
+```text
+(design Edges
+  (module Edges
+    (input clock$0clk clock)
+    (input clock$0rst (bits 1))
+    (input a (bits 1))
+    (input b (bits 1))
+    (output by_fn (bits 1))
+    (output by_module (bits 1))
+    (reg rise$0c$last (bits 1) clock$0clk (reset sync clock$0rst (const 1 0)))
+    (inst detect Rise (clock$0clk clock$0clk) (clock$0rst clock$0rst) (x b))
+    (let rise$0c$0ret (bits 1) (and rise$0c$x (xor rise$0c$last (const 1 1))))
+    (let rise$0c$x (bits 1) a)
+    (next rise$0c$last rise$0c$x)
+    (assign by_fn rise$0c$0ret)
+    (assign by_module detect.y))
+  (module Rise
+    (input clock$0clk clock)
+    (input clock$0rst (bits 1))
+    (input x (bits 1))
+    (output y (bits 1))
+    (reg last (bits 1) clock$0clk (reset sync clock$0rst (const 1 0)))
+    (next last x)
+    (assign y (and x (xor last (const 1 1))))))
+```
+
+The call left the register `rise$0c$last` in the module `Edges`. Its name holds the name of the function and the number of the call. The instance left one `inst` line in `Edges`, and its register `last` is in the module `Rise`. The SystemVerilog has the same two places:
+
+```sh
+mkdir -p out
+silicon build tests/source/book/ch04/rise.si --top 'Edges()' --out out/rise
+grep -E '^module|^  reg|^  Rise' out/rise.sv
+```
+
+```text
+validated
+module Rise(
+  reg reg$$last;
+module Edges(
+  reg reg$$rise$0c$last;
+  Rise detect (
+```
+
+A function has a scope of its own, as a module has: the body of `rise` sees no local of `Edges`. A module is a border in four more ways, and a function is a border in none of them:
+
+- **Names.** A parent sees only the ports of a child. The parts of a child have their names in the module of the child, so `last` of `Rise` cannot collide with a name of `Edges`. The parts of a function get names in the module that calls it. Chapter 8 shows a port of a function, which becomes a port of that module. It also shows a handle, which goes into a function and comes back from it. A handle is not a module argument, so it does not cross to a child.
+- **The hierarchy of the output.** Each instantiation is one module of the output, with an emitted name and a line in the name map. Each instance is one `inst` line in its parent. A call leaves no module and no instance, so the hardware of a function belongs to its caller.
+- **Clock domains.** A module names its clock domains, and a parent gives each instance a domain map. Chapter 11 shows both. A child thus never knows which clock of the parent it gets. A function has no clock domains of its own and takes no map. Its register is in a clock domain of the module that calls it.
+- **Contracts.** [Chapter 12](12-contracts.md) attaches a contract to a module, and the contract binds the ports of that module. A function takes no attachment. A certificate has a limit today: it covers one top with each child unfolded, so only the top is a border of a proof.
+
+Two more differences follow from the earlier sections. A module argument is static, and hardware goes into a child only through a port. A function takes a hardware value as an argument. Elaboration executes the body of a module one time for each instantiation, and it executes the body of a function one time for each call.
+
+Use a function for logic that is a part of one module. Use a module when a reader, a tool, or a proof needs the border. The border gives a name in the hierarchy, a fixed list of ports, own clock domains, and a place for a contract.
 
 ## Budgets and `cost`
 
