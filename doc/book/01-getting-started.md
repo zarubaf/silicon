@@ -128,6 +128,8 @@ The command writes three files:
 | `out/counter.names` | The name map: the emitted name of each instantiation  |
 | `out/counter.sv`    | The SystemVerilog, which CIRCT makes from the core IR |
 
+A design with a memory gets one more file, `out/counter.models.sv`. [Chapter 6](06-memories.md#what-the-compiler-builds) shows it.
+
 The word `validated` is the important part. The Rust compiler made the core IR. Then `silicon-check` elaborated the same source with the Lean definition of the language and compared the two results. A defect of the Rust front end thus cannot change the meaning of your design without an error. The flag `--no-validate` skips this step, and the command then prints `not validated`.
 
 `out/counter.sv` holds this module:

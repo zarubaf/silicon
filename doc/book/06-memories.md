@@ -128,7 +128,7 @@ mkdir -p out
 silicon build tests/source/book/ch06/ram.si --top 'Ram()' --out out/ram
 ```
 
-`out/ram.sv` holds two modules. The module `Ram` holds the two registers and one instance of the memory:
+For a design with a memory, the command writes one more file, `out/ram.models.sv`. In `out/ram.sv`, the module `Ram` holds the two registers and one instance of the memory:
 
 ```systemverilog
   mem$$16x8_r1w1 store (
@@ -141,7 +141,7 @@ silicon build tests/source/book/ch06/ram.si --top 'Ram()' --out out/ram
   );
 ```
 
-The name `mem$$16x8_r1w1` gives the configuration of the memory: 16 words of 8 bits, one read port, and one write port. The second module of the file is the model of this configuration:
+The name `mem$$16x8_r1w1` gives the configuration of the memory: 16 words of 8 bits, one read port, and one write port. `out/ram.sv` does not define this module. `out/ram.models.sv` holds its model:
 
 ```systemverilog
 module mem$$16x8_r1w1(
@@ -164,7 +164,9 @@ module mem$$16x8_r1w1(
 endmodule
 ```
 
-The file thus defines each module that it instantiates, and a simulator reads it alone. The build writes one model for each configuration, so two memories with the same configuration share one module. The model is a model for simulation. A flow that uses a RAM macro replaces the module with a module of the same name and the same ports.
+Give both files to a simulator. Together they define each module that the design instantiates. The module of an `extern module` is the one exception: neither file defines it, and you supply it ([chapter 10](10-packages.md#an-extern-module)). The build writes one model for each configuration, so two memories with the same configuration share one module. A design without a memory gets no models file.
+
+The model is a model for simulation. A flow that uses a RAM macro leaves `out/ram.models.sv` out. It supplies a module with the name `mem$$16x8_r1w1` and the same ports, which wraps the macro.
 
 ## A read and a write of one word
 
