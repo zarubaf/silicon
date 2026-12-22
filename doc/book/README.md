@@ -1,0 +1,34 @@
+# The Silicon book
+
+This book teaches the Silicon hardware description language. It starts with one module and ends with contracts. Each chapter adds one part of the language to the parts before it.
+
+The book is a tutorial. It explains why a rule exists, and it shows the errors that a new user gets. The specs stay the normative text: [the front-end spec](../design/2026-10-09-frontend.md) and [the v0.1 language proposal](../reference/SILICON_SPEC.md). When the book and a spec disagree, the spec is right, and the book has a defect.
+
+## Chapters
+
+A chapter without a link does not exist yet.
+
+| No. | Chapter                                  | Content                                                                                                                                             |
+| --- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | [Introduction](00-introduction.md)       | What Silicon is, the reader, how to read the book                                                                                                   |
+| 1   | [Getting started](01-getting-started.md) | The setup, a first counter, the commands `elab`, `run`, and `build`                                                                                 |
+| 2   | [Hardware basics](02-hardware-basics.md) | Ports, `reg`, `wire`, `:=`, `Bool`, `UInt`, `SInt`, operators, widths, `resize`, hardware `if`, implicit reads                                      |
+| 3   | Comptime                                 | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
+| 4   | Modules and hierarchy                    | `instance`, static arguments, emitted names, the budgets and `cost`                                                                                 |
+| 5   | Aggregates and types                     | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values                          |
+| 6   | Memories                                 | `mem`, `read_port`, `write_port`                                                                                                                    |
+| 7   | Enums and `match`                        | Tags, payloads, patterns, the coverage rule                                                                                                         |
+| 8   | Generators                               | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
+| 9   | Port families and builtins               | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
+| 10  | Packages and externs                     | `import`, `pub`, the dependency map, `extern module`                                                                                                |
+| 11  | Clock domains                            | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
+| 12  | Contracts                                | `conforms`, `using`, the binding schema, `certify`                                                                                                  |
+| 13  | Diagnostics and trust                    | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says                                                                      |
+| A   | For SystemVerilog users                  | A table of SystemVerilog forms and their Silicon forms                                                                                              |
+| B   | Error codes                              | Each code with one example and a link to its chapter                                                                                                |
+
+## The examples
+
+Each Silicon code block of the book is a file, or a marked region of a file, in [`tests/source/book/`](../../tests/source/book). The tests run each file with the Rust front end and with the Lean front end. A check compares each code block with its file. Thus an example in the book elaborates, and an error in the book is the error that both front ends report.
+
+[The testing guide](../guide/testing.md#examples-of-the-book) gives the rules for a new example.
