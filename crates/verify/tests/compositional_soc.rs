@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: Apache-2.0
+//! End-to-end compositional `SoC` tests running real `.si` sources through
+//! `parse -> resolve -> typeck -> elab -> core-ir -> backend-circt -> verify`.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use core_ir::Bits;
+use core_ir::interp::Event;
+use core_ir::text::print as print_core;
+use core_ir::vectors::inputs as make_inputs;
+use elab::{Budget, Lowered, check as check_core, observe};
+use num_bigint::BigUint;
+use package::Workspace;
+use verify::{
+    ContractSim, DEFAULT_SEED, EngineKind, EvidenceMode, ModuleStatus, VerifyOptions,
+    fuzz_contracts, render_diagnostic, verify_design,
+};
+
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+
+fn temp_dir(label: &str) -> PathBuf {
+    let id = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "silicon-verify-soc-{label}-{}-{id}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).ok();
+    dir
+}
+
+fn compile_si(src: &str, top: &str) -> (Lowered, core_ir::typed::Design) {
+    let files = Workspace::from(src.to_owned());
+    let parsed = files
+        .borrowed()
+        .try_map(|file, text| parse::parse_file(text, parse::DEFAULT_SYNTAX_DEPTH, file))
+        .unwrap_or_else(|e| unreachable!("parse_file stack error: {e}"));
+    for p in parsed.files() {
+        assert!(
+            p.errors().is_empty(),
+            "unexpected parse errors: {:?}",
+            p.errors()
+        );
+    }
+    let resolved = resolve::resolve_files(parsed)
+        .unwrap_or_else(|_| unreachable!("unexpected resolve failure"));
+    let checked =
+        typeck::check(resolved).unwrap_or_else(|_| unreachable!("unexpected typeck failure"));
+    let observed = observe(
+        &checked,
+        top,
+        parse::DEFAULT_SYNTAX_DEPTH,
+        Budget::default(),
+    )
+    .unwrap_or_else(|e| unreachable!("unexpected elab abort: {e:?}"));
+    let design = observed
+        .outcome
+        .unwrap_or_else(|e| unreachable!("unexpected elab error: {e:?}"));
+    let lowered = design
+        .lower()
+        .unwrap_or_else(|e| unreachable!("unexpected lower stack error: {e}"))
+        .unwrap_or_else(|e| unreachable!("unexpected lower error: {e:?}"));
+    let typed = check_core(&lowered.design)
+        .unwrap_or_else(|e| unreachable!("unexpected core check error: {e:?}"));
+    (lowered, typed)
+}
+
+fn opts_with_source(src: &str, file: &str, cache_dir: Option<PathBuf>) -> VerifyOptions {
+    let mut source_files = BTreeMap::new();
+    source_files.insert(0, (file.to_owned(), src.to_owned()));
+    VerifyOptions {
+        no_cache: cache_dir.is_none(),
+        cache_dir,
+        engine: EngineKind::Native,
+        source_files,
+        ..VerifyOptions::default()
+    }
+}
+
+const SOC_SRC: &str = r"
+module Inc() {
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 7;
+    ensures y == x +% 1;
+    y := x +% 1;
+}
+
+module Top() {
+    input a: UInt[3];
+    output z: UInt[3];
+    requires a < 6;
+    ensures z == a +% 2;
+    instance u1 = Inc();
+    instance u2 = Inc();
+    u1.x := a;
+    u2.x := u1.y;
+    z := u2.y;
+}
+";
+
+#[test]
+fn soc_verifies_bottom_up_compositionally() {
+    let (lowered, typed) = compile_si(SOC_SRC, "Top()");
+    let report = verify_design(
+        &lowered.design,
+        Some(&typed),
+        lowered.contracts(),
+        &opts_with_source(SOC_SRC, "soc.si", None),
+    )
+    .unwrap_or_else(|e| unreachable!("verify failed: {e}"));
+
+    assert!(report.is_ok(), "expected SoC to verify:\n{report:?}");
+    assert_eq!(report.reports.len(), 2);
+    assert_eq!(report.reports[0].module, "Inc");
+    assert_eq!(report.reports[1].module, "Top");
+    assert_eq!(report.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(report.reports[1].status, ModuleStatus::Verified);
+    assert_eq!(report.reports[0].evidence, EvidenceMode::NativeExhaustive);
+    assert_eq!(report.reports[1].evidence, EvidenceMode::NativeExhaustive);
+}
+
+#[test]
+fn clean_rtl_erasure_core_and_circt() {
+    let with_contracts = r"
+module Counter() {
+    input en: Bool;
+    output val: UInt[3];
+    reg count: UInt[3] = 0;
+    invariant count <= 7;
+    ensures val <= 7;
+    count := if (en) { count +% 1 } else { count };
+    val := count;
+}
+";
+    let without_contracts = r"
+module Counter() {
+    input en: Bool;
+    output val: UInt[3];
+    reg count: UInt[3] = 0;
+    count := if (en) { count +% 1 } else { count };
+    val := count;
+}
+";
+    let (l_with, t_with) = compile_si(with_contracts, "Counter()");
+    let (l_without, t_without) = compile_si(without_contracts, "Counter()");
+
+    assert_ne!(l_with.contracts(), []);
+    assert_eq!(l_without.contracts(), []);
+    assert_eq!(print_core(&l_with.design), print_core(&l_without.design));
+    assert_eq!(
+        backend_circt::lower(&t_with),
+        backend_circt::lower(&t_without)
+    );
+}
+
+#[test]
+fn strict_module_opacity_rejects_reg_in_ensures_and_uncontracted_child() {
+    let leaky = r"
+module Leaky() {
+    input en: Bool;
+    output y: UInt[2];
+    reg state: UInt[2] = 0;
+    ensures y == state;
+    state := if (en) { state +% 1 } else { state };
+    y := state;
+}
+";
+    let (l_leaky, t_leaky) = compile_si(leaky, "Leaky()");
+    let leaky_report = verify_design(
+        &l_leaky.design,
+        Some(&t_leaky),
+        l_leaky.contracts(),
+        &opts_with_source(leaky, "leaky.si", None),
+    )
+    .unwrap_or_else(|e| unreachable!("verify returned usage error: {e}"));
+    assert!(!leaky_report.is_ok());
+    assert_eq!(leaky_report.diagnostics.len(), 1);
+    assert_eq!(leaky_report.diagnostics[0].code, "V002");
+    assert_eq!(leaky_report.diagnostics[0].pos.line, 6);
+
+    let weak_child = r"
+module Inc() {
+    input x: UInt[3];
+    output y: UInt[3];
+    ensures y != x;
+    y := x +% 1;
+}
+
+module Top() {
+    input a: UInt[3];
+    output z: UInt[3];
+    requires a < 6;
+    ensures z == a +% 2;
+    instance u1 = Inc();
+    instance u2 = Inc();
+    u1.x := a;
+    u2.x := u1.y;
+    z := u2.y;
+}
+";
+    let (l_weak, t_weak) = compile_si(weak_child, "Top()");
+    let weak_report = verify_design(
+        &l_weak.design,
+        Some(&t_weak),
+        l_weak.contracts(),
+        &opts_with_source(weak_child, "weak.si", None),
+    )
+    .unwrap_or_else(|e| unreachable!("verify returned usage error: {e}"));
+    assert!(
+        !weak_report.is_ok(),
+        "parent must fail when relying on uncontracted child behavior"
+    );
+    assert_eq!(weak_report.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(weak_report.reports[1].status, ModuleStatus::Failed);
+    assert!(weak_report.diagnostics[0].counterexample.is_some());
+}
+
+#[test]
+fn two_key_cache_isolates_parent_on_child_rtl_edit() {
+    let cache = temp_dir("cache");
+    let opts = |s: &str| opts_with_source(s, "soc.si", Some(cache.clone()));
+
+    // 1. Cold run: both modules miss and verify.
+    let (l1, t1) = compile_si(SOC_SRC, "Top()");
+    let r1 = verify_design(&l1.design, Some(&t1), l1.contracts(), &opts(SOC_SRC))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(r1.is_ok());
+    assert_eq!(r1.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(r1.reports[1].status, ModuleStatus::Verified);
+
+    // 2. Warm run: both hit cache.
+    let r2 = verify_design(&l1.design, Some(&t1), l1.contracts(), &opts(SOC_SRC))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(r2.is_ok());
+    assert_eq!(r2.reports[0].status, ModuleStatus::Cached);
+    assert_eq!(r2.reports[1].status, ModuleStatus::Cached);
+
+    // 3. Edit child internal RTL without changing its contract:
+    //    child misses, parent stays a CACHE HIT.
+    let child_rtl_edit = r"
+module Inc() {
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 7;
+    ensures y == x +% 1;
+    let masked: UInt[3] = x ^ 0;
+    y := masked +% 1;
+}
+
+module Top() {
+    input a: UInt[3];
+    output z: UInt[3];
+    requires a < 6;
+    ensures z == a +% 2;
+    instance u1 = Inc();
+    instance u2 = Inc();
+    u1.x := a;
+    u2.x := u1.y;
+    z := u2.y;
+}
+";
+    let (l3, t3) = compile_si(child_rtl_edit, "Top()");
+    let r3 = verify_design(&l3.design, Some(&t3), l3.contracts(), &opts(child_rtl_edit))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(r3.is_ok());
+    assert_eq!(r3.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(r3.reports[1].status, ModuleStatus::Cached);
+    assert_eq!(r3.reports[0].interface_hash, r1.reports[0].interface_hash);
+    assert_ne!(r3.reports[0].proof_key, r1.reports[0].proof_key);
+    assert_eq!(r3.reports[1].proof_key, r1.reports[1].proof_key);
+
+    // 4. Edit child contract: both child and parent invalidate and re-verify.
+    let child_contract_edit = r"
+module Inc() {
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 6;
+    ensures y == x +% 1;
+    let masked: UInt[3] = x ^ 0;
+    y := masked +% 1;
+}
+
+module Top() {
+    input a: UInt[3];
+    output z: UInt[3];
+    requires a < 6;
+    ensures z == a +% 2;
+    instance u1 = Inc();
+    instance u2 = Inc();
+    u1.x := a;
+    u2.x := u1.y;
+    z := u2.y;
+}
+";
+    let (l4, t4) = compile_si(child_contract_edit, "Top()");
+    let r4 = verify_design(
+        &l4.design,
+        Some(&t4),
+        l4.contracts(),
+        &opts(child_contract_edit),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(!r4.is_ok(), "Top requires a < 6 so u2 violates x < 6");
+    assert_eq!(r4.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(r4.reports[1].status, ModuleStatus::Failed);
+    assert_ne!(r4.reports[0].interface_hash, r1.reports[0].interface_hash);
+    assert_ne!(r4.reports[1].proof_key, r1.reports[1].proof_key);
+
+    let _ = fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn span_diagnostics_and_contract_sim_fuzzing() {
+    let buggy = r"
+module BadAdd() {
+    input a: UInt[3];
+    output y: UInt[3];
+    requires a < 7;
+    ensures y == a +% 1;
+    y := a +% 2;
+}
+";
+    let (l, t) = compile_si(buggy, "BadAdd()");
+    let report = verify_design(
+        &l.design,
+        Some(&t),
+        l.contracts(),
+        &opts_with_source(buggy, "bad.si", None),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(!report.is_ok());
+    let rendered = render_diagnostic(&report.diagnostics[0], Some(buggy));
+    assert!(rendered.contains("error[V001]"), "{rendered}");
+    assert!(rendered.contains("bad.si:6:"), "{rendered}");
+    assert!(rendered.contains('^'), "{rendered}");
+
+    let top = &t.modules()[t.top().index()];
+    let mut sim = ContractSim::new(&t, &l.design, l.contracts())
+        .unwrap_or_else(|e| unreachable!("ContractSim::new failed: {e}"));
+    let rst_val =
+        Bits::new(1, BigUint::from(0_u64)).unwrap_or_else(|| unreachable!("Bits::new failed"));
+    let inp_val =
+        Bits::new(3, BigUint::from(1_u64)).unwrap_or_else(|| unreachable!("Bits::new failed"));
+    let inp = make_inputs(top, vec![rst_val, inp_val])
+        .unwrap_or_else(|| unreachable!("inputs construction failed"));
+    let err = sim.step(&inp, &Event::full(top));
+    assert!(err.is_err());
+    let violation = err.err().unwrap_or_else(|| unreachable!());
+    assert_eq!(violation.cycle, 0);
+    assert_eq!(violation.pos.line, 6);
+
+    let fuzz = fuzz_contracts(&l.design, &t, l.contracts(), 16, DEFAULT_SEED)
+        .unwrap_or_else(|e| unreachable!("fuzz error: {e}"));
+    assert!(fuzz.is_err(), "fuzzer must catch BadAdd violation");
+}
+
+#[test]
+fn emit_obligations_standalone_opaque_lean_modules() {
+    let out_dir = temp_dir("lean-emit");
+    let (lowered, typed) = compile_si(SOC_SRC, "Top()");
+    let mut opts = opts_with_source(SOC_SRC, "soc.si", None);
+    opts.emit_obligations = Some(out_dir.clone());
+    opts.unproved = true;
+    let report = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(report.is_ok());
+
+    let child_lean = fs::read_to_string(out_dir.join("Inc.lean"))
+        .unwrap_or_else(|e| unreachable!("read Inc.lean: {e}"));
+    let parent_lean = fs::read_to_string(out_dir.join("Top.lean"))
+        .unwrap_or_else(|e| unreachable!("read Top.lean: {e}"));
+    assert!(child_lean.contains("bv_decide"), "{child_lean}");
+    assert!(
+        parent_lean.contains("import Silicon.Contract.Compositional"),
+        "{parent_lean}"
+    );
+    assert!(
+        parent_lean.contains("import Silicon.Contract.Transport"),
+        "{parent_lean}"
+    );
+    assert!(parent_lean.contains("bv_decide"), "{parent_lean}");
+    assert!(
+        parent_lean.contains("@silicon-span soc.si:"),
+        "{parent_lean}"
+    );
+    assert!(
+        parent_lean.contains("(__sv_out_u1_y : BitVec 3)")
+            && parent_lean.contains("(__sv_out_u2_y : BitVec 3)"),
+        "parent must quantify universally over opaque child outputs:\n{parent_lean}"
+    );
+    assert!(
+        parent_lean.contains("hchild_u1_ens_0") && parent_lean.contains("hchild_u2_ens_0"),
+        "parent must assume only child ensures hypotheses:\n{parent_lean}"
+    );
+    assert!(
+        !parent_lean.contains("clock_0clk"),
+        "parent Lean module must not emit unbound clock_0clk refs:\n{parent_lean}"
+    );
+
+    let _ = fs::remove_dir_all(&out_dir);
+}
