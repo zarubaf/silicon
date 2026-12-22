@@ -1627,6 +1627,65 @@ fn build_validates_and_writes_the_artifacts() -> Test {
     Ok(())
 }
 
+/// Runs `circt-verilog --ir-hw --detect-memories=false` on the Verilog file `sv`. The
+/// tool elaborates the file, so a module that the file instantiates and does not define fails.
+fn elaborate(sv: &Path) -> std::io::Result<Output> {
+    spawn(
+        Command::new("circt-verilog")
+            .args(["--ir-hw", "--detect-memories=false"])
+            .arg(sv),
+        "",
+    )
+}
+
+/// The names of the modules that the Verilog text `sv` defines, in the order of the text.
+fn defined_modules(sv: &str) -> Vec<&str> {
+    sv.lines()
+        .filter_map(|line| line.strip_prefix("module "))
+        .map(|rest| rest.trim_end_matches(['(', ';']))
+        .collect()
+}
+
+/// A simulator or a linter reads `PREFIX.sv` alone (#654).
+#[test]
+fn build_defines_each_memory_module_that_the_verilog_instantiates() -> Test {
+    let ram = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source/book/ch06/ram.si");
+    let (dir, path) = build_folder("memory", &std::fs::read_to_string(ram)?)?;
+    let out = build(&path, "Ram()", &[], None)?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("validated\n", Some(0))
+    );
+    let out = elaborate(&dir.join("x.sv"))?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mlir = text(&out);
+    assert!(mlir.contains("hw.module @Ram("), "{mlir}");
+    assert!(mlir.contains("reg$$mem"), "{mlir}");
+    let sv = std::fs::read_to_string(dir.join("x.sv"))?;
+    assert_eq!(defined_modules(&sv), ["Ram", "mem$$16x8_r1w1"], "{sv}");
+    let instances = sv
+        .lines()
+        .filter(|l| l.trim_start().starts_with("mem$$16x8_r1w1 "));
+    assert_eq!(instances.count(), 1, "{sv}");
+    Ok(())
+}
+
+/// A design without a memory gets no model, so its Verilog is the text of the design alone.
+#[test]
+fn build_of_a_design_without_a_memory_writes_one_module() -> Test {
+    let (dir, path) = build_folder("no-memory", COUNTER_SI)?;
+    let out = build(&path, "Counter(4)", &[], None)?;
+    assert_eq!(out.status.code(), Some(0));
+    let sv = std::fs::read_to_string(dir.join("x.sv"))?;
+    assert_eq!(defined_modules(&sv), ["Counter$4"], "{sv}");
+    assert!(elaborate(&dir.join("x.sv"))?.status.success());
+    Ok(())
+}
+
 #[test]
 fn build_without_validation_says_so() -> Test {
     let (dir, path) = build_folder("skipped", COUNTER_SI)?;
