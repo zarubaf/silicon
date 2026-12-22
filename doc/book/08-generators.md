@@ -188,17 +188,21 @@ module Top() {
 }
 ```
 
-`S011` is the code of the stage rule. A static value such as 8 means the same in each module. A handle belongs to the one module that holds its part. If the language accepted this argument, `Watch` could read a register of `Top` without a port, and it could bind that register. Chapter 4 promised that the ports of a module are its full interface. This rule keeps the promise: a handle never leaves the module that declares its part.
+`S011` is the code of the stage rule. The file passes the register through the local `handle` on purpose. `Watch(value)` names a register in a static position, and that is the error `S005` of chapters 3 and 4, which the compiler finds from the names alone. Through a local, only elaboration knows what the argument holds, and it reports `S011`. Both codes state one rule.
+
+A static value such as 8 means the same in each module. A handle belongs to the one module that holds its part. If the language accepted this argument, `Watch` could read a register of `Top` without a port, and it could bind that register. Chapter 4 promised that the ports of a module are its full interface. This rule keeps the promise: a handle never leaves the module that declares its part.
 
 The three kinds of value compare as follows:
 
-| Question                          | Static value  | Hardware value          | Handle                                      |
-| --------------------------------- | ------------- | ----------------------- | ------------------------------------------- |
-| What does elaboration know?       | The value     | The type, not the value | The part of the circuit                     |
-| Can it be a module argument?      | Yes           | No                      | No                                          |
-| Can a port or a register hold it? | As a constant | Yes                     | No                                          |
-| Can a list hold it?               | Yes           | No                      | Yes                                         |
-| Can it be the target of `:=`?     | No            | No                      | A register, a wire, and an input of a child |
+| Question                                       | Static value  | Hardware value          | Handle                                      |
+| ---------------------------------------------- | ------------- | ----------------------- | ------------------------------------------- |
+| What does elaboration know?                    | The value     | The type, not the value | The part of the circuit                     |
+| Can it be a module argument?                   | Yes           | No                      | No                                          |
+| Can a port or a register hold it?              | As a constant | Yes                     | No                                          |
+| Can a list hold it?                            | Yes           | No                      | Yes                                         |
+| Can a local carry it to the left side of `:=`? | No            | No                      | A register, a wire, and an input of a child |
+
+An output of the module is a target of `:=` only by its own name. That name is not a handle, so no local and no parameter carries the output to another `:=`.
 
 ## A generator, step by step
 
@@ -257,7 +261,7 @@ silicon elab tests/source/book/ch08/bank_slot.si --top 'Pair()'
 
 Two facts are in this output:
 
-- **The registers belong to `Pair`.** A helper is not a module. Its call makes no instance and no port. Elaboration executes the body of `slot` in the module that calls it, and the parts of the body become parts of that module.
+- **The registers belong to `Pair`.** A helper is not a module. Its call makes no instance and no module of the output. Elaboration executes the body of `slot` in the module that calls it, and the parts of the body become parts of that module.
 - **The name of a register holds its call.** `slot$0c$value` is the register `value` of the call 0 of `slot`. The compiler numbers the calls of a body from 0, in the order of the source. An outer call comes before the calls in its arguments. The names `a` and `b` of the module are not in the output, because a `let` that keeps a handle makes no node.
 
 ```si ch08/bank_slot.si#steps
@@ -416,11 +420,11 @@ module Bank(comptime N: Nat) {
 // STEP in=(clock$0rst true read_address 0 write_address 0 write_data 0 write_enable false) out=(read_data 0)
 // STEP in=(clock$0rst false read_address 2 write_address 1 write_data 50 write_enable true) out=(read_data 2)
 // STEP in=(clock$0rst false read_address 1 write_address 2 write_data 60 write_enable false) out=(read_data 50)
-// STEP in=(clock$0rst false read_address 2 write_address 0 write_data 0 write_enable false) out=(read_data 2)
-// STEP in=(clock$0rst false read_address 7 write_address 0 write_data 0 write_enable false) out=(read_data 0)
+// STEP in=(clock$0rst false read_address 2 write_address 0 write_data 90 write_enable true) out=(read_data 2)
+// STEP in=(clock$0rst false read_address 7 write_address 0 write_data 0 write_enable false) out=(read_data 90)
 ```
 
-The second step writes 50 to the register 1, and the third step reads it. The third step has `write_enable` false, so the register 2 keeps its reset value. The address 7 names no register, and `pick` then gives the register 0.
+The second step writes 50 to the register 1, and the third step reads it. The third step has `write_enable` false, so the register 2 keeps its reset value. The fourth step writes 90 to the register 0. The address 7 of the last step names no register, and `pick` then gives the register 0, which holds 90.
 
 The functions are a small library. `Line` of step 2 and `Bank` use the same function `slots`, and each binds the registers in its own way. In SystemVerilog, a function cannot declare a register, so such a part needs a module with ports. A helper has no border: it works on the registers of its caller.
 
@@ -481,7 +485,26 @@ module Top() {
 
 This is the effect rule of chapter 6. An arm holds a value, and a signal cannot decide whether a register exists. The error is at the declaration in the helper, and the message names the call that the arm makes. The fix is in the message: `let late = delayed(x);` before the `if`, and `late` in the arm.
 
-A `comptime fn` has the opposite promise: it makes no hardware. A declaration in a `comptime fn` is an error with the code `S006`. A handle as an argument of a `comptime fn` is an error with the code `S011`, because each argument of such a function is a static position.
+A `comptime fn` has the opposite promise: it makes no hardware. A declaration in a `comptime fn` is an error with the code `S006`. Each argument of such a function is a static position, so it takes no register. [`comptime_argument.si`](../../tests/source/book/ch08/comptime_argument.si) passes one:
+
+```si ch08/comptime_argument.si
+// Chapter 8: an argument of a `comptime fn` is a static position. The name of a register is not a static value.
+// TOP Top()
+comptime fn twice(n: UInt[8]) -> UInt[8] {
+    return n +% n;
+}
+module Top() {
+    input x: UInt[8];
+    output y: UInt[8];
+    reg value: UInt[8] = 0;
+    value := x;
+    // expected-error S005 @+2
+    // expected-message: `value` is a register; a static position needs a static value
+    y := twice(value);
+}
+```
+
+The argument names the register, so the code is `S005`, as for the module argument `Watch(value)` above. The split of chapters 3 and 4 holds here too. The same register through a local, as in `let same = value;` and `twice(same)`, gives `S011`.
 
 ## Instances in a list
 
@@ -736,6 +759,7 @@ Compare the design with its SystemVerilog form: a `generate` loop, arrays of reg
 
 | Code   | Rule                                                          | Example                            |
 | ------ | ------------------------------------------------------------- | ---------------------------------- |
+| `S005` | An argument of a `comptime fn` does not name a register       | `comptime_argument.si`             |
 | `S010` | A handle type is not hardware data, and data is not a handle  | `handle_port.si`, `bank_result.si` |
 | `S011` | A module argument holds no handle                             | `handle_argument.si`               |
 | `S016` | A helper that an arm calls declares no hardware               | `helper_arm.si`                    |

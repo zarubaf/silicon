@@ -119,7 +119,7 @@ The memory of the core IR is the line `(mem store (bits 8) 16 clock$0clk)`. Its 
 
 The two fields of the response are these two registers. This explains the vectors. `data` is a register, so it shows a word one cycle late, and it holds the word when no read comes. `valid` is the enable of the cycle before.
 
-The `write` line has one more detail: its enable is `write_enable` and not `clock$0rst`. The section on the reset shows the effect.
+The `write` line has one more detail. Its enable is true only when `write_enable` is true and `clock$0rst` is false. The section on the reset shows the effect.
 
 ## A read and a write of one word
 
@@ -287,7 +287,7 @@ module Ram() {
 }
 ```
 
-SystemVerilog drops the high bits of such an address without a message. In Silicon, the address has exactly the type `UInt[4]`. To drop the high bits, write the decision down: `resize(UInt[4], address)`. A literal address gets the address type, and it must fit.
+SystemVerilog accepts such an address. An address above 15 then reads `X`, and a write to it has no effect. In Silicon, the address has exactly the type `UInt[4]`. To drop the high bits, write the decision down: `resize(UInt[4], address)`. A literal address gets the address type, and it must fit.
 
 **A second read port.** [`second_read.si`](../../tests/source/book/ch06/second_read.si) reads two words in one cycle:
 
@@ -404,7 +404,7 @@ The second step gives the sample 11, and the sixth step shows it, 4 cycles later
 
 The module depends on the rule for a read and a write of one word. With a memory that gives the new word, each sample comes out after one cycle. The language defines the rule, so the delay is the same in each tool.
 
-Compare the two delay lines. `Delay(1000)` of chapter 3 has 1000 registers of 8 bits. This module has one memory with 999 words and a counter of 10 bits. The registers of chapter 3 have a reset value, and the words of a memory have none. After a reset, this module thus gives `N - 1` old samples before the first new one.
+Compare the two delay lines. `Delay(1000)` of chapter 3 has 1000 registers of 8 bits. This module has one memory with 999 words and a counter of 10 bits. The registers of chapter 3 have a reset value, and the words of a memory have none. A reset clears the response, so the output is 0 in the first cycle after a reset. Then `N - 1` old words come out, and the first new sample follows them. The vectors above show this order: one 0 of the response, three words that `run` started at 0, and then 11.
 
 ## The errors of this chapter
 
