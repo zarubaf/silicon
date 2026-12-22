@@ -15,3 +15,8 @@ num-bigint = "0.4.6"
 package = { path = "../package" }
 parse = { path = "../parse" }
 syntax = { path = "../syntax" }
+
+[dev-dependencies]
+backend-circt = { path = "../backend-circt" }
+resolve = { path = "../resolve" }
+typeck = { path = "../typeck" }
