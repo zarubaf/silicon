@@ -46,6 +46,6 @@ module Bank(comptime N: Nat) {
 // STEP in=(clock$0rst true read_address 0 write_address 0 write_data 0 write_enable false) out=(read_data 0)
 // STEP in=(clock$0rst false read_address 2 write_address 1 write_data 50 write_enable true) out=(read_data 2)
 // STEP in=(clock$0rst false read_address 1 write_address 2 write_data 60 write_enable false) out=(read_data 50)
-// STEP in=(clock$0rst false read_address 2 write_address 0 write_data 0 write_enable false) out=(read_data 2)
-// STEP in=(clock$0rst false read_address 7 write_address 0 write_data 0 write_enable false) out=(read_data 0)
+// STEP in=(clock$0rst false read_address 2 write_address 0 write_data 90 write_enable true) out=(read_data 2)
+// STEP in=(clock$0rst false read_address 7 write_address 0 write_data 0 write_enable false) out=(read_data 90)
 // END steps

@@ -1,0 +1,14 @@
+// Chapter 8: an argument of a `comptime fn` is a static position. The name of a register is not a static value.
+// TOP Top()
+comptime fn twice(n: UInt[8]) -> UInt[8] {
+    return n +% n;
+}
+module Top() {
+    input x: UInt[8];
+    output y: UInt[8];
+    reg value: UInt[8] = 0;
+    value := x;
+    // expected-error S005 @+2
+    // expected-message: `value` is a register; a static position needs a static value
+    y := twice(value);
+}
