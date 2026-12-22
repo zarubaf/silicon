@@ -190,6 +190,8 @@ import Silicon.Contract.Proof.Trace
 import Silicon.Contract.Proof.Eval
 import Silicon.Contract.Actual.Opaque
 import Silicon.Contract.Proof.Opaque
+import Silicon.Contract.Proof.Hierarchy
+import Silicon.Contract.Test.Hierarchy
 import Silicon.Source.Certify
 import Silicon.Source.Serve
 import Silicon.Source.Test.Certify
