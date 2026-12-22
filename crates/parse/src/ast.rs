@@ -513,6 +513,14 @@ pub enum PortForm {
     Keyed(Expr),
 }
 
+/// The kind of an inline contract clause inside a module body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ContractKind {
+    Requires,
+    Ensures,
+    Invariant,
+}
+
 /// A statement. A target of `Assign` or `Connect` is a `Name`, a `Field`, or an `Index`
 /// expression.
 #[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
@@ -611,6 +619,12 @@ pub enum Stmt {
         pos: Pos,
         name: Ident,
         ty: TypeExpr,
+    },
+    /// An inline contract clause: `requires <expr>;`, `ensures <expr>;`, or `invariant <expr>;`.
+    Contract {
+        pos: Pos,
+        kind: ContractKind,
+        cond: Expr,
     },
 }
 

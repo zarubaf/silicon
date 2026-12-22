@@ -5,6 +5,7 @@ enum parse::DepthError
 enum parse::ast::BinOp
 enum parse::ast::Builtin
 enum parse::ast::BuiltinArgs
+enum parse::ast::ContractKind
 enum parse::ast::Expr
 enum parse::ast::Item
 enum parse::ast::ParamMode

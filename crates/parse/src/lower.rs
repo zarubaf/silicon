@@ -3,9 +3,9 @@
 //! tree that does not have the shape that the parser builds.
 
 use crate::ast::{
-    Arm, Attachment, BinOp, Builtin, BuiltinArgs, DomainBinding, Expr, FnParam, Ident, Item, Key,
-    Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp,
-    Variant,
+    Arm, Attachment, BinOp, Builtin, BuiltinArgs, ContractKind, DomainBinding, Expr, FnParam,
+    Ident, Item, Key, Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField,
+    TypeExpr, UnOp, Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -462,6 +462,21 @@ impl<'a> Lower<'a> {
                 pos,
                 name: self.ident(node)?,
                 ty: ty()?,
+            }),
+            RequiresStmt => Some(Stmt::Contract {
+                pos,
+                kind: ContractKind::Requires,
+                cond: nth_expr(0)?,
+            }),
+            EnsuresStmt => Some(Stmt::Contract {
+                pos,
+                kind: ContractKind::Ensures,
+                cond: nth_expr(0)?,
+            }),
+            InvariantStmt => Some(Stmt::Contract {
+                pos,
+                kind: ContractKind::Invariant,
+                cond: nth_expr(0)?,
             }),
             _ => None,
         }
