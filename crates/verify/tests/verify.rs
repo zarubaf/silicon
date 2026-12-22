@@ -20,7 +20,7 @@ use verify::{
     NativeBvEngine, ProofCache, VerifyDiagnostic, VerifyOptions, compute_interface_hash,
     compute_proof_key, emit_lean_module, extract_units, fuzz_contracts,
     protocol::{VerifyRequest, decode_handshake, decode_verify, encode_handshake, encode_verify},
-    render_diagnostic, target_names, verify_design,
+    render_diagnostic, target_names, validate_axioms, verify_design,
 };
 
 fn nm(s: &str) -> Name {
@@ -378,12 +378,12 @@ fn proof_cache_round_trips_and_rejects_mismatch_or_corruption() {
     let leaf = &units[0];
 
     assert!(matches!(
-        cache.lookup(leaf, "tc1"),
+        cache.lookup(leaf, "tc1", EngineKind::Native),
         CacheStatus::Miss { .. }
     ));
 
     let cert = CachedCert {
-        module: leaf.module.name.text.clone(),
+        module: "Inc\u{00e9}".to_owned(),
         interface_hash: leaf.interface_hash.as_str().to_owned(),
         proof_key: leaf.proof_key.as_str().to_owned(),
         evidence_mode: "native-exhaustive".to_owned(),
@@ -393,15 +393,47 @@ fn proof_cache_round_trips_and_rejects_mismatch_or_corruption() {
         toolchain: "tc1".to_owned(),
     };
     assert!(cache.store(&cert).is_ok());
-    assert!(matches!(cache.lookup(leaf, "tc1"), CacheStatus::Hit(_)));
+    // Native cert satisfies Native/Auto, but MUST NOT satisfy Lean.
+    match cache.lookup(leaf, "tc1", EngineKind::Native) {
+        CacheStatus::Hit(c) => assert_eq!(c.module, "Inc\u{00e9}"),
+        CacheStatus::Miss { reason } => panic!("expected native hit, got {reason}"),
+    }
     assert!(matches!(
-        cache.lookup(leaf, "tc2"),
+        cache.lookup(leaf, "tc1", EngineKind::Lean),
+        CacheStatus::Miss { .. }
+    ));
+    assert!(matches!(
+        cache.lookup(leaf, "tc2", EngineKind::Native),
         CacheStatus::Miss { .. }
     ));
 
-    assert!(fs::write(cache.cert_path(&leaf.proof_key), "(corrupt").is_ok());
+    // Unproved certificates must never be cached.
+    let unproved = CachedCert {
+        evidence_mode: "unproved".to_owned(),
+        ..cert.clone()
+    };
+    assert!(cache.store(&unproved).is_err());
+
+    // LeanKernel cert lives in its own slot and is never clobbered by native certs.
+    let lean_cert = CachedCert {
+        evidence_mode: "lean-kernel".to_owned(),
+        ..cert
+    };
+    assert!(cache.store(&lean_cert).is_ok());
     assert!(matches!(
-        cache.lookup(leaf, "tc1"),
+        cache.lookup(leaf, "tc1", EngineKind::Lean),
+        CacheStatus::Hit(_)
+    ));
+
+    assert!(
+        fs::write(
+            cache.cert_path(&leaf.proof_key, EvidenceMode::LeanKernel),
+            "(corrupt"
+        )
+        .is_ok()
+    );
+    assert!(matches!(
+        cache.lookup(leaf, "tc1", EngineKind::Lean),
         CacheStatus::Miss { .. }
     ));
     let _ = fs::remove_dir_all(&dir);
@@ -430,14 +462,23 @@ fn lean_emitter_is_opaque_and_matches_target_names() {
 fn json_rpc_protocol_round_trips_cleanly() {
     let hs = encode_handshake(1);
     assert!(hs.contains("\"method\":\"handshake\""));
-    let Ok(parsed_hs) =
-        decode_handshake(r#"{"id":1,"protocol":1,"lean":"4.19.0","capabilities":["verify"]}"#)
-    else {
+    let Ok(parsed_hs) = decode_handshake(
+        r#"{"id":1,"protocol":1,"lean":"4.19.0","capabilities":["verify"]}"#,
+        1,
+    ) else {
         panic!("decode handshake");
     };
     assert_eq!(parsed_hs.protocol, 1);
     assert_eq!(parsed_hs.lean, "4.19.0");
     assert_eq!(parsed_hs.capabilities, vec!["verify"]);
+    assert!(
+        decode_handshake(
+            r#"{"id":9,"protocol":1,"lean":"4.19.0","capabilities":[]}"#,
+            1
+        )
+        .is_err()
+    );
+    assert!(decode_handshake(r#"{"protocol":1,"lean":"4.19.0"}"#, 1).is_err());
 
     let req = VerifyRequest {
         module: "Top".to_owned(),
@@ -449,14 +490,18 @@ fn json_rpc_protocol_round_trips_cleanly() {
     assert!(enc.contains("\\n"));
 
     let Ok(resp) = decode_verify(
-        r#"{"id":2,"ok":false,"proved":false,"axioms":[],"error":"unsolved goals","line":7,"col":3}"#,
+        r#"{"id":2,"ok":false,"proved":false,"axioms":[],"error":"unsolved \uD83D\uDE00","line":7,"col":3}"#,
+        2,
     ) else {
         panic!("decode verify");
     };
     assert!(!resp.ok);
+    assert_eq!(resp.error.as_deref(), Some("unsolved \u{1F600}"));
     assert_eq!(resp.line, Some(7));
     assert_eq!(resp.col, Some(3));
-    assert!(decode_verify("{bad").is_err());
+    assert!(decode_verify(r#"{"id":3,"ok":true,"proved":true,"axioms":[]}"#, 2).is_err());
+    assert!(decode_verify(r#"{"id":2,"ok":false,"error":"\uD83D"}"#, 2).is_err());
+    assert!(decode_verify("{bad", 2).is_err());
 }
 
 #[test]
@@ -639,7 +684,10 @@ fn contract_sim_and_fuzzer_check_contracts_every_cycle() {
     assert_eq!(v.kind, ContractKind::Requires);
     assert_eq!(v.cycle, 1);
 
-    assert!(fuzz_contracts(&design, &typed, &cs, 32, DEFAULT_SEED).is_ok());
+    assert!(matches!(
+        fuzz_contracts(&design, &typed, &cs, 32, DEFAULT_SEED),
+        Ok(Ok(_))
+    ));
 
     // Break child RTL so fuzzing detects an ensures violation.
     if let Item::Module(ref mut child) = design.items[0] {
@@ -656,10 +704,330 @@ fn contract_sim_and_fuzzer_check_contracts_every_cycle() {
     let Ok(typed_bad) = core_ir::check::check(&design) else {
         panic!("check bad");
     };
-    let Err(err) = fuzz_contracts(&design, &typed_bad, &cs, 32, DEFAULT_SEED) else {
+    let Ok(Err(err)) = fuzz_contracts(&design, &typed_bad, &cs, 32, DEFAULT_SEED) else {
         panic!("fuzz catch");
     };
+    assert_eq!(err.module, "Inc");
     assert_eq!(err.kind, ContractKind::Ensures);
+}
+
+#[test]
+fn axiom_allowlist_rejects_sorry_and_native_decide() {
+    assert!(
+        validate_axioms(&[
+            "propext".to_owned(),
+            "Quot.sound".to_owned(),
+            "Classical.choice".to_owned()
+        ])
+        .is_ok()
+    );
+    for bad in [
+        "sorryAx",
+        "Lean.ofReduceBool",
+        "Lean.trustCompiler",
+        "customAx",
+    ] {
+        assert!(
+            validate_axioms(&[bad.to_owned()]).is_err(),
+            "must reject {bad}"
+        );
+    }
+}
+
+#[test]
+fn lean_emitter_emits_post_reset_and_next_state_and_capture_free_child_subst() {
+    let child = Module {
+        name: nm("Ch"),
+        ports: vec![port(Dir::Input, "a", 4), port(Dir::Output, "b", 4)],
+        stmts: vec![assign("b", r("a"))],
+        span: Span::default(),
+    };
+    let parent = Module {
+        name: nm("Par"),
+        ports: vec![
+            clk_port("clk"),
+            port(Dir::Input, "my_clear", 1),
+            port(Dir::Input, "a", 4),
+            port(Dir::Output, "y", 4),
+        ],
+        stmts: vec![
+            Stmt::Reg {
+                name: nm("r"),
+                width: num(4),
+                clk: nm("clk"),
+                reset: Some(Reset {
+                    signal: r("my_clear"),
+                    value: c(4, 0),
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            },
+            Stmt::Next {
+                reg: nm("r"),
+                expr: bin(BinOp::Add, r("r"), c(4, 1)),
+                span: Span::default(),
+            },
+            Stmt::Inst {
+                name: nm("u0"),
+                module: nm("Ch"),
+                conns: vec![Conn {
+                    port: nm("a"),
+                    expr: r("r"),
+                    span: Span::default(),
+                }],
+                span: Span::default(),
+            },
+            assign("y", r("late_tmp")),
+            let_stmt(
+                "late_tmp",
+                4,
+                Expr::InstOut {
+                    inst: nm("u0"),
+                    port: nm("b"),
+                    span: Span::default(),
+                },
+            ),
+        ],
+        span: Span::default(),
+    };
+    let design = Design {
+        top: nm("Par"),
+        items: vec![Item::Module(child), Item::Module(parent)],
+        span: Span::default(),
+    };
+    let cs = vec![
+        lc(
+            "Ch",
+            ContractKind::Requires,
+            1,
+            1,
+            icmp(Pred::Ult, r("a"), c(4, 15)),
+        ),
+        lc(
+            "Par",
+            ContractKind::Invariant,
+            2,
+            1,
+            icmp(Pred::Ule, r("r"), c(4, 10)),
+        ),
+    ];
+    let Ok(units) = extract_units(&design, &cs, "tc1") else {
+        panic!("units");
+    };
+    let src = emit_lean_module(&units[1], Some("par.si"));
+    assert!(src.contains("let __rst_r :="));
+    assert!(src.contains("let __next_r :="));
+    assert!(src.contains("let __c_u0_0 := r;"));
+    assert!(src.contains("__sv_out_u0_b"));
+    let let_pos = src.find("let late_tmp :=").unwrap_or(usize::MAX);
+    let assign_pos = src.find("let y :=").unwrap_or(0);
+    assert!(
+        let_pos < assign_pos,
+        "body lets must be topologically sorted"
+    );
+}
+
+#[test]
+fn hierarchical_sim_tracks_child_regs_and_non_heuristic_reset() {
+    let child = Module {
+        name: nm("CntChild"),
+        ports: vec![
+            clk_port("clk"),
+            port(Dir::Input, "clr", 1),
+            port(Dir::Output, "q", 4),
+        ],
+        stmts: vec![
+            Stmt::Reg {
+                name: nm("cnt"),
+                width: num(4),
+                clk: nm("clk"),
+                reset: Some(Reset {
+                    signal: r("clr"),
+                    value: c(4, 0),
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            },
+            Stmt::Next {
+                reg: nm("cnt"),
+                expr: bin(BinOp::Add, r("cnt"), c(4, 1)),
+                span: Span::default(),
+            },
+            assign("q", r("cnt")),
+        ],
+        span: Span::default(),
+    };
+    let top_mod = Module {
+        name: nm("Top"),
+        ports: vec![
+            clk_port("clk"),
+            port(Dir::Input, "my_clear", 1),
+            port(Dir::Output, "out", 4),
+        ],
+        stmts: vec![
+            Stmt::Inst {
+                name: nm("u0"),
+                module: nm("CntChild"),
+                conns: vec![
+                    Conn {
+                        port: nm("clk"),
+                        expr: r("clk"),
+                        span: Span::default(),
+                    },
+                    Conn {
+                        port: nm("clr"),
+                        expr: r("my_clear"),
+                        span: Span::default(),
+                    },
+                ],
+                span: Span::default(),
+            },
+            assign(
+                "out",
+                Expr::InstOut {
+                    inst: nm("u0"),
+                    port: nm("q"),
+                    span: Span::default(),
+                },
+            ),
+        ],
+        span: Span::default(),
+    };
+    let design = Design {
+        top: nm("Top"),
+        items: vec![Item::Module(child), Item::Module(top_mod)],
+        span: Span::default(),
+    };
+    let cs = vec![lc(
+        "CntChild",
+        ContractKind::Invariant,
+        3,
+        3,
+        icmp(Pred::Ult, r("cnt"), c(4, 2)),
+    )];
+    let Ok(typed) = core_ir::check::check(&design) else {
+        panic!("check");
+    };
+    let top = &typed.modules()[typed.top().index()];
+    let Ok(mut sim) = ContractSim::new(&typed, &design, &cs) else {
+        panic!("csim");
+    };
+    let ev = Event::full(top);
+    let Some(b0) = core_ir::Bits::new(1, BigUint::from(0u8)) else {
+        panic!("b0");
+    };
+    let Some(inp) = core_ir::vectors::inputs(top, vec![b0]) else {
+        panic!("inp");
+    };
+    // Cycle 0: cnt=0 (ok), Cycle 1: cnt=1 (ok), Cycle 2: cnt=2 (violates child invariant!)
+    assert!(sim.step(&inp, &ev).is_ok());
+    assert!(sim.step(&inp, &ev).is_ok());
+    let Err(v) = sim.step(&inp, &ev) else {
+        panic!("expected child invariant violation at cycle 2");
+    };
+    assert_eq!(v.module, "CntChild");
+    assert_eq!(v.cycle, 2);
+}
+
+#[test]
+fn native_engine_ignores_self_referencing_derived_output_and_invalid_sibling() {
+    // Child A outputs x + 1, Child B requires x < 15. Parent connects B.x = A.y.
+    // Even if A has an invalid sampled output A.y == 15 when A's ensures says y < 15,
+    // B's ChildRequires must NOT falsely trigger on that impossible sibling output.
+    let child_a = Module {
+        name: nm("A"),
+        ports: vec![port(Dir::Input, "i", 4), port(Dir::Output, "o", 4)],
+        stmts: vec![assign("o", r("i"))],
+        span: Span::default(),
+    };
+    let child_b = Module {
+        name: nm("B"),
+        ports: vec![port(Dir::Input, "x", 4), port(Dir::Output, "y", 4)],
+        stmts: vec![assign("y", r("x"))],
+        span: Span::default(),
+    };
+    let top = Module {
+        name: nm("T"),
+        ports: vec![port(Dir::Input, "in0", 4), port(Dir::Output, "out0", 4)],
+        stmts: vec![
+            Stmt::Inst {
+                name: nm("ua"),
+                module: nm("A"),
+                conns: vec![Conn {
+                    port: nm("i"),
+                    expr: r("in0"),
+                    span: Span::default(),
+                }],
+                span: Span::default(),
+            },
+            Stmt::Inst {
+                name: nm("ub"),
+                module: nm("B"),
+                conns: vec![Conn {
+                    port: nm("x"),
+                    expr: Expr::InstOut {
+                        inst: nm("ua"),
+                        port: nm("o"),
+                        span: Span::default(),
+                    },
+                    span: Span::default(),
+                }],
+                span: Span::default(),
+            },
+            assign(
+                "out0",
+                Expr::InstOut {
+                    inst: nm("ub"),
+                    port: nm("y"),
+                    span: Span::default(),
+                },
+            ),
+        ],
+        span: Span::default(),
+    };
+    let design = Design {
+        top: nm("T"),
+        items: vec![
+            Item::Module(child_a),
+            Item::Module(child_b),
+            Item::Module(top),
+        ],
+        span: Span::default(),
+    };
+    let cs = vec![
+        // Self-referencing equality o == o + 0 must NOT trigger a derived-output hang or fake 0!
+        lc(
+            "A",
+            ContractKind::Ensures,
+            2,
+            1,
+            icmp(Pred::Eq, r("o"), r("o")),
+        ),
+        lc(
+            "A",
+            ContractKind::Ensures,
+            3,
+            1,
+            icmp(Pred::Ult, r("o"), c(4, 15)),
+        ),
+        lc(
+            "B",
+            ContractKind::Requires,
+            4,
+            1,
+            icmp(Pred::Ult, r("x"), c(4, 15)),
+        ),
+    ];
+    let opts = VerifyOptions {
+        no_cache: true,
+        engine: EngineKind::Native,
+        ..VerifyOptions::default()
+    };
+    let Ok(report) = verify_design(&design, None, &cs, &opts) else {
+        panic!("verify");
+    };
+    assert_eq!(report.reports[2].module, "T");
+    assert_eq!(report.reports[2].status, ModuleStatus::Verified);
 }
 
 #[test]
