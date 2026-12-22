@@ -1,0 +1,12 @@
+// Chapter 5: one call does not change a local in two places.
+// TOP Scale()
+module Scale() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    let mut gains = list(Nat);
+    gains.push(3);
+    // expected-error S008 @+2
+    // expected-message: the root of this `mut` actual is pending in its window
+    gains.push(gains.pop() * 2);
+    y := x *% gains[0];
+}

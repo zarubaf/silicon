@@ -1,0 +1,29 @@
+// Chapter 5: a function with a type parameter. One function selects an element of each type.
+// TOP Pick()
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+// BEGIN select
+fn select(comptime T: Type, comptime N: Nat, items: [T; N], sel: UInt[8]) -> T {
+    let mut result = items[0];
+    comptime for i in 1..N {
+        result = if (sel == i) { items[i] } else { result };
+    }
+    return result;
+}
+module Pick() domains() {
+    input colors: [Pixel; 3];
+    input levels: [UInt[4]; 2];
+    input sel: UInt[8];
+    output color: Pixel;
+    output level: UInt[4];
+    color := select(Pixel, 3, colors, sel);
+    level := select(UInt[4], 2, levels, sel);
+}
+// END select
+// BEGIN steps
+// STEP in=(colors.0.red 1 colors.0.green 2 colors.0.blue 3 colors.1.red 4 colors.1.green 5 colors.1.blue 6 colors.2.red 7 colors.2.green 8 colors.2.blue 9 levels.0 10 levels.1 11 sel 1) out=(color.red 4 color.green 5 color.blue 6 level 11)
+// STEP in=(colors.0.red 1 colors.0.green 2 colors.0.blue 3 colors.1.red 4 colors.1.green 5 colors.1.blue 6 colors.2.red 7 colors.2.green 8 colors.2.blue 9 levels.0 10 levels.1 11 sel 2) out=(color.red 7 color.green 8 color.blue 9 level 10)
+// END steps

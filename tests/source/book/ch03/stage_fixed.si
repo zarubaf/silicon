@@ -1,0 +1,13 @@
+// Chapter 3: the hardware `if` selects a value in each cycle.
+// TOP Tick(6)
+// BEGIN tick
+module Tick(comptime Period: Nat) {
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let wrap = count == Period - 1;
+    count := if (wrap) { 0 } else { count +% 1 };
+    tick := wrap;
+}
+// END tick
+// STEP in=(clock$0rst true) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)

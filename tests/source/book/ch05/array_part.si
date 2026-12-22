@@ -1,0 +1,12 @@
+// Chapter 5: a `:=` binds a whole register, not one element.
+// TOP Window()
+module Window() {
+    input x: UInt[8];
+    output first: UInt[8];
+    reg line: [UInt[8]; 2] = [0, 0];
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
+    line[0] := x;
+    line[1] := line[0];
+    first := line[1];
+}

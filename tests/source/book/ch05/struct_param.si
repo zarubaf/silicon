@@ -1,0 +1,25 @@
+// Chapter 5: a struct with a parameter, and a `type` alias for one of its specializations.
+// TOP Gate()
+// BEGIN sample
+struct Sample(comptime W: Nat) {
+    valid: Bool,
+    data: UInt[W],
+}
+type Byte = Sample[8];
+// END sample
+// BEGIN gate
+module Gate() {
+    input x: Byte;
+    input open: Bool;
+    output y: Sample[8];
+    reg held: Byte = Byte();
+    held := if (open) { x } else { Byte(false, held.data) };
+    y := held;
+}
+// END gate
+// BEGIN steps
+// STEP in=(clock$0rst true open false x.valid false x.data 0) out=(y.valid false y.data 0)
+// STEP in=(clock$0rst false open true x.valid true x.data 7) out=(y.valid false y.data 0)
+// STEP in=(clock$0rst false open false x.valid true x.data 9) out=(y.valid true y.data 7)
+// STEP in=(clock$0rst false open false x.valid true x.data 9) out=(y.valid false y.data 7)
+// END steps

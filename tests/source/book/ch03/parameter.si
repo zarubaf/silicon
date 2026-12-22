@@ -1,0 +1,22 @@
+// Chapter 3: a `comptime` parameter. The top selection gives the period.
+// TOP Tick(6)
+// BEGIN tick
+module Tick(comptime Period: Nat) {
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let last = Period - 1;
+    let wrap = count == last;
+    count := if (wrap) { 0 } else { count +% 1 };
+    tick := wrap;
+}
+// END tick
+// BEGIN steps
+// STEP in=(clock$0rst true) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick true)
+// STEP in=(clock$0rst false) out=(tick false)
+// END steps

@@ -1,0 +1,21 @@
+// Chapter 5: a literal reset value does not fit each type.
+// TOP Top()
+module Hold(comptime T: Type) {
+    input load: Bool;
+    input x: T;
+    output y: T;
+    // expected-error S010 @+2
+    // expected-message: expected Bool, but the value is Int
+    reg value: T = 0;
+    value := if (load) { x } else { value };
+    y := value;
+}
+module Top() {
+    input load: Bool;
+    input x: Bool;
+    output y: Bool;
+    instance hold = Hold(Bool);
+    hold.load := load;
+    hold.x := x;
+    y := hold.y;
+}

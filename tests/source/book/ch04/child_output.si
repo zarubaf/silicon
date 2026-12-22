@@ -1,0 +1,17 @@
+// Chapter 4: an output of a child is a value, not a target.
+// TOP Top()
+module Pass() domains() {
+    input x: Bool;
+    output y: Bool;
+    y := x;
+}
+module Top() domains() {
+    input x: Bool;
+    output y: Bool;
+    instance p = Pass();
+    p.x := x;
+    // expected-error S017 @+2
+    // expected-message: `y` is an output of the child, not a target; the child drives its outputs, so bind an input of the child
+    p.y := x;
+    y := p.y;
+}

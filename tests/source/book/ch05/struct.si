@@ -1,0 +1,26 @@
+// Chapter 5: a struct gives names to the parts of a value.
+// TOP Blend()
+// BEGIN pixel
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+// END pixel
+// BEGIN blend
+fn average(a: UInt[8], b: UInt[8]) -> UInt[8] {
+    return (a & b) +% ((a ^ b) >> 1);
+}
+module Blend() domains() {
+    input a: Pixel;
+    input b: Pixel;
+    output mix: Pixel;
+    output same: Bool;
+    mix := Pixel(average(a.red, b.red), average(a.green, b.green), average(a.blue, b.blue));
+    same := a == b;
+}
+// END blend
+// BEGIN steps
+// STEP in=(a.red 10 a.green 20 a.blue 30 b.red 30 b.green 20 b.blue 10) out=(mix.red 20 mix.green 20 mix.blue 20 same false)
+// STEP in=(a.red 1 a.green 2 a.blue 3 b.red 1 b.green 2 b.blue 3) out=(mix.red 1 mix.green 2 mix.blue 3 same true)
+// END steps

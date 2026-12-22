@@ -1,0 +1,20 @@
+// Chapter 3: a `comptime fn` computes the width of the counter from the period.
+// TOP Tick(300)
+// BEGIN bits_for
+comptime fn bits_for(n: Nat) -> Nat {
+    return if (n < 2) { 1 } else { 1 + bits_for(n / 2) };
+}
+// END bits_for
+// BEGIN tick
+module Tick(comptime Period: Nat) {
+    output tick: Bool;
+    static_assert(Period >= 1, "the period is at least one cycle");
+    let last = Period - 1;
+    reg count: UInt[bits_for(last)] = 0;
+    let wrap = count == last;
+    count := if (wrap) { 0 } else { count +% 1 };
+    tick := wrap;
+}
+// END tick
+// STEP in=(clock$0rst true) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)

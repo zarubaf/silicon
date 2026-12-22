@@ -1,0 +1,17 @@
+// Chapter 4: a function without an end goes above the nesting depth.
+// TOP Divider(10)
+comptime fn bits_for(n: Nat) -> Nat {
+    // expected-error S015 @+2
+    // expected-message: the nesting depth goes above 1000; raise --depth
+    return if (n < 0) { 1 } else { 1 + bits_for(n / 2) };
+}
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output tick: Bool;
+    reg count: UInt[bits_for(N - 1)] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    tick := enable && last;
+}

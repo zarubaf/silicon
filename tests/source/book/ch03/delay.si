@@ -1,0 +1,21 @@
+// Chapter 3: a loop that declares a register in each pass.
+// TOP Delay(3)
+// BEGIN delay
+module Delay(comptime N: Nat) {
+    input x: UInt[8];
+    output y: UInt[8];
+    let mut value = x;
+    comptime for i in 0..N {
+        reg stage: UInt[8] = 0;
+        stage := value;
+        value = stage;
+    }
+    y := value;
+}
+// END delay
+// STEP in=(clock$0rst true x 1) out=(y 0)
+// STEP in=(clock$0rst false x 2) out=(y 0)
+// STEP in=(clock$0rst false x 3) out=(y 0)
+// STEP in=(clock$0rst false x 4) out=(y 0)
+// STEP in=(clock$0rst false x 5) out=(y 2)
+// STEP in=(clock$0rst false x 6) out=(y 3)

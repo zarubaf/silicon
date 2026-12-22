@@ -1,0 +1,20 @@
+// Chapter 5: strings and types are static values. A `comptime fn` computes with them.
+// TOP Top()
+// BEGIN describe
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+comptime fn describe(T: Type) -> String {
+    return if (T == Bool) { "one flag" } else { str(data_bits(T)) + " bits" };
+}
+// END describe
+module Top() domains() {
+    input x: Pixel;
+    output y: Pixel;
+    static_assert(describe(Pixel) == "24 bits", "the text of a pixel is: " + describe(Pixel));
+    static_assert(len("24 bits") == 7, "len counts the characters");
+    y := x;
+}
+// STEP in=(x.red 1 x.green 2 x.blue 3) out=(y.red 1 y.green 2 y.blue 3)

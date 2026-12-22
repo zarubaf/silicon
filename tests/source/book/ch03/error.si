@@ -1,0 +1,18 @@
+// Chapter 3: `error` stops elaboration when a function reaches a case that it does not support.
+// TOP Scale(3)
+comptime fn shift_for(gain: Nat) -> Nat {
+    comptime if (gain == 2) {
+        return 1;
+    }
+    comptime if (gain == 4) {
+        return 2;
+    }
+    // expected-error S014 @+2
+    // expected-message: error: the gain is 2 or 4
+    error("the gain is 2 or 4");
+}
+module Scale(comptime Gain: Nat) domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    y := x << shift_for(Gain);
+}

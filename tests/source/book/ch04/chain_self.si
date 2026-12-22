@@ -1,0 +1,17 @@
+// Chapter 4: an instantiation cannot hold itself.
+// TOP Chain(3)
+module Chain(comptime N: Nat) {
+    input x: UInt[8];
+    output y: UInt[8];
+    comptime if (N == 0) {
+        y := x;
+    } else {
+        reg stage: UInt[8] = 0;
+        // expected-error S019 @+2
+        // expected-message: the instantiation of `Chain` depends on itself, with the same arguments; change an argument at each level, and end the recursion with a `comptime if`
+        instance rest = Chain(N);
+        stage := x;
+        rest.x := stage;
+        y := rest.y;
+    }
+}

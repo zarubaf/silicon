@@ -1,0 +1,23 @@
+// Chapter 4: a module can instantiate itself with another argument.
+// TOP Chain(3)
+// BEGIN chain
+module Chain(comptime N: Nat) {
+    input x: UInt[8];
+    output y: UInt[8];
+    comptime if (N == 0) {
+        y := x;
+    } else {
+        reg stage: UInt[8] = 0;
+        instance rest = Chain(N - 1);
+        stage := x;
+        rest.x := stage;
+        y := rest.y;
+    }
+}
+// END chain
+// STEP in=(clock$0rst true x 1) out=(y 0)
+// STEP in=(clock$0rst false x 2) out=(y 0)
+// STEP in=(clock$0rst false x 3) out=(y 0)
+// STEP in=(clock$0rst false x 4) out=(y 0)
+// STEP in=(clock$0rst false x 5) out=(y 2)
+// STEP in=(clock$0rst false x 6) out=(y 3)

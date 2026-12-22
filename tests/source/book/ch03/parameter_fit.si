@@ -1,0 +1,12 @@
+// Chapter 3: an argument can break a module. The period 300 needs more than 8 bits.
+// TOP Tick(300)
+module Tick(comptime Period: Nat) {
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let last = Period - 1;
+    // expected-error S012 @+2
+    // expected-message: 299 does not fit UInt[8]; use a value in the range of UInt[8]
+    let wrap = count == last;
+    count := if (wrap) { 0 } else { count +% 1 };
+    tick := wrap;
+}

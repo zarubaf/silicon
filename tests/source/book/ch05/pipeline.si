@@ -1,0 +1,48 @@
+// Chapter 5: the larger example. A pipeline over a type, with one function and one register for each stage.
+// TOP Top()
+// BEGIN pipeline
+module Pipeline(comptime T: Type, comptime Steps: List[fn (T) -> T]) {
+    input x: T;
+    output y: T;
+    let mut value = x;
+    comptime for i in 0..Steps.len() {
+        let step = Steps[i];
+        reg stage: T = T();
+        stage := step(value);
+        value = stage;
+    }
+    y := value;
+}
+// END pipeline
+// BEGIN functions
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+fn darken(p: Pixel) -> Pixel {
+    return Pixel(p.red >> 1, p.green >> 1, p.blue >> 1);
+}
+fn swap(p: Pixel) -> Pixel {
+    return Pixel(p.blue, p.green, p.red);
+}
+// END functions
+// BEGIN top
+module Top() {
+    input x: Pixel;
+    output y: Pixel;
+    let mut steps = list(fn (Pixel) -> Pixel);
+    steps.push(darken);
+    steps.push(swap);
+    instance pipeline = Pipeline(Pixel, steps);
+    pipeline.x := x;
+    y := pipeline.y;
+}
+// END top
+// BEGIN steps
+// STEP in=(clock$0rst true x.red 0 x.green 0 x.blue 0) out=(y.red 0 y.green 0 y.blue 0)
+// STEP in=(clock$0rst false x.red 200 x.green 100 x.blue 50) out=(y.red 0 y.green 0 y.blue 0)
+// STEP in=(clock$0rst false x.red 2 x.green 4 x.blue 6) out=(y.red 0 y.green 0 y.blue 0)
+// STEP in=(clock$0rst false x.red 0 x.green 0 x.blue 0) out=(y.red 25 y.green 50 y.blue 100)
+// STEP in=(clock$0rst false x.red 0 x.green 0 x.blue 0) out=(y.red 3 y.green 2 y.blue 1)
+// END steps

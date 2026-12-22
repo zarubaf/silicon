@@ -1,0 +1,16 @@
+// Chapter 3: a `static_assert` rejects an argument that the module does not support.
+// TOP Tick(0)
+comptime fn bits_for(n: Nat) -> Nat {
+    return if (n < 2) { 1 } else { 1 + bits_for(n / 2) };
+}
+module Tick(comptime Period: Nat) {
+    output tick: Bool;
+    // expected-error S014 @+2
+    // expected-message: static assertion failed: the period is at least one cycle
+    static_assert(Period >= 1, "the period is at least one cycle");
+    let last = Period - 1;
+    reg count: UInt[bits_for(last)] = 0;
+    let wrap = count == last;
+    count := if (wrap) { 0 } else { count +% 1 };
+    tick := wrap;
+}

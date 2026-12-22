@@ -1,0 +1,22 @@
+// Chapter 5: a `mut` formal lets a function change a local of its caller.
+// TOP Stats()
+// BEGIN stats
+fn track(mut low: UInt[8], mut high: UInt[8], x: UInt[8]) -> () {
+    low = if (x < low) { x } else { low };
+    high = if (x > high) { x } else { high };
+    return ();
+}
+module Stats() domains() {
+    input taps: [UInt[8]; 4];
+    output low: UInt[8];
+    output high: UInt[8];
+    let mut least = taps[0];
+    let mut most = taps[0];
+    comptime for i in 1..4 {
+        track(least, most, taps[i]);
+    }
+    low := least;
+    high := most;
+}
+// END stats
+// STEP in=(taps.0 5 taps.1 2 taps.2 9 taps.3 4) out=(high 9 low 2)

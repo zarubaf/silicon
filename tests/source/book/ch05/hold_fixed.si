@@ -1,0 +1,16 @@
+// Chapter 5, generic module, step 1: the module for one type.
+// TOP Hold()
+// BEGIN hold
+module Hold() {
+    input load: Bool;
+    input x: UInt[8];
+    output y: UInt[8];
+    reg value: UInt[8] = 0;
+    value := if (load) { x } else { value };
+    y := value;
+}
+// END hold
+// STEP in=(clock$0rst true load false x 1) out=(y 0)
+// STEP in=(clock$0rst false load true x 2) out=(y 0)
+// STEP in=(clock$0rst false load false x 3) out=(y 2)
+// STEP in=(clock$0rst false load false x 3) out=(y 2)
