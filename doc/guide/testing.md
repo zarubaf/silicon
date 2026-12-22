@@ -45,7 +45,7 @@ Each language has one tree. A suite is one directory of a tree. The directory se
 | `tests/source/budget/`  | `elab` with the budgets of the file                              | Success at the limit, failure one unit below                                                                  | `TOP`, `FUEL`, `DEPTH`, `SYNTAX-DEPTH`              |
 | `tests/source/scaling/` | `elab` at five sizes, with the work counters of the crate `elab` | Work within `c * B` at the whole fuel and at fractions of it, and no growth of the work for each unit of fuel | `SCALE`, `TOP`                                      |
 | `tests/source/corpus/`  | `validate`, then LEC and the differential tests                  | `silicon-check`, `circt-lec`, the interpreters                                                                | `TOP`                                               |
-| `tests/source/book/`    | `run` in Rust and in Lean, as the suite `run`                    | The expected outputs, or the expected first error and message, in both                                        | `TOP`, `STEP`, `expected-error`, `expected-message` |
+| `tests/source/book/`    | `run` or `elab` in Rust and in Lean, as `run` or `check`         | The expected outputs, or the expected first error and message, in both                                        | `TOP`, `STEP`, `expected-error`, `expected-message` |
 | `tests/source/llm/`     | `elab`, and the quality loop of the front-end spec, section 6.3  | The expected first error, and a fixed version                                                                 | `TOP`, `expected-error`                             |
 
 The suites `elab`, `run`, `check`, and `budget` also compare the observation records of `observe` (front-end spec, section 8.2). They do this for each file whose text holds `diagnostic`. A `budget` file runs at its limit, with its budget flags. The record lines must be equal byte for byte in both front ends. A final error line compares by code, line, and column.
@@ -60,6 +60,11 @@ A scaling template has the placeholder `{N}` for the size of the run, and `{N2}`
 
 [The Silicon book](../book/README.md) shows each example from a file of `tests/source/book/`. The directory has one directory for each chapter, for example `ch02/`. The suite `book` runs each file as the suite `run` does, so a file has `STEP` lines or one `expected-error`. An example of an error has an `expected-message` line too.
 
+An example can have a dependency map. Its `DEPS` line names the map, and the map is a file of the chapter directory with the extension `.deps`. The suite has two more kinds of file:
+
+- **An example with an extern.** The interpreters reject an extern (`E014`), so such an example cannot run. The suite runs a file with an `extern module` item as the suite `check` does. Both front ends must give the same design, or the expected error. Such a file has no `STEP` line.
+- **A package file.** A file in a directory below the chapter directory, for example `ch10/counters/lib.si`, is the file of a package. It has no top selection. Its test passes only if the map of an example of its chapter names the file. Pass 0 then reads the file in the test of that example, and it compares the digest of the map with the bytes.
+
 The rule `book-examples` of `cargo xtask check` reads each code block with the language `si` in a Markdown file of `doc/book/`. The opening fence names the file of the block, relative to `tests/source/book/`:
 
 ````text
@@ -72,6 +77,7 @@ The rule `book-examples` of `cargo xtask check` reads each code block with the l
 - A marker line holds `// BEGIN` or `// END`, one space, and one name of ASCII letters, digits, `_`, and `-`. A comment with other text is a usual line of the file.
 - A region holds no other region, and a file has each name once.
 - The block must equal the shown lines exactly, also in its indent.
+- The file can be a dependency map, for example `ch10/blink.deps`. The fence still has the language `si`. A chapter thus shows a map with its real digests.
 
 The rule accepts one form of a code block in `doc/book/`, for each language. A fence is three or more backticks at the start of its line. Thus the rule reads each block as a Markdown renderer does, and no block escapes the compare. The rule fails in these cases:
 
