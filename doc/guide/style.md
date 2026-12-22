@@ -61,3 +61,23 @@ No check enforces these STE rules. They stay in the output style only:
 `mdformat` joins the lines of a paragraph into one line. Write each line with a separate meaning as a list item. Write metadata, for example the status and the date, as a list with two items.
 
 Generated output, for example emitted Verilog in `out/`, is not formatted and not committed. Snapshot files are compiler output. Tests compare them byte for byte.
+
+## The site of the book
+
+Zensical renders [the Silicon book](../book/README.md) as a site. The Nix flake pins it. Its configuration is [`doc/book/zensical.toml`](../book/zensical.toml).
+
+| Recipe            | Result                                                                          |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `just book`       | Builds the site in `out/book/site/` in strict mode. `just ci` runs this recipe. |
+| `just book-serve` | Serves the site for a preview. The address is `http://localhost:8000`.          |
+
+Both recipes run `cargo xtask book`. The command first writes a copy of the book to `out/book/docs/`. Zensical builds the site from the copy, because it cannot read two forms of the book:
+
+- The opening fence of a `si` block names its file. In the copy, the fence names the lexer of Zig, and the file is the title of the block. Zensical has no lexer for Silicon, and the lexer of Zig gives near colors.
+- A link that leaves `doc/book/` has no target in the site. In the copy, the link goes to the file on the branch `main` of the repository. The command fails if the file does not exist.
+
+Strict mode fails on a link to a page or to a heading that the book does not have. Zensical makes the navigation from the files of the book, so the navigation holds each chapter. A new chapter needs no entry in the configuration.
+
+The preview server shows the copy, not the book. After an edit, run `just book` in a second shell. The server then shows the new text.
+
+Write a link that leaves the book in the form `](../PATH)`. The command reads no other form.
