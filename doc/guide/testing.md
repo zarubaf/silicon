@@ -67,19 +67,24 @@ The rule `book-examples` of `cargo xtask check` reads each code block with the l
 ```si ch01/counter.si#counter
 ````
 
-- The first form shows the whole file.
+- The first form shows the whole file without its marker lines.
 - The second form shows a region of the file. The region `counter` is the lines between the comment lines `// BEGIN counter` and `// END counter`.
-- A marker line is a `// BEGIN NAME` line or a `// END NAME` line. A block never shows a marker line, so regions can nest, and a whole file shows without its marker lines.
+- A marker line holds `// BEGIN` or `// END`, one space, and one name of ASCII letters, digits, `_`, and `-`. A comment with other text is a usual line of the file.
+- A region holds no other region, and a file has each name once.
 - The block must equal the shown lines exactly, also in its indent.
 
-The rule fails in these cases:
+The rule accepts one form of a code block in `doc/book/`, for each language. A fence is three or more backticks at the start of its line. Thus the rule reads each block as a Markdown renderer does, and no block escapes the compare. The rule fails in these cases:
 
-- A `si` block names no file.
+- A fence has tildes, or it comes after an indent or a `>`.
+- A fence has no closing fence.
+- A `si` block names no file, or it has more than one word after `si`.
+- The language starts with `si` and a character that is not a letter or a digit, for example `si,ignore`.
 - Git does not track the file.
-- The file has no marker line of the region, or it has one two times.
+- The file has no region with the name, or its marker lines break a rule above.
 - The block differs from the shown lines. The failure gives the first line that differs.
+- No block shows a `.si` file of `tests/source/book/`.
 
-Write an example of an error without regions and show the whole file. The line of the error message is then the line that the reader counts in the block. Show the vectors of an example with a region around its `STEP` lines. Give an output of a command, for example of `elab`, in a `text` block. No check compares a `text` block, so copy it from a real run.
+Write an example of an error without regions and show the whole file. The line of the error message is then the line that the reader counts in the block. Show the vectors of an example with a region around its `STEP` lines. Give an output of a command, for example of `elab`, in a `text` block. No check compares a `text` block, so copy it from a real run. The rule cannot make such an output from a file, because an error line holds a column that no directive gives. Do not copy a directive or a message into a `text` block. Show it from its file with a `si` block.
 
 ## Budget checklist
 
