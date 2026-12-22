@@ -3,8 +3,8 @@ import Silicon.Contract
 
 /-!
 Compositional assume-guarantee contracts over `Silicon.Contract`. A module satisfies a
-`ModuleContract` when some invariant holds after every reset step, is preserved across every step
-whose input satisfies `requires`, and guarantees `ensures` on the corresponding output.
+`ModuleContract` when an invariant holds after each reset step. Each step that satisfies
+`requires` must preserve the invariant and ensure `ensures` on the output.
 
 A parent module proves its own contract using only the opaque `ModuleContract` of each child
 (`OpaqueParent`). `compose_sound` lifts a child satisfaction proof and an opaque parent proof to

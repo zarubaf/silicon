@@ -3,10 +3,10 @@ import Silicon.Contract
 import Silicon.Contract.Compositional
 
 /-!
-Representation transport and retiming helpers over `Silicon.Contract`. These stay completely
-inside Lean 4's kernel: `WireEquiv` packages a bijection between wire representations,
-`SchemaEquiv` lifts wire equivalences across schemas while preserving reset, and the `transport`
-definitions move specs, machines, cycle refinements, and contracts across isomorphic layouts.
+Representation transport and retiming helpers over `Silicon.Contract`. All definitions stay
+inside Lean 4's kernel. `WireEquiv` packages a bijection between wire layouts. `SchemaEquiv` lifts
+wire equivalences across schemas and preserves reset. The `transport` definitions move specs,
+machines, cycle refinements, and contracts across isomorphic layouts.
 
 `RetimedCycle` relates a pipelined or retimed machine to a single-cycle specification modulo a
 fixed cycle `latency` via an output FIFO queue.

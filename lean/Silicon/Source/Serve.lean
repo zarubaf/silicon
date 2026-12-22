@@ -4,12 +4,11 @@ import Silicon.Source.Certify
 
 /-!
 Persistent line-delimited JSON-RPC verification worker (`silicon-check serve`). It accepts
-`handshake`, `verify`, and `shutdown` requests over stdin/stdout, checks submitted Lean modules
-in memory without writing temporary files, replays every newly declared constant against a fresh
-`Lean.Kernel.Environment` built strictly from the module's imports via `Certify.replay`, requires
-non-vacuous targets/theorems, rejects `import Lean`, `import Lake`, and `Lean.Elab`, and rejects
-any declaration whose axiom closure leaves `Certify.basePolicy` (`propext`, `Quot.sound`,
-`Classical.choice`).
+`handshake`, `verify`, and `shutdown` requests over stdin/stdout. It checks submitted Lean modules
+in memory with no temporary files. It replays each new constant against an import-only kernel
+environment via `Certify.replay`. It requires non-vacuous targets and rejects `import Lean`,
+`import Lake`, and `Lean.Elab`. Its axiom audit accepts `Certify.basePolicy` and typed `bv_decide`
+LRAT reflection axioms (`verifyBVExpr _ _ = true`).
 
 Trust boundary: elaboration runs user metaprograms in an un-sandboxed Lean process and therefore
 carries the same #543 trust boundary as `silicon-check certify`.
@@ -97,10 +96,9 @@ private def parseTargets (j : Lean.Json) : Except String (Option (List Lean.Name
   | .ok _ => .error "field 'targets' must be an array of strings"
 
 /--
-Verifies a Lean module source string in memory against the current `Lean.searchPathRef`.
-No temporary files are written to disk, every newly declared constant is replayed through
-`Certify.replay` against the import-only kernel environment, and diagnostics are returned as
-structured JSON rather than printed to stdout.
+Checks a Lean module source string in memory against `Lean.searchPathRef`.
+It writes no temporary files. It replays each new constant through `Certify.replay` against the
+import-only kernel environment. It returns diagnostics as JSON.
 -/
 def verifySource (modStr source : String) (targets? : Option (List Lean.Name) := none) :
     IO Lean.Json := do
