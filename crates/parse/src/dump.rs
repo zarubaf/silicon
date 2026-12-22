@@ -428,6 +428,14 @@ fn attachment(a: &Attachment, out: &mut String) {
     });
 }
 
+fn contract_tag(kind: ContractKind) -> &'static str {
+    match kind {
+        ContractKind::Requires => "requires",
+        ContractKind::Ensures => "ensures",
+        ContractKind::Invariant => "invariant",
+    }
+}
+
 fn stmt(s: &Stmt, out: &mut String) {
     match s {
         Stmt::Local {
@@ -524,16 +532,9 @@ fn stmt(s: &Stmt, out: &mut String) {
         Stmt::Alias { name, ty, .. } => node("alias", out, |out| {
             fields!(out; ident(name, out), type_expr(ty, out));
         }),
-        Stmt::Contract { kind, cond, .. } => {
-            let tag = match kind {
-                ContractKind::Requires => "requires",
-                ContractKind::Ensures => "ensures",
-                ContractKind::Invariant => "invariant",
-            };
-            node(tag, out, |out| {
-                fields!(out; expr(cond, out));
-            });
-        }
+        Stmt::Contract { kind, cond, .. } => node(contract_tag(*kind), out, |out| {
+            fields!(out; expr(cond, out));
+        }),
     }
 }
 
