@@ -604,3 +604,285 @@ module Ops() {
     );
     assert_eq!(report.reports[0].evidence, EvidenceMode::LeanKernel);
 }
+
+fn compile_si_with_externs(
+    src: &str,
+    top: &str,
+    externs: &[package::Extern],
+) -> (elab::Lowered, core_ir::typed::Design) {
+    let parsed = parse::parse(src).unwrap_or_else(|e| unreachable!("parse failed: {e:?}"));
+    let mut ws = resolve::Workspace::from(parsed);
+    for ext in externs {
+        ws.externs.insert(ext.key.clone(), ext.clone());
+    }
+    let resolved = resolve::resolve_files(ws)
+        .ok()
+        .unwrap_or_else(|| unreachable!("resolve failed"));
+    let checked = typeck::check(resolved)
+        .ok()
+        .unwrap_or_else(|| unreachable!("typeck failed"));
+    let design = elab::elaborate(
+        &checked,
+        top,
+        parse::DEFAULT_SYNTAX_DEPTH,
+        elab::Budget::default(),
+    )
+    .unwrap_or_else(|e| unreachable!("elab abort: {e:?}"))
+    .unwrap_or_else(|e| unreachable!("elab error: {e:?}"));
+    let lowered = design
+        .lower()
+        .unwrap_or_else(|e| unreachable!("lower abort: {e:?}"))
+        .unwrap_or_else(|e| unreachable!("lower error: {e:?}"));
+    let typed = elab::check(&lowered.design).unwrap_or_else(|e| unreachable!("core check: {e:?}"));
+    (lowered, typed)
+}
+
+fn vendor_inc_extern(clock: Option<&str>) -> package::Extern {
+    let at = parse::ast::Pos::root(0, 0);
+    package::Extern {
+        key: "v::inc".to_owned(),
+        key_pos: at,
+        name: "vendor_inc".to_owned(),
+        name_pos: at,
+        clock: clock.map(|c| (c.to_owned(), at)),
+        reset: None,
+        deps: vec![package::Dep {
+            output: "y".to_owned(),
+            output_pos: at,
+            inputs: vec![("x".to_owned(), at)],
+        }],
+        domains: Vec::new(),
+        crossings: Vec::new(),
+    }
+}
+
+#[test]
+fn live_lean_kernel_rejects_circular_self_ensures_on_child_req() {
+    let Ok(bin) = std::env::var("SILICON_CHECK") else {
+        return;
+    };
+    if !PathBuf::from(&bin).is_file() {
+        return;
+    }
+    let src = r"
+module Child() {
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 5;
+    ensures x < 5 && y == x;
+    y := x;
+}
+module Parent() {
+    output z: UInt[3];
+    instance u = Child();
+    u.x := 7;
+    z := u.y;
+}
+";
+    let (lowered, typed) = compile_si(src, "Parent()");
+    let mut opts = opts_with_source(src, "circ.si", None);
+    opts.engine = EngineKind::Lean;
+    let report = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("verify failed: {e}"));
+    assert!(
+        !report.is_ok(),
+        "circular self-ensures must not prove Child.requires"
+    );
+    let parent = report
+        .reports
+        .iter()
+        .find(|r| r.module == "Parent")
+        .unwrap_or_else(|| unreachable!("missing Parent report"));
+    assert_eq!(parent.status, ModuleStatus::Failed);
+}
+
+#[test]
+fn live_lean_kernel_extern_module_contract_and_cache() {
+    let Ok(bin) = std::env::var("SILICON_CHECK") else {
+        return;
+    };
+    if !PathBuf::from(&bin).is_file() {
+        return;
+    }
+    let ext = vendor_inc_extern(None);
+    let make_src = |ens: &str, top_req: &str| {
+        format!(
+            r#"
+extern module VendorInc() domains() = "v::inc" {{
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 7;
+    ensures {ens};
+}}
+module Top() {{
+    input a: UInt[3];
+    output out: UInt[3];
+    requires {top_req};
+    ensures out == a +% 2;
+    instance u1 = VendorInc();
+    instance u2 = VendorInc();
+    u1.x := a;
+    u2.x := u1.y;
+    out := u2.y;
+}}
+"#
+        )
+    };
+    let cache_dir = temp_dir("extern-cache");
+
+    let good_src = make_src("y == x +% 1", "a < 6");
+    let (lowered, typed) = compile_si_with_externs(&good_src, "Top()", std::slice::from_ref(&ext));
+    let mut opts = opts_with_source(&good_src, "top.si", Some(cache_dir.clone()));
+    opts.engine = EngineKind::Lean;
+    opts.no_cache = false;
+    let first = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("first extern verify failed: {e}"));
+    assert!(
+        first.is_ok(),
+        "expected extern Top proof to succeed:\n{first:?}"
+    );
+    assert_eq!(first.reports[0].status, ModuleStatus::Verified);
+    assert_eq!(first.reports[0].evidence, EvidenceMode::LeanKernel);
+
+    let second = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("second extern verify failed: {e}"));
+    assert!(second.is_ok());
+    assert_eq!(second.reports[0].status, ModuleStatus::Cached);
+
+    // Changing the extern contract must invalidate Top's proof_key (cache miss) and fail.
+    let changed_ext_src = make_src("y == x +% 2", "a < 6");
+    let (changed_low, changed_typed) =
+        compile_si_with_externs(&changed_ext_src, "Top()", std::slice::from_ref(&ext));
+    let mut changed_opts = opts_with_source(&changed_ext_src, "top.si", Some(cache_dir.clone()));
+    changed_opts.engine = EngineKind::Lean;
+    changed_opts.no_cache = false;
+    let third = verify_design(
+        &changed_low.design,
+        Some(&changed_typed),
+        changed_low.contracts(),
+        &changed_opts,
+    )
+    .unwrap_or_else(|e| unreachable!("changed extern verify failed: {e}"));
+    assert_ne!(
+        third.reports[0].proof_key, first.reports[0].proof_key,
+        "extern contract change must invalidate parent proof_key"
+    );
+    assert!(
+        !third.is_ok(),
+        "changed extern ensures must break Top proof"
+    );
+
+    // Bad Top precondition lets u2.x reach 7, violating VendorInc's requires.
+    let bad_top_src = make_src("y == x +% 1", "a < 7");
+    let (bad_low, bad_typed) =
+        compile_si_with_externs(&bad_top_src, "Top()", std::slice::from_ref(&ext));
+    let mut bad_opts = opts_with_source(&bad_top_src, "bad_top.si", None);
+    bad_opts.engine = EngineKind::Lean;
+    let bad = verify_design(
+        &bad_low.design,
+        Some(&bad_typed),
+        bad_low.contracts(),
+        &bad_opts,
+    )
+    .unwrap_or_else(|e| unreachable!("bad top verify failed: {e}"));
+    assert!(
+        !bad.is_ok(),
+        "bad Top precondition must fail in Lean kernel"
+    );
+    assert_eq!(bad.reports[0].status, ModuleStatus::Failed);
+    assert!(
+        bad.diagnostics[0].message.contains("counterexample")
+            && bad.diagnostics[0].message.contains("a = 6#3")
+            && bad.diagnostics[0].message.contains("__sv_out_u1_y = 7#3"),
+        "expected SAT counterexample for violated extern precondition:\n{bad:?}"
+    );
+    let _ = fs::remove_dir_all(&cache_dir);
+}
+
+#[test]
+fn sva_monitors_emit_for_module_and_extern_and_parse_with_circt() {
+    let ext = vendor_inc_extern(Some("clk"));
+    let src = r#"
+extern module VendorInc() domains(clk) = "v::inc" {
+    input x: UInt[4];
+    output y: UInt[4];
+    requires x < 10;
+    ensures y == x +% 1;
+}
+module Top() {
+    input a: UInt[4];
+    output z: UInt[4];
+    requires a < 10;
+    ensures z == a +% 1;
+    instance u = VendorInc();
+    u.x := a;
+    z := u.y;
+}
+"#;
+    let (lowered, typed) = compile_si_with_externs(src, "Top()", &[ext]);
+    let out_dir = temp_dir("sva-emit");
+    let sva_path = out_dir.join("contracts_sva.sv");
+    let mut opts = opts_with_source(src, "soc.si", None);
+    opts.unproved = true;
+    opts.emit_sva = Some(sva_path.clone());
+    let report = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("sva emit verify failed: {e}"));
+    assert!(report.is_ok());
+
+    let sva =
+        fs::read_to_string(&sva_path).unwrap_or_else(|e| unreachable!("cannot read SVA file: {e}"));
+    assert!(sva.contains("`ifndef SYNTHESIS"), "{sva}");
+    assert!(sva.contains("assume property"), "{sva}");
+    assert!(sva.contains("assert property"), "{sva}");
+    assert!(sva.contains("|->"), "{sva}");
+    assert!(
+        sva.contains("bind vendor_inc vendor_inc_contract_sva"),
+        "{sva}"
+    );
+    assert!(sva.contains("bind Top Top_contract_sva"), "{sva}");
+    assert!(
+        sva.contains("$error(\"Silicon contract violation:"),
+        "{sva}"
+    );
+
+    if std::process::Command::new("circt-verilog")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
+        let stubs_path = out_dir.join("stubs.sv");
+        let stubs = r"
+module vendor_inc (
+  input logic clk,
+  input logic [3:0] x,
+  output logic [3:0] y
+);
+  assign y = x + 4'd1;
+endmodule
+
+module Top (
+  input logic clock,
+  input logic reset,
+  input logic [3:0] a,
+  output logic [3:0] z
+);
+  vendor_inc u (.clk(clock), .x(a), .y(z));
+endmodule
+";
+        fs::write(&stubs_path, stubs)
+            .unwrap_or_else(|e| unreachable!("cannot write stubs.sv: {e}"));
+        let output = std::process::Command::new("circt-verilog")
+            .arg("--parse-only")
+            .arg(&stubs_path)
+            .arg(&sva_path)
+            .output()
+            .unwrap_or_else(|e| unreachable!("failed to run circt-verilog: {e}"));
+        assert!(
+            output.status.success(),
+            "circt-verilog rejected emitted SVA:\nstdout: {}\nstderr: {}\nsva:\n{sva}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let _ = fs::remove_dir_all(&out_dir);
+}
