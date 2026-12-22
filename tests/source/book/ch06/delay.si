@@ -1,0 +1,32 @@
+// Chapter 6: the larger example. A delay line that keeps its samples in a memory.
+// TOP Delay(4)
+// BEGIN delay
+comptime fn bits_for(n: Nat) -> Nat {
+    return if (n < 2) { 1 } else { 1 + bits_for(n / 2) };
+}
+
+module Delay(comptime N: Nat) {
+    input x: UInt[8];
+    output y: UInt[8];
+    static_assert(N >= 2, "the delay is at least two cycles");
+    let last = N - 2;
+    reg position: UInt[bits_for(last)] = 0;
+    position := if (position == last) { 0 } else { position +% 1 };
+
+    mem line: [UInt[8]; N - 1];
+    let old = line.read_port(position, true);
+    line.write_port(position, x, true);
+    y := old.data;
+}
+// END delay
+// BEGIN steps
+// STEP in=(clock$0rst true x 0) out=(y 0)
+// STEP in=(clock$0rst false x 11) out=(y 0)
+// STEP in=(clock$0rst false x 12) out=(y 0)
+// STEP in=(clock$0rst false x 13) out=(y 0)
+// STEP in=(clock$0rst false x 14) out=(y 0)
+// STEP in=(clock$0rst false x 15) out=(y 11)
+// STEP in=(clock$0rst false x 16) out=(y 12)
+// STEP in=(clock$0rst false x 17) out=(y 13)
+// STEP in=(clock$0rst false x 18) out=(y 14)
+// END steps

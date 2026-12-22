@@ -1,0 +1,36 @@
+// Chapter 6: one memory with a read port and a write port.
+// TOP Ram()
+// BEGIN ram
+module Ram() {
+    input read_address: UInt[4];
+    input read_enable: Bool;
+    input write_address: UInt[4];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    output data: UInt[8];
+    output valid: Bool;
+    mem store: [UInt[8]; 16];
+    let response = read_port(store, read_address, read_enable);
+    write_port(store, write_address, write_data, write_enable);
+    data := response.data;
+    valid := response.valid;
+}
+// END ram
+// BEGIN steps
+// STEP in=(clock$0rst true read_address 0 read_enable false write_address 0 write_data 0 write_enable false) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 0 read_enable false write_address 3 write_data 70 write_enable true) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 3 read_enable true write_address 5 write_data 90 write_enable true) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 5 read_enable true write_address 0 write_data 0 write_enable false) out=(data 70 valid true)
+// STEP in=(clock$0rst false read_address 0 read_enable false write_address 0 write_data 0 write_enable false) out=(data 90 valid true)
+// STEP in=(clock$0rst false read_address 9 read_enable false write_address 0 write_data 0 write_enable false) out=(data 90 valid false)
+// END steps
+// BEGIN same-word
+// STEP in=(clock$0rst false read_address 3 read_enable true write_address 3 write_data 71 write_enable true) out=(data 90 valid false)
+// STEP in=(clock$0rst false read_address 3 read_enable true write_address 0 write_data 0 write_enable false) out=(data 70 valid true)
+// STEP in=(clock$0rst false read_address 0 read_enable false write_address 0 write_data 0 write_enable false) out=(data 71 valid true)
+// END same-word
+// BEGIN reset
+// STEP in=(clock$0rst true read_address 3 read_enable true write_address 3 write_data 1 write_enable true) out=(data 71 valid false)
+// STEP in=(clock$0rst false read_address 3 read_enable true write_address 0 write_data 0 write_enable false) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 0 read_enable false write_address 0 write_data 0 write_enable false) out=(data 71 valid true)
+// END reset

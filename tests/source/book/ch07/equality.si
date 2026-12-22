@@ -1,0 +1,16 @@
+// Chapter 7: `==` does not compare two enum values.
+// TOP Handshake()
+enum State: UInt[2] {
+    Idle = 0,
+    Run = 1,
+    Done = 2,
+}
+module Handshake() {
+    input start: Bool;
+    output busy: Bool;
+    reg state: State = State::Idle;
+    state := if (start) { State::Run } else { state };
+    // expected-error S010 @+2
+    // expected-message: `State` has no `==`; compare with `match (x) { E::V => true, _ => false }`
+    busy := state == State::Run;
+}

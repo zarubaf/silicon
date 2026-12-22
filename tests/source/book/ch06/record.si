@@ -1,0 +1,25 @@
+// Chapter 6: a memory whose word is a struct.
+// TOP Table()
+// BEGIN table
+struct Entry {
+    used: Bool,
+    key: UInt[4],
+    value: SInt[8],
+}
+module Table() {
+    input index: UInt[2];
+    input update: Bool;
+    input entry: Entry;
+    output found: Entry;
+    mem entries: [Entry; 4];
+    let response = entries.read_port(index, true);
+    entries.write_port(index, entry, update);
+    found := response.data;
+}
+// END table
+// BEGIN steps
+// STEP in=(clock$0rst true entry.used false entry.key 0 entry.value 0 index 0 update false) out=(found.used false found.key 0 found.value 0)
+// STEP in=(clock$0rst false entry.used true entry.key 9 entry.value -5 index 2 update true) out=(found.used false found.key 0 found.value 0)
+// STEP in=(clock$0rst false entry.used false entry.key 0 entry.value 0 index 2 update false) out=(found.used false found.key 0 found.value 0)
+// STEP in=(clock$0rst false entry.used false entry.key 0 entry.value 0 index 1 update false) out=(found.used true found.key 9 found.value -5)
+// END steps

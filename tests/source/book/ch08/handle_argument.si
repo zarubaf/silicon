@@ -1,0 +1,17 @@
+// Chapter 8: a module argument is static. A handle does not go to another module.
+// TOP Top()
+module Watch(comptime Target: Reg[UInt[8]]) {
+    output high: Bool;
+    high := Target >= 128;
+}
+module Top() {
+    input x: UInt[8];
+    output high: Bool;
+    reg value: UInt[8] = 0;
+    value := x;
+    let handle = value;
+    // expected-error S011 @+2
+    // expected-message: a module argument holds the register `value`, but it takes only static values; pass the data through a port, or use it in the module that declares it
+    instance watch = Watch(handle);
+    high := watch.high;
+}
