@@ -167,13 +167,21 @@ fn is_test_code(path: &Path) -> bool {
 /// (`old_gaps`) or deletes lines in the new file (`new_gaps`): a multi-line value around a gap
 /// changes too.
 #[derive(Debug, Default)]
-struct FileChange {
+pub(crate) struct FileChange {
     old: Option<PathBuf>,
     new: Option<PathBuf>,
-    removed: Vec<(usize, String)>,
-    added: Vec<(usize, String)>,
+    pub(crate) removed: Vec<(usize, String)>,
+    pub(crate) added: Vec<(usize, String)>,
     old_gaps: Vec<usize>,
     new_gaps: Vec<usize>,
+}
+
+impl FileChange {
+    /// The path of the file after the change, or before it for a deleted file. `None` for a
+    /// change without content lines, such as a move or a binary file.
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.new.as_deref().or(self.old.as_deref())
+    }
 }
 
 /// The path of a `---` or `+++` line of a patch, without its `a/` or `b/` prefix. Git ends the
@@ -525,33 +533,39 @@ fn lost_values(
         .collect()
 }
 
+/// The changes between the revisions `revs`, one per file: the changes of one commit for one
+/// revision, and the changes from the first tree to the second for two. The command asks for the
+/// patch form that `parse_patch` reads.
+pub(crate) fn changed_files(dir: &Path, revs: &[&str]) -> Result<Vec<FileChange>> {
+    let mut args = vec![
+        "diff-tree",
+        "--root",
+        "-r",
+        "-p",
+        "-U0",
+        "-M",
+        "--no-commit-id",
+        "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    args.extend(revs);
+    // A file that is not UTF-8 keeps its line numbers in the lossy text.
+    let diff = git_bytes(dir, &args)?;
+    Ok(parse_patch(&String::from_utf8_lossy(&diff)))
+}
+
 /// Checks the test regions of the files a commit changes: the Lean test modules and the code
 /// with `#[cfg(test)]`. A commit changes an expectation there when it loses a value. A renamed
 /// helper or a new argument keeps each value, so it passes.
 fn check_regions(dir: &Path, sha: &str, commit_type: &str) -> Result<Vec<String>> {
-    // A file that is not UTF-8 keeps its line numbers in the lossy text.
-    let diff = git_bytes(
-        dir,
-        &[
-            "diff-tree",
-            "--root",
-            "-r",
-            "-p",
-            "-U0",
-            "-M",
-            "--no-commit-id",
-            "--no-color",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            sha,
-        ],
-    )?;
-    let diff = String::from_utf8_lossy(&diff);
     let (mut removed, mut added) = (Vec::new(), Vec::new());
     let mut other = false;
-    for file in parse_patch(&diff) {
-        let path = file.new.as_ref().or(file.old.as_ref());
-        if path.is_some_and(|p| is_expectation(p) || (is_test_code(p) && !is_lean_test(p))) {
+    for file in changed_files(dir, &[sha])? {
+        if file
+            .path()
+            .is_some_and(|p| is_expectation(p) || (is_test_code(p) && !is_lean_test(p)))
+        {
             continue;
         }
         if let Some(old) = &file.old {
@@ -634,14 +648,19 @@ fn strip_comments(raw: &str) -> String {
         .join("\n")
 }
 
-/// The git revision range that `commit-check` covers for `base`.
-/// An empty base or GitHub's all-zeros SHA (a new branch) selects the whole history up to `HEAD`.
-pub fn range_for_base(base: &str) -> String {
+/// The revision that `base` names. `None` for an empty base or GitHub's all-zeros SHA (a new
+/// branch), which name no revision.
+pub fn base_revision(base: &str) -> Option<&str> {
     let base = base.trim();
-    if base.is_empty() || base.bytes().all(|b| b == b'0') {
-        "HEAD".to_string()
-    } else {
-        format!("{base}..HEAD")
+    (!base.is_empty() && !base.bytes().all(|b| b == b'0')).then_some(base)
+}
+
+/// The git revision range that `commit-check` covers for `base`.
+/// A base that names no revision selects the whole history up to `HEAD`.
+pub fn range_for_base(base: &str) -> String {
+    match base_revision(base) {
+        Some(base) => format!("{base}..HEAD"),
+        None => "HEAD".to_string(),
     }
 }
 
@@ -677,7 +696,7 @@ pub fn check_range(dir: &Path, range: &str, scopes: &[String]) -> Result<Vec<Str
     Ok(problems)
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git_bytes(dir, args)?)?)
 }
 
