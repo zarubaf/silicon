@@ -150,9 +150,12 @@ pub enum Command {
         #[arg(long)]
         names: Option<PathBuf>,
     },
-    /// Elaborate a Silicon source file and write `F.sil` and `F.sv` next to it, or at `--out`.
-    /// `F.sv` holds the design and one memory model for each memory configuration. The Lean `silicon-check` validates the elaboration first. Print `validated` or
-    /// `not validated`, or the first error.
+    /// Elaborate a Silicon source file and write its core IR and its Verilog.
+    ///
+    /// Write `F.sil`, `F.names`, and `F.sv` next to the source, or at `--out`. For a design
+    /// with a memory, also write `F.models.sv` with one memory model for each memory
+    /// configuration. The Lean `silicon-check` validates the elaboration first. Print
+    /// `validated` or `not validated`, or the first error.
     Build {
         #[command(flatten)]
         budget: Budgets,
@@ -164,7 +167,7 @@ pub enum Command {
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
-        /// The path of both artifacts without the extension `.sil` or `.sv`.
+        /// The path of each artifact without its extension, for example `.sil` or `.sv`.
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -891,14 +894,16 @@ fn validate_source(
     })
 }
 
-/// The output and the exit code of `build`: the core IR in `PREFIX.sil` and the Verilog in
-/// `PREFIX.sv`, in the order of spec section 8.1. Rust elaborates, the command writes
+/// The output and the exit code of `build`: the core IR in `PREFIX.sil`, the Verilog of the
+/// design in `PREFIX.sv`, and the Verilog of the memory models in `PREFIX.models.sv`, in the
+/// order of spec section 8.1. A design without a memory gets no models file. Rust elaborates, the command writes
 /// `PREFIX.sil`, Lean validates, and then the backend runs on the text that Lean checks. So a
 /// failure of the backend cannot hide a disagreement of Lean. A Lean rejection of a source
 /// that Rust accepted is a defect of the Rust front end, and it leaves no artifact. A write
 /// goes to a `.tmp` file and then renames, so no artifact is partial. Each exit leaves at most
-/// the pair of one build: the write of `PREFIX.sil` removes an old `PREFIX.sv` first, and a
-/// later failure, also of the backend, removes both files and the temp files. No file is
+/// the artifacts of one build: the write of `PREFIX.sil` removes an old `PREFIX.sv` and an old
+/// `PREFIX.models.sv` first, and a later failure, also of the backend, removes each artifact
+/// and the temp files. No file is
 /// touched if an artifact path or its temp file is the input file. The command takes no lock,
 /// as a compiler output does not: two builds at the same time into one prefix can mix their
 /// files.
@@ -928,6 +933,7 @@ fn build_source(
     }
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
+    let _ = fs::remove_file(&artifacts.models);
     write_artifact(&artifacts.sil, &sil).inspect_err(|_| artifacts.remove())?;
     write_artifact(&artifacts.names, &name_map(files, &c)).inspect_err(|_| artifacts.remove())?;
     let backend = || backend(&sil);
@@ -1029,10 +1035,10 @@ fn certify_source(
     ))
 }
 
-/// The Verilog of the core IR text `sil`: the design, and then one memory model for each memory
-/// configuration. Thus the text defines each memory module that it instantiates. The two parts
-/// are the texts of `verilog` and of `verilog --models`, which LEC reads (core IR spec, section
-/// 8.1). The backend gets the text that Lean checks, as `lower` and `verilog` do, so a text
+/// The Verilog of the core IR text `sil`: the design, and one memory model for each memory
+/// configuration. The two texts are those of `verilog` and of `verilog --models`, which LEC
+/// reads (core IR spec, section 8.1). Together they define each memory module that the design
+/// instantiates. The backend gets the text that Lean checks, as `lower` and `verilog` do, so a text
 /// that Rust cannot parse or check is a defect.
 fn backend(sil: &str) -> Result<Result<Verilog, Output>, Usage> {
     let typed = match parse(sil).and_then(|raw| check(&raw)) {
@@ -1083,17 +1089,20 @@ fn finish(
     }
 }
 
-/// Runs `backend`, writes its Verilog, and prints `status`. A failure removes the artifacts.
+/// Runs `backend`, writes its Verilog, and prints `status`. The models file comes first, so a
+/// design file never waits for its models. A failure removes the artifacts.
 fn emit(
     backend: impl FnOnce() -> Result<Result<Verilog, Output>, Usage>,
     artifacts: &Artifacts,
     status: &str,
 ) -> Result<Output, Usage> {
     let output = backend().and_then(|verilog| match verilog {
-        Ok(verilog) => {
-            let sv = [verilog.design.as_str(), verilog.models.as_deref().unwrap_or("")].concat();
-            write_artifact(&artifacts.sv, &sv).map(|()| (status.to_owned(), Exit::Success))
-        }
+        Ok(verilog) => verilog
+            .models
+            .as_deref()
+            .map_or(Ok(()), |models| write_artifact(&artifacts.models, models))
+            .and_then(|()| write_artifact(&artifacts.sv, &verilog.design))
+            .map(|()| (status.to_owned(), Exit::Success)),
         Err(output) => Ok(output),
     });
     if !matches!(output, Ok((_, Exit::Success))) {
@@ -1102,11 +1111,12 @@ fn emit(
     output
 }
 
-/// The artifact paths of one build: `PREFIX.sil`, the name map `PREFIX.names`, and
-/// `PREFIX.sv`.
+/// The artifact paths of one build: `PREFIX.sil`, the name map `PREFIX.names`, the memory
+/// models `PREFIX.models.sv`, and the design `PREFIX.sv`.
 struct Artifacts {
     sil: PathBuf,
     names: PathBuf,
+    models: PathBuf,
     sv: PathBuf,
 }
 
@@ -1116,13 +1126,14 @@ impl Artifacts {
         Artifacts {
             sil: artifact(prefix, "sil"),
             names: artifact(prefix, "names"),
+            models: artifact(prefix, "models.sv"),
             sv: artifact(prefix, "sv"),
         }
     }
 
     /// Each artifact path, in the order of the writes.
-    fn paths(&self) -> [&PathBuf; 3] {
-        [&self.sil, &self.names, &self.sv]
+    fn paths(&self) -> [&PathBuf; 4] {
+        [&self.sil, &self.names, &self.models, &self.sv]
     }
 
     /// Removes each artifact. A missing file is no error.
@@ -1430,6 +1441,25 @@ mod tests {
             design: text.to_owned(),
             models: None,
         }
+    }
+
+    #[test]
+    fn a_design_with_a_memory_writes_the_models_next_to_the_design() -> io::Result<()> {
+        let (_folder, a) = artifacts("models")?;
+        let verilog = Verilog {
+            design: "top".to_owned(),
+            models: Some("mem".to_owned()),
+        };
+        finish(
+            Ok(Elaborated::Accepted),
+            &a,
+            || Ok(Ok(verilog)),
+            &mut Vec::new(),
+        )
+        .map_err(|u| io::Error::other(u.0))?;
+        assert_eq!(fs::read_to_string(&a.sv)?, "top");
+        assert_eq!(fs::read_to_string(&a.models)?, "mem");
+        Ok(())
     }
 
     /// A backend that fails as a missing `firtool` does.
