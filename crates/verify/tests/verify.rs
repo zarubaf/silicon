@@ -449,7 +449,11 @@ fn lean_emitter_is_opaque_and_matches_target_names() {
     let src = emit_lean_module(parent, Some("top.si"));
     assert!(src.contains("import Silicon.Contract.Compositional"));
     assert!(src.contains("import Silicon.Contract.Transport"));
+    assert!(src.contains("import Silicon.Contract.Proof.Opaque"));
     assert!(src.contains("import Std.Tactic.BVDecide"));
+    assert!(src.contains("def design : Silicon.Core.Design :="));
+    assert!(src.contains("Silicon.Contract.Actual.checkOpaqueK_sound"));
+    assert!(src.contains("Silicon.Core.Semantics.step"));
     assert!(src.contains("-- @silicon-span top.si:"));
     // Child internal RTL must never leak into parent obligation file.
     assert!(!src.contains("secret_tmp"));
@@ -817,10 +821,11 @@ fn lean_emitter_emits_post_reset_and_next_state_and_capture_free_child_subst() {
         panic!("units");
     };
     let src = emit_lean_module(&units[1], Some("par.si"));
-    assert!(src.contains("let __rst_r :="));
-    assert!(src.contains("let __next_r :="));
-    assert!(src.contains("let __c_u0_0 := r;"));
-    assert!(src.contains("__sv_out_u0_b"));
+    assert!(src.contains("silicon_kernel_rfl Par_next_r"));
+    assert!(src.contains("bif ev \"clk\" then (if "));
+    assert!(src.contains("silicon_kernel_rfl Par_conn_u0_a"));
+    assert!(src.contains("= __sv_out_u0_b"));
+    assert!(src.contains("Silicon.Core.Semantics.step"));
     let let_pos = src.find("let late_tmp :=").unwrap_or(usize::MAX);
     let assign_pos = src.find("let y :=").unwrap_or(0);
     assert!(

@@ -15,8 +15,9 @@ use elab::{Budget, Lowered, check as check_core, observe};
 use num_bigint::BigUint;
 use package::Workspace;
 use verify::{
-    ContractSim, DEFAULT_SEED, EngineKind, EvidenceMode, ModuleStatus, VerifyOptions,
-    fuzz_contracts, render_diagnostic, verify_design,
+    ContractSim, DEFAULT_SEED, EngineKind, EvidenceMode, LeanDaemonEngine, ModuleStatus,
+    VerifyOptions, emit_lean_module, engine::VerificationEngine, extract_units, fuzz_contracts,
+    render_diagnostic, verify_design,
 };
 
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
@@ -382,23 +383,34 @@ fn emit_obligations_standalone_opaque_lean_modules() {
         parent_lean.contains("import Silicon.Contract.Transport"),
         "{parent_lean}"
     );
+    assert!(
+        parent_lean.contains("import Silicon.Contract.Proof.Opaque"),
+        "{parent_lean}"
+    );
+    assert!(
+        parent_lean.contains("def design : Silicon.Core.Design :="),
+        "{parent_lean}"
+    );
+    assert!(
+        parent_lean.contains("Silicon.Contract.Actual.checkOpaqueK_sound"),
+        "{parent_lean}"
+    );
     assert!(parent_lean.contains("bv_decide"), "{parent_lean}");
     assert!(
         parent_lean.contains("@silicon-span soc.si:"),
         "{parent_lean}"
     );
     assert!(
-        parent_lean.contains("(__sv_out_u1_y : BitVec 3)")
-            && parent_lean.contains("(__sv_out_u2_y : BitVec 3)"),
-        "parent must quantify universally over opaque child outputs:\n{parent_lean}"
+        parent_lean.contains("= __sv_out_u1_y") && parent_lean.contains("= __sv_out_u2_y"),
+        "parent must generalize opaque child outputs:\n{parent_lean}"
     );
     assert!(
         parent_lean.contains("hchild_u1_ens_0") && parent_lean.contains("hchild_u2_ens_0"),
         "parent must assume only child ensures hypotheses:\n{parent_lean}"
     );
     assert!(
-        !parent_lean.contains("clock_0clk"),
-        "parent Lean module must not emit unbound clock_0clk refs:\n{parent_lean}"
+        !parent_lean.contains("secret_tmp"),
+        "parent Lean module must never leak child internal RTL:\n{parent_lean}"
     );
 
     let _ = fs::remove_dir_all(&out_dir);
@@ -465,4 +477,130 @@ module Top() {
     assert_eq!(r3.reports[1].evidence, EvidenceMode::LeanKernel);
 
     let _ = fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn live_lean_kernel_stateful_counter_satisfies_contract() {
+    let Ok(bin) = std::env::var("SILICON_CHECK") else {
+        return;
+    };
+    if !PathBuf::from(&bin).is_file() {
+        return;
+    }
+    let cnt_src = r"
+module Counter() {
+    input en: Bool;
+    output val: UInt[4];
+    reg count: UInt[4] = 0;
+    invariant count <= 5;
+    ensures val <= 5;
+    count := if (en && count < 5) { count +% 1 } else { count };
+    val := count;
+}
+";
+    let out_dir = temp_dir("lean-cnt-obs");
+    let (lowered, typed) = compile_si(cnt_src, "Counter()");
+    let mut opts = opts_with_source(cnt_src, "counter.si", None);
+    opts.engine = EngineKind::Lean;
+    opts.emit_obligations = Some(out_dir.clone());
+    let report = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("live Counter verify failed: {e}"));
+    assert!(
+        report.is_ok(),
+        "expected Lean kernel to prove Counter and SatisfiesContract:\n{report:?}"
+    );
+    assert_eq!(report.reports[0].evidence, EvidenceMode::LeanKernel);
+    let lean_src = fs::read_to_string(out_dir.join("Counter.lean")).unwrap_or_default();
+    assert!(
+        lean_src
+            .contains("Counter_satisfies : Silicon.Contract.SatisfiesContract machine contract"),
+        "{lean_src}"
+    );
+    let _ = fs::remove_dir_all(&out_dir);
+}
+
+#[test]
+fn live_lean_kernel_rejects_tampered_kernel_rfl() {
+    let Ok(bin) = std::env::var("SILICON_CHECK") else {
+        return;
+    };
+    if !PathBuf::from(&bin).is_file() {
+        return;
+    }
+    let inc_src = r"
+module Inc() {
+    input x: UInt[3];
+    output y: UInt[3];
+    requires x < 7;
+    ensures y == x +% 1;
+    y := x +% 1;
+}
+";
+    let (lowered, _) = compile_si(inc_src, "Inc()");
+    let units = extract_units(&lowered.design, lowered.contracts(), "test-tc")
+        .unwrap_or_else(|e| unreachable!("{e:?}"));
+    let clean = emit_lean_module(&units[0], Some("inc.si"));
+    assert!(
+        clean.contains("BitVec.ofNat 3 1"),
+        "expected +1 constant in Inc_out_y:\n{clean}"
+    );
+    // Tamper with the RHS of the kernel_rfl reduction lemma; the Lean kernel must reject it.
+    let tampered = clean.replacen(
+        "let y := ((inVals \"x\" 3) + (BitVec.ofNat 3 1));",
+        "let y := ((inVals \"x\" 3) + (BitVec.ofNat 3 2));",
+        1,
+    );
+    assert_ne!(tampered, clean, "expected tamper replacement to apply");
+
+    let mut engine = LeanDaemonEngine::spawn_bin(bin.as_ref())
+        .unwrap_or_else(|e| unreachable!("spawn serve failed: {e}"));
+    let res = engine
+        .verify_unit(&units[0], &tampered)
+        .unwrap_or_else(|e| unreachable!("verify_unit transport failed: {e}"));
+    assert_eq!(res.evidence, EvidenceMode::Unproved);
+    assert!(
+        res.failure.is_some(),
+        "Lean kernel must reject tampered silicon_kernel_rfl RHS"
+    );
+}
+
+#[test]
+fn live_lean_kernel_core_semantics_operators() {
+    let Ok(bin) = std::env::var("SILICON_CHECK") else {
+        return;
+    };
+    if !PathBuf::from(&bin).is_file() {
+        return;
+    }
+    let op_src = r"
+module Ops() {
+    input a: UInt[4];
+    input sel: Bool;
+    output sh: UInt[4];
+    output sr: UInt[4];
+    output mx: UInt[4];
+    output lo: UInt[2];
+    output zx: UInt[8];
+    ensures sh == a << 1;
+    ensures sr == a >> 1;
+    ensures mx == (if (sel) { a } else { 0 });
+    ensures lo == resize(UInt[2], a);
+    ensures zx == resize(UInt[8], a);
+    sh := a << 1;
+    sr := a >> 1;
+    mx := if (sel) { a } else { 0 };
+    lo := resize(UInt[2], a);
+    zx := resize(UInt[8], a);
+}
+";
+    let (lowered, typed) = compile_si(op_src, "Ops()");
+    let mut opts = opts_with_source(op_src, "ops.si", None);
+    opts.engine = EngineKind::Lean;
+    let report = verify_design(&lowered.design, Some(&typed), lowered.contracts(), &opts)
+        .unwrap_or_else(|e| unreachable!("live Ops verify failed: {e}"));
+    assert!(
+        report.is_ok(),
+        "expected Lean kernel to prove shift/mux/extract/concat Ops:\n{report:?}"
+    );
+    assert_eq!(report.reports[0].evidence, EvidenceMode::LeanKernel);
 }
