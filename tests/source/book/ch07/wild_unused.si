@@ -1,0 +1,15 @@
+// Chapter 7: a `_` arm matches at least one value.
+// TOP Pick()
+module Pick() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input first: Bool;
+    output y: UInt[8];
+    y := match (first) {
+        true => a,
+        false => b,
+        // expected-error S021 @+2
+        // expected-message: the arms before `_` cover each value of `Bool`; remove the `_` arm
+        _ => 0,
+    };
+}

@@ -1,0 +1,15 @@
+// Chapter 7: a `match` on a static value selects one arm in elaboration.
+// TOP Shift(2)
+// BEGIN shift
+module Shift(comptime Mode: Nat) domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    y := match (Mode) {
+        0 => x,
+        1 => x << 1,
+        2 => x >> 1,
+        _ => 0,
+    };
+}
+// END shift
+// STEP in=(x 8) out=(y 4)

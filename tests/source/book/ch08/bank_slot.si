@@ -1,0 +1,29 @@
+// Chapter 8, step 1: a helper declares a register and returns its handle.
+// TOP Pair()
+// BEGIN slot
+fn slot(comptime Start: UInt[8]) -> Reg[UInt[8]] {
+    reg value: UInt[8] = Start;
+    return value;
+}
+// END slot
+// BEGIN pair
+module Pair() {
+    input x: UInt[8];
+    input load: Bool;
+    output first: UInt[8];
+    output second: UInt[8];
+    let a = slot(1);
+    let b = slot(2);
+    a := if (load) { x } else { a };
+    b := if (load) { a } else { b };
+    first := a;
+    second := b;
+}
+// END pair
+// BEGIN steps
+// STEP in=(clock$0rst true load false x 0) out=(first 0 second 0)
+// STEP in=(clock$0rst false load false x 9) out=(first 1 second 2)
+// STEP in=(clock$0rst false load true x 9) out=(first 1 second 2)
+// STEP in=(clock$0rst false load true x 8) out=(first 9 second 1)
+// STEP in=(clock$0rst false load false x 0) out=(first 8 second 9)
+// END steps

@@ -1,0 +1,14 @@
+// Chapter 6: the address has the width that the depth needs.
+// TOP Ram()
+module Ram() {
+    input address: UInt[8];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    output data: UInt[8];
+    mem store: [UInt[8]; 16];
+    // expected-error S010 @+2
+    // expected-message: expected UInt[4], but the value is UInt[8]
+    let response = store.read_port(address, true);
+    store.write_port(address, write_data, write_enable);
+    data := response.data;
+}

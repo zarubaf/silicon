@@ -1,0 +1,25 @@
+// Chapter 7: a `match` covers each value of its type. The tag type has four values.
+// TOP Handshake()
+enum State: UInt[2] {
+    Idle = 0,
+    Run = 1,
+    Done = 2,
+}
+module Handshake() {
+    input start: Bool;
+    input finish: Bool;
+    input ack: Bool;
+    output busy: Bool;
+    reg state: State = State::Idle;
+    // expected-error S021 @+2
+    // expected-message: the tag `3` of `State` has no variant, but a port or a memory can hold it; add `_ => ...` as the last arm
+    state := match (state) {
+        State::Idle => if (start) { State::Run } else { State::Idle },
+        State::Run => if (finish) { State::Done } else { State::Run },
+        State::Done => if (ack) { State::Idle } else { State::Done },
+    };
+    busy := match (state) {
+        State::Run => true,
+        _ => false,
+    };
+}

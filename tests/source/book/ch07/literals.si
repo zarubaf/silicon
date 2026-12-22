@@ -1,0 +1,27 @@
+// Chapter 7: a `match` on a number and on a `Bool`.
+// TOP Select()
+// BEGIN select
+module Select() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input mode: UInt[2];
+    input invert: Bool;
+    output y: UInt[8];
+    let picked = match (mode) {
+        0 => a,
+        1 => b,
+        2 => a +% b,
+        3 => 0,
+    };
+    y := match (invert) {
+        true => ~picked,
+        false => picked,
+    };
+}
+// END select
+// BEGIN steps
+// STEP in=(a 3 b 5 invert false mode 0) out=(y 3)
+// STEP in=(a 3 b 5 invert false mode 1) out=(y 5)
+// STEP in=(a 3 b 5 invert false mode 2) out=(y 8)
+// STEP in=(a 3 b 5 invert true mode 3) out=(y 255)
+// END steps

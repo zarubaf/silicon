@@ -1,0 +1,20 @@
+// Chapter 8: each register has its own binding, and the signal selects the value in each.
+// TOP Route()
+// BEGIN route
+module Route() {
+    input second: Bool;
+    input x: UInt[8];
+    output sum: UInt[8];
+    reg a: UInt[8] = 0;
+    reg b: UInt[8] = 0;
+    a := if (second) { a } else { x };
+    b := if (second) { x } else { b };
+    sum := a +% b;
+}
+// END route
+// BEGIN steps
+// STEP in=(clock$0rst true second false x 0) out=(sum 0)
+// STEP in=(clock$0rst false second false x 5) out=(sum 0)
+// STEP in=(clock$0rst false second true x 7) out=(sum 5)
+// STEP in=(clock$0rst false second false x 0) out=(sum 12)
+// END steps

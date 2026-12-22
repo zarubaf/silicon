@@ -1,0 +1,51 @@
+// Chapter 8, step 3: the generator. Three helpers declare, bind, and read a bank of registers.
+// TOP Bank(3)
+// BEGIN declare
+fn slot(comptime Start: UInt[8]) -> Reg[UInt[8]] {
+    reg value: UInt[8] = Start;
+    return value;
+}
+fn slots(comptime N: Nat) -> List[Reg[UInt[8]]] {
+    let mut result = list(Reg[UInt[8]]);
+    comptime for i in 0..N {
+        result.push(slot(i));
+    }
+    return result;
+}
+// END declare
+// BEGIN bind
+fn store(all: List[Reg[UInt[8]]], address: UInt[8], data: UInt[8], enable: Bool) -> () {
+    comptime for i in 0..all.len() {
+        all[i] := if (enable && address == i) { data } else { all[i] };
+    }
+    return ();
+}
+// END bind
+// BEGIN read
+fn pick(all: List[Reg[UInt[8]]], address: UInt[8]) -> UInt[8] {
+    let mut result = read(all[0]);
+    comptime for i in 1..all.len() {
+        result = if (address == i) { all[i] } else { result };
+    }
+    return result;
+}
+// END read
+// BEGIN bank
+module Bank(comptime N: Nat) {
+    input write_address: UInt[8];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    input read_address: UInt[8];
+    output read_data: UInt[8];
+    let all = slots(N);
+    store(all, write_address, write_data, write_enable);
+    read_data := pick(all, read_address);
+}
+// END bank
+// BEGIN steps
+// STEP in=(clock$0rst true read_address 0 write_address 0 write_data 0 write_enable false) out=(read_data 0)
+// STEP in=(clock$0rst false read_address 2 write_address 1 write_data 50 write_enable true) out=(read_data 2)
+// STEP in=(clock$0rst false read_address 1 write_address 2 write_data 60 write_enable false) out=(read_data 50)
+// STEP in=(clock$0rst false read_address 2 write_address 0 write_data 0 write_enable false) out=(read_data 2)
+// STEP in=(clock$0rst false read_address 7 write_address 0 write_data 0 write_enable false) out=(read_data 0)
+// END steps

@@ -1,0 +1,12 @@
+// Chapter 8: a port of a helper keeps its name, so a second call declares the same port again.
+// TOP Sum()
+fn sample() -> UInt[8] {
+    // expected-error S019 @+2
+    // expected-message: `sample` declares the port `x` again in a second call; give each call its own port name, for example from a parameter in the `as` key
+    input x: UInt[8];
+    return x;
+}
+module Sum() domains() {
+    output total: UInt[8];
+    total := sample() +% sample();
+}

@@ -1,0 +1,50 @@
+// Chapter 7: the larger example. A serial sender whose state holds the bits that remain.
+// TOP Sender()
+// BEGIN state
+enum State: UInt[2] {
+    Idle = 0,
+    Start(UInt[8]) = 1,
+    Data(UInt[3], UInt[8]) = 2,
+    Stop = 3,
+}
+// END state
+// BEGIN sender
+module Sender() {
+    input send: Bool;
+    input byte: UInt[8];
+    output line: Bool;
+    output ready: Bool;
+    reg state: State = State::Idle;
+    state := match (state) {
+        State::Idle => if (send) { State::Start(byte) } else { State::Idle },
+        State::Start(word) => State::Data(7, word),
+        State::Data(left, word) => if (left == 0) { State::Stop } else { State::Data(left -% 1, word >> 1) },
+        State::Stop => State::Idle,
+    };
+    line := match (state) {
+        State::Idle => true,
+        State::Start(_) => false,
+        State::Data(_, word) => (word & 1) == 1,
+        State::Stop => true,
+    };
+    ready := match (state) {
+        State::Idle => true,
+        _ => false,
+    };
+}
+// END sender
+// BEGIN steps
+// STEP in=(clock$0rst true byte 0 send false) out=(line true ready true)
+// STEP in=(clock$0rst false byte 77 send true) out=(line true ready true)
+// STEP in=(clock$0rst false byte 255 send true) out=(line false ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line true ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line false ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line true ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line true ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line false ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line false ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line true ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line false ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line true ready false)
+// STEP in=(clock$0rst false byte 0 send false) out=(line true ready true)
+// END steps

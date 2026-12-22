@@ -1,0 +1,25 @@
+// Chapter 6: a depth that is not a power of 2. The addresses 5, 6, and 7 name no word.
+// TOP Five()
+// BEGIN five
+module Five() {
+    input read_address: UInt[3];
+    input write_address: UInt[3];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    output data: UInt[8];
+    output valid: Bool;
+    mem store: [UInt[8]; 5];
+    let response = store.read_port(read_address, true);
+    store.write_port(write_address, write_data, write_enable);
+    data := response.data;
+    valid := response.valid;
+}
+// END five
+// BEGIN steps
+// STEP in=(clock$0rst true read_address 0 write_address 0 write_data 0 write_enable false) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 0 write_address 4 write_data 40 write_enable true) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 4 write_address 5 write_data 50 write_enable true) out=(data 0 valid true)
+// STEP in=(clock$0rst false read_address 5 write_address 0 write_data 0 write_enable false) out=(data 40 valid true)
+// STEP in=(clock$0rst false read_address 1 write_address 0 write_data 0 write_enable false) out=(data 0 valid false)
+// STEP in=(clock$0rst false read_address 0 write_address 0 write_data 0 write_enable false) out=(data 0 valid true)
+// END steps

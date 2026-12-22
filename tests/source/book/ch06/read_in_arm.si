@@ -1,0 +1,14 @@
+// Chapter 6: a read port is a part of the circuit. A hardware `if` cannot make it.
+// TOP Ram()
+module Ram() {
+    input address: UInt[4];
+    input enable: Bool;
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    output data: UInt[8];
+    mem store: [UInt[8]; 16];
+    store.write_port(address, write_data, write_enable);
+    // expected-error S016 @+2
+    // expected-message: a hardware arm has no graph effect such as `read_port`; call `read_port` before the `if` or `match`, and use its result in the arm
+    data := if (enable) { store.read_port(address, true).data } else { 0 };
+}
