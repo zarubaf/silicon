@@ -1,0 +1,14 @@
+// Chapter 12: a proof with `sorry` gets no certificate.
+// TOP Counter(4)
+// DEPS unfinished.deps
+import counter_spec as spec;
+module Counter(comptime W: Nat)
+    // expected-error C008 @+2
+    // expected-message: the proof `CounterSpec.CountLater` uses the axiom `sorryAx`, which the base policy does not allow; remove the axiom, `sorry`, or `native_decide`
+    conforms spec::Count(W) using spec::CountLater(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+}

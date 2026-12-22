@@ -1,0 +1,4 @@
+// Chapter 12: the Silicon file of the package `counter_spec`. The Lean modules of the package
+// hold the contract and the proof.
+pub module Empty() domains() {
+}

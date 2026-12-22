@@ -1,0 +1,52 @@
+// Chapter 13: `diagnostic` records a value of elaboration, and `observe` prints the records.
+// TOP Pair()
+fn stages(depth: Nat) -> Nat {
+    let n = if (depth < 2) { 1 } else { depth - 1 };
+    diagnostic("stages", n);
+    return n;
+}
+module Delay(comptime DEPTH: Nat) {
+    input d: UInt[8];
+    output q: UInt[8];
+    diagnostic("depth", DEPTH);
+    let n = stages(DEPTH);
+    let mut value = d;
+    comptime for i in 0..n {
+        reg stage: UInt[8] = 0;
+        stage := value;
+        value = stage;
+        diagnostic("register", stage);
+    }
+    diagnostic("output", value);
+    q := value;
+}
+module Pair() {
+    input d: UInt[8];
+    output a: UInt[8];
+    output b: UInt[8];
+    output c: UInt[8];
+    instance x = Delay(3);
+    instance y = Delay(3);
+    instance z = Delay(1);
+    x.d := d;
+    y.d := d;
+    z.d := d;
+    a := x.q;
+    b := y.q;
+    c := z.q;
+    diagnostic("children", ["x", "y", "z"]);
+}
+// STEP in=(clock$0rst true d 7) out=(a 0 b 0 c 0)
+// STEP in=(clock$0rst false d 7) out=(a 0 b 0 c 0)
+// STEP in=(clock$0rst false d 9) out=(a 0 b 0 c 7)
+// STEP in=(clock$0rst false d 9) out=(a 7 b 7 c 9)
+// OBSERVE: (record 11 5 Delay$3 () (string "depth") (int 3))
+// OBSERVE-NEXT: (record 5 5 Delay$3 ((call stages 12 13)) (string "stages") (int 2))
+// OBSERVE-NEXT: (record 18 9 Delay$3 () (string "register") (reg (uint 8) i$0$stage))
+// OBSERVE-NEXT: (record 18 9 Delay$3 () (string "register") (reg (uint 8) i$1$stage))
+// OBSERVE-NEXT: (record 20 5 Delay$3 () (string "output") (hw (uint 8)))
+// OBSERVE-NEXT: (record 11 5 Delay$1 () (string "depth") (int 1))
+// OBSERVE-NEXT: (record 5 5 Delay$1 ((call stages 12 13)) (string "stages") (int 1))
+// OBSERVE-NEXT: (record 18 9 Delay$1 () (string "register") (reg (uint 8) i$0$stage))
+// OBSERVE-NEXT: (record 20 5 Delay$1 () (string "output") (hw (uint 8)))
+// OBSERVE-NEXT: (record 37 5 Pair () (string "children") (array string ((string "x") (string "y") (string "z"))))
