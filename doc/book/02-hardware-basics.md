@@ -509,7 +509,7 @@ module Rise() {
 
 ## Implicit reads
 
-The name of a register or of a wire has two uses. On the left side of `:=`, the name is the target of the connection. In an expression, the name gives the value: for a register, the value before the clock edge, and for a wire, the value of the cycle. The language calls the second use an implicit read. The examples of this chapter use it in each `total +% x` and in each `y := total;`.
+The name of a register or of a wire has two uses. On the left side of `:=`, the name is the target of the connection. In an expression, the name gives the value. For a register, this is the value before the clock edge. For a wire, it is the value of the cycle. The language calls the second use an implicit read. The examples of this chapter use it in each `total +% x` and in each `y := total;`.
 
 You need no more for the modules of this chapter. The rule has more parts when a name of a register goes into a `let` or into a function. Chapter 8 gives them, with the explicit form `read`.
 
