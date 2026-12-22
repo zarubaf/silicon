@@ -1,0 +1,37 @@
+// Chapter 4: one edge detector as a function and as a module.
+// TOP Edges()
+// BEGIN fn
+fn rise(x: Bool) -> Bool {
+    reg last: Bool = false;
+    last := x;
+    return x && !last;
+}
+// END fn
+// BEGIN module
+module Rise() {
+    input x: Bool;
+    output y: Bool;
+    reg last: Bool = false;
+    last := x;
+    y := x && !last;
+}
+// END module
+// BEGIN edges
+module Edges() {
+    input a: Bool;
+    input b: Bool;
+    output by_fn: Bool;
+    output by_module: Bool;
+    by_fn := rise(a);
+    instance detect = Rise();
+    detect.x := b;
+    by_module := detect.y;
+}
+// END edges
+// BEGIN steps
+// STEP in=(clock$0rst true a false b false) out=(by_fn false by_module false)
+// STEP in=(clock$0rst false a true b true) out=(by_fn true by_module true)
+// STEP in=(clock$0rst false a true b true) out=(by_fn false by_module false)
+// STEP in=(clock$0rst false a false b false) out=(by_fn false by_module false)
+// STEP in=(clock$0rst false a true b true) out=(by_fn true by_module true)
+// END steps
