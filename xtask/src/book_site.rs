@@ -41,9 +41,6 @@ const CONFIG: &str = "zensical.toml";
 const STAGE: &str = "out/book";
 /// The directory of the pages in the copy. The setting `docs_dir` of the configuration names it.
 const PAGES: &str = "docs";
-/// The Pygments lexer for a `si` block. Silicon shares its comments, its numbers, `comptime`,
-/// the builtins with `@`, and operators such as `+%` with Zig.
-const LEXER: &str = "zig";
 /// The address of a file of the repository, without its kind and its path.
 const REPOSITORY: &str = "https://github.com/zarubaf/silicon";
 const BRANCH: &str = "main";
@@ -269,10 +266,10 @@ fn staged(
         let at = i + 1;
         match fences.iter().find(|f| lines(f).contains(&at)) {
             Some(fence) if fence.line == at => match fence.reference {
-                Some(reference) => {
+                Some((language, reference)) => {
                     let ticks = &line[..line.len() - line.trim_start_matches('`').len()];
                     let file = reference.split('#').next().unwrap_or_default();
-                    out.extend([ticks, LEXER, " title=\"", file, "\""]);
+                    out.extend([ticks, language.lexer, " title=\"", file, "\""]);
                 }
                 None => out.push_str(line),
             },
