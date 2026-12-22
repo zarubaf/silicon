@@ -38,6 +38,7 @@ pub type SpanPos = parse::ast::Pos;
 pub struct ChildContractView {
     pub module_name: String,
     pub ports: Vec<Port>,
+    pub deps: Vec<(String, Vec<String>)>,
     pub requires: Vec<ContractClause>,
     pub ensures: Vec<ContractClause>,
     pub interface_hash: InterfaceHash,
@@ -74,15 +75,28 @@ pub fn extract_units(
     contracts: &[LoweredContract],
     toolchain: &str,
 ) -> Result<Vec<OpaqueModuleUnit>, Vec<VerifyDiagnostic>> {
+    type PortDeps = Vec<(String, Vec<String>)>;
+    type ExternInfo = (Vec<Port>, PortDeps);
     let mut modules: BTreeMap<String, &Module> = BTreeMap::new();
-    let mut extern_ports: BTreeMap<String, Vec<Port>> = BTreeMap::new();
+    let mut extern_info: BTreeMap<String, ExternInfo> = BTreeMap::new();
     for item in &design.items {
         match item {
             Item::Module(m) => {
                 modules.insert(m.name.text.clone(), m);
             }
             Item::Extern(e) => {
-                extern_ports.insert(e.name.text.clone(), e.ports.clone());
+                let mut deps: Vec<(String, Vec<String>)> = e
+                    .deps
+                    .iter()
+                    .map(|d| {
+                        let mut ins: Vec<String> = d.ins.iter().map(|i| i.text.clone()).collect();
+                        ins.sort();
+                        ins.dedup();
+                        (d.out.text.clone(), ins)
+                    })
+                    .collect();
+                deps.sort_by(|a, b| a.0.cmp(&b.0));
+                extern_info.insert(e.name.text.clone(), (e.ports.clone(), deps));
             }
         }
     }
@@ -95,7 +109,7 @@ pub fn extract_units(
     }
 
     let mut views: BTreeMap<String, ChildContractView> = BTreeMap::new();
-    for (ext_name, ports) in &extern_ports {
+    for (ext_name, (ports, deps)) in &extern_info {
         let synthetic = Module {
             name: core_ir::ast::Name {
                 text: ext_name.clone(),
@@ -111,6 +125,7 @@ pub fn extract_units(
             ChildContractView {
                 module_name: ext_name.clone(),
                 ports: ports.clone(),
+                deps: deps.clone(),
                 requires: Vec::new(),
                 ensures: Vec::new(),
                 interface_hash,
@@ -127,11 +142,13 @@ pub fn extract_units(
         };
         let mod_contracts = by_module.get(name.as_str()).map_or(&[][..], Vec::as_slice);
         let unit = extract_module_unit(module, mod_contracts, &views, toolchain, &mut diagnostics);
+        let deps = compute_module_deps(&unit.module, &unit.children);
         views.insert(
             name.clone(),
             ChildContractView {
                 module_name: name,
                 ports: unit.module.ports.clone(),
+                deps,
                 requires: unit.requires.clone(),
                 ensures: unit.ensures.clone(),
                 interface_hash: unit.interface_hash.clone(),
@@ -562,4 +579,195 @@ fn visit(
     color.insert(name.to_owned(), Color::Done);
     order.push(name.to_owned());
     Ok(())
+}
+
+fn compute_module_deps(
+    module: &Module,
+    children: &[OpaqueChildInstance],
+) -> Vec<(String, Vec<String>)> {
+    let inputs: BTreeSet<&str> = module
+        .ports
+        .iter()
+        .filter(|p| p.dir == Dir::Input && !matches!(p.ty, core_ir::ast::Ty::Clock))
+        .map(|p| p.name.text.as_str())
+        .collect();
+    let mut defs: BTreeMap<&str, &Expr> = BTreeMap::new();
+    for stmt in &module.stmts {
+        match stmt {
+            Stmt::Let { name, expr, .. } => {
+                defs.insert(name.text.as_str(), expr);
+            }
+            Stmt::Assign { out, expr, .. } => {
+                defs.insert(out.text.as_str(), expr);
+            }
+            _ => {}
+        }
+    }
+    let child_by_inst: BTreeMap<&str, &OpaqueChildInstance> =
+        children.iter().map(|c| (c.inst_name.as_str(), c)).collect();
+
+    let mut out_deps = Vec::new();
+    for port in &module.ports {
+        if port.dir != Dir::Output || matches!(port.ty, core_ir::ast::Ty::Clock) {
+            continue;
+        }
+        let mut reachable = BTreeSet::new();
+        let mut seen_nodes = BTreeSet::new();
+        let mut seen_inst_ports = BTreeSet::new();
+        collect_comb_inputs(
+            port.name.text.as_str(),
+            &inputs,
+            &defs,
+            &child_by_inst,
+            &mut seen_nodes,
+            &mut seen_inst_ports,
+            &mut reachable,
+        );
+        if !reachable.is_empty() {
+            out_deps.push((
+                port.name.text.clone(),
+                reachable.into_iter().map(str::to_owned).collect(),
+            ));
+        }
+    }
+    out_deps.sort_by(|a, b| a.0.cmp(&b.0));
+    out_deps
+}
+
+fn collect_comb_inputs<'a>(
+    node: &'a str,
+    inputs: &BTreeSet<&'a str>,
+    defs: &BTreeMap<&'a str, &'a Expr>,
+    child_by_inst: &BTreeMap<&'a str, &'a OpaqueChildInstance>,
+    seen_nodes: &mut BTreeSet<&'a str>,
+    seen_inst_ports: &mut BTreeSet<(&'a str, &'a str)>,
+    reachable: &mut BTreeSet<&'a str>,
+) {
+    if inputs.contains(node) {
+        reachable.insert(node);
+        return;
+    }
+    if !seen_nodes.insert(node) {
+        return;
+    }
+    if let Some(&expr) = defs.get(node) {
+        collect_comb_inputs_expr(
+            expr,
+            inputs,
+            defs,
+            child_by_inst,
+            seen_nodes,
+            seen_inst_ports,
+            reachable,
+        );
+    }
+}
+
+fn collect_comb_inputs_expr<'a>(
+    expr: &'a Expr,
+    inputs: &BTreeSet<&'a str>,
+    defs: &BTreeMap<&'a str, &'a Expr>,
+    child_by_inst: &BTreeMap<&'a str, &'a OpaqueChildInstance>,
+    seen_nodes: &mut BTreeSet<&'a str>,
+    seen_inst_ports: &mut BTreeSet<(&'a str, &'a str)>,
+    reachable: &mut BTreeSet<&'a str>,
+) {
+    match expr {
+        Expr::Ref(n) => collect_comb_inputs(
+            n.text.as_str(),
+            inputs,
+            defs,
+            child_by_inst,
+            seen_nodes,
+            seen_inst_ports,
+            reachable,
+        ),
+        Expr::InstOut { inst, port, .. } => {
+            if !seen_inst_ports.insert((inst.text.as_str(), port.text.as_str())) {
+                return;
+            }
+            if let Some(&child) = child_by_inst.get(inst.text.as_str())
+                && let Some((_, dep_ins)) =
+                    child.view.deps.iter().find(|(out, _)| out == &port.text)
+            {
+                for inp_name in dep_ins {
+                    if let Some(conn) = child.conns.iter().find(|c| &c.port.text == inp_name) {
+                        collect_comb_inputs_expr(
+                            &conn.expr,
+                            inputs,
+                            defs,
+                            child_by_inst,
+                            seen_nodes,
+                            seen_inst_ports,
+                            reachable,
+                        );
+                    }
+                }
+            }
+        }
+        Expr::Unary { arg, .. }
+        | Expr::Extract { arg, .. }
+        | Expr::Replicate { arg, .. }
+        | Expr::Read { addr: arg, .. } => collect_comb_inputs_expr(
+            arg,
+            inputs,
+            defs,
+            child_by_inst,
+            seen_nodes,
+            seen_inst_ports,
+            reachable,
+        ),
+        Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => {
+            collect_comb_inputs_expr(
+                lhs,
+                inputs,
+                defs,
+                child_by_inst,
+                seen_nodes,
+                seen_inst_ports,
+                reachable,
+            );
+            collect_comb_inputs_expr(
+                rhs,
+                inputs,
+                defs,
+                child_by_inst,
+                seen_nodes,
+                seen_inst_ports,
+                reachable,
+            );
+        }
+        Expr::Mux {
+            cond, then, els, ..
+        } => {
+            collect_comb_inputs_expr(
+                cond,
+                inputs,
+                defs,
+                child_by_inst,
+                seen_nodes,
+                seen_inst_ports,
+                reachable,
+            );
+            collect_comb_inputs_expr(
+                then,
+                inputs,
+                defs,
+                child_by_inst,
+                seen_nodes,
+                seen_inst_ports,
+                reachable,
+            );
+            collect_comb_inputs_expr(
+                els,
+                inputs,
+                defs,
+                child_by_inst,
+                seen_nodes,
+                seen_inst_ports,
+                reachable,
+            );
+        }
+        Expr::Const { .. } => {}
+    }
 }
