@@ -644,6 +644,87 @@ def satisfiesContract_of_step {d : Core.Design} {σ : Schema} (h : accepts d σ 
     (by obtain ⟨t, ht⟩ := accepts_top_isSome h; simp [ht])
     C Inv inv_reset inv_preserve ensures_holds
 
+/-- Normalizes `BitVec.ofNat 1 (cond b 1 0)` to `BitVec.ofBool b`. -/
+theorem ofNat_cond_bool (b : Bool) : BitVec.ofNat 1 (cond b 1 0) = BitVec.ofBool b := by
+  cases b <;> rfl
+
+/-- Kernel-reducible reader for an input port of a schema-bound `Top`. -/
+def schemaInVal (d : Core.Design) (σ : Schema) (i : σ.Input)
+    (name : String) (w : Nat) : BitVec w :=
+  match top d with
+  | some t => inVal t.module (t.input σ i) name w
+  | none => 0
+
+/-- Connects `inVal t.module (t.input σ i)` to `schemaInVal`. -/
+theorem inVal_top_input_eq {d : Core.Design} {t : Top} (ht : top d = some t)
+    (σ : Schema) (i : σ.Input) (name : String) (w : Nat) :
+    inVal t.module (t.input σ i) name w = schemaInVal d σ i name w := by
+  unfold schemaInVal
+  rw [ht]
+
+/-- Kernel-reducible reader for the clock event of a schema-bound `Top`. -/
+def schemaEvent (d : Core.Design) (σ : Schema) (i : σ.Input) (clk : String) : Bool :=
+  match top d with
+  | some t => inputEvent t.module.ports σ i clk
+  | none => true
+
+/-- Connects `inputEvent t.module.ports σ i` to `schemaEvent`. -/
+theorem inputEvent_eq_schemaEvent {d : Core.Design} {t : Top} (ht : top d = some t)
+    (σ : Schema) (i : σ.Input) (clk : String) :
+    inputEvent t.module.ports σ i clk = schemaEvent d σ i clk := by
+  unfold schemaEvent
+  rw [ht]
+
+private theorem output_eq_of_outVal (d : CertifiedDesign) (m : Core.Typed.Module)
+    (hm : m ∈ d.design.bodies) (output : Output m) :
+    (fun p : PortRef m.ports .output =>
+      match p.val.ty with
+      | .clock => ()
+      | .bits pw => outVal m output p.val.name pw) = output := by
+  funext ⟨p, hp, hd⟩
+  dsimp only [outVal]
+  rcases p with ⟨ppos, pdir, pname, pty⟩
+  cases pty with
+  | clock => exact Subsingleton.elim _ _
+  | bits w =>
+    dsimp only
+    have hdir : pdir = .output := hd
+    subst hdir
+    have hnodup := Check.module_ports_nodup d.design.erase m.erase d.wellFormed
+      (module_mem d.design m hm)
+    let p : Core.Port := ⟨ppos, .output, pname, .bits w⟩
+    obtain ⟨hp', hf⟩ := find?_attach_of_unique m.ports
+      (fun q => q.dir == .output && q.name == pname) p hp
+      (by simp [p])
+      (fun q hq hsat => by
+        have hqn : q.name = pname := by
+          simp only [Bool.and_eq_true, beq_iff_eq] at hsat
+          exact hsat.2
+        exact Check.named_port_eq m.ports q p hnodup hq hp hqn)
+    rw [hf]
+    simp [p]
+
+/-- Kernel-reducible constructor for a schema output tuple from `outVals`. -/
+def schemaOutTuple (d : Core.Design) (σ : Schema)
+    (outVals : String → (w : Nat) → BitVec w) : σ.Output :=
+  match top d with
+  | some t =>
+    ofNatsAll _ (outputNats t.module.ports fun p =>
+      match p.val.ty with
+      | .clock => ()
+      | .bits pw => outVals p.val.name pw)
+  | none => ofNatsAll _ []
+
+/-- Connects `ofNatsAll _ (outputNats t.module.ports output)` to `schemaOutTuple`. -/
+theorem outputNats_eq_schemaOutTuple {d : Core.Design} {t : Top} (ht : top d = some t)
+    (σ : Schema) (output : Output t.module) :
+    ofNatsAll _ (outputNats t.module.ports output) =
+      schemaOutTuple d σ (outVal t.module output) := by
+  unfold schemaOutTuple
+  rw [ht]
+  dsimp only
+  rw [output_eq_of_outVal t.design t.module t.member output]
+
 end
 
 end Silicon.Contract.Actual
