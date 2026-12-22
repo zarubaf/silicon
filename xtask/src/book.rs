@@ -42,15 +42,42 @@ pub struct Block<'a> {
     pub body: Vec<&'a str>,
 }
 
-/// The `si` code blocks of the Markdown text `text`, and the problems of its fences. A fence is
+/// A code block of any language: the 1-based line of its opening fence, the first word of its
+/// info string, the reference of a `si` block in the form that the rule compares, and its lines.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Fence<'a> {
+    pub line: usize,
+    pub language: &'a str,
+    pub reference: Option<&'a str>,
+    pub body: Vec<&'a str>,
+}
+
+/// The `si` code blocks of the Markdown text `text` that the rule compares, and the problems of
+/// its fences.
+pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
+    let (fences, problems) = fences(text);
+    let blocks = fences
+        .into_iter()
+        .filter_map(|fence| {
+            Some(Block {
+                line: fence.line,
+                reference: fence.reference?,
+                body: fence.body,
+            })
+        })
+        .collect();
+    (blocks, problems)
+}
+
+/// The code blocks of the Markdown text `text`, and the problems of its fences. A fence is
 /// a problem if the rule cannot be sure that it reads the block as a Markdown renderer does:
 /// a tilde fence, a fence after an indent or a `>`, a fence without its closing fence, and an
 /// info string that starts with `si` in another form than `si FILE` or `si FILE#REGION`.
-pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
+pub fn fences(text: &str) -> (Vec<Fence<'_>>, Vec<Problem>) {
     let mut blocks = Vec::new();
     let mut problems = Vec::new();
-    // The open fence: its backticks, its line, and its block if the rule compares it.
-    let mut open: Option<(usize, usize, Option<Block>)> = None;
+    // The open fence: its backticks and its block.
+    let mut open: Option<(usize, Fence)> = None;
     for (i, line) in text.lines().enumerate() {
         let at = i + 1;
         let bare = line.trim_start_matches([' ', '\t', '>']);
@@ -67,13 +94,13 @@ pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
         if open.is_some() {
             let closes = open
                 .as_ref()
-                .is_some_and(|(width, _, _)| ticks >= *width && info.is_empty());
+                .is_some_and(|(width, _)| ticks >= *width && info.is_empty());
             if closes {
                 if moved {
                     problems.push((at, AT_START.to_owned()));
                 }
-                blocks.extend(open.take().and_then(|(_, _, block)| block));
-            } else if let Some((_, _, Some(block))) = &mut open {
+                blocks.extend(open.take().map(|(_, block)| block));
+            } else if let Some((_, block)) = &mut open {
                 block.body.push(line);
             }
             continue;
@@ -83,18 +110,12 @@ pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
         }
         let mut words = info.split_whitespace();
         let language = words.next().unwrap_or_default();
-        let mut block = None;
+        let mut reference = None;
         if moved {
             problems.push((at, AT_START.to_owned()));
         } else if language == LANGUAGE {
             match (words.next(), words.next()) {
-                (Some(reference), None) => {
-                    block = Some(Block {
-                        line: at,
-                        reference,
-                        body: Vec::new(),
-                    });
-                }
+                (Some(file), None) => reference = Some(file),
                 (None, _) => problems.push((
                     at,
                     format!(
@@ -117,10 +138,16 @@ pub fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
                 ),
             ));
         }
-        open = Some((ticks, at, block));
+        let block = Fence {
+            line: at,
+            language,
+            reference,
+            body: Vec::new(),
+        };
+        open = Some((ticks, block));
     }
-    if let Some((_, line, _)) = open {
-        problems.push((line, "the fence has no closing fence".to_owned()));
+    if let Some((_, block)) = open {
+        problems.push((block.line, "the fence has no closing fence".to_owned()));
     }
     (blocks, problems)
 }
