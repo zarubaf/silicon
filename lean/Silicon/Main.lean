@@ -2,6 +2,7 @@
 import Silicon.Core.Main
 import Silicon.Source.Cli
 import Silicon.Source.Certify
+import Silicon.Source.Serve
 
 /-!
 The root of `silicon-check`. It dispatches each command to the core IR or to the front end,
@@ -11,7 +12,7 @@ namespace Silicon
 
 def usage : IO UInt32 :=
   Core.Cli.usageError
-    ("usage: silicon-check {check|run|lower [--models]} FILE\n" ++ Source.Cli.usage)
+    ("usage: silicon-check {check|run|lower [--models]|serve} FILE\n" ++ Source.Cli.usage)
 
 /-! A front-end command. -/
 def source (cmd : String) (rest : List String) : IO UInt32 := do
@@ -40,6 +41,7 @@ def main (args : List String) : IO UInt32 := do
         match ← Source.Certify.execute rest with
         | .ok code => pure code
         | .error msg => Core.Cli.usageError msg
+      | "serve" :: rest => Source.Serve.execute rest
       | _ => usage
     (← IO.getStdout).flush
     return code

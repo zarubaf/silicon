@@ -180,6 +180,8 @@ import Silicon.Source.Test.Validate
 import Silicon.Source.Test.Actual
 import Silicon.Source.Test.SchemaLeaves
 import Silicon.Contract
+import Silicon.Contract.Compositional
+import Silicon.Contract.Transport
 import Silicon.Contract.Actual
 import Silicon.Contract.Actual.Kernel
 import Silicon.Contract.Actual.Proof.Kernel
@@ -187,6 +189,7 @@ import Silicon.Contract.Test.Actual
 import Silicon.Contract.Proof.Trace
 import Silicon.Contract.Proof.Eval
 import Silicon.Source.Certify
+import Silicon.Source.Serve
 import Silicon.Source.Test.Certify
 import Silicon.Source.Proof.Names
 import Silicon.Source.Proof.Package
