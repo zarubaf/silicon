@@ -86,7 +86,7 @@ A port of an array type is a group of ports, one for each element. In a source v
 // STEP in=(taps.0 1 taps.1 2 taps.2 3 taps.3 4) out=(reversed.0 4 reversed.1 3 reversed.2 2 reversed.3 1 total 49)
 ```
 
-Chapter 9 has a second form for a group of ports, the port family, and its body also reads `taps[i]`. [An array port or a port family](09-keys.md#an-array-port-or-a-port-family) tells you when to use each form.
+Chapter 9 has a second form for a group of ports, the port family. A body reads an entry of a family with the same form, `taps[i]`. [An array port or a port family](09-keys.md#an-array-port-or-a-port-family) tells you when to use each form.
 
 ### The index is static
 
