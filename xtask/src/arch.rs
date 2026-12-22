@@ -202,16 +202,20 @@ pub fn spec_codes(text: &str, path: &str, number: &str, letter: char) -> Result<
         .skip(2);
     let mut out = Codes::new();
     for (offset, row) in rows {
-        let cell = row.trim_start_matches('|').split('|').next().unwrap_or("");
-        if let Some(code) = cell
-            .trim()
-            .strip_prefix('`')
-            .and_then(|c| c.strip_suffix('`'))
-        {
+        if let Some(code) = first_cell(row) {
             out.extend(codes_in(std::iter::once(code), line + offset, letter)?);
         }
     }
     nonempty(out, path)
+}
+
+/// The text between the backticks of the first cell of the table row `row`, if that cell holds
+/// one code span and no other text.
+fn first_cell(row: &str) -> Option<&str> {
+    let cell = row.trim_start_matches('|').split('|').next().unwrap_or("");
+    cell.trim()
+        .strip_prefix('`')
+        .and_then(|c| c.strip_suffix('`'))
 }
 
 fn nonempty(codes: Codes, what: &str) -> Result<Codes> {
