@@ -64,14 +64,14 @@ On a `comptime fn`, a clause is a comptime expression over the parameters and th
 
 The ports are declared in the body, so a clause resolves its names after the body elaborates:
 
-| Name in a clause                               | Resolves to                                | When                 |
-| ---------------------------------------------- | ------------------------------------------ | -------------------- |
-| A static parameter of the module               | Its static value                           | Lexically, at parse  |
-| An item: a `fn`, a `const`, a type             | The item                                   | Lexically, at parse  |
-| The public name of a port of this module       | The value of the port in this cycle        | After the body       |
-| A port of a `comptime if` arm that did not run | No port: `S003` with a new text            | After the body       |
-| A port family entry, or a non-identifier name  | No port in the first slices: `S003`        | After the body       |
-| `reset(d)`                                     | The reset of the domain `d` in this cycle  | As in the body       |
+| Name in a clause                               | Resolves to                               | When                |
+| ---------------------------------------------- | ----------------------------------------- | ------------------- |
+| A static parameter of the module               | Its static value                          | Lexically, at parse |
+| An item: a `fn`, a `const`, a type             | The item                                  | Lexically, at parse |
+| The public name of a port of this module       | The value of the port in this cycle       | After the body      |
+| A port of a `comptime if` arm that did not run | No port: `S003` with a new text           | After the body      |
+| A port family entry, or a non-identifier name  | No port in the first slices: `S003`       | After the body      |
+| `reset(d)`                                     | The reset of the domain `d` in this cycle | As in the body      |
 
 A port from a helper or with an `as` key has its public name, as the schema text does. An `ensures` clause reads inputs and outputs. A `requires` clause reads only inputs and resets: an output there is `S010`.
 
