@@ -12,7 +12,8 @@
 //!
 //! Thus the command writes a copy of the book to `out/book/` and builds the site from the copy.
 //! The copy differs from the book in two points. The opening fence of a `si` block names a near
-//! lexer and gives the file as the title. A link that leaves the book goes to the repository.
+//! lexer and gives the file as the title. The opening fence of a `lean` block names the lexer of
+//! Lean 4 and gives the file as the title. A link that leaves the book goes to the repository.
 //!
 //! The configuration has no list of the chapters. Zensical makes the navigation from the files,
 //! so the navigation holds each page.
@@ -444,6 +445,16 @@ mod tests {
         let chapter = "# T\n\n```si ch01/a.si#module\nmodule C() {}\n```\n\n````si b.si\nx\n````\n";
         let want = "# T\n\n```zig title=\"ch01/a.si\"\nmodule C() {}\n```\n\n````zig title=\"b.si\"\nx\n````\n";
         assert_eq!(copy(chapter), (want.to_owned(), Vec::new()));
+    }
+
+    #[test]
+    fn a_lean_fence_names_the_lexer_and_the_file() {
+        let (text, problems) = copy("```lean ch12/a.lean#spec\ndef C : Nat := 4\n```\n");
+        assert_eq!(
+            text,
+            "```lean4 title=\"ch12/a.lean\"\ndef C : Nat := 4\n```\n"
+        );
+        assert_eq!(problems, []);
     }
 
     #[test]
