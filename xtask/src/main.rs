@@ -21,6 +21,7 @@ mod lean_check;
 mod lean_prose;
 mod lec;
 mod paths;
+mod pr_size;
 mod prose;
 mod repo;
 mod silicon;
@@ -96,9 +97,9 @@ enum Command {
         /// Path of the message file.
         file: PathBuf,
     },
-    /// Check every commit in a range against the commit conventions.
+    /// Check every commit in a range against the commit conventions, and the size of the whole change.
     CommitCheck {
-        /// Base revision, for example `origin/main`. An empty or all-zeros base checks the whole history.
+        /// Base revision, for example `origin/main`. An empty or all-zeros base checks the whole history and skips the size rule.
         #[arg(long)]
         base: String,
     },
@@ -242,11 +243,17 @@ fn main() -> Result<ExitCode> {
         }
         Command::CommitCheck { base } => {
             let repo = Repo::discover()?;
-            Ok(report(&commit::check_range(
+            let mut problems = commit::check_range(
                 &repo.root,
                 &commit::range_for_base(&base),
                 &commit::allowed_scopes()?,
-            )?))
+            )?;
+            let size = pr_size::check(&repo.root, &base)?;
+            for note in &size.notes {
+                println!("{note}");
+            }
+            problems.extend(size.problems);
+            Ok(report(&problems))
         }
     }
 }
