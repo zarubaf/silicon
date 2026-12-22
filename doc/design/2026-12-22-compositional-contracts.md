@@ -77,9 +77,13 @@ leaving Lean 4's kernel:
 
 - `LeanDaemonEngine`: spawns a single persistent `silicon-check serve` worker over stdio
   line-delimited JSON-RPC. The worker checks protocol version `1` and the Lean version during
-  `handshake`, verifies emitted Lean modules in memory via `Lean.Elab.runFrontend`, runs the
-  axiom audit (rejecting `sorryAx`, user axioms, and `native_decide`), and returns structured
-  results with zero temp files on disk.
+  `handshake`, verifies emitted Lean modules in memory via `Lean.Elab.processHeader` and
+  `Lean.Elab.IO.processCommands`, runs `Certify.replay` on every newly declared constant, audits
+  axioms (allowing the base policy plus Lean 4.34 `bv_decide` LRAT reflection axioms typed
+  `Eq Bool (Std.Tactic.BVDecide.Reflect.verifyBVExpr _ _) Bool.true`, and rejecting `sorryAx`,
+  user axioms, and `native_decide`), and returns structured results with zero temp files on disk.
+  Existing `silicon-check certify` stays strictly on the pure base policy
+  (`propext`, `Quot.sound`, `Classical.choice`).
 - `NativeBvEngine`: exact 2-state bitvector checker implementing strict child opacity by
   quantifying over all child outputs satisfying `Child.ensures`. It performs exhaustive checks
   when total free bits are at most 14 (`NativeExhaustive`) and deterministic seeded sampling
