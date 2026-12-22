@@ -249,7 +249,7 @@ silicon eval tests/source/book/ch07/timer.si 'data_bits(State)'
 
 Each of the first two lines gives the type, then the tag, then the payload. The enum has 6 bits: 2 for the tag and 4 for the payload.
 
-The two parts are not fields. `state.tag` is an error with the code `S010`. A `match` is the way to the variant and to its payload. When you need the bits, `reinterpret(UInt[6], state)` gives the full value as one number, with the tag in the low bits.
+The two parts are not fields. `state.tag` is an error with the code `S010`. A `match` is the way to the variant and to its payload. Chapter 2 gave `reinterpret` for a change of the signedness. It also converts between an enum and a `UInt` with the same number of bits. When you need the bits, `reinterpret(UInt[6], state)` gives the full value as one number, with the tag in the low bits.
 
 ## An enum at a port
 
@@ -299,7 +299,7 @@ The layout of an enum at a port is a part of the language. It is the tag, then o
 
 ## A `match` on a number
 
-The scrutinee of a `match` can be a `Bool`, a `UInt`, or an `SInt`. A pattern is then a literal. [`literals.si`](../../tests/source/book/ch07/literals.si) has the selection of the module `Select` of chapter 2, with a `match` in the place of the chain of `if` expressions:
+The scrutinee of a `match` can be a `Bool`, a `UInt`, or an `SInt`. A pattern is then a literal. [`literals.si`](../../tests/source/book/ch07/literals.si) has the selection of the module `Select` of chapter 2, with a `match` in the place of the chain of `if` expressions. It also has one more input, `invert`, for a `match` on a `Bool`:
 
 ```si ch07/literals.si#select
 module Select() domains() {
