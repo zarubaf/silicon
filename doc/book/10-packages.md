@@ -488,6 +488,7 @@ module Ram(
   );
   assign read_data = reg$$last;
 endmodule
+
 ```
 
 You give the definition of `sram_16x8` to the next tool, as you do for each macro.
@@ -526,13 +527,13 @@ The key resolves to an entry of the map, as each name resolves to a declaration.
 
 ## Departures from the proposal
 
-Note: the v0.1 language proposal describes more than this chapter. [The front-end spec](../design/2026-10-09-frontend.md), section 1, lists the departures. A reader of the proposal can expect these features, and the compiler does not have them:
+Note: the v0.1 language proposal describes more than this chapter. [The front-end spec](../design/2026-10-09-frontend.md), section 1, lists the departures, and its section 5.6 gives the rule for each. A reader of the proposal can expect these features, and the compiler does not have them:
 
 - The tool Lattice with its manifest, its resolver, and its registry. The compiler reads only the dependency map.
-- A package with more than one file or more than one namespace, and an `import` inside one package. An `import` with a path of more than one part is the error `S004`.
+- A package with more than one file or more than one namespace, and an `import` inside one package. An `import` with a path of more than one part is the error `S004` (section 5.6).
 - Wildcard imports, exports of an import, and editions.
 - A check of the source text of a package entry, and a rule against a private type in a public signature.
-- An extern with parameters, and an extern port of an aggregate type, with a family key, or with an `as` key.
+- An extern with parameters, and an extern port of an aggregate type or with a family key. Section 5.6 also rejects an `as` key on an extern port.
 - A file with the implementation of an extern, and a model of an extern for the simulation.
 
 ## The errors of this chapter
