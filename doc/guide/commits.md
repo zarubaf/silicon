@@ -91,16 +91,21 @@ Each file below `tests/core/`, `tests/source/`, or `tests/inventory/` is an orac
 
 `commit-check` also counts the changed lines of the range as one change. The count is the added lines plus the deleted lines. It starts at the merge base of the base and `HEAD`, and it ends at `HEAD`. The limit is 1,500 lines. A range above the limit fails the rule `commit-size`. The message gives the count, the limit, and the five largest files. Then split the change into smaller pull requests.
 
+Deleted lines count. Thus the removal of a large dead module needs an exemption. A file that only moves counts 0. A file that moves with an edit counts its changed lines.
+
 These files do not count, because they are test data or a tool writes them:
 
-- The test expectations that the patterns above name.
+- Each file below `tests/source/`, `tests/core/`, or `tests/inventory/` at the root.
+- Each file below a `snapshots` directory.
 - `Cargo.lock`, `flake.lock`, and `lean/lake-manifest.json`.
 - `crates/*/api.txt`.
 - `crates/*/proptest-regressions/*`.
 
-All other files count. Thus documentation counts, and a test region inside a source file counts too.
+A file that moves with an edit does not count only when its old path and its new path are in this list. All other files count. Thus documentation counts. Test code counts too: a `tests.rs` file, a Rust file below a `tests` directory, and a test region inside a source file. This list is smaller than the list of test expectations, because a reviewer reads test code line by line.
 
-Some changes have no good split. For such a change, state an exemption: add the trailer `Size-Exempt: <reason>` to the message of one commit of the range. The check then passes and prints the reason, and the review reads the reason. A trailer with no reason fails. The rule does not run when the base is empty or all zeros, because the range then has no merge base.
+Some changes have no good split. For such a change, state an exemption: add the trailer `Size-Exempt: #123 <reason>` to the message of one commit of the range. The value starts with the number of an issue, and the reason follows it. The issue lets a person find the cause of each exemption. The check then passes and prints the value. Git finds the trailer, so the line must be in the last paragraph of the message. A trailer with no issue or with no reason fails.
+
+When the base is empty or all zeros, the range has no merge base. The rule then does not run, and the check prints one line that tells you so.
 
 ## Frozen ADRs and API lists
 
