@@ -7,6 +7,7 @@ mod api;
 mod arch;
 mod arch_review;
 mod book;
+mod book_site;
 mod certify;
 mod commit;
 mod corpus;
@@ -124,6 +125,12 @@ enum Command {
         #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u64).range(1..))]
         count: u64,
     },
+    /// Build the site of the book from `doc/book/` with Zensical, in strict mode.
+    Book {
+        /// Serve the site for a preview. The server has no strict mode.
+        #[arg(long)]
+        serve: bool,
+    },
     /// Run the LEC of the core IR spec, section 8.1, over the corpus.
     Lec,
     /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
@@ -188,6 +195,11 @@ fn main() -> Result<ExitCode> {
                 ExitCode::FAILURE
             })
         }
+        Command::Book { serve } => Ok(if book_site::run(&Repo::discover()?.root, serve)? {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }),
         Command::Lec => Ok(if lec::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {

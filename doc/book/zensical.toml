@@ -1,0 +1,28 @@
+# The site of the book. `just book` builds it, and `just book-serve` serves it.
+#
+# `cargo xtask book` copies this file and the chapters to `out/book/`, because Zensical reads
+# its pages and writes its site only below its configuration. The two directories are thus
+# relative to `out/book/`.
+#
+# The file has no `nav` list: Zensical makes the navigation from the files of the book.
+
+[project]
+site_name = "The Silicon book"
+docs_dir = "docs"
+site_dir = "site"
+
+[project.theme]
+# The site loads no font from another server.
+font = false
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to the dark theme"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to the light theme"
