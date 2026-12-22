@@ -12,3 +12,4 @@ globs = ["Silicon.*"]
 [[lean_exe]]
 name = "silicon-check"
 root = "Silicon.Main"
+supportInterpreter = true

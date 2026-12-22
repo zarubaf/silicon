@@ -88,6 +88,7 @@ def verifySource (modStr source : String) (targets? : Option (List Lean.Name) :=
     if messages.hasErrors then
       let (msg, line, col) ← firstMessageError messages
       return unprovedJson msg line col
+    unsafe Lean.enableInitializersExecution
     let (baseEnv, messages) ← Lean.Elab.processHeader header opts messages inputCtx
     if messages.hasErrors then
       let (msg, line, col) ← firstMessageError messages
@@ -142,37 +143,43 @@ def verifySource (modStr source : String) (targets? : Option (List Lean.Name) :=
   catch e =>
     return unprovedJson e.toString 0 0
 
+private def withId (id? : Option Lean.Json) (j : Lean.Json) : Lean.Json :=
+  match id?, j with
+  | some id, .obj kvs => .obj (kvs.insert "id" id)
+  | _, other => other
+
 private def handleRequest (stdout : IO.FS.Stream) (j : Lean.Json) : IO Bool := do
+  let id? := (j.getObjVal? "id").toOption
   let op ← match j.getObjValAs? String "op" with
     | .ok op => pure op
     | .error _ =>
-      respond stdout (errorJson "missing or invalid field 'op'")
+      respond stdout (withId id? (errorJson "missing or invalid field 'op'"))
       return true
   match op with
   | "handshake" =>
-    respond stdout (Lean.Json.mkObj [
+    respond stdout (withId id? (Lean.Json.mkObj [
       ("ok", .bool true),
       ("protocol", Lean.toJson protocolVersion),
       ("lean", .str Lean.versionString),
       ("capabilities", .arr #[.str "bv_decide", .str "compositional", .str "kernel_replay"])
-    ])
+    ]))
     return true
   | "verify" =>
     match j.getObjValAs? String "module", j.getObjValAs? String "source", parseTargets j with
     | .ok modStr, .ok source, .ok targets? =>
-      respond stdout (← verifySource modStr source targets?)
+      respond stdout (withId id? (← verifySource modStr source targets?))
     | .error _, _, _ =>
-      respond stdout (errorJson "missing or invalid field 'module'")
+      respond stdout (withId id? (errorJson "missing or invalid field 'module'"))
     | _, .error _, _ =>
-      respond stdout (errorJson "missing or invalid field 'source'")
+      respond stdout (withId id? (errorJson "missing or invalid field 'source'"))
     | _, _, .error err =>
-      respond stdout (errorJson err)
+      respond stdout (withId id? (errorJson err))
     return true
   | "shutdown" =>
-    respond stdout (Lean.Json.mkObj [("ok", .bool true), ("shutdown", .bool true)])
+    respond stdout (withId id? (Lean.Json.mkObj [("ok", .bool true), ("shutdown", .bool true)]))
     return false
   | other =>
-    respond stdout (errorJson s!"unknown op '{other}'")
+    respond stdout (withId id? (errorJson s!"unknown op '{other}'"))
     return true
 
 /-- Entry point for `silicon-check serve`. Rejects extra CLI arguments. -/
@@ -181,6 +188,7 @@ def execute (args : List String) : IO (Except String UInt32) := do
     return .error "usage: silicon-check serve"
   let install ← Certify.findInstall
   Lean.searchPathRef.set [install.toolchain, install.library]
+  unsafe Lean.enableInitializersExecution
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
   repeat
