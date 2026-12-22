@@ -1,0 +1,565 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Strict opacity validation and opaque module unit extraction.
+//!
+//! Ensures `requires` reads only input ports (including resets) and `ensures`
+//! reads only input/output ports, plus pure local `let` definitions whose
+//! transitive dependencies stay within those allowed ports. Parent views
+//! (`ChildContractView`) omit all child RTL, registers, and invariants.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_ir::ast::{Conn, Design, Dir, Expr, Item, Module, Port, Stmt};
+use core_ir::diag::Span;
+use elab::LoweredContract;
+use parse::ast::ContractKind;
+
+use crate::diag::VerifyDiagnostic;
+use crate::engine::{ObligationId, ObligationKind};
+use crate::hash::{InterfaceHash, ProofKey, compute_interface_hash, compute_proof_key};
+
+/// A validated contract clause attached to a module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContractClause {
+    pub id: ObligationId,
+    pub module: String,
+    pub kind: ContractKind,
+    pub pos: SpanPos,
+    pub lets: Vec<Stmt>,
+    pub expr: Expr,
+}
+
+/// Alias matching `parse::ast::Pos` for concise signatures.
+pub type SpanPos = parse::ast::Pos;
+
+/// The opaque interface view of a child module exposed to its parents.
+///
+/// Intentionally holds NO `stmts`, NO `regs`, and NO `invariants`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildContractView {
+    pub module_name: String,
+    pub ports: Vec<Port>,
+    pub requires: Vec<ContractClause>,
+    pub ensures: Vec<ContractClause>,
+    pub interface_hash: InterfaceHash,
+}
+
+/// An instantiated child module bound to its opaque contract view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpaqueChildInstance {
+    pub inst_name: String,
+    pub module_name: String,
+    pub conns: Vec<Conn>,
+    pub view: ChildContractView,
+}
+
+/// A self-contained, topologically ordered verification unit for one module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpaqueModuleUnit {
+    pub module: Module,
+    pub requires: Vec<ContractClause>,
+    pub ensures: Vec<ContractClause>,
+    pub invariants: Vec<ContractClause>,
+    pub children: Vec<OpaqueChildInstance>,
+    pub interface_hash: InterfaceHash,
+    pub proof_key: ProofKey,
+}
+
+/// Extracts topologically sorted (leaves-first) opaque verification units and validates
+/// strict contract opacity for every `requires`, `ensures`, and `invariant` clause.
+///
+/// # Errors
+/// Returns `VerifyDiagnostic` entries on opacity violations (`V002`) or hierarchy cycles (`V003`).
+pub fn extract_units(
+    design: &Design,
+    contracts: &[LoweredContract],
+    toolchain: &str,
+) -> Result<Vec<OpaqueModuleUnit>, Vec<VerifyDiagnostic>> {
+    let mut modules: BTreeMap<String, &Module> = BTreeMap::new();
+    let mut extern_ports: BTreeMap<String, Vec<Port>> = BTreeMap::new();
+    for item in &design.items {
+        match item {
+            Item::Module(m) => {
+                modules.insert(m.name.text.clone(), m);
+            }
+            Item::Extern(e) => {
+                extern_ports.insert(e.name.text.clone(), e.ports.clone());
+            }
+        }
+    }
+
+    let order = topo_sort(&modules)?;
+
+    let mut by_module: BTreeMap<&str, Vec<&LoweredContract>> = BTreeMap::new();
+    for c in contracts {
+        by_module.entry(c.module.as_str()).or_default().push(c);
+    }
+
+    let mut views: BTreeMap<String, ChildContractView> = BTreeMap::new();
+    for (ext_name, ports) in &extern_ports {
+        let synthetic = Module {
+            name: core_ir::ast::Name {
+                text: ext_name.clone(),
+                span: Span::default(),
+            },
+            ports: ports.clone(),
+            stmts: Vec::new(),
+            span: Span::default(),
+        };
+        let interface_hash = compute_interface_hash(&synthetic, &[], &[]);
+        views.insert(
+            ext_name.clone(),
+            ChildContractView {
+                module_name: ext_name.clone(),
+                ports: ports.clone(),
+                requires: Vec::new(),
+                ensures: Vec::new(),
+                interface_hash,
+            },
+        );
+    }
+
+    let mut units = Vec::with_capacity(order.len());
+    let mut diagnostics = Vec::new();
+
+    for name in order {
+        let Some(&module) = modules.get(&name) else {
+            continue;
+        };
+        let mod_contracts = by_module.get(name.as_str()).map_or(&[][..], Vec::as_slice);
+        let unit = extract_module_unit(module, mod_contracts, &views, toolchain, &mut diagnostics);
+        views.insert(
+            name.clone(),
+            ChildContractView {
+                module_name: name,
+                ports: unit.module.ports.clone(),
+                requires: unit.requires.clone(),
+                ensures: unit.ensures.clone(),
+                interface_hash: unit.interface_hash.clone(),
+            },
+        );
+        units.push(unit);
+    }
+
+    if diagnostics.is_empty() {
+        Ok(units)
+    } else {
+        Err(diagnostics)
+    }
+}
+
+fn extract_module_unit(
+    module: &Module,
+    mod_contracts: &[&LoweredContract],
+    views: &BTreeMap<String, ChildContractView>,
+    toolchain: &str,
+    diagnostics: &mut Vec<VerifyDiagnostic>,
+) -> OpaqueModuleUnit {
+    let name = &module.name.text;
+    let scope = ModuleScope::from_module(module);
+    let mut requires = Vec::new();
+    let mut ensures = Vec::new();
+    let mut invariants = Vec::new();
+
+    for lc in mod_contracts {
+        let (kind_idx, obl_kind) = match lc.kind {
+            ContractKind::Requires => (
+                requires.len(),
+                ObligationKind::ChildRequires {
+                    inst: String::new(),
+                    child: name.clone(),
+                },
+            ),
+            ContractKind::Ensures => (ensures.len(), ObligationKind::Ensures),
+            ContractKind::Invariant => (invariants.len(), ObligationKind::InvariantPreserve),
+        };
+        match validate_clause(module, &scope, lc, obl_kind, kind_idx) {
+            Ok(clause) => match lc.kind {
+                ContractKind::Requires => requires.push(clause),
+                ContractKind::Ensures => ensures.push(clause),
+                ContractKind::Invariant => invariants.push(clause),
+            },
+            Err(mut errs) => diagnostics.append(&mut errs),
+        }
+    }
+
+    let mut children = Vec::new();
+    for stmt in &module.stmts {
+        if let Stmt::Inst {
+            name: inst_name,
+            module: child_mod,
+            conns,
+            ..
+        } = stmt
+        {
+            if let Some(view) = views.get(&child_mod.text) {
+                children.push(OpaqueChildInstance {
+                    inst_name: inst_name.text.clone(),
+                    module_name: child_mod.text.clone(),
+                    conns: conns.clone(),
+                    view: view.clone(),
+                });
+            } else {
+                diagnostics.push(VerifyDiagnostic {
+                    code: "V003",
+                    pos: SpanPos {
+                        file: inst_name.span.file as usize,
+                        line: inst_name.span.line.max(1) as usize,
+                        col: inst_name.span.col.max(1) as usize,
+                    },
+                    file: None,
+                    message: format!(
+                        "module `{name}` instantiates unknown module `{}`",
+                        child_mod.text
+                    ),
+                    clause: None,
+                    counterexample: None,
+                    hint: None,
+                });
+            }
+        }
+    }
+
+    let interface_hash = compute_interface_hash(module, &requires, &ensures);
+    let proof_key = compute_proof_key(
+        &interface_hash,
+        module,
+        &invariants,
+        &children,
+        toolchain,
+        None,
+    );
+
+    OpaqueModuleUnit {
+        module: module.clone(),
+        requires,
+        ensures,
+        invariants,
+        children,
+        interface_hash,
+        proof_key,
+    }
+}
+
+struct ModuleScope<'m> {
+    inputs: BTreeSet<&'m str>,
+    outputs: BTreeSet<&'m str>,
+    regs: BTreeSet<&'m str>,
+    mems: BTreeSet<&'m str>,
+    lets: BTreeMap<&'m str, &'m Stmt>,
+}
+
+impl<'m> ModuleScope<'m> {
+    fn from_module(module: &'m Module) -> Self {
+        let mut inputs = BTreeSet::new();
+        let mut outputs = BTreeSet::new();
+        for p in &module.ports {
+            match p.dir {
+                Dir::Input => {
+                    inputs.insert(p.name.text.as_str());
+                }
+                Dir::Output => {
+                    outputs.insert(p.name.text.as_str());
+                }
+            }
+        }
+        let mut regs = BTreeSet::new();
+        let mut mems = BTreeSet::new();
+        let mut lets = BTreeMap::new();
+        for s in &module.stmts {
+            match s {
+                Stmt::Reg { name, .. } => {
+                    regs.insert(name.text.as_str());
+                }
+                Stmt::Mem { name, .. } => {
+                    mems.insert(name.text.as_str());
+                }
+                Stmt::Let { name, .. } => {
+                    lets.insert(name.text.as_str(), s);
+                }
+                _ => {}
+            }
+        }
+        Self {
+            inputs,
+            outputs,
+            regs,
+            mems,
+            lets,
+        }
+    }
+}
+
+struct OpacityCtx<'a, 'm> {
+    module: &'m Module,
+    scope: &'a ModuleScope<'m>,
+    kind: ContractKind,
+    pos: SpanPos,
+    local_lets: BTreeSet<String>,
+    inlined_order: Vec<String>,
+    inlined_seen: BTreeSet<String>,
+    visiting_lets: BTreeSet<String>,
+    errors: Vec<VerifyDiagnostic>,
+}
+
+impl OpacityCtx<'_, '_> {
+    fn label(&self) -> &'static str {
+        match self.kind {
+            ContractKind::Requires => "requires",
+            ContractKind::Ensures => "ensures",
+            ContractKind::Invariant => "invariant",
+        }
+    }
+
+    fn reject(&mut self, span: Span, message: String, hint: Option<String>) {
+        let pos = if span.line > 0 {
+            SpanPos {
+                file: self.pos.file,
+                line: span.line as usize,
+                col: span.col.max(1) as usize,
+            }
+        } else {
+            self.pos
+        };
+        self.errors.push(VerifyDiagnostic {
+            code: "V002",
+            pos,
+            file: None,
+            message,
+            clause: Some(self.label().to_owned()),
+            counterexample: None,
+            hint,
+        });
+    }
+
+    fn check_expr(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Ref(n) => self.check_ref(&n.text, n.span),
+            Expr::InstOut {
+                inst, port, span, ..
+            } => {
+                self.reject(
+                    *span,
+                    format!(
+                        "`{}` in module `{}` references child instance output `{}.{}`; contracts must remain opaque to child internals",
+                        self.label(),
+                        self.module.name.text,
+                        inst.text,
+                        port.text
+                    ),
+                    Some("reference only module ports (or registers in `invariant`)".to_owned()),
+                );
+            }
+            Expr::Read { mem, span, .. } => {
+                self.reject(
+                    *span,
+                    format!(
+                        "`{}` in module `{}` references memory `{}`; contracts cannot read internal memories directly",
+                        self.label(),
+                        self.module.name.text,
+                        mem.text
+                    ),
+                    Some("expose the relevant value on a port or register".to_owned()),
+                );
+            }
+            Expr::Const { .. } => {}
+            Expr::Unary { arg, .. } | Expr::Extract { arg, .. } | Expr::Replicate { arg, .. } => {
+                self.check_expr(arg);
+            }
+            Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => {
+                self.check_expr(lhs);
+                self.check_expr(rhs);
+            }
+            Expr::Mux {
+                cond, then, els, ..
+            } => {
+                self.check_expr(cond);
+                self.check_expr(then);
+                self.check_expr(els);
+            }
+        }
+    }
+
+    fn check_ref(&mut self, name: &str, span: Span) {
+        if self.local_lets.contains(name) || self.inlined_seen.contains(name) {
+            return;
+        }
+        if self.scope.inputs.contains(name) {
+            return;
+        }
+        if self.scope.outputs.contains(name) {
+            if self.kind == ContractKind::Requires {
+                self.reject(
+                    span,
+                    format!(
+                        "`requires` in module `{}` references output port `{name}`",
+                        self.module.name.text
+                    ),
+                    Some("`requires` may only reference input ports (including resets)".to_owned()),
+                );
+            }
+            return;
+        }
+        if self.scope.regs.contains(name) {
+            if matches!(self.kind, ContractKind::Requires | ContractKind::Ensures) {
+                self.reject(
+                    span,
+                    format!(
+                        "`{}` in module `{}` references internal register `{name}`",
+                        self.label(),
+                        self.module.name.text
+                    ),
+                    Some("use `invariant` for register properties, or expose the value via an output port".to_owned()),
+                );
+            }
+            return;
+        }
+        if self.scope.mems.contains(name) {
+            self.reject(
+                span,
+                format!(
+                    "`{}` in module `{}` references internal memory `{name}`",
+                    self.label(),
+                    self.module.name.text
+                ),
+                Some("contracts cannot reference internal memories".to_owned()),
+            );
+            return;
+        }
+        if let Some(&stmt) = self.scope.lets.get(name) {
+            if self.visiting_lets.contains(name) {
+                self.reject(
+                    span,
+                    format!(
+                        "cyclic `let` reference `{name}` in `{}` of module `{}`",
+                        self.label(),
+                        self.module.name.text
+                    ),
+                    None,
+                );
+                return;
+            }
+            self.visiting_lets.insert(name.to_owned());
+            if let Stmt::Let { expr, .. } = stmt {
+                self.check_expr(expr);
+            }
+            self.visiting_lets.remove(name);
+            if self.inlined_seen.insert(name.to_owned()) {
+                self.inlined_order.push(name.to_owned());
+            }
+            return;
+        }
+        self.reject(
+            span,
+            format!(
+                "`{}` in module `{}` references non-interface signal `{name}`",
+                self.label(),
+                self.module.name.text
+            ),
+            Some("reference only allowed ports or local `let` bindings".to_owned()),
+        );
+    }
+}
+
+fn validate_clause(
+    module: &Module,
+    scope: &ModuleScope<'_>,
+    lc: &LoweredContract,
+    kind: ObligationKind,
+    index: usize,
+) -> Result<ContractClause, Vec<VerifyDiagnostic>> {
+    let mut ctx = OpacityCtx {
+        module,
+        scope,
+        kind: lc.kind,
+        pos: lc.pos,
+        local_lets: BTreeSet::new(),
+        inlined_order: Vec::new(),
+        inlined_seen: BTreeSet::new(),
+        visiting_lets: BTreeSet::new(),
+        errors: Vec::new(),
+    };
+    for s in &lc.lets {
+        if let Stmt::Let { name, expr, .. } = s {
+            ctx.check_expr(expr);
+            ctx.local_lets.insert(name.text.clone());
+        }
+    }
+    ctx.check_expr(&lc.expr);
+
+    if !ctx.errors.is_empty() {
+        return Err(ctx.errors);
+    }
+
+    let mut lets = Vec::with_capacity(ctx.inlined_order.len() + lc.lets.len());
+    for name in &ctx.inlined_order {
+        if let Some(&stmt) = scope.lets.get(name.as_str()) {
+            lets.push(stmt.clone());
+        }
+    }
+    lets.extend(lc.lets.iter().cloned());
+
+    Ok(ContractClause {
+        id: ObligationId {
+            module: module.name.text.clone(),
+            kind,
+            index,
+        },
+        module: module.name.text.clone(),
+        kind: lc.kind,
+        pos: lc.pos,
+        lets,
+        expr: lc.expr.clone(),
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Color {
+    Visiting,
+    Done,
+}
+
+fn topo_sort(modules: &BTreeMap<String, &Module>) -> Result<Vec<String>, Vec<VerifyDiagnostic>> {
+    let mut color: BTreeMap<String, Color> = BTreeMap::new();
+    let mut order = Vec::with_capacity(modules.len());
+    for name in modules.keys() {
+        if !color.contains_key(name) {
+            visit(name, modules, &mut color, &mut order)?;
+        }
+    }
+    Ok(order)
+}
+
+fn visit(
+    name: &str,
+    modules: &BTreeMap<String, &Module>,
+    color: &mut BTreeMap<String, Color>,
+    order: &mut Vec<String>,
+) -> Result<(), Vec<VerifyDiagnostic>> {
+    if let Some(&c) = color.get(name) {
+        return match c {
+            Color::Done => Ok(()),
+            Color::Visiting => Err(vec![VerifyDiagnostic {
+                code: "V003",
+                pos: SpanPos::root(1, 1),
+                file: None,
+                message: format!("cyclic module instantiation involving `{name}`"),
+                clause: None,
+                counterexample: None,
+                hint: None,
+            }]),
+        };
+    }
+    color.insert(name.to_owned(), Color::Visiting);
+    if let Some(&m) = modules.get(name) {
+        for stmt in &m.stmts {
+            if let Stmt::Inst { module: child, .. } = stmt
+                && modules.contains_key(&child.text)
+            {
+                visit(&child.text, modules, color, order)?;
+            }
+        }
+    }
+    color.insert(name.to_owned(), Color::Done);
+    order.push(name.to_owned());
+    Ok(())
+}
