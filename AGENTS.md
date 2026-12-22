@@ -33,6 +33,7 @@ Each rule is one list line. It ends with `Check:` and the check. A rule without 
 - Spec and implementation change in different commits. No commit touches `lean/` and `crates/` together. Check: `cargo xtask commit-check`.
 - Test expectations change alone, never with non-test code. Check: `cargo xtask commit-check`.
 - Commits use Conventional Commits and carry no AI attribution. Check: `cargo xtask commit-check`.
+- Keep a pull request at or below 1,500 changed lines, outside test expectations and generated files. A larger change states a reason in a `Size-Exempt:` commit trailer. Check: `cargo xtask commit-check` (rule `commit-size`).
 - Write no shell scripts. A `justfile` recipe runs one command. Check: `cargo xtask check` (rules `tree-banned`, `tree-justfile`).
 - Add no stray files or top-level entries. Check: `cargo xtask check` (rules `tree-root`, `tree-banned`).
 - Every `TODO` or `FIXME` needs an issue reference, for example `TODO(#123)`. Check: `cargo xtask check` (rule `tree-todo`).

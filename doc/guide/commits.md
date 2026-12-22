@@ -48,6 +48,7 @@ Write a revert as `revert: <subject>`. Squash the fixup commits before the push.
 | `commit-refactor-expectations` | A `refactor` commit that changes test expectations                                        |
 | `commit-spec-impl`             | A commit that changes `lean/` and `crates/` together                                      |
 | `commit-expectations-code`     | A commit that changes test expectations and non-test code together                        |
+| `commit-size`                  | A range with more than 1,500 changed lines and no exemption                               |
 
 Test expectations are the paths that match one of these patterns:
 
@@ -85,6 +86,21 @@ These changes cause known false alarms. Put the change of the test region in a `
 - A `refactor` commit that deletes a dead module with its tests.
 
 Each file below `tests/core/`, `tests/source/`, or `tests/inventory/` is an oracle: an input with its expectation. An addition, a deletion, or an edit of one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
+
+## Size of a pull request
+
+`commit-check` also counts the changed lines of the range as one change. The count is the added lines plus the deleted lines. It starts at the merge base of the base and `HEAD`, and it ends at `HEAD`. The limit is 1,500 lines. A range above the limit fails the rule `commit-size`. The message gives the count, the limit, and the five largest files. Then split the change into smaller pull requests.
+
+These files do not count, because they are test data or a tool writes them:
+
+- The test expectations that the patterns above name.
+- `Cargo.lock`, `flake.lock`, and `lean/lake-manifest.json`.
+- `crates/*/api.txt`.
+- `crates/*/proptest-regressions/*`.
+
+All other files count. Thus documentation counts, and a test region inside a source file counts too.
+
+Some changes have no good split. For such a change, state an exemption: add the trailer `Size-Exempt: <reason>` to the message of one commit of the range. The check then passes and prints the reason, and the review reads the reason. A trailer with no reason fails. The rule does not run when the base is empty or all zeros, because the range then has no merge base.
 
 ## Frozen ADRs and API lists
 
