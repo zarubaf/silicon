@@ -22,7 +22,7 @@ pub struct Design {
 
 /// The tracked files below `dir` with the extension `ext`, sorted, relative
 /// to the root.
-fn tracked(repo: &Repo, dir: &Path, ext: &str) -> Vec<PathBuf> {
+pub fn tracked(repo: &Repo, dir: &Path, ext: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = repo
         .files
         .iter()
