@@ -1,0 +1,14 @@
+// Chapter 3: a `comptime if` that names a port.
+// TOP Gate()
+module Gate() domains() {
+    input open: Bool;
+    input data: UInt[8];
+    output y: UInt[8];
+    // expected-error S005 @+2
+    // expected-message: `open` is a port; a static position needs a static value
+    comptime if (open) {
+        y := data;
+    } else {
+        y := 0;
+    }
+}

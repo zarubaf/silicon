@@ -1,0 +1,11 @@
+// Chapter 5: a list holds no hardware value.
+// TOP Collect()
+module Collect() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut values = list(UInt[8]);
+    // expected-error S011 @+2
+    // expected-message: a list holds no hardware value
+    values.push(a);
+    y := values[0];
+}

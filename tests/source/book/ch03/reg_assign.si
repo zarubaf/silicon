@@ -1,0 +1,10 @@
+// Chapter 3: `=` changes a local of elaboration. It does not bind a register.
+// TOP Count()
+module Count() {
+    output value: UInt[8];
+    reg count: UInt[8] = 0;
+    // expected-error S010 @+2
+    // expected-message: the root of a place is a `let mut` local
+    count = count +% 1;
+    value := count;
+}

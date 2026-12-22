@@ -1,0 +1,20 @@
+// Chapter 5: a register of an array type, and a local array that a loop fills.
+// TOP Window(3)
+// BEGIN window
+module Window(comptime N: Nat) {
+    input x: UInt[8];
+    output window: [UInt[8]; N];
+    reg line: [UInt[8]; N] = [UInt[8]; N]();
+    let mut shifted = [UInt[8]; N]();
+    shifted[0] = x;
+    comptime for i in 1..N {
+        shifted[i] = line[i - 1];
+    }
+    line := shifted;
+    window := line;
+}
+// END window
+// STEP in=(clock$0rst true x 1) out=(window.0 0 window.1 0 window.2 0)
+// STEP in=(clock$0rst false x 2) out=(window.0 0 window.1 0 window.2 0)
+// STEP in=(clock$0rst false x 3) out=(window.0 2 window.1 0 window.2 0)
+// STEP in=(clock$0rst false x 4) out=(window.0 3 window.1 2 window.2 0)

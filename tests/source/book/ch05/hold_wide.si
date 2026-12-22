@@ -1,0 +1,22 @@
+// Chapter 5: the message of a `static_assert` is a string that elaboration computes.
+// TOP Top()
+module Hold(comptime T: Type, comptime Reset: T) {
+    input load: Bool;
+    input x: T;
+    output y: T;
+    // expected-error S014 @+2
+    // expected-message: static assertion failed: Hold keeps at most 64 bits, but 72 bits were asked
+    static_assert(data_bits(T) <= 64, "Hold keeps at most 64 bits, but " + str(data_bits(T)) + " bits were asked");
+    reg value: T = Reset;
+    value := if (load) { x } else { value };
+    y := value;
+}
+module Top() {
+    input load: Bool;
+    input x: [UInt[8]; 9];
+    output y: [UInt[8]; 9];
+    instance h = Hold([UInt[8]; 9], [UInt[8]; 9]());
+    h.load := load;
+    h.x := x;
+    y := h.y;
+}

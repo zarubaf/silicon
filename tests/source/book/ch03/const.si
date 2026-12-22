@@ -1,0 +1,24 @@
+// Chapter 3: constants. Elaboration computes each value, and the circuit holds only the results.
+// TOP Tick()
+// BEGIN tick
+const CLOCK_HZ: Nat = 12;
+const TICK_HZ: Nat = 2;
+const PERIOD: Nat = CLOCK_HZ / TICK_HZ;
+
+module Tick() {
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    count := if (count == PERIOD - 1) { 0 } else { count +% 1 };
+    tick := count == PERIOD - 1;
+}
+// END tick
+// BEGIN steps
+// STEP in=(clock$0rst true) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick false)
+// STEP in=(clock$0rst false) out=(tick true)
+// STEP in=(clock$0rst false) out=(tick false)
+// END steps

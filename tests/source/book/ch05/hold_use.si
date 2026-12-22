@@ -1,0 +1,45 @@
+// Chapter 5, generic module, step 3: one module, three types.
+// TOP Top()
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+module Hold(comptime T: Type) {
+    input load: Bool;
+    input x: T;
+    output y: T;
+    reg value: T = T();
+    value := if (load) { x } else { value };
+    y := value;
+}
+// BEGIN top
+type Flags = (Bool, Bool);
+
+module Top() {
+    input load: Bool;
+    input level: UInt[8];
+    input color: Pixel;
+    input flags: Flags;
+    output last_level: UInt[8];
+    output last_color: Pixel;
+    output last_flags: Flags;
+    instance a = Hold(UInt[8]);
+    instance b = Hold(Pixel);
+    instance c = Hold(Flags);
+    a.load := load;
+    b.load := load;
+    c.load := load;
+    a.x := level;
+    b.x := color;
+    c.x := flags;
+    last_level := a.y;
+    last_color := b.y;
+    last_flags := c.y;
+}
+// END top
+// BEGIN steps
+// STEP in=(clock$0rst true color.red 1 color.green 2 color.blue 3 flags.0 true flags.1 false level 1 load false) out=(last_color.red 0 last_color.green 0 last_color.blue 0 last_flags.0 false last_flags.1 false last_level 0)
+// STEP in=(clock$0rst false color.red 1 color.green 2 color.blue 3 flags.0 true flags.1 false level 1 load true) out=(last_color.red 0 last_color.green 0 last_color.blue 0 last_flags.0 false last_flags.1 false last_level 0)
+// STEP in=(clock$0rst false color.red 9 color.green 9 color.blue 9 flags.0 false flags.1 false level 9 load false) out=(last_color.red 1 last_color.green 2 last_color.blue 3 last_flags.0 true last_flags.1 false last_level 1)
+// END steps

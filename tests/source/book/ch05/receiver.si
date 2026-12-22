@@ -1,0 +1,21 @@
+// Chapter 5: a receiver call puts the first argument before the name of the function.
+// TOP Clamp()
+// BEGIN clamp
+fn max(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a > b) { a } else { b };
+}
+fn min(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a < b) { a } else { b };
+}
+module Clamp() domains() {
+    input x: UInt[8];
+    input low: UInt[8];
+    input high: UInt[8];
+    output y: UInt[8];
+    output wide: UInt[16];
+    y := x.max(8, low).min(8, high);
+    wide := y.resize(UInt[16]);
+}
+// END clamp
+// STEP in=(high 100 low 10 x 5) out=(wide 10 y 10)
+// STEP in=(high 100 low 10 x 200) out=(wide 100 y 100)

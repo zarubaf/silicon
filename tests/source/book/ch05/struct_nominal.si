@@ -1,0 +1,19 @@
+// Chapter 5: two structs with equal fields are two types.
+// TOP Convert()
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+struct Point {
+    x: UInt[8],
+    y: UInt[8],
+    z: UInt[8],
+}
+module Convert() domains() {
+    input p: Point;
+    output q: Pixel;
+    // expected-error S010 @+2
+    // expected-message: expected Pixel, but the value is hardware Point
+    q := p;
+}

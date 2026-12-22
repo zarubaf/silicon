@@ -1,0 +1,21 @@
+// Chapter 4: a module argument is a static value.
+// TOP Top()
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    tick := enable && last;
+}
+module Top() {
+    input period: UInt[8];
+    output tick: Bool;
+    // expected-error S005 @+2
+    // expected-message: `period` is a port; a static position needs a static value
+    instance d = Divider(period);
+    d.enable := true;
+    tick := d.tick;
+}

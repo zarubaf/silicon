@@ -1,0 +1,14 @@
+// Chapter 5: a local keeps the result of the first call, and the second call uses it.
+// TOP Scale()
+// BEGIN scale
+module Scale() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    let mut gains = list(Nat);
+    gains.push(3);
+    let last = gains.pop();
+    gains.push(last * 2);
+    y := x *% gains[0];
+}
+// END scale
+// STEP in=(x 7) out=(y 42)

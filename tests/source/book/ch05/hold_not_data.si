@@ -1,0 +1,20 @@
+// Chapter 5: a port needs a hardware data type.
+// TOP Top()
+module Hold(comptime T: Type) {
+    input load: Bool;
+    // expected-error S010 @+2
+    // expected-message: a port, a register, and a wire need a hardware data type, not `Int`; use a fixed-width type, for example `UInt[8]`
+    input x: T;
+    output y: T;
+    reg value: T = T();
+    value := if (load) { x } else { value };
+    y := value;
+}
+module Top() {
+    input load: Bool;
+    output y: Bool;
+    instance hold = Hold(Int);
+    hold.load := load;
+    hold.x := 5;
+    y := hold.y == 5;
+}

@@ -1,0 +1,20 @@
+// Chapter 3: a `comptime for` builds one part for each value of its range.
+// TOP PopCount(8)
+// BEGIN popcount
+module PopCount(comptime W: Nat) domains() {
+    input x: UInt[W];
+    output count: UInt[8];
+    let mut sum = UInt[8](0);
+    comptime for i in 0..W {
+        let bit = ((x >> i) & 1) == 1;
+        sum = if (bit) { sum +% 1 } else { sum };
+    }
+    count := sum;
+}
+// END popcount
+// BEGIN steps
+// STEP in=(x 0) out=(count 0)
+// STEP in=(x 1) out=(count 1)
+// STEP in=(x 176) out=(count 3)
+// STEP in=(x 255) out=(count 8)
+// END steps

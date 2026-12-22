@@ -1,0 +1,45 @@
+// Chapter 3: the larger example. The output follows the input only after `Samples` equal samples.
+// TOP Debounce(3)
+// BEGIN debounce
+fn keep(state: Bool, set: Bool, clear: Bool) -> Bool {
+    return if (set) { true } else {
+        if (clear) { false } else { state }
+    };
+}
+
+module Debounce(comptime Samples: Nat) {
+    input x: Bool;
+    output y: Bool;
+    static_assert(Samples >= 2, "a filter needs at least two samples");
+
+    let mut newest = x;
+    let mut all_high = true;
+    let mut all_low = true;
+    comptime for i in 0..Samples {
+        reg sample: Bool = false;
+        sample := newest;
+        newest = sample;
+        all_high = all_high && sample;
+        all_low = all_low && !sample;
+    }
+
+    reg state: Bool = false;
+    state := keep(state, all_high, all_low);
+    y := state;
+}
+// END debounce
+// BEGIN steps
+// STEP in=(clock$0rst true x false) out=(y false)
+// STEP in=(clock$0rst false x true) out=(y false)
+// STEP in=(clock$0rst false x false) out=(y false)
+// STEP in=(clock$0rst false x true) out=(y false)
+// STEP in=(clock$0rst false x true) out=(y false)
+// STEP in=(clock$0rst false x true) out=(y false)
+// STEP in=(clock$0rst false x false) out=(y false)
+// STEP in=(clock$0rst false x true) out=(y true)
+// STEP in=(clock$0rst false x false) out=(y true)
+// STEP in=(clock$0rst false x false) out=(y true)
+// STEP in=(clock$0rst false x false) out=(y true)
+// STEP in=(clock$0rst false x false) out=(y true)
+// STEP in=(clock$0rst false x false) out=(y false)
+// END steps

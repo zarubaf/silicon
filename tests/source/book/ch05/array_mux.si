@@ -1,0 +1,20 @@
+// Chapter 5: a loop builds the multiplexer that selects an element.
+// TOP Pick()
+// BEGIN pick
+fn select(comptime N: Nat, items: [UInt[8]; N], sel: UInt[8]) -> UInt[8] {
+    let mut result = items[0];
+    comptime for i in 1..N {
+        result = if (sel == i) { items[i] } else { result };
+    }
+    return result;
+}
+module Pick() domains() {
+    input taps: [UInt[8]; 4];
+    input sel: UInt[8];
+    output y: UInt[8];
+    y := select(4, taps, sel);
+}
+// END pick
+// STEP in=(sel 0 taps.0 1 taps.1 2 taps.2 3 taps.3 4) out=(y 1)
+// STEP in=(sel 2 taps.0 1 taps.1 2 taps.2 3 taps.3 4) out=(y 3)
+// STEP in=(sel 9 taps.0 1 taps.1 2 taps.2 3 taps.3 4) out=(y 1)

@@ -1,0 +1,58 @@
+// Chapter 4: the larger example. A clock from three dividers.
+// TOP Clock(2, 3)
+// BEGIN divider
+comptime fn bits_for(n: Nat) -> Nat {
+    return if (n < 2) { 1 } else { 1 + bits_for(n / 2) };
+}
+
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output value: UInt[bits_for(N - 1)];
+    output tick: Bool;
+    static_assert(N >= 2, "a divider counts at least two cycles");
+    reg count: UInt[bits_for(N - 1)] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    value := count;
+    tick := enable && last;
+}
+// END divider
+// BEGIN clock
+module Clock(comptime Rate: Nat, comptime Base: Nat) {
+    output seconds: UInt[bits_for(Base - 1)];
+    output minutes: UInt[bits_for(Base - 1)];
+    output overflow: Bool;
+    instance prescale = Divider(Rate);
+    instance second = Divider(Base);
+    instance minute = Divider(Base);
+    prescale.enable := true;
+    second.enable := prescale.tick;
+    minute.enable := second.tick;
+    seconds := second.value;
+    minutes := minute.value;
+    overflow := minute.tick;
+}
+// END clock
+// BEGIN steps
+// STEP in=(clock$0rst true) out=(minutes 0 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 0 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 0 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 0 overflow false seconds 1)
+// STEP in=(clock$0rst false) out=(minutes 0 overflow false seconds 1)
+// STEP in=(clock$0rst false) out=(minutes 0 overflow false seconds 2)
+// STEP in=(clock$0rst false) out=(minutes 0 overflow false seconds 2)
+// STEP in=(clock$0rst false) out=(minutes 1 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 1 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 1 overflow false seconds 1)
+// STEP in=(clock$0rst false) out=(minutes 1 overflow false seconds 1)
+// STEP in=(clock$0rst false) out=(minutes 1 overflow false seconds 2)
+// STEP in=(clock$0rst false) out=(minutes 1 overflow false seconds 2)
+// STEP in=(clock$0rst false) out=(minutes 2 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 2 overflow false seconds 0)
+// STEP in=(clock$0rst false) out=(minutes 2 overflow false seconds 1)
+// STEP in=(clock$0rst false) out=(minutes 2 overflow false seconds 1)
+// STEP in=(clock$0rst false) out=(minutes 2 overflow false seconds 2)
+// STEP in=(clock$0rst false) out=(minutes 2 overflow true seconds 2)
+// END steps

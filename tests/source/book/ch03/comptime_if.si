@@ -1,0 +1,20 @@
+// Chapter 3: a `comptime if` selects the statements of the module.
+// TOP Stage(true)
+// BEGIN stage
+module Stage(comptime Registered: Bool) {
+    input x: UInt[8];
+    output y: UInt[8];
+    comptime if (Registered) {
+        reg held: UInt[8] = 0;
+        held := x;
+        y := held;
+    } else {
+        y := x;
+    }
+}
+// END stage
+// BEGIN steps
+// STEP in=(clock$0rst true x 5) out=(y 0)
+// STEP in=(clock$0rst false x 6) out=(y 0)
+// STEP in=(clock$0rst false x 7) out=(y 6)
+// END steps

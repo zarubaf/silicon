@@ -1,0 +1,46 @@
+// Chapter 4: two instances of one module with different arguments.
+// TOP Cascade()
+// BEGIN divider
+comptime fn bits_for(n: Nat) -> Nat {
+    return if (n < 2) { 1 } else { 1 + bits_for(n / 2) };
+}
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output tick: Bool;
+    reg count: UInt[bits_for(N - 1)] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    tick := enable && last;
+}
+// END divider
+// BEGIN cascade
+module Cascade() {
+    input enable: Bool;
+    output fast: Bool;
+    output slow: Bool;
+    instance first = Divider(3);
+    instance second = Divider(4);
+    first.enable := enable;
+    second.enable := first.tick;
+    fast := first.tick;
+    slow := second.tick;
+}
+// END cascade
+// BEGIN steps
+// STEP in=(clock$0rst true enable false) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast true slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast true slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast true slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast false slow false)
+// STEP in=(clock$0rst false enable true) out=(fast true slow true)
+// STEP in=(clock$0rst false enable false) out=(fast false slow false)
+// END steps

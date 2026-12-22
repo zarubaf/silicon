@@ -1,0 +1,25 @@
+// Chapter 5: a list is a static sequence that grows. A function with a `mut` formal fills it.
+// TOP Weighted()
+// BEGIN powers
+comptime fn powers(n: Nat) -> List[Nat] {
+    let mut result = list(Nat);
+    comptime for i in 0..n {
+        result.push(1 << i);
+    }
+    return result;
+}
+// END powers
+// BEGIN weighted
+module Weighted() domains() {
+    input taps: [UInt[8]; 4];
+    output total: UInt[8];
+    let weights = powers(4);
+    let mut sum = UInt[8](0);
+    comptime for i in 0..weights.len() {
+        sum = sum +% taps[i] *% weights[i];
+    }
+    total := sum;
+}
+// END weighted
+// STEP in=(taps.0 1 taps.1 1 taps.2 1 taps.3 1) out=(total 15)
+// STEP in=(taps.0 1 taps.1 2 taps.2 3 taps.3 4) out=(total 49)

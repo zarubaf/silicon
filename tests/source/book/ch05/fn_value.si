@@ -1,0 +1,35 @@
+// Chapter 5: a function is a static value. A parameter of a module can hold one.
+// TOP Top()
+// BEGIN ops
+fn double(x: UInt[8]) -> UInt[8] {
+    return x +% x;
+}
+fn invert(x: UInt[8]) -> UInt[8] {
+    return ~x;
+}
+// END ops
+// BEGIN map
+module Map(comptime N: Nat, comptime Op: fn (UInt[8]) -> UInt[8]) domains() {
+    input x: [UInt[8]; N];
+    output y: [UInt[8]; N];
+    let mut result = [UInt[8]; N]();
+    comptime for i in 0..N {
+        result[i] = Op(x[i]);
+    }
+    y := result;
+}
+// END map
+// BEGIN top
+module Top() domains() {
+    input x: [UInt[8]; 2];
+    output doubled: [UInt[8]; 2];
+    output inverted: [UInt[8]; 2];
+    instance d = Map(2, double);
+    instance i = Map(2, invert);
+    d.x := x;
+    i.x := x;
+    doubled := d.y;
+    inverted := i.y;
+}
+// END top
+// STEP in=(x.0 1 x.1 200) out=(doubled.0 2 doubled.1 144 inverted.0 254 inverted.1 55)

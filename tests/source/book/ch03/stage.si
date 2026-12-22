@@ -1,0 +1,15 @@
+// Chapter 3: a `comptime if` needs a static condition. `wrap` is a hardware value.
+// TOP Tick(6)
+module Tick(comptime Period: Nat) {
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let wrap = count == Period - 1;
+    // expected-error S011 @+2
+    // expected-message: a static condition needs a static Bool, not hardware Bool
+    comptime if (wrap) {
+        count := 0;
+    } else {
+        count := count +% 1;
+    }
+    tick := wrap;
+}

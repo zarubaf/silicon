@@ -1,0 +1,10 @@
+// Chapter 5: an index is a static value. A hardware value cannot select an element.
+// TOP Pick()
+module Pick() domains() {
+    input taps: [UInt[8]; 4];
+    input sel: UInt[2];
+    output y: UInt[8];
+    // expected-error S005 @+2
+    // expected-message: `sel` is a port; a static position needs a static value
+    y := taps[sel];
+}

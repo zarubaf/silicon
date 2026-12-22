@@ -1,0 +1,45 @@
+// Chapter 5, generic module, step 4: a second parameter has the type of the first.
+// TOP Top()
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+    blue: UInt[8],
+}
+// BEGIN hold
+module Hold(comptime T: Type, comptime Reset: T) {
+    input load: Bool;
+    input x: T;
+    output y: T;
+    output changed: Bool;
+    static_assert(data_bits(T) <= 64, "Hold keeps at most 64 bits, but " + str(data_bits(T)) + " bits were asked");
+    reg value: T = Reset;
+    value := if (load) { x } else { value };
+    y := value;
+    changed := load && x != value;
+}
+// END hold
+// BEGIN top
+module Top() {
+    input load: Bool;
+    input level: UInt[8];
+    input color: Pixel;
+    output last_level: UInt[8];
+    output last_color: Pixel;
+    output changed: Bool;
+    instance a = Hold(UInt[8], 100);
+    instance b = Hold(Pixel, Pixel(255, 255, 255));
+    a.load := load;
+    b.load := load;
+    a.x := level;
+    b.x := color;
+    last_level := a.y;
+    last_color := b.y;
+    changed := a.changed || b.changed;
+}
+// END top
+// BEGIN steps
+// STEP in=(clock$0rst true color.red 1 color.green 2 color.blue 3 level 1 load false) out=(changed false last_color.red 0 last_color.green 0 last_color.blue 0 last_level 0)
+// STEP in=(clock$0rst false color.red 1 color.green 2 color.blue 3 level 1 load false) out=(changed false last_color.red 255 last_color.green 255 last_color.blue 255 last_level 100)
+// STEP in=(clock$0rst false color.red 1 color.green 2 color.blue 3 level 1 load true) out=(changed true last_color.red 255 last_color.green 255 last_color.blue 255 last_level 100)
+// STEP in=(clock$0rst false color.red 1 color.green 2 color.blue 3 level 1 load true) out=(changed false last_color.red 1 last_color.green 2 last_color.blue 3 last_level 1)
+// END steps

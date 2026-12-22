@@ -1,0 +1,27 @@
+// Chapter 4: a loop makes a chain of instances.
+// TOP Digits(2)
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    tick := enable && last;
+}
+// BEGIN digits
+module Digits(comptime N: Nat) {
+    input enable: Bool;
+    output overflow: Bool;
+    let mut carry = enable;
+    comptime for i in 0..N {
+        instance digit = Divider(10);
+        digit.enable := carry;
+        carry = digit.tick;
+    }
+    overflow := carry;
+}
+// END digits
+// STEP in=(clock$0rst true enable false) out=(overflow false)
+// STEP in=(clock$0rst false enable true) out=(overflow false)

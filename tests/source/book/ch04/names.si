@@ -1,0 +1,39 @@
+// Chapter 4: the emitted name of an instantiation holds its arguments.
+// TOP Top()
+// BEGIN counter
+module Counter(comptime W: Nat, comptime Start: SInt[W], comptime Step: Int, comptime Gated: Bool) {
+    input enable: Bool;
+    output value: SInt[W];
+    reg count: SInt[W] = Start;
+    let sum = count +% Step;
+    comptime if (Gated) {
+        count := if (enable) { sum } else { count };
+    } else {
+        count := sum;
+    }
+    value := count;
+}
+// END counter
+// BEGIN top
+module Top() {
+    input enable: Bool;
+    output a: SInt[8];
+    output b: SInt[8];
+    output c: SInt[8];
+    instance first = Counter(8, 100, -5, true);
+    instance second = Counter(8, SInt[8](100), 0 - 5, 1 < 2);
+    instance third = Counter(8, 0, 3, false);
+    first.enable := enable;
+    second.enable := true;
+    third.enable := enable;
+    a := first.value;
+    b := second.value;
+    c := third.value;
+}
+// END top
+// BEGIN steps
+// STEP in=(clock$0rst true enable false) out=(a 0 b 0 c 0)
+// STEP in=(clock$0rst false enable false) out=(a 100 b 100 c 0)
+// STEP in=(clock$0rst false enable true) out=(a 100 b 95 c 3)
+// STEP in=(clock$0rst false enable false) out=(a 95 b 90 c 6)
+// END steps

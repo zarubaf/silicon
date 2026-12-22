@@ -1,0 +1,21 @@
+// Chapter 5: a tuple holds values of different types. A function returns two results in one tuple.
+// TOP Add()
+// BEGIN add
+fn add_carry(a: UInt[8], b: UInt[8]) -> (UInt[8], Bool) {
+    let wide = resize(UInt[9], a) +% resize(UInt[9], b);
+    return (resize(UInt[8], wide), wide > 255);
+}
+module Add() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output sum: UInt[8];
+    output carry: Bool;
+    let result = add_carry(a, b);
+    sum := result.0;
+    carry := result.1;
+}
+// END add
+// BEGIN steps
+// STEP in=(a 3 b 4) out=(carry false sum 7)
+// STEP in=(a 200 b 100) out=(carry true sum 44)
+// END steps

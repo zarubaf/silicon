@@ -1,0 +1,32 @@
+// Chapter 4: two instances with equal arguments share one instantiation. Each instance has its own state.
+// TOP Twins()
+module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output tick: Bool;
+    reg count: UInt[8] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    tick := enable && last;
+}
+// BEGIN twins
+module Twins() {
+    input left_enable: Bool;
+    input right_enable: Bool;
+    output left: Bool;
+    output right: Bool;
+    instance a = Divider(2);
+    instance b = Divider(2);
+    a.enable := left_enable;
+    b.enable := right_enable;
+    left := a.tick;
+    right := b.tick;
+}
+// END twins
+// BEGIN steps
+// STEP in=(clock$0rst true left_enable false right_enable false) out=(left false right false)
+// STEP in=(clock$0rst false left_enable true right_enable false) out=(left false right false)
+// STEP in=(clock$0rst false left_enable true right_enable true) out=(left true right false)
+// STEP in=(clock$0rst false left_enable true right_enable true) out=(left false right true)
+// END steps

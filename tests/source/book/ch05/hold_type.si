@@ -1,0 +1,27 @@
+// Chapter 5, generic module, step 2: the type is a parameter.
+// TOP Top()
+// BEGIN hold
+module Hold(comptime T: Type) {
+    input load: Bool;
+    input x: T;
+    output y: T;
+    reg value: T = T();
+    value := if (load) { x } else { value };
+    y := value;
+}
+// END hold
+// BEGIN top
+module Top() {
+    input load: Bool;
+    input x: UInt[8];
+    output y: UInt[8];
+    instance hold = Hold(UInt[8]);
+    hold.load := load;
+    hold.x := x;
+    y := hold.y;
+}
+// END top
+// STEP in=(clock$0rst true load false x 1) out=(y 0)
+// STEP in=(clock$0rst false load true x 2) out=(y 0)
+// STEP in=(clock$0rst false load false x 3) out=(y 2)
+// STEP in=(clock$0rst false load false x 3) out=(y 2)

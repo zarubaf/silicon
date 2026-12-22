@@ -1,0 +1,15 @@
+// Chapter 4: a parent sees only the ports of a child.
+// TOP Top()
+module Count() {
+    output value: UInt[8];
+    reg count: UInt[8] = 0;
+    count := count +% 1;
+    value := count;
+}
+module Top() {
+    output y: UInt[8];
+    instance c = Count();
+    // expected-error S010 @+2
+    // expected-message: `Instance[Count]` has no public port `count`; select a port that `Instance[Count]` declares
+    y := c.count;
+}

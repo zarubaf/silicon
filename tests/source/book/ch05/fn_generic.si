@@ -1,0 +1,14 @@
+// Chapter 5: a generic function is not a value.
+// TOP Top()
+fn max(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a > b) { a } else { b };
+}
+module Top() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `max` is generic; a generic function is not a value
+    let op = max;
+    y := op(8, a, b);
+}
