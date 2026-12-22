@@ -176,6 +176,7 @@ impl Ids {
                 }
                 Stmt::Block { body, .. } => self.stmts(body),
                 Stmt::Expr { value, .. } => self.expr(value),
+                Stmt::Contract { cond, .. } => self.expr(cond),
             }
         }
     }
