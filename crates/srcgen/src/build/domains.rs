@@ -10,9 +10,11 @@
 //! with or without an annotation, a local that holds the domain, a call of
 //! the helper `dmh0` that takes a `Domain` and reads `reset(d)`, the child
 //! `Ek0` with two formals and a map, and the combinational child `Ec0` whose
-//! two outputs each read one input. A value reads only values of its own
-//! domain, so no node mixes and no target crosses. The draws come from a tape
-//! of their own, so a program without `Doms` keeps its text.
+//! two outputs each read one input. Its last draw can add the child `Ei0`
+//! without a clause, which names its implicit domain `clock` in `in` and in
+//! `reset`. A value reads only values of its own domain, so no node mixes and
+//! no target crosses. The draws come from a tape of their own, so a program
+//! without `Doms` keeps its text.
 
 use super::portinfo::rows;
 use super::reflect::RTy;
@@ -205,6 +207,24 @@ impl Doms<'_> {
             self.body.push(Stmt::Connect(Place::Name(out), v));
         }
     }
+
+    /// The child `Ei0` in one domain, if the tape draws it: the item to add.
+    /// The draw is the last one, so the top keeps its other statements.
+    fn implicit(&mut self) -> Option<Item> {
+        if !self.tape.flag() {
+            return None;
+        }
+        let k = self.tape.index(self.pools.len());
+        let map = vec![("clock".to_owned(), self.names[k].clone())];
+        let inst = Stmt::Instance("dmu2".to_owned(), "Ei0".to_owned(), Vec::new());
+        self.body.push(Stmt::Dom(Dom::With(map), Box::new(inst)));
+        let (v, to) = (
+            self.value(k),
+            Place::Field("dmu2".to_owned(), "ex0".to_owned()),
+        );
+        self.body.push(Stmt::Connect(to, v));
+        Some(implicit_clock(&self.ty))
+    }
 }
 
 impl Builder {
@@ -282,8 +302,9 @@ impl Builder {
         top.own_state();
         let extra = top.extras();
         top.bind();
+        let implicit = top.implicit();
         let body = top.body;
-        items.extend(extra);
+        items.extend(extra.into_iter().chain(implicit));
         items.push(Item::Module {
             name: TOP.to_owned(),
             params: sig.params,
@@ -316,6 +337,32 @@ fn two_formals(ty: &Ty) -> Item {
         params: Vec::new(),
         clocked: true,
         domains: CHILD_FORMALS.iter().map(|f| (*f).to_owned()).collect(),
+        body,
+    }
+}
+
+/// `module Ei0()` without a clause: its body names the implicit domain
+/// `clock` in each annotation and in `reset(clock)`.
+fn implicit_clock(ty: &Ty) -> Item {
+    let annotated = |s| Stmt::Dom(Dom::In("clock".to_owned()), Box::new(s));
+    let name = |n: &str| Box::new(HExpr::Name(n.to_owned()));
+    let reset = HExpr::Call("reset".to_owned(), vec![*name("clock")]);
+    let next = HExpr::Binary(HBin::Xor, name("ex0"), name("ez0"));
+    let body = vec![
+        annotated(Stmt::Input("ex0".to_owned(), ty.clone())),
+        annotated(Stmt::Output("ey0".to_owned(), ty.clone())),
+        annotated(Stmt::Reg("ez0".to_owned(), ty.clone(), int(0))),
+        Stmt::Connect(Place::Name("ez0".to_owned()), next),
+        Stmt::Connect(
+            Place::Name("ey0".to_owned()),
+            HExpr::If(Box::new(reset), name("ex0"), name("ez0")),
+        ),
+    ];
+    Item::Module {
+        name: "Ei0".to_owned(),
+        params: Vec::new(),
+        clocked: true,
+        domains: Vec::new(),
         body,
     }
 }
