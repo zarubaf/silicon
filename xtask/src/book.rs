@@ -21,10 +21,29 @@ const RULE: &str = "book-examples";
 pub const BOOK: &str = "doc/book";
 /// The directory of the examples. A reference of a block is relative to it.
 const EXAMPLES: &str = "tests/source/book";
-/// The language of a checked block.
-const LANGUAGE: &str = "si";
-const BEGIN: &str = "// BEGIN ";
-const END: &str = "// END ";
+
+/// A language of a code block that the rule compares with a file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Language {
+    /// The first word of the info string of a fence.
+    name: &'static str,
+    /// The start of the marker line that begins a region, before the name of the region.
+    begin: &'static str,
+    /// The start of the marker line that ends a region.
+    end: &'static str,
+    /// The Pygments lexer for a block of the language on the site of the book.
+    pub lexer: &'static str,
+}
+
+/// The languages of the checked blocks. Pygments has no lexer for Silicon. Silicon shares its
+/// comments, its numbers, `comptime`, the builtins with `@`, and operators such as `+%` with
+/// Zig, so the site takes the lexer of Zig.
+const LANGUAGES: &[Language] = &[Language {
+    name: "si",
+    begin: "// BEGIN ",
+    end: "// END ",
+    lexer: "zig",
+}];
 
 /// The message for a fence that does not start its line.
 const AT_START: &str =
@@ -33,35 +52,39 @@ const AT_START: &str =
 /// A problem of a chapter, with its 1-based line.
 pub type Problem = (usize, String);
 
-/// A `si` code block: the 1-based line of its opening fence, the reference of its info string,
-/// and its lines.
+/// A checked code block: the 1-based line of its opening fence, its language, the reference of
+/// its info string, and its lines.
 #[derive(Debug, PartialEq, Eq)]
 struct Block<'a> {
     line: usize,
+    language: &'static Language,
     reference: &'a str,
     body: Vec<&'a str>,
 }
 
 /// A code block of any language: the 1-based line of its opening fence, the first word of its
-/// info string, the reference of a `si` block in the form that the rule compares, and its lines.
+/// info string, and its lines. A checked block in the form that the rule compares also has its
+/// language and its reference.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fence<'a> {
     pub line: usize,
     pub language: &'a str,
-    pub reference: Option<&'a str>,
+    pub reference: Option<(&'static Language, &'a str)>,
     pub body: Vec<&'a str>,
 }
 
-/// The `si` code blocks of the Markdown text `text` that the rule compares, and the problems of
-/// its fences.
+/// The checked code blocks of the Markdown text `text` that the rule compares, and the problems
+/// of its fences.
 fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
     let (fences, problems) = fences(text);
     let blocks = fences
         .into_iter()
         .filter_map(|fence| {
+            let (language, reference) = fence.reference?;
             Some(Block {
                 line: fence.line,
-                reference: fence.reference?,
+                language,
+                reference,
                 body: fence.body,
             })
         })
@@ -72,7 +95,8 @@ fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
 /// The code blocks of the Markdown text `text`, and the problems of its fences. A fence is
 /// a problem if the rule cannot be sure that it reads the block as a Markdown renderer does:
 /// a tilde fence, a fence after an indent or a `>`, a fence without its closing fence, and an
-/// info string that starts with `si` in another form than `si FILE` or `si FILE#REGION`.
+/// info string that starts with a checked language, for example `si`, in another form than
+/// `si FILE` or `si FILE#REGION`.
 pub fn fences(text: &str) -> (Vec<Fence<'_>>, Vec<Problem>) {
     let mut blocks = Vec::new();
     let mut problems = Vec::new();
@@ -113,28 +137,31 @@ pub fn fences(text: &str) -> (Vec<Fence<'_>>, Vec<Problem>) {
         let mut reference = None;
         if moved {
             problems.push((at, AT_START.to_owned()));
-        } else if language == LANGUAGE {
+        } else if let Some(checked) = LANGUAGES.iter().find(|l| l.name == language) {
+            let name = checked.name;
             match (words.next(), words.next()) {
-                (Some(file), None) => reference = Some(file),
+                (Some(file), None) => reference = Some((checked, file)),
                 (None, _) => problems.push((
                     at,
                     format!(
-                        "a `{LANGUAGE}` block names no file; write the fence as ```{LANGUAGE} FILE or ```{LANGUAGE} FILE#REGION, with a file of `{EXAMPLES}/`"
+                        "a `{name}` block names no file; write the fence as ```{name} FILE or ```{name} FILE#REGION, with a file of `{EXAMPLES}/`"
                     ),
                 )),
                 _ => problems.push((
                     at,
-                    format!("a `{LANGUAGE}` block has one word after `{LANGUAGE}`: FILE or FILE#REGION"),
+                    format!("a `{name}` block has one word after `{name}`: FILE or FILE#REGION"),
                 )),
             }
-        } else if language
-            .strip_prefix(LANGUAGE)
-            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
-        {
+        } else if let Some(near) = LANGUAGES.iter().find(|l| {
+            language
+                .strip_prefix(l.name)
+                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+        }) {
             problems.push((
                 at,
                 format!(
-                    "the language `{language}` is not supported; write `{LANGUAGE}`, then a space, then the file"
+                    "the language `{language}` is not supported; write `{}`, then a space, then the file",
+                    near.name
                 ),
             ));
         }
@@ -152,8 +179,8 @@ pub fn fences(text: &str) -> (Vec<Fence<'_>>, Vec<Problem>) {
     (blocks, problems)
 }
 
-/// The name of the marker line `line` of the kind `kind`, `BEGIN` or `END`. A marker line holds
-/// the kind and one name of ASCII letters, digits, `_`, and `-`, and no other text. Each other
+/// The name of the marker line `line` of the kind `kind`, the `begin` or the `end` of a
+/// language. A marker line holds the kind and one name of ASCII letters, digits, `_`, and `-`, and no other text. Each other
 /// comment is a usual line of the file.
 fn marker<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
     let name = line.trim().strip_prefix(kind)?;
@@ -166,11 +193,14 @@ fn marker<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
 
 /// The regions of an example: the name, the index of the first line, and the index after the
 /// last line. A region does not hold another region, and a name occurs once.
-fn regions<'a>(lines: &[&'a str]) -> Result<Vec<(&'a str, usize, usize)>, String> {
+fn regions<'a>(
+    lines: &[&'a str],
+    language: &Language,
+) -> Result<Vec<(&'a str, usize, usize)>, String> {
     let mut out: Vec<(&str, usize, usize)> = Vec::new();
     let mut open: Option<(&str, usize)> = None;
     for (i, line) in lines.iter().enumerate() {
-        if let Some(name) = marker(line, BEGIN) {
+        if let Some(name) = marker(line, language.begin) {
             if let Some((outer, _)) = open {
                 return Err(format!(
                     "starts the region `{name}` on line {} inside the region `{outer}`",
@@ -181,7 +211,7 @@ fn regions<'a>(lines: &[&'a str]) -> Result<Vec<(&'a str, usize, usize)>, String
                 return Err(format!("has the region `{name}` more than one time"));
             }
             open = Some((name, i + 1));
-        } else if let Some(name) = marker(line, END) {
+        } else if let Some(name) = marker(line, language.end) {
             match open.take() {
                 Some((started, from)) if started == name => out.push((name, from, i)),
                 _ => {
@@ -199,16 +229,20 @@ fn regions<'a>(lines: &[&'a str]) -> Result<Vec<(&'a str, usize, usize)>, String
     }
 }
 
-/// The lines of the example `text` that a block shows: the lines of the region `region`, or the
-/// whole file without its marker lines.
-fn shown<'a>(text: &'a str, region: Option<&str>) -> Result<Vec<&'a str>, String> {
+/// The lines of the example `text` of the language `language` that a block shows: the lines of
+/// the region `region`, or the whole file without its marker lines.
+fn shown<'a>(
+    text: &'a str,
+    region: Option<&str>,
+    language: &Language,
+) -> Result<Vec<&'a str>, String> {
     let lines: Vec<&str> = text.lines().collect();
-    let regions = regions(&lines)?;
+    let regions = regions(&lines, language)?;
     match region {
         None => Ok(lines
             .iter()
             .copied()
-            .filter(|l| marker(l, BEGIN).is_none() && marker(l, END).is_none())
+            .filter(|l| marker(l, language.begin).is_none() && marker(l, language.end).is_none())
             .collect()),
         Some(name) => regions
             .iter()
@@ -240,7 +274,7 @@ fn problems(
             continue;
         };
         used.insert(path.to_owned());
-        let want = match shown(&file, region) {
+        let want = match shown(&file, region, block.language) {
             Ok(want) => want,
             Err(reason) => {
                 out.push((block.line, format!("`{EXAMPLES}/{path}` {reason}")));
@@ -315,7 +349,7 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
                 &file.path,
                 None,
                 format!(
-                    "no `{LANGUAGE}` block of `{BOOK}/` shows this file; show it in a chapter, or remove it"
+                    "no `si` block of `{BOOK}/` shows this file; show it in a chapter, or remove it"
                 ),
             ));
         }
@@ -327,6 +361,11 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
 mod tests {
     use super::*;
     use crate::repo::TrackedFile;
+
+    /// The language of Silicon.
+    const SI: &Language = &LANGUAGES[0];
+    const BEGIN: &str = SI.begin;
+    const END: &str = SI.end;
 
     const FILE: &str = "// A counter.\n// TOP C()\n// BEGIN module\nmodule C() {\n    reg r: Bool = false;\n}\n// END module\n// BEGIN steps\n// STEP in=() out=()\n// END steps\n";
 
@@ -503,10 +542,10 @@ mod tests {
         // Such a comment is a usual line: the whole file and a region both show it.
         let text = "// BEGIN of the list.\n// BEGIN a\n// END of the list.\n// END a\n";
         assert_eq!(
-            shown(text, None).unwrap(),
+            shown(text, None, SI).unwrap(),
             ["// BEGIN of the list.", "// END of the list."]
         );
-        assert_eq!(shown(text, Some("a")).unwrap(), ["// END of the list."]);
+        assert_eq!(shown(text, Some("a"), SI).unwrap(), ["// END of the list."]);
     }
 
     #[test]
@@ -528,7 +567,7 @@ mod tests {
             ("// BEGIN a\nx\n", "does not end the region `a`"),
         ] {
             for region in [None, Some("a")] {
-                let error = shown(text, region).unwrap_err();
+                let error = shown(text, region, SI).unwrap_err();
                 assert!(error.contains(part), "{error}");
             }
         }
