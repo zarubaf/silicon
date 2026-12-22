@@ -19,9 +19,9 @@ A chapter without a link does not exist yet.
 | 6   | [Memories](06-memories.md)               | `mem`, `read_port`, `write_port`                                                                                                                    |
 | 7   | [Enums and `match`](07-enums.md)         | Tags, payloads, patterns, the coverage rule                                                                                                         |
 | 8   | [Generators](08-generators.md)           | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
-| 9   | Port families and builtins               | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
-| 10  | Packages and externs                     | `import`, `pub`, the dependency map, `extern module`                                                                                                |
-| 11  | Clock domains                            | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
+| 9   | [Port families and builtins](09-keys.md) | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
+| 10  | [Packages and externs](10-packages.md)   | `import`, `pub`, the dependency map, `extern module`                                                                                                |
+| 11  | [Clock domains](11-clock-domains.md)     | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
 | 12  | Contracts                                | `conforms`, `using`, the binding schema, `certify`                                                                                                  |
 | 13  | Diagnostics and trust                    | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says                                                                      |
 | A   | For SystemVerilog users                  | A table of SystemVerilog forms and their Silicon forms                                                                                              |
