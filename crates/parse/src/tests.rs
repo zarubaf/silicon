@@ -335,6 +335,7 @@ fn statements() {
             Stmt::Block { .. } => "block?",
             Stmt::Expr { .. } => "expr",
             Stmt::Alias { .. } => "alias",
+            Stmt::Contract { .. } => "contract",
         })
         .collect();
     assert_eq!(
