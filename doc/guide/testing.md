@@ -69,15 +69,17 @@ The pattern of the suite `book` takes each `.si` file and each `.deps` file of t
 
 The unit tests of `crates/testkit/src/book.rs` have a negative case for each of the last three kinds.
 
-The rule `book-examples` of `cargo xtask check` reads each code block with the language `si` in a Markdown file of `doc/book/`. The opening fence names the file of the block, relative to `tests/source/book/`:
+The rule `book-examples` of `cargo xtask check` reads each code block with the language `si` or `lean` in a Markdown file of `doc/book/`. The opening fence names the file of the block, relative to `tests/source/book/`:
 
 ````text
 ```si ch01/counter.si
 ```si ch01/counter.si#counter
+```lean ch12/spec/CounterSpec/Contract.lean#contract
 ````
 
 - The first form shows the whole file without its marker lines.
 - The second form shows a region of the file. The region `counter` is the lines between the comment lines `// BEGIN counter` and `// END counter`.
+- The third form shows a region of a Lean module. A marker line of a Lean file starts with `--` in the place of `//`, for example `-- BEGIN contract`.
 - A marker line holds `// BEGIN` or `// END`, one space, and one name of ASCII letters, digits, `_`, and `-`. A comment with other text is a usual line of the file.
 - A region holds no other region, and a file has each name once.
 - The block must equal the shown lines exactly, also in its indent.
@@ -87,14 +89,22 @@ The rule accepts one form of a code block in `doc/book/`, for each language. A f
 
 - A fence has tildes, or it comes after an indent or a `>`.
 - A fence has no closing fence.
-- A `si` block names no file, or it has more than one word after `si`.
-- The language starts with `si` and a character that is not a letter or a digit, for example `si,ignore`.
+- A `si` or `lean` block names no file, or it has more than one word after its language.
+- The first word of the info string looks like `si` or `lean`, and it is not that word. Examples are `si,ignore`, `Lean`, `{.lean}`, and `lean4`. A renderer or a reader takes such a block for the language, and the rule does not compare it.
 - Git does not track the file.
 - The file has no region with the name, or its marker lines break a rule above.
 - The block differs from the shown lines. The failure gives the first line that differs.
-- No block shows a `.si` file of `tests/source/book/`.
+- No block shows a `.si` file of `tests/source/book/`. A `.lean` file and a `.deps` file need no block.
 
-Write an example of an error without regions and show the whole file. The line of the error message is then the line that the reader counts in the block. Show the vectors of an example with a region around its `STEP` lines. Give an output of a command, for example of `elab`, in a `text` block. No check compares a `text` block, so copy it from a real run. The rule cannot make such an output from a file, because an error line holds a column that no directive gives. Do not copy a directive or a message into a `text` block. Show it from its file with a `si` block.
+Write an example of an error without regions and show the whole file. The line of the error message is then the line that the reader counts in the block. Show the vectors of an example with a region around its `STEP` lines. Give an output of a command, for example of `elab`, in a `text` block. No check compares a `text` block, so copy it from a real run. An output with a digest, for example of `contract`, stays such a copy. Run the command again when a file of its example changes. The rule cannot make such an output from a file, because an error line holds a column that no directive gives. Do not copy a directive or a message into a `text` block. Show it from its file with a `si` block.
+
+The examples of chapter 12 are also tests of the checker of contracts. `cargo xtask certify` runs each `.si` file that stands directly in `tests/source/book/ch12/` through `silicon certify`, as it runs the files of `tests/source/certify/`. Such a file has `CERT` lines or one `expected-error`. LLVM `FileCheck` checks the certificate against the `CERT` lines. A `DETAIL` line names a text that the output must hold ([the contracts spec](../design/2026-12-19-contracts.md), section 8.6). A file in a directory below `ch12/` belongs to a package, and the checker does not run it as a test.
+
+Lake does not build a Lean module below `tests/source/book/`. Only the checker builds it, when a `certify` run reads a dependency map that lists it. Thus the rule `lean-layout` requires a build for each `.lean` file there. An example directly in `ch12/` must list the file in the map of its `DEPS` line. That example must expect a certificate or a code `C003` to `C008`. The checker builds no Lean module before `C003`. A `lean` block thus cannot show a file that no tool builds. A unit test of `xtask/src/lean.rs` has the negative cases.
+
+An example that expects a code `C001` to `C008` has no source error, so `run` cannot report its code. For such a file directly in `ch12/`, `book::run` requires only that both front ends elaborate it to one design, and `certify` checks the code. In each other directory, `book::run` fails for such a file, because no test checks its code. A unit test has this negative case.
+
+[Appendix B of the book](../book/B-error-codes.md) has one table row for each error code. The rule `arch-codes` reads the first table below the heading "The codes of the source" and the first table below "The codes of the checker". It compares the first cell of each row with a code table of a spec. The first table goes with the front-end spec, section 6.1. The second table goes with the contracts spec, section 8.6. It fails when a spec has a code that the appendix lacks. It also fails when the appendix has a code that no spec has, and when a code has two rows. A first cell that is not exactly one code in backticks fails too.
 
 ## Budget checklist
 
