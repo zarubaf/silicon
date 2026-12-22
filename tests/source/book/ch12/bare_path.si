@@ -1,0 +1,14 @@
+// Chapter 12: a contract path has two parts, the import alias and the name.
+// TOP Counter(4)
+// DEPS counter.deps
+import counter_spec as spec;
+module Counter(comptime W: Nat)
+    // expected-error S003 @+2
+    // expected-message: `Count` is not a path `a::Name` with an import alias `a`; name the contract and the proof through the import of their package
+    conforms Count(W) using spec::CountProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+}

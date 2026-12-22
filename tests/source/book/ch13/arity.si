@@ -1,0 +1,12 @@
+// Chapter 13: a call has the number of arguments of its declaration.
+// TOP Sum()
+fn add(a: UInt[8], b: UInt[8]) -> UInt[8] {
+    return a +% b;
+}
+module Sum() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    // expected-error S007 @+2
+    // expected-message: `add` takes 2 argument(s), but it has 1
+    y := add(a);
+}

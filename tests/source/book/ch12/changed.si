@@ -1,0 +1,15 @@
+// Chapter 12: a change of the design breaks the proof. This counter counts down.
+// TOP Counter(4)
+// DEPS counter.deps
+// DETAIL: 'CounterSpec.step_count' has type
+import counter_spec as spec;
+module Counter(comptime W: Nat)
+    // expected-error C003 @+2
+    // expected-message: the Lean module `CounterSpec.Proof` does not build; fix the first Lean error below
+    conforms spec::Count(W) using spec::CountProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    reg count: UInt[W] = 0;
+    count := if (enable) { count -% 1 } else { count };
+    value := count;
+}

@@ -1,0 +1,10 @@
+// Chapter 13: a static fault. The argument 0 makes the division fail.
+// TOP Slots(0)
+module Slots(comptime N: Nat) domains() {
+    input d: UInt[8];
+    output q: UInt[8];
+    // expected-error S013 @+2
+    // expected-message: division by zero
+    let size = 64 / N;
+    q := d;
+}

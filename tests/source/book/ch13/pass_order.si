@@ -1,0 +1,12 @@
+// Chapter 13: the first pass with an error reports. The name rule runs before the type rule.
+// TOP Sum()
+module Sum() domains() {
+    input a: UInt[8];
+    input b: UInt[4];
+    output y: UInt[8];
+    y := a +% b;
+    let limit = 3;
+    // expected-error S002 @+2
+    // expected-message: `limit` is already declared in this scope
+    let limit = 4;
+}

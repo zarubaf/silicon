@@ -1,0 +1,18 @@
+// Chapter 12: an extern module takes no contract.
+// TOP Top()
+// DEPS counter.deps
+import counter_spec as spec;
+extern module Macro() domains()
+    // expected-error S004 @+2
+    // expected-message: an extern module takes no contract, because a design with an extern gets no certificate; remove the attachment
+    conforms spec::Count(4) using spec::CountProof(4) = "vendor::macro" {
+    input a: Bool;
+    output y: Bool;
+}
+module Top() domains() {
+    input a: Bool;
+    output y: Bool;
+    instance u = Macro();
+    u.a := a;
+    y := u.y;
+}

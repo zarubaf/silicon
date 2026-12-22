@@ -1,0 +1,54 @@
+// Chapter 12: the counter of chapter 1 with a width parameter, a contract, and a proof. The
+// `CERT` lines pin the certificate that `silicon certify` writes.
+// TOP Counter(4)
+// DEPS counter.deps
+// CONTRACT: (attachment (contract (package "counter_spec" "1.0.0" "path+counter_spec" {{[0-9a-f]+}}) "CounterSpec.Count" ((int 4))) (proof (package "counter_spec" "1.0.0" "path+counter_spec" {{[0-9a-f]+}}) "CounterSpec.CountProof" ((int 4))))
+// SCHEMA: (schema 1
+// SCHEMA-NEXT: (top "Counter$4")
+// SCHEMA-NEXT: (domains "clock")
+// SCHEMA-NEXT: (events)
+// SCHEMA-NEXT: (timing before-edge)
+// SCHEMA-NEXT: (input
+// SCHEMA-NEXT: (reset "clock")
+// SCHEMA-NEXT: (port "enable" bool (in "clock")))
+// SCHEMA-NEXT: (output
+// SCHEMA-NEXT: (port "value" (uint 4) (in "clock"))))
+// BEGIN counter
+import counter_spec as spec;
+module Counter(comptime W: Nat)
+    conforms spec::Count(W) using spec::CountProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+}
+// END counter
+// BEGIN steps
+// STEP in=(clock$0rst true enable false) out=(value 0)
+// STEP in=(clock$0rst false enable true) out=(value 0)
+// STEP in=(clock$0rst false enable true) out=(value 1)
+// STEP in=(clock$0rst false enable false) out=(value 2)
+// END steps
+// BEGIN certificate
+// CERT: (certificate 1
+// CERT-NEXT: (top "Counter$4")
+// CERT-NEXT: (profile cycle)
+// CERT-NEXT: (policy base)
+// CERT-NEXT: (contract (package "counter_spec" "1.0.0" "path+counter_spec" {{[0-9a-f]+}}) "CounterSpec.Count" ((int 4)))
+// CERT-NEXT: (proof (package "counter_spec" "1.0.0" "path+counter_spec" {{[0-9a-f]+}}) "CounterSpec.CountProof" ((int 4)))
+// CERT-NEXT: (machine "SiliconActual.«Counter$4».machine")
+// CERT-NEXT: (axioms "Classical.choice" "Quot.sound" "propext")
+// CERT-NEXT: (toolchain "{{[0-9]+\.[0-9]+\.[0-9]+.*}}")
+// CERT-NEXT: (digest checker {{[0-9a-f]+}})
+// CERT-NEXT: (digest library {{[0-9a-f]+}})
+// CERT-NEXT: (digest map {{[0-9a-f]+}})
+// CERT-NEXT: (digest sil {{[0-9a-f]+}})
+// CERT-NEXT: (digest schema {{[0-9a-f]+}})
+// CERT-NEXT: (digest actual {{[0-9a-f]+}})
+// CERT-NEXT: (digest file root {{[0-9a-f]+}})
+// CERT-NEXT: (digest file "spec/lib.si" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "CounterSpec.Contract" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "CounterSpec.Kernel" {{[0-9a-f]+}})
+// CERT-NEXT: (digest lean "CounterSpec.Proof" {{[0-9a-f]+}}))
+// END certificate
