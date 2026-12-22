@@ -182,6 +182,11 @@ impl FileChange {
     pub(crate) fn path(&self) -> Option<&Path> {
         self.new.as_deref().or(self.old.as_deref())
     }
+
+    /// The path before the change and the path after it. They differ for a move with an edit.
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.old.iter().chain(&self.new).map(PathBuf::as_path)
+    }
 }
 
 /// The path of a `---` or `+++` line of a patch, without its `a/` or `b/` prefix. Git ends the
@@ -535,7 +540,8 @@ fn lost_values(
 
 /// The changes between the revisions `revs`, one per file: the changes of one commit for one
 /// revision, and the changes from the first tree to the second for two. The command asks for the
-/// patch form that `parse_patch` reads.
+/// patch form that `parse_patch` reads. `--text` reads each file as text, so a `-diff` attribute
+/// or a NUL byte hides no line of a file.
 pub(crate) fn changed_files(dir: &Path, revs: &[&str]) -> Result<Vec<FileChange>> {
     let mut args = vec![
         "diff-tree",
@@ -544,6 +550,7 @@ pub(crate) fn changed_files(dir: &Path, revs: &[&str]) -> Result<Vec<FileChange>
         "-p",
         "-U0",
         "-M",
+        "--text",
         "--no-commit-id",
         "--no-color",
         "--src-prefix=a/",
