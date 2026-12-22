@@ -4,7 +4,11 @@
 //! The source runner of `testkit` runs each file of `tests/source/book/` in both front ends. A
 //! code block that equals its file thus cannot show code that the front ends do not accept, or
 //! an error that they do not report.
+//!
+//! The rule accepts one form of a code block, so that no block escapes the compare: a fence of
+//! backticks at the start of its line. Each other form fails.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::Result;
@@ -22,8 +26,15 @@ const LANGUAGE: &str = "si";
 const BEGIN: &str = "// BEGIN ";
 const END: &str = "// END ";
 
-/// A `si` code block: the 1-based line of its opening fence, the text after the language in its
-/// info string, and its lines.
+/// The message for a fence that does not start its line.
+const AT_START: &str =
+    "a fence of the book starts its line; remove the indent or the `>` before it";
+
+/// A problem of a chapter, with its 1-based line.
+type Problem = (usize, String);
+
+/// A `si` code block: the 1-based line of its opening fence, the reference of its info string,
+/// and its lines.
 #[derive(Debug, PartialEq, Eq)]
 struct Block<'a> {
     line: usize,
@@ -31,111 +42,165 @@ struct Block<'a> {
     body: Vec<&'a str>,
 }
 
-/// The number of backticks of a fence line and its info string, or `None` for another line.
-fn fence(line: &str) -> Option<(usize, &str)> {
-    let rest = line.trim_start();
-    let ticks = rest.len() - rest.trim_start_matches('`').len();
-    (ticks >= 3).then(|| (ticks, rest[ticks..].trim()))
-}
-
-/// The number of spaces at the start of `line`.
-fn spaces(line: &str) -> usize {
-    line.len() - line.trim_start_matches(' ').len()
-}
-
-/// The `si` code blocks of the Markdown text `text`. A block in a list item loses the indent of
-/// its fence.
-fn blocks(text: &str) -> Vec<Block<'_>> {
-    let mut out = Vec::new();
-    // The open fence: its backticks, its indent, and its block if the language is `si`.
+/// The `si` code blocks of the Markdown text `text`, and the problems of its fences. A fence is
+/// a problem if the rule cannot be sure that it reads the block as a Markdown renderer does:
+/// a tilde fence, a fence after an indent or a `>`, a fence without its closing fence, and an
+/// info string that starts with `si` in another form than `si FILE` or `si FILE#REGION`.
+fn scan(text: &str) -> (Vec<Block<'_>>, Vec<Problem>) {
+    let mut blocks = Vec::new();
+    let mut problems = Vec::new();
+    // The open fence: its backticks, its line, and its block if the rule compares it.
     let mut open: Option<(usize, usize, Option<Block>)> = None;
     for (i, line) in text.lines().enumerate() {
-        let fenced = fence(line);
-        let closes = matches!(
-            (&open, fenced),
-            (Some((ticks, _, _)), Some((closing, ""))) if closing >= *ticks
-        );
-        if closes {
-            out.extend(open.take().and_then(|(_, _, block)| block));
+        let at = i + 1;
+        let bare = line.trim_start_matches([' ', '\t', '>']);
+        let moved = bare.len() != line.len();
+        if bare.starts_with("~~~") {
+            problems.push((
+                at,
+                "a tilde fence is not supported in the book; use a fence of backticks".to_owned(),
+            ));
             continue;
         }
-        match &mut open {
-            Some((_, indent, Some(block))) => {
-                let cut = spaces(line);
-                block.body.push(&line[cut.min(*indent)..]);
+        let ticks = bare.len() - bare.trim_start_matches('`').len();
+        let info = bare[ticks..].trim();
+        if open.is_some() {
+            let closes = open
+                .as_ref()
+                .is_some_and(|(width, _, _)| ticks >= *width && info.is_empty());
+            if closes {
+                if moved {
+                    problems.push((at, AT_START.to_owned()));
+                }
+                blocks.extend(open.take().and_then(|(_, _, block)| block));
+            } else if let Some((_, _, Some(block))) = &mut open {
+                block.body.push(line);
             }
-            Some(_) => {}
-            None => {
-                if let Some((ticks, info)) = fenced {
-                    let (language, reference) = info.split_once(' ').unwrap_or((info, ""));
-                    let block = (language == LANGUAGE).then(|| Block {
-                        line: i + 1,
-                        reference: reference.trim(),
+            continue;
+        }
+        if ticks < 3 {
+            continue;
+        }
+        let mut words = info.split_whitespace();
+        let language = words.next().unwrap_or_default();
+        let mut block = None;
+        if moved {
+            problems.push((at, AT_START.to_owned()));
+        } else if language == LANGUAGE {
+            match (words.next(), words.next()) {
+                (Some(reference), None) => {
+                    block = Some(Block {
+                        line: at,
+                        reference,
                         body: Vec::new(),
                     });
-                    open = Some((ticks, spaces(line), block));
+                }
+                (None, _) => problems.push((
+                    at,
+                    format!(
+                        "a `{LANGUAGE}` block names no file; write the fence as ```{LANGUAGE} FILE or ```{LANGUAGE} FILE#REGION, with a file of `{EXAMPLES}/`"
+                    ),
+                )),
+                _ => problems.push((
+                    at,
+                    format!("a `{LANGUAGE}` block has one word after `{LANGUAGE}`: FILE or FILE#REGION"),
+                )),
+            }
+        } else if language
+            .strip_prefix(LANGUAGE)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+        {
+            problems.push((
+                at,
+                format!(
+                    "the language `{language}` is not supported; write `{LANGUAGE}`, then a space, then the file"
+                ),
+            ));
+        }
+        open = Some((ticks, at, block));
+    }
+    if let Some((_, line, _)) = open {
+        problems.push((line, "the fence has no closing fence".to_owned()));
+    }
+    (blocks, problems)
+}
+
+/// The name of the marker line `line` of the kind `kind`, `BEGIN` or `END`. A marker line holds
+/// the kind and one name of ASCII letters, digits, `_`, and `-`, and no other text. Each other
+/// comment is a usual line of the file.
+fn marker<'a>(line: &'a str, kind: &str) -> Option<&'a str> {
+    let name = line.trim().strip_prefix(kind)?;
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    valid.then_some(name)
+}
+
+/// The regions of an example: the name, the index of the first line, and the index after the
+/// last line. A region does not hold another region, and a name occurs once.
+fn regions<'a>(lines: &[&'a str]) -> Result<Vec<(&'a str, usize, usize)>, String> {
+    let mut out: Vec<(&str, usize, usize)> = Vec::new();
+    let mut open: Option<(&str, usize)> = None;
+    for (i, line) in lines.iter().enumerate() {
+        if let Some(name) = marker(line, BEGIN) {
+            if let Some((outer, _)) = open {
+                return Err(format!(
+                    "starts the region `{name}` on line {} inside the region `{outer}`",
+                    i + 1
+                ));
+            }
+            if out.iter().any(|(other, _, _)| *other == name) {
+                return Err(format!("has the region `{name}` more than one time"));
+            }
+            open = Some((name, i + 1));
+        } else if let Some(name) = marker(line, END) {
+            match open.take() {
+                Some((started, from)) if started == name => out.push((name, from, i)),
+                _ => {
+                    return Err(format!(
+                        "ends the region `{name}` on line {} without its start",
+                        i + 1
+                    ));
                 }
             }
         }
     }
-    out
+    match open {
+        Some((name, _)) => Err(format!("does not end the region `{name}`")),
+        None => Ok(out),
+    }
 }
 
-/// True for a line that starts or ends a region.
-fn is_marker(line: &str) -> bool {
-    let line = line.trim();
-    line.starts_with(BEGIN) || line.starts_with(END)
-}
-
-/// The lines of the example `text` that a block shows: the whole file, or the lines between
-/// `// BEGIN name` and `// END name` for the region `name`. The marker lines of each region are
-/// not part of the result, so regions can nest.
+/// The lines of the example `text` that a block shows: the lines of the region `region`, or the
+/// whole file without its marker lines.
 fn shown<'a>(text: &'a str, region: Option<&str>) -> Result<Vec<&'a str>, String> {
     let lines: Vec<&str> = text.lines().collect();
-    let (from, to) = match region {
-        None => (0, lines.len()),
-        Some(name) => {
-            let position = |marker: String| {
-                let mut found = (0..lines.len()).filter(|&i| lines[i].trim() == marker);
-                match (found.next(), found.next()) {
-                    (Some(at), None) => Ok(at),
-                    (None, _) => Err(format!("has no line `{marker}`")),
-                    _ => Err(format!("has more than one line `{marker}`")),
-                }
-            };
-            let begin = position(format!("{BEGIN}{name}"))?;
-            let end = position(format!("{END}{name}"))?;
-            if end < begin {
-                return Err(format!("ends the region `{name}` before its start"));
-            }
-            (begin + 1, end)
-        }
-    };
-    Ok(lines[from..to]
-        .iter()
-        .copied()
-        .filter(|l| !is_marker(l))
-        .collect())
+    let regions = regions(&lines)?;
+    match region {
+        None => Ok(lines
+            .iter()
+            .copied()
+            .filter(|l| marker(l, BEGIN).is_none() && marker(l, END).is_none())
+            .collect()),
+        Some(name) => regions
+            .iter()
+            .find(|(other, _, _)| *other == name)
+            .map(|&(_, from, to)| lines[from..to].to_vec())
+            .ok_or_else(|| format!("has no region `{name}`")),
+    }
 }
 
-/// The problems of the chapter `text`, each with its 1-based line. `example` gives the text of
-/// the file of `tests/source/book/` with a given relative path, or `None` if git does not track
-/// it.
+/// The problems of the chapter `text`. `example` gives the text of the file of
+/// `tests/source/book/` with a given relative path, or `None` if git does not track it. `used`
+/// gets the path of each file that a block names.
 fn problems(
     text: &str,
     example: &dyn Fn(&str) -> Result<Option<String>>,
-) -> Result<Vec<(usize, String)>> {
-    let mut out = Vec::new();
-    for block in blocks(text) {
-        if block.reference.is_empty() {
-            out.push((
-                block.line,
-                format!(
-                    "a `{LANGUAGE}` block names no file; write the fence as ```{LANGUAGE} FILE or ```{LANGUAGE} FILE#REGION, with a file of `{EXAMPLES}/`"
-                ),
-            ));
-            continue;
-        }
+    used: &mut BTreeSet<String>,
+) -> Result<Vec<Problem>> {
+    let (blocks, mut out) = scan(text);
+    for block in blocks {
         let (path, region) = match block.reference.split_once('#') {
             Some((path, region)) => (path, Some(region)),
             None => (block.reference, None),
@@ -147,6 +212,7 @@ fn problems(
             ));
             continue;
         };
+        used.insert(path.to_owned());
         let want = match shown(&file, region) {
             Ok(want) => want,
             Err(reason) => {
@@ -177,6 +243,7 @@ fn problems(
             ),
         ));
     }
+    out.sort();
     Ok(out)
 }
 
@@ -189,7 +256,15 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
             Ok(None)
         }
     };
+    let violation = |path: &Path, line, message| Violation {
+        path: path.to_path_buf(),
+        line,
+        rule: RULE,
+        severity: Severity::Error,
+        message,
+    };
     let mut out = Vec::new();
+    let mut used = BTreeSet::new();
     for file in &repo.files {
         let chapter = file.path.starts_with(BOOK)
             && file.path.extension() == Some("md".as_ref())
@@ -197,14 +272,27 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
         if !chapter {
             continue;
         }
-        for (line, message) in problems(&repo.read(&file.path)?, &example)? {
-            out.push(Violation {
-                path: file.path.clone(),
-                line: Some(line),
-                rule: RULE,
-                severity: Severity::Error,
-                message,
-            });
+        for (line, message) in problems(&repo.read(&file.path)?, &example, &mut used)? {
+            out.push(violation(&file.path, Some(line), message));
+        }
+    }
+    // An example that no chapter shows is a test of nothing in the book.
+    for file in &repo.files {
+        let shown = file
+            .path
+            .strip_prefix(EXAMPLES)
+            .is_ok_and(|rest| used.contains(&*rest.to_string_lossy()));
+        if file.path.starts_with(EXAMPLES)
+            && file.path.extension() == Some("si".as_ref())
+            && !shown
+        {
+            out.push(violation(
+                &file.path,
+                None,
+                format!(
+                    "no `{LANGUAGE}` block of `{BOOK}/` shows this file; show it in a chapter, or remove it"
+                ),
+            ));
         }
     }
     Ok(out)
