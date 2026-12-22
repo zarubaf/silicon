@@ -1,0 +1,17 @@
+// Chapter 5: the window of a `mut` argument starts at that argument. An argument before it is free.
+// TOP Scale()
+// BEGIN scale
+fn append(x: Nat, mut xs: List[Nat]) -> () {
+    xs.push(x);
+    return ();
+}
+module Scale() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    let mut gains = list(Nat);
+    gains.push(3);
+    append(gains.pop() * 2, gains);
+    y := x *% gains[0];
+}
+// END scale
+// STEP in=(x 7) out=(y 42)
