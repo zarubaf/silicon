@@ -1,0 +1,53 @@
+// A top with a memory of 4 words of 8 bits, and a child with a memory of 2 words of 4 bits. The design thus has two
+// memory configurations, and one memory is in a child, so `build` writes two memory models. A read answers one step
+// later. No step reads the address that it writes.
+// Inputs: ra, re, tra, twa, twd, twe, wa, wd, we. Outputs: q, tag.
+// TOP Top()
+module Tag() {
+    input ra: UInt[1];
+    input re: Bool;
+    input wa: UInt[1];
+    input wd: UInt[4];
+    input we: Bool;
+    output q: UInt[4];
+    mem t: [UInt[4]; 2];
+    let r = t.read_port(ra, re);
+    write_port(t, wa, wd, we);
+    q := r.data;
+}
+module Top() {
+    input ra: UInt[2];
+    input re: Bool;
+    input wa: UInt[2];
+    input wd: UInt[8];
+    input we: Bool;
+    input tra: UInt[1];
+    input twa: UInt[1];
+    input twd: UInt[4];
+    input twe: Bool;
+    output q: UInt[8];
+    output tag: UInt[4];
+    mem m: [UInt[8]; 4];
+    let r = m.read_port(ra, re);
+    write_port(m, wa, wd, we);
+    instance c = Tag();
+    c.ra := tra;
+    c.re := re;
+    c.wa := twa;
+    c.wd := twd;
+    c.we := twe;
+    q := r.data;
+    tag := c.q;
+}
+// word 1 of each memory takes its value; the reads of word 0 are requested
+// STEP in=(clock$0rst false ra 0 re true tra 0 twa 1 twd 9 twe true wa 1 wd 5 we true) out=(q 0 tag 0)
+// word 2 of the top and word 0 of the child take their values; the reads of word 1 are requested
+// STEP in=(clock$0rst false ra 1 re true tra 1 twa 0 twd 3 twe true wa 2 wd 7 we true) out=(q 0 tag 0)
+// the words 1 show; the reads of word 2 of the top and of word 0 of the child are requested
+// STEP in=(clock$0rst false ra 2 re true tra 0 twa 0 twd 0 twe false wa 0 wd 0 we false) out=(q 5 tag 9)
+// each memory answers with its own word
+// STEP in=(clock$0rst false ra 0 re true tra 1 twa 0 twd 0 twe false wa 0 wd 0 we false) out=(q 7 tag 3)
+// word 0 of the top is still 0, and word 1 of the child is still 9; the reads are off
+// STEP in=(clock$0rst false ra 0 re false tra 0 twa 0 twd 0 twe false wa 0 wd 0 we false) out=(q 0 tag 9)
+// the responses hold without a read
+// STEP in=(clock$0rst false ra 0 re false tra 0 twa 0 twd 0 twe false wa 0 wd 0 we false) out=(q 0 tag 9)
