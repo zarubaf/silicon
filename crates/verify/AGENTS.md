@@ -18,7 +18,7 @@ This crate owns strict opacity checks for `requires` and `ensures`, plus two-key
 
 ## Dependencies
 
-This crate uses `core-ir`, `elab`, `num-bigint`, `package` (`sha256`), `parse`, and `syntax`. `driver` uses it for `silicon verify` and `silicon run --check-contracts`.
+This crate uses `core-ir`, `elab`, `num-bigint`, `package` (`sha256`), and `parse`. `driver` uses it for `silicon verify` and `silicon run --check-contracts`.
 
 ## How to test
 
