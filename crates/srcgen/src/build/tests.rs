@@ -280,7 +280,13 @@ fn programs_cover_slice_1() {
 /// The text of a program before the items of the top with domains, which
 /// come last (`domains.rs`): the program of the other tapes.
 fn before_domains(text: &str) -> &str {
-    let starts = ["fn dmh0(", "module Ek0(", "module Ec0(", "module Doms("];
+    let starts = [
+        "fn dmh0(",
+        "module Ek0(",
+        "module Ec0(",
+        "module Ei0(",
+        "module Doms(",
+    ];
     let at = starts.iter().filter_map(|s| text.find(s)).min();
     at.map_or(text, |at| &text[..at])
 }
@@ -2300,6 +2306,12 @@ fn programs_cover_the_top_with_domains() {
                 "combinational top",
                 text.contains("instance u0 = M0(") && !text.contains("with { clock"),
             ),
+            (
+                "implicit clock",
+                text.contains("instance dmu2 = Ei0() with { clock = ")
+                    && text.contains(" in clock = 0;")
+                    && text.contains("reset(clock)"),
+            ),
             ("wire in a domain", wire.is_some_and(|w| w.contains(" in "))),
             (
                 "wire without a domain",
@@ -2317,7 +2329,7 @@ fn programs_cover_the_top_with_domains() {
     }
     assert!(seen.get("top").copied().unwrap_or(0) * 5 >= 256, "{seen:?}");
     assert!(
-        seen.values().all(|n| n * 32 >= 256) && seen.len() == 11,
+        seen.values().all(|n| n * 32 >= 256) && seen.len() == 12,
         "{seen:?}"
     );
 }
