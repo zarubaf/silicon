@@ -1,0 +1,16 @@
+// Chapter 9: `@field` selects a part by a key that elaboration computes. A parameter names the field.
+// TOP Channel("green")
+// BEGIN channel
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Channel(comptime Name: String) domains() {
+    input x: Pixel;
+    output y: UInt[8];
+    y := @field(x, Name);
+}
+// END channel
+// BEGIN steps
+// STEP in=(x.red 1 x.green 2) out=(y 2)
+// END steps

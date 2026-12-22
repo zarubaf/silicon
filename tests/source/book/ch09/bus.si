@@ -1,0 +1,34 @@
+// Chapter 9: a helper declares the three ports of one lane. A `PortKey` puts each port into a family with a computed name.
+// TOP Bus(2)
+// BEGIN lane
+fn lane(comptime Side: String, comptime k: Nat, free: Bool) -> (Bool, UInt[8]) {
+    input valid: Bool as PortKey(Side + "_valid", true, k);
+    input word: UInt[8] as PortKey(Side + "_word", true, k);
+    output taken: Bool as PortKey(Side + "_taken", true, k);
+    let wins = valid && free;
+    taken := wins;
+    return (wins, word);
+}
+// END lane
+// BEGIN bus
+module Bus(comptime N: Nat) domains() {
+    output any: Bool;
+    output merged: UInt[8];
+    let sides = ["fast", "slow"];
+    let mut free = true;
+    let mut chosen: UInt[8] = 0;
+    comptime for s in 0..2 {
+        comptime for k in 0..N {
+            let source = lane(sides[s], k, free);
+            chosen = if (source.0) { source.1 } else { chosen };
+            free = free && !source.0;
+        }
+    }
+    any := !free;
+    merged := chosen;
+}
+// END bus
+// BEGIN steps
+// STEP in=(fast_valid[0] false fast_valid[1] true fast_word[0] 1 fast_word[1] 2 slow_valid[0] true slow_valid[1] true slow_word[0] 3 slow_word[1] 4) out=(any true fast_taken[0] false fast_taken[1] true merged 2 slow_taken[0] false slow_taken[1] false)
+// STEP in=(fast_valid[0] false fast_valid[1] false fast_word[0] 1 fast_word[1] 2 slow_valid[0] false slow_valid[1] true slow_word[0] 3 slow_word[1] 4) out=(any true fast_taken[0] false fast_taken[1] false merged 4 slow_taken[0] false slow_taken[1] true)
+// END steps

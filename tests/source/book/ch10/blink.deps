@@ -1,0 +1,3 @@
+(deps
+  (root (aliases (counters 0)))
+  (package 0 "counters" "1.0.0" "path+counters" 7dae6572817d538bc3fa35513090f55e1452e39b80616816add91963bb89d0ce "counters/lib.si" (aliases)))

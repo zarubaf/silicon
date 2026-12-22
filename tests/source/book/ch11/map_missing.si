@@ -1,0 +1,18 @@
+// Chapter 11: a parent with two domains has no default domain, so the child needs a domain map.
+// TOP Pair()
+module Counter() {
+    input step: UInt[4];
+    output value: UInt[4];
+    reg count: UInt[4] = 0;
+    count := count +% step;
+    value := count;
+}
+module Pair() domains(fast, slow) {
+    input step: UInt[4] in fast;
+    output fast_count: UInt[4] in fast;
+    // expected-error S024 @+2
+    // expected-message: the domain `clock` of `Counter` gets no domain of this module; add `clock = d` to `with { ... }`, with a domain `d` of this module
+    instance a = Counter();
+    a.step := step;
+    fast_count := a.value;
+}

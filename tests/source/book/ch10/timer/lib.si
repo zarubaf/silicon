@@ -1,0 +1,17 @@
+// Chapter 10: the package `timer`. It has its own dependency, the package `counters`.
+import counters as c;
+pub struct Time {
+    ones: UInt[4],
+    tens: UInt[4],
+}
+pub module Seconds() {
+    input enable: Bool;
+    output now: Time;
+    output minute: Bool;
+    instance ones = c::Divider(10);
+    instance tens = c::Divider(6);
+    ones.enable := enable;
+    tens.enable := ones.tick;
+    now := Time(ones.value, tens.value);
+    minute := tens.tick;
+}

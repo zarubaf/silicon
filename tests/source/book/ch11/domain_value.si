@@ -1,0 +1,24 @@
+// Chapter 11: a domain is a value of the type `Domain`. A helper declares its register in the domain that it gets.
+// TOP Pair()
+// BEGIN counter
+fn counter(d: Domain, step: UInt[4]) -> UInt[4] {
+    reg count: UInt[4] in d = 0;
+    count := count +% step;
+    return count;
+}
+// END counter
+// BEGIN pair
+module Pair() domains(fast, slow) {
+    input step: UInt[4] in fast;
+    output fast_count: UInt[4] in fast;
+    output slow_count: UInt[4] in slow;
+    fast_count := counter(fast, step);
+    slow_count := counter(slow, 1);
+}
+// END pair
+// BEGIN steps
+// STEP in=(fast$0rst true slow$0rst true step 0) out=(fast_count 0 slow_count 0)
+// STEP in=(fast$0rst false slow$0rst false step 3) out=(fast_count 0 slow_count 0)
+// STEP in=(fast$0rst false slow$0rst false step 3) ev=(slow$0clk) out=(fast_count 3 slow_count 1)
+// STEP in=(fast$0rst false slow$0rst false step 3) out=(fast_count 3 slow_count 2)
+// END steps

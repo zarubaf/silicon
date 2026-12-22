@@ -1,0 +1,11 @@
+// Chapter 9: a selection names a key that the body declared before it.
+// TOP Last(4)
+module Last(comptime N: Nat) domains() {
+    output merged: UInt[8];
+    comptime for k in 0..N {
+        input word[k]: UInt[8];
+    }
+    // expected-error S013 @+2
+    // expected-message: the port family `word` has no key 4 here; declare `word[4]` before this use
+    merged := word[N];
+}

@@ -1,0 +1,23 @@
+// Chapter 9: `@TypeOf` gives the type of a name. The register and the output follow the type of the input.
+// TOP Shadow()
+// BEGIN shadow
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Shadow() {
+    input x: Pixel;
+    output y: @TypeOf(x);
+    reg held: @TypeOf(x) = @TypeOf(x)();
+    held := x;
+    y := held;
+    static_assert(@TypeOf(x) == Pixel, "an own port gives its data type");
+    static_assert(@TypeOf(held) == Reg[Pixel], "a register gives its handle type");
+    static_assert(@TypeOf(held.red) == UInt[8], "a field of a register gives the type of the field");
+}
+// END shadow
+// BEGIN steps
+// STEP in=(clock$0rst true x.red 1 x.green 2) out=(y.red 0 y.green 0)
+// STEP in=(clock$0rst false x.red 3 x.green 4) out=(y.red 0 y.green 0)
+// STEP in=(clock$0rst false x.red 5 x.green 6) out=(y.red 3 y.green 4)
+// END steps

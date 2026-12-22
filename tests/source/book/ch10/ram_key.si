@@ -1,0 +1,15 @@
+// Chapter 10: the key of an extern needs an entry in the dependency map. This file has no map.
+// TOP Ram()
+// expected-error S003 @+2
+// expected-message: the dependency map has no extern `"vendor::sram_16x8"`; add the key to the map, or use a key that the map lists
+extern module Sram() = "vendor::sram_16x8" {
+    input address: UInt[4];
+    output data_out: UInt[8];
+}
+module Ram() {
+    input address: UInt[4];
+    output read_data: UInt[8];
+    instance macro = Sram();
+    macro.address := address;
+    read_data := macro.data_out;
+}

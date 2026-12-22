@@ -1,0 +1,13 @@
+// Chapter 9: the key of `@field` names a field that the record has.
+// TOP Channel("alpha")
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Channel(comptime Name: String) domains() {
+    input x: Pixel;
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `Pixel` has no field `alpha`; select a field that `Pixel` declares
+    y := @field(x, Name);
+}

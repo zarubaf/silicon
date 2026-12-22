@@ -1,0 +1,13 @@
+// Chapter 9: `@TypeOf` of a register is a handle type, so it is not the type of a second register.
+// TOP Twice()
+module Twice() {
+    input x: UInt[8];
+    output y: UInt[8];
+    reg first: UInt[8] = 0;
+    // expected-error S010 @+2
+    // expected-message: `Reg[UInt[8]]` is a handle type, not hardware data; use its data type `UInt[8]`
+    reg second: @TypeOf(first) = 0;
+    first := x;
+    second := first;
+    y := second;
+}

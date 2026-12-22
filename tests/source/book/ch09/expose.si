@@ -1,0 +1,55 @@
+// Chapter 9: a generic helper. `@field` selects a part by its name, and `@TypeOf` gives the type of the new port.
+// TOP Pair()
+fn lane(comptime Side: String, comptime k: Nat, free: Bool) -> (Bool, UInt[8]) {
+    input valid: Bool as PortKey(Side + "_valid", true, k);
+    input word: UInt[8] as PortKey(Side + "_word", true, k);
+    output taken: Bool as PortKey(Side + "_taken", true, k);
+    let wins = valid && free;
+    taken := wins;
+    return (wins, word);
+}
+module Bus(comptime N: Nat) domains() {
+    output any: Bool;
+    output merged: UInt[8];
+    let sides = ["fast", "slow"];
+    let mut free = true;
+    let mut chosen: UInt[8] = 0;
+    comptime for s in 0..2 {
+        comptime for k in 0..N {
+            let source = lane(sides[s], k, free);
+            chosen = if (source.0) { source.1 } else { chosen };
+            free = free && !source.0;
+        }
+    }
+    any := !free;
+    merged := chosen;
+}
+// BEGIN expose
+fn expose(comptime T: Type, base: T, comptime Name: String) -> () {
+    output port: @TypeOf(@field(base, Name)) as Name;
+    port := @field(base, Name);
+    return ();
+}
+// END expose
+// BEGIN pair
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Pair() domains() {
+    input x: Pixel;
+    input send: Bool;
+    instance bus = Bus(1);
+    bus.fast_valid[0] := send;
+    bus.fast_word[0] := x.red;
+    bus.slow_valid[0] := true;
+    bus.slow_word[0] := x.green;
+    expose(@TypeOf(bus), bus, "merged");
+    expose(@TypeOf(bus), bus, "any");
+    expose(Pixel, x, "red");
+}
+// END pair
+// BEGIN steps
+// STEP in=(send true x.red 1 x.green 2) out=(any true merged 1 red 1)
+// STEP in=(send false x.red 1 x.green 2) out=(any true merged 2 red 1)
+// END steps

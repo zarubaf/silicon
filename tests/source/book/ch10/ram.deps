@@ -1,0 +1,3 @@
+(deps
+  (root (aliases))
+  (extern "vendor::sram_16x8" sram_16x8 (clock CLK) (reset) (deps (data_out ()))))
