@@ -48,6 +48,34 @@ private def firstMessageError (messages : Lean.MessageLog) : IO (String × Nat �
 private def disallowedImport (n : Lean.Name) : Bool :=
   [`Lean, `Lake].contains n.getRoot || (`Lean.Elab).isPrefixOf n
 
+private def isBvDecideName (n : Lean.Name) : Bool :=
+  let rec go : List String → Bool
+    | "_native" :: "bv_decide" :: ax :: _ => ax.startsWith "ax"
+    | _ :: rest => go rest
+    | [] => false
+  go (n.components.map fun c => c.toString (escape := false))
+
+private def isBvDecideAxiom (env : Lean.Kernel.Environment) (n : Lean.Name) : Bool :=
+  if !isBvDecideName n then false
+  else match env.find? n with
+    | some (.axiomInfo v) =>
+      if !v.levelParams.isEmpty then false
+      else match v.type.getAppFn, v.type.getAppArgs with
+        | .const ``Eq _, #[ty, lhs, rhs] =>
+          ty.isConstOf ``Bool &&
+            rhs.isConstOf ``Bool.true &&
+            lhs.isAppOfArity `Std.Tactic.BVDecide.Reflect.verifyBVExpr 2
+        | _, _ => false
+    | _ => false
+
+private def allowedServeAxiom (env : Lean.Kernel.Environment) (n : Lean.Name) : Bool :=
+  Certify.basePolicy.contains n || isBvDecideAxiom env n
+
+private def verifyAxioms (env : Lean.Kernel.Environment) (roots : List Lean.Name) :
+    Array Lean.Name × Option Lean.Name :=
+  let axioms := Certify.axiomsOf env roots
+  (axioms, axioms.find? (!allowedServeAxiom env ·))
+
 private def isTargetDecl : Option Lean.ConstantInfo → Bool
   | some (.thmInfo _) | some (.defnInfo _) => true
   | _ => false
@@ -122,8 +150,8 @@ def verifySource (modStr source : String) (targets? : Option (List Lean.Name) :=
       let hasThm := decls.any fun c => match c with | .thmInfo _ => true | _ => false
       unless hasThm do
         return unprovedJson "vacuous verification: module declares no theorem" 0 0
-    let axioms := Certify.axiomsOf replayedEnv auditRoots
-    match axioms.find? (!Certify.basePolicy.contains ·) with
+    let (axioms, bad?) := verifyAxioms replayedEnv auditRoots
+    match bad? with
     | some bad =>
       let msg := s!"disallowed axiom `{bad.toString}` in verified module `{modStr}`"
       return Lean.Json.mkObj [
