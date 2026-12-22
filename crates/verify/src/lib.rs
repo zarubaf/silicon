@@ -16,6 +16,7 @@ pub mod lean_emit;
 pub mod opacity;
 pub mod protocol;
 pub mod sim;
+pub mod sva_emit;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -39,6 +40,7 @@ pub use opacity::{
     ChildContractView, ContractClause, OpaqueChildInstance, OpaqueModuleUnit, extract_units,
 };
 pub use sim::{ContractSim, ContractViolation, fuzz_contracts};
+pub use sva_emit::emit_sva_monitors;
 
 /// Default toolchain identifier bound into every `ProofKey` and cache entry.
 pub const DEFAULT_TOOLCHAIN: &str = "silicon-verify-v1";
@@ -52,6 +54,7 @@ pub struct VerifyOptions {
     pub unproved: bool,
     pub engine: EngineKind,
     pub emit_obligations: Option<PathBuf>,
+    pub emit_sva: Option<PathBuf>,
     pub fuzz_cycles: usize,
     pub toolchain: String,
     /// Optional map from `Pos::file` index to `(path, source_text)`.
@@ -67,6 +70,7 @@ impl Default for VerifyOptions {
             unproved: false,
             engine: EngineKind::Auto,
             emit_obligations: None,
+            emit_sva: None,
             fuzz_cycles: 0,
             toolchain: DEFAULT_TOOLCHAIN.to_owned(),
             source_files: BTreeMap::new(),
@@ -228,10 +232,22 @@ pub fn verify_design(
             .map_err(|e| format!("cannot create obligation dir `{}`: {e}", dir.display()))?;
     }
 
+    let root_file = opts.source_files.get(&0).map(|(p, _)| p.as_str());
+    if let Some(sva_path) = &opts.emit_sva {
+        if let Some(parent) = sva_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create SVA dir `{}`: {e}", parent.display()))?;
+        }
+        let sva = emit_sva_monitors(design, contracts, root_file);
+        fs::write(sva_path, sva)
+            .map_err(|e| format!("cannot write SVA file `{}`: {e}", sva_path.display()))?;
+    }
+
     let mut engine: Box<dyn VerificationEngine> = select_engine(opts.engine)?;
     engine.handshake()?;
 
-    let root_file = opts.source_files.get(&0).map(|(p, _)| p.as_str());
     let mut reports = Vec::with_capacity(units.len());
     let mut diagnostics = Vec::new();
 

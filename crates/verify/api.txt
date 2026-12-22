@@ -22,6 +22,7 @@ fn verify::compute_interface_hash
 fn verify::compute_proof_key
 fn verify::diag::render
 fn verify::emit_lean_module
+fn verify::emit_sva_monitors
 fn verify::engine::validate_axioms
 fn verify::extract_units
 fn verify::fuzz_contracts
@@ -38,6 +39,7 @@ fn verify::protocol::encode_shutdown
 fn verify::protocol::encode_verify
 fn verify::render_diagnostic
 fn verify::sim::fuzz_contracts
+fn verify::sva_emit::emit_sva_monitors
 fn verify::target_names
 fn verify::validate_axioms
 fn verify::verify_design
@@ -84,6 +86,7 @@ mod verify::lean_emit
 mod verify::opacity
 mod verify::protocol
 mod verify::sim
+mod verify::sva_emit
 struct verify::CachedCert
 struct verify::ChildContractView
 struct verify::ContractClause

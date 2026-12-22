@@ -907,3 +907,72 @@ fn inline_contracts_enforce_bool_type_and_placement() {
                   module M() { input c: Bool; output y: UInt[8]; y := if (c) { h() } else { 0 }; }\n";
     assert!(sil(in_arm, "M").starts_with("S016 "));
 }
+
+#[test]
+fn extern_module_contracts_lower_and_erase_cleanly() {
+    let at = parse::ast::Pos::root(0, 0);
+    let entry = package::Extern {
+        key: "v::inc".to_owned(),
+        key_pos: at,
+        name: "vendor_inc".to_owned(),
+        name_pos: at,
+        clock: None,
+        reset: None,
+        deps: vec![package::Dep {
+            output: "y".to_owned(),
+            output_pos: at,
+            inputs: vec![("x".to_owned(), at)],
+        }],
+        domains: Vec::new(),
+        crossings: Vec::new(),
+    };
+    let without = "\
+extern module VendorInc() domains() = \"v::inc\" {
+  input x: UInt[4];
+  output y: UInt[4];
+}
+module Top() {
+  input a: UInt[4];
+  output z: UInt[4];
+  instance u = VendorInc();
+  u.x := a;
+  z := u.y;
+}
+";
+    let with = "\
+extern module VendorInc() domains() = \"v::inc\" {
+  input x: UInt[4];
+  output y: UInt[4];
+  requires x < 7;
+  ensures y == x +% 1;
+}
+module Top() {
+  input a: UInt[4];
+  output z: UInt[4];
+  instance u = VendorInc();
+  u.x := a;
+  z := u.y;
+}
+";
+    let load_ext = |src: &str| -> Result<resolve::Resolved, String> {
+        let mut w = resolve::Workspace::from(parse::parse(src).unwrap());
+        w.externs.insert(entry.key.clone(), entry.clone());
+        let resolved = resolve::resolve_files(w).ok().unwrap();
+        Ok(typeck::check(resolved).ok().unwrap())
+    };
+    let Ok((_, low_without)) = lowered_in(load_ext(without), "Top", Budget::default().fuel) else {
+        panic!("extern without contracts failed");
+    };
+    let Ok((_, low_with)) = lowered_in(load_ext(with), "Top", Budget::default().fuel) else {
+        panic!("extern with contracts failed");
+    };
+    check(&low_with.design).unwrap();
+    check(&low_without.design).unwrap();
+    assert_eq!(print(&low_with.design), print(&low_without.design));
+    let contracts = low_with.contracts();
+    assert_eq!(contracts.len(), 2);
+    assert_eq!(contracts[0].module, "vendor_inc");
+    assert_eq!(contracts[0].kind, crate::ContractKind::Requires);
+    assert_eq!(contracts[1].module, "vendor_inc");
+    assert_eq!(contracts[1].kind, crate::ContractKind::Ensures);
+}

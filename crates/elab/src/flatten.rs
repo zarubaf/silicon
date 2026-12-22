@@ -1953,6 +1953,10 @@ impl<'d> Lower<'d> {
             let start = self.fuel;
             let (item, name, table) = if let Some(x) = &inst.iface.ext {
                 let (e, name, table) = self.extern_item(inst, x)?;
+                for (idx, c) in inst.body.contracts.iter().enumerate() {
+                    let lowered = self.contract(&e.name.text, idx, c)?;
+                    self.contracts.push(lowered);
+                }
                 (Item::Extern(e), name, table)
             } else {
                 let (m, name, info, table) = self.module(inst)?;

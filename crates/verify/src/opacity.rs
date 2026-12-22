@@ -109,32 +109,16 @@ pub fn extract_units(
     }
 
     let mut views: BTreeMap<String, ChildContractView> = BTreeMap::new();
+    let mut diagnostics = Vec::new();
     for (ext_name, (ports, deps)) in &extern_info {
-        let synthetic = Module {
-            name: core_ir::ast::Name {
-                text: ext_name.clone(),
-                span: Span::default(),
-            },
-            ports: ports.clone(),
-            stmts: Vec::new(),
-            span: Span::default(),
-        };
-        let interface_hash = compute_interface_hash(&synthetic, &[], &[]);
-        views.insert(
-            ext_name.clone(),
-            ChildContractView {
-                module_name: ext_name.clone(),
-                ports: ports.clone(),
-                deps: deps.clone(),
-                requires: Vec::new(),
-                ensures: Vec::new(),
-                interface_hash,
-            },
-        );
+        let ext_contracts = by_module
+            .get(ext_name.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        let view = extract_extern_view(ext_name, ports, deps, ext_contracts, &mut diagnostics);
+        views.insert(ext_name.clone(), view);
     }
 
     let mut units = Vec::with_capacity(order.len());
-    let mut diagnostics = Vec::new();
 
     for name in order {
         let Some(&module) = modules.get(&name) else {
@@ -161,6 +145,71 @@ pub fn extract_units(
         Ok(units)
     } else {
         Err(diagnostics)
+    }
+}
+
+fn extract_extern_view(
+    ext_name: &str,
+    ports: &[Port],
+    deps: &[(String, Vec<String>)],
+    ext_contracts: &[&LoweredContract],
+    diagnostics: &mut Vec<VerifyDiagnostic>,
+) -> ChildContractView {
+    let synthetic = Module {
+        name: core_ir::ast::Name {
+            text: ext_name.to_owned(),
+            span: Span::default(),
+        },
+        ports: ports.to_vec(),
+        stmts: Vec::new(),
+        span: Span::default(),
+    };
+    let scope = ModuleScope::from_module(&synthetic);
+    let mut requires = Vec::new();
+    let mut ensures = Vec::new();
+    for lc in ext_contracts {
+        match lc.kind {
+            ContractKind::Requires => {
+                let obl_kind = ObligationKind::ChildRequires {
+                    inst: String::new(),
+                    child: ext_name.to_owned(),
+                };
+                match validate_clause(&synthetic, &scope, lc, obl_kind, requires.len()) {
+                    Ok(clause) => requires.push(clause),
+                    Err(mut errs) => diagnostics.append(&mut errs),
+                }
+            }
+            ContractKind::Ensures => {
+                match validate_clause(
+                    &synthetic,
+                    &scope,
+                    lc,
+                    ObligationKind::Ensures,
+                    ensures.len(),
+                ) {
+                    Ok(clause) => ensures.push(clause),
+                    Err(mut errs) => diagnostics.append(&mut errs),
+                }
+            }
+            ContractKind::Invariant => diagnostics.push(VerifyDiagnostic {
+                code: "V002",
+                pos: lc.pos,
+                file: None,
+                message: format!("extern module `{ext_name}` cannot declare an `invariant` clause"),
+                clause: Some("invariant".to_owned()),
+                counterexample: None,
+                hint: Some("declare only `requires` and `ensures` on an extern module".to_owned()),
+            }),
+        }
+    }
+    let interface_hash = compute_interface_hash(&synthetic, &requires, &ensures);
+    ChildContractView {
+        module_name: ext_name.to_owned(),
+        ports: ports.to_vec(),
+        deps: deps.to_vec(),
+        requires,
+        ensures,
+        interface_hash,
     }
 }
 

@@ -824,7 +824,6 @@ fn emit_reset_theorems(out: &mut String, ctx: &EmitCtx<'_>, rfl: &RflLemmas) {
             ctx.file_label, inv.pos.line, inv.pos.col, ctx.unit.module.name.text
         );
         emit_theorem_header(out, &format!("{}_inv_reset_{i}", ctx.mod_id), &span_tag);
-        emit_child_ensures_hyps(out, ctx);
         for h in &reset_hyps {
             let _ = writeln!(out, "    {h}");
         }
@@ -837,8 +836,111 @@ fn emit_reset_theorems(out: &mut String, ctx: &EmitCtx<'_>, rfl: &RflLemmas) {
     }
 }
 
+fn collect_inst_outs_expr(
+    expr: &Expr,
+    defs: &BTreeMap<&str, &Expr>,
+    inst_index: &BTreeMap<&str, usize>,
+    seen_lets: &mut BTreeSet<String>,
+    out: &mut BTreeSet<usize>,
+) {
+    match expr {
+        Expr::Ref(n) => {
+            if let Some(def) = defs.get(n.text.as_str())
+                && seen_lets.insert(n.text.clone())
+            {
+                collect_inst_outs_expr(def, defs, inst_index, seen_lets, out);
+            }
+        }
+        Expr::InstOut { inst, .. } => {
+            if let Some(&idx) = inst_index.get(inst.text.as_str()) {
+                out.insert(idx);
+            }
+        }
+        Expr::Unary { arg, .. }
+        | Expr::Extract { arg, .. }
+        | Expr::Replicate { arg, .. }
+        | Expr::Read { addr: arg, .. } => {
+            collect_inst_outs_expr(arg, defs, inst_index, seen_lets, out);
+        }
+        Expr::Binary { lhs, rhs, .. } | Expr::Icmp { lhs, rhs, .. } => {
+            collect_inst_outs_expr(lhs, defs, inst_index, seen_lets, out);
+            collect_inst_outs_expr(rhs, defs, inst_index, seen_lets, out);
+        }
+        Expr::Mux {
+            cond, then, els, ..
+        } => {
+            collect_inst_outs_expr(cond, defs, inst_index, seen_lets, out);
+            collect_inst_outs_expr(then, defs, inst_index, seen_lets, out);
+            collect_inst_outs_expr(els, defs, inst_index, seen_lets, out);
+        }
+        Expr::Const { .. } => {}
+    }
+}
+
+fn topo_order_children(unit: &OpaqueModuleUnit) -> Vec<usize> {
+    let n = unit.children.len();
+    if n <= 1 {
+        return (0..n).collect();
+    }
+    let inst_index: BTreeMap<&str, usize> = unit
+        .children
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.inst_name.as_str(), i))
+        .collect();
+    let defs: BTreeMap<&str, &Expr> = unit
+        .module
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Let { name, expr, .. } => Some((name.text.as_str(), expr)),
+            _ => None,
+        })
+        .collect();
+    let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
+    let mut indeg: Vec<usize> = vec![0; n];
+    for (j, child) in unit.children.iter().enumerate() {
+        let mut inst_deps = BTreeSet::new();
+        let mut seen_lets = BTreeSet::new();
+        for conn in &child.conns {
+            collect_inst_outs_expr(
+                &conn.expr,
+                &defs,
+                &inst_index,
+                &mut seen_lets,
+                &mut inst_deps,
+            );
+        }
+        for i in inst_deps {
+            if i != j && adj[i].insert(j) {
+                indeg[j] += 1;
+            }
+        }
+    }
+    let mut ready: BTreeSet<usize> = (0..n).filter(|&i| indeg[i] == 0).collect();
+    let mut order = Vec::with_capacity(n);
+    while let Some(u) = ready.pop_first() {
+        order.push(u);
+        for &v in &adj[u] {
+            indeg[v] -= 1;
+            if indeg[v] == 0 {
+                ready.insert(v);
+            }
+        }
+    }
+    if order.len() < n {
+        // Fallback for combinational cross-port cycles: preserve deterministic source order
+        // while still only exposing strictly earlier instances.
+        return (0..n).collect();
+    }
+    order
+}
+
 fn emit_child_req_theorems(out: &mut String, ctx: &EmitCtx<'_>, rfl: &RflLemmas) {
-    for child in &ctx.unit.children {
+    let order = topo_order_children(ctx.unit);
+    let mut earlier: Vec<&OpaqueChildInstance> = Vec::with_capacity(order.len());
+    for child_idx in order {
+        let child = &ctx.unit.children[child_idx];
         let inst_id = sanitize_ident(&child.inst_name);
         for (i, creq) in child.view.requires.iter().enumerate() {
             let span_tag = format!(
@@ -854,11 +956,12 @@ fn emit_child_req_theorems(out: &mut String, ctx: &EmitCtx<'_>, rfl: &RflLemmas)
                 &format!("{}_child_{inst_id}_req_{i}", ctx.mod_id),
                 &span_tag,
             );
-            emit_parent_hyps(out, ctx);
+            emit_parent_hyps_with_children(out, ctx, &earlier);
             let goal = emit_sem_clause_expr(creq, ctx, SemState::Pre, Some(child));
             let _ = writeln!(out, "    {goal} = 1#1 := by");
             emit_bv_proof(out, ctx, rfl, false);
         }
+        earlier.push(child);
     }
 }
 
@@ -896,6 +999,15 @@ fn emit_theorem_header(out: &mut String, thm: &str, span_tag: &str) {
 }
 
 fn emit_parent_hyps(out: &mut String, ctx: &EmitCtx<'_>) {
+    let all: Vec<&OpaqueChildInstance> = ctx.unit.children.iter().collect();
+    emit_parent_hyps_with_children(out, ctx, &all);
+}
+
+fn emit_parent_hyps_with_children(
+    out: &mut String,
+    ctx: &EmitCtx<'_>,
+    children: &[&OpaqueChildInstance],
+) {
     for (i, req) in ctx.unit.requires.iter().enumerate() {
         let _ = writeln!(
             out,
@@ -910,11 +1022,7 @@ fn emit_parent_hyps(out: &mut String, ctx: &EmitCtx<'_>) {
             emit_sem_clause_expr(inv, ctx, SemState::Pre, None)
         );
     }
-    emit_child_ensures_hyps(out, ctx);
-}
-
-fn emit_child_ensures_hyps(out: &mut String, ctx: &EmitCtx<'_>) {
-    for child in &ctx.unit.children {
+    for child in children {
         let inst_id = sanitize_ident(&child.inst_name);
         for (i, ens) in child.view.ensures.iter().enumerate() {
             let _ = writeln!(
