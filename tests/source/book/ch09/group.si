@@ -1,0 +1,48 @@
+// Chapter 9: one function adds three words. The words come through a port of an array type and through a port family.
+// TOP Both()
+// BEGIN total
+fn total(comptime N: Nat, words: [UInt[8]; N]) -> UInt[8] {
+    let mut sum = UInt[8](0);
+    comptime for k in 0..N {
+        sum = sum +% words[k];
+    }
+    return sum;
+}
+// END total
+// BEGIN array
+module ArraySum(comptime N: Nat) domains() {
+    input word: [UInt[8]; N];
+    output sum: UInt[8];
+    sum := total(N, word);
+}
+// END array
+// BEGIN family
+module FamilySum(comptime N: Nat) domains() {
+    output sum: UInt[8];
+    let mut words = [UInt[8]; N]();
+    comptime for k in 0..N {
+        input word[k]: UInt[8];
+        words[k] = word[k];
+    }
+    sum := total(N, words);
+}
+// END family
+// BEGIN both
+module Both() domains() {
+    input x: [UInt[8]; 3];
+    output by_array: UInt[8];
+    output by_family: UInt[8];
+    instance a = ArraySum(3);
+    instance f = FamilySum(3);
+    a.word := x;
+    comptime for k in 0..3 {
+        f.word[k] := x[k];
+    }
+    by_array := a.sum;
+    by_family := f.sum;
+}
+// END both
+// BEGIN steps
+// STEP in=(x.0 1 x.1 2 x.2 3) out=(by_array 6 by_family 6)
+// STEP in=(x.0 100 x.1 100 x.2 100) out=(by_array 44 by_family 44)
+// END steps
