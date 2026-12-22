@@ -459,13 +459,7 @@ fn circt_verilog_reads_the_design_and_the_models() -> Test {
     let models = silicon(&["verilog", "--models"], &src, "")?;
     let out_sv = file("flow_out.sv", &design.stdout)?;
     let models_sv = file("flow_models.sv", &models.stdout)?;
-    let out = spawn(
-        Command::new("circt-verilog")
-            .args(["--ir-hw", "--detect-memories=false"])
-            .arg(&out_sv)
-            .arg(&models_sv),
-        "",
-    )?;
+    let out = circt_verilog(&[&out_sv, &models_sv])?;
     let stdout = text(&out);
     assert!(
         out.status.success(),
@@ -475,6 +469,17 @@ fn circt_verilog_reads_the_design_and_the_models() -> Test {
     assert!(stdout.contains("hw.module @top("), "{stdout}");
     assert!(stdout.contains("reg$$mem"), "{stdout}");
     Ok(())
+}
+
+/// Runs `circt-verilog --ir-hw --detect-memories=false` on the Verilog `files` together. The
+/// tool elaborates them, so a module that they instantiate and do not define fails.
+fn circt_verilog(files: &[&Path]) -> std::io::Result<Output> {
+    spawn(
+        Command::new("circt-verilog")
+            .args(["--ir-hw", "--detect-memories=false"])
+            .args(files),
+        "",
+    )
 }
 
 #[test]
@@ -1627,28 +1632,48 @@ fn build_validates_and_writes_the_artifacts() -> Test {
     Ok(())
 }
 
-/// Runs `circt-verilog --ir-hw --detect-memories=false` on the Verilog file `sv`. The
-/// tool elaborates the file, so a module that the file instantiates and does not define fails.
-fn elaborate(sv: &Path) -> std::io::Result<Output> {
-    spawn(
-        Command::new("circt-verilog")
-            .args(["--ir-hw", "--detect-memories=false"])
-            .arg(sv),
-        "",
-    )
-}
-
-/// The names of the modules that the Verilog text `sv` defines, in the order of the text.
+/// The names of the modules that the Verilog text `sv` defines, sorted.
 fn defined_modules(sv: &str) -> Vec<&str> {
-    sv.lines()
+    let mut modules: Vec<&str> = sv
+        .lines()
         .filter_map(|line| line.strip_prefix("module "))
         .map(|rest| rest.trim_end_matches(['(', ';']))
-        .collect()
+        .collect();
+    modules.sort_unstable();
+    modules
 }
 
-/// A simulator or a linter reads `PREFIX.sv` alone (#654).
+/// The number of instances of the module `name` in the Verilog text `sv`.
+fn instances(sv: &str, name: &str) -> usize {
+    let head = format!("{name} ");
+    sv.lines()
+        .filter(|line| line.trim_start().starts_with(&head))
+        .count()
+}
+
+/// The artifacts `x.sv` and `x.models.sv` of a build in `dir`, after the checks that hold for
+/// each build: `x.sv` has the bytes of `silicon verilog x.sil`, and `x.models.sv` has the bytes
+/// of `silicon verilog --models x.sil`. A design without a memory has no models file.
+fn verilog_artifacts(dir: &Path) -> Result<(String, Option<String>), Box<dyn std::error::Error>> {
+    let sil = dir.join("x.sil");
+    let sv = std::fs::read(dir.join("x.sv"))?;
+    assert_eq!(sv, silicon(&["verilog"], &sil, "")?.stdout);
+    let printed = silicon(&["verilog", "--models"], &sil, "")?.stdout;
+    let models = if printed.is_empty() {
+        assert!(!dir.join("x.models.sv").exists());
+        None
+    } else {
+        let models = std::fs::read(dir.join("x.models.sv"))?;
+        assert_eq!(models, printed);
+        Some(String::from_utf8(models)?)
+    };
+    Ok((String::from_utf8(sv)?, models))
+}
+
+/// The models are a file of their own, so a flow with a RAM macro leaves it out (#654). The
+/// two files together are complete, and the design file alone is not.
 #[test]
-fn build_defines_each_memory_module_that_the_verilog_instantiates() -> Test {
+fn build_writes_the_memory_models_next_to_the_design() -> Test {
     let ram = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source/book/ch06/ram.si");
     let (dir, path) = build_folder("memory", &std::fs::read_to_string(ram)?)?;
     let out = build(&path, "Ram()", &[], None)?;
@@ -1656,7 +1681,12 @@ fn build_defines_each_memory_module_that_the_verilog_instantiates() -> Test {
         (text(&out).as_str(), out.status.code()),
         ("validated\n", Some(0))
     );
-    let out = elaborate(&dir.join("x.sv"))?;
+    let (sv, models) = verilog_artifacts(&dir)?;
+    let models = models.ok_or("no models file")?;
+    assert_eq!(defined_modules(&sv), ["Ram"], "{sv}");
+    assert_eq!(defined_modules(&models), ["mem$$16x8_r1w1"], "{models}");
+    assert_eq!(instances(&sv, "mem$$16x8_r1w1"), 1, "{sv}");
+    let out = circt_verilog(&[&dir.join("x.sv"), &dir.join("x.models.sv")])?;
     assert!(
         out.status.success(),
         "{}",
@@ -1665,24 +1695,103 @@ fn build_defines_each_memory_module_that_the_verilog_instantiates() -> Test {
     let mlir = text(&out);
     assert!(mlir.contains("hw.module @Ram("), "{mlir}");
     assert!(mlir.contains("reg$$mem"), "{mlir}");
-    let sv = std::fs::read_to_string(dir.join("x.sv"))?;
-    assert_eq!(defined_modules(&sv), ["Ram", "mem$$16x8_r1w1"], "{sv}");
-    let instances = sv
-        .lines()
-        .filter(|l| l.trim_start().starts_with("mem$$16x8_r1w1 "));
-    assert_eq!(instances.count(), 1, "{sv}");
+    let alone = circt_verilog(&[&dir.join("x.sv")])?;
+    let stderr = String::from_utf8_lossy(&alone.stderr);
+    assert!(!alone.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("unknown module 'mem$$16x8_r1w1'"),
+        "{stderr}"
+    );
     Ok(())
 }
 
-/// A design without a memory gets no model, so its Verilog is the text of the design alone.
+/// Two memories of one configuration, one of them in a child, and a memory of a second
+/// configuration.
+const MEMORIES_SI: &str = "\
+module Child() {
+    input a: UInt[4];
+    input d: UInt[8];
+    input we: Bool;
+    input re: Bool;
+    output q: UInt[8];
+    output v: Bool;
+    mem store: [UInt[8]; 16];
+    let r = store.read_port(a, re);
+    store.write_port(a, d, we);
+    q := r.data;
+    v := r.valid;
+}
+module Top() {
+    input a: UInt[4];
+    input b: UInt[3];
+    input d: UInt[8];
+    input e: UInt[4];
+    input we: Bool;
+    input re: Bool;
+    output p: UInt[8];
+    output q: UInt[4];
+    output c: UInt[8];
+    output v: Bool;
+    mem wide: [UInt[8]; 16];
+    let x = wide.read_port(a, re);
+    wide.write_port(a, d, we);
+    mem small: [UInt[4]; 8];
+    let y = small.read_port(b, re);
+    small.write_port(b, e, we);
+    instance f = Child();
+    f.a := a;
+    f.d := d;
+    f.we := we;
+    f.re := re;
+    p := x.data;
+    q := y.data;
+    c := f.q;
+    v := x.valid && y.valid && f.v;
+}
+";
+
+/// A configuration that two memories share has one model (#681).
 #[test]
-fn build_of_a_design_without_a_memory_writes_one_module() -> Test {
+fn build_writes_each_memory_model_once() -> Test {
+    let (dir, path) = build_folder("memories", MEMORIES_SI)?;
+    let out = build(&path, "Top()", &[], None)?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("validated\n", Some(0))
+    );
+    let (sv, models) = verilog_artifacts(&dir)?;
+    let models = models.ok_or("no models file")?;
+    assert_eq!(defined_modules(&sv), ["Child", "Top"], "{sv}");
+    assert_eq!(
+        defined_modules(&models),
+        ["mem$$16x8_r1w1", "mem$$8x4_r1w1"],
+        "{models}"
+    );
+    assert_eq!(instances(&sv, "mem$$16x8_r1w1"), 2, "{sv}");
+    assert_eq!(instances(&sv, "mem$$8x4_r1w1"), 1, "{sv}");
+    assert_eq!(models.matches("// Generated by CIRCT").count(), 1);
+    assert_eq!(sv.matches("// Generated by CIRCT").count(), 1);
+    let out = circt_verilog(&[&dir.join("x.sv"), &dir.join("x.models.sv")])?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(())
+}
+
+/// A design without a memory gets no models file, and the build removes the file of an
+/// earlier build. Its Verilog is complete alone.
+#[test]
+fn build_of_a_design_without_a_memory_writes_no_models_file() -> Test {
     let (dir, path) = build_folder("no-memory", COUNTER_SI)?;
+    std::fs::write(dir.join("x.models.sv"), "old")?;
     let out = build(&path, "Counter(4)", &[], None)?;
     assert_eq!(out.status.code(), Some(0));
-    let sv = std::fs::read_to_string(dir.join("x.sv"))?;
+    let (sv, models) = verilog_artifacts(&dir)?;
+    assert_eq!(models, None);
     assert_eq!(defined_modules(&sv), ["Counter$4"], "{sv}");
-    assert!(elaborate(&dir.join("x.sv"))?.status.success());
+    assert!(circt_verilog(&[&dir.join("x.sv")])?.status.success());
     Ok(())
 }
 
