@@ -1,0 +1,10 @@
+// Chapter 13: a `return` belongs to a function. A module body has none.
+// TOP Pass()
+module Pass() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    y := a;
+    // expected-error S006 @+2
+    // expected-message: a module body has no `return`
+    return;
+}

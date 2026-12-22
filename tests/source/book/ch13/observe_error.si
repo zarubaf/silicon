@@ -1,0 +1,16 @@
+// Chapter 13: the records before an error stay. They show the values that lead to the error.
+// TOP Split(12, 5)
+module Split(comptime TOTAL: Nat, comptime PARTS: Nat) {
+    input d: UInt[TOTAL];
+    output q: UInt[TOTAL];
+    let width = TOTAL / PARTS;
+    diagnostic("width of a part", width);
+    diagnostic("bits without a part", TOTAL - width * PARTS);
+    // expected-error S014 @+2
+    // expected-message: static assertion failed: the parts do not fill the word
+    static_assert(width * PARTS == TOTAL, "the parts do not fill the word");
+    q := d;
+}
+// OBSERVE: (record 7 5 Split$12$5 () (string "width of a part") (int 2))
+// OBSERVE-NEXT: (record 8 5 Split$12$5 () (string "bits without a part") (int 2))
+// OBSERVE-NEXT: error[S014]: 11:5:

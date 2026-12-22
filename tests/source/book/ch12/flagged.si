@@ -1,0 +1,18 @@
+// Chapter 12: the contract `Count` has one output. A module with two outputs has another schema.
+// TOP Flagged(4)
+// DEPS counter.deps
+// DETAIL: Silicon.Contract.Spec (CounterSpec.countSchema 4)
+// DETAIL: Silicon.Contract.Spec SiliconActual.«Flagged$4».schema
+import counter_spec as spec;
+module Flagged(comptime W: Nat)
+    // expected-error C005 @+2
+    // expected-message: the contract `CounterSpec.Count` is not a `Spec` of the schema of `Flagged`; fix the contract or its arguments, see the Lean error below
+    conforms spec::Count(W) using spec::CountProof(W) {
+    input enable: Bool;
+    output value: UInt[W];
+    output full: Bool;
+    reg count: UInt[W] = 0;
+    count := if (enable) { count +% 1 } else { count };
+    value := count;
+    full := count == UInt[W]((1 << W) - 1);
+}

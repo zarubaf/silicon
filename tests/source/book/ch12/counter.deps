@@ -1,0 +1,6 @@
+(deps (root (aliases (counter_spec 0)))
+(package 0 "counter_spec" "1.0.0" "path+counter_spec" 3c28b4bf0cdc706795706f95e3c3306b38351cf250102dc027d720b860e1dd53 "spec/lib.si" (aliases))
+(lean 0 CounterSpec
+  (module "CounterSpec.Contract" "spec/CounterSpec/Contract.lean" 5bae41551235e1b6eba42d76afbb150499d565b8f899079c188cf186e317ce4e)
+  (module "CounterSpec.Kernel" "spec/CounterSpec/Kernel.lean" d5da0cc05ff0682e2d4fdc43bc897e0775c079db5d7fb6d18dfcb9d8057418ee)
+  (module "CounterSpec.Proof" "spec/CounterSpec/Proof.lean" c92dc3619c96db47baaac27f0a42fd300145c06f1433cd73b0e5b5bb5cab86b6)))

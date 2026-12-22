@@ -1,0 +1,13 @@
+// Chapter 13: an enum has no parameters. The parser knows the form and names it.
+// TOP Pass()
+// expected-error S004 @+2
+// expected-message: an enum has no parameters; remove the parameters, and give each payload a fixed type
+enum Option(comptime T: Type): UInt[1] {
+    None = 0,
+    Some(T) = 1,
+}
+module Pass() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    y := a;
+}
