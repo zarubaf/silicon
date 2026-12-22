@@ -32,20 +32,21 @@ The core suites are in `tests/core/`. The inventories of LEC and the differentia
 
 Each language has one tree. A suite is one directory of a tree. The directory selects the command, and the crate `testkit` runs it. The suites use no shell `RUN:` lines. They find their files on their own, so a new file needs no change to `Cargo.toml`.
 
-| Suite                   | Command                                                          | Oracle                                                                                                        | Directives                                  |
-| ----------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `tests/core/check/`     | The Rust checker and the Lean checker                            | The same first code and line in both                                                                          | `expected-error`, `expected-message`        |
-| `tests/core/run/`       | The Rust interpreter and the Lean interpreter                    | The expected outputs in both                                                                                  | `STEP`                                      |
-| `tests/core/lower/`     | `silicon lower`                                                  | LLVM `FileCheck`                                                                                              | `CHECK` lines                               |
-| `tests/core/corpus/`    | LEC and the differential tests                                   | `circt-lec`, the interpreters, `arcilator`                                                                    | None                                        |
-| `tests/source/parse/`   | `parse` in Rust and in Lean                                      | Equal AST dumps, or the same first code and line                                                              | `expected-error`                            |
-| `tests/source/check/`   | `elab` in Rust and in Lean                                       | The same first code, line, and column in both                                                                 | `TOP`, `expected-error`, `expected-message` |
-| `tests/source/run/`     | `run` in Rust and in Lean                                        | The expected outputs in both                                                                                  | `TOP`, `STEP`                               |
-| `tests/source/elab/`    | `elab`, then `FileCheck` on both outputs                         | Equal outputs, then LLVM `FileCheck` on both                                                                  | `TOP`, `CHECK` lines, `OBSERVE` lines       |
-| `tests/source/budget/`  | `elab` with the budgets of the file                              | Success at the limit, failure one unit below                                                                  | `TOP`, `FUEL`, `DEPTH`, `SYNTAX-DEPTH`      |
-| `tests/source/scaling/` | `elab` at five sizes, with the work counters of the crate `elab` | Work within `c * B` at the whole fuel and at fractions of it, and no growth of the work for each unit of fuel | `SCALE`, `TOP`                              |
-| `tests/source/corpus/`  | `validate`, then LEC and the differential tests                  | `silicon-check`, `circt-lec`, the interpreters                                                                | `TOP`                                       |
-| `tests/source/llm/`     | `elab`, and the quality loop of the front-end spec, section 6.3  | The expected first error, and a fixed version                                                                 | `TOP`, `expected-error`                     |
+| Suite                   | Command                                                          | Oracle                                                                                                        | Directives                                          |
+| ----------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `tests/core/check/`     | The Rust checker and the Lean checker                            | The same first code and line in both                                                                          | `expected-error`, `expected-message`                |
+| `tests/core/run/`       | The Rust interpreter and the Lean interpreter                    | The expected outputs in both                                                                                  | `STEP`                                              |
+| `tests/core/lower/`     | `silicon lower`                                                  | LLVM `FileCheck`                                                                                              | `CHECK` lines                                       |
+| `tests/core/corpus/`    | LEC and the differential tests                                   | `circt-lec`, the interpreters, `arcilator`                                                                    | None                                                |
+| `tests/source/parse/`   | `parse` in Rust and in Lean                                      | Equal AST dumps, or the same first code and line                                                              | `expected-error`                                    |
+| `tests/source/check/`   | `elab` in Rust and in Lean                                       | The same first code, line, and column in both                                                                 | `TOP`, `expected-error`, `expected-message`         |
+| `tests/source/run/`     | `run` in Rust and in Lean                                        | The expected outputs in both                                                                                  | `TOP`, `STEP`                                       |
+| `tests/source/elab/`    | `elab`, then `FileCheck` on both outputs                         | Equal outputs, then LLVM `FileCheck` on both                                                                  | `TOP`, `CHECK` lines, `OBSERVE` lines               |
+| `tests/source/budget/`  | `elab` with the budgets of the file                              | Success at the limit, failure one unit below                                                                  | `TOP`, `FUEL`, `DEPTH`, `SYNTAX-DEPTH`              |
+| `tests/source/scaling/` | `elab` at five sizes, with the work counters of the crate `elab` | Work within `c * B` at the whole fuel and at fractions of it, and no growth of the work for each unit of fuel | `SCALE`, `TOP`                                      |
+| `tests/source/corpus/`  | `validate`, then LEC and the differential tests                  | `silicon-check`, `circt-lec`, the interpreters                                                                | `TOP`                                               |
+| `tests/source/book/`    | `run` in Rust and in Lean, as the suite `run`                    | The expected outputs, or the expected first error and message, in both                                        | `TOP`, `STEP`, `expected-error`, `expected-message` |
+| `tests/source/llm/`     | `elab`, and the quality loop of the front-end spec, section 6.3  | The expected first error, and a fixed version                                                                 | `TOP`, `expected-error`                             |
 
 The suites `elab`, `run`, `check`, and `budget` also compare the observation records of `observe` (front-end spec, section 8.2). They do this for each file whose text holds `diagnostic`. A `budget` file runs at its limit, with its budget flags. The record lines must be equal byte for byte in both front ends. A final error line compares by code, line, and column.
 
@@ -54,6 +55,31 @@ The `corpus` suites keep their smoke checks: `silicon check` accepts each file, 
 `commit-check` treats each file of a suite as a test expectation. See [the commits guide](commits.md).
 
 A scaling template has the placeholder `{N}` for the size of the run, and `{N2}` for N times N. A block between `// REPEAT i COUNT` and `// END` repeats COUNT times, and `{i}` is the number of the copy. The text `NEST{open|core|close}` nests a construct to the depth N in one line. It writes `open` N times, then `core`, then `close` N times. For example, `NEST{[|r|]}` at N = 2 is `[[r]]`, and `NEST{|a|[z()]}` is `a[z()][z()]`. The three parts hold no `{`, `}`, or `|`. The build of a nested value costs fuel in its depth. Thus a template that tests a walk along a nest repeats the walk N times in a `REPEAT` block. Then the fuel of the build cannot hide a walk from the root at each step. The map of a `DEPS` line expands by the same rules, so a map can grow with N. The map of a template has no package entry, because the harness reads no package file. Thus no template has a `lean` entry or an attachment (slice 6a). The harness also writes the schema and the actual module of each template, and the counter `actual` counts their walks. The actual module has one projection for each `reg` and `mem` statement, not one for each instance path (#624). The templates `actual_register_chain` and `actual_shared_child` grow a chain with a register in each module and a child with state that two instances share at each level. A unit test with the work counters of the crate `elab` covers the walk of the arguments of an attachment. Pass 0 charges no fuel, so the crate `package` has its own test of the maps. It runs each `DEPS` map that grows with N through pass 0 at the sizes of the template, with the work counters of the crate `package`. It also runs a chain, a wide root table, a ladder of shared packages, and long strings. The counters cover steps 2 to 5 of pass 0 and the build of the workspace, but not the file reads and the digests. The work must stay within a constant times the bytes of the map. At the largest size, the work for each byte must be at most two times the work for each byte at the smallest size. Lean has no work counter for pass 0. The work counters exist only in Rust, so no test measures the work of the Lean front end against the bound of section 11.4.
+
+## Examples of the book
+
+[The Silicon book](../book/README.md) shows each example from a file of `tests/source/book/`. The directory has one directory for each chapter, for example `ch02/`. The suite `book` runs each file as the suite `run` does, so a file has `STEP` lines or one `expected-error`. An example of an error has an `expected-message` line too.
+
+The rule `book-examples` of `cargo xtask check` reads each code block with the language `si` in a Markdown file of `doc/book/`. The opening fence names the file of the block, relative to `tests/source/book/`:
+
+````text
+```si ch01/counter.si
+```si ch01/counter.si#counter
+````
+
+- The first form shows the whole file.
+- The second form shows a region of the file. The region `counter` is the lines between the comment lines `// BEGIN counter` and `// END counter`.
+- A marker line is a `// BEGIN NAME` line or a `// END NAME` line. A block never shows a marker line, so regions can nest, and a whole file shows without its marker lines.
+- The block must equal the shown lines exactly, also in its indent.
+
+The rule fails in these cases:
+
+- A `si` block names no file.
+- Git does not track the file.
+- The file has no marker line of the region, or it has one two times.
+- The block differs from the shown lines. The failure gives the first line that differs.
+
+Write an example of an error without regions and show the whole file. The line of the error message is then the line that the reader counts in the block. Show the vectors of an example with a region around its `STEP` lines. Give an output of a command, for example of `elab`, in a `text` block. No check compares a `text` block, so copy it from a real run.
 
 ## Budget checklist
 
