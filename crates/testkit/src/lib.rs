@@ -12,7 +12,7 @@ pub mod spawn;
 pub mod suite;
 pub mod texts;
 
-pub use directive::{Expected, Marker, expected_error, top};
+pub use directive::{Expected, Marker, expected_error, steps, top};
 pub use outcome::Outcome;
 pub use report::{Report, parse_report};
 pub use suite::root;

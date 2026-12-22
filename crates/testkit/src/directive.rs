@@ -182,7 +182,7 @@ pub(crate) enum Expectation {
 /// # Errors
 ///
 /// Returns a message when a STEP line is malformed.
-pub(crate) fn steps(source: &str, marker: Marker) -> Result<(String, String), String> {
+pub fn steps(source: &str, marker: Marker) -> Result<(String, String), String> {
     let prefix = format!("{} STEP ", marker.prefix());
     let mut stdin = String::new();
     let mut stdout = String::new();

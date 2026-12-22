@@ -29,6 +29,7 @@ fn testkit::source::parse
 fn testkit::source::run
 fn testkit::source::split_observed
 fn testkit::spawn::spawn
+fn testkit::steps
 fn testkit::suite::root
 fn testkit::texts::codes
 fn testkit::texts::rows
