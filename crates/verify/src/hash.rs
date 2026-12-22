@@ -351,18 +351,29 @@ pub fn compute_proof_key(
     toolchain: &str,
     script_digest: Option<&str>,
 ) -> ProofKey {
+    type ChildEntry<'a> = (&'a str, &'a str, &'a [(String, Vec<String>)]);
     let mut e = Enc::new("silicon-impl-v1");
     e.str(iface.as_str());
     e.list(&module.stmts, enc_stmt);
     e.list(invariants, enc_clause);
-    let mut sorted_children: Vec<(&str, &str)> = children
+    let mut sorted_children: Vec<ChildEntry<'_>> = children
         .iter()
-        .map(|c| (c.inst_name.as_str(), c.view.interface_hash.as_str()))
+        .map(|c| {
+            (
+                c.inst_name.as_str(),
+                c.view.interface_hash.as_str(),
+                c.view.deps.as_slice(),
+            )
+        })
         .collect();
-    sorted_children.sort_unstable();
-    e.list(&sorted_children, |enc, (inst, hash)| {
+    sorted_children.sort_by_key(|(inst, hash, _)| (*inst, *hash));
+    e.list(&sorted_children, |enc, (inst, hash, deps)| {
         enc.str(inst);
         enc.str(hash);
+        enc.list(deps, |enc2, (out, ins)| {
+            enc2.str(out);
+            enc2.list(ins, |enc3, inp| enc3.str(inp));
+        });
     });
     e.str(toolchain);
     e.opt(script_digest, Enc::str);
