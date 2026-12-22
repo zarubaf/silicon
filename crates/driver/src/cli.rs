@@ -151,7 +151,7 @@ pub enum Command {
         names: Option<PathBuf>,
     },
     /// Elaborate a Silicon source file and write `F.sil` and `F.sv` next to it, or at `--out`.
-    /// The Lean `silicon-check` validates the elaboration first. Print `validated` or
+    /// `F.sv` holds the design and one memory model for each memory configuration. The Lean `silicon-check` validates the elaboration first. Print `validated` or
     /// `not validated`, or the first error.
     Build {
         #[command(flatten)]
@@ -1029,14 +1029,22 @@ fn certify_source(
     ))
 }
 
-/// The Verilog of the core IR text `sil`. The backend gets the text that Lean checks, as
-/// `lower` and `verilog` do, so a text that Rust cannot parse or check is a defect.
+/// The Verilog of the core IR text `sil`: the design, and then one memory model for each memory
+/// configuration. Thus the text defines each memory module that it instantiates. The two parts
+/// are the texts of `verilog` and of `verilog --models`, which LEC reads (core IR spec, section
+/// 8.1). The backend gets the text that Lean checks, as `lower` and `verilog` do, so a text
+/// that Rust cannot parse or check is a defect.
 fn backend(sil: &str) -> Result<Result<String, Output>, Usage> {
     let typed = match parse(sil).and_then(|raw| check(&raw)) {
         Ok(typed) => typed,
         Err(diagnostic) => return Ok(Err(defect(&diagnostic.to_string()))),
     };
-    Ok(Ok(verilog(&lower(&typed))?))
+    let mut sv = verilog(&lower(&typed))?;
+    let models = memory_models(&typed);
+    if !models.is_empty() {
+        sv.push_str(&verilog(&models)?);
+    }
+    Ok(Ok(sv))
 }
 
 /// The step after the verdict of Lean: run `backend` and write the Verilog if Lean accepted.
