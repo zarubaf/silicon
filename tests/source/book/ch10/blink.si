@@ -1,0 +1,21 @@
+// Chapter 10: a root file that uses one package. The `DEPS` line names the dependency map for the tests.
+// TOP Blink()
+// DEPS blink.deps
+// BEGIN blink
+import counters as c;
+module Blink() {
+    input enable: Bool;
+    output on: Bool;
+    instance phase = c::Divider(4);
+    phase.enable := enable;
+    on := phase.value >= 2;
+}
+// END blink
+// BEGIN steps
+// STEP in=(clock$0rst true enable false) out=(on false)
+// STEP in=(clock$0rst false enable true) out=(on false)
+// STEP in=(clock$0rst false enable true) out=(on false)
+// STEP in=(clock$0rst false enable true) out=(on true)
+// STEP in=(clock$0rst false enable true) out=(on true)
+// STEP in=(clock$0rst false enable true) out=(on false)
+// END steps

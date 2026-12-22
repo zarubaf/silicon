@@ -1,0 +1,15 @@
+// Chapter 11: `reset(d)` gives the reset of the domain `d` as a `Bool` of that domain.
+// TOP Ready()
+// BEGIN ready
+module Ready() domains(fast, slow) {
+    output fast_ready: Bool in fast;
+    output slow_ready: Bool in slow;
+    fast_ready := !reset(fast);
+    slow_ready := !reset(slow);
+}
+// END ready
+// BEGIN steps
+// STEP in=(fast$0rst true slow$0rst true) out=(fast_ready false slow_ready false)
+// STEP in=(fast$0rst false slow$0rst true) out=(fast_ready true slow_ready false)
+// STEP in=(fast$0rst false slow$0rst false) out=(fast_ready true slow_ready true)
+// END steps

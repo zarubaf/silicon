@@ -1,0 +1,18 @@
+// Chapter 10: the package `counters`. A path of another package names only an item with `pub`.
+pub const MAX: Nat = 16;
+comptime fn fits(N: Nat) -> Bool {
+    return N >= 1 && N <= MAX;
+}
+pub module Divider(comptime N: Nat) {
+    input enable: Bool;
+    output value: UInt[4];
+    output tick: Bool;
+    static_assert(fits(N), "a divider counts 1 to 16 steps");
+    reg count: UInt[4] = 0;
+    let last = count == N - 1;
+    count := if (enable) {
+        if (last) { 0 } else { count +% 1 }
+    } else { count };
+    value := count;
+    tick := enable && last;
+}

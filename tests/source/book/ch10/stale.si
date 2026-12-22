@@ -1,0 +1,13 @@
+// Chapter 10: the map holds the digest of each package file. This map has a wrong digest for `counters/lib.si`.
+// TOP Blink()
+// DEPS stale.deps
+// expected-error S023 @-1
+// expected-message: the bytes of `counters/lib.si` have the digest 7dae6572817d538bc3fa35513090f55e1452e39b80616816add91963bb89d0ce, but the map gives 0000000000000000000000000000000000000000000000000000000000000000; lock the packages again, or restore the file
+import counters as c;
+module Blink() {
+    input enable: Bool;
+    output on: Bool;
+    instance phase = c::Divider(4);
+    phase.enable := enable;
+    on := phase.value >= 2;
+}

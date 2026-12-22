@@ -1,0 +1,11 @@
+// Chapter 11: a module with two domains has no default domain, so each declaration names its domain.
+// TOP Pair()
+module Pair() domains(fast, slow) {
+    input step: UInt[4] in fast;
+    output fast_count: UInt[4] in fast;
+    // expected-error S024 @+2
+    // expected-message: the module `Pair` has 2 domains and no default, so the register `a` needs a domain; add `in d` with a domain `d` of the `domains` clause
+    reg a: UInt[4] = 0;
+    a := a +% step;
+    fast_count := a;
+}

@@ -1,0 +1,12 @@
+// Chapter 9: a public name is an identifier of Silicon. A name with a `-` breaks the name rule.
+// TOP Sum()
+fn sample(comptime Name: String) -> UInt[8] {
+    // expected-error S022 @+2
+    // expected-message: `lane-0` is not a valid port name; use an ASCII letter or `_`, then letters, digits, or `_`
+    input x: UInt[8] as Name;
+    return x;
+}
+module Sum() domains() {
+    output total: UInt[8];
+    total := sample("lane-0") +% sample("lane-1");
+}

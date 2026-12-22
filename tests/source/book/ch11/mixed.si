@@ -1,0 +1,13 @@
+// Chapter 11: an operator does not join values of two domains.
+// TOP Pair()
+module Pair() domains(fast, slow) {
+    input step: UInt[4] in fast;
+    output total: UInt[4] in slow;
+    reg a: UInt[4] in fast = 0;
+    reg b: UInt[4] in slow = 0;
+    a := a +% step;
+    b := b +% 1;
+    // expected-error S024 @+2
+    // expected-message: this operation mixes the domain `fast` and the domain `slow`; compute it in one domain, or cross through an extern input with a `crossing` entry
+    total := a +% b;
+}

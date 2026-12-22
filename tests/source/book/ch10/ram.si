@@ -1,0 +1,22 @@
+// Chapter 10: a wrapper of a black box. The dependency map gives the external name and the clock port of the macro.
+// TOP Ram()
+// DEPS ram.deps
+extern module Sram() = "vendor::sram_16x8" {
+    input address: UInt[4];
+    input data_in: UInt[8];
+    input store: Bool;
+    output data_out: UInt[8];
+}
+module Ram() {
+    input address: UInt[4];
+    input write_data: UInt[8];
+    input write_enable: Bool;
+    output read_data: UInt[8];
+    reg last: UInt[8] = 0;
+    instance macro = Sram();
+    macro.address := address;
+    macro.data_in := write_data;
+    macro.store := write_enable;
+    last := macro.data_out;
+    read_data := last;
+}

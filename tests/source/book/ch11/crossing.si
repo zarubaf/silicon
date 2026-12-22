@@ -1,0 +1,13 @@
+// Chapter 11: a register of the domain `slow` does not take a value of the domain `fast`.
+// TOP Pair()
+module Pair() domains(fast, slow) {
+    input step: UInt[4] in fast;
+    output slow_count: UInt[4] in slow;
+    reg a: UInt[4] in fast = 0;
+    reg b: UInt[4] in slow = 0;
+    a := a +% step;
+    // expected-error S024 @+2
+    // expected-message: the register `b` is in the domain `slow`, but its value is in the domain `fast`; compute the value in `slow`, or cross through an extern input with a `crossing` entry
+    b := a;
+    slow_count := b;
+}

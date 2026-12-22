@@ -1,0 +1,24 @@
+// Chapter 11: a module with two clock domains. Each port and each register names its domain with `in`.
+// TOP Pair()
+// BEGIN pair
+module Pair() domains(fast, slow) {
+    input step: UInt[4] in fast;
+    output fast_count: UInt[4] in fast;
+    output slow_count: UInt[4] in slow;
+    reg a: UInt[4] in fast = 0;
+    reg b: UInt[4] in slow = 0;
+    a := a +% step;
+    b := b +% 1;
+    fast_count := a;
+    slow_count := b;
+}
+// END pair
+// BEGIN steps
+// STEP in=(fast$0rst true slow$0rst true step 0) out=(fast_count 0 slow_count 0)
+// STEP in=(fast$0rst false slow$0rst false step 3) out=(fast_count 0 slow_count 0)
+// STEP in=(fast$0rst false slow$0rst false step 3) ev=(fast$0clk) out=(fast_count 3 slow_count 1)
+// STEP in=(fast$0rst false slow$0rst false step 3) ev=(fast$0clk) out=(fast_count 6 slow_count 1)
+// STEP in=(fast$0rst false slow$0rst false step 3) ev=(slow$0clk) out=(fast_count 9 slow_count 1)
+// STEP in=(fast$0rst false slow$0rst false step 3) ev=() out=(fast_count 9 slow_count 2)
+// STEP in=(fast$0rst false slow$0rst false step 3) out=(fast_count 9 slow_count 2)
+// END steps

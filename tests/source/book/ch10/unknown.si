@@ -1,0 +1,13 @@
+// Chapter 10: an `import` names an alias of the alias table of its package. This map gives the root only `counters`.
+// TOP Watch()
+// DEPS blink.deps
+// expected-error S003 @+2
+// expected-message: `timer` is not a dependency of this package; add it to the aliases of the package in the dependency map
+import timer as t;
+module Watch() {
+    input enable: Bool;
+    output minute: Bool;
+    instance seconds = t::Seconds();
+    seconds.enable := enable;
+    minute := seconds.minute;
+}

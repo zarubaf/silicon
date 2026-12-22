@@ -1,0 +1,20 @@
+// Chapter 11: without a `crossing` field in the map, the input `d` takes only a value of the domain `slow`.
+// TOP Flag()
+// DEPS flag_unqualified.deps
+extern module Sync() domains(sender, receiver) = "vendor::sync2" {
+    input d: Bool in receiver;
+    output q: Bool in receiver;
+}
+module Flag() domains(fast, slow) {
+    input set: Bool in fast;
+    output seen: Bool in slow;
+    reg level: Bool in fast = false;
+    reg held: Bool in slow = false;
+    instance bridge = Sync() with { sender = fast, receiver = slow };
+    level := level || set;
+    // expected-error S024 @+2
+    // expected-message: the input `d` of `bridge` is in the domain `slow`, but its value is in the domain `fast`; compute the value in `slow`, or cross through an extern input with a `crossing` entry
+    bridge.d := level;
+    held := bridge.q;
+    seen := held;
+}

@@ -1,0 +1,26 @@
+// Chapter 9: two families of inputs and one family of outputs. Each pass of the loop declares one entry of each.
+// TOP Merge(3)
+// BEGIN merge
+module Merge(comptime N: Nat) domains() {
+    output any: Bool;
+    output merged: UInt[8];
+    let mut free = true;
+    let mut chosen: UInt[8] = 0;
+    comptime for k in 0..N {
+        input valid[k]: Bool;
+        input word[k]: UInt[8];
+        output taken[k]: Bool;
+        let wins = valid[k] && free;
+        taken[k] := wins;
+        chosen = if (wins) { word[k] } else { chosen };
+        free = free && !valid[k];
+    }
+    any := !free;
+    merged := chosen;
+}
+// END merge
+// BEGIN steps
+// STEP in=(valid[0] false valid[1] false valid[2] false word[0] 10 word[1] 20 word[2] 30) out=(any false merged 0 taken[0] false taken[1] false taken[2] false)
+// STEP in=(valid[0] false valid[1] true valid[2] true word[0] 10 word[1] 20 word[2] 30) out=(any true merged 20 taken[0] false taken[1] true taken[2] false)
+// STEP in=(valid[0] true valid[1] false valid[2] true word[0] 10 word[1] 20 word[2] 30) out=(any true merged 10 taken[0] true taken[1] false taken[2] false)
+// END steps

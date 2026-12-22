@@ -1,0 +1,12 @@
+// Chapter 9: a family is not an array. A signal does not select an entry.
+// TOP Pick()
+module Pick() domains() {
+    input which: UInt[2];
+    output merged: UInt[8];
+    comptime for k in 0..4 {
+        input word[k]: UInt[8];
+    }
+    // expected-error S005 @+2
+    // expected-message: `which` is a port; a static position needs a static value
+    merged := word[which];
+}

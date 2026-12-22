@@ -1,0 +1,19 @@
+// Chapter 10: a root file that uses two packages. Both the root and the package `timer` use the package `counters`.
+// TOP Watch()
+// DEPS watch.deps
+import counters as c;
+import timer as t;
+module Watch() {
+    input enable: Bool;
+    output seconds: t::Time;
+    output minutes: UInt[4];
+    instance low = t::Seconds();
+    instance high = c::Divider(10);
+    low.enable := enable;
+    high.enable := low.minute;
+    seconds := low.now;
+    minutes := high.value;
+}
+// STEP in=(clock$0rst true enable false) out=(minutes 0 seconds.ones 0 seconds.tens 0)
+// STEP in=(clock$0rst false enable true) out=(minutes 0 seconds.ones 0 seconds.tens 0)
+// STEP in=(clock$0rst false enable true) out=(minutes 0 seconds.ones 1 seconds.tens 0)

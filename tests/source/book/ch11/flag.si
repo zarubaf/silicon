@@ -1,0 +1,18 @@
+// Chapter 11: a flag crosses from the domain `fast` to the domain `slow` through a synchronizer, an `extern module`.
+// TOP Flag()
+// DEPS flag.deps
+extern module Sync() domains(sender, receiver) = "vendor::sync2" {
+    input d: Bool in receiver;
+    output q: Bool in receiver;
+}
+module Flag() domains(fast, slow) {
+    input set: Bool in fast;
+    output seen: Bool in slow;
+    reg level: Bool in fast = false;
+    reg held: Bool in slow = false;
+    instance bridge = Sync() with { sender = fast, receiver = slow };
+    level := level || set;
+    bridge.d := level;
+    held := bridge.q;
+    seen := held;
+}

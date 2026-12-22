@@ -1,0 +1,10 @@
+// Chapter 10: an item without `pub` is private to its package.
+// TOP Check()
+// DEPS blink.deps
+import counters as c;
+module Check() domains() {
+    output ok: Bool;
+    // expected-error S003 @+2
+    // expected-message: `fits` is private to the package `counters`; mark it `pub` in `counters`, or use a `pub` item
+    ok := c::fits(4);
+}

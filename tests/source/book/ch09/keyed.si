@@ -1,0 +1,16 @@
+// Chapter 9: an `as` key gives a port its public name. Each call of the helper passes another name.
+// TOP Sum()
+// BEGIN sum
+fn sample(comptime Name: String) -> UInt[8] {
+    input x: UInt[8] as Name;
+    return x;
+}
+module Sum() domains() {
+    output total: UInt[8];
+    total := sample("left") +% sample("right");
+}
+// END sum
+// BEGIN steps
+// STEP in=(left 3 right 4) out=(total 7)
+// STEP in=(left 250 right 10) out=(total 4)
+// END steps

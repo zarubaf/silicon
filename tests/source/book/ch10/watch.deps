@@ -1,0 +1,4 @@
+(deps
+  (root (aliases (counters 0) (timer 1)))
+  (package 0 "counters" "1.0.0" "path+counters" 7dae6572817d538bc3fa35513090f55e1452e39b80616816add91963bb89d0ce "counters/lib.si" (aliases))
+  (package 1 "timer" "0.3.0" "path+timer" aa3c9f79987fe6b22643684ec41fb34aca0fabd656141b568978931f16d218c1 "timer/lib.si" (aliases (counters 0))))
