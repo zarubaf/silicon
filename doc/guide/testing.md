@@ -26,6 +26,7 @@ The core suites are in `tests/core/`. The inventories of LEC and the differentia
 | Compiler against Lean                | Translation validation (build step 2)                                                                                      | Not in `just ci` yet             |
 | Implementations together             | The differential tests: the two corpora and random designs through the Lean interpreter, `silicon run`, and `arcilator`    | `just diff`, in `just ci`        |
 | Emitted Verilog                      | LEC with `circt-lec` against the Lean reference MLIR, on the two corpora                                                   | `just lec`, in `just ci`         |
+| Emitted files of `build`             | Verilator simulates the emitted files of each `run` and `book` design alone, against its `STEP` vectors                    | `just svsim`, in `just ci`       |
 | Actual modules                       | The Lean kernel checks `checkK` of each source corpus design without an extern, and `checkK_sound` gives `accepts`         | `just actual`, in `just ci`      |
 
 ## Suites
@@ -252,6 +253,28 @@ The fields:
 LEC does not compare a design with a register whose next value is the register itself. It prints `SKIP` with #20 for that design. It also skips a memory model without a write port. See [the trust model](../trust.md#a-register-whose-next-value-is-the-register-itself).
 
 LEC and the differential tests read a source design as core IR. `silicon elab` makes the core IR from the `TOP` line of the file. The `corpus` suite shows that this output is equal to the Lean output. The report and the inventory use the path of the `.si` file. A source file that `silicon elab` rejects is an error, not a `SKIP`.
+
+## Simulation of the emitted SystemVerilog
+
+`cargo xtask svsim` simulates the files that `silicon build` writes. It is a test of the designs and the vectors of two suites. It is not a proof. LEC compares two texts of the tools. Thus it does not see a defect of a whole file, for example a module without a definition (#654). This check gives the emitted files alone to a simulator.
+
+- **Corpus.** Each `.si` file of `tests/source/run/` and `tests/source/book/` with a `STEP` line. A file without a `STEP` line is not a design of the corpus. It expects an error, it is a package file, or it has an extern. An extern has no definition, and the interpreters reject it (`E014`). Thus such a file has no vectors.
+- **Build.** `silicon build --no-validate` writes `PREFIX.sil`, `PREFIX.sv`, and, for a design with a memory, `PREFIX.models.sv`. The suites compare the elaboration with Lean, so this check does not validate it again.
+- **Simulator.** Verilator from the development shell. It has its own parser and its own simulation code, and it shares no code with CIRCT. The simulation gets `PREFIX.sv`, `PREFIX.models.sv`, and the testbench, and no other file.
+- **Names.** The top module has the name of the core top of `PREFIX.sil`, and each port has the name of its core port. The testbench connects each port by that name, as an escaped identifier. Each entry of a vector must have the source name of its core port (front-end spec, sections 7.2 and 11.2). Examples are `p.a` for `p$a`, `v.3` for `v$3e`, `req[3]` for `req$3f`, and `add` for `add$0k`. An entry with another name is a failure.
+- **Values.** `true` is 1, and `false` is 0. A negative value is in two's complement at the width of its core port. The compare is on the bits of each output.
+- **Steps.** For each line, the testbench sets the inputs with each clock low. It prints the outputs. Then it raises the clocks of the event in one time step, and it lowers them. A line without an event field raises each clock. A reset is a usual input.
+- **Start state.** Verilator has two states. With `--x-initial 0`, each register and each memory word starts at 0. This is the start state of the interpreters (front-end spec, section 11.2). Thus the check compares each output of each step, and it skips no step. The emitted files give no register an initial value.
+- **Kinds.** The corpus must have each of these kinds: a memory, two memory configurations, a memory in a child, a hierarchy, and two domains. The run fails if no design of a kind passes. The summary line counts each kind.
+- **Known defects.** The table `KNOWN` of `xtask/src/svsim.rs` lists each design that fails for a known defect, with its issue and a text of its failure. Such a design must fail with that text. If it passes, or fails in another way, the run fails. Thus the table can only shrink. A new mismatch is a finding: do not add it to the table without an issue.
+- **Cost.** Each design gets its own Verilator build, and the builds run on each processor. The first design compiles the runtime of Verilator, and each later design links those objects. The run of 381 designs takes about 35 s on 4 processors.
+
+The check has these limits:
+
+- It covers only the designs and the vectors of the two suites. It has no random designs and no random inputs.
+- It simulates the memory models of `PREFIX.models.sv`. A flow with a memory macro uses another module, which this check does not see.
+- It trusts Verilator, and it does not compare a second simulator.
+- A port with the name of a SystemVerilog keyword fails (#21). See [the trust model](../trust.md#a-name-that-is-a-systemverilog-keyword).
 
 ## Differential tests
 
