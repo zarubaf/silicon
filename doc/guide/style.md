@@ -71,9 +71,10 @@ Zensical renders [the Silicon book](../book/README.md) as a site. The Nix flake 
 | `just book`       | Builds the site in `out/book/site/` in strict mode. `just ci` runs this recipe. |
 | `just book-serve` | Serves the site for a preview. The address is `http://localhost:8000`.          |
 
-Both recipes run `cargo xtask book`. The command first writes a copy of the book to `out/book/docs/`. Zensical builds the site from the copy, because it cannot read two forms of the book:
+Both recipes run `cargo xtask book`. The command first writes a copy of the book to `out/book/docs/`. Zensical builds the site from the copy, because it cannot read these forms of the book:
 
 - The opening fence of a `si` block names its file. In the copy, the fence names the lexer of Zig, and the file is the title of the block. Zensical has no lexer for Silicon, and the lexer of Zig gives near colors.
+- The opening fence of a `lean` block names its file too. In the copy, the fence names the lexer of Lean 4, and the file is the title of the block.
 - A link that leaves `doc/book/` has no target in the site. In the copy, the link goes to the file on the branch `main` of the repository.
 
 Strict mode fails on a link to a page or to a heading that the book does not have. Zensical makes the navigation from the files of the book, so the navigation holds each chapter. A new chapter needs no entry in the configuration.
