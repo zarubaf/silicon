@@ -34,6 +34,7 @@
             taplo
             nixfmt
             yamlfmt
+            zensical
             gh
             git
             circt
