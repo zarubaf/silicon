@@ -1507,13 +1507,14 @@ fn emit_conj_intro_apply(
         "      have hnomem := Silicon.Contract.Actual.noMemories_of_designNoMemories design_no_mem ht"
     );
     if count > 1 {
-        let pat = (0..count - 1).fold("?_".to_owned(), |acc, _| format!("⟨{acc}, ?_⟩"));
+        let pat = (0..count - 1).fold("?_".to_owned(), |acc, _| format!("⟨?_, {acc}⟩"));
         let _ = writeln!(out, "      refine {pat}");
     }
+    let pad = if count > 1 { "        " } else { "      " };
     for k in 0..count {
         let thm = format!("{}_{prefix}_{k}", ctx.mod_id);
         if count > 1 {
-            let _ = writeln!(out, "      · ");
+            let _ = writeln!(out, "      ·");
         }
         let mut args = vec![
             "t".to_owned(),
@@ -1549,7 +1550,7 @@ fn emit_conj_intro_apply(
                         args.push(format!("(by simp only [{simp_schema}, hreset])"));
                     }
                 }
-                let _ = writeln!(out, "      exact {thm} {}", args.join(" "));
+                let _ = writeln!(out, "{pad}exact {thm} {}", args.join(" "));
             }
             BridgeKind::InvPreserve | BridgeKind::Ensures => {
                 for r in 0..ctx.unit.requires.len() {
@@ -1563,14 +1564,14 @@ fn emit_conj_intro_apply(
                     args.push(hp);
                 }
                 if matches!(kind, BridgeKind::Ensures) {
-                    let _ = writeln!(out, "      have h_ens := {thm} {}", args.join(" "));
+                    let _ = writeln!(out, "{pad}have h_ens := {thm} {}", args.join(" "));
                     let _ = writeln!(
                         out,
-                        "      simp only [Silicon.Contract.Actual.step_outVal_eq ht hnomem, Silicon.Contract.Actual.step_nodeVal_eq ht hnomem, {simp_schema}{rfl_extra}] at h_ens ⊢"
+                        "{pad}simp only [Silicon.Contract.Actual.step_outVal_eq ht hnomem, Silicon.Contract.Actual.step_nodeVal_eq ht hnomem, {simp_schema}{rfl_extra}] at h_ens ⊢"
                     );
-                    let _ = writeln!(out, "      exact h_ens");
+                    let _ = writeln!(out, "{pad}exact h_ens");
                 } else {
-                    let _ = writeln!(out, "      exact {thm} {}", args.join(" "));
+                    let _ = writeln!(out, "{pad}exact {thm} {}", args.join(" "));
                 }
             }
         }
