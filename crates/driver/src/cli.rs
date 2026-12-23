@@ -1421,13 +1421,23 @@ fn refuse_foreign(path: &Path, stopped: bool) -> Result<(), Usage> {
     )))
 }
 
-/// The name of the marker file in the directory `OUT.lean`, and its bytes (contracts spec,
-/// section 9). The checker writes the marker, and the `1` is the format version of the directory.
-const MARKER: (&str, &[u8]) = ("silicon-certify.marker", b"silicon-certify 1\n");
+/// The name of the marker file in the directory `OUT.lean` (contracts spec, section 9). The
+/// checker writes the marker.
+const MARKER: &str = "silicon-certify.marker";
+
+/// Whether `text`, all bytes of a file, is a marker: the bytes `silicon-certify `, the digits
+/// of a format version, and an LF, with no other byte. Each version counts, as for the
+/// certificate, so a directory of another checker version stays a directory of the checker.
+fn is_marker(text: &[u8]) -> bool {
+    text.strip_prefix(b"silicon-certify ").is_some_and(|rest| {
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        digits > 0 && rest[digits..] == *b"\n"
+    })
+}
 
 /// A usage error for a path `path` that the checker did not make. The checker clears only a
 /// directory that it can show to be its own. Such a directory holds no entry, or its marker is
-/// a regular file with the bytes of `MARKER`. A directory with an empty marker and no other
+/// a regular file with the bytes of a marker (`is_marker`). A directory with an empty marker and no other
 /// entry is the rest of a stopped write of the marker, and it is a directory of the checker
 /// too. A symbolic link is never one, so no delete goes through a link. No file at `path` is
 /// no error. `foreignDir` in `lean/Silicon/Source/Certify/Paths.lean` is the same rule.
@@ -1460,13 +1470,14 @@ fn refuse_foreign_folder(path: &Path) -> Result<(), Usage> {
     if entries == 0 {
         return Ok(());
     }
-    let marker = path.join(MARKER.0);
+    let marker = path.join(MARKER);
     if fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file()) {
         let mut text = Vec::new();
         fs::File::open(&marker)
-            .and_then(|file| file.take(64).read_to_end(&mut text))
+            // One byte more than the longest marker that counts shows a file with more bytes.
+            .and_then(|file| file.take(65).read_to_end(&mut text))
             .map_err(failed)?;
-        if text == MARKER.1 || (text.is_empty() && entries == 1) {
+        if (text.len() <= 64 && is_marker(&text)) || (text.is_empty() && entries == 1) {
             return Ok(());
         }
     }
@@ -1475,7 +1486,7 @@ fn refuse_foreign_folder(path: &Path) -> Result<(), Usage> {
          that it did not make; remove the directory, or give another output prefix. A directory \
          of a `certify` before the marker needs this one time",
         path.display(),
-        MARKER.0
+        MARKER
     )))
 }
 
