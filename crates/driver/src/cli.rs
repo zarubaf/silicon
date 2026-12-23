@@ -1482,7 +1482,7 @@ fn run_source(
     let Ok(top) = top_module(&c.typed) else {
         return Ok(defect("the design has no top module").1);
     };
-    let mut sim = match start(&c.typed, out)? {
+    let mut sim = match start(&c.typed, Some(files), out)? {
         Ok(sim) => sim,
         Err(exit) => return Ok(exit),
     };
@@ -1639,16 +1639,26 @@ fn for_each_line<E: From<Usage>>(
 }
 
 /// The simulation of `design` from the zero state. A design with an extern has none: its `E014`
-/// line goes to `out`, with the exit code of a design error (core IR spec, section 6.4.3).
+/// line goes to `out`, with the exit code of a design error (core IR spec, section 6.4.3). A
+/// source design gives its `files`: the line then names the file of an extern of a dependency,
+/// as each source error does (front-end spec, section 8).
 fn start<'d>(
     design: &'d typed::Design,
+    files: Option<&Files>,
     out: &mut impl Write,
 ) -> Result<Result<Sim<'d>, Exit>, Usage> {
     match Sim::new(design) {
         Ok(sim) => Ok(Ok(sim)),
-        Err(diagnostic) => {
-            writeln!(out, "{diagnostic}")?;
-            Ok(Err(Exit::DesignError))
+        Err(e) => {
+            let pos = Pos {
+                file: usize::try_from(e.span.file).unwrap_or(usize::MAX),
+                line: usize::try_from(e.span.line).unwrap_or(usize::MAX),
+                col: usize::try_from(e.span.col).unwrap_or(usize::MAX),
+            };
+            let file = files.and_then(|files| files.path(pos.file));
+            let (line, exit) = report_line(file, e.code, pos, &e.message);
+            out.write_all(line.as_bytes())?;
+            Ok(Err(exit))
         }
     }
 }
@@ -1659,7 +1669,7 @@ fn simulate(
     out: &mut impl Write,
 ) -> Result<Exit, Usage> {
     let top = top_module(design)?;
-    let mut sim = match start(design, out)? {
+    let mut sim = match start(design, None, out)? {
         Ok(sim) => sim,
         Err(exit) => return Ok(exit),
     };
