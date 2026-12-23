@@ -46,7 +46,7 @@ fn is_test(path: &Path) -> bool {
 }
 
 /// The text of a certificate that a run must delete or replace.
-const STALE: &str = "stale\n";
+const STALE: &str = "(certificate 0\nstale\n";
 
 /// Checks the result of one run against the expected error, or the certificate of a success.
 fn judge(
