@@ -1,6 +1,6 @@
 # 45. The texts of `reinterpret` name a fix and a bits type that exists
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-23
 
 ## Context
