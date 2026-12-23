@@ -16,6 +16,7 @@ tests/core/corpus/ops_shift.sil run PASS
 tests/core/corpus/reg_self.sil run PASS
 tests/core/corpus/reg_state.sil run PASS
 tests/core/corpus/reg_unread.sil run PASS
+tests/core/corpus/sv_keyword_names.sil run SKIP E014
 tests/core/corpus/two_clocks_counters.sil run PASS
 tests/core/corpus/unused_module.sil run PASS
 tests/core/corpus/wide.sil run PASS

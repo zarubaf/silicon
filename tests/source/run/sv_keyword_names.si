@@ -1,0 +1,45 @@
+// Names that are SystemVerilog keywords: the top module, a child, the ports, a field of a record port, an
+// instance, a register, a `let`, and a memory. `global` and `soft` are keywords that `firtool` does not reserve.
+// The port `logic_0` has the name that `firtool` gives a renamed `logic`. The emitted SystemVerilog keeps each
+// name as an escaped identifier (core IR spec, section 7.3), so the simulation connects each port by its name.
+// TOP byte()
+struct P {
+    bit: UInt[8],
+    logic: Bool,
+}
+module end() {
+    input case: UInt[8];
+    output default: UInt[8];
+    reg int: UInt[8] = 0;
+    int := case;
+    default := int;
+}
+module byte() {
+    input edge: UInt[8];
+    input p: P;
+    input logic: UInt[8];
+    input logic_0: UInt[8];
+    input global: Bool;
+    input var: UInt[1];
+    output always: UInt[8];
+    output soft: UInt[8];
+    output static: UInt[8];
+    output final: UInt[8];
+    mem string: [UInt[8]; 2];
+    instance begin = end();
+    begin.case := edge +% logic;
+    let unique = p.bit ^ logic_0;
+    let do = string.read_port(var, true);
+    write_port(string, var, edge, global);
+    always := begin.default;
+    soft := if (p.logic) { unique } else { logic_0 };
+    static := logic -% logic_0;
+    final := do.data;
+}
+// The reset.
+// STEP in=(clock$0rst true edge 1 global false logic 2 logic_0 3 p.bit 5 p.logic false var 0) out=(always 0 final 0 soft 3 static 255)
+// The word 1 takes 10, and the read of the same cycle gets the old word.
+// STEP in=(clock$0rst false edge 10 global true logic 20 logic_0 4 p.bit 9 p.logic true var 1) out=(always 0 final 0 soft 13 static 16)
+// STEP in=(clock$0rst false edge 7 global false logic 1 logic_0 1 p.bit 255 p.logic true var 1) out=(always 30 final 0 soft 254 static 0)
+// STEP in=(clock$0rst false edge 0 global false logic 0 logic_0 0 p.bit 0 p.logic false var 0) out=(always 8 final 10 soft 0 static 0)
+// STEP in=(clock$0rst false edge 0 global false logic 0 logic_0 0 p.bit 0 p.logic false var 0) out=(always 0 final 0 soft 0 static 0)
