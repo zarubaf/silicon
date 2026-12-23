@@ -57,9 +57,9 @@ packs by recursion in `Value.pack`, and the statements cover only flat leaves.
 
 `reinterpret` of each data type `D` (ADR 0042) has the same rows. A static pack of `Eval.recast`
 is `Value.pack`, so the row of `pack n` over the leaves of the value gives it (`PackDataAgrees`).
-A static unpack is `Value.unpack` from the bit 0 (`UnpackDataAgrees`), whose leaves have the rows
-of the binder leaves. A pack or an unpack with one leaf gives its operand at the other type, and
-a constant keeps its row (`RetypeAgrees`). The statements take the leaves as given (#286).
+A static unpack is `Value.unpack` from the bit 0, and each given leaf is the value of its row
+`extract b o w` (`UnpackDataAgrees`). A `retype` node of a pack or an unpack with one leaf lowers
+exactly as its operand (`RetypeAgrees`). The statements take the leaves as given (#286).
 -/
 namespace Silicon.Source.StaticOps
 
@@ -583,26 +583,45 @@ def PackDataAgrees : Prop :=
       (ls.length ≤ 60 → ∀ p, Lowers (packNode p n ls) (2 * ls.length + 1)
         (packRow (ctx := ctx) (cpos p) n ls hq hP).erase)
 
-/--
-`reinterpret(D, b)` of a constant `b` of `n` bits to a data type `D` (section 7.4). The static
-unpack of `Eval.recast` is `Value.unpack` of the bits of `b` from the bit 0. Its leaf `l_i` reads
-the bits `o_i` to `o_i + w_i - 1`, and `BinderLeafAgrees` and `BinderBoolAgrees` give the row
-`extract b o_i w_i` of each such leaf. The enum rows of `UnpackEnumAgrees` are the case of the
-two leaves `tag` and `payload`.
--/
-def UnpackDataAgrees : Prop :=
-  ∀ (pos : Pos) (t : Ty) (n : Nat) (x : BitVec n) (c : Eval.Ctx) (s s' : Eval.St) (v : Value),
-    t.finite = false → recast pos t (.static (.uint n x)) c s = .ok (.static v, s') →
-    Value.unpack s.specs x.toNat t.depth t 0 = some v
+/-! The static value of the leaf `k` at the bit `o` of the bits `y`, as `Value.unpack` reads it. -/
+def Leaf.read : (k : Leaf) → Nat → Nat → Value
+  | .bool, y, o => .bool (y.testBit o)
+  | .fin s w, y, o => finite s w (BitVec.ofNat w (y >>> o))
 
 /--
-A pack or an unpack with one leaf (section 7.4): the result is the operand at the other type
-(`Hw.retype`). A constant operand keeps its row, the constant, with no node.
+`reinterpret(D, b)` of a constant `b` of `n` bits to a data type `D` (section 7.4). The leaves of
+`D` are given: each with its kind and its bit offset `o_i`, and `mk` builds the value of `D` from
+the values of its leaves. The hypothesis says that `Value.unpack` reads the leaves at these
+offsets. The static unpack of `Eval.recast` is then the value of these leaves. The leaf `l_i` is
+the value of the row `extract b o_i w_i` at its type, and `lower` emits that row for the node
+`extract o_i w_i` of `b`. No proof ties the leaves of `Value.unpack` to the offsets of `unpackHw`
+(#286). The enum rows of `UnpackEnumAgrees` are the case of the two leaves `tag` and `payload`.
+-/
+def UnpackDataAgrees : Prop :=
+  ∀ (pos : Pos) (t : Ty) (n : Nat) (x : BitVec n) (c : Eval.Ctx) (s s' : Eval.St) (v : Value)
+    (ls : List (Leaf × Nat)) (mk : List Value → Value),
+    t.finite = false →
+    Value.unpack s.specs x.toNat t.depth t 0 = some (mk (ls.map fun l => l.1.read x.toNat l.2)) →
+    recast pos t (.static (.uint n x)) c s = .ok (.static v, s') →
+    v = mk (ls.map fun l => l.1.read x.toNat l.2) ∧
+    ∀ l ∈ ls, ∀ (h : l.2 + l.1.width ≤ n) {ctx} (vals : Valuation ctx) (mems : Memories ctx),
+      let e (q : Core.Pos) : Ex ctx l.1.width := .extract q (.const q n x.toNat) l.2 l.1.width h
+      (∀ q, l.1.read x.toNat l.2 = l.1.value (ev vals mems (e q))) ∧
+        ∀ p, Lowers (Hw.mk p l.1.ty (.extract l.2 l.1.width) [leaf p false n x]) 2
+          (e (cpos p)).erase
+
+/--
+A pack or an unpack with one leaf (section 7.4): the result is the operand at another type of the
+same width (`Hw.retype`). A `retype` node lowers exactly as its operand. It gives the same
+expression, the same height, and the same state, so it adds no core node and no height. A constant operand takes
+the type in place and keeps its row.
 -/
 def RetypeAgrees : Prop :=
-  (∀ (p : Pos) (t : Ty) (s : Bool) (w : Nat) (x : BitVec w),
+  (∀ (p : Pos) (t : Ty) (h : Hw), width t = width h.ty → ∀ target root (st : Flatten.St),
+    (lower target root (Hw.mk p t .retype [h])).run st = (lower target root h).run st) ∧
+  (∀ (p : Pos) (t : Ty) (s : Bool) (w : Nat) (x : BitVec w), width t = w →
     Lowers (Hw.retype p t (leaf p s w x)) 1 (.const (cpos p) w x.toNat)) ∧
-  ∀ (p : Pos) (t : Ty) (b : Bool),
+  ∀ (p : Pos) (t : Ty) (b : Bool), width t = 1 →
     Lowers (Hw.retype p t (litHw p .bool (.bool b))) 1 (.const (cpos p) 1 (bit b))
 
 /-! Facts about the lift and the operands. -/
@@ -1728,12 +1747,79 @@ theorem static_pack_data_agrees : PackDataAgrees := by
   rw [h, eval_packRow vals mems q n hP ls hq]
 
 theorem static_unpack_data_agrees : UnpackDataAgrees := by
-  intro pos t n x c s s' v ht hr
+  intro pos t n x c s s' v ls mk ht hu hr
   obtain ⟨u, -, -, hr⟩ := recast_ok hr
-  exact unpackOf_static (by simpa [ht] using hr)
+  have hv := unpackOf_static (by simpa [ht] using hr)
+  refine ⟨Option.some.inj (hv.symm.trans hu), ?_⟩
+  rintro ⟨k, o⟩ - h ctx vals mems
+  cases k with
+  | fin sg w =>
+    have hk : Value.unpack s.specs x.toNat 1 (finiteTy sg w) o =
+        some ((Leaf.fin sg w).read x.toNat o) := by
+      cases sg <;> simp [Value.unpack, finiteTy, finite, Leaf.read]
+    obtain ⟨h1, h2⟩ := static_binder_leaf_agrees s.specs 0 sg w n o h x _ hk vals mems
+    exact ⟨h1, h2⟩
+  | bool =>
+    have hk : Value.unpack s.specs x.toNat 1 .bool o = some (Leaf.bool.read x.toNat o) := by
+      simp [Value.unpack, Leaf.read]
+    obtain ⟨h1, h2⟩ := static_binder_bool_agrees s.specs 0 n o h x _ hk vals mems
+    refine ⟨fun q => ?_, h2⟩
+    obtain ⟨r, hr1, hr2⟩ := h1 q
+    simp only [Leaf.value, Leaf.width] at hr2 ⊢
+    rw [hr1, hr2]
+    cases r <;> rfl
+
+/-! A run of `FM` that succeeds splits at its first bind. -/
+private theorem run_bind_ok {x : FM α} {k : α → FM β} {st : Flatten.St} {r : β × Flatten.St}
+    (h : (x >>= k).run st = .ok r) :
+    ∃ a st₁, x.run st = .ok (a, st₁) ∧ (k a).run st₁ = .ok r := by
+  rw [StateT.run_bind] at h
+  cases hx : x.run st with
+  | error e => rw [hx] at h; cases h
+  | ok q => rw [hx] at h; exact ⟨q.1, q.2, rfl, h⟩
+
+/-! `deep` gives a value of the root, or a value below the height 64. -/
+private theorem deep_post {p target w root} {lo lo' : Low} {st st' : Flatten.St}
+    (h : (deep p target w root lo).run st = .ok (lo', st')) :
+    root = true ∨ lo'.height < 64 := by
+  unfold deep at h
+  by_cases hc : (root || decide (lo.height < 64)) = true
+  · simp only [hc, ↓reduceIte] at h
+    cases h
+    simpa using hc
+  · simp only [hc] at h
+    obtain ⟨_, _, -, h⟩ := run_bind_ok h
+    obtain ⟨_, _, -, h⟩ := run_bind_ok h
+    cases h
+    exact .inr (by simp)
+
+/-! Each run of `lower` ends with `deep`, so its value is the root or below the height 64. -/
+private theorem lower_post {target root} (h : Hw) {st lo st'}
+    (H : (lower target root h).run st = .ok (lo, st')) : root = true ∨ lo.height < 64 := by
+  obtain ⟨p, t, sz, op, args⟩ := h
+  rw [lower.eq_def] at H
+  dsimp only at H
+  repeat (first
+    | exact deep_post H
+    | (obtain ⟨_, _, -, H⟩ := run_bind_ok H)
+    | (split at H)
+    | (dsimp only at H; done))
 
 theorem static_retype_agrees : RetypeAgrees := by
-  refine ⟨fun p t s w x => ?_, fun p t b => ?_⟩
+  refine ⟨fun p t h _ target root st => ?_, fun p t s w x _ => ?_, fun p t b _ => ?_⟩
+  · simp only [Hw.mk]
+    rw [lower.eq_def]
+    simp only [StateT.run_bind]
+    cases hx : (lower target root h).run st with
+    | error e => rfl
+    | ok q =>
+      obtain ⟨lo, st₁⟩ := q
+      have hc : (root || decide (lo.height < 64)) = true := by
+        rcases lower_post h hx with h1 | h1 <;> simp [h1]
+      show (deep p target (width t) root lo).run st₁ = .ok (lo, st₁)
+      unfold deep
+      simp only [hc, ↓reduceIte]
+      rfl
   · simp only [Hw.retype, leaf, litHw, Hw.mk]
     split
     · cases s <;> lowers
