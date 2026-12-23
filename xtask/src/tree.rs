@@ -37,6 +37,7 @@ pub const ROOT_ALLOWLIST: &[&str] = &[
     ".yamlfmt",
     "crates",
     "xtask",
+    "lib",
     "lean",
     "doc",
     "tests",
