@@ -1,7 +1,7 @@
-// A place update of a named aggregate rebinds its hardware leaves. The rebind charges the new size
-// from the stored sizes. The fuel equal to the total of `cost` succeeds, and one unit less gives
-// `S015`.
-// FUEL 458
+// A place update of a named aggregate binds only the hardware leaves of its new part. The rebind
+// charges the size of the new part plus the path charge (ADR 0044). The fuel equal to the total of
+// `cost` succeeds, and one unit less gives `S015`.
+// FUEL 252
 // TOP M()
 module M() domains() {
     input x: UInt[8];

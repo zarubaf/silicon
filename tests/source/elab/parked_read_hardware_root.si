@@ -11,10 +11,9 @@
 // CHECK-NEXT: (input w4 (bits 3))
 // CHECK-NEXT: (output y (bits 8))
 // CHECK-NEXT: (let p$0e (bits 8) t$0e)
-// CHECK-NEXT: (let q$0e$0e (bits 8) t$1v$0e)
-// CHECK-NEXT: (let rebind$7c$z$0e (bits 8) t$1v$0e)
+// CHECK-NEXT: (let q$0e$0e (bits 8) t$0e)
+// CHECK-NEXT: (let rebind$7c$z$0e (bits 8) t$0e)
 // CHECK-NEXT: (let t$0e (bits 8) a)
-// CHECK-NEXT: (let t$1v$0e (bits 8) t$0e)
 // CHECK-NEXT: (assign y (xor (xor q$0e$0e (const 8 3)) p$0e))
 comptime fn wipe(mut l: List[Nat]) -> Nat {
     l = list(Nat);
