@@ -596,18 +596,25 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
     if let Err(e) = map.check_digests(&bytes, &leans) {
         return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
     }
-    let paths = [file.to_path_buf(), map_path.clone()]
+    let paths = map_inputs(file, map_path, &map);
+    Ok(Ok(Sources {
+        files: map.workspace(root, texts),
+        paths,
+    }))
+}
+
+/// The path of each file that a command with the root file `file` and the checked map `map` at
+/// `map_path` reads: the root file, the map, and each source file and Lean file of the map.
+fn map_inputs(file: &Path, map_path: &Path, map: &package::Map) -> Vec<PathBuf> {
+    let dir = map_path.parent().unwrap_or(Path::new(""));
+    [file.to_path_buf(), map_path.to_path_buf()]
         .into_iter()
         .chain(
             map.paths()
                 .chain(map.lean_paths())
                 .map(|path| dir.join(path)),
         )
-        .collect();
-    Ok(Ok(Sources {
-        files: map.workspace(root, texts),
-        paths,
-    }))
+        .collect()
 }
 
 /// The parse of each file of `files` with the syntax depth `depth`, in index order. The parser
@@ -1166,13 +1173,7 @@ impl Artifacts {
     /// spelling (`resolved`), so each check, each new directory, and each write names the same
     /// file, also for a prefix with `..` after a directory that does not exist yet.
     fn of(prefix: &Path) -> Artifacts {
-        let prefix = match (prefix.parent(), prefix.file_name()) {
-            (Some(folder), Some(name)) if !folder.as_os_str().is_empty() => {
-                resolved(folder).join(name)
-            }
-            _ => prefix.to_path_buf(),
-        };
-        let prefix = &prefix;
+        let prefix = &spelled(prefix);
         Artifacts {
             sil: artifact(prefix, "sil"),
             names: artifact(prefix, "names"),
@@ -1234,6 +1235,14 @@ impl Artifacts {
         for folder in &self.made {
             let _ = fs::remove_dir(folder);
         }
+    }
+}
+
+/// The prefix `prefix` with the one spelling of its directory (`resolved`). The file name stays.
+fn spelled(prefix: &Path) -> PathBuf {
+    match (prefix.parent(), prefix.file_name()) {
+        (Some(folder), Some(name)) if !folder.as_os_str().is_empty() => resolved(folder).join(name),
+        _ => prefix.to_path_buf(),
     }
 }
 
