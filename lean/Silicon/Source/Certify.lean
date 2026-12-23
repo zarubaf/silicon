@@ -68,12 +68,23 @@ def proofOutsideText (c p : String) : String :=
 
 /-!
 The `C006` text "Proof in a skipped module". The run skips the module `u` of the package `p`,
-and `v` is the actual module of the run.
+whose text holds the name `n`, and `v` is the actual module of the run.
 -/
-def proofSkippedText (c p u v : String) : String :=
+def proofSkippedText (c p u n v : String) : String :=
   s!"`{c}` is not a declaration of a built Lean module of the package `{p}`; the run skips " ++
-    s!"`{u}`, which depends on the actual module of another top; write a proof about `{v}`, " ++
-    "or certify the top of the skipped module"
+    s!"`{u}`, which holds the name `{n}` and depends on the actual module of another top; " ++
+    s!"write a proof about `{v}`, certify the top of the skipped module, or fix the path"
+
+/-!
+Whether `text` holds `word` as a whole word. A word is a longest run of ASCII letters, digits,
+`_`, and `'` (section 8.6). The checker builds no skipped module, so it reads only the source text.
+-/
+def holdsWord (text word : String) : Bool :=
+  let part (c : Char) : Bool := c.isAlphanum || c == '_' || c == '\''
+  let w := word.toList.reverse
+  let (last, found) := text.toList.foldl (fun (cur, found) c =>
+    if part c then (c :: cur, found) else ([], found || (cur == w && !w.isEmpty))) ([], false)
+  found || (last == w && !w.isEmpty)
 
 /-! The `C006` text "Proof application". -/
 def proofApplicationText (c : String) : String :=
@@ -370,12 +381,15 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
     | .ok env => pure env
     | .error why =>
       stop .C005 a.contract.pos (contractApplicationText a.contract.name inst.id.module) [why]
-  -- The checker reads no skipped module, so a skipped module of the package can hold the proof.
+  -- The checker builds no skipped module. It names one only if the text of the module holds the
+  -- last part of the proof name. Else the path is wrong, and the text says only that.
   let some pMod := pMod?
-    | match b.skipped.find? (·.unit.package == some a.proof.package) with
+    | let last := ((a.proof.name.splitOn ".").getLast?).getD ""
+      match b.skipped.find? fun h =>
+          h.unit.package == some a.proof.package && holdsWord h.unit.text last with
       | some h =>
         stop .C006 a.proof.pos (proofSkippedText a.proof.name (packageName a.proof.package)
-          (nameOf h.unit.name) (nameOf actual))
+          (nameOf h.unit.name) last (nameOf actual))
       | none =>
         stop .C006 a.proof.pos (proofOutsideText a.proof.name (packageName a.proof.package))
   let pApp ← match applicationExpr env pName a.proof.args with
@@ -424,12 +438,20 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   IO.FS.writeFile tmp (certificateText claim digests)
   IO.FS.rename tmp cert
 
-/-! Prints a failure: the error line, then its detail lines. The result is the exit code. -/
+/-! The lines of the detail text `s` up to its last line that is not empty (section 8.6). -/
+def detailLines (s : String) : List String :=
+  ((s.splitOn "\n").reverse.dropWhile (·.isEmpty)).reverse
+
+/-!
+Prints a failure: the error line, then its detail lines. The output has no empty last line.
+The result is the exit code.
+-/
 def printStop : Stop → IO (Except String UInt32)
   | .checker e detail => do
     let out ← IO.getStdout
     out.putStrLn (Cli.errorLine (fun _ => none) e)
-    for l in detail do out.putStrLn l
+    for d in detail do
+      for l in detailLines d do out.putStrLn l
     return .ok 1
   | .outcome w o => Cli.emit w o
 
