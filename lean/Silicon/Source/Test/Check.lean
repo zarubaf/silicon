@@ -61,9 +61,8 @@ def modBody (s : String) : String := "module M(comptime W: Nat) {\n" ++ s ++ "\n
 
 /-! `S005`: a static position names a resource. The position is the name. -/
 def staticText (n a : String) : String :=
-  s!"`{n}` is {a}; a static position needs a static value, for example a constant or a " ++
-    "`comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it " ++
-    "through a port"
+  s!"`{n}` is {a}; write a static value at a static position, for example a literal, a " ++
+    "`const`, or a `comptime` parameter"
 #guard fails (modBody "reg r: UInt[W] = 0;\ncomptime if (r == 0) {}") .S005 3 14
 #guard message (modBody "reg r: UInt[W] = 0;\ncomptime if (r == 0) {}") ==
   staticText "r" "a register"
@@ -132,8 +131,13 @@ comptime if (m) {}") ==
   staticText "m" "a memory"
 #guard fails (modBody "mem m: [Bool; 4];\ninput a: UInt[2];\nlet y = m[a +% 1];") .S005 4 11
 #guard message (modBody "mem m: [Bool; 4];\ninput a: UInt[2];\nlet y = m[a +% 1];") ==
-  "`a` is a port, but an index is a static position; `m` is a memory, not an array, so read " ++
-    "a word with `m.read_port(address, true).data`"
+  "`a` is a port, but an index is a static position; `m` is a memory, not an array: its one " ++
+    "`read_port` call reads a word, `m.read_port(ADDRESS, true).data`, and the word comes one " ++
+    "cycle later"
+#guard message (modBody "mem m: [Bool; 4];\ninput a: UInt[2];\nlet y = m[a];") ==
+  "`a` is a port, but an index is a static position; `m` is a memory, not an array: its one " ++
+    "`read_port` call reads a word, `m.read_port(a, true).data`, and the word comes one cycle " ++
+    "later"
 #guard message (modBody "wire w: UInt[1];\nlet us = [1];\nmem m: [Bool; 4];\nlet y = us[w];") ==
   staticText "w" "a wire"
 
