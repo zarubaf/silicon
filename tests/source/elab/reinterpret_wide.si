@@ -1,0 +1,16 @@
+// The largest bits type is `UInt[65536]` (frontend spec 5.6). An unpack to `[UInt[64]; 1024]` gives 1024 `extract` nodes.
+// The pack of 1024 leaves binds its chain to a temporary at each height 64, so it has 16 temporaries.
+// CHECK-COUNT-16: (let o${{[0-9]+}}t (bits
+// CHECK: (assign a$0e (extract u 0 64))
+// CHECK: (assign a$1023e (extract u 65472 64))
+// CHECK: (assign o (concat f$1023e (concat f$1022e
+// CHECK-NOT: o$16t
+// TOP M()
+module M() domains() {
+    input u: UInt[65536];
+    input f: [UInt[64]; 1024];
+    output a: [UInt[64]; 1024];
+    output o: UInt[65536];
+    a := reinterpret([UInt[64]; 1024], u);
+    o := reinterpret(UInt[65536], f);
+}

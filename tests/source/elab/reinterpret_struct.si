@@ -1,0 +1,23 @@
+// `reinterpret` of a struct (frontend spec 7.4). An unpack gives each leaf as an `extract` at its bit offset, and a pack
+// is the `concat` chain of the leaves, the last leaf first. An unpack of a value that is not a core name binds it to one
+// temporary, so a chain of conversions stays linear: each level adds one temporary.
+// CHECK: (let q$0t (bits 8) (add u (const 8 1)))
+// CHECK-NEXT: (let q$1t (bits 8) (concat (extract q$0t 5 3) (concat (extract q$0t 1 4) (extract q$0t 0 1))))
+// CHECK-NEXT: (assign q (concat (extract q$1t 5 3) (concat (extract q$1t 1 4) (extract q$1t 0 1))))
+// CHECK-NEXT: (assign y$a (extract u 0 1))
+// CHECK-NEXT: (assign y$b (extract u 1 4))
+// CHECK-NEXT: (assign y$c (extract u 5 3))
+// CHECK-NEXT: (assign z (concat s$c (concat s$b s$a)))
+// CHECK-NOT: q$2t
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    input u: UInt[8];
+    input s: S;
+    output y: S;
+    output z: UInt[8];
+    output q: UInt[8];
+    y := reinterpret(S, u);
+    z := reinterpret(UInt[8], s);
+    q := reinterpret(UInt[8], reinterpret(S, reinterpret(UInt[8], reinterpret(S, u +% 1))));
+}

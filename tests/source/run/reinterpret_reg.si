@@ -1,0 +1,25 @@
+// `reinterpret` of a register and of a memory word (ADR 0042): a register gives its data, and the
+// bits of a struct word are the bits of the memory word (frontend spec 7.6).
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() {
+    input u: UInt[8];
+    input ra: UInt[2];
+    input wa: UInt[2];
+    input we: Bool;
+    output z: UInt[8];
+    output d: UInt[8];
+    reg r: S = S(true, -1, 2);
+    mem m: [S; 4];
+    r := reinterpret(S, u);
+    z := reinterpret(UInt[8], r);
+    let rsp = m.read_port(ra, true);
+    write_port(m, wa, reinterpret(S, u), we);
+    d := reinterpret(UInt[8], rsp.data);
+}
+// `r` is 0 before the first edge. Its reset value is S(true, -1, 2): 1 + 15 * 2 + 2 * 32 = 95.
+// STEP in=(clock$0rst true ra 0 u 181 wa 1 we false) out=(d 0 z 0)
+// STEP in=(clock$0rst false ra 0 u 181 wa 1 we true) out=(d 0 z 95)
+// STEP in=(clock$0rst false ra 1 u 74 wa 2 we true) out=(d 0 z 181)
+// STEP in=(clock$0rst false ra 2 u 0 wa 0 we false) out=(d 181 z 74)
+// STEP in=(clock$0rst false ra 0 u 0 wa 0 we false) out=(d 74 z 0)

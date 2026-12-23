@@ -1,10 +1,10 @@
-// S010: `reinterpret(E, b)` needs `b: UInt[W + P]`, not a `Bool`.
+// S010: no conversion between two data types exists, so `reinterpret(E, b)` of a `Bool` names the bits type `UInt[1]`.
 // TOP M()
 enum Op: UInt[1] { Add = 0, Flag = 1 }
 module M() {
     input b: Bool;
     output y: Op;
     // expected-error S010 @+2
-    // expected-message: `reinterpret` makes Op only from UInt[1], not hardware Bool
+    // expected-message: `reinterpret` converts Bool to Op only through UInt[1]; convert the value to UInt[1] first
     y := reinterpret(Op, b);
 }

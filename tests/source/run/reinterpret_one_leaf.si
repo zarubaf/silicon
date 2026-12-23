@@ -1,0 +1,23 @@
+// `reinterpret` with one leaf (ADR 0042): the result is the operand at the other type, here
+// `UInt[8]` and a struct with one `SInt[8]` leaf and an empty part. A shift of the `UInt[8]` result
+// is unsigned, and a shift inside the operand keeps its sign.
+// TOP M()
+struct One { s: SInt[8], u: () }
+module M() domains() {
+    input u: UInt[8];
+    input o: One;
+    input k: UInt[3];
+    output y: One;
+    output z: UInt[8];
+    output sh: UInt[8];
+    output sh2: UInt[8];
+    output b: One;
+    y := reinterpret(One, u);
+    z := reinterpret(UInt[8], o);
+    sh := reinterpret(UInt[8], o) >> k;
+    sh2 := reinterpret(UInt[8], One(o.s >> k, ())) >> k;
+    b := One(reinterpret(One, reinterpret(UInt[8], o) >> k).s >> k, ());
+}
+// STEP in=(k 3 o.s -128 u 200) out=(b.s 2 sh 16 sh2 30 y.s -56 z 128)
+// STEP in=(k 1 o.s -3 u 77) out=(b.s 63 sh 126 sh2 127 y.s 77 z 253)
+// STEP in=(k 7 o.s 100 u 128) out=(b.s 0 sh 0 sh2 0 y.s -128 z 100)

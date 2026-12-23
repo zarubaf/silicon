@@ -1,0 +1,9 @@
+// S010: a `Bool` comes only from `UInt[1]`.
+// TOP M()
+module M() domains() {
+    input b: UInt[2];
+    output y: Bool;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` makes Bool only from UInt[1], not UInt[2]; convert the value to UInt[1] first
+    y := reinterpret(Bool, b);
+}

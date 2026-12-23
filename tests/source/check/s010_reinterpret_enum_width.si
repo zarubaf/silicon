@@ -4,6 +4,7 @@ enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1 }
 module M() {
     input a: Op;
     output y: UInt[9];
-    // expected-error S010 @+1
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` gives the bits of Op only as UInt[10], not UInt[9]; convert to UInt[10], then convert that value to UInt[9]
     y := reinterpret(UInt[9], a);
 }

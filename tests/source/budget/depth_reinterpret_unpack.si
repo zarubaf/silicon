@@ -1,0 +1,10 @@
+// An unpack of `reinterpret` checks the depth of its result before it makes it: a value of `Out` has the depth 5.
+// DEPTH 5
+// TOP M()
+struct In { a: UInt[4] }
+struct Out { i: [In; 2] }
+module M() domains() {
+    input u: UInt[8];
+    output y: UInt[4];
+    y := reinterpret(Out, u).i[1].a;
+}

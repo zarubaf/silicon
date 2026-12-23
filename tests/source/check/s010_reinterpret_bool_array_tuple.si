@@ -1,0 +1,9 @@
+// S010: a static `[Bool; 4]` converts to a tuple only through `UInt[4]`. The text is the text of a hardware value.
+// TOP M()
+type Pair = (Bool, UInt[3]);
+module M() domains() {
+    output y: Pair;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` converts [Bool; 4] to (Bool, UInt[3]) only through UInt[4]; convert the value to UInt[4] first
+    y := reinterpret(Pair, [true, false, false, true]);
+}

@@ -350,11 +350,13 @@ fn a_static_reinterpret_converts_between_an_enum_and_its_bits() {
     }
     assert_eq!(
         message(OPS, "reinterpret(Op, UInt[9](45))"),
-        "`reinterpret` makes Op only from UInt[10], not UInt[9]"
+        "`reinterpret` makes Op only from UInt[10], not UInt[9]; convert the value to UInt[10] \
+         first"
     );
     assert_eq!(
         message(OPS, "reinterpret(SInt[10], Op::Add)"),
-        "`reinterpret` gives the bits of Op only as UInt[10], not SInt[10]"
+        "`reinterpret` gives the bits of Op only as UInt[10], not SInt[10]; convert to UInt[10], \
+         then convert that value to SInt[10]"
     );
     let other = format!("{OPS}enum F: UInt[10] {{ A = 0 }}\n");
     assert_eq!(at(&other, "reinterpret(F, Op::Add)"), "S010 1:1");
@@ -647,4 +649,82 @@ fn a_variant_constructor_in_parentheses_charges_at_its_path() {
     assert_eq!(elab_cost(&typed, "M"), "S010 5:12");
     let bound = variant_in("let y = (E::V)(1);");
     assert_eq!(cost_fuel(&bound, "M", 42), "S015 5:14");
+}
+
+const DATA: &str = "struct S { a: Bool, b: SInt[4], c: UInt[3] }\n\
+                    struct One { s: SInt[8], u: () }\n\
+                    struct Empty { u: () }\n\
+                    type Pair = (Bool, UInt[3]);\n";
+
+/// `reinterpret` converts each hardware data type to and from exactly its bits type (ADR 0042,
+/// section 5.6). The first leaf takes the low bits, a `Bool` leaf is one bit, and an `SInt`
+/// leaf gives its two's complement form. A static pack charges the copies of its arguments and
+/// the size of its result. A static unpack charges the zero size of its type.
+#[test]
+fn a_static_reinterpret_converts_each_data_type_and_its_bits() {
+    let at = |expr: &str| out(DATA, expr, 1 << 20, 1000);
+    assert_eq!(at("reinterpret(UInt[1], true)"), "(uint 1 1)");
+    assert_eq!(at("reinterpret(Bool, UInt[1](1))"), "(bool true)");
+    assert_eq!(
+        at("reinterpret(UInt[4], [true, false, false, true])"),
+        "(uint 4 9)"
+    );
+    assert_eq!(at("reinterpret([Bool; 4], UInt[4](6))[1]"), "(bool true)");
+    assert_eq!(at("reinterpret([Bool; 4], UInt[4](6))[3]"), "(bool false)");
+    assert_eq!(
+        at("reinterpret(UInt[12], [UInt[4](1), 2, 3])"),
+        "(uint 12 801)"
+    );
+    assert_eq!(at("reinterpret(UInt[8], S(true, -3, 5))"), "(uint 8 187)");
+    assert_eq!(at("reinterpret(S, UInt[8](181)).b"), "(sint 4 -6)");
+    assert_eq!(at("reinterpret(S, UInt[8](181)).c"), "(uint 3 5)");
+    assert_eq!(at("reinterpret(Pair, UInt[4](13)).1"), "(uint 3 6)");
+    assert_eq!(
+        at("reinterpret(UInt[4], (false, UInt[3](5)))"),
+        "(uint 4 10)"
+    );
+    assert_eq!(at("reinterpret(One, UInt[8](200)).s"), "(sint 8 -56)");
+    assert_eq!(at("reinterpret(UInt[8], One(-56, ()))"), "(uint 8 200)");
+    assert_eq!(
+        at("reinterpret(UInt[8], reinterpret(S, UInt[8](181)))"),
+        "(uint 8 181)"
+    );
+    let wide = "reinterpret(UInt[65536], reinterpret([UInt[64]; 1024], UInt[65536](5)))";
+    assert_eq!(at(wide), "(uint 65536 5)");
+}
+
+/// The pair check gives the first of the six rows of section 6.2 that applies (ADR 0045), for a
+/// static value as for a hardware value. Each text names the types in their source form.
+#[test]
+fn the_pair_check_of_reinterpret_gives_the_first_row_that_applies() {
+    let text = |expr: &str| message(DATA, expr);
+    assert_eq!(
+        text("reinterpret(UInt[16], SInt[8](3))"),
+        "`reinterpret` gives a type of the same width, so it does not convert SInt[8] to \
+         UInt[16]; change the width with `resize`"
+    );
+    assert_eq!(
+        text("reinterpret(Empty, 5)"),
+        "`reinterpret` converts only hardware data, not Int; use hardware data, for example a \
+         `UInt`, on both sides"
+    );
+    assert_eq!(
+        text("reinterpret(Empty, true)"),
+        "`reinterpret` has no bits type for Empty, because Empty has 0 bits, and a `UInt` has 1 \
+         to 65536 bits; convert its parts one at a time, or remove the conversion"
+    );
+    assert_eq!(
+        text("reinterpret(Pair, S(true, 1, 1))"),
+        "`reinterpret` converts S to (Bool, UInt[3]) only through UInt[8]; convert the value to \
+         UInt[8] first"
+    );
+    assert_eq!(
+        text("reinterpret(S, UInt[9](3))"),
+        "`reinterpret` makes S only from UInt[8], not UInt[9]; convert the value to UInt[8] first"
+    );
+    assert_eq!(
+        text("reinterpret(SInt[8], S(true, 1, 1))"),
+        "`reinterpret` gives the bits of S only as UInt[8], not SInt[8]; convert to UInt[8], \
+         then convert that value to SInt[8]"
+    );
 }

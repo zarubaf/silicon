@@ -1,0 +1,11 @@
+// S010: no conversion between two data types exists. A struct converts to a tuple in two steps, through its bits type (frontend spec 5.6).
+// TOP M()
+struct IType { opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }
+type Pair = (UInt[7], UInt[25]);
+module M() domains() {
+    input fields: IType;
+    output y: Pair;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` converts IType to (UInt[7], UInt[25]) only through UInt[32]; convert the value to UInt[32] first
+    y := reinterpret(Pair, fields);
+}
