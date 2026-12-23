@@ -31,7 +31,9 @@ impl fmt::Display for ToolError {
 impl Error for ToolError {}
 
 /// The Verilog of `mlir`, which `firtool` exports without the random
-/// initialization of registers and without location comments. `firtool`
+/// initialization of registers, without location comments, and without a
+/// variable that a process declares. The Verilog reader of Yosys rejects such
+/// a variable, so `firtool` declares the value in the module (#697). `firtool`
 /// renames a name that is one of its reserved words, so the crate gives it
 /// only a text without such a name: the MLIR for the export of a design, or
 /// the memory models.
@@ -45,7 +47,7 @@ pub(crate) fn verilog(mlir: &str) -> Result<String, ToolError> {
         &[
             "--format=mlir",
             "--disable-all-randomization",
-            "--lowering-options=locationInfoStyle=none",
+            "--lowering-options=locationInfoStyle=none,disallowLocalVariables",
             "-",
         ],
         mlir,
