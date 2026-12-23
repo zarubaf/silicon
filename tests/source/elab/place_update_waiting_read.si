@@ -1,0 +1,26 @@
+// A place update while a read of the whole root waits (ADR 0044). The write-back of `set` changes the root in
+// place, and the first read keeps the old leaf `t$0e`. The update `t.1 = 5` then leaves no hardware leaf of `t`.
+// TOP M()
+// CHECK: (input a (bits 8))
+// CHECK-NEXT: (input b (bits 8))
+// CHECK-NEXT: (output y (bits 8))
+// CHECK-NEXT: (let q$0e$0e (bits 8) t$0e)
+// CHECK-NEXT: (let q$0e$1e (bits 8) t$1e)
+// CHECK-NEXT: (let q$2e$1e (bits 8) t$1e)
+// CHECK-NEXT: (let set$0c$z (bits 8) t$0e)
+// CHECK-NEXT: (let t$0e (bits 8) a)
+// CHECK-NEXT: (let t$1e (bits 8) b)
+// CHECK-NEXT: (assign y (xor q$0e$0e q$2e$1e))
+fn set(mut z: UInt[8]) -> Int {
+    z = UInt[8](3);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    let mut t = (a, b);
+    let q = (t, set(t.0), t);
+    t.1 = 5;
+    y := q.0.0 ^ q.2.1;
+}
