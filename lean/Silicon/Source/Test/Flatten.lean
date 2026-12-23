@@ -425,7 +425,7 @@ def leaves : String :=
 /-!
 A place update binds only the hardware leaves of its new part (section 7.3, **Place update**).
 These are the examples (a), (b), and (c) of section 7.3. In (a), each pass of the loop is the
-first counted binding of `a` in its frame, so each leaf has the name of the pass that wrote it.
+first counted binding of `a` in its frame. Thus each leaf has the name of the pass that wrote it.
 In (b), each update takes the next version of `s`, and each other leaf keeps its name. In (c),
 the second update makes `t.1` a static value again, so it binds nothing and takes no version.
 The rebind charges of the cost spec (**Examples of the rebind charge**) give the fuel: the

@@ -2270,7 +2270,7 @@ charges the new part 1 and the part counts 2 and 2 of the two references that ex
 
 /-!
 A new root without a hardware leaf is a static value with no rebind charge. A static part of an
-aggregate root takes a static value and keeps the other leaves, with no core name: the rebind
+aggregate root takes a static value and keeps the other leaves. No leaf binds, and the rebind
 charges only the new part 1. A static part that takes a hardware value opens one level, and it
 charges its part count 2. Only the new leaf binds.
 -/
@@ -2303,9 +2303,9 @@ at the charge before any work on its elements.
 #guard runF (assignIn "(UInt[8], [(); 1 << 40])" "x.0 = 5;") refX == "S015 2:3"
 
 /-!
-A root that keeps a hardware leaf has the rebind charge. In the normal case, it is the new part
-1, plus the part count 3 of the reference that expands, plus the zero size 4 of `[(); 3]` (cost
-spec, **Path charge**). The new part is static, so no leaf binds and the root takes no version.
+A root that keeps a hardware leaf has the rebind charge (cost spec, **Path charge**). In the
+normal case, it is the new part 1, the part count 3 of the reference, and the zero size 4 of
+`[(); 3]`. The new part is static, so no leaf binds and the root takes no version.
 -/
 #guard runF (assignIn "(UInt[8], [(); 3], UInt[8])" "x.0 = 5;") refX ==
   " | [(uint 8 5), (array unit ((unit) (unit) (unit))), x$2e] | 18"
