@@ -3,7 +3,7 @@
 #![allow(clippy::enum_glob_use)] // The grammar names token kinds on almost every line.
 
 use crate::ast::Builtin;
-use crate::parser::{Parser, Res};
+use crate::parser::{Parser, Res, TypeForm};
 use crate::tree::Checkpoint;
 use syntax::SyntaxKind::{self, *};
 
@@ -38,10 +38,15 @@ impl Parser<'_> {
         let checkpoint = self.checkpoint();
         // A group `(T)` is the type `T`, so it keeps the answer of its inner type.
         let group = self.is(LParen) && !self.at_unit_or_tuple();
-        let mut aggregate = match self.cur() {
+        let aggregate = match self.cur() {
             Some(LBracket) => true,
             Some(LParen) => self.at_unit_or_tuple() && self.next() != Some(RParen),
             _ => false,
+        };
+        let mut form = if aggregate {
+            TypeForm::Aggregate
+        } else {
+            TypeForm::Other
         };
         match self.cur() {
             Some(Ident) if self.next() == Some(ColonColon) => {
@@ -62,14 +67,14 @@ impl Parser<'_> {
             Some(LParen) => {
                 self.paren_type()?;
                 if group {
-                    aggregate = self.aggregate;
+                    form = self.type_form;
                 }
             }
             Some(LBracket) => self.array_type()?,
             // The result type of a function type takes the suffixes, so the chain ends here.
             Some(FnKw) => {
                 let res = self.fn_chain(FnType);
-                self.aggregate = false;
+                self.type_form = TypeForm::Other;
                 return res;
             }
             Some(At) => self.builtin(BuiltinType)?,
@@ -82,14 +87,14 @@ impl Parser<'_> {
         loop {
             match self.cur() {
                 Some(LBracket) => {
-                    aggregate = false;
+                    form = TypeForm::Other;
                     self.chain_at(checkpoint, IndexType, height, |p| {
                         p.arg_list(RBracket, false)
                     })?;
                     height = height.max(self.height) + 1;
                 }
                 Some(LParen) => {
-                    aggregate = false;
+                    form = TypeForm::Other;
                     self.chain_at(checkpoint, CallType, height, |p| p.arg_list(RParen, true))?;
                     height = height.max(self.height) + 1;
                 }
@@ -97,7 +102,7 @@ impl Parser<'_> {
             }
         }
         self.height = height;
-        self.aggregate = aggregate;
+        self.type_form = form;
         Some(())
     }
 

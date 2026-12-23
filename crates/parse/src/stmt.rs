@@ -2,7 +2,7 @@
 //! The grammar of blocks and statements.
 #![allow(clippy::enum_glob_use)] // The grammar names token kinds on almost every line.
 
-use crate::parser::{Parser, Res};
+use crate::parser::{Parser, Res, TypeForm};
 use syntax::SyntaxKind::{self, *};
 
 /// Whether a token starts a statement of any slice, other than an expression.
@@ -181,7 +181,7 @@ impl<'a> Parser<'a> {
     fn port_tail(&mut self, name: &str, indexed: bool) -> Option<bool> {
         self.expect(Colon, "`:`")?;
         self.type_expr()?;
-        let aggregate = self.aggregate;
+        let aggregate = self.type_form == TypeForm::Aggregate;
         self.domain_annotation()?;
         let keyed = self.is(AsKw);
         if keyed {
