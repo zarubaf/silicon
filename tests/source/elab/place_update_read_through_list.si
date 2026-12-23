@@ -1,0 +1,27 @@
+// A read steps through the part `t.1` while its index writes `t.1` back with one element less in its list (ADR
+// 0044). The read walks the old part, so its index `[1]` checks the old list of two elements, and it gives the old
+// element 6. A check on the new list of one element would fail.
+// TOP M()
+// CHECK: (input a (bits 8))
+// CHECK-NEXT: (input w (bits 7))
+// CHECK-NEXT: (output y (bits 8))
+// CHECK-NEXT: (let shrink$3c$z$1e (bits 8) t$1e$1e)
+// CHECK-NEXT: (let t$0e (bits 8) a)
+// CHECK-NEXT: (let t$1e$1e (bits 8) a)
+// CHECK-NEXT: (let t$1v$1e$1e (bits 8) shrink$3c$z$1e)
+// CHECK-NEXT: (assign y (xor t$1v$1e$1e a))
+fn shrink(mut z: (List[Nat], UInt[8])) -> Int {
+    z.0.pop();
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut l = list(Nat);
+    l.push(5);
+    l.push(6);
+    let mut t = (a, (l, a));
+    let r = t[(shrink(t.1), 1).1].0[1];
+    input w: UInt[r + 1];
+    y := t.1.1 ^ a;
+}

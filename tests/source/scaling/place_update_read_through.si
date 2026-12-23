@@ -1,0 +1,16 @@
+// N reads nest, and each one steps through the part `t.0` of N + 2 leaves to its first leaf, while the innermost
+// index writes `t.0` back (ADR 0044). Each read walks the old part where it lies in the log and copies only its
+// end. A copy of the whole old part for each read made the work grow as N^2, while the fuel grew as N.
+// SCALE place_update_read_through 16 32 64 128 256
+// TOP M()
+fn set0(mut z: (UInt[8], [UInt[8]; {N}])) -> Int {
+    z.0 = UInt[8](3);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut t = ((a, [UInt[8]; {N}]()), a);
+    let r = NEST{t.0[(|(set0(t.0), 0).1|, 0).1]};
+    y := r ^ t.1;
+}
