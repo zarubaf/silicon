@@ -167,7 +167,9 @@ pub enum Command {
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
-        /// The path of each artifact without its extension, for example `.sil` or `.sv`.
+        /// The path of each artifact without its extension, for example `out/counter` for
+        /// `out/counter.sil` and `out/counter.sv`. The command makes each missing directory of
+        /// the path.
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -183,7 +185,8 @@ pub enum Command {
         /// The top selection: a module name, then literal arguments in parentheses.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
-        /// The path prefix of the artifacts and of the certificate `OUT.cert`.
+        /// The path prefix of the artifacts and of the certificate `OUT.cert`. The command makes
+        /// each missing directory of the path.
         out: PathBuf,
     },
     /// Print the fuel that the elaboration of a Silicon source file and its lowering use, then
@@ -904,7 +907,9 @@ fn validate_source(
 /// the artifacts of one build: the write of `PREFIX.sil` removes an old `PREFIX.sv` and an old
 /// `PREFIX.models.sv` first, and a later failure, also of the backend, removes each artifact
 /// and the temp files. No file is
-/// touched if an artifact path or its temp file is the input file. The command takes no lock,
+/// touched if an artifact path or its temp file is the input file. The command makes each
+/// missing directory of the prefix after the elaboration, and a failure removes the directories
+/// that it made and that hold no file. The command takes no lock,
 /// as a compiler output does not: two builds at the same time into one prefix can mix their
 /// files.
 fn build_source(
@@ -920,7 +925,7 @@ fn build_source(
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
-    let artifacts = Artifacts::of(prefix);
+    let mut artifacts = Artifacts::of(prefix);
     for path in artifacts.paths() {
         for path in [path.clone(), temp(path)] {
             if is_same_file(&path, file) {
@@ -931,6 +936,7 @@ fn build_source(
             }
         }
     }
+    artifacts.make_folders()?;
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
     let _ = fs::remove_file(&artifacts.models);
@@ -965,7 +971,7 @@ fn remove_stale(path: &Path) -> Result<(), Usage> {
 }
 
 /// `certify` (contracts spec, section 3): the stages of `elab`, then the artifacts `OUT.sil` and
-/// `OUT.names` and their validation, as `build` does. Then `silicon-check certify` builds the Lean
+/// `OUT.names` and their validation, as `build` does, with each missing directory of `OUT`. Then `silicon-check certify` builds the Lean
 /// modules, checks the proof, and writes `OUT.cert`. This command builds nothing, and its output
 /// is the output of the checker, which the certificate trusts. A Lean rejection of the
 /// elaboration is a defect of the Rust front end.
@@ -981,7 +987,7 @@ fn certify_source(
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
-    let artifacts = Artifacts::of(prefix);
+    let mut artifacts = Artifacts::of(prefix);
     for path in [&artifacts.sil, &artifacts.names] {
         for path in [path.clone(), temp(path)] {
             if is_same_file(&path, file) {
@@ -992,7 +998,9 @@ fn certify_source(
             }
         }
     }
-    write_artifact(&artifacts.sil, &canonical(&c.lowered.design))?;
+    artifacts.make_folders()?;
+    write_artifact(&artifacts.sil, &canonical(&c.lowered.design))
+        .inspect_err(|_| artifacts.remove_folders())?;
     write_artifact(&artifacts.names, &name_map(files, &c))?;
     let mut flags = budget.flags().to_vec();
     if let Some(map) = &deps.deps {
@@ -1118,6 +1126,8 @@ struct Artifacts {
     names: PathBuf,
     models: PathBuf,
     sv: PathBuf,
+    /// The directories that this command made for the artifacts, the innermost first.
+    made: Vec<PathBuf>,
 }
 
 impl Artifacts {
@@ -1128,7 +1138,25 @@ impl Artifacts {
             names: artifact(prefix, "names"),
             models: artifact(prefix, "models.sv"),
             sv: artifact(prefix, "sv"),
+            made: Vec::new(),
         }
+    }
+
+    /// Makes each missing directory of the path of the artifacts, as a compiler does for its
+    /// output path (front-end spec, section 8.1). A failure removes the directories that it made.
+    fn make_folders(&mut self) -> Result<(), Usage> {
+        let Some(folder) = self.sil.parent() else {
+            return Ok(());
+        };
+        self.made = folder
+            .ancestors()
+            .take_while(|a| !a.as_os_str().is_empty() && !a.exists())
+            .map(Path::to_path_buf)
+            .collect();
+        fs::create_dir_all(folder).map_err(|e| {
+            self.remove_folders();
+            Usage(format!("{}: {e}", folder.display()))
+        })
     }
 
     /// Each artifact path, in the order of the writes.
@@ -1136,10 +1164,20 @@ impl Artifacts {
         [&self.sil, &self.names, &self.models, &self.sv]
     }
 
-    /// Removes each artifact. A missing file is no error.
+    /// Removes each artifact, then the directories of `remove_folders`. A missing file is no
+    /// error.
     fn remove(&self) {
         for path in self.paths() {
             let _ = fs::remove_file(path);
+        }
+        self.remove_folders();
+    }
+
+    /// Removes each directory that this command made and that holds no file. `remove_dir` fails
+    /// for a directory with an entry, so a file of another program stays with its directory.
+    fn remove_folders(&self) {
+        for folder in &self.made {
+            let _ = fs::remove_dir(folder);
         }
     }
 }
