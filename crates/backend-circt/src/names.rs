@@ -10,6 +10,9 @@
 
 use std::borrow::Cow;
 
+#[cfg(test)]
+mod verilator;
+
 /// The reader of the names of a lowering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -70,6 +73,11 @@ const KEYWORDS: &str = "\
     timeunit tran tranif0 tranif1 tri tri0 tri1 triand trior trireg type typedef union \
     unique unique0 unsigned until until_with untyped use uwire var vectored virtual void \
     wait wait_order wand weak weak0 weak1 while wildcard wire with within wor xnor xor";
+
+/// The version of `firtool` that [`FIRTOOL_WORDS`] follows. A test compares
+/// it with the tool of the development shell.
+#[cfg(test)]
+const FIRTOOL_VERSION: &str = "firtool-1.160.0";
 
 /// The other reserved words of `firtool`. They are the words of
 /// `lib/Dialect/SV/ReservedWords.def` of CIRCT 1.160 that are not in
