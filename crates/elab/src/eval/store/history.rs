@@ -466,9 +466,11 @@ fn node_at<'a>(a: &'a mut Agg, keys: &[usize]) -> Option<&'a mut Agg> {
 /// and not the part that the write replaces. A path that ends inside a static part clones that
 /// part with the replaced element, and a static local clones as a whole.
 ///
-/// The clone costs at most the size of the local. The charge of a hardware write is the new size
-/// of the root, which covers the rest. A static local with a waiting read is held, so the write
-/// charges its size before it. A write that leaves an aggregate root with no hardware leaf turns
+/// The clone costs at most the size of the local. The rebind charge of a hardware write in the
+/// normal case is the size of its part plus the path charge (ADR 0044), so it does not cover the
+/// rest. The clone happens only while a result of the same expression waits at the local. In
+/// each other case the charge is the new size of the root. A static local with a waiting read
+/// is held, so the write charges its size before it. A write that leaves an aggregate root with no hardware leaf turns
 /// the root static, and a static root becomes an aggregate again only by a write that charges
 /// its new size. Thus the clone of a write with a lower charge is paid once for each build of the
 /// aggregate root, by the charge that built it. The clone comes after the charges of the write.

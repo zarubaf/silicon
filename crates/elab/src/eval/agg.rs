@@ -18,6 +18,7 @@ use crate::ops;
 use crate::types::{PartNames, Ty, TyId};
 use crate::value::Value;
 use parse::ast::{Ident, Nat, Pos};
+use resolve::DeclId;
 
 /// A step of the typed use that converts: convert a part at a type, or make a node of the
 /// last `n` results.
@@ -1174,7 +1175,8 @@ impl Evaluator<'_> {
             Val::Agg(a) if a.stored_ty().is_some_and(TyId::holds_handles)
         );
         let data = place.ty.is_some_and(|t| self.tys.meta(t).data);
-        if (hardware || handles) && data && !handles {
+        let normal = hardware && data && !handles;
+        if normal {
             let mut units = Int::from_u64(x.size(&self.graph, &self.tys));
             units.add_assign(&match self.store.root(&place.root) {
                 Val::Agg(a) => self.path_charge(a, &place.keys, old.leaves, new_leaves),
@@ -1200,21 +1202,170 @@ impl Evaluator<'_> {
             Val::Static(v) => Agg::Static(v),
             _ => return fail(Code::S010, pos, "the root is not an aggregate".to_owned()),
         };
-        let open = !matches!(x, Agg::Static(_));
-        let walked = self.descend(pos, root, &place.keys, open)?;
         let y = if new_leaves == 0 {
             x
         } else {
-            let mut path = self.fresh(place.id);
-            for level in &walked.0 {
-                let step = self.leaf_step(pos, level.ty, level.k)?;
-                path = self.paths.push(path, step);
-            }
+            let path = self.leaf_path(pos, &root, place.id, &place.keys)?;
             self.bind_agg(pos, path, x)?
         };
-        let r = self.put_at(pos, walked, y, &place.keys)?;
+        let r = if normal {
+            self.refresh_path(pos, root, &place.keys, y, old.leaves)?
+        } else {
+            let open = !matches!(y, Agg::Static(_));
+            let walked = self.descend(pos, root, &place.keys, open)?;
+            self.put_at(pos, walked, y, &place.keys)?
+        };
         self.store.put_back(place.root, r.into_val());
         Ok(())
+    }
+
+    /// The core name of the part at the numbers `keys` of `root`, at the next version of the
+    /// local `id` (Lean `Ty.leafPath`): each step adds its leaf field.
+    fn leaf_path(&mut self, pos: Pos, root: &Agg, id: DeclId, keys: &[usize]) -> Res<PathId> {
+        let mut t = root.ty(&self.graph, &mut self.tys);
+        let mut path = self.fresh(id);
+        for &k in keys {
+            let step = self.leaf_step(pos, t, k)?;
+            path = self.paths.push(path, step);
+            t = match self.part_ty(t, k) {
+                Some(t) => t,
+                None => {
+                    return fail(
+                        Code::S010,
+                        pos,
+                        "the place has no part for its value".to_owned(),
+                    );
+                }
+            };
+        }
+        Ok(path)
+    }
+
+    /// `root` with `y` at the numbers `keys` in the normal case of the rebind (ADR 0044). The
+    /// old part has `old_leaves` hardware leaves. Each container node on the path above the
+    /// first part that changes its form refreshes its stored numbers by the delta of the part,
+    /// in place. Such a part is a reference that expands, a static container that opens, or a
+    /// node below the root that becomes a static value. It builds again from its parts
+    /// (`descend`), and the path charge paid for that work. The depth of a node does not change,
+    /// because each value of a hardware data type has the depth of its type. Thus the work is
+    /// constant for each step above that part. One exception: when the part with the most
+    /// hardware leaves of a node loses leaves, the node reads the leaf counts of its parts again.
+    fn refresh_path(
+        &mut self,
+        pos: Pos,
+        mut root: Agg,
+        keys: &[usize],
+        y: Agg,
+        old_leaves: u64,
+    ) -> Res<Agg> {
+        let wrong = || {
+            fail(
+                Code::S010,
+                pos,
+                "the place has no part for its value".to_owned(),
+            )
+        };
+        let new_leaves = y.leaves(&self.tys);
+        // The number of nodes on the path that keep their form.
+        let mut kept = 0;
+        let mut cur = &root;
+        for &k in keys {
+            let (Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p)) = cur
+            else {
+                break;
+            };
+            if kept > 0
+                && n.leaves
+                    .saturating_sub(old_leaves)
+                    .saturating_add(new_leaves)
+                    == 0
+            {
+                break;
+            }
+            kept += 1;
+            match p.0.get(k) {
+                Some(x) => cur = x,
+                None => return wrong(),
+            }
+        }
+        if kept == 0 {
+            let open = !matches!(y, Agg::Static(_));
+            let walked = self.descend(pos, root, keys, open)?;
+            return self.put_at(pos, walked, y, keys);
+        }
+        let (Some(above), Some(rest)) = (keys.get(..kept), keys.get(kept..)) else {
+            return wrong();
+        };
+        let mut slot = &mut root;
+        for &k in above {
+            slot = match slot {
+                Agg::Array(_, p) | Agg::Tuple(_, p) | Agg::Record(_, p) | Agg::List(_, p) => {
+                    match p.0.get_mut(k) {
+                        Some(x) => x,
+                        None => return wrong(),
+                    }
+                }
+                _ => return wrong(),
+            };
+        }
+        let part = std::mem::replace(slot, Agg::Static(Value::Unit));
+        let before = (part.size(&self.graph, &self.tys), part.leaves(&self.tys));
+        let part = if rest.is_empty() {
+            y
+        } else {
+            let open = !matches!(y, Agg::Static(_));
+            let walked = self.descend(pos, part, rest, open)?;
+            self.put_at(pos, walked, y, rest)?
+        };
+        let after = (part.size(&self.graph, &self.tys), part.leaves(&self.tys));
+        *slot = part;
+        let mut cur = &mut root;
+        for (i, &k) in above.iter().enumerate() {
+            let (Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p)) = cur
+            else {
+                return wrong();
+            };
+            n.size = n.size.saturating_sub(before.0).saturating_add(after.0);
+            n.leaves = n.leaves.saturating_sub(before.1).saturating_add(after.1);
+            let Some(child) = p.0.get(k) else {
+                return wrong();
+            };
+            // The part below this node refreshes later, so its count is still the old one.
+            let old = child.leaves(&self.tys);
+            let (old, new) = if i + 1 == above.len() {
+                (before.1, after.1)
+            } else {
+                (old, old.saturating_sub(before.1).saturating_add(after.1))
+            };
+            if k == n.heavy {
+                if new < old {
+                    n.heavy = self.heaviest(&p.0, k, new);
+                }
+            } else {
+                let most = p.0.get(n.heavy).map_or(0, |x| x.leaves(&self.tys));
+                if new > most || (new == most && k < n.heavy) {
+                    n.heavy = k;
+                }
+            }
+            cur = match p.0.get_mut(k) {
+                Some(x) => x,
+                None => return wrong(),
+            };
+        }
+        Ok(root)
+    }
+
+    /// The number of the first part of `parts` with the most hardware leaves, where the part `k`
+    /// has `leaves` leaves.
+    fn heaviest(&self, parts: &[Agg], k: usize, leaves: u64) -> usize {
+        let mut best = (0, 0);
+        for (i, x) in parts.iter().enumerate() {
+            let l = if i == k { leaves } else { x.leaves(&self.tys) };
+            if l > best.1 {
+                best = (i, l);
+            }
+        }
+        best.0
     }
 
     /// The leaf field of the part `k` of the container type `t` (section 7.3): `<k>e` for an
