@@ -56,6 +56,15 @@ pub enum Failed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeclId(usize);
 
+impl DeclId {
+    /// The place of the declaration in the declarations of its file ([`Resolved::decls`]), with
+    /// the binders of a top expression after them ([`ResolvedExpr::binders`]).
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
 /// What a declaration declares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -286,6 +295,12 @@ impl Resolved {
         self.depth
     }
 
+    /// Each declaration, in the order of the ids.
+    #[must_use]
+    pub fn decls(&self) -> &[Decl] {
+        &self.decls
+    }
+
     /// The declaration of an id from this value.
     #[must_use]
     pub fn decl(&self, id: DeclId) -> &Decl {
@@ -429,6 +444,13 @@ impl ResolvedExpr {
     #[must_use]
     pub fn target(&self, id: NodeId) -> Option<Target> {
         self.names.get(&id).copied()
+    }
+
+    /// The declaration of each binder of a pattern in the expression, in the order of the ids.
+    /// The first one has the id after the last declaration of the file.
+    #[must_use]
+    pub fn binders(&self) -> &[Decl] {
+        &self.extra
     }
 
     /// The declaration of an id of this expression: a declaration of its file, or a binder of a
