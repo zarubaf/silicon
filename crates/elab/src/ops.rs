@@ -585,27 +585,16 @@ fn set_width(x: &Bits, w: u32, sign_extend: bool) -> Result<Bits, Fault> {
     Ok(fill.concat(x))
 }
 
-/// `reinterpret`: it keeps the width and changes the signedness.
+/// `reinterpret` of the finite value `x` of the size `size` to the signedness `signed`: it keeps
+/// the width and the bits. The pair check of the caller gave the equal widths (section 5.6).
 pub(crate) fn reinterpret(
-    t: TyId,
-    v: &Value,
+    signed: bool,
+    x: &Bits,
+    size: u64,
     fuel: &mut Fuel,
-    tys: &Types,
 ) -> Result<Value, Fault> {
-    let t = tys.get(t);
-    match (t, v) {
-        (Ty::UInt(w) | Ty::SInt(w), Value::UInt(x) | Value::SInt(x)) => {
-            if x.width() != *w {
-                return type_error("`reinterpret` keeps the width".to_owned());
-            }
-            fuel.pay(u128::from(v.size()) + u128::from(width_size(*w)))?;
-            Ok(finite(matches!(t, Ty::SInt(_)), x.clone()))
-        }
-        _ => type_error(format!(
-            "`reinterpret` needs finite types, not {}",
-            v.text(tys)
-        )),
-    }
+    fuel.pay(u128::from(size) + u128::from(width_size(x.width())))?;
+    Ok(finite(signed, x.clone()))
 }
 
 /// `UInt[w]`, `SInt[w]`, or `List[T]`. The width is 1 to 65536.

@@ -12,6 +12,7 @@
 use super::arms::onehot_leaf;
 use super::container::Piece;
 use super::hwops::{Side, share};
+use super::pack::Leaf;
 use super::{Evaluator, Guard, GuardKind, Names, Opnd, Out, Res, Slot, at, fail, need};
 use crate::Code;
 use crate::cover::{Cover, all_keys, key_bits, key_lo};
@@ -483,7 +484,7 @@ impl Evaluator<'_> {
                     Val::Static(x)
                 }
                 Payload::Hw(y) => {
-                    let a = self.unpack_hw(name.pos, *y, ty, off)?;
+                    let a = self.unpack_hw(name.pos, (*y, Leaf::Charged), ty, off)?;
                     let id = self.decl(name)?;
                     self.named(name.pos, id, a.into_val())?
                 }
