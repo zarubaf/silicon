@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 const TYPES: &[&str] = &[
     "feat", "fix", "refactor", "perf", "test", "docs", "build", "ci", "chore", "style", "revert",
 ];
-const FIXED_SCOPES: &[&str] = &["lean", "doc", "adr", "ci", "xtask", "design"];
+const FIXED_SCOPES: &[&str] = &["lean", "lib", "doc", "adr", "ci", "xtask", "design"];
 const MAX_SUBJECT: usize = 72;
 const FORBIDDEN_TRAILER_VALUES: &[&str] = &[
     "claude",
