@@ -983,13 +983,13 @@ silicon names tests/source/book/ch05/pipeline.si --top 'Top()'
 
 ## The errors of this chapter
 
-| Code   | Rule                                                          | Example                                                                     |
-| ------ | ------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `S005` | An index does not name a port, a register, or a wire          | `array_index.si`                                                            |
-| `S008` | No second change of a local in the window of a `mut` argument | `mut_window.si`                                                             |
-| `S010` | A value has the type of its use                               | `struct_nominal.si`, `hold_literal.si`, `hold_not_data.si`, `fn_generic.si` |
-| `S011` | A list holds no hardware value                                | `list_hw.si`                                                                |
-| `S014` | A `static_assert` condition is true                           | `hold_wide.si`                                                              |
-| `S017` | A `:=` target is a whole register, wire, or output            | `array_part.si`                                                             |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S005` | An index does not name a port, a register, or a wire | `array_index.si` |
+| `S008` | No second change of a local in the window of a `mut` argument | `mut_window.si` |
+| `S010` | A value has the type of its use | `struct_nominal.si`, `hold_literal.si`, `hold_not_data.si`, `fn_generic.si` |
+| `S011` | A list holds no hardware value | `list_hw.si` |
+| `S014` | A `static_assert` condition is true | `hold_wide.si` |
+| `S017` | A `:=` target is a whole register, wire, or output | `array_part.si` |
 
 Chapter 6 adds the one part of a circuit that a signal can index: the memory.

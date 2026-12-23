@@ -388,19 +388,19 @@ endmodule
 
 Neither module has an array port in the SystemVerilog. Here, the two forms give the same circuit and the same kind of ports, so the circuit does not decide between them. The names differ. A change from one form to the other changes each port name of the SystemVerilog: `word$0e` becomes `word$0f`. It also changes each name of a source vector: `word.0` becomes `word[0]`. A user of the SystemVerilog thus sees a new interface, so select the form before another design uses the module. The table compares the two forms:
 
-| Question                                              | A port of an array type, `input w: [T; N];`                                         | A port family, `input w[k]: T;`                          |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| How many ports does the source declare?               | One, with `N` elements                                                              | One for each declared key                                |
-| Which types do the parts have?                        | One element type                                                                    | A type for each entry                                    |
-| Which keys exist?                                     | 0 to `N - 1`                                                                        | The keys of the declarations, in any order and with gaps |
-| Is the whole a value?                                 | Yes: a `let` and a register can hold it, and a function can take it as an argument  | No: the error `S010`                                     |
-| How many `:=` bind an output or an input of a child?  | One for the whole port. A `:=` to one element is the error `S017` (`group_part.si`) | One for each entry                                       |
-| What does `len(w)` give?                              | `N`. For a static position, hold it in a `let` first (`group_len_fixed.si`)         | The error `S010`                                         |
-| What does `@ports(u)` give for a child `u`?           | One `PortInfo` with the type `[T; N]` (`group_ports.si`)                            | One `PortInfo` for each entry, with its key              |
-| Can a signal select a part?                           | No: an index is static                                                              | No: a key is static                                      |
-| Can a helper add a part in each call?                 | No                                                                                  | Yes, with an indexed declaration or a `PortKey`          |
-| Which name does a source vector use?                  | `w.0`                                                                               | `w[0]`                                                   |
-| Which port do the core IR and the SystemVerilog have? | `w$0e`                                                                              | `w$0f`                                                   |
+| Question | A port of an array type, `input w: [T; N];` | A port family, `input w[k]: T;` |
+| -- | -- | -- |
+| How many ports does the source declare? | One, with `N` elements | One for each declared key |
+| Which types do the parts have? | One element type | A type for each entry |
+| Which keys exist? | 0 to `N - 1` | The keys of the declarations, in any order and with gaps |
+| Is the whole a value? | Yes: a `let` and a register can hold it, and a function can take it as an argument | No: the error `S010` |
+| How many `:=` bind an output or an input of a child? | One for the whole port. A `:=` to one element is the error `S017` (`group_part.si`) | One for each entry |
+| What does `len(w)` give? | `N`. For a static position, hold it in a `let` first (`group_len_fixed.si`) | The error `S010` |
+| What does `@ports(u)` give for a child `u`? | One `PortInfo` with the type `[T; N]` (`group_ports.si`) | One `PortInfo` for each entry, with its key |
+| Can a signal select a part? | No: an index is static | No: a key is static |
+| Can a helper add a part in each call? | No | Yes, with an indexed declaration or a `PortKey` |
+| Which name does a source vector use? | `w.0` | `w[0]` |
+| Which port do the core IR and the SystemVerilog have? | `w$0e` | `w$0f` |
 
 Use a port of an array type when the parts have one type and the logic uses them as one value. Use a port family when a generator makes the interface. Each pass of a loop or each call of a helper then adds its own ports, with its own types and keys. When both forms fit, use the array, because its type gives the number of the parts and one `:=` binds them.
 
@@ -534,16 +534,16 @@ module Shadow() {
 
 The builtin never reads. Its operand is a position that keeps a handle, in the words of chapter 8. The three `static_assert` statements show the result for three operands, and the table gives the full list:
 
-| Operand                                       | Result                           |
-| --------------------------------------------- | -------------------------------- |
-| An own port, or an entry of an own family     | Its data type `T`                |
-| A register, a wire, a memory                  | `Reg[T]`, `Wire[T]`, `Mem[T, N]` |
-| A field or an element of a register or a wire | The data type of that part       |
-| An instance                                   | `Instance[M, args]`              |
-| An input of a child                           | `Input[T]`                       |
-| An output of a child                          | Its data type `T`                |
-| A parameter, or a `let` with a type           | The declared type                |
-| A `let` without a type                        | The type of its value            |
+| Operand | Result |
+| -- | -- |
+| An own port, or an entry of an own family | Its data type `T` |
+| A register, a wire, a memory | `Reg[T]`, `Wire[T]`, `Mem[T, N]` |
+| A field or an element of a register or a wire | The data type of that part |
+| An instance | `Instance[M, args]` |
+| An input of a child | `Input[T]` |
+| An output of a child | Its data type `T` |
+| A parameter, or a `let` with a type | The declared type |
+| A `let` without a type | The type of its value |
 
 The operand is a name, or a selection that starts at a name. A selection is a field, a tuple element, a static index, or a key of a family. An expression such as `@TypeOf(a +% b)` is the error `S001`. Bind the value with `let` first, and pass the name.
 
@@ -589,12 +589,12 @@ module Channel(comptime Name: String) domains() {
 
 The top selection of the example is `Channel("green")`, so `@field(x, Name)` is `x.green`. After the key has its value, `@field` is the usual selection, with each rule of that selection. The kind of the base decides the type of the key:
 
-| Base                         | Key         | The same as             |
-| ---------------------------- | ----------- | ----------------------- |
-| A struct value               | A `String`  | `x.name`                |
-| An array, a list, or a tuple | A `Nat`     | `x[k]` or `x.k`         |
-| An instance                  | A `String`  | `u.name`                |
-| An instance                  | A `PortKey` | `u.name` or `u.name[k]` |
+| Base | Key | The same as |
+| -- | -- | -- |
+| A struct value | A `String` | `x.name` |
+| An array, a list, or a tuple | A `Nat` | `x[k]` or `x.k` |
+| An instance | A `String` | `u.name` |
+| An instance | A `PortKey` | `u.name` or `u.name[k]` |
 
 The key is static. A key that names nothing is an error at the key. [`field_missing.si`](../../tests/source/book/ch09/field_missing.si) has the top selection `Channel("alpha")`:
 
@@ -702,12 +702,12 @@ Note: the v0.1 language proposal has the port families, the keys, and the five b
 
 ## The errors of this chapter
 
-| Code   | Rule                                                                   | Example                                  |
-| ------ | ---------------------------------------------------------------------- | ---------------------------------------- |
-| `S005` | A key of a family and the bound of a loop are static positions         | `family_index.si`, `group_len.si`        |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S005` | A key of a family and the bound of a loop are static positions | `family_index.si`, `group_len.si` |
 | `S010` | A handle type is not hardware data, and a key names a part that exists | `typeof_register.si`, `field_missing.si` |
-| `S013` | A selection names a key that the body declared before it               | `family_key.si`                          |
-| `S017` | A `:=` binds the whole array input of a child                          | `group_part.si`                          |
-| `S022` | A public name is an identifier, and it is not a keyword                | `keyed_name.si`                          |
+| `S013` | A selection names a key that the body declared before it | `family_key.si` |
+| `S017` | A `:=` binds the whole array input of a child | `group_part.si` |
+| `S022` | A public name is an identifier, and it is not a keyword | `keyed_name.si` |
 
 Chapter 10 puts modules into packages, and it brings a module that has no Silicon body: the `extern module`.

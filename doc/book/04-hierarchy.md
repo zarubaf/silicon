@@ -345,12 +345,12 @@ In the second step, only the left divider counts. The left pulse thus comes in t
 
 An emitted name is the name of the module, then one field for each argument. The character `$` separates the fields:
 
-| Argument                           | Field                         | Example                    |
-| ---------------------------------- | ----------------------------- | -------------------------- |
-| An integer that is 0 or more       | Its decimal digits            | `8` gives `8`              |
-| A negative integer                 | Its digits and the letter `n` | `-5` gives `5n`            |
-| A value of a `UInt` or `SInt` type | As for an integer             | `SInt[8](100)` gives `100` |
-| A `Bool`                           | `1b` or `0b`                  | `true` gives `1b`          |
+| Argument | Field | Example |
+| -- | -- | -- |
+| An integer that is 0 or more | Its decimal digits | `8` gives `8` |
+| A negative integer | Its digits and the letter `n` | `-5` gives `5n` |
+| A value of a `UInt` or `SInt` type | As for an integer | `SInt[8](100)` gives `100` |
+| A `Bool` | `1b` or `0b` | `true` gives `1b` |
 
 A module without parameters keeps its name. The top follows the same rule, so chapter 3 showed designs with the names `Tick$6` and `Stage$1b`.
 
@@ -642,10 +642,10 @@ module Divider(comptime N: Nat) {
 
 One elaboration has two budgets:
 
-| Budget        | Limit                                            | Default   | Flag      |
-| ------------- | ------------------------------------------------ | --------- | --------- |
-| Nesting depth | Calls, instantiations, and constants in progress | 1000      | `--depth` |
-| Fuel          | The work of the elaboration, in cost units       | 100000000 | `--fuel`  |
+| Budget | Limit | Default | Flag |
+| -- | -- | -- | -- |
+| Nesting depth | Calls, instantiations, and constants in progress | 1000 | `--depth` |
+| Fuel | The work of the elaboration, in cost units | 100000000 | `--fuel` |
 
 The nesting depth counts some more kinds of work in progress. [The cost spec of the front end](../design/2026-12-22-frontend-cost.md), section C2, gives the full list.
 
@@ -773,13 +773,13 @@ Compare the design with its SystemVerilog form. A SystemVerilog tool also makes 
 
 ## The errors of this chapter
 
-| Code   | Rule                                                          | Example            |
-| ------ | ------------------------------------------------------------- | ------------------ |
-| `S005` | A module argument does not name a port, a register, or a wire | `argument_hw.si`   |
-| `S010` | A parent selects only a port of a child                       | `child_private.si` |
-| `S015` | Elaboration stays in its fuel and in its nesting depth        | `bits_depth.si`    |
-| `S017` | An output of a child is not a `:=` target                     | `child_output.si`  |
-| `S018` | Each input of a child has exactly one binding                 | `child_input.si`   |
-| `S019` | An instantiation does not depend on itself                    | `chain_self.si`    |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S005` | A module argument does not name a port, a register, or a wire | `argument_hw.si` |
+| `S010` | A parent selects only a port of a child | `child_private.si` |
+| `S015` | Elaboration stays in its fuel and in its nesting depth | `bits_depth.si` |
+| `S017` | An output of a child is not a `:=` target | `child_output.si` |
+| `S018` | Each input of a child has exactly one binding | `child_input.si` |
+| `S019` | An instantiation does not depend on itself | `chain_self.si` |
 
 Chapter 5 gives a port more than one value: tuples, arrays, and structs. It also makes a type an argument of a module.

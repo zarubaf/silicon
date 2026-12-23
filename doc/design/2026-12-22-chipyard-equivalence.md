@@ -21,17 +21,17 @@ Section 9 states the main risk of the method. Read it before the plan.
 
 ## 2. Decisions and defaults
 
-| #   | Question                 | State                                                                                                                                             |
-| --- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | The relation             | Sequential equivalence in both directions. The owner decided the relation. Section 4.3 gives the condition for both directions.                   |
-| C2  | The reference            | Chipyard at commit `a7946ede9bd625204435715dc40c750e2f8a251f`, with the submodules of that commit. The owner decided this.                        |
-| C3  | The configurations       | `TinyRocketConfig`, then `RocketConfig`, then `DualRocketConfig`. Each one generates at the pinned commit (section 11.1).                         |
-| C4  | The border               | One result for each unit of the reference at or below `ChipTop`. A unit is a module with the children that section 4.5 puts into it.              |
-| C5  | The start                | Cycle 0 is the reset cycle of the unit. The comparison starts in cycle 1 (section 4.1).                                                           |
-| C6  | A register with no reset | In cycle 1, it takes one fresh value that both sides share (section 4.2). Silicon cannot write such a register today (section 4.4).               |
-| C7  | The 2-state reading      | The macro `SYNTHESIS` is set, and no other macro. An `x` constant of the reference is a free value, and it must stay inside a unit (section 4.5). |
-| C8  | The engine               | SymbiYosys with a miter. `cargo xtask lec` cannot state the obligation (section 5).                                                               |
-| C9  | Simulation               | Equal traces are a test. This document never calls them a proof.                                                                                  |
+| # | Question | State |
+| -- | -- | -- |
+| C1 | The relation | Sequential equivalence in both directions. The owner decided the relation. Section 4.3 gives the condition for both directions. |
+| C2 | The reference | Chipyard at commit `a7946ede9bd625204435715dc40c750e2f8a251f`, with the submodules of that commit. The owner decided this. |
+| C3 | The configurations | `TinyRocketConfig`, then `RocketConfig`, then `DualRocketConfig`. Each one generates at the pinned commit (section 11.1). |
+| C4 | The border | One result for each unit of the reference at or below `ChipTop`. A unit is a module with the children that section 4.5 puts into it. |
+| C5 | The start | Cycle 0 is the reset cycle of the unit. The comparison starts in cycle 1 (section 4.1). |
+| C6 | A register with no reset | In cycle 1, it takes one fresh value that both sides share (section 4.2). Silicon cannot write such a register today (section 4.4). |
+| C7 | The 2-state reading | The macro `SYNTHESIS` is set, and no other macro. An `x` constant of the reference is a free value, and it must stay inside a unit (section 4.5). |
+| C8 | The engine | SymbiYosys with a miter. `cargo xtask lec` cannot state the obligation (section 5). |
+| C9 | Simulation | Equal traces are a test. This document never calls them a proof. |
 
 ## 3. The reference artifact
 
@@ -57,19 +57,19 @@ The output guards each simulation construct with a macro. With `SYNTHESIS` set, 
 
 The device under comparison is `ChipTop`. `TestHarness` and its simulation models stay outside. Section 11.1 gives the commands. The counts of instances and modules include `ChipTop` itself.
 
-| Measure                                               | `TinyRocketConfig` | `RocketConfig` | `DualRocketConfig` |
-| ----------------------------------------------------- | ------------------ | -------------- | ------------------ |
-| Files of SystemVerilog and Verilog, with the harness  | 329                | 476            | 476                |
-| Lines in these files                                  | 80,964             | 128,265        | 129,351            |
-| Module instances, with `ChipTop`                      | 984                | 1,240          | 1,423              |
-| Different modules, with `ChipTop`                     | 275                | 425            | 425                |
-| Memory macros (`*_ext`): configurations               | 3                  | 7              | 7                  |
-| Memory macros with a write mask                       | 1                  | 6              | 6                  |
-| Modules with a `reg` array and a direct read          | 18                 | 35             | 35                 |
-| `x` constants in these modules                        | 19                 | 41             | 41                 |
-| Modules with an asynchronous reset                    | 19                 | 19             | 19                 |
-| State bits of `reg` declarations outside the monitors | 17,856             | 45,864         | 65,457             |
-| State bits in the macros                              | 165,184            | 5,404,160      | 5,958,656          |
+| Measure | `TinyRocketConfig` | `RocketConfig` | `DualRocketConfig` |
+| -- | -- | -- | -- |
+| Files of SystemVerilog and Verilog, with the harness | 329 | 476 | 476 |
+| Lines in these files | 80,964 | 128,265 | 129,351 |
+| Module instances, with `ChipTop` | 984 | 1,240 | 1,423 |
+| Different modules, with `ChipTop` | 275 | 425 | 425 |
+| Memory macros (`*_ext`): configurations | 3 | 7 | 7 |
+| Memory macros with a write mask | 1 | 6 | 6 |
+| Modules with a `reg` array and a direct read | 18 | 35 | 35 |
+| `x` constants in these modules | 19 | 41 | 41 |
+| Modules with an asynchronous reset | 19 | 19 | 19 |
+| State bits of `reg` declarations outside the monitors | 17,856 | 45,864 | 65,457 |
+| State bits in the macros | 165,184 | 5,404,160 | 5,958,656 |
 
 The two rows of state bits count each `reg` declaration of each module once for each instance. A `reg` array counts its depth times its width. A macro counts its depth times its width for each instance.
 
@@ -172,15 +172,15 @@ No reading of `x` as zero is a default. A unit with a visible `x` at its border 
 
 ## 5. The engine
 
-| Engine                                                  | In the pinned nixpkgs   | What it proves                                                                                                            | Result                                                                                           |
-| ------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `circt-lec` 1.160.0, as in `cargo xtask lec`            | Yes, in the flake       | Equal next-state and output functions, with the same registers by name on both sides. Sound, not complete.                | It reads the reference queue. It cannot compare a `reg` array with registers. No start relation. |
-| `circt-bmc` 1.160.0                                     | Yes, in the flake       | Assertions up to a bound of cycles. Not a proof for all time.                                                             | Not run.                                                                                         |
-| Yosys 0.69 `equiv_make`, `equiv_simple`, `equiv_induct` | Yes                     | Points with equal names do not diverge after they were equal. No start state. Its help text calls this a weak definition. | Reference against itself: 76 of 76 points. Port: the outputs stay unproven.                      |
-| SymbiYosys 0.69, `smtbmc` with Yices 2.7.0              | Yes                     | The miter by induction to a depth. Complete only when the property is inductive at that depth.                            | Section 11.                                                                                      |
-| SymbiYosys 0.69, `abc pdr`                              | Yes                     | The miter for all time, with no depth.                                                                                    | Section 11.                                                                                      |
-| ABC `dsec`                                              | Yes (`abc-verifier`)    | Sequential equivalence of two AIGER files from the all-zero state.                                                        | Correct on the queue and on a mutant of `Rocket` (70 s). It cannot take a start relation.        |
-| EQY; commercial tools                                   | No; no tool on the path | Not evaluated.                                                                                                            | Not run.                                                                                         |
+| Engine | In the pinned nixpkgs | What it proves | Result |
+| -- | -- | -- | -- |
+| `circt-lec` 1.160.0, as in `cargo xtask lec` | Yes, in the flake | Equal next-state and output functions, with the same registers by name on both sides. Sound, not complete. | It reads the reference queue. It cannot compare a `reg` array with registers. No start relation. |
+| `circt-bmc` 1.160.0 | Yes, in the flake | Assertions up to a bound of cycles. Not a proof for all time. | Not run. |
+| Yosys 0.69 `equiv_make`, `equiv_simple`, `equiv_induct` | Yes | Points with equal names do not diverge after they were equal. No start state. Its help text calls this a weak definition. | Reference against itself: 76 of 76 points. Port: the outputs stay unproven. |
+| SymbiYosys 0.69, `smtbmc` with Yices 2.7.0 | Yes | The miter by induction to a depth. Complete only when the property is inductive at that depth. | Section 11. |
+| SymbiYosys 0.69, `abc pdr` | Yes | The miter for all time, with no depth. | Section 11. |
+| ABC `dsec` | Yes (`abc-verifier`) | Sequential equivalence of two AIGER files from the all-zero state. | Correct on the queue and on a mutant of `Rocket` (70 s). It cannot take a start relation. |
+| EQY; commercial tools | No; no tool on the path | Not evaluated. | Not run. |
 
 The recommendation is SymbiYosys with a miter, because it can state the obligation of section 4.1. `cargo xtask lec` stays the oracle of the compiler. It is form 2 only, and it has no start relation.
 
@@ -271,15 +271,15 @@ The method cannot claim three properties. These are the behavior at the release 
 
 The engine is outside Lean. Its result is "validated by an external tool". `doc/trust.md` gets these rows when the command exists:
 
-| Part                                                                                                    | Status    | Oracle                                       | Gap                                                                                                              |
-| ------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| The obligation of one unit (`cargo xtask sec`)                                                          | Validated | SymbiYosys `mode prove`, with a build record | The emitted SystemVerilog of one configuration, not the generators.                                              |
-| The claim for the top of a configuration                                                                | Trusted   | None. It rests on the rows below.            | The composition theorem and the assumptions of section 6.2                                                       |
-| The composition theorem of section 6.1                                                                  | Trusted   | None                                         | An argument on paper                                                                                             |
-| The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, and JDK 17    | Trusted   | None                                         | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys.                        |
-| The start relation and its four rules                                                                   | Trusted   | The mechanical check of section 4.2          | The check reads register cells. It does not see a reset in the logic before a register.                          |
-| Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted   | None                                         | Section 6.2                                                                                                      |
-| Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices                  | Trusted   | None                                         | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
+| Part | Status | Oracle | Gap |
+| -- | -- | -- | -- |
+| The obligation of one unit (`cargo xtask sec`) | Validated | SymbiYosys `mode prove`, with a build record | The emitted SystemVerilog of one configuration, not the generators. |
+| The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
+| The composition theorem of section 6.1 | Trusted | None | An argument on paper |
+| The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, and JDK 17 | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. |
+| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | The check reads register cells. It does not see a reset in the logic before a register. |
+| Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
+| Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
 
 The chain to the source meaning has one more link. The row "The Rust lowering and the CIRCT passes" validates only the designs of the corpora. The emitted SystemVerilog of the port is thus compared with the reference, but not with its own core IR.
 
@@ -391,14 +391,14 @@ make -C sims/verilator verilog CONFIG=TinyRocketConfig
 
 `firtool` 1.75.0 ran again on the kept FIRRTL file of `TinyRocketConfig`, in 4 s to 7 s for each run. The outputs of these runs were not kept.
 
-| Options                                                  | Files | Lines   | The interface of the queue                       |
-| -------------------------------------------------------- | ----- | ------- | ------------------------------------------------ |
-| As Chipyard                                              | 310   | 77,243  | 11 inputs, 5 outputs                             |
-| `-O=debug`                                               | 319   | 159,087 | The same                                         |
-| `--no-dedup`                                             | 1,277 | 134,347 | The same                                         |
-| `--disable-opt`                                          | 329   | 228,822 | 12 inputs, 11 outputs, with `io_count`           |
-| `--disable-all-randomization`                            | 310   | 61,132  | The same as Chipyard, with no random start value |
-| `--disable-all-randomization` and `disallowPackedArrays` | 310   | 66,692  | The same as Chipyard                             |
+| Options | Files | Lines | The interface of the queue |
+| -- | -- | -- | -- |
+| As Chipyard | 310 | 77,243 | 11 inputs, 5 outputs |
+| `-O=debug` | 319 | 159,087 | The same |
+| `--no-dedup` | 1,277 | 134,347 | The same |
+| `--disable-opt` | 329 | 228,822 | 12 inputs, 11 outputs, with `io_count` |
+| `--disable-all-randomization` | 310 | 61,132 | The same as Chipyard, with no random start value |
+| `--disable-all-randomization` and `disallowPackedArrays` | 310 | 66,692 | The same as Chipyard |
 
 Yosys with `-DSYNTHESIS` rejects 14 of the 329 files of the Chipyard output. Eight are modules of `ChipTop` and have an assignment pattern, and six are in the harness. With the last row, it rejects only the 5 files of the harness.
 
@@ -408,15 +408,15 @@ The reference is `Queue2_TLBundleD_a32d8s1k1z4u` with `ram_2x10` as one unit. Th
 
 The rows of this table are from the second harness. The cover passed in each row with an engine.
 
-| Pair                                                       | Checks with no engine | `smtbmc` with Yices | `abc pdr`     |
-| ---------------------------------------------------------- | --------------------- | ------------------- | ------------- |
-| Reference, port with no reset on the storage, the full map | Pass                  | `PASS`, 0.5 s       | `PASS`, 0.4 s |
-| The same, only the two storage pairs of the start relation | Pass                  | `UNKNOWN`           | `PASS`, 0.3 s |
-| Reference, port with a reset on each register              | `FAIL`: rule 4, twice | Not run             | Not run       |
-| Reference, reference                                       | Pass                  | `PASS`, 0.5 s       | `PASS`, 0.5 s |
-| Reference, mutant of the control (`maybe_full`)            | Pass                  | `FAIL`, 0.5 s       | `FAIL`, 0.9 s |
-| Reference, mutant of the data in a full queue              | Pass                  | `FAIL`, 0.7 s       | `FAIL`, 0.7 s |
-| The pair of section 4.2 with the next values `d` and `~d`  | Pass                  | `FAIL`, 0.5 s       | `FAIL`, 0.7 s |
+| Pair | Checks with no engine | `smtbmc` with Yices | `abc pdr` |
+| -- | -- | -- | -- |
+| Reference, port with no reset on the storage, the full map | Pass | `PASS`, 0.5 s | `PASS`, 0.4 s |
+| The same, only the two storage pairs of the start relation | Pass | `UNKNOWN` | `PASS`, 0.3 s |
+| Reference, port with a reset on each register | `FAIL`: rule 4, twice | Not run | Not run |
+| Reference, reference | Pass | `PASS`, 0.5 s | `PASS`, 0.5 s |
+| Reference, mutant of the control (`maybe_full`) | Pass | `FAIL`, 0.5 s | `FAIL`, 0.9 s |
+| Reference, mutant of the data in a full queue | Pass | `FAIL`, 0.7 s | `FAIL`, 0.7 s |
+| The pair of section 4.2 with the next values `d` and `~d` | Pass | `FAIL`, 0.5 s | `FAIL`, 0.7 s |
 
 - The full map has the three control registers as shared values and the two storage words as pairs of the start relation. The storage has 20 bits with no reset.
 
@@ -434,17 +434,17 @@ The rows of this table are from the second harness. The cover passed in each row
 
 No second implementation exists for these modules. Each row is a flattened subtree: the named module with each module below it, not one module with black-box children. Only the memory macros are stand-ins. `Rocket` alone declares 806 state bits, and `RocketTile` alone declares 1. Each row compares a subtree with itself, with a copy that Yosys mapped to AND gates, or with a mutant. The state map is by name. The times are for `smtbmc` with Yices, then for `abc pdr`.
 
-| Pair                                            | State bits | Registers as shared values        | Registers as invariants only | Harness                  |
-| ----------------------------------------------- | ---------- | --------------------------------- | ---------------------------- | ------------------------ |
-| `MulDiv`, itself                                | 116        | `PASS`, 0.5 s and 0.7 s           | Not run                      | Second                   |
-| `Rocket`, itself                                | 2,535      | `PASS`, 2.6 s and 14.6 s          | Not run                      | Second                   |
-| `Rocket`, mutant for one operand value          | 2,535      | `FAIL`, 2.0 s and 16.3 s          | Not run                      | Second                   |
-| `CSRFile` alone, itself                         | 795        | `FAIL` with no engine: two clocks | Not run                      | Second                   |
-| `RocketALU`, copy of AND gates                  | 0          | `PASS`, 5.2 s and 0.6 s           | The same proof               | Old harness, not checked |
-| `MulDiv`, copy of AND gates                     | 116        | Not possible                      | Limit of 300 s, both engines | Old harness, not checked |
-| `Rocket`, itself                                | 2,535      | See above                         | Limit of 600 s with Yices    | Old harness, not checked |
-| `DCache`, itself, its macro as a stand-in       | 455        | `PASS`, 0.6 s and 1.6 s           | Limit of 600 s with Yices    | Old harness, not checked |
-| `RocketTile`, itself, its 5 macros as stand-ins | 3,717      | `PASS`, 4.5 s and 38.2 s          | Not run                      | Old harness, not checked |
+| Pair | State bits | Registers as shared values | Registers as invariants only | Harness |
+| -- | -- | -- | -- | -- |
+| `MulDiv`, itself | 116 | `PASS`, 0.5 s and 0.7 s | Not run | Second |
+| `Rocket`, itself | 2,535 | `PASS`, 2.6 s and 14.6 s | Not run | Second |
+| `Rocket`, mutant for one operand value | 2,535 | `FAIL`, 2.0 s and 16.3 s | Not run | Second |
+| `CSRFile` alone, itself | 795 | `FAIL` with no engine: two clocks | Not run | Second |
+| `RocketALU`, copy of AND gates | 0 | `PASS`, 5.2 s and 0.6 s | The same proof | Old harness, not checked |
+| `MulDiv`, copy of AND gates | 116 | Not possible | Limit of 300 s, both engines | Old harness, not checked |
+| `Rocket`, itself | 2,535 | See above | Limit of 600 s with Yices | Old harness, not checked |
+| `DCache`, itself, its macro as a stand-in | 455 | `PASS`, 0.6 s and 1.6 s | Limit of 600 s with Yices | Old harness, not checked |
+| `RocketTile`, itself, its 5 macros as stand-ins | 3,717 | `PASS`, 4.5 s and 38.2 s | Not run | Old harness, not checked |
 
 - In the flattened `Rocket`, 2,226 of the 2,535 state bits have no reset. The second harness gave each of them a shared start value.
 - The rows of the second harness read an `x` as a free value. The rows of the old harness read it as zero.

@@ -33,10 +33,10 @@ These rules apply to the text of sections C2 and C3:
 
 One elaboration has two budgets. All parts of the elaboration share them, in the normative evaluation order: the top selection, each instantiation, and each constant. An `eval` command is its own elaboration. The defaults are normative. The budget values are build inputs, and the build record names them.
 
-| Budget        | Unit                                                                                                | Default   | Flag      |
-| ------------- | --------------------------------------------------------------------------------------------------- | --------- | --------- |
-| Fuel          | Cost units                                                                                          | 100000000 | `--fuel`  |
-| Nesting depth | Active calls, typed uses of module arguments, instantiations in progress, and constants in progress | 1000      | `--depth` |
+| Budget | Unit | Default | Flag |
+| -- | -- | -- | -- |
+| Fuel | Cost units | 100000000 | `--fuel` |
+| Nesting depth | Active calls, typed uses of module arguments, instantiations in progress, and constants in progress | 1000 | `--depth` |
 
 From slice 2 on, the nesting depth also counts the struct specializations in progress (section 5.6). It also bounds the depth of each value and each type (section C3). It needs no budget of its own.
 

@@ -529,9 +529,9 @@ Compare the module with its SystemVerilog form. That form has a state register, 
 
 ## The errors of this chapter
 
-| Code   | Rule                                                            | Example                                               |
-| ------ | --------------------------------------------------------------- | ----------------------------------------------------- |
-| `S010` | An enum type has no `==` and no `!=`                            | `equality.si`                                         |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S010` | An enum type has no `==` and no `!=` | `equality.si` |
 | `S021` | The arms of a `match` match each value of the type exactly once | `handshake_open.si`, `arm_twice.si`, `wild_unused.si` |
 
 Chapter 8 goes back to the program that builds the circuit. It shows what the name of a register is, and how a function declares hardware for its caller.

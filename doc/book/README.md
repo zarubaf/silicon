@@ -6,24 +6,24 @@ The book is a tutorial. It explains why a rule exists, and it shows the errors t
 
 ## Chapters
 
-| No. | Chapter                                  | Content                                                                                                                                             |
-| --- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | [Introduction](00-introduction.md)       | What Silicon is, the reader, how to read the book                                                                                                   |
-| 1   | [Getting started](01-getting-started.md) | The setup, a first counter, the commands `elab`, `run`, and `build`                                                                                 |
-| 2   | [Hardware basics](02-hardware-basics.md) | Ports, `reg`, `wire`, `:=`, `Bool`, `UInt`, `SInt`, operators, widths, `resize`, hardware `if`, implicit reads                                      |
-| 3   | [Comptime](03-comptime.md)               | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
-| 4   | [Modules and hierarchy](04-hierarchy.md) | `instance`, static arguments, emitted names, the budgets and `cost`                                                                                 |
-| 5   | [Aggregates and types](05-aggregates.md) | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values                          |
-| 6   | [Memories](06-memories.md)               | `mem`, `read_port`, `write_port`                                                                                                                    |
-| 7   | [Enums and `match`](07-enums.md)         | Tags, payloads, patterns, the coverage rule                                                                                                         |
-| 8   | [Generators](08-generators.md)           | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
-| 9   | [Port families and builtins](09-keys.md) | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
-| 10  | [Packages and externs](10-packages.md)   | `import`, `pub`, the dependency map, `extern module`                                                                                                |
-| 11  | [Clock domains](11-clock-domains.md)     | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
-| 12  | [Contracts](12-contracts.md)             | `conforms`, `using`, the binding schema, `certify`                                                                                                  |
-| 13  | [Diagnostics and trust](13-trust.md)     | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says                                                                      |
-| A   | [For SystemVerilog users](A-verilog.md)  | A table of SystemVerilog forms and their Silicon forms                                                                                              |
-| B   | [Error codes](B-error-codes.md)          | Each code with one example and a link to its chapter                                                                                                |
+| No. | Chapter | Content |
+| -- | -- | -- |
+| 0 | [Introduction](00-introduction.md) | What Silicon is, the reader, how to read the book |
+| 1 | [Getting started](01-getting-started.md) | The setup, a first counter, the commands `elab`, `run`, and `build` |
+| 2 | [Hardware basics](02-hardware-basics.md) | Ports, `reg`, `wire`, `:=`, `Bool`, `UInt`, `SInt`, operators, widths, `resize`, hardware `if`, implicit reads |
+| 3 | [Comptime](03-comptime.md) | `const`, `let`, `comptime` parameters, `comptime if`, `comptime for`, `fn`, `comptime fn`, `static_assert`, `error`, the stages static and hardware |
+| 4 | [Modules and hierarchy](04-hierarchy.md) | `instance`, static arguments, emitted names, the budgets and `cost` |
+| 5 | [Aggregates and types](05-aggregates.md) | Tuples, arrays, `struct`, `Type` values, generic modules, `String`, `List`, receiver calls, `mut` formals, function values |
+| 6 | [Memories](06-memories.md) | `mem`, `read_port`, `write_port` |
+| 7 | [Enums and `match`](07-enums.md) | Tags, payloads, patterns, the coverage rule |
+| 8 | [Generators](08-generators.md) | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers |
+| 9 | [Port families and builtins](09-keys.md) | Families, keys, `as`, `@TypeOf`, `@field` |
+| 10 | [Packages and externs](10-packages.md) | `import`, `pub`, the dependency map, `extern module` |
+| 11 | [Clock domains](11-clock-domains.md) | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern |
+| 12 | [Contracts](12-contracts.md) | `conforms`, `using`, the binding schema, `certify` |
+| 13 | [Diagnostics and trust](13-trust.md) | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says |
+| A | [For SystemVerilog users](A-verilog.md) | A table of SystemVerilog forms and their Silicon forms |
+| B | [Error codes](B-error-codes.md) | Each code with one example and a link to its chapter |
 
 ## The examples
 
