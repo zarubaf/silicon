@@ -337,19 +337,14 @@ lean | S003 Import alias as a value | 354
 # `reinterpret` of each hardware data type (#718, ADRs 0042 and 0045): slice 1 adds the six rows
 # to section 6.2. Slice 2 of ADR 0042 removes the `lean` lines, and slice 3 removes the `rust`
 # lines and the `pin` lines.
-lean | S010 `reinterpret` of a non-data type | 718
 rust | S010 `reinterpret` of a non-data type | 718
 pin | S010 `reinterpret` of a non-data type | 718
-lean | S010 `reinterpret` of a type without bits | 718
 rust | S010 `reinterpret` of a type without bits | 718
 pin | S010 `reinterpret` of a type without bits | 718
-lean | S010 `reinterpret` without a bits type | 718
 rust | S010 `reinterpret` without a bits type | 718
 pin | S010 `reinterpret` without a bits type | 718
-lean | S010 `reinterpret` from other bits | 718
 rust | S010 `reinterpret` from other bits | 718
 pin | S010 `reinterpret` from other bits | 718
-lean | S010 `reinterpret` to other bits | 718
 rust | S010 `reinterpret` to other bits | 718
 pin | S010 `reinterpret` to other bits | 718
 # The short form of a call (#724, ADR 0043): slice 1 adds the six rows to section 6.2. The Lean
