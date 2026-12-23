@@ -75,27 +75,51 @@ fn leaf_name(core: &str) -> String {
     name
 }
 
-/// The bits of the source value `token` in a port of `width` bits: `true`,
-/// `false`, or a decimal number. A negative number is in two's complement.
+/// Whether the core port `core` has the made field of an entry of a port
+/// family.
+pub fn in_family(core: &str) -> bool {
+    let entry = |field: &str| {
+        field
+            .strip_suffix('f')
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    };
+    core.split('$').skip(1).any(entry)
+}
+
+/// The bits of the source value `token` in a port of `width` bits (front-end
+/// spec, section 11.2). `true` and `false` are values of one bit. A decimal
+/// number is at most `2^width - 1`. A number with `-` is a signed value in
+/// two's complement, so its size is at most `2^(width - 1)`. The core port
+/// has no sign and no `Bool`, so this is the strictest rule that the width
+/// gives. The suites check each vector against its source type.
 fn bits(token: &str, width: u32) -> Result<BigUint> {
     let modulus = BigUint::from(1u8) << width;
-    let value = match token {
-        "true" => BigUint::from(1u8),
-        "false" => BigUint::ZERO,
+    let fits = |ok: bool| -> Result<()> {
+        ensure!(ok, "`{token}` does not fit {width} bits");
+        Ok(())
+    };
+    let digits = token.strip_prefix('-').unwrap_or(token);
+    Ok(match token {
+        "true" | "false" => {
+            fits(width == 1)?;
+            BigUint::from(u8::from(token == "true"))
+        }
         _ => {
-            let digits = token.strip_prefix('-').unwrap_or(token);
+            ensure!(
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()),
+                "`{token}` is not a value"
+            );
             let size = BigUint::parse_bytes(digits.as_bytes(), 10)
                 .with_context(|| format!("`{token}` is not a value"))?;
-            ensure!(size <= modulus, "`{token}` does not fit {width} bits");
             if token.starts_with('-') {
+                fits(size <= (&modulus >> 1u8))?;
                 (&modulus - size) % &modulus
             } else {
+                fits(size < modulus)?;
                 size
             }
         }
-    };
-    ensure!(value < modulus, "`{token}` does not fit {width} bits");
-    Ok(value)
+    })
 }
 
 /// The value of each port of `ports` from the name and value tokens of one
@@ -284,6 +308,20 @@ mod tests {
     }
 
     #[test]
+    fn a_family_entry_has_its_made_field() {
+        for (core, family) in [
+            ("req$3f", true),
+            ("req$3f$a", true),
+            ("f", false),
+            ("p$f", false),
+            ("v$3e", false),
+            ("clock$0rst", false),
+        ] {
+            assert_eq!(in_family(core), family, "{core}");
+        }
+    }
+
+    #[test]
     fn a_source_value_gives_its_bits() {
         for (token, width, value) in [
             ("true", 1, 1u32),
@@ -292,12 +330,30 @@ mod tests {
             ("-1", 8, 255),
             ("-128", 8, 128),
             ("-0", 4, 0),
+            ("-1", 1, 1),
         ] {
             assert_eq!(bits(token, width).unwrap(), BigUint::from(value));
         }
-        for (token, width) in [("256", 8), ("-257", 8), ("2", 1), ("yes", 1), ("", 4)] {
+        for (token, width) in [
+            ("256", 8),
+            ("-257", 8),
+            ("-129", 8),
+            ("-256", 8),
+            ("-2", 1),
+            ("2", 1),
+            ("true", 8),
+            ("false", 2),
+            ("yes", 1),
+            ("+1", 4),
+            ("1_0", 8),
+            ("-", 4),
+            ("", 4),
+        ] {
             assert!(bits(token, width).is_err(), "{token}");
         }
+        let wide = "340282366920938463463374607431768211455";
+        assert_eq!(bits(wide, 128).unwrap(), (BigUint::from(1u8) << 128) - 1u8);
+        assert!(bits(wide, 127).is_err());
     }
 
     #[test]

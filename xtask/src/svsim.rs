@@ -27,17 +27,19 @@ use crate::{corpus, paths, silicon};
 
 /// The kinds of design that the corpus must hold (#679). A run without a
 /// design of a kind fails, so a kind cannot leave the corpus unseen.
-const KINDS: [&str; 5] = [
+const KINDS: [&str; 6] = [
     "a memory",
     "two memory configurations",
     "a memory in a child",
     "a hierarchy",
     "two domains",
+    "a port family",
 ];
 
 /// A design that fails for a known defect: its file, the issue, and a text
 /// of its failure. The design must fail with that text. A design that passes
-/// or fails in another way fails the run, so the list can only shrink.
+/// or fails in another way fails the run, and so does an entry whose file is
+/// not a design of the corpus. Thus the list can only shrink.
 const KNOWN: [(&str, &str, &str); 1] = [
     // TODO(#21): `firtool` renames the port `byte`, a SystemVerilog keyword, to `byte_0`, and
     // no file of `build` gives the new name.
@@ -47,6 +49,14 @@ const KNOWN: [(&str, &str, &str); 1] = [
         "Pin not found: 'byte'",
     ),
 ];
+
+/// The files of [`KNOWN`] that are not in `designs`, the designs of the run.
+fn stale(designs: &[PathBuf]) -> Vec<&'static str> {
+    let files = KNOWN.iter().map(|(file, _, _)| *file);
+    files
+        .filter(|file| !designs.iter().any(|d| d == Path::new(file)))
+        .collect()
+}
 
 /// What one design that passed adds to the summary.
 struct Passed {
@@ -72,6 +82,10 @@ fn kinds(design: &Design, models: &str) -> [bool; KINDS.len()] {
                 .any(|i| matches!(i.callee, Callee::Module(_)))
         }),
         top_module.is_some_and(|m| m.clocks().len() >= 2),
+        top_module.is_some_and(|m| {
+            let mut ports = m.inputs().iter().chain(m.outputs());
+            ports.any(|p| bench::in_family(&p.name))
+        }),
     ]
 }
 
@@ -121,7 +135,9 @@ fn verilate(sources: &[PathBuf], objects: &Path, runtime: &[PathBuf]) -> Result<
     }
     let mut build = Command::new("verilator");
     build
-        .args(["--binary", "--timing", "-j", "1", "-Wno-fatal"])
+        // Each warning is an error. A warning of the class `PINMISSING` or of a class
+        // `WIDTH*` shows a port that differs from the core port.
+        .args(["--binary", "--timing", "-j", "1"])
         .args(["--x-initial", "0", "--x-assign", "0", "-CFLAGS", "-O0"])
         .args(["--prefix", "Vsvsim", "-o", "sim"])
         .args(["--top-module", bench::NAME, "--Mdir"])
@@ -299,5 +315,31 @@ pub fn run(repo: &Repo) -> Result<bool> {
             println!("svsim: no design with {kind} passed");
         }
     }
-    Ok(passed + known == names.len() && counts.iter().all(|count| *count > 0))
+    let stale = stale(&names);
+    for file in &stale {
+        println!("svsim: {file} is in `KNOWN`, and it is not a design of the corpus");
+    }
+    Ok(passed + known == names.len() && counts.iter().all(|count| *count > 0) && stale.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_known_file_that_is_no_design_is_stale() {
+        let files: Vec<&str> = KNOWN.iter().map(|(file, _, _)| *file).collect();
+        assert!(!files.is_empty());
+        assert_eq!(stale(&[PathBuf::from("tests/source/run/other.si")]), files);
+        let designs: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+        assert!(stale(&designs).is_empty());
+    }
+
+    #[test]
+    fn each_known_file_is_in_this_tree() {
+        let repo = paths::this_repo();
+        for (file, _, _) in KNOWN {
+            assert!(repo.root.join(file).exists(), "{file}");
+        }
+    }
 }
