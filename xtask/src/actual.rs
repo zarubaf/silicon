@@ -4,9 +4,9 @@
 //! design by `decide +kernel`, and `checkK_sound` gives `accepts`. `checkK_sound` is one-way, so
 //! this recipe is the test that `checkK` holds on each valid corpus design.
 //!
-//! Budget: the 133 KB module of `names_keywords` is the slowest, at about 29 s and 7 GB, within
-//! the 16 GB of the CI job. Each other module builds in a few seconds. A module that takes more
-//! than [`LIMIT`] fails, so a slow design shows.
+//! Budget: the 39 KB module of `names_keywords_record_locals` is the slowest, at about 12 s and
+//! 4 GB, within the 16 GB of the CI job. Each other module builds in a few seconds. A module that
+//! takes more than [`LIMIT`] fails, so a slow design shows.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -31,8 +31,10 @@ const CHECKED: &str = "theorem checked : Silicon.Contract.Actual.accepts design 
 /// The axioms that `checked` may use: those of the base policy (contracts spec, section 10).
 const AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];
 
-/// The longest build of one actual module. The slowest corpus module takes about 29 s, so the
-/// limit leaves a margin of about 4 for a loaded host.
+/// The longest build of one actual module. The slowest corpus module takes about 12 s, so the
+/// limit leaves a margin of about 10 for a loaded host. A busy host can make a build more than 4
+/// times longer, and the kernel time grows faster than the size of a module (#728). Thus each
+/// corpus design stays small, and a large one is split into several files.
 const LIMIT: Duration = Duration::from_secs(120);
 
 /// The answer of `silicon schema --lean` for one design.
