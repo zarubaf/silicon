@@ -965,14 +965,17 @@ impl Evaluator<'_> {
         Ok(cur)
     }
 
-    /// The aggregate `root` with the part at the numbers `keys` replaced by `y`. Each step
-    /// copies only the node on the path, and a reference on the path expands one level. A static
-    /// part on the path opens one level when `y` has a hardware leaf, else the rest of the path
-    /// updates inside it. Each node keeps its normal form. The caller paid for the copy and the
-    /// expansion.
-    fn set_at(&mut self, pos: Pos, root: Agg, y: Agg, keys: &[usize]) -> Res<Agg> {
-        let open = !matches!(y, Agg::Static(_));
-        let (above, mut cur, used) = self.descend(pos, root, keys, open)?;
+    /// The part `y` in place of `cur`, the part where `descend` ended after `used` of the
+    /// numbers `keys`, and the nodes `above` it built again (Lean `Agg.set`). A static part with
+    /// numbers left takes a static `y` inside its value. Each node keeps its normal form. The
+    /// caller paid for the copy and the expansion.
+    fn put_at(
+        &self,
+        pos: Pos,
+        (above, mut cur, used): (Vec<Above>, Agg, usize),
+        y: Agg,
+        keys: &[usize],
+    ) -> Res<Agg> {
         if used < keys.len() {
             let (Agg::Static(v), Agg::Static(w)) = (&mut cur, y) else {
                 return fail(
@@ -1133,14 +1136,17 @@ impl Evaluator<'_> {
     }
 
     /// The place update of an aggregate root, or of a static root that takes a hardware leaf
-    /// (section 5.4). The part `x` replaces the old part, which has `old_size` and
+    /// (sections 5.4 and 7.3). The part `x` replaces the old part, which has `old_size` and
     /// `old_leaves`. The new root has a hardware leaf unless the update replaces each one. Then
-    /// the rebind charges the size of the new root from the stored sizes: the old size, minus
-    /// the size of the old part, plus the size of `x`. This charge comes before the copy of the
-    /// path and before a reference on the path expands.
-    /// Then the held root charges, the path copies, and each hardware leaf of the new root binds
-    /// at the next version of the root. A new root without a hardware leaf and without the handle
-    /// flag is a static value.
+    /// the rebind charge applies, before the copy of the path and before a reference on the
+    /// path expands (cost spec, C2, **Rebind**). In the normal case, the place has a hardware
+    /// data type and the root type has no handle flag, and the charge is the size of `x` plus
+    /// the path charge (`path_charge`). In each other case, it is the size of the new root from
+    /// the stored sizes: the old size, minus the size of the old part, plus the size of `x`.
+    /// Then the held root charges. When `x` has a hardware leaf, the root takes its next
+    /// version, and each hardware leaf of `x` binds at the name of its place (Lean
+    /// `Ty.leafPath`). Each other leaf keeps its core name. A new root without a hardware leaf
+    /// and without the handle flag is a static value.
     pub(super) fn rebind(&mut self, pos: Pos, place: &super::place::Place, x: Agg) -> Res<()> {
         let (size, leaves) = match self.store.root(&place.root) {
             Val::Agg(a) => (a.size(&self.graph, &self.tys), a.leaves(&self.tys)),
@@ -1155,10 +1161,8 @@ impl Evaluator<'_> {
                 leaves: 0,
             },
         };
-        let hardware = leaves
-            .saturating_sub(old.leaves)
-            .saturating_add(x.leaves(&self.tys))
-            != 0;
+        let new_leaves = x.leaves(&self.tys);
+        let hardware = leaves.saturating_sub(old.leaves).saturating_add(new_leaves) != 0;
         if let Val::Agg(a) = self.store.root(&place.root)
             && let Some(t) = first_ref(a, &place.keys)
         {
@@ -1169,7 +1173,16 @@ impl Evaluator<'_> {
             self.store.root(&place.root),
             Val::Agg(a) if a.stored_ty().is_some_and(TyId::holds_handles)
         );
-        if hardware || handles {
+        let data = place.ty.is_some_and(|t| self.tys.meta(t).data);
+        if (hardware || handles) && data && !handles {
+            let mut units = Int::from_u64(x.size(&self.graph, &self.tys));
+            units.add_assign(&match self.store.root(&place.root) {
+                Val::Agg(a) => self.path_charge(a, &place.keys, old.leaves, new_leaves),
+                Val::Static(v) if new_leaves != 0 => Self::open_count(v, &place.keys),
+                _ => Int::zero(),
+            });
+            self.fuel.pay_int(&units).map_err(at(pos))?;
+        } else if hardware || handles {
             let new = u128::from(size.saturating_sub(old.size))
                 + u128::from(x.size(&self.graph, &self.tys));
             self.charge(pos, new)?;
@@ -1179,23 +1192,142 @@ impl Evaluator<'_> {
         }
         self.charge_held(pos, place.root)?;
         // A read that waits at the root keeps the root as it is now. The new root is built from
-        // a copy of the rest of the old one, which the charge above paid for, so the old root
-        // moves into the log with the part that the write replaces.
+        // a copy of the rest of the old one, so the old root moves into the log with the part
+        // that the write replaces.
         let root = self.store.take_for_rebind(place.root, &place.keys);
         let root = match root {
             Val::Agg(root) => *root,
             Val::Static(v) => Agg::Static(v),
             _ => return fail(Code::S010, pos, "the root is not an aggregate".to_owned()),
         };
-        let r = self.set_at(pos, root, x, &place.keys)?;
-        let v = if hardware {
-            let path = self.fresh(place.id);
-            Val::Agg(Box::new(self.bind_agg(pos, path, r)?))
+        let open = !matches!(x, Agg::Static(_));
+        let walked = self.descend(pos, root, &place.keys, open)?;
+        let y = if new_leaves == 0 {
+            x
         } else {
-            r.into_val()
+            let mut path = self.fresh(place.id);
+            for level in &walked.0 {
+                let step = self.leaf_step(pos, level.ty, level.k)?;
+                path = self.paths.push(path, step);
+            }
+            self.bind_agg(pos, path, x)?
         };
-        self.store.put_back(place.root, v);
+        let r = self.put_at(pos, walked, y, &place.keys)?;
+        self.store.put_back(place.root, r.into_val());
         Ok(())
+    }
+
+    /// The leaf field of the part `k` of the container type `t` (section 7.3): `<k>e` for an
+    /// element of an array, a tuple, or a list, and the field name for a field of a record.
+    fn leaf_step(&self, pos: Pos, t: TyId, k: usize) -> Res<Step> {
+        match self.tys.get(t) {
+            Ty::List(_) => Ok(Step::Elem(k as u64)),
+            _ => Ok(self.child_of(pos, t, k as u64)?.1),
+        }
+    }
+
+    /// The path charge of a place update in the normal case (cost spec, C2, **Path charge**,
+    /// Lean `Agg.pathCharge`). The new part with `new_leaves` hardware leaves replaces an old
+    /// part with `old_leaves` at the numbers `keys` of `a`. A reference on the path pays the
+    /// part counts of its expansion and the zero size of each empty part that it makes. When
+    /// the new part has a hardware leaf, a static container on the path pays its part count,
+    /// because it opens. A container node below the root that has no hardware leaf after the
+    /// update pays its part count, because it becomes a static value. The stored numbers give
+    /// each term, so the walk reads only the nodes on the path.
+    fn path_charge(&self, a: &Agg, keys: &[usize], old_leaves: u64, new_leaves: u64) -> Int {
+        let mut total = Int::zero();
+        let mut cur = a;
+        let mut keys = keys;
+        let mut below = false;
+        while let Some((&k, rest)) = keys.split_first() {
+            match cur {
+                Agg::Ref(_, t) => {
+                    total.add_assign(&self.expand_count(*t, keys));
+                    total.add_assign(&self.empty_size_in(*t, keys));
+                    break;
+                }
+                Agg::Static(v) => {
+                    if new_leaves != 0 {
+                        total.add_assign(&Self::open_count(v, keys));
+                    }
+                    break;
+                }
+                Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p) => {
+                    if below
+                        && n.leaves
+                            .saturating_sub(old_leaves)
+                            .saturating_add(new_leaves)
+                            == 0
+                    {
+                        total.add_assign(&Int::from_u64(p.0.len() as u64));
+                    }
+                    below = true;
+                    match p.0.get(k) {
+                        Some(x) => cur = x,
+                        None => break,
+                    }
+                }
+                _ => break,
+            }
+            keys = rest;
+        }
+        total
+    }
+
+    /// The part count of the type `t`: the number of its elements or fields (Lean
+    /// `Ty.partCount`).
+    fn part_count(&self, t: TyId) -> Int {
+        match self.tys.get(t) {
+            Ty::Array(_, n) => n.clone(),
+            Ty::Tuple(ts) => Int::from_u64(ts.len() as u64),
+            _ => Int::from_u64(self.tys.parts(t).map_or(0, |p| p.types.len() as u64)),
+        }
+    }
+
+    /// The part counts of the references that the write expands on the path `keys` in a
+    /// reference of the type `t` (Lean `Ty.expandCount`). Each reference expands one level, and
+    /// a part without a hardware leaf is a static value, so the path ends there.
+    fn expand_count(&self, mut t: TyId, mut keys: &[usize]) -> Int {
+        let mut total = Int::zero();
+        while let Some((&k, rest)) = keys.split_first() {
+            total.add_assign(&self.part_count(t));
+            let part = match self.tys.get(t) {
+                Ty::Array(e, _) => Some(*e),
+                Ty::Tuple(ts) => ts.get(k).copied(),
+                _ => self.tys.parts(t).and_then(|p| p.types.get(k).copied()),
+            };
+            match part {
+                Some(p) if !self.tys.meta(p).leaves.is_zero() => t = p,
+                _ => break,
+            }
+            keys = rest;
+        }
+        total
+    }
+
+    /// The part counts of the static containers that open on the path `keys` of the static value
+    /// `v`, because the new part has a hardware leaf (Lean `Value.openCount`).
+    fn open_count(mut v: &Value, mut keys: &[usize]) -> Int {
+        let mut total = 0u64;
+        while let Some((&k, rest)) = keys.split_first() {
+            match v {
+                Value::Array(_, xs) | Value::Tuple(_, xs) | Value::Record(_, xs) => {
+                    total = total.saturating_add(xs.len() as u64);
+                    match xs.get(k) {
+                        Some(w) => v = w,
+                        None => break,
+                    }
+                }
+                // An enum opens into its parts `tag` and `payload`, or `tag` alone.
+                Value::Enum(_, _, payload) => {
+                    total = total.saturating_add(1 + u64::from(payload.is_some()));
+                    break;
+                }
+                _ => break,
+            }
+            keys = rest;
+        }
+        Int::from_u64(total)
     }
 }
 
