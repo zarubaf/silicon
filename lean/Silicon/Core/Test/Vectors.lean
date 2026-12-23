@@ -36,6 +36,9 @@ private def wide := "(design top (module top (input x (bits 40))))"
 #guard printOutputLine [] == "out=()\n"
 #guard errorLine ⟨.E004, ⟨0, 12, 5, []⟩, "width mismatch"⟩ ==
   "error[E004]: 12:5: width mismatch"
+/-! A source design gives the path of a dependency file with `:` before the position. -/
+#guard errorLine ⟨.E014, ⟨1, 4, 1, []⟩, "no environment for extern"⟩ "ram/lib.si:" ==
+  "error[E014]: ram/lib.si:4:1: no environment for extern"
 
 /-! The event field lists the clock inputs with an edge, in port order. Without the field, each
 clock has an edge. These ports have two clocks, so they need no checked design. -/

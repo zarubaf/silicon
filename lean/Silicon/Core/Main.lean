@@ -14,8 +14,8 @@ namespace Silicon.Core.Cli
 
 open Semantics NamedRun
 
-private def designError (e : Error) : IO UInt32 := do
-  (← IO.getStdout).putStrLn (errorLine e)
+private def designError (e : Error) (file : String := "") : IO UInt32 := do
+  (← IO.getStdout).putStrLn (errorLine e file)
   return 1
 
 def usageError (message : String) : IO UInt32 := do
@@ -24,10 +24,12 @@ def usageError (message : String) : IO UInt32 := do
 
 /-!
 Runs `d` on the input lines of stdin. `parse` reads the values and the event of one line, and
-`print` gives the output line of the output values.
+`print` gives the output line of the output values. `file` gives the text before a position of
+`E014` in the file of an index. A core IR file has one file, so the text is empty.
 -/
 def runWith (parse : Typed.Module → String → Except String (List (String × Nat) × Event))
-    (print : List (String × Nat) → String) (d : CertifiedDesign) : IO UInt32 := do
+    (print : List (String × Nat) → String) (d : CertifiedDesign)
+    (file : Nat → String := fun _ => "") : IO UInt32 := do
   if noExterns : d.design.externs = [] then
     let env := emptyEnv d noExterns
     let m := top d noExterns
@@ -49,7 +51,7 @@ def runWith (parse : Typed.Module → String → Except String (List (String × 
   else
     match lowest : Check.lowest (d.design.externs.map fun e =>
         ⟨.E014, e.pos, "no environment for extern"⟩) with
-    | some e => designError e
+    | some e => designError e (file e.pos.file)
     | none => False.elim (by
         cases h : d.design.externs with
         | nil => exact noExterns h
