@@ -164,9 +164,9 @@ def changeAt (p : Pos) (pl : Place) (f : Value → Value) (g : Array Agg → Arr
 The place update at `p` of the aggregate root `a` of the slot `sl` (sections 5.4 and 7.3). The
 part `x` at the place replaces the old part `o`. The new root has a hardware leaf unless the
 update replaces each one. A new root with a hardware leaf or the handle flag has the rebind
-charge (cost spec, C2, **Rebind**). In the normal case, the place has a hardware data
-type and the root type has no handle flag. Then the charge is the size of `x` plus the path
-charge (`Agg.pathCharge`). In each other case, it is the size of the new root from the stored
+charge of the cost spec. In the normal case, the place has a hardware data type. The root type
+has no handle flag there. Then the charge is the size of `x` plus the path charge
+(`Agg.pathCharge`). In each other case, it is the size of the new root from the stored
 sizes: the old size, minus the size of `o`, plus the size of `x`. A new root without a hardware
 leaf and without the flag has no rebind charge. Instead, at the same point, it charges the zero
 size of each empty part that a reference on the path makes when it expands (`Agg.emptySize`).
