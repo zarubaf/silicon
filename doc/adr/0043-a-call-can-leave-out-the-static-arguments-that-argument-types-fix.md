@@ -78,14 +78,14 @@ A call can leave out its inferable static parameters (option U). The front end g
 A call is in the **short form** when it gives one argument for each parameter that is not inferable. The **first source** of an inferable parameter `P` is the first source whose type has `P` in a deducible position. The steps 1, 3, and 7 are the steps of today:
 
 1. The call charges its node and its callee name.
-2. The number of arguments selects the form before the arguments evaluate, because the `mut` actuals of step 3 need the parameter of each argument. The form is the full form or the short form. Another number evaluates the arguments and then gives `S007`, as today.
+2. The number of arguments selects the form before the arguments evaluate, because the `mut` actuals of step 3 need the parameter of each argument. The form is the full form or the short form. Pass 4 rejects another number with `S007`. The evaluator checks the number again only as a defense: the arguments evaluate, and then the call is `S007`.
 3. The arguments evaluate in their order, the receiver first.
 4. In the short form, the walk takes each source in the order of the parameters. It matches the type expression of the source with the type of its argument.
-5. The walk charges 1 for each deducible position that it visits, before the visit. It reads only the type metadata and charges nothing else. It visits the parts of a position only when the argument part has the same form. At a bare name of an inferable parameter that has no value yet, it binds the argument part if that part is fixed. Another form ends the walk of that position with no error. An `S015` of the walk is at the call.
+5. The walk charges 1 for each deducible position that it visits, before the visit. It reads only the type metadata and charges nothing else. It visits the parts of a position only when the argument part has the same form. At a bare name of an inferable parameter that has no value yet, it binds the argument part if that part is fixed. Another form ends the walk of that position with no error. An `S015` of the walk is at the call. The walk visits each source, also a source whose type names no inferable parameter, and it does not stop when each parameter has a value. This fixes the fuel: each source charges at least 1.
 6. An inferable parameter that has no value after the last source is `S007` at the call.
 7. The parameters bind in their order, as today. Each parameter type evaluates, and each argument gets its typed use. An inferred parameter gets its typed use at its declared type, as a written argument does, and its copy charges then.
 
-A part of an argument type is **fixed** when no typed use can change it. Thus it holds no static integer and no `[]` that waits for its type, at any depth. A static integer has the type `Int` (section 5.6), also as the value of a `Nat` local:
+A part of an argument type is **fixed** when no typed use can change it. The **integer flag** marks `Int` and `Nat`, also as an element type of an array, a tuple, or a list. A part with the integer flag, a part of a type with the handle flag, and a `[]` that waits for its type are not fixed. A struct, an enum, and a function type do not pass the integer flag on, so they are fixed. The integer flag is a new flag of the type metadata. A type constructor computes it with no charge, as it computes the function flag and the enum flag, so it changes no charge. A static integer has the type `Int` (section 5.6), also as the value of a `Nat` local:
 
 | Argument at `x: T`                 | `T`                                  |
 | ---------------------------------- | ------------------------------------ |
@@ -95,7 +95,8 @@ A part of an argument type is **fixed** when no typed use can change it. Thus it
 | `(1, true)`                        | No value. At `x: (A, B)`: `B = Bool` |
 | `[UInt[8](1), 2, 3]`               | `[UInt[8]; 3]`. At `x: [E; N]`: both |
 | `[]`                               | No value. At `x: [E; N]`: `N = 0`    |
-| A register or a wire               | Its data type (section 9.2)          |
+| A register, a wire, an own output  | Its data type (section 9.2)          |
+| An array `[r, s]` of registers     | No value. At `x: [E; N]`: `N = 2`    |
 | A memory, an instance, a domain    | No value                             |
 
 These rules fix the other details of step 5:
@@ -104,20 +105,23 @@ These rules fix the other details of step 5:
 - **Two phases.** A computed position is only checked, never solved. `select` gets `W` from `index: UInt[W]`, and step 7 then checks `items` at `[T; 1 << W]`.
 - **A `mut` actual.** It gets no typed use, so its place type is fixed, also `Nat` and `Int` (section 5.6).
 - **The bound value.** A width, a length, and an integer argument of a struct specialization bind as a static integer, as a literal does. A type binds as a value of type `Type`. Another struct argument binds as the converted argument of the specialization. Thus `fn f(comptime W: Nat, x: P[W])` with `struct P(comptime W: UInt[4])` gets `W = 3` from `P[3]`, as the full call `f(3, x)` does.
+- **Same form.** A tuple matches only a tuple with the same number of elements. A struct form matches only a record of the same struct.
+- **Handles.** Only a whole register, wire, or own output gives its data type. A part with the handle flag is not fixed, so an array of registers gives only its length.
 
 ### The texts
 
-By [ADR 0022](0022-normative-message-texts.md), each text names the fix. `{f}` is the callee as the source writes it, `{P}` a parameter, `{q}` its first source, and `{t}` a type. `{decl}` is the call with the parameter names of the declaration, for example `b::select(T, W, items, index)`:
+By [ADR 0022](0022-normative-message-texts.md), each text names a fix that works for its case. `{f}` is the callee as the source writes it, `{P}` a parameter, `{q}` its first source, and `{t}` a type. `{a}` is the argument of `{q}` in the form of the texts of slice 3b, and `{pt}` is the parameter type of `{q}` in its source form. `{decl}` is always the plain call with the parameter names of the declaration, also for a receiver call, for example `b::select(T, W, items, index)`:
 
-| Error                                                | Text                                                                                                                    |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `S007`, step 2, another number                       | "`{f}` takes {n} argument(s), or {m} without {Ps}, but it has {k}"                                                      |
-| `S007`, step 6, a static integer                     | "`{f}` leaves out `{P}`, but `{q}` has a static integer there, with no type: give each static argument, as in `{decl}`" |
-| `S007`, step 6, another form or a handle             | "`{f}` leaves out `{P}`, but `{q}` has the type {t}, which fixes no `{P}`: give each static argument, as in `{decl}`"   |
-| `S007`, step 6, `[]`                                 | "`{f}` leaves out `{P}`, but `{q}` holds `[]` with no element type: give each static argument, as in `{decl}`"          |
-| `S010`, step 7, at a type with an inferred parameter | "expected {e} (`{P}` = {v} from `{q}`), but the value is {t}"                                                           |
+| Error                                                | Text                                                                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `S007`, step 2, another number                       | "`{f}` takes {n} argument(s), or {m} without {Ps}, but it has {k}; pass one argument for each parameter, or leave out exactly {Ps}" |
+| `S007`, step 6, a static integer at `P`              | "`{f}` leaves out `{P}`, but `{q}` has a static integer there, with no type; give each static argument, as in `{decl}`"             |
+| `S007`, step 6, a handle at `P`                      | "`{f}` leaves out `{P}`, but `{q}` has the type {t}, which fixes no `{P}`; give each static argument, as in `{decl}`"               |
+| `S007`, step 6, `[]` at `P`                          | "`{f}` leaves out `{P}`, but `{q}` holds `[]` with no element type; give each static argument, as in `{decl}`"                      |
+| `S007`, step 6, another form above `P`               | "`{f}` leaves out `{P}`, but `{q}` gets {a}, which does not have the form `{pt}`; pass a value of the form `{pt}` as `{q}`"         |
+| `S010`, step 7, at a type with an inferred parameter | "expected {e} (`{P}` = {v} from `{q}`), but the value is {t}; give a value of {e}, or give each static argument, as in `{decl}`"    |
 
-`{n}` and `{m}` are the counts of the full and the short form, and `{k}` is the count of the call. `{Ps}` lists the inferable parameters, for example "`T`, `N`, and `W`". A function without an inferable parameter keeps the text of today. The `S010` variant names the first inferred parameter of the expected type `{e}`, its value `{v}`, and the source `{q}` that gave the value. For example: "expected UInt[8] (`T` = UInt[8] from `items`), but the value is UInt[16]".
+`{n}` and `{m}` are the counts of the full and the short form, and `{k}` is the count of the call. `{Ps}` lists the inferable parameters, for example "`T`, `N`, and `W`". A function without an inferable parameter keeps the text of today. A text of step 6 depends on the part at `P`. When a form above `P` does not match, the walk does not reach `P`. The full form fails there too, so the text names the form of the parameter. When the walk reaches `P` with a part that is not fixed, the full form takes the argument. So the text names the full form. The `S010` variant names an inferred parameter of the failing parameter type, with its value `{v}` and its source `{q}`. It is the first one in parameter order whose source is another parameter. When none exists, it is the first one. For example, `b::select(items, index)` with 16 hardware elements and `index: UInt[3]` gives `` expected [UInt[8]; 8] (`W` = 3 from `index`), but the value is hardware [UInt[8]; 16]; give a value of [UInt[8]; 8], or give each static argument, as in `b::select(T, W, items, index)` ``.
 
 Examples of the rule on the functions of `base` and of ADR 0042. The table leaves out the types of the static parameters:
 
