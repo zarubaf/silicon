@@ -34,6 +34,17 @@ pub fn diff_inventory() -> PathBuf {
     PathBuf::from("tests/inventory/diff.txt")
 }
 
+/// The directory of the pairs of `cargo xtask sec`. Each directory below it
+/// is one pair.
+pub fn sec_dir() -> PathBuf {
+    PathBuf::from("tests/sec")
+}
+
+/// The inventory of the results of `cargo xtask sec`.
+pub fn sec_inventory() -> PathBuf {
+    PathBuf::from("tests/inventory/sec.txt")
+}
+
 /// The repository that holds this source tree. Tests read the checked-in
 /// data through it at run time.
 #[cfg(test)]
@@ -64,6 +75,8 @@ mod tests {
             book,
             lec_inventory(),
             diff_inventory(),
+            sec_dir(),
+            sec_inventory(),
         ] {
             assert!(repo.root.join(&p).exists(), "{}", p.display());
         }

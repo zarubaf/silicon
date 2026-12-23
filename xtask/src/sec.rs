@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `cargo xtask sec`: the sequential equivalence of two modules, in the form
+//! of the design of the Chipyard equivalence
+//! (`doc/design/2026-12-22-chipyard-equivalence.md`, section 4). It is a
+//! validation by external tools, not a proof in Lean.
+//!
+//! Each directory of `tests/sec/` with a file `pair.toml` is one pair. The
+//! file names a reference and a subject, each with its top, its clock, and
+//! its reset. A side is a Verilog file, or a Silicon file that `silicon
+//! build` turns into one. Each other port needs a partner of the same name,
+//! width, and direction on the other side. The key `map` names the register
+//! map ([`map`]).
+//!
+//! The command prints one line for each pair, with one of four classes:
+//!
+//! - `PASS`: an engine proves the obligation for all time, by an induction
+//!   step or by `abc pdr`, and the cover holds.
+//! - `FAIL`: a check with no engine finds a fault, or an engine gives a
+//!   counterexample.
+//! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
+//!   reason with the key `exempt`.
+//! - `UNKNOWN`: no engine gives a result. A bounded check that passes is not
+//!   a proof.
+//!
+//! The lines must equal the inventory `tests/inventory/sec.txt`.
+
+mod engine;
+mod map;
+mod miter;
+mod rtlil;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use core_ir::check::check;
+use core_ir::text::parse;
+
+use crate::repo::Repo;
+use crate::{paths, silicon};
+use engine::Status;
+
+/// The engines of `sby` in the order of their runs. Each one gives a proof
+/// for all time or no proof. The first result ends the runs.
+const ENGINES: [&str; 2] = ["smtbmc yices", "abc pdr"];
+
+/// One side of a pair.
+struct Source {
+    /// A `.sv` file, or a `.si` file for `silicon build`.
+    file: PathBuf,
+    /// The module of a `.sv` file, or the top selection of a `.si` file.
+    top: String,
+    clock: String,
+    reset: String,
+}
+
+/// The file `pair.toml` of one pair.
+struct Pair {
+    sides: [Source; 2],
+    map: Option<PathBuf>,
+    /// The engines of [`ENGINES`] that run.
+    engines: Vec<String>,
+    exempt: Option<String>,
+}
+
+/// Reads the text `text` of the file `pair.toml` in the directory `dir`.
+fn pair(dir: &Path, text: &str) -> Result<Pair> {
+    let table: toml::Table = text.parse()?;
+    let string = |table: &toml::Table, key: &str| {
+        let value = table.get(key).and_then(toml::Value::as_str);
+        value
+            .map(str::to_owned)
+            .with_context(|| format!("no text `{key}`"))
+    };
+    let side = |key: &str| {
+        let table = table.get(key).and_then(toml::Value::as_table);
+        let table = table.with_context(|| format!("no table `{key}`"))?;
+        let (file, top) = (dir.join(string(table, "file")?), string(table, "top")?);
+        let (clock, reset) = (string(table, "clock")?, string(table, "reset")?);
+        anyhow::Ok(Source {
+            file,
+            top,
+            clock,
+            reset,
+        })
+    };
+    let engines = match table.get("engines").and_then(toml::Value::as_array) {
+        None => ENGINES.map(str::to_owned).to_vec(),
+        Some(names) => names
+            .iter()
+            .map(|n| n.as_str().unwrap_or_default().to_owned())
+            .collect(),
+    };
+    if let Some(engine) = engines.iter().find(|e| !ENGINES.contains(&e.as_str())) {
+        bail!("`{engine}` is no engine");
+    }
+    let sides = [side("reference")?, side("subject")?];
+    let map = string(&table, "map").ok().map(|file| dir.join(file));
+    Ok(Pair {
+        sides,
+        map,
+        engines,
+        exempt: string(&table, "exempt").ok(),
+    })
+}
+
+/// The Verilog file and the top module of `source`. `silicon build` writes
+/// the file of a Silicon source into `dir`.
+fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
+    if source.file.extension().is_none_or(|e| e != "si") {
+        return Ok((source.file.clone(), source.top.clone()));
+    }
+    let prefix = dir.join("emitted");
+    let mut build = Command::new(silicon);
+    build
+        .arg("build")
+        .arg(&source.file)
+        .args(["--top", &source.top]);
+    let out = build
+        .arg("--no-validate")
+        .arg("--out")
+        .arg(&prefix)
+        .output()?;
+    let error = String::from_utf8_lossy(&out.stderr);
+    ensure!(out.status.success(), "`silicon build` fails:\n{error}");
+    let models = prefix.with_extension("models.sv");
+    ensure!(
+        !models.exists(),
+        "the design has a memory: not in this version"
+    );
+    let sil = std::fs::read_to_string(prefix.with_extension("sil"))?;
+    let design = parse(&sil).and_then(|ast| check(&ast));
+    let design = design.map_err(|e| anyhow!("the core design of `build`: {e}"))?;
+    let top = design.modules().get(design.top().index());
+    let top = top.context("the core design of `build` has no top")?;
+    Ok((prefix.with_extension("sv"), top.name().to_owned()))
+}
+
+/// The result line of the pair `pair` with the name `name`. The files of
+/// the tools go to `dir`.
+fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String> {
+    std::fs::create_dir_all(dir)?;
+    let mut sides = Vec::new();
+    let mut faults = Vec::new();
+    for (index, source) in pair.sides.iter().enumerate() {
+        let (file, top) = emitted(source, silicon, dir)?;
+        let (plain, classes) = engine::read_side(dir, &file, &top, index)?;
+        match rtlil::read(&plain, &classes, &source.clock, &source.reset)? {
+            Ok(side) => sides.push(side),
+            Err(fault) => faults.push(format!("{}: {fault}", ["reference", "subject"][index])),
+        }
+    }
+    let pairs = match &pair.map {
+        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
+        None => Vec::new(),
+    };
+    if let [reference, subject] = sides.as_slice() {
+        faults.extend(miter::port_fault(&reference.ports, &subject.ports));
+        faults.extend(map::faults(&pairs, reference, subject));
+    }
+    let ([reference, subject], true) = (sides.as_slice(), faults.is_empty()) else {
+        let faults = faults.join("; ");
+        return Ok(match &pair.exempt {
+            Some(reason) => format!("EXEMPT {name}: no engine: {faults}; the reason: {reason}"),
+            None => format!("FAIL {name}: no engine: {faults}"),
+        });
+    };
+    ensure!(
+        pair.exempt.is_none(),
+        "the pair is exempt, and no check with no engine fails"
+    );
+    let controls = pair
+        .sides
+        .each_ref()
+        .map(|s| [s.clock.as_str(), s.reset.as_str()]);
+    let miter = miter::miter([reference, subject], controls, &pairs);
+    engine::build(dir, &miter)?;
+    let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
+    let starts: Vec<String> = starts
+        .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
+        .collect();
+    let record = format!(
+        "the cover reaches cycle 2; the start relation: [{}]",
+        starts.join(", ")
+    );
+    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0])?;
+    if status != Status::Pass || !reached.contains(&(miter::COVER.to_owned(), 2)) {
+        return Ok(format!(
+            "FAIL {name}: no trace reaches cycle 2: the assumption removes each trace"
+        ));
+    }
+    for (index, solver) in pair.engines.iter().enumerate() {
+        let (status, mut failed) = engine::sby(dir, &format!("prove{index}"), "prove", solver)?;
+        // The first cycle with a difference, and an output before a pair.
+        failed.sort_by_key(|(label, cycle)| (*cycle, label.starts_with("inv_")));
+        match (status, failed.first()) {
+            (Status::Pass, _) => {
+                return Ok(format!("PASS {name}: a proof by `{solver}`; {record}"));
+            }
+            (Status::Unknown, _) => {}
+            (Status::Fail, None) => bail!("`{solver}` gives a counterexample with no assertion"),
+            (Status::Fail, Some((label, cycle))) => {
+                let what = miter.labels.iter().find(|(known, _)| known == label);
+                let (_, what) = what.with_context(|| format!("`{label}` is no assertion"))?;
+                let found =
+                    format!("a counterexample of `{solver}`: {what} differs in cycle {cycle}");
+                return Ok(format!("FAIL {name}: {found}; {record}"));
+            }
+        }
+    }
+    let (engines, depth) = (pair.engines.join("` or `"), engine::DEPTH);
+    let found = format!("no proof by `{engines}`: a bounded check of {depth} cycles is no proof");
+    Ok(format!("UNKNOWN {name}: {found}; {record}"))
+}
+
+/// The problems of the result lines `lines` against the inventory `text`.
+/// An error is a problem also when the inventory lists it.
+fn audit(text: &str, lines: &[String]) -> Vec<String> {
+    let listed: Vec<&str> = text.lines().collect();
+    let unlisted = |l: &&String| !listed.contains(&l.as_str()) || l.starts_with("ERROR ");
+    let absent = listed
+        .iter()
+        .filter(|l| !lines.iter().any(|line| line == *l));
+    let unlisted = lines.iter().filter(unlisted);
+    let unlisted = unlisted.map(|l| format!("the inventory does not list this result: {l}"));
+    let absent = absent.map(|l| format!("a result of the inventory did not occur: {l}"));
+    unlisted.chain(absent).collect()
+}
+
+/// Compares each pair of `tests/sec/` and prints one line for each. Returns
+/// the differences between the lines and the inventory.
+pub fn run(repo: &Repo) -> Result<Vec<String>> {
+    engine::require()?;
+    let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
+    let work = tempfile::tempdir().context("cannot make a temporary directory")?;
+    let start = Instant::now();
+    let mut lines = Vec::new();
+    for file in repo.files.iter().map(|f| &f.path) {
+        let (Some(dir), true) = (file.parent(), file.ends_with("pair.toml")) else {
+            continue;
+        };
+        if !dir.starts_with(paths::sec_dir()) {
+            continue;
+        }
+        let clock = Instant::now();
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let pair = pair(&repo.root.join(dir), &repo.read(file)?);
+        let line = pair.and_then(|pair| compare(&name, &pair, &silicon, &work.path().join(&*name)));
+        let line = line.unwrap_or_else(|e| format!("ERROR {name}: {e:#}"));
+        println!("{line} ({:.1} s)", clock.elapsed().as_secs_f64());
+        lines.push(line);
+    }
+    ensure!(
+        !lines.is_empty(),
+        "no pair in {}",
+        paths::sec_dir().display()
+    );
+    let seconds = start.elapsed().as_secs_f64();
+    let inventory = paths::sec_inventory();
+    println!(
+        "sec: {} pairs in {seconds:.1} s, against {}",
+        lines.len(),
+        inventory.display()
+    );
+    Ok(audit(&repo.read(&inventory)?, &lines))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pair_file_gives_the_sides_and_the_engines() {
+        let side = "file = \"a.sv\"\ntop = \"B()\"\nclock = \"clock$0clk\"\nreset = \"rst\"\n";
+        let text = format!("map = \"map.txt\"\n[reference]\n{side}[subject]\n{side}");
+        let pair = pair(Path::new("tests/sec/name"), &text).unwrap();
+        let subject = &pair.sides[1];
+        assert_eq!(subject.file, Path::new("tests/sec/name/a.sv"));
+        assert_eq!(
+            [&subject.top, &subject.clock, &subject.reset],
+            ["B()", "clock$0clk", "rst"]
+        );
+        assert_eq!(pair.map, Some(PathBuf::from("tests/sec/name/map.txt")));
+        assert_eq!(
+            (pair.engines, pair.exempt),
+            (ENGINES.map(str::to_owned).to_vec(), None)
+        );
+        let limited = format!("engines = [\"abc pdr\"]\nexempt = \"#1: why\"\n{text}");
+        let pair = super::pair(Path::new("p"), &limited).unwrap();
+        assert_eq!(
+            (pair.engines, pair.exempt),
+            (vec!["abc pdr".to_owned()], Some("#1: why".to_owned()))
+        );
+        let error = |text: &str| super::pair(Path::new("p"), text).err().unwrap().to_string();
+        assert_eq!(error("[reference]\n"), "no text `file`");
+        assert_eq!(
+            error(&format!("engines = [\"smtbmc\"]\n{text}")),
+            "`smtbmc` is no engine"
+        );
+    }
+
+    #[test]
+    fn a_line_that_differs_from_the_inventory_is_a_problem() {
+        let lines = ["PASS a: x".to_owned(), "FAIL b: y".to_owned()];
+        assert_eq!(audit("PASS a: x\nFAIL b: y\n", &lines), [""; 0]);
+        let problems = [
+            "the inventory does not list this result: FAIL b: y",
+            "a result of the inventory did not occur: PASS b: y",
+        ];
+        assert_eq!(audit("PASS a: x\nPASS b: y\n", &lines), problems);
+        let error = ["ERROR a: x".to_owned()];
+        assert_eq!(audit("ERROR a: x\n", &error).len(), 1);
+    }
+}
