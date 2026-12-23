@@ -6,11 +6,17 @@
 //! the expected outputs of the vectors, which the two interpreters check in
 //! the suites.
 //!
+//! Then Yosys reads the same emitted files, and Verilator simulates the
+//! reading of Yosys under the same testbench (#697). Thus each design shows
+//! that Yosys accepts its text, and that the two readers give the vectors the
+//! same outputs.
+//!
 //! Verilator has two states and starts each variable at 0 with `--x-initial
 //! 0`. This is the all-zero start state of the interpreters (core IR spec,
 //! section 6.4.3), so each output of each step compares.
 
 mod bench;
+mod yosys;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -191,7 +197,11 @@ fn simulate(
         let simulated = verilate(&sources, &dir.join(objects), runtime)?;
         bench::compare(top, &steps, &stdin, &simulated)
     };
-    run(emitted, "obj", runtime)?;
+    run(emitted.clone(), "obj", runtime)?;
+    let netlist = yosys::netlist(&emitted, top.name(), dir)?;
+    // The objects of the first simulation hold the runtime, also for the first design.
+    let own = self::runtime(&dir.join("obj"));
+    run(netlist, "obj-yosys", &own).context("the reading of Yosys in Verilator")?;
     Ok(Passed {
         steps: steps.len(),
         kinds: kinds(
@@ -305,7 +315,7 @@ pub fn run(repo: &Repo) -> Result<bool> {
         .map(|(count, kind)| format!("{count} with {kind}"))
         .collect();
     println!(
-        "svsim: {passed} of {} designs pass in Verilator ({steps} steps), and {known} fail for a known defect: {}; {others} files have no `STEP` line",
+        "svsim: {passed} of {} designs pass in Verilator, as emitted and as Yosys reads them ({steps} steps), and {known} fail for a known defect: {}; {others} files have no `STEP` line",
         names.len(),
         with.join(", ")
     );
