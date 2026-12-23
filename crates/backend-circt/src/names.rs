@@ -193,6 +193,12 @@ pub fn diff_entry(top: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+    use std::fmt::Write as _;
+
+    use core_ir::check::check;
+    use core_ir::text::{is_keyword, parse};
+
     use super::*;
 
     #[test]
@@ -233,5 +239,39 @@ mod tests {
         for verilog in ["", "module m;\nendmodule\n", "kw$$x kw$ kw$$ é kw$$byte_0"] {
             assert_eq!(restore(verilog), verilog);
         }
+    }
+
+    /// `firtool` keeps each placeholder. Thus each reserved word that the
+    /// core IR accepts as a name is a port of the Verilog.
+    #[test]
+    fn each_reserved_word_is_a_port_of_the_verilog() -> Result<(), Box<dyn Error>> {
+        let words = KEYWORDS.split(' ').chain(FIRTOOL_WORDS.split(' '));
+        let words: Vec<&str> = words.filter(|word| !is_keyword(word)).collect();
+        let mut ports = String::new();
+        let mut lets = String::new();
+        let mut last = String::new();
+        for (i, word) in words.iter().enumerate() {
+            let _ = write!(ports, " (input {word} (bits 1))");
+            if i == 0 {
+                last = (*word).to_owned();
+            } else {
+                let _ = write!(lets, " (let t{i} (bits 1) (xor {last} {word}))");
+                last = format!("t{i}");
+            }
+        }
+        let src =
+            format!("(design m (module m{ports} (output y (bits 1)){lets} (assign y {last})))");
+        let design = check(&parse(&src).map_err(|d| d.to_string())?).map_err(|d| d.to_string())?;
+        let verilog = crate::design_verilog(&design)?;
+        for word in words {
+            let port = if holds(KEYWORDS, word) {
+                format!(" \\{word} ,\n")
+            } else {
+                format!(" {word},\n")
+            };
+            assert!(verilog.contains(&port), "{word}\n{verilog}");
+        }
+        assert!(!verilog.contains("kw$$"), "{verilog}");
+        Ok(())
     }
 }
