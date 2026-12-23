@@ -1389,18 +1389,30 @@ fn for_each_line<E: From<Usage>>(
     Ok(())
 }
 
+/// The simulation of `design` from the zero state. A design with an extern has none: its `E014`
+/// line goes to `out`, with the exit code of a design error (core IR spec, section 6.4.3).
+fn start<'d>(
+    design: &'d typed::Design,
+    out: &mut impl Write,
+) -> Result<Result<Sim<'d>, Exit>, Usage> {
+    match Sim::new(design) {
+        Ok(sim) => Ok(Ok(sim)),
+        Err(diagnostic) => {
+            writeln!(out, "{diagnostic}")?;
+            Ok(Err(Exit::DesignError))
+        }
+    }
+}
+
 fn simulate(
     design: &typed::Design,
     input: impl BufRead,
     out: &mut impl Write,
 ) -> Result<Exit, Usage> {
     let top = top_module(design)?;
-    let mut sim = match Sim::new(design) {
+    let mut sim = match start(design, out)? {
         Ok(sim) => sim,
-        Err(diagnostic) => {
-            writeln!(out, "{diagnostic}")?;
-            return Ok(Exit::DesignError);
-        }
+        Err(exit) => return Ok(exit),
     };
     for_each_line::<Usage>(input, |number, line| {
         let (inputs, event) =
