@@ -425,7 +425,7 @@ mod tests {
   bit [7:0] \\req$1f$0e ;
   wire [3:0] \\q$tag ;
   wire [0:0] \\add$0k ;
-  Two svsim$$dut (.\\a$0clk (\\a$0clk ), .\\b$0clk (\\b$0clk ), .\\a$0rst (\\a$0rst ), \
+  \\Two svsim$$dut (.\\a$0clk (\\a$0clk ), .\\b$0clk (\\b$0clk ), .\\a$0rst (\\a$0rst ), \
              .\\req$1f$0e (\\req$1f$0e ), .\\q$tag (\\q$tag ), .\\add$0k (\\add$0k ));
   initial begin
     \\a$0rst = 1'h1;

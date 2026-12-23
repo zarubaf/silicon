@@ -324,11 +324,11 @@ mod tests {
 
     #[test]
     fn a_known_file_that_is_no_design_is_stale() {
-        let files: Vec<&str> = KNOWN.iter().map(|(file, _, _)| *file).collect();
-        assert!(!files.is_empty());
-        assert_eq!(stale(&[PathBuf::from("tests/source/run/other.si")]), files);
-        let designs: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
-        assert!(stale(&designs).is_empty());
+        let known = [("tests/source/run/a.si", "#1", "a text of the failure")];
+        let other = [PathBuf::from("tests/source/run/other.si")];
+        assert_eq!(stale(&known, &other), ["tests/source/run/a.si"]);
+        assert!(stale(&known, &[PathBuf::from("tests/source/run/a.si")]).is_empty());
+        assert!(stale(&KNOWN, &other).is_empty());
     }
 
     #[test]
