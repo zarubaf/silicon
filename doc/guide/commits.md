@@ -16,7 +16,7 @@ The repository has no merge queue. The orchestrator merges only after CI passes 
 
 1. The format is Conventional Commits: `type(scope): subject`.
 2. The type is one of `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`, `style`, `revert`.
-3. The scope is a crate name or one of `lean`, `doc`, `adr`, `ci`, `xtask`, `design`. A commit can have no scope.
+3. The scope is a crate name or one of `lean`, `lib`, `doc`, `adr`, `ci`, `xtask`, `design`. A commit can have no scope.
 4. The subject is imperative and has 72 characters or fewer.
 5. The body states why and what the change means. It does not list files.
 6. One commit holds one logical change.
