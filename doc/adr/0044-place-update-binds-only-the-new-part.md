@@ -1,6 +1,6 @@
 # 44. A place update binds only the leaves of its new part, and its charge does not grow with the root
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-23
 
 ## Context
