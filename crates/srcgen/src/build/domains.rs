@@ -12,9 +12,10 @@
 //! `Ek0` with two formals and a map, and the combinational child `Ec0` whose
 //! two outputs each read one input. Its last draw can add the child `Ei0`
 //! without a clause, which names its implicit domain `clock` in `in` and in
-//! `reset`. A value reads only values of its own domain, so no node mixes and
-//! no target crosses. The draws come from a tape of their own, so a program
-//! without `Doms` keeps its text.
+//! `reset`, and the output `dmo9` of the top reads it. A value reads only
+//! values of its own domain, so no node mixes and no target crosses. The
+//! draws come from a tape of their own, so a program without `Doms` keeps its
+//! text.
 
 use super::portinfo::rows;
 use super::reflect::RTy;
@@ -223,6 +224,12 @@ impl Doms<'_> {
             Place::Field("dmu2".to_owned(), "ex0".to_owned()),
         );
         self.body.push(Stmt::Connect(to, v));
+        // An output of the top reads the child, so a run sees its register and its reset.
+        let out = Stmt::Output("dmo9".to_owned(), self.ty.clone());
+        self.body.push(self.annotated(k, out));
+        let read = HExpr::Field("dmu2".to_owned(), "ey0".to_owned());
+        self.body
+            .push(Stmt::Connect(Place::Name("dmo9".to_owned()), read));
         Some(implicit_clock(&self.ty))
     }
 }
