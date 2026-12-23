@@ -247,7 +247,7 @@ module Pick() domains() {
 }
 ```
 
-`S005` is the code of the context rule of chapter 3. A key is a static position, as a width is. An index of an array is a static position too, as chapter 5 showed. The key only names one port, and a name is a matter of elaboration. For a selection by a signal, build the multiplexer in a loop over the keys. The function `select` of chapter 5 shows such a loop for an array.
+`S005` is the code of the context rule of chapter 3. A key is a static position, as a width is. An index of an array is a static position too, as chapter 5 showed. The key only names one port, and a name is a matter of elaboration. For a selection by a signal, build the multiplexer in a loop over the keys. The function `select` of chapter 5 shows such a loop for an array. [The package `base`](10-packages.md#the-package-base) has library functions for it.
 
 **A key exists only after its declaration.** [`family_key.si`](../../tests/source/book/ch09/family_key.si) reads one entry too many:
 

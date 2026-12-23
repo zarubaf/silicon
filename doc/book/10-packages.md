@@ -2,7 +2,7 @@
 
 Each design of the earlier chapters is one file. A real design uses modules that other people wrote, and some of its parts are not Silicon: a memory macro, a PLL, or vendor IP. This chapter brings both into a design.
 
-The chapter first writes a package and the dependency map that names it. Then a root file imports the package, and a section explains the emitted names of a package. The next sections give the rule of `pub`, a design from two packages with its name map, and two errors of the map. The last part wraps an `extern module`, a module without a Silicon body.
+The chapter first writes a package and the dependency map that names it. Then a root file imports the package, and a section explains the emitted names of a package. The next sections give the rule of `pub`, a design from two packages with its name map, and two errors of the map. A section then uses the package `base` of the standard library. The last part wraps an `extern module`, a module without a Silicon body.
 
 The examples are in [`tests/source/book/ch10/`](../../tests/source/book/ch10). The link above an example names its file.
 
@@ -342,6 +342,69 @@ error[S023]: 3:49: the bytes of `counters/lib.si` have the digest 7dae6572817d53
 ```
 
 `S023` is the code of the rule of the dependency map. The position `3:49` is a line and a column of the map, not of the source file: it is the place of the digest. The directive of the test thus names the line 3, one line above itself. The compiler checks the map and each file of the map before it parses the source. You get this error each time you edit a package file. Compute the digest again, and put it into the map.
+
+## The package `base`
+
+The repository holds the first package of a standard library, [`lib/base/`](../../lib/base/README.md). Its name is `base`. It is a usual package: one file of Silicon source, and a design gets it only when its dependency map names it. The compiler does not add it to a design.
+
+The package has the helpers that most designs need. [`file.si`](../../tests/source/book/ch10/file.si) uses two of them for a register file, which is a small store with a read in the same cycle:
+
+```si ch10/file.si#file
+import base as b;
+module File() {
+    input write: Bool;
+    input write_index: UInt[2];
+    input write_data: UInt[8];
+    input read_index: UInt[2];
+    output read_data: UInt[8];
+    reg words: [UInt[8]; 4] = [UInt[8]; 4]();
+    words := b::update(UInt[8], 4, 2, words, write_index, write_data, write);
+    read_data := b::select(UInt[8], 2, words, read_index);
+}
+```
+
+`b::select` gives the element of `words` that `read_index` names. Its static arguments are the element type and the width `W` of the index. It does the work of the function `select` of [chapter 5](05-aggregates.md#the-index-is-static), with two differences. It takes each element type, and it builds a balanced tree of multiplexers. The array has exactly `2^W` elements, so each value of the index names an element. An array with another length is a type error at the call.
+
+`b::update` gives the next value of the whole array. A `:=` binds a whole register, as chapter 5 showed, so a write of one element is a function from the array to the array. The result has `write_data` in the place of the element `write_index` when `write` is true.
+
+The `DEPS` line of the example names [`lib/base.deps`](../../lib/base.deps), the map of the package in the repository. That map lists `base/lib.si` with its digest. A design of your own needs such an entry in its own map.
+
+```si ch10/file.si#steps
+// STEP in=(clock$0rst true read_index 0 write false write_data 0 write_index 0) out=(read_data 0)
+// STEP in=(clock$0rst false read_index 0 write true write_data 7 write_index 3) out=(read_data 0)
+// STEP in=(clock$0rst false read_index 3 write true write_data 9 write_index 0) out=(read_data 7)
+// STEP in=(clock$0rst false read_index 0 write false write_data 5 write_index 0) out=(read_data 9)
+// STEP in=(clock$0rst false read_index 3 write false write_data 5 write_index 3) out=(read_data 7)
+```
+
+The third step reads the element 3 one cycle after its write, and no cycle passes between `read_index` and `read_data`. A `mem` of chapter 6 needs one cycle for a read.
+
+[`grant.si`](../../tests/source/book/ch10/grant.si) has three requests and one word for each request:
+
+```si ch10/grant.si#grant
+import base as b;
+module Grant() domains() {
+    input requests: [Bool; 3];
+    input words: [UInt[8]; 3];
+    output grant: b::Valid[UInt[2]];
+    output word: UInt[8];
+    let first = b::priority_encode(3, requests);
+    grant := first;
+    word := b::select_or(UInt[8], 3, 2, words, first.data, 0);
+}
+```
+
+`b::priority_encode` gives the index of the lowest request that is true. Its result is a `b::Valid`, a struct of the package with the fields `data` and `valid`. Without a request, `valid` is false and `data` is 0.
+
+The length 3 is no power of two, so `b::select` does not accept `words`. `b::select_or` takes the length and the width, and its last argument is the result for an index out of range. The index 3 names no element, and the result for it is 0.
+
+```si ch10/grant.si#steps
+// STEP in=(requests.0 false requests.1 false requests.2 false words.0 10 words.1 20 words.2 30) out=(grant.data 0 grant.valid false word 10)
+// STEP in=(requests.0 false requests.1 true requests.2 true words.0 10 words.1 20 words.2 30) out=(grant.data 1 grant.valid true word 20)
+// STEP in=(requests.0 false requests.1 false requests.2 true words.0 10 words.1 20 words.2 30) out=(grant.data 2 grant.valid true word 30)
+```
+
+[The README of the package](../../lib/base/README.md) gives the signature of each function, with its result for each input.
 
 ## An `extern module`
 
