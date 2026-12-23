@@ -25,6 +25,7 @@ mod pr_size;
 mod prose;
 mod repo;
 mod sec;
+mod sentence_lines;
 mod silicon;
 mod skips;
 mod spec_texts;
@@ -62,6 +63,7 @@ const CHECKS: &[Check] = &[
     spec_texts::check,
     srcgen_size::check,
     book::check,
+    sentence_lines::check,
 ];
 
 #[derive(Parser)]
