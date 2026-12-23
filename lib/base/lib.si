@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+// The package `base`: selection by a hardware index, one-hot helpers, and static helpers.
+// `README.md` in this directory gives the contract of each public function.
+
+// The smallest `k` with `2^k >= n`.
+pub comptime fn log2_ceil(n: Nat) -> Nat {
+    static_assert(n >= 1, "log2_ceil needs a value of at least 1");
+    return if (n == 1) { 0 } else { 1 + log2_ceil((n + 1) / 2) };
+}
+pub comptime fn is_power_of_two(n: Nat) -> Bool {
+    return n >= 1 && (1 << log2_ceil(n)) == n;
+}
+// A width is at least 1, so an index of one element has one bit.
+pub comptime fn index_width(n: Nat) -> Nat {
+    return if (n <= 2) { 1 } else { log2_ceil(n) };
+}
+
+// Each of the `N` elements has an index of `W` bits. A message of a `static_assert` shows 64
+// characters, so each message of this file is short and gives the two values.
+comptime fn fits(N: Nat, W: Nat) -> Bool {
+    return N >= 1 && N <= (1 << W);
+}
+
+// The subtree of a balanced tree of multiplexers over `items`: the `2^level` positions from
+// `first`. The bit `level - 1` of `index` selects one of its two halves. A position of `N` or
+// more gives `default`. `items` is the handle of a wire, so a call copies no element. A tree in
+// a `let mut` array has `N * N` nodes of the core IR, because each pass of a loop names each
+// element of such a local again.
+fn mux_tree(comptime T: Type, comptime N: Nat, comptime W: Nat, items: Wire[[T; N]], index: UInt[W], default: T, comptime first: Nat, comptime level: Nat) -> T {
+    comptime if (first >= N) {
+        return default;
+    }
+    comptime if (level == 0) {
+        return items[first];
+    }
+    let low = mux_tree(T, N, W, items, index, default, first, level - 1);
+    let high = mux_tree(T, N, W, items, index, default, first + (1 << (level - 1)), level - 1);
+    return if (((index >> (level - 1)) & 1) == 1) { high } else { low };
+}
+pub fn select(comptime T: Type, comptime N: Nat, comptime W: Nat, items: [T; N], index: UInt[W]) -> T {
+    static_assert(N == (1 << W), "select needs N = 2^W, not N = " + str(N) + " and W = " + str(W));
+    wire all: [T; N];
+    all := items;
+    return mux_tree(T, N, W, all, index, items[0], 0, W);
+}
+pub fn select_or(comptime T: Type, comptime N: Nat, comptime W: Nat, items: [T; N], index: UInt[W], default: T) -> T {
+    static_assert(fits(N, W), "select_or needs N from 1 to 2^W, not N = " + str(N) + " and W = " + str(W));
+    let levels = log2_ceil(N);
+    wire all: [T; N];
+    all := items;
+    let found = mux_tree(T, N, W, all, index, default, 0, levels);
+    // The tree reads the low bits of the index. A high bit that is set is an index out of range.
+    comptime if (W > levels) {
+        return if ((index >> levels) == 0) { found } else { default };
+    }
+    return found;
+}
+pub fn select_or_first(comptime T: Type, comptime N: Nat, comptime W: Nat, items: [T; N], index: UInt[W]) -> T {
+    return select_or(T, N, W, items, index, items[0]);
+}
+// The next value of a register array: `value` at `index` when `enable` is true. A `:=` binds a
+// whole register, so the write of one element is a function of the whole array.
+pub fn update(comptime T: Type, comptime N: Nat, comptime W: Nat, items: [T; N], index: UInt[W], value: T, enable: Bool) -> [T; N] {
+    static_assert(fits(N, W), "update needs N from 1 to 2^W, not N = " + str(N) + " and W = " + str(W));
+    let mut next = items;
+    comptime for i in 0..N {
+        next[i] = if (enable && index == i) { value } else { items[i] };
+    }
+    return next;
+}
+
+// The result of `priority_encode`. Without `valid`, the index is 0.
+pub struct Encoded(comptime W: Nat) {
+    index: UInt[W],
+    valid: Bool,
+}
+// The result of `first_set`: `value` is the element of the lowest true flag, and `any` tells
+// that a flag is true.
+struct Found(comptime T: Type) {
+    any: Bool,
+    value: T,
+}
+// The lowest true flag of the `count` flags from `first`, as a balanced tree of two halves.
+fn first_set(comptime T: Type, comptime N: Nat, flags: Wire[[Bool; N]], items: Wire[[T; N]], comptime first: Nat, comptime count: Nat) -> Found[T] {
+    comptime if (count == 1) {
+        return Found[T](flags[first], items[first]);
+    }
+    let half = (count + 1) / 2;
+    let low = first_set(T, N, flags, items, first, half);
+    let high = first_set(T, N, flags, items, first + half, count - half);
+    return Found[T](low.any || high.any, if (low.any) { low.value } else { high.value });
+}
+pub fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], onehot: [Bool; N]) -> T {
+    static_assert(N >= 1, "onehot_select needs N of at least 1");
+    wire flags: [Bool; N];
+    flags := onehot;
+    wire all: [T; N];
+    all := items;
+    let found = first_set(T, N, flags, all, 0, N);
+    return if (found.any) { found.value } else { T() };
+}
+pub fn priority_encode(comptime N: Nat, comptime W: Nat, flags: [Bool; N]) -> Encoded[W] {
+    static_assert(fits(N, W), "priority_encode needs N from 1 to 2^W, not N = " + str(N) + " and W = " + str(W));
+    let mut values = [UInt[W]; N]();
+    comptime for i in 0..N {
+        values[i] = i;
+    }
+    wire all: [Bool; N];
+    all := flags;
+    wire indices: [UInt[W]; N];
+    indices := values;
+    let found = first_set(UInt[W], N, all, indices, 0, N);
+    return Encoded[W](if (found.any) { found.value } else { 0 }, found.any);
+}
+// The OR of the indices of the true flags. The index 0 adds nothing, so the loop starts at 1.
+// The loop builds a chain, and a tree in the source gives no other circuit: the Verilog has
+// one flat OR for each of the two forms.
+pub fn onehot_to_index(comptime N: Nat, comptime W: Nat, onehot: [Bool; N]) -> UInt[W] {
+    static_assert(fits(N, W), "onehot_to_index needs N from 1 to 2^W, not N = " + str(N) + " and W = " + str(W));
+    let mut result = UInt[W](0);
+    comptime for i in 1..N {
+        result = result | (if (onehot[i]) { UInt[W](i) } else { UInt[W](0) });
+    }
+    return result;
+}
+pub fn index_to_onehot(comptime N: Nat, comptime W: Nat, index: UInt[W]) -> [Bool; N] {
+    static_assert(fits(N, W), "index_to_onehot needs N from 1 to 2^W, not N = " + str(N) + " and W = " + str(W));
+    let mut onehot = [Bool; N]();
+    comptime for i in 0..N {
+        onehot[i] = index == i;
+    }
+    return onehot;
+}
