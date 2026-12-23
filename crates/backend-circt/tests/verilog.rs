@@ -7,7 +7,7 @@ mod common;
 
 use std::error::Error;
 
-use backend_circt::{design_verilog, lower, memory_configs, models_verilog};
+use backend_circt::{MemConfig, design_verilog, lower, memory_configs, models_verilog};
 use core_ir::check::check;
 use core_ir::text::parse;
 use core_ir::typed::Design;
@@ -162,5 +162,25 @@ fn the_mlir_of_the_spec_has_no_placeholder() -> Test {
         !mlir.contains("kw$$") && !mlir.contains("hw.verilogName"),
         "{mlir}"
     );
+    Ok(())
+}
+
+/// The Verilog reader of Yosys rejects a variable that a process declares
+/// (#697). Without the lowering option, the model keeps its next state in
+/// such a variable.
+#[test]
+fn no_process_of_a_memory_model_declares_a_variable() -> Test {
+    let config = MemConfig {
+        depth: 4,
+        width: 8,
+        reads: 1,
+        writes: 1,
+    };
+    let sv = models_verilog(&[config])?;
+    assert!(
+        sv.contains("  reg [3:0][7:0] _GEN;\n  always_comb begin\n"),
+        "{sv}"
+    );
+    assert!(!sv.contains("automatic"), "{sv}");
     Ok(())
 }
