@@ -352,7 +352,7 @@ These rules apply:
   On the 133 KB module of `names_keywords`, it did not finish in 172 s and 43 GB.
   `checkK` is sound for `accepts`, but no theorem states that it is complete.
   Thus `just actual` builds the actual module of each corpus design, and a design that `checkK` rejects fails there.
-  On the module of `names_keywords`, the kernel check of `checkK` takes about 29 s and 7 GB.
+  On the 133 KB module of an earlier `names_keywords` design, the kernel check of `checkK` took about 29 s and 7 GB.
   The time on a module of 1 MB is not measured (section 12).
 - `machine` has the type `Silicon.Contract.Machine schema`.
   Its state is the core state of the top module, with the state of each child (core IR spec, section 5.1).
@@ -1229,14 +1229,17 @@ These departures change the contracts of v0.1 section 7 and section 8:
   Its library document is not in the repository.
 - **Size of the kernel check.**
   The time and the memory of the kernel check of `checked` grow with the size of the design.
-  On the 133 KB module of `names_keywords`, the check takes about 29 s and 7 GB.
+  It grows faster than the number of statements of one module.
+  A 135 KB module of an earlier `names_keywords` design took about 29 s and 7 GB.
+  On a busy host, the same module took more than 120 s (#728).
+  Thus the corpus splits that design into eight files, and the slowest module is 39 KB, at about 12 s and 4 GB.
   A module of 1 MB is not measured.
   The text has one projection for each `reg` and `mem` statement, also in a shared child with state (#624).
   Thus its size follows the size of the design.
-  `just actual` stops the build of one actual module after 120 s, about 4 times this time.
+  `just actual` stops the build of one actual module after 120 s, about 10 times the slowest time.
   Thus a slow corpus design shows.
   The pass `e006` is the next pass to convert to a kernel form.
-  It scans the body for each register, and it takes 3.3 s at 133 KB.
+  It scans the body for each register, and it took 3.3 s at 133 KB.
 - **Complete reset event.** v0.1 section 7 asks for an edge with an asserted reset in each state-owning domain.
   The schema asks for it in each domain (section 11).
 - **Cache acceptance.**
