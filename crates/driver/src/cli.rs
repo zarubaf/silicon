@@ -54,7 +54,7 @@ pub enum Command {
         deps: Deps,
         file: PathBuf,
         /// The top selection of a source file: a module name, then literal arguments in
-        /// parentheses.
+        /// parentheses. A module with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: Option<String>,
     },
@@ -83,7 +83,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
@@ -95,7 +96,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
@@ -107,7 +109,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
@@ -119,7 +122,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
@@ -131,7 +135,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
         /// Print the text of the actual module, the Lean module of the design of the top.
@@ -148,7 +153,8 @@ pub enum Command {
         file: PathBuf,
         /// The core IR to compare, such as the output of `elab`.
         out: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
         /// The name map to compare after the design, such as the output of `names`.
@@ -170,7 +176,8 @@ pub enum Command {
         #[command(flatten)]
         validation: Validation,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
         /// The path of each artifact without its extension, for example `out/counter` for
@@ -188,7 +195,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
         /// The path prefix of the artifacts and of the certificate `OUT.cert`. The command makes
@@ -203,7 +211,8 @@ pub enum Command {
         #[command(flatten)]
         deps: Deps,
         file: PathBuf,
-        /// The top selection: a module name, then literal arguments in parentheses.
+        /// The top selection: a module name, then literal arguments in parentheses. A module
+        /// with no parameters also takes the name alone.
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
