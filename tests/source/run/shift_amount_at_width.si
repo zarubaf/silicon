@@ -1,0 +1,37 @@
+// Shifts by a hardware amount at the width and above it (core IR spec, section 4.1: an amount of the width or more
+// gives 0, or the sign fill for `>>` on `SInt`). `n` has the width of the value. `k` is narrower, and it still reaches
+// 8 to 15. Each of `<<` and `>>` runs on `UInt[8]` and on `SInt[8]`.
+// Inputs: k, n, s, u. Outputs: ksl, ksr, kul, kur, sl, sr, ul, ur.
+// TOP Shifts()
+module Shifts() domains() {
+    input u: UInt[8];
+    input s: SInt[8];
+    input n: UInt[8];
+    input k: UInt[4];
+    output ul: UInt[8];
+    output ur: UInt[8];
+    output sl: SInt[8];
+    output sr: SInt[8];
+    output kul: UInt[8];
+    output kur: UInt[8];
+    output ksl: SInt[8];
+    output ksr: SInt[8];
+    ul := u << n;
+    ur := u >> n;
+    sl := s << n;
+    sr := s >> n;
+    kul := u << k;
+    kur := u >> k;
+    ksl := s << k;
+    ksr := s >> k;
+}
+// one below the width: the last bit that stays
+// STEP in=(k 7 n 7 s -75 u 181) out=(ksl -128 ksr -1 kul 128 kur 1 sl -128 sr -1 ul 128 ur 1)
+// the width: 0, and the sign fill for `>>` on `SInt`
+// STEP in=(k 8 n 8 s -75 u 181) out=(ksl 0 ksr -1 kul 0 kur 0 sl 0 sr -1 ul 0 ur 0)
+// above the width
+// STEP in=(k 15 n 9 s -75 u 181) out=(ksl 0 ksr -1 kul 0 kur 0 sl 0 sr -1 ul 0 ur 0)
+// the largest amount, and a value that is not negative: the fill is 0
+// STEP in=(k 8 n 255 s 75 u 255) out=(ksl 0 ksr 0 kul 0 kur 0 sl 0 sr 0 ul 0 ur 0)
+// small amounts
+// STEP in=(k 0 n 1 s 75 u 255) out=(ksl 75 ksr 75 kul 255 kur 255 sl -106 sr 37 ul 254 ur 127)
