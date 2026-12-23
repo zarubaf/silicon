@@ -1,0 +1,16 @@
+// A loop takes the only hardware leaf out of the first part of a root and puts it back (ADR 0044). Each update
+// refreshes the nodes on its path by the delta of its part, and no node reads its other parts again. A refresh
+// that looked for the part with the most leaves read all N parts at each update, so the work grew as N^2.
+// SCALE place_update_heavy_part 64 128 256 512 1024
+// TOP M()
+module M() domains() {
+    input u: [UInt[8]; {N}];
+    input x: UInt[8];
+    output y: [UInt[8]; {N}];
+    let mut a = u;
+    comptime for i in 0..{N} {
+        a[0] = 0;
+        a[0] = x;
+    }
+    y := a;
+}
