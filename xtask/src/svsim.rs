@@ -184,11 +184,14 @@ fn simulate(
     std::fs::write(&bench, bench::testbench(top, &steps))?;
     // A design without a memory has no models file.
     let models = prefix.with_extension("models.sv");
-    let mut sources = vec![prefix.with_extension("sv")];
-    sources.extend(models.exists().then(|| models.clone()));
-    sources.push(bench);
-    let simulated = verilate(&sources, &dir.join("obj"), runtime)?;
-    bench::compare(top, &steps, &stdin, &simulated)?;
+    let mut emitted = vec![prefix.with_extension("sv")];
+    emitted.extend(models.exists().then(|| models.clone()));
+    let run = |mut sources: Vec<PathBuf>, objects: &str, runtime: &[PathBuf]| {
+        sources.push(bench.clone());
+        let simulated = verilate(&sources, &dir.join(objects), runtime)?;
+        bench::compare(top, &steps, &stdin, &simulated)
+    };
+    run(emitted, "obj", runtime)?;
     Ok(Passed {
         steps: steps.len(),
         kinds: kinds(
