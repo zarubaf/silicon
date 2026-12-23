@@ -125,6 +125,7 @@ These rules apply to the text of sections H2 to H15:
 | F74 | How does a value cross from one domain to another? | Only inside an extern, which the front end trusts. A `(crossing IN FROM TO)` field marks an input that the parent can drive from `FROM`. A crossing input stands in no `deps` entry, so it feeds only state inside the extern. Each other `deps` path of an extern stays in one domain (sections 5.6 and 11.6). |
 | F75 | What does `reset(d)` give? | The reset input of the domain `d`, as a `Bool` of that domain. `reset()` takes the default domain of a module with one domain (slice 6b, section 5.6). |
 | F76 | Which domains are events of the binding schema? | Each domain of a top with two or more domains. A top with one domain or none has no event, so each schema of slice 6a stays. `fits` asks for this number (contracts spec, section 11). |
+| F77 | Which types does `reinterpret` convert? | A `UInt` and an `SInt` of one width, as in slice 1. Also each hardware data type `T` to and from exactly `UInt[data_bits(T)]`, by the bits of a value (section 5.1). No conversion between two data types that are not a `UInt` or an `SInt` exists. This widens F26 from an enum to each hardware data type (section 5.6), and it deviates further from v0.1, section 3. |
 
 `doc/adr/0011-lean-reference-elaborator.md` gives the reasons for F1 to F3, F8, and F13.
 `doc/adr/0012-front-end-layer-order.md` gives the reasons for F11 and F12.
@@ -144,6 +145,7 @@ Issue #431 gives the reasons for F45, F46, and F48.
 [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md) gives them for F50, F51, F61, F65, and F66.
 Issue #520 gives the reasons for F64 and F67.
 [ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md) gives the reasons for F68 to F76.
+[ADR 0042](../adr/0042-reinterpret-gives-the-bits-of-each-hardware-data-type.md) gives the reasons for F77.
 
 ## H12. Slices
 
