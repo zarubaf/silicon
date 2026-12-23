@@ -1,0 +1,39 @@
+// The package `base`: the values of the static helpers `log2_ceil`, `is_power_of_two`, and `index_width`.
+// TOP Static()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Static() domains() {
+    output levels: UInt[8];
+    static_assert(b::log2_ceil(1) == 0, "log2_ceil(1)");
+    static_assert(b::log2_ceil(2) == 1, "log2_ceil(2)");
+    static_assert(b::log2_ceil(3) == 2, "log2_ceil(3)");
+    static_assert(b::log2_ceil(4) == 2, "log2_ceil(4)");
+    static_assert(b::log2_ceil(5) == 3, "log2_ceil(5)");
+    static_assert(b::log2_ceil(8) == 3, "log2_ceil(8)");
+    static_assert(b::log2_ceil(9) == 4, "log2_ceil(9)");
+    static_assert(b::log2_ceil(255) == 8, "log2_ceil(255)");
+    static_assert(b::log2_ceil(256) == 8, "log2_ceil(256)");
+    static_assert(b::log2_ceil(257) == 9, "log2_ceil(257)");
+    static_assert(b::log2_ceil(1099511627776) == 40, "log2_ceil(1099511627776)");
+    static_assert(b::log2_ceil(1099511627777) == 41, "log2_ceil(1099511627777)");
+    static_assert(b::log2_ceil((1 << 100) + 1) == 101, "log2_ceil above 64 bits");
+    static_assert(!b::is_power_of_two(0), "is_power_of_two(0)");
+    static_assert(b::is_power_of_two(1), "is_power_of_two(1)");
+    static_assert(b::is_power_of_two(2), "is_power_of_two(2)");
+    static_assert(!b::is_power_of_two(3), "is_power_of_two(3)");
+    static_assert(b::is_power_of_two(4), "is_power_of_two(4)");
+    static_assert(!b::is_power_of_two(6), "is_power_of_two(6)");
+    static_assert(b::is_power_of_two(8), "is_power_of_two(8)");
+    static_assert(!b::is_power_of_two(1023), "is_power_of_two(1023)");
+    static_assert(b::is_power_of_two(1024), "is_power_of_two(1024)");
+    static_assert(b::is_power_of_two(1180591620717411303424), "is_power_of_two(1180591620717411303424)");
+    static_assert(b::index_width(1) == 1, "index_width(1)");
+    static_assert(b::index_width(2) == 1, "index_width(2)");
+    static_assert(b::index_width(3) == 2, "index_width(3)");
+    static_assert(b::index_width(4) == 2, "index_width(4)");
+    static_assert(b::index_width(5) == 3, "index_width(5)");
+    static_assert(b::index_width(16) == 4, "index_width(16)");
+    static_assert(b::index_width(17) == 5, "index_width(17)");
+    levels := b::log2_ceil(1000);
+}
+// STEP in=() out=(levels 10)

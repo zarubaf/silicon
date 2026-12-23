@@ -1,0 +1,40 @@
+// The package `base`: `select` is generic in the element type. An element is a number above 64 bits, a struct, an array, an enum with a payload, an `SInt`, or a tuple. A tuple type needs an alias, because a tuple type in a call is a tuple of types.
+// TOP Types()
+// DEPS ../../../../lib/base.deps
+import base as b;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+enum Op: UInt[2] {
+    Nop = 0,
+    Load(UInt[8]) = 1,
+    Add = 2,
+}
+type Pair = (Bool, UInt[8]);
+module Types() domains() {
+    input wide: [UInt[100]; 4];
+    input colors: [Pixel; 2];
+    input grid: [[UInt[4]; 2]; 4];
+    input ops: [Op; 4];
+    input signed: [SInt[8]; 4];
+    input pairs: [Pair; 2];
+    input index: UInt[2];
+    input bit: UInt[1];
+    output word: UInt[100];
+    output color: Pixel;
+    output row: [UInt[4]; 2];
+    output picked: Op;
+    output offset: SInt[8];
+    output pair: Pair;
+    word := b::select(UInt[100], 2, wide, index);
+    color := b::select(Pixel, 1, colors, bit);
+    row := b::select([UInt[4]; 2], 2, grid, index);
+    picked := b::select(Op, 2, ops, index);
+    offset := b::select(SInt[8], 2, signed, index);
+    pair := b::select(Pair, 1, pairs, bit);
+}
+// STEP in=(bit 0 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 grid.0.0 1 grid.0.1 2 grid.1.0 3 grid.1.1 4 grid.2.0 5 grid.2.1 6 grid.3.0 7 grid.3.1 8 index 0 ops.0.tag 0 ops.0.payload 0 ops.1.tag 1 ops.1.payload 200 ops.2.tag 2 ops.2.payload 0 ops.3.tag 1 ops.3.payload 7 pairs.0.0 true pairs.0.1 5 pairs.1.0 false pairs.1.1 250 signed.0 -128 signed.1 -1 signed.2 0 signed.3 127 wide.0 633825300114114700748351602693 wide.1 18446744073709551617 wide.2 1267650600228229401496703205375 wide.3 7) out=(color.red 1 color.green 2 offset -128 pair.0 true pair.1 5 picked.tag 0 picked.payload 0 row.0 1 row.1 2 word 633825300114114700748351602693)
+// STEP in=(bit 1 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 grid.0.0 1 grid.0.1 2 grid.1.0 3 grid.1.1 4 grid.2.0 5 grid.2.1 6 grid.3.0 7 grid.3.1 8 index 1 ops.0.tag 0 ops.0.payload 0 ops.1.tag 1 ops.1.payload 200 ops.2.tag 2 ops.2.payload 0 ops.3.tag 1 ops.3.payload 7 pairs.0.0 true pairs.0.1 5 pairs.1.0 false pairs.1.1 250 signed.0 -128 signed.1 -1 signed.2 0 signed.3 127 wide.0 633825300114114700748351602693 wide.1 18446744073709551617 wide.2 1267650600228229401496703205375 wide.3 7) out=(color.red 3 color.green 4 offset -1 pair.0 false pair.1 250 picked.tag 1 picked.payload 200 row.0 3 row.1 4 word 18446744073709551617)
+// STEP in=(bit 0 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 grid.0.0 1 grid.0.1 2 grid.1.0 3 grid.1.1 4 grid.2.0 5 grid.2.1 6 grid.3.0 7 grid.3.1 8 index 2 ops.0.tag 0 ops.0.payload 0 ops.1.tag 1 ops.1.payload 200 ops.2.tag 2 ops.2.payload 0 ops.3.tag 1 ops.3.payload 7 pairs.0.0 true pairs.0.1 5 pairs.1.0 false pairs.1.1 250 signed.0 -128 signed.1 -1 signed.2 0 signed.3 127 wide.0 633825300114114700748351602693 wide.1 18446744073709551617 wide.2 1267650600228229401496703205375 wide.3 7) out=(color.red 1 color.green 2 offset 0 pair.0 true pair.1 5 picked.tag 2 picked.payload 0 row.0 5 row.1 6 word 1267650600228229401496703205375)
+// STEP in=(bit 1 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 grid.0.0 1 grid.0.1 2 grid.1.0 3 grid.1.1 4 grid.2.0 5 grid.2.1 6 grid.3.0 7 grid.3.1 8 index 3 ops.0.tag 0 ops.0.payload 0 ops.1.tag 1 ops.1.payload 200 ops.2.tag 2 ops.2.payload 0 ops.3.tag 1 ops.3.payload 7 pairs.0.0 true pairs.0.1 5 pairs.1.0 false pairs.1.1 250 signed.0 -128 signed.1 -1 signed.2 0 signed.3 127 wide.0 633825300114114700748351602693 wide.1 18446744073709551617 wide.2 1267650600228229401496703205375 wide.3 7) out=(color.red 3 color.green 4 offset 127 pair.0 false pair.1 250 picked.tag 1 picked.payload 7 row.0 7 row.1 8 word 7)

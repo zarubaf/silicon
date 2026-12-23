@@ -1,0 +1,11 @@
+// The package `base`: `onehot_to_index` rejects an array without flags.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+// expected-error S014 @base/lib.si:113
+// expected-message: static assertion failed: onehot_to_index needs N of at least 1
+import base as b;
+module M() domains() {
+    input flags: [Bool; 0];
+    output y: UInt[1];
+    y := b::onehot_to_index(0, flags);
+}

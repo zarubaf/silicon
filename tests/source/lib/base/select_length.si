@@ -1,0 +1,12 @@
+// The package `base`: `select` takes an array of 2^W elements. An array of 3 elements is a type error at the call.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module M() domains() {
+    input items: [UInt[8]; 3];
+    input index: UInt[2];
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: expected [UInt[8]; 4], but the value is hardware [UInt[8]; 3]
+    y := b::select(UInt[8], 2, items, index);
+}

@@ -1,0 +1,35 @@
+// The package `base`: `priority_encode` gives the index of the lowest flag that is true, with `valid`. No flag gives the index 0 without `valid`. The lengths are 7, 8, 4, 2, and 1. The lengths 8, 4, and 2 use each value of the index.
+// TOP Encode()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Encode() domains() {
+    input flags: [Bool; 8];
+    output seven: b::Valid[UInt[3]];
+    output eight: b::Valid[UInt[3]];
+    output four: b::Valid[UInt[2]];
+    output two: b::Valid[UInt[1]];
+    output single: b::Valid[UInt[1]];
+    seven := b::priority_encode(7, [flags[0], flags[1], flags[2], flags[3], flags[4], flags[5], flags[6]]);
+    eight := b::priority_encode(8, flags);
+    four := b::priority_encode(4, [flags[0], flags[1], flags[2], flags[3]]);
+    two := b::priority_encode(2, [flags[2], flags[3]]);
+    single := b::priority_encode(1, [flags[0]]);
+}
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 0 eight.valid false four.data 0 four.valid false seven.data 0 seven.valid false single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 0 eight.valid true four.data 0 four.valid true seven.data 0 seven.valid true single.data 0 single.valid true two.data 0 two.valid false)
+// STEP in=(flags.0 false flags.1 true flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 1 eight.valid true four.data 1 four.valid true seven.data 1 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 true flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 2 eight.valid true four.data 2 four.valid true seven.data 2 seven.valid true single.data 0 single.valid false two.data 0 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 3 eight.valid true four.data 3 four.valid true seven.data 3 seven.valid true single.data 0 single.valid false two.data 1 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true flags.5 false flags.6 false flags.7 false) out=(eight.data 4 eight.valid true four.data 0 four.valid false seven.data 4 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 true flags.6 false flags.7 false) out=(eight.data 5 eight.valid true four.data 0 four.valid false seven.data 5 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 true flags.7 false) out=(eight.data 6 eight.valid true four.data 0 four.valid false seven.data 6 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 true flags.1 true flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 0 eight.valid true four.data 0 four.valid true seven.data 0 seven.valid true single.data 0 single.valid true two.data 0 two.valid false)
+// STEP in=(flags.0 false flags.1 true flags.2 true flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 1 eight.valid true four.data 1 four.valid true seven.data 1 seven.valid true single.data 0 single.valid false two.data 0 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 true flags.6 true flags.7 false) out=(eight.data 5 eight.valid true four.data 0 four.valid false seven.data 5 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 true flags.1 true flags.2 true flags.3 true flags.4 true flags.5 true flags.6 true flags.7 false) out=(eight.data 0 eight.valid true four.data 0 four.valid true seven.data 0 seven.valid true single.data 0 single.valid true two.data 0 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true flags.5 false flags.6 true flags.7 false) out=(eight.data 4 eight.valid true four.data 0 four.valid false seven.data 4 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true flags.4 false flags.5 true flags.6 false flags.7 false) out=(eight.data 3 eight.valid true four.data 3 four.valid true seven.data 3 seven.valid true single.data 0 single.valid false two.data 1 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 true flags.3 true flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 2 eight.valid true four.data 2 four.valid true seven.data 2 seven.valid true single.data 0 single.valid false two.data 0 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 true) out=(eight.data 7 eight.valid true four.data 0 four.valid false seven.data 0 seven.valid false single.data 0 single.valid false two.data 0 two.valid false)
+// STEP in=(flags.0 true flags.1 true flags.2 true flags.3 true flags.4 true flags.5 true flags.6 true flags.7 true) out=(eight.data 0 eight.valid true four.data 0 four.valid true seven.data 0 seven.valid true single.data 0 single.valid true two.data 0 two.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 true flags.7 true) out=(eight.data 6 eight.valid true four.data 0 four.valid false seven.data 6 seven.valid true single.data 0 single.valid false two.data 0 two.valid false)
