@@ -500,6 +500,24 @@ pub fn check(text: &str) -> Result<Map, crate::Error> {
 }
 
 /// The ordered alias table of the aliases `aliases`.
+/// The path of each package file and of each Lean module that the map text lists, relative to
+/// the directory of the map. The list comes from the syntax alone, as Lean `Package.parseMap`
+/// gives it, so a map that fails a later check of pass 0 still lists its files. A text that
+/// does not parse lists no file.
+#[must_use]
+pub fn listed(text: &str) -> Vec<String> {
+    let Ok(parsed) = parse_map(text) else {
+        return Vec::new();
+    };
+    let leans = parsed.leans.into_iter().flat_map(|l| l.modules);
+    parsed
+        .entries
+        .into_iter()
+        .map(|e| e.path)
+        .chain(leans.map(|u| u.path))
+        .collect()
+}
+
 fn alias_map(aliases: Vec<Alias>) -> Aliases {
     #[cfg(test)]
     crate::counters::add(crate::counters::Count::Mapped, aliases.len());

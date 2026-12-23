@@ -16,7 +16,7 @@ use std::fmt;
 
 use syntax::Pos;
 
-pub use check::{Map, check};
+pub use check::{Map, check, listed};
 
 /// The name `x` of an item of the file `file` in a type or a value, as Lean `Package.mark`. An
 /// item of a package carries a mark of its file before its name: the character U+0001, the file
