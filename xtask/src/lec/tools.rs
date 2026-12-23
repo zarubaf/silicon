@@ -197,13 +197,7 @@ pub fn compare(lean: &str, rust: &str, top: &str) -> Result<Verdict> {
 /// no reserved words of `firtool`, so it renames none.
 #[cfg(test)]
 pub fn verilog(mlir: &str) -> Result<String> {
-    let flags = [
-        "--format=mlir",
-        "--disable-all-randomization",
-        "--lowering-options=locationInfoStyle=none,disallowLocalVariables",
-        "-",
-    ];
-    run("firtool", &args(&flags), mlir)
+    run("firtool", &args(&backend_circt::FIRTOOL_ARGS), mlir)
 }
 
 /// These tests need the CIRCT tools of the development shell.
