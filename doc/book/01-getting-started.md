@@ -121,11 +121,11 @@ validated
 
 The command writes three files:
 
-| File                | Content                                               |
-| ------------------- | ----------------------------------------------------- |
-| `out/counter.sil`   | The core IR, the same text that `elab` prints         |
-| `out/counter.names` | The name map: the emitted name of each instantiation  |
-| `out/counter.sv`    | The SystemVerilog, which CIRCT makes from the core IR |
+| File | Content |
+| -- | -- |
+| `out/counter.sil` | The core IR, the same text that `elab` prints |
+| `out/counter.names` | The name map: the emitted name of each instantiation |
+| `out/counter.sv` | The SystemVerilog, which CIRCT makes from the core IR |
 
 A design with a memory gets one more file, `out/counter.models.sv`. [Chapter 6](06-memories.md#what-the-compiler-builds) shows it.
 
@@ -184,12 +184,12 @@ Each error has this form: a code, a line, a column, and a message. `S018` is the
 
 The exit code of a command tells a script what happened:
 
-| Exit code | Meaning                                                   |
-| --------- | --------------------------------------------------------- |
-| 0         | Success                                                   |
-| 1         | An error of the design, with a line `error[...]`          |
-| 2         | A usage error, for example a missing file or a wrong flag |
-| 3         | A defect of the compiler                                  |
+| Exit code | Meaning |
+| -- | -- |
+| 0 | Success |
+| 1 | An error of the design, with a line `error[...]` |
+| 2 | A usage error, for example a missing file or a wrong flag |
+| 3 | A defect of the compiler |
 
 ## The examples are tests
 

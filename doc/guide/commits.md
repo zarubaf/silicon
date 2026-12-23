@@ -39,16 +39,16 @@ Write a revert as `revert: <subject>`. Squash the fixup commits before the push.
 
 `cargo xtask commit-check` checks each commit in a range. CI runs it on each commit of a pull request. `just ci` runs it through `just commit-check`. Each violation prints its rule id:
 
-| Rule id                        | Rejects                                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `commit-subject`               | A subject that is not a Conventional Commit, including revert and fixup forms             |
-| `commit-scope`                 | A scope that is not in the allowed list                                                   |
-| `commit-length`                | A subject with more than 72 characters                                                    |
-| `commit-attribution`           | An agent `Co-Authored-By` trailer, a `Claude-Session` trailer, or a "Generated with" line |
-| `commit-refactor-expectations` | A `refactor` commit that changes test expectations                                        |
-| `commit-spec-impl`             | A commit that changes `lean/` and `crates/` together                                      |
-| `commit-expectations-code`     | A commit that changes test expectations and non-test code together                        |
-| `commit-size`                  | A range with more than 1,500 changed lines and no exemption                               |
+| Rule id | Rejects |
+| -- | -- |
+| `commit-subject` | A subject that is not a Conventional Commit, including revert and fixup forms |
+| `commit-scope` | A scope that is not in the allowed list |
+| `commit-length` | A subject with more than 72 characters |
+| `commit-attribution` | An agent `Co-Authored-By` trailer, a `Claude-Session` trailer, or a "Generated with" line |
+| `commit-refactor-expectations` | A `refactor` commit that changes test expectations |
+| `commit-spec-impl` | A commit that changes `lean/` and `crates/` together |
+| `commit-expectations-code` | A commit that changes test expectations and non-test code together |
+| `commit-size` | A range with more than 1,500 changed lines and no exemption |
 
 Test expectations are the paths that match one of these patterns:
 
@@ -115,13 +115,13 @@ An accepted ADR changes only in its `- Status:` line, and the status can become 
 
 `lefthook` runs the git hooks. Nix pins it. Run `just setup` once in each clone to install them. `lefthook.yml` calls `just` recipes only:
 
-| Hook         | Recipe            |
-| ------------ | ----------------- |
-| `pre-commit` | `just fmt-check`  |
-| `pre-commit` | `just prose`      |
-| `pre-commit` | `just clippy`     |
+| Hook | Recipe |
+| -- | -- |
+| `pre-commit` | `just fmt-check` |
+| `pre-commit` | `just prose` |
+| `pre-commit` | `just clippy` |
 | `commit-msg` | `just commit-msg` |
-| `pre-push`   | `just ci main`    |
+| `pre-push` | `just ci main` |
 
 The `pre-commit` hook runs `just prose` on the staged Markdown and Lean files, and `just clippy` when the commit changes a Rust file. It does not run `lake build` or the test suites. The hook has no bypass flag.
 

@@ -10,10 +10,10 @@ These source attachments and integration APIs are proposals, not claims about im
 
 Lean has two distinct roles in Silicon:
 
-| Role                           | Question                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------ |
+| Role | Question |
+| -- | -- |
 | Language and core IR semantics | What does this circuit mean, and does compilation preserve that meaning? |
-| Independent component contract | Does this particular circuit implement the intended behavior?            |
+| Independent component contract | Does this particular circuit implement the intended behavior? |
 
 Translation validation and reference lowering address compiler correctness. A component contract addresses design correctness. A correct compiler can compile a circuit that violates its intended contract.
 
@@ -82,13 +82,13 @@ The parent must discharge child assumptions under its own invariant and assumpti
 
 Interoperability makes the independent contract useful beyond Silicon source. The same behavioral specification can guide a new circuit, test an existing RTL block, and support a host simulation harness.
 
-| Boundary                                   | Intended use                                                 | Evidence                                              |
-| ------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------- |
-| Lean contract to Silicon model             | Prove a circuit implements the selected contract             | Checked refinement, under explicit assumptions        |
-| Lean contract to native reference          | Run the specification on concrete inputs                     | Execution of the independent specification closure    |
-| Native reference to existing SystemVerilog | Compare through DPI-C, Verilator, UVM, or cocotb integration | Finite trace agreement                                |
-| Generated circuit model to C, C++, or Rust | Drive simulation through a stable host ABI                   | Transport and simulation behavior                     |
-| Foreign hardware to Silicon                | Instantiate existing RTL or a macro with a declared model    | Explicit model evidence and foreign trust assumptions |
+| Boundary | Intended use | Evidence |
+| -- | -- | -- |
+| Lean contract to Silicon model | Prove a circuit implements the selected contract | Checked refinement, under explicit assumptions |
+| Lean contract to native reference | Run the specification on concrete inputs | Execution of the independent specification closure |
+| Native reference to existing SystemVerilog | Compare through DPI-C, Verilator, UVM, or cocotb integration | Finite trace agreement |
+| Generated circuit model to C, C++, or Rust | Drive simulation through a stable host ABI | Transport and simulation behavior |
+| Foreign hardware to Silicon | Instantiate existing RTL or a macro with a declared model | Explicit model evidence and foreign trust assumptions |
 
 These are integration paths, not a list of finished adapters. The [architecture](../architecture.md#verification-against-existing-systemverilog) also describes formal checks against existing SystemVerilog.
 

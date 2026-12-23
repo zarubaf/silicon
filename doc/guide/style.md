@@ -14,13 +14,13 @@ Use the terms of [`CONTEXT.md`](../../CONTEXT.md) with their exact meaning. Do n
 
 `just prose` runs `cargo xtask prose`. It regenerates the vale vocabulary from `CONTEXT.md`, then runs `vale` and `lychee` over the tracked Markdown. `vale` checks these STE rules:
 
-| Rule                          | vale rule                  | Level   |
-| ----------------------------- | -------------------------- | ------- |
-| At most 25 words per sentence | `Silicon.SentenceLength`   | Error   |
-| No hedge stacking             | `Silicon.HedgeStacking`    | Error   |
-| No ellipsis                   | `Silicon.NoEllipsis`       | Error   |
-| Glossary vocabulary           | `Vale.Terms`, `Vale.Avoid` | Error   |
-| Active voice                  | `Silicon.Passive`          | Warning |
+| Rule | vale rule | Level |
+| -- | -- | -- |
+| At most 25 words per sentence | `Silicon.SentenceLength` | Error |
+| No hedge stacking | `Silicon.HedgeStacking` | Error |
+| No ellipsis | `Silicon.NoEllipsis` | Error |
+| Glossary vocabulary | `Vale.Terms`, `Vale.Avoid` | Error |
+| Active voice | `Silicon.Passive` | Warning |
 
 `.vale.ini` sets `MinAlertLevel = warning`. Warnings show, but only errors fail the check. `Vale.Spelling` is off. `CONTEXT.md` is exempt from `Vale.Avoid`, because it names the rejected synonyms.
 
@@ -46,17 +46,17 @@ No check enforces these STE rules. They stay in the output style only:
 
 `just fmt` writes. `just check` verifies. The Nix flake pins every tool.
 
-| Files             | Tool                                                                             | Configuration                                                       |
-| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Rust              | `rustfmt`                                                                        | Stable options only                                                 |
-| Markdown          | `mdformat` with GFM, tables, and front-matter plugins                            | `wrap = "keep"`; tables without padding                             |
-| Prose in Markdown | `vale`                                                                           | Silicon STE style; vocabulary from `CONTEXT.md`; code blocks exempt |
-| Lean              | Lean style linters, warnings as errors; `xtask` whitespace and line-length check | Lean 4 has no standard formatter. Adopt one when it exists.         |
-| TOML              | `taplo fmt`                                                                      |                                                                     |
-| Nix               | `nixfmt`                                                                         | RFC style                                                           |
-| YAML              | `yamlfmt`                                                                        |                                                                     |
-| `justfile`        | `just --fmt`                                                                     |                                                                     |
-| All files         | `.editorconfig`                                                                  | LF, final newline, no trailing whitespace                           |
+| Files | Tool | Configuration |
+| -- | -- | -- |
+| Rust | `rustfmt` | Stable options only |
+| Markdown | `mdformat` with GFM, tables, and front-matter plugins | `wrap = "keep"`; tables without padding |
+| Prose in Markdown | `vale` | Silicon STE style; vocabulary from `CONTEXT.md`; code blocks exempt |
+| Lean | Lean style linters, warnings as errors; `xtask` whitespace and line-length check | Lean 4 has no standard formatter. Adopt one when it exists. |
+| TOML | `taplo fmt` |  |
+| Nix | `nixfmt` | RFC style |
+| YAML | `yamlfmt` |  |
+| `justfile` | `just --fmt` |  |
+| All files | `.editorconfig` | LF, final newline, no trailing whitespace |
 
 `mdformat` keeps the line breaks of a paragraph, and it writes a table row as one line without alignment padding. `just fmt-check` enforces this form and the other rules of `mdformat`. A line break in a paragraph shows as a space. Thus write each line with a separate meaning as a list item. Write metadata, for example the status and the date, as a list with two items.
 
@@ -79,10 +79,10 @@ Generated output, for example emitted Verilog in `out/`, is not formatted and no
 
 Zensical renders [the Silicon book](../book/README.md) as a site. The Nix flake pins it. Its configuration is [`doc/book/zensical.toml`](../book/zensical.toml).
 
-| Recipe            | Result                                                                          |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `just book`       | Builds the site in `out/book/site/` in strict mode. `just ci` runs this recipe. |
-| `just book-serve` | Serves the site for a preview. The address is `http://localhost:8000`.          |
+| Recipe | Result |
+| -- | -- |
+| `just book` | Builds the site in `out/book/site/` in strict mode. `just ci` runs this recipe. |
+| `just book-serve` | Serves the site for a preview. The address is `http://localhost:8000`. |
 
 Both recipes run `cargo xtask book`. The command first writes a copy of the book to `out/book/docs/`. Zensical builds the site from the copy, because it cannot read these forms of the book:
 

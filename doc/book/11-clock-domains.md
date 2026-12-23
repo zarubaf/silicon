@@ -10,12 +10,12 @@ The examples are in [`tests/source/book/ch11/`](../../tests/source/book/ch11). T
 
 A **clock domain** is the set of registers and memories that one clock drives. In the source, a domain is a name of the `domains` clause of a module. Each domain gives the module two inputs: a clock and a reset. The reset is synchronous and active high, as chapter 1 said.
 
-| Clause                | Domains of the module             |
-| --------------------- | --------------------------------- |
-| No clause             | One domain with the name `clock`  |
-| `domains()`           | None. The module is combinational |
-| `domains(sys)`        | One domain with the name `sys`    |
-| `domains(fast, slow)` | Two domains                       |
+| Clause | Domains of the module |
+| -- | -- |
+| No clause | One domain with the name `clock` |
+| `domains()` | None. The module is combinational |
+| `domains(sys)` | One domain with the name `sys` |
+| `domains(fast, slow)` | Two domains |
 
 A module with exactly one domain has a **default domain**. Each port, register, and memory of the module is in it, and the source names no domain. This is the reason that no earlier chapter wrote a clock.
 
@@ -212,10 +212,10 @@ The parent sees the ports of the child through the map. The input `a.step` is in
 
 A child needs a map in these cases:
 
-| Child               | Parent with one domain                           | Parent with two or more domains                  |
-| ------------------- | ------------------------------------------------ | ------------------------------------------------ |
-| No domain           | No map                                           | No map                                           |
-| One domain          | No map: the child takes the domain of the parent | A map with one entry                             |
+| Child | Parent with one domain | Parent with two or more domains |
+| -- | -- | -- |
+| No domain | No map | No map |
+| One domain | No map: the child takes the domain of the parent | A map with one entry |
 | Two or more domains | A map with an entry for each domain of the child | A map with an entry for each domain of the child |
 
 The instances of chapter 4 are in the cell of a child with one domain and a parent with one domain. [`map_missing.si`](../../tests/source/book/ch11/map_missing.si) has a child with one domain and a parent with two domains, without the map:
@@ -316,14 +316,14 @@ The meaning of a Silicon design has neither effect. Chapter 0 said that each val
 
 The check gives each hardware value a **domain tag**: the set of domains that the value reads through combinational logic. The walk stops at a register, because a register starts a new value in its own domain.
 
-| Value                              | Tag                                                         |
-| ---------------------------------- | ----------------------------------------------------------- |
-| An input with `in d`               | `d`                                                         |
-| A register with `in d`             | `d`                                                         |
-| `reset(d)`                         | `d`                                                         |
+| Value | Tag |
+| -- | -- |
+| An input with `in d` | `d` |
+| A register with `in d` | `d` |
+| `reset(d)` | `d` |
 | An output of a child with a domain | The domain of the parent that the map gives for that output |
-| A constant                         | Empty                                                       |
-| An operation                       | The tags of its operands together                           |
+| A constant | Empty |
+| An operation | The tags of its operands together |
 
 Two rules use the tag:
 
@@ -488,12 +488,12 @@ The field is not the only way for a value to cross inside an extern. Take an ext
 
 The intent of the rules is this. In a design that the compiler accepts, a value goes from one domain to another only inside an extern. Outside of an extern, only a connection to a crossing input joins two domains. Be exact about how far you can rely on it. [The trust boundary](../trust.md) gives a status to each part:
 
-| Part                                              | Status                        |
-| ------------------------------------------------- | ----------------------------- |
-| Domains, annotations, domain maps, and `reset(d)` | Validated                     |
-| The tag check                                     | Validated for the first error |
-| Crossing inputs of an extern                      | Trusted                       |
-| CDC verification and timing                       | Out of scope                  |
+| Part | Status |
+| -- | -- |
+| Domains, annotations, domain maps, and `reset(d)` | Validated |
+| The tag check | Validated for the first error |
+| Crossing inputs of an extern | Trusted |
+| CDC verification and timing | Out of scope |
 
 **Tests cover the tag check, and no proof does.** No theorem shows that an accepted design has no crossing. [Issue #639](https://github.com/zarubaf/silicon/issues/639) tracks that gap. The tests compare the first error of the two front ends on files with a crossing and with a mix. Both front ends come from one text of the rules, so they can agree on a wrong tag.
 
@@ -522,12 +522,12 @@ Note: the v0.1 language proposal has the domains, the annotations, the domain ma
 
 Each error of this chapter has the code `S024`, the domain rule. The table gives the cases:
 
-| Case                                                                               | Example               |
-| ---------------------------------------------------------------------------------- | --------------------- |
-| A declaration in a module with two domains names its domain                        | `undeclared.si`       |
-| A child with a domain gets a domain of the parent                                  | `map_missing.si`      |
-| A target takes a value of its own domain                                           | `crossing.si`         |
-| An operation does not mix two domains                                              | `mixed.si`            |
+| Case | Example |
+| -- | -- |
+| A declaration in a module with two domains names its domain | `undeclared.si` |
+| A child with a domain gets a domain of the parent | `map_missing.si` |
+| A target takes a value of its own domain | `crossing.si` |
+| An operation does not mix two domains | `mixed.si` |
 | An input of a child takes a value of another domain only if it is a crossing input | `flag_unqualified.si` |
 
 Chapter 12 attaches a contract to a module and lets the Lean kernel check a proof about it.
