@@ -788,6 +788,95 @@ With `P` 0, a conversion makes no core node: the unpack is `b`, and the pack is 
   "    (let b (bits 2) a$tag)"]
 
 /-!
+`reinterpret` of each data type (ADR 0042, section 7.4). A pack is the `concat` chain of the
+leaves in packing order, the last leaf first. An unpack gives each leaf as `(extract b o w)` at
+its bit offset `o`. A pack or an unpack with one leaf is the operand itself, also when the types
+differ, so it makes no core node. A core name keeps its own type in the core, so a shift of a
+retyped `SInt` leaf shifts as a `UInt`. An unpack of a value that is not a core name binds it to one
+temporary.
+-/
+def bitsMod (decls body : String) : String :=
+  "enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1, Pair(Bool, UInt[4]) = 2 }\n" ++
+  "struct S { a: Bool, b: SInt[4], c: UInt[3] }\n" ++
+  "struct One { s: SInt[8], u: () }\nstruct Mix { e: Op, s: SInt[2], f: Bool }\n" ++
+  "module M() {\n" ++ decls ++ "  output o: Bool;\n" ++ body ++ "  o := true;\n}\n"
+def bitsLets (decls body : String) : List String := enumLets (bitsMod decls body)
+def bitsUnits (decls body : String) : Nat × Nat :=
+  (Test.Elab.elabUnits (bitsMod decls body) "M", lowering (bitsMod decls body))
+#guard bitsLets "  input b: Bool;\n" "  let a = reinterpret(UInt[1], b);\n" ==
+  ["    (let a (bits 1) b)"]
+#guard bitsUnits "  input b: Bool;\n" "  let a = reinterpret(UInt[1], b);\n" == (47, 35)
+#guard bitsLets "  input u: UInt[1];\n" "  let a = reinterpret(Bool, u);\n" ==
+  ["    (let a (bits 1) u)"]
+#guard bitsUnits "  input u: UInt[1];\n" "  let a = reinterpret(Bool, u);\n" == (47, 35)
+#guard bitsLets "  input b: Bool;\n" "  let a = reinterpret(UInt[1], !b);\n" ==
+  ["    (let a (bits 1) (xor b (const 1 1)))"]
+#guard bitsLets "  input u: UInt[4];\n" "  let a = reinterpret([Bool; 4], u);\n" == [
+  "    (let a$0e (bits 1) (extract u 0 1))", "    (let a$1e (bits 1) (extract u 1 1))",
+  "    (let a$2e (bits 1) (extract u 2 1))", "    (let a$3e (bits 1) (extract u 3 1))"]
+#guard bitsUnits "  input u: UInt[4];\n" "  let a = reinterpret([Bool; 4], u);\n" == (62, 55)
+#guard bitsLets "  input f: [Bool; 4];\n" "  let a = reinterpret(UInt[4], f);\n" ==
+  ["    (let a (bits 4) (concat f$3e (concat f$2e (concat f$1e f$0e))))"]
+#guard bitsUnits "  input f: [Bool; 4];\n" "  let a = reinterpret(UInt[4], f);\n" == (60, 58)
+#guard bitsLets "  input f: [UInt[4]; 2];\n" "  let a = reinterpret(UInt[8], f);\n" ==
+  ["    (let a (bits 8) (concat f$1e f$0e))"]
+#guard bitsLets "  input s: S;\n" "  let a = reinterpret(UInt[8], s);\n" ==
+  ["    (let a (bits 8) (concat s$c (concat s$b s$a)))"]
+#guard bitsUnits "  input s: S;\n" "  let a = reinterpret(UInt[8], s);\n" == (80, 51)
+#guard bitsLets "  input u: UInt[8];\n" "  let a = reinterpret(S, u);\n" == [
+  "    (let a$a (bits 1) (extract u 0 1))", "    (let a$b (bits 4) (extract u 1 4))",
+  "    (let a$c (bits 3) (extract u 5 3))"]
+#guard bitsUnits "  input u: UInt[8];\n" "  let a = reinterpret(S, u);\n" == (80, 49)
+#guard bitsLets "  input t: (Bool, UInt[3]);\n" "  let a = reinterpret(UInt[4], t);\n" ==
+  ["    (let a (bits 4) (concat t$1e t$0e))"]
+#guard bitsLets "  input m: Mix;\n" "  let a = reinterpret(UInt[13], m);\n" ==
+  ["    (let a (bits 13) (concat m$f (concat m$s (concat m$e$payload m$e$tag))))"]
+#guard bitsLets "  input u: UInt[13];\n" "  let a = reinterpret(Mix, u);\n" == [
+  "    (let a$e$payload (bits 8) (extract u 2 8))", "    (let a$e$tag (bits 2) (extract u 0 2))",
+  "    (let a$f (bits 1) (extract u 12 1))", "    (let a$s (bits 2) (extract u 10 2))"]
+#guard bitsUnits "  input u: UInt[13];\n" "  let a = reinterpret(Mix, u);\n" == (145, 65)
+#guard bitsLets "  input u: UInt[8];\n" "  let a = reinterpret(One, u);\n" ==
+  ["    (let a$s (bits 8) u)"]
+#guard bitsUnits "  input u: UInt[8];\n" "  let a = reinterpret(One, u);\n" == (70, 36)
+#guard bitsLets "  input u: UInt[8];\n" "  let a = reinterpret(One, u +% 1);\n" ==
+  ["    (let a$s (bits 8) (add u (const 8 1)))"]
+#guard bitsLets "  input s: One;\n" "  let a = reinterpret(UInt[8], s);\n" ==
+  ["    (let a (bits 8) s$s)"]
+#guard bitsLets "  input s: One;\n  input k: UInt[3];\n"
+    "  let a = reinterpret(UInt[8], s) >> k;\n" ==
+  ["    (let a (bits 8) (shru s$s (concat (const 5 0) k)))"]
+#guard bitsLets "  input u: UInt[8];\n" "  let a = reinterpret(S, u +% 1);\n" == [
+  "    (let a$a (bits 1) (extract a$a$0t 0 1))", "    (let a$a$0t (bits 8) (add u (const 8 1)))",
+  "    (let a$b (bits 4) (extract a$a$0t 1 4))", "    (let a$c (bits 3) (extract a$a$0t 5 3))"]
+#guard bitsUnits "  input u: UInt[8];\n" "  let a = reinterpret(S, u +% 1);\n" == (93, 63)
+#guard bitsLets "  input u: UInt[8];\n"
+    "  let a = reinterpret(UInt[8], reinterpret(S, u +% 1));\n" == [
+  "    (let a (bits 8) (concat (extract a$0t 5 3) " ++
+    "(concat (extract a$0t 1 4) (extract a$0t 0 1))))",
+  "    (let a$0t (bits 8) (add u (const 8 1)))"]
+#guard Test.Elab.elabOnly (bitsMod "  input b: Bool;\n" "  let a = reinterpret(UInt[8], b);\n")
+  "M" == "S010 8:11"
+#guard Test.Elab.elabOnly (bitsMod "  input s: S;\n" "  let a = reinterpret(One, s);\n") "M" ==
+  "S010 8:11"
+
+/-!
+The largest bits type is `UInt[65536]`. An unpack to `[UInt[64]; 1024]` gives 1024 `extract`
+nodes. The pack of 1024 leaves binds its chain to temporaries at the height 64. A type of more
+bits has no bits type.
+-/
+def wideBits (decls body : String) : String :=
+  "module M() {\n" ++ decls ++ "  output o: Bool;\n" ++ body ++ "  o := true;\n}\n"
+#guard (enumLets (wideBits "  input u: UInt[65536];\n"
+  "  let a = reinterpret([UInt[64]; 1024], u);\n")).length == 1024
+#guard (enumLets (wideBits "  input u: UInt[65536];\n"
+  "  let a = reinterpret([UInt[64]; 1024], u);\n")).take 2 ==
+  ["    (let a$0e (bits 64) (extract u 0 64))", "    (let a$1000e (bits 64) (extract u 64000 64))"]
+#guard (enumLets (wideBits "  input f: [UInt[64]; 1024];\n"
+  "  let a = reinterpret(UInt[65536], f);\n")).length == 17
+#guard Test.Elab.elabOnly (wideBits "  input f: [UInt[64]; 1025];\n"
+  "  let a = reinterpret(UInt[65536], f);\n") "M" == "S010 4:11"
+
+/-!
 An enum port, register, wire, and child port has the two leaves `tag` and `payload`, in this
 order, and an empty payload gives only `tag` (section 7.5). A register resets each leaf to that
 leaf of its reset value. An enum field of a record adds its two leaves at its place.

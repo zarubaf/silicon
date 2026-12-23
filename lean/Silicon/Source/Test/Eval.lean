@@ -3077,16 +3077,130 @@ result can have a tag without a variant. Another type on the other side is `S010
 #guard out "enum E: UInt[3] { A = 5 }\n" "reinterpret(E, UInt[3](2))" == "(enum (enum root E ()) 2)"
 #guard out ops "reinterpret(Op, UInt[9](45))" == "S010 1:1"
 #guard msg ops "reinterpret(Op, UInt[9](45))" ==
-  "`reinterpret` makes Op only from UInt[10], not UInt[9]"
+  "`reinterpret` makes Op only from UInt[10], not UInt[9]; convert the value to UInt[10] first"
 #guard out ops "reinterpret(Op, SInt[10](45))" == "S010 1:1"
 #guard out ops "reinterpret(Op, 45)" == "S010 1:1"
 #guard out ops "reinterpret(Op, true)" == "S010 1:1"
 #guard out ops "reinterpret(UInt[9], Op::Add)" == "S010 1:1"
 #guard msg ops "reinterpret(SInt[10], Op::Add)" ==
-  "`reinterpret` gives the bits of Op only as UInt[10], not SInt[10]"
+  "`reinterpret` gives the bits of Op only as UInt[10], not SInt[10]; convert to UInt[10], " ++
+    "then convert that value to SInt[10]"
 #guard out ops "reinterpret(Bool, Op::Add)" == "S010 1:1"
 #guard out (ops ++ "enum F: UInt[10] { A = 0 }\n") "reinterpret(F, Op::Add)" == "S010 1:1"
 #guard out ops "reinterpret(UInt[10], Op)" == "S010 1:1"
+
+/-!
+`reinterpret` converts each hardware data type to and from exactly its bits type
+`UInt[data_bits(T)]` (ADR 0042, section 5.6). The first leaf takes the low bits, also inside an
+aggregate, and an `SInt` leaf gives its two's complement form. A static pack charges the copies,
+then the size of its result. A static unpack charges the zero size of its type.
+-/
+def bitsTy : String :=
+  ops ++ "struct S { a: Bool, b: SInt[4], c: UInt[3] }\nstruct One { s: SInt[8], u: () }\n" ++
+  "struct Mix { e: Op, s: SInt[2], f: Bool }\nstruct IType { opcode: UInt[7], rd: UInt[5], " ++
+  "funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }\n" ++
+  "struct Big { f: Bool, z: [(); 1099511627776] }\n" ++
+  "fn tu(x: UInt[12]) -> (UInt[4], UInt[8]) {\n  type T = (UInt[4], UInt[8]);\n" ++
+  "  return reinterpret(T, x);\n}\n" ++
+  "fn tp(x: S) -> (UInt[4], UInt[4]) {\n  type T = (UInt[4], UInt[4]);\n" ++
+  "  return reinterpret(T, x);\n}\n"
+#guard out bitsTy "reinterpret(UInt[1], true)" == "(uint 1 1)"
+#guard exact bitsTy "reinterpret(UInt[1], true)" 14
+#guard out bitsTy "reinterpret(Bool, UInt[1](1))" == "(bool true)"
+#guard out bitsTy "reinterpret(Bool, UInt[1](0))" == "(bool false)"
+#guard exact bitsTy "reinterpret(Bool, UInt[1](1))" 18
+#guard out bitsTy "reinterpret(UInt[4], [true, false, false, true])" == "(uint 4 9)"
+#guard exact bitsTy "reinterpret(UInt[4], [true, false, false, true])" 30
+#guard out bitsTy "reinterpret([Bool; 4], UInt[4](9))" ==
+  "(array bool ((bool true) (bool false) (bool false) (bool true)))"
+#guard exact bitsTy "reinterpret([Bool; 4], UInt[4](9))" 33
+#guard out bitsTy "reinterpret(UInt[8], [UInt[4](1), UInt[4](2)])" == "(uint 8 33)"
+#guard out bitsTy "reinterpret([UInt[4]; 2], UInt[8](33))" ==
+  "(array (uint 4) ((uint 4 1) (uint 4 2)))"
+#guard exact bitsTy "reinterpret([UInt[4]; 2], UInt[8](33))" 38
+#guard out bitsTy "reinterpret(UInt[8], S(true, SInt[4](-1), UInt[3](5)))" == "(uint 8 191)"
+#guard exact bitsTy "reinterpret(UInt[8], S(true, SInt[4](-1), UInt[3](5)))" 82
+#guard out bitsTy "reinterpret(S, UInt[8](191))" ==
+  "(record (struct root S ()) ((bool true) (sint 4 -1) (uint 3 5)))"
+#guard exact bitsTy "reinterpret(S, UInt[8](191))" 51
+#guard out bitsTy "reinterpret(UInt[12], (UInt[4](1), UInt[8](2)))" == "(uint 12 33)"
+#guard out bitsTy "tu(UInt[12](33))" == "(tuple ((uint 4 1) (uint 8 2)))"
+#guard out bitsTy "reinterpret(UInt[8], ((true, false), [UInt[3](7), UInt[3](0)]))" ==
+  "(uint 8 29)"
+#guard out bitsTy "reinterpret(UInt[13], Mix(Op::Load(3), SInt[2](-1), true))" ==
+  "(uint 13 7181)"
+#guard exact bitsTy "reinterpret(UInt[13], Mix(Op::Load(3), SInt[2](-1), true))" 148
+#guard out bitsTy "reinterpret(Mix, UInt[13](8191))" ==
+  "(record (struct root Mix ()) ((enum (enum root Op ()) 3 (uint 8 255)) (sint 2 -1) " ++
+    "(bool true)))"
+#guard exact bitsTy "reinterpret(Mix, UInt[13](8191))" 116
+#guard out bitsTy "reinterpret(One, UInt[8](255))" ==
+  "(record (struct root One ()) ((sint 8 -1) (unit)))"
+#guard out bitsTy "reinterpret(UInt[8], One(SInt[8](-2), ()))" == "(uint 8 254)"
+#guard out bitsTy "reinterpret(UInt[65536], [UInt[64]; 1024]())" == "(uint 65536 0)"
+
+/-!
+Each other pair is `S010` at the call, with the first of the six rows of section 6.2 that applies.
+-/
+#guard msg bitsTy "reinterpret(UInt[4], SInt[8](1))" ==
+  "`reinterpret` gives a type of the same width, so it does not convert SInt[8] to UInt[4]; " ++
+    "change the width with `resize`"
+#guard msg bitsTy "reinterpret(UInt[8], 5)" ==
+  "`reinterpret` converts only hardware data, not Int; use hardware data, for example a `UInt`, " ++
+    "on both sides"
+#guard msg bitsTy "reinterpret(Op, 5)" ==
+  "`reinterpret` converts only hardware data, not Int; use hardware data, for example a `UInt`, " ++
+    "on both sides"
+#guard msg bitsTy "reinterpret(UInt[8], [1, 2])" ==
+  "`reinterpret` converts only hardware data, not [Int; 2]; use hardware data, for example a " ++
+    "`UInt`, on both sides"
+#guard msg bitsTy "reinterpret(List[Bool], UInt[8](0))" ==
+  "`reinterpret` converts only hardware data, not List[Bool]; use hardware data, for example a " ++
+    "`UInt`, on both sides"
+#guard msg bitsTy "reinterpret(UInt[8], ())" ==
+  "`reinterpret` has no bits type for Unit, because Unit has 0 bits, and a `UInt` has 1 to " ++
+    "65536 bits; convert its parts one at a time, or remove the conversion"
+#guard msg bitsTy "reinterpret([Bool; 0], UInt[1](0))" ==
+  "`reinterpret` has no bits type for [Bool; 0], because [Bool; 0] has 0 bits, and a `UInt` has " ++
+    "1 to 65536 bits; convert its parts one at a time, or remove the conversion"
+#guard msg bitsTy "reinterpret(UInt[8], [UInt[64]; 1025]())" ==
+  "`reinterpret` has no bits type for [UInt[64]; 1025], because [UInt[64]; 1025] has 65600 " ++
+    "bits, and a `UInt` has 1 to 65536 bits; convert its parts one at a time, or remove the " ++
+    "conversion"
+#guard msg bitsTy "reinterpret(S, S())" ==
+  "`reinterpret` converts S to S only through UInt[8]; convert the value to UInt[8] first"
+#guard msg bitsTy "reinterpret(Op, true)" ==
+  "`reinterpret` converts Bool to Op only through UInt[1]; convert the value to UInt[1] first"
+#guard out bitsTy "tp(S())" == "S010 13:10"
+#guard msg bitsTy "tp(S())" ==
+  "`reinterpret` converts S to (UInt[4], UInt[4]) only through UInt[8]; convert the value to " ++
+    "UInt[8] first"
+#guard msg bitsTy "reinterpret(IType, UInt[4](1))" ==
+  "`reinterpret` makes IType only from UInt[32], not UInt[4]; convert the value to UInt[32] first"
+#guard msg bitsTy "reinterpret(S, SInt[8](0))" ==
+  "`reinterpret` makes S only from UInt[8], not SInt[8]; convert the value to UInt[8] first"
+#guard msg bitsTy "reinterpret(UInt[16], IType())" ==
+  "`reinterpret` gives the bits of IType only as UInt[32], not UInt[16]; convert to UInt[32], " ++
+    "then convert that value to UInt[16]"
+#guard msg bitsTy "reinterpret(SInt[8], S())" ==
+  "`reinterpret` gives the bits of S only as UInt[8], not SInt[8]; convert to UInt[8], then " ++
+    "convert that value to SInt[8]"
+#guard out bitsTy "reinterpret(UInt[8], 5)" == "S010 1:1"
+
+/-!
+The order of section 5.6: the type expression gives `S012` before the pair check. The copies
+charge before the pair check, so a run without the fuel for them is `S015`. The depth check and
+the size limit of an unpack come after the pair check.
+-/
+#guard out bitsTy "reinterpret(UInt[0], 5)" == "S012 1:13"
+#guard out bitsTy "reinterpret(UInt[8], 5)" (fuel := 12) == "S015 1:1"
+#guard out bitsTy "reinterpret(UInt[8], 5)" (fuel := 13) == "S010 1:1"
+#guard out bitsTy "reinterpret(S, UInt[8](0))" (depth := 2) == "S015 1:1"
+#guard msg bitsTy "reinterpret(S, UInt[8](0))" (depth := 2) ==
+  "the depth 3 goes above the nesting depth 2; raise --depth to at least 3"
+#guard out bitsTy "reinterpret(S, UInt[4](0))" (depth := 2) == "S010 1:1"
+#guard out bitsTy "reinterpret(Big, UInt[1](0))" == "S015 1:1"
+#guard msg bitsTy "reinterpret(Big, UInt[1](0))" == Eval.zeroLimitText
 
 /-!
 A new enum value has the depth 3 of section 5.5: 1 more than its type `Op` of the depth 2. Thus
