@@ -379,7 +379,7 @@ A prediction of these four kinds holds only where the site always runs, in the t
   - `Crossing` gives a register, an output, or an input of `Ek0` an input of another domain as its value. The line has "Crossing" at the `:=` statement. A wire and an input of `Ec0` pass their value to other nodes, so they are no site.
 - Some errors of an attachment have no mutation kind. This is a gap. The corpus files of `tests/source/` are their only tests:
   - `S004` "Contract on an extern".
-  - `S005`, `S011`, and `S016` of an argument.
+  - `S003` of a name of the body in an argument, and `S011` and `S016` of an argument.
   - `S010` "Contract argument type" for a tuple of one element, also inside another value.
   - `S003` "Contract path" on the contract path. Only the proof path gets a mutant.
   - Each `S023` text of a `lean` entry.
