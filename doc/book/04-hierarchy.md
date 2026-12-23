@@ -213,7 +213,7 @@ module Top() {
     input period: UInt[8];
     output tick: Bool;
     // expected-error S005 @+2
-    // expected-message: `period` is a port; a static position needs a static value
+    // expected-message: `period` is a port; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
     instance d = Divider(period);
     d.enable := true;
     tick := d.tick;

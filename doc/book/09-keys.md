@@ -242,7 +242,7 @@ module Pick() domains() {
         input word[k]: UInt[8];
     }
     // expected-error S005 @+2
-    // expected-message: `which` is a port; a static position needs a static value
+    // expected-message: `which` is a port; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
     merged := word[which];
 }
 ```
@@ -442,7 +442,7 @@ module ArraySum(comptime N: Nat) domains() {
     output sum: UInt[8];
     let mut acc = UInt[8](0);
     // expected-error S005 @+2
-    // expected-message: `word` is a port; a static position needs a static value
+    // expected-message: `word` is a port; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
     comptime for k in 0..len(word) {
         acc = acc +% word[k];
     }

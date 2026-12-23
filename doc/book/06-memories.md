@@ -307,12 +307,12 @@ module Rom() {
     output data: UInt[8];
     mem store: [UInt[8]; 16];
     // expected-error S005 @+2
-    // expected-message: `address` is a port; a static position needs a static value
+    // expected-message: `address` is a port, but an index is a static position; `store` is a memory, not an array, so read a word with `store.read_port(address, true).data`
     data := store[address];
 }
 ```
 
-An index is a static position, as chapter 5 said, so the input `address` gives `S005`. A literal index does not help: `store[0]` is an error with the code `S010`, because a memory has no elements. A word comes out of a memory only through the read port.
+An index is a static position, as chapter 5 said, so the input `address` gives `S005`. The message names the call that reads a word. A literal index does not help: `store[0]` is an error with the code `S010`, because a memory has no elements. A word comes out of a memory only through the read port.
 
 **An address of another width.** [`address_width.si`](../../tests/source/book/ch06/address_width.si) uses an address of 8 bits for 16 words:
 
