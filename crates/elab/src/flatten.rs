@@ -634,6 +634,8 @@ impl<'d> Lower<'d> {
                     ..arg
                 }
             }
+            // A retype is its operand: no core node, and the same effective height.
+            (Op::Retype, [arg]) => return self.lower(target, root, *arg),
             (Op::Onehot, args) => self.onehot(target, pos, width(&ty), args)?,
             (Op::Rest, args) => self.rest(target, pos, args)?,
             _ => return defect("a hardware node has the wrong number of operands"),
