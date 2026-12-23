@@ -1,0 +1,40 @@
+// A read waits at the part `u.1.0[1]` while its index writes `u.1` back (ADR 0044). The read walks the old part
+// where it lies in the log, so `r` is the old zero, and `v` takes the new leaves.
+// TOP M()
+// CHECK: (input a (bits 8))
+// CHECK-NEXT: (input b (bits 8))
+// CHECK-NEXT: (output v$0e$0e (bits 8))
+// CHECK-NEXT: (output v$0e$1e (bits 8))
+// CHECK-NEXT: (output v$1e$0e (bits 8))
+// CHECK-NEXT: (output v$1e$1e (bits 8))
+// CHECK-NEXT: (output y (bits 8))
+// CHECK-NEXT: (let setw$1c$z$1e (bits 8) u$1e$1e)
+// CHECK-NEXT: (let setw$1c$z$1v$0e$1e$1e (bits 8) setw$1c$z$1e)
+// CHECK-NEXT: (let setw$1c$z$2v$0e$0e$0e (bits 8) setw$1c$z$1e)
+// CHECK-NEXT: (let setw$1c$z$2v$0e$0e$1e (bits 8) setw$1c$z$1e)
+// CHECK-NEXT: (let u$0e (bits 8) a)
+// CHECK-NEXT: (let u$1e$1e (bits 8) b)
+// CHECK-NEXT: (let u$1v$1e$0e$0e$0e (bits 8) setw$1c$z$2v$0e$0e$0e)
+// CHECK-NEXT: (let u$1v$1e$0e$0e$1e (bits 8) setw$1c$z$2v$0e$0e$1e)
+// CHECK-NEXT: (let u$1v$1e$0e$1e$1e (bits 8) setw$1c$z$1v$0e$1e$1e)
+// CHECK-NEXT: (let u$1v$1e$1e (bits 8) setw$1c$z$1e)
+// CHECK-NEXT: (assign v$0e$0e u$1v$1e$0e$0e$0e)
+// CHECK-NEXT: (assign v$0e$1e u$1v$1e$0e$0e$1e)
+// CHECK-NEXT: (assign v$1e$0e (const 8 0))
+// CHECK-NEXT: (assign v$1e$1e u$1v$1e$0e$1e$1e)
+// CHECK-NEXT: (assign y (const 8 0))
+fn setw(mut z: ([[UInt[8]; 2]; 2], UInt[8])) -> Int {
+    z.0[1][1] = z.1;
+    z.0[0] = [z.1, z.1];
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    output v: [[UInt[8]; 2]; 2];
+    let mut u = (a, ([[UInt[8]; 2]; 2](), b));
+    let r = u.1.0[1][(setw(u.1), 1).1];
+    y := r;
+    v := u.1.0;
+}

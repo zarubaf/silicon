@@ -1,0 +1,19 @@
+// S013: a read steps into the list `t.1.0` with the index -1 while its index writes `t.1` back with one element
+// less (ADR 0044). The step has no number, and its message names the old length 2 of the list.
+// TOP M()
+fn shrink(mut z: (List[Nat], UInt[8])) -> Int {
+    z.0.pop();
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut l = list(Nat);
+    l.push(5);
+    l.push(6);
+    let mut t = (a, (l, a));
+    // expected-error S013 @+2
+    // expected-message: the index -1 is out of range for 2 element(s)
+    let r = t.1.0[(shrink(t.1), -1).1];
+    y := a;
+}

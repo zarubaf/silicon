@@ -1,0 +1,20 @@
+// N reads nest, and each one steps through the part `t.0` to an element of the list `t.0.0` of N elements. The
+// innermost index pushes onto that list and then writes `t.0` back (ADR 0044). Each read walks the old part where
+// it lies in the log up to the list, checks its index against the old length, and copies only the element.
+// SCALE place_update_read_through_push 16 32 64 128 256
+// TOP M()
+fn setp(mut z: (List[Nat], UInt[8])) -> Int {
+    z.0 = list(Nat);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut l = list(Nat);
+    comptime for i in 0..{N} {
+        l.push(i);
+    }
+    let mut t = ((l, a), a);
+    let r = NEST{t.0.0[(|(t.0.0.push(1), setp(t.0), 0).2|, 0).1]};
+    y := t.1;
+}

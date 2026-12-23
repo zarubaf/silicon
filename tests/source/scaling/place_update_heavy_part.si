@@ -1,6 +1,6 @@
 // A loop takes the only hardware leaf out of the first part of a root and puts it back (ADR 0044). Each update
-// refreshes the nodes on its path by the delta of its part, and no node reads its other parts again. A refresh
-// that looked for the part with the most leaves read all N parts at each update, so the work grew as N^2.
+// refreshes the nodes on its path by the delta of its part, and no node reads its other parts again. So the work
+// of each update does not grow with N.
 // SCALE place_update_heavy_part 64 128 256 512 1024
 // TOP M()
 module M() domains() {

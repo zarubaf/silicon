@@ -1,0 +1,223 @@
+// What a read sees while place updates change its root (ADR 0044): several writes to one place, writes of
+// `t.0.1`, `t.0`, and `t`, a part that turns static and then hardware again, a reference to an input that
+// expands, a loop, and a write-back inside a callee with its own waiting reads. Each read keeps the value of its
+// root when it parked.
+// TOP M()
+// CHECK: (input a (bits 8))
+// CHECK-NEXT: (input b (bits 8))
+// CHECK-NEXT: (input u$0e (bits 8))
+// CHECK-NEXT: (input u$1e (bits 8))
+// CHECK-NEXT: (input u$2e (bits 8))
+// CHECK-NEXT: (output y0 (bits 8))
+// CHECK-NEXT: (output y1$0e$0e (bits 8))
+// CHECK-NEXT: (output y1$0e$1e$0e (bits 8))
+// CHECK-NEXT: (output y1$0e$1e$1e (bits 8))
+// CHECK-NEXT: (output y1$1e (bits 8))
+// CHECK-NEXT: (output y2 (bits 8))
+// CHECK-NEXT: (output y3$0e (bits 8))
+// CHECK-NEXT: (output y3$1e (bits 8))
+// CHECK-NEXT: (output y3$2e (bits 8))
+// CHECK-NEXT: (output y4 (bits 8))
+// CHECK-NEXT: (output y5$0e (bits 8))
+// CHECK-NEXT: (output y5$1e (bits 8))
+// CHECK-NEXT: (let arr$3c$z$0e (bits 8) t$0e$1e$0e)
+// CHECK-NEXT: (let arr$3c$z$1e (bits 8) t$0e$1e$1e)
+// CHECK-NEXT: (let arr$3c$z$1v$1e (bits 8) (add arr$3c$z$0e (const 8 3)))
+// CHECK-NEXT: (let bump$0c$z (bits 8) s$0e)
+// CHECK-NEXT: (let bump$0c$z$1v (bits 8) (add bump$0c$z (const 8 1)))
+// CHECK-NEXT: (let bump$9c$z (bits 8) r$2e)
+// CHECK-NEXT: (let bump$9c$z$1v (bits 8) (add bump$9c$z (const 8 1)))
+// CHECK-NEXT: (let c$0e (bits 8) a)
+// CHECK-NEXT: (let c$1e (bits 8) b)
+// CHECK-NEXT: (let c$1v$0e (bits 8) inner$11c$z$2v$0e)
+// CHECK-NEXT: (let c$1v$1e (bits 8) inner$11c$z$1v$1e)
+// CHECK-NEXT: (let h$0e (bits 8) a)
+// CHECK-NEXT: (let h$1e (bits 8) b)
+// CHECK-NEXT: (let h$1v$0e (bits 8) put$7c$z)
+// CHECK-NEXT: (let i$0$bump$10c$z (bits 8) w$0e)
+// CHECK-NEXT: (let i$0$bump$10c$z$1v (bits 8) (add i$0$bump$10c$z (const 8 1)))
+// CHECK-NEXT: (let i$0$q$0e$0e (bits 8) w$0e)
+// CHECK-NEXT: (let i$0$q$0e$1e (bits 8) w$1e)
+// CHECK-NEXT: (let i$0$q$2e (bits 8) i$0$w$0e)
+// CHECK-NEXT: (let i$0$w$0e (bits 8) i$0$bump$10c$z$1v)
+// CHECK-NEXT: (let i$0$w$1v$1e (bits 8) (xor i$0$q$0e$0e i$0$q$2e))
+// CHECK-NEXT: (let i$1$bump$10c$z (bits 8) i$0$w$0e)
+// CHECK-NEXT: (let i$1$bump$10c$z$1v (bits 8) (add i$1$bump$10c$z (const 8 1)))
+// CHECK-NEXT: (let i$1$q$0e$0e (bits 8) i$0$w$0e)
+// CHECK-NEXT: (let i$1$q$0e$1e (bits 8) i$0$w$1v$1e)
+// CHECK-NEXT: (let i$1$q$2e (bits 8) i$1$w$0e)
+// CHECK-NEXT: (let i$1$w$0e (bits 8) i$1$bump$10c$z$1v)
+// CHECK-NEXT: (let i$1$w$1v$1e (bits 8) (xor i$1$q$0e$0e i$1$q$2e))
+// CHECK-NEXT: (let i$2$bump$10c$z (bits 8) i$1$w$0e)
+// CHECK-NEXT: (let i$2$bump$10c$z$1v (bits 8) (add i$2$bump$10c$z (const 8 1)))
+// CHECK-NEXT: (let i$2$q$0e$0e (bits 8) i$1$w$0e)
+// CHECK-NEXT: (let i$2$q$0e$1e (bits 8) i$1$w$1v$1e)
+// CHECK-NEXT: (let i$2$q$2e (bits 8) i$2$w$0e)
+// CHECK-NEXT: (let i$2$w$0e (bits 8) i$2$bump$10c$z$1v)
+// CHECK-NEXT: (let i$2$w$1v$1e (bits 8) (xor i$2$q$0e$0e i$2$q$2e))
+// CHECK-NEXT: (let inner$11c$bump$1c$z (bits 8) inner$11c$z$1e)
+// CHECK-NEXT: (let inner$11c$bump$1c$z$1v (bits 8) (add inner$11c$bump$1c$z (const 8 1)))
+// CHECK-NEXT: (let inner$11c$q$0e$0e (bits 8) inner$11c$z$0e)
+// CHECK-NEXT: (let inner$11c$q$0e$1e (bits 8) inner$11c$z$1e)
+// CHECK-NEXT: (let inner$11c$q$2e$1e (bits 8) inner$11c$z$1e)
+// CHECK-NEXT: (let inner$11c$q$4e (bits 8) inner$11c$z$1v$1e)
+// CHECK-NEXT: (let inner$11c$z$0e (bits 8) c$0e)
+// CHECK-NEXT: (let inner$11c$z$1e (bits 8) c$1e)
+// CHECK-NEXT: (let inner$11c$z$1v$1e (bits 8) inner$11c$bump$1c$z$1v)
+// CHECK-NEXT: (let inner$11c$z$2v$0e (bits 8) (xor (xor inner$11c$q$0e$0e inner$11c$q$2e$1e) inner$11c$q$4e))
+// CHECK-NEXT: (let inner$11c$zero$0c$z (bits 8) inner$11c$z$0e)
+// CHECK-NEXT: (let pair$4c$z$0e (bits 8) t$0e$0e)
+// CHECK-NEXT: (let pair$4c$z$1e$0e (bits 8) t$1v$0e$1e$0e)
+// CHECK-NEXT: (let pair$4c$z$1e$1e (bits 8) t$1v$0e$1e$1e)
+// CHECK-NEXT: (let pair$4c$z$1v$0e (bits 8) pair$4c$z$1e$0e)
+// CHECK-NEXT: (let pair$4c$z$1v$1e$0e (bits 8) pair$4c$z$0e)
+// CHECK-NEXT: (let pair$4c$z$1v$1e$1e (bits 8) pair$4c$z$0e)
+// CHECK-NEXT: (let put$2c$v (bits 8) b)
+// CHECK-NEXT: (let put$2c$z (bits 8) put$2c$v)
+// CHECK-NEXT: (let put$7c$v (bits 8) b)
+// CHECK-NEXT: (let put$7c$z (bits 8) put$7c$v)
+// CHECK-NEXT: (let q0$0e$0e (bits 8) s$0e)
+// CHECK-NEXT: (let q0$0e$1e (bits 8) s$1e)
+// CHECK-NEXT: (let q0$4e$0e (bits 8) s$2v$0e)
+// CHECK-NEXT: (let q0$4e$1e (bits 8) s$1e)
+// CHECK-NEXT: (let q0$5e (bits 8) s$2v$0e)
+// CHECK-NEXT: (let q1$0e$0e$0e (bits 8) t$0e$0e)
+// CHECK-NEXT: (let q1$0e$0e$1e$0e (bits 8) t$0e$1e$0e)
+// CHECK-NEXT: (let q1$0e$0e$1e$1e (bits 8) t$0e$1e$1e)
+// CHECK-NEXT: (let q1$0e$1e (bits 8) t$1e)
+// CHECK-NEXT: (let q1$2e$0e (bits 8) t$0e$0e)
+// CHECK-NEXT: (let q1$2e$1e$0e (bits 8) t$1v$0e$1e$0e)
+// CHECK-NEXT: (let q1$2e$1e$1e (bits 8) t$1v$0e$1e$1e)
+// CHECK-NEXT: (let q1$4e$0e (bits 8) t$2v$0e$1e$0e)
+// CHECK-NEXT: (let q1$4e$1e (bits 8) t$2v$0e$1e$1e)
+// CHECK-NEXT: (let q1$6e$0e$0e (bits 8) t$3v$0e$0e)
+// CHECK-NEXT: (let q1$6e$0e$1e$0e (bits 8) t$3v$0e$1e$0e)
+// CHECK-NEXT: (let q1$6e$0e$1e$1e (bits 8) t$3v$0e$1e$1e)
+// CHECK-NEXT: (let q1$6e$1e (bits 8) t$3v$1e)
+// CHECK-NEXT: (let q2$0e$0e (bits 8) h$0e)
+// CHECK-NEXT: (let q2$0e$1e (bits 8) h$1e)
+// CHECK-NEXT: (let q2$2e$1e (bits 8) h$1e)
+// CHECK-NEXT: (let q2$4e$0e (bits 8) h$1v$0e)
+// CHECK-NEXT: (let q2$4e$1e (bits 8) h$1e)
+// CHECK-NEXT: (let q3$0e$0e (bits 8) r$0e)
+// CHECK-NEXT: (let q3$0e$1e (bits 8) r$1e)
+// CHECK-NEXT: (let q3$0e$2e (bits 8) r$2e)
+// CHECK-NEXT: (let q3$4e$0e (bits 8) r$0e)
+// CHECK-NEXT: (let q3$4e$2e (bits 8) r$1v$2e)
+// CHECK-NEXT: (let q5$0e$0e (bits 8) c$0e)
+// CHECK-NEXT: (let q5$0e$1e (bits 8) c$1e)
+// CHECK-NEXT: (let q5$2e$0e (bits 8) c$1v$0e)
+// CHECK-NEXT: (let q5$2e$1e (bits 8) c$1v$1e)
+// CHECK-NEXT: (let r$0e (bits 8) u$0e)
+// CHECK-NEXT: (let r$1e (bits 8) u$1e)
+// CHECK-NEXT: (let r$1v$2e (bits 8) bump$9c$z$1v)
+// CHECK-NEXT: (let r$2e (bits 8) u$2e)
+// CHECK-NEXT: (let s$0e (bits 8) a)
+// CHECK-NEXT: (let s$1e (bits 8) b)
+// CHECK-NEXT: (let s$1v$0e (bits 8) bump$0c$z$1v)
+// CHECK-NEXT: (let s$2v$0e (bits 8) put$2c$z)
+// CHECK-NEXT: (let t$0e$0e (bits 8) a)
+// CHECK-NEXT: (let t$0e$1e$0e (bits 8) b)
+// CHECK-NEXT: (let t$0e$1e$1e (bits 8) a)
+// CHECK-NEXT: (let t$1e (bits 8) b)
+// CHECK-NEXT: (let t$1v$0e$1e$0e (bits 8) arr$3c$z$0e)
+// CHECK-NEXT: (let t$1v$0e$1e$1e (bits 8) arr$3c$z$1v$1e)
+// CHECK-NEXT: (let t$2v$0e$0e (bits 8) pair$4c$z$1v$0e)
+// CHECK-NEXT: (let t$2v$0e$1e$0e (bits 8) pair$4c$z$1v$1e$0e)
+// CHECK-NEXT: (let t$2v$0e$1e$1e (bits 8) pair$4c$z$1v$1e$1e)
+// CHECK-NEXT: (let t$3v$0e$0e (bits 8) whole$5c$z$1v$0e$0e)
+// CHECK-NEXT: (let t$3v$0e$1e$0e (bits 8) whole$5c$z$1v$0e$1e$0e)
+// CHECK-NEXT: (let t$3v$0e$1e$1e (bits 8) whole$5c$z$1v$0e$1e$1e)
+// CHECK-NEXT: (let t$3v$1e (bits 8) whole$5c$z$1v$1e)
+// CHECK-NEXT: (let w$0e (bits 8) a)
+// CHECK-NEXT: (let w$1e (bits 8) b)
+// CHECK-NEXT: (let whole$5c$z$0e$0e (bits 8) t$2v$0e$0e)
+// CHECK-NEXT: (let whole$5c$z$0e$1e$0e (bits 8) t$2v$0e$1e$0e)
+// CHECK-NEXT: (let whole$5c$z$0e$1e$1e (bits 8) t$2v$0e$1e$1e)
+// CHECK-NEXT: (let whole$5c$z$1e (bits 8) t$1e)
+// CHECK-NEXT: (let whole$5c$z$1v$0e$0e (bits 8) whole$5c$z$0e$0e)
+// CHECK-NEXT: (let whole$5c$z$1v$0e$1e$0e (bits 8) whole$5c$z$0e$1e$0e)
+// CHECK-NEXT: (let whole$5c$z$1v$0e$1e$1e (bits 8) whole$5c$z$0e$1e$1e)
+// CHECK-NEXT: (let whole$5c$z$1v$1e (bits 8) (xor whole$5c$z$0e$0e whole$5c$z$1e))
+// CHECK-NEXT: (let zero$1c$z (bits 8) s$1v$0e)
+// CHECK-NEXT: (let zero$6c$z (bits 8) h$0e)
+// CHECK-NEXT: (let zero$8c$z (bits 8) r$1e)
+// CHECK-NEXT: (assign y0 (xor (xor (xor q0$0e$0e q0$4e$0e) q0$5e) s$2v$0e))
+// CHECK-NEXT: (assign y1$0e$0e q1$0e$0e$0e)
+// CHECK-NEXT: (assign y1$0e$1e$0e q1$0e$0e$1e$0e)
+// CHECK-NEXT: (assign y1$0e$1e$1e q1$0e$0e$1e$1e)
+// CHECK-NEXT: (assign y1$1e q1$0e$1e)
+// CHECK-NEXT: (assign y2 (xor (xor q2$0e$0e q2$2e$1e) q2$4e$0e))
+// CHECK-NEXT: (assign y3$0e q3$4e$0e)
+// CHECK-NEXT: (assign y3$1e (const 8 0))
+// CHECK-NEXT: (assign y3$2e q3$4e$2e)
+// CHECK-NEXT: (assign y4 i$2$w$1v$1e)
+// CHECK-NEXT: (assign y5$0e q5$2e$0e)
+// CHECK-NEXT: (assign y5$1e q5$2e$1e)
+fn zero(mut z: UInt[8]) -> Int {
+    z = UInt[8](0);
+    return 0;
+}
+fn bump(mut z: UInt[8]) -> Int {
+    z = z +% 1;
+    return 0;
+}
+fn put(mut z: UInt[8], v: UInt[8]) -> Int {
+    z = v;
+    return 0;
+}
+fn pair(mut z: (UInt[8], [UInt[8]; 2])) -> Int {
+    z = (z.1[0], [z.0, z.0]);
+    return 0;
+}
+fn whole(mut z: ((UInt[8], [UInt[8]; 2]), UInt[8])) -> Int {
+    z = (z.0, z.0.0 ^ z.1);
+    return 0;
+}
+fn arr(mut z: [UInt[8]; 2]) -> Int {
+    z[1] = z[0] +% 3;
+    return 0;
+}
+fn inner(mut z: (UInt[8], UInt[8])) -> Int {
+    let q = (z, zero(z.0), z, bump(z.1), z.1);
+    z.0 = q.0.0 ^ q.2.1 ^ q.4;
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input u: [UInt[8]; 3];
+    output y0: UInt[8];
+    output y1: ((UInt[8], [UInt[8]; 2]), UInt[8]);
+    output y2: UInt[8];
+    output y3: [UInt[8]; 3];
+    output y4: UInt[8];
+    output y5: (UInt[8], UInt[8]);
+    // Several writes to one place while a read waits.
+    let mut s = (a, b);
+    let q0 = (s, bump(s.0), zero(s.0), put(s.0, b), s, s.0);
+    y0 := q0.0.0 ^ q0.4.0 ^ q0.5 ^ s.0;
+    // Writes of `t.0.1`, `t.0`, and `t` while reads wait.
+    let mut t = ((a, [b, a]), b);
+    let q1 = (t, arr(t.0.1), t.0, pair(t.0), t.0.1, whole(t), t);
+    y1 := q1.0;
+    // A hardware part becomes static and then hardware again.
+    let mut h = (a, b);
+    let q2 = (h, zero(h.0), h, put(h.0, b), h);
+    y2 := q2.0.0 ^ q2.2.1 ^ q2.4.0;
+    // A reference to an input expands at the first write.
+    let mut r = u;
+    let q3 = (r, zero(r[1]), r[1], bump(r[2]), r);
+    y3 := q3.4;
+    // A loop of writes while reads wait.
+    let mut w = (a, b);
+    comptime for i in 0..3 {
+        let q = (w, bump(w.0), w.0);
+        w.1 = q.0.0 ^ q.2;
+    }
+    y4 := w.1;
+    // A write-back inside a callee with its own waiting reads.
+    let mut c = (a, b);
+    let q5 = (c, inner(c), c);
+    y5 := q5.2;
+}
