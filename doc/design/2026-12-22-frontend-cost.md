@@ -269,7 +269,7 @@ Each charge is known before its work, by the principle above:
   Then it has the rebind charge, one charge at step 4 of the **Place update order**.
   [ADR 0044](../adr/0044-place-update-binds-only-the-new-part.md) gives the reasons.
   Step 3 already charged the copy of the new part `x`, and each step of the place already charged one unit.
-  The stored sizes and leaf counts give the rebind charge with no walk.
+  The stored sizes and leaf counts give the rebind charge with one walk over the path, and with no walk over the leaves.
   Thus both front ends compute one number at one position.
   Section 7.3 gives the core `let` statements of the update.
   Only the hardware leaves of `x` bind, at the next version of the root.
@@ -295,7 +295,7 @@ Each charge is known before its work, by the principle above:
   - Each reference on the path, because it expands: the part count of its type.
     It adds the zero size of each empty part that the expansion makes, by the rule of **Empty parts of a reference**.
   - Each static container on the path that opens, because `x` has a hardware leaf: its part count.
-  - Each container node on the path below the root that has no hardware leaf after the update: its part count.
+  - Each container node on the path below the root that had a hardware leaf before the update and has none after it: its part count.
     This node becomes a static value.
 - **Refresh of the path.**
   A node on the path that keeps its form refreshes its stored size and leaf count by the delta of the part.
