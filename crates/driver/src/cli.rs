@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
@@ -472,8 +472,12 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             // file. It also comes before the checker runs, which has the same rule.
             refuse_certify_inputs(prefix, &named_inputs(file, deps))?;
             // A failed run leaves no earlier certificate, also a source or usage error (contracts
-            // spec, section 9).
-            remove_stale(&artifact(prefix, "cert"))?;
+            // spec, section 9). The command removes only a certificate, and the checker has
+            // the same rule for both files.
+            let cert = artifact(prefix, "cert");
+            refuse_foreign(&cert, false)?;
+            refuse_foreign(&temp(&cert), true)?;
+            remove_stale(&cert)?;
             with_sources(file, deps, out, |sources| {
                 certify_source(file, sources, deps, top, budget, prefix)
             })
@@ -606,20 +610,16 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
     }))
 }
 
-/// The input files that the arguments of a command name, before pass 0 runs: the root file and
-/// the map, and each file that the map lists if the map reads and passes its checks. A map that
-/// fails names no file.
+/// The input files that the arguments of a command name, before pass 0 runs: the root file,
+/// the map, and each file that the map lists. The list comes from the syntax of the map alone
+/// (`package::listed`), so a map that fails a later check of pass 0 still protects its files.
+/// A map that does not read or does not parse lists no file.
 fn named_inputs(file: &Path, deps: &Deps) -> Vec<PathBuf> {
     let Some(map_path) = &deps.deps else {
         return vec![file.to_path_buf()];
     };
-    let map = read_source(map_path)
-        .ok()
-        .and_then(|text| package::check(&text).ok());
-    match map {
-        Some(map) => map_inputs(file, map_path, map.paths().chain(map.lean_paths())),
-        None => vec![file.to_path_buf(), map_path.clone()],
-    }
+    let listed = read_source(map_path).map_or_else(|_| Vec::new(), |text| package::listed(&text));
+    map_inputs(file, map_path, listed.iter().map(String::as_str))
 }
 
 /// The path of each file that a command with the root file `file` and the map at `map_path`
@@ -992,7 +992,7 @@ fn build_source(
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
-    let mut artifacts = Artifacts::of(prefix);
+    let mut artifacts = Artifacts::of(prefix)?;
     artifacts.prepare(|a| a.paths().to_vec(), &sources.paths)?;
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
@@ -1047,7 +1047,7 @@ fn certify_source(
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
-    let mut artifacts = Artifacts::of(prefix);
+    let mut artifacts = Artifacts::of(prefix)?;
     artifacts.prepare(|a| vec![&a.sil, &a.names], &sources.paths)?;
     let run = || -> Result<Output, Usage> {
         write_artifact(&artifacts.sil, &canonical(&c.lowered.design))?;
@@ -1192,15 +1192,15 @@ impl Artifacts {
     /// The artifacts with the path prefix `prefix`. The directory of the prefix gets its one
     /// spelling (`resolved`), so each check, each new directory, and each write names the same
     /// file, also for a prefix with `..` after a directory that does not exist yet.
-    fn of(prefix: &Path) -> Artifacts {
-        let prefix = &spelled(prefix);
-        Artifacts {
+    fn of(prefix: &Path) -> Result<Artifacts, Usage> {
+        let prefix = &spelled(prefix)?;
+        Ok(Artifacts {
             sil: artifact(prefix, "sil"),
             names: artifact(prefix, "names"),
             models: artifact(prefix, "models.sv"),
             sv: artifact(prefix, "sv"),
             made: Vec::new(),
-        }
+        })
     }
 
     /// Makes the directories of the artifacts, if no path of `written` or its temp file is a
@@ -1259,11 +1259,13 @@ impl Artifacts {
 }
 
 /// The prefix `prefix` with the one spelling of its directory (`resolved`). The file name stays.
-fn spelled(prefix: &Path) -> PathBuf {
-    match (prefix.parent(), prefix.file_name()) {
-        (Some(folder), Some(name)) if !folder.as_os_str().is_empty() => resolved(folder).join(name),
+fn spelled(prefix: &Path) -> Result<PathBuf, Usage> {
+    Ok(match (prefix.parent(), prefix.file_name()) {
+        (Some(folder), Some(name)) if !folder.as_os_str().is_empty() => {
+            resolved(folder)?.join(name)
+        }
         _ => prefix.to_path_buf(),
-    }
+    })
 }
 
 /// A usage error for a prefix without a file name, such as `out/` or `out/..`. Its artifacts
@@ -1303,7 +1305,7 @@ fn refuse_inputs(paths: &[&PathBuf], inputs: &[PathBuf]) -> Result<(), Usage> {
 /// file, and the directory `OUT.lean`, which the checker removes with all its content
 /// (contracts spec, sections 8.1 and 9).
 fn refuse_certify_inputs(prefix: &Path, inputs: &[PathBuf]) -> Result<(), Usage> {
-    let prefix = spelled(prefix);
+    let prefix = spelled(prefix)?;
     let files = ["sil", "names", "cert"].map(|extension| artifact(&prefix, extension));
     refuse_inputs(&files.each_ref(), inputs)?;
     refuse_input(&artifact(&prefix, "lean"), inputs)
@@ -1313,9 +1315,10 @@ fn refuse_certify_inputs(prefix: &Path, inputs: &[PathBuf]) -> Result<(), Usage>
 /// `inputs`: it is the file, it is a directory above the file, or it lies under the file. A
 /// write or a delete there would destroy an input.
 fn refuse_input(path: &Path, inputs: &[PathBuf]) -> Result<(), Usage> {
+    let spelling = resolved(path)?;
     for input in inputs {
-        let (spelling, file) = (resolved(path), resolved(input));
-        let meets = if is_same_file(path, input) {
+        let file = resolved(input)?;
+        let meets = if spelling == file || is_hard_link(path, input) {
             "is"
         } else if file.starts_with(&spelling) {
             "holds"
@@ -1333,23 +1336,22 @@ fn refuse_input(path: &Path, inputs: &[PathBuf]) -> Result<(), Usage> {
     Ok(())
 }
 
-/// Whether `path` is the file `input`. Two paths that exist are the same file when device and
-/// inode are equal, which catches a hard link. Otherwise the resolved paths decide, so the
-/// answer does not need the directories of `path` to exist.
-fn is_same_file(path: &Path, input: &Path) -> bool {
+/// Whether the paths `path` and `input` both exist and name one file by device and inode, which
+/// catches a hard link.
+fn is_hard_link(path: &Path, input: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let linked = matches!(
+    matches!(
         (fs::metadata(path), fs::metadata(input)),
         (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino())
-    );
-    linked || resolved(path) == resolved(input)
+    )
 }
 
 /// The one spelling of `path`: absolute, with each symbolic link of a part that exists
 /// resolved, and without `.` and `..`. The parts apply in order. A part that exists resolves
 /// before a later `..` applies, so `..` goes up from the target of a link. A part that does not
-/// exist yet stays as its text, and `..` after it removes it.
-fn resolved(path: &Path) -> PathBuf {
+/// exist yet stays as its text, and `..` after it removes it. A part that exists and does not
+/// resolve is a usage error, so no rule passes a path that the command cannot see.
+fn resolved(path: &Path) -> Result<PathBuf, Usage> {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut resolved = PathBuf::new();
     for part in absolute.components() {
@@ -1360,13 +1362,60 @@ fn resolved(path: &Path) -> PathBuf {
             }
             part => {
                 resolved.push(part);
-                if let Ok(real) = fs::canonicalize(&resolved) {
-                    resolved = real;
+                match fs::canonicalize(&resolved) {
+                    Ok(real) => resolved = real,
+                    Err(_) if is_missing(&resolved) => {}
+                    Err(e) => {
+                        return Err(Usage(format!(
+                            "{}: the command cannot resolve the path: {e}",
+                            resolved.display()
+                        )));
+                    }
                 }
             }
         }
     }
-    resolved
+    Ok(resolved)
+}
+
+/// Whether no file is at `path`: the path or a directory of it does not exist. Another failure
+/// of the question, for example a directory without permission, is not this answer.
+fn is_missing(path: &Path) -> bool {
+    matches!(
+        fs::symlink_metadata(path),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+    )
+}
+
+/// Whether `start`, the first bytes of a file, is the header of a certificate (contracts spec,
+/// section 9): the bytes `(certificate `, the digits of a format version, and an LF. Each
+/// version counts, so the header also knows a certificate of another format version.
+fn is_certificate(start: &[u8]) -> bool {
+    start.strip_prefix(b"(certificate ").is_some_and(|rest| {
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        digits > 0 && rest.get(digits) == Some(&b'\n')
+    })
+}
+
+/// A usage error for a file at `path` that the command did not write. The command removes only
+/// a file that it can show to be its own: a file with the header of a certificate. With
+/// `stopped`, an empty file is the rest of a stopped write, and it is a file of the command
+/// too. No file at `path` is no error.
+fn refuse_foreign(path: &Path, stopped: bool) -> Result<(), Usage> {
+    let mut start = Vec::new();
+    match fs::File::open(path).and_then(|file| file.take(64).read_to_end(&mut start)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(Usage(format!("{}: {e}", path.display()))),
+        Ok(_) => {}
+    }
+    if is_certificate(&start) || (stopped && start.is_empty()) {
+        return Ok(());
+    }
+    Err(Usage(format!(
+        "{}: the file is not a certificate, and the command removes no file that it did not \
+         write; remove the file, or give another output prefix",
+        path.display()
+    )))
 }
 
 /// The temp file of an artifact: the path, then `.tmp`.
@@ -1647,7 +1696,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("silicon-finish-{}-{name}", std::process::id()));
         fs::create_dir_all(&dir)?;
-        let artifacts = Artifacts::of(&dir.join("x"));
+        let artifacts = Artifacts::of(&dir.join("x")).map_err(|u| io::Error::other(u.0))?;
         fs::write(&artifacts.sil, "sil")?;
         fs::write(&artifacts.sv, "old")?;
         Ok((Folder(dir), artifacts))
@@ -1688,7 +1737,7 @@ mod tests {
         fs::create_dir_all(dir.join("kept"))?;
         let _folder = Folder(dir.clone());
         for prefix in ["a/b/x", "kept/x"] {
-            let mut a = Artifacts::of(&dir.join(prefix));
+            let mut a = Artifacts::of(&dir.join(prefix)).map_err(|u| io::Error::other(u.0))?;
             a.make_folders().map_err(|u| io::Error::other(u.0))?;
             fs::write(&a.sil, "sil")?;
             fs::write(&a.names, "names")?;
