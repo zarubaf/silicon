@@ -425,16 +425,16 @@ def execute (rest : List String) : IO (Except String UInt32) := do
     -- The refusal comes before the first delete and the first write, so it touches no file.
     let touched := [out ++ ".cert", out ++ ".cert.tmp", out ++ ".lean"]
     if let some msg ← refusal touched (← namedInputs file o.deps) then return .error msg
-    -- Once the arguments parse, a failed run leaves no earlier certificate (section 9).
+    -- Once the arguments parse, a failed run leaves no earlier certificate (section 9). Each
+    -- check comes before the first delete, so a refusal touches no file.
     let cert : System.FilePath := out ++ ".cert"
-    if ← cert.pathExists then IO.FS.removeFile cert
     let tmp : System.FilePath := out ++ ".cert.tmp"
-    match ← (try some <$> tmp.symlinkMetadata catch _ => pure none : IO _) with
-    | some m =>
-      if m.type == .symlink then
-        return .error s!"`{tmp}` is a symbolic link; remove it"
-      IO.FS.removeFile tmp
-    | none => pure ()
+    if let some msg ← foreign cert.toString then return .error msg
+    let link ← (try return (← tmp.symlinkMetadata).type == .symlink catch _ => pure false : IO Bool)
+    if link then return .error s!"`{tmp}` is a symbolic link; remove it"
+    if let some msg ← foreign tmp.toString (stopped := true) then return .error msg
+    if ← cert.pathExists then IO.FS.removeFile cert
+    if ← tmp.pathExists then IO.FS.removeFile tmp
   match o.args, o.top, o.names, o.lean with
   | [file, out], some t, none, false =>
     if out.contains ':' then

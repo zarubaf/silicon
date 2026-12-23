@@ -2,17 +2,33 @@
 import Silicon.Source.Cli
 
 /-!
-The input rule of `certify` (contracts spec, section 9). The command writes or removes no path
-that meets an input file. The input files are the root file, the map, and each source file and
-Lean file of the map. The Rust driver has the same rule (`refuse_input` in
+The file rules of `certify` (contracts spec, section 9). The command removes only a file that it
+can show to be its own (`foreign`). It also writes or removes no path that meets an input file.
+The input files are the root file, the map, and each source file and Lean file of the map. The
+Rust driver has the same rules (`refuse_input` and `refuse_foreign` in
 `crates/driver/src/cli.rs`).
 -/
 namespace Silicon.Source.Certify
 
 /-!
+Whether no file is at `path`: the path or a directory of it does not exist. Another failure of
+the question, for example a directory without permission, is an error.
+-/
+def missing (path : System.FilePath) : IO Bool := do
+  try
+    let _ ← path.symlinkMetadata
+    return false
+  catch e =>
+    match e with
+    | .noFileOrDirectory .. => return true
+    | .inappropriateType .. => return true
+    | _ => throw e
+
+/-!
 The one spelling of `path`: absolute, with each symbolic link of a part that exists resolved, and
 without `.` and `..`. The parts apply in order, so `..` goes up from the target of a link. A part
-that does not exist stays as its text, and `..` after it removes it.
+that does not exist stays as its text, and `..` after it removes it. A part that exists and does
+not resolve is an error, so no rule passes a path that the command cannot see.
 -/
 def resolved (path : System.FilePath) : IO System.FilePath := do
   let folder ← IO.currentDir
@@ -23,7 +39,13 @@ def resolved (path : System.FilePath) : IO System.FilePath := do
       out := out.parent.getD "/"
     else if part != "" && part != "." then
       out := out / part
-      out ← (try IO.FS.realPath out catch _ => pure out)
+      let real? ← (try some <$> IO.FS.realPath out catch _ => pure none :
+        IO (Option System.FilePath))
+      match real? with
+      | some real => out := real
+      | none =>
+        unless ← missing out do
+          throw (IO.userError s!"{out}: the command cannot resolve the path")
   return out
 
 /-!
@@ -38,13 +60,15 @@ def meets (path input : System.FilePath) : Option String :=
   else none
 
 /-!
-The input files that the arguments name, before pass 0 runs. They are the root file and the map.
-If the map reads and passes its checks, they are also the files that the map lists.
+The input files that the arguments name, before pass 0 runs. They are the root file and the map,
+and the files that the map lists. The list comes from the syntax of the map alone
+(`Package.parseMap`). Thus a map that fails a later check of pass 0 still protects its files. A
+map that does not read or does not parse lists no file.
 -/
 def namedInputs (file : String) (deps : Option String) : IO (List String) := do
   let some map := deps | return [file]
   let listed ← (try
-      match Package.check (← IO.FS.readFile map) with
+      match Package.parseMap (← IO.FS.readFile map) with
       | .ok m => pure ((m.entries.map (·.path) ++ m.leanModules.map (·.path)).toList.map
           (Cli.underMap map))
       | .error _ => pure []
@@ -63,5 +87,30 @@ def refusal (paths inputs : List String) : IO (Option String) := do
       if let some how := meets spelling file then
         return some s!"{path}: the output path {how} an input file: {input}"
   return none
+
+/-!
+Whether `start`, the first bytes of a file, is the header of a certificate (contracts spec,
+section 9). The header is the bytes `(certificate `, the digits of a format version, and an LF.
+Each version counts, so the header also knows a certificate of another format version.
+-/
+def certificateHeader (start : ByteArray) : Bool :=
+  let magic := "(certificate ".toUTF8.toList
+  let digit (b : UInt8) : Bool := 48 ≤ b && b ≤ 57
+  let rest := start.toList.drop magic.length
+  start.toList.take magic.length == magic && rest.head?.any digit &&
+    (rest.dropWhile digit).head? == some 10
+
+/-!
+The usage error for a file at `path` that the command did not write, or `none`. The command
+removes only a file that it can show to be its own: a file with the header of a certificate.
+With `stopped`, an empty file is the rest of a stopped write, and it is a file of the command
+too. No file at `path` is `none`.
+-/
+def foreign (path : String) (stopped : Bool := false) : IO (Option String) := do
+  unless ← System.FilePath.pathExists ⟨path⟩ do return none
+  let start ← IO.FS.withFile ⟨path⟩ .read (·.read 64)
+  if certificateHeader start || (stopped && start.isEmpty) then return none
+  return some (s!"{path}: the file is not a certificate, and the command removes no file that " ++
+    "it did not write; remove the file, or give another output prefix")
 
 end Silicon.Source.Certify
