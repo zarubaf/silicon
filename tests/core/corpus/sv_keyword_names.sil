@@ -1,0 +1,41 @@
+; Purpose: names that are SystemVerilog keywords: the top module, a child, an
+; extern with its ports, the ports, the instances, a register, a `let`, and a
+; memory. `global`, `initial`, and `soft` are keywords too, and `VCS` is a
+; reserved word of `firtool` only. The port `logic_0` has the name that
+; `firtool` gives a renamed `logic`. The Verilog keeps each name (spec 7.3),
+; so LEC connects each port by its name.
+(design byte
+  (extern string
+    (input posedge clock)
+    (input for (bits 8))
+    (output while (bits 8))
+    (deps while (for)))
+  (module byte
+    (input clk clock)
+    (input edge (bits 8))
+    (input p$byte (bits 8))
+    (input logic (bits 8))
+    (input logic_0 (bits 8))
+    (input global (bits 8))
+    (input initial (bits 1))
+    (input VCS (bits 8))
+    (output wire (bits 8))
+    (output int (bits 8))
+    (output soft (bits 8))
+    (reg bit (bits 8) clk)
+    (next bit (add edge logic))
+    (let always (bits 8) (xor bit p$byte))
+    (mem static (bits 8) 2 clk)
+    (write static 0 (extract edge 0 1) logic initial)
+    (inst begin end (clk clk) (case always))
+    (inst do string (posedge clk) (for global))
+    (assign wire (add begin.default (read static (extract logic_0 0 1))))
+    (assign int (add do.while VCS))
+    (assign soft (sub logic_0 global)))
+  (module end
+    (input clk clock)
+    (input case (bits 8))
+    (output default (bits 8))
+    (reg r (bits 8) clk)
+    (next r (not case))
+    (assign default r)))

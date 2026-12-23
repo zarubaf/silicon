@@ -40,6 +40,8 @@ tests/core/corpus/reg_state.sil main PASS
 tests/core/corpus/reg_state.sil lowering PASS
 tests/core/corpus/reg_unread.sil main PASS
 tests/core/corpus/reg_unread.sil lowering PASS
+tests/core/corpus/sv_keyword_names.sil main PASS
+tests/core/corpus/sv_keyword_names.sil lowering PASS
 tests/core/corpus/two_clocks_counters.sil main PASS
 tests/core/corpus/two_clocks_counters.sil lowering PASS
 tests/core/corpus/unused_module.sil main PASS
