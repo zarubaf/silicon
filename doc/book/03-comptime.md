@@ -586,7 +586,7 @@ module Gate() domains() {
     input data: UInt[8];
     output y: UInt[8];
     // expected-error S005 @+2
-    // expected-message: `open` is a port; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
+    // expected-message: `open` is a port; write a static value at a static position, for example a literal, a `const`, or a `comptime` parameter
     comptime if (open) {
         y := data;
     } else {
