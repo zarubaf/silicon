@@ -294,12 +294,12 @@ module Select() domains() {
     input mode: UInt[2];
     output y: UInt[8];
     // expected-error S001 @+2
-    // expected-message: expected `{`
+    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { if (c) { a } else { b } }`
     y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
 }
 ```
 
-`S001` is the code of a syntax error. A module body has no hardware `if` statement either. You cannot put a `:=` into an arm. Write one `:=` and select the value on its right side. The section on wires shows why.
+`S001` is the code of a syntax error. The message gives the form to write: the next `if` goes into the braces of the `else` arm. A module body has no hardware `if` statement either. You cannot put a `:=` into an arm. Write one `:=` and select the value on its right side. The section on wires shows why.
 
 The two arms have one type. [`if_arms.si`](../../tests/source/book/ch02/if_arms.si) mixes two widths:
 
@@ -328,7 +328,7 @@ module Step() domains() {
     input fast: Bool;
     output step: UInt[8];
     // expected-error S011 @+2
-    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give the part one value and type in each arm, or move it out of the `if`
+    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give each number a hardware type, for example `UInt[8](1)`, or move the part out of the `if`
     step := if (fast) { 2 } else { 1 };
 }
 ```
@@ -411,7 +411,7 @@ module Sum() domains() {
     output y: UInt[8];
     wire total: UInt[8];
     // expected-error S020 @+2
-    // expected-message: the lowered design has a combinational cycle
+    // expected-message: the design has a combinational cycle through this statement, so its value depends on itself in one cycle; break the cycle with a register
     total := total +% x;
     y := total;
 }

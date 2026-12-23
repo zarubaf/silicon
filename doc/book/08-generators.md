@@ -379,7 +379,7 @@ fn pick(all: List[Reg[UInt[8]]], address: UInt[8]) -> UInt[8] {
     let mut result = all[0];
     comptime for i in 1..all.len() {
         // expected-error S010 @+2
-        // expected-message: expected `Reg[UInt[8]]`, but the value is a value of `UInt[8]`; a handle type takes only a handle of exactly this type, so give such a handle or change the type
+        // expected-message: expected `Reg[UInt[8]]`, but the value is a value of `UInt[8]`; a handle type takes only a handle of exactly this type, and a `let` with no type keeps a handle; give such a handle, or keep data with `let x = read(r);`
         result = if (address == i) { all[i] } else { result };
     }
     return result;
@@ -499,7 +499,7 @@ module Top() {
     reg value: UInt[8] = 0;
     value := x;
     // expected-error S005 @+2
-    // expected-message: `value` is a register; a static position needs a static value
+    // expected-message: `value` is a register; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
     y := twice(value);
 }
 ```
