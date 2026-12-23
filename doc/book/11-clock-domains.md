@@ -156,7 +156,7 @@ module Count() {
 // STEP in=(clock$0rst false) out=(ready true value 1)
 ```
 
-The annotations change nothing here, because `clock` is the default domain. The name is a name of the module body. Thus a parameter, a port, or a local with the name `clock` is a second declaration (`S002`) in a module without a clause. A helper `fn` does not see the name. It takes the domain as a parameter, as a later section shows.
+The annotations change nothing here, because `clock` is the default domain. The name is a name of the module body. Thus a parameter, a port, or a local of the module body with the name `clock` is a second declaration (`S002`) in a module without a clause. A local of a nested block shadows the name. A helper `fn` does not see the name. It takes the domain as a parameter, as a later section shows.
 
 ## Domain maps: the domains of a child
 
