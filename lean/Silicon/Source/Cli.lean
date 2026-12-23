@@ -9,14 +9,17 @@ import Silicon.Core.Main
 namespace Silicon.Source.Cli
 
 /-!
-The line of the error `e` (section 6.2). `path?` gives the path in the map of a dependency file. A
-position of the root file and an `S023` of the map print without a file.
+The text before a position in the file `file` (section 6.2): the path in the map of a dependency
+file, then `:`. A position of the root file and an `S023` of the map print without a file.
 -/
+def filePrefix (path? : Nat → Option String) (file : Nat) : String :=
+  match path? file with
+  | some f => s!"{f}:"
+  | none => ""
+
+/-! The line of the error `e` (section 6.2). `path?` gives the path of a dependency file. -/
 def errorLine (path? : Nat → Option String) (e : Error) : String :=
-  let file := match path? e.pos.file with
-    | some f => s!"{f}:"
-    | none => ""
-  s!"error[{e.code}]: {file}{e.pos.line}:{e.pos.col}: {e.msg}"
+  s!"error[{e.code}]: {filePrefix path? e.pos.file}{e.pos.line}:{e.pos.col}: {e.msg}"
 
 def usage : String :=
   "usage: silicon-check {parse FILE|eval FILE EXPR|cost FILE --top T|elab FILE --top T|" ++
@@ -447,7 +450,7 @@ def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := d
     match runSetup o w t with
     | .ok (s, d) =>
       let parse := fun m line => Vectors.parseLine s m.ports line
-      return .ok (← Core.Cli.runWith parse (Vectors.printLine s) d)
+      return .ok (← Core.Cli.runWith parse (Vectors.printLine s) d (filePrefix w.path?))
     | .error out => emit w out
   | _, _, _ => return .error usage
 

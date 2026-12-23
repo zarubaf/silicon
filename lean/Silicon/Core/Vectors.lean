@@ -78,7 +78,11 @@ def outputLine (values : List (String × String)) : String :=
 def printOutputLine (values : List (String × Nat)) : String :=
   outputLine (values.map fun (n, v) => (n, toString v))
 
-def errorLine (e : Error) : String :=
-  s!"error[{e.code}]: {e.pos.line}:{e.pos.col}: {e.msg}"
+/-!
+The line of the error `e`. `file` comes before the position. It is empty for a core IR file. A
+source design gives the path of a dependency file with `:` (front-end spec, section 6.2).
+-/
+def errorLine (e : Error) (file : String := "") : String :=
+  s!"error[{e.code}]: {file}{e.pos.line}:{e.pos.col}: {e.msg}"
 
 end Silicon.Core
