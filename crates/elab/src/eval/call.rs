@@ -297,7 +297,10 @@ impl Evaluator<'_> {
             return fail(Code::S010, pos, "the value is not a function".to_owned());
         };
         let site = self.site(node);
-        let u = self.syms.items.get(i).copied().unwrap_or(0);
+        // The scan gives each item of the file a symbol, and `i` is an item of the file.
+        let Some(&u) = self.syms.items.get(i) else {
+            panic!("the item {i} is not in the table of symbols");
+        };
         self.calls.push((i, pos));
         // The call sets the mode when it names none and `comptime` holds, and it records its
         // item in a guard without a record. Both are O(1), and the return of the call ends both.
