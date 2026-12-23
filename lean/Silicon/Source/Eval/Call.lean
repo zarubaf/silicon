@@ -207,7 +207,7 @@ A call at `p` of the prelude function `h` other than `push` and `pop`, with the 
 its arguments in the order of the parameters. `g` is the name of the callee. `len` only refers
 to its argument, and `data_bits` reads the metadata of its type. `read` reads a handle
 (`readOf`). The others copy each argument.
-`reinterpret` with an enum on one side converts between the enum and its bits (`recast`).
+`reinterpret` converts by `recast`.
 -/
 def primCall (p : Pos) (g : String) (h : PrimFn) (vs : List Val) : M (Option Out) := do
   match h with
@@ -222,13 +222,9 @@ def primCall (p : Pos) (g : String) (h : PrimFn) (vs : List Val) : M (Option Out
         | .type t => pure t
         | t => fail .S010 p s!"`{g}` needs a type, not {t.text}"
       let d ← data p v
-      let enum (u : Ty) : Bool := u matches .enum ..
-      if h == .reinterpret && (enum t || d.ty?.any enum) then
-        return some ⟨← recast p t d, false, none⟩
+      if h == .reinterpret then return some ⟨← recast p t d, false, none⟩
       match d with
-      | .static v =>
-        let s := if h == .resize then resize t v else reinterpret t v
-        return some ⟨.static (← apply p s), false, none⟩
+      | .static v => return some ⟨.static (← apply p (resize t v)), false, none⟩
       | .hw x => return some ⟨← hwConvert p h t x, false, none⟩
       | v => fail .S010 p s!"{v.text} is not data"
     | .staticAssert, [c, m] =>

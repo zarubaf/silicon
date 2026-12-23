@@ -18,7 +18,7 @@ These rules settle open points of the front-end spec:
 - `==` and `!=` with an operand whose type holds a function type are `S010` at the operator.
   The check reads the function flag of the type after both operands, before each join and each
   charge.
-- `resize` keeps the signedness. `reinterpret` keeps the width.
+- `resize` keeps the signedness.
 -/
 namespace Silicon.Source.Eval
 
@@ -87,15 +87,85 @@ def resize (t : Ty) (v : Value) : Except Fault Step :=
   | .sint w, .sint _ x => .ok ⟨v.size + widthSize w, fun _ => .ok (.sint w (x.signExtend w))⟩
   | _, _ => typeError s!"`resize` needs finite types of one signedness, not {v.text}"
 
+/-!
+The `S010` text of a conversion `f` of a hardware value of the type `u` to the type `t` that
+does not exist (section 6.2). `resize` between `UInt` and `SInt` and `reinterpret` between two
+widths name the other conversion.
+-/
+def convertText (f : PrimFn) (t u : Ty) : String :=
+  match f, t, u with
+  | .resize, .uint _, .sint _ | .resize, .sint _, .uint _ =>
+    s!"`resize` changes only the width, so it does not convert {u.text} to {t.text}; change " ++
+      "the signedness with `reinterpret`, at an equal width"
+  | .reinterpret, .uint _, .uint _ | .reinterpret, .uint _, .sint _
+  | .reinterpret, .sint _, .uint _ | .reinterpret, .sint _, .sint _ =>
+    s!"`reinterpret` gives a type of the same width, so it does not convert {u.text} to " ++
+      s!"{t.text}; change the width with `resize`"
+  | _, _, _ => s!"no conversion of {u.text} to {t.text} here"
+
+/-!
+A data type of `reinterpret` (section 5.6): hardware data that is not a `UInt` and not an `SInt`.
+It has a bits type `UInt[data_bits(t)]` when its width is 1 to 65536 (`hasBits`).
+-/
+def dataType (t : Ty) : Bool := t.info.data && !t.finite
+
+def hasBits (t : Ty) : Bool := 1 ≤ t.info.width && t.info.width ≤ 65536
+
+/-!
+The row of the pair check of `reinterpret` to `t` of a value of the type `u` (step 5 of section
+5.6). It is the first row of section 6.2 that applies, or 0 for a valid pair. A valid pair
+is a `UInt` or an `SInt` of one width on both sides, or a data type and its bits type. The check
+reads only the kind and the metadata of the types.
+-/
+def pairRow (t u : Ty) : Nat :=
+  if t.finite && u.finite then if t.info.width == u.info.width then 0 else 1
+  else if !t.info.data || !u.info.data then 2
+  else if (dataType t && !hasBits t) || (dataType u && !hasBits u) then 3
+  else if dataType t && dataType u then 4
+  else if dataType t then if u.same (.uint t.info.width) then 0 else 5
+  else if t.same (.uint u.info.width) then 0 else 6
+
+/-!
+The `S010` text of the row `pairRow t u` of `reinterpret` (section 6.2). `{X}` is the first of `t`
+and `u` that the row names. Each text names the types in their source form.
+-/
+def pairText (t u : Ty) : String :=
+  let n := t.info.width
+  let m := u.info.width
+  match pairRow t u with
+  | 2 =>
+    let x := if t.info.data then u else t
+    s!"`reinterpret` converts only hardware data, not {x.text}; use hardware data, for " ++
+      "example a `UInt`, on both sides"
+  | 3 =>
+    let x := if dataType t && !hasBits t then t else u
+    s!"`reinterpret` has no bits type for {x.text}, because {x.text} has " ++
+      s!"{intText x.info.width} bits, and a `UInt` has 1 to 65536 bits; convert its parts one " ++
+      "at a time, or remove the conversion"
+  | 4 =>
+    s!"`reinterpret` converts {u.text} to {t.text} only through UInt[{m}]; convert the value " ++
+      s!"to UInt[{m}] first"
+  | 5 =>
+    s!"`reinterpret` makes {t.text} only from UInt[{n}], not {u.text}; convert the value to " ++
+      s!"UInt[{n}] first"
+  | 6 =>
+    s!"`reinterpret` gives the bits of {u.text} only as UInt[{m}], not {t.text}; convert to " ++
+      s!"UInt[{m}], then convert that value to {t.text}"
+  | _ => convertText .reinterpret t u
+
+/-!
+`reinterpret` of a static finite value to the finite type `t` of the same width. Another pair is
+`S010` with the text of its row (`pairText`).
+-/
 def reinterpret (t : Ty) (v : Value) : Except Fault Step :=
   let flip (s : Bool) (w : Nat) (x : BitVec w) : Except Fault Step :=
     .ok ⟨v.size + widthSize w, fun _ => .ok (finite s w x)⟩
   match t, v with
   | .uint w, .uint u x | .uint w, .sint u x =>
-    if h : u = w then flip false w (h ▸ x) else typeError "`reinterpret` keeps the width"
+    if h : u = w then flip false w (h ▸ x) else typeError (pairText t v.ty)
   | .sint w, .uint u x | .sint w, .sint u x =>
-    if h : u = w then flip true w (h ▸ x) else typeError "`reinterpret` keeps the width"
-  | _, _ => typeError s!"`reinterpret` needs finite types, not {v.text}"
+    if h : u = w then flip true w (h ▸ x) else typeError (pairText t v.ty)
+  | _, _ => typeError (pairText t v.ty)
 
 /-!
 `UInt[w]`, `SInt[w]`, or `List[T]`. The width is 1 to 65536. The charge is the size of the type.
