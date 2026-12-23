@@ -6,6 +6,6 @@ module M() {
     mem store: [UInt[8]; 16];
     let taps = [1, 2];
     // expected-error S005 @+2
-    // expected-message: `sel` is a port; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
+    // expected-message: `sel` is a port; write a static value at a static position, for example a literal, a `const`, or a `comptime` parameter
     data := store[taps[sel]];
 }

@@ -1,0 +1,14 @@
+// S005: an index of a memory that has its `read_port` call. The text says that a memory has one.
+// TOP M()
+module M() {
+    input address: UInt[4];
+    input other: UInt[4];
+    output data: UInt[8];
+    output more: UInt[8];
+    mem store: [UInt[8]; 16];
+    store.write_port(0, 0, false);
+    data := store.read_port(address, true).data;
+    // expected-error S005 @+2
+    // expected-message: `other` is a port, but an index is a static position; `store` is a memory, not an array: its one `read_port` call reads a word, `store.read_port(other, true).data`, and the word comes one cycle later
+    more := store[other];
+}

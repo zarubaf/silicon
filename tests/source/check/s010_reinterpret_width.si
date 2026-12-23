@@ -4,6 +4,6 @@ module M() domains() {
     input x: SInt[8];
     output y: UInt[16];
     // expected-error S010 @+2
-    // expected-message: `reinterpret` changes only the signedness, so it does not convert SInt[8] to UInt[16]; change the width with `resize`
+    // expected-message: `reinterpret` gives a type of the same width, so it does not convert SInt[8] to UInt[16]; change the width with `resize`
     y := reinterpret(UInt[16], x);
 }

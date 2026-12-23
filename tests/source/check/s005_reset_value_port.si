@@ -1,0 +1,11 @@
+// S005: the reset value of a register is a static position, so a port there gets the plain text.
+// TOP M()
+module M() {
+    input c: Bool;
+    output o: Bool;
+    // expected-error S005 @+2
+    // expected-message: `c` is a port; write a static value at a static position, for example a literal, a `const`, or a `comptime` parameter
+    reg r: Bool = c;
+    r := c;
+    o := r;
+}

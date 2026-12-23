@@ -1,0 +1,12 @@
+// S005: an index of a memory that is a name. The text has the name in the call of `read_port`.
+// TOP M()
+module M() {
+    reg r: UInt[4] = 0;
+    output data: UInt[8];
+    mem store: [UInt[8]; 16];
+    r := r +% 1;
+    store.write_port(0, 0, false);
+    // expected-error S005 @+2
+    // expected-message: `r` is a register, but an index is a static position; `store` is a memory, not an array: its one `read_port` call reads a word, `store.read_port(r, true).data`, and the word comes one cycle later
+    data := store[r];
+}

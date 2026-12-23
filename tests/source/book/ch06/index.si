@@ -5,6 +5,6 @@ module Rom() {
     output data: UInt[8];
     mem store: [UInt[8]; 16];
     // expected-error S005 @+2
-    // expected-message: `address` is a port, but an index is a static position; `store` is a memory, not an array, so read a word with `store.read_port(address, true).data`
+    // expected-message: `address` is a port, but an index is a static position; `store` is a memory, not an array: its one `read_port` call reads a word, `store.read_port(address, true).data`, and the word comes one cycle later
     data := store[address];
 }

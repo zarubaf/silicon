@@ -1,0 +1,14 @@
+// S001: a `comptime if` has no `else if`. The text names the form to write.
+module M(comptime N: Nat) domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    comptime if (N == 0) {
+        y := a;
+    // expected-error S001 @+2
+    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { comptime if (c) { ... } }`
+    } else if (N == 1) {
+        y := a +% 1;
+    } else {
+        y := 0;
+    }
+}

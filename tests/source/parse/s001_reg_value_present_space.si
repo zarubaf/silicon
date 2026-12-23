@@ -1,0 +1,6 @@
+// S001: a `reg` with a reset value and a width without brackets keeps the text of the missing `=`.
+module M() {
+    // expected-error S001 @+2
+    // expected-message: expected `=`
+    reg r: UInt 8 = 0;
+}
