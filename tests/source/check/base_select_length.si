@@ -1,0 +1,12 @@
+// The package `base`: `select` rejects a length that is not 2^W, because the index 3 names no element of an array of 3.
+// TOP M()
+// DEPS ../../../lib/base.deps
+// expected-error S014 @base/lib.si:41
+// expected-message: static assertion failed: select needs N = 2^W, not N = 3 and W = 2
+import base as b;
+module M() domains() {
+    input items: [UInt[8]; 3];
+    input index: UInt[2];
+    output y: UInt[8];
+    y := b::select(UInt[8], 3, 2, items, index);
+}

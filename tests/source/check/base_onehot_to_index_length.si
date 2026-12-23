@@ -1,0 +1,11 @@
+// The package `base`: `onehot_to_index` rejects a length above 2^W, because the flag 2 has no index of one bit.
+// TOP M()
+// DEPS ../../../lib/base.deps
+// expected-error S014 @base/lib.si:119
+// expected-message: static assertion failed: onehot_to_index needs N from 1 to 2^W, not N = 3 and W = 1
+import base as b;
+module M() domains() {
+    input flags: [Bool; 3];
+    output y: UInt[1];
+    y := b::onehot_to_index(3, 1, flags);
+}

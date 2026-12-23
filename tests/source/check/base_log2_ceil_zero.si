@@ -1,0 +1,10 @@
+// The package `base`: `log2_ceil` rejects 0, because no power of 2 is 0 or less.
+// TOP M()
+// DEPS ../../../lib/base.deps
+// expected-error S014 @base/lib.si:7
+// expected-message: static assertion failed: log2_ceil needs a value of at least 1
+import base as b;
+module M() domains() {
+    output y: UInt[8];
+    y := b::log2_ceil(0);
+}
