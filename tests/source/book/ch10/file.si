@@ -1,0 +1,23 @@
+// Chapter 10: a root file that uses the package `base` of the standard library. The `DEPS` line names the map of the package in the repository.
+// TOP File()
+// DEPS ../../../../lib/base.deps
+// BEGIN file
+import base as b;
+module File() {
+    input write: Bool;
+    input write_index: UInt[2];
+    input write_data: UInt[8];
+    input read_index: UInt[2];
+    output read_data: UInt[8];
+    reg words: [UInt[8]; 4] = [UInt[8]; 4]();
+    words := b::update(UInt[8], 4, 2, words, write_index, write_data, write);
+    read_data := b::select(UInt[8], 4, 2, words, read_index);
+}
+// END file
+// BEGIN steps
+// STEP in=(clock$0rst true read_index 0 write false write_data 0 write_index 0) out=(read_data 0)
+// STEP in=(clock$0rst false read_index 0 write true write_data 7 write_index 3) out=(read_data 0)
+// STEP in=(clock$0rst false read_index 3 write true write_data 9 write_index 0) out=(read_data 7)
+// STEP in=(clock$0rst false read_index 0 write false write_data 5 write_index 0) out=(read_data 9)
+// STEP in=(clock$0rst false read_index 3 write false write_data 5 write_index 3) out=(read_data 7)
+// END steps

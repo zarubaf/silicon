@@ -1,0 +1,29 @@
+// Appendix C: `priority_encode` gives the index of the lowest flag that is true, with `valid`. No flag gives the index 0 without `valid`. The lengths are 7, 4, and 1, and the middle index is wider than its length needs.
+// TOP Encode()
+// DEPS ../../../../lib/base.deps
+// BEGIN encode
+import base as b;
+module Encode() domains() {
+    input flags: [Bool; 7];
+    output first: b::Encoded[3];
+    output wide: b::Encoded[8];
+    output single: b::Encoded[1];
+    first := b::priority_encode(7, 3, flags);
+    wide := b::priority_encode(4, 8, [flags[0], flags[1], flags[2], flags[3]]);
+    single := b::priority_encode(1, 1, [flags[0]]);
+}
+// END encode
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false) out=(first.index 0 first.valid false single.index 0 single.valid false wide.index 0 wide.valid false)
+// STEP in=(flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false) out=(first.index 0 first.valid true single.index 0 single.valid true wide.index 0 wide.valid true)
+// STEP in=(flags.0 false flags.1 true flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false) out=(first.index 1 first.valid true single.index 0 single.valid false wide.index 1 wide.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 true flags.3 false flags.4 false flags.5 false flags.6 false) out=(first.index 2 first.valid true single.index 0 single.valid false wide.index 2 wide.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true flags.4 false flags.5 false flags.6 false) out=(first.index 3 first.valid true single.index 0 single.valid false wide.index 3 wide.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true flags.5 false flags.6 false) out=(first.index 4 first.valid true single.index 0 single.valid false wide.index 0 wide.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 true flags.6 false) out=(first.index 5 first.valid true single.index 0 single.valid false wide.index 0 wide.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 true) out=(first.index 6 first.valid true single.index 0 single.valid false wide.index 0 wide.valid false)
+// STEP in=(flags.0 true flags.1 true flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false) out=(first.index 0 first.valid true single.index 0 single.valid true wide.index 0 wide.valid true)
+// STEP in=(flags.0 false flags.1 true flags.2 true flags.3 false flags.4 false flags.5 false flags.6 false) out=(first.index 1 first.valid true single.index 0 single.valid false wide.index 1 wide.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 true flags.6 true) out=(first.index 5 first.valid true single.index 0 single.valid false wide.index 0 wide.valid false)
+// STEP in=(flags.0 true flags.1 true flags.2 true flags.3 true flags.4 true flags.5 true flags.6 true) out=(first.index 0 first.valid true single.index 0 single.valid true wide.index 0 wide.valid true)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true flags.5 false flags.6 true) out=(first.index 4 first.valid true single.index 0 single.valid false wide.index 0 wide.valid false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true flags.4 false flags.5 true flags.6 false) out=(first.index 3 first.valid true single.index 0 single.valid false wide.index 3 wide.valid true)

@@ -1,0 +1,41 @@
+// Appendix C: `update` gives the next value of a register array. It replaces the element that the index names when `enable` is true. An index out of range changes no element. The lengths are 3, 2, and 1.
+// TOP File()
+// DEPS ../../../../lib/base.deps
+// BEGIN file
+import base as b;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module File() {
+    input index: UInt[2];
+    input value: UInt[8];
+    input enable: Bool;
+    input read_index: UInt[2];
+    input color: Pixel;
+    output store: [UInt[8]; 3];
+    output read: UInt[8];
+    output colors: [Pixel; 2];
+    output flag: Bool;
+    reg words: [UInt[8]; 3] = [UInt[8]; 3]();
+    words := b::update(UInt[8], 3, 2, words, index, value, enable);
+    store := words;
+    read := b::select_or_first(UInt[8], 3, 2, words, read_index);
+    reg pixels: [Pixel; 2] = [Pixel; 2]();
+    pixels := b::update(Pixel, 2, 1, pixels, resize(UInt[1], index), color, enable);
+    colors := pixels;
+    reg flags: [Bool; 1] = [false];
+    flags := b::update(Bool, 1, 1, flags, resize(UInt[1], index), value >= 8, enable);
+    flag := flags[0];
+}
+// END file
+// STEP in=(clock$0rst true color.red 0 color.green 1 enable false index 0 read_index 0 value 0) out=(colors.0.red 0 colors.0.green 0 colors.1.red 0 colors.1.green 0 flag false read 0 store.0 0 store.1 0 store.2 0)
+// STEP in=(clock$0rst false color.red 5 color.green 6 enable true index 0 read_index 0 value 5) out=(colors.0.red 0 colors.0.green 0 colors.1.red 0 colors.1.green 0 flag false read 0 store.0 0 store.1 0 store.2 0)
+// STEP in=(clock$0rst false color.red 7 color.green 8 enable true index 2 read_index 0 value 7) out=(colors.0.red 5 colors.0.green 6 colors.1.red 0 colors.1.green 0 flag false read 5 store.0 5 store.1 0 store.2 0)
+// STEP in=(clock$0rst false color.red 9 color.green 10 enable true index 3 read_index 2 value 9) out=(colors.0.red 7 colors.0.green 8 colors.1.red 0 colors.1.green 0 flag false read 7 store.0 5 store.1 0 store.2 7)
+// STEP in=(clock$0rst false color.red 8 color.green 9 enable false index 1 read_index 2 value 8) out=(colors.0.red 7 colors.0.green 8 colors.1.red 9 colors.1.green 10 flag false read 7 store.0 5 store.1 0 store.2 7)
+// STEP in=(clock$0rst false color.red 8 color.green 9 enable true index 1 read_index 1 value 8) out=(colors.0.red 7 colors.0.green 8 colors.1.red 9 colors.1.green 10 flag false read 0 store.0 5 store.1 0 store.2 7)
+// STEP in=(clock$0rst false color.red 1 color.green 2 enable true index 2 read_index 3 value 1) out=(colors.0.red 7 colors.0.green 8 colors.1.red 8 colors.1.green 9 flag false read 5 store.0 5 store.1 8 store.2 7)
+// STEP in=(clock$0rst false color.red 0 color.green 1 enable false index 0 read_index 1 value 0) out=(colors.0.red 1 colors.0.green 2 colors.1.red 8 colors.1.green 9 flag false read 8 store.0 5 store.1 8 store.2 1)
+// STEP in=(clock$0rst true color.red 0 color.green 1 enable false index 0 read_index 2 value 0) out=(colors.0.red 1 colors.0.green 2 colors.1.red 8 colors.1.green 9 flag false read 1 store.0 5 store.1 8 store.2 1)
+// STEP in=(clock$0rst false color.red 0 color.green 1 enable false index 0 read_index 2 value 0) out=(colors.0.red 0 colors.0.green 0 colors.1.red 0 colors.1.green 0 flag false read 0 store.0 0 store.1 0 store.2 0)

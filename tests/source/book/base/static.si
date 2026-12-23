@@ -1,0 +1,40 @@
+// Appendix C: the static helpers `log2_ceil`, `is_power_of_two`, and `index_width`. `index_width` gives the type of the index of a module that is generic in its length.
+// TOP Static(5)
+// DEPS ../../../../lib/base.deps
+// BEGIN static
+import base as b;
+module Static(comptime N: Nat) domains() {
+    input items: [UInt[8]; N];
+    input index: UInt[b::index_width(N)];
+    output y: UInt[8];
+    output levels: UInt[8];
+    output exact: Bool;
+    y := b::select_or_first(UInt[8], N, b::index_width(N), items, index);
+    levels := b::log2_ceil(N);
+    exact := b::is_power_of_two(N);
+    static_assert(b::log2_ceil(1) == 0, "log2_ceil(1)");
+    static_assert(b::log2_ceil(2) == 1, "log2_ceil(2)");
+    static_assert(b::log2_ceil(5) == 3, "log2_ceil(5)");
+    static_assert(b::log2_ceil(8) == 3, "log2_ceil(8)");
+    static_assert(b::log2_ceil(9) == 4, "log2_ceil(9)");
+    static_assert(b::log2_ceil(256) == 8, "log2_ceil(256)");
+    static_assert(b::log2_ceil(257) == 9, "log2_ceil(257)");
+    static_assert(b::log2_ceil((1 << 100) + 1) == 101, "log2_ceil above 64 bits");
+    static_assert(b::is_power_of_two(1), "is_power_of_two(1)");
+    static_assert(b::is_power_of_two(8), "is_power_of_two(8)");
+    static_assert(b::is_power_of_two(1024), "is_power_of_two(1024)");
+    static_assert(!b::is_power_of_two(0), "is_power_of_two(0)");
+    static_assert(!b::is_power_of_two(6), "is_power_of_two(6)");
+    static_assert(!b::is_power_of_two(1023), "is_power_of_two(1023)");
+    static_assert(b::index_width(1) == 1, "index_width(1)");
+    static_assert(b::index_width(2) == 1, "index_width(2)");
+    static_assert(b::index_width(3) == 2, "index_width(3)");
+    static_assert(b::index_width(5) == 3, "index_width(5)");
+    static_assert(b::index_width(16) == 4, "index_width(16)");
+    static_assert(b::index_width(17) == 5, "index_width(17)");
+}
+// END static
+// STEP in=(index 0 items.0 1 items.1 2 items.2 3 items.3 4 items.4 5) out=(exact false levels 3 y 1)
+// STEP in=(index 4 items.0 1 items.1 2 items.2 3 items.3 4 items.4 5) out=(exact false levels 3 y 5)
+// STEP in=(index 5 items.0 1 items.1 2 items.2 3 items.3 4 items.4 5) out=(exact false levels 3 y 1)
+// STEP in=(index 7 items.0 1 items.1 2 items.2 3 items.3 4 items.4 5) out=(exact false levels 3 y 1)

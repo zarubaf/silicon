@@ -1,0 +1,43 @@
+// Appendix C: `onehot_select` takes the element of the flag that is true. No flag gives the zero of the type. More than one flag gives the element of the lowest flag. The lengths are 5, 3, 2, and 1.
+// TOP Hot()
+// DEPS ../../../../lib/base.deps
+// BEGIN hot
+import base as b;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+enum Op: UInt[2] {
+    Nop = 0,
+    Load(UInt[8]) = 1,
+    Add = 2,
+}
+module Hot() domains() {
+    input five: [UInt[8]; 5];
+    input flags: [Bool; 5];
+    input colors: [Pixel; 3];
+    input big: [UInt[72]; 2];
+    input one: [Bool; 1];
+    input ops: [Op; 2];
+    output y: UInt[8];
+    output color: Pixel;
+    output word: UInt[72];
+    output single: Bool;
+    output picked: Op;
+    y := b::onehot_select(UInt[8], 5, five, flags);
+    color := b::onehot_select(Pixel, 3, colors, [flags[0], flags[1], flags[2]]);
+    word := b::onehot_select(UInt[72], 2, big, [flags[3], flags[4]]);
+    single := b::onehot_select(Bool, 1, one, [flags[0]]);
+    picked := b::onehot_select(Op, 2, ops, [flags[1], flags[2]]);
+}
+// END hot
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 0 color.green 0 picked.tag 0 picked.payload 0 single false word 0 y 0)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 1 color.green 2 picked.tag 0 picked.payload 0 single true word 0 y 11)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 true flags.2 false flags.3 false flags.4 false one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 3 color.green 4 picked.tag 1 picked.payload 200 single false word 0 y 22)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 true flags.3 false flags.4 false one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 5 color.green 6 picked.tag 2 picked.payload 0 single false word 0 y 33)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 false flags.3 true flags.4 false one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 0 color.green 0 picked.tag 0 picked.payload 0 single false word 1180591620717411303425 y 44)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 0 color.green 0 picked.tag 0 picked.payload 0 single false word 2361183241434822606850 y 55)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 true flags.1 true flags.2 false flags.3 false flags.4 false one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 1 color.green 2 picked.tag 1 picked.payload 200 single true word 0 y 11)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 false flags.3 true flags.4 true one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 0 color.green 0 picked.tag 0 picked.payload 0 single false word 1180591620717411303425 y 44)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 true flags.1 true flags.2 true flags.3 true flags.4 true one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 1 color.green 2 picked.tag 1 picked.payload 200 single true word 1180591620717411303425 y 11)
+// STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 true flags.3 false flags.4 true one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 5 color.green 6 picked.tag 2 picked.payload 0 single false word 2361183241434822606850 y 33)
