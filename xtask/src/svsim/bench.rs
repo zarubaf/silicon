@@ -202,8 +202,8 @@ pub fn testbench(top: &Module, steps: &[Step]) -> String {
         .collect();
     let _ = writeln!(
         sv,
-        "  {} {DESIGN} ({});",
-        top.name(),
+        "  {}{DESIGN} ({});",
+        escaped(top.name()),
         connections.join(", ")
     );
     let mut sample = format!("$display(\"{MARK}{}\"", " %h".repeat(top.outputs().len()));

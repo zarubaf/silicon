@@ -37,22 +37,18 @@ const KINDS: [&str; 6] = [
 ];
 
 /// A design that fails for a known defect: its file, the issue, and a text
-/// of its failure. The design must fail with that text. A design that passes
-/// or fails in another way fails the run, and so does an entry whose file is
-/// not a design of the corpus. Thus the list can only shrink.
-const KNOWN: [(&str, &str, &str); 1] = [
-    // TODO(#21): `firtool` renames the port `byte`, a SystemVerilog keyword, to `byte_0`, and
-    // no file of `build` gives the new name.
-    (
-        "tests/source/book/ch07/sender.si",
-        "#21",
-        "Pin not found: 'byte'",
-    ),
-];
+/// of its failure.
+type Known = (&'static str, &'static str, &'static str);
 
-/// The files of [`KNOWN`] that are not in `designs`, the designs of the run.
-fn stale(designs: &[PathBuf]) -> Vec<&'static str> {
-    let files = KNOWN.iter().map(|(file, _, _)| *file);
+/// The designs that fail for a known defect. Such a design must fail with
+/// the text of its entry. A design that passes or fails in another way fails
+/// the run, and so does an entry whose file is not a design of the corpus.
+/// Thus the list can only shrink.
+const KNOWN: [Known; 0] = [];
+
+/// The files of `known` that are not in `designs`, the designs of the run.
+fn stale(known: &[Known], designs: &[PathBuf]) -> Vec<&'static str> {
+    let files = known.iter().map(|(file, _, _)| *file);
     files
         .filter(|file| !designs.iter().any(|d| d == Path::new(file)))
         .collect()
@@ -315,7 +311,7 @@ pub fn run(repo: &Repo) -> Result<bool> {
             println!("svsim: no design with {kind} passed");
         }
     }
-    let stale = stale(&names);
+    let stale = stale(&KNOWN, &names);
     for file in &stale {
         println!("svsim: {file} is in `KNOWN`, and it is not a design of the corpus");
     }
