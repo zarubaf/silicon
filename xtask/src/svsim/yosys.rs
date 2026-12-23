@@ -5,7 +5,10 @@
 //! file, and its reading must mean what the reading of Verilator means.
 //!
 //! Yosys reads the files, checks the hierarchy below the top, and turns each
-//! process into cells. Then it writes its reading as plain Verilog. `cargo
+//! process into cells. `check -assert` then fails for a wire with no driver,
+//! a wire with two drivers, and a combinational loop. Then Yosys writes its
+//! reading as plain Verilog. That text must give no register a start value,
+//! so the start state of its simulation is the one of the testbench run. `cargo
 //! xtask svsim` simulates that text under the testbench of the design, so a
 //! wrong reading shows as a wrong output of a step.
 //!
@@ -20,6 +23,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::lec::sv::reject_initial_values;
+
 /// The file of the directory of a design that holds the reading of Yosys.
 const NETLIST: &str = "yosys.v";
 
@@ -33,7 +38,8 @@ const WAIVER: &str = "yosys.vlt";
 ///
 /// # Errors
 ///
-/// Yosys is absent, or it rejects a file or gives a warning.
+/// Yosys is absent, it rejects a file or gives a warning, or its text gives
+/// a register a start value.
 pub fn netlist(sources: &[PathBuf], top: &str, dir: &Path) -> Result<Vec<PathBuf>> {
     let mut read = "read_verilog -sv".to_owned();
     for source in sources {
@@ -46,7 +52,7 @@ pub fn netlist(sources: &[PathBuf], top: &str, dir: &Path) -> Result<Vec<PathBuf
     let write = format!("write_verilog -noattr {NETLIST}");
     let out = Command::new("yosys")
         .args(["-q", "-e", ".", "-p", &read, "-p", &hierarchy])
-        .args(["-p", "proc", "-p", &write])
+        .args(["-p", "proc", "-p", "check -assert", "-p", &write])
         .current_dir(dir)
         .output()
         .context("cannot run `yosys`")?;
@@ -58,6 +64,8 @@ pub fn netlist(sources: &[PathBuf], top: &str, dir: &Path) -> Result<Vec<PathBuf
             String::from_utf8_lossy(&out.stderr)
         );
     }
+    let text = std::fs::read_to_string(dir.join(NETLIST))?;
+    reject_initial_values(&text).context("the text that Yosys writes")?;
     let waiver = format!("`verilator_config\nlint_off -file \"*/{NETLIST}\"\n");
     std::fs::write(dir.join(WAIVER), waiver)?;
     Ok(vec![dir.join(WAIVER), dir.join(NETLIST)])
@@ -100,6 +108,28 @@ mod tests {
         let error = format!("{:#}", read(sv, "top").err().unwrap());
         assert!(
             error.starts_with("Yosys rejects the emitted files") && error.contains("kid"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_wire_with_two_drivers_is_an_error() {
+        let sv = "module top(input a, input b, output q);\n  wire w;\n  assign w = a;\n  \
+                  assign w = b;\n  assign q = w;\nendmodule\n";
+        let error = format!("{:#}", read(sv, "top").err().unwrap());
+        assert!(
+            error.starts_with("Yosys rejects the emitted files"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_start_value_of_a_register_is_an_error() {
+        let sv = "module top(input c, input a, output q);\n  reg r = 1'b1;\n  \
+                  always @(posedge c) r <= a;\n  assign q = r;\nendmodule\n";
+        let error = format!("{:#}", read(sv, "top").err().unwrap());
+        assert!(
+            error.starts_with("the text that Yosys writes: the Verilog"),
             "{error}"
         );
     }

@@ -6,7 +6,7 @@
 
 mod gate;
 mod mlir;
-mod sv;
+pub mod sv;
 mod tools;
 
 use std::collections::{BTreeMap, BTreeSet};
