@@ -1248,8 +1248,7 @@ impl Evaluator<'_> {
     /// node below the root that becomes a static value. It builds again from its parts
     /// (`descend`), and the path charge paid for that work. The depth of a node does not change,
     /// because each value of a hardware data type has the depth of its type. Thus the work is
-    /// constant for each step above that part. One exception: when the part with the most
-    /// hardware leaves of a node loses leaves, the node reads the leaf counts of its parts again.
+    /// constant for each step above that part.
     fn refresh_path(
         &mut self,
         pos: Pos,
@@ -1320,52 +1319,19 @@ impl Evaluator<'_> {
         let after = (part.size(&self.graph, &self.tys), part.leaves(&self.tys));
         *slot = part;
         let mut cur = &mut root;
-        for (i, &k) in above.iter().enumerate() {
+        for &k in above {
             let (Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p)) = cur
             else {
                 return wrong();
             };
             n.size = n.size.saturating_sub(before.0).saturating_add(after.0);
             n.leaves = n.leaves.saturating_sub(before.1).saturating_add(after.1);
-            let Some(child) = p.0.get(k) else {
-                return wrong();
-            };
-            // The part below this node refreshes later, so its count is still the old one.
-            let old = child.leaves(&self.tys);
-            let (old, new) = if i + 1 == above.len() {
-                (before.1, after.1)
-            } else {
-                (old, old.saturating_sub(before.1).saturating_add(after.1))
-            };
-            if k == n.heavy {
-                if new < old {
-                    n.heavy = self.heaviest(&p.0, k, new);
-                }
-            } else {
-                let most = p.0.get(n.heavy).map_or(0, |x| x.leaves(&self.tys));
-                if new > most || (new == most && k < n.heavy) {
-                    n.heavy = k;
-                }
-            }
             cur = match p.0.get_mut(k) {
                 Some(x) => x,
                 None => return wrong(),
             };
         }
         Ok(root)
-    }
-
-    /// The number of the first part of `parts` with the most hardware leaves, where the part `k`
-    /// has `leaves` leaves.
-    fn heaviest(&self, parts: &[Agg], k: usize, leaves: u64) -> usize {
-        let mut best = (0, 0);
-        for (i, x) in parts.iter().enumerate() {
-            let l = if i == k { leaves } else { x.leaves(&self.tys) };
-            if l > best.1 {
-                best = (i, l);
-            }
-        }
-        best.0
     }
 
     /// The leaf field of the part `k` of the container type `t` (section 7.3): `<k>e` for an

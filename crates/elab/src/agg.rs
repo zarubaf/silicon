@@ -49,15 +49,13 @@ impl Base {
 }
 
 /// The stored numbers of a container node: its type, its recursive size, its depth, and the
-/// number of its hardware leaves, and the number of its part with the most hardware leaves (the
-/// first one, if several have as many).
+/// number of its hardware leaves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Node {
     pub ty: TyId,
     pub size: u64,
     pub depth: u64,
     pub leaves: u64,
-    pub heavy: usize,
 }
 
 /// A hardware aggregate. A `Static` part holds no hardware leaf, a `Hw` part is a hardware
@@ -205,17 +203,11 @@ impl Agg {
             size: 1,
             depth: base,
             leaves: 0,
-            heavy: 0,
         };
-        let mut most = 0;
-        for (i, (size, depth, leaves)) in parts.into_iter().enumerate() {
+        for (size, depth, leaves) in parts {
             node.size = node.size.saturating_add(size);
             node.depth = node.depth.max(depth);
             node.leaves = node.leaves.saturating_add(leaves);
-            if leaves > most {
-                most = leaves;
-                node.heavy = i;
-            }
         }
         node.depth = node.depth.saturating_add(1);
         Some(node)
@@ -250,8 +242,7 @@ impl Agg {
             });
         }
         // `normalize` turns a reference without a hardware leaf into a static value, so a node
-        // with no hardware leaf and without the handle flag has static parts only, and `heavy`
-        // points at a part that holds a leaf whenever the node has one.
+        // with no hardware leaf and without the handle flag has static parts only.
         debug_assert!(
             node.leaves > 0 || ty.holds_handles() || xs.iter().all(|x| matches!(x, Agg::Static(_))),
             "a node without a hardware leaf holds a part that is no static value"
@@ -316,7 +307,6 @@ impl Agg {
             size: 1,
             depth: 1 + elem.depth(),
             leaves: 0,
-            heavy: 0,
         };
         match v {
             Value::List(..) => Agg::List(node, Parts(Vec::new())),
