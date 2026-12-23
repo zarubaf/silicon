@@ -77,26 +77,60 @@ The evidence, against a builtin that reads the widths from its arguments:
 
 ### The language change: the bits of each hardware data type
 
-`reinterpret(T, x)` accepts each pair of hardware data types with equal `data_bits`. The result has the bits of `x`, read as a value of `T`. This is the only language change. It adds no keyword, no syntax, and no prelude name.
+`reinterpret` converts a hardware data type `T` to and from exactly `UInt[data_bits(T)]`. `UInt` and `SInt` of one width still convert to each other, as now. This is decision row F26 with "enum" replaced by "hardware data type". It is the only language change. It adds no keyword, no syntax, and no prelude name.
 
-The **bits of a value** of a hardware data type `T` are a bit vector of `data_bits(T)` bits. The leaves of the value go in packing order, and the first leaf takes the low bits. This is the order of a memory word (section 7.6), of an enum payload (ADR 0025), and of the port layout ([ADR 0019](0019-aggregates-lower-to-leaves.md)). Thus these parts take the low bits:
+The **bits of a value** of a hardware data type `T` are a bit vector of `data_bits(T)` bits. The leaves of the value go in packing order, and the first leaf takes the low bits. A memory word (front-end spec, section 7.6) and an enum payload (ADR 0025) already pack this way. The emitted port of an enum shows the order: a small payload is in the low bits (book, chapter 7). ADR 0025 made the enum payload a second use of the packing of a memory word. The bits of a value are a third use of the same packing, not a new order. Thus these parts take the low bits:
 
 - element 0 of an array, also of `[Bool; N]`;
 - element 0 of a tuple;
 - the first field of a struct;
 - the tag of an enum, as `reinterpret` gives it now.
 
-The two cases of today become one rule. `Bool` to `UInt[1]`, `UInt[N]` to `[Bool; N]`, a struct to a `UInt`, and a struct to a tuple are all this function. `UInt` to `SInt` of one width and an enum to `UInt[data_bits(E)]` keep their meaning.
+Thus `Bool` to `UInt[1]`, `UInt[N]` to `[Bool; N]`, and a struct to `UInt[data_bits(S)]` are this function, in both directions. A conversion between two aggregates is not. A struct goes to a tuple in two explicit steps, through `UInt[N]`. The reasons for this narrow rule:
 
-- **Errors.** Two types with different `data_bits` stay `S010`, with the text "`reinterpret` to another width" for each pair. A type that is not hardware data stays `S010`. No code is new.
-- **Stages.** The rule holds at both stages with one meaning, as now. A static finite value gives a static finite result. A `Nat` or an `Int` has no width, so it stays `S010`.
-- **Lowering.** Between two scalar types, the function makes no node, as now. Else it packs the leaves of `x` with the `concat` chain of a memory word. It unpacks each leaf of `T` with `(extract v o_i w_i)`. An operand that two or more leaf statements use binds to a temporary, as the operand of `reinterpret(E, b)` does now.
+- Each use in this ADR has a `UInt` side.
+- A conversion between two structs relabels bits with no visible bit vector. A mistake in a field order then gives no error.
+- A later ADR can widen the narrow rule with no break. A general rule cannot become narrow again without a break.
 
-### The bit operations: functions of the package `base`
+**Width.** The `UInt` side is a type, so the width rule applies to it: `UInt[n]` with `n` above 65536 is `S012` at the type, as now. A memory word has the same limit. Thus an aggregate of more than 65536 bits has no bits as one value. Its parts, for example each field, convert one at a time. The core limit of `concat` thus holds by the existing rule.
 
-`bits`, `bit`, `bit_at`, `cat`, `replicate`, and the reductions are Silicon functions of `base`, not builtins. The slice and the bit select give the best output already. The call site costs one checked number. A builtin does not beat that by evidence.
+**Stages.** The rule holds at both stages with one meaning, as now. A static finite value gives a static finite result. A `Nat` or an `Int` has no width, so it is not hardware data.
 
-`cat` changes with the new `reinterpret`. A tuple has its first element in the low bits, so `cat` packs the tuple `(b, a)`. The lowering then makes one `concat` node, as for an enum. The output thus becomes `{a, b}`, not an OR of parts. Proposed source of `base`:
+**Lowering.** Between `UInt` and `SInt`, the function makes no node, as now. A pack makes the `concat` chain of a memory word over the leaves of `x`. An unpack makes `(extract b o_i w_i)` for each leaf of `T`. An operand that two or more leaf statements use binds to a temporary, as the operand of `reinterpret(E, b)` does now.
+
+**Charges.** A pack and an unpack charge as for an enum. A static value charges the size of its result. Each core node charges 1 in the lowering. Slice 1 states where the check of the width comes among the charges. It follows the order of the enum: the type check, then the depth check of an unpack, then the charge.
+
+### The error texts
+
+Each case keeps the code `S010`. ADR 0022 makes a text of section 6.2 normative, so this ADR fixes each text. `{T}` is the target type, `{U}` the type of the value, `{n}` is `data_bits(T)`, and `{m}` is `data_bits(U)`. The rules apply in this order:
+
+| Case                                                             | Text                                                                                                                         |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `T` and `U` are `UInt` or `SInt`, with different widths          | Unchanged: "`reinterpret` gives a type of the same width, so it does not convert {U} to {T}; change the width with `resize`" |
+| `T` or `U` is not hardware data                                  | New: "`reinterpret` converts only hardware data, not {X}", with `{X}` the first of `T` and `U` that is not                   |
+| `T` and `U` are hardware data, and neither is a `UInt` or `SInt` | New: "`reinterpret` converts {U} to {T} only through UInt[{m}]; convert the value to UInt[{m}] first"                        |
+| `T` is not a `UInt` or `SInt`, and `U` is not `UInt[n]`          | Changed from the enum text: "`reinterpret` makes {T} only from UInt[{n}], not {U}"                                           |
+| `U` is not a `UInt` or `SInt`, and `T` is not `UInt[m]`          | Changed from the enum text: "`reinterpret` gives the bits of {U} only as UInt[{m}], not {T}"                                 |
+
+- The rows "not hardware data" and "through `UInt`" come before the last two rows. A `Nat`, an `Int`, and a list thus get the text of their kind, not a false fix.
+- In the third row, `m` can differ from `n`. The text then names the first step, and the second step reports its own width.
+- No text advises `resize` for an aggregate, because `resize` takes only `UInt` and `SInt`.
+- The two enum texts of today (`lean/Silicon/Source/Eval/Pack.lean:76` and `:96`) become the last two rows. For an enum, the words are the same.
+- Two pinned texts change, in a commit that changes only tests. `s010_reinterpret_enum_static_int` gets "not hardware data" for `Int`. `s010_reinterpret_enum_from_bool` gets the text "through UInt[1]", because `Bool` is not a `UInt`.
+- The three `S010` tests of an enum with `Bool` or `SInt` stay errors.
+- Section 6.2 replaces the sentence "An enum has its own text" (near line 3195) by these rows.
+
+### The bit operations: the intended library form
+
+`bits`, `bit`, `bit_at`, `cat`, `replicate`, and `parity` are the intended functions of the package `base`, not builtins. The slice and the bit select give the best output already, and `firtool` folds the shift. A builtin does not beat that by evidence of output.
+
+Their signatures depend on the inference of static arguments (#719, row 3). With inference, `bits(W, LO, N, x)` can lose `W`, and each call of the form below breaks. Thus the slice of these functions is blocked until an ADR on inference decides. That ADR comes next. These forms stay valid with either decision:
+
+- the struct view `reinterpret(IType, insn)`;
+- the flags `reinterpret([Bool; N], x)[i]`;
+- the idiom `resize(UInt[N], x >> LO)`.
+
+`cat` uses the new `reinterpret`. A tuple has its first element in the low bits, so `cat` packs the tuple `(b, a)`. The lowering then makes one `concat` node, as for an enum. The output thus becomes `{a, b}`, not an OR of parts. The intended source of `base`, with the widths of today:
 
 ```text
 pub fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> UInt[N] {
@@ -114,10 +148,12 @@ pub fn cat(comptime A: Nat, comptime B: Nat, a: UInt[A], b: UInt[B]) -> UInt[A +
     return reinterpret(UInt[A + B], (b, a));
 }
 pub fn replicate(comptime W: Nat, comptime K: Nat, x: UInt[W]) -> UInt[W * K] {
-    comptime if (K == 1) {
-        return x;
+    static_assert(K >= 1, "replicate needs K of at least 1");
+    let mut parts = [UInt[W]; K]();
+    comptime for i in 0..K {
+        parts[i] = x;
     }
-    return cat(W, W * (K - 1), x, replicate(W, K - 1, x));
+    return reinterpret(UInt[W * K], parts);
 }
 pub fn parity(comptime W: Nat, x: UInt[W]) -> Bool {
     let flags = reinterpret([Bool; W], x);
@@ -133,24 +169,30 @@ The OR and the AND of all bits stay the idioms `x != 0` and `~x == 0`. `firtool`
 
 ### Bounds and order
 
-- **Bounds: `(LO, N)`.** The second number is the width, and the width is the result type `UInt[N]`. `bits(32, 7, 5, insn)` is the field `insn[11:7]`. The core IR has the same form, `extract x LO N`. Generic code writes `bits(W, i * K, K, x)` with no `- 1`. A pair `(hi, lo)` hides the width in `hi - lo + 1`, which is the usual source of an off-by-one error.
+- **Bounds: `(LO, N)`.** The second number is the width, and the width is the result type `UInt[N]`. `bits(32, 7, 5, insn)` is the field `insn[11:7]`. The core IR has the same form, `extract x LO N`. An inclusive `(hi, lo)` and a half-open `(LO, HI)` both state the width only as a difference. The half-open form matches a loop `lo..hi`, but a reader must still compute `HI - LO` to know the type.
 - **`cat` order: the first argument is most significant.** This is the order of the core `concat`, of SystemVerilog `{a, b}`, and of Chisel `Cat`.
-- **Packing order stays: the first element is least significant.** A tuple thus puts its first element low, and `cat` puts its first argument high. The book shows the two rules in one table. A SystemVerilog `struct packed` and a Chisel `Bundle` put the first field high. The emitted SystemVerilog has no packed struct, because each port is a list of leaves (ADR 0019). Thus the output has no mismatch. A port of SystemVerilog or Chisel source reverses the field order of a packed struct.
+- **Packing order stays: the first element is least significant.** A tuple thus puts its first element low, and `cat` puts its first argument high. The book shows the two rules in one table.
+
+The order matches part of the prior art, and not the rest:
+
+| Form                                                  | Element 0 or first field |
+| ----------------------------------------------------- | ------------------------ |
+| Silicon: array, tuple, struct, enum                   | Low                      |
+| Chisel `Vec.asUInt`, SystemVerilog array `[N-1:0]`    | Low                      |
+| Chisel `Bundle.asUInt`, SystemVerilog `struct packed` | High                     |
+
+The emitted SystemVerilog has no packed struct, because each port is a list of leaves. Thus the output has no mismatch. A port of a Chisel `Bundle` or a SystemVerilog `struct packed` reverses its field order. Appendix A of the book gets this warning in the row of `struct packed`.
 
 ### Static and hardware positions
 
 - The bounds of `bits` and the index of `bit` are `comptime` parameters, so they are static positions. A hardware value there is `S011`.
 - A bit select by a hardware index is `bit_at`: a shift and a one-bit slice. `b::select` over `reinterpret([Bool; N], x)` gives a multiplexer tree instead.
 
-### When a builtin comes back
-
-The decision for #719 row 3 can bring inference of static arguments. Then the library calls lose their width arguments, and no builtin is necessary. If the owner rejects inference, a later ADR can move `bits` and `cat` to the prelude. That ADR needs evidence from the port: the count of calls and the errors that the width arguments caused.
-
 ## Consequences
 
 ### What the library gains
 
-The one-hot helpers of `base` can take `UInt[N]`, and `onehot_select` becomes an AND-OR structure for each element type. Proposed source:
+The one-hot helpers of `base` can take `UInt[N]`, and `onehot_select` becomes an AND-OR structure for each element type. These helpers need only `reinterpret`, so they do not wait for the decision on inference. Proposed source:
 
 ```text
 pub fn index_to_onehot(comptime N: Nat, comptime W: Nat, index: UInt[W]) -> UInt[N] {
@@ -180,85 +222,74 @@ pub fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], onehot: U
 }
 ```
 
-Only `onehot_select` needs the language change: it packs an element of any type. `index_to_onehot` needs no loop, so the N² cost of #719 row 1 goes away for it. The `[Bool; N]` forms stay, and `reinterpret` converts between the two forms. A value that is not one-hot changes its contract: `onehot_select` gives the OR of the selected elements, not the lowest one. The library README states it.
+Only `onehot_select` needs the bits of an aggregate: it packs an element of any type. `index_to_onehot` needs no loop, so the N² cost of #719 row 1 goes away for it. The `[Bool; N]` forms stay, and `reinterpret` converts between the two forms. A value that is not one-hot changes its contract: `onehot_select` gives the OR of the selected elements, not the lowest one. The library README states it.
 
 ### A decoder
 
-The fields of a 32-bit instruction word, with the idioms of today:
-
-```text
-let opcode = resize(UInt[7], insn);
-let rd = resize(UInt[5], insn >> 7);
-let imm_i = reinterpret(SInt[12], resize(UInt[12], insn >> 20));
-// {insn[31], insn[7], insn[30:25], insn[11:8], 0}
-let imm_b = (resize(UInt[13], insn >> 31) << 12)
-    | (resize(UInt[13], resize(UInt[1], insn >> 7)) << 11)
-    | (resize(UInt[13], resize(UInt[6], insn >> 25)) << 5)
-    | (resize(UInt[13], resize(UInt[4], insn >> 8)) << 1);
-let negative = ((insn >> 31) & 1) == 1;
-```
-
-The same fields with `base` and the new `reinterpret`. A tuple joins the parts of `imm_b` with one stated width, from the low part up:
-
-```text
-let opcode = b::bits(32, 0, 7, insn);
-let rd = b::bits(32, 7, 5, insn);
-let imm_i = reinterpret(SInt[12], b::bits(32, 20, 12, insn));
-let imm_b = reinterpret(UInt[13], (UInt[1](0), b::bits(32, 8, 4, insn), b::bits(32, 25, 6, insn), b::bits(32, 7, 1, insn), b::bits(32, 31, 1, insn)));
-let negative = b::bit(32, 31, insn);
-```
-
-A struct gives a view of the whole word. The first field takes the low bits, so the fields follow the instruction format from bit 0:
+The main decoder form is a struct view of the whole word. The first field takes the low bits, so the fields follow the instruction format from bit 0:
 
 ```text
 struct IType { opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }
 
 let fields = reinterpret(IType, insn);
+let imm_i = reinterpret(SInt[12], fields.imm);
 ```
+
+A field across formats, such as the B immediate, needs a slice. The same fields in four forms:
+
+| Form                           | Field 11 to 7                | B immediate                                                                                                                                 |
+| ------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| SystemVerilog                  | `insn[11:7]`                 | `{insn[31], insn[7], insn[30:25], insn[11:8], 1'b0}`                                                                                        |
+| Chisel                         | `insn(11, 7)`                | `Cat(insn(31), insn(7), insn(30, 25), insn(11, 8), 0.U(1.W))`                                                                               |
+| Silicon, idiom of today        | `resize(UInt[5], insn >> 7)` | `(resize(UInt[13], insn >> 31) << 12) \| (resize(UInt[13], resize(UInt[1], insn >> 7)) << 11) \| ...`                                       |
+| Silicon, intended library form | `b::bits(32, 7, 5, insn)`    | `reinterpret(UInt[13], (UInt[1](0), b::bits(32, 8, 4, insn), b::bits(32, 25, 6, insn), b::bits(32, 7, 1, insn), b::bits(32, 31, 1, insn)))` |
+
+`b::bits(32, 7, 5, insn)` is worse at the call site than `insn[11:7]` and `insn(11, 7)`. It states the width of `insn` again, and the bounds need a subtraction from the data sheet. The tuple lists the parts from the low end, against the order of the data sheet. Thus `bits` is the fallback, and the struct view is the main form. A decision on inference can make the call shorter.
 
 ### Cost by layer
 
-| Layer                       | Change                                                                                                      |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Core IR, Lean core, backend | None                                                                                                        |
-| Front-end spec              | The rule of `reinterpret` (section 5.6), its rows in section 7.4, and `static_op_agrees`. Decision row F77  |
-| Cost spec                   | A pack and an unpack of each type charge as for an enum. No new builtin                                     |
-| Lean front end              | The general pack and unpack in `Eval/Pack`, the rows in `Flatten`, and the proof rows for at most 60 leaves |
-| Rust front end              | The same in `elab` (`eval/pack.rs`, `eval/call.rs`) and the lowering                                        |
-| `srcgen`                    | `reinterpret` between aggregates. Its growth stays at most 83% of the growth of `elab` (rule `srcgen-size`) |
-| Tests                       | `s010_reinterpret_enum_from_bool`, `_from_sint`, and `_sint` become valid. They move in a test-only commit  |
-| Book and library            | Chapters 2, 5, and 7, appendix A, and the functions of `base`                                               |
+| Layer                       | Change                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Core IR, Lean core, backend | None                                                                                                                                 |
+| Front-end spec              | The rule of `reinterpret` (section 5.6), its rows in section 7.4, the texts of section 6.2, and `static_op_agrees`. Decision row F77 |
+| Cost spec                   | A pack and an unpack of each type charge as for an enum. No new builtin                                                              |
+| Lean front end              | The general pack and unpack in `Eval/Pack`, the texts, the rows in `Flatten`, and the proof rows for at most 60 leaves               |
+| Rust front end              | The same in `elab` (`eval/pack.rs`, `eval/call.rs`) and the lowering                                                                 |
+| `srcgen`                    | `reinterpret` of aggregates. Its total size stays at most 83% of the total of `elab` (rule `srcgen-size`)                            |
+| Tests                       | New source vectors, and two changed `expected-message` lines in a commit that changes only tests                                     |
+| Book                        | Chapters 2, 5, and 7, and appendix A with the warning on `struct packed`                                                             |
 
-The slices come in this order. Each is below 1,500 changed lines, and no commit touches `lean/` and `crates/` together:
+The slices of this ADR are the `reinterpret` change only. Each is below 1,500 changed lines, and no commit touches `lean/` and `crates/` together:
 
-1. **Spec.** The front-end spec, the cost spec, and the decision row F77.
-2. **Lean.** `Eval/Pack`, `Flatten`, the unit tests, and the rows of `static_op_agrees`.
-3. **Rust.** `elab`, the lowering, the source vectors, and the moved test files.
-4. **`srcgen`.** The generator makes `reinterpret` between aggregates.
-5. **Library and book.** The functions of `base`, the one-hot forms, chapters 2, 5, and 7, and appendix A.
+1. **Spec.** The front-end spec, the cost spec, the texts, and the decision row F77.
+2. **Lean.** `Eval/Pack`, the texts, `Flatten`, the unit tests, and the rows of `static_op_agrees`.
+3. **Rust.** `elab`, the texts, the lowering, the source vectors, and the two changed test expectations.
+4. **`srcgen`.** The generator makes `reinterpret` of aggregates.
+5. **Book.** Chapters 2, 5, and 7, and appendix A.
+
+The one-hot helpers of `base` can follow slice 3. The bit functions of `base` wait for the ADR on inference.
 
 ## Alternatives considered
 
-- **(A) Builtins `bits(x, lo, n)` and `cat(a, b)` in the prelude.** They read the widths from their arguments. The evidence above shows the same output for a slice and one more checked number at the call. `cat` on a tuple gives the output of a builtin. The gain does not pay for two prelude names, their charge rules, and their proofs.
+- **(A) Builtins `bits(x, lo, n)` and `cat(a, b)` in the prelude.** They read the widths from their arguments. The evidence above shows the same output for a slice and one more checked number at the call. `cat` on a tuple gives the output of a builtin. The gain does not pay for two prelude names, their charge rules, and their proofs, before the decision on inference.
 - **(B) No language change.** The idioms cover each scalar operation. But no form gives the bits of an aggregate, so a generic AND-OR multiplexer and a struct view stay impossible.
-- **(C) A new pair `pack` and `unpack`.** `reinterpret` already converts an enum to and from its bits. A second function for the same work breaks the rule of one concept.
-- **(D) Syntax: `x[hi:lo]`, `x[i]`, `{a, b}`, or `a ++ b`.** An index selects an element of a container at a static position. On a `UInt`, it makes a number a container. `{a, b}` collides with a block, and `++` is a new operator token. Each form changes the grammar of both front ends and the generator.
-- **(E) Methods, such as `insn.bits(7, 5)`.** A receiver call cannot name a function of a package (#719, row 4). The receiver also binds to the first parameter without `comptime`, so the call is `insn.b::bits(32, 7, 5)` at best.
+- **(C) A general `reinterpret` between each pair of hardware data types with equal `data_bits`.** It converts a struct to a tuple in one step. But it relabels bits with no visible bit vector, and no use in this ADR needs that. The rule also makes three `S010` tests valid by accident: an enum to and from `Bool` and `SInt`. The narrow rule can grow into it later. The reverse is a break.
+- **(D) A new pair `pack` and `unpack`.** `reinterpret` already converts an enum to and from its bits. A second function for the same work breaks the rule of one concept.
+- **(E) Syntax: `x[hi:lo]`, `x[i]`, `{a, b}`, or `a ++ b`.** An index selects an element of a container at a static position. On a `UInt`, it makes a number a container. `{a, b}` collides with a block, and `++` is a new operator token. Each form changes the grammar of both front ends and the generator.
+- **(F) Methods, such as `insn.bits(7, 5)`.** A receiver call cannot name a function of a package (#719, row 4). The receiver also binds to the first parameter without `comptime`, so the call is `insn.b::bits(32, 7, 5)` at best.
 
 ## Out of scope
 
 These items are out of scope:
 
 - A register without reset (#696).
-- The inference of static arguments (#719, row 3).
+- The inference of static arguments (#719, row 3). It gets its own ADR next.
 - A slice with hardware bounds.
 - A packed struct as a declaration form.
 
 ## Decisions that the owner must confirm
 
-- The only language change is `reinterpret` for each pair of hardware data types with equal `data_bits`. Reason: it is the one operation without a form today.
-- `bits`, `bit`, `bit_at`, `cat`, and `replicate` are functions of `base`, not builtins. Reason: the measured output is the same, and the call costs one checked number. A builtin needs a later ADR with evidence, if #719 row 3 brings no inference.
-- The bounds are `(LO, N)`, not `(hi, lo)`. Reason: the width is the type, the core IR has the same form, and generic code has no `- 1`.
-- Packing order stays: the first element and the first field take the low bits, against a SystemVerilog `struct packed`. Reason: memory words, enum payloads, and ports already use it, and ADR 0025 is accepted.
-- `cat` puts its first argument high, so `cat` and a tuple have opposite orders. Reason: the core IR, SystemVerilog, and Chisel use this order.
-- `reinterpret` between an enum and a `Bool` or an `SInt` becomes valid. Reason: one rule replaces two, and three `S010` tests become valid.
+- The only language change is `reinterpret` between a hardware data type `T` and exactly `UInt[data_bits(T)]`. Reason: it is the one operation without a form today, and the narrow rule can grow later with no break.
+- The packing order stays: the first element and the first field take the low bits. Reason: ADR 0025 and the emitted output of enum ports and memory words already fix it.
+- The library form of `bits`, `bit`, `bit_at`, `cat`, `replicate`, and `parity` waits for the decision on inference of static arguments. Reason: inference changes their signatures, and each call would break.
+- The intended library contract has the bounds `(LO, N)`, and `cat` puts its first argument high. Reason: the width is the type, and the core IR, SystemVerilog, and Chisel join in this order.
