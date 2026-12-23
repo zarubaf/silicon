@@ -613,8 +613,8 @@ def UnpackDataAgrees : Prop :=
 /--
 A pack or an unpack with one leaf (section 7.4): the result is the operand at another type of the
 same width (`Hw.retype`). A `retype` node lowers exactly as its operand. It gives the same
-expression, the same height, and the same state, so it adds no core node and no height. A constant operand takes
-the type in place and keeps its row.
+expression, the same height, and the same state, so it adds no core node and no height. A
+constant operand takes the type in place and keeps its row.
 -/
 def RetypeAgrees : Prop :=
   (∀ (p : Pos) (t : Ty) (h : Hw), width t = width h.ty → ∀ target root (st : Flatten.St),
