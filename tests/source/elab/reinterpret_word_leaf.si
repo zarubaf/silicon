@@ -1,0 +1,26 @@
+// A pack with one leaf gives the memory word leaf `(extract m$0rdata 0 8)` at the type `UInt[8]`, with no core node
+// (frontend spec 7.4). A later unpack with two or more leaves marks it as it marks the word leaf itself, so the word
+// leaf binds to the temporary `y$a$0t`. A core name and a child output get no temporary instead.
+// TOP M()
+// CHECK: (let y$a (bits 1) (extract y$a$0t 0 1))
+// CHECK-NEXT: (let y$a$0t (bits 8) (extract m$0rdata 0 8))
+// CHECK-NEXT: (let y$b (bits 4) (extract y$a$0t 1 4))
+// CHECK-NEXT: (let y$c (bits 3) (extract y$a$0t 5 3))
+// CHECK: (assign a y$a)
+// CHECK-NEXT: (assign c y$c)
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+struct One { s: SInt[8], u: () }
+module M() {
+    input ra: UInt[2];
+    input re: Bool;
+    input wa: UInt[2];
+    input wd: One;
+    input we: Bool;
+    output a: Bool;
+    output c: UInt[3];
+    mem m: [One; 4];
+    m.write_port(wa, wd, we);
+    let y = reinterpret(S, reinterpret(UInt[8], m.read_port(ra, re).data));
+    a := y.a;
+    c := y.c;
+}

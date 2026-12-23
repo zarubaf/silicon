@@ -1,0 +1,30 @@
+// A pack with one leaf gives the child output `u.q$s` at the type `UInt[8]`, with no core node (frontend spec 7.4).
+// A later unpack with two or more leaves reads the child output with no mark and no temporary, as for a core name.
+// TOP M()
+// CHECK: (inst u K (x x))
+// CHECK-NEXT: (let y$a (bits 1) (extract u.q$s 0 1))
+// CHECK-NEXT: (let y$b (bits 4) (extract u.q$s 1 4))
+// CHECK-NEXT: (let y$c (bits 3) (extract u.q$s 5 3))
+// CHECK-NEXT: (assign a y$a)
+// CHECK-NEXT: (assign c y$c)
+// CHECK-NEXT: (assign p u.q$s)
+// CHECK-NOT: $0t
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+struct One { s: SInt[8], u: () }
+module K() domains() {
+    input x: SInt[8];
+    output q: One;
+    q := One(x, ());
+}
+module M() domains() {
+    input x: SInt[8];
+    output p: UInt[8];
+    output a: Bool;
+    output c: UInt[3];
+    instance u = K();
+    u.x := x;
+    p := reinterpret(UInt[8], u.q);
+    let y = reinterpret(S, reinterpret(UInt[8], u.q));
+    a := y.a;
+    c := y.c;
+}
