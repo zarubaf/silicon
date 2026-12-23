@@ -3350,10 +3350,10 @@ fn certify_keeps_a_user_directory_at_the_lean_directory() -> Test {
     )
 }
 
-/// Only a regular file with exactly the bytes of the marker shows a directory of the command.
-/// A marker with other bytes, a marker that is a symbolic link to such a file, and a marker
-/// that is a directory show nothing. An empty marker next to another entry is no rest of a
-/// stopped write.
+/// Only a regular file with the bytes of a marker shows a directory of the command. A marker
+/// with text after the LF, a partial marker, a marker without a version, a marker that is a
+/// symbolic link to such a file, and a marker that is a directory show nothing. An empty marker
+/// next to another entry is no rest of a stopped write.
 #[test]
 fn certify_keeps_a_directory_with_a_wrong_marker() -> Test {
     let message = "has content and no marker";
@@ -3365,6 +3365,33 @@ fn certify_keeps_a_directory_with_a_wrong_marker() -> Test {
                 dir.join("x.lean").join(MARKER.0),
                 "silicon-certify 1\nmore\n",
             )
+        },
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "marker-partial",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "silicon-certify 1")
+        },
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "marker-no-version",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "silicon-certify \n")
+        },
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "marker-other",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "silicon-certify 1x\n")
         },
         &CERTIFY_X,
         message,
@@ -3562,6 +3589,67 @@ fn certify_clears_the_directory_of_an_earlier_run() -> Test {
         std::os::unix::fs::symlink("../kept", folder.join("link"))?;
         std::os::unix::fs::symlink("../kept/file", folder.join("file-link"))?;
         certify_again(tool, &dir, &["old", "old.txt", "link", "file-link"])?;
+    }
+    Ok(())
+}
+
+/// A marker of each format version counts, as for the certificate: a run clears the directory
+/// of a checker of another version, and it writes its own marker.
+#[test]
+fn certify_clears_a_directory_with_a_marker_of_another_version() -> Test {
+    certify_clears(
+        "marker-version-2",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean/old.txt"), "old\n")?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "silicon-certify 2\n")
+        },
+        &["old.txt"],
+    )?;
+    certify_clears(
+        "marker-version-27",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean/old.txt"), "old\n")?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "silicon-certify 27\n")
+        },
+        &["old.txt"],
+    )?;
+    Ok(())
+}
+
+/// A directory of an earlier run that the checker cannot clear is a usage error. The message
+/// names the path that stays, and it says what the user can do.
+#[test]
+fn certify_names_the_path_that_it_cannot_clear() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+    for (tool, mut command) in [
+        ("silicon", silicon_command()),
+        ("silicon-check", Command::new(bins::silicon_check())),
+    ] {
+        let dir = certify_folder(&format!("folder-locked-{tool}"))?;
+        let locked = dir.join("x.lean/locked");
+        std::fs::create_dir_all(&locked)?;
+        std::fs::write(dir.join("x.lean").join(MARKER.0), MARKER.1)?;
+        std::fs::write(locked.join("file"), "old\n")?;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555))?;
+        command
+            .current_dir(&dir)
+            .arg("certify")
+            .args(CERTIFY_X)
+            .args(["--top", "Counter(4)"]);
+        let out = spawn(&mut command, "");
+        // The next run of the test must be able to remove the folder.
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))?;
+        let out = out?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{tool}: {stderr}");
+        assert!(
+            stderr.contains("cannot clear the directory") && stderr.contains("locked"),
+            "{tool}: {stderr}"
+        );
+        assert!(stderr.contains("remove the directory by hand"), "{tool}");
+        assert_eq!(std::fs::read_to_string(locked.join("file"))?, "old\n");
     }
     Ok(())
 }
