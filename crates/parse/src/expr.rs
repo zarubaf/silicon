@@ -212,6 +212,18 @@ impl Parser<'_> {
     /// the level of the conditional.
     pub(crate) fn expr(&mut self) -> Res {
         let start = self.offset();
+        let conditional = match self.cur() {
+            Some(MatchKw) => Some("match"),
+            Some(IfKw) => Some("if"),
+            _ => None,
+        };
+        let res = self.expr_form(start);
+        // An inner expression ends before this one, so the mark is that of the whole value.
+        self.conditional = conditional;
+        res
+    }
+
+    fn expr_form(&mut self, start: usize) -> Res {
         self.outermost(start, |p| {
             if p.is(MatchKw) {
                 let res = p.match_form();
@@ -339,11 +351,37 @@ impl Parser<'_> {
                 p.expect(RBrace, "`}`")?;
                 if !last {
                     p.expect(ElseKw, "`else`")?;
+                    if p.is(IfKw) {
+                        p.syntax_error(
+                            "an `else` arm is a block, and the language has no `else if`; write \
+                             `else { if (c) { a } else { b } }`",
+                        );
+                        return None;
+                    }
                 }
             }
             p.height = height + 1;
             Some(())
         })
+    }
+
+    /// The `;` after the value of a statement. An infix operator after an `if` expression or a
+    /// `match` expression gets the `S001` text "Operator after a conditional" (design section
+    /// 6.2).
+    pub(crate) fn end_value(&mut self) -> Res {
+        if self.eat(Semi) {
+            return Some(());
+        }
+        match self.conditional {
+            Some(w) if self.cur().and_then(binding_power).is_some() => {
+                self.syntax_error(&format!(
+                    "the `{w}` expression ends at its `}}`, and an operator cannot follow it; \
+                     put the whole `{w}` expression in parentheses to use it as an operand"
+                ));
+            }
+            _ => self.syntax_error("expected `;`"),
+        }
+        None
     }
 
     /// Operators of at least `min` binding power. All are left-associative, except the

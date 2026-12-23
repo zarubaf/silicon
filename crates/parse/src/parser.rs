@@ -55,6 +55,9 @@ pub(crate) struct Parser<'a> {
     /// field, an index, a selector, or an `@field` selection of a place. A group is
     /// transparent here, unlike in `place`.
     pub ast_place: bool,
+    /// The keyword of the last outermost expression when it is an `if` expression or a `match`
+    /// expression with no parentheses, for the `S001` text of an operator after it.
+    pub conditional: Option<&'static str>,
     /// Whether the last type is an array type or a tuple type, with no suffix after it.
     pub aggregate: bool,
     /// The ports that the parser has read, in source order: the offset of the declaration, and
@@ -83,6 +86,7 @@ impl<'a> Parser<'a> {
             height: 0,
             place: false,
             ast_place: false,
+            conditional: None,
             aggregate: false,
             ports: Vec::new(),
         }
