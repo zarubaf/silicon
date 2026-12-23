@@ -712,15 +712,31 @@ impl Evaluator<'_> {
                 Ty::UInt(width) | Ty::SInt(width),
                 Ty::UInt(old) | Ty::SInt(old),
             ) if old == width => self.node(pos, to.clone(), Op::Reinterpret, vec![arg]),
-            _ => fail(
-                Code::S010,
-                pos,
-                format!(
-                    "no conversion of {} to {} here",
-                    self.tys.text_of(&from),
-                    self.tys.text_of(to)
-                ),
-            ),
+            _ => {
+                let (u, t) = (self.tys.text_of(&from), self.tys.text_of(to));
+                fail(Code::S010, pos, convert_text(f, to, &from, &u, &t))
+            }
         }
+    }
+}
+
+/// The `S010` text of a conversion `f` of a hardware value of the type `from`, with the text
+/// `u`, to the type `to`, with the text `t`, that does not exist (design section 6.2, Lean
+/// `convertText`). `resize` between `UInt` and `SInt` and `reinterpret` between two widths name
+/// the other conversion.
+fn convert_text(f: Prelude, to: &Ty, from: &Ty, u: &str, t: &str) -> String {
+    match (f, to, from) {
+        (Prelude::Resize, Ty::UInt(_), Ty::SInt(_))
+        | (Prelude::Resize, Ty::SInt(_), Ty::UInt(_)) => {
+            format!(
+                "`resize` changes only the width, so it does not convert {u} to {t}; change the \
+                 signedness with `reinterpret`, at an equal width"
+            )
+        }
+        (Prelude::Reinterpret, Ty::UInt(_) | Ty::SInt(_), Ty::UInt(_) | Ty::SInt(_)) => format!(
+            "`reinterpret` changes only the signedness, so it does not convert {u} to {t}; change \
+             the width with `resize`"
+        ),
+        _ => format!("no conversion of {u} to {t} here"),
     }
 }

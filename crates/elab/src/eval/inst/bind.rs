@@ -248,7 +248,6 @@ impl Evaluator<'_> {
             }
         };
         let mem_name = |k: usize| work.mem(k).map_or("", |m| sym_text(m.name));
-        let call = |write: bool| if write { "write_port" } else { "read_port" };
         let item = |h: usize| self.item_name(h);
         let text = match x {
             Breach::Second { r, b, d } => format!(
@@ -278,11 +277,15 @@ impl Evaluator<'_> {
                 )
             }
             Breach::Input(k) => self.free_input_text(k),
-            Breach::NoPort { mem, write } => format!(
-                "the memory `{}` has no `{}`; call `{}` on it once, or remove the memory",
-                mem_name(mem),
-                call(write),
-                call(write)
+            Breach::NoPort { mem, write: false } => format!(
+                "the memory `{}` has no `read_port`; call `read_port` on it once, or remove the \
+                 memory",
+                mem_name(mem)
+            ),
+            Breach::NoPort { mem, write: true } => format!(
+                "the memory `{}` has no `write_port`; call `write_port` on it once, with the \
+                 enable `false` when no logic writes the memory, or remove the memory",
+                mem_name(mem)
             ),
             Breach::Port {
                 mem,
