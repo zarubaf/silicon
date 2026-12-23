@@ -7,7 +7,7 @@ mod common;
 
 use std::error::Error;
 
-use backend_circt::{design_verilog, lower, memory_configs, memory_model, verilog};
+use backend_circt::{design_verilog, lower, memory_configs, models_verilog};
 use core_ir::check::check;
 use core_ir::text::parse;
 use core_ir::typed::Design;
@@ -100,10 +100,9 @@ fn a_keyword_is_an_escaped_identifier_in_each_place() -> Test {
 #[test]
 fn the_import_of_the_verilog_gives_the_core_names() -> Test {
     let design = design(KEYWORDS)?;
-    let models: String = memory_configs(&design).iter().map(memory_model).collect();
     let stand_in = "module \\string (input [7:0] \\for , output [7:0] \\while );\n  \
                     assign \\while = \\for ;\nendmodule\n";
-    let sv = design_verilog(&design)? + &verilog(&models)? + stand_in;
+    let sv = design_verilog(&design)? + &models_verilog(&memory_configs(&design))? + stand_in;
     let mlir = imported(&sv)?;
     for text in [
         "hw.module @byte(",

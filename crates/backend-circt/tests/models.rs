@@ -9,7 +9,7 @@ mod lec;
 use std::error::Error;
 use std::fmt::Write;
 
-use backend_circt::{MemConfig, lower, memory_configs, memory_model, verilog};
+use backend_circt::{MemConfig, lower, memory_configs, memory_model, models_verilog};
 use core_ir::check::check;
 use core_ir::text::parse;
 use core_ir::typed::address_width;
@@ -196,18 +196,9 @@ fn the_higher_write_port_wins() -> Test {
 
 #[test]
 fn the_verilog_of_a_model_has_the_array_register() -> Test {
-    let sv = verilog(&memory_model(&config(12, 8, 2, 1)))?;
+    let sv = models_verilog(&[config(12, 8, 2, 1)])?;
     assert!(sv.contains("module mem$$12x8_r2w1("), "{sv}");
     assert!(sv.contains("reg [15:0][7:0] reg$$mem;"), "{sv}");
     assert!(!sv.contains("RANDOM"), "{sv}");
     Ok(())
-}
-
-#[test]
-fn verilog_reports_invalid_mlir() {
-    let error = verilog("hw.module @broken(").err().map(|e| e.to_string());
-    assert!(
-        error.as_deref().is_some_and(|e| e.starts_with("firtool: ")),
-        "{error:?}"
-    );
 }
