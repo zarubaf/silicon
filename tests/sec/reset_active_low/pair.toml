@@ -1,0 +1,13 @@
+# A limit of the reading of the reset: a reset that acts on 0 is not seen. The pair is correct, and it fails.
+
+[reference]
+file = "../designs/reset_low.sv"
+top = "reset_low"
+clock = "clock"
+reset = "reset_n"
+
+[subject]
+file = "../designs/reset_low.sv"
+top = "reset_low"
+clock = "clock"
+reset = "reset_n"

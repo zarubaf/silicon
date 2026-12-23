@@ -1,0 +1,13 @@
+# A memory: Yosys gives its cells an `x` constant, and each of the two is a fault.
+
+[reference]
+file = "../designs/array.sv"
+top = "array"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/array.sv"
+top = "array"
+clock = "clock"
+reset = "reset"

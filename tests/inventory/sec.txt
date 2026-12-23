@@ -1,9 +1,11 @@
 UNKNOWN bounded_only: no proof by `smtbmc yices`: a bounded check of 5 cycles is no proof; the cover reaches cycle 2; the start relation: []
 PASS counter_silicon: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the start relation: [`st`/`st`]
+FAIL memory: no engine: reference: the constant `1'x` has an `x`; subject: the constant `1'x` has an `x`
 FAIL mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL no_start: a counterexample of `smtbmc yices`: the output `s` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 PASS pdr_proof: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
+FAIL reset_active_low: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL reset_in_logic: a counterexample of `smtbmc yices`: the output `bad` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL rule1_two_partners: no engine: rule 1: `st` of the reference has two partners
 FAIL rule2_not_injective: no engine: rule 2: `st` of the subject is the partner of two registers
@@ -13,5 +15,13 @@ EXEMPT rule4_silicon_exempt: no engine: rule 4: `reg$$st` of the subject has a r
 PASS self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
 PASS start_pair: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
 FAIL two_clocks: no engine: reference: the register `b` is not on the rising edge of `clock`; subject: the register `b` is not on the rising edge of `clock`
+FAIL unread_latch: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
+FAIL unread_undriven: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
 FAIL vacuous: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`r`/`r`]
 FAIL wrong_pair: a counterexample of `smtbmc yices`: the pair `cnt`/`u.mem_q` differs in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
+FAIL x_case: no engine: reference: a cell `$pmux`: two selects at 1 give an `x`; subject: a cell `$pmux`: two selects at 1 give an `x`
+FAIL x_divide: no engine: reference: a cell `$div`: a divisor of 0 gives an `x`; subject: a cell `$div`: a divisor of 0 gives an `x`
+PASS x_divide_constant: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+FAIL x_divide_register: no engine: reference: a cell `$div`: a divisor of 0 gives an `x`; subject: a cell `$div`: a divisor of 0 gives an `x`
+FAIL x_index: no engine: reference: a cell `$shiftx`: an index past the width gives an `x`
+PASS x_index_inside: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []

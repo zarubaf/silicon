@@ -1,0 +1,13 @@
+# An index that stays inside the width makes no `x`.
+
+[reference]
+file = "../designs/index4.sv"
+top = "index4"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/index4_mux.sv"
+top = "index4_mux"
+clock = "clock"
+reset = "reset"
