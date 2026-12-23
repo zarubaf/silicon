@@ -191,10 +191,25 @@ pub fn compare(lean: &str, rust: &str, top: &str) -> Result<Verdict> {
     }
 }
 
+/// The Verilog of the MLIR `mlir`, with the flags of `silicon verilog`. Only
+/// the tests call it. They export a text that `silicon` gives for no design,
+/// for example an MLIR with a deliberate defect. The names of these texts are
+/// no reserved words of `firtool`, so it renames none.
+#[cfg(test)]
+pub fn verilog(mlir: &str) -> Result<String> {
+    let flags = [
+        "--format=mlir",
+        "--disable-all-randomization",
+        "--lowering-options=locationInfoStyle=none",
+        "-",
+    ];
+    run("firtool", &args(&flags), mlir)
+}
+
 /// These tests need the CIRCT tools of the development shell.
 #[cfg(test)]
 mod tests {
-    use backend_circt::{MemConfig, lower, memory_configs, memory_model, verilog};
+    use backend_circt::{MemConfig, lower, memory_configs, memory_model};
     use core_ir::check::check;
     use core_ir::text::parse;
 

@@ -7,7 +7,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use backend_circt::{ToolError, design_verilog, lower, memory_configs, memory_model, verilog};
+use backend_circt::{ToolError, design_verilog, lower, memory_configs, models_verilog};
 use clap::{Args, Parser, Subcommand};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
@@ -498,7 +498,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
         } => with_validated_design(file, validation, out, |_, design, out| {
             let text = if *models {
-                verilog(&memory_models(&design))?
+                models_verilog(&memory_configs(&design))?
             } else {
                 design_verilog(&design)?
             };
@@ -506,12 +506,6 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             Ok(Exit::Success)
         }),
     }
-}
-
-/// The MLIR of one memory model for each memory configuration of `design`, each once. A design
-/// without a memory gives the empty text.
-fn memory_models(design: &typed::Design) -> String {
-    memory_configs(design).iter().map(memory_model).collect()
 }
 
 /// The source files of a command: the root alone, or the workspace of a dependency map.
@@ -1085,11 +1079,11 @@ fn backend(sil: &str) -> Result<Result<Verilog, Output>, Usage> {
         Err(diagnostic) => return Ok(Err(defect(&diagnostic.to_string()))),
     };
     let design = design_verilog(&typed)?;
-    let models = memory_models(&typed);
-    let models = if models.is_empty() {
+    let configs = memory_configs(&typed);
+    let models = if configs.is_empty() {
         None
     } else {
-        Some(verilog(&models)?)
+        Some(models_verilog(&configs)?)
     };
     Ok(Ok(Verilog { design, models }))
 }

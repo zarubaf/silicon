@@ -16,7 +16,8 @@ use core_ir::typed::{Design, address_width};
 use crate::mlir::{Dir, Pin, Ty};
 pub use crate::models::memory_model;
 use crate::names::Target;
-pub use crate::verilog::{ToolError, verilog};
+pub use crate::verilog::ToolError;
+use crate::verilog::verilog;
 
 /// The configuration `(D, W, R, P)` of a memory module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -101,6 +102,18 @@ fn lower_for(design: &Design, target: Target) -> String {
 pub fn design_verilog(design: &Design) -> Result<String, ToolError> {
     let exported = verilog(&lower_for(design, Target::Verilog))?;
     Ok(names::restore(&exported))
+}
+
+/// The Verilog of one memory model for each configuration of `configs`, in
+/// one text. A model has no name of a design, so `firtool` exports its MLIR
+/// unchanged.
+///
+/// # Errors
+///
+/// `firtool` is not on the `PATH`, or it fails.
+pub fn models_verilog(configs: &[MemConfig]) -> Result<String, ToolError> {
+    let mlir: String = configs.iter().map(memory_model).collect();
+    verilog(&mlir)
 }
 
 /// The memory configurations of a checked design, sorted, each once.
