@@ -899,7 +899,6 @@ inductive Breach where
 /-! The text of `x` (section 6.2). `name` gives the source name of an item. -/
 def Breach.text (name : Nat → String) (x : Breach) : String :=
   let at_ (b : Pos) := s!"{b.line}:{b.col}"
-  let call (w : Bool) := if w then "write_port" else "read_port"
   match x with
   | .second r b d =>
     s!"`{r.text}` has a second binding; the first binding is at {at_ b}, and the declaration " ++
@@ -916,8 +915,11 @@ def Breach.text (name : Nat → String) (x : Breach) : String :=
   | .input u p k =>
     let p := strText (entryText p k)
     s!"the input `{p}` of the instance `{u}` has no binding; bind it with `{u}.{p} := ...;`"
-  | .noPort r w =>
-    s!"the memory `{r}` has no `{call w}`; call `{call w}` on it once, or remove the memory"
+  | .noPort r false =>
+    s!"the memory `{r}` has no `read_port`; call `read_port` on it once, or remove the memory"
+  | .noPort r true =>
+    s!"the memory `{r}` has no `write_port`; call `write_port` on it once, with the enable " ++
+      "`false` when no logic writes the memory, or remove the memory"
   | .port r false b =>
     s!"the memory `{r}` has a second `read_port`; the first call is at {at_ b}; call " ++
       "`read_port` once and keep its response in a `let`"

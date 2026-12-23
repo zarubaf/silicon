@@ -254,11 +254,16 @@ def handleTy? : Ty → Bool
 
 /-!
 The text of a wrong value or leaf `a` at the type `t` with the handle flag (section 6.2). A
-handle type gives "Typed use at a handle type". Another type, such as `[Reg[UInt[8]]; 1]`, is
-not a handle type, so it gives "Typed use at a container of handles".
+handle type gives "Typed use at a handle type". `Reg[T]` and `Wire[T]` have a handle that `read`
+reads, so they give "Typed use at a handle type with data". Another type, such as
+`[Reg[UInt[8]]; 1]`, is not a handle type, so it gives "Typed use at a container of handles".
 -/
 def handleUseText (t : Ty) (a : String) : String :=
-  if handleTy? t then
+  if t matches .reg _ | .wire _ then
+    s!"expected `{t.text}`, but the value is {a}; a handle type takes only a handle of exactly " ++
+      "this type, and a `let` with no type keeps a handle; give such a handle, or keep data " ++
+      "with `let x = read(r);`"
+  else if handleTy? t then
     s!"expected `{t.text}`, but the value is {a}; a handle type takes only a handle of exactly " ++
       "this type, so give such a handle or change the type"
   else

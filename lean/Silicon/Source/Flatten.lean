@@ -961,7 +961,8 @@ where
   | .ok t, h => .ok ⟨t, h⟩
   | .error e, _ =>
     if e.code == .E008 then
-      let msg := "the lowered design has a combinational cycle"
+      let msg := "the design has a combinational cycle through this statement, so its value " ++
+        "depends on itself in one cycle; break the cycle with a register"
       .error (.source ⟨.S020, ⟨e.pos.file, e.pos.line, e.pos.col⟩, msg⟩)
     else .error (.defect s!"error[{e.code}]: {e.pos.line}:{e.pos.col}: {e.msg}")
 
