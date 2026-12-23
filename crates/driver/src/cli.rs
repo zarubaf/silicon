@@ -160,7 +160,8 @@ pub enum Command {
     /// Write `F.sil`, `F.names`, and `F.sv` next to the source, or at `--out`. For a design
     /// with a memory, also write `F.models.sv` with one memory model for each memory
     /// configuration. The Lean `silicon-check` validates the elaboration first. Print
-    /// `validated` or `not validated`, or the first error. An error leaves no file.
+    /// `validated` or `not validated`, or the first error. A design error touches no file. A
+    /// later failure removes each artifact at the prefix.
     Build {
         #[command(flatten)]
         budget: Budgets,
@@ -1000,7 +1001,9 @@ fn remove_stale(path: &Path) -> Result<(), Usage> {
 }
 
 /// `certify` (contracts spec, section 3): the stages of `elab`, then the artifacts `OUT.sil` and
-/// `OUT.names` and their validation, as `build` does, with each missing directory of `OUT`. Then `silicon-check certify` builds the Lean
+/// `OUT.names` and their validation, as `build` does, with each missing directory of `OUT`. A
+/// failure keeps the artifacts that it wrote, and it removes each directory that the command
+/// made and that holds no file. Then `silicon-check certify` builds the Lean
 /// modules, checks the proof, and writes `OUT.cert`. This command builds nothing, and its output
 /// is the output of the checker, which the certificate trusts. A Lean rejection of the
 /// elaboration is a defect of the Rust front end.
@@ -1019,48 +1022,56 @@ fn certify_source(
     };
     let mut artifacts = Artifacts::of(prefix);
     artifacts.prepare(|a| vec![&a.sil, &a.names], &sources.paths)?;
-    write_artifact(&artifacts.sil, &canonical(&c.lowered.design))
-        .inspect_err(|_| artifacts.remove_folders())?;
-    write_artifact(&artifacts.names, &name_map(files, &c))?;
-    let mut flags = budget.flags().to_vec();
-    if let Some(map) = &deps.deps {
-        let Some(map) = map.to_str() else {
-            return Err(Usage(format!(
-                "{}: the map path is not UTF-8",
-                map.display()
-            )));
-        };
-        flags.extend(["--deps".to_owned(), map.to_owned()]);
-    }
-    let verdict = validate_elaboration(
-        files.root.as_bytes(),
-        top,
-        &artifacts.sil,
-        &artifacts.names,
-        &flags,
-    );
-    match verdict {
-        Ok(Elaborated::Accepted) => {}
-        Ok(Elaborated::Defect(report)) => {
-            // A failed write to stderr has no better channel to report to.
-            let mut err = io::stderr();
-            let _ = write!(err, "silicon: defect of the front end: Lean disagrees: ");
-            let _ = err.write_all(&report);
-            return Ok((String::new(), Exit::Defect));
+    let run = || -> Result<Output, Usage> {
+        write_artifact(&artifacts.sil, &canonical(&c.lowered.design))?;
+        write_artifact(&artifacts.names, &name_map(files, &c))?;
+        let mut flags = budget.flags().to_vec();
+        if let Some(map) = &deps.deps {
+            let Some(map) = map.to_str() else {
+                return Err(Usage(format!(
+                    "{}: the map path is not UTF-8",
+                    map.display()
+                )));
+            };
+            flags.extend(["--deps".to_owned(), map.to_owned()]);
         }
-        Err(message) => return Err(Usage(message)),
-    }
-    let certified = certify(file, top, prefix, &flags).map_err(Usage)?;
-    let exit = match certified.code {
-        Some(0) => Exit::Success,
-        Some(1) => Exit::DesignError,
-        Some(3) => Exit::Defect,
-        _ => Exit::UsageError,
+        let verdict = validate_elaboration(
+            files.root.as_bytes(),
+            top,
+            &artifacts.sil,
+            &artifacts.names,
+            &flags,
+        );
+        match verdict {
+            Ok(Elaborated::Accepted) => {}
+            Ok(Elaborated::Defect(report)) => {
+                // A failed write to stderr has no better channel to report to.
+                let mut err = io::stderr();
+                let _ = write!(err, "silicon: defect of the front end: Lean disagrees: ");
+                let _ = err.write_all(&report);
+                return Ok((String::new(), Exit::Defect));
+            }
+            Err(message) => return Err(Usage(message)),
+        }
+        let certified = certify(file, top, prefix, &flags).map_err(Usage)?;
+        let exit = match certified.code {
+            Some(0) => Exit::Success,
+            Some(1) => Exit::DesignError,
+            Some(3) => Exit::Defect,
+            _ => Exit::UsageError,
+        };
+        Ok((
+            String::from_utf8_lossy(&certified.stdout).into_owned(),
+            exit,
+        ))
     };
-    Ok((
-        String::from_utf8_lossy(&certified.stdout).into_owned(),
-        exit,
-    ))
+    let output = run();
+    // A failure keeps the artifacts that it wrote (front-end spec, section 8.1), so only a
+    // directory that holds no file goes.
+    if !matches!(output, Ok((_, Exit::Success))) {
+        artifacts.remove_folders();
+    }
+    output
 }
 
 /// The Verilog of the core IR text `sil`: the design, and one memory model for each memory
