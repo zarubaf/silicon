@@ -1,6 +1,6 @@
 # 43. A call can leave out the static arguments that the types of its other arguments fix
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-23
 
 ## Context
