@@ -4,12 +4,34 @@
 //! initial value hides a missing reset in simulation. The guard rejects each
 //! form of an initial value: an `initial` process and a variable declaration
 //! with `=`.
+//!
+//! The module also writes an escaped identifier, which keeps a name that is
+//! a keyword of the Verilog standard.
 
 use anyhow::{Result, bail};
 
 /// The keywords that declare a variable. A `wire` with `=` is a continuous
 /// assignment, not an initial value.
 const VARIABLES: [&str; 4] = ["reg", "logic", "bit", "integer"];
+
+/// The escaped identifier of the name `name`, with the space that ends it.
+pub fn escaped(name: &str) -> String {
+    format!("\\{name} ")
+}
+
+/// `text` without its escaped identifiers. Such an identifier is a name, also
+/// when its text is a keyword such as `initial` or `logic`.
+fn without_escaped(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, name)) = rest.split_once('\\') {
+        out.push_str(before);
+        rest = name
+            .find(char::is_whitespace)
+            .map_or("", |end| &name[end..]);
+    }
+    out + rest
+}
 
 /// Fails if `sv` gives a register an initial value.
 pub fn reject_initial_values(sv: &str) -> Result<()> {
@@ -19,7 +41,8 @@ pub fn reject_initial_values(sv: &str) -> Result<()> {
         .collect::<Vec<_>>()
         .join("\n");
     for statement in code.split(';') {
-        let words: Vec<&str> = statement
+        let bare = without_escaped(statement);
+        let words: Vec<&str> = bare
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'))
             .filter(|w| !w.is_empty())
             .collect();
@@ -32,7 +55,7 @@ pub fn reject_initial_values(sv: &str) -> Result<()> {
         // An `automatic` variable gets its value on each entry of its block,
         // so its `=` is no initial value of a register.
         let declares = words.iter().any(|w| VARIABLES.contains(w)) && !words.contains(&"automatic");
-        if declares && has_assignment(statement) {
+        if declares && has_assignment(&bare) {
             bail!(
                 "the Verilog gives a variable an initial value: `{}`",
                 statement.trim()
@@ -67,6 +90,18 @@ mod tests {
                   automatic logic [7:0] t;\n    t = r;\n    r <= t == 8'h0 ? _GEN : t;\n  end\n  \
                   assign q = r;\nendmodule\n";
         reject_initial_values(sv).unwrap();
+    }
+
+    #[test]
+    fn a_keyword_as_an_escaped_identifier_is_a_name() {
+        let sv = "module \\initial (\n  input [7:0] \\logic ,\n  output [7:0] \\bit \n);\n  \
+                  assign \\bit = \\logic ;\nendmodule\n";
+        reject_initial_values(sv).unwrap();
+        let error = reject_initial_values("  reg \\initial = 1'h0;\n").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "the Verilog gives a variable an initial value: `reg \\initial = 1'h0`"
+        );
     }
 
     #[test]
