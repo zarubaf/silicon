@@ -20,7 +20,10 @@ use parse::ast::Pos;
 use crate::validate::{Elaborated, Verdict, certify, validate, validate_elaboration};
 
 #[derive(Parser)]
-#[command(name = "silicon", about = "The Silicon core IR tool")]
+#[command(
+    name = "silicon",
+    about = "The Silicon compiler: check, elaborate, simulate, and build a hardware design"
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -29,19 +32,21 @@ pub struct Cli {
 /// The option of the commands that emit from the core IR.
 #[derive(Args)]
 pub struct Validation {
-    /// Skip the check by the Lean `silicon-check`, whose path is in `SILICON_CHECK`.
+    /// Skip the check by the Lean `silicon-check`. Without this flag, the variable
+    /// `SILICON_CHECK` names the checker, else the search path finds `silicon-check`.
     #[arg(long)]
     no_validate: bool,
 }
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Check a design: print `ok` or the first error.
+    /// Check a core IR file: print `ok` or the first error.
     Check { file: PathBuf },
-    /// Print the canonical text of a checked design.
+    /// Print the canonical text of a checked core IR file.
     Fmt { file: PathBuf },
-    /// Read `in=` lines from stdin and print one `out=` line for each. With `--top`, the file
-    /// is a Silicon source file, and the lines are source vectors.
+    /// Read `in=` lines from stdin and print one `out=` line for each. The file is a core IR
+    /// file. With `--top`, it is a Silicon source file, and the lines are source vectors. A
+    /// design with an extern has no simulation: the command prints `E014`.
     Run {
         #[command(flatten)]
         budget: Budgets,
@@ -53,7 +58,7 @@ pub enum Command {
         #[arg(long, allow_hyphen_values = true)]
         top: Option<String>,
     },
-    /// Print the MLIR of a checked design, with each memory as an extern.
+    /// Print the MLIR of a checked core IR file, with each memory as an extern.
     Lower {
         #[command(flatten)]
         validation: Validation,
@@ -94,8 +99,8 @@ pub enum Command {
         #[arg(long, allow_hyphen_values = true)]
         top: String,
     },
-    /// Print the name map of a Silicon source file, one line for each emitted module, or the
-    /// first error.
+    /// Print the name map of a Silicon source file, one line for each emitted module and each
+    /// extern, or the first error.
     Names {
         #[command(flatten)]
         budget: Budgets,
@@ -107,7 +112,7 @@ pub enum Command {
         top: String,
     },
     /// Print the attachment of the top of a Silicon source file in one line, no output for a top
-    /// without an attachment, or the first error (slice 6a).
+    /// without an attachment, or the first error.
     Contract {
         #[command(flatten)]
         budget: Budgets,
@@ -119,7 +124,7 @@ pub enum Command {
         top: String,
     },
     /// Print the binding schema of the top of a Silicon source file, or the first error. With
-    /// `--lean`, print the text of the actual module instead (slice 6a).
+    /// `--lean`, print the text of the actual module instead.
     Schema {
         #[command(flatten)]
         budget: Budgets,
@@ -150,12 +155,12 @@ pub enum Command {
         #[arg(long)]
         names: Option<PathBuf>,
     },
-    /// Elaborate a Silicon source file and write its core IR and its Verilog.
+    /// Elaborate a Silicon source file and write its core IR, its name map, and its Verilog.
     ///
     /// Write `F.sil`, `F.names`, and `F.sv` next to the source, or at `--out`. For a design
     /// with a memory, also write `F.models.sv` with one memory model for each memory
     /// configuration. The Lean `silicon-check` validates the elaboration first. Print
-    /// `validated` or `not validated`, or the first error.
+    /// `validated` or `not validated`, or the first error. An error leaves no file.
     Build {
         #[command(flatten)]
         budget: Budgets,
@@ -174,7 +179,7 @@ pub enum Command {
         out: Option<PathBuf>,
     },
     /// Elaborate a Silicon source file, write and validate `OUT.sil` and `OUT.names`, then run
-    /// the checker `silicon-check certify`, which writes the certificate `OUT.cert` (slice 6a).
+    /// the checker `silicon-check certify`, which writes the certificate `OUT.cert`.
     /// Print the output of the checker: `ok`, or the first error.
     Certify {
         #[command(flatten)]
@@ -210,7 +215,7 @@ pub enum Command {
         deps: Deps,
         file: PathBuf,
     },
-    /// Print the Verilog of a checked design through CIRCT.
+    /// Print the Verilog of a checked core IR file through CIRCT (`firtool`).
     Verilog {
         /// Print one memory model for each memory configuration instead.
         #[arg(long)]
