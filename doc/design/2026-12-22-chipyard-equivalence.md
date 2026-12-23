@@ -140,10 +140,12 @@ Three forms of the proof are possible:
 2. A full register map. The proof is then a combinational comparison of the next-state functions and the output functions. `cargo xtask lec` works this way.
 3. A mix: a map where names match, and the engine for the rest.
 
-This document selects one miter that covers the three forms. Outside the start relation, a pair of the state map has one of two uses:
+This document selects one miter that covers the three forms, and the tool has a part of it (see below). Outside the start relation, a pair of the state map has one of two uses:
 
 - **A shared value.** From cycle 1 on, both sides read the register from one free value. The engine proves that the two registers are equal in each cycle from cycle 1 on. Cycle 1 is the base case, with the reset values. Each later cycle compares the two next values. This is form 2 for that pair. It holds for each state, not only for each state that the design can reach, so it can fail on a correct pair.
 - **An invariant.** The engine proves that the pair is equal from cycle 1 on, together with the outputs. This use is for a pair that fails as a shared value, and for a part of a register.
+
+The first version of `cargo xtask sec` does not build the shared value. Its map has two kinds of line. A `start` line is a pair of the start relation. Both registers read as one fresh value in cycle 1 only. Then each side goes on alone. An `invariant` line is an assertion from cycle 1 on, and it makes the induction step stronger. Thus the times of section 11 for shared values do not carry over to the tool, for example 2.6 s for `Rocket` against itself.
 
 A wrong pair in one of these two uses makes the proof fail. It cannot make a wrong design pass, because the engine proves the pair. A pair of the start relation is different: it is a part of the claim, and the record lists it. The four rules of section 4.2 guard it.
 
