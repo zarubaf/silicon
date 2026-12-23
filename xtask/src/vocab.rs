@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::repo::Repo;
 
@@ -21,13 +21,28 @@ pub struct Vocab {
 }
 
 /// Reads each `### <term>` heading as an accepted term and each `_Avoid_:` line as rejected words.
-pub fn parse(context_md: &str) -> Vocab {
+///
+/// # Errors
+///
+/// Returns the line when text follows an `_Avoid_:` line without a blank line between them. The
+/// formatter does not join a wrapped line, and the reader takes one line, so the words of the
+/// second line would be lost.
+pub fn parse(context_md: &str) -> Result<Vocab> {
     let mut accept = BTreeSet::new();
     let mut reject = BTreeSet::new();
-    for line in context_md.lines() {
+    let mut avoid_line = false;
+    for (i, line) in context_md.lines().enumerate() {
+        if avoid_line && !line.trim().is_empty() {
+            bail!(
+                "{GLOSSARY}:{}: an `_Avoid_:` line continues on this line; write the words on one line",
+                i + 1
+            );
+        }
+        avoid_line = false;
         if let Some(term) = line.strip_prefix("### ") {
             accept.insert(term.trim().to_string());
         } else if let Some(words) = line.strip_prefix("_Avoid_:") {
+            avoid_line = true;
             reject.extend(
                 words
                     .split(',')
@@ -37,15 +52,15 @@ pub fn parse(context_md: &str) -> Vocab {
             );
         }
     }
-    Vocab {
+    Ok(Vocab {
         accept: accept.into_iter().collect(),
         reject: reject.into_iter().collect(),
-    }
+    })
 }
 
 /// Regenerates `accept.txt` and `reject.txt` from the glossary.
 pub fn write(repo: &Repo) -> Result<()> {
-    let vocab = parse(&repo.read(Path::new(GLOSSARY))?);
+    let vocab = parse(&repo.read(Path::new(GLOSSARY))?)?;
     let dir = repo.root.join(VOCAB_DIR);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let files = [
@@ -98,7 +113,7 @@ mod tests {
     fn parses_terms_and_avoid_lines() {
         let md = "# Glossary\n\n### register\n\nA state element.\n\n_Avoid_: flop, flip-flop\n";
         assert_eq!(
-            parse(md),
+            parse(md).unwrap(),
             Vocab {
                 accept: strings(&["register"]),
                 reject: strings(&["flip-flop", "flop"]),
@@ -107,10 +122,18 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_avoid_line_fails() {
+        let md = "### register\n\n_Avoid_: flop,\nflip-flop\n";
+        let message = parse(md).unwrap_err().to_string();
+        assert!(message.contains("CONTEXT.md:4:"), "{message}");
+        assert!(parse("_Avoid_: flop\n\nflip-flop\n").is_ok());
+    }
+
+    #[test]
     fn avoid_line_optional() {
         let md = "### core IR\n\nThe central representation.\n\n### module\n\nA unit.\n";
         assert_eq!(
-            parse(md),
+            parse(md).unwrap(),
             Vocab {
                 accept: strings(&["core IR", "module"]),
                 reject: Vec::new(),
@@ -123,7 +146,7 @@ mod tests {
         let md =
             "### memory\n\n_Avoid_: RAM, array\n\n### design\n\n_Avoid_: array\n\n### memory\n";
         assert_eq!(
-            parse(md),
+            parse(md).unwrap(),
             Vocab {
                 accept: strings(&["design", "memory"]),
                 reject: strings(&["RAM", "array"]),
@@ -164,7 +187,7 @@ mod tests {
     fn heading_levels_other_than_3_ignored() {
         let md = "# Title\n\n## Section\n\n#### Detail\n\n### edition\n";
         assert_eq!(
-            parse(md),
+            parse(md).unwrap(),
             Vocab {
                 accept: strings(&["edition"]),
                 reject: Vec::new(),

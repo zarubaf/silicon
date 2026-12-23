@@ -85,14 +85,25 @@ pub fn parse(markdown: &str) -> Result<Vec<Pattern>> {
         bail!("`doc/architecture.md` has no section `{HEADING}`");
     }
     let section = lines.take_while(|line| !line.starts_with("## "));
-    let mut items = section
+    let after_intro: Vec<&str> = section
         .skip_while(|line| !line.contains(LIST_INTRO))
         .skip(1)
         .skip_while(|line| line.trim().is_empty())
+        .collect();
+    let items: Vec<&str> = after_intro
+        .iter()
+        .copied()
         .take_while(|line| line.starts_with("- "))
-        .peekable();
-    if items.peek().is_none() {
+        .collect();
+    if items.is_empty() {
         bail!("the section `{HEADING}` has no list after \"{LIST_INTRO}\"");
+    }
+    // The formatter does not join a wrapped line, and a path on a second line would be lost.
+    if let Some(line) = after_intro
+        .get(items.len())
+        .filter(|line| !line.trim().is_empty())
+    {
+        bail!("an architecture path item is one line, and a blank line ends the list: {line}");
     }
     let mut patterns = Vec::new();
     for item in items {
@@ -187,6 +198,14 @@ mod tests {
     fn item_without_span_fails() {
         let message = parse(&doc("- `a`\n- prose only")).unwrap_err().to_string();
         assert!(message.contains("no path in backticks"), "{message}");
+    }
+
+    #[test]
+    fn a_wrapped_item_fails() {
+        let message = parse(&doc("- `a` and\n  `b`\n- `c`"))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("is one line"), "{message}");
     }
 
     #[test]
