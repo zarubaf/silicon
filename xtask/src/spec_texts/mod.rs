@@ -13,11 +13,12 @@
 //! A string literal of `CLI_PINS` that is a whole `error[Sxxx]: LINE:COL: MESSAGE` line is a pin too.
 //!
 //! A note of section 6.2 can close a placeholder with a sentence `Values of `{p}`: `a`, `b`.` after
-//! the quoted case names of the rows it applies to. The rule then expands such a row over the
-//! values, and a front end holds the row when, for each value, a literal matches the text with the
-//! value filled in, where a hole `{}` of the literal may stand for the value, or for the value
-//! without its leading `@`. So `` `@{}` `` and `` `{}` `` both hold `{g}` = `@TypeOf`, but a hole in
-//! another place of the literal does not. A closed placeholder that ends the text is a fix clause
+//! the quoted case names of the rows it applies to. A note is a paragraph or a list item, with
+//! each of its source lines. The rule then expands such a row over the values, and a front end
+//! holds the row when, for each value, a literal matches the text with the value filled in, where
+//! a hole `{}` of the literal may stand for the value, or for the value without its leading `@`.
+//! So `` `@{}` `` and `` `{}` `` both hold `{g}` = `@TypeOf`, but a hole in another place of the
+//! literal does not. A closed placeholder that ends the text is a fix clause
 //! when each value has two words or more. The rule does not check that a hole holds the values.
 //! A pin is not a family wildcard: a row with a closed placeholder needs a pin for each value of
 //! each placeholder, with the other placeholders as wildcards. `ALLOW_FILE` names the missing pin
@@ -218,18 +219,52 @@ fn code_spans(line: &str) -> Vec<String> {
 
 const VALUES: &str = "Values of `{";
 
-/// Gives each row a closed placeholder from the sentence `Values of `{p}`: `a`, `b`.` of a note in
-/// section 6.2. The quoted strings before the sentence name the rows, by case.
-fn close_placeholders(spec: &str, rows: &mut [Row]) -> Result<()> {
-    let mut in_section = false;
+/// A list item starts at this line: the line has the marker `- ` or a number with a period.
+fn starts_item(line: &str) -> bool {
+    line.starts_with("- ")
+        || line
+            .split_once(". ")
+            .is_some_and(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The notes of section 6.2, each with the number of its first line, from 1. A note is a
+/// paragraph or a list item. A paragraph can have one sentence on each source line, so the text
+/// of a note is its source lines, joined with a space. A heading, a table row, and a line of a
+/// code block are notes of one line.
+fn notes(spec: &str) -> Vec<(usize, String)> {
+    let mut notes: Vec<(usize, String)> = Vec::new();
+    let (mut in_section, mut in_fence, mut open) = (false, false, false);
     for (i, line) in spec.lines().enumerate() {
         if line.starts_with("### ") || line.starts_with("## ") {
             in_section = line.starts_with(SECTION);
         }
-        let Some(first) = line.find(VALUES).filter(|_| in_section) else {
+        let text = line.trim();
+        let fence = text.starts_with("```");
+        let alone = in_fence || fence || text.starts_with('#') || text.starts_with('|');
+        in_fence ^= fence;
+        if !in_section || text.is_empty() {
+            open = false;
+            continue;
+        }
+        match notes.last_mut() {
+            Some((_, note)) if open && !alone && !starts_item(text) => {
+                note.push(' ');
+                note.push_str(text);
+            }
+            _ => notes.push((i + 1, text.to_owned())),
+        }
+        open = !alone;
+    }
+    notes
+}
+
+/// Gives each row a closed placeholder from the sentence `Values of `{p}`: `a`, `b`.` of a note in
+/// section 6.2. The quoted strings before the sentence name the rows, by case.
+fn close_placeholders(spec: &str, rows: &mut [Row]) -> Result<()> {
+    for (here, line) in notes(spec) {
+        let Some(first) = line.find(VALUES) else {
             continue;
         };
-        let here = i + 1;
         // A note can close several placeholders. Each sentence applies to the cases that the note
         // quotes before its first sentence.
         let cases = &line[..first];
@@ -1186,6 +1221,31 @@ mod tests {
             let spec = CLOSED.replace(CLOSED.lines().nth(7).unwrap(), bad.trim_end());
             assert!(spec_rows(&spec).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_note_is_a_list_item_with_each_of_its_source_lines() {
+        let one = CLOSED.lines().nth(7).unwrap();
+        let lines =
+            "- In \"Operand\", `{g}` is the builtin.\n  Values of `{g}`: `@TypeOf`,\n  `@ports`.";
+        let spec = CLOSED.replace(one, lines);
+        let rows = spec_rows(&spec).unwrap();
+        assert_eq!(rows[0].closed["g"], ["@TypeOf", "@ports"]);
+        assert_eq!(rows[1].closed, closed_rows()[1].closed);
+        assert_eq!(
+            notes(&spec).iter().map(|n| n.0).collect::<Vec<_>>(),
+            [1, 3, 4, 5, 6, 8, 11]
+        );
+        // The next item is another note: it does not get the quoted cases of the item before it.
+        let next = CLOSED.lines().nth(8).unwrap();
+        let spec = CLOSED.replace(next, "- Values of `{g}`: `@a`.");
+        assert!(spec_rows(&spec).is_err());
+        // A paragraph ends at a blank line.
+        let spec = CLOSED.replace(
+            one,
+            "In \"Operand\", `{g}` is the builtin.\n\nValues of `{g}`: `@a`.",
+        );
+        assert!(spec_rows(&spec).is_err());
     }
 
     #[test]
