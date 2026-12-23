@@ -599,7 +599,7 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
     if let Err(e) = map.check_digests(&bytes, &leans) {
         return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
     }
-    let paths = map_inputs(file, map_path, &map);
+    let paths = map_inputs(file, map_path, map.paths().chain(map.lean_paths()));
     Ok(Ok(Sources {
         files: map.workspace(root, texts),
         paths,
@@ -617,22 +617,23 @@ fn named_inputs(file: &Path, deps: &Deps) -> Vec<PathBuf> {
         .ok()
         .and_then(|text| package::check(&text).ok());
     match map {
-        Some(map) => map_inputs(file, map_path, &map),
+        Some(map) => map_inputs(file, map_path, map.paths().chain(map.lean_paths())),
         None => vec![file.to_path_buf(), map_path.clone()],
     }
 }
 
-/// The path of each file that a command with the root file `file` and the checked map `map` at
-/// `map_path` reads: the root file, the map, and each source file and Lean file of the map.
-fn map_inputs(file: &Path, map_path: &Path, map: &package::Map) -> Vec<PathBuf> {
+/// The path of each file that a command with the root file `file` and the map at `map_path`
+/// reads: the root file, the map, and each file of `listed`, the paths of the source files and
+/// the Lean files in the map.
+fn map_inputs<'a>(
+    file: &Path,
+    map_path: &Path,
+    listed: impl Iterator<Item = &'a str>,
+) -> Vec<PathBuf> {
     let dir = map_path.parent().unwrap_or(Path::new(""));
     [file.to_path_buf(), map_path.to_path_buf()]
         .into_iter()
-        .chain(
-            map.paths()
-                .chain(map.lean_paths())
-                .map(|path| dir.join(path)),
-        )
+        .chain(listed.map(|path| dir.join(path)))
         .collect()
 }
 
