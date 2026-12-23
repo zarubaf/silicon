@@ -423,6 +423,94 @@ def leaves : String :=
   "    (assign z$1e (const 1 1))))"]
 
 /-!
+A place update binds only the hardware leaves of its new part (section 7.3, **Place update**).
+These are the examples (a), (b), and (c) of section 7.3. In (a), each pass of the loop is the
+first counted binding of `a` in its frame, so each leaf has the name of the pass that wrote it.
+In (b), each update takes the next version of `s`, and each other leaf keeps its name. In (c),
+the second update makes `t.1` a static value again, so it binds nothing and takes no version.
+The rebind charges of the cost spec (**Examples of the rebind charge**) give the fuel: the
+elaboration, then the total with the lowering.
+-/
+def fillA (n : Nat) (w : Nat := 2) : String :=
+  s!"module A() domains() \{\n  input x: UInt[{w}];\n  output y: [Bool; {n}];\n" ++
+  s!"  let mut a = [Bool; {n}]();\n  comptime for i in 0..{n} \{\n    a[i] = x == i;\n  }\n" ++
+  "  y := a;\n}\n"
+def updB : String :=
+  "struct P {\n  f: Bool,\n  g: Bool,\n}\nstruct S {\n  a: [P; 2],\n  b: Bool,\n}\n" ++
+  "module B() domains() {\n  input u: S;\n  input c: Bool;\n  input d: Bool;\n" ++
+  "  output y: S;\n  let mut s = u;\n  s.a[1].f = c;\n  s.a[1].f = d;\n" ++
+  "  s.a = [P(c, d), P(d, c)];\n  s.b = d;\n  y := s;\n}\n"
+def updC : String :=
+  "module E() domains() {\n  input x: UInt[8];\n  output y: (UInt[8], [UInt[8]; 2]);\n" ++
+  "  let mut t = (x, [UInt[8]; 2]());\n  t.1[0] = x +% 1;\n  t.1[0] = 0;\n  y := t;\n}\n"
+#guard sil (fillA 3) "A" == text [
+  "(design A",
+  "  (module A",
+  "    (input x (bits 2))",
+  "    (output y$0e (bits 1))",
+  "    (output y$1e (bits 1))",
+  "    (output y$2e (bits 1))",
+  "    (let i$0$a$0e (bits 1) (icmp eq x (const 2 0)))",
+  "    (let i$1$a$1e (bits 1) (icmp eq x (const 2 1)))",
+  "    (let i$2$a$2e (bits 1) (icmp eq x (const 2 2)))",
+  "    (assign y$0e i$0$a$0e)",
+  "    (assign y$1e i$1$a$1e)",
+  "    (assign y$2e i$2$a$2e)))"]
+#guard sil updB "B" == text [
+  "(design B",
+  "  (module B",
+  "    (input c (bits 1))",
+  "    (input d (bits 1))",
+  "    (input u$a$0e$f (bits 1))",
+  "    (input u$a$0e$g (bits 1))",
+  "    (input u$a$1e$f (bits 1))",
+  "    (input u$a$1e$g (bits 1))",
+  "    (input u$b (bits 1))",
+  "    (output y$a$0e$f (bits 1))",
+  "    (output y$a$0e$g (bits 1))",
+  "    (output y$a$1e$f (bits 1))",
+  "    (output y$a$1e$g (bits 1))",
+  "    (output y$b (bits 1))",
+  "    (let s$1v$a$1e$f (bits 1) c)",
+  "    (let s$2v$a$1e$f (bits 1) d)",
+  "    (let s$3v$a$0e$f (bits 1) c)",
+  "    (let s$3v$a$0e$g (bits 1) d)",
+  "    (let s$3v$a$1e$f (bits 1) d)",
+  "    (let s$3v$a$1e$g (bits 1) c)",
+  "    (let s$4v$b (bits 1) d)",
+  "    (let s$a$0e$f (bits 1) u$a$0e$f)",
+  "    (let s$a$0e$g (bits 1) u$a$0e$g)",
+  "    (let s$a$1e$f (bits 1) u$a$1e$f)",
+  "    (let s$a$1e$g (bits 1) u$a$1e$g)",
+  "    (let s$b (bits 1) u$b)",
+  "    (assign y$a$0e$f s$3v$a$0e$f)",
+  "    (assign y$a$0e$g s$3v$a$0e$g)",
+  "    (assign y$a$1e$f s$3v$a$1e$f)",
+  "    (assign y$a$1e$g s$3v$a$1e$g)",
+  "    (assign y$b s$4v$b)))"]
+#guard sil updC "E" == text [
+  "(design E",
+  "  (module E",
+  "    (input x (bits 8))",
+  "    (output y$0e (bits 8))",
+  "    (output y$1e$0e (bits 8))",
+  "    (output y$1e$1e (bits 8))",
+  "    (let t$0e (bits 8) x)",
+  "    (let t$1v$1e$0e (bits 8) (add x (const 8 1)))",
+  "    (assign y$0e t$0e)",
+  "    (assign y$1e$0e (const 8 0))",
+  "    (assign y$1e$1e (const 8 0))))"]
+#guard (elabUsed (fillA 3) "A", Test.Elab.total (fillA 3) "A") == (125, 191)
+#guard (elabUsed updB "B", Test.Elab.total updB "B") == (162, 367)
+#guard (elabUsed updC "E", Test.Elab.total updC "E") == (143, 190)
+
+/-!
+A fill of `N` elements is linear: it makes `N` core `let` statements, one for each element.
+-/
+def lets (src t : String) : Nat := ((sil src t).splitOn "(let ").length - 1
+#guard lets (fillA 256 8) "A" == 256
+
+/-!
 A struct skips its empty fields. The other fields keep their names and their order.
 -/
 def emptyFields : String :=
