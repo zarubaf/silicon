@@ -40,6 +40,7 @@ silicon/
 ├── .cargo/config.toml     # `cargo xtask` alias
 ├── crates/                # one crate per pipeline stage, created on demand
 ├── xtask/                 # repository tooling in Rust
+├── lib/                   # packages in Silicon source, one directory each
 ├── lean/                  # Lake project, the normative spec
 ├── doc/
 │   ├── architecture.md
@@ -201,7 +202,7 @@ Worktree hygiene:
 Commits:
 
 1. The format is Conventional Commits: `type(scope): subject`.
-2. The scope is a crate name or one of `lean`, `doc`, `adr`, `ci`, `xtask`, `design`.
+2. The scope is a crate name or one of `lean`, `lib`, `doc`, `adr`, `ci`, `xtask`, `design`.
 3. The subject is imperative and has 72 characters or fewer.
 4. The body states why and what the change means. It does not list files.
 5. One commit holds one logical change.
