@@ -9,7 +9,7 @@
 use super::place::{Index, PartInfo};
 use super::record::FieldName;
 use super::{Code, Evaluator, Let, Names, Out, Res, at, fail};
-use crate::agg::{Agg, Base, Node};
+use crate::agg::{Agg, Base, Node, Undo};
 use crate::hw::{Seen, Val};
 use crate::int::Int;
 use crate::limit;
@@ -43,12 +43,13 @@ struct Level {
     len: u64,
 }
 
-/// A node on the path of a place update: its type, its parts without the part on the path, and
-/// the number of that part.
+/// A node on the path of a place update: its type, its parts without the part on the path, the
+/// number of that part, and the form that the part on this level had before (`Undo`).
 struct Above {
     ty: TyId,
     parts: Vec<Agg>,
     k: usize,
+    old: Agg,
 }
 
 impl Evaluator<'_> {
@@ -895,6 +896,7 @@ impl Evaluator<'_> {
         // static container, and not at each level of a nested one.
         let mut opened: Option<TyId> = None;
         for (i, &k) in keys.iter().enumerate() {
+            let mut old = cur.header();
             if let Agg::Ref(base, t) = &cur {
                 cur = self.expand(pos, base, *t)?;
             }
@@ -913,6 +915,8 @@ impl Evaluator<'_> {
                         return wrong();
                     };
                     let parts = std::mem::take(xs).into_iter().map(Agg::Static).collect();
+                    // The value without its elements is the form of the static container.
+                    old = Some(Agg::Static(v));
                     (ty, parts)
                 }
                 Agg::Static(_) => return Ok((above, cur, i)),
@@ -928,7 +932,10 @@ impl Evaluator<'_> {
                 Agg::Static(_) => self.part_ty(ty, k),
                 _ => None,
             };
-            above.push(Above { ty, parts, k });
+            let Some(old) = old else {
+                return wrong();
+            };
+            above.push(Above { ty, parts, k, old });
             cur = part;
         }
         Ok((above, cur, keys.len()))
@@ -967,8 +974,9 @@ impl Evaluator<'_> {
     }
 
     /// The part `y` in place of `cur`, the part where `descend` ended after `used` of the
-    /// numbers `keys`, and the nodes `above` it built again (Lean `Agg.set`). A static part with
-    /// numbers left takes a static `y` inside its value. Each node keeps its normal form. The
+    /// numbers `keys`, and the nodes `above` it built again (Lean `Agg.set`), with the part that
+    /// `y` replaced. A static part with numbers left takes a static `y` inside its value, and
+    /// the part that left is the old static value there. Each node keeps its normal form. The
     /// caller paid for the copy and the expansion.
     fn put_at(
         &self,
@@ -976,8 +984,8 @@ impl Evaluator<'_> {
         (above, mut cur, used): (Vec<Above>, Agg, usize),
         y: Agg,
         keys: &[usize],
-    ) -> Res<Agg> {
-        if used < keys.len() {
+    ) -> Res<(Agg, Agg)> {
+        let left = if used < keys.len() {
             let (Agg::Static(v), Agg::Static(w)) = (&mut cur, y) else {
                 return fail(
                     Code::S010,
@@ -992,11 +1000,25 @@ impl Evaluator<'_> {
                     "the place has no part for its value".to_owned(),
                 );
             };
-            *part = w;
+            Agg::Static(std::mem::replace(part, w))
         } else {
-            cur = y;
-        }
-        self.rebuild(pos, above, cur)
+            std::mem::replace(&mut cur, y)
+        };
+        Ok((self.rebuild(pos, above, cur)?, left))
+    }
+
+    /// `root` with `y` at the numbers `keys`, built again along the path from its parts (Lean
+    /// `Agg.set`), and the old forms of the path. A reference on the path expands, and a static
+    /// container opens when `y` has a hardware leaf. The caller paid for that work.
+    fn set_path(&mut self, pos: Pos, root: Agg, keys: &[usize], y: Agg) -> Res<(Agg, Undo)> {
+        let open = !matches!(y, Agg::Static(_));
+        let (mut above, cur, used) = self.descend(pos, root, keys, open)?;
+        let levels = above
+            .iter_mut()
+            .map(|level| std::mem::replace(&mut level.old, Agg::Static(Value::Unit)))
+            .collect();
+        let (r, old) = self.put_at(pos, (above, cur, used), y, keys)?;
+        Ok((r, Undo { levels, old }))
     }
 
     /// Applies `f` to the list of the aggregate `root` at the numbers `keys`, in place: the nodes
@@ -1193,11 +1215,10 @@ impl Evaluator<'_> {
             self.fuel.pay_int(&empty).map_err(at(pos))?;
         }
         self.charge_held(pos, place.root)?;
-        // A read that waits at the root keeps the root as it is now. The new root is built from
-        // a copy of the rest of the old one, so the old root moves into the log with the part
-        // that the write replaces.
-        let root = self.store.take_for_rebind(place.root, &place.keys);
-        let root = match root {
+        // A read that waits at the root keeps the root as it was. The update changes the live
+        // root in place, and the log keeps the old forms of its path, so no copy of the root is
+        // made (`Store::put_written`).
+        let root = match self.store.take_for_write(place.root) {
             Val::Agg(root) => *root,
             Val::Static(v) => Agg::Static(v),
             _ => return fail(Code::S010, pos, "the root is not an aggregate".to_owned()),
@@ -1208,14 +1229,13 @@ impl Evaluator<'_> {
             let path = self.leaf_path(pos, &root, place.id, &place.keys)?;
             self.bind_agg(pos, path, x)?
         };
-        let r = if normal {
+        let (r, undo) = if normal {
             self.refresh_path(pos, root, &place.keys, y, old.leaves)?
         } else {
-            let open = !matches!(y, Agg::Static(_));
-            let walked = self.descend(pos, root, &place.keys, open)?;
-            self.put_at(pos, walked, y, &place.keys)?
+            self.set_path(pos, root, &place.keys, y)?
         };
-        self.store.put_back(place.root, r.into_val());
+        self.store
+            .put_written(place.root, &place.keys, r.into_val(), undo);
         Ok(())
     }
 
@@ -1241,14 +1261,14 @@ impl Evaluator<'_> {
         Ok(path)
     }
 
-    /// `root` with `y` at the numbers `keys` in the normal case of the rebind (ADR 0044). The
-    /// old part has `old_leaves` hardware leaves. Each container node on the path above the
-    /// first part that changes its form refreshes its stored numbers by the delta of the part,
-    /// in place. Such a part is a reference that expands, a static container that opens, or a
-    /// node below the root that becomes a static value. It builds again from its parts
-    /// (`descend`), and the path charge paid for that work. The depth of a node does not change,
-    /// because each value of a hardware data type has the depth of its type. Thus the work is
-    /// constant for each step above that part.
+    /// `root` with `y` at the numbers `keys` in the normal case of the rebind (ADR 0044), and the
+    /// old forms of the path. The old part has `old_leaves` hardware leaves. Each container node
+    /// on the path above the first part that changes its form refreshes its stored numbers in
+    /// place, by the difference of the numbers of that part. Such a part is a reference that
+    /// expands, a static container that opens, or a node below the root that becomes a static
+    /// value. It builds again from its parts (`set_path`), and the path charge paid for that work.
+    /// The depth of a node does not change, because each value of a hardware data type has the
+    /// depth of its type. Thus the work is constant for each step above that part.
     fn refresh_path(
         &mut self,
         pos: Pos,
@@ -1256,7 +1276,7 @@ impl Evaluator<'_> {
         keys: &[usize],
         y: Agg,
         old_leaves: u64,
-    ) -> Res<Agg> {
+    ) -> Res<(Agg, Undo)> {
         let wrong = || {
             fail(
                 Code::S010,
@@ -1288,15 +1308,15 @@ impl Evaluator<'_> {
             }
         }
         if kept == 0 {
-            let open = !matches!(y, Agg::Static(_));
-            let walked = self.descend(pos, root, keys, open)?;
-            return self.put_at(pos, walked, y, keys);
+            return self.set_path(pos, root, keys, y);
         }
         let (Some(above), Some(rest)) = (keys.get(..kept), keys.get(kept..)) else {
             return wrong();
         };
+        let mut levels = Vec::with_capacity(keys.len());
         let mut slot = &mut root;
         for &k in above {
+            levels.extend(slot.header());
             slot = match slot {
                 Agg::Array(_, p) | Agg::Tuple(_, p) | Agg::Record(_, p) | Agg::List(_, p) => {
                     match p.0.get_mut(k) {
@@ -1309,21 +1329,28 @@ impl Evaluator<'_> {
         }
         let part = std::mem::replace(slot, Agg::Static(Value::Unit));
         let before = (part.size(&self.graph, &self.tys), part.leaves(&self.tys));
-        let part = if rest.is_empty() {
-            y
+        let (part, below) = if rest.is_empty() {
+            (
+                y,
+                Undo {
+                    levels: Vec::new(),
+                    old: part,
+                },
+            )
         } else {
-            let open = !matches!(y, Agg::Static(_));
-            let walked = self.descend(pos, part, rest, open)?;
-            self.put_at(pos, walked, y, rest)?
+            self.set_path(pos, part, rest, y)?
         };
         let after = (part.size(&self.graph, &self.tys), part.leaves(&self.tys));
         *slot = part;
+        levels.extend(below.levels);
         let mut cur = &mut root;
         for &k in above {
             let (Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p)) = cur
             else {
                 return wrong();
             };
+            #[cfg(test)]
+            crate::counters::add(crate::counters::Count::Stepped, 1);
             n.size = n.size.saturating_sub(before.0).saturating_add(after.0);
             n.leaves = n.leaves.saturating_sub(before.1).saturating_add(after.1);
             cur = match p.0.get_mut(k) {
@@ -1331,7 +1358,53 @@ impl Evaluator<'_> {
                 None => return wrong(),
             };
         }
-        Ok(root)
+        debug_assert!(
+            self.path_numbers_hold(&root, above),
+            "a refreshed node has numbers other than those of its parts"
+        );
+        Ok((
+            root,
+            Undo {
+                levels,
+                old: below.old,
+            },
+        ))
+    }
+
+    /// Whether each container node on the path `keys` of `a` has the size and the number of
+    /// hardware leaves that a build from its parts gives (`Agg::shape`), which the refresh of a
+    /// place update changes. The refresh checks its result with it. It reads each part of each
+    /// node on the path, so only a debug build runs it, and its work counts in no test.
+    fn path_numbers_hold(&self, a: &Agg, keys: &[usize]) -> bool {
+        let check = || self.numbers_on_path(a, keys);
+        #[cfg(test)]
+        let check = || crate::counters::uncounted(check);
+        check()
+    }
+
+    /// The walk of `path_numbers_hold`.
+    fn numbers_on_path(&self, a: &Agg, keys: &[usize]) -> bool {
+        let mut cur = a;
+        for &k in keys {
+            let (Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p)) = cur
+            else {
+                return false;
+            };
+            let size = p.0.iter().fold(1u64, |sum, x| {
+                sum.saturating_add(x.size(&self.graph, &self.tys))
+            });
+            let leaves =
+                p.0.iter()
+                    .fold(0u64, |sum, x| sum.saturating_add(x.leaves(&self.tys)));
+            if (n.size, n.leaves) != (size, leaves) {
+                return false;
+            }
+            match p.0.get(k) {
+                Some(x) => cur = x,
+                None => return false,
+            }
+        }
+        true
     }
 
     /// The leaf field of the part `k` of the container type `t` (section 7.3): `<k>e` for an

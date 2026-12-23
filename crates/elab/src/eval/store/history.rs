@@ -6,8 +6,11 @@
 //!
 //! - `Push` and `Pop` change a list part at its end. A `Pop` keeps the element that left.
 //! - `Replace` writes a part of a static local. It keeps the part that left.
-//! - `Rebind` binds the whole local again, for an assignment to the local and for a write that
-//!   gives a hardware leaf its next version. It keeps the local that left.
+//! - `Write` is a place update of an aggregate root, or of a static root that takes a hardware
+//!   leaf (`Evaluator::rebind`). It changes the live root in place, and it keeps the part that
+//!   left with the old forms of the nodes on its path (`Undo`).
+//! - `Rebind` binds the whole local again, for an assignment to the local. It keeps the local that
+//!   left.
 //!
 //! The entries of one local are in the order of the changes. The reads that wait at the local
 //! nest, so the window of a read is the entries from its mark.
@@ -20,10 +23,10 @@
 //!
 //! A read resolves its result once, when it knows its last step (`Store::old_part`). The old
 //! part is the part as it was at the mark of the read. It starts from the earliest entry in the
-//! window that replaced the part or a part above it (`Replace`, `Rebind`, or the first `Pop` of a
-//! list above that took out the element of the path), else from the live part. Then it undoes
-//! the entries at or below the path that came before that start, newest first. A part that no
-//! entry reaches stays a reference.
+//! window that replaced the part or a part above it (`Replace`, `Write`, `Rebind`, or the first
+//! `Pop` of a list above that took out the element of the path), else from the live part. Then it
+//! undoes the entries at or below the path that came before that start, newest first. A part
+//! that no entry reaches stays a reference.
 //!
 //! A waiting read copies at most the part where it ends. The exceptions are these:
 //!
@@ -34,11 +37,6 @@
 //!   its result before the result is a new value (#237). The element that a `pop` took out is
 //!   the saved value of that `pop`, so a read of it takes the same way. A step into a part that
 //!   a write replaced above the read copies the part where the read waits (`Walk::Copy`).
-//! - A write that binds an aggregate root again copies the rest of the root once (`split_root`).
-//!   A hardware write pays it in its charge. A write that leaves no hardware leaf turns the root
-//!   static, and a root becomes an aggregate again only by a charge of its new size.
-//! - A write that binds a static root again with a hardware leaf copies the whole root. The root
-//!   is held while a read waits, so the write charges its size first.
 //!
 //! Every other path copies nothing or the part where the read ends: a resume of a reference, a
 //! hold decision (it walks the live root, as a read ends at the index that changes it), a view of
@@ -47,7 +45,7 @@
 //! Every walk keeps to the path of a place, and no walk recurses over the depth of a value.
 
 use super::{Cursor, Store};
-use crate::agg::Agg;
+use crate::agg::{Agg, Undo};
 use crate::eval::Out;
 use crate::hw::{Root, Val};
 use crate::value::Value;
@@ -61,6 +59,8 @@ enum Change {
     Pop { saved: Agg, len: usize },
     /// A write into the part of a static local: the part that left.
     Replace(Value),
+    /// A place update in place: the part that left and the old forms of its path.
+    Write(Undo),
     /// A write that binds the local again: the local that left.
     Rebind(Val),
 }
@@ -102,6 +102,15 @@ impl Edit {
         }
     }
 
+    /// A place update at `keys`, with the old forms of its path.
+    fn write(keys: Vec<usize>, undo: Undo) -> Edit {
+        Edit {
+            keys,
+            change: Change::Write(undo),
+            stats: Vec::new(),
+        }
+    }
+
     /// A write that bound the whole local again.
     fn rebind(old: Val) -> Edit {
         Edit {
@@ -118,9 +127,11 @@ struct Node {
     children: BTreeMap<usize, usize>,
     /// The entries whose path starts with the path of the node, in the order of the changes.
     below: Vec<usize>,
+    /// The `Write` entries among them.
+    writes: Vec<usize>,
     /// The entries whose path is the path of the node.
     here: Vec<usize>,
-    /// The `Replace` and `Rebind` entries at the path of the node.
+    /// The `Replace`, `Write`, and `Rebind` entries at the path of the node.
     own: Vec<usize>,
     /// The `Pop` entries of the list at the path of the node, by the length of the list before.
     pops: BTreeMap<usize, Vec<usize>>,
@@ -183,9 +194,13 @@ impl History {
         crate::counters::add(crate::counters::Count::Logged, 1);
         self.memo.clear();
         let pos = self.entries.len();
+        let write = matches!(e.change, Change::Write(_));
         let mut at = 0usize;
         if let Some(node) = self.nodes.get_mut(at) {
             node.below.push(pos);
+            if write {
+                node.writes.push(pos);
+            }
         }
         for &k in &e.keys {
             let known = self.nodes.get(at).and_then(|n| n.children.get(&k)).copied();
@@ -201,12 +216,15 @@ impl History {
             };
             if let Some(node) = self.nodes.get_mut(at) {
                 node.below.push(pos);
+                if write {
+                    node.writes.push(pos);
+                }
             }
         }
         if let Some(node) = self.nodes.get_mut(at) {
             node.here.push(pos);
             match &e.change {
-                Change::Replace(_) | Change::Rebind(_) => node.own.push(pos),
+                Change::Replace(_) | Change::Write(_) | Change::Rebind(_) => node.own.push(pos),
                 Change::Pop { len, .. } => node.pops.entry(*len).or_default().push(pos),
                 Change::Push { .. } => {}
             }
@@ -253,6 +271,12 @@ impl History {
         None
     }
 
+    /// Whether a place update from `mark` on reached the part at `path` or a part below it.
+    fn written(&self, path: &[usize], mark: usize) -> bool {
+        self.node(path)
+            .is_some_and(|node| first_from(&node.writes, mark).is_some())
+    }
+
     /// The length that the list at `path` had at `mark`: the length before its first `push` or
     /// `pop` from `mark` on. It is the length of the list as the read found it, if no write
     /// replaced the list or a part above it (`start`).
@@ -266,9 +290,9 @@ impl History {
     }
 
     /// The earliest entry from `mark` on that replaced the part at `path` or a part above it:
-    /// a `Replace` or `Rebind` at a prefix of the path, or the first `Pop` of a list at a prefix
-    /// that took out the element that the path names (its list had one element more than the
-    /// number of the step). Later entries at the path act on the new part.
+    /// a `Replace`, `Write`, or `Rebind` at a prefix of the path, or the first `Pop` of a list at
+    /// a prefix that took out the element that the path names (its list had one element more
+    /// than the number of the step). Later entries at the path act on the new part.
     fn start(&self, path: &[usize], mark: usize) -> Option<Start> {
         let mut best: Option<Start> = None;
         let mut at = Some(0usize);
@@ -377,6 +401,10 @@ fn value_at<'a>(v: &'a mut Value, keys: &[usize]) -> Option<&'a mut Value> {
 /// part back, and each node of the copy on the path gets the numbers that it had before the
 /// change.
 fn undo_in(copy: &mut Val, at: usize, e: &Edit) {
+    if let Change::Write(undo) = &e.change {
+        undo_write(copy, at, &e.keys, undo);
+        return;
+    }
     let rel = e.keys.get(at..).unwrap_or_default();
     let apply = |part: &mut Value| match (&e.change, part) {
         (Change::Push { .. }, Value::List(_, ys)) => {
@@ -446,49 +474,95 @@ fn undo_in(copy: &mut Val, at: usize, e: &Edit) {
     }
 }
 
-/// The node of `a` at the numbers `keys`, if the path stays inside container nodes.
-fn node_at<'a>(a: &'a mut Agg, keys: &[usize]) -> Option<&'a mut Agg> {
-    let mut cur = a;
-    for &k in keys {
-        cur = match cur {
-            Agg::Array(_, p) | Agg::Tuple(_, p) | Agg::Record(_, p) | Agg::List(_, p) => {
-                p.0.get_mut(k)?
+/// Undoes the place update `undo` at `keys` in `copy`, a copy of the part at a path of `at`
+/// steps that `keys` extends. Each level of the path below the copy gets its old form back: a
+/// node its old numbers and its kind, a static container its value, and an expanded reference the
+/// reference itself. The part that left goes back at the end. The work is the number of levels
+/// plus the parts of each level that changes its form and the size of the part that left, which
+/// the charge of the update paid for once. A level that keeps its form moves its parts, with no
+/// copy.
+fn undo_write(copy: &mut Val, at: usize, keys: &[usize], undo: &Undo) {
+    let mut cur = match Agg::of_val(std::mem::replace(copy, Val::Static(Value::Unit))) {
+        Ok(a) => a,
+        Err(v) => {
+            *copy = v;
+            return;
+        }
+    };
+    let mut stack: Vec<(&Agg, Vec<Agg>, usize)> = Vec::new();
+    let mut d = at;
+    let bottom = loop {
+        let Some(form) = undo.levels.get(d) else {
+            if undo.levels.len() == keys.len() {
+                break undo.old.clone();
             }
-            _ => return None,
+            // The rest of the path lies inside a static value, which takes its old part back.
+            if let (Agg::Static(v), Agg::Static(w)) = (&mut cur, &undo.old)
+                && let Some(part) = value_at(v, keys.get(d..).unwrap_or_default())
+            {
+                *part = w.clone();
+            }
+            break cur;
+        };
+        if let Agg::Ref(..) = form {
+            break form.clone();
+        }
+        let mut parts = match cur {
+            Agg::Array(_, mut p)
+            | Agg::Tuple(_, mut p)
+            | Agg::Record(_, mut p)
+            | Agg::List(_, mut p) => std::mem::take(&mut p.0),
+            Agg::Static(mut v) => match &mut v {
+                Value::Array(_, xs)
+                | Value::Tuple(_, xs)
+                | Value::Record(_, xs)
+                | Value::List(_, xs) => std::mem::take(xs).into_iter().map(Agg::Static).collect(),
+                _ => break Agg::Static(v),
+            },
+            other => break other,
+        };
+        let Some(k) = keys.get(d).copied() else {
+            break Agg::Static(Value::Unit);
+        };
+        let Some(child) = parts
+            .get_mut(k)
+            .map(|x| std::mem::replace(x, Agg::Static(Value::Unit)))
+        else {
+            break Agg::Static(Value::Unit);
+        };
+        #[cfg(test)]
+        crate::counters::add(crate::counters::Count::Stepped, 1);
+        stack.push((form, parts, k));
+        cur = child;
+        d += 1;
+    };
+    let mut cur = bottom;
+    while let Some((form, mut parts, k)) = stack.pop() {
+        if let Some(slot) = parts.get_mut(k) {
+            *slot = cur;
+        }
+        cur = match form {
+            Agg::Static(v) => {
+                let mut v = v.clone();
+                if let Value::Array(_, xs)
+                | Value::Tuple(_, xs)
+                | Value::Record(_, xs)
+                | Value::List(_, xs) = &mut v
+                {
+                    *xs = parts
+                        .into_iter()
+                        .filter_map(|x| match x {
+                            Agg::Static(w) => Some(w),
+                            _ => None,
+                        })
+                        .collect();
+                }
+                Agg::Static(v)
+            }
+            node => node.with(parts),
         };
     }
-    Some(cur)
-}
-
-/// The local `root` twice, for a write that binds it again at the numbers `keys`: the copy that
-/// the write consumes, and the local itself, which goes to the log. The copy has no part at
-/// `keys` when the path stays inside container nodes, so the clone costs the rest of the local
-/// and not the part that the write replaces. A path that ends inside a static part clones that
-/// part with the replaced element, and a static local clones as a whole.
-///
-/// The clone costs at most the size of the local. The rebind charge of a hardware write in the
-/// normal case is the size of its part plus the path charge (ADR 0044), so it does not cover the
-/// rest. The clone happens only while a result of the same expression waits at the local. In
-/// each other case the charge is the new size of the root. A static local with a waiting read
-/// is held, so the write charges its size before it. A write that leaves an aggregate root with no hardware leaf turns
-/// the root static, and a static root becomes an aggregate again only by a write that charges
-/// its new size. Thus the clone of a write with a lower charge is paid once for each build of the
-/// aggregate root, by the charge that built it. The clone comes after the charges of the write.
-fn split_root(root: Val, keys: &[usize]) -> (Val, Val) {
-    match root {
-        Val::Agg(mut a) => {
-            let taken =
-                node_at(&mut a, keys).map(|part| std::mem::replace(part, Agg::Static(Value::Unit)));
-            let copy = (*a).clone();
-            if let Some(part) = taken
-                && let Some(slot) = node_at(&mut a, keys)
-            {
-                *slot = part;
-            }
-            (Val::Agg(Box::new(copy)), Val::Agg(a))
-        }
-        other => (other.clone(), other),
-    }
+    *copy = cur.into_val();
 }
 
 impl Store {
@@ -595,18 +669,21 @@ impl Store {
         }
     }
 
-    /// Takes the local at `root` out of its slot for a write that binds it again at `keys`. If a
-    /// read waits at the local, the log keeps the old local and the caller gets a copy to build
-    /// the new one from. The caller gives the new local back with `put_back`.
-    pub(in crate::eval) fn take_for_rebind(&mut self, root: Root, keys: &[usize]) -> Val {
+    /// Takes the local at `root` out of its slot for a place update, with no copy. The caller
+    /// gives the new local back with `put_written`.
+    pub(in crate::eval) fn take_for_write(&mut self, root: Root) -> Val {
         self.decide_holds(root);
-        let local = self.take_root(&root);
+        self.take_root(&root)
+    }
+
+    /// Puts the local `v` back after a place update at `keys`. If a read waits at the local, the
+    /// log keeps the part that left and the old forms of the path (`undo`), so a read that the
+    /// update reached gets its old part back from the live local. Thus the update copies no part
+    /// of the root, and its work stays in the work of its path.
+    pub(in crate::eval) fn put_written(&mut self, root: Root, keys: &[usize], v: Val, undo: Undo) {
+        self.put_back(root, v);
         if self.is_logged(root) {
-            let (work, saved) = split_root(local, keys);
-            self.log_edit(root, Edit::rebind(saved));
-            work
-        } else {
-            local
+            self.log_edit(root, Edit::write(keys.to_vec(), undo));
         }
     }
 
@@ -623,9 +700,19 @@ impl Store {
         let ends = [base, &c.trail].concat();
         let path = if c.exact { &ends[..] } else { base };
         match log.start(path, mark.at) {
+            // A step with no number reads the part where the trail ends as a whole. A place
+            // update below the base can change its data, so the read copies that part as it was
+            // when no change replaced or crossed the steps to it, and the later steps read the
+            // copy.
             None if !c.exact => {
-                if quiet {
-                    Walk::Live
+                if !log.written(base, mark.at) {
+                    if quiet { Walk::Live } else { Walk::Copy }
+                } else if log.start(&ends, mark.at).is_none()
+                    && log
+                        .first_crossed(&ends, c.base, mark.at, usize::MAX)
+                        .is_none()
+                {
+                    Walk::Split(c.trail.len())
                 } else {
                     Walk::Copy
                 }
@@ -641,6 +728,20 @@ impl Store {
                     change: Change::Pop { .. },
                     ..
                 }) if c.exact && s.used > c.base => Walk::Split(s.used - 1 - c.base),
+                // A place update replaced the part at the path of `used` steps. The steps above
+                // it walk the live local when no change crossed them, and the part that left is
+                // the old part (`Store::replaced_part`).
+                Some(Edit {
+                    change: Change::Write(_),
+                    ..
+                }) if c.exact
+                    && s.used > c.base
+                    && log
+                        .first_crossed(&ends, c.base, mark.at, usize::MAX)
+                        .is_none_or(|d| d >= s.used) =>
+                {
+                    Walk::Split(s.used - 1 - c.base)
+                }
                 _ => Walk::Copy,
             },
             Some(s) => {
@@ -659,6 +760,26 @@ impl Store {
     /// resolves the element, with no copy of the list.
     pub(in crate::eval) fn old_len(&self, mark: Mark, path: &[usize]) -> Option<usize> {
         self.history.get(&mark.root)?.old_len(path, mark.at)
+    }
+
+    /// Whether a place update in the window of the read at `mark` replaced the part `j` of the
+    /// part at `path` first. The read then resolves that part alone from the log, and it copies
+    /// no part above it.
+    pub(in crate::eval) fn replaced_part(&self, mark: Mark, path: &[usize], j: usize) -> bool {
+        let Some(log) = self.history.get(&mark.root) else {
+            return false;
+        };
+        let part = [path, &[j]].concat();
+        log.start(&part, mark.at).is_some_and(|s| {
+            s.used == part.len()
+                && matches!(
+                    log.entries.get(s.pos),
+                    Some(Edit {
+                        change: Change::Write(_),
+                        ..
+                    })
+                )
+        })
     }
 
     /// Whether the log has entries from the mark on.
@@ -766,6 +887,7 @@ impl Store {
                     Change::Push { .. } | Change::Rebind(_) => 0,
                     Change::Pop { saved: w, .. } => super::static_size(w),
                     Change::Replace(w) => w.size(),
+                    Change::Write(undo) => super::static_size(&undo.old),
                 },
             );
             undo_in(&mut v, path.len(), e);
@@ -797,6 +919,7 @@ impl Store {
                     Change::Replace(part) => {
                         Store::own(crate::hw::Seen::Static(self.element(part, rel)))
                     }
+                    Change::Write(undo) => Store::own(self.agg_element(&undo.old, rel)),
                     Change::Rebind(old) => Store::own(self.part_of(old, rel)),
                     Change::Push { .. } => return None,
                 }

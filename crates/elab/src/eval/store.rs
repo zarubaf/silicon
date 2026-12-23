@@ -374,8 +374,8 @@ impl Store {
         }
     }
 
-    /// Puts `v` into the slot of the local at `root`, after `take_agg` or `take_for_rebind`. It logs
-    /// nothing and decides no hold, because the take did both.
+    /// Puts `v` into the slot of the local at `root`, after `take_agg` or `take_for_write`. It
+    /// logs nothing and decides no hold: the take decided, and the caller logs the change.
     pub(super) fn put_back(&mut self, root: Root, v: Val) {
         if let Root::Local(k, id) = root
             && let Some(slot) = self.frames.get_mut(k).and_then(|f| f.get_mut(&id))
