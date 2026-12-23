@@ -109,7 +109,7 @@ impl<'a> Parser<'a> {
         }
         self.expect(Eq, "`=`")?;
         self.expr()?;
-        self.expect(Semi, "`;`")
+        self.end_value()
     }
 
     fn reg_stmt(&mut self) -> Res {
@@ -123,11 +123,18 @@ impl<'a> Parser<'a> {
         self.expect(Colon, "`:`")?;
         self.type_expr()?;
         self.domain_annotation()?;
-        if !wire {
-            self.expect(Eq, "`=`")?;
-            self.expr()?;
+        if wire {
+            return self.expect(Semi, "`;`");
         }
-        self.expect(Semi, "`;`")
+        if !self.eat(Eq) {
+            self.syntax_error(
+                "a register has a reset value; write it after the type, for example \
+                 `reg r: UInt[8] = 0;`",
+            );
+            return None;
+        }
+        self.expr()?;
+        self.end_value()
     }
 
     /// `mem x: [T; e];` The brackets belong to the statement, not to an array type.
@@ -229,10 +236,11 @@ impl<'a> Parser<'a> {
 
     fn return_stmt(&mut self) -> Res {
         self.bump();
-        if !self.is(Semi) {
-            self.expr()?;
+        if self.eat(Semi) {
+            return Some(());
         }
-        self.expect(Semi, "`;`")
+        self.expr()?;
+        self.end_value()
     }
 
     /// `comptime if` or `comptime for`.
@@ -273,7 +281,7 @@ impl<'a> Parser<'a> {
         if !self.is(Ident) && !self.is(At) {
             return self.node(ExprStmt, |p| {
                 p.expr()?;
-                p.expect(Semi, "`;`")
+                p.end_value()
             });
         }
         let start = self.offset();
@@ -293,7 +301,7 @@ impl<'a> Parser<'a> {
             return self.node_at(checkpoint, kind, |p| {
                 p.bump();
                 p.expr()?;
-                p.expect(Semi, "`;`")
+                p.end_value()
             });
         }
         self.outermost(start, |p| p.climb(checkpoint, 0))?;
