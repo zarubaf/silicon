@@ -26,7 +26,7 @@ use super::stat::Reach;
 use super::stat::{bin, int};
 use super::{Builder, Built, Ctx, Helper, Hw, Lane, Module};
 use crate::program::{
-    FieldTy, HExpr, Item, Place, RecTy, SBin, SExpr, STy, Scalar, Stmt, StructDef, Ty,
+    FieldTy, HExpr, Item, Place, RecTy, SBin, SExpr, STy, Scalar, Stmt, StructDef, Ty, Un,
 };
 
 /// One statement of the top frame in this many is followed by a group, and
@@ -62,16 +62,71 @@ impl Builder {
                 return Ok(());
             }
             b.recs += 1;
-            b.record_stmts(ctx, m, out);
+            let (name, outer, leaves) = b.record_stmts(ctx, m, out);
             if b.tape.flag() {
                 b.record_double(m, out)?;
+            }
+            if b.tape.flag() {
+                b.record_bits(ctx, m, (&name, &outer, &leaves), out);
             }
             Ok(())
         })
     }
 
-    /// The structs, the declaration, the `:=`, and the reads of one group.
-    fn record_stmts(&mut self, ctx: &mut Ctx, m: &mut Module, out: &mut Vec<Stmt>) {
+    /// The bits of the record `name` of the struct `outer`, and a record from bits (ADR 0042):
+    ///
+    /// ```text
+    /// let l1 = reinterpret(UInt[12], w0);
+    /// let v0: R0 = reinterpret(R0, (~l1));
+    /// let l2 = @field(v0, "d1");
+    /// ```
+    ///
+    /// The twin has no record. It packs the leaves with shifts, and it reads each leaf of the
+    /// bits with a shift. The run oracle thus tests the packing order of `reinterpret` against
+    /// shifts. The draws come last in the group, so the statements before them keep their text.
+    fn record_bits(
+        &mut self,
+        ctx: &mut Ctx,
+        m: &mut Module,
+        (name, outer, leaves): (&str, &str, &[Scalar]),
+        out: &mut Vec<Stmt>,
+    ) {
+        let envs = ctx.envs.len();
+        let total: u32 = (0..LEAVES).map(|i| bits_of(at_leaf(leaves, i))).sum();
+        let bits = Ty::UInt(int(i64::from(total)));
+        let packed = m.names.fresh("l");
+        out.push(Stmt::Let {
+            name: packed.clone(),
+            mutable: false,
+            ty: None,
+            value: HExpr::Reinterpret(bits.clone(), Box::new(HExpr::Name(name.to_owned()))),
+        });
+        ctx.port.push(Hw {
+            expr: HExpr::Name(packed.clone()),
+            ty: Some(bits),
+            types: vec![Scalar::UInt(total); envs],
+            mutable: false,
+        });
+        let back = m.names.fresh("v");
+        let inverted = HExpr::Unary(Un::Inv, Box::new(HExpr::Name(packed)));
+        let record = Ty::Rec(outer.to_owned());
+        out.push(Stmt::Let {
+            name: back.clone(),
+            mutable: false,
+            ty: Some(record.clone()),
+            value: HExpr::Reinterpret(record, Box::new(inverted)),
+        });
+        self.record_read(ctx, m, &back, (leaves, envs), out);
+    }
+
+    /// The structs, the declaration, the `:=`, and the reads of one group. It gives the name of
+    /// the record, the name of its struct, and the types of its leaves.
+    fn record_stmts(
+        &mut self,
+        ctx: &mut Ctx,
+        m: &mut Module,
+        out: &mut Vec<Stmt>,
+    ) -> (String, String, Vec<Scalar>) {
         let envs = ctx.envs.len();
         let id = self.rec_defs.len() / 2;
         let (inner, outer) = (format!("I{id}"), format!("R{id}"));
@@ -136,7 +191,7 @@ impl Builder {
             for _ in 0..self.tape.between(1, 2) {
                 self.record_read(ctx, m, &name, (&leaves, envs), out);
             }
-            return;
+            return (name, outer, leaves);
         }
         let register = m.clocked && self.tape.below(3) != 0;
         let name = m.names.fresh(if register { "r" } else { "w" });
@@ -164,6 +219,7 @@ impl Builder {
         for _ in 0..self.tape.between(1, 2) {
             self.record_read(ctx, m, &name, (&leaves, envs), out);
         }
+        (name, outer, leaves)
     }
 
     /// Two calls of the function that runs a `diagnostic` in one chain, one
@@ -381,12 +437,17 @@ fn at_leaf(leaves: &[Scalar], i: usize) -> Scalar {
     leaves.get(i).copied().unwrap_or(Scalar::Bool)
 }
 
+/// The number of bits of a leaf.
+fn bits_of(t: Scalar) -> u32 {
+    match t {
+        Scalar::UInt(w) | Scalar::SInt(w) => w,
+        Scalar::Bool => 1,
+    }
+}
+
 /// The literal width of a leaf.
 fn width(t: Scalar) -> SExpr {
-    match t {
-        Scalar::UInt(w) | Scalar::SInt(w) => super::stat::int(i64::from(w)),
-        Scalar::Bool => super::stat::int(1),
-    }
+    int(i64::from(bits_of(t)))
 }
 
 #[cfg(test)]
@@ -415,5 +476,26 @@ mod tests {
             assert!(twin.contains("_d1"), "{twin}");
         }
         assert!(found >= 10, "{found}");
+    }
+
+    /// A group can convert its record to its bits and bits to a record with `reinterpret`. The
+    /// twin has no `reinterpret` of a record: it packs and reads the leaves with shifts.
+    #[test]
+    fn a_group_converts_a_record_and_the_twin_shifts_its_leaves() {
+        let mut found = 0;
+        for tape in tapes(256) {
+            let Ok(p) = build(tape) else { continue };
+            let text = p.text();
+            if !text.contains(": R0 = reinterpret(R0, (~") {
+                continue;
+            }
+            found += 1;
+            assert!(text.contains(" = reinterpret(UInt["), "{text}");
+            let twin = crate::twin(&p).text;
+            assert!(!twin.contains("reinterpret(R0"), "{twin}");
+            assert!(twin.contains(" << "), "{twin}");
+            assert!(twin.contains(" >> "), "{twin}");
+        }
+        assert!(found >= 4, "{found}");
     }
 }

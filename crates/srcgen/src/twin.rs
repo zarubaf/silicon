@@ -891,7 +891,10 @@ impl Writer<'_> {
             HExpr::Binary(op, a, b) => HExpr::Binary(*op, sub(a), sub(b)),
             HExpr::If(c, a, b) => HExpr::If(sub(c), sub(a), sub(b)),
             HExpr::Resize(t, a) => HExpr::Resize(self.ty(t, fr), sub(a)),
-            HExpr::Reinterpret(t, a) => HExpr::Reinterpret(self.ty(t, fr), sub(a)),
+            HExpr::Reinterpret(t, a) => match self.record_path(a, fr) {
+                Some((root, path)) if path.is_empty() => self.record_bits(&root, fr),
+                _ => HExpr::Reinterpret(self.ty(t, fr), sub(a)),
+            },
             HExpr::Call(g, args) => {
                 // A call through a function value is a call of its helper.
                 let g = self.hw_values.get(g).unwrap_or(g);
@@ -1279,6 +1282,10 @@ impl Writer<'_> {
             self.record_let(name, mutable, def, value, fr, out);
             return;
         }
+        if let (Some(Ty::Rec(def)), HExpr::Reinterpret(_, bits)) = (ty, value) {
+            self.record_unpack(name, def, bits, fr, out);
+            return;
+        }
         let ty = ty.map(|t| self.ty(t, fr));
         // The twin keeps no container of handles: it selects from them.
         if matches!(value, HExpr::Tuple(_) | HExpr::Array(_) | HExpr::Record(..)) {
@@ -1361,6 +1368,75 @@ impl Writer<'_> {
                 mutable,
                 ty: Some(t),
                 value: self.hexpr(v, fr),
+            });
+        }
+    }
+
+    /// The leaves of the record struct `def` with their bit offsets, in packing order: the
+    /// first leaf is at the bit 0 (front-end spec 5.1). The last value is the number of bits.
+    fn record_layout(&self, def: &str, fr: &Frame) -> (Vec<(Vec<String>, Scalar, u32)>, u32) {
+        let mut leaves = Vec::new();
+        self.record_leaves(def, fr, &mut Vec::new(), &mut leaves);
+        let (mut layout, mut off) = (Vec::new(), 0);
+        for (path, t) in leaves {
+            let leaf = match &t {
+                Ty::UInt(SExpr::Int(w, _)) => u32::try_from(w).ok().map(Scalar::UInt),
+                Ty::SInt(SExpr::Int(w, _)) => u32::try_from(w).ok().map(Scalar::SInt),
+                _ => None,
+            };
+            let Some(leaf @ (Scalar::UInt(w) | Scalar::SInt(w))) = leaf else {
+                self.fault.set(true);
+                continue;
+            };
+            layout.push((path, leaf, off));
+            off += w;
+        }
+        (layout, off)
+    }
+
+    /// `reinterpret(UInt[n], r)` of the record `n` as its leaves, each one shifted to its
+    /// offset (ADR 0042). The twin thus packs the record on its own, not through
+    /// `reinterpret` of the front end.
+    fn record_bits(&self, n: &str, fr: &Frame) -> HExpr {
+        let (layout, total) = self.record_layout(&fr.records[n], fr);
+        let uint = |w: u32| Ty::UInt(SExpr::Int(BigInt::from(w), Radix::Dec));
+        let parts = layout.into_iter().map(|(path, t, off)| {
+            let leaf = HExpr::Name(format!("{}_{}", fr.name(n), path.join("_")));
+            let bits = match t {
+                Scalar::SInt(w) => HExpr::Reinterpret(uint(w), Box::new(leaf)),
+                _ => leaf,
+            };
+            let wide = HExpr::Resize(uint(total), Box::new(bits));
+            let k = HExpr::Static(SExpr::Int(BigInt::from(off), Radix::Dec));
+            HExpr::Binary(HBin::Shl, Box::new(wide), Box::new(k))
+        });
+        let joined = parts.reduce(|acc, p| HExpr::Binary(HBin::Or, Box::new(acc), Box::new(p)));
+        joined.unwrap_or_else(|| {
+            self.fault.set(true);
+            HExpr::Unit
+        })
+    }
+
+    /// `let v: R = reinterpret(R, bits);` as one `let` for each leaf, which reads its bits with
+    /// a shift (ADR 0042).
+    fn record_unpack(
+        &mut self,
+        n: &str,
+        def: &str,
+        bits: &HExpr,
+        fr: &mut Frame,
+        out: &mut Vec<Stmt>,
+    ) {
+        let bits = self.hexpr(bits, fr);
+        let (layout, _) = self.record_layout(def, fr);
+        let name = fr.declare(n);
+        fr.records.insert(n.to_owned(), def.to_owned());
+        for (path, t, off) in layout {
+            out.push(Stmt::Let {
+                name: format!("{name}_{}", path.join("_")),
+                mutable: false,
+                ty: None,
+                value: leaf(&bits, off, t),
             });
         }
     }
