@@ -30,6 +30,15 @@ impl fmt::Display for ToolError {
 
 impl Error for ToolError {}
 
+/// The arguments of `firtool` for the Verilog of an MLIR text on its standard
+/// input. The tests of the oracles export their own MLIR texts with them.
+pub const FIRTOOL_ARGS: [&str; 4] = [
+    "--format=mlir",
+    "--disable-all-randomization",
+    "--lowering-options=locationInfoStyle=none,disallowLocalVariables",
+    "-",
+];
+
 /// The Verilog of `mlir`, which `firtool` exports without the random
 /// initialization of registers, without location comments, and without a
 /// variable that a process declares. The Verilog reader of Yosys rejects such
@@ -42,16 +51,7 @@ impl Error for ToolError {}
 ///
 /// `firtool` is not on the `PATH`, or it rejects `mlir`.
 pub(crate) fn verilog(mlir: &str) -> Result<String, ToolError> {
-    run(
-        FIRTOOL,
-        &[
-            "--format=mlir",
-            "--disable-all-randomization",
-            "--lowering-options=locationInfoStyle=none,disallowLocalVariables",
-            "-",
-        ],
-        mlir,
-    )
+    run(FIRTOOL, &FIRTOOL_ARGS, mlir)
 }
 
 /// Runs `tool` with `args`, gives it `stdin`, and returns its standard output.
