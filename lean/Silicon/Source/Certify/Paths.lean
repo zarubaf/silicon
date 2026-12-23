@@ -124,10 +124,22 @@ def markerName : String := "silicon-certify.marker"
 def markerText : String := "silicon-certify 1\n"
 
 /-!
+Whether `text`, all bytes of a file, is a marker (contracts spec, section 9). A marker is the bytes
+`silicon-certify `, the digits of a format version, and an LF, with no other byte. Each version
+counts, as for the certificate, so a directory of another checker version stays a directory of
+the command.
+-/
+def isMarker (text : ByteArray) : Bool :=
+  let magic := "silicon-certify ".toUTF8.toList
+  let digit (b : UInt8) : Bool := 48 ≤ b && b ≤ 57
+  let rest := text.toList.drop magic.length
+  text.toList.take magic.length == magic && rest.head?.any digit && rest.dropWhile digit == [10]
+
+/-!
 The usage error for a path `dir` that the command did not make, or `none`. The command clears
 only a directory that it can show to be its own. Such a directory holds no entry, or its marker is
-a regular file with the bytes of `markerText`. A directory with an empty marker and no other
-entry is the rest of a stopped write of the marker. It is a directory of the command too. A
+a regular file with the bytes of a marker (`isMarker`). A directory with an empty marker and no
+other entry is the rest of a stopped write of the marker. It is a directory of the command too. A
 symbolic link is never one, so no delete goes through a link. No file at `dir` is `none`.
 -/
 def foreignDir (dir : String) : IO (Option String) := do
@@ -146,9 +158,9 @@ def foreignDir (dir : String) : IO (Option String) := do
   let marker := path / markerName
   let file ← (try return (← marker.symlinkMetadata).type == .file catch _ => return false : IO Bool)
   if file then
-    let text ← IO.FS.withFile marker .read (·.read 64)
-    if text.toList == markerText.toUTF8.toList || (text.isEmpty && entries.size == 1) then
-      return none
+    -- One byte more than the longest marker that counts shows a file with more bytes.
+    let text ← IO.FS.withFile marker .read (·.read 65)
+    if (text.size ≤ 64 && isMarker text) || (text.isEmpty && entries.size == 1) then return none
   return some (s!"{dir}: the directory has content and no marker `{markerName}`, and the " ++
     s!"command removes no directory that it did not make; remove the directory{advice}. A " ++
     "directory of a `certify` before the marker needs this one time")

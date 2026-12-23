@@ -334,7 +334,13 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let dir : System.FilePath := out ++ ".lean"
   -- The elaboration takes time, so the rule of `execute` runs again directly before the delete.
   if let some msg ← foreignDir dir.toString then throw (.outcome w (.usage msg))
-  claimDir dir
+  let failed ← (try
+      claimDir dir
+      pure none
+    catch e => pure (some (toString e)) : IO (Option String))
+  if let some why := failed then
+    throw (.outcome w (.usage (s!"{dir}: the command cannot clear the directory: {why}; change " ++
+      "the permission of that path, or remove the directory by hand")))
   let files := sourceSet inputs actual text
   let (b, envs) ← buildAll dir files actual a.pos
   -- Step 4: the values of the actual module (C004).
