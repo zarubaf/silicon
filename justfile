@@ -63,6 +63,9 @@ lec:
 svsim:
     cargo xtask svsim
 
+sec:
+    cargo xtask sec
+
 actual:
     cargo xtask actual
 
@@ -84,7 +87,7 @@ commit-msg file:
 commit-check base="origin/main":
     cargo xtask commit-check --base {{ base }}
 
-ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec svsim actual certify book (commit-check base)
+ci base="origin/main": check spec-texts-strict test lean-check diff diff-si lec svsim sec actual certify book (commit-check base)
 
 setup:
     lefthook install
