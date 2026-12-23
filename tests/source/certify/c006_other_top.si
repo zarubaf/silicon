@@ -3,7 +3,7 @@
 // TOP CounterNot(4)
 // DEPS counter_up.deps
 // expected-error C006 @+4
-// expected-message: `Demo.CounterUpProof` is not a declaration of a built Lean module of the package `demo`; the run skips `Demo.CounterUp`, which depends on the actual module of another top; write a proof about `SiliconActual.«CounterNot$4»`, or certify the top of the skipped module
+// expected-message: `Demo.CounterUpProof` is not a declaration of a built Lean module of the package `demo`; the run skips `Demo.CounterUp`, which holds the name `CounterUpProof` and depends on the actual module of another top; write a proof about `SiliconActual.«CounterNot$4»`, certify the top of the skipped module, or fix the path
 import demo as demo;
 module CounterNot(comptime W: Nat)
     conforms demo::CounterStatus(W) using demo::CounterUpProof(W) {

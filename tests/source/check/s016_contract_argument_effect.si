@@ -1,0 +1,12 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S016: an argument of an attachment evaluates in a structural context, so it has no graph effect such as `diagnostic`.
+import f as demo;
+fn note() -> Int {
+    // expected-error S016 @+2
+    // expected-message: a type or a constant has no graph effect such as `diagnostic`; call it before and use the result
+    diagnostic("k", 0);
+    return 1;
+}
+module M() conforms demo::C(note()) using demo::P() {
+}
