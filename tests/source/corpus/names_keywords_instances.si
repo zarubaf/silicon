@@ -1,0 +1,366 @@
+// User names that equal a core keyword, a made field form, or a backend name are legal.
+// Each one is the name of a module and an instance here.
+// The other names_keywords files take the other kinds of names, so that each actual module stays small (#728).
+// TOP Top()
+module design() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module bits() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module deps() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module next() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module write() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module inst() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module assign() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module reset() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module sync() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module not() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module add() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module sub() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module mul() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module and() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module or() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module xor() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module shl() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module shru() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module shrs() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module concat() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module icmp() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module mux() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module extract() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module replicate() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module read() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module eq() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module ne() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module ult() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module ule() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module ugt() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module uge() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module slt() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module sle() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module sgt() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module sge() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module clk() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module rst() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module ret() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module rdata() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module rvalid() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module ren() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module raddr() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module n() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module c() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module v() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module b() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module t() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module k() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module h() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module silicon_reg_r() {
+    input a: UInt[4];
+    output q: UInt[4];
+    q := a;
+}
+module Instances() {
+    input a: UInt[4];
+    output y: UInt[4];
+    instance design = design();
+    design.a := a;
+    instance bits = bits();
+    bits.a := a;
+    instance deps = deps();
+    deps.a := a;
+    instance next = next();
+    next.a := a;
+    instance write = write();
+    write.a := a;
+    instance inst = inst();
+    inst.a := a;
+    instance assign = assign();
+    assign.a := a;
+    instance reset = reset();
+    reset.a := a;
+    instance sync = sync();
+    sync.a := a;
+    instance not = not();
+    not.a := a;
+    instance add = add();
+    add.a := a;
+    instance sub = sub();
+    sub.a := a;
+    instance mul = mul();
+    mul.a := a;
+    instance and = and();
+    and.a := a;
+    instance or = or();
+    or.a := a;
+    instance xor = xor();
+    xor.a := a;
+    instance shl = shl();
+    shl.a := a;
+    instance shru = shru();
+    shru.a := a;
+    instance shrs = shrs();
+    shrs.a := a;
+    instance concat = concat();
+    concat.a := a;
+    instance icmp = icmp();
+    icmp.a := a;
+    instance mux = mux();
+    mux.a := a;
+    instance extract = extract();
+    extract.a := a;
+    instance replicate = replicate();
+    replicate.a := a;
+    instance read = read();
+    read.a := a;
+    instance eq = eq();
+    eq.a := a;
+    instance ne = ne();
+    ne.a := a;
+    instance ult = ult();
+    ult.a := a;
+    instance ule = ule();
+    ule.a := a;
+    instance ugt = ugt();
+    ugt.a := a;
+    instance uge = uge();
+    uge.a := a;
+    instance slt = slt();
+    slt.a := a;
+    instance sle = sle();
+    sle.a := a;
+    instance sgt = sgt();
+    sgt.a := a;
+    instance sge = sge();
+    sge.a := a;
+    instance clk = clk();
+    clk.a := a;
+    instance rst = rst();
+    rst.a := a;
+    instance ret = ret();
+    ret.a := a;
+    instance rdata = rdata();
+    rdata.a := a;
+    instance rvalid = rvalid();
+    rvalid.a := a;
+    instance ren = ren();
+    ren.a := a;
+    instance raddr = raddr();
+    raddr.a := a;
+    instance n = n();
+    n.a := a;
+    instance c = c();
+    c.a := a;
+    instance v = v();
+    v.a := a;
+    instance b = b();
+    b.a := a;
+    instance t = t();
+    t.a := a;
+    instance k = k();
+    k.a := a;
+    instance h = h();
+    h.a := a;
+    instance silicon_reg_r = silicon_reg_r();
+    silicon_reg_r.a := a;
+    y := design.q ^ bits.q ^ deps.q ^ next.q ^ write.q ^ inst.q ^ assign.q ^ reset.q ^ sync.q ^ not.q ^ add.q ^ sub.q ^ mul.q ^ and.q ^ or.q ^ xor.q ^ shl.q ^ shru.q ^ shrs.q ^ concat.q ^ icmp.q ^ mux.q ^ extract.q ^ replicate.q ^ read.q ^ eq.q ^ ne.q ^ ult.q ^ ule.q ^ ugt.q ^ uge.q ^ slt.q ^ sle.q ^ sgt.q ^ sge.q ^ clk.q ^ rst.q ^ ret.q ^ rdata.q ^ rvalid.q ^ ren.q ^ raddr.q ^ n.q ^ c.q ^ v.q ^ b.q ^ t.q ^ k.q ^ h.q ^ silicon_reg_r.q;
+}
+module Top() {
+    input a: UInt[4];
+    output y: UInt[4];
+    instance insts = Instances();
+    insts.a := a;
+    y := insts.y;
+}

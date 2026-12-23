@@ -1,0 +1,70 @@
+// User names that equal a core keyword, a made field form, or a backend name are legal.
+// Each one is the name of a record field of a register here.
+// The other names_keywords files take the other kinds of names, so that each actual module stays small (#728).
+// TOP Top()
+struct Kw {
+    design: UInt[4],
+    bits: UInt[4],
+    deps: UInt[4],
+    next: UInt[4],
+    write: UInt[4],
+    inst: UInt[4],
+    assign: UInt[4],
+    reset: UInt[4],
+    sync: UInt[4],
+    not: UInt[4],
+    add: UInt[4],
+    sub: UInt[4],
+    mul: UInt[4],
+    and: UInt[4],
+    or: UInt[4],
+    xor: UInt[4],
+    shl: UInt[4],
+    shru: UInt[4],
+    shrs: UInt[4],
+    concat: UInt[4],
+    icmp: UInt[4],
+    mux: UInt[4],
+    extract: UInt[4],
+    replicate: UInt[4],
+    read: UInt[4],
+    eq: UInt[4],
+    ne: UInt[4],
+    ult: UInt[4],
+    ule: UInt[4],
+    ugt: UInt[4],
+    uge: UInt[4],
+    slt: UInt[4],
+    sle: UInt[4],
+    sgt: UInt[4],
+    sge: UInt[4],
+    clk: UInt[4],
+    rst: UInt[4],
+    ret: UInt[4],
+    rdata: UInt[4],
+    rvalid: UInt[4],
+    ren: UInt[4],
+    raddr: UInt[4],
+    n: UInt[4],
+    c: UInt[4],
+    v: UInt[4],
+    b: UInt[4],
+    t: UInt[4],
+    k: UInt[4],
+    h: UInt[4],
+    silicon_reg_r: UInt[4],
+}
+module Records() {
+    input a: UInt[4];
+    output y: UInt[4];
+    reg r: Kw = Kw(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1);
+    r := Kw(a +% r.design, a +% r.bits, a +% r.deps, a +% r.next, a +% r.write, a +% r.inst, a +% r.assign, a +% r.reset, a +% r.sync, a +% r.not, a +% r.add, a +% r.sub, a +% r.mul, a +% r.and, a +% r.or, a +% r.xor, a +% r.shl, a +% r.shru, a +% r.shrs, a +% r.concat, a +% r.icmp, a +% r.mux, a +% r.extract, a +% r.replicate, a +% r.read, a +% r.eq, a +% r.ne, a +% r.ult, a +% r.ule, a +% r.ugt, a +% r.uge, a +% r.slt, a +% r.sle, a +% r.sgt, a +% r.sge, a +% r.clk, a +% r.rst, a +% r.ret, a +% r.rdata, a +% r.rvalid, a +% r.ren, a +% r.raddr, a +% r.n, a +% r.c, a +% r.v, a +% r.b, a +% r.t, a +% r.k, a +% r.h, a +% r.silicon_reg_r);
+    y := r.design ^ r.bits ^ r.deps ^ r.next ^ r.write ^ r.inst ^ r.assign ^ r.reset ^ r.sync ^ r.not ^ r.add ^ r.sub ^ r.mul ^ r.and ^ r.or ^ r.xor ^ r.shl ^ r.shru ^ r.shrs ^ r.concat ^ r.icmp ^ r.mux ^ r.extract ^ r.replicate ^ r.read ^ r.eq ^ r.ne ^ r.ult ^ r.ule ^ r.ugt ^ r.uge ^ r.slt ^ r.sle ^ r.sgt ^ r.sge ^ r.clk ^ r.rst ^ r.ret ^ r.rdata ^ r.rvalid ^ r.ren ^ r.raddr ^ r.n ^ r.c ^ r.v ^ r.b ^ r.t ^ r.k ^ r.h ^ r.silicon_reg_r;
+}
+module Top() {
+    input a: UInt[4];
+    output y: UInt[4];
+    instance records = Records();
+    records.a := a;
+    y := records.y;
+}

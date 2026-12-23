@@ -1,0 +1,70 @@
+// User names that equal a core keyword, a made field form, or a backend name are legal.
+// Each one is the name of a record field of a wire here.
+// The other names_keywords files take the other kinds of names, so that each actual module stays small (#728).
+// TOP Top()
+struct Kw {
+    design: UInt[4],
+    bits: UInt[4],
+    deps: UInt[4],
+    next: UInt[4],
+    write: UInt[4],
+    inst: UInt[4],
+    assign: UInt[4],
+    reset: UInt[4],
+    sync: UInt[4],
+    not: UInt[4],
+    add: UInt[4],
+    sub: UInt[4],
+    mul: UInt[4],
+    and: UInt[4],
+    or: UInt[4],
+    xor: UInt[4],
+    shl: UInt[4],
+    shru: UInt[4],
+    shrs: UInt[4],
+    concat: UInt[4],
+    icmp: UInt[4],
+    mux: UInt[4],
+    extract: UInt[4],
+    replicate: UInt[4],
+    read: UInt[4],
+    eq: UInt[4],
+    ne: UInt[4],
+    ult: UInt[4],
+    ule: UInt[4],
+    ugt: UInt[4],
+    uge: UInt[4],
+    slt: UInt[4],
+    sle: UInt[4],
+    sgt: UInt[4],
+    sge: UInt[4],
+    clk: UInt[4],
+    rst: UInt[4],
+    ret: UInt[4],
+    rdata: UInt[4],
+    rvalid: UInt[4],
+    ren: UInt[4],
+    raddr: UInt[4],
+    n: UInt[4],
+    c: UInt[4],
+    v: UInt[4],
+    b: UInt[4],
+    t: UInt[4],
+    k: UInt[4],
+    h: UInt[4],
+    silicon_reg_r: UInt[4],
+}
+module Records() {
+    input a: UInt[4];
+    output y: UInt[4];
+    wire w: Kw;
+    w := Kw(a +% 0, a +% 1, a +% 2, a +% 3, a +% 4, a +% 5, a +% 6, a +% 7, a +% 8, a +% 9, a +% 10, a +% 11, a +% 12, a +% 13, a +% 14, a +% 15, a +% 0, a +% 1, a +% 2, a +% 3, a +% 4, a +% 5, a +% 6, a +% 7, a +% 8, a +% 9, a +% 10, a +% 11, a +% 12, a +% 13, a +% 14, a +% 15, a +% 0, a +% 1, a +% 2, a +% 3, a +% 4, a +% 5, a +% 6, a +% 7, a +% 8, a +% 9, a +% 10, a +% 11, a +% 12, a +% 13, a +% 14, a +% 15, a +% 0, a +% 1);
+    y := w.design ^ w.bits ^ w.deps ^ w.next ^ w.write ^ w.inst ^ w.assign ^ w.reset ^ w.sync ^ w.not ^ w.add ^ w.sub ^ w.mul ^ w.and ^ w.or ^ w.xor ^ w.shl ^ w.shru ^ w.shrs ^ w.concat ^ w.icmp ^ w.mux ^ w.extract ^ w.replicate ^ w.read ^ w.eq ^ w.ne ^ w.ult ^ w.ule ^ w.ugt ^ w.uge ^ w.slt ^ w.sle ^ w.sgt ^ w.sge ^ w.clk ^ w.rst ^ w.ret ^ w.rdata ^ w.rvalid ^ w.ren ^ w.raddr ^ w.n ^ w.c ^ w.v ^ w.b ^ w.t ^ w.k ^ w.h ^ w.silicon_reg_r;
+}
+module Top() {
+    input a: UInt[4];
+    output y: UInt[4];
+    instance records = Records();
+    records.a := a;
+    y := records.y;
+}

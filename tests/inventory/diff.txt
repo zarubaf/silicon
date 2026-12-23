@@ -51,7 +51,14 @@ tests/source/corpus/list_scrambler.si run PASS
 tests/source/corpus/match_wide_address.si run PASS
 tests/source/corpus/mem_unread_valid.si run PASS
 tests/source/corpus/memory_record.si run PASS
-tests/source/corpus/names_keywords.si run PASS
+tests/source/corpus/names_keywords_instances.si run PASS
+tests/source/corpus/names_keywords_locals.si run PASS
+tests/source/corpus/names_keywords_ports.si run PASS
+tests/source/corpus/names_keywords_record_locals.si run PASS
+tests/source/corpus/names_keywords_record_regs.si run PASS
+tests/source/corpus/names_keywords_record_wires.si run PASS
+tests/source/corpus/names_keywords_regs.si run PASS
+tests/source/corpus/names_keywords_wires.si run PASS
 tests/source/corpus/parked_reads.si run PASS
 tests/source/corpus/pipeline_map.si run PASS
 tests/source/corpus/regfile_struct.si run PASS
