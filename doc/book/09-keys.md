@@ -698,7 +698,7 @@ The compiler has five builtins, and no program can add one. This chapter taught 
 
 A wrapper that forwards each port of a child is a loop over `@ports(u)`, with `@field(u, p.key)` for each port. [The front-end spec](../design/2026-10-09-frontend.md), section 9.3, defines the five builtins. A name with `@` that is not one of the five is the error `S001`.
 
-Note: the v0.1 language proposal has the port families, the keys, and the five builtins of this chapter. The front-end spec gives two departures that a reader of the proposal can meet. `@typeInfo` also describes an enum and its variants, because the compiler adds enums (decision F33 in section 2). A port of an `extern module` takes no family key (section 1) and no `as` key (section 5.6), as chapter 10 tells.
+Note: the v0.1 language proposal has the port families, the keys, and the five builtins of this chapter. The front-end spec gives two departures that a reader of the proposal can meet. `@typeInfo` also describes an enum and its variants, because the compiler adds enums (decision F33 in [the history of the front end](../design/2026-12-23-frontend-history.md), section H2). A port of an `extern module` takes no family key (section 1) and no `as` key (section 5.6), as chapter 10 tells.
 
 ## The errors of this chapter
 
