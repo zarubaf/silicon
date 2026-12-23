@@ -17,14 +17,15 @@ This crate owns the MLIR text of a design and the memory models. It also owns th
 - Each name that this crate makes contains `$$`, so it never equals a core name (spec section 3.4). Silicon reserves no user name. Check: `cargo nextest run -p backend-circt`.
 - The guards for an access out of range stay in the parent module. Check: `cargo nextest run -p backend-circt`.
 - A memory model is one `seq.compreg` with the name `reg$$mem` and one word for each address. A read is combinational, and a higher write port wins. The model has no guard. Check: `cargo nextest run -p backend-circt`.
-- The Verilog of a design keeps each core name of a module, an extern, a port, an instance, and a memory. A SystemVerilog keyword is an escaped identifier (spec section 7.3). The placeholder `kw$$<n>` is only in the input of `firtool`, and `lower` does not make it. Check: `cargo nextest run -p backend-circt`.
+- The Verilog of a design keeps each core name of a module, an extern, a port, an instance, and a memory. A SystemVerilog keyword is an escaped identifier (spec section 7.3). The placeholder `kw$$<n>` is such a name only in the input of `firtool`. The Verilog holds it only inside the name of a wire that `firtool` makes, and `lower` does not make it. Check: `cargo nextest run -p backend-circt`.
+- Verilator reads each reserved word as a name of the Verilog, except the names of the tables of `src/names/verilator.rs` (#705). The word list follows the `firtool` version of `FIRTOOL_VERSION`. Check: `cargo nextest run -p backend-circt`.
 - The Verilog has no random initialization. A missing CIRCT tool is an error that names the tool. Check: `cargo nextest run -p backend-circt`.
 - A shift amount of the width or more gives 0, or the sign fill for `shrs`. CIRCT 1.160 gives `comb` shifts this meaning, so the lowering adds no guard. Check: `cargo nextest run -p backend-circt`.
 - The code has no `unwrap`, no `expect`, and no panic on user input. The input is a checked design, and its invariants are preconditions. Check: `just clippy`.
 
 ## Dependencies
 
-This crate depends on `core-ir`. In the pipeline, it comes after `core-ir` and before `driver`. The Verilog needs `firtool` on the `PATH`. The tests run `circt-opt` and `circt-lec` from the development shell, and `circt-lec` needs the Z3 library in `SILICON_Z3_LIB`.
+This crate depends on `core-ir`. In the pipeline, it comes after `core-ir` and before `driver`. The Verilog needs `firtool` on the `PATH`. The tests run `circt-opt`, `circt-verilog`, `circt-lec`, and `verilator` from the development shell, and `circt-lec` needs the Z3 library in `SILICON_Z3_LIB`.
 
 ## How to test
 
