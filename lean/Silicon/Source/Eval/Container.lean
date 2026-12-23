@@ -1048,6 +1048,34 @@ mutual
     | x :: xs => Value.packAll (Value.pack b x) xs
 end
 
+/-!
+The static unpack of the bits `y` from the bit `off` into a value of the type `t` (section 7.4).
+It reads the leaves at the offsets of the pack (`Value.pack`), the first leaf in the low bits.
+The depth `d` of `t` bounds the walk. A Lean leaf shifts the whole payload. A front end reads
+each leaf in `w / 64 + 1` word steps, in the charge of the zero size (section 5.4).
+-/
+def Value.unpack (specs : Specs) (y : Nat) : Nat → Ty → Nat → Option Value
+  | 0, _, _ => none
+  | d + 1, t, off =>
+    let seq (ts : List Ty) : Option (Array Value) :=
+      (ts.foldlM (fun (acc : Array Value × Nat) u => do
+        return (acc.1.push (← Value.unpack specs y d u acc.2), acc.2 + u.info.width))
+        (#[], off)).map Prod.fst
+    match t with
+    | .bool => some (.bool (y.testBit off))
+    | .uint w => some (.uint w (BitVec.ofNat w (y >>> off)))
+    | .sint w => some (.sint w (BitVec.ofNat w (y >>> off)))
+    | .unit => some .unit
+    | .array e k => do
+      let xs ← (List.range k).mapM fun i => Value.unpack specs y d e (off + i * e.info.width)
+      return .array e xs.toArray
+    | .tuple ⟨ts⟩ => do return .tuple (← seq ts)
+    | .struct .. => do return .record t (← seq ((← specs.parts t).toList.map (·.2)))
+    | .enum .. => do
+      let (w, p) ← specs.widths t
+      return .enum t w (BitVec.ofNat w (y >>> off)) p (BitVec.ofNat p (y >>> (off + w)))
+    | _ => none
+
 /-! The core `let` statements that a binding of an aggregate makes, in packing order. -/
 abbrev Binds := StateT (Array Let) (Except Fault)
 
