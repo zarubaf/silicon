@@ -266,11 +266,60 @@ Each charge is known before its work, by the principle above:
   A leaf pair of a hardware equality keeps the rule of slice 1 (section 5.4).
 - **Rebind.**
   A place update with a step can give a new root with a hardware leaf, or of a type with the handle flag.
-  Then it charges the recursive size of the new root, the rebind charge.
-  This size is the old size of the root, minus the size of the replaced part, plus the size of the new part.
-  The stored sizes give it with no walk.
-  The charge pays for the copy of the path, also of a list node of handles.
-  Only a new root with a hardware leaf then binds each hardware leaf again, at the next version of the root (section 7.3).
+  Then it has the rebind charge, one charge at step 4 of the **Place update order**.
+  [ADR 0044](../adr/0044-place-update-binds-only-the-new-part.md) gives the reasons.
+  Step 3 already charged the copy of the new part `x`, and each step of the place already charged one unit.
+  The stored sizes and leaf counts give the rebind charge with no walk.
+  Thus both front ends compute one number at one position.
+  Section 7.3 gives the core `let` statements of the update.
+  Only the hardware leaves of `x` bind, at the next version of the root.
+  The type of a place is its declared type, else the type of its part (section 5.6, **`mut` formals**).
+  It has two cases:
+  - Normal case: the place has a hardware data type, and the root type has no handle flag.
+    The charge is the recursive size of `x`, plus the path charge (**Path charge**, below).
+  - Each other case: the charge is the recursive size of the new root.
+    This size is the old size of the root, minus the size of the replaced part, plus the size of `x`.
+    Examples are a place of a list type, of `Type`, or of a handle type.
+    A root of a type with the handle flag is another example.
+    A place without a type is in this case too.
+    A root of a type with the handle flag builds its node again from its parts.
+    This charge pays for that copy of the path.
+    This includes a list node of handles.
+- **Path charge.**
+  The path of a place is its root and each container above its part.
+  A part count is the number of elements or fields of a node or a type.
+  After the update, a node has its old leaves, minus the leaves of the old part, plus the leaves of `x`.
+  A reference that expands and then becomes a static value pays only once, by the first term below.
+  The stored numbers before the change give each term.
+  The path charge adds these terms:
+  - Each reference on the path, because it expands: the part count of its type.
+    It adds the zero size of each empty part that the expansion makes, by the rule of **Empty parts of a reference**.
+  - Each static container on the path that opens, because `x` has a hardware leaf: its part count.
+  - Each container node on the path below the root that has no hardware leaf after the update: its part count.
+    This node becomes a static value.
+- **Refresh of the path.**
+  A node on the path that keeps its form refreshes its stored size and leaf count by the delta of the part.
+  Its depth does not change, because each value of a hardware data type has the depth of its type (section C3).
+  Thus the refresh of such a node is in `O(1)`, and the charge of 1 for its step pays for it.
+  The Rust front end refreshes each such node by this delta.
+  It changes a node in place when no waiting result holds the root.
+  The Lean reference can build each node on the path again from its parts, because only the charge is normative.
+- **Examples of the rebind charge.**
+  The examples of section 7.3 charge these, in update order:
+  - Example (a): `3 + 3`, then 3, then 3.
+    The value `x == i` has the size 3, and the static root of 3 elements opens at the first update.
+    For `N` elements, the first update charges `3 + N`, and each later update charges 3.
+  - Example (b): `1 + 6`, then 1, then 7, then 1.
+    The first update expands three references with 2 parts each, and they make no empty part.
+    The third update charges the size 7 of the array literal, with no path term.
+  - Example (c): `3 + 2`, then `1 + 2`.
+    The first update opens the static array `t.1`, and the second makes it a static value again.
+- **Programs that keep their fuel.**
+  ADR 0044 changes the core IR and the fuel only of a program with a rebind charge.
+  Thus a program keeps both when no place update of it has a rebind charge.
+  Only a new root with a hardware leaf or of a type with the handle flag gives a rebind charge.
+  In each other case of the rebind charge, the charge does not change, but the core `let` statements follow section 7.3.
+  The units of the lowering can thus change, for example by a `let` that the update does not make.
 - **Charge of a shared mark.**
   Each mark charges the recursive size of its operand once, when elaboration makes the mark.
   The mark of an `if` charges at the `if`, after the join and before the walk.
