@@ -15,7 +15,7 @@ The two languages do not match form for form. The column "What changes" gives th
 | A 1-bit vector as a condition, `sel ? a : b` | `y := if (sel == 1) { a } else { b };` | A `UInt[1]` is not a `Bool`. A comparison makes the `Bool`                                                        | [2](02-hardware-basics.md#three-types)     |
 | `input clk, rst`                             | No statement                           | A module has one clock domain if the source gives no other instruction. The compiler adds the clock and the reset | [1](01-getting-started.md#a-first-counter) |
 
-Avoid a SystemVerilog keyword, for example `edge`, as the name of a port or of an instance. Today, the SystemVerilog output changes such a name to `edge_0` without a message. [Issue #685](https://github.com/zarubaf/silicon/issues/685) tracks the decision.
+A name can be a SystemVerilog keyword, for example `edge` or `byte`. The SystemVerilog output keeps such a name of a module, a port, or an instance as an escaped identifier. For example, the port `byte` of the sender of chapter 7 is `\byte ` in the output. An escaped identifier is the same name as the simple one, so a tool connects the port as `byte`. In SystemVerilog code of your own, write `.\byte (value)` with a space after the name.
 
 ## Logic and state
 

@@ -424,7 +424,6 @@ The project records each known gap with an issue. These are the gaps that touch 
 | The kernel can compute a contract proof only for a flat design without a memory                                                            | [#613](https://github.com/zarubaf/silicon/issues/613) |
 | LEC skips a design with a register whose next value is the register itself, and a memory model without a write port                        | [#20](https://github.com/zarubaf/silicon/issues/20)   |
 | The main LEC skips a design whose SystemVerilog has an array lookup for a chain of choices                                                 | [#197](https://github.com/zarubaf/silicon/issues/197) |
-| LEC reports a false failure for a name that is a SystemVerilog keyword. It never reports a false pass for it                               | [#21](https://github.com/zarubaf/silicon/issues/21)   |
 | LEC rejects a design with a black box without a clock port. For each other black box, it checks the connections and not the behavior       | [#37](https://github.com/zarubaf/silicon/issues/37)   |
 
 Chapter 12 gave the limits of a certificate. They are the hostile package ([#543](https://github.com/zarubaf/silicon/issues/543), [#544](https://github.com/zarubaf/silicon/issues/544)), the empty contract ([#545](https://github.com/zarubaf/silicon/issues/545)), and the two limits of the checker ([#593](https://github.com/zarubaf/silicon/issues/593), [#610](https://github.com/zarubaf/silicon/issues/610)).
