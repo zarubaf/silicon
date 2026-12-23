@@ -267,7 +267,6 @@ A line holds the emitted name, the word `root`, the name of the module in the so
 The SystemVerilog keeps the emitted names. Build the design as in chapter 1:
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch04/cascade.si --top 'Cascade()' --out out/cascade
 ```
 
@@ -591,7 +590,6 @@ silicon elab tests/source/book/ch04/rise.si --top 'Edges()'
 The call left the register `rise$0c$last` in the module `Edges`. Its name holds the name of the function and the number of the call. The instance left one `inst` line in `Edges`, and its register `last` is in the module `Rise`. The SystemVerilog has the same two places:
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch04/rise.si --top 'Edges()' --out out/rise
 grep -E '^module|^  reg|^  Rise' out/rise.sv
 ```

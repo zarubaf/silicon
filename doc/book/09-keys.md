@@ -360,7 +360,6 @@ silicon elab tests/source/book/ch09/group.si --top 'Both()' | grep -E 'module|in
 The core IR has one input for each element of the array port, with the letter `e` after the index: `word$0e`. An entry of the family has the letter `f`: `word$0f`. The SystemVerilog keeps these ports. Build the design, and `out/group.sv` starts with the two modules:
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch09/group.si --top 'Both()' --out out/group
 ```
 

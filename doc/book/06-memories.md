@@ -124,7 +124,6 @@ The `write` line has one more detail. Its enable is true only when `write_enable
 The command `build` writes the SystemVerilog of the design:
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch06/ram.si --top 'Ram()' --out out/ram
 ```
 
