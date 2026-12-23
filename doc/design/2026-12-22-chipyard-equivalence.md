@@ -191,7 +191,7 @@ The evidence for the engine is small, and the text must say so:
 
 The Verilog reader of Yosys is the weak part:
 
-- It rejects the SystemVerilog of `silicon build`. A local variable in an `always_ff` block is the cause. It also rejects each emitted memory model, which has a packed array.
+- It rejected the SystemVerilog of `silicon build` and each emitted memory model. A local variable in an `always_ff` block was the cause in both. The lowering option `disallowLocalVariables` removes it, and Yosys now reads both texts (#697). The packed array of a model is not a cause.
 - It rejects 8 files of the reference at or below `ChipTop`. With `disallowPackedArrays`, it reads each of them.
 
 ## 6. Composition, black boxes, and clocks
@@ -340,7 +340,7 @@ This document takes option 3 as the default plan. The evidence gives no argument
 The issues, each with its evidence:
 
 - **#696, a register with no reset value.** The port of the queue is not equivalent with a reset on its storage (section 4.4).
-- **#697, Yosys rejects the emitted SystemVerilog.** The lowering option `disallowLocalVariables` closes this issue. With it, Yosys 0.69 reads each of the 387 designs of `cargo xtask svsim`. Its reading gives the vectors the same outputs in Verilator. Before, the messages were "Invalid nesting of always blocks" for a design and "Failed to detect width of signal access" for a memory model.
+- **#697, Yosys rejects the emitted SystemVerilog.** The lowering option `disallowLocalVariables` closes this issue. With it, Yosys 0.69 reads each of the 387 designs of `cargo xtask svsim`. Its reading gives the vectors the same outputs in Verilator. Three things are not shown. No run of SymbiYosys is a part of the check. Yosys reads a memory model as one flat register, not as a memory (`$mem`). The start state is zero on both sides (#693). Before, the messages were "Invalid nesting of always blocks" for a design and "Failed to detect width of signal access" for a memory model.
 - **#698, a combinational read of a memory.** The core IR has it, and the source does not. `TinyRocketConfig` has 18 such memories.
 - **#699, the emitted names of ports and registers.** Section 6.3 gives the need. Issue #685 is a part of it.
 - **#12, a write mask and a synchronous read.** 1 of 3 macros has a mask in `TinyRocketConfig`, and 6 of 7 in `RocketConfig`. Only `cc_banks_0_ext` has none.
