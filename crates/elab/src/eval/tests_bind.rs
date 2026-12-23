@@ -17,7 +17,7 @@ use crate::tests_elab::{load, names as core_names};
 use crate::types::{Ty, TyId};
 use crate::value::Value;
 use crate::{Budget, int::Int};
-use parse::ast::{Item, Pos};
+use parse::ast::{Expr, Item, Pattern, Pos};
 
 const AT: Pos = Pos::root(1, 1);
 
@@ -649,4 +649,57 @@ fn a_huge_empty_part_fails_at_the_charge_before_it_expands() {
     let src = assign_in("(UInt[8], [(); 1 << 40])", "x.0 = 5;");
     assert_eq!(run_f(&src, run, 1000, ref_x), "S015 2:3");
     assert_eq!(counters::last().expanded, 0);
+}
+
+const SYMBOLS: &str = "const first: Nat = 1;\nenum E: UInt[1] { A(Nat) = 0 }\n\
+    module M() { input a: Bool; }\n";
+
+/// The top expression of the symbol tests, and the id of its binder `x`.
+fn binder_of_top(file: &resolve::Resolved) -> (resolve::ResolvedExpr, resolve::DeclId) {
+    let e = parse::parse_expr(
+        "match (E::A(2)) { E::A(x) => x }",
+        parse::DEFAULT_SYNTAX_DEPTH,
+    )
+    .unwrap()
+    .unwrap();
+    let top = resolve::resolve_expr(file, e).unwrap().unwrap();
+    let Expr::Match { arms, .. } = top.expr() else {
+        panic!("the top expression is a match");
+    };
+    let Pattern::Variant { binders, .. } = &arms[0].pat else {
+        panic!("the first arm has a variant pattern");
+    };
+    let x = binders[0].as_ref().unwrap();
+    let Some(resolve::Target::Decl(id)) = top.target(x.id) else {
+        panic!("the binder declares itself");
+    };
+    (top, id)
+}
+
+/// Each declaration has the symbol of its name. An item, the implicit domain `clock`, and a
+/// binder of the top expression have no binder that the scan of an item body visits. The symbol
+/// 0 is the first name of the file, so no answer here is a default.
+#[test]
+fn each_declaration_has_the_symbol_of_its_name() {
+    let file = load(SYMBOLS).unwrap();
+    let (top, x) = binder_of_top(&file);
+    let syms = scan::of(&file, Some(&top)).syms;
+    let text = |id: resolve::DeclId| syms.texts[syms.decl(id)].as_str();
+    assert_eq!(text(file.item("first").unwrap()), "first");
+    assert_eq!(text(file.item("E").unwrap()), "E");
+    assert_eq!(text(file.item("M").unwrap()), "M");
+    assert_eq!(text(file.implicit_domain(2).unwrap()), "clock");
+    assert_eq!(text(x), "x");
+    assert_eq!(x.index(), file.decls().len());
+}
+
+/// A declaration that the scan did not see stops the run. The scan of the file
+/// alone has no symbol for a binder of a top expression.
+#[test]
+#[should_panic(expected = "is not in the table of symbols")]
+fn a_declaration_without_a_symbol_stops_the_run() {
+    let file = load(SYMBOLS).unwrap();
+    let (_, x) = binder_of_top(&file);
+    let syms = scan::of(&file, None).syms;
+    let _ = syms.decl(x);
 }
