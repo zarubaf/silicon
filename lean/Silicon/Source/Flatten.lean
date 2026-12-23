@@ -222,8 +222,8 @@ structure Link (b : Nat) where
   right : { x : Hw // sizeOf x < b }
 
 /-!
-The hardware pack and unpack of an enum (section 7.4). `low` lowers an operand of `xs`, and `wd`
-gives its width.
+The hardware pack and unpack of each data type (section 7.4). `low` lowers an operand of `xs`,
+and `wd` gives its width.
 
 - `extract off w` of one operand is `(extract a off w)`.
 - `pack w` of the leaves `l_0` to `l_(n-1)` with `q` bits is `(concat l_(n-1) (concat ... l_0))`,
@@ -457,6 +457,7 @@ def lower (target : Path) (root : Bool) : Hw → FM Low
     | .reinterpret, [a] =>
       let a ← lower target false a
       pure { a with height := up a.height }
+    | .retype, [a] => lower target root a
     | .share k, [a] =>
       let path ← match (← get).shares[k]? with
         | some path => pure path

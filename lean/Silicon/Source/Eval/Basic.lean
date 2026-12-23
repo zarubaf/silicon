@@ -131,7 +131,9 @@ instantiation. `word m off` is a leaf of the word of the memory `m` at the bit o
 holds the path of the memory once and lowers to `(extract m$0rdata off w)` (section 7.6).
 `pack w` packs its operands, the leaves in packing order, into `UInt[w]`: the first leaf in the
 low bits, and zero high bits (ADR 0025). `extract off w` gives the `w` bits of its one operand
-from the bit `off`. They are the hardware pack and unpack of an enum (section 7.4). `onehot` of a
+from the bit `off`. They are the hardware pack and unpack of each data type of `reinterpret`
+(section 7.4). `retype` gives its one operand another type of the same width: the result of a
+pack or an unpack with one leaf. It lowers to its operand and adds no height. `onehot` of a
 hardware `match` takes the `m` selects of its arms, then the `m` values of one leaf. It gives
 the value of the arm whose select is true (section 5.4). `rest` is the select of the arm `_`: it
 is true when none of its operands, the other selects, is true.
@@ -149,6 +151,7 @@ inductive Op where
   | share (k : Nat)
   | pack (w : Nat)
   | extract (off w : Nat)
+  | retype
   | onehot
   | rest
   deriving Repr, Inhabited
@@ -170,16 +173,32 @@ The size of a node of the type `ty` without its operands. A name, a child output
 memory word refer to a core name. Each has the size of a finite value of its type (section 5.4).
 A constant has the size of its value. A mark of a shared operand paid for its operand once, when
 it was made (section 5.4). It lowers to a temporary, so it has the size of a core name, and its
-operand does not count again. Each other node has the size 1 plus the sizes of its operands.
+operand does not count again. A retype is its operand, so it adds no size. Each other node has
+the size 1 plus the sizes of its operands.
 -/
 def Op.size (ty : Ty) : Op → Nat
   | .lit v => v.size
   | .ref _ | .out .. | .word .. | .share _ => ty.info.zeroSize
+  | .retype => 0
   | _ => 1
 
 def Hw.mk (pos : Pos) (ty : Ty) (op : Op) (args : List Hw) : Hw :=
   let reads := if op matches .share _ then 0 else (args.map Hw.size).sum
   .node pos ty (op.size ty + reads) op args
+
+/-!
+The value `h` at the type `t` of the same width, at `pos`: the result of a pack or an unpack with
+one leaf (section 7.4). It is `h` itself at its own type. A core name, a constant, a word leaf,
+and a mark lower by their width alone, so they take `t` in place. Thus a core name stays a core
+name, and it gets no shared mark. Each other node gets a `retype` node, because its lowering reads
+its type, for example the signedness of a shift.
+-/
+def Hw.retype (pos : Pos) (t : Ty) (h : Hw) : Hw :=
+  match h with
+  | .node q u s op args =>
+    if u.same t then h
+    else if op matches .ref _ | .out .. | .word .. | .lit _ | .share _ then .node q t s op args
+    else Hw.mk pos t .retype [h]
 
 /-! The core name of the port with the source name `x`. A port keeps its source name. -/
 def portName (x : String) : Name := ⟨x, []⟩

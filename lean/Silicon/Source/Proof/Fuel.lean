@@ -586,9 +586,17 @@ theorem unpackHw_f (specs : Specs) (p : Pos) (leaf : Ty → Nat → M Hw)
     rw [unpackHw.eq_def]; dsimp only
     follows [unpackHw_f specs p leaf h d, h]
 
+theorem packOf_f (p : Pos) (t u : Ty) (v : Val) :
+    Follows cap (packOf p t u v) (packOf p t u v) := by
+  unfold packOf; follows [packHw_f, apply_f, hwConvert_f]
+
+theorem unpackOf_f (p : Pos) (t : Ty) (v : Val) :
+    Follows cap (unpackOf p t v) (unpackOf p t v) := by
+  unfold unpackOf; follows [bounded_f, shared_f, unpackHw_f]
+
 theorem recast_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (recast p t v) (recast p t v) := by
-  unfold recast; follows [bounded_f, shared_f, packHw_f]
+  unfold recast; follows [packOf_f, unpackOf_f]
 
 theorem typeOf_f (p : Pos) (x : String) (v : Val) :
     Follows cap (typeOf p x v) (typeOf p x v) := by
