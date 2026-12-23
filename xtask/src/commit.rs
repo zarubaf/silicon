@@ -124,9 +124,10 @@ pub fn check_message(msg: &str, scopes: &[String]) -> Vec<String> {
 /// Directories of shared test data. Each file there is an oracle: an input
 /// with its expectation inline (`; expected-error`, `; STEP`, `; CHECK`) or
 /// beside it. `source` holds the suites of the source front end, and `inventory`
-/// holds the reviewed check inventories `lec.txt` and `diff.txt`. Any change to
-/// such a file counts, so no list of forms can drift from the harnesses.
-const ORACLE_DIRS: &[&str] = &["source", "core", "inventory"];
+/// holds the reviewed check inventories `lec.txt` and `diff.txt`. `sec` holds
+/// the pairs of `cargo xtask sec`. Any change to such a file counts, so no
+/// list of forms can drift from the harnesses.
+const ORACLE_DIRS: &[&str] = &["source", "core", "inventory", "sec"];
 
 /// True for the Rust files that only hold tests: `tests.rs`, `tests_*.rs`,
 /// and any `.rs` file below a `tests` directory. A test module inside a
@@ -139,7 +140,7 @@ fn is_rust_test_file(path: &Path) -> bool {
 }
 
 /// True for test expectation files: snapshots, Rust test files, and files of
-/// the shared test data directories `tests/{source,core,inventory}/`.
+/// the shared test data directories `tests/{source,core,inventory,sec}/`.
 pub fn is_expectation(path: &Path) -> bool {
     let parts: Vec<_> = path.iter().map(|p| p.to_string_lossy()).collect();
     is_rust_test_file(path)
@@ -1385,6 +1386,7 @@ mod tests {
     #[test]
     fn inventories_are_expectations() {
         assert!(is_expectation(Path::new("tests/inventory/lec.txt")));
+        assert!(is_expectation(Path::new("tests/sec/self/map.txt")));
         let p = paths(&["tests/inventory/diff.txt", "xtask/src/diff.rs"]);
         assert!(fired(&check_paths("feat", &p), "commit-expectations-code"));
     }

@@ -56,7 +56,7 @@ Test expectations are the paths that match one of these patterns:
 - A Rust file named `tests.rs`, wherever it is.
 - A Rust file whose name starts with `tests_`, wherever it is.
 - A Rust file below any `tests` directory.
-- Any file below a `tests/core/`, `tests/source/`, or `tests/inventory/` directory, at any depth.
+- Any file below a `tests/core/`, `tests/source/`, `tests/inventory/`, or `tests/sec/` directory, at any depth.
 
 A fix and its change to a `tests.rs` file go in two commits: the test commit has only test files. A `refactor` commit cannot change these files either. Other files below a `tests` directory are test code. They are not expectations, and they can go in either commit.
 
@@ -85,7 +85,7 @@ These changes cause known false alarms. Put the change of the test region in a `
 - A literal argument that a commit removes from many test calls.
 - A `refactor` commit that deletes a dead module with its tests.
 
-Each file below `tests/core/`, `tests/source/`, or `tests/inventory/` is an oracle: an input with its expectation. An addition, a deletion, or an edit of one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
+Each file below `tests/core/`, `tests/source/`, `tests/inventory/`, or `tests/sec/` is an oracle: an input with its expectation. An addition, a deletion, or an edit of one of these files counts, whatever the line. A change to a `Cargo.toml`, such as a `[[test]]` entry, is non-test code and goes in its own commit. The suites find their files on their own.
 
 ## Size of a pull request
 
@@ -95,7 +95,7 @@ Deleted lines count. Thus the removal of a large dead module needs an exemption.
 
 These files do not count, because they are test data or a tool writes them:
 
-- Each file below `tests/source/`, `tests/core/`, or `tests/inventory/` at the root.
+- Each file below `tests/source/`, `tests/core/`, `tests/inventory/`, or `tests/sec/` at the root.
 - Each file below a `snapshots` directory.
 - `Cargo.lock`, `flake.lock`, and `lean/lake-manifest.json`.
 - `crates/*/api.txt`.
