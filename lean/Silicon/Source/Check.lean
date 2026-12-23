@@ -203,14 +203,15 @@ inductive Owner where
 The state of the walk. `locals` maps the local number of each resource and each mutable root of
 the current item to its kind. `pending` maps a local number to the number of windows that hold
 it as a pending root. `err` holds the first error by position. `comptime` is true in the body
-of a `comptime fn`. `memory` is the name of the memory whose index holds the current expression.
+of a `comptime fn`. `memory` is the memory whose index holds the current expression. It has the
+name of the memory and the text of the index argument, which is the argument when that is a name.
 -/
 structure St where
   locals : Array Local
   pending : Array Nat
   err : Option Error
   comptime : Bool
-  memory : Option String
+  memory : Option (String × String)
 
 /-! The context of the walk is the signature of each item. -/
 abbrev M := ReaderT (Array Sig) (StateM St)
@@ -365,16 +366,16 @@ def pattern : Resolve.Pattern → M Unit
 
 /-!
 The `S005` texts of section 6.2 for the name `n` of a resource, with the kind `a`. `m` is the
-memory whose index holds the name, if there is one.
+memory whose index holds the name, if there is one, with the text `i` of the index argument.
 -/
-def resourceText (n a : String) : Option String → String
+def resourceText (n a : String) : Option (String × String) → String
   | none =>
-    s!"`{n}` is {a}; a static position needs a static value, for example a constant or a " ++
-      "`comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it " ++
-      "through a port"
-  | some m =>
-    s!"`{n}` is {a}, but an index is a static position; `{m}` is a memory, not an array, so " ++
-      s!"read a word with `{m}.read_port(address, true).data`"
+    s!"`{n}` is {a}; write a static value at a static position, for example a literal, a " ++
+      "`const`, or a `comptime` parameter"
+  | some (m, i) =>
+    s!"`{n}` is {a}, but an index is a static position; `{m}` is a memory, not an array: its " ++
+      s!"one `read_port` call reads a word, `{m}.read_port({i}, true).data`, " ++
+      "and the word comes one cycle later"
 
 /-! `S005` at `pos` for the name `n` of the resource `r` in a static position. -/
 def staticResource (pos : Pos) (n : String) (r : Resource) : M Unit := do
@@ -599,8 +600,12 @@ mutual
       if let some h := h then indexArity p h xs
       let outer := (← get).memory
       let m ← memoryBase b
-      modify fun s => { s with memory := m }
-      for x in xs do let _ ← visit true false x
+      for x in xs do
+        let address := match x with
+          | .name _ n _ => n
+          | _ => "ADDRESS"
+        modify fun s => { s with memory := m.map (·, address) }
+        let _ ← visit true false x
       modify fun s => { s with memory := outer }
       return h.map complete
     | .field _ b _ | .select _ b .. => do let _ ← visit static false b; return none

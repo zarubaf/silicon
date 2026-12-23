@@ -261,8 +261,8 @@ reads, so they give "Typed use at a handle type with data". Another type, such a
 def handleUseText (t : Ty) (a : String) : String :=
   if t matches .reg _ | .wire _ then
     s!"expected `{t.text}`, but the value is {a}; a handle type takes only a handle of exactly " ++
-      "this type, and a `let` with no type keeps a handle; give such a handle, or keep data " ++
-      "with `let x = read(r);`"
+      "this type, so give such a handle or change the type; a `let` with no type keeps a " ++
+      "handle, and `read` gives the data of a register or a wire"
   else if handleTy? t then
     s!"expected `{t.text}`, but the value is {a}; a handle type takes only a handle of exactly " ++
       "this type, so give such a handle or change the type"
