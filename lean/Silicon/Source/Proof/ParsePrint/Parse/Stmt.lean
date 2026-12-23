@@ -265,7 +265,7 @@ theorem Runs.stmt_local (p : Pos) (m : Bool) (n : Ident) (ty : Option TypeExpr) 
       Win ctx.input j (.symbol "=" :: (v.toks 0 ++ .symbol ";" :: t :: R)) →
       j = i + 1 + (if m then 1 else 0) + 1 +
         ((ty.map fun t => .symbol ":" :: t.toks).getD []).length →
-      Runs (sym "=" >>= fun _ => Parse.value f >>= fun v => sym ";" >>= fun _ =>
+      Runs (sym "=" >>= fun _ => Parse.value f >>= fun v => symOr ";" (afterValue v) >>= fun _ =>
           Pure.pure (Stmt.local (tokenAt ctx.input i).pos m id o v)) ctx j
         (i + (1 + (if m then 1 else 0) + 1 +
           ((ty.map fun t => .symbol ":" :: t.toks).getD []).length + 1 + (v.toks 0).length + 1))
@@ -274,7 +274,7 @@ theorem Runs.stmt_local (p : Pos) (m : Bool) (n : Ident) (ty : Option TypeExpr) 
     refine Runs.sym_bind w.head ?_
     refine Runs.bind (Runs.value v hv ctx _ f _ _ w.tail After.semi (by omega) (by omega))
       fun v' hv' => ?_
-    refine Runs.sym_bind w.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
+    refine Runs.symOr_bind w.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
     simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', ho]
   refine Runs.peek_bind ?_
   cases ty with
@@ -327,10 +327,10 @@ theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) 
   have w1 := w.tail.drop
   refine Runs.bind (Runs.domain dm w1 (by decide)) fun dm' hdm' => ?_
   have w2 := w1.drop
-  refine Runs.sym_bind w2.head ?_
+  refine Runs.symOr_bind w2.head ?_
   refine Runs.bind (Runs.value v hv ctx _ f _ _ w2.tail After.semi (by omega) (by omega))
     fun v' hv' => ?_
-  refine Runs.sym_bind w2.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
+  refine Runs.symOr_bind w2.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', hty', hdm']
 
 theorem Runs.stmt_wire (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) :
@@ -763,7 +763,7 @@ theorem Runs.stmt_ret_some (p : Pos) (v : Expr) : SGoal (.ret p (some v)) := by
   reduce_checks
   refine Runs.bind (Runs.value v hp ctx _ f _ _ hw.tail After.semi (by omega) (by omega))
     fun v' hv' => ?_
-  refine Runs.sym_bind hw.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
+  refine Runs.symOr_bind hw.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, hv']
 
 /-! `block` reads the kinds of the body `b` back to `b`, up to positions. -/
@@ -907,7 +907,7 @@ statement.
 -/
 theorem Runs.stmt_fallback {ctx : Ctx} {i f l : Nat} {k : Kind} {Q : Stmt → Prop}
     (hk : (tokenAt ctx.input i).kind = k) (hE : EHead k) (hn : ¬ PostHead k)
-    (h : Runs (Parse.value f >>= fun e => sym ";" >>= fun _ =>
+    (h : Runs (Parse.value f >>= fun e => symOr ";" (afterValue e) >>= fun _ =>
       Pure.pure (Stmt.expr (tokenAt ctx.input i).pos e)) ctx i l Q) :
     Runs (stmt (f + 1)) ctx i l Q := by
   rw [Parse.stmt]
@@ -966,7 +966,7 @@ theorem Runs.stmt_expr (p : Pos) (v : Expr) : SGoal (.expr p v) := by
   · refine Runs.stmt_fallback hk0 hek hid ?_
     refine Runs.bind (Runs.value v hp ctx i f _ _ hw After.semi (by omega) (by omega))
       fun v' hv' => ?_
-    refine Runs.sym_bind hw.drop.head (Runs.pure ?_)
+    refine Runs.symOr_bind hw.drop.head (Runs.pure ?_)
     simp [Stmt.erase, hv']
 
 theorem Expr.place_level {e : Expr} (h : e.place = true) : e.level = 11 := by
@@ -1046,7 +1046,7 @@ theorem Runs.stmt_place {ctx : Ctx} {i f : Nat} {t : Kind} {R : List Kind} (p : 
   have w := hw.drop.tail
   refine Runs.bind (Runs.value v hv ctx _ f _ _ w After.semi (by omega) (by omega))
     fun v' hv' => ?_
-  refine Runs.sym_bind w.drop.head (Runs.idx (by omega) (Runs.pure ?_))
+  refine Runs.symOr_bind w.drop.head (Runs.idx (by omega) (Runs.pure ?_))
   rcases hsy with rfl | rfl
   · simp [isSym, hsy', Stmt.erase, hres.1, hv']
   · simp [isSym, hsy', Stmt.erase, hres.1, hv']

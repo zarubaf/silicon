@@ -3160,7 +3160,7 @@ theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length
     have w3 := w2.tail.tail
     refine Runs.bind (hEy hpy ctx _ _ _ f w3 (hcl _ (Or.inr rfl)) (by omega)) fun ny hny => ?_
     have w4 := w3.drop
-    refine Runs.sym_bind w4.head (Runs.kw_bind w4.tail.head (Runs.sym_bind w4.tail.tail.head ?_))
+    refine Runs.sym_bind w4.head (Runs.kw_bind w4.tail.head (Runs.symOr_bind w4.tail.tail.head ?_))
     have w5 := w4.tail.tail.tail
     refine Runs.bind (hEn hpn ctx _ _ _ f w5 (hcl _ (Or.inr rfl)) (by omega)) fun nn hnn => ?_
     have w6 := w5.drop

@@ -17,8 +17,24 @@ namespace Silicon.Source.Eval
 
 open Resolve Names
 
+/-!
+The `S010` text of a conversion `f` of a hardware value of the type `u` to the type `t` that
+does not exist (section 6.2). `resize` between `UInt` and `SInt` and `reinterpret` between two
+widths name the other conversion.
+-/
+def convertText (f : PrimFn) (t u : Ty) : String :=
+  match f, t, u with
+  | .resize, .uint _, .sint _ | .resize, .sint _, .uint _ =>
+    s!"`resize` changes only the width, so it does not convert {u.text} to {t.text}; change " ++
+      "the signedness with `reinterpret`, at an equal width"
+  | .reinterpret, .uint _, .uint _ | .reinterpret, .uint _, .sint _
+  | .reinterpret, .sint _, .uint _ | .reinterpret, .sint _, .sint _ =>
+    s!"`reinterpret` changes only the signedness, so it does not convert {u.text} to {t.text}; " ++
+      "change the width with `resize`"
+  | _, _, _ => s!"no conversion of {u.text} to {t.text} here"
+
 def hwConvert (pos : Pos) (f : PrimFn) (t : Ty) (x : Hw) : M Val :=
-  let bad : M Val := fail .S010 pos s!"no conversion of {x.ty.text} to {t.text} here"
+  let bad : M Val := fail .S010 pos (convertText f t x.ty)
   match f, t, x.ty with
   | .resize, .uint _, .uint _ | .resize, .sint _, .sint _ => node pos t .resize [x]
   | .reinterpret, .uint w, .uint u | .reinterpret, .uint w, .sint u

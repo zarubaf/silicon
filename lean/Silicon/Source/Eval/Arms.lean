@@ -44,6 +44,20 @@ def sideText : Value → String
   | v => v.text
 
 /-!
+The `S011` text of the static sides `x` and `y` that differ in the arms of a hardware `kw`
+(section 6.2). Two static integers have no hardware type yet, so their text names one.
+-/
+def differText (kw : String) (x y : Value) : String :=
+  match x, y with
+  | .int _, .int _ =>
+    s!"the arms of a hardware `{kw}` differ in a static part: {sideText x} and {sideText y}; " ++
+      s!"give each number a hardware type, for example `UInt[8](1)`, or move the part out of " ++
+      s!"the `{kw}`"
+  | _, _ =>
+    s!"the arms of a hardware `{kw}` differ in a static part: {sideText x} and {sideText y}; " ++
+      s!"give the part one value and type in each arm, or move it out of the `{kw}`"
+
+/-!
 The static parts `x :: ys` of the arms of a hardware `kw` at `pos` (section 7.4) with the joined
 type `t`. Each arm `y` of `ys` compares with `x` in arm order, and the compare charges as a
 static equality, the sum of the two sizes. Identical sides pass, so a function compares by its
@@ -54,9 +68,7 @@ selection. Equal arms without the joined type are also `S011`, because the walk 
 conversion. The text names `x` and the first arm that differs from it.
 -/
 def armStatic (kw : String) (pos : Pos) (t : Ty) (x : Value) (ys : List Value) : M Value := do
-  let differ (y : Value) : M Value :=
-    fail .S011 pos (s!"the arms of a hardware `{kw}` differ in a static part: {sideText x} and " ++
-      s!"{sideText y}; give the part one value and type in each arm, or move it out of the `{kw}`")
+  let differ (y : Value) : M Value := fail .S011 pos (differText kw x y)
   let mut odd : Option Value := none
   for y in ys do
     charge pos (x.size + y.size)

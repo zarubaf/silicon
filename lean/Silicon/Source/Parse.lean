@@ -237,6 +237,57 @@ def kw (w : String) : P Unit := do
   let t ← peek
   if isKw w t then bump else unexpected t s!"`{w}`"
 
+/-! The symbol `s`, or else the error that `other` gives at the token. -/
+def symOr (s : String) (other : Token → P Unit) : P Unit := do
+  let t ← peek
+  if isSym s t then bump else other t
+
+/-! The `S001` text "`else if`" of section 6.2. -/
+def elseIfText : String :=
+  "an `else` arm is a block, and the language has no `else if`; write " ++
+    "`else { if (c) { a } else { b } }`"
+
+/-! `S001` at the token `t` after the `else` of an `if` expression, which is not `{`. -/
+def elseArm (t : Token) : P Unit :=
+  if isKw "if" t then
+    throw ⟨.S001, t.pos, elseIfText⟩
+  else unexpected t "`{`"
+
+/-! The `S001` text "Register without a reset value" of section 6.2. -/
+def regResetText : String :=
+  "a register has a reset value; write it after the type, for example `reg r: UInt[8] = 0;`"
+
+/-!
+`S001` at the token `t` of a `reg` that is not the `=` of its reset value. A lexical error keeps
+the message of the lexer.
+-/
+def regReset (t : Token) : P Unit :=
+  match t.kind with
+  | .error _ => unexpected t "`=`"
+  | _ => throw ⟨.S001, t.pos, regResetText⟩
+
+/-! The `S001` text "Operator after a conditional" of section 6.2, for the keyword `w`. -/
+def operatorText (w : String) : String :=
+  s!"the `{w}` expression ends at its `}`, and an operator cannot follow it; put the whole " ++
+    s!"`{w}` expression in parentheses to use it as an operand"
+
+/-! The keyword of the conditional expression `v`, or `none` for another expression. -/
+def conditional : Expr → Option String
+  | .cond .. => some "if"
+  | .«match» .. => some "match"
+  | _ => none
+
+/-!
+`S001` at the token `t` after the value `v` of a statement, which is not `;`. An infix operator
+after an `if` expression or a `match` expression gets the text of section 6.2.
+-/
+def afterValue (v : Expr) (t : Token) : P Unit :=
+  match conditional v with
+  | some w =>
+    if allBinOps.any (isSym ·.text t) then throw ⟨.S001, t.pos, operatorText w⟩
+    else unexpected t "`;`"
+  | none => unexpected t "`;`"
+
 /-! The `,` after an element of a list that closes with `close`. The text names both tokens. -/
 def listComma (close : String) : P Unit := do
   let t ← peek
@@ -497,7 +548,7 @@ mutual
         let y ← expr f
         sym "}"
         kw "else"
-        sym "{"
+        symOr "{" elseArm
         let n ← expr f
         sym "}"
         return ⟨.cond t.pos c.expr y.expr n.expr, height [c.height, y.height, n.height]⟩
@@ -830,7 +881,7 @@ def placeStmt (f : Nat) (start : Pos) (e : Node) (place : Bool) : P Stmt := do
     checkHeight start e.height
     bump
     let v ← value f
-    sym ";"
+    symOr ";" (afterValue v)
     return if isSym "=" t then .assign start e.expr v else .connect start e.expr v
   else
     let e ← climb f 1 start e
@@ -923,16 +974,16 @@ mutual
         let ty ← if isSym ":" (← peek) then some <$> typeAnnotation f else pure none
         sym "="
         let v ← value f
-        sym ";"
+        symOr ";" (afterValue v)
         return .local t.pos m n ty v
       | .keyword "reg" =>
         bump
         let n ← ident
         let ty ← typeAnnotation f
         let dm ← domain
-        sym "="
+        symOr "=" regReset
         let v ← value f
-        sym ";"
+        symOr ";" (afterValue v)
         return .reg t.pos n ty dm v
       | .keyword "wire" =>
         bump
@@ -969,7 +1020,7 @@ mutual
         bump
         if ← acceptSym ";" then return .ret t.pos none
         let v ← value f
-        sym ";"
+        symOr ";" (afterValue v)
         return .ret t.pos (some v)
       | .keyword "comptime" =>
         bump
@@ -998,7 +1049,7 @@ mutual
         placeStmt f t.pos e place
       | _ =>
         let e ← value f
-        sym ";"
+        symOr ";" (afterValue e)
         return .expr t.pos e
 
   def block : Nat → P (List Stmt)
