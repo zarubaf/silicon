@@ -29,8 +29,8 @@ def convertText (f : PrimFn) (t u : Ty) : String :=
       "the signedness with `reinterpret`, at an equal width"
   | .reinterpret, .uint _, .uint _ | .reinterpret, .uint _, .sint _
   | .reinterpret, .sint _, .uint _ | .reinterpret, .sint _, .sint _ =>
-    s!"`reinterpret` changes only the signedness, so it does not convert {u.text} to {t.text}; " ++
-      "change the width with `resize`"
+    s!"`reinterpret` gives a type of the same width, so it does not convert {u.text} to " ++
+      s!"{t.text}; change the width with `resize`"
   | _, _, _ => s!"no conversion of {u.text} to {t.text} here"
 
 def hwConvert (pos : Pos) (f : PrimFn) (t : Ty) (x : Hw) : M Val :=

@@ -253,18 +253,42 @@ def elseArm (t : Token) : P Unit :=
     throw ⟨.S001, t.pos, elseIfText⟩
   else unexpected t "`{`"
 
+/-! The `S001` text "`else if` after a `comptime if`" of section 6.2. -/
+def ctElseIfText : String :=
+  "an `else` arm is a block, and the language has no `else if`; write " ++
+    "`else { comptime if (c) { ... } }`"
+
+/-! `S001` at an `if` or a `comptime` after the `else` of a `comptime if` statement. -/
+def ctElse : P Unit := do
+  let t ← peek
+  if isKw "if" t || isKw "comptime" t then
+    throw ⟨.S001, t.pos, ctElseIfText⟩
+
 /-! The `S001` text "Register without a reset value" of section 6.2. -/
 def regResetText : String :=
-  "a register has a reset value; write it after the type, for example `reg r: UInt[8] = 0;`"
+  "a register has a reset value; write `= VALUE` here, where `VALUE` is the value of the " ++
+    "register after reset"
 
 /-!
-`S001` at the token `t` of a `reg` that is not the `=` of its reset value. A lexical error keeps
-the message of the lexer.
+`S001` at the token `t` of a `reg` of the type `ty` that is not the `=` of its reset value. A
+declaration that ends there gets the text of a register without a reset value. A type that is a
+call keeps the plain text, because its parentheses can hold the value.
 -/
-def regReset (t : Token) : P Unit :=
-  match t.kind with
-  | .error _ => unexpected t "`=`"
-  | _ => throw ⟨.S001, t.pos, regResetText⟩
+def regReset (ty : TypeExpr) (t : Token) : P Unit :=
+  if !(ty matches .call ..) && (isSym ";" t || t.kind == .eof) then
+    throw ⟨.S001, t.pos, regResetText⟩
+  else unexpected t "`=`"
+
+/-! The `S001` text "Wire with a value" of section 6.2. -/
+def wireValueText : String :=
+  "a wire has no reset value; end the declaration with `;`, and bind the wire in its own " ++
+    "statement with `:=`"
+
+/-! `S001` at the token `t` of a `wire` that is not the `;` of its declaration. -/
+def wireEnd (t : Token) : P Unit :=
+  if isSym "=" t || isSym ":=" t then
+    throw ⟨.S001, t.pos, wireValueText⟩
+  else unexpected t "`;`"
 
 /-! The `S001` text "Operator after a conditional" of section 6.2, for the keyword `w`. -/
 def operatorText (w : String) : String :=
@@ -981,7 +1005,7 @@ mutual
         let n ← ident
         let ty ← typeAnnotation f
         let dm ← domain
-        symOr "=" regReset
+        symOr "=" (regReset ty)
         let v ← value f
         symOr ";" (afterValue v)
         return .reg t.pos n ty dm v
@@ -990,7 +1014,7 @@ mutual
         let n ← ident
         let ty ← typeAnnotation f
         let dm ← domain
-        sym ";"
+        symOr ";" wireEnd
         return .wire t.pos n ty dm
       | .keyword "mem" =>
         bump
@@ -1031,7 +1055,8 @@ mutual
           let c ← value f
           sym ")"
           let y ← block f
-          let n ← if ← acceptKw "else" then some <$> block f else pure none
+          let n ← if ← acceptKw "else" then some <$> (ctElse >>= fun _ => block f)
+            else pure none
           return .ctIf t.pos c y n
         else if isKw "for" u then
           bump

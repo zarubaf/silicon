@@ -73,6 +73,17 @@ theorem Runs.symOr_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : Nat} 
   simp only [isSym, hs, beq_self_eq_true, ite_true]
   exact Runs.bump
 
+theorem Runs.ctElse_bind {β : Type} {x : P β} {ctx : Ctx} {i l : Nat} {R : β → Prop}
+    (hs : (tokenAt ctx.input i).kind = .symbol "{") (hx : Runs x ctx i l R) :
+    Runs (Parse.ctElse >>= fun _ => x) ctx i l R := by
+  refine Runs.bind (Q := fun _ => True) ?_ fun _ _ => hx
+  unfold Parse.ctElse
+  refine Runs.peek_bind ?_
+  have h1 : isKw "if" (tokenAt ctx.input i) = false := by unfold isKw; rw [hs]; decide
+  have h2 : isKw "comptime" (tokenAt ctx.input i) = false := by unfold isKw; rw [hs]; decide
+  simp only [h1, h2, Bool.or_false, Bool.false_eq_true, ite_false]
+  exact Runs.pure trivial
+
 theorem Runs.listComma_bind {β : Type} {k : Unit → P β} {ctx : Ctx} {i l : Nat}
     {R : β → Prop} {c : String} (hs : (tokenAt ctx.input i).kind = .symbol ",")
     (hk : Runs (k ()) ctx (i + 1) l R) : Runs (Parse.listComma c >>= k) ctx i l R := by

@@ -359,7 +359,7 @@ theorem Runs.stmt_wire (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident)
   have w1 := w.tail.drop
   refine Runs.bind (Runs.domain dm w1 (by decide)) fun dm' hdm' => ?_
   have w2 := w1.drop
-  refine Runs.sym_bind w2.head (Runs.idx (by omega) (Runs.pure ?_))
+  refine Runs.symOr_bind w2.head (Runs.idx (by omega) (Runs.pure ?_))
   simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hty', hdm']
 
 /-! A memory: `mem`, a name, and `[T; N]`. The brackets belong to the statement. -/
@@ -844,7 +844,10 @@ theorem Runs.stmt_ctIf_some (p : Pos) (c : Expr) (y n : List Stmt) (hBy : BGoal 
   refine Runs.bind (Runs.acceptKw_true w3.head) fun b hb => ?_
   subst b
   reduce_checks
-  refine Runs.map_bind (hBn ctx _ f _ hn w3.tail (by omega) (by omega)) fun n' hn' => ?_
+  refine Runs.map_bind
+    (Runs.ctElse_bind (Win.head' w3.tail (by simp [Stmt.bodyToks]))
+      (hBn ctx _ f _ hn w3.tail (by omega) (by omega)))
+    fun n' hn' => ?_
   refine Runs.idx (by omega) (Runs.pure ?_)
   simp [Stmt.erase, hc', hy', hn']
 
