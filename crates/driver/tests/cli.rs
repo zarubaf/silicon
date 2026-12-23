@@ -1843,10 +1843,70 @@ fn build_of_a_bad_design_writes_nothing() -> Test {
     Ok(())
 }
 
+/// `build` makes each missing directory of the prefix, and it writes the four artifacts of a
+/// design with a memory there (front-end spec, section 8.1).
 #[test]
-fn build_into_a_missing_folder_is_a_usage_error() -> Test {
-    let (dir, path) = build_folder("missing", COUNTER_SI)?;
-    let prefix = dir.join("missing/x");
+fn build_into_a_missing_folder_makes_the_folder() -> Test {
+    let ram = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/source/book/ch06/ram.si");
+    let (dir, path) = build_folder("missing", &std::fs::read_to_string(ram)?)?;
+    let prefix = dir.join("a/b/name");
+    let out = build(&path, "Ram()", &["--out", &prefix.to_string_lossy()], None)?;
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("validated\n", Some(0)),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for name in ["name.sil", "name.names", "name.sv", "name.models.sv"] {
+        assert!(dir.join("a/b").join(name).is_file(), "{name}");
+    }
+    Ok(())
+}
+
+/// A failed build removes its artifacts and each directory that it made. A directory that it
+/// did not make stays, also when it is empty.
+#[test]
+fn a_failed_build_removes_only_the_folders_that_it_made() -> Test {
+    let (dir, path) = build_folder("missing-failed", COUNTER_SI)?;
+    std::fs::create_dir(dir.join("kept"))?;
+    for prefix in ["a/b/name", "kept/b/name", "kept/name"] {
+        let prefix = dir.join(prefix);
+        let out = build(
+            &path,
+            "Counter(4)",
+            &["--out", &prefix.to_string_lossy()],
+            Some("false"),
+        )?;
+        assert_eq!((text(&out).as_str(), out.status.code()), ("", Some(2)));
+    }
+    assert!(!dir.join("a").exists());
+    assert!(dir.join("kept").is_dir());
+    assert_eq!(std::fs::read_dir(dir.join("kept"))?.count(), 0);
+    Ok(())
+}
+
+/// The directories come after the elaboration, so a design error makes none.
+#[test]
+fn build_of_a_bad_design_makes_no_folder() -> Test {
+    let (dir, path) = build_folder(
+        "missing-bad",
+        "module M() domains() {\n  output q: Bool;\n  q := nope;\n}\n",
+    )?;
+    let prefix = dir.join("a/name");
+    let out = build(&path, "M()", &["--out", &prefix.to_string_lossy()], None)?;
+    assert!(text(&out).starts_with("error[S003]"), "{}", text(&out));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!dir.join("a").exists());
+    Ok(())
+}
+
+/// A file in the place of a directory of the prefix is a usage error that names the directory,
+/// and the file stays.
+#[test]
+fn build_with_a_file_in_the_place_of_a_folder_is_a_usage_error() -> Test {
+    let (dir, path) = build_folder("missing-file", COUNTER_SI)?;
+    std::fs::write(dir.join("taken"), "text\n")?;
+    let prefix = dir.join("taken/sub/name");
     let out = build(
         &path,
         "Counter(4)",
@@ -1854,7 +1914,8 @@ fn build_into_a_missing_folder_is_a_usage_error() -> Test {
         None,
     )?;
     assert_eq!((text(&out).as_str(), out.status.code()), ("", Some(2)));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("missing/x.sil"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("taken/sub"));
+    assert_eq!(std::fs::read_to_string(dir.join("taken"))?, "text\n");
     Ok(())
 }
 
@@ -2443,6 +2504,29 @@ fn certify_of_a_top_without_a_contract_is_c001() -> Test {
     Ok(())
 }
 
+/// `certify` makes each missing directory of `OUT` for its artifacts, as `build` does.
+#[test]
+fn certify_into_a_missing_folder_makes_the_folder() -> Test {
+    let (dir, path) = build_folder("certify-missing", COUNTER_SI)?;
+    let mut command = silicon_command();
+    command
+        .arg("certify")
+        .arg(&path)
+        .arg("--top")
+        .arg("Counter(4)")
+        .arg(dir.join("a/b/x"));
+    let out = spawn(&mut command, "")?;
+    assert!(
+        text(&out).starts_with("error[C001]: 1:1: "),
+        "{}",
+        text(&out)
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(dir.join("a/b/x.sil"))?, COUNTER_SIL);
+    assert!(dir.join("a/b/x.names").is_file());
+    Ok(())
+}
+
 /// A failed run leaves no earlier certificate: `silicon certify` deletes `OUT.cert` before the
 /// source error `S003` (contracts spec, section 9).
 #[test]
@@ -2461,5 +2545,35 @@ fn certify_with_a_source_error_deletes_an_earlier_certificate() -> Test {
     assert!(text(&out).starts_with("error[S003]: "), "{}", text(&out));
     assert_eq!(out.status.code(), Some(1));
     assert!(!dir.join("x.cert").exists());
+    Ok(())
+}
+
+/// The help of `silicon` and of a command, on stdout.
+fn help(args: &[&str]) -> std::io::Result<String> {
+    let mut command = silicon_command();
+    command.args(args).arg("--help");
+    let out = spawn(&mut command, "")?;
+    assert_eq!(out.status.code(), Some(0));
+    Ok(text(&out))
+}
+
+/// The help names the tool as the compiler, and the help of a command names what the command
+/// does: each artifact of `build`, the directories of a prefix, and the extern line of `names`.
+#[test]
+fn the_help_texts_name_the_real_behavior() -> Test {
+    let top = help(&[])?;
+    assert!(top.starts_with("The Silicon compiler"), "{top}");
+    assert!(!top.contains("core IR tool"), "{top}");
+    let build = help(&["build"])?;
+    for part in ["`F.sil`", "`F.names`", "`F.sv`", "`F.models.sv`"] {
+        assert!(build.contains(part), "{part}: {build}");
+    }
+    assert!(build.contains("makes each missing directory"), "{build}");
+    assert!(help(&["certify"])?.contains("makes each missing directory"));
+    assert!(help(&["names"])?.contains("and each extern"));
+    assert!(help(&["run"])?.contains("`E014`"));
+    for command in ["check", "fmt", "lower", "verilog"] {
+        assert!(help(&[command])?.contains("core IR file"), "{command}");
+    }
     Ok(())
 }
