@@ -1,0 +1,14 @@
+# (b) A design against a mutant: the counter takes another step.
+map = "map.txt"
+
+[reference]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/unit_mutant.sv"
+top = "unit_mutant"
+clock = "clock"
+reset = "reset"

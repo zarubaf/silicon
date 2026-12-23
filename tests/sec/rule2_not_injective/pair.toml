@@ -1,0 +1,14 @@
+# (e) The start relation is not injective.
+map = "map.txt"
+
+[reference]
+file = "../designs/split.sv"
+top = "split"
+clock = "clk"
+reset = "rst"
+
+[subject]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"

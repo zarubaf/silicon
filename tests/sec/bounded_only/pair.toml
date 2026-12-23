@@ -1,0 +1,14 @@
+# (g) The bounded check passes, and the induction step fails: no proof.
+engines = ["smtbmc yices"]
+
+[reference]
+file = "../designs/chain.sv"
+top = "chain"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/zero.sv"
+top = "zero"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,13 @@
+# (f) A module with two clocks.
+
+[reference]
+file = "../designs/two_clocks.sv"
+top = "two_clocks"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/two_clocks.sv"
+top = "two_clocks"
+clock = "clock"
+reset = "reset"

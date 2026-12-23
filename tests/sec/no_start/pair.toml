@@ -1,0 +1,14 @@
+# `start_pair` with no start relation: each storage register is free on its side.
+map = "map.txt"
+
+[reference]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/split.sv"
+top = "split"
+clock = "clk"
+reset = "rst"

@@ -1,0 +1,13 @@
+# `bounded_only` with each engine: `abc pdr` finds the invariant.
+
+[reference]
+file = "../designs/chain.sv"
+top = "chain"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/zero.sv"
+top = "zero"
+clock = "clock"
+reset = "reset"
