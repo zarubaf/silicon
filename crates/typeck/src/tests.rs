@@ -96,7 +96,9 @@ fn s005_a_static_position_names_a_resource() {
     );
     assert_eq!(
         message(&mod_body("reg r: UInt[W] = 0;\ncomptime if (r == 0) {}")),
-        "`r` is a register; a static position needs a static value"
+        "`r` is a register; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
     fails(
         "module A(comptime N: Nat) {\ninput a: UInt[8];\ninstance u = A(a);\n}",
@@ -132,7 +134,9 @@ fn s005_a_static_position_names_a_memory() {
     }
     assert_eq!(
         message(&mod_body("mem m: [Bool; 4];\ncomptime if (m) {}")),
-        "`m` is a memory; a static position needs a static value"
+        "`m` is a memory; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
 }
 
@@ -189,7 +193,9 @@ fn s005_the_arguments_of_a_static_call() {
     fails(&mod_body("output b: Bool;\nlet y = Bool(b);"), S005, 3, 14);
     assert_eq!(
         message(&mod_body("instance u = M(1);\ncomptime if (u.x == 1) {}")),
-        "`u` is an instance; a static position needs a static value"
+        "`u` is an instance; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
 }
 
@@ -1430,7 +1436,9 @@ fn s005_each_argument_of_a_handle_type_is_static() {
     fails(&body, S005, 3, 13);
     assert_eq!(
         message(&body),
-        "`r` is a register; a static position needs a static value"
+        "`r` is a register; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
     fails(
         &mod_body("wire w: Bool;\nlet t = Mem[UInt[8], w];"),
@@ -1494,7 +1502,9 @@ fn a_port_family_key_and_name_are_static_positions() {
     fails(&mod_body(key), S005, 3, 11);
     assert_eq!(
         message(&mod_body(key)),
-        "`w` is a wire; a static position needs a static value"
+        "`w` is a wire; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
     fails(&mod_body("input a: Bool;\noutput g[a]: Bool;"), S005, 3, 10);
     fails(
@@ -1507,7 +1517,9 @@ fn a_port_family_key_and_name_are_static_positions() {
     fails(&mod_body(in_if), S005, 3, 14);
     assert_eq!(
         message(&mod_body(in_if)),
-        "`req` is a port; a static position needs a static value"
+        "`req` is a port; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
     fails(
         &mod_body("let x: UInt[req[0]] = 0;\ninput req[0]: Bool;"),
@@ -1528,7 +1540,9 @@ fn an_as_key_is_a_static_position() {
     fails(&mod_body(named), S005, 3, 18);
     assert_eq!(
         message(&mod_body(named)),
-        "`a` is a port; a static position needs a static value"
+        "`a` is a port; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
     fails(&mod_body("wire w: Bool;\ninput b: Bool as w;"), S005, 3, 18);
     fails(
@@ -1590,7 +1604,9 @@ fn the_operand_of_typeof_is_no_static_position_but_its_indices_and_keys_are() {
         message(&mod_body(
             "wire w: Bool;\nlet p = 1;\nlet y = @field(p, w);"
         )),
-        "`w` is a wire; a static position needs a static value"
+        "`w` is a wire; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
     // The base of `@field` takes the position of the builtin.
     fails(
@@ -1636,7 +1652,9 @@ fn the_operand_of_ports_is_no_static_position_but_its_indices_and_keys_are() {
         message(&mod_body(
             "reg rs: [Bool; 2] = [false, false];\nwire w: UInt[1];\nlet t = @ports(rs[w]);"
         )),
-        "`w` is a wire; a static position needs a static value"
+        "`w` is a wire; a static position needs a static value, for example a constant or a \
+         `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it \
+         through a port"
     );
 }
 
