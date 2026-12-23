@@ -147,7 +147,7 @@ This document selects one miter that covers the three forms. Outside the start r
 
 A wrong pair in one of these two uses makes the proof fail. It cannot make a wrong design pass, because the engine proves the pair. A pair of the start relation is different: it is a part of the claim, and the record lists it. The four rules of section 4.2 guard it.
 
-The source language requires a reset value for each register. The reference does not: about 80% of its state bits have no reset. The queue experiment shows the result (section 11.3). The port with a reset on its storage is not equivalent to the reference. In the counterexample, the reset is 1 again while a write comes. The reference stores the word, and the port clears its storage. The core IR has a register with no reset, and a port from an edited `.sil` file with such registers passes.
+The source language requires a reset value for each register. The reference does not: about 80% of its state bits have no reset. The queue experiment shows the result (section 11.3). The port with a reset on its storage is not equivalent to the reference. In the counterexample of the old harness, the reset is 1 again while a write comes. The reference stores the word, and the port clears its storage. The core IR has a register with no reset, and a port from an edited `.sil` file with such registers passes.
 
 An earlier form of this document offered a weaker claim for such a port: a restricted start, and no reset after cycle 0. This document removes it. Without a later reset, a shared value does not compare the reset values after cycle 1, and rule 4 fails. Thus C6 needs a source register with no reset value (issue #696), or the unit is `EXEMPT`.
 
@@ -315,8 +315,8 @@ The claim text then reads: under the assumptions of section 6.2, each output of 
 
 The method closes only with a register map by name, at borders that are exact for each cycle. The evidence is direct:
 
-- `Rocket` and `DCache` against themselves do not end in 600 s without shared values.
-- `MulDiv` against a copy of another structure does not end in 300 s.
+- `Rocket` and `DCache` against themselves do not end in 600 s without shared values (old harness).
+- `MulDiv` against a copy of another structure does not end in 300 s (old harness).
 - The only proof for two designs of different structure is a queue with 2 entries.
 
 Thus a port that is provable today copies the reference register by register and cycle by cycle. This conflicts with the goals a, b, and c of issue #678: a standard library and diplomacy in the style of Silicon itself. A library module with its own registers, its own pipeline depth, or its own module borders has no proof with this method.
@@ -352,7 +352,18 @@ The issues, each with its evidence:
 
 Each experiment ran on 2026-12-22 on a compute host, in a job directory that the job removed. The tools came from the nixpkgs revision `151fa4e8ddfd` of the flake. They are `Yosys 0.69`, `SymbiYosys 0.69`, `abc-verifier 0.62`, `Yices 2.7.0`, and `CIRCT 1.160.0`.
 
-The first harness was scratch code, and it does not exist now. It had three faults against section 4.1. It assumed the start relation in cycle 1. It gave both sides equal inputs in cycle 0. It compared a shared register only from cycle 2 on. A row with the mark "old harness" comes from it and was not checked again. The outputs of the Yosys, SymbiYosys, and `firtool` runs of the first harness were not kept.
+Two harnesses made the results. The first one was scratch code, and it does not exist now. It had three faults against section 4.1. It assumed the start relation in cycle 1. It let a value of cycle 0 reach cycle 1 through equal inputs. It compared a shared register only from cycle 2 on. A row with the mark "old harness" comes from it and was not checked again. Its Yosys, SymbiYosys, and `firtool` outputs were not kept.
+
+The second harness has the corrected form. It is about 420 lines of Python. It exists next to the kept reference, with its inputs, a text on its model, and the result lines of each run. It is not in the repository. Its model:
+
+- Cycle 0 only applies the reset. The update of cycle 0 of each register bit with no reset becomes a fresh value. A pair of the start relation takes one value on both sides, and a register with no pair takes its own value.
+- Thus no value of cycle 0 reaches cycle 1. This covers the independent inputs and the independent start states of section 4.1, with more free values than the obligation needs.
+- A register pair with equal names is a shared value. The engine proves that the two registers are equal from cycle 1 on.
+- The checks with no engine are the one clock, plain registers, and the four rules of the start relation. The reset class of a bit comes from the register cells of Yosys.
+- An `x` constant is a free value. Each result has a cover run that reaches cycle 2.
+- It has no child stand-in and no port with no partner. A row that needs one is not checked again.
+
+A form with separate start values and separate inputs for the two sides in cycle 0 was also run. `MulDiv` against itself then reached a limit of 90 s in both engines. The cause is the selection between the own value and the shared value in front of each reader.
 
 ### 11.1 The reference
 
@@ -393,24 +404,23 @@ Yosys with `-DSYNTHESIS` rejects 14 of the 329 files of the Chipyard output. Eig
 
 The reference is `Queue2_TLBundleD_a32d8s1k1z4u` with `ram_2x10` as one unit. The second design is a port by hand in Silicon, with the storage as six registers. `silicon build` at `da32d955` made its SystemVerilog. A script moved its local variables out of the `always_ff` block, so that Yosys reads it. The state map has the three control registers by name and the two words of the storage.
 
-Each row of this table is from the old harness. It gave both sides the same inputs, assumed the reset in cycle 0, and compared the 5 outputs from cycle 1 on.
+The rows of this table are from the second harness. The cover passed in each row with an engine.
 
-| Pair                                            | Assumptions                              | `smtbmc` with Yices        | `abc pdr`     |
-| ----------------------------------------------- | ---------------------------------------- | -------------------------- | ------------- |
-| Reference, port with a reset on each register   | None                                     | `FAIL`                     | `FAIL`        |
-| The same                                        | Start relation                           | `FAIL`                     | `FAIL`        |
-| The same                                        | Start relation, reset at 0 after cycle 0 | `PASS` with the map, 0.4 s | `PASS`, 0.4 s |
-| Reference, port with no reset on the storage    | Start relation                           | `PASS` with the map, 0.5 s | `PASS`, 0.5 s |
-| Reference, reference                            | None                                     | `FAIL`                     | `FAIL`        |
-| Reference, reference                            | Start relation                           | `PASS` with the map, 0.4 s | `PASS`, 0.3 s |
-| Reference, mutant of the control (`maybe_full`) | Start relation                           | `FAIL`                     | `FAIL`        |
-| Reference, mutant of the data in a full queue   | Start relation                           | `FAIL`                     | `FAIL`        |
+| Pair                                                       | Checks with no engine | `smtbmc` with Yices | `abc pdr`     |
+| ---------------------------------------------------------- | --------------------- | ------------------- | ------------- |
+| Reference, port with no reset on the storage, the full map | Pass                  | `PASS`, 0.5 s       | `PASS`, 0.4 s |
+| The same, only the two storage pairs of the start relation | Pass                  | `UNKNOWN`           | `PASS`, 0.3 s |
+| Reference, port with a reset on each register              | `FAIL`: rule 4, twice | Not run             | Not run       |
+| Reference, reference                                       | Pass                  | `PASS`, 0.5 s       | `PASS`, 0.5 s |
+| Reference, mutant of the control (`maybe_full`)            | Pass                  | `FAIL`, 0.5 s       | `FAIL`, 0.9 s |
+| Reference, mutant of the data in a full queue              | Pass                  | `FAIL`, 0.7 s       | `FAIL`, 0.7 s |
+| The pair of section 4.2 with the next values `d` and `~d`  | Pass                  | `FAIL`, 0.5 s       | `FAIL`, 0.7 s |
 
-- With no map as invariants, `smtbmc` gave `UNKNOWN` at depth 20 for each pair that `abc pdr` passed.
-
-- The third row is the weaker claim that section 4.4 removes. It stays here as a measurement only.
+- The full map has the three control registers as shared values and the two storage words as pairs of the start relation. The storage has 20 bits with no reset.
 
 - The port with no reset on the storage came from an edited `.sil` file through `silicon verilog`.
+
+- In the old harness, the port with a reset on each register gave a counterexample from the engine. In it, the reset is 1 again while a write comes. The second harness stops this pair before the engine.
 
 - `circt-verilog` 1.160.0 reads the reference queue, and `--externalize-registers` gives the ports `wrap_state`, `wrap_1_state`, `maybe_full_state`, and `ram_ext/Memory_state`.
 
@@ -422,18 +432,20 @@ Each row of this table is from the old harness. It gave both sides the same inpu
 
 No second implementation exists for these modules. Each row is a flattened subtree: the named module with each module below it, not one module with black-box children. Only the memory macros are stand-ins. `Rocket` alone declares 806 state bits, and `RocketTile` alone declares 1. Each row compares a subtree with itself, with a copy that Yosys mapped to AND gates, or with a mutant. The state map is by name. The times are for `smtbmc` with Yices, then for `abc pdr`.
 
-Each row of this table is from the old harness, with zero for an `x`.
+| Pair                                            | State bits | Registers as shared values        | Registers as invariants only | Harness                  |
+| ----------------------------------------------- | ---------- | --------------------------------- | ---------------------------- | ------------------------ |
+| `MulDiv`, itself                                | 116        | `PASS`, 0.5 s and 0.7 s           | Not run                      | Second                   |
+| `Rocket`, itself                                | 2,535      | `PASS`, 2.6 s and 14.6 s          | Not run                      | Second                   |
+| `Rocket`, mutant for one operand value          | 2,535      | `FAIL`, 2.0 s and 16.3 s          | Not run                      | Second                   |
+| `CSRFile` alone, itself                         | 795        | `FAIL` with no engine: two clocks | Not run                      | Second                   |
+| `RocketALU`, copy of AND gates                  | 0          | `PASS`, 5.2 s and 0.6 s           | The same proof               | Old harness, not checked |
+| `MulDiv`, copy of AND gates                     | 116        | Not possible                      | Limit of 300 s, both engines | Old harness, not checked |
+| `Rocket`, itself                                | 2,535      | See above                         | Limit of 600 s with Yices    | Old harness, not checked |
+| `DCache`, itself, its macro as a stand-in       | 455        | `PASS`, 0.6 s and 1.6 s           | Limit of 600 s with Yices    | Old harness, not checked |
+| `RocketTile`, itself, its 5 macros as stand-ins | 3,717      | `PASS`, 4.5 s and 38.2 s          | Not run                      | Old harness, not checked |
 
-| Pair                                            | State bits | Registers as shared values | Registers as invariants only |
-| ----------------------------------------------- | ---------- | -------------------------- | ---------------------------- |
-| `RocketALU`, copy of AND gates                  | 0          | `PASS`, 5.2 s and 0.6 s    | The same proof               |
-| `MulDiv`, itself                                | 116        | `PASS`, 0.4 s and 0.6 s    | Not run                      |
-| `MulDiv`, copy of AND gates                     | 116        | Not possible               | Limit of 300 s, both engines |
-| `Rocket`, itself                                | 2,535      | `PASS`, 2.7 s and 18.1 s   | Limit of 600 s with Yices    |
-| `Rocket`, mutant for one operand value          | 2,535      | `FAIL`, 1.7 s and 6.7 s    | `FAIL`, 4.5 s and 16.4 s     |
-| `DCache`, itself, its macro as a stand-in       | 455        | `PASS`, 0.6 s and 1.6 s    | Limit of 600 s with Yices    |
-| `RocketTile`, itself, its 5 macros as stand-ins | 3,717      | `PASS`, 4.5 s and 38.2 s   | Not run                      |
-
+- In the flattened `Rocket`, 2,226 of the 2,535 state bits have no reset. The second harness gave each of them a shared start value.
+- The rows of the second harness read an `x` as a free value. The rows of the old harness read it as zero.
 - A comparison of a subtree with itself has equal structure on both sides. It measures the flow and the size, not a hard proof. The two rows with a copy of AND gates have different structure.
 - The copy of AND gates has one cell for each register bit, so the first harness did not share its registers. For `Rocket`, Yosys also removed 31 register bits of the copy. That pair failed, and the cause was not found.
 - The stand-in of a macro gives each output a free value on both sides, and the miter proves equal inputs. `DCache` has 2 such outputs and 12 such inputs.
