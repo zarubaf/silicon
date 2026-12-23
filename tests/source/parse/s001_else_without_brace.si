@@ -1,0 +1,9 @@
+// S001: a token after `else` that is not `{` and not `if` keeps the text of the missing `{`.
+module M() domains() {
+    input a: UInt[8];
+    input c: Bool;
+    output y: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: expected `{`
+    y := if (c) { a } else 0;
+}

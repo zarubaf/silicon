@@ -4,6 +4,6 @@ module Step() domains() {
     input fast: Bool;
     output step: UInt[8];
     // expected-error S011 @+2
-    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give the part one value and type in each arm, or move it out of the `if`
+    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give each number a hardware type, for example `UInt[8](1)`, or move the part out of the `if`
     step := if (fast) { 2 } else { 1 };
 }

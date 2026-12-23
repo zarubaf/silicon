@@ -9,6 +9,6 @@ module Top() {
     reg value: UInt[8] = 0;
     value := x;
     // expected-error S005 @+2
-    // expected-message: `value` is a register; a static position needs a static value
+    // expected-message: `value` is a register; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
     y := twice(value);
 }

@@ -5,7 +5,7 @@ module Sum() domains() {
     output y: UInt[8];
     wire total: UInt[8];
     // expected-error S020 @+2
-    // expected-message: the lowered design has a combinational cycle
+    // expected-message: the design has a combinational cycle through this statement, so its value depends on itself in one cycle; break the cycle with a register
     total := total +% x;
     y := total;
 }

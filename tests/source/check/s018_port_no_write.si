@@ -6,7 +6,7 @@ module M() {
     input d: UInt[8];
     output o: UInt[8];
     // expected-error S018 @+2
-    // expected-message: the memory `m` has no `write_port`; call `write_port` on it once, or remove the memory
+    // expected-message: the memory `m` has no `write_port`; call `write_port` on it once, with the enable `false` when no logic writes the memory, or remove the memory
     mem m: [UInt[8]; 4];
     let r = m.read_port(a, e);
     o := r.data;

@@ -1,0 +1,6 @@
+// S001: an operator after an `if` expression in an argument keeps the text of the list.
+fn f(s: Bool, a: UInt[8]) -> UInt[8] {
+    // expected-error S001 @+2
+    // expected-message: expected `,` or `)`
+    return f(s, if (s) { a } else { 0 } +% 1);
+}

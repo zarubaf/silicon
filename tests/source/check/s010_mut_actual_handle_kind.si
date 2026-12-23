@@ -9,6 +9,6 @@ module M() {
     w := x;
     let mut a = w;
     // expected-error S010 @+2
-    // expected-message: expected `Reg[UInt[8]]`, but the value is a handle of `Wire[UInt[8]]`; a handle type takes only a handle of exactly this type, so give such a handle or change the type
+    // expected-message: expected `Reg[UInt[8]]`, but the value is a handle of `Wire[UInt[8]]`; a handle type takes only a handle of exactly this type, and a `let` with no type keeps a handle; give such a handle, or keep data with `let x = read(r);`
     let n = f(a);
 }

@@ -1,0 +1,9 @@
+// S001: a `match` expression is not an operand. The text names the parentheses.
+module M() domains() {
+    input s: Bool;
+    input a: UInt[8];
+    output y: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: the `match` expression ends at its `}`, and an operator cannot follow it; put the whole `match` expression in parentheses to use it as an operand
+    y := match (s) { true => a, false => 0 } +% 1;
+}

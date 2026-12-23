@@ -1,0 +1,9 @@
+// S011: the arms of a hardware `match` differ in a static part that is no integer, here two strings.
+// TOP M()
+module M() {
+    input x: Bool;
+    input h: Bool;
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `match` differ in a static part: a string and a string; give the part one value and type in each arm, or move it out of the `match`
+    let p = match (x) { true => (h, "a"), false => (h, "b") };
+}
