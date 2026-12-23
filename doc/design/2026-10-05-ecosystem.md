@@ -41,14 +41,14 @@ The first version of the ecosystem does not need these items:
 
 ## 3. Components and ownership
 
-| Component            | Owns                                                                                                                              | Consumes or exposes                                                                                                   |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Silicon              | Syntax, types, elaboration, language semantics, diagnostics, incremental queries, compiler artifacts, migration edits             | Consumes explicit dependency interfaces and identities. Exposes interfaces, semantic IR, RTL, source maps, name maps. |
-| Lattice              | Package manifests, dependency constraints, resolution, lockfiles, workspaces, registry metadata, publication, workspace migration | Produces an exact resolved package graph                                                                              |
-| Build planning layer | Targets for any backend, actions, artifacts, toolchain requirements, dependency edges                                             | Combines package metadata, compiler contracts, and tool integration rules                                             |
-| Build backend        | Materialization, action execution, scheduling, caching, sandboxes, tool calls                                                     | Executes a plan through a native builder, a Bazel adapter, or another integration                                     |
-| Lean integration     | Semantic encoding, construction of proof targets, map of Lean dependencies                                                        | Connects Silicon artifacts to explicit Lean modules and proof inputs                                                  |
-| Lean                 | Elaboration and kernel checks of theorem declarations                                                                             | Checks claims in a pinned Lean environment                                                                            |
+| Component | Owns | Consumes or exposes |
+| -- | -- | -- |
+| Silicon | Syntax, types, elaboration, language semantics, diagnostics, incremental queries, compiler artifacts, migration edits | Consumes explicit dependency interfaces and identities. Exposes interfaces, semantic IR, RTL, source maps, name maps. |
+| Lattice | Package manifests, dependency constraints, resolution, lockfiles, workspaces, registry metadata, publication, workspace migration | Produces an exact resolved package graph |
+| Build planning layer | Targets for any backend, actions, artifacts, toolchain requirements, dependency edges | Combines package metadata, compiler contracts, and tool integration rules |
+| Build backend | Materialization, action execution, scheduling, caching, sandboxes, tool calls | Executes a plan through a native builder, a Bazel adapter, or another integration |
+| Lean integration | Semantic encoding, construction of proof targets, map of Lean dependencies | Connects Silicon artifacts to explicit Lean modules and proof inputs |
+| Lean | Elaboration and kernel checks of theorem declarations | Checks claims in a pinned Lean environment |
 
 Behavior that is specific to one tool belongs in build rules, adapters, and toolchains. Lattice can expose convenient build commands. The dispatch of these commands must not make dependency resolution depend on a specific execution engine.
 
@@ -109,10 +109,10 @@ Source code uses logical module names. The compiler resolves them through the ex
 
 Example maps:
 
-| Resolved logical module          | Emitted module name                                     |
-| -------------------------------- | ------------------------------------------------------- |
-| `axi@1.8.0::fifo`                | `axi__v1_8_0__h<identity_digest>__fifo`                 |
-| `axi@2.3.1::fifo`                | `axi__v2_3_1__h<identity_digest>__fifo`                 |
+| Resolved logical module | Emitted module name |
+| -- | -- |
+| `axi@1.8.0::fifo` | `axi__v1_8_0__h<identity_digest>__fifo` |
+| `axi@2.3.1::fifo` | `axi__v2_3_1__h<identity_digest>__fifo` |
 | Same version from another source | Same readable version prefix, different identity digest |
 
 A version is a useful readable part of a name. A name from the version only cannot tell all legal package identities apart. The recommended default is a readable package and version prefix, and a suffix from a SHA-256 identity digest.
@@ -164,14 +164,14 @@ The build graph must be derivable without Bazel. Package semantics and compiler 
 
 The planning interface describes these elements:
 
-| Element         | Required information                                                 |
-| --------------- | -------------------------------------------------------------------- |
-| Target          | Identity, requested facet, configuration                             |
-| Artifact        | Producer, format or schema, content identity                         |
-| Action          | Toolchain, declared inputs, outputs, arguments, relevant environment |
-| Dependency edge | Required artifact or action order                                    |
-| Toolchain       | Exact implementation and configuration                               |
-| Proof target    | Semantic inputs, proof sources, Lean environment, assumptions        |
+| Element | Required information |
+| -- | -- |
+| Target | Identity, requested facet, configuration |
+| Artifact | Producer, format or schema, content identity |
+| Action | Toolchain, declared inputs, outputs, arguments, relevant environment |
+| Dependency edge | Required artifact or action order |
+| Toolchain | Exact implementation and configuration |
+| Proof target | Semantic inputs, proof sources, Lean environment, assumptions |
 
 Possible package facets are interface, RTL, simulation, synthesis, semantic model, and proofs. A build makes only the requested facets and their dependencies.
 
@@ -253,15 +253,15 @@ Formal model generation is a facet of the elaborated Silicon semantics. It does 
 
 Keep these concepts distinct:
 
-| Version axis               | Purpose                                                        |
-| -------------------------- | -------------------------------------------------------------- |
-| Compiler version           | Implementation, optimizations, diagnostics, fixes              |
-| Edition                    | Source interpretation and compatibility rules for each package |
-| Package version            | Published library API and behavior                             |
-| Minimum compiler version   | Features that the compilation of the package needs             |
-| Language-semantics version | Meaning of hardware constructs                                 |
-| Artifact schema version    | Encoding and compatibility of compiler outputs                 |
-| Formal-model version       | Lean encoding and semantic library                             |
+| Version axis | Purpose |
+| -- | -- |
+| Compiler version | Implementation, optimizations, diagnostics, fixes |
+| Edition | Source interpretation and compatibility rules for each package |
+| Package version | Published library API and behavior |
+| Minimum compiler version | Features that the compilation of the package needs |
+| Language-semantics version | Meaning of hardware constructs |
+| Artifact schema version | Encoding and compatibility of compiler outputs |
+| Formal-model version | Lean encoding and semantic library |
 
 During `0.x`, deliberate breaking changes are acceptable. Migration help is best effort. Before stability, define the compatibility policy. Do not freeze weak designs too early.
 
