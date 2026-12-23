@@ -2548,6 +2548,151 @@ fn certify_with_a_source_error_deletes_an_earlier_certificate() -> Test {
     Ok(())
 }
 
+/// A file of `tests/source/`.
+fn source_file(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/source")
+        .join(path)
+}
+
+/// Runs `run FILE --top TOP --deps MAP` with both front ends. They must print the same bytes
+/// with the same exit code, and `silicon` must print nothing on stderr. Returns the output of
+/// `silicon` and its exit code.
+fn run_in_both(
+    file: &Path,
+    top: &str,
+    map: &Path,
+    stdin: &str,
+) -> std::io::Result<(String, Option<i32>)> {
+    let run = |mut front_end: Command| {
+        front_end
+            .arg("run")
+            .arg(file)
+            .arg("--top")
+            .arg(top)
+            .arg("--deps")
+            .arg(map);
+        spawn(&mut front_end, stdin)
+    };
+    let rust = run(silicon_command())?;
+    let lean = run(Command::new(bins::silicon_check()))?;
+    assert_eq!(
+        (text(&rust), rust.status.code()),
+        (text(&lean), lean.status.code())
+    );
+    assert_eq!(String::from_utf8_lossy(&rust.stderr), "");
+    Ok((text(&rust), rust.status.code()))
+}
+
+/// A design with an extern has no simulation. That is a property of the input, so `run` of a
+/// source file prints `E014` with exit code 1, as `silicon-check run` does, and not a defect
+/// with exit code 3 (core IR spec, section 6.4.3). An input line changes nothing.
+#[test]
+fn run_of_a_source_file_with_an_extern_is_e014_in_both_front_ends() -> Test {
+    let file = source_file("book/ch10/ram.si");
+    let map = source_file("book/ch10/ram.deps");
+    for stdin in ["", "in=(address 1 write_data 2 write_enable true)\n"] {
+        assert_eq!(
+            run_in_both(&file, "Ram()", &map, stdin)?,
+            (
+                "error[E014]: 4:1: no environment for extern\n".to_owned(),
+                Some(1)
+            )
+        );
+    }
+    Ok(())
+}
+
+/// The extern of a design can be in a file of a package. Both front ends print the same `E014`
+/// line, which has no file path.
+#[test]
+fn run_of_a_source_file_with_an_extern_of_a_package_is_e014_in_both_front_ends() -> Test {
+    let (line, code) = run_in_both(
+        &source_file("corpus/extern_two_packages.si"),
+        "Top()",
+        &source_file("packages/extern_two_packages.deps"),
+        "",
+    )?;
+    assert!(line.starts_with("error[E014]: "), "{line}");
+    assert!(line.ends_with(": no environment for extern\n"), "{line}");
+    assert!(!line.contains("lib.si"), "{line}");
+    assert_eq!(code, Some(1));
+    Ok(())
+}
+
+const TWO_EXTERNS_SI: &str = "\
+extern module First() = \"vendor::a\" {
+    input d: Bool;
+    output q: Bool;
+}
+extern module Second() = \"vendor::b\" {
+    input d: Bool;
+    output q: Bool;
+}
+module Top() {
+    input d: Bool;
+    output q: Bool;
+    reg r: Bool = false;
+    instance s = Second();
+    instance f = First();
+    s.d := d;
+    f.d := d;
+    r := s.q && f.q;
+    q := r;
+}
+";
+
+const TWO_EXTERNS_MAP: &str = "\
+(deps
+  (root (aliases))
+  (extern \"vendor::a\" ext_a (clock CLK) (reset) (deps (q ())))
+  (extern \"vendor::b\" ext_b (clock CLK) (reset) (deps (q ()))))
+";
+
+/// `E014` reports at the extern item with the lowest position, in both front ends. The top
+/// instantiates the second extern first.
+#[test]
+fn run_of_a_source_file_reports_the_extern_with_the_lowest_position() -> Test {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run-two-externs");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("root.si"), TWO_EXTERNS_SI)?;
+    std::fs::write(dir.join("deps.map"), TWO_EXTERNS_MAP)?;
+    assert_eq!(
+        run_in_both(&dir.join("root.si"), "Top()", &dir.join("deps.map"), "")?,
+        (
+            "error[E014]: 1:1: no environment for extern\n".to_owned(),
+            Some(1)
+        )
+    );
+    Ok(())
+}
+
+/// Each other source command accepts a design with an extern, and both front ends agree.
+/// `schema --lean` rejects it with `C002` in both.
+#[test]
+fn the_other_commands_agree_on_a_design_with_an_extern() -> Test {
+    let file = source_file("book/ch10/ram.si");
+    let map = source_file("book/ch10/ram.deps");
+    let map = map.to_string_lossy();
+    let flags = ["--top", "Ram()", "--deps", &*map];
+    for command in ["cost", "elab", "observe", "names", "contract", "schema"] {
+        let out = agree(command, &flags, &file)?;
+        assert_eq!(out.status.code(), Some(0), "{command}");
+    }
+    let out = agree(
+        "schema",
+        &["--lean", "--top", "Ram()", "--deps", &*map],
+        &file,
+    )?;
+    assert!(
+        text(&out).starts_with("error[C002]: 10:1: "),
+        "{}",
+        text(&out)
+    );
+    assert_eq!(out.status.code(), Some(1));
+    Ok(())
+}
+
 /// The help of `silicon` and of a command, on stdout.
 fn help(args: &[&str]) -> std::io::Result<String> {
     let mut command = silicon_command();
