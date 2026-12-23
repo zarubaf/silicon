@@ -18,6 +18,14 @@ pub(crate) struct RawError {
     pub message: String,
 }
 
+/// The form of a type that a statement reads after the type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TypeForm {
+    /// An array type or a tuple type, with no suffix after it.
+    Aggregate,
+    Other,
+}
+
 pub(crate) struct Parser<'a> {
     input: &'a str,
     tokens: &'a [Token],
@@ -58,8 +66,8 @@ pub(crate) struct Parser<'a> {
     /// The keyword of the last outermost expression when it is an `if` expression or a `match`
     /// expression with no parentheses, for the `S001` text of an operator after it.
     pub conditional: Option<&'static str>,
-    /// Whether the last type is an array type or a tuple type, with no suffix after it.
-    pub aggregate: bool,
+    /// The form of the last type.
+    pub type_form: TypeForm,
     /// The ports that the parser has read, in source order: the offset of the declaration, and
     /// whether an extern module cannot have the port (section 5.6).
     pub ports: Vec<(usize, bool)>,
@@ -87,7 +95,7 @@ impl<'a> Parser<'a> {
             place: false,
             ast_place: false,
             conditional: None,
-            aggregate: false,
+            type_form: TypeForm::Other,
             ports: Vec::new(),
         }
     }
