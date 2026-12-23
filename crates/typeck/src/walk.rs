@@ -236,22 +236,24 @@ struct Walker<'a> {
     pending: BTreeMap<DeclId, usize>,
     /// Whether the body of a `comptime fn` is open, for `S006` at a memory port call.
     comptime: bool,
-    /// The name of the memory whose index holds the current expression, for the `S005` text.
-    memory: Option<String>,
+    /// The memory whose index holds the current expression, for the `S005` text: its name, and
+    /// the text of the index argument, which is the argument when that is a name.
+    memory: Option<(String, String)>,
 }
 
 /// The `S005` texts of design section 6.2 for the name of a resource of the kind `what`.
-/// `memory` is the memory whose index holds the name, if there is one.
-fn resource_text(name: &str, what: &str, memory: Option<&str>) -> String {
+/// `memory` is the memory whose index holds the name, if there is one, with the text of the
+/// index argument.
+fn resource_text(name: &str, what: &str, memory: Option<&(String, String)>) -> String {
     match memory {
         None => format!(
-            "`{name}` is {what}; a static position needs a static value, for example a constant \
-             or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or \
-             pass it through a port"
+            "`{name}` is {what}; write a static value at a static position, for example a \
+             literal, a `const`, or a `comptime` parameter"
         ),
-        Some(m) => format!(
+        Some((m, i)) => format!(
             "`{name}` is {what}, but an index is a static position; `{m}` is a memory, not an \
-             array, so read a word with `{m}.read_port(address, true).data`"
+             array: its one `read_port` call reads a word, `{m}.read_port({i}, true).data`, and \
+             the word comes one cycle later"
         ),
     }
 }
@@ -436,7 +438,7 @@ impl<'a> Walker<'a> {
             self.report(
                 Code::S005,
                 pos,
-                resource_text(name, what, self.memory.as_deref()),
+                resource_text(name, what, self.memory.as_ref()),
             );
         }
     }
@@ -764,8 +766,13 @@ impl<'a> Walker<'a> {
                     self.index_arity(*pos, h, args);
                 }
                 let memory = self.memory_base(base);
-                let outer = std::mem::replace(&mut self.memory, memory);
+                let outer = self.memory.take();
                 for arg in args {
+                    let address = match arg {
+                        Expr::Name { name, .. } => name.clone(),
+                        _ => "ADDRESS".to_owned(),
+                    };
+                    self.memory = memory.clone().map(|m| (m, address));
                     self.expr(true, arg);
                 }
                 self.memory = outer;
