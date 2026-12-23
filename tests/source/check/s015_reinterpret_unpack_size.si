@@ -1,0 +1,11 @@
+// S015: an unpack checks the size limit at the zero size of its type, after the pair check (frontend spec 5.6, step 7). The field `z` of `Big` has the zero size 2^40.
+// TOP M()
+struct Big { f: Bool, z: [(); 1 << 40] }
+module M() domains() {
+    input u: UInt[1];
+    output y: Bool;
+    // expected-error S015 @+2
+    // expected-message: the value of the type has a size above 2^32, the limit of a value from a type; use a smaller type or keep it a reference
+    let b = reinterpret(Big, u);
+    y := u == 1;
+}
