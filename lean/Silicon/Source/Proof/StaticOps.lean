@@ -54,6 +54,12 @@ at most 60 leaves. Then the chain stays below the height 64, so the height rule 
 temporary. The statements take the leaves as given. No proof here ties them to the walk of
 `Agg.packLeaves` or to the payload values of `Eval.variantOf` (#286). An aggregate payload value
 packs by recursion in `Value.pack`, and the statements cover only flat leaves.
+
+`reinterpret` of each data type `D` (ADR 0042) has the same rows. A static pack of `Eval.recast`
+is `Value.pack`, so the row of `pack n` over the leaves of the value gives it (`PackDataAgrees`).
+A static unpack is `Value.unpack` from the bit 0 (`UnpackDataAgrees`), whose leaves have the rows
+of the binder leaves. A pack or an unpack with one leaf gives its operand at the other type, and
+a constant keeps its row (`RetypeAgrees`). The statements take the leaves as given (#286).
 -/
 namespace Silicon.Source.StaticOps
 
@@ -559,6 +565,46 @@ def PackEnumAgrees : Prop :=
       ∀ p, Lowers (Hw.mk p (.uint (w + pw)) (.pack (w + pw)) [leaf p false w x, leaf p false pw y])
         3 (e (cpos p)).erase
 
+/--
+`reinterpret(UInt[n], x)` of a static value `x` of a data type (section 7.4). Its row is the row
+of `pack n` over the leaves `ls` of `x` in packing order, the first leaf in the low bits. The
+static side is the pack of `Eval.recast` (`Value.pack`). The hardware side is the node `pack n`
+of `Eval.packHw`, and the claim about `lower` holds for at most 60 leaves, as for `PackAgrees`.
+The statement takes the leaves as given: the hypothesis on `Value.pack` names them, and no proof
+here ties them to the walk of `Agg.packLeaves` (#286).
+-/
+def PackDataAgrees : Prop :=
+  ∀ (pos : Pos) (n : Nat) (hP : n ≤ 65536) (x : Value) (ls : List PackLeaf)
+    (hq : (ls.map (·.width)).sum ≤ n) (c : Eval.Ctx) (s s' : Eval.St) (v : Value),
+    x.ty.finite = false → (∀ b, Value.pack b x = Value.packAll b (ls.map (·.value))) →
+    ls ≠ [] → recast pos (.uint n) (.static x) c s = .ok (.static v, s') →
+    ∀ {ctx} (vals : Valuation ctx) (mems : Memories ctx),
+    (∀ q, v = .uint n (ev vals mems (packRow q n ls hq hP))) ∧
+      (ls.length ≤ 60 → ∀ p, Lowers (packNode p n ls) (2 * ls.length + 1)
+        (packRow (ctx := ctx) (cpos p) n ls hq hP).erase)
+
+/--
+`reinterpret(D, b)` of a constant `b` of `n` bits to a data type `D` (section 7.4). The static
+unpack of `Eval.recast` is `Value.unpack` of the bits of `b` from the bit 0. Its leaf `l_i` reads
+the bits `o_i` to `o_i + w_i - 1`, and `BinderLeafAgrees` and `BinderBoolAgrees` give the row
+`extract b o_i w_i` of each such leaf. The enum rows of `UnpackEnumAgrees` are the case of the
+two leaves `tag` and `payload`.
+-/
+def UnpackDataAgrees : Prop :=
+  ∀ (pos : Pos) (t : Ty) (n : Nat) (x : BitVec n) (c : Eval.Ctx) (s s' : Eval.St) (v : Value),
+    t.finite = false → recast pos t (.static (.uint n x)) c s = .ok (.static v, s') →
+    Value.unpack s.specs x.toNat t.depth t 0 = some v
+
+/--
+A pack or an unpack with one leaf (section 7.4): the result is the operand at the other type
+(`Hw.retype`). A constant operand keeps its row, the constant, with no node.
+-/
+def RetypeAgrees : Prop :=
+  (∀ (p : Pos) (t : Ty) (s : Bool) (w : Nat) (x : BitVec w),
+    Lowers (Hw.retype p t (leaf p s w x)) 1 (.const (cpos p) w x.toNat)) ∧
+  ∀ (p : Pos) (t : Ty) (b : Bool),
+    Lowers (Hw.retype p t (litHw p .bool (.bool b))) 1 (.const (cpos p) 1 (bit b))
+
 /-! Facts about the lift and the operands. -/
 
 private theorem finitePair_finite (s : Bool) (w : Nat) (x y : BitVec w) :
@@ -908,6 +954,61 @@ theorem static_if_leaf_agrees : IfLeafAgrees := by
     | fin s w x y => cases s <;> lowers [Pair.ty, Pair.left, Pair.right, Pair.lc, Pair.rc,
         Pair.width]
 
+/-! The runs of `Eval.recast` that succeed. -/
+
+private theorem recast_ok {p : Pos} {t : Ty} {v : Val} {c : Eval.Ctx} {s : Eval.St}
+    {r : Val × Eval.St}
+    (h : recast p t v c s = .ok r) :
+    ∃ u, v.ty? = some u ∧ pairRow t u = 0 ∧
+      (if t.finite then packOf p t u v else unpackOf p t v) c s = .ok r := by
+  unfold recast at h
+  cases hv : v.ty? with
+  | none => simp [hv, fail] at h
+  | some u =>
+    refine ⟨u, rfl, ?_⟩
+    simp only [hv] at h
+    by_cases hr : pairRow t u = 0
+    · simp [hr] at h
+      exact ⟨hr, h⟩
+    · simp [hr, bind, ReaderT.bind, StateT.bind, Except.bind, fail] at h
+
+/-! A valid pack to `UInt[n]` of a value of a type that is not finite has `n` bits. -/
+private theorem pairRow_pack {n : Nat} {u : Ty} (hu : u.finite = false)
+    (h : pairRow (.uint n) u = 0) : n = u.info.width := by
+  by_cases hs : (Ty.uint n).same (.uint u.info.width) = true
+  · simpa [Ty.same, Ty.cmp] using hs
+  · exfalso
+    unfold pairRow at h
+    simp only [show (Ty.uint n).finite = true from rfl, hu, hs,
+      show dataType (.uint n) = false from rfl, Bool.and_false,
+      Bool.false_eq_true, ite_false] at h
+    repeat' split at h
+    all_goals simp at h
+
+private theorem packOf_static {p : Pos} {t u : Ty} {x : Value} {c : Eval.Ctx} {s s' : Eval.St}
+    {v : Value} (hu : u.finite = false)
+    (h : packOf p t u (.static x) c s = .ok (.static v, s')) :
+    v = .uint u.info.width (BitVec.ofNat _ (Value.pack (Eval.Bits.new u.info.width) x).toNat) := by
+  unfold packOf at h
+  simp [hu, bind, ReaderT.bind, StateT.bind, Except.bind, Eval.charge, Eval.chargeWith, get,
+    getThe, MonadStateOf.get, StateT.get, set, MonadStateOf.set, pure, ReaderT.pure, StateT.pure,
+    Except.pure, liftM, monadLift, MonadLift.monadLift] at h
+  split at h <;> simp_all
+
+private theorem unpackOf_static {p : Pos} {t : Ty} {k : Nat} {x : BitVec k} {c : Eval.Ctx}
+    {s s' : Eval.St} {v : Value}
+    (h : unpackOf p t (.static (.uint k x)) c s = .ok (.static v, s')) :
+    Value.unpack s.specs x.toNat t.depth t 0 = some v := by
+  unfold unpackOf at h
+  simp [bind, ReaderT.bind, StateT.bind, Except.bind, Eval.charge, Eval.chargeWith, get, getThe,
+    MonadStateOf.get, StateT.get, set, MonadStateOf.set, pure, StateT.pure, Except.pure,
+    Eval.bounded, read, readThe, MonadReaderOf.read, ReaderT.read, liftM, monadLift,
+    MonadLift.monadLift, MonadReader.read] at h
+  repeat' split at h
+  all_goals simp_all [bind, ReaderT.bind, StateT.bind, Except.bind, StateT.get, pure,
+    ReaderT.pure, StateT.pure, Except.pure, fail]
+  all_goals (repeat' split at *) <;> simp_all
+
 /-! The proofs of the rows of enums. -/
 
 theorem static_binder_leaf_agrees : BinderLeafAgrees := by
@@ -933,17 +1034,16 @@ theorem static_unpack_enum_agrees : UnpackEnumAgrees := by
   refine ⟨fun q => ?_, fun _ p => ⟨?_, ?_⟩⟩
   · obtain ⟨i, n, m, rfl⟩ : ∃ i n m, t = .enum i n m := by
       cases t <;> simp [Specs.widths] at hw ⊢
-    revert hr
-    simp [recast, bind, ReaderT.bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get,
-      Except.bind, hw, pure, Except.pure, ReaderT.pure, StateT.pure, liftM, monadLift,
-      MonadLift.monadLift]
-    split
-    · simp
-    · split
-      · simp
-      · simp only [Except.ok.injEq, Prod.mk.injEq, Val.static.injEq]
-        rintro ⟨rfl, -⟩
-        simp [Core.Semantics.evalExpr, Core.Semantics.evalExtract, BitVec.extractLsb']
+    obtain ⟨u, hu, -, hr⟩ := recast_ok hr
+    simp only [Val.ty?, Value.ty?, Value.ty, Option.some.injEq] at hu
+    subst hu
+    have h := unpackOf_static (by simpa [Ty.finite] using hr)
+    cases hd : (Ty.enum i n m).depth with
+    | zero => simp [hd, Value.unpack] at h
+    | succ d =>
+      simp [hd, Value.unpack, hw] at h
+      subst h
+      simp [Core.Semantics.evalExpr, Core.Semantics.evalExtract, BitVec.extractLsb']
   · lowers [lowerPack, Flatten.bounded]
   · lowers [lowerPack, Flatten.bounded]
 
@@ -1576,26 +1676,31 @@ theorem static_pack_enum_agrees : PackEnumAgrees := by
   refine ⟨fun q => ?_, fun p => ?_⟩
   · obtain ⟨i, n, m, rfl⟩ : ∃ i n m, u = .enum i n m := by
       cases u <;> simp [Specs.widths] at hw ⊢
-    revert hr
-    simp [recast, bind, ReaderT.bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get,
-      Except.bind, hw, pure, Except.pure, ReaderT.pure, StateT.pure, liftM, monadLift,
-      MonadLift.monadLift, Val.ty?, Value.ty?, Value.ty, Ty.same, Ty.cmp]
-    split
-    · simp
-    · simp only [Except.ok.injEq, Prod.mk.injEq, Val.static.injEq]
-      rintro ⟨rfl, -⟩
-      congr 1
-      apply BitVec.eq_of_toNat_eq
-      have hx : x.toNat < 2 ^ (w + pw) :=
-        Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) (by omega))
-      have hy : y.toNat <<< w < 2 ^ (w + pw) := by
-        rw [Nat.shiftLeft_eq, Nat.pow_add, Nat.mul_comm (2 ^ w)]
-        exact Nat.mul_lt_mul_of_pos_right y.isLt (Nat.two_pow_pos w)
-      simp only [BitVec.toNat_or, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_cast,
-        Core.Semantics.evalExpr, Core.Semantics.evalConcat, toNat_append_fn,
-        Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy, Nat.mod_eq_of_lt x.isLt,
-        Nat.mod_eq_of_lt y.isLt]
-      exact Nat.or_comm _ _
+    obtain ⟨u, hu, h0, hr⟩ := recast_ok hr
+    simp only [Val.ty?, Value.ty?, Value.ty, Option.some.injEq] at hu
+    subst hu
+    have hf : (Ty.enum i n m).finite = false := rfl
+    have hn := pairRow_pack hf h0
+    have h := packOf_static hf (by simpa [Ty.finite] using hr)
+    rw [← hn] at h
+    subst h
+    have hp : Value.pack (Eval.Bits.new (w + pw)) (.enum (.enum i n m) w x pw y) =
+        Value.packAll (Eval.Bits.new (w + pw)) [.uint w x, .uint pw y] := by
+      simp [Value.pack, Value.packAll]
+    rw [hp, Bits.toNat_packAll _ _ (by simp [Bits.Flat])]
+    simp only [List.foldl, Bits.refStep, Bits.bits, Bits.width, Nat.zero_or, Nat.shiftLeft_zero,
+      Nat.zero_add]
+    congr 1
+    apply BitVec.eq_of_toNat_eq
+    have hx : x.toNat < 2 ^ (w + pw) :=
+      Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) (by omega))
+    have hy : y.toNat <<< w < 2 ^ (w + pw) := by
+      rw [Nat.shiftLeft_eq, Nat.pow_add, Nat.mul_comm (2 ^ w)]
+      exact Nat.mul_lt_mul_of_pos_right y.isLt (Nat.two_pow_pos w)
+    simp only [BitVec.toNat_ofNat, BitVec.toNat_cast, Core.Semantics.evalExpr,
+      Core.Semantics.evalConcat, toNat_append_fn, Nat.or_mod_two_pow, Nat.mod_eq_of_lt hx,
+      Nat.mod_eq_of_lt hy, Nat.mod_eq_of_lt x.isLt, Nat.mod_eq_of_lt y.isLt]
+    exact Nat.or_comm _ _
   · intro target root st hf
     have h := lowers_pack (ctx := ctx) (w + pw) hb [⟨.fin false w, x⟩, ⟨.fin false pw, y⟩]
       (by simp [PackLeaf.width, Leaf.width]) (by simp) (by simp) p target root st
@@ -1611,13 +1716,41 @@ theorem static_pack_enum_agrees : PackEnumAgrees := by
     rw [erase_cast, erase_chainRow]
     rfl
 
+theorem static_pack_data_agrees : PackDataAgrees := by
+  intro pos n hP x ls hq c s s' v hx hl hne hr ctx vals mems
+  refine ⟨fun q => ?_, (static_pack_agrees n hP ls hq hne vals mems).2⟩
+  obtain ⟨u, hu, h0, hr⟩ := recast_ok hr
+  simp only [Val.ty?, Value.ty?, Option.some.injEq] at hu
+  subst hu
+  have hn := pairRow_pack hx h0
+  have h := packOf_static hx (by simpa [Ty.finite] using hr)
+  rw [← hn, hl] at h
+  rw [h, eval_packRow vals mems q n hP ls hq]
+
+theorem static_unpack_data_agrees : UnpackDataAgrees := by
+  intro pos t n x c s s' v ht hr
+  obtain ⟨u, -, -, hr⟩ := recast_ok hr
+  exact unpackOf_static (by simpa [ht] using hr)
+
+theorem static_retype_agrees : RetypeAgrees := by
+  refine ⟨fun p t s w x => ?_, fun p t b => ?_⟩
+  · simp only [Hw.retype, leaf, litHw, Hw.mk]
+    split
+    · cases s <;> lowers
+    · cases s <;> lowers
+  · simp only [Hw.retype, litHw, Hw.mk]
+    split
+    · lowers
+    · lowers
+
 /-! Each finite static operation agrees with its core row, and `lower` emits that row. -/
 theorem static_op_agrees :
     BinAgrees ∧ CmpAgrees ∧ BoolCmpAgrees ∧ LogicAgrees ∧ InvAgrees ∧ NegAgrees ∧
       NotAgrees ∧ ShiftAgrees ∧ ResizeSameAgrees ∧ ResizeTruncAgrees ∧ ResizeZextAgrees ∧
       ResizeSextAgrees ∧ ReinterpretAgrees ∧ EqLeavesAgrees ∧ NeLeavesAgrees ∧ IfLeafAgrees ∧
       UnpackEnumAgrees ∧ BinderLeafAgrees ∧ BinderBoolAgrees ∧ SelectAgrees ∧ SelectBoolAgrees ∧
-      RestAgrees ∧ OnehotAgrees ∧ PackAgrees ∧ PackEnumAgrees :=
+      RestAgrees ∧ OnehotAgrees ∧ PackAgrees ∧ PackEnumAgrees ∧ PackDataAgrees ∧
+      UnpackDataAgrees ∧ RetypeAgrees :=
   ⟨static_bin_agrees, static_cmp_agrees, static_bool_cmp_agrees, static_logic_agrees,
     static_inv_agrees, static_neg_agrees, static_not_agrees, static_shift_agrees,
     static_resize_same_agrees, static_resize_trunc_agrees, static_resize_zext_agrees,
@@ -1625,6 +1758,7 @@ theorem static_op_agrees :
     static_ne_leaves_agrees, static_if_leaf_agrees, static_unpack_enum_agrees,
     static_binder_leaf_agrees, static_binder_bool_agrees, static_select_agrees,
     static_select_bool_agrees, static_rest_agrees, static_onehot_agrees, static_pack_agrees,
-    static_pack_enum_agrees⟩
+    static_pack_enum_agrees, static_pack_data_agrees, static_unpack_data_agrees,
+    static_retype_agrees⟩
 
 end Silicon.Source.StaticOps
