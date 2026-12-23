@@ -427,17 +427,17 @@ pub(super) fn assign_in(t: &str, s: &str) -> String {
     format!("fn f(mut x: {t}) -> Bool {{\n  {s}\n  return true;\n}}\n")
 }
 
-/// A place update can give a new root with a hardware leaf. It then binds each hardware leaf of
-/// the root again, at the next version of the root (section 7.3). The static leaf `7` gets no
-/// core name. The assignment charges 1, its step 1, the index 2, the value 2, and its
-/// conversion 2. The rebind charges 5: the old size 5, minus the part 1, plus the new part 1.
-/// `return true;` charges 4.
+/// A place update binds only the hardware leaves of its new part (section 7.3). The static leaf
+/// `7` gets no core name, so the root takes no version, and each other leaf keeps its name. The
+/// assignment charges 1, its step 1, the index 2, the value 2, and its conversion 2. The rebind
+/// charges 5: the new part 1, plus the part count 4 of the reference that expands (cost spec,
+/// **Path charge**). `return true;` charges 4.
 #[test]
 fn a_place_update_rebinds_each_hardware_leaf_with_its_exact_charge() {
     let src = assign_in("[UInt[8]; 4]", "x[1] = 7;");
     assert_eq!(
         run_f(&src, 700_000_240, 1000, ref_x),
-        "x$1v$0e=x$0e x$1v$2e=x$2e x$1v$3e=x$3e | [x$1v$0e, (uint 8 7), x$1v$2e, x$1v$3e] | 17"
+        " | [x$0e, (uint 8 7), x$2e, x$3e] | 17"
     );
     assert_eq!(run_f(&src, 700_000_241, 12, ref_x), "S015 2:3");
     assert_eq!(run_f(&src, 700_000_242, 13, ref_x), "S015 3:3");
@@ -455,22 +455,23 @@ fn a_huge_reference_root_fails_at_the_rebind_before_it_expands() {
 }
 
 /// Only the references on the path expand, one level for each step. The part `x[0]` stays a
-/// reference, and its binding refers to its new name.
+/// reference to its old name, and only the new leaf binds, at the name of its place. The rebind
+/// charges the new part 1 and the part counts 2 and 2 of the two references that expand.
 #[test]
 fn only_the_references_on_the_path_expand() {
     let run = 700_000_251;
     let src = assign_in("[[UInt[8]; 2]; 2]", "x[1][0] = x[0][1];");
     assert_eq!(
         run_f(&src, run, 1_000_000, ref_x),
-        "x$1v$0e$0e=x$0e$0e x$1v$0e$1e=x$0e$1e x$1v$1e$0e=x$0e$1e x$1v$1e$1e=x$1e$1e | \
-         [ref x$1v$0e, [x$1v$1e$0e, x$1v$1e$1e]] | 26"
+        "x$1v$1e$0e=x$0e$1e | [ref x$0e, [x$1v$1e$0e, x$1e$1e]] | 24"
     );
     assert_eq!(counters::last().expanded, 4);
 }
 
 /// A new root without a hardware leaf is a static value with no rebind charge. A static part of
-/// an aggregate root takes a static value and keeps the other leaves. A static part that takes a
-/// hardware value opens one level, and the root binds again.
+/// an aggregate root takes a static value and keeps the other leaves. No leaf binds, and the
+/// rebind charges only the new part 1. A static part that takes a hardware value opens one
+/// level, and it charges its part count 2. Only the new leaf binds.
 #[test]
 fn a_static_part_of_a_root_takes_a_static_value_or_opens_for_a_hardware_one() {
     let src = assign_in("(UInt[8], Int)", "x.0 = 5;");
@@ -492,12 +493,12 @@ fn a_static_part_of_a_root_takes_a_static_value_or_opens_for_a_hardware_one() {
     let out = run_f(&src, 700_000_253, 1000, with_array);
     assert_eq!(
         out,
-        "x$1v$0e=x$0e | [x$1v$0e, (array (uint 8) ((uint 8 9) (uint 8 2)))] | 18"
+        " | [x$0e, (array (uint 8) ((uint 8 9) (uint 8 2)))] | 14"
     );
     let src = assign_in("(UInt[8], [UInt[8]; 2])", "x.1[0] = x.0;");
     assert_eq!(
         run_f(&src, 700_000_254, 1000, with_array),
-        "x$1v$0e=x$0e x$1v$1e$0e=x$0e | [x$1v$0e, [x$1v$1e$0e, (uint 8 2)]] | 17"
+        "x$1v$1e$0e=x$0e | [x$0e, [x$1v$1e$0e, (uint 8 2)]] | 15"
     );
 }
 
@@ -594,15 +595,15 @@ fn a_scalar_call_result_takes_no_version() {
 }
 
 /// A `mut` write-back binds the final value of the formal to the next version of the caller
-/// root. The update of the formal rebinds it in the frame of the call first.
+/// root. The update of the formal in the frame of the call gives a static part, so it binds
+/// nothing.
 #[test]
 fn a_write_back_binds_the_final_value_at_the_next_version_of_the_root() {
     let src = "fn g(mut a: [UInt[8]; 2]) -> Bool {\n  a[0] = 1;\n  return true;\n}\n\
         fn f(mut x: [UInt[8]; 2]) -> Bool {\n  let b = g(x);\n  return b;\n}\n";
     assert_eq!(
         run_f(src, 700_000_280, 1_000_000, ref_x),
-        "g$0c$a$0e=x$0e g$0c$a$1e=x$1e g$0c$a$1v$1e=g$0c$a$1e x$1v$1e=g$0c$a$1v$1e | \
-         [(uint 8 1), x$1v$1e] | 45"
+        "g$0c$a$0e=x$0e g$0c$a$1e=x$1e x$1v$1e=g$0c$a$1e | [(uint 8 1), x$1v$1e] | 45"
     );
 }
 
@@ -649,6 +650,18 @@ fn a_huge_empty_part_fails_at_the_charge_before_it_expands() {
     let src = assign_in("(UInt[8], [(); 1 << 40])", "x.0 = 5;");
     assert_eq!(run_f(&src, run, 1000, ref_x), "S015 2:3");
     assert_eq!(counters::last().expanded, 0);
+}
+
+/// A root that keeps a hardware leaf has the rebind charge (cost spec, **Path charge**). In the
+/// normal case, it is the new part 1, the part count 3 of the reference, and the zero size 4 of
+/// `[(); 3]`. The new part is static, so no leaf binds and the root takes no version.
+#[test]
+fn a_kept_root_charges_the_expansion_and_its_empty_parts() {
+    let src = assign_in("(UInt[8], [(); 3], UInt[8])", "x.0 = 5;");
+    assert_eq!(
+        run_f(&src, 700_000_311, 1000, ref_x),
+        " | [(uint 8 5), (array unit ((unit) (unit) (unit))), x$2e] | 18"
+    );
 }
 
 const SYMBOLS: &str = "const first: Nat = 1;\nenum E: UInt[1] { A(Nat) = 0 }\n\

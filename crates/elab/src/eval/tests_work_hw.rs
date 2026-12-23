@@ -178,12 +178,13 @@ fn an_empty_sub_reference_builds_nothing_beyond_its_charge() {
     assert_eq!((c.nodes, c.walked, c.bound, c.expanded), (0, 0, 0, 0));
 }
 
-/// The rebind of a place update binds each leaf once. Its work grows with the leaf count, and
-/// the fuel pays for it. The rebind of an empty part charges the zero size first, and the
-/// expansion of the part then takes a constant number of walks over it.
+/// The rebind of a place update binds each leaf of its new part once. Its work grows with the
+/// part counts of the references that expand on the path, and the fuel pays for them. The
+/// rebind of an empty part charges the zero size first, and the expansion of the part then takes
+/// a constant number of walks over it.
 #[test]
 fn the_rebind_and_the_empty_part_charge_are_paid() {
-    let at = |n: u64, k: u64| run_ok("", &format!("[UInt[8]; {n}]"), "x[1] = 7;", key(8, k));
+    let at = |n: u64, k: u64| run_ok("", &format!("[UInt[8]; {n}]"), "x[1] = x[0];", key(8, k));
     assert_linear(at, |r| r.counts.bound, 1, 2);
     assert_linear(at, |r| r.counts.expanded, 1, 2);
     assert_linear(at, |r| r.counts.nodes, 4, 2);
@@ -205,6 +206,21 @@ fn the_rebind_and_the_empty_part_charge_are_paid() {
     let huge = run_with("", "(UInt[8], [(); 1099511627776])", "x.0 = 5;", key(9, 9));
     assert_eq!(huge.err().as_deref(), Some("S015 2:3"));
     assert_eq!(counters::last().expanded, 0);
+}
+
+/// A loop fills a static array of `n` elements with hardware values (ADR 0044). The first update
+/// opens the root and pays its part count. Each later update binds one leaf and refreshes the
+/// root in place by the delta of its part, so the work and the fuel grow in `n`, not in `n^2`.
+#[test]
+fn a_fill_refreshes_the_root_in_place() {
+    let at = |n: u64, k: u64| {
+        let s = format!(
+            "let mut a = [Bool; {n}]();\n  comptime for i in 0..{n} {{\n    a[i] = x[i] == 0;\n  }}"
+        );
+        run_ok("", &format!("[UInt[8]; {n}]"), &s, key(15, k))
+    };
+    assert_linear(at, |r| r.counts.nodes, 1, 2);
+    assert_linear(at, |r| r.counts.bound, 1, 2);
 }
 
 /// `push` into a list part of an aggregate root of width `n`, `n` times. Each push refreshes the

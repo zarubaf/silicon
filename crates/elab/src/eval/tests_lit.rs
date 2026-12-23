@@ -132,8 +132,8 @@ fn list_in(s: &str, run: u64) -> String {
 
 /// A list holds no value with a hardware leaf: `S011` at the value, also through a place with a
 /// step after the list. A static root of a type with a hardware part takes a hardware value and
-/// binds its leaves under its plain name the first time. A later update binds them again, and a
-/// root without a hardware leaf is static.
+/// binds its leaves under its plain name the first time. A later update of a static part binds
+/// nothing, and a root without a hardware leaf is static.
 #[test]
 fn a_list_holds_no_hardware_leaf_and_a_static_root_binds_on_its_first_leaf() {
     let run = 700_000_540;
@@ -150,7 +150,7 @@ fn a_list_holds_no_hardware_leaf_and_a_static_root_binds_on_its_first_leaf() {
     let typed = "let mut t: (UInt[8], Int) = (1, 2);\n  t.0 = x.0;\n  ";
     assert_eq!(
         on_x(&format!("{typed}t.1 = 4;"), run + 4, 1_000_000),
-        "t$0e=x$0e t$1v$0e=t$0e | ref x | 58"
+        "t$0e=x$0e | ref x | 58"
     );
     assert_eq!(
         on_x(&format!("{typed}t.0 = 7;"), run + 5, 1_000_000),
@@ -180,25 +180,27 @@ fn on_pair(pre: &str, s: &str, run: u64) -> String {
 
 /// A held aggregate root charges its size 3 at the write-back, the last step before the change.
 /// The waiting `x.1` costs as much as `0`, so the difference is the held charge. A `mut` actual
-/// that is a part of an aggregate root writes back into that part, and the root binds again.
+/// that is a part of an aggregate root writes back into that part. Only a new part with a
+/// hardware leaf binds, at the next version of the root. The rebind of `g(x.0)` charges the new
+/// part 1, so it charges 2 less than the size 3 of the root.
 #[test]
 fn a_held_aggregate_root_charges_its_size_and_a_mut_part_writes_back() {
     let run = 700_000_550;
     assert_eq!(
         on_pair(GX, "let y = x.1 + g(x);", run),
-        "g$0c$a$0e=x$0e g$0c$a$1v$0e=g$0c$a$0e x$1v$0e=g$0c$a$1v$0e | [x$1v$0e, (int 5)] | 52"
+        "g$0c$a$0e=x$0e x$1v$0e=g$0c$a$0e | [x$1v$0e, (int 5)] | 52"
     );
     assert_eq!(
         on_pair(GX, "let y = 0 + g(x);", run + 1),
-        "g$0c$a$0e=x$0e g$0c$a$1v$0e=g$0c$a$0e x$1v$0e=g$0c$a$1v$0e | [x$1v$0e, (int 5)] | 49"
+        "g$0c$a$0e=x$0e x$1v$0e=g$0c$a$0e | [x$1v$0e, (int 5)] | 49"
     );
     assert_eq!(
         on_pair(GB, "let y = g(x.0);", run + 2),
-        "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 25"
+        "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 23"
     );
     assert_eq!(
         on_pair(GB, "let y = x.1 + g(x.0);", run + 3),
-        "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 33"
+        "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 31"
     );
 }
 
@@ -457,7 +459,7 @@ fn an_index_at_a_static_part_of_an_aggregate_root_holds_the_root() {
     );
     assert_eq!(
         lowered_cost(&module("1", "bumpl(t.1)"), "M()"),
-        "total 229\nM 201\n"
+        "total 210\nM 182\n"
     );
 }
 
@@ -541,7 +543,7 @@ fn a_later_index_after_an_index_of_an_aggregate_root_holds_the_root() {
     );
     assert_eq!(
         lowered_cost(&module("t.3[(0, bumpl(t.1)).0].2[bumpl(t.1)]"), "M()"),
-        "total 295\nM 267\n"
+        "total 256\nM 228\n"
     );
 }
 
