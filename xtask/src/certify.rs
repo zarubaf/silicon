@@ -55,6 +55,13 @@ fn judge(
     stdout: &str,
     cert: Option<&str>,
 ) -> std::result::Result<(), String> {
+    // Each output ends with one line feed, also after the detail lines of an error (contracts
+    // spec, section 8.6).
+    if !stdout.ends_with('\n') || stdout.ends_with("\n\n") {
+        return Err(format!(
+            "the output does not end with exactly one line feed:\n{stdout:?}"
+        ));
+    }
     if let Some(want) = want {
         let first = stdout.lines().next().unwrap_or("");
         let prefix = format!("error[{}]: {}:", want.code, want.line);
@@ -235,6 +242,17 @@ mod tests {
         assert_eq!(judge(Some(&want), Some(1), out, None), Ok(()));
         assert!(judge(Some(&error(Some("another"))), Some(1), out, None).is_err());
         assert!(judge(Some(&error(None)), Some(1), "error[C008]: 5:1: x\n", None).is_err());
+    }
+
+    #[test]
+    fn an_output_ends_with_exactly_one_line_feed() {
+        let want = error(Some("x"));
+        let out = "error[C008]: 4:36: x\ndetail\n";
+        assert_eq!(judge(Some(&want), Some(1), out, None), Ok(()));
+        let empty_end = "error[C008]: 4:36: x\ndetail\n\n";
+        assert!(judge(Some(&want), Some(1), empty_end, None).is_err());
+        assert!(judge(Some(&want), Some(1), "error[C008]: 4:36: x", None).is_err());
+        assert!(judge(None, Some(0), "ok\n\n", Some("(certificate 1)\n")).is_err());
     }
 
     #[test]
