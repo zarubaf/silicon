@@ -64,8 +64,16 @@ Each group of files has its form:
 
 | Files | Form | Check |
 | -- | -- | -- |
-| The Markdown files outside `doc/adr/` | One source line for each paragraph and for each list item. Tables without padding. | `just fmt-check` for the tables. The line form is a convention, because `mdformat` no longer joins lines. |
+| The five design documents of `DOCUMENTS` in `xtask/src/sentence_lines.rs` | One sentence on each source line of a paragraph and of a list item. Tables without padding. | `cargo xtask check` (rule `doc-sentence-lines`) for the lines. `just fmt-check` for the tables. |
 | The ADRs in `doc/adr/` | One source line for each paragraph. Tables with padding. | `just fmt-check`. `doc/adr/.mdformat.toml` sets `wrap = "no"`, because the rule `adr-frozen` compares the lines of an accepted ADR. |
+| The other Markdown files | One source line for each paragraph and for each list item. Tables without padding. | `just fmt-check` for the tables. The line form is a convention, because `mdformat` no longer joins lines. |
+
+The rule `doc-sentence-lines` reads the prose of a listed document: each line outside a code block that is not a table row, a heading, or HTML. A changed word then shows as one changed sentence in a diff, not as a full paragraph. The rule fails a line in two cases:
+
+- A sentence ends in the middle of the line. Text in a code span, in quotes, in parentheses, and in a link does not count.
+- The line does not end with `.`, `?`, `!`, or `:`. A metadata item (`Status:`, `Date:`) and a list item that ends with `;` are exempt.
+
+Indent a continuation line of a list item to the text of the item. `vale` reads a paragraph as one text, so a line break does not end a sentence, and `Silicon.SentenceLength` counts the same words.
 
 Do not wrap a line of `AGENTS.md`, `CONTEXT.md`, or `doc/architecture.md`. Rules of `xtask` read these files line by line, and the guidance limits count lines.
 

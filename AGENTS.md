@@ -49,6 +49,7 @@ Each rule is one list line. It ends with `Check:` and the check. A rule without 
 - List the public items of each library crate in `crates/<crate>/api.txt`. A new public item needs a reviewed change of the list. Check: `cargo xtask check` (rule `api-allowlist`).
 - Keep each `si` code block of `doc/book/` equal to its file, or to its marked region, under `tests/source/book/`. Check: `cargo xtask check` (rule `book-examples`).
 - Format all files with the pinned tools. Check: `just check`.
+- Write one sentence on each source line in the design documents that `DOCUMENTS` in `xtask/src/sentence_lines.rs` lists. Check: `cargo xtask check` (rule `doc-sentence-lines`).
 - Write Markdown prose in ASD-STE100. Check: `vale`.
 - Keep the error codes of the spec, Lean, and Rust equal. The Rust front end can lack the codes of later slices that `LATER` in `xtask/src/arch.rs` lists. Check: `cargo xtask check` (rule `arch-codes`).
 - Name each workspace crate and each `silicon-check` command in backticks in the Part column of a row of `doc/trust.md`. The crate `xtask` is exempt. Check: `cargo xtask check` (rule `arch-trust`).
