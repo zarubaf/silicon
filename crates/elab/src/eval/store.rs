@@ -70,6 +70,8 @@ pub(super) struct Store {
     marks: Vec<Option<history::Mark>>,
     /// The old local that the walk of a read finds in place of a live one (`history::View`).
     view: Option<history::View>,
+    /// The read that walks through a part that a place update replaced (`history::Through`).
+    through: Option<history::Through>,
     /// The number of parked results that hold each local (section 5.4): a reference to a static
     /// value in the local, from its park to its resume. A copy does not end the hold. The
     /// local that each parked result holds, if any, by its position.
@@ -107,6 +109,7 @@ impl Store {
             parked: Vec::new(),
             marks: Vec::new(),
             view: None,
+            through: None,
             holds: BTreeMap::new(),
             held_by: Vec::new(),
             cursors: Vec::new(),

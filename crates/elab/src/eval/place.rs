@@ -961,12 +961,21 @@ impl Evaluator<'_> {
     /// passed, so an error names its step.
     fn followed(&mut self, at: usize, keyed: &[Key<'_>], passed: &mut usize) -> Res<Followed> {
         let (parked, mark, split) = self.store.unpark(at);
-        let followed = match split {
-            Some(n) => {
-                let (first, rest) = keyed.split_at(n.min(keyed.len()));
-                self.follow_crossed(parked, (first, rest), mark.as_ref(), passed)
-            }
-            None => self.follow(Opnd::of_out(parked), keyed, mark.as_ref(), passed),
+        let followed = match (split, mark) {
+            // The steps walk the old part that a place update replaced, and only the end copies.
+            (None, Some(m)) if self.store.in_written() => self
+                .follow(Opnd::of_out(parked), keyed, None, passed)
+                .map(|w| {
+                    let out = self.store.leave_written(w.out, m.root);
+                    Followed::new(out, w.at_type, w.string_last)
+                }),
+            _ => match split {
+                Some(n) => {
+                    let (first, rest) = keyed.split_at(n.min(keyed.len()));
+                    self.follow_crossed(parked, (first, rest), mark.as_ref(), passed)
+                }
+                None => self.follow(Opnd::of_out(parked), keyed, mark.as_ref(), passed),
+            },
         };
         if let Some(mark) = &mark {
             self.store.finish(mark);
@@ -1202,6 +1211,26 @@ impl Evaluator<'_> {
             Key::Named(n) => n.at,
             _ => None,
         });
+        // A part that a place update replaced: the later steps walk the old part where it lies in
+        // the log, and the read copies only its end. The trail of the read gave the step into the
+        // part its number by the type, so the step needs no check of the value.
+        if let (Some(mark), Some(_), Out::Ref(r)) = (mark, rest.first(), &list)
+            && self.store.enter_written(*mark, &r.path)
+        {
+            *passed += 1;
+            let part = Out::Ref(Ref {
+                root: mark.root,
+                path: Vec::new(),
+            });
+            let walked = self.follow(
+                Opnd::Static(part),
+                rest.get(1..).unwrap_or_default(),
+                None,
+                passed,
+            )?;
+            let out = self.store.leave_written(walked.out, mark.root);
+            return Ok(Followed::new(out, walked.at_type, walked.string_last));
+        }
         if let (Some(mark), Some(j), Out::Ref(r)) = (mark, step, &list)
             && (self
                 .store
