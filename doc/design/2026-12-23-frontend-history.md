@@ -5,9 +5,13 @@
 
 ## H1. Purpose and scope
 
-This document holds the history of the front end: the decision records, the slices with their done criteria, the phases, and the follow-up issues. It is a part of [the front-end spec](2026-10-09-frontend.md), which defines the language. A reader who wants a rule of the language does not need this document.
+This document holds the history of the front end: the decision records, the slices with their done criteria, the phases, and the follow-up issues.
+It is a part of [the front-end spec](2026-10-09-frontend.md), which defines the language.
+A reader who wants a rule of the language does not need this document.
 
-One rule decides where a text belongs. A section, a paragraph, a table, or a list item with its sub-items is a unit. A unit belongs to this document when each of its sentences records one of these items:
+One rule decides where a text belongs.
+A section, a paragraph, a table, or a list item with its sub-items is a unit.
+A unit belongs to this document when each of its sentences records one of these items:
 
 - A decision with its question, or the source of its reasons.
 - The features, the done criteria, or the status of a slice.
@@ -18,20 +22,29 @@ A unit stays in the front-end spec in each of these cases:
 
 - It is the only place that states a rule of the language, a format, or a message text.
 - It defines a term or a list that a rule of the front-end spec uses.
-- It states a rule and its history together. The unit stays whole, for example a cell of the code table of section 6.1. A decision row is the exception. It moves when its rule also stands in a section of the front-end spec or of a spec that it names.
+- It states a rule and its history together.
+  The unit stays whole, for example a cell of the code table of section 6.1.
+  A decision row is the exception.
+  It moves when its rule also stands in a section of the front-end spec or of a spec that it names.
 
 Thus these units stay in the front-end spec:
 
 - The paragraph of section 12 that defines a slice and gives the rule of the keywords.
-- The decision row F55. Rules of section 5.6 name it as the list of the argument types of an attachment.
+- The decision row F55.
+  Rules of section 5.6 name it as the list of the argument types of an attachment.
 
 These rules apply to the text of sections H2 to H15:
 
-- A section number with the prefix `H` names a section of this document. The number after the prefix is the number of the section in the front-end spec, so the numbers have gaps.
-- A section number without a prefix names a section of the front-end spec. Its sections 2, 12, 14, and 15 point to this document.
+- A section number with the prefix `H` names a section of this document.
+  The number after the prefix is the number of the section in the front-end spec, so the numbers have gaps.
+- A section number without a prefix names a section of the front-end spec.
+  Its sections 2, 12, 14, and 15 point to this document.
 - The words "this spec" name the front-end spec together with this document.
-- A decision row records the decision at its time. Where a row differs from a rule of the front-end spec, the rule of the front-end spec holds.
-- A decision row keeps its number. A reference to a row, for example F37, names the row of section H2 in each document. Row F55 is in section 2 of the front-end spec.
+- A decision row records the decision at its time.
+  Where a row differs from a rule of the front-end spec, the rule of the front-end spec holds.
+- A decision row keeps its number.
+  A reference to a row, for example F37, names the row of section H2 in each document.
+  Row F55 is in section 2 of the front-end spec.
 
 ## H2. Decisions
 
@@ -113,7 +126,24 @@ These rules apply to the text of sections H2 to H15:
 | F75 | What does `reset(d)` give? | The reset input of the domain `d`, as a `Bool` of that domain. `reset()` takes the default domain of a module with one domain (slice 6b, section 5.6). |
 | F76 | Which domains are events of the binding schema? | Each domain of a top with two or more domains. A top with one domain or none has no event, so each schema of slice 6a stays. `fits` asks for this number (contracts spec, section 11). |
 
-`doc/adr/0011-lean-reference-elaborator.md` gives the reasons for F1 to F3, F8, and F13. `doc/adr/0012-front-end-layer-order.md` gives the reasons for F11 and F12. [ADR 0019](../adr/0019-aggregates-lower-to-leaves.md) gives the reasons for F14, and [ADR 0020](../adr/0020-observation-records-once-per-instantiation.md) gives them for F15. [ADR 0025](../adr/0025-enum-payload-packs-its-leaves.md) gives the reasons for F24, and [ADR 0026](../adr/0026-handles-copy-as-identities.md) gives them for F28. [ADR 0027](../adr/0027-match-patterns-are-literals-and-variants.md) gives them for F25. Issue #268 gives the reasons for F23, F26, F27, and F29. [ADR 0028](../adr/0028-builtins-are-a-closed-set-of-static-queries.md) gives the reasons for F30 to F32 and F38. [ADR 0029](../adr/0029-port-families-and-public-keys.md) gives them for F34 to F37. Issue #333 gives the reasons for F33. [ADR 0030](../adr/0030-query-keys-have-their-own-effect-texts.md) and [ADR 0031](../adr/0031-builtin-arguments-and-builtins-in-a-type.md) give the reasons for the guard kinds of F31. ADR 0031 also gives them for F39. [ADR 0034](../adr/0034-packages-reach-the-compiler-as-a-dependency-map.md) gives the reasons for F40, F41, and F44. [ADR 0035](../adr/0035-grammar-of-emitted-module-names.md) gives them for F42, F43, and F49, and [ADR 0036](../adr/0036-extern-module-binds-a-locked-artifact-key.md) gives them for F47. Issue #431 gives the reasons for F45, F46, and F48. [ADR 0037](../adr/0037-contracts-bind-a-generated-actual-module.md) gives the reasons for F52 to F60, F62, and F63. [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md) gives them for F50, F51, F61, F65, and F66. Issue #520 gives the reasons for F64 and F67. [ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md) gives the reasons for F68 to F76.
+`doc/adr/0011-lean-reference-elaborator.md` gives the reasons for F1 to F3, F8, and F13.
+`doc/adr/0012-front-end-layer-order.md` gives the reasons for F11 and F12.
+[ADR 0019](../adr/0019-aggregates-lower-to-leaves.md) gives the reasons for F14, and [ADR 0020](../adr/0020-observation-records-once-per-instantiation.md) gives them for F15.
+[ADR 0025](../adr/0025-enum-payload-packs-its-leaves.md) gives the reasons for F24, and [ADR 0026](../adr/0026-handles-copy-as-identities.md) gives them for F28.
+[ADR 0027](../adr/0027-match-patterns-are-literals-and-variants.md) gives them for F25.
+Issue #268 gives the reasons for F23, F26, F27, and F29.
+[ADR 0028](../adr/0028-builtins-are-a-closed-set-of-static-queries.md) gives the reasons for F30 to F32 and F38.
+[ADR 0029](../adr/0029-port-families-and-public-keys.md) gives them for F34 to F37.
+Issue #333 gives the reasons for F33.
+[ADR 0030](../adr/0030-query-keys-have-their-own-effect-texts.md) and [ADR 0031](../adr/0031-builtin-arguments-and-builtins-in-a-type.md) give the reasons for the guard kinds of F31.
+ADR 0031 also gives them for F39.
+[ADR 0034](../adr/0034-packages-reach-the-compiler-as-a-dependency-map.md) gives the reasons for F40, F41, and F44.
+[ADR 0035](../adr/0035-grammar-of-emitted-module-names.md) gives them for F42, F43, and F49, and [ADR 0036](../adr/0036-extern-module-binds-a-locked-artifact-key.md) gives them for F47.
+Issue #431 gives the reasons for F45, F46, and F48.
+[ADR 0037](../adr/0037-contracts-bind-a-generated-actual-module.md) gives the reasons for F52 to F60, F62, and F63.
+[ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md) gives them for F50, F51, F61, F65, and F66.
+Issue #520 gives the reasons for F64 and F67.
+[ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md) gives the reasons for F68 to F76.
 
 ## H12. Slices
 
@@ -123,11 +153,15 @@ Section 12 of the front-end spec defines a slice, and it gives the rule of the k
 
 Features:
 
-- One file, no imports. The top selection on the command line.
-- Modules with `comptime` parameters of type `Nat`, `Int`, and `Bool`. One domain or none.
+- One file, no imports.
+  The top selection on the command line.
+- Modules with `comptime` parameters of type `Nat`, `Int`, and `Bool`.
+  One domain or none.
 - Ports, `reg`, `wire`, `:=`, `let`, `let mut`, and assignment of a local.
-- The types `Bool`, `UInt[e]`, and `SInt[e]` with static widths. Top-level `const`.
-- The operators of v0.1 section 3, static and on hardware. `resize`, `reinterpret`, `T(n)`, and both kinds of `if`.
+- The types `Bool`, `UInt[e]`, and `SInt[e]` with static widths.
+  Top-level `const`.
+- The operators of v0.1 section 3, static and on hardware.
+  `resize`, `reinterpret`, `T(n)`, and both kinds of `if`.
 - `fn` helpers over data, `comptime fn` with recursion, `comptime if`, `comptime for`, and `return`.
 - `static_assert` and `error` with string literals.
 - `instance` with static arguments, `InstantiationId`, and emitted module names with digests.
@@ -135,10 +169,15 @@ Features:
 
 Done criteria:
 
-1. The Lean modules of section 4.3 exist for these features. `lake build` passes.
-2. The Rust crates `syntax`, `parse`, `resolve`, `typeck`, and `elab` exist. The `driver` has the commands of section 8.
-3. `tests/source/` has each directory of section 11.3, except `llm`, which #116 adds (section 11.3). Each code from `S001` to `S007` and from `S010` to `S015` and `S017` to `S020` has at least one file in `tests/source/check/`.
-4. The source suites compare both front ends with Lean in `just test` (`crates/testkit/src/source.rs`). `just lean-check` runs the core suites (`xtask/src/lean_check.rs`). `just diff-si` passes on the fixed seeds with all four modes.
+1. The Lean modules of section 4.3 exist for these features.
+   `lake build` passes.
+2. The Rust crates `syntax`, `parse`, `resolve`, `typeck`, and `elab` exist.
+   The `driver` has the commands of section 8.
+3. `tests/source/` has each directory of section 11.3, except `llm`, which #116 adds (section 11.3).
+   Each code from `S001` to `S007` and from `S010` to `S015` and `S017` to `S020` has at least one file in `tests/source/check/`.
+4. The source suites compare both front ends with Lean in `just test` (`crates/testkit/src/source.rs`).
+   `just lean-check` runs the core suites (`xtask/src/lean_check.rs`).
+   `just diff-si` passes on the fixed seeds with all four modes.
 5. Each file of `tests/source/corpus/` passes `validate`, `just lec`, and `just diff`.
 6. `silicon build` validates by default.
 7. `doc/trust.md` shows the new rows of section 13 with their status.
@@ -164,34 +203,48 @@ Asynchronous reset and the synchronous read ports of #12 are not part of v0.1 (s
 Features:
 
 - `()`, tuples, arrays, array literals, a static index, `len`, and places with static indices and fields (section 5.1).
-- `struct` with and without parameters, record constructors, and field selection. `type` items and statements (section 5.6).
+- `struct` with and without parameters, record constructors, and field selection.
+  `type` items and statements (section 5.6).
 - `Type` values, `comptime T: Type` parameters, type equality, `T()`, and `data_bits`.
-- `String` with `+`, an index, `str`, and `len`. `List` with `list`, `push`, `pop`, and `len`.
+- `String` with `+`, an index, `str`, and `len`.
+  `List` with `list`, `push`, `pop`, and `len`.
 - Receiver calls, and `mut` formals with the window rule of section 9.1.
 - Function types, function values, and calls through function values.
 - Hardware aggregates: ports, registers, wires, and child ports by leaf, and `==`, `!=`, and `if` by leaf (sections 7.4 and 7.5).
 - `mem`, `read_port`, and `write_port` (section 7.6).
 - `diagnostic` and the command `observe` (section 8.2).
 
-Port families stay in slice 4. Handles in containers and helpers that declare resources stay in slice 3.
+Port families stay in slice 4.
+Handles in containers and helpers that declare resources stay in slice 3.
 
 Done criteria:
 
-01. The Lean modules of section 4.3 cover these features. `lake build` passes, with the updated proof of `parse_print` (section 10.3).
-02. The Rust crates cover these features. The `driver` has the command `observe`. `LATER` in `xtask/src/arch.rs` is empty.
-03. Each new case of section 6.1 has a file in `tests/source/check/`. `S008` and `S016` have files too.
-04. The port layout owns the expansion of a port into its leaves (section 7.5). The port schema and the source vectors have leaves (section 11.2).
+01. The Lean modules of section 4.3 cover these features.
+    `lake build` passes, with the updated proof of `parse_print` (section 10.3).
+02. The Rust crates cover these features.
+    The `driver` has the command `observe`.
+    `LATER` in `xtask/src/arch.rs` is empty.
+03. Each new case of section 6.1 has a file in `tests/source/check/`.
+    `S008` and `S016` have files too.
+04. The port layout owns the expansion of a port into its leaves (section 7.5).
+    The port schema and the source vectors have leaves (section 11.2).
 05. `tests/source/run/` has files with aggregate ports, and the memory files of section 7.6 (#160).
-06. The diagnostic records are equal in both front ends. The source suites compare the record lines of `observe` byte for byte, and its error line by code, line, and column (section 8.2).
+06. The diagnostic records are equal in both front ends.
+    The source suites compare the record lines of `observe` byte for byte, and its error line by code, line, and column (section 8.2).
 07. The budget files of section 11.3 for the containers pass, with the nested doubling (#161).
 08. Each new design of `tests/source/corpus/` passes `validate`, `just lec`, and `just diff`.
-09. `just diff-si` passes on the fixed seeds with programs of slice 2, in the scope of [ADR 0018](../adr/0018-source-generator-crate.md). The typed mode makes static containers, records, strings, lists, function values, `mut` formals, and `diagnostic`. The lift mode makes aggregate ports and memories.
+09. `just diff-si` passes on the fixed seeds with programs of slice 2, in the scope of [ADR 0018](../adr/0018-source-generator-crate.md).
+    The typed mode makes static containers, records, strings, lists, function values, `mut` formals, and `diagnostic`.
+    The lift mode makes aggregate ports and memories.
 10. When #117 has landed, the metamorphic pairs of slice 2 in section 11.3 pass.
 11. `doc/trust.md` shows the rows of section 13 for slice 2.
 
 ### H12.4 Slice 3: enums, `match`, and handles
 
-Slice 3 has two milestones with one slice number, so the messages and the rule "slice 3" stay the same. Slice 3a comes first, because ADR 0021 orders the two parts. The two parts share no feature. Issue #268 holds the plan, and section H14.3 gives the phases.
+Slice 3 has two milestones with one slice number, so the messages and the rule "slice 3" stay the same.
+Slice 3a comes first, because ADR 0021 orders the two parts.
+The two parts share no feature.
+Issue #268 holds the plan, and section H14.3 gives the phases.
 
 Features of slice 3a, enums and `match`:
 
@@ -203,16 +256,22 @@ Features of slice 3a, enums and `match`:
 Features of slice 3b, handles:
 
 - The prelude handle types `Reg`, `Wire`, `Mem`, `Input`, and `Instance`, their serialization, and `read(h)` (section 5.6).
-- Handles in arrays, tuples, records, and lists. The `coerce` recursion through containers of handles (section 9.2).
+- Handles in arrays, tuples, records, and lists.
+  The `coerce` recursion through containers of handles (section 9.2).
 - Resource-typed formals and results, and `:=` targets through containers of handles (section 9.4).
 - Helpers that declare `reg`, `wire`, `mem`, and `instance`, and `S018` through each alias (ADR 0026).
 
-Done criteria. A criterion without a mark applies to both milestones, each for its own features:
+Done criteria.
+A criterion without a mark applies to both milestones, each for its own features:
 
-01. The Lean modules of section 4.3 cover these features. `lake build` passes with the updated proof of `parse_print` (section 10.3).
-02. The Rust crates cover these features. The code `S021` is in section 6.1, in Lean, and in Rust (slice 3a, rule `arch-codes`).
-03. Each new case of section 6.1 has a file in `tests/source/check/`. Each normative text of slice 3 in section 6.2 has an `expected-message` file ([ADR 0022](../adr/0022-normative-message-texts.md)).
-04. Each row of the table of section 9.2 has a test file (slice 3b). The operand of `@TypeOf` waits for slice 4, and the `typeof_*` files of #344 close it (section H12.5).
+01. The Lean modules of section 4.3 cover these features.
+    `lake build` passes with the updated proof of `parse_print` (section 10.3).
+02. The Rust crates cover these features.
+    The code `S021` is in section 6.1, in Lean, and in Rust (slice 3a, rule `arch-codes`).
+03. Each new case of section 6.1 has a file in `tests/source/check/`.
+    Each normative text of slice 3 in section 6.2 has an `expected-message` file ([ADR 0022](../adr/0022-normative-message-texts.md)).
+04. Each row of the table of section 9.2 has a test file (slice 3b).
+    The operand of `@TypeOf` waits for slice 4, and the `typeof_*` files of #344 close it (section H12.5).
 05. `tests/source/run/` has a `match` on each unused tag of an input port, for example the tags 2 and 3 of `Op` (slice 3a, ADR 0021).
 06. The enum ports are in the port layout, the schema, and the source vectors (slice 3a).
 07. The budget files of section 11.3 for the coverage check and for the lowering of a `match` pass (slice 3a).
@@ -222,7 +281,10 @@ Done criteria. A criterion without a mark applies to both milestones, each for i
 
 ### H12.5 Slice 4: port families, keys, and the `@` builtins
 
-Slice 4 has two milestones with one slice number, so the messages and the rule "slice 4" stay the same. Slice 4a comes first and closes F29. Slice 4b depends on slice 4a only through `PortKey` and family entries. Issue #333 holds the plan, and section H14.4 gives the phases.
+Slice 4 has two milestones with one slice number, so the messages and the rule "slice 4" stay the same.
+Slice 4a comes first and closes F29.
+Slice 4b depends on slice 4a only through `PortKey` and family entries.
+Issue #333 holds the plan, and section H14.4 gives the phases.
 
 Features of slice 4a, port families and keys:
 
@@ -238,17 +300,32 @@ Features of slice 4b, the builtins:
 - `@typeInfo` with the kind tags and `VariantInfo`, and `@Struct` with generated record types, their serialization, and their joins.
 - `@ports` with `PortInfo` in port-layout order, also for an empty port.
 - A builtin in a type position (F39, [ADR 0031](../adr/0031-builtin-arguments-and-builtins-in-a-type.md)).
-- The fifth metadata number (section 5.4). Both front ends compute it already, so phase 1 only names it in the docs.
+- The fifth metadata number (section 5.4).
+  Both front ends compute it already, so phase 1 only names it in the docs.
 
-Done criteria. A criterion without a mark applies to both milestones, each for its own features:
+Done criteria.
+A criterion without a mark applies to both milestones, each for its own features:
 
-01. The Lean modules of section 4.3 cover these features. `lake build` passes with the updated proof of `parse_print` (section 10.3).
-02. The Rust crates cover these features. The code `S022` is in section 6.1, in Lean, and in Rust (slice 4a, rule `arch-codes`).
-03. Each new case of section 6.1 has a file in `tests/source/check/`. Each normative text of slice 4 in section 6.2 has an `expected-message` file. The rows of slice 4 are the 53 rows from "Query operand" to "`data_bits` of a non-data type" in the table of section 6.2. The inventory `tests/inventory/spec-texts.txt` has no `fix`, `lean`, `rust`, or `pin` line for a row of slice 4 (#325). `just spec-texts-strict` passes, so it finds the fix clause, the Lean literal, the Rust literal, and the pins of each such row. Both front ends must print the pinned text of each `expected-message` file. `just diff-si` passes. In its mutation mode and its budget mode, it compares the code, the line, and the column of each rejection that its programs reach. For a code with a row in section 6.2, it also compares the text. A text that no `expected-message` file pins and no generated program reaches has no comparison of the two front ends.
+01. The Lean modules of section 4.3 cover these features.
+    `lake build` passes with the updated proof of `parse_print` (section 10.3).
+02. The Rust crates cover these features.
+    The code `S022` is in section 6.1, in Lean, and in Rust (slice 4a, rule `arch-codes`).
+03. Each new case of section 6.1 has a file in `tests/source/check/`.
+    Each normative text of slice 4 in section 6.2 has an `expected-message` file.
+    The rows of slice 4 are the 53 rows from "Query operand" to "`data_bits` of a non-data type" in the table of section 6.2.
+    The inventory `tests/inventory/spec-texts.txt` has no `fix`, `lean`, `rust`, or `pin` line for a row of slice 4 (#325).
+    `just spec-texts-strict` passes, so it finds the fix clause, the Lean literal, the Rust literal, and the pins of each such row.
+    Both front ends must print the pinned text of each `expected-message` file.
+    `just diff-si` passes.
+    In its mutation mode and its budget mode, it compares the code, the line, and the column of each rejection that its programs reach.
+    For a code with a row in section 6.2, it also compares the text.
+    A text that no `expected-message` file pins and no generated program reaches has no comparison of the two front ends.
 04. Each builtin has a test file for each operand form of the table below (slice 4b).
 05. The row of the operand of `@TypeOf` in section 9.2 has a test file, so each row of section 9.2 has one (slice 4b).
-06. The port layout, the schema, and the source vectors have family entries and keyed ports. A `run` file has hand-written vectors for each (slice 4a).
-07. Each new walk has a scaling template, also a nested-depth template (#317). The budget files of section 11.3 for the query results pass (slice 4b).
+06. The port layout, the schema, and the source vectors have family entries and keyed ports.
+    A `run` file has hand-written vectors for each (slice 4a).
+07. Each new walk has a scaling template, also a nested-depth template (#317).
+    The budget files of section 11.3 for the query results pass (slice 4b).
 08. Each new design of `tests/source/corpus/` passes `validate`, `just lec`, and `just diff`.
 09. `just diff-si` passes on the fixed seeds with programs of slice 4, in the scope of ADR 0018, ADR 0023, and ADR 0024 (section 11.4).
 10. `doc/trust.md` shows the rows of section 13 for slice 4.
@@ -266,7 +343,10 @@ Done criteria. A criterion without a mark applies to both milestones, each for i
 
 ### H12.6 Slice 5: packages and extern modules
 
-Slice 5 has two milestones with one slice number, so the messages and the rule "slice 5" stay the same. Slice 5a comes first. Slice 5b depends on slice 5a only through the dependency map and the emitted names. Issue #431 holds the plan, and section H14.5 gives the phases.
+Slice 5 has two milestones with one slice number, so the messages and the rule "slice 5" stay the same.
+Slice 5a comes first.
+Slice 5b depends on slice 5a only through the dependency map and the emitted names.
+Issue #431 holds the plan, and section H14.5 gives the phases.
 
 Features of slice 5a, packages:
 
@@ -278,35 +358,60 @@ Features of slice 5a, packages:
 
 Features of slice 5b, extern modules:
 
-- `extern module` with a locked artifact key and the extern entries of the map (F47, sections 5.6 and 7.5). The body runs in the mode `static`, and it lowers to a core extern with `deps`.
+- `extern module` with a locked artifact key and the extern entries of the map (F47, sections 5.6 and 7.5).
+  The body runs in the mode `static`, and it lowers to a core extern with `deps`.
 
-Done criteria. A criterion without a mark applies to both milestones, each for its own features. The milestone review of each part has one fresh Opus reviewer, and the user signs off ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)):
+Done criteria.
+A criterion without a mark applies to both milestones, each for its own features.
+The milestone review of each part has one fresh Opus reviewer, and the user signs off ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)):
 
-01. The Lean modules of section 4.3 cover these features, with the new `Source.Package`. `lake build` passes with the updated proof of `parse_print` (section 10.3).
-02. The Rust crates cover these features, with the new crate `package` in the layers and in `doc/trust.md`. The code `S023` is in section 6.1, in Lean, and in Rust (rule `arch-codes`).
-03. Each new case of section 6.1 has a file in `tests/source/check/`. Each new text of section 6.2 has an `expected-message` file. `just spec-texts-strict` and `just diff-si` find no text drift.
-04. Two versions of one package elaborate into one design (slice 5a). A corpus design has a DMA on `axi@1.8.0` and a GPU on `axi@2.3.1`. It gives two emitted modules `Fifo`, and each passes `validate` and `just lec`.
-05. One version of one package from two sources gives two emitted modules (slice 5a). A diamond gives one. A unit test in each front end makes two identities share a digest through a test digest function, and expects `S019`.
-06. `names` prints the same name map in both front ends for each file with a `DEPS` line. `validate --names` compares it, and `silicon build` writes it (slice 5a).
-07. The expectations of slices 1 to 4 do not change (slice 5a). The exceptions are the files of the token `std` and the `S003` and `S004` files that section H14.5 lists.
-08. An error in a dependency file has the same code, file, line, and column in both front ends. A `check` file pins each position form (slice 5a).
-09. Each new walk has a scaling template: a chain of packages, a file with many imports, and many instances of dependency modules. The budget files for the charges of the prefix pass.
-10. Each extern form has an `elab` file (slice 5b). The forms are no domain, one domain with and without reset, declared and missing `deps`, a shared key, and each rejection.
-11. Each new design of `tests/source/corpus/` passes `validate`, `just lec`, and `just diff`. `just diff` skips a design with an extern (`E014`).
-12. `just diff-si` passes on the fixed seeds with programs of slice 5 (section 11.4). The scope is ADR 0018, ADR 0023, ADR 0024, and ADR 0035.
+01. The Lean modules of section 4.3 cover these features, with the new `Source.Package`.
+    `lake build` passes with the updated proof of `parse_print` (section 10.3).
+02. The Rust crates cover these features, with the new crate `package` in the layers and in `doc/trust.md`.
+    The code `S023` is in section 6.1, in Lean, and in Rust (rule `arch-codes`).
+03. Each new case of section 6.1 has a file in `tests/source/check/`.
+    Each new text of section 6.2 has an `expected-message` file.
+    `just spec-texts-strict` and `just diff-si` find no text drift.
+04. Two versions of one package elaborate into one design (slice 5a).
+    A corpus design has a DMA on `axi@1.8.0` and a GPU on `axi@2.3.1`.
+    It gives two emitted modules `Fifo`, and each passes `validate` and `just lec`.
+05. One version of one package from two sources gives two emitted modules (slice 5a).
+    A diamond gives one.
+    A unit test in each front end makes two identities share a digest through a test digest function, and expects `S019`.
+06. `names` prints the same name map in both front ends for each file with a `DEPS` line.
+    `validate --names` compares it, and `silicon build` writes it (slice 5a).
+07. The expectations of slices 1 to 4 do not change (slice 5a).
+    The exceptions are the files of the token `std` and the `S003` and `S004` files that section H14.5 lists.
+08. An error in a dependency file has the same code, file, line, and column in both front ends.
+    A `check` file pins each position form (slice 5a).
+09. Each new walk has a scaling template: a chain of packages, a file with many imports, and many instances of dependency modules.
+    The budget files for the charges of the prefix pass.
+10. Each extern form has an `elab` file (slice 5b).
+    The forms are no domain, one domain with and without reset, declared and missing `deps`, a shared key, and each rejection.
+11. Each new design of `tests/source/corpus/` passes `validate`, `just lec`, and `just diff`.
+    `just diff` skips a design with an extern (`E014`).
+12. `just diff-si` passes on the fixed seeds with programs of slice 5 (section 11.4).
+    The scope is ADR 0018, ADR 0023, ADR 0024, and ADR 0035.
 13. `doc/trust.md` shows the rows of section 13 for slice 5. #53 and #208 are closed.
 
 ### H12.7 Slice 6: contracts and domains
 
-Slice 6 has two milestones with one slice number, so the messages and the rule "slice 6" stay the same (F50, [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md)). Slice 6a comes first. Slice 6b depends on slice 6a only through the binding schema, and on the event semantics of the core IR (F51). Issue #520 holds the plan, and section H14.6 gives the phases. [The contracts spec](2026-12-19-contracts.md) holds the contracts.
+Slice 6 has two milestones with one slice number, so the messages and the rule "slice 6" stay the same (F50, [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md)).
+Slice 6a comes first.
+Slice 6b depends on slice 6a only through the binding schema, and on the event semantics of the core IR (F51).
+Issue #520 holds the plan, and section H14.6 gives the phases.
+[The contracts spec](2026-12-19-contracts.md) holds the contracts.
 
 Features of slice 6a, contracts:
 
-- `conforms a::C(x) using b::P(y)` on a module, the resolution to a Lean name, and the static arguments (F54, F55, section 5.6). `conforms` on an extern stays `S004` (F60).
+- `conforms a::C(x) using b::P(y)` on a module, the resolution to a Lean name, and the static arguments (F54, F55, section 5.6).
+  `conforms` on an extern stays `S004` (F60).
 - The `lean` entries of the dependency map, with their checks in pass 0 (F53, section 11.6).
 - Calls in a type position (F64, section 5.6).
-- The commands `contract`, `schema`, and `certify` (section 8). The binding schema and the generated actual module (F56, contracts spec, sections 4 and 5).
-- The checker `silicon-check certify` with the obligations 2 to 5, the import rule, and the axiom audit. Also the codes `C001` to `C008` and the certificate (F57, F58, F62, F63, contracts spec, sections 7 to 10).
+- The commands `contract`, `schema`, and `certify` (section 8).
+  The binding schema and the generated actual module (F56, contracts spec, sections 4 and 5).
+- The checker `silicon-check certify` with the obligations 2 to 5, the import rule, and the axiom audit.
+  Also the codes `C001` to `C008` and the certificate (F57, F58, F62, F63, contracts spec, sections 7 to 10).
 - `extern fn` as `S001`, and the text of an enum with parameters that names no slice (F66).
 
 Features of slice 6b, domains ([ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md)):
@@ -320,35 +425,83 @@ Features of slice 6b, domains ([ADR 0040](../adr/0040-domains-are-values-and-cro
 - Externs with more domains and crossing inputs (F74, sections 5.6 and 11.6).
 - Contracts on a top with more domains: the events of the schema and the complete reset event (F76, contracts spec, section 11).
 
-**Status of slice 6b.** Section H14.6 gives the phase that brings each rule of slice 6b. Phases 11 to 16 brought each rule of the front end and of the contracts. Phase 7b (#603) brought the corpus, and phase 9b (#605) brought the proofs. Phase 8b (#604) brought the typed mode, the mutation mode, and the lift mode with more clocks of the generator. Before its phase merged, the front end kept the behavior of slice 6a for the syntax of each rule:
+**Status of slice 6b.**
+Section H14.6 gives the phase that brings each rule of slice 6b.
+Phases 11 to 16 brought each rule of the front end and of the contracts.
+Phase 7b (#603) brought the corpus, and phase 9b (#605) brought the proofs.
+Phase 8b (#604) brought the typed mode, the mutation mode, and the lift mode with more clocks of the generator.
+Before its phase merged, the front end kept the behavior of slice 6a for the syntax of each rule:
 
-- A second name in a `domains` clause is `S004` "Second clock domain" until phase 12. `Domain` is `S003` "`Domain`" until phase 12. Both texts stay in Lean and Rust until then, and section 6.2 no longer lists them.
-- `in d` is `S004` until phase 12. `reset` is no prelude name until phase 12, so `reset(d)` is `S003`. `with` is `S004` until phase 14.
-- Phase 12 accepts more domains, and phase 13 adds the tag check. Between these phases, the front end accepts a crossing.
-- Until phase 14, a module with two or more domains has no child with a domain, because such a child needs a map. Thus phase 13 has no source for the targets of a connection to a child with a domain and to a crossing input. Their `check` files come in phases 14 and 16. A child with a domain in the tag check of phase 13 is a defect.
-- An extern entry with a `domain` field or a `crossing` field was `S023` "Map syntax" until phase 16. From phase 12 to phase 15, an `extern module` with two or more domains was `S023` "Extern domains" in pass 5. From phase 16 on, the entry has the fields of section 11.6, and the actual machine reads the events (contracts spec, section 11).
-- Until phase 14, an `instance` statement has no domain map. A child with two or more formals thus gets "Missing domain map entry" before its body runs. No source reaches "Extern domains" before phase 14, so its file comes in phase 14.
+- A second name in a `domains` clause is `S004` "Second clock domain" until phase 12.
+  `Domain` is `S003` "`Domain`" until phase 12.
+  Both texts stay in Lean and Rust until then, and section 6.2 no longer lists them.
+- `in d` is `S004` until phase 12.
+  `reset` is no prelude name until phase 12, so `reset(d)` is `S003`.
+  `with` is `S004` until phase 14.
+- Phase 12 accepts more domains, and phase 13 adds the tag check.
+  Between these phases, the front end accepts a crossing.
+- Until phase 14, a module with two or more domains has no child with a domain, because such a child needs a map.
+  Thus phase 13 has no source for the targets of a connection to a child with a domain and to a crossing input.
+  Their `check` files come in phases 14 and 16.
+  A child with a domain in the tag check of phase 13 is a defect.
+- An extern entry with a `domain` field or a `crossing` field was `S023` "Map syntax" until phase 16.
+  From phase 12 to phase 15, an `extern module` with two or more domains was `S023` "Extern domains" in pass 5.
+  From phase 16 on, the entry has the fields of section 11.6, and the actual machine reads the events (contracts spec, section 11).
+- Until phase 14, an `instance` statement has no domain map.
+  A child with two or more formals thus gets "Missing domain map entry" before its body runs.
+  No source reaches "Extern domains" before phase 14, so its file comes in phase 14.
 - `tests/inventory/spec-texts.txt` lists each text of section 6.2 that Lean or Rust does not have yet, with the issue of its phase.
 
-Done criteria. A criterion without a mark applies to both milestones, each for its own features. The milestone review of each part has one fresh Opus reviewer, and the user signs off ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)):
+Done criteria.
+A criterion without a mark applies to both milestones, each for its own features.
+The milestone review of each part has one fresh Opus reviewer, and the user signs off ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)):
 
-01. `lake -d lean build --wfail` passes. The modules `Silicon.Contract`, `Silicon.Contract.Actual`, `Source.Schema`, `Source.Actual`, and `Source.Certify` exist (slice 6a). `parse_print` covers the attachment and `TypeExpr.call` (section 10.3).
-02. The Rust crates cover these features. The codes `C001` to `C008` are in the contracts spec, in Lean, and in Rust, and the rule `arch-codes` compares them (slice 6a). The Rust code type holds all eight codes, also those that only the checker reports, because `silicon certify` prints the errors of the checker. The code `S024` is in section 6.1, in Lean, and in Rust (slice 6b).
-03. Each new case of section 6.1 has a file in `tests/source/check/`. Each new text of section 6.2 has an `expected-message` file. `just spec-texts-strict` and `just diff-si` find no text drift.
-04. Both front ends print equal `contract` and `schema` output on each file of the suites with an attachment (slice 6a). Each actual module of the corpus builds with the pinned Lean in `just ci` (`just actual`). It has no `native_decide` and no `sorry`.
-05. The counter of `doc/reference/README.md` has two implementations with one contract: the counter and its complement. Both get a certificate in `just ci` (slice 6a).
-06. Each failure of phase 7a gives its code (slice 6a). These are a wrong argument, an omitted output, `sorry`, `native_decide`, and a user axiom. They also include a contract that imports the actual module, and a design with an extern. No certificate names an axiom outside the base policy. Each code `C001` to `C008` has a corpus file that expects it, and `just ci` runs each one. `C003` has a file with `debug.skipKernelTC`, a file with an unsafe `addDecl`, and a file with a reserved name. `C003` also has a file that uses a constant of a module that it does not import. `C007` has a file with a forbidden import and a file with an intermediate import, `Spec -> Library -> Actual`. `C004` has a file whose metaprogram rewrites the source file of the actual module.
-07. A design with two domains and a qualified crossing elaborates, and `validate` and `just lec` pass on it (slice 6b). A `run` file has hand-written vectors with two domains and an empty, a single, and a full event.
-08. The expectations of slices 1 to 5 do not change. The exceptions are the `S004`, `S003`, `S001`, and `S010` files that section H14.6 lists. No `S017` file changes, because a clocked child in a combinational module keeps its `S017` (F72).
-09. Each new walk has a scaling template. The budget files of the arguments of an attachment and of the tag check of slice 6b pass.
-10. `just diff-si` passes on the fixed seeds with programs of slice 6 (section 11.4). The scope is ADR 0018, ADR 0023, ADR 0024, and ADR 0035. The generator makes no proof (F67).
+01. `lake -d lean build --wfail` passes.
+    The modules `Silicon.Contract`, `Silicon.Contract.Actual`, `Source.Schema`, `Source.Actual`, and `Source.Certify` exist (slice 6a).
+    `parse_print` covers the attachment and `TypeExpr.call` (section 10.3).
+02. The Rust crates cover these features.
+    The codes `C001` to `C008` are in the contracts spec, in Lean, and in Rust, and the rule `arch-codes` compares them (slice 6a).
+    The Rust code type holds all eight codes, also those that only the checker reports, because `silicon certify` prints the errors of the checker.
+    The code `S024` is in section 6.1, in Lean, and in Rust (slice 6b).
+03. Each new case of section 6.1 has a file in `tests/source/check/`.
+    Each new text of section 6.2 has an `expected-message` file.
+    `just spec-texts-strict` and `just diff-si` find no text drift.
+04. Both front ends print equal `contract` and `schema` output on each file of the suites with an attachment (slice 6a).
+    Each actual module of the corpus builds with the pinned Lean in `just ci` (`just actual`).
+    It has no `native_decide` and no `sorry`.
+05. The counter of `doc/reference/README.md` has two implementations with one contract: the counter and its complement.
+    Both get a certificate in `just ci` (slice 6a).
+06. Each failure of phase 7a gives its code (slice 6a).
+    These are a wrong argument, an omitted output, `sorry`, `native_decide`, and a user axiom.
+    They also include a contract that imports the actual module, and a design with an extern.
+    No certificate names an axiom outside the base policy.
+    Each code `C001` to `C008` has a corpus file that expects it, and `just ci` runs each one.
+    `C003` has a file with `debug.skipKernelTC`, a file with an unsafe `addDecl`, and a file with a reserved name.
+    `C003` also has a file that uses a constant of a module that it does not import.
+    `C007` has a file with a forbidden import and a file with an intermediate import, `Spec -> Library -> Actual`.
+    `C004` has a file whose metaprogram rewrites the source file of the actual module.
+07. A design with two domains and a qualified crossing elaborates, and `validate` and `just lec` pass on it (slice 6b).
+    A `run` file has hand-written vectors with two domains and an empty, a single, and a full event.
+08. The expectations of slices 1 to 5 do not change.
+    The exceptions are the `S004`, `S003`, `S001`, and `S010` files that section H14.6 lists.
+    No `S017` file changes, because a clocked child in a combinational module keeps its `S017` (F72).
+09. Each new walk has a scaling template.
+    The budget files of the arguments of an attachment and of the tag check of slice 6b pass.
+10. `just diff-si` passes on the fixed seeds with programs of slice 6 (section 11.4).
+    The scope is ADR 0018, ADR 0023, ADR 0024, and ADR 0035.
+    The generator makes no proof (F67).
 11. `lake build` proves `Cycle.trace` of the library `Silicon.Contract`, with no `sorry` and no new axiom (slice 6a).
-12. `doc/trust.md` shows the rows of section 13 for slice 6. In slice 6b, the row "Asynchronous reset and CDC primitives" becomes "Asynchronous reset", with the status Not supported.
+12. `doc/trust.md` shows the rows of section 13 for slice 6.
+    In slice 6b, the row "Asynchronous reset and CDC primitives" becomes "Asynchronous reset", with the status Not supported.
 13. The contract of a top with two domains gets a certificate, with the events of the contracts spec, section 11 (slice 6b).
 
 ## H14. Phases
 
-Each phase has one issue, one branch, and one worktree. A phase merges only after `just ci` and the review before merge of [ADR 0033](../adr/0033-one-vendor-review-before-merge.md) pass. A phase table that names Codex records the plan before ADR 0033. For an open phase, ADR 0033 replaces Codex. A phase that touches an architecture path also needs an architecture review (`doc/adr/0013-continuous-architecture-review.md`).
+Each phase has one issue, one branch, and one worktree.
+A phase merges only after `just ci` and the review before merge of [ADR 0033](../adr/0033-one-vendor-review-before-merge.md) pass.
+A phase table that names Codex records the plan before ADR 0033.
+For an open phase, ADR 0033 replaces Codex.
+A phase that touches an architecture path also needs an architecture review (`doc/adr/0013-continuous-architecture-review.md`).
 
 ### H14.1 Slice 1
 
@@ -368,22 +521,34 @@ Each phase has one issue, one branch, and one worktree. A phase merges only afte
 | 11 | Proofs of section 10.3 | Opus | Codex | 5 |
 | 12 | Milestone review of slice 1 | Codex and Opus | User | 10 |
 
-- The Lean phases 2 to 5 and the Rust phases 6 to 8 run in parallel. The codes and the formats of this spec are their contract. Phase 9 grows with each Lean phase and finds each disagreement.
+- The Lean phases 2 to 5 and the Rust phases 6 to 8 run in parallel.
+  The codes and the formats of this spec are their contract.
+  Phase 9 grows with each Lean phase and finds each disagreement.
 - A fresh Opus agent gets each Lean module as its own task.
-- Phase 11 does not block phase 12. The rest of the plan does not wait for the proofs.
-- Each later slice has one spec update before its phases. Section H14.2 gives the phases of slice 2.
+- Phase 11 does not block phase 12.
+  The rest of the plan does not wait for the proofs.
+- Each later slice has one spec update before its phases.
+  Section H14.2 gives the phases of slice 2.
 
 ### H14.2 Slice 2
 
-Issue #149 holds the plan. Each feature phase is one pull request with three kinds of commits: Lean (Opus), corpus (Sonnet), and Rust (Sonnet). They follow the block order below. A Lean commit and a Rust commit never share a commit. The pull request passes `just ci` only with all three. The reason: the source suites now compare both front ends on each pull request, so a Lean pull request alone breaks `just ci`. A switch that keeps new syntax at `S004` until the Rust phase lands would add a fallback layer, which `CLAUDE.md` forbids (decision F17).
+Issue #149 holds the plan.
+Each feature phase is one pull request with three kinds of commits: Lean (Opus), corpus (Sonnet), and Rust (Sonnet).
+They follow the block order below.
+A Lean commit and a Rust commit never share a commit.
+The pull request passes `just ci` only with all three.
+The reason: the source suites now compare both front ends on each pull request, so a Lean pull request alone breaks `just ci`.
+A switch that keeps new syntax at `S004` until the Rust phase lands would add a fallback layer, which `CLAUDE.md` forbids (decision F17).
 
 The order is a block order for each pull request:
 
 1. The design-spec commit (`doc/design/`), if the phase changes the design spec, comes first.
 2. The block of `lean/` commits comes next.
-3. The block of `crates/` commits comes last. No `lean/` commit comes after the first `crates/` commit.
+3. The block of `crates/` commits comes last.
+   No `lean/` commit comes after the first `crates/` commit.
 
-A corpus commit or a test commit can come between the blocks or in a block. `commit-check` checks each commit alone, so the review checks the block order.
+A corpus commit or a test commit can come between the blocks or in a block.
+`commit-check` checks each commit alone, so the review checks the block order.
 
 | # | Phase | Writer | Reviewer | Depends on | Size |
 | -- | -- | -- | -- | -- | -- |
@@ -401,20 +566,37 @@ A corpus commit or a test commit can come between the blocks or in a block. `com
 | 11 | Proofs: `names_injective` with `<k>e`, `elab_wellFormed` for leaves and memories, and `eval_cost` for the container rules | Opus | Codex | 7, 8 | L |
 | 12 | Milestone review of slice 2 | Codex and Opus | User | 10 | S |
 
-- The size counts the new and the changed lines without the test files. S is below 800 lines, M is 800 to 2000 lines, and L is above 2000 lines.
-- Phases 2 to 8 all change `Eval`, so they run one after another. Phases 3 and 4 can run in parallel only on separate worktrees with a rebase.
+- The size counts the new and the changed lines without the test files.
+  S is below 800 lines, M is 800 to 2000 lines, and L is above 2000 lines.
+- Phases 2 to 8 all change `Eval`, so they run one after another.
+  Phases 3 and 4 can run in parallel only on separate worktrees with a rebase.
 - A feature phase that adds syntax also updates the proof of `parse_print` (section 10.3).
-- Phase 9 grows with each feature phase. Each feature phase adds its own `check`, `run`, and `elab` files. Phase 9 adds the corpus designs and closes the coverage gaps.
-- Phase 2 has two restrictions that keep it apart from later phases. A container holds only static values: a hardware element is `S010` at the element. A type `[T; N]` in an expression is `S004` at its `[`. Phase 6 removes the first restriction, and phase 3 removes the second. The final language of slice 2 has neither restriction.
-- Phase 3 keeps the first restriction, also for a record: a field holds only a static value. Until phase 6, a port, a `reg`, and a `wire` have a scalar type. A struct type, an array type, or a tuple type there is `S010`. The test of section 11.3 that makes the first use of a struct through a port type thus comes with phase 6.
-- Phase 3 adds the join charge of section 5.4. The cost of a phase-2 literal with nested containers thus changes. The phase that removes a restriction changes the expected results of its tests in a commit that changes only tests.
-- Phase 7 does not change the generator. The lift mode reports a memory as unsupported until phase 10.
+- Phase 9 grows with each feature phase.
+  Each feature phase adds its own `check`, `run`, and `elab` files.
+  Phase 9 adds the corpus designs and closes the coverage gaps.
+- Phase 2 has two restrictions that keep it apart from later phases.
+  A container holds only static values: a hardware element is `S010` at the element.
+  A type `[T; N]` in an expression is `S004` at its `[`.
+  Phase 6 removes the first restriction, and phase 3 removes the second.
+  The final language of slice 2 has neither restriction.
+- Phase 3 keeps the first restriction, also for a record: a field holds only a static value.
+  Until phase 6, a port, a `reg`, and a `wire` have a scalar type.
+  A struct type, an array type, or a tuple type there is `S010`.
+  The test of section 11.3 that makes the first use of a struct through a port type thus comes with phase 6.
+- Phase 3 adds the join charge of section 5.4.
+  The cost of a phase-2 literal with nested containers thus changes.
+  The phase that removes a restriction changes the expected results of its tests in a commit that changes only tests.
+- Phase 7 does not change the generator.
+  The lift mode reports a memory as unsupported until phase 10.
 - Phase 11 does not block phase 12, as in slice 1.
 - Slice 2 is done when each item of section H12.3 holds, `just ci` passes, and the milestone review has no open blocker.
 
 ### H14.3 Slice 3
 
-Issue #268 holds the plan, and the user accepted its recommended options on 2026-10-17. Slice 3 has two milestones: 3a, enums and `match`, and 3b, handles (section H12.4). Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit, as in section H14.2 (F17). Each Rust task follows [the budget checklist](../guide/testing.md#budget-checklist), with its tests of the work counters.
+Issue #268 holds the plan, and the user accepted its recommended options on 2026-10-17.
+Slice 3 has two milestones: 3a, enums and `match`, and 3b, handles (section H12.4).
+Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit, as in section H14.2 (F17).
+Each Rust task follows [the budget checklist](../guide/testing.md#budget-checklist), with its tests of the work counters.
 
 | # | Phase | Issue | Writer | Reviewer | Depends on | Size |
 | -- | -- | -- | -- | -- | -- | -- |
@@ -435,17 +617,26 @@ Issue #268 holds the plan, and the user accepted its recommended options on 2026
 | 10b | Milestone review of slice 3b, against all done criteria of section H12.4 | #282 | Codex and Opus | User | 8b | S |
 
 - Phases 2 to 6 all change `Eval`, so they run one after another.
-- Phase 3 makes two variants with one tag value `S021`. No test of phase 2 uses them.
-- Phases 0 to 3 and 7a to 10a close slice 3a. Phases 4 to 6, 7b, 8b, 9b, and 10b close slice 3b.
+- Phase 3 makes two variants with one tag value `S021`.
+  No test of phase 2 uses them.
+- Phases 0 to 3 and 7a to 10a close slice 3a.
+  Phases 4 to 6, 7b, 8b, 9b, and 10b close slice 3b.
 - `arch-codes` has no `LATER` list for Lean, so `S021` enters the spec, Lean, and Rust in phase 3, not in phase 0.
-- A feature phase that adds syntax also updates the proof of `parse_print` (section 10.3). Phases 2 and 3 add their forms, and phase 6 changes a clause of the precondition.
+- A feature phase that adds syntax also updates the proof of `parse_print` (section 10.3).
+  Phases 2 and 3 add their forms, and phase 6 changes a clause of the precondition.
 - Phase 9a does not block phase 10a, and phase 9b does not block phase 10b, as in slices 1 and 2.
-- Phase 6 makes the `S018` text of section 6.2 normative for each second binding. Its corpus commit adds an `expected-message` line to the existing files `s018_duplicate_wire_driver.si`, `s018_duplicate_register_driver.si`, and `s018_duplicate_port_binding.si` of `tests/source/check/`.
+- Phase 6 makes the `S018` text of section 6.2 normative for each second binding.
+  Its corpus commit adds an `expected-message` line to the existing files `s018_duplicate_wire_driver.si`, `s018_duplicate_register_driver.si`, and `s018_duplicate_port_binding.si` of `tests/source/check/`.
 - The size counts the new and the changed lines without the test files, as in section H14.2.
 
 ### H14.4 Slice 4
 
-Issue #333 holds the plan, and the user accepted its recommended options on 2026-10-19. Slice 4 has two milestones: 4a, port families and keys, and 4b, the builtins (section H12.5). Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit (F17). The commits follow the block order of section H14.2. No `lean/` commit comes after the first `crates/` commit. Each Rust task follows [the budget checklist](../guide/testing.md#budget-checklist), with its tests of the work counters and a scaling template for each new walk.
+Issue #333 holds the plan, and the user accepted its recommended options on 2026-10-19.
+Slice 4 has two milestones: 4a, port families and keys, and 4b, the builtins (section H12.5).
+Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit (F17).
+The commits follow the block order of section H14.2.
+No `lean/` commit comes after the first `crates/` commit.
+Each Rust task follows [the budget checklist](../guide/testing.md#budget-checklist), with its tests of the work counters and a scaling template for each new walk.
 
 | # | Phase | Issue | Writer | Reviewer | Depends on | Size |
 | -- | -- | -- | -- | -- | -- | -- |
@@ -467,20 +658,38 @@ Issue #333 holds the plan, and the user accepted its recommended options on 2026
 
 - Phases 2 to 6 all change `Eval`, so they run one after another.
 - `arch-codes` has no `LATER` list for Lean, so `S022` enters the spec, Lean, and Rust in phase 3, not in phase 0.
-- Phase 4 leaves `@typeInfo`, `@Struct`, and `@ports` at `S004` until phases 5 and 6. Phase 6 removes the last `S004` of a builtin. A builtin in a type position stays `S004` after phase 4, and phase 5 allows it (F39).
-- Phase 5 has two pull requests. The first adds `@typeInfo` and the guard kind `arg`. The second adds `@Struct`, the generated record types, and a builtin in a type position ([ADR 0031](../adr/0031-builtin-arguments-and-builtins-in-a-type.md)).
-- A feature phase that adds syntax also updates the proof of `parse_print` (section 10.3). These are phases 2, 3, and 4.
-- Each feature phase has linear walks: a walk goes once from the root, and no step walks again from the root. A review checks this, and a nested-depth template (#317) tests it.
-- Each check stores an index and copies a name or a text only at the error. Each rejecting text names its fix and has a row in section 6.2.
-- The `S004` tests of the `@` builtins, of indexed ports, of `as` keys, and of ports in a `fn` change their expectations in the phase of their feature. Examples are `s004_builtin.si`, `s004_input_as.si`, and `s004_port_plain_fn.si`. These changes land in commits that change only tests.
-- The `S004` text "Port in a `fn`" leaves section 6.2 in phase 0. Lean, Rust, and the pins `s004_port_plain_fn.si` and `s004_output_plain_fn.si` keep it until phase 3.
-- The lowering makes no new core expression, so LEC sees only new port names. Phases 7a and 7b run `just lec` on each new design. A design with port families and no register hits #296, so phase 7a fixes #296 or gives each corpus design a register. A key that is a SystemVerilog keyword needs no rule: the Verilog keeps it as an escaped identifier ([the core IR spec](2026-10-08-core-ir.md), section 7.3).
+- Phase 4 leaves `@typeInfo`, `@Struct`, and `@ports` at `S004` until phases 5 and 6.
+  Phase 6 removes the last `S004` of a builtin.
+  A builtin in a type position stays `S004` after phase 4, and phase 5 allows it (F39).
+- Phase 5 has two pull requests.
+  The first adds `@typeInfo` and the guard kind `arg`.
+  The second adds `@Struct`, the generated record types, and a builtin in a type position ([ADR 0031](../adr/0031-builtin-arguments-and-builtins-in-a-type.md)).
+- A feature phase that adds syntax also updates the proof of `parse_print` (section 10.3).
+  These are phases 2, 3, and 4.
+- Each feature phase has linear walks: a walk goes once from the root, and no step walks again from the root.
+  A review checks this, and a nested-depth template (#317) tests it.
+- Each check stores an index and copies a name or a text only at the error.
+  Each rejecting text names its fix and has a row in section 6.2.
+- The `S004` tests of the `@` builtins, of indexed ports, of `as` keys, and of ports in a `fn` change their expectations in the phase of their feature.
+  Examples are `s004_builtin.si`, `s004_input_as.si`, and `s004_port_plain_fn.si`.
+  These changes land in commits that change only tests.
+- The `S004` text "Port in a `fn`" leaves section 6.2 in phase 0.
+  Lean, Rust, and the pins `s004_port_plain_fn.si` and `s004_output_plain_fn.si` keep it until phase 3.
+- The lowering makes no new core expression, so LEC sees only new port names.
+  Phases 7a and 7b run `just lec` on each new design.
+  A design with port families and no register hits #296, so phase 7a fixes #296 or gives each corpus design a register.
+  A key that is a SystemVerilog keyword needs no rule: the Verilog keeps it as an escaped identifier ([the core IR spec](2026-10-08-core-ir.md), section 7.3).
 - Phase 9a does not block phase 10a, and phase 9b does not block phase 10b, as in slices 1 to 3.
 - The size counts the new and the changed lines without the test files, as in section H14.2.
 
 ### H14.5 Slice 5
 
-Issue #431 holds the plan. The user delegated its decisions on 2026-12-17, and each question took its recommended option. #431 lists the departures that the repository rules required (#430). Slice 5 has two milestones: 5a, packages, and 5b, extern modules (section H12.6). Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit, as in section H14.2 (F17). Each Rust task gets the budget checklist (#423), the tests of the work counters, and a scaling template for each new walk. One fresh Opus reviewer reviews each phase ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)).
+Issue #431 holds the plan.
+The user delegated its decisions on 2026-12-17, and each question took its recommended option. #431 lists the departures that the repository rules required (#430).
+Slice 5 has two milestones: 5a, packages, and 5b, extern modules (section H12.6).
+Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit, as in section H14.2 (F17).
+Each Rust task gets the budget checklist (#423), the tests of the work counters, and a scaling template for each new walk.
+One fresh Opus reviewer reviews each phase ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)).
 
 | # | Phase | Issue | Writer | Reviewer | Depends on | Size |
 | -- | -- | -- | -- | -- | -- | -- |
@@ -500,31 +709,88 @@ Issue #431 holds the plan. The user delegated its decisions on 2026-12-17, and e
 | 9b | Proofs of slice 5b: `parse_print` for `extern module`, and `elab_wellFormed` for extern items | #445 | Opus | Opus | 6 | M |
 | 10b | Milestone review of slice 5b, against all done criteria of section H12.6 | #446 | Opus (one fresh reviewer) | User | 8b | S |
 
-- Phases 3, 4, and 5 change `Resolve`, `Eval`, or the serialization, so they run one after another. Phase 6 depends on phase 4 only. It can run in parallel with phase 5 on a separate worktree with a rebase.
-- Each commit of phase 1 is a `refactor`, except the `testkit` prep. Phase 1 changes no test expectation. It changes `lean/` and `crates/`, so its commits follow the block order (section H14.2). The crate `package` comes after `srcgen` in the layer order ([ADR 0034](../adr/0034-packages-reach-the-compiler-as-a-dependency-map.md)). `Pos` moves from `parse` to `syntax`. The row of `elab` in `doc/trust.md`, which names SHA-256, and `crates/elab/api.txt` change with the move of SHA-256. The token sets of `parse_print` need syntax forms of later phases. Phase 3 adds `import`, `pub`, paths of three parts, `::` in a type, and `::` after the module of an `instance`. Phase 6 adds `extern`. Thus the token sets are not a refactor, and they go in phases 3 and 6.
-- Phase 3 adds the package field of each identity, so two items of one name in two packages differ. The package token and the prefix come together in phase 4. Without the prefix, a module of a dependency can share its bare name with a module of the root. Thus no expectation of phase 3 serializes a dependency item. No test instantiates a module of a dependency or passes a struct or enum value of a dependency as a module argument. No `eval`, `observe`, or `cost` expectation prints a type of a dependency. No expectation of phase 3 thus changes again in phase 4.
+- Phases 3, 4, and 5 change `Resolve`, `Eval`, or the serialization, so they run one after another.
+  Phase 6 depends on phase 4 only.
+  It can run in parallel with phase 5 on a separate worktree with a rebase.
+- Each commit of phase 1 is a `refactor`, except the `testkit` prep.
+  Phase 1 changes no test expectation.
+  It changes `lean/` and `crates/`, so its commits follow the block order (section H14.2).
+  The crate `package` comes after `srcgen` in the layer order ([ADR 0034](../adr/0034-packages-reach-the-compiler-as-a-dependency-map.md)).
+  `Pos` moves from `parse` to `syntax`.
+  The row of `elab` in `doc/trust.md`, which names SHA-256, and `crates/elab/api.txt` change with the move of SHA-256.
+  The token sets of `parse_print` need syntax forms of later phases.
+  Phase 3 adds `import`, `pub`, paths of three parts, `::` in a type, and `::` after the module of an `instance`.
+  Phase 6 adds `extern`.
+  Thus the token sets are not a refactor, and they go in phases 3 and 6.
+- Phase 3 adds the package field of each identity, so two items of one name in two packages differ.
+  The package token and the prefix come together in phase 4.
+  Without the prefix, a module of a dependency can share its bare name with a module of the root.
+  Thus no expectation of phase 3 serializes a dependency item.
+  No test instantiates a module of a dependency or passes a struct or enum value of a dependency as a module argument.
+  No `eval`, `observe`, or `cost` expectation prints a type of a dependency.
+  No expectation of phase 3 thus changes again in phase 4.
 - `arch-codes` has no `LATER` list for Lean, so `S023` enters the spec, Lean, and Rust in phase 2, not in phase 0.
-- A feature phase that adds syntax updates the proof of `parse_print` (phases 3 and 6). Phase 4 adds the case of the prefix to `names_injective`. `lake build` needs each kind of field in the phase that adds it (section 10.3).
-- Phase 5 changes the token `prelude` to `std`. The two files that pin `(struct prelude` change in a commit that changes only tests.
-- The `S004` tests of `import`, `pub`, `extern`, and the package paths change their expectations in the phase of their feature. Commits that change only tests make these changes. These are `parse/s004_import.si`, `check/s004_import.si`, `parse/s004_pub*.si`, `parse/s004_extern.si`, `parse/s004_path_*.si`, `check/s004_path_type_in_port.si`, `parse/s004_instance_path.si`, `parse/s004_pattern_package_path.si`, and `check/s003_path_package.si`. The file `parse/s004_extern_fn.si` keeps `S004`, because `extern fn` is not in slice 5.
-- Slice 5a changed more expectations than the bullets above list. These are departures from done criterion 7 of section H12.6. The spec reworded each row on purpose. The list follows.
-  - Phase 3 reworded the `S003` row "Path without an enum", because an import can now start a path. Five files pin the new text, and a commit that changes only tests changed them. These are `check/s003_path_alias.si`, `check/s003_path_parameter.si`, `check/s003_path_shadowed.si`, `check/s003_path_without_enum.si`, and `check/s003_pattern_path_without_enum.si`.
-  - Phase 3 gave `import` its slice 5 syntax, so `import x;` no longer gives `S004`. The file `parse/s004_before_s001.si` now has the input `import a::b as c;`, a path of more than one part (F41). The expected code and the rule "S004 first by position" stay.
-  - Phase 5 reworded the `S010` text "User `FieldInfo` in `@Struct`". The files `check/s010_struct_user_fieldinfo.si` and `check/s010_struct_user_fieldinfo_record.si` pin the new text. The phase list names only the fix.
-  - Phase 5 also changed `budget/cost_prelude_type_info.si` from `FUEL 490` to `FUEL 478`. The charge of the prelude types changed with the token `std`. The file has no `std` token, so criterion 7 does not name it.
-  - Commit `c4a9cca1` (#354) is not slice 5a work, but it lies in the range of the review. It gave the `S012` fit texts a fix and changed `check/s012_enum_tag_negative.si` and `check/s012_field_key_negative.si`.
+- A feature phase that adds syntax updates the proof of `parse_print` (phases 3 and 6).
+  Phase 4 adds the case of the prefix to `names_injective`.
+  `lake build` needs each kind of field in the phase that adds it (section 10.3).
+- Phase 5 changes the token `prelude` to `std`.
+  The two files that pin `(struct prelude` change in a commit that changes only tests.
+- The `S004` tests of `import`, `pub`, `extern`, and the package paths change their expectations in the phase of their feature.
+  Commits that change only tests make these changes.
+  These are `parse/s004_import.si`, `check/s004_import.si`, `parse/s004_pub*.si`, `parse/s004_extern.si`, `parse/s004_path_*.si`, `check/s004_path_type_in_port.si`, `parse/s004_instance_path.si`, `parse/s004_pattern_package_path.si`, and `check/s003_path_package.si`.
+  The file `parse/s004_extern_fn.si` keeps `S004`, because `extern fn` is not in slice 5.
+- Slice 5a changed more expectations than the bullets above list.
+  These are departures from done criterion 7 of section H12.6.
+  The spec reworded each row on purpose.
+  The list follows.
+  - Phase 3 reworded the `S003` row "Path without an enum", because an import can now start a path.
+    Five files pin the new text, and a commit that changes only tests changed them.
+    These are `check/s003_path_alias.si`, `check/s003_path_parameter.si`, `check/s003_path_shadowed.si`, `check/s003_path_without_enum.si`, and `check/s003_pattern_path_without_enum.si`.
+  - Phase 3 gave `import` its slice 5 syntax, so `import x;` no longer gives `S004`.
+    The file `parse/s004_before_s001.si` now has the input `import a::b as c;`, a path of more than one part (F41).
+    The expected code and the rule "S004 first by position" stay.
+  - Phase 5 reworded the `S010` text "User `FieldInfo` in `@Struct`".
+    The files `check/s010_struct_user_fieldinfo.si` and `check/s010_struct_user_fieldinfo_record.si` pin the new text.
+    The phase list names only the fix.
+  - Phase 5 also changed `budget/cost_prelude_type_info.si` from `FUEL 490` to `FUEL 478`.
+    The charge of the prelude types changed with the token `std`.
+    The file has no `std` token, so criterion 7 does not name it.
+  - Commit `c4a9cca1` (#354) is not slice 5a work, but it lies in the range of the review.
+    It gave the `S012` fit texts a fix and changed `check/s012_enum_tag_negative.si` and `check/s012_field_key_negative.si`.
   - The wording of criterion 7 covers none of the four `S010` and `S012` files, so each is a departure.
-  - A check of `git diff --stat` on the modified files of `tests/source` found no other changed expectation. The files of the token `std`, the `S004` files of 14.5, and `check/s003_path_package.si` are the rest.
-- Phase 6 changes two expectations that the bullets above do not list. Slice 5b gives an extern entry its syntax, so an extern entry is no longer "Map syntax". The files `check/s023_map_syntax.si` and `check/s023_order_syntax_before_entries.si` keep `S023` "Map syntax" with a new map. The first map has a package entry after an extern entry. The second map has an extern entry without its reset field. A commit that changes only tests changes them and their `.deps` files. The file `parse/s004_extern.si` gets the form "Extern with parameters", so it keeps `S004`.
-- Three feature commits of phase 6 (#442) also changed unit-test expectations. Commit `8c78620d` changed the expectation of the map `map3` in the test module of `crates/package/src/check.rs` from `S023` "Map syntax" to `ok`. Commit `6d61fdbf` made the same change in `lean/Silicon/Source/Test/Package.lean`. Commit `d3ef5fe0` changed the two `S004` cases of `extern module` in `lean/Silicon/Source/Test/Parse.lean`. One case became `extern fn f() -> T;` with `S004`, and the case `pub extern module` now expects a parse. It also changed the input of four `S004` cases from `extern x` to `extern fn`. `commit-check` did not find these changes, because it sees no test module in a Rust source file and no Lean test module. Issue #316 tracks the rule.
+  - A check of `git diff --stat` on the modified files of `tests/source` found no other changed expectation.
+    The files of the token `std`, the `S004` files of 14.5, and `check/s003_path_package.si` are the rest.
+- Phase 6 changes two expectations that the bullets above do not list.
+  Slice 5b gives an extern entry its syntax, so an extern entry is no longer "Map syntax".
+  The files `check/s023_map_syntax.si` and `check/s023_order_syntax_before_entries.si` keep `S023` "Map syntax" with a new map.
+  The first map has a package entry after an extern entry.
+  The second map has an extern entry without its reset field.
+  A commit that changes only tests changes them and their `.deps` files.
+  The file `parse/s004_extern.si` gets the form "Extern with parameters", so it keeps `S004`.
+- Three feature commits of phase 6 (#442) also changed unit-test expectations.
+  Commit `8c78620d` changed the expectation of the map `map3` in the test module of `crates/package/src/check.rs` from `S023` "Map syntax" to `ok`.
+  Commit `6d61fdbf` made the same change in `lean/Silicon/Source/Test/Package.lean`.
+  Commit `d3ef5fe0` changed the two `S004` cases of `extern module` in `lean/Silicon/Source/Test/Parse.lean`.
+  One case became `extern fn f() -> T;` with `S004`, and the case `pub extern module` now expects a parse.
+  It also changed the input of four `S004` cases from `extern x` to `extern fn`.
+  `commit-check` did not find these changes, because it sees no test module in a Rust source file and no Lean test module.
+  Issue #316 tracks the rule.
 - The generator (8a, 8b) stays in the scope of ADR 0018, ADR 0023, ADR 0024, and ADR 0035, and in the size limit of #413. #425 gives the port layout one rule before extern ports join it.
-- A combinational extern hits #37 in LEC, and a design without a register hits #296. Phase 7b uses a clocked extern only. A combinational extern in the corpus waits for #37, after slice 5. A package name or a port name that is a SystemVerilog keyword needs no rule, for the same reason as a key of phase 7a.
+- A combinational extern hits #37 in LEC, and a design without a register hits #296.
+  Phase 7b uses a clocked extern only.
+  A combinational extern in the corpus waits for #37, after slice 5.
+  A package name or a port name that is a SystemVerilog keyword needs no rule, for the same reason as a key of phase 7a.
 - Phase 9a does not block phase 10a, and phase 9b does not block phase 10b, as in slices 1 to 4.
 - The size counts the new and the changed lines without the test files, as in section H14.2.
 
 ### H14.6 Slice 6
 
-Issue #520 holds the plan. The owner delegated its decisions on 2026-12-19, and each question took its recommended option. Slice 6 has two milestones: 6a, contracts, and 6b, domains (section H12.7). Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit, as in section H14.2 (F17). Each Rust task gets the budget checklist, the tests of the work counters, and a scaling template for each new walk. One fresh Opus reviewer reviews each phase ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)).
+Issue #520 holds the plan.
+The owner delegated its decisions on 2026-12-19, and each question took its recommended option.
+Slice 6 has two milestones: 6a, contracts, and 6b, domains (section H12.7).
+Each feature phase is one pull request with a Lean commit, a corpus commit, and a Rust commit, as in section H14.2 (F17).
+Each Rust task gets the budget checklist, the tests of the work counters, and a scaling template for each new walk.
+One fresh Opus reviewer reviews each phase ([ADR 0033](../adr/0033-one-vendor-review-before-merge.md)).
 
 | # | Phase | Issue | Writer | Reviewer | Depends on | Size |
 | -- | -- | -- | -- | -- | -- | -- |
@@ -540,18 +806,39 @@ Issue #520 holds the plan. The owner delegated its decisions on 2026-12-19, and 
 | 10a | Milestone review of slice 6a | #530 | Opus (one fresh reviewer) | User | 8a | S |
 
 - Phases 2 to 5 change `Eval` or the commands, so they run one after another.
-- `arch-codes` has no `LATER` list for Lean, so the codes `C001` to `C008` enter the contracts spec, Lean, and Rust in phase 4. Phase 4 extends the rule `arch-codes` to the code family `C`, and only `C002` can occur before phase 5. Phase 0 adds no code to section 6.1.
+- `arch-codes` has no `LATER` list for Lean, so the codes `C001` to `C008` enter the contracts spec, Lean, and Rust in phase 4.
+  Phase 4 extends the rule `arch-codes` to the code family `C`, and only `C002` can occur before phase 5.
+  Phase 0 adds no code to section 6.1.
 - A feature phase that adds syntax updates the proof of `parse_print` (phases 2 and 3).
-- The `S004` files of a feature change their expectations in the phase of the feature, in commits that change only tests. These are `parse/s004_struct_field_call.si` (phase 2) and `parse/s004_conforms.si` (phase 3). Phase 2 also changes `parse/s004_extern_fn.si` to `S001` and the text of `parse/s004_enum_parameters.si`.
+- The `S004` files of a feature change their expectations in the phase of the feature, in commits that change only tests.
+  These are `parse/s004_struct_field_call.si` (phase 2) and `parse/s004_conforms.si` (phase 3).
+  Phase 2 also changes `parse/s004_extern_fn.si` to `S001` and the text of `parse/s004_enum_parameters.si`.
 - The new texts of section 6.2 have lines in `tests/inventory/spec-texts.txt` with the issue of their phase, until the phase brings them.
-- The pinned Lean must build a user Lean package in `just ci`. Phase 4 pins it in `flake.nix`, and phase 7a uses one small contract package in `tests/`.
-- The kernel time of `decide` on a large design can be high (F56). Phase 4 measures it on the corpus designs. A reflective checker with a proof of `check_sound` is the fallback. Phase 4 found that the kernel could not evaluate `Core.check` on a literal. `FastRanks.certificate` used `Std.HashMap`, and the elaboration sorted with `mergeSort`, which the kernel does not reduce. Issue #581 gives these parts definitions that the kernel reduces, with `@[csimp]` to the fast forms. Each corpus module up to about 10 KB then builds in at most 4 s. The 133 KB module of `names_keywords` does not finish: it takes more than 172 s and 43 GB. Issue #585 adds `checkK`, a check that the kernel reduces, and proves it sound for `accepts`. The module of `names_keywords` then builds in about 29 s and 7 GB.
-- The build of the checker runs the user metaprograms of the map without a sandbox (contracts spec, section 2). Phase 0 states this limit in `doc/trust.md`. Issue #543 adds a sandbox of the build, and #544 checks the files of the toolchain and the library.
-- Phase 5 measured one run of `silicon certify` on the counter of its tests: about 7 s to 9 s on a CI host. The run builds two user modules and the actual module, and it replays them in the kernel. The loader of the pinned Lean reads an `.olean` file only from its path. Thus the checker compares the SHA-256 of the file before and after its load (contracts spec, section 8.1). The checker takes the toolchain from a location that the build of `silicon-check` fixes, never from `LEAN_SYSROOT` or the search path.
+- The pinned Lean must build a user Lean package in `just ci`.
+  Phase 4 pins it in `flake.nix`, and phase 7a uses one small contract package in `tests/`.
+- The kernel time of `decide` on a large design can be high (F56).
+  Phase 4 measures it on the corpus designs.
+  A reflective checker with a proof of `check_sound` is the fallback.
+  Phase 4 found that the kernel could not evaluate `Core.check` on a literal.
+  `FastRanks.certificate` used `Std.HashMap`, and the elaboration sorted with `mergeSort`, which the kernel does not reduce.
+  Issue #581 gives these parts definitions that the kernel reduces, with `@[csimp]` to the fast forms.
+  Each corpus module up to about 10 KB then builds in at most 4 s.
+  The 133 KB module of `names_keywords` does not finish: it takes more than 172 s and 43 GB.
+  Issue #585 adds `checkK`, a check that the kernel reduces, and proves it sound for `accepts`.
+  The module of `names_keywords` then builds in about 29 s and 7 GB.
+- The build of the checker runs the user metaprograms of the map without a sandbox (contracts spec, section 2).
+  Phase 0 states this limit in `doc/trust.md`.
+  Issue #543 adds a sandbox of the build, and #544 checks the files of the toolchain and the library.
+- Phase 5 measured one run of `silicon certify` on the counter of its tests: about 7 s to 9 s on a CI host.
+  The run builds two user modules and the actual module, and it replays them in the kernel.
+  The loader of the pinned Lean reads an `.olean` file only from its path.
+  Thus the checker compares the SHA-256 of the file before and after its load (contracts spec, section 8.1).
+  The checker takes the toolchain from a location that the build of `silicon-check` fixes, never from `LEAN_SYSROOT` or the search path.
 - Phase 9a does not block phase 10a, as in slices 1 to 5.
 - The size counts the new and the changed lines without the test files, as in section H14.2.
 
-Slice 6b has these phases. Its phase 0b came after the core spec of the event semantics (#546) and the core work (#538).
+Slice 6b has these phases.
+Its phase 0b came after the core spec of the event semantics (#546) and the core work (#538).
 
 | # | Phase | Issue | Writer | Reviewer | Depends on | Size |
 | -- | -- | -- | -- | -- | -- | -- |
@@ -568,12 +855,23 @@ Slice 6b has these phases. Its phase 0b came after the core spec of the event se
 | 10b | Milestone review of slice 6b, against all done criteria of section H12.7 | #606 | Opus (one fresh reviewer) | User | 8b | S |
 
 - Phases 12 to 16 change `Eval` or the lowering, so they run one after another.
-- `S024` enters section 6.1, Lean, and Rust in phase 12 (F69). The plan of #520 put it in phase 13. Phase 12 is the first phase that accepts a second domain, and a declaration without a domain needs the code at once. A fallback would break the rules of `CLAUDE.md`.
+- `S024` enters section 6.1, Lean, and Rust in phase 12 (F69).
+  The plan of #520 put it in phase 13.
+  Phase 12 is the first phase that accepts a second domain, and a declaration without a domain needs the code at once.
+  A fallback would break the rules of `CLAUDE.md`.
 - A feature phase that adds syntax updates the proof of `parse_print` (phases 12 and 14).
-- The files of a feature change their expectations in the phase of the feature, in commits that change only tests. Phase 12 changes `parse/s004_input_in_domain.si`, `parse/s004_reg_in_domain.si`, `parse/s004_wire_in_domain.si`, `check/s004_mem_in_domain.si`, and `parse/s004_two_domains.si`. It also changes `check/s003_domain_later.si`, `check/s003_std_prelude_domain.si`, and `check/s010_typeof_domain.si`. It changes the pinned texts of `check/s010_typeinfo_domain.si` and `check/s010_domain_element.si`. It also changes the pinned text of `parse/s001_domains_after_comma.si`: a `,` of a `domains` clause now takes a name, so the error after `(a,` expects a name, not `)`. Phase 14 changes `parse/s004_instance_with.si`.
-- Phase 13 adds the Lean module `Source.Tags` and the Rust module `elab::tags`. It also adds their architecture path to `doc/architecture.md` (rule `arch-paths`).
-- The tag check of phase 13 and phase 15 has a scaling template with a long chain of `let` values and a wide combinational child. Its work must stay in the bound of section 11.4.
-- A design with an extern has no `run` file and no `diff` design (`E014`). Thus the CDC design of phase 7b has `validate` and LEC only.
+- The files of a feature change their expectations in the phase of the feature, in commits that change only tests.
+  Phase 12 changes `parse/s004_input_in_domain.si`, `parse/s004_reg_in_domain.si`, `parse/s004_wire_in_domain.si`, `check/s004_mem_in_domain.si`, and `parse/s004_two_domains.si`.
+  It also changes `check/s003_domain_later.si`, `check/s003_std_prelude_domain.si`, and `check/s010_typeof_domain.si`.
+  It changes the pinned texts of `check/s010_typeinfo_domain.si` and `check/s010_domain_element.si`.
+  It also changes the pinned text of `parse/s001_domains_after_comma.si`: a `,` of a `domains` clause now takes a name, so the error after `(a,` expects a name, not `)`.
+  Phase 14 changes `parse/s004_instance_with.si`.
+- Phase 13 adds the Lean module `Source.Tags` and the Rust module `elab::tags`.
+  It also adds their architecture path to `doc/architecture.md` (rule `arch-paths`).
+- The tag check of phase 13 and phase 15 has a scaling template with a long chain of `let` values and a wide combinational child.
+  Its work must stay in the bound of section 11.4.
+- A design with an extern has no `run` file and no `diff` design (`E014`).
+  Thus the CDC design of phase 7b has `validate` and LEC only.
 - Phase 9b does not block phase 10b, as in slices 1 to 5.
 - The size counts the new and the changed lines without the test files, as in section H14.2.
 
@@ -583,7 +881,9 @@ Slice 6b has these phases. Its phase 0b came after the core spec of the event se
 02. `xtask review-scope`: classify the diff of a branch against the architecture paths.
 03. `xtask review-due`: report a due drift review.
 04. `xtask arch-summary`: write the facts for a reviewer.
-05. `xtask` rule `arch-codes`: the error codes of the specs equal the codes in Lean and in Rust. The Rust front end can lack the codes of later slices that `LATER` in `xtask/src/arch.rs` lists. A code leaves the list when its slice lands.
+05. `xtask` rule `arch-codes`: the error codes of the specs equal the codes in Lean and in Rust.
+    The Rust front end can lack the codes of later slices that `LATER` in `xtask/src/arch.rs` lists.
+    A code leaves the list when its slice lands.
 06. `xtask` rule `arch-trust`: each crate and each `silicon-check` command has a row in `doc/trust.md`.
 07. `xtask` rule `lean-exe-imports`: `silicon-check` imports no `Proof` module.
 08. `commit-check` rule: a commit that changes a snapshot under `tests/source/` changes no file under `crates/`.
@@ -594,5 +894,7 @@ Slice 6b has these phases. Its phase 0b came after the core spec of the event se
 13. The corpus of LLM mistakes and the one-turn-fix gate (section 6.3).
 14. `silicon fmt` on the lossless syntax tree: it keeps comments, it is idempotent, and it keeps the AST dump (#64).
 15. Slice 5 follow-ups: Lattice writes the dependency map, source namespaces in a package, extern parameters, and editions (section 1).
-16. Asynchronous reset in the core IR and in the source (#11). The multi-clock part of #11 is done (#538, F51), so it no longer blocks slice 6b.
-17. Slice 6 follow-ups: the composition of certificates with seals, and contracts on externs with foreign models. Also the event refinement profile, evidence modes, and the cache acceptance of certificates (section 1).
+16. Asynchronous reset in the core IR and in the source (#11).
+    The multi-clock part of #11 is done (#538, F51), so it no longer blocks slice 6b.
+17. Slice 6 follow-ups: the composition of certificates with seals, and contracts on externs with foreign models.
+    Also the event refinement profile, evidence modes, and the cache acceptance of certificates (section 1).
