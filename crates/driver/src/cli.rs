@@ -1623,6 +1623,26 @@ mod tests {
         Ok(())
     }
 
+    /// A backend failure after `PREFIX.sil` and `PREFIX.names` removes them and each directory
+    /// that the build made. A directory that it did not make stays, also when it is empty.
+    #[test]
+    fn a_backend_failure_removes_the_folders_that_the_build_made() -> io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("silicon-folders-{}", std::process::id()));
+        fs::create_dir_all(dir.join("kept"))?;
+        let _folder = Folder(dir.clone());
+        for prefix in ["a/b/x", "kept/x"] {
+            let mut a = Artifacts::of(&dir.join(prefix));
+            a.make_folders().map_err(|u| io::Error::other(u.0))?;
+            fs::write(&a.sil, "sil")?;
+            fs::write(&a.names, "names")?;
+            assert!(emit(no_firtool, &a, "not validated\n").is_err());
+            assert!(a.paths().iter().all(|path| !path.exists()), "{prefix}");
+        }
+        assert!(!dir.join("a").exists());
+        assert!(dir.join("kept").is_dir());
+        Ok(())
+    }
+
     /// A backend that fails as a missing `firtool` does.
     fn no_firtool() -> Result<Result<Verilog, Output>, Usage> {
         Err(Usage("cannot run `firtool`".to_owned()))
