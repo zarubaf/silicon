@@ -477,6 +477,9 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             let cert = artifact(prefix, "cert");
             refuse_foreign(&cert, false)?;
             refuse_foreign(&temp(&cert), true)?;
+            // The checker clears `OUT.lean`, and only a directory of an earlier run. The same
+            // rule here stops the command before it writes `OUT.sil` and `OUT.names`.
+            refuse_foreign_folder(&artifact(prefix, "lean"))?;
             remove_stale(&cert)?;
             with_sources(file, deps, out, |sources| {
                 certify_source(file, sources, deps, top, budget, prefix)
@@ -1302,8 +1305,8 @@ fn refuse_inputs(paths: &[&PathBuf], inputs: &[PathBuf]) -> Result<(), Usage> {
 
 /// A usage error if `certify` with the prefix `prefix` writes or removes a path that meets a
 /// file of `inputs`. The paths are `OUT.sil`, `OUT.names`, and `OUT.cert`, each with its temp
-/// file, and the directory `OUT.lean`, which the checker removes with all its content
-/// (contracts spec, sections 8.1 and 9).
+/// file, and the directory `OUT.lean`, whose content the checker removes (contracts spec,
+/// sections 8.1 and 9).
 fn refuse_certify_inputs(prefix: &Path, inputs: &[PathBuf]) -> Result<(), Usage> {
     let prefix = spelled(prefix)?;
     let files = ["sil", "names", "cert"].map(|extension| artifact(&prefix, extension));
@@ -1415,6 +1418,64 @@ fn refuse_foreign(path: &Path, stopped: bool) -> Result<(), Usage> {
         "{}: the file is not a certificate, and the command removes no file that it did not \
          write; remove the file, or give another output prefix",
         path.display()
+    )))
+}
+
+/// The name of the marker file in the directory `OUT.lean`, and its bytes (contracts spec,
+/// section 9). The checker writes the marker, and the `1` is the format version of the directory.
+const MARKER: (&str, &[u8]) = ("silicon-certify.marker", b"silicon-certify 1\n");
+
+/// A usage error for a path `path` that the checker did not make. The checker clears only a
+/// directory that it can show to be its own. Such a directory holds no entry, or its marker is
+/// a regular file with the bytes of `MARKER`. A directory with an empty marker and no other
+/// entry is the rest of a stopped write of the marker, and it is a directory of the checker
+/// too. A symbolic link is never one, so no delete goes through a link. No file at `path` is
+/// no error. `foreignDir` in `lean/Silicon/Source/Certify/Paths.lean` is the same rule.
+fn refuse_foreign_folder(path: &Path) -> Result<(), Usage> {
+    let failed = |e: io::Error| Usage(format!("{}: {e}", path.display()));
+    let refuse = |what: &str, fix: &str| {
+        Err(Usage(format!(
+            "{}: {what}; remove the {fix}, or give another output prefix",
+            path.display()
+        )))
+    };
+    let kind = match fs::symlink_metadata(path) {
+        Err(_) if is_missing(path) => return Ok(()),
+        Err(e) => return Err(failed(e)),
+        Ok(metadata) => metadata.file_type(),
+    };
+    if kind.is_symlink() {
+        return refuse(
+            "the path is a symbolic link, and the command removes no file behind a link",
+            "link",
+        );
+    }
+    if !kind.is_dir() {
+        return refuse(
+            "the path is not a directory, and the command removes no file that it did not write",
+            "file",
+        );
+    }
+    let entries = fs::read_dir(path).map_err(failed)?.count();
+    if entries == 0 {
+        return Ok(());
+    }
+    let marker = path.join(MARKER.0);
+    if fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file()) {
+        let mut text = Vec::new();
+        fs::File::open(&marker)
+            .and_then(|file| file.take(64).read_to_end(&mut text))
+            .map_err(failed)?;
+        if text == MARKER.1 || (text.is_empty() && entries == 1) {
+            return Ok(());
+        }
+    }
+    Err(Usage(format!(
+        "{}: the directory has content and no marker `{}`, and the command removes no directory \
+         that it did not make; remove the directory, or give another output prefix. A directory \
+         of a `certify` before the marker needs this one time",
+        path.display(),
+        MARKER.0
     )))
 }
 
