@@ -1,10 +1,12 @@
 // A named record with an array field, and an update of one element. The update takes version 1
-// for the record, and each leaf of the new version follows it: `q$1v$xs$0e`.
+// for the record, and only its new leaf binds, at the name of its place: `q$1v$xs$1e`. Each other
+// leaf keeps its name (ADR 0044).
 // TOP M()
-// CHECK: (let q$1v$f (bits 1) q$f)
-// CHECK-NEXT: (let q$1v$xs$0e (bits 4) q$xs$0e)
-// CHECK-NEXT: (let q$1v$xs$1e (bits 4) (add q$xs$1e (const 4 1)))
-// CHECK: (assign o q$1v$xs$1e)
+// CHECK: (let q$1v$xs$1e (bits 4) (add q$xs$1e (const 4 1)))
+// CHECK-NEXT: (let q$f (bits 1) y)
+// CHECK-NEXT: (let q$xs$0e (bits 4) x)
+// CHECK-NEXT: (let q$xs$1e (bits 4) x)
+// CHECK-NEXT: (assign o q$1v$xs$1e)
 struct R {
     xs: [UInt[4]; 2],
     f: Bool,

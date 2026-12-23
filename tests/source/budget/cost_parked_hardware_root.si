@@ -3,7 +3,7 @@
 // widths of the ports and the `let` statements are those of the Lean elaborator.
 // The charges are those of the Lean evaluator. The fuel
 // equal to the total of `cost` succeeds, and one unit less gives `S015`.
-// FUEL 410
+// FUEL 401
 // TOP M()
 comptime fn wipe(mut l: List[Nat]) -> Nat {
     l = list(Nat);
