@@ -1,0 +1,22 @@
+// A read of the whole root waits while N calls write back into one part of the root (ADR 0044). Each write-back
+// changes the live root in place, and the log keeps only the part that left and the old forms of its path. A copy
+// of the rest of the root at each write-back made the work grow as N^2, while the fuel grew as N.
+// SCALE place_update_waiting_calls 64 128 256 512 1024
+// TOP M()
+fn set(mut z: UInt[8]) -> Int {
+    z = UInt[8](3);
+    return 0;
+}
+module M() domains() {
+    input u: [UInt[8]; {N}];
+    output y: UInt[8];
+    let mut a = u;
+    let q = (
+        a,
+// REPEAT i {N}
+        set(a[1]),
+// END
+        0
+    );
+    y := q.0[0];
+}
