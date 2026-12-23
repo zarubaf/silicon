@@ -5,6 +5,6 @@ module Pick() domains() {
     input sel: UInt[2];
     output y: UInt[8];
     // expected-error S005 @+2
-    // expected-message: `sel` is a port; a static position needs a static value
+    // expected-message: `sel` is a port; a static position needs a static value, for example a constant or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it through a port
     y := taps[sel];
 }

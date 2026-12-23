@@ -1,0 +1,9 @@
+// S010: `resize` of a value that is no integer keeps the plain text.
+// TOP M()
+module M() domains() {
+    input x: Bool;
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: no conversion of Bool to UInt[8] here
+    y := resize(UInt[8], x);
+}

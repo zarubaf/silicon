@@ -1,0 +1,9 @@
+// A memory that no logic writes has a `write_port` call with the enable `false`.
+// TOP M()
+module M() {
+    input address: UInt[4];
+    output data: UInt[8];
+    mem store: [UInt[8]; 16];
+    store.write_port(0, 0, false);
+    data := store.read_port(address, true).data;
+}

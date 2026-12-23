@@ -1,0 +1,6 @@
+// S001: an `if` expression is not an operand, also in a `let`, a `reg`, and a `return`.
+fn f(s: Bool, a: UInt[8]) -> UInt[8] {
+    // expected-error S001 @+2
+    // expected-message: the `if` expression ends at its `}`, and an operator cannot follow it; put the whole `if` expression in parentheses to use it as an operand
+    return if (s) { a } else { 0 } +% 1;
+}

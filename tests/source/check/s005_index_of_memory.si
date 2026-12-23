@@ -1,0 +1,11 @@
+// S005: an index of a memory is a static position. The text names `read_port`.
+// TOP M()
+module M() {
+    input address: UInt[4];
+    output data: UInt[8];
+    mem store: [UInt[8]; 16];
+    store.write_port(0, 0, false);
+    // expected-error S005 @+2
+    // expected-message: `address` is a port, but an index is a static position; `store` is a memory, not an array, so read a word with `store.read_port(address, true).data`
+    data := store[address +% 1];
+}

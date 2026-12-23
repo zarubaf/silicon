@@ -1,0 +1,9 @@
+// S010: `resize` does not change the signedness. The text names `reinterpret`.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output y: SInt[16];
+    // expected-error S010 @+2
+    // expected-message: `resize` changes only the width, so it does not convert UInt[8] to SInt[16]; change the signedness with `reinterpret`, at an equal width
+    y := resize(SInt[16], x);
+}

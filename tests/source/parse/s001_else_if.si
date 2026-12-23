@@ -1,3 +1,10 @@
-// S001: the grammar has no else if.
-// expected-error S001 @+1
-const A: T = if (a) { 1 } else if (b) { 2 } else { 3 };
+// S001: the language has no `else if`. The text names the form to write.
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input mode: UInt[2];
+    output y: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { if (c) { a } else { b } }`
+    y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
+}

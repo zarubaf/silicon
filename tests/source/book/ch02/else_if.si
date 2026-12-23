@@ -6,6 +6,6 @@ module Select() domains() {
     input mode: UInt[2];
     output y: UInt[8];
     // expected-error S001 @+2
-    // expected-message: expected `{`
+    // expected-message: an `else` arm is a block, and the language has no `else if`; write `else { if (c) { a } else { b } }`
     y := if (mode == 0) { a } else if (mode == 1) { b } else { 0 };
 }
