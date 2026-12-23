@@ -526,7 +526,7 @@ The design has no error, and `elab` accepts it. Only `certify` gives `C001`. A c
 import counter_spec as spec;
 module Counter(comptime W: Nat)
     // expected-error C006 @+2
-    // expected-message: `CounterSpec.CountProof` is not a declaration of a built Lean module of the package `counter_spec`; the run skips `CounterSpec.Proof`, which depends on the actual module of another top; write a proof about `SiliconActual.«Counter$8»`, or certify the top of the skipped module
+    // expected-message: `CounterSpec.CountProof` is not a declaration of a built Lean module of the package `counter_spec`; the run skips `CounterSpec.Proof`, which holds the name `CountProof` and depends on the actual module of another top; write a proof about `SiliconActual.«Counter$8»`, certify the top of the skipped module, or fix the path
     conforms spec::Count(W) using spec::CountProof(W) {
     input enable: Bool;
     output value: UInt[W];
@@ -536,7 +536,7 @@ module Counter(comptime W: Nat)
 }
 ```
 
-The message names the cause. The actual module of this run is `SiliconActual.«Counter$8»`. `Proof.lean` imports the actual module of `Counter$4`, which this run does not have. The checker skips a Lean file that imports the actual module of another top, and it does not read a skipped file. A package can thus hold the proofs of more than one top. For this run, the package then has no `CountProof`.
+The message names the cause: the checker found the name `CountProof` in the text of a file that it skips. The actual module of this run is `SiliconActual.«Counter$8»`. `Proof.lean` imports the actual module of `Counter$4`, which this run does not have. The checker skips a Lean file that imports the actual module of another top, and it does not read a skipped file. A package can thus hold the proofs of more than one top. For this run, the package then has no `CountProof`.
 
 The contract passes: `Count 8` is a `Spec` of the schema with 8 bits. The contract is generic, and the proof is not. Each width that you certify needs its own proof module. The proof modules of a package can share lemmas that are general in the width.
 
