@@ -4,6 +4,25 @@
 //! name contains `$$`, so no backend name equals a core name. Each name has
 //! one builder here, so a change of the form touches one file.
 
+use std::borrow::Cow;
+
+/// The reader of the names of a lowering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// The MLIR of spec section 7.3, which keeps each core name.
+    Mlir,
+}
+
+impl Target {
+    /// The MLIR name of the core name `name` of a module, an extern, a
+    /// port, an instance, or a memory.
+    pub(crate) fn name(self, name: &str) -> Cow<'_, str> {
+        match self {
+            Target::Mlir => Cow::Borrowed(name),
+        }
+    }
+}
+
 /// Joins a kind and its arguments.
 fn backend(kind: &str, args: &[&str]) -> String {
     std::iter::once(kind)

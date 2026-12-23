@@ -16,7 +16,7 @@ use core_ir::{Bits, Pred};
 
 use crate::MemConfig;
 use crate::mlir::{self, Dir, Pin, Ty};
-use crate::names;
+use crate::names::{self, Target};
 
 /// True if each address of a memory of `depth` words is in range: the depth
 /// is a power of two, so an access needs no guard.
@@ -33,7 +33,7 @@ enum UnitPort<'a> {
 }
 
 impl UnitPort<'_> {
-    fn pin(&self) -> Pin {
+    fn pin(&self, target: Target) -> Pin {
         let (dir, name, ty) = match self {
             UnitPort::Clock(_, c) => (Dir::In, &c.name, Ty::Clock),
             UnitPort::Input(_, p) => (Dir::In, &p.name, Ty::Int(p.width.get())),
@@ -41,7 +41,7 @@ impl UnitPort<'_> {
         };
         Pin {
             dir,
-            name: name.clone(),
+            name: target.name(name).into_owned(),
             ty,
         }
     }
@@ -69,8 +69,8 @@ fn unit_ports<'a>(
     ports.into_iter().map(|(_, port)| port).collect()
 }
 
-fn pins(ports: &[UnitPort<'_>]) -> Vec<Pin> {
-    ports.iter().map(UnitPort::pin).collect()
+fn pins(ports: &[UnitPort<'_>], target: Target) -> Vec<Pin> {
+    ports.iter().map(|port| port.pin(target)).collect()
 }
 
 /// The ports of the unit that `callee` names, in source order.
@@ -97,13 +97,13 @@ fn callee_outputs(design: &Design, callee: Callee) -> &[Port] {
 }
 
 /// The `hw.module.extern` declarations of the externs of a design.
-pub fn externs(design: &Design) -> String {
+pub fn externs(design: &Design, target: Target) -> String {
     design
         .externs()
         .iter()
         .map(|e| {
             let ports = unit_ports(e.inputs(), e.outputs(), e.clocks());
-            mlir::extern_module(e.name(), &pins(&ports))
+            mlir::extern_module(&target.name(e.name()), &pins(&ports, target))
         })
         .collect()
 }
@@ -184,6 +184,7 @@ struct WritePort {
 struct Lowering<'a> {
     design: &'a Design,
     module: &'a Module,
+    target: Target,
     body: String,
     temps: usize,
     /// The read ports of each memory, by memory and port index.
@@ -195,10 +196,12 @@ struct Lowering<'a> {
 /// The MLIR text of `module` and the configurations of its memories.
 ///
 /// `design` comes from the checker, and `module` is one of its modules.
-pub fn module(design: &Design, module: &Module) -> (String, Vec<MemConfig>) {
+/// `target` gives the form of each name that `firtool` can emit.
+pub fn module(design: &Design, module: &Module, target: Target) -> (String, Vec<MemConfig>) {
     let mut l = Lowering {
         design,
         module,
+        target,
         body: String::new(),
         temps: 0,
         reads: module.mems().iter().map(|_| Vec::new()).collect(),
@@ -216,7 +219,8 @@ pub fn module(design: &Design, module: &Module) -> (String, Vec<MemConfig>) {
         })
         .collect();
     let ports = unit_ports(module.inputs(), module.outputs(), module.clocks());
-    let text = mlir::module(module.name(), &pins(&ports), &l.body, &outputs);
+    let name = target.name(module.name());
+    let text = mlir::module(&name, &pins(&ports, target), &l.body, &outputs);
     (text, configs)
 }
 
@@ -247,7 +251,8 @@ impl<'a> Lowering<'a> {
 
     /// The value of the clock input `clock` of the module.
     fn clock(&self, clock: ClockIdx) -> String {
-        format!("%{}", self.module.clocks()[clock.index()].name)
+        let name = &self.module.clocks()[clock.index()].name;
+        format!("%{}", self.target.name(name))
     }
 
     /// The value of a statement that defines `name`: the value that `expr`
@@ -266,7 +271,7 @@ impl<'a> Lowering<'a> {
             let (name, width) = match expr {
                 Expr::Input(i) => {
                     let port = &m.inputs()[i.index()];
-                    (format!("%{}", port.name), port.width)
+                    (format!("%{}", self.target.name(&port.name)), port.width)
                 }
                 Expr::Reg(r) => {
                     let reg = &m.regs()[r.index()];
@@ -377,7 +382,14 @@ impl<'a> Lowering<'a> {
                 UnitPort::Output(p) => results.push(format!("%{}.{}", inst.name, p.name)),
             }
         }
-        let text = mlir::instance(&inst.name, callee, &pins(&ports), &args, &results);
+        let target = self.target;
+        let text = mlir::instance(
+            &target.name(&inst.name),
+            &target.name(callee),
+            &pins(&ports, target),
+            &args,
+            &results,
+        );
         self.line(&text);
     }
 
@@ -418,7 +430,7 @@ impl<'a> Lowering<'a> {
             }
             let results: Vec<String> = reads.into_iter().map(|r| r.data).collect();
             let text = mlir::instance(
-                &mem.name,
+                &self.target.name(&mem.name),
                 &config.module_name(),
                 &config.pins(),
                 &args,
