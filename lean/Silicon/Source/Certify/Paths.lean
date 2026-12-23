@@ -3,9 +3,10 @@ import Silicon.Source.Cli
 
 /-!
 The file rules of `certify` (contracts spec, section 9). The command removes only a file that it
-can show to be its own (`foreign`). It also writes or removes no path that meets an input file.
+can show to be its own (`foreign`). It clears only a directory `OUT.lean` that it can show to be
+its own (`foreignDir`). It also writes or removes no path that meets an input file.
 The input files are the root file, the map, and each source file and Lean file of the map. The
-Rust driver has the same rules (`refuse_input` and `refuse_foreign` in
+Rust driver has the same rules (`refuse_input`, `refuse_foreign`, and `refuse_foreign_folder` in
 `crates/driver/src/cli.rs`).
 -/
 namespace Silicon.Source.Certify
@@ -112,5 +113,59 @@ def foreign (path : String) (stopped : Bool := false) : IO (Option String) := do
   if certificateHeader start || (stopped && start.isEmpty) then return none
   return some (s!"{path}: the file is not a certificate, and the command removes no file that " ++
     "it did not write; remove the file, or give another output prefix")
+
+/-!
+The name of the marker file in the directory `OUT.lean` (contracts spec, section 9). No module
+file has this name, because a module file ends with an extension of Lean.
+-/
+def markerName : String := "silicon-certify.marker"
+
+/-! The bytes of the marker. The `1` is the format version of the directory. -/
+def markerText : String := "silicon-certify 1\n"
+
+/-!
+The usage error for a path `dir` that the command did not make, or `none`. The command clears
+only a directory that it can show to be its own. Such a directory holds no entry, or its marker is
+a regular file with the bytes of `markerText`. A directory with an empty marker and no other
+entry is the rest of a stopped write of the marker. It is a directory of the command too. A
+symbolic link is never one, so no delete goes through a link. No file at `dir` is `none`.
+-/
+def foreignDir (dir : String) : IO (Option String) := do
+  let path : System.FilePath := ⟨dir⟩
+  if ← missing path then return none
+  let advice := ", or give another output prefix"
+  let kind := (← path.symlinkMetadata).type
+  if kind == .symlink then
+    return some (s!"{dir}: the path is a symbolic link, and the command removes no file behind " ++
+      s!"a link; remove the link{advice}")
+  if kind != .dir then
+    return some (s!"{dir}: the path is not a directory, and the command removes no file that " ++
+      s!"it did not write; remove the file{advice}")
+  let entries ← path.readDir
+  if entries.isEmpty then return none
+  let marker := path / markerName
+  let file ← (try return (← marker.symlinkMetadata).type == .file catch _ => return false : IO Bool)
+  if file then
+    let text ← IO.FS.withFile marker .read (·.read 64)
+    if text.toList == markerText.toUTF8.toList || (text.isEmpty && entries.size == 1) then
+      return none
+  return some (s!"{dir}: the directory has content and no marker `{markerName}`, and the " ++
+    s!"command removes no directory that it did not make; remove the directory{advice}. A " ++
+    "directory of a `certify` before the marker needs this one time")
+
+/-!
+Makes `dir` the directory of this run: it exists, and it holds only the marker. The caller has
+shown with `foreignDir` that the command can clear it. The marker stays while the other entries
+go, and it is the first file of a new directory. Thus a run that stops here leaves a directory
+that the next run clears. A symbolic link in the directory goes as a link: `removeDirAll` of the
+pinned Lean follows no link.
+-/
+def claimDir (dir : System.FilePath) : IO Unit := do
+  IO.FS.createDirAll dir
+  for entry in ← dir.readDir do
+    if entry.fileName != markerName then
+      if (← entry.path.symlinkMetadata).type == .dir then IO.FS.removeDirAll entry.path
+      else IO.FS.removeFile entry.path
+  IO.FS.writeFile (dir / markerName) markerText
 
 end Silicon.Source.Certify

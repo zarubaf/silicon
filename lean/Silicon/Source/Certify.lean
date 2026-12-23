@@ -309,13 +309,9 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let actual := Lean.Name.mkStr `SiliconActual emitted
   -- Steps 3 and 4: the build, the load, the names, and the replay.
   let dir : System.FilePath := out ++ ".lean"
-  let link ← (try return (← dir.symlinkMetadata).type == .symlink catch _ => return false : IO Bool)
-  if link then
-    let msg := s!"`{dir}` is a symbolic link; the checker deletes no file in it"
-    let _ ← (throw (IO.userError msg) : IO Unit)
-  -- `removeDirAll` of the pinned Lean removes a symbolic link in the tree as a link.
-  if ← dir.pathExists then IO.FS.removeDirAll dir
-  IO.FS.createDirAll dir
+  -- The elaboration takes time, so the rule of `execute` runs again directly before the delete.
+  if let some msg ← foreignDir dir.toString then throw (.outcome w (.usage msg))
+  claimDir dir
   let files := sourceSet inputs actual text
   let (b, envs) ← buildAll dir files actual a.pos
   -- Step 4: the values of the actual module (C004).
@@ -433,6 +429,7 @@ def execute (rest : List String) : IO (Except String UInt32) := do
     let link ← (try return (← tmp.symlinkMetadata).type == .symlink catch _ => pure false : IO Bool)
     if link then return .error s!"`{tmp}` is a symbolic link; remove it"
     if let some msg ← foreign tmp.toString (stopped := true) then return .error msg
+    if let some msg ← foreignDir (out ++ ".lean") then return .error msg
     if ← cert.pathExists then IO.FS.removeFile cert
     if ← tmp.pathExists then IO.FS.removeFile tmp
   match o.args, o.top, o.names, o.lean with
