@@ -1,0 +1,11 @@
+// The package `base`: `priority_encode` rejects an array without flags.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+// expected-error S014 @base/lib.si:96
+// expected-message: static assertion failed: priority_encode needs N of at least 1
+import base as b;
+module M() domains() {
+    input flags: [Bool; 0];
+    output y: b::Valid[UInt[1]];
+    y := b::priority_encode(0, flags);
+}

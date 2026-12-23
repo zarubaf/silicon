@@ -1,0 +1,12 @@
+// The package `base`: `select_or` rejects a length above 2^W, because the element 2 has no index of one bit.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+// expected-error S014 @base/lib.si:53
+// expected-message: static assertion failed: select_or needs N from 1 to 2^W, not N = 3 and W = 1
+import base as b;
+module M() domains() {
+    input items: [UInt[8]; 3];
+    input index: UInt[1];
+    output y: UInt[8];
+    y := b::select_or(UInt[8], 3, 1, items, index, 0);
+}

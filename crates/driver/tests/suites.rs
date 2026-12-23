@@ -61,6 +61,11 @@ mod source {
         testkit::source::corpus(silicon(), file)
     }
 
+    /// The tests of the packages of `lib/`. A file runs as a file of the suite `run`.
+    pub fn lib(file: &Path) -> datatest_stable::Result<()> {
+        testkit::source::run(silicon(), file)
+    }
+
     /// The examples of the book, their dependency maps, and their package files.
     pub fn book(file: &Path) -> datatest_stable::Result<()> {
         testkit::book::run(silicon(), file)
@@ -78,5 +83,6 @@ datatest_stable::harness! {
     { test = source::elab, root = testkit::root("source", "elab"), pattern = r"\.si$" },
     { test = source::budget, root = testkit::root("source", "budget"), pattern = r"\.si$" },
     { test = source::corpus, root = testkit::root("source", "corpus"), pattern = r"\.si$" },
+    { test = source::lib, root = testkit::root("source", "lib"), pattern = r"\.si$" },
     { test = source::book, root = testkit::root("source", "book"), pattern = r"\.(si|deps)$" },
 }

@@ -1,0 +1,36 @@
+// The package `base`: one module that is generic in its length uses each function with `index_width(N)`. The length is 5.
+// TOP Generic(5)
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Generic(comptime N: Nat) {
+    input items: [UInt[8]; N];
+    input index: UInt[b::index_width(N)];
+    input flags: [Bool; N];
+    input value: UInt[8];
+    input enable: Bool;
+    output y: UInt[8];
+    output first: b::Valid[UInt[b::index_width(N)]];
+    output binary: UInt[b::index_width(N)];
+    output onehot: [Bool; N];
+    output picked: UInt[8];
+    output store: [UInt[8]; N];
+    let W = b::index_width(N);
+    y := b::select_or(UInt[8], N, W, items, index, 0);
+    first := b::priority_encode(N, flags);
+    binary := b::onehot_to_index(N, flags);
+    onehot := b::index_to_onehot(N, W, index);
+    picked := b::priority_select(UInt[8], N, items, flags);
+    reg words: [UInt[8]; N] = [UInt[8]; N]();
+    words := b::update(UInt[8], N, W, words, index, value, enable);
+    store := words;
+}
+// STEP in=(clock$0rst true enable false flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false index 0 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 0) out=(binary 0 first.data 0 first.valid false onehot.0 true onehot.1 false onehot.2 false onehot.3 false onehot.4 false picked 0 store.0 0 store.1 0 store.2 0 store.3 0 store.4 0 y 10)
+// STEP in=(clock$0rst false enable true flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false index 0 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 40) out=(binary 0 first.data 0 first.valid true onehot.0 true onehot.1 false onehot.2 false onehot.3 false onehot.4 false picked 10 store.0 0 store.1 0 store.2 0 store.3 0 store.4 0 y 10)
+// STEP in=(clock$0rst false enable true flags.0 false flags.1 true flags.2 true flags.3 false flags.4 false index 1 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 41) out=(binary 3 first.data 1 first.valid true onehot.0 false onehot.1 true onehot.2 false onehot.3 false onehot.4 false picked 20 store.0 40 store.1 0 store.2 0 store.3 0 store.4 0 y 20)
+// STEP in=(clock$0rst false enable false flags.0 true flags.1 true flags.2 false flags.3 true flags.4 false index 2 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 42) out=(binary 3 first.data 0 first.valid true onehot.0 false onehot.1 false onehot.2 true onehot.3 false onehot.4 false picked 10 store.0 40 store.1 41 store.2 0 store.3 0 store.4 0 y 30)
+// STEP in=(clock$0rst false enable true flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true index 3 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 43) out=(binary 4 first.data 4 first.valid true onehot.0 false onehot.1 false onehot.2 false onehot.3 true onehot.4 false picked 50 store.0 40 store.1 41 store.2 0 store.3 0 store.4 0 y 40)
+// STEP in=(clock$0rst false enable true flags.0 true flags.1 false flags.2 true flags.3 false flags.4 true index 4 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 44) out=(binary 6 first.data 0 first.valid true onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 true picked 10 store.0 40 store.1 41 store.2 0 store.3 43 store.4 0 y 50)
+// STEP in=(clock$0rst false enable false flags.0 false flags.1 true flags.2 false flags.3 true flags.4 true index 5 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 45) out=(binary 7 first.data 1 first.valid true onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false picked 20 store.0 40 store.1 41 store.2 0 store.3 43 store.4 44 y 0)
+// STEP in=(clock$0rst false enable true flags.0 true flags.1 true flags.2 true flags.3 true flags.4 true index 6 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 46) out=(binary 7 first.data 0 first.valid true onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false picked 10 store.0 40 store.1 41 store.2 0 store.3 43 store.4 44 y 0)
+// STEP in=(clock$0rst false enable true flags.0 false flags.1 false flags.2 true flags.3 false flags.4 false index 7 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 47) out=(binary 2 first.data 2 first.valid true onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false picked 30 store.0 40 store.1 41 store.2 0 store.3 43 store.4 44 y 0)
+// STEP in=(clock$0rst false enable false flags.0 true flags.1 false flags.2 false flags.3 true flags.4 false index 0 items.0 10 items.1 20 items.2 30 items.3 40 items.4 50 value 48) out=(binary 3 first.data 0 first.valid true onehot.0 true onehot.1 false onehot.2 false onehot.3 false onehot.4 false picked 10 store.0 40 store.1 41 store.2 0 store.3 43 store.4 44 y 10)

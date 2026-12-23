@@ -1,0 +1,12 @@
+// The package `base`: `priority_select` rejects an array without elements.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+// expected-error S014 @base/lib.si:87
+// expected-message: static assertion failed: priority_select needs N of at least 1
+import base as b;
+module M() domains() {
+    input items: [UInt[8]; 0];
+    input flags: [Bool; 0];
+    output y: UInt[8];
+    y := b::priority_select(UInt[8], 0, items, flags);
+}

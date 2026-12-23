@@ -1,0 +1,35 @@
+// The package `base`: `onehot_to_index` and `index_to_onehot` convert between a one-hot value and an index. No flag gives the index 0, and more than one flag gives the OR of the indices. An index out of range gives no flag. The lengths 4, 2, and 8 use each value of their index.
+// TOP Convert()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Convert() domains() {
+    input flags: [Bool; 5];
+    input index: UInt[3];
+    output binary: UInt[3];
+    output exact: UInt[2];
+    output single: UInt[1];
+    output onehot: [Bool; 5];
+    output pair: [Bool; 2];
+    output eight: [Bool; 8];
+    output wide: [Bool; 2];
+    output back: UInt[3];
+    binary := b::onehot_to_index(5, flags);
+    exact := b::onehot_to_index(4, [flags[0], flags[1], flags[2], flags[3]]);
+    single := b::onehot_to_index(1, [flags[0]]);
+    onehot := b::index_to_onehot(5, 3, index);
+    pair := b::index_to_onehot(2, 1, resize(UInt[1], index));
+    eight := b::index_to_onehot(8, 3, index);
+    wide := b::index_to_onehot(2, 3, index);
+    back := b::onehot_to_index(5, onehot);
+}
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false index 0) out=(back 0 binary 0 eight.0 true eight.1 false eight.2 false eight.3 false eight.4 false eight.5 false eight.6 false eight.7 false exact 0 onehot.0 true onehot.1 false onehot.2 false onehot.3 false onehot.4 false pair.0 true pair.1 false single 0 wide.0 true wide.1 false)
+// STEP in=(flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false index 1) out=(back 1 binary 0 eight.0 false eight.1 true eight.2 false eight.3 false eight.4 false eight.5 false eight.6 false eight.7 false exact 0 onehot.0 false onehot.1 true onehot.2 false onehot.3 false onehot.4 false pair.0 false pair.1 true single 0 wide.0 false wide.1 true)
+// STEP in=(flags.0 false flags.1 true flags.2 false flags.3 false flags.4 false index 2) out=(back 2 binary 1 eight.0 false eight.1 false eight.2 true eight.3 false eight.4 false eight.5 false eight.6 false eight.7 false exact 1 onehot.0 false onehot.1 false onehot.2 true onehot.3 false onehot.4 false pair.0 true pair.1 false single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 false flags.2 true flags.3 false flags.4 false index 3) out=(back 3 binary 2 eight.0 false eight.1 false eight.2 false eight.3 true eight.4 false eight.5 false eight.6 false eight.7 false exact 2 onehot.0 false onehot.1 false onehot.2 false onehot.3 true onehot.4 false pair.0 false pair.1 true single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true flags.4 false index 4) out=(back 4 binary 3 eight.0 false eight.1 false eight.2 false eight.3 false eight.4 true eight.5 false eight.6 false eight.7 false exact 3 onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 true pair.0 true pair.1 false single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 true index 5) out=(back 0 binary 4 eight.0 false eight.1 false eight.2 false eight.3 false eight.4 false eight.5 true eight.6 false eight.7 false exact 0 onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false pair.0 false pair.1 true single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 true flags.2 true flags.3 false flags.4 false index 6) out=(back 0 binary 3 eight.0 false eight.1 false eight.2 false eight.3 false eight.4 false eight.5 false eight.6 true eight.7 false exact 3 onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false pair.0 true pair.1 false single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 false flags.2 false flags.3 true flags.4 true index 7) out=(back 0 binary 7 eight.0 false eight.1 false eight.2 false eight.3 false eight.4 false eight.5 false eight.6 false eight.7 true exact 3 onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false pair.0 false pair.1 true single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 true flags.1 true flags.2 true flags.3 true flags.4 true index 4) out=(back 4 binary 7 eight.0 false eight.1 false eight.2 false eight.3 false eight.4 true eight.5 false eight.6 false eight.7 false exact 3 onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 true pair.0 true pair.1 false single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 true flags.2 false flags.3 true flags.4 false index 2) out=(back 2 binary 3 eight.0 false eight.1 false eight.2 true eight.3 false eight.4 false eight.5 false eight.6 false eight.7 false exact 3 onehot.0 false onehot.1 false onehot.2 true onehot.3 false onehot.4 false pair.0 true pair.1 false single 0 wide.0 false wide.1 false)
+// STEP in=(flags.0 false flags.1 false flags.2 true flags.3 true flags.4 false index 3) out=(back 3 binary 3 eight.0 false eight.1 false eight.2 false eight.3 true eight.4 false eight.5 false eight.6 false eight.7 false exact 3 onehot.0 false onehot.1 false onehot.2 false onehot.3 true onehot.4 false pair.0 false pair.1 true single 0 wide.0 false wide.1 false)

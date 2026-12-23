@@ -1,0 +1,40 @@
+// The package `base`: `select_or` gives the default for an index out of range. The lengths are 5, 1, 3, 6, and 4. One index is much wider than its length needs, the default `items[0]` gives the element 0, and the length 4 with an index of 2 bits never gives the default.
+// TOP Or()
+// DEPS ../../../../lib/base.deps
+import base as b;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Or() domains() {
+    input five: [UInt[8]; 5];
+    input index: UInt[3];
+    input default: UInt[8];
+    input one: [UInt[8]; 1];
+    input bit: UInt[1];
+    input three: [Pixel; 3];
+    input far: UInt[16];
+    input six: [Bool; 6];
+    input four: [SInt[4]; 4];
+    output y: UInt[8];
+    output single: UInt[8];
+    output color: Pixel;
+    output first: UInt[8];
+    output flag: Bool;
+    output exact: SInt[4];
+    y := b::select_or(UInt[8], 5, 3, five, index, default);
+    single := b::select_or(UInt[8], 1, 1, one, bit, default);
+    color := b::select_or(Pixel, 3, 16, three, far, Pixel(255, 254));
+    first := b::select_or(UInt[8], 5, 3, five, index, five[0]);
+    flag := b::select_or(Bool, 6, 3, six, index, six[0]);
+    exact := b::select_or(SInt[4], 4, 2, four, resize(UInt[2], index), 7);
+}
+// STEP in=(bit 0 default 99 far 0 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 0 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 1 color.green 2 exact -4 first 11 flag true single 77 y 11)
+// STEP in=(bit 1 default 99 far 1 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 1 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 3 color.green 4 exact -3 first 22 flag false single 99 y 22)
+// STEP in=(bit 0 default 99 far 2 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 4 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 5 color.green 6 exact -4 first 55 flag false single 77 y 55)
+// STEP in=(bit 1 default 99 far 3 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 5 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 255 color.green 254 exact -3 first 11 flag true single 99 y 99)
+// STEP in=(bit 0 default 99 far 4 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 6 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 255 color.green 254 exact 2 first 11 flag true single 77 y 99)
+// STEP in=(bit 1 default 99 far 128 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 7 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 255 color.green 254 exact 1 first 11 flag true single 99 y 99)
+// STEP in=(bit 1 default 99 far 255 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 3 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 255 color.green 254 exact 1 first 44 flag true single 99 y 44)
+// STEP in=(bit 0 default 99 far 256 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 2 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 255 color.green 254 exact 2 first 33 flag true single 77 y 33)
+// STEP in=(bit 0 default 99 far 65535 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 four.0 -4 four.1 -3 four.2 2 four.3 1 index 4 one.0 77 six.0 true six.1 false six.2 true six.3 true six.4 false six.5 true three.0.red 1 three.0.green 2 three.1.red 3 three.1.green 4 three.2.red 5 three.2.green 6) out=(color.red 255 color.green 254 exact -4 first 55 flag false single 77 y 55)
