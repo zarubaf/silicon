@@ -18,12 +18,13 @@ The book is a tutorial. It explains why a rule exists, and it shows the errors t
 | 7   | [Enums and `match`](07-enums.md)         | Tags, payloads, patterns, the coverage rule                                                                                                         |
 | 8   | [Generators](08-generators.md)           | Handles, `read(h)`, handles in containers, helpers that declare hardware, ports in helpers                                                          |
 | 9   | [Port families and builtins](09-keys.md) | Families, keys, `as`, `@TypeOf`, `@field`                                                                                                           |
-| 10  | [Packages and externs](10-packages.md)   | `import`, `pub`, the dependency map, `extern module`                                                                                                |
+| 10  | [Packages and externs](10-packages.md)   | `import`, `pub`, the dependency map, the package `base`, `extern module`                                                                            |
 | 11  | [Clock domains](11-clock-domains.md)     | `domains`, `in d`, `reset(d)`, domain maps, the tag check, a crossing at an extern                                                                  |
 | 12  | [Contracts](12-contracts.md)             | `conforms`, `using`, the binding schema, `certify`                                                                                                  |
 | 13  | [Diagnostics and trust](13-trust.md)     | `diagnostic`, `observe`, the error codes, validation, what `doc/trust.md` says                                                                      |
 | A   | [For SystemVerilog users](A-verilog.md)  | A table of SystemVerilog forms and their Silicon forms                                                                                              |
 | B   | [Error codes](B-error-codes.md)          | Each code with one example and a link to its chapter                                                                                                |
+| C   | [The package `base`](C-base.md)          | A tested example for each function of the first package of the standard library                                                                     |
 
 ## The examples
 

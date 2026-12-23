@@ -59,7 +59,7 @@ A scaling template has the placeholder `{N}` for the size of the run, and `{N2}`
 
 ## Examples of the book
 
-[The Silicon book](../book/README.md) shows each example from a file of `tests/source/book/`. The directory has one directory for each chapter, for example `ch02/`. An example of an error has an `expected-message` line too.
+[The Silicon book](../book/README.md) shows each example from a file of `tests/source/book/`. The directory has one directory for each chapter, for example `ch02/`. The directory `base/` holds the examples of appendix C. They are also the tests of the package `base` of `lib/base/`. An example of an error has an `expected-message` line too.
 
 The pattern of the suite `book` takes each `.si` file and each `.deps` file of the directory. `book::run` of the crate `testkit` checks a file by its kind:
 

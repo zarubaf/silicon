@@ -2,7 +2,7 @@
 
 Each design of the earlier chapters is one file. A real design uses modules that other people wrote, and some of its parts are not Silicon: a memory macro, a PLL, or vendor IP. This chapter brings both into a design.
 
-The chapter first writes a package and the dependency map that names it. Then a root file imports the package, and a section explains the emitted names of a package. The next sections give the rule of `pub`, a design from two packages with its name map, and two errors of the map. The last part wraps an `extern module`, a module without a Silicon body.
+The chapter first writes a package and the dependency map that names it. Then a root file imports the package, and a section explains the emitted names of a package. The next sections give the rule of `pub`, a design from two packages with its name map, and two errors of the map. A section then uses the package `base` of the standard library. The last part wraps an `extern module`, a module without a Silicon body.
 
 The examples are in [`tests/source/book/ch10/`](../../tests/source/book/ch10). The link above an example names its file.
 
@@ -342,6 +342,44 @@ error[S023]: 3:49: the bytes of `counters/lib.si` have the digest 7dae6572817d53
 ```
 
 `S023` is the code of the rule of the dependency map. The position `3:49` is a line and a column of the map, not of the source file: it is the place of the digest. The directive of the test thus names the line 3, one line above itself. The compiler checks the map and each file of the map before it parses the source. You get this error each time you edit a package file. Compute the digest again, and put it into the map.
+
+## The package `base`
+
+The repository holds the first package of a standard library, [`lib/base/`](../../lib/base/README.md). Its name is `base`. It is a usual package: one file of Silicon source, and a design gets it only when its dependency map names it. The compiler does not add it to a design.
+
+The package has the helpers that most designs need. [`file.si`](../../tests/source/book/ch10/file.si) uses two of them for a register file, which is a small store with a read in the same cycle:
+
+```si ch10/file.si#file
+import base as b;
+module File() {
+    input write: Bool;
+    input write_index: UInt[2];
+    input write_data: UInt[8];
+    input read_index: UInt[2];
+    output read_data: UInt[8];
+    reg words: [UInt[8]; 4] = [UInt[8]; 4]();
+    words := b::update(UInt[8], 4, 2, words, write_index, write_data, write);
+    read_data := b::select(UInt[8], 4, 2, words, read_index);
+}
+```
+
+`b::select` gives the element of `words` that `read_index` names. It is the function `select` of [chapter 5](05-aggregates.md#the-index-is-static), for each element type and as a balanced tree of multiplexers. Its static arguments are the element type, the length, and the width of the index. The function accepts only a length of `2^W`, so each value of the index names an element. For each other length, `select_or` and `select_or_first` name the result of an index out of range.
+
+`b::update` gives the next value of the whole array. A `:=` binds a whole register, as chapter 5 showed, so a write of one element is a function from the array to the array. The result has `write_data` in the place of the element `write_index` when `write` is true.
+
+The `DEPS` line of the example names [`lib/base.deps`](../../lib/base.deps), the map of the package in the repository. That map lists `base/lib.si` with its digest. A design of your own needs such an entry in its own map.
+
+```si ch10/file.si#steps
+// STEP in=(clock$0rst true read_index 0 write false write_data 0 write_index 0) out=(read_data 0)
+// STEP in=(clock$0rst false read_index 0 write true write_data 7 write_index 3) out=(read_data 0)
+// STEP in=(clock$0rst false read_index 3 write true write_data 9 write_index 0) out=(read_data 7)
+// STEP in=(clock$0rst false read_index 0 write false write_data 5 write_index 0) out=(read_data 9)
+// STEP in=(clock$0rst false read_index 3 write false write_data 5 write_index 3) out=(read_data 7)
+```
+
+The third step reads the element 3 one cycle after its write, and no cycle passes between `read_index` and `read_data`. A `mem` of chapter 6 needs one cycle for a read.
+
+The package also has one-hot helpers and static helpers such as `log2_ceil`. [Appendix C](C-base.md) shows each function in a tested example. [The README of the package](../../lib/base/README.md) gives the signature of each function, with its result for each input.
 
 ## An `extern module`
 
