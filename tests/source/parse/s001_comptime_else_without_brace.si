@@ -1,0 +1,9 @@
+// S001: another token after the `else` of a `comptime if` keeps the text of the missing `{`.
+module M(comptime N: Nat) domains() {
+    output y: UInt[8];
+    comptime if (N == 0) {
+        y := 0;
+    // expected-error S001 @+2
+    // expected-message: expected `{`
+    } else y := 1;
+}

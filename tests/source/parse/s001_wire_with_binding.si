@@ -1,0 +1,7 @@
+// S001: a `:=` in the declaration of a wire gets the text of a wire with a value.
+module M() domains() {
+    input a: UInt[8];
+    // expected-error S001 @+2
+    // expected-message: a wire has no reset value; end the declaration with `;`, and bind the wire in its own statement with `:=`
+    wire w: UInt[8] := a;
+}

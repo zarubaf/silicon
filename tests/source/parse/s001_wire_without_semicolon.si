@@ -1,0 +1,6 @@
+// S001: another token after the type of a wire keeps the text of the missing `;`.
+module M() domains() {
+    // expected-error S001 @+2
+    // expected-message: expected `;`
+    wire w: UInt[8] w
+}
