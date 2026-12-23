@@ -2243,14 +2243,14 @@ def assignIn (t : String) (s : String) : String :=
   s!"fn f(mut x: {t}) -> Bool \{\n  {s}\n  return true;\n}\n"
 
 /-!
-A place update can give a new root with a hardware leaf. It then binds each hardware leaf of the
-root again, at the next version of the root (section 7.3). The static leaf `7` gets no core
-name. The assignment charges 1, its step 1, the index 2, the value 2, and its conversion 2. The
-rebind charges 5: the old size 5, minus the part 1, plus the new part 1. `return true;` charges
-4.
+A place update binds only the hardware leaves of its new part (section 7.3). The static leaf `7`
+gets no core name, so the root takes no version, and each other leaf keeps its name. The
+assignment charges 1, its step 1, the index 2, the value 2, and its conversion 2. The rebind
+charges 5: the new part 1, plus the part count 4 of the reference that expands (cost spec,
+**Path charge**). `return true;` charges 4.
 -/
 #guard runF (assignIn "[UInt[8]; 4]" "x[1] = 7;") refX ==
-  "x$1v$0e=x$0e x$1v$2e=x$2e x$1v$3e=x$3e | [x$1v$0e, (uint 8 7), x$1v$2e, x$1v$3e] | 17"
+  " | [x$0e, (uint 8 7), x$2e, x$3e] | 17"
 #guard runF (assignIn "[UInt[8]; 4]" "x[1] = 7;") refX 12 == "S015 2:3"
 #guard runF (assignIn "[UInt[8]; 4]" "x[1] = 7;") refX 13 == "S015 3:3"
 
@@ -2262,16 +2262,17 @@ expands. Thus a huge root fails at the assignment before any work on its element
 
 /-!
 Only the references on the path expand, one level for each step. The part `x[0]` stays a
-reference, and its binding refers to its new name.
+reference to its old name, and only the new leaf binds, at the name of its place. The rebind
+charges the new part 1 and the part counts 2 and 2 of the two references that expand.
 -/
 #guard runF (assignIn "[[UInt[8]; 2]; 2]" "x[1][0] = x[0][1];") refX ==
-  "x$1v$0e$0e=x$0e$0e x$1v$0e$1e=x$0e$1e x$1v$1e$0e=x$0e$1e x$1v$1e$1e=x$1e$1e | " ++
-  "[ref x$1v$0e, [x$1v$1e$0e, x$1v$1e$1e]] | 26"
+  "x$1v$1e$0e=x$0e$1e | [ref x$0e, [x$1v$1e$0e, x$1e$1e]] | 24"
 
 /-!
 A new root without a hardware leaf is a static value with no rebind charge. A static part of an
-aggregate root takes a static value and keeps the other leaves. A static part that takes a
-hardware value opens one level, and the root binds again.
+aggregate root takes a static value and keeps the other leaves, with no core name: the rebind
+charges only the new part 1. A static part that takes a hardware value opens one level, and it
+charges its part count 2. Only the new leaf binds.
 -/
 #guard runF (assignIn "(UInt[8], Int)" "x.0 = 5;")
   (fun _ => .agg (.mkTuple #[.uint 8, .int] #[leafX 0, .static (.int 3)])) ==
@@ -2279,9 +2280,9 @@ hardware value opens one level, and the root binds again.
 def staticPart (t : Ty) : Eval.Val :=
   .agg (.mkTuple #[.uint 8, t] #[leafX 0, .static (.array (.uint 8) #[.uint 8 1, .uint 8 2])])
 #guard runF (assignIn "(UInt[8], [UInt[8]; 2])" "x.1[0] = 9;") staticPart ==
-  "x$1v$0e=x$0e | [x$1v$0e, (array (uint 8) ((uint 8 9) (uint 8 2)))] | 18"
+  " | [x$0e, (array (uint 8) ((uint 8 9) (uint 8 2)))] | 14"
 #guard runF (assignIn "(UInt[8], [UInt[8]; 2])" "x.1[0] = x.0;") staticPart ==
-  "x$1v$0e=x$0e x$1v$1e$0e=x$0e | [x$1v$0e, [x$1v$1e$0e, (uint 8 2)]] | 17"
+  "x$1v$1e$0e=x$0e | [x$0e, [x$1v$1e$0e, (uint 8 2)]] | 15"
 
 /-!
 A new root without a hardware leaf makes the empty parts of each reference on the path static
@@ -2300,6 +2301,14 @@ at the charge before any work on its elements.
 #guard runF (assignIn "((UInt[8], [(); 3]), [(); 2])" "x.0.0 = 5;") refX ==
   " | ((UInt[8], [Unit; 3]), [Unit; 2]) | 18"
 #guard runF (assignIn "(UInt[8], [(); 1 << 40])" "x.0 = 5;") refX == "S015 2:3"
+
+/-!
+A root that keeps a hardware leaf has the rebind charge. In the normal case, it is the new part
+1, plus the part count 3 of the reference that expands, plus the zero size 4 of `[(); 3]` (cost
+spec, **Path charge**). The new part is static, so no leaf binds and the root takes no version.
+-/
+#guard runF (assignIn "(UInt[8], [(); 3], UInt[8])" "x.0 = 5;") refX ==
+  " | [(uint 8 5), (array unit ((unit) (unit) (unit))), x$2e] | 18"
 
 /-!
 A binding takes one version, and each hardware leaf gets one core `let`. A typed binding and an
@@ -2335,12 +2344,11 @@ def retLeaves : List Names.Name := callNames.filter (·.rest.contains (.role .re
 
 /-!
 A `mut` write-back binds the final value of the formal to the next version of the caller root.
-The update of the formal rebinds it in the frame of the call first.
+The update of the formal in the frame of the call gives a static part, so it binds nothing.
 -/
 #guard runF ("fn g(mut a: [UInt[8]; 2]) -> Bool {\n  a[0] = 1;\n  return true;\n}\n" ++
   "fn f(mut x: [UInt[8]; 2]) -> Bool {\n  let b = g(x);\n  return b;\n}\n") refX ==
-  "g$0c$a$0e=x$0e g$0c$a$1e=x$1e g$0c$a$1v$1e=g$0c$a$1e x$1v$1e=g$0c$a$1v$1e | " ++
-  "[(uint 8 1), x$1v$1e] | 45"
+  "g$0c$a$0e=x$0e g$0c$a$1e=x$1e x$1v$1e=g$0c$a$1e | [(uint 8 1), x$1v$1e] | 45"
 
 /-! A list holds no value with a hardware leaf: `push` of an aggregate is `S011` at the element. -/
 #guard runF (assignIn "[UInt[8]; 2]" "let mut l = list([UInt[8]; 2]);\n  l.push(x);") refX ==
@@ -2589,13 +2597,13 @@ Scalar arms keep the rule of slice 1: no join charge and no walk unit. Two arms 
 give `()`. Two static arms of a type that is not hardware data are a static pair (F19). It
 charges the sum of the sizes, here 1 + 1. Equal arms give the static value, and different arms
 are `S011` at the `if`. An `Int` arm and a `Bool` arm have no join, so they are `S010`. The
-assignment `x.1 = ...` binds the hardware leaf of `x` again, at the next version.
+assignment `x.1 = ...` gives a static part, so it binds nothing, and `x.0` keeps its name.
 -/
 def bitX : Eval.Agg := .hw (.mk at1 .bool (.ref ⟨"x", [.elem 0]⟩) [])
 def intPart (_ : Ty) : Eval.Val := .agg (.mkTuple #[.bool, .int] #[bitX, .static (.int 0)])
 #guard runIf "(Bool, UInt[8])" "let y = if (!x.0) { () } else { () };" == " | ref x | 15"
 #guard runIf "(Bool, Int)" "x.1 = if (x.0) { 3 } else { 3 };" intPart ==
-  "x$1v$0e=x$0e | [x$1v$0e, (int 3)] | 18"
+  " | [x$0e, (int 3)] | 18"
 #guard runIf "(Bool, Int)" "x.1 = if (x.0) { 3 } else { 3 };" intPart (fuel := 11) == "S015 2:3"
 #guard runIf "(Bool, Int)" "x.1 = if (x.0) { 3 } else { 4 };" intPart (fuel := 10) == "S015 2:9"
 #guard runIf "(Bool, Int)" "x.1 = if (x.0) { 3 } else { 4 };" intPart (fuel := 11) == "S011 2:9"
@@ -2663,7 +2671,8 @@ def sx : String := "struct S { a: UInt[8], b: Bool }\n"
 /-!
 A list holds no value with a hardware leaf: `S011` at the value, also through a place with a
 step after the list. A static root of a type with a hardware part takes a hardware value and
-binds its leaves. A later update binds them again, and a root without a hardware leaf is static.
+binds its leaves. A later update of a static part binds nothing, and a root without a hardware
+leaf is static.
 -/
 def listIn (s : String) : String :=
   assignIn "(UInt[8], Bool)" ("let mut l = list([UInt[8]; 1]);\n  " ++ s)
@@ -2673,7 +2682,7 @@ def listIn (s : String) : String :=
 #guard runF (assignIn "(UInt[8], Bool)" "let mut t = (1, 2);\n  t.0 = x.0;") refX == "S010 3:3"
 #guard runF (assignIn "(UInt[8], Bool)"
   "let mut t: (UInt[8], Int) = (1, 2);\n  t.0 = x.0;\n  t.1 = 4;") refX ==
-  "t$0e=x$0e t$1v$0e=t$0e | ref x | 58"
+  "t$0e=x$0e | ref x | 58"
 #guard runF (assignIn "(UInt[8], Bool)"
   "let mut t: (UInt[8], Int) = (1, 2);\n  t.0 = x.0;\n  t.0 = 7;") refX ==
   "t$0e=x$0e | ref x | 57"
@@ -2681,18 +2690,20 @@ def listIn (s : String) : String :=
 /-!
 A held aggregate root charges its size 3 at the write-back, the last step before the change. The
 waiting `x.1` costs as much as `0`, so the difference is the held charge. A `mut` actual that is
-a part of an aggregate root writes back into that part, and the root binds again.
+a part of an aggregate root writes back into that part. Only a new part with a hardware leaf
+binds, at the next version of the root. The rebind of `g(x.0)` charges the new part 1, so it
+charges 2 less than the size 3 of the root.
 -/
 def gx : String := "fn g(mut a: (Bool, Int)) -> Int {\n  a.1 = 5;\n  return 0;\n}\n"
 def gb : String := "fn g(mut a: Bool) -> Int {\n  a = !a;\n  return 0;\n}\n"
 #guard runF (gx ++ assignIn "(Bool, Int)" "let y = x.1 + g(x);") intPart ==
-  "g$0c$a$0e=x$0e g$0c$a$1v$0e=g$0c$a$0e x$1v$0e=g$0c$a$1v$0e | [x$1v$0e, (int 5)] | 52"
+  "g$0c$a$0e=x$0e x$1v$0e=g$0c$a$0e | [x$1v$0e, (int 5)] | 52"
 #guard runF (gx ++ assignIn "(Bool, Int)" "let y = 0 + g(x);") intPart ==
-  "g$0c$a$0e=x$0e g$0c$a$1v$0e=g$0c$a$0e x$1v$0e=g$0c$a$1v$0e | [x$1v$0e, (int 5)] | 49"
+  "g$0c$a$0e=x$0e x$1v$0e=g$0c$a$0e | [x$1v$0e, (int 5)] | 49"
 #guard runF (gb ++ assignIn "(Bool, Int)" "let y = g(x.0);") intPart ==
-  "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 25"
+  "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 23"
 #guard runF (gb ++ assignIn "(Bool, Int)" "let y = x.1 + g(x.0);") intPart ==
-  "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 33"
+  "g$0c$a=x$0e g$0c$a$1v=hardware Bool x$1v$0e=g$0c$a$1v | [x$1v$0e, (int 0)] | 31"
 
 /-! Each new aggregate node checks its depth at its node (`S015`). -/
 #guard top (hw "  let t = [[x]];") "M(1)" (depth := 2) == "S015 5:11"
@@ -2819,8 +2830,10 @@ def wordNormal (t : Ty) : String :=
 
 /-!
 A binding of a word expands it into its leaves in packing order, each with its offset. Its
-charges equal those of a name base. A place update expands one level on its path. `()` has no
-bit, so `b` is at 8.
+charges equal those of a name base. A place update expands one level on its path, and a static
+new part binds no leaf. `()` has no bit, so `b` is at 8. The rebind of `x.a = 1` charges the new
+part 1, the part count 3 of `S`, and the zero size 1 of `u`. The rebind of `x.b.1[1] = 1` also
+charges the part counts 2 of `b` and 2 of `b.1`.
 -/
 def wordS : String := "struct S { a: UInt[8], u: (), b: (Bool, [UInt[4]; 2]) }\n"
 #guard runF (wordS ++ assignIn "S" "let y = x;") wordX ==
@@ -2829,11 +2842,9 @@ def wordS : String := "struct S { a: UInt[8], u: (), b: (Bool, [UInt[4]; 2]) }\n
 #guard runF (wordS ++ assignIn "S" "let y = x;") refX ==
   "y$a=x$a y$b$0e=x$b$0e y$b$1e$0e=x$b$1e$0e y$b$1e$1e=x$b$1e$1e | ref x | 14"
 #guard runF (wordS ++ assignIn "S" "x.a = 1;") wordX ==
-  "x$1v$b$0e=m$0rdata@8:1 x$1v$b$1e$0e=m$0rdata@9:4 x$1v$b$1e$1e=m$0rdata@13:4 | " ++
-  "[(uint 8 1), (unit), ref x$1v$b] | 18"
+  " | [(uint 8 1), (unit), ref m$0rdata@8] | 15"
 #guard runF (wordS ++ assignIn "S" "x.b.1[1] = 1;") wordX ==
-  "x$1v$a=m$0rdata@0:8 x$1v$b$0e=m$0rdata@8:1 x$1v$b$1e$0e=m$0rdata@9:4 | " ++
-  "[x$1v$a, (unit), [x$1v$b$0e, [x$1v$b$1e$0e, (uint 4 1)]]] | 22"
+  " | [m$0rdata@0:8, (unit), [m$0rdata@8:1, [m$0rdata@9:4, (uint 4 1)]]] | 23"
 
 /-! The equality walk takes the leaves of a word by their offsets, with the charges of a name. -/
 #guard runEq "(UInt[8], Bool)" "x == x" wordX ==
