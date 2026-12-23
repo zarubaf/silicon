@@ -103,9 +103,11 @@ def literal : Source.Expr → Option Resolve.Expr
   | _ => none
 
 /-!
-The top selection `t`: a module name, then literal arguments in parentheses. The result is the
-position of the selection, the module item, its parameters, and the arguments. The module is an
-item of the root file `items.root`. Else a usage error.
+The top selection `t` (section 8). It parses as one expression: a module name, or a call of a
+module name with literal arguments. A name alone has no argument, so `M` selects as `M()`. The
+parser drops white space and parentheses around an expression, so `(M)` and `M ()` select `M` too.
+The result is the position of the selection, the module item, its parameters, and the arguments.
+The module is an item of the root file `items.root`. Else a usage error.
 -/
 def topSelection (depth : Nat) (items : Package.Workspace (List Item))
     (checked : Array Resolve.Item) (t : String) :
