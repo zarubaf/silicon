@@ -931,16 +931,7 @@ fn build_source(
         Err(line) => return Ok(line),
     };
     let mut artifacts = Artifacts::of(prefix);
-    for path in artifacts.paths() {
-        for path in [path.clone(), temp(path)] {
-            if is_same_file(&path, file) {
-                return Err(Usage(format!(
-                    "{}: the output path is the input file",
-                    path.display()
-                )));
-            }
-        }
-    }
+    refuse_input(&artifacts.paths(), file)?;
     artifacts.make_folders()?;
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
@@ -993,16 +984,7 @@ fn certify_source(
         Err(line) => return Ok(line),
     };
     let mut artifacts = Artifacts::of(prefix);
-    for path in [&artifacts.sil, &artifacts.names] {
-        for path in [path.clone(), temp(path)] {
-            if is_same_file(&path, file) {
-                return Err(Usage(format!(
-                    "{}: the output path is the input file",
-                    path.display()
-                )));
-            }
-        }
-    }
+    refuse_input(&[&artifacts.sil, &artifacts.names], file)?;
     artifacts.make_folders()?;
     write_artifact(&artifacts.sil, &canonical(&c.lowered.design))
         .inspect_err(|_| artifacts.remove_folders())?;
@@ -1193,6 +1175,22 @@ fn artifact(prefix: &Path, extension: &str) -> PathBuf {
     path.push(".");
     path.push(extension);
     PathBuf::from(path)
+}
+
+/// A usage error if a path of `paths` or its temp file is the file `input`: a write there would
+/// destroy the input.
+fn refuse_input(paths: &[&PathBuf], input: &Path) -> Result<(), Usage> {
+    for path in paths {
+        for path in [(*path).clone(), temp(path)] {
+            if is_same_file(&path, input) {
+                return Err(Usage(format!(
+                    "{}: the output path is the input file",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether `path` is the file `input`. A path that exists is the same file when device and
