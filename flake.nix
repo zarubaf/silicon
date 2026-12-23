@@ -40,6 +40,8 @@
             circt
             verilator
             yosys
+            sby
+            yices
             z3
             llvmPackages.libllvm
             (python3.withPackages (ps: [
