@@ -1,4 +1,5 @@
 enum backend_circt::ToolError
+fn backend_circt::design_verilog
 fn backend_circt::lower
 fn backend_circt::memory_configs
 fn backend_circt::memory_model

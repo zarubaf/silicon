@@ -90,6 +90,19 @@ fn lower_for(design: &Design, target: Target) -> String {
     text
 }
 
+/// The Verilog of `design`, which `firtool` exports from its MLIR. Each
+/// module, extern, port, instance, and memory keeps its core name: a name
+/// that is a keyword of the Verilog standard is an escaped identifier (spec
+/// section 7.3). A register has the name `reg$$<name>`.
+///
+/// # Errors
+///
+/// `firtool` is not on the `PATH`, or it fails.
+pub fn design_verilog(design: &Design) -> Result<String, ToolError> {
+    let exported = verilog(&lower_for(design, Target::Verilog))?;
+    Ok(names::restore(&exported))
+}
+
 /// The memory configurations of a checked design, sorted, each once.
 #[must_use]
 pub fn memory_configs(design: &Design) -> Vec<MemConfig> {
