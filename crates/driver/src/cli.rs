@@ -1233,9 +1233,9 @@ fn run_source(
     let Ok(top) = top_module(&c.typed) else {
         return Ok(defect("the design has no top module").1);
     };
-    let mut sim = match Sim::new(&c.typed) {
+    let mut sim = match start(&c.typed, out)? {
         Ok(sim) => sim,
-        Err(diagnostic) => return Ok(defect(&diagnostic.to_string()).1),
+        Err(exit) => return Ok(exit),
     };
     let lines = for_each_line(input, |number, line| {
         let (values, event) = schema
