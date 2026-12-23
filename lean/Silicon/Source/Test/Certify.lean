@@ -102,10 +102,21 @@ def names (hs : Array Header) : List String := hs.toList.map (key ·.unit.name)
 #guard firstError "f.lean" "f.lean:2:3: error: bad\n  more\n\n" == "f.lean:2:3: error: bad\n  more"
 #guard firstError "f.lean" "no message\n" == "no message"
 /-! The `C006` text of a proof that a skipped module of its package can hold (section 8.6). -/
-#guard proofSkippedText "D.P" "demo" "D.Proof" "SiliconActual.«M$8»" ==
+#guard proofSkippedText "D.P" "demo" "D.Proof" "P" "SiliconActual.«M$8»" ==
   "`D.P` is not a declaration of a built Lean module of the package `demo`; the run skips " ++
-  "`D.Proof`, which depends on the actual module of another top; write a proof about " ++
-  "`SiliconActual.«M$8»`, or certify the top of the skipped module"
+  "`D.Proof`, which holds the name `P` and depends on the actual module of another top; write " ++
+  "a proof about `SiliconActual.«M$8»`, certify the top of the skipped module, or fix the path"
+/-! The checker names a skipped module only if its text holds the name as a whole word. -/
+#guard holdsWord "def CountProof (_ : Nat) : Cycle" "CountProof"
+#guard holdsWord "theorem x : P" "P"
+#guard holdsWord "open D in\nP'" "P'"
+#guard !holdsWord "def CountProofs := 1" "CountProof"
+#guard !holdsWord "def MyCountProof := 1" "CountProof"
+#guard !holdsWord "def x := 1" ""
+/-! A detail text prints up to its last line that is not empty, so no output ends with one. -/
+#guard detailLines "a\n  b\n\n" == ["a", "  b"]
+#guard detailLines "a\n\nb" == ["a", "", "b"]
+#guard detailLines "a" == ["a"]
 
 /-! The certificate of section 9, with short digests. -/
 #guard certificateText
