@@ -98,6 +98,9 @@ def names (hs : Array Header) : List String := hs.toList.map (key ·.unit.name)
   "OUT.lean/Demo/Counter.olean"
 #guard firstError "f.lean" "f.lean:1:1: warning: w\nf.lean:2:3: error: bad\n  more\nf.lean:3:1: e"
   == "f.lean:2:3: error: bad\n  more"
+/-! The first error ends with its last line that is not empty, also for an output without one. -/
+#guard firstError "f.lean" "f.lean:2:3: error: bad\n  more\n\n" == "f.lean:2:3: error: bad\n  more"
+#guard firstError "f.lean" "no message\n" == "no message"
 
 /-! The certificate of section 9, with short digests. -/
 #guard certificateText
