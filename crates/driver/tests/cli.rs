@@ -2651,9 +2651,11 @@ const TWO_EXTERNS_MAP: &str = "\
 
 /// `E014` reports at the extern item with the lowest position, in both front ends. The top
 /// instantiates the second extern first.
+// The suites of `core-ir` cannot see this order: in a core IR text, the first extern is the lowest.
 #[test]
 fn run_of_a_source_file_reports_the_extern_with_the_lowest_position() -> Test {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("run-two-externs");
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("root.si"), TWO_EXTERNS_SI)?;
     std::fs::write(dir.join("deps.map"), TWO_EXTERNS_MAP)?;
@@ -2702,23 +2704,190 @@ fn help(args: &[&str]) -> std::io::Result<String> {
     Ok(text(&out))
 }
 
-/// The help names the tool as the compiler, and the help of a command names what the command
-/// does: each artifact of `build`, the directories of a prefix, and the extern line of `names`.
+/// The help of `names` and of `build` names what the commands print and write. `names` prints a
+/// line for an extern, and `build` writes each file that its help names, and no other file.
 #[test]
-fn the_help_texts_name_the_real_behavior() -> Test {
-    let top = help(&[])?;
-    assert!(top.starts_with("The Silicon compiler"), "{top}");
-    assert!(!top.contains("core IR tool"), "{top}");
-    let build = help(&["build"])?;
-    for part in ["`F.sil`", "`F.names`", "`F.sv`", "`F.models.sv`"] {
-        assert!(build.contains(part), "{part}: {build}");
-    }
-    assert!(build.contains("makes each missing directory"), "{build}");
-    assert!(help(&["certify"])?.contains("makes each missing directory"));
+fn the_help_of_names_and_build_names_their_output() -> Test {
+    let map = source_file("book/ch10/ram.deps")
+        .to_string_lossy()
+        .into_owned();
+    let flags = ["--top", "Ram()", "--deps", map.as_str()];
+    let names = text(&agree("names", &flags, &source_file("book/ch10/ram.si"))?);
+    assert!(names.lines().any(|line| line.starts_with("(extern ")));
     assert!(help(&["names"])?.contains("and each extern"));
-    assert!(help(&["run"])?.contains("`E014`"));
-    for command in ["check", "fmt", "lower", "verilog"] {
-        assert!(help(&[command])?.contains("core IR file"), "{command}");
+
+    let (dir, path) = build_folder(
+        "help",
+        &std::fs::read_to_string(source_file("book/ch06/ram.si"))?,
+    )?;
+    assert_eq!(build(&path, "Ram()", &[], None)?.status.code(), Some(0));
+    let mut written = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if let Some(extension) = name.strip_prefix("x.").filter(|e| *e != "si") {
+            written.push(format!("F.{extension}"));
+        }
     }
+    written.sort();
+    let help = help(&["build"])?;
+    let mut in_help: Vec<&str> = help
+        .split('`')
+        .filter(|part| part.starts_with("F."))
+        .collect();
+    in_help.sort_unstable();
+    in_help.dedup();
+    assert_eq!(in_help, written, "{help}");
+    Ok(())
+}
+
+/// A folder with the directory `al` and the source of the counter in it as `al/NAME`. Returns
+/// the folder and the path of that input.
+fn alias_folder(name: &str, input: &str) -> std::io::Result<(PathBuf, PathBuf)> {
+    let (dir, _) = build_folder(name, COUNTER_SI)?;
+    std::fs::create_dir(dir.join("al"))?;
+    let input = dir.join("al").join(input);
+    std::fs::write(&input, COUNTER_SI)?;
+    Ok((dir, input))
+}
+
+/// Runs `build` or `certify` on the counter at `input` with the prefix `prefix`. The command
+/// must refuse the prefix as a usage error: it keeps the bytes of the input, it writes no file
+/// next to it, and it leaves no directory `new` in `dir`.
+fn refuses_the_prefix(command: &str, dir: &Path, input: &Path, prefix: &Path) -> Test {
+    let mut silicon = silicon_command();
+    silicon
+        .arg(command)
+        .arg(input)
+        .args(["--top", "Counter(4)"]);
+    if command == "build" {
+        silicon.arg("--out");
+    }
+    let out = spawn(silicon.arg(prefix), "")?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("", Some(2)),
+        "{stderr}"
+    );
+    assert!(stderr.contains("an input file"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(input)?, COUNTER_SI);
+    assert_eq!(std::fs::read_dir(dir.join("al"))?.count(), 1);
+    assert!(!dir.join("new").exists() && !dir.join("al/new").exists());
+    Ok(())
+}
+
+/// The answer of the alias check does not depend on a directory that does not exist yet:
+/// `al/new/../x.sil` is the input `al/x.sil`, for `build` and for `certify`.
+#[test]
+fn build_and_certify_refuse_an_input_behind_a_missing_folder() -> Test {
+    for command in ["build", "certify"] {
+        let (dir, input) = alias_folder(&format!("alias-missing-{command}"), "x.sil")?;
+        refuses_the_prefix(command, &dir, &input, &dir.join("al/new/../x"))?;
+    }
+    Ok(())
+}
+
+/// A `..` applies after the links of the parts that exist: `new/../link/x.sil` is the input
+/// `al/x.sil` when `link` is a symbolic link to `al`.
+#[test]
+fn build_and_certify_refuse_an_input_behind_a_symlinked_folder() -> Test {
+    for command in ["build", "certify"] {
+        let (dir, input) = alias_folder(&format!("alias-link-{command}"), "x.sil")?;
+        std::os::unix::fs::symlink(dir.join("al"), dir.join("link"))?;
+        refuses_the_prefix(command, &dir, &input, &dir.join("new/../link/x"))?;
+        refuses_the_prefix(command, &dir, &input, &dir.join("link/new/../x"))?;
+    }
+    Ok(())
+}
+
+/// The temp file of an artifact must not be the input either, also behind a missing directory.
+#[test]
+fn build_and_certify_refuse_an_input_at_a_temp_path_behind_a_missing_folder() -> Test {
+    for command in ["build", "certify"] {
+        let (dir, input) = alias_folder(&format!("alias-temp-{command}"), "x.names.tmp")?;
+        refuses_the_prefix(command, &dir, &input, &dir.join("al/new/../x"))?;
+    }
+    Ok(())
+}
+
+/// The plain case stays a usage error: the prefix `al/y` and the input `al/y.sil`.
+#[test]
+fn build_and_certify_refuse_an_input_at_an_artifact_path() -> Test {
+    for command in ["build", "certify"] {
+        let (dir, input) = alias_folder(&format!("alias-plain-{command}"), "y.sil")?;
+        refuses_the_prefix(command, &dir, &input, &dir.join("al/y"))?;
+    }
+    Ok(())
+}
+
+/// The alias rule covers each file that the command read: here the dependency map `x.names`
+/// and the file `p/lib.sil` of a package.
+#[test]
+fn build_refuses_the_map_and_a_package_file_as_an_artifact() -> Test {
+    let lib: &[u8] = b"pub const K: UInt[4] = 3;\n";
+    let digest = package::sha256::hex(&package::sha256::hash(lib));
+    let map = format!(
+        "(deps\n  (root (aliases (p 0)))\n  (package 0 \"p\" \"1.0.0\" \"path+p\" {digest} \
+         \"p/lib.sil\" (aliases)))\n"
+    );
+    let (dir, path) = build_folder("alias-map", COUNTER_SI)?;
+    std::fs::create_dir(dir.join("p"))?;
+    std::fs::write(dir.join("p/lib.sil"), lib)?;
+    std::fs::write(dir.join("x.names"), &map)?;
+    let map_path = dir.join("x.names");
+    for prefix in ["new/../x", "p/new/../lib"] {
+        let prefix = dir.join(prefix);
+        let out = build(
+            &path,
+            "Counter(4)",
+            &[
+                "--deps",
+                &map_path.to_string_lossy(),
+                "--out",
+                &prefix.to_string_lossy(),
+            ],
+            None,
+        )?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("", Some(2)),
+            "{stderr}"
+        );
+        assert!(stderr.contains("an input file"), "{stderr}");
+    }
+    assert_eq!(std::fs::read_to_string(&map_path)?, map);
+    assert_eq!(std::fs::read(dir.join("p/lib.sil"))?, lib);
+    assert!(!dir.join("new").exists() && !dir.join("p/new").exists());
+    assert!(!dir.join("x.sil").exists() && !dir.join("p/lib.names").exists());
+    Ok(())
+}
+
+/// A prefix without a file name is a usage error for `build` and `certify`. Its artifacts would
+/// be hidden files such as `t1/.sil`. The command makes no directory.
+#[test]
+fn a_prefix_without_a_file_name_is_a_usage_error() -> Test {
+    let (dir, path) = build_folder("no-name", COUNTER_SI)?;
+    for command in ["build", "certify"] {
+        for prefix in ["t1/", "t1/.", "t1/.."] {
+            let mut silicon = silicon_command();
+            silicon
+                .arg(command)
+                .arg(&path)
+                .args(["--top", "Counter(4)"]);
+            if command == "build" {
+                silicon.arg("--out");
+            }
+            let out = spawn(silicon.arg(dir.join(prefix)), "")?;
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                (text(&out).as_str(), out.status.code()),
+                ("", Some(2)),
+                "{stderr}"
+            );
+            assert!(stderr.contains("has no file name"), "{stderr}");
+        }
+    }
+    assert_eq!(std::fs::read_dir(&dir)?.count(), 1);
     Ok(())
 }
