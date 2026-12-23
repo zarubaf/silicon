@@ -352,7 +352,7 @@ pin | S010 `reinterpret` from other bits | 718
 lean | S010 `reinterpret` to other bits | 718
 rust | S010 `reinterpret` to other bits | 718
 pin | S010 `reinterpret` to other bits | 718
-# The short form of a call (#724, ADR 0043): slice 1 adds the five rows to section 6.2. The Lean
+# The short form of a call (#724, ADR 0043): slice 1 adds the six rows to section 6.2. The Lean
 # slice removes the `lean` lines, and the Rust slice removes the `rust` lines and the `pin` lines.
 lean | S007 Arity of a call with inferable parameters | 724
 rust | S007 Arity of a call with inferable parameters | 724
@@ -360,9 +360,12 @@ pin | S007 Arity of a call with inferable parameters | 724
 lean | S007 Inferable parameter at a static integer | 724
 rust | S007 Inferable parameter at a static integer | 724
 pin | S007 Inferable parameter at a static integer | 724
-lean | S007 Inferable parameter at another type | 724
-rust | S007 Inferable parameter at another type | 724
-pin | S007 Inferable parameter at another type | 724
+lean | S007 Inferable parameter at a handle type | 724
+rust | S007 Inferable parameter at a handle type | 724
+pin | S007 Inferable parameter at a handle type | 724
+lean | S007 Inferable parameter at another form | 724
+rust | S007 Inferable parameter at another form | 724
+pin | S007 Inferable parameter at another form | 724
 lean | S007 Inferable parameter at `[]` | 724
 rust | S007 Inferable parameter at `[]` | 724
 pin | S007 Inferable parameter at `[]` | 724
