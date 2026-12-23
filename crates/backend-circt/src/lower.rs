@@ -383,14 +383,15 @@ impl<'a> Lowering<'a> {
             }
         }
         let target = self.target;
+        let name = target.name(&inst.name);
         let text = mlir::instance(
-            &target.name(&inst.name),
+            &name,
             &target.name(callee),
             &pins(&ports, target),
             &args,
             &results,
         );
-        self.line(&text);
+        self.line(&(text + &target.instance_attribute(&name)));
     }
 
     /// The one-bit value `addr < D` of memory `mem`, or `None` if each
@@ -429,14 +430,15 @@ impl<'a> Lowering<'a> {
                 args.extend([w.addr.name, w.data.name, w.en.name]);
             }
             let results: Vec<String> = reads.into_iter().map(|r| r.data).collect();
+            let name = self.target.name(&mem.name);
             let text = mlir::instance(
-                &self.target.name(&mem.name),
+                &name,
                 &config.module_name(),
                 &config.pins(),
                 &args,
                 &results,
             );
-            self.line(&text);
+            self.line(&(text + &self.target.instance_attribute(&name)));
             configs.push(config);
         }
         configs
