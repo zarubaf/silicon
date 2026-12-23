@@ -1,0 +1,9 @@
+// S010: both types are data types without bits. The text names the first of them, the result type `[Bool; 0]`, not the type `Unit` of the value.
+// TOP M()
+module M() domains() {
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` has no bits type for [Bool; 0], because [Bool; 0] has 0 bits, and a `UInt` has 1 to 65536 bits; convert its parts one at a time, or remove the conversion
+    let z = reinterpret([Bool; 0], ());
+    y := 0;
+}

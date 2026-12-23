@@ -1,0 +1,9 @@
+// S010: both types are not hardware data. The text names the first of them, the result type `List[Bool]`, not the type `Int` of the value.
+// TOP M()
+module M() domains() {
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` converts only hardware data, not List[Bool]; use hardware data, for example a `UInt`, on both sides
+    let z = reinterpret(List[Bool], 5);
+    y := 0;
+}
