@@ -7,7 +7,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use backend_circt::{ToolError, lower, memory_configs, memory_model, verilog};
+use backend_circt::{ToolError, design_verilog, lower, memory_configs, memory_model, verilog};
 use clap::{Args, Parser, Subcommand};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
@@ -497,12 +497,12 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             validation,
             file,
         } => with_validated_design(file, validation, out, |_, design, out| {
-            let mlir = if *models {
-                memory_models(&design)
+            let text = if *models {
+                verilog(&memory_models(&design))?
             } else {
-                lower(&design)
+                design_verilog(&design)?
             };
-            out.write_all(verilog(&mlir)?.as_bytes())?;
+            out.write_all(text.as_bytes())?;
             Ok(Exit::Success)
         }),
     }
@@ -1084,7 +1084,7 @@ fn backend(sil: &str) -> Result<Result<Verilog, Output>, Usage> {
         Ok(typed) => typed,
         Err(diagnostic) => return Ok(Err(defect(&diagnostic.to_string()))),
     };
-    let design = verilog(&lower(&typed))?;
+    let design = design_verilog(&typed)?;
     let models = memory_models(&typed);
     let models = if models.is_empty() {
         None
