@@ -17,7 +17,7 @@ Issue #724 asks one question: can a call leave out the static arguments that the
 | The arguments evaluate from left to right, the receiver first. Then each parameter type evaluates, with each earlier parameter bound, and its argument gets its typed use. | Section 5.6; Lean `Eval.call`, `Eval.invoke`, `Call.copyIn` |
 | A receiver binds to the first parameter without a written `comptime` mark. The static arguments stay in the parentheses.                                                   | Section 5.6, **Receiver binding**; book chapter 5           |
 | A parameter type is a type expression. A later type can read an earlier parameter. Thus `[T; 1 << W]` evaluates after `T` and `W` bind.                                    | Sections 5.3 and 5.6                                        |
-| A function is generic when a parameter type or its result type names a parameter. Pass 4 knows this without an evaluation.                                                 | Section 5.1, **Function value**                             |
+| A function is generic when it has a `comptime` parameter, or when a parameter type or its result type names a parameter. Pass 4 knows this without an evaluation.          | Section 5.1, **Function value**                             |
 | A call charges its node and its callee name. Then each argument evaluates, and the copy of each argument charges in the order of the parameters.                           | Cost spec, section C2                                       |
 
 Thus the language has no deduction step. A type is a value of type `Type`, and a call binds it as each other static value.
@@ -45,7 +45,7 @@ The forms (b) and (c) remove a static parameter that an earlier parameter fixes.
 
 - **Zig.** A `comptime` parameter is explicit. Only an `anytype` parameter takes the type of its argument, and the body reads it with `@TypeOf`. The signature then does not check the argument.
 - **C++.** Template argument deduction matches each parameter type with its argument type. A parameter under an expression, for example `std::array<T, (1 << W)>`, is a non-deduced context. The compiler never inverts a function.
-- **Rust.** Full unification over the function body, and the turbofish `f::<T>()` gives the arguments.
+- **Rust.** Unification over the body of the caller, with the expected result type. The turbofish `f::<T>()` gives the arguments.
 - **SystemVerilog.** A module parameter is explicit or has a default. A port connection does not fix it.
 - **Chisel.** A width is a value of the Scala program, so a function reads `x.getWidth` and has no static parameter.
 
@@ -71,29 +71,53 @@ A call can leave out its inferable static parameters (option U). The front end g
 - A **source** is a parameter without a written `comptime` mark. Only a source gives values.
 - A parameter `P` with a written `comptime` mark is **inferable** when the bare name `P` is a deducible position of the type of a source. The resolver knows this, as it knows that a function is generic.
 - A name under an operator, a call, a builtin, or another type form is not in a deducible position. Thus `W` of `[T; 1 << W]` and `N` of `UInt[index_width(N)]` are not deduced there.
-- A parameter that only the result type or a computed position names stays explicit. Examples are `LO` and `N` of `bits`, and `N` of `index_to_onehot`.
+- A parameter that no source names in a deducible position stays explicit. Examples are `LO` and `N` of `bits`, and `N` of `index_to_onehot`.
 
 ### The algorithm
 
-A call is in the **short form** when it gives one argument for each parameter that is not inferable. The steps 1, 2, and 7 are the steps of today:
+A call is in the **short form** when it gives one argument for each parameter that is not inferable. The **first source** of an inferable parameter `P` is the first source whose type has `P` in a deducible position. The steps 1, 3, and 7 are the steps of today:
 
 1. The call charges its node and its callee name.
-2. The arguments evaluate in their order, the receiver first.
-3. The number of arguments selects the form: one for each parameter (the full form), or the short form. Another number is `S007`.
+2. The number of arguments selects the form before the arguments evaluate, because the `mut` actuals of step 3 need the parameter of each argument. The form is the full form or the short form. Another number evaluates the arguments and then gives `S007`, as today.
+3. The arguments evaluate in their order, the receiver first.
 4. In the short form, the walk takes each source in the order of the parameters. It matches the type expression of the source with the type of its argument.
-5. The walk charges 1 for each node of a type expression before it visits the node. It visits the parts of a node only when the argument part has the same form. At a bare name of an inferable parameter that has no value yet, it binds the part of the argument type. Another form ends the walk of that node with no error.
+5. The walk charges 1 for each deducible position that it visits, before the visit. It reads only the type metadata and charges nothing else. It visits the parts of a position only when the argument part has the same form. At a bare name of an inferable parameter that has no value yet, it binds the argument part if that part is fixed. Another form ends the walk of that position with no error. An `S015` of the walk is at the call.
 6. An inferable parameter that has no value after the last source is `S007` at the call.
 7. The parameters bind in their order, as today. Each parameter type evaluates, and each argument gets its typed use. An inferred parameter gets its typed use at its declared type, as a written argument does, and its copy charges then.
 
-These rules fix the details of step 5:
+A part of an argument type is **fixed** when no typed use can change it. Thus it holds no static integer and no `[]` that waits for its type, at any depth. A static integer has the type `Int` (section 5.6), also as the value of a `Nat` local:
 
-- **A value with no fixed type.** A static integer has no finite type before its typed use. Thus the literal `0` at `default: T` fixes no `T`, and step 7 converts it after `items` fixed `T`.
-- **First source wins.** Each inferable parameter takes its value from its first deducible occurrence in a source whose argument part has a fixed type. Step 7 then checks each other occurrence by the typed use of today. Thus a second source of another type gives the `S010` of today, for example "expected UInt[8], but the value is UInt[16]".
+| Argument at `x: T`                 | `T`                                  |
+| ---------------------------------- | ------------------------------------ |
+| A hardware `UInt[8]`, `UInt[8](3)` | `UInt[8]`                            |
+| `true`, `"text"`                   | `Bool`, `String`                     |
+| `0`, a `Nat` local, `[1, 2]`       | No value                             |
+| `(1, true)`                        | No value. At `x: (A, B)`: `B = Bool` |
+| `[UInt[8](1), 2, 3]`               | `[UInt[8]; 3]`. At `x: [E; N]`: both |
+| `[]`                               | No value. At `x: [E; N]`: `N = 0`    |
+| A register or a wire               | Its data type (section 9.2)          |
+| A memory, an instance, a domain    | No value                             |
+
+These rules fix the other details of step 5:
+
+- **The first fixed part wins.** Each inferable parameter takes its value from its first deducible occurrence in a source whose argument part is fixed. Step 7 then checks each other occurrence by the typed use of today.
 - **Two phases.** A computed position is only checked, never solved. `select` gets `W` from `index: UInt[W]`, and step 7 then checks `items` at `[T; 1 << W]`.
-- **Implicit read.** A register or a wire argument gives the data type that its typed use reads (section 9.2). Thus `b::update(words, index, value, enable)` deduces from a register array.
-- **The bound value.** A width or a length binds as the static integer that a literal gives. A type binds as a value of type `Type`. A struct argument binds as the converted argument of the specialization.
+- **A `mut` actual.** It gets no typed use, so its place type is fixed, also `Nat` and `Int` (section 5.6).
+- **The bound value.** A width, a length, and an integer argument of a struct specialization bind as a static integer, as a literal does. A type binds as a value of type `Type`. Another struct argument binds as the converted argument of the specialization. Thus `fn f(comptime W: Nat, x: P[W])` with `struct P(comptime W: UInt[4])` gets `W = 3` from `P[3]`, as the full call `f(3, x)` does.
 
-The text of `S007` in step 6 names the parameter, its first source, and the fix, by [ADR 0022](0022-normative-message-texts.md). For example: "`b::select` leaves out `W`, but `index` is a static integer with no width: give each static argument, as in `b::select(T, W, items, index)`". The text of step 3 names both numbers: "`b::select_or` takes 6 argument(s), or 3 without `T`, `N`, and `W`, but it has 4".
+### The texts
+
+By [ADR 0022](0022-normative-message-texts.md), each text names the fix. `{f}` is the callee as the source writes it, `{P}` a parameter, `{q}` its first source, and `{t}` a type. `{decl}` is the call with the parameter names of the declaration, for example `b::select(T, W, items, index)`:
+
+| Error                                                | Text                                                                                                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `S007`, step 2, another number                       | "`{f}` takes {n} argument(s), or {m} without {Ps}, but it has {k}"                                                      |
+| `S007`, step 6, a static integer                     | "`{f}` leaves out `{P}`, but `{q}` has a static integer there, with no type: give each static argument, as in `{decl}`" |
+| `S007`, step 6, another form or a handle             | "`{f}` leaves out `{P}`, but `{q}` has the type {t}, which fixes no `{P}`: give each static argument, as in `{decl}`"   |
+| `S007`, step 6, `[]`                                 | "`{f}` leaves out `{P}`, but `{q}` holds `[]` with no element type: give each static argument, as in `{decl}`"          |
+| `S010`, step 7, at a type with an inferred parameter | "expected {e} (`{P}` = {v} from `{q}`), but the value is {t}"                                                           |
+
+`{n}` and `{m}` are the counts of the full and the short form, and `{k}` is the count of the call. `{Ps}` lists the inferable parameters, for example "`T`, `N`, and `W`". A function without an inferable parameter keeps the text of today. The `S010` variant names the first inferred parameter of the expected type `{e}`, its value `{v}`, and the source `{q}` that gave the value. For example: "expected UInt[8] (`T` = UInt[8] from `items`), but the value is UInt[16]".
 
 Examples of the rule on the functions of `base` and of ADR 0042. The table leaves out the types of the static parameters:
 
@@ -111,9 +135,10 @@ Examples of the rule on the functions of `base` and of ADR 0042. The table leave
 
 A call gives each inferable parameter or none of them. The number of arguments tells which, so the rule adds no syntax:
 
-- The full form stays valid. A call can thus give `T` to convert a literal, for example `b::select_or(UInt[8], 3, 2, [1, 2, 3], index, 0)`.
+- The full form stays valid. The counts of the two forms differ by the number of inferable parameters, at least 1. The language has no default values and no variadic parameters. Thus no count is ambiguous. A call can give `T` to convert a literal, for example `b::select_or(UInt[8], 3, 2, [1, 2, 3], index, 0)`.
 - The short form gives the other parameters in their order. `b::bits(7, 5, insn)` binds `LO` and `N`, then `x`.
-- A receiver call counts its receiver. A receiver binds to a parameter without `comptime`, and an inferable parameter has the mark. Thus `taps.f(index, 0)` and `taps.f(UInt[8], 3, 2, index, 0)` are both valid for a local generic `f`.
+- A receiver call counts its receiver. A receiver binds to a parameter without `comptime`, and an inferable parameter has the mark. Thus `taps.f(index, 0)` and `taps.f(UInt[8], 3, 2, index, 0)` are both valid for a local generic `f`, and `insn.bits(7, 5)` is valid for a local `bits`.
+- To give one type by hand without the full form, annotate the argument, for example `[UInt[8](1), 2, 3]`.
 - Pass 4 knows the inferable set, so it maps each argument to its parameter. It keeps its checks of the number of arguments and of static positions (`S005`).
 - A function without an inferable parameter has one form, so its calls do not change.
 
@@ -122,7 +147,7 @@ Migration: no source changes its meaning. The book, the tests, and `lib/base` st
 ### Scope
 
 - **Functions.** Each `fn` and each `comptime fn`, by a name or by a package path. A generic function is not a value, so a call through a function value has no short form.
-- **Instances.** No. `instance u = M(args)` binds its static arguments before the body declares the ports, so no type of a hardware argument exists there. The top selection takes literals and stays unchanged.
+- **Instances.** No, by YAGNI. `instance u = M(args)` takes only static arguments, and the ports come later in the body, so a port type cannot fix a parameter. A typed static argument could, but no library needs it. The top selection takes literals and stays unchanged.
 - **Struct constructors.** No. `Valid(x, f)` stays `S007`, and `Valid[UInt[8]](x, f)` stays the form. A struct use names its specialization before its fields evaluate. A later ADR can add it with evidence.
 - **The receiver call with a package path.** Unchanged: `taps.b::select(...)` stays `S001`. #719 row 4 decides it.
 
@@ -130,7 +155,7 @@ Migration: no source changes its meaning. The book, the tests, and `lib/base` st
 
 | Layer          | Change                                                                                                                        | Risk                                                                                              |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Front-end spec | The terms and the steps above in section 5.6, the row `S007`, two texts in section 6.2, and the decision row F78              | None                                                                                              |
+| Front-end spec | The steps above in section 5.6, the row `S007`, the texts in section 6.2, and row F78 of the history (H2)                     | None                                                                                              |
 | Cost spec      | The charge of step 5 in section C2                                                                                            | None                                                                                              |
 | Lean           | The inferable set in `Resolve`, the two forms in `Check`, the walk before `invoke` in `Eval`, and unit tests                  | The `Follows` lemmas `call_f` and `invoke_f` of `Proof/Fuel.lean`, and one new lemma for the walk |
 | Rust           | The same in `resolve`, `typeck`, and `elab`, inside the subset of the rule `elab-subset`                                      | The arity checks of `typeck/src/walk.rs`                                                          |
@@ -138,14 +163,14 @@ Migration: no source changes its meaning. The book, the tests, and `lib/base` st
 | Tests          | New files for the short form, each `S007` text, a literal source, a computed position, a register source, and a receiver call | None: no file of today changes its result                                                         |
 | Book, library  | Chapters 3, 5, and 10, `lib/base/README.md`, and the calls of the suite `lib`                                                 | The rule `book-examples` couples a chapter to its files                                           |
 
-The grammar does not change, so `Parse`, `Print`, and the proof `parse_print` do not change. A short call and its full form give the same `.sil` and `.names`. Only the fuel differs. This equality is the oracle of `srcgen` for the new form.
+The grammar does not change, so `Parse`, `Print`, and the proof `parse_print` do not change. No theorem statement of section 10.3 changes. A call frame is `<fn>$<k>c`, and `k` counts the call nodes of the body in pre-order (section 7.3). Thus a static argument with a call node, as `b::index_width(4)`, moves the frame names of later calls. A short call gives the same `.sil` and `.names` as its full form when the static arguments of the full form hold no call node. Only the fuel differs. This equality, for exactly such full forms, is the oracle of `srcgen`.
 
 The slices come in this order. Each is below 1,500 changed lines, and no commit touches `lean/` and `crates/` together:
 
-1. **Spec.** The front-end spec, the cost spec, and the decision row F78.
+1. **Spec.** The front-end spec, the cost spec, and the decision row F78 of `doc/design/2026-12-23-frontend-history.md`.
 2. **Lean.** The inferable set, the two forms, the walk, the fuel lemma, and the unit tests.
 3. **Rust.** `resolve`, `typeck`, and `elab`, then the new source tests in a test-only commit.
-4. **`srcgen`.** Both forms of a call, with the oracle "same `.sil`".
+4. **`srcgen`.** Both forms of a call, with the oracle "same `.sil`" for a full form with no call node in its static arguments.
 5. **Library and book.** The suite `lib` and the book examples in test-only commits, then the chapters and the README.
 
 ## Proposed source
@@ -217,7 +242,7 @@ deltas := b::update(deltas, far, offset, enable);
 - **(Z2) A binder in a type: `items: [?T; ?N]`.** A new token and a second way to declare a static parameter. A call can no longer give `T` to convert a literal. The grammar, `Print`, and `parse_print` change.
 - **(U2) Full unification.** It solves `1 << W = 8` and a result type from its use. It needs a solver with an order that both front ends charge alike, and Lean must prove it. The match above gives the same call sites in the library with no solver.
 - **Named static arguments: `b::bits(LO = 7, N = 5, insn)`.** A new syntax for one use, and the language has no named arguments elsewhere.
-- **Static parameters in brackets: `fn select[T, W](items: [T; 1 << W], index: UInt[W])`, called as `b::select[UInt[8], 2](items, index)`.** It matches `Valid[T]` and `UInt[W]`, so a specialization takes brackets and a call takes values. But each generic function, each call, the receiver rule, and the module parameters of `Counter(8)` change. `f[8]` is an index of a function today (`S007`). A bracket list still needs the rule "all or none" for `bits[7, 5](insn)`. Thus the brackets add syntax and do not remove the omission rule.
+- **Static parameters in brackets at the call: `b::select[UInt[8], 2](items, index)`.** This stays open for a later ADR. `f[8](x)` already parses as an index and a call, as `P[8](x, y)` does, so it needs no grammar change and no change of a declaration. Only `x.f[T](a)` needs grammar. Today `f[...]` on a function is `S007`, so the arity form of this ADR does not close the door. The form matches the struct form `P[8](x, y)`, but not the module form `Counter(8)`. It still needs "all or none" for `bits[7, 5](insn)`, and it gives a second spelling of each full call.
 
 ## Out of scope
 
@@ -233,7 +258,7 @@ These items are out of scope:
 ## Decisions that the owner must confirm
 
 - Option U: deduction by matching in deducible positions, with no solver. Reason: the library needs it at each call, and the signature stays the contract.
-- All or none, by the number of arguments, with no new syntax. Reason: each call of today keeps its meaning, and the grammar and its proof do not change. The bracket form is the real alternative.
-- The first source wins, and step 7 checks the other occurrences with the `S010` of today. Reason: one pass, and no new error text for a conflict.
-- A deduction that finds no value is `S007` at the call, with no new code. Reason: the fix is the full form, as for each other `S007` of a call.
-- Functions only. Instances, struct constructors, and the top selection keep their forms. Reason: no type of a hardware argument exists at an instance, and a struct use names its specialization first.
+- All or none, by the number of arguments, with no new syntax. Reason: each call of today keeps its meaning, and the grammar and its proof do not change. Brackets at the call stay open for a later ADR.
+- The first fixed part wins, and step 7 checks the other occurrences. A conflict is `S010` with a variant text that names the inferred parameter and its source. Reason: one pass, and the user sees where a value that they did not write comes from.
+- A deduction that finds no value is `S007` at the call, with three texts and no new code. Reason: the fix is the full form, as for each other `S007` of a call.
+- Functions only. Instances, struct constructors, and the top selection keep their forms. Reason: YAGNI. The library needs only function calls now, and a struct use names its specialization first.
