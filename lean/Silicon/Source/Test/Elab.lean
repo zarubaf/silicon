@@ -2034,8 +2034,13 @@ A handle of another handle type, an own input, and an own output are `S010` at t
 compare, so one unit less stops at the statement.
 -/
 def typedText (t a : String) : String :=
-  s!"expected `{t}`, but the value is {a}; a handle type takes only a handle of exactly this " ++
-    "type, so give such a handle or change the type"
+  if ["Reg[", "Wire["].any (fun p => t.startsWith p) then
+    s!"expected `{t}`, but the value is {a}; a handle type takes only a handle of exactly " ++
+      "this type, and a `let` with no type keeps a handle; give such a handle, or keep data " ++
+      "with `let x = read(r);`"
+  else
+    s!"expected `{t}`, but the value is {a}; a handle type takes only a handle of exactly " ++
+      "this type, so give such a handle or change the type"
 def boxText (t a : String) : String :=
   s!"expected `{t}`, but the value is {a}; a value of `{t}` takes only handles of exactly its " ++
     "handle types, so give such a value or change the type"
@@ -3054,8 +3059,8 @@ def bindIn : String :=
 #guard s018 "  mem m: [UInt[8]; 4];\n" ==
   "S018 4:3 the memory `m` has no `read_port`; call `read_port` on it once, or remove the memory"
 #guard s018 "  mem m: [UInt[8]; 4];\n  let r = read_port(m, 0, e);\n" ==
-  "S018 4:3 the memory `m` has no `write_port`; call `write_port` on it once, or remove the " ++
-    "memory"
+  "S018 4:3 the memory `m` has no `write_port`; call `write_port` on it once, with the enable " ++
+    "`false` when no logic writes the memory, or remove the memory"
 def memRw : String :=
   "  mem m: [UInt[8]; 4];\n  let r = read_port(m, 0, e);\n  write_port(m, 0, x, e);\n"
 #guard s018 (memRw ++ "  let q = read_port(m, 1, e);\n") ==

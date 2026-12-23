@@ -3429,8 +3429,8 @@ def partArms (a b : Value) : String :=
   | .error e => s!"{e.code} {e.pos.line}:{e.pos.col} {e.msg}"
 #guard partArms (.int 1) (.int 1) == s!"hardware (Int, UInt[8]) {1 + 1 + 3 + 2 + 1 + 1 + 2 + 1 + 5}"
 #guard partArms (.int 1) (.int 2) ==
-  "S011 1:1 the arms of a hardware `match` differ in a static part: 1 and 2; give the part one " ++
-  "value and type in each arm, or move it out of the `match`"
+  "S011 1:1 the arms of a hardware `match` differ in a static part: 1 and 2; give each number " ++
+  "a hardware type, for example `UInt[8](1)`, or move the part out of the `match`"
 
 #guard
   let p : Pos := Pos.root 1 1
@@ -3451,10 +3451,11 @@ def sides (kw : String) (x y : Value) : String :=
   | .ok (v, _) => v.text
   | .error e => e.msg
 #guard sides "if" (.int 3) (.int 4) == "the arms of a hardware `if` differ in a static part: " ++
-  "3 and 4; give the part one value and type in each arm, or move it out of the `if`"
+  "3 and 4; give each number a hardware type, for example `UInt[8](1)`, or move the part out " ++
+  "of the `if`"
 #guard sides "match" (.int (-(2 ^ 300))) (.int 2) == "the arms of a hardware `match` " ++
-  "differ in a static part: a negative integer of 301 bits and 2; give the part one value " ++
-  "and type in each arm, or move it out of the `match`"
+  "differ in a static part: a negative integer of 301 bits and 2; give each number a hardware " ++
+  "type, for example `UInt[8](1)`, or move the part out of the `match`"
 #guard sides "match" (.bool true) (.bool false) == "the arms of a hardware `match` differ in " ++
   "a static part: true and false; give the part one value and type in each arm, or move it " ++
   "out of the `match`"
@@ -3734,7 +3735,8 @@ less stops at its literal. A name is a copy, so one unit less stops at the copy 
 -/
 def handleText (v : String) : String :=
   s!"expected `Reg[Bool]`, but the value is {v}; a handle type takes only a handle of exactly " ++
-    "this type, so give such a handle or change the type"
+    "this type, and a `let` with no type keeps a handle; give such a handle, or keep data " ++
+    "with `let x = read(r);`"
 #guard said "fn f() -> Int { let a: Reg[Bool] = true; return 0; }" "f()" 12 ==
   s!"S010 1:17 {handleText "a value of `Bool`"}"
 #guard out "fn f() -> Int { let a: Reg[Bool] = true; return 0; }" "f()" 11 == "S015 1:36"
