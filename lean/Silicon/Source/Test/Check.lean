@@ -60,9 +60,13 @@ def modBody (s : String) : String := "module M(comptime W: Nat) {\n" ++ s ++ "\n
 #guard ok "module M() {\ncomptime if (clock) {}\n}"
 
 /-! `S005`: a static position names a resource. The position is the name. -/
+def staticText (n a : String) : String :=
+  s!"`{n}` is {a}; a static position needs a static value, for example a constant or a " ++
+    "`comptime` parameter; use the hardware value in a hardware `if` or `match`, or pass it " ++
+    "through a port"
 #guard fails (modBody "reg r: UInt[W] = 0;\ncomptime if (r == 0) {}") .S005 3 14
 #guard message (modBody "reg r: UInt[W] = 0;\ncomptime if (r == 0) {}") ==
-  "`r` is a register; a static position needs a static value"
+  staticText "r" "a register"
 #guard fails "module A(comptime N: Nat) {\ninput a: UInt[8];\ninstance u = A(a);\n}" .S005 3 16
 #guard fails (modBody "wire w: Bool;\nlet x: UInt[w] = 0;") .S005 3 13
 #guard fails (modBody "input a: Bool;\nreg r: Bool = a;") .S005 3 15
@@ -78,7 +82,7 @@ def modBody (s : String) : String := "module M(comptime W: Nat) {\n" ++ s ++ "\n
 #guard fails (modBody "output b: Bool;\nlet y = Bool(b);") .S005 3 14
 #guard fails (modBody "instance u = M(1);\ncomptime if (u.x == 1) {}") .S005 3 14
 #guard message (modBody "instance u = M(1);\ncomptime if (u.x == 1) {}") ==
-  "`u` is an instance; a static position needs a static value"
+  staticText "u" "an instance"
 
 /-! `S005`: each part of a static expression is static, also an arm that is not selected. -/
 #guard fails (modBody "input a: UInt[W];\nlet y = UInt[W](if (true) { 1 } else { a });")
@@ -125,7 +129,13 @@ mem m: [Bool; w];") .S005 3 15
 mem k: [UInt[m]; 4];") .S005 3 14
 #guard message (modBody "mem m: [Bool; 4];
 comptime if (m) {}") ==
-  "`m` is a memory; a static position needs a static value"
+  staticText "m" "a memory"
+#guard fails (modBody "mem m: [Bool; 4];\ninput a: UInt[2];\nlet y = m[a +% 1];") .S005 4 11
+#guard message (modBody "mem m: [Bool; 4];\ninput a: UInt[2];\nlet y = m[a +% 1];") ==
+  "`a` is a port, but an index is a static position; `m` is a memory, not an array, so read " ++
+    "a word with `m.read_port(address, true).data`"
+#guard message (modBody "wire w: UInt[1];\nlet us = [1];\nmem m: [Bool; 4];\nlet y = us[w];") ==
+  staticText "w" "a wire"
 
 /-! `S006`: a `comptime fn` has no `mem`, also in a nested block. -/
 #guard fails "comptime fn g() -> Nat {
@@ -237,7 +247,7 @@ def counter : String := "module C(comptime W: Nat, comptime B: Bool) {}\n"
 -/
 #guard fails (modBody "reg r: UInt[W] = 0;\nlet t = Reg[r];") .S005 3 13
 #guard message (modBody "reg r: UInt[W] = 0;\nlet t = Reg[r];") ==
-  "`r` is a register; a static position needs a static value"
+  staticText "r" "a register"
 #guard fails (modBody "wire w: Bool;\nlet t = Mem[UInt[8], w];") .S005 3 22
 #guard fails (counter ++ "module M() {\ninput a: UInt[8];\nlet t: Instance[C, a, true] = 0;\n}")
   .S005 4 20
@@ -719,12 +729,12 @@ it is no mutable root (`S008`).
   "o := req[1];"))
 #guard fails (modBody "wire w: Bool;\ninput req[w]: Bool;") .S005 3 11
 #guard message (modBody "wire w: Bool;\ninput req[w]: Bool;") ==
-  "`w` is a wire; a static position needs a static value"
+  staticText "w" "a wire"
 #guard fails (modBody "input a: Bool;\noutput g[a]: Bool;") .S005 3 10
 #guard fails (modBody "input req[0]: Bool;\ninput a: Bool;\nlet y = req[a];") .S005 4 13
 #guard fails (modBody "input req[0]: Bool;\ncomptime if (req[0]) {}") .S005 3 14
 #guard message (modBody "input req[0]: Bool;\ncomptime if (req[0]) {}") ==
-  "`req` is a port; a static position needs a static value"
+  staticText "req" "a port"
 #guard fails (modBody "let x: UInt[req[0]] = 0;\ninput req[0]: Bool;") .S005 2 13
 #guard fails (modBody "input req[0]: Bool;\npush(req, 1);") .S008 3 6
 #guard message (modBody "input req[0]: Bool;\npush(req, 1);") ==
@@ -744,7 +754,7 @@ takes the position of the `@field`.
   "let t = @TypeOf(rs[w]);")) .S005 4 20
 #guard fails (modBody "wire w: Bool;\nlet p = 1;\nlet y = @field(p, w);") .S005 4 19
 #guard message (modBody "wire w: Bool;\nlet p = 1;\nlet y = @field(p, w);") ==
-  "`w` is a wire; a static position needs a static value"
+  staticText "w" "a wire"
 #guard fails (modBody "reg r: Bool = false;\nlet y: UInt[@field(r, 0)] = 0;") .S005 3 20
 #guard fails (modBody "reg r: Bool = false;\nwire w: Bool;\nlet t = @TypeOf(@field(r, w));")
   .S005 4 27
@@ -783,7 +793,7 @@ keys are (G1). Thus `@ports(us[r])` is `S005` at `r`, also in a type position.
 #guard ok (modBody "reg r: Bool = false;\nlet y: @ports(r) = 0;")
 #guard fails (modBody "let us = [1];\nreg r: UInt[1] = 0;\nlet t = @ports(us[r]);") .S005 4 19
 #guard message (modBody "let us = [1];\nreg r: UInt[1] = 0;\nlet t = @ports(us[r]);") ==
-  "`r` is a register; a static position needs a static value"
+  staticText "r" "a register"
 #guard fails (modBody "let us = [1];\nwire w: Bool;\nlet y: @ports(@field(us, w)) = 0;")
   .S005 4 26
 
