@@ -461,8 +461,6 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             top,
             out: prefix,
         } => {
-            // A failed run leaves no earlier certificate, also a source or usage error (contracts
-            // spec, section 9).
             named(prefix)?;
             // Rust and Lean must act on the same paths, so a path that is not UTF-8 stops here.
             for path in [file, prefix] {
@@ -470,6 +468,11 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
                     return Err(Usage(format!("{}: the path is not UTF-8", path.display())));
                 }
             }
+            // The refusal comes before the first write and the first delete, so it touches no
+            // file. It also comes before the checker runs, which has the same rule.
+            refuse_certify_inputs(prefix, &named_inputs(file, deps))?;
+            // A failed run leaves no earlier certificate, also a source or usage error (contracts
+            // spec, section 9).
             remove_stale(&artifact(prefix, "cert"))?;
             with_sources(file, deps, out, |sources| {
                 certify_source(file, sources, deps, top, budget, prefix)
@@ -601,6 +604,22 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
         files: map.workspace(root, texts),
         paths,
     }))
+}
+
+/// The input files that the arguments of a command name, before pass 0 runs: the root file and
+/// the map, and each file that the map lists if the map reads and passes its checks. A map that
+/// fails names no file.
+fn named_inputs(file: &Path, deps: &Deps) -> Vec<PathBuf> {
+    let Some(map_path) = &deps.deps else {
+        return vec![file.to_path_buf()];
+    };
+    let map = read_source(map_path)
+        .ok()
+        .and_then(|text| package::check(&text).ok());
+    match map {
+        Some(map) => map_inputs(file, map_path, &map),
+        None => vec![file.to_path_buf(), map_path.clone()],
+    }
 }
 
 /// The path of each file that a command with the root file `file` and the checked map `map` at
@@ -1269,18 +1288,46 @@ fn artifact(prefix: &Path, extension: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// A usage error if a path of `paths` or its temp file is a file of `inputs`: a write there
-/// would destroy an input.
+/// A usage error if a path of `paths` or its temp file meets a file of `inputs` (`refuse_input`).
 fn refuse_inputs(paths: &[&PathBuf], inputs: &[PathBuf]) -> Result<(), Usage> {
     for path in paths {
-        for path in [(*path).clone(), temp(path)] {
-            if inputs.iter().any(|input| is_same_file(&path, input)) {
-                return Err(Usage(format!(
-                    "{}: the output path is an input file",
-                    path.display()
-                )));
-            }
-        }
+        refuse_input(path, inputs)?;
+        refuse_input(&temp(path), inputs)?;
+    }
+    Ok(())
+}
+
+/// A usage error if `certify` with the prefix `prefix` writes or removes a path that meets a
+/// file of `inputs`. The paths are `OUT.sil`, `OUT.names`, and `OUT.cert`, each with its temp
+/// file, and the directory `OUT.lean`, which the checker removes with all its content
+/// (contracts spec, sections 8.1 and 9).
+fn refuse_certify_inputs(prefix: &Path, inputs: &[PathBuf]) -> Result<(), Usage> {
+    let prefix = spelled(prefix);
+    let files = ["sil", "names", "cert"].map(|extension| artifact(&prefix, extension));
+    refuse_inputs(&files.each_ref(), inputs)?;
+    refuse_input(&artifact(&prefix, "lean"), inputs)
+}
+
+/// A usage error if the path `path`, which the command writes or removes, meets a file of
+/// `inputs`: it is the file, it is a directory above the file, or it lies under the file. A
+/// write or a delete there would destroy an input.
+fn refuse_input(path: &Path, inputs: &[PathBuf]) -> Result<(), Usage> {
+    for input in inputs {
+        let (spelling, file) = (resolved(path), resolved(input));
+        let meets = if is_same_file(path, input) {
+            "is"
+        } else if file.starts_with(&spelling) {
+            "holds"
+        } else if spelling.starts_with(&file) {
+            "lies under"
+        } else {
+            continue;
+        };
+        return Err(Usage(format!(
+            "{}: the output path {meets} an input file: {}",
+            path.display(),
+            input.display()
+        )));
     }
     Ok(())
 }
