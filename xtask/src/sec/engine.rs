@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The tools of the check, run as processes: Yosys reads each side and
+//! builds the miter, and `sby` runs an engine on it. Each warning of Yosys
+//! is an error, as in `cargo xtask svsim`.
+
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use super::miter::{Miter, SIDES, TOP};
+use super::rtlil;
+
+/// The tools that the check runs. The development shell has each of them.
+/// The engine `abc pdr` uses the `yosys-abc` of Yosys.
+const TOOLS: [(&str, &str); 3] = [
+    ("yosys", "-V"),
+    ("sby", "--version"),
+    ("yices", "--version"),
+];
+
+/// The cycles of the bounded check of `smtbmc`, and the depth of its induction.
+pub const DEPTH: usize = 5;
+
+/// The limit of one engine run, in seconds.
+const TIMEOUT: usize = 300;
+
+/// Fails with a message that names the first tool that does not start.
+pub fn require() -> Result<()> {
+    for (tool, flag) in TOOLS {
+        let help = "run `cargo xtask sec` in the development shell (`nix develop`)";
+        let started = Command::new(tool).arg(flag).output();
+        started.with_context(|| format!("cannot run `{tool}`: {help}"))?;
+    }
+    Ok(())
+}
+
+/// Runs Yosys with `commands` in the directory `dir`.
+fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
+    let mut command = Command::new("yosys");
+    command.args(["-q", "-e", "."]).current_dir(dir);
+    command.args(commands.iter().flat_map(|line| ["-p", line.as_str()]));
+    let out = command.output().context("cannot run `yosys`")?;
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    if !out.status.success() {
+        bail!("Yosys fails ({}):\n{stdout}{stderr}", out.status);
+    }
+    Ok(())
+}
+
+/// Reads the module `top` of the Verilog `file` as the side `side` (0 or 1)
+/// into `dir`. Yosys reads the text with the macro `SYNTHESIS`, makes each
+/// process a cell, and flattens the hierarchy. Returns the RTLIL of the
+/// side, and its RTLIL after `opt_dff`.
+pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<(String, String)> {
+    let module = SIDES[side].0;
+    // A name with `\` is a public name of Yosys, exactly as the text has it.
+    // The second `hierarchy` removes each module that `flatten` made unused.
+    let script = format!(
+        "read_verilog -sv -DSYNTHESIS {}; hierarchy -check -top \\{top}; proc; flatten; \
+         hierarchy -top \\{top}; check -assert; rename -top {module}; write_rtlil {module}.il; \
+         opt_dff; write_rtlil {module}.classes.il",
+        file.display()
+    );
+    yosys(dir, &[script]).with_context(|| format!("the module `{top}` of {}", file.display()))?;
+    let plain = std::fs::read_to_string(dir.join(format!("{module}.il")))?;
+    let classes = std::fs::read_to_string(dir.join(format!("{module}.classes.il")))?;
+    Ok((plain, classes))
+}
+
+/// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two
+/// sides that [`read_side`] wrote there.
+pub fn build(dir: &Path, miter: &Miter) -> Result<()> {
+    std::fs::write(dir.join("miter.sv"), &miter.verilog)?;
+    let script = format!(
+        "read_rtlil {}.il; read_rtlil {}.il; read_verilog -sv -formal miter.sv; \
+         hierarchy -check -top {TOP}; proc; flatten; hierarchy -top {TOP}; write_rtlil flat.il",
+        SIDES[0].0, SIDES[1].0
+    );
+    yosys(dir, &[script]).context("the miter")?;
+    let flat = std::fs::read_to_string(dir.join("flat.il"))?;
+    std::fs::write(dir.join("miter.il"), rtlil::cut(&flat, &miter.cuts)?)?;
+    Ok(())
+}
+
+/// The result of one run of `sby`. `Unknown` is no result, or the time limit.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Status {
+    Pass,
+    Fail,
+    Unknown,
+}
+
+/// Reads the log of `sby`: the status, and each failed assertion and each
+/// reached cover of a trace from the start, by label and cycle.
+fn parse_log(log: &str) -> Result<(Status, Vec<(String, usize)>)> {
+    let done = log
+        .lines()
+        .rev()
+        .find_map(|l| l.split_once("DONE (")?.1.split_once(','));
+    let status = match done {
+        Some(("PASS", _)) => Status::Pass,
+        Some(("FAIL", _)) => Status::Fail,
+        Some(("UNKNOWN" | "TIMEOUT", _)) => Status::Unknown,
+        _ => bail!("`sby` gives no result:\n{log}"),
+    };
+    let prefix = format!("{TOP}.");
+    let mut events = Vec::new();
+    for line in log.lines().filter(|l| l.contains(" summary: ")) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let label = words.iter().find_map(|w| w.strip_prefix(&prefix));
+        // The trace of a failed induction step has no cycle: it does not start at cycle 0.
+        if let (Some(label), [.., "step", step]) = (label, words.as_slice()) {
+            events.push((label.to_owned(), step.parse()?));
+        }
+    }
+    Ok((status, events))
+}
+
+/// Runs the engine `engine` of `sby` in the mode `mode` (`prove` or `cover`)
+/// on `miter.il` of `dir`. `name` names the files of the run.
+pub fn sby(
+    dir: &Path,
+    name: &str,
+    mode: &str,
+    engine: &str,
+) -> Result<(Status, Vec<(String, usize)>)> {
+    let config = format!(
+        "[options]\nmode {mode}\ndepth {DEPTH}\ntimeout {TIMEOUT}\n[engines]\n{engine}\n\
+         [script]\nread_rtlil miter.il\nprep -top {TOP}\ncheck -assert\n[files]\nmiter.il\n"
+    );
+    std::fs::write(dir.join(format!("{name}.sby")), config)?;
+    let mut command = Command::new("sby");
+    command
+        .args(["-f", &format!("{name}.sby")])
+        .current_dir(dir);
+    let out = command.output().context("cannot run `sby`")?;
+    let log = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    parse_log(&log).with_context(|| format!("`{engine}` in the mode `{mode}`"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(lines: &[&str]) -> Result<(Status, Vec<(String, usize)>)> {
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|l| format!("SBY 0:00:00 [p] {l}\n"))
+            .collect();
+        parse_log(&lines.concat())
+    }
+
+    #[test]
+    fn a_counterexample_from_the_start_gives_its_assertions_and_the_cycle() {
+        let run = parse(&[
+            "summary: counterexample trace [basecase]: p/engine_0/trace.vcd",
+            "summary:   failed assertion sec_miter.out_0 at miter.sv:17.7-17.33 step 2",
+            "summary: counterexample trace [induction]: p/engine_0/trace_induct.vcd",
+            "summary:   failed assertion sec_miter.inv_1 at miter.sv:19.7-19.44",
+            "DONE (FAIL, rc=2)",
+        ]);
+        assert_eq!(run.unwrap(), (Status::Fail, vec![("out_0".to_owned(), 2)]));
+    }
+
+    #[test]
+    fn a_failed_induction_step_alone_is_no_result() {
+        let run = parse(&[
+            "summary: engine_0 (smtbmc yices) returned pass for basecase",
+            "summary: engine_0 (smtbmc yices) returned FAIL for induction",
+            "summary:   failed assertion sec_miter.out_0 at miter.sv:17.7-17.33",
+            "DONE (UNKNOWN, rc=4)",
+        ]);
+        assert_eq!(run.unwrap(), (Status::Unknown, Vec::new()));
+        assert_eq!(parse(&["DONE (TIMEOUT, rc=8)"]).unwrap().0, Status::Unknown);
+    }
+
+    #[test]
+    fn a_cover_gives_its_cycle_and_an_error_of_the_tool_is_an_error() {
+        let cover =
+            "summary:   reached cover statement sec_miter.reach at miter.sv:22.5-22.33 step 2";
+        let run = parse(&[cover, "DONE (PASS, rc=0)"]);
+        assert_eq!(run.unwrap(), (Status::Pass, vec![("reach".to_owned(), 2)]));
+        assert!(parse(&["DONE (ERROR, rc=16)"]).is_err());
+        assert!(parse(&["Traceback"]).is_err());
+    }
+}

@@ -24,6 +24,7 @@ mod paths;
 mod pr_size;
 mod prose;
 mod repo;
+mod sec;
 mod silicon;
 mod skips;
 mod spec_texts;
@@ -135,6 +136,8 @@ enum Command {
     },
     /// Run the LEC of the core IR spec, section 8.1, over the corpus.
     Lec,
+    /// Compare each pair of modules of `tests/sec/` for sequential equivalence with `sby`, against the inventory.
+    Sec,
     /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run` and `book` in Verilator, against its vectors.
     Svsim,
     /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
@@ -209,6 +212,7 @@ fn main() -> Result<ExitCode> {
         } else {
             ExitCode::FAILURE
         }),
+        Command::Sec => Ok(report(&sec::run(&Repo::discover()?)?)),
         Command::Svsim => Ok(if svsim::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {
