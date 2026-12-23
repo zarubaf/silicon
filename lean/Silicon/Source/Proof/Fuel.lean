@@ -577,6 +577,15 @@ theorem packHw_f (p : Pos) (w : Nat) (ps : List (Ty × Agg)) :
     Follows cap (packHw p w ps) (packHw p w ps) := by
   unfold packHw; follows
 
+theorem unpackHw_f (specs : Specs) (p : Pos) (leaf : Ty → Nat → M Hw)
+    (h : ∀ t off, Follows cap (leaf t off) (leaf t off)) :
+    ∀ (d : Nat) (t : Ty) (off : Nat),
+      Follows cap (unpackHw specs p leaf d t off) (unpackHw specs p leaf d t off)
+  | 0, t, off => by rw [unpackHw.eq_def]; follows
+  | d + 1, t, off => by
+    rw [unpackHw.eq_def]; dsimp only
+    follows [unpackHw_f specs p leaf h d, h]
+
 theorem recast_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (recast p t v) (recast p t v) := by
   unfold recast; follows [bounded_f, shared_f, packHw_f]
@@ -1037,20 +1046,13 @@ theorem matchArms_f (p : Pos) (t : Ty) (as : List Resolve.Arm) :
     Follows cap (matchArms p t as) (matchArms p t as) := by
   unfold matchArms; follows [coverArm_f, coverCheck_f]
 
-theorem unpackHw_f (specs : Specs) (p : Pos) (y : Hw) :
-    ∀ (d : Nat) (t : Ty) (off : Nat),
-      Follows cap (unpackHw specs p y d t off) (unpackHw specs p y d t off)
-  | 0, t, off => by rw [unpackHw.eq_def]; follows
-  | d + 1, t, off => by
-    rw [unpackHw.eq_def]; dsimp only
-    follows [unpackHw_f specs p y d, hwNode_f]
-
 theorem binderTys_f (q : Resolve.Pattern) : Follows cap (binderTys q) (binderTys q) := by
   unfold binderTys; follows
 
 theorem bindArm_f (y : Payload) (bs : List (Binder × Ty × Nat)) :
     Follows cap (bindArm y bs) (bindArm y bs) := by
-  unfold bindArm; follows [bounded_f, bindLocal_f, unpackHw_f, named_f]
+  unfold bindArm
+  follows [bounded_f, bindLocal_f, unpackHw_f _ _ _ (fun _ _ => hwNode_f _ _ _ _), named_f]
 
 theorem scrutParts_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (scrutParts p t v) (scrutParts p t v) := by
