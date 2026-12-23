@@ -94,9 +94,9 @@ impl Parser<'_> {
                     height = height.max(self.height) + 1;
                 }
                 Some(LParen) => {
-                    form = TypeForm::Other;
                     self.chain_at(checkpoint, CallType, height, |p| p.arg_list(RParen, true))?;
                     height = height.max(self.height) + 1;
+                    form = TypeForm::Call;
                 }
                 _ => break,
             }

@@ -122,17 +122,26 @@ impl<'a> Parser<'a> {
         self.expect(Ident, "a name")?;
         self.expect(Colon, "`:`")?;
         self.type_expr()?;
+        let call = self.type_form == TypeForm::Call;
         self.domain_annotation()?;
         if wire {
+            if matches!(self.cur(), Some(Eq | ColonEq)) {
+                self.syntax_error(
+                    "a wire has no reset value; end the declaration with `;`, and bind the wire \
+                     in its own statement with `:=`",
+                );
+                return None;
+            }
             return self.expect(Semi, "`;`");
         }
-        if !self.eat(Eq) {
+        if !call && matches!(self.cur(), Some(Semi) | None) {
             self.syntax_error(
-                "a register has a reset value; write it after the type, for example \
-                 `reg r: UInt[8] = 0;`",
+                "a register has a reset value; write `= VALUE` here, where `VALUE` is the value \
+                 of the register after reset",
             );
             return None;
         }
+        self.expect(Eq, "`=`")?;
         self.expr()?;
         self.end_value()
     }
@@ -254,6 +263,13 @@ impl<'a> Parser<'a> {
                 p.expect(RParen, "`)`")?;
                 p.block()?;
                 if p.eat(ElseKw) {
+                    if matches!(p.cur(), Some(IfKw | ComptimeKw)) {
+                        p.syntax_error(
+                            "an `else` arm is a block, and the language has no `else if`; write \
+                             `else { comptime if (c) { ... } }`",
+                        );
+                        return None;
+                    }
                     p.block()?;
                 }
                 Some(())

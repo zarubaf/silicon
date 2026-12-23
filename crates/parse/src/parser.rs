@@ -23,6 +23,8 @@ pub(crate) struct RawError {
 pub(crate) enum TypeForm {
     /// An array type or a tuple type, with no suffix after it.
     Aggregate,
+    /// A call `T(args)`, for the `S001` text of a `reg`.
+    Call,
     Other,
 }
 
