@@ -2036,8 +2036,8 @@ compare, so one unit less stops at the statement.
 def typedText (t a : String) : String :=
   if ["Reg[", "Wire["].any (fun p => t.startsWith p) then
     s!"expected `{t}`, but the value is {a}; a handle type takes only a handle of exactly " ++
-      "this type, and a `let` with no type keeps a handle; give such a handle, or keep data " ++
-      "with `let x = read(r);`"
+      "this type, so give such a handle or change the type; a `let` with no type keeps a " ++
+      "handle, and `read` gives the data of a register or a wire"
   else
     s!"expected `{t}`, but the value is {a}; a handle type takes only a handle of exactly " ++
       "this type, so give such a handle or change the type"

@@ -3735,8 +3735,8 @@ less stops at its literal. A name is a copy, so one unit less stops at the copy 
 -/
 def handleText (v : String) : String :=
   s!"expected `Reg[Bool]`, but the value is {v}; a handle type takes only a handle of exactly " ++
-    "this type, and a `let` with no type keeps a handle; give such a handle, or keep data " ++
-    "with `let x = read(r);`"
+    "this type, so give such a handle or change the type; a `let` with no type keeps a " ++
+    "handle, and `read` gives the data of a register or a wire"
 #guard said "fn f() -> Int { let a: Reg[Bool] = true; return 0; }" "f()" 12 ==
   s!"S010 1:17 {handleText "a value of `Bool`"}"
 #guard out "fn f() -> Int { let a: Reg[Bool] = true; return 0; }" "f()" 11 == "S015 1:36"
