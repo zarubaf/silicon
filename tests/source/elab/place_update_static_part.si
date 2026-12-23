@@ -1,0 +1,14 @@
+// A static value written into a static part below a hardware root binds nothing, and the root takes no version. The
+// rebind charges only the new part.
+// TOP M()
+// CHECK: (let x$0e (bits 8) a)
+// CHECK-NEXT: (assign y$0e x$0e)
+// CHECK-NEXT: (assign y$1e$0e (const 8 9))
+// CHECK-NEXT: (assign y$1e$1e (const 8 0))
+module M() domains() {
+    input a: UInt[8];
+    output y: (UInt[8], [UInt[8]; 2]);
+    let mut x = (a, [UInt[8]; 2]());
+    x.1[0] = 9;
+    y := x;
+}

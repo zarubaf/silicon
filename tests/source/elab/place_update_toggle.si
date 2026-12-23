@@ -1,0 +1,29 @@
+// A part changes between static and hardware in each direction. A static container opens for a hardware leaf, a
+// node becomes a static value when it loses its last hardware leaf, and a whole part replaces each leaf below it.
+// TOP M()
+// CHECK: (let s$0e (bits 1) c)
+// CHECK-NEXT: (let s$1v$1e$b$1e (bits 1) c)
+// CHECK-NEXT: (let s$2v$1e$a (bits 4) x)
+// CHECK-NEXT: (let s$2v$1e$b$0e (bits 1) c)
+// CHECK-NEXT: (let s$2v$1e$b$1e (bits 1) (xor c (const 1 1)))
+// CHECK-NEXT: (let s$3v$1e$a (bits 4) x)
+// CHECK-NEXT: (assign y$0e s$0e)
+// CHECK-NEXT: (assign y$1e$a s$3v$1e$a)
+// CHECK-NEXT: (assign y$1e$b$0e (const 1 0))
+// CHECK-NEXT: (assign y$1e$b$1e (const 1 0))
+struct R {
+    a: UInt[4],
+    b: [Bool; 2],
+}
+module M() domains() {
+    input x: UInt[4];
+    input c: Bool;
+    output y: (Bool, R);
+    let mut s = (c, R(1, [true, false]));
+    s.1.b[1] = c;
+    s.1.b[1] = false;
+    s.1 = R(x, [c, !c]);
+    s.1 = R(2, [false, false]);
+    s.1.a = x;
+    y := s;
+}

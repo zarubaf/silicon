@@ -1,0 +1,16 @@
+// A reference root with parts of zero length. The expansion of `q` makes the empty parts `[UInt[4]; 0]` and
+// `[[Bool; 0]; 2]`, and the rebind charges their zero sizes. A static value written into a part without a hardware
+// leaf binds nothing.
+// TOP M()
+// CHECK: (let q$1e (bits 4) u$1e)
+// CHECK-NEXT: (let q$1v$1e (bits 4) (add x (const 4 1)))
+// CHECK-NEXT: (assign y$1e q$1v$1e)
+module M() domains() {
+    input u: ([UInt[4]; 0], UInt[4], [[Bool; 0]; 2]);
+    input x: UInt[4];
+    output y: ([UInt[4]; 0], UInt[4], [[Bool; 0]; 2]);
+    let mut q = u;
+    q.1 = x +% 1;
+    q.2[1] = [Bool; 0]();
+    y := q;
+}

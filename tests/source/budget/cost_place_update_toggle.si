@@ -1,0 +1,21 @@
+// A part changes between static and hardware in each direction. A static container opens for a hardware leaf, a
+// node becomes a static value when it loses its last hardware leaf, and a whole part replaces each leaf below it.
+// The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 319
+// TOP M()
+struct R {
+    a: UInt[4],
+    b: [Bool; 2],
+}
+module M() domains() {
+    input x: UInt[4];
+    input c: Bool;
+    output y: (Bool, R);
+    let mut s = (c, R(1, [true, false]));
+    s.1.b[1] = c;
+    s.1.b[1] = false;
+    s.1 = R(x, [c, !c]);
+    s.1 = R(2, [false, false]);
+    s.1.a = x;
+    y := s;
+}

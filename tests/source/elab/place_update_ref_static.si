@@ -1,0 +1,19 @@
+// A reference below the root expands and becomes a static value in the second update. It pays only once, by the
+// term of a reference that expands. Neither update binds a leaf.
+// TOP M()
+// CHECK: (let t$0e (bits 4) x)
+// CHECK-NEXT: (let t$1e$0e (bits 4) u$0e)
+// CHECK-NEXT: (let t$1e$2e (bits 1) u$2e)
+// CHECK-NEXT: (assign y (add t$0e (const 4 3)))
+// CHECK-NEXT: (assign z (const 1 1))
+module M() domains() {
+    input x: UInt[4];
+    input u: (UInt[4], [(); 2], Bool);
+    output y: UInt[4];
+    output z: Bool;
+    let mut t = (x, u);
+    t.1.2 = true;
+    t.1.0 = 3;
+    y := t.0 +% t.1.0;
+    z := t.1.2;
+}

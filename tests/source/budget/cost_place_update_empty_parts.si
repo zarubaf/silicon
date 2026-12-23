@@ -1,0 +1,15 @@
+// A static value at `q.0` of a reference root takes no version. The rebind charges the new part 1, the part count 3
+// of the reference, and the zero size 4 of `[(); 3]` (ADR 0044). The later update of `q.2` takes the first version.
+// The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 180
+// TOP M()
+module M() domains() {
+    input w: (UInt[8], [(); 3], UInt[8]);
+    output y: UInt[8];
+    output z: UInt[8];
+    let mut q = w;
+    q.0 = 5;
+    q.2 = w.2 +% 1;
+    y := q.0;
+    z := q.2;
+}

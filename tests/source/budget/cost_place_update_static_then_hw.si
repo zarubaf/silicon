@@ -1,0 +1,16 @@
+// A static update takes no version, so the numbers of the later versions move down by one for each such update (ADR
+// 0044, **The name rule**). The updates of `q.1[1]` and `q.0` take the versions 1 and 2. The fuel equal to the
+// total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 214
+// TOP M()
+module M() domains() {
+    input x: UInt[4];
+    input c: UInt[4];
+    output y: (UInt[4], [UInt[4]; 2]);
+    let mut q = (x, [x, x]);
+    q.1[0] = 3;
+    q.1[1] = c;
+    q.0 = 7;
+    q.0 = c +% x;
+    y := q;
+}

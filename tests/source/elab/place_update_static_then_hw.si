@@ -1,0 +1,22 @@
+// A static update takes no version, so the numbers of the later versions move down by one for each such update (ADR
+// 0044, **The name rule**). The updates of `q.1[1]` and `q.0` take the versions 1 and 2.
+// TOP M()
+// CHECK: (let q$0e (bits 4) x)
+// CHECK-NEXT: (let q$1e$0e (bits 4) x)
+// CHECK-NEXT: (let q$1e$1e (bits 4) x)
+// CHECK-NEXT: (let q$1v$1e$1e (bits 4) c)
+// CHECK-NEXT: (let q$2v$0e (bits 4) (add c x))
+// CHECK-NEXT: (assign y$0e q$2v$0e)
+// CHECK-NEXT: (assign y$1e$0e (const 4 3))
+// CHECK-NEXT: (assign y$1e$1e q$1v$1e$1e)
+module M() domains() {
+    input x: UInt[4];
+    input c: UInt[4];
+    output y: (UInt[4], [UInt[4]; 2]);
+    let mut q = (x, [x, x]);
+    q.1[0] = 3;
+    q.1[1] = c;
+    q.0 = 7;
+    q.0 = c +% x;
+    y := q;
+}

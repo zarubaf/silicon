@@ -1,0 +1,25 @@
+// Example (b) of section 7.3: two updates of a nested part, an update of an aggregate part, and an update of a
+// scalar part. Each update binds only its new leaves, at the versions 1 to 4. The first update expands three
+// references with 2 parts each. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 367
+// TOP M()
+struct P {
+    f: Bool,
+    g: Bool,
+}
+struct S {
+    a: [P; 2],
+    b: Bool,
+}
+module M() domains() {
+    input u: S;
+    input c: Bool;
+    input d: Bool;
+    output y: S;
+    let mut s = u;
+    s.a[1].f = c;
+    s.a[1].f = d;
+    s.a = [P(c, d), P(d, c)];
+    s.b = d;
+    y := s;
+}

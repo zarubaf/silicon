@@ -1,0 +1,14 @@
+// The fill of a static array of 1024 elements is linear in its fuel (ADR 0044): the first update opens the root
+// with the charge 1024, and each later update charges the size of its value. The fuel equal to the total of `cost`
+// succeeds, and one unit less gives `S015`.
+// FUEL 40010
+// TOP M()
+module M() domains() {
+    input x: UInt[10];
+    output y: [Bool; 1024];
+    let mut a = [Bool; 1024]();
+    comptime for i in 0..1024 {
+        a[i] = x == i;
+    }
+    y := a;
+}

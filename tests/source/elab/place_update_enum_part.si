@@ -1,0 +1,36 @@
+// An enum part on the path of a reference root and of a static root. A new enum value binds its hardware leaves
+// `tag` and `payload` at the name of its place. A static enum value binds nothing.
+// TOP M()
+// CHECK: (let r$1e$1e$payload (bits 4) x)
+// CHECK-NEXT: (let t$0e$payload (bits 4) u$0e$payload)
+// CHECK-NEXT: (let t$0e$tag (bits 1) u$0e$tag)
+// CHECK-NEXT: (let t$1e (bits 4) u$1e)
+// CHECK-NEXT: (let t$1v$1e (bits 4) x)
+// CHECK-NEXT: (let t$2v$0e$payload (bits 4) x)
+// CHECK-NEXT: (assign y$0e$payload t$2v$0e$payload)
+// CHECK-NEXT: (assign y$0e$tag (const 1 1))
+// CHECK-NEXT: (assign y$1e t$1v$1e)
+// CHECK-NEXT: (assign z$0e$payload (const 4 3))
+// CHECK-NEXT: (assign z$0e$tag (const 1 1))
+// CHECK-NEXT: (assign z$1e$0e$payload (const 4 0))
+// CHECK-NEXT: (assign z$1e$0e$tag (const 1 0))
+// CHECK-NEXT: (assign z$1e$1e$payload r$1e$1e$payload)
+// CHECK-NEXT: (assign z$1e$1e$tag (const 1 1))
+enum E: UInt[1] {
+    A = 0,
+    B(UInt[4]) = 1,
+}
+module M() domains() {
+    input u: (E, UInt[4]);
+    input x: UInt[4];
+    output y: (E, UInt[4]);
+    output z: (E, [E; 2]);
+    let mut t = u;
+    t.1 = x;
+    t.0 = E::B(x);
+    let mut r = (E::A, [E::A, E::B(2)]);
+    r.1[1] = E::B(x);
+    r.0 = E::B(3);
+    y := t;
+    z := r;
+}

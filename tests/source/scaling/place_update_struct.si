@@ -1,0 +1,19 @@
+// A loop updates the two array fields of a root of a struct type, one element at a time (ADR 0044). Each
+// update binds only its new leaf, and the nodes on the path refresh in place by the delta of their part. Thus the
+// work for each unit of fuel does not grow with N.
+// SCALE place_update_struct 64 128 256 512 1024
+// TOP M()
+struct S {
+    a: [UInt[4]; {N}],
+    b: [UInt[4]; {N}],
+}
+module M() domains() {
+    input x: UInt[4];
+    output y: S;
+    let mut s = S([UInt[4]; {N}](), [UInt[4]; {N}]());
+    comptime for i in 0..{N} {
+        s.a[i] = x ^ s.b[i];
+        s.b[i] = s.a[i] +% 1;
+    }
+    y := s;
+}

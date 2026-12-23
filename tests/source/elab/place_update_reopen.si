@@ -1,0 +1,16 @@
+// Example (c) of section 7.3: an update opens the static part `t.1`, and the next update makes it a static value
+// again. The second update binds nothing, and `t$0e` keeps its name.
+// TOP M()
+// CHECK: (let t$0e (bits 8) x)
+// CHECK-NEXT: (let t$1v$1e$0e (bits 8) (add x (const 8 1)))
+// CHECK-NEXT: (assign y$0e t$0e)
+// CHECK-NEXT: (assign y$1e$0e (const 8 0))
+// CHECK-NEXT: (assign y$1e$1e (const 8 0))
+module M() domains() {
+    input x: UInt[8];
+    output y: (UInt[8], [UInt[8]; 2]);
+    let mut t = (x, [UInt[8]; 2]());
+    t.1[0] = x +% 1;
+    t.1[0] = 0;
+    y := t;
+}
