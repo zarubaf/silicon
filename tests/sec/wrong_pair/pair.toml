@@ -1,0 +1,14 @@
+# (e) A wrong pair of the kind `invariant`: the engine refutes it.
+map = "map.txt"
+
+[reference]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/split.sv"
+top = "split"
+clock = "clk"
+reset = "rst"

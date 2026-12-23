@@ -1,0 +1,14 @@
+// The behavior of `unit.sv`. Each register of the source language has a
+// reset value, so the storage `st` has a reset here (#696).
+module Unit() {
+    input en: Bool;
+    input d: UInt[4];
+    output q: UInt[4];
+    output s: UInt[4];
+    reg cnt: UInt[4] = 0;
+    reg st: UInt[4] = 0;
+    cnt := if (en) { cnt +% 1 } else { cnt };
+    st := if (en) { d } else { st };
+    q := cnt;
+    s := st;
+}

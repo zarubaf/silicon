@@ -1,0 +1,15 @@
+# Two modules by hand of another structure, each with storage with no reset.
+# The names of the state differ. `u.last_q` and `u.valid_q` have no partner: they stay free.
+map = "map.txt"
+
+[reference]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/split.sv"
+top = "split"
+clock = "clk"
+reset = "rst"

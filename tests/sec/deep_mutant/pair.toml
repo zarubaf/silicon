@@ -1,0 +1,14 @@
+# A mutant that differs after the bounded check: `abc pdr` gives the counterexample.
+map = "map.txt"
+
+[reference]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/unit_deep.sv"
+top = "unit_deep"
+clock = "clock"
+reset = "reset"

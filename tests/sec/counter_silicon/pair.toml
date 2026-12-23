@@ -1,0 +1,15 @@
+# (d) A Silicon design against a module by hand of another structure. Each
+# register has a reset, so the start relation is empty.
+map = "map.txt"
+
+[reference]
+file = "../designs/counter.sv"
+top = "counter"
+clock = "clk"
+reset = "rst"
+
+[subject]
+file = "../designs/counter.si"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"

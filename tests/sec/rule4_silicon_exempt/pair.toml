@@ -1,0 +1,16 @@
+# (e) The storage of the reference has no reset. A Silicon register has a
+# reset value, so no Silicon subject can be in the start relation.
+map = "map.txt"
+exempt = "#696: the source language has no register with no reset value"
+
+[reference]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/unit.si"
+top = "Unit()"
+clock = "clock$0clk"
+reset = "clock$0rst"

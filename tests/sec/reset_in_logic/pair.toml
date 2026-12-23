@@ -1,0 +1,15 @@
+# A limit of the reading of the reset: an AND mask with the reset is logic before
+# the register, so the counter gets a fresh value in cycle 1. The pair is
+# correct, and it fails.
+
+[reference]
+file = "../designs/chain_mask.sv"
+top = "chain_mask"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/zero.sv"
+top = "zero"
+clock = "clock"
+reset = "reset"
