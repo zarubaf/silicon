@@ -3,8 +3,9 @@ import Silicon.Source.Cli
 
 /-!
 The input rule of `certify` (contracts spec, section 9). The command writes or removes no path
-that meets an input file: the root file, the map, and each source file and Lean file of the map.
-The Rust driver has the same rule (`refuse_input` in `crates/driver/src/cli.rs`).
+that meets an input file. The input files are the root file, the map, and each source file and
+Lean file of the map. The Rust driver has the same rule (`refuse_input` in
+`crates/driver/src/cli.rs`).
 -/
 namespace Silicon.Source.Certify
 
@@ -37,8 +38,8 @@ def meets (path input : System.FilePath) : Option String :=
   else none
 
 /-!
-The input files that the arguments name, before pass 0 runs: the root file and the map, and each
-file that the map lists if the map reads and passes its checks. A map that fails names no file.
+The input files that the arguments name, before pass 0 runs. They are the root file and the map.
+If the map reads and passes its checks, they are also the files that the map lists.
 -/
 def namedInputs (file : String) (deps : Option String) : IO (List String) := do
   let some map := deps | return [file]
