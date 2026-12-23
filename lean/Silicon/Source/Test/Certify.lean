@@ -101,6 +101,11 @@ def names (hs : Array Header) : List String := hs.toList.map (key ·.unit.name)
 /-! The first error ends with its last line that is not empty, also for an output without one. -/
 #guard firstError "f.lean" "f.lean:2:3: error: bad\n  more\n\n" == "f.lean:2:3: error: bad\n  more"
 #guard firstError "f.lean" "no message\n" == "no message"
+/-! The `C006` text of a proof that a skipped module of its package can hold (section 8.6). -/
+#guard proofSkippedText "D.P" "demo" "D.Proof" "SiliconActual.«M$8»" ==
+  "`D.P` is not a declaration of a built Lean module of the package `demo`; the run skips " ++
+  "`D.Proof`, which depends on the actual module of another top; write a proof about " ++
+  "`SiliconActual.«M$8»`, or certify the top of the skipped module"
 
 /-! The certificate of section 9, with short digests. -/
 #guard certificateText
