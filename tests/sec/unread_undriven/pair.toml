@@ -1,0 +1,13 @@
+# A wire with no driver: Yosys rejects the text.
+
+[reference]
+file = "../designs/undriven.sv"
+top = "undriven"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/undriven.sv"
+top = "undriven"
+clock = "clock"
+reset = "reset"

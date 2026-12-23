@@ -1,0 +1,13 @@
+# A division with a free divisor before a register.
+
+[reference]
+file = "../designs/divide_reg.sv"
+top = "divide_reg"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divide_reg.sv"
+top = "divide_reg"
+clock = "clock"
+reset = "reset"

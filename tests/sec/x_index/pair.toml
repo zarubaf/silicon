@@ -1,0 +1,13 @@
+# An index past the width: the two engines give the `x` two values.
+
+[reference]
+file = "../designs/index2.sv"
+top = "index2"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/index2_zero.sv"
+top = "index2_zero"
+clock = "clock"
+reset = "reset"

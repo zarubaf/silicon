@@ -1,0 +1,13 @@
+# A division by a constant that is not 0 makes no `x`.
+
+[reference]
+file = "../designs/divide3.sv"
+top = "divide3"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divide3.sv"
+top = "divide3"
+clock = "clock"
+reset = "reset"

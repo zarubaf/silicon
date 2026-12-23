@@ -1,0 +1,13 @@
+# A division and a remainder with a free divisor.
+
+[reference]
+file = "../designs/divide.sv"
+top = "divide"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divide_ones.sv"
+top = "divide_ones"
+clock = "clock"
+reset = "reset"

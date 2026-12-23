@@ -1,0 +1,13 @@
+# A latch: the tool cannot read the unit.
+
+[reference]
+file = "../designs/latch.sv"
+top = "latch"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/latch.sv"
+top = "latch"
+clock = "clock"
+reset = "reset"

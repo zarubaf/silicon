@@ -1,0 +1,13 @@
+# A `$pmux` from a `case` statement.
+
+[reference]
+file = "../designs/select.sv"
+top = "select"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/select.sv"
+top = "select"
+clock = "clock"
+reset = "reset"
