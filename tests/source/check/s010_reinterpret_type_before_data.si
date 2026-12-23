@@ -1,0 +1,10 @@
+// S010: the type check of `T` (step 3) comes before the rules of a `data` context of `x` (step 4), so the memory `m` gets no text here.
+// TOP M()
+module M() {
+    output y: UInt[8];
+    mem m: [UInt[8]; 4];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` needs a type, not Int
+    let w = reinterpret(5, m);
+    y := 0;
+}

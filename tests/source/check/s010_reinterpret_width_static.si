@@ -1,0 +1,8 @@
+// S010: the text of `reinterpret` to another width is the same for a static value as for a hardware value.
+// TOP M()
+module M() domains() {
+    output y: UInt[16];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` gives a type of the same width, so it does not convert SInt[8] to UInt[16]; change the width with `resize`
+    y := reinterpret(UInt[16], SInt[8](3));
+}

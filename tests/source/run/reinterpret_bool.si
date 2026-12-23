@@ -1,0 +1,26 @@
+// `reinterpret` between `Bool` and `UInt[1]`, and between `[Bool; 4]` and `UInt[4]` (ADR 0042):
+// `true` is the bit 1, and the element 0 is the bit 0. A conversion with one leaf makes no core node.
+// TOP M()
+module M() domains() {
+    input b: Bool;
+    input u: UInt[1];
+    input x: UInt[4];
+    input f: [Bool; 4];
+    output bit: UInt[1];
+    output flag: Bool;
+    output flags: [Bool; 4];
+    output word: UInt[4];
+    output nine: UInt[4];
+    output one: Bool;
+    output inv: UInt[1];
+    bit := reinterpret(UInt[1], b);
+    flag := reinterpret(Bool, u);
+    flags := reinterpret([Bool; 4], x);
+    word := reinterpret(UInt[4], f);
+    nine := reinterpret(UInt[4], [true, false, false, true]);
+    one := reinterpret(Bool, UInt[1](1));
+    inv := reinterpret(UInt[1], !b);
+}
+// STEP in=(b true f.0 true f.1 true f.2 false f.3 true u 0 x 6) out=(bit 1 flag false flags.0 false flags.1 true flags.2 true flags.3 false inv 0 nine 9 one true word 11)
+// STEP in=(b false f.0 false f.1 false f.2 true f.3 false u 1 x 8) out=(bit 0 flag true flags.0 false flags.1 false flags.2 false flags.3 true inv 1 nine 9 one true word 4)
+// STEP in=(b true f.0 false f.1 false f.2 false f.3 false u 1 x 15) out=(bit 1 flag true flags.0 true flags.1 true flags.2 true flags.3 true inv 0 nine 9 one true word 0)

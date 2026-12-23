@@ -1,0 +1,11 @@
+// A hardware `reinterpret` into a struct charges the mark of its shared operand once, the zero size of the struct, and one
+// extract for each leaf in the lowering. The fuel equal to the total succeeds, and one unit less gives `S015`.
+// FUEL 144
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    input b: UInt[8];
+    input c: UInt[8];
+    output y: S;
+    y := reinterpret(S, b +% c);
+}

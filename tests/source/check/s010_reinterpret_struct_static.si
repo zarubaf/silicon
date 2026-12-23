@@ -1,0 +1,9 @@
+// S010: a static value gets the same text as a hardware value: a struct comes only from its bits type.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    output y: S;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` makes S only from UInt[8], not UInt[9]; convert the value to UInt[8] first
+    y := reinterpret(S, UInt[9](3));
+}

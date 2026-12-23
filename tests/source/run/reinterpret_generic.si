@@ -1,0 +1,26 @@
+// A generic helper calls `reinterpret` with its `comptime` type (ADR 0042): each call checks the pair
+// with the type of that call, here a struct and a tuple, for a hardware value and a static value.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+type Pair = (Bool, UInt[3]);
+fn bits(comptime T: Type, x: T) -> UInt[data_bits(T)] {
+    return reinterpret(UInt[data_bits(T)], x);
+}
+fn from(comptime T: Type, x: UInt[data_bits(T)]) -> T {
+    return reinterpret(T, x);
+}
+module M() domains() {
+    input u: UInt[8];
+    input s: S;
+    input t: Pair;
+    output y: S;
+    output z: UInt[8];
+    output q: UInt[4];
+    output k: UInt[8];
+    y := from(S, u);
+    z := bits(S, s);
+    q := bits(Pair, t);
+    k := bits(S, S(true, -3, 5));
+}
+// STEP in=(s.a false s.b -3 s.c 6 t.0 true t.1 5 u 181) out=(k 187 q 11 y.a true y.b -6 y.c 5 z 218)
+// STEP in=(s.a true s.b 7 s.c 1 t.0 false t.1 2 u 74) out=(k 187 q 4 y.a false y.b 5 y.c 2 z 47)

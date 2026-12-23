@@ -157,3 +157,32 @@ fn w10_the_layout_of_enums_is_per_leaf() {
     assert_eq!(c, 9 * 4096 + 3);
     assert_eq!(leaves(65536, 63), 9 * 65536 + 3);
 }
+
+/// W11. `reinterpret` of an array with `n` leaves walks each leaf once in each direction
+/// (ADR 0042). A static pack writes one step for each leaf into one bit buffer, and a static
+/// unpack makes one value for each part of its type. A hardware pack and a hardware unpack visit
+/// the root and each leaf once.
+#[test]
+fn w11_reinterpret_walks_each_leaf_of_a_data_type_once() {
+    let fixed = |n: u64, key: u64| {
+        let src = format!(
+            "module M() {{\n  output y: UInt[{n}];\n  \
+             y := reinterpret(UInt[{n}], reinterpret([Bool; {n}], UInt[{n}](5)));\n}}\n"
+        );
+        let counts = run(key, 1000, &src).counts;
+        (counts.packed, counts.unpacked)
+    };
+    assert_eq!(fixed(1024, 110), (1024, 1025));
+    assert_eq!(fixed(2048, 111), (2048, 2049));
+    let wired = |n: u64, key: u64| {
+        let src = format!(
+            "module M() {{\n  input x: [UInt[8]; {n}];\n  output y: [UInt[8]; {n}];\n  \
+             y := reinterpret([UInt[8]; {n}], reinterpret(UInt[{}], x));\n}}\n",
+            8 * n
+        );
+        let counts = run(key, 1000, &src).counts;
+        (counts.packed, counts.unpacked)
+    };
+    assert_eq!(wired(256, 112), (257, 257));
+    assert_eq!(wired(512, 113), (513, 513));
+}

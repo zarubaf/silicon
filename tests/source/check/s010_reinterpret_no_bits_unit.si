@@ -1,0 +1,8 @@
+// S010: `Unit` has 0 bits, so it has no bits type `UInt[0]`.
+// TOP M()
+module M() domains() {
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` has no bits type for Unit, because Unit has 0 bits, and a `UInt` has 1 to 65536 bits; convert its parts one at a time, or remove the conversion
+    y := reinterpret(UInt[8], ());
+}

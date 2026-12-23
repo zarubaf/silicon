@@ -1,0 +1,10 @@
+// S010: no conversion between two equal data types exists either.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    input s: S;
+    output y: S;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` converts S to S only through UInt[8]; convert the value to UInt[8] first
+    y := reinterpret(S, s);
+}

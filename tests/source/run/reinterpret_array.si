@@ -1,0 +1,22 @@
+// `reinterpret` between an array of `UInt` and its bits, and between a tuple and its bits through a
+// `type` alias (ADR 0042): the element 0 takes the low bits.
+// TOP M()
+type Pair = (Bool, UInt[3]);
+module M() domains() {
+    input u: UInt[12];
+    input f: [UInt[4]; 3];
+    input x: UInt[4];
+    input t: Pair;
+    output y: [UInt[4]; 3];
+    output z: UInt[12];
+    output p: Pair;
+    output q: UInt[4];
+    output k: UInt[12];
+    y := reinterpret([UInt[4]; 3], u);
+    z := reinterpret(UInt[12], f);
+    p := reinterpret(Pair, x);
+    q := reinterpret(UInt[4], t);
+    k := reinterpret(UInt[12], [UInt[4](1), 2, 3]);
+}
+// STEP in=(f.0 1 f.1 2 f.2 3 t.0 false t.1 5 u 2748 x 13) out=(k 801 p.0 true p.1 6 q 10 y.0 12 y.1 11 y.2 10 z 801)
+// STEP in=(f.0 15 f.1 0 f.2 9 t.0 true t.1 7 u 291 x 6) out=(k 801 p.0 false p.1 3 q 15 y.0 3 y.1 2 y.2 1 z 2319)

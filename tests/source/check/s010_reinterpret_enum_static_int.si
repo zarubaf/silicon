@@ -1,9 +1,9 @@
-// S010: `reinterpret(E, b)` needs `b: UInt[W + P]`, not a static `Int`.
+// S010: a static `Int` has no width, so it is not hardware data, also for `reinterpret(E, b)`.
 // TOP M()
 enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1 }
 module M() {
     output y: Op;
     // expected-error S010 @+2
-    // expected-message: `reinterpret` makes Op only from UInt[10], not Int
+    // expected-message: `reinterpret` converts only hardware data, not Int; use hardware data, for example a `UInt`, on both sides
     y := reinterpret(Op, 5);
 }

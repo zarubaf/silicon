@@ -103,9 +103,6 @@ unlisted | S010 `[]` needs the type [T; 0] from its context | 354
 unlisted | S010 `len` takes a string | 354
 unlisted | S010 `len` takes an array, a list, or a string, not { | 354
 unlisted | S010 `len` takes an array, not hardware {} | 354
-unlisted | S010 `reinterpret` keeps the width | 354
-unlisted | S010 `reinterpret` needs an enum here, not {} | 354
-unlisted | S010 `reinterpret` needs finite types, not {} | 354
 unlisted | S010 `resize` needs finite types of one signedness, n | 354
 unlisted | S010 `return` needs a value of {} | 354
 unlisted | S010 `static_assert` gives no value | 354
@@ -158,7 +155,6 @@ unlisted | S010 an arm has no select | 354
 unlisted | S010 an element has no type | 354
 unlisted | S010 an element of a container is data | 354
 unlisted | S010 an element of the tuple has no type | 354
-unlisted | S010 an enum is not hardware data | 354
 unlisted | S010 an extract is hardware | 354
 unlisted | S010 an index is a static integer, not {} | 354
 unlisted | S010 an index needs a string | 354
@@ -334,19 +330,6 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
-# `reinterpret` of each hardware data type (#718, ADRs 0042 and 0045): slice 1 adds the six rows
-# to section 6.2. Slice 2 of ADR 0042 removes the `lean` lines, and slice 3 removes the `rust`
-# lines and the `pin` lines.
-rust | S010 `reinterpret` of a non-data type | 718
-pin | S010 `reinterpret` of a non-data type | 718
-rust | S010 `reinterpret` of a type without bits | 718
-pin | S010 `reinterpret` of a type without bits | 718
-rust | S010 `reinterpret` without a bits type | 718
-pin | S010 `reinterpret` without a bits type | 718
-rust | S010 `reinterpret` from other bits | 718
-pin | S010 `reinterpret` from other bits | 718
-rust | S010 `reinterpret` to other bits | 718
-pin | S010 `reinterpret` to other bits | 718
 # The short form of a call (#724, ADR 0043): slice 1 adds the six rows to section 6.2. The Lean
 # slice removes the `lean` lines, and the Rust slice removes the `rust` lines and the `pin` lines.
 lean | S007 Arity of a call with inferable parameters | 724
