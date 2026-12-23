@@ -153,12 +153,13 @@ module mem$$16x8_r1w1(
 );
 
   reg [15:0][7:0] reg$$mem;
-  always_ff @(posedge clk) begin
-    automatic logic [15:0][7:0] _GEN;
+  reg [15:0][7:0] _GEN;
+  always_comb begin
     _GEN = reg$$mem;
     _GEN[w0_addr] = w0_data;
+  end // always_comb
+  always_ff @(posedge clk)
     reg$$mem <= w0_en ? _GEN : reg$$mem;
-  end // always_ff @(posedge)
   assign r0_data = reg$$mem[r0_addr];
 endmodule
 ```
