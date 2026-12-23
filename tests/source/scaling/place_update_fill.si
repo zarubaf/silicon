@@ -1,7 +1,6 @@
 // A loop fills a static array with hardware values (ADR 0044). Each update binds only its new leaf, and the root
-// refreshes in place by the delta of its part. The rebind of an update charged the size of the whole root before,
-// so the fuel and the core IR grew as N^2. Now the first update opens the root with the charge N, and each later
-// update charges the size of its value.
+// refreshes in place by the delta of its part. The first update opens the root with the charge N, and each later
+// update charges the size of its value, so the fuel and the core IR grow as N.
 // SCALE place_update_fill 64 128 256 512 1024
 // TOP M()
 module M() domains() {
