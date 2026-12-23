@@ -716,3 +716,135 @@ fn a_declaration_without_a_symbol_stops_the_run() {
     let syms = scan::of(&file, None).syms;
     let _ = syms.decl(x);
 }
+
+/// Whether each container node of `a` has the numbers that a build from its parts gives. The
+/// walk keeps its own stack.
+fn numbers_hold(ev: &Evaluator<'_>, a: &Agg) -> bool {
+    let mut work = vec![a];
+    while let Some(x) = work.pop() {
+        if let Agg::Array(n, p) | Agg::Tuple(n, p) | Agg::Record(n, p) | Agg::List(n, p) = x {
+            if Agg::shape(&ev.graph, &ev.tys, n.ty, &p.0) != Some(*n) {
+                return false;
+            }
+            work.extend(p.0.iter());
+        }
+    }
+    true
+}
+
+/// The function `f` of `src` with the parameter `x` as a reference, run with much fuel. The
+/// result is `Ok` with the text of the final value of `x` when the stored numbers of each node
+/// of `x` equal a build from its parts, else `Err` with that text or the error.
+fn final_numbers(src: &str, run: u64) -> Result<String, String> {
+    let file = load(src).unwrap();
+    let mut ev = evaluator(&file, run);
+    let drive = |ev: &mut Evaluator<'_>| -> Result<Result<String, String>, Stop> {
+        let Some(item) = file
+            .ast()
+            .iter()
+            .position(|it| matches!(it, Item::Fn { name, .. } if name.name == "f"))
+        else {
+            return Ok(Err("no function f".to_owned()));
+        };
+        let Some(Item::Fn { params, body, .. }) = file.ast().get(item) else {
+            return Ok(Err("no function f".to_owned()));
+        };
+        let Some(param) = params.first() else {
+            return Ok(Err("no parameter".to_owned()));
+        };
+        ev.item = item;
+        ev.ret = Some(ev.tys.mk(Ty::Bool));
+        let ty = ev.type_expr(&param.ty)?;
+        let id = ev.decl(&param.name)?;
+        let sym = ev.sym(id);
+        let path = ev.paths.child(None, sym);
+        let value = ref_x(ev, path, ty);
+        ev.bind(
+            id,
+            Slot {
+                ty: Some(ty),
+                mutable: true,
+                value,
+            },
+        );
+        ev.fresh(id);
+        ev.fuel = Fuel::new(1 << 40);
+        for stmt in body {
+            if ev.stmt(stmt)?.is_some() {
+                break;
+            }
+        }
+        let Some(slot) = ev.store.slot(id) else {
+            return Ok(Err("no x".to_owned()));
+        };
+        let text = val_text(ev, &slot.value);
+        Ok(match &slot.value {
+            Val::Agg(a) if !numbers_hold(ev, a) => Err(text),
+            _ => Ok(text),
+        })
+    };
+    error_text(drive(&mut ev)).and_then(|r| r)
+}
+
+/// The places of the root `((UInt[8], [UInt[8]; 2]), [UInt[8]; 3])` with the values that each
+/// can take: a static value, and a value with a hardware leaf.
+const PLACES: &[(&str, &[&str])] = &[
+    ("x.0.0", &["7", "x.1[2]", "x.0.1[0] +% 1"]),
+    ("x.0.1[0]", &["5", "x.0.0"]),
+    ("x.0.1[1]", &["6", "x.1[0] ^ x.0.0"]),
+    (
+        "x.0.1",
+        &["[UInt[8](1), UInt[8](2)]", "[x.0.0, UInt[8](3)]"],
+    ),
+    ("x.1[0]", &["0", "x.0.1[1]"]),
+    ("x.1[2]", &["9", "x.1[1]"]),
+    (
+        "x.1",
+        &[
+            "[UInt[8](1), UInt[8](2), UInt[8](3)]",
+            "[x.0.0, UInt[8](0), x.1[0]]",
+        ],
+    ),
+    (
+        "x.0",
+        &["(UInt[8](4), [UInt[8](1), UInt[8](2)])", "(x.1[1], x.0.1)"],
+    ),
+];
+
+/// The scalar places that a `mut` actual of a call takes while a read of `x` waits.
+const SCALARS: &[&str] = &[
+    "x.0.0", "x.0.1[0]", "x.0.1[1]", "x.1[0]", "x.1[1]", "x.1[2]",
+];
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(96))]
+
+    /// A random sequence of place updates of a root, with reads that wait at the root while a
+    /// `mut` write-back changes it, keeps the stored numbers of each node equal to a build from
+    /// its parts. A debug build also checks the path of each refresh (`refresh_path`).
+    #[test]
+    fn random_place_updates_keep_the_stored_numbers(
+        steps in proptest::collection::vec((0usize..64, 0usize..4, 0usize..6), 1..14),
+        run in 0u64..1_000_000,
+    ) {
+        use std::fmt::Write as _;
+        let mut body = String::new();
+        for (i, (place, value, scalar)) in steps.into_iter().enumerate() {
+            let (p, vs) = PLACES[place % PLACES.len()];
+            if place >= 48 {
+                let s = SCALARS[scalar];
+                let g = if value % 2 == 0 { "zero" } else { "bump" };
+                let _ = write!(body, "let q{i} = (x, {g}({s}), x.0, x.1[{}]);\n  ", scalar % 3);
+            } else {
+                let _ = write!(body, "{p} = {};\n  ", vs[value % vs.len()]);
+            }
+        }
+        let src = format!(
+            "fn zero(mut z: UInt[8]) -> Int {{\n  z = UInt[8](0);\n  return 0;\n}}\n\
+             fn bump(mut z: UInt[8]) -> Int {{\n  z = z +% 1;\n  return 0;\n}}\n{}",
+            assign_in("((UInt[8], [UInt[8]; 2]), [UInt[8]; 3])", &body)
+        );
+        let r = final_numbers(&src, 700_100_000 + run);
+        proptest::prop_assert!(r.is_ok(), "{src}\n{r:?}");
+    }
+}
