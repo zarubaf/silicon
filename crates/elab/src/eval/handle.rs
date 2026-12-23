@@ -122,8 +122,8 @@ impl Evaluator<'_> {
         if matches!(self.tys.get(t), Ty::Reg(_) | Ty::Wire(_)) {
             format!(
                 "expected `{ty}`, but the value is {a}; a handle type takes only a handle of \
-                 exactly this type, and a `let` with no type keeps a handle; give such a handle, \
-                 or keep data with `let x = read(r);`"
+                 exactly this type, so give such a handle or change the type; a `let` with no \
+                 type keeps a handle, and `read` gives the data of a register or a wire"
             )
         } else if self.tys.get(t).is_handle() {
             format!(

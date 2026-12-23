@@ -734,8 +734,8 @@ fn convert_text(f: Prelude, to: &Ty, from: &Ty, u: &str, t: &str) -> String {
             )
         }
         (Prelude::Reinterpret, Ty::UInt(_) | Ty::SInt(_), Ty::UInt(_) | Ty::SInt(_)) => format!(
-            "`reinterpret` changes only the signedness, so it does not convert {u} to {t}; change \
-             the width with `resize`"
+            "`reinterpret` gives a type of the same width, so it does not convert {u} to {t}; \
+             change the width with `resize`"
         ),
         _ => format!("no conversion of {u} to {t} here"),
     }
