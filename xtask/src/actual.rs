@@ -33,8 +33,10 @@ const AXIOMS: &[&str] = &["Classical.choice", "Quot.sound", "propext"];
 
 /// The longest build of one actual module. The slowest corpus module takes about 12 s, so the
 /// limit leaves a margin of about 10 for a loaded host. A busy host can make a build more than 4
-/// times longer, and the kernel time grows faster than the size of a module (#728). Thus each
-/// corpus design stays small, and a large one is split into several files.
+/// times longer (#728). The kernel time follows the number of statements, and each field update of
+/// a mutable record local lowers to a copy of all n leaves, so k updates give n * k statements.
+/// Thus each corpus design stays small, and a large one is split into several files, until the
+/// kernel check scales (#741) and ADR 0044 removes the copy (#719).
 const LIMIT: Duration = Duration::from_secs(120);
 
 /// The answer of `silicon schema --lean` for one design.
