@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `cargo xtask svsim`: the simulation of the emitted Verilog. For
-//! each file with `STEP` lines of the suites `run` and `book`, `silicon
+//! each file with `STEP` lines of the suites `run`, `book`, and `lib`, `silicon
 //! build` writes the design, and Verilator simulates the emitted files alone
 //! under a testbench with the vectors of the file. The outputs must equal
 //! the expected outputs of the vectors, which the two interpreters check in
@@ -211,7 +211,7 @@ fn simulate(
     })
 }
 
-/// The files of the suites `run` and `book` with a `STEP` line, and the
+/// The files of the suites `run`, `book`, and `lib` with a `STEP` line, and the
 /// number of the other `.si` files. A file without a `STEP` line expects an
 /// error, has an extern without a definition, or is a package file.
 fn designs(repo: &Repo) -> Result<(Vec<PathBuf>, usize)> {
@@ -273,7 +273,7 @@ pub fn run(repo: &Repo) -> Result<bool> {
     let work = tempfile::tempdir().context("cannot make a temporary directory")?;
     let dir = |index: usize| work.path().join(index.to_string());
     let Some((first, rest)) = names.split_first() else {
-        bail!("no file of the suites `run` and `book` has a `STEP` line");
+        bail!("no file of the suites `run`, `book`, and `lib` has a `STEP` line");
     };
     // The first design compiles the runtime of Verilator for each later one.
     let mut results = vec![simulate(&silicon, &repo.root, first, &dir(0), &[])];

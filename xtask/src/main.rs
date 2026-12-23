@@ -140,7 +140,7 @@ enum Command {
     Lec,
     /// Compare each pair of modules of `tests/sec/` for sequential equivalence with `sby`, against the inventory.
     Sec,
-    /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run` and `book` in Verilator, against its vectors.
+    /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run`, `book`, and `lib` in Verilator, against its vectors.
     Svsim,
     /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
     Actual,

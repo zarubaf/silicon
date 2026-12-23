@@ -20,8 +20,8 @@ pub fn source_corpus_dir() -> PathBuf {
 
 /// The directories of the suites whose files hold source vectors. The
 /// simulation of the emitted Verilog runs each file with a `STEP` line.
-pub fn vector_dirs() -> [PathBuf; 2] {
-    ["tests/source/run", "tests/source/book"].map(PathBuf::from)
+pub fn vector_dirs() -> [PathBuf; 3] {
+    ["tests/source/run", "tests/source/book", "tests/source/lib"].map(PathBuf::from)
 }
 
 /// The inventory of the LEC checks.
@@ -67,12 +67,13 @@ mod tests {
     #[test]
     fn the_paths_exist_in_this_tree() {
         let repo = this_repo();
-        let [run, book] = vector_dirs();
+        let [run, book, lib] = vector_dirs();
         for p in [
             corpus_dir(),
             source_corpus_dir(),
             run,
             book,
+            lib,
             lec_inventory(),
             diff_inventory(),
             sec_dir(),
