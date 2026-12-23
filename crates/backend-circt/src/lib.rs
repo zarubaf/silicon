@@ -15,6 +15,7 @@ use core_ir::typed::{Design, address_width};
 
 use crate::mlir::{Dir, Pin, Ty};
 pub use crate::models::memory_model;
+use crate::names::Target;
 pub use crate::verilog::{ToolError, verilog};
 
 /// The configuration `(D, W, R, P)` of a memory module.
@@ -56,12 +57,13 @@ impl MemConfig {
     }
 }
 
-/// The MLIR text of each module of `design`, and the memory configurations.
-fn modules(design: &Design) -> (String, BTreeSet<MemConfig>) {
+/// The MLIR text of each module of `design` for `target`, and the memory
+/// configurations.
+fn modules(design: &Design, target: Target) -> (String, BTreeSet<MemConfig>) {
     let mut text = String::new();
     let mut configs = BTreeSet::new();
     for module in design.modules() {
-        let (module, used) = lower::module(design, module);
+        let (module, used) = lower::module(design, module, target);
         text.push_str(&module);
         configs.extend(used);
     }
@@ -75,8 +77,13 @@ fn modules(design: &Design) -> (String, BTreeSet<MemConfig>) {
 /// each typed index is in its table.
 #[must_use]
 pub fn lower(design: &Design) -> String {
-    let (mut text, configs) = modules(design);
-    text.push_str(&lower::externs(design));
+    lower_for(design, Target::Mlir)
+}
+
+/// The MLIR text of `design` with the names of `target`.
+fn lower_for(design: &Design, target: Target) -> String {
+    let (mut text, configs) = modules(design, target);
+    text.push_str(&lower::externs(design, target));
     for config in configs {
         text.push_str(&mlir::extern_module(&config.module_name(), &config.pins()));
     }
@@ -86,5 +93,5 @@ pub fn lower(design: &Design) -> String {
 /// The memory configurations of a checked design, sorted, each once.
 #[must_use]
 pub fn memory_configs(design: &Design) -> Vec<MemConfig> {
-    modules(design).1.into_iter().collect()
+    modules(design, Target::Mlir).1.into_iter().collect()
 }
