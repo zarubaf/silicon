@@ -1018,7 +1018,13 @@ impl Evaluator<'_> {
             .map(|level| std::mem::replace(&mut level.old, Agg::Static(Value::Unit)))
             .collect();
         let (r, old) = self.put_at(pos, (above, cur, used), y, keys)?;
-        Ok((r, Undo { levels, old }))
+        Ok((
+            r,
+            Undo {
+                levels,
+                old: old.into_val(),
+            },
+        ))
     }
 
     /// Applies `f` to the list of the aggregate `root` at the numbers `keys`, in place: the nodes
@@ -1334,7 +1340,7 @@ impl Evaluator<'_> {
                 y,
                 Undo {
                     levels: Vec::new(),
-                    old: part,
+                    old: part.into_val(),
                 },
             )
         } else {

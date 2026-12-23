@@ -84,7 +84,7 @@ pub(crate) enum Agg {
 /// static value that left there.
 pub(crate) struct Undo {
     pub levels: Vec<Agg>,
-    pub old: Agg,
+    pub old: Val,
 }
 
 /// The parts of a container node. Its drop keeps its own stack, as the derived drop would
