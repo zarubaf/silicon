@@ -1,0 +1,9 @@
+// TOP M()
+// DEPS ../packages/attachment.deps
+// S003: no name of the body is in scope at an attachment, so a register of the body is no argument. It is not the `S005` of a static position.
+// expected-error S003 @+3
+// expected-message: `count` is not declared
+import f as demo;
+module M() conforms demo::C(count) using demo::P() {
+    reg count: UInt[4] = 0;
+}
