@@ -679,10 +679,11 @@ hw.module.extern @mem$$1x4_r0w0(in %clk : !seq.clock)
     fn the_verilog_stand_in_has_the_registers_of_the_mlir_stand_in() {
         assert_eq!(
             verilog_stand_ins(LEAN).unwrap(),
-            "module blk(\n  input c,\n  input [3:0] a,\n  output [1:0] y\n);\n  \
+            "module \\blk (\n  input \\c ,\n  input [3:0] \\a ,\n  output [1:0] \\y \n);\n  \
              reg [3:0] reg$$blk$$a;\n  reg [1:0] reg$$blk$$y;\n  \
-             always_ff @(posedge c) begin\n    reg$$blk$$a <= a;\n    reg$$blk$$y <= '0;\n  end\n  \
-             assign y = reg$$blk$$y;\nendmodule\n"
+             always_ff @(posedge \\c ) begin\n    reg$$blk$$a <= \\a ;\n    \
+             reg$$blk$$y <= '0;\n  end\n  \
+             assign \\y = reg$$blk$$y;\nendmodule\n"
         );
     }
 
@@ -705,12 +706,14 @@ hw.module.extern @mem$$1x4_r0w0(in %clk : !seq.clock)
         );
         assert_eq!(
             verilog_stand_ins(TWO_CLOCKS).unwrap(),
-            "module blk(\n  input ca,\n  input cb,\n  input [3:0] a,\n  output [1:0] y\n);\n  \
+            "module \\blk (\n  input \\ca ,\n  input \\cb ,\n  input [3:0] \\a ,\n  \
+             output [1:0] \\y \n);\n  \
              reg [3:0] reg$$blk$$a;\n  reg [1:0] reg$$blk$$y;\n  \
-             always_ff @(posedge ca) begin\n    reg$$blk$$a <= a;\n    reg$$blk$$y <= '0;\n  end\n  \
+             always_ff @(posedge \\ca ) begin\n    reg$$blk$$a <= \\a ;\n    \
+             reg$$blk$$y <= '0;\n  end\n  \
              reg [0:0] reg$$blk$$cb;\n  \
-             always_ff @(posedge cb) begin\n    reg$$blk$$cb <= '0;\n  end\n  \
-             assign y = reg$$blk$$y;\nendmodule\n"
+             always_ff @(posedge \\cb ) begin\n    reg$$blk$$cb <= '0;\n  end\n  \
+             assign \\y = reg$$blk$$y;\nendmodule\n"
         );
     }
 
@@ -730,11 +733,11 @@ hw.module.extern @mem$$1x4_r0w0(in %clk : !seq.clock)
         );
         assert_eq!(
             verilog_stand_ins(mlir).unwrap(),
-            "module tick(\n  input ca,\n  input cb\n);\n  \
+            "module \\tick (\n  input \\ca ,\n  input \\cb \n);\n  \
              reg [0:0] reg$$tick$$ca;\n  \
-             always_ff @(posedge ca) begin\n    reg$$tick$$ca <= '0;\n  end\n  \
+             always_ff @(posedge \\ca ) begin\n    reg$$tick$$ca <= '0;\n  end\n  \
              reg [0:0] reg$$tick$$cb;\n  \
-             always_ff @(posedge cb) begin\n    reg$$tick$$cb <= '0;\n  end\nendmodule\n"
+             always_ff @(posedge \\cb ) begin\n    reg$$tick$$cb <= '0;\n  end\nendmodule\n"
         );
     }
 
