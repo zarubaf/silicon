@@ -114,11 +114,18 @@ impl Evaluator<'_> {
     }
 
     /// The text of a wrong value or leaf `a` at the type `t` with the handle flag (section 6.2,
-    /// Lean `handleUseText`). A handle type gives "Typed use at a handle type". Another type, such
-    /// as `[Reg[UInt[8]]; 1]`, gives "Typed use at a container of handles".
+    /// Lean `handleUseText`). A handle type gives "Typed use at a handle type". `Reg[T]` and
+    /// `Wire[T]` give "Typed use at a handle type with data". Another type, such as
+    /// `[Reg[UInt[8]]; 1]`, gives "Typed use at a container of handles".
     pub(super) fn handle_use_text(&self, t: TyId, a: &str) -> String {
         let ty = self.tys.text(t);
-        if self.tys.get(t).is_handle() {
+        if matches!(self.tys.get(t), Ty::Reg(_) | Ty::Wire(_)) {
+            format!(
+                "expected `{ty}`, but the value is {a}; a handle type takes only a handle of \
+                 exactly this type, and a `let` with no type keeps a handle; give such a handle, \
+                 or keep data with `let x = read(r);`"
+            )
+        } else if self.tys.get(t).is_handle() {
             format!(
                 "expected `{ty}`, but the value is {a}; a handle type takes only a handle of \
                  exactly this type, so give such a handle or change the type"

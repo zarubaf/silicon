@@ -191,6 +191,23 @@ fn side_text(v: &Value, tys: &Types) -> String {
     }
 }
 
+/// The `S011` text of the static sides `x` and `y` that differ in the arms of a hardware `kw`
+/// (section 6.2, Lean `differText`). Two static integers have no hardware type yet, so their
+/// text names one.
+fn differ_text(kw: &str, x: &Value, y: &Value, tys: &Types) -> String {
+    let (a, b) = (side_text(x, tys), side_text(y, tys));
+    match (x, y) {
+        (Value::Int(_), Value::Int(_)) => format!(
+            "the arms of a hardware `{kw}` differ in a static part: {a} and {b}; give each number \
+             a hardware type, for example `UInt[8](1)`, or move the part out of the `{kw}`"
+        ),
+        _ => format!(
+            "the arms of a hardware `{kw}` differ in a static part: {a} and {b}; give the part \
+             one value and type in each arm, or move it out of the `{kw}`"
+        ),
+    }
+}
+
 /// The static parts of the arms of a hardware `kw` (section 7.4) of the joined type `t`. Each
 /// arm `y` after the first compares with the first arm `x` in arm order, and the compare
 /// charges the sum of the two sizes, as a static equality does. Identical arms pass, so a
@@ -215,18 +232,7 @@ fn arm_static(
     let Some((x, ys)) = values.split_first() else {
         return sides_type((kw, pos), sides, 0, (graph, tys));
     };
-    let differ = |y: &Value, tys: &Types| {
-        fail(
-            Code::S011,
-            pos,
-            format!(
-                "the arms of a hardware `{kw}` differ in a static part: {} and {}; give the \
-                 part one value and type in each arm, or move it out of the `{kw}`",
-                side_text(x, tys),
-                side_text(y, tys)
-            ),
-        )
-    };
+    let differ = |y: &Value, tys: &Types| fail(Code::S011, pos, differ_text(kw, x, y, tys));
     let mut odd: Option<&Value> = None;
     for y in ys {
         fuel.pay(u128::from(x.size()) + u128::from(y.size()))
