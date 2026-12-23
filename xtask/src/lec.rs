@@ -268,7 +268,7 @@ fn model_checks(
 
 #[cfg(test)]
 mod tests {
-    use backend_circt::{lower, verilog};
+    use backend_circt::lower;
     use core_ir::check::check;
     use core_ir::text::parse;
 
@@ -307,7 +307,7 @@ mod tests {
             reference: reference(src),
             lean_models: String::new(),
             rust_lower: rust_lower.to_owned(),
-            rust_verilog: verilog(verilog_of).unwrap(),
+            rust_verilog: tools::verilog(verilog_of).unwrap(),
             rust_models: String::new(),
         }
     }

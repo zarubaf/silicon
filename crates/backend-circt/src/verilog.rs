@@ -31,12 +31,15 @@ impl fmt::Display for ToolError {
 impl Error for ToolError {}
 
 /// The Verilog of `mlir`, which `firtool` exports without the random
-/// initialization of registers and without location comments.
+/// initialization of registers and without location comments. `firtool`
+/// renames a name that is one of its reserved words, so the crate gives it
+/// only a text without such a name: the MLIR for the export of a design, or
+/// the memory models.
 ///
 /// # Errors
 ///
 /// `firtool` is not on the `PATH`, or it rejects `mlir`.
-pub fn verilog(mlir: &str) -> Result<String, ToolError> {
+pub(crate) fn verilog(mlir: &str) -> Result<String, ToolError> {
     run(
         FIRTOOL,
         &[
@@ -80,4 +83,18 @@ fn run(tool: &'static str, args: &[&str], stdin: &str) -> Result<String, ToolErr
         .map_err(failed)?;
     String::from_utf8(output.stdout)
         .map_err(|_| ToolError::Failed(tool, "the output is not valid UTF-8".to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verilog_reports_invalid_mlir() {
+        let error = verilog("hw.module @broken(").err().map(|e| e.to_string());
+        assert!(
+            error.as_deref().is_some_and(|e| e.starts_with("firtool: ")),
+            "{error:?}"
+        );
+    }
 }
