@@ -404,7 +404,7 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
     );
     assert_eq!(
         parts(1, 2, 720_000_091),
-        "S011 1:1 the arms of a hardware `match` differ in a static part: 1 and 2; give the part one \
-         value and type in each arm, or move it out of the `match`"
+        "S011 1:1 the arms of a hardware `match` differ in a static part: 1 and 2; give each number \
+         a hardware type, for example `UInt[8](1)`, or move the part out of the `match`"
     );
 }
