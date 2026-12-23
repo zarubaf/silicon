@@ -193,7 +193,7 @@ pub(super) fn int_part(ev: &mut Evaluator<'_>, p: PathId, t: TyId) -> Val {
 /// give `()`. Two static arms of a type that is not hardware data are a static pair (F19). It
 /// charges the sum of the sizes, here 1 + 1. Equal arms give the static value, and different
 /// arms are `S011` at the `if`. An `Int` arm and a `Bool` arm have no join, so they are `S010`.
-/// The assignment `x.1 = ...` binds the hardware leaf of `x` again, at the next version.
+/// The assignment `x.1 = ...` gives a static part, so it binds nothing, and `x.0` keeps its name.
 #[test]
 fn scalar_arms_keep_the_rule_of_slice_one_and_static_pairs_follow_f19() {
     let r = |s: &str, run: u64, fuel: u64| run_if("(Bool, Int)", s, run, fuel, int_part);
@@ -208,10 +208,7 @@ fn scalar_arms_keep_the_rule_of_slice_one_and_static_pairs_follow_f19() {
         " | ref x | 15"
     );
     let same = "x.1 = if (x.0) { 3 } else { 3 };";
-    assert_eq!(
-        r(same, 710_000_441, ALL),
-        "x$1v$0e=x$0e | [x$1v$0e, (int 3)] | 18"
-    );
+    assert_eq!(r(same, 710_000_441, ALL), " | [x$0e, (int 3)] | 18");
     assert_eq!(r(same, 710_000_442, 11), "S015 2:3");
     let differ = "x.1 = if (x.0) { 3 } else { 4 };";
     assert_eq!(r(differ, 710_000_443, 10), "S015 2:9");
