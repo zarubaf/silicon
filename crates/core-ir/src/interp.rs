@@ -28,17 +28,18 @@ impl<'d> Sim<'d> {
     /// Builds the all-zero start state of `design`.
     ///
     /// # Errors
-    /// Returns `E014` at the first `extern` item if the design has an extern:
-    /// no environment gives the extern a semantics (spec section 5.4).
+    /// Returns `E014` at the `extern` item with the lowest position if the design
+    /// has an extern: no environment gives the extern a semantics (spec section 5.4).
     ///
     /// # Panics
     /// `design` must come from [`crate::check::check`]. An instance of an
     /// extern that the design does not declare panics.
     pub fn new(design: &'d Design) -> Result<Sim<'d>, Diagnostic> {
         // Spec section 5.4: each extern gives E014, also an extern that no
-        // instance runs, so the first extern item wins. The check comes
-        // before any frame: the hierarchy can be exponentially large.
-        if let Some(ext) = design.externs.first() {
+        // instance runs, so the lowest position wins (section 6.4.3). A front
+        // end can emit the externs in another order than their positions. The
+        // check comes before any frame: the hierarchy can be exponentially large.
+        if let Some(ext) = design.externs.iter().min_by_key(|ext| ext.span) {
             return Err(Diagnostic {
                 code: ErrorCode::E014,
                 span: ext.span,
