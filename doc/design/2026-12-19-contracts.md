@@ -5,7 +5,7 @@
 
 ## 1. Purpose and scope
 
-This spec defines the contracts of slice 6a of the front end. It gives the binding schema, the actual machine, the obligations, the checker, the certificate, and the evidence policy. [The front-end spec](2026-10-09-frontend.md) gives the syntax, the resolution, the arguments, the `S` codes, and the phases (sections 5.6, 12.7, and 14.6). Its decision rows F50 to F67 hold the decisions. Issue #520 holds the plan, and [ADR 0037](../adr/0037-contracts-bind-a-generated-actual-module.md) and [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md) give the reasons.
+This spec defines the contracts of slice 6a of the front end. It gives the binding schema, the actual machine, the obligations, the checker, the certificate, and the evidence policy. [The front-end spec](2026-10-09-frontend.md) gives the syntax, the resolution, the arguments, the `S` codes, and the phases (section 5.6). [Its history](2026-12-23-frontend-history.md) gives the slice and the phases (sections H12.7 and H14.6). Its decision rows F50 to F67 hold the decisions. Issue #520 holds the plan, and [ADR 0037](../adr/0037-contracts-bind-a-generated-actual-module.md) and [ADR 0038](../adr/0038-slice-6-splits-into-contracts-and-domains.md) give the reasons.
 
 Slice 6 has two milestones (F50). Slice 6a has the contracts, and slice 6b has more than one domain. This spec covers slice 6a. Section 11 gives the parts of slice 6b that this spec owns. These are the events of the schema and the actual machine of a top with more domains. The front-end spec gives the other rules of slice 6b, and [ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md) gives the reasons.
 
@@ -467,7 +467,7 @@ theorem Cycle.trace {S : Spec σ} {A : Machine σ} (c : Cycle S A)
     A.run (A.next a r) is = S.run S.start is
 ```
 
-Take any actual state `a` and a reset input `r`. After the reset step, the actual outputs equal the specification outputs on each list of inputs that the specification allows. Equality starts at the next observation after the reset, as v0.1 section 7 requires. `silicon-check` does not import the module, so the rule `lean-exe-imports` holds. Phase 5 of the front-end spec, section 14.6, proves it.
+Take any actual state `a` and a reset input `r`. After the reset step, the actual outputs equal the specification outputs on each list of inputs that the specification allows. Equality starts at the next observation after the reset, as v0.1 section 7 requires. `silicon-check` does not import the module, so the rule `lean-exe-imports` holds. Phase 5 of the history of the front end, section H14.6, proves it.
 
 ## 8. The checker
 
@@ -547,7 +547,7 @@ The codes of the checker form the family `C`. Each one has the exit code 1, as a
 | `C007` | 6    | The import closure of the contract module holds no actual module, no proof module, and no module of the core or the source.                                  |
 | `C008` | 6    | The closure of the two applications uses only the axioms of the evidence policy.                                                                             |
 
-The steps are those of `silicon-check certify` in section 3. The first failure wins, in the order of the steps, and in a step in the order of this section. Phase 4 of the front-end spec, section 14.6, brings the family into Lean and Rust, and the rule `arch-codes` then compares it.
+The steps are those of `silicon-check certify` in section 3. The first failure wins, in the order of the steps, and in a step in the order of this section. Phase 4 of the history of the front end, section H14.6, brings the family into Lean and Rust, and the rule `arch-codes` then compares it.
 
 The first line of an error has the form `error[C005]: 3:5: <message>`. The position is in the root file, so it has no file, as an error of the root has (front-end spec, section 6.2). These are the positions:
 
@@ -645,7 +645,7 @@ v0.1 allows another policy as a separately named evidence mode, with its extra t
 
 ## 11. Domains (slice 6b)
 
-Slice 6b brings more than one domain (front-end spec, decision rows F68 to F76). It keeps the formats of this spec. Phase 16 of the front-end spec, section 14.6 (#602), brought the events into Lean and Rust. These rules give the schema and the actual machine of a top with more domains:
+Slice 6b brings more than one domain (front-end spec, decision rows F68 to F76). It keeps the formats of this spec. Phase 16 of the history of the front end, section H14.6 (#602), brought the events into Lean and Rust. These rules give the schema and the actual machine of a top with more domains:
 
 - `domains` lists each domain of the top, in the order of its clause.
 - `events` is empty for a top with one domain or none. For a top with two or more domains, it lists each domain, in the order of `domains` (F76). Thus each schema of slice 6a stays.
