@@ -1,0 +1,66 @@
+// User names that equal a core keyword, a made field form, or a backend name are legal.
+// Each one is the name of a wire here.
+// The other names_keywords files take the other kinds of names, so that each actual module stays small (#728).
+// TOP Top()
+module Wires() {
+    input a: UInt[4];
+    output y: UInt[4];
+    let design = a +% 0;
+    let bits = a +% 1;
+    let deps = a +% 2;
+    let next = a +% 3;
+    let write = a +% 4;
+    let inst = a +% 5;
+    let assign = a +% 6;
+    let reset = a +% 7;
+    let sync = a +% 8;
+    let not = a +% 9;
+    let add = a +% 10;
+    let sub = a +% 11;
+    let mul = a +% 12;
+    let and = a +% 13;
+    let or = a +% 14;
+    let xor = a +% 15;
+    let shl = a +% 0;
+    let shru = a +% 1;
+    let shrs = a +% 2;
+    let concat = a +% 3;
+    let icmp = a +% 4;
+    let mux = a +% 5;
+    let extract = a +% 6;
+    let replicate = a +% 7;
+    let read = a +% 8;
+    let eq = a +% 9;
+    let ne = a +% 10;
+    let ult = a +% 11;
+    let ule = a +% 12;
+    let ugt = a +% 13;
+    let uge = a +% 14;
+    let slt = a +% 15;
+    let sle = a +% 0;
+    let sgt = a +% 1;
+    let sge = a +% 2;
+    let clk = a +% 3;
+    let rst = a +% 4;
+    let ret = a +% 5;
+    let rdata = a +% 6;
+    let rvalid = a +% 7;
+    let ren = a +% 8;
+    let raddr = a +% 9;
+    let n = a +% 10;
+    let c = a +% 11;
+    let v = a +% 12;
+    let b = a +% 13;
+    let t = a +% 14;
+    let k = a +% 15;
+    let h = a +% 0;
+    let silicon_reg_r = a +% 1;
+    y := design ^ bits ^ deps ^ next ^ write ^ inst ^ assign ^ reset ^ sync ^ not ^ add ^ sub ^ mul ^ and ^ or ^ xor ^ shl ^ shru ^ shrs ^ concat ^ icmp ^ mux ^ extract ^ replicate ^ read ^ eq ^ ne ^ ult ^ ule ^ ugt ^ uge ^ slt ^ sle ^ sgt ^ sge ^ clk ^ rst ^ ret ^ rdata ^ rvalid ^ ren ^ raddr ^ n ^ c ^ v ^ b ^ t ^ k ^ h ^ silicon_reg_r;
+}
+module Top() {
+    input a: UInt[4];
+    output y: UInt[4];
+    instance wires = Wires();
+    wires.a := a;
+    y := wires.y;
+}

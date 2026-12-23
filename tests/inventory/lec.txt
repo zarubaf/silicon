@@ -117,8 +117,22 @@ tests/source/corpus/mem_unread_valid.si lowering PASS
 tests/source/corpus/memory_record.si main PASS
 tests/source/corpus/memory_record.si lowering PASS
 - model mem$$6x5_r1w1 PASS
-tests/source/corpus/names_keywords.si main PASS
-tests/source/corpus/names_keywords.si lowering PASS
+tests/source/corpus/names_keywords_instances.si main PASS
+tests/source/corpus/names_keywords_instances.si lowering PASS
+tests/source/corpus/names_keywords_locals.si main PASS
+tests/source/corpus/names_keywords_locals.si lowering PASS
+tests/source/corpus/names_keywords_ports.si main PASS
+tests/source/corpus/names_keywords_ports.si lowering PASS
+tests/source/corpus/names_keywords_record_locals.si main PASS
+tests/source/corpus/names_keywords_record_locals.si lowering PASS
+tests/source/corpus/names_keywords_record_regs.si main PASS
+tests/source/corpus/names_keywords_record_regs.si lowering PASS
+tests/source/corpus/names_keywords_record_wires.si main PASS
+tests/source/corpus/names_keywords_record_wires.si lowering PASS
+tests/source/corpus/names_keywords_regs.si main PASS
+tests/source/corpus/names_keywords_regs.si lowering PASS
+tests/source/corpus/names_keywords_wires.si main PASS
+tests/source/corpus/names_keywords_wires.si lowering PASS
 tests/source/corpus/parked_reads.si main PASS
 tests/source/corpus/parked_reads.si lowering PASS
 tests/source/corpus/pipeline_map.si main PASS
