@@ -16,8 +16,8 @@ use core_ir::typed::{Design, address_width};
 use crate::mlir::{Dir, Pin, Ty};
 pub use crate::models::memory_model;
 use crate::names::Target;
-pub use crate::verilog::ToolError;
 use crate::verilog::verilog;
+pub use crate::verilog::{FIRTOOL_ARGS, ToolError};
 
 /// The configuration `(D, W, R, P)` of a memory module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

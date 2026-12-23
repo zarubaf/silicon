@@ -1,3 +1,4 @@
+const backend_circt::FIRTOOL_ARGS
 enum backend_circt::ToolError
 fn backend_circt::design_verilog
 fn backend_circt::lower
