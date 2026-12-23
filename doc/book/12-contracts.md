@@ -412,6 +412,8 @@ The run takes some seconds, because it builds Lean files. It does these steps, a
 
 The checker does not trust the Rust compiler in these steps. It makes the design, the schema, and the actual module itself.
 
+The directory `out/counter.lean/` belongs to the checker. Each run removes its content first, so put no file of your own there. The checker removes the content only of a directory that an earlier run made. The file `silicon-certify.marker` in the directory shows this. If `out/counter.lean` is another directory with content, the command stops with a usage error and changes no file. Then remove that directory, or give another path. A directory from a checker that wrote no marker needs this one time.
+
 The certificate is a text file. The test of the example pins its content with these lines, where each `{{...}}` stands for a digest or a version:
 
 ```si ch12/counter.si#certificate
