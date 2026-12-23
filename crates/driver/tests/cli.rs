@@ -2533,7 +2533,7 @@ fn certify_into_a_missing_folder_makes_the_folder() -> Test {
 fn certify_with_a_source_error_deletes_an_earlier_certificate() -> Test {
     let src = "module M() domains() {\n  output q: Bool;\n  q := missing;\n}\n";
     let (dir, path) = build_folder("certify-stale", src)?;
-    std::fs::write(dir.join("x.cert"), "stale\n")?;
+    std::fs::write(dir.join("x.cert"), "(certificate 1\n  (top \"M\"))\n")?;
     let mut command = silicon_command();
     command
         .arg("certify")
@@ -2942,29 +2942,7 @@ fn tree(dir: &Path) -> std::io::Result<Vec<(PathBuf, Option<Vec<u8>>)>> {
 /// `silicon` and once with `silicon-check` alone. Each command must refuse as a usage error
 /// that names an input file, and it must leave each file and each directory as it was.
 fn certify_refuses(name: &str, prepare: fn(&Path) -> std::io::Result<()>, args: &[&str]) -> Test {
-    for (tool, mut command) in [
-        ("silicon", silicon_command()),
-        ("silicon-check", Command::new(bins::silicon_check())),
-    ] {
-        let dir = certify_folder(&format!("{name}-{tool}"))?;
-        prepare(&dir)?;
-        let before = tree(&dir)?;
-        command
-            .current_dir(&dir)
-            .arg("certify")
-            .args(args)
-            .args(["--top", "Counter(4)"]);
-        let out = spawn(&mut command, "")?;
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(
-            (text(&out).as_str(), out.status.code()),
-            ("", Some(2)),
-            "{name}, {tool}: {stderr}"
-        );
-        assert!(stderr.contains("an input file"), "{name}, {tool}: {stderr}");
-        assert!(tree(&dir)? == before, "{name}, {tool}: a file changed");
-    }
-    Ok(())
+    certify_stops(name, prepare, args, "an input file")
 }
 
 /// Moves the file `from` of the map `c/counter.deps` to `to`, in the folder and in the map.
@@ -3106,4 +3084,175 @@ fn certify_refuses_the_root_file_at_the_certificate_without_a_map() -> Test {
         |dir| std::fs::rename(dir.join("counter.si"), dir.join("x.cert")),
         &["x.cert", "--deps", "c/missing.deps", "x"],
     )
+}
+
+/// `certify_refuses` for a usage error with the text `message`: both commands, exit code 2, and
+/// each file and each directory as it was.
+fn certify_stops(
+    name: &str,
+    prepare: fn(&Path) -> std::io::Result<()>,
+    args: &[&str],
+    message: &str,
+) -> Test {
+    for (tool, mut command) in [
+        ("silicon", silicon_command()),
+        ("silicon-check", Command::new(bins::silicon_check())),
+    ] {
+        let dir = certify_folder(&format!("{name}-{tool}"))?;
+        prepare(&dir)?;
+        let before = tree(&dir)?;
+        command
+            .current_dir(&dir)
+            .arg("certify")
+            .args(args)
+            .args(["--top", "Counter(4)"]);
+        let out = spawn(&mut command, "")?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("", Some(2)),
+            "{name}, {tool}: {stderr}"
+        );
+        assert!(stderr.contains(message), "{name}, {tool}: {stderr}");
+        assert!(tree(&dir)? == before, "{name}, {tool}: a file changed");
+    }
+    Ok(())
+}
+
+/// Replaces the text `from` of the map `c/counter.deps` with `to`.
+fn edit_map(dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
+    let map = std::fs::read_to_string(dir.join("c/counter.deps"))?;
+    assert!(map.contains(from), "the map has no `{from}`");
+    std::fs::write(dir.join("c/counter.deps"), map.replace(from, to))
+}
+
+/// Cuts the map `c/counter.deps` in the middle, so it does not parse.
+fn cut_map(dir: &Path) -> std::io::Result<()> {
+    let map = std::fs::read(dir.join("c/counter.deps"))?;
+    std::fs::write(dir.join("c/counter.deps"), &map[..map.len() / 2])
+}
+
+const PACKAGE_AT_CERT: [&str; 4] = ["counter.si", "--deps", "c/counter.deps", "c/demo/lib"];
+
+/// The paths of the map come from its syntax alone. Thus a map that fails a later check of
+/// pass 0 still protects the package file at `OUT.cert`: here a wrong version and an alias
+/// that the root table has twice. The run is a usage error and not `S023`.
+#[test]
+fn certify_refuses_a_file_of_a_map_that_fails_its_checks() -> Test {
+    certify_refuses(
+        "fault-version",
+        |dir| {
+            move_in_map(dir, "demo/lib.si", "demo/lib.cert")?;
+            edit_map(dir, "\"1.0.0\"", "\"1.0\"")
+        },
+        &PACKAGE_AT_CERT,
+    )?;
+    certify_refuses(
+        "fault-alias",
+        |dir| {
+            move_in_map(dir, "demo/lib.si", "demo/lib.cert")?;
+            edit_map(dir, "(aliases (demo 0))", "(aliases (demo 0) (demo 0))")
+        },
+        &PACKAGE_AT_CERT,
+    )
+}
+
+/// A map that does not parse lists no file. Then the rule of the certificate holds: the
+/// command removes no file at `OUT.cert` that is not a certificate. Here the map has a digest
+/// that is not hexadecimal, or it stops in the middle, and a package file or a Lean file of the
+/// map is at `OUT.cert`.
+#[test]
+fn certify_keeps_a_file_of_a_map_that_does_not_parse() -> Test {
+    let message = "is not a certificate";
+    certify_stops(
+        "fault-digest",
+        |dir| {
+            move_in_map(dir, "demo/lib.si", "demo/lib.cert")?;
+            edit_map(dir, " 11cb44b0", " zzcb44b0")
+        },
+        &PACKAGE_AT_CERT,
+        message,
+    )?;
+    certify_stops(
+        "fault-cut",
+        |dir| {
+            move_in_map(dir, "demo/lib.si", "demo/lib.cert")?;
+            cut_map(dir)
+        },
+        &PACKAGE_AT_CERT,
+        message,
+    )?;
+    certify_stops(
+        "fault-cut-lean",
+        |dir| {
+            move_in_map(dir, "demo/Demo/Status.lean", "demo/Demo/Status.cert")?;
+            cut_map(dir)
+        },
+        &[
+            "counter.si",
+            "--deps",
+            "c/counter.deps",
+            "c/demo/Demo/Status",
+        ],
+        message,
+    )
+}
+
+/// A file at `OUT.cert` or at `OUT.cert.tmp` that is no certificate is not a file of the
+/// command, also when it is no input. The command keeps it and stops.
+#[test]
+fn certify_keeps_a_file_at_the_certificate_that_is_no_certificate() -> Test {
+    let args = ["counter.si", "--deps", "c/counter.deps", "x"];
+    let message = "is not a certificate";
+    certify_stops(
+        "foreign-cert",
+        |dir| std::fs::write(dir.join("x.cert"), "notes\n"),
+        &args,
+        message,
+    )?;
+    certify_stops(
+        "foreign-empty",
+        |dir| std::fs::write(dir.join("x.cert"), ""),
+        &args,
+        message,
+    )?;
+    certify_stops(
+        "foreign-temp",
+        |dir| std::fs::write(dir.join("x.cert.tmp"), "(certificate x\n"),
+        &args,
+        message,
+    )
+}
+
+/// An earlier certificate goes before the source error, in both commands: a file with the
+/// header of a certificate of each format version, and an empty `OUT.cert.tmp` of a stopped
+/// write of the checker.
+#[test]
+fn certify_removes_an_earlier_certificate_of_each_version() -> Test {
+    let src = "module M() domains() {\n  output q: Bool;\n  q := missing;\n}\n";
+    for (tool, command) in [
+        ("silicon", silicon_command as fn() -> Command),
+        ("silicon-check", || Command::new(bins::silicon_check())),
+    ] {
+        for version in ["0", "1", "27"] {
+            let (dir, path) = build_folder(&format!("certify-version-{tool}-{version}"), src)?;
+            std::fs::write(dir.join("x.cert"), format!("(certificate {version}\n"))?;
+            std::fs::write(dir.join("x.cert.tmp"), "")?;
+            let mut command = command();
+            command
+                .arg("certify")
+                .arg(&path)
+                .args(["--top", "M()"])
+                .arg(dir.join("x"));
+            let out = spawn(&mut command, "")?;
+            assert!(text(&out).starts_with("error[S003]: "), "{tool}");
+            assert_eq!(out.status.code(), Some(1), "{tool}");
+            assert!(!dir.join("x.cert").exists(), "{tool}, {version}");
+            assert!(
+                tool == "silicon" || !dir.join("x.cert.tmp").exists(),
+                "{tool}"
+            );
+        }
+    }
+    Ok(())
 }
