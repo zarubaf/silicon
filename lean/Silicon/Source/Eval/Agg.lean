@@ -163,17 +163,20 @@ def changeAt (p : Pos) (pl : Place) (f : Value → Value) (g : Array Agg → Arr
 /-!
 The place update at `p` of the aggregate root `a` of the slot `sl` (sections 5.4 and 7.3). The
 part `x` at the place replaces the old part `o`. The new root has a hardware leaf unless the
-update replaces each one. A new root with a hardware leaf or the handle flag has the rebind
-charge of the cost spec. In the normal case, the place has a hardware data type. The root type
-has no handle flag there. Then the charge is the size of `x` plus the path charge
-(`Agg.pathCharge`). In each other case, it is the size of the new root from the stored
-sizes: the old size, minus the size of `o`, plus the size of `x`. A new root without a hardware
-leaf and without the flag has no rebind charge. Instead, at the same point, it charges the zero
-size of each empty part that a reference on the path makes when it expands (`Agg.emptySize`).
-Before these charges, the zero size of the first reference on the path gets the size limit
-(`Agg.firstRef`). Then the held root charges. When `x` has a hardware leaf, the root takes its
-next version, and each hardware leaf of `x` gets one core `let` at the name of its place
-(`Ty.leafPath`). Each other leaf keeps its core name. Then the path copies.
+update replaces each one. Only a new root with a hardware leaf or the handle flag has the rebind
+charge of the cost spec. It has two cases:
+
+- The normal case: the place has a hardware data type, and the root type has no handle flag.
+  The charge is the size of `x` plus the path charge (`Agg.pathCharge`).
+- Each other case: the charge is the size of the new root from the stored sizes. This is the old
+  size, minus the size of `o`, plus the size of `x`.
+
+A new root without a hardware leaf and without the flag has no rebind charge. Instead, at the
+same point, it charges the zero size of each empty part that a reference on the path makes when
+it expands (`Agg.emptySize`). Before these charges, the zero size of the first reference on the
+path gets the size limit (`Agg.firstRef`). Then the held root charges. When `x` has a hardware
+leaf, the root takes its next version. Each hardware leaf of `x` then gets one core `let` at the
+name of its place (`Ty.leafPath`). Each other leaf keeps its core name. Then the path copies.
 -/
 def rebind (p : Pos) (pl : Place) (sl : Slot) (a o x : Agg) : M Unit := do
   let hw := a.leaves - o.leaves + x.leaves != 0
