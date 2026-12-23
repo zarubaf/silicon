@@ -18,7 +18,7 @@ A unit stays in the front-end spec in each of these cases:
 
 - It is the only place that states a rule of the language, a format, or a message text.
 - It defines a term or a list that a rule of the front-end spec uses.
-- It states a rule and its history together. The unit stays whole, for example a cell of the code table of section 6.1.
+- It states a rule and its history together. The unit stays whole, for example a cell of the code table of section 6.1. A decision row is the exception. It moves when its rule also stands in a section of the front-end spec or of a spec that it names.
 
 Thus these units stay in the front-end spec:
 
@@ -30,6 +30,7 @@ These rules apply to the text of sections H2 to H15:
 - A section number with the prefix `H` names a section of this document. The number after the prefix is the number of the section in the front-end spec, so the numbers have gaps.
 - A section number without a prefix names a section of the front-end spec. Its sections 2, 12, 14, and 15 point to this document.
 - The words "this spec" name the front-end spec together with this document.
+- A decision row records the decision at its time. Where a row differs from a rule of the front-end spec, the rule of the front-end spec holds.
 - A decision row keeps its number. A reference to a row, for example F37, names the row of section H2 in each document. Row F55 is in section 2 of the front-end spec.
 
 ## H2. Decisions
@@ -147,7 +148,7 @@ Done criteria:
 | Slice | Features                                                                                                                          | Done criteria in addition to the slice rule                           |
 | ----- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | 2     | Section H12.3                                                                                                                     | Section H12.3                                                         |
-| 3a    | Enums with payloads and `match` (ADR 0021), section 12.4                                                                          | Section H12.4                                                         |
+| 3a    | Enums with payloads and `match` (ADR 0021), section H12.4                                                                         | Section H12.4                                                         |
 | 3b    | Handle types, `read(h)`, handles in containers, resource-typed formals, and helpers that declare resources, section H12.4         | Each row of the table of section 9.2 has a test file. Section H12.4.  |
 | 4a    | Port families, `as` keys, and ports in helpers, section H12.5                                                                     | Section H12.5                                                         |
 | 4b    | The `@` builtins, section H12.5                                                                                                   | Each builtin has a test file for each operand form. Section H12.5.    |
