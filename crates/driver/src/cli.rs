@@ -450,6 +450,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             out: prefix,
         } => with_files(file, deps, out, |files| {
             let prefix = prefix.clone().unwrap_or_else(|| file.with_extension(""));
+            named(&prefix)?;
             build_source(file, files, deps, top, budget, validation, &prefix)
         }),
         Command::Certify {
@@ -461,6 +462,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
         } => {
             // A failed run leaves no earlier certificate, also a source or usage error (contracts
             // spec, section 9).
+            named(prefix)?;
             // Rust and Lean must act on the same paths, so a path that is not UTF-8 stops here.
             for path in [file, prefix] {
                 if path.to_str().is_none() {
@@ -1167,6 +1169,21 @@ impl Artifacts {
             let _ = fs::remove_dir(folder);
         }
     }
+}
+
+/// A usage error for a prefix without a file name, such as `out/` or `out/..`. Its artifacts
+/// would be hidden files such as `out/.sil` (front-end spec, section 8.1).
+fn named(prefix: &Path) -> Result<(), Usage> {
+    let text = prefix.as_os_str().as_encoded_bytes();
+    let name = text.rsplit(|b| *b == b'/').next().unwrap_or_default();
+    if matches!(name, b"" | b"." | b"..") {
+        return Err(Usage(format!(
+            "{}: the prefix of the artifacts has no file name; give a name after the \
+             directory, for example `out/counter`",
+            prefix.display()
+        )));
+    }
+    Ok(())
 }
 
 /// The path of an artifact: the prefix, then `.` and the extension.
