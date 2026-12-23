@@ -2645,6 +2645,12 @@ fn a_top_selection_without_parentheses_has_no_argument_in_both_front_ends() -> T
     let call = agree("elab", &["--top", "M()"], &path)?;
     assert_eq!(bare.status.code(), Some(0));
     assert_eq!(text(&bare), text(&call));
+    // The top selection parses as an expression, so white space and parentheses around the
+    // name or around the whole selection change nothing.
+    for form in ["(M)", "(M)()", "M ()", " M ", "(M())"] {
+        let out = agree("elab", &["--top", form], &path)?;
+        assert_eq!(text(&out), text(&call), "{form}");
+    }
     let short = agree("elab", &["--top", "N"], &path)?;
     assert_eq!(
         (text(&short).as_str(), short.status.code()),
