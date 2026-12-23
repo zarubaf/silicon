@@ -123,7 +123,7 @@ module Pick() domains() {
 }
 ```
 
-The function makes a chain of multiplexers, one for each element. An index out of range selects the element 0 here. That decision is yours, and it is visible in the source. A memory is the other way to select by a signal, and chapter 6 shows it.
+The function makes a chain of multiplexers, one for each element. An index out of range selects the element 0 here. That decision is yours, and it is visible in the source. [The package `base`](10-packages.md#the-package-base) has library functions for this selection, with one name for each such decision. A memory is the other way to select by a signal, and chapter 6 shows it.
 
 A static index out of range is an error with the code `S013`. The array has no element that the index can name.
 
