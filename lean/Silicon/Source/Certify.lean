@@ -4,6 +4,7 @@ import Silicon.Source.Certify.Term
 import Silicon.Source.Certify.Build
 import Silicon.Source.Certify.Replay
 import Silicon.Source.Certify.Text
+import Silicon.Source.Certify.Paths
 
 /-!
 The checker `silicon-check certify` (contracts spec, sections 3 and 8). It elaborates the design
@@ -420,8 +421,11 @@ The result is the exit code, or the message of a usage error.
 -/
 def execute (rest : List String) : IO (Except String UInt32) := do
   let some o := Cli.opts rest {} | return .error Cli.usage
-  -- Once the arguments parse, a failed run leaves no earlier certificate (section 9).
-  if let [_, out] := o.args then
+  if let [file, out] := o.args then
+    -- The refusal comes before the first delete and the first write, so it touches no file.
+    let touched := [out ++ ".cert", out ++ ".cert.tmp", out ++ ".lean"]
+    if let some msg ← refusal touched (← namedInputs file o.deps) then return .error msg
+    -- Once the arguments parse, a failed run leaves no earlier certificate (section 9).
     let cert : System.FilePath := out ++ ".cert"
     if ← cert.pathExists then IO.FS.removeFile cert
     let tmp : System.FilePath := out ++ ".cert.tmp"
