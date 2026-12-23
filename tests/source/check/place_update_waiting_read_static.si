@@ -1,0 +1,18 @@
+// A place update while a read of the whole root waits, then a second update, leave `t` with no hardware leaf. So
+// `t` is static, and its comptime use in a type is accepted (ADR 0044).
+// TOP M()
+comptime fn n(t: (UInt[8], UInt[8])) -> Int {
+    return 4;
+}
+fn set(mut z: UInt[8]) -> Int {
+    z = UInt[8](3);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    let mut t = (a, b);
+    let q = (t, set(t.0), t);
+    t.1 = 5;
+    input w: UInt[n(t)];
+}

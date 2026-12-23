@@ -1,0 +1,18 @@
+// A place update while a read of the whole root waits (ADR 0044). The write-back of `set` changes the root in
+// place, and the read keeps the old root. The root then counts one hardware leaf, so `t.1 = 5` charges the root as
+// it is. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 176
+// TOP M()
+fn set(mut z: UInt[8]) -> Int {
+    z = UInt[8](3);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    let mut t = (a, b);
+    let q = (t, set(t.0), t);
+    t.1 = 5;
+    y := q.0.0 ^ q.2.1;
+}

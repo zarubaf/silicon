@@ -1,0 +1,18 @@
+// S011: a place update while a read of the whole root waits leaves the hardware leaf `t.1`, so `t` is no static
+// value for a comptime use (ADR 0044).
+// TOP M()
+comptime fn n(t: (UInt[8], UInt[8])) -> Int {
+    return 4;
+}
+fn set(mut z: UInt[8]) -> Int {
+    z = UInt[8](3);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    let mut t = (a, b);
+    let q = (t, set(t.0), t);
+    // expected-error S011 @+1
+    input w: UInt[n(t)];
+}
