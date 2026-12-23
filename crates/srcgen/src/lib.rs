@@ -134,6 +134,9 @@
 //! can pass a leaf to a helper with a `mut` formal, as an actual or as a
 //! receiver. A group can also make a chain with a call of the effect function
 //! in each key. The twin declares one wire, register, or `let` for each leaf.
+//! A group can convert its record to its bits with `reinterpret`, and the
+//! inverted bits to a record (ADR 0042). The twin has no `reinterpret` of a
+//! record: it packs the leaves with shifts and reads each leaf with a shift.
 //! These forms draw from an eighth tape, the record tape. Five more kinds of
 //! mutation close the gaps of `@field`. A hardware local as a key is `S011`. A
 //! call that changes a root in the key of a target is `S016`. A target that
