@@ -1,0 +1,20 @@
+// Chapter 10: two more functions of the package `base`. The length 3 is no power of two, so the selection names its result for the index 3.
+// TOP Grant()
+// DEPS ../../../../lib/base.deps
+// BEGIN grant
+import base as b;
+module Grant() domains() {
+    input requests: [Bool; 3];
+    input words: [UInt[8]; 3];
+    output grant: b::Valid[UInt[2]];
+    output word: UInt[8];
+    let first = b::priority_encode(3, requests);
+    grant := first;
+    word := b::select_or(UInt[8], 3, 2, words, first.data, 0);
+}
+// END grant
+// BEGIN steps
+// STEP in=(requests.0 false requests.1 false requests.2 false words.0 10 words.1 20 words.2 30) out=(grant.data 0 grant.valid false word 10)
+// STEP in=(requests.0 false requests.1 true requests.2 true words.0 10 words.1 20 words.2 30) out=(grant.data 1 grant.valid true word 20)
+// STEP in=(requests.0 false requests.1 false requests.2 true words.0 10 words.1 20 words.2 30) out=(grant.data 2 grant.valid true word 30)
+// END steps
