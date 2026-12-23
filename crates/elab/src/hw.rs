@@ -59,6 +59,9 @@ pub(crate) enum Op {
         off: u32,
         w: u32,
     },
+    /// Its one operand at another type of the same width: the result of a pack or an unpack with
+    /// one leaf (section 7.4). It lowers to its operand, and it adds no size and no core node.
+    Retype,
     /// One leaf of a hardware `match` (section 5.4): the `m` selects of its arms, then the `m`
     /// values of the leaf. It gives the value of the arm whose select is true.
     Onehot,
@@ -72,11 +75,12 @@ impl Op {
     /// leaf of a memory word refer to a core name, and each has the size of a finite value of its
     /// type (section 5.4). A mark of a shared operand paid for its operand once, when it was
     /// made. It lowers to a temporary, so it has this size too. A constant has the size of its
-    /// value. Each other node has the size 1.
+    /// value. A retype is its operand, so it adds no size. Each other node has the size 1.
     fn size(&self, ty: &Ty) -> u64 {
         match self {
             Op::Lit(v) => v.size(),
             Op::Count { size, .. } => *size,
+            Op::Retype => 0,
             Op::Ref(_) | Op::Out(..) | Op::Word(..) | Op::Share(_) => match ty {
                 Ty::UInt(w) | Ty::SInt(w) => width_size(*w),
                 _ => 1,
@@ -153,6 +157,40 @@ impl Graph {
             return of(*left).max(of(*right) + 1);
         }
         args.iter().map(|a| of(*a)).max().unwrap_or(0) + 1
+    }
+
+    /// The value `h` at the type `ty` of the same width, at `pos`: the result of a pack or an
+    /// unpack with one leaf (section 7.4, Lean `Hw.retype`). It is `h` itself at its own type. A
+    /// core name, a child output, a word leaf, a constant, and a mark lower by their width alone,
+    /// so each of them takes `ty` in a node with its own position, size, and height. Thus a core
+    /// name stays a core name, and it gets no shared mark. Each other node gets a `Retype` node,
+    /// because its lowering reads its type, for example the signedness of a shift. The copy of a
+    /// constant is in the copy charge of the argument that holds it.
+    pub(crate) fn retype(&mut self, pos: Pos, h: HwId, ty: Ty) -> HwId {
+        let Some(node) = self.nodes.get(h.0) else {
+            return h;
+        };
+        if node.ty == ty {
+            return h;
+        }
+        let op = match &node.op {
+            Op::Ref(path) => Op::Ref(*path),
+            Op::Out(inst, port) => Op::Out(*inst, *port),
+            Op::Word(mem, off) => Op::Word(*mem, *off),
+            Op::Lit(v) => Op::Lit(v.clone()),
+            Op::Share(k) => Op::Share(*k),
+            _ => return self.mk(pos, ty, Op::Retype, vec![h]),
+        };
+        let same = Node {
+            pos: node.pos,
+            ty,
+            size: node.size,
+            height: node.height,
+            op,
+            args: node.args.clone(),
+        };
+        self.nodes.push(same);
+        HwId(self.nodes.len() - 1)
     }
 
     /// The node `h`. Each id of an elaboration indexes its arena.

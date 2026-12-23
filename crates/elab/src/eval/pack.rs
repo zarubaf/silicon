@@ -1,17 +1,117 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The packed-value operations of the evaluator: the hardware pack of the leaves of a value
 //! into `UInt[W]` (`Op::Pack`), the hardware unpack of bits into a value (`Op::Extract`), and
-//! `reinterpret` between an enum and its bits (F26). Each walk keeps its own stack.
+//! `reinterpret` between a hardware data type and its bits (ADR 0042). Each walk keeps its own
+//! stack.
 
 use super::arms::leaf_ty;
-use super::hwops::{Side, lit_of, share};
-use super::{Evaluator, Opnd, Res, fail};
+use super::hwops::{Side, convert_text, lit_of, share};
+use super::{Evaluator, Opnd, Out, Res, at, fail};
 use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{HwId, Node, Op, Seen, Val};
-use crate::types::{Ty, TyId};
+use crate::int::{BitBuf, words};
+use crate::limit;
+use crate::ops::{self, MAX_WIDTH, int_text};
+use crate::types::{Ty, TyId, Types};
+use crate::unpack::unpack;
 use crate::value::{Value, width_size};
 use parse::ast::Pos;
+use resolve::Prelude;
+
+/// How a hardware unpack makes the leaf of a scalar type from its bits.
+#[derive(Clone, Copy)]
+pub(super) enum Leaf {
+    /// A binder of a `match`: an `extract` node, charged as a hardware operation with one
+    /// operand.
+    Charged,
+    /// `reinterpret` of bits of this width: an `extract` node with no charge here. A leaf with
+    /// all the bits is the bits at the type of the leaf (section 7.4).
+    Whole(u32),
+}
+
+/// The width of the bits type of the data type `t`. The pair check gave 1 to 65536 bits.
+fn bits_width(tys: &Types, t: TyId) -> u32 {
+    u32::try_from(tys.meta(t).width.to_u64().unwrap_or(0)).unwrap_or(u32::MAX)
+}
+
+/// A data type of `reinterpret` (section 5.6): hardware data that is not a `UInt` and not an
+/// `SInt`.
+fn data_type(tys: &Types, t: TyId) -> bool {
+    tys.meta(t).data && !tys.get(t).is_finite()
+}
+
+/// Whether the type `t` has a bits type `UInt[data_bits(t)]`: its width is 1 to 65536.
+fn has_bits(tys: &Types, t: TyId) -> bool {
+    (tys.meta(t).width.to_u64()).is_some_and(|w| (1..=MAX_WIDTH).contains(&w))
+}
+
+/// The row of the pair check of `reinterpret` to `t` of a value of the type `u` (step 5 of
+/// section 5.6, Lean `pairRow`). It is the first row of section 6.2 that applies, or 0 for a
+/// valid pair. A valid pair is a `UInt` or an `SInt` of one width on both sides, or a data type
+/// and its bits type. The check reads only the kind and the metadata of the types.
+fn pair_row(tys: &Types, t: TyId, u: TyId) -> u8 {
+    let (mt, mu) = (tys.meta(t), tys.meta(u));
+    let bits_of = |d: TyId, b: TyId| *tys.get(b) == Ty::UInt(bits_width(tys, d));
+    if tys.get(t).is_finite() && tys.get(u).is_finite() {
+        u8::from(mt.width != mu.width)
+    } else if !mt.data || !mu.data {
+        2
+    } else if (data_type(tys, t) && !has_bits(tys, t)) || (data_type(tys, u) && !has_bits(tys, u)) {
+        3
+    } else if data_type(tys, t) && data_type(tys, u) {
+        4
+    } else if data_type(tys, t) {
+        if bits_of(t, u) { 0 } else { 5 }
+    } else if bits_of(u, t) {
+        0
+    } else {
+        6
+    }
+}
+
+/// The `S010` text of the row `pair_row` of `reinterpret` to `t` of a value of the type `u`
+/// (section 6.2, Lean `pairText`). `{X}` is the first of `t` and `u` that the row names. Each
+/// text names the types in their source form.
+fn pair_text(tys: &Types, t: TyId, u: TyId) -> String {
+    let (to, from) = (tys.text(t), tys.text(u));
+    let to_bits = int_text(&tys.meta(t).width);
+    let from_bits = int_text(&tys.meta(u).width);
+    match pair_row(tys, t, u) {
+        2 => {
+            let named = if tys.meta(t).data { from } else { to };
+            format!(
+                "`reinterpret` converts only hardware data, not {named}; use hardware data, for \
+                 example a `UInt`, on both sides"
+            )
+        }
+        3 => {
+            let (named, bits) = if data_type(tys, t) && !has_bits(tys, t) {
+                (to, to_bits)
+            } else {
+                (from, from_bits)
+            };
+            format!(
+                "`reinterpret` has no bits type for {named}, because {named} has {bits} bits, \
+                 and a `UInt` has 1 to 65536 bits; convert its parts one at a time, or remove \
+                 the conversion"
+            )
+        }
+        4 => format!(
+            "`reinterpret` converts {from} to {to} only through UInt[{from_bits}]; convert the \
+             value to UInt[{from_bits}] first"
+        ),
+        5 => format!(
+            "`reinterpret` makes {to} only from UInt[{to_bits}], not {from}; convert the value \
+             to UInt[{to_bits}] first"
+        ),
+        6 => format!(
+            "`reinterpret` gives the bits of {from} only as UInt[{from_bits}], not {to}; convert \
+             to UInt[{from_bits}], then convert that value to {to}"
+        ),
+        _ => convert_text(Prelude::Reinterpret, tys.get(t), tys.get(u), &from, &to),
+    }
+}
 
 impl Evaluator<'_> {
     /// The hardware leaf of the scalar type `ty` that the side gives: a constant for a static
@@ -133,45 +233,43 @@ impl Evaluator<'_> {
         Ok(self.graph.mk(pos, Ty::UInt(width), Op::Pack(width), leaves))
     }
 
-    /// The enum type that the data `d` has, if any.
-    pub(super) fn enum_of(&self, d: &Opnd) -> Option<TyId> {
-        let Opnd::Static(out) = d else {
-            return None;
-        };
-        let t = match self.store.seen(out) {
-            Seen::Static(Value::Enum(t, ..)) => *t,
-            Seen::Agg(a) => a.stored_ty()?,
-            _ => return None,
-        };
-        matches!(self.tys.get(t), Ty::Enum(_)).then_some(t)
-    }
-
-    /// `reinterpret` at `pos` between an enum and its bits (F26), after the copies of its
-    /// arguments. The other side has exactly the type `UInt[W + P]`, else `S010` at the call.
-    /// The tag is in the low `W` bits, and the payload in the next `P` bits.
+    /// `reinterpret` at `pos` to the type `to` of the data `d` (section 5.6, Lean `recast`). The
+    /// copies of the arguments and the rules of a `data` context come before it. The pair check
+    /// comes first, with no charge: `S010` with the text of its row (`pair_text`). A `UInt` and
+    /// an `SInt` of one width convert by the rule of slice 1. Else one side is a data type `D`,
+    /// and the other side is exactly `UInt[n]`, with `n` the `data_bits` of `D`. The bits of a
+    /// value put its first leaf in the low bits (section 5.1).
     ///
-    /// - A static unpack or pack charges the size of its result, as a conversion does
-    ///   (section 5.4). It splits or joins the bits with no loop over the bits.
-    /// - A hardware unpack of `b` gives an enum node with `(extract b 0 W)` and
-    ///   `(extract b W P)`. Both leaves read `b`, so `b` gets one mark of a shared operand. The
-    ///   mark charges the size of `b` after the type check. With `P` 0, the tag is `b`.
-    /// - A hardware pack gives `(pack (W + P) tag payload)`. With `P` 0, it gives the tag leaf.
+    /// - A static pack charges the size of its result, then packs the leaves.
+    /// - A hardware pack gives the node `(pack n ..)` of the leaves (`pack_hw`), with no charge.
+    /// - An unpack checks the depth of its result, then the size limit at its zero size. Each
+    ///   check gives `S015` at the call.
+    /// - A static unpack then charges the zero size of `D` and reads the leaves.
+    /// - A hardware unpack of `b` with two or more leaves marks `b` (`share`). The mark charges
+    ///   the size of `b`. Then the unpack charges the zero size of `D` for its parts, unless `D`
+    ///   is an enum. Each leaf is `(extract b o w)`.
+    /// - One leaf is the operand at the other type (`Graph::retype`), with no node.
     /// - A hardware node has no charge here: the lowering charges each core node (section 7.4).
     pub(super) fn recast(&mut self, pos: Pos, to: TyId, d: Opnd) -> Res<Val> {
-        if matches!(self.tys.get(to), Ty::Enum(_)) {
-            return self.unpack(pos, to, &d);
-        }
-        let Some(from) = self.enum_of(&d) else {
+        let from = match &d {
+            Opnd::Hw(h) => Some(self.tys.mk(self.graph.ty(*h))),
+            Opnd::Static(out) => self.store.seen(out).ty(&self.graph, &mut self.tys),
+        };
+        let Some(from) = from else {
             return fail(
                 Code::S010,
                 pos,
-                format!(
-                    "`reinterpret` needs an enum here, not {}",
-                    self.opnd_text(&d)
-                ),
+                format!("{} is not data", self.opnd_text(&d)),
             );
         };
-        self.pack(pos, to, from, d)
+        if pair_row(&self.tys, to, from) != 0 {
+            return fail(Code::S010, pos, pair_text(&self.tys, to, from));
+        }
+        if self.tys.get(to).is_finite() {
+            self.pack_of(pos, to, from, d)
+        } else {
+            self.unpack_of(pos, to, &d)
+        }
     }
 
     /// The depth check of a new enum value of the type `t` at `pos` (section 5.5): 1 more than
@@ -180,132 +278,106 @@ impl Evaluator<'_> {
         self.bounded(pos, 1 + t.depth().max(1))
     }
 
-    /// The enum value of the type `to` from the bits `d`.
-    pub(super) fn unpack(&mut self, pos: Pos, to: TyId, d: &Opnd) -> Res<Val> {
-        let Some(widths) = self.tys.widths(to) else {
-            return fail(
-                Code::S010,
-                pos,
-                format!("{} has no entry", self.tys.text(to)),
-            );
+    /// `reinterpret` at `pos` to the finite type `to` of the data `d` of the type `from`, after
+    /// the pair check (Lean `packOf`). It is a conversion of slice 1 when `from` is finite, else
+    /// a pack.
+    fn pack_of(&mut self, pos: Pos, to: TyId, from: TyId, d: Opnd) -> Res<Val> {
+        let signed = matches!(self.tys.get(to), Ty::SInt(_));
+        let finite = self.tys.get(from).is_finite();
+        let width = bits_width(&self.tys, from);
+        let out = match d {
+            Opnd::Hw(h) if finite => return self.hw_convert(pos, Prelude::Reinterpret, to, h),
+            Opnd::Hw(h) => Out::Made(Val::Hw(h)),
+            Opnd::Static(out) => out,
         };
-        let total = widths.tag + widths.payload;
-        let bad = |ev: &Self| {
-            fail(
-                Code::S010,
-                pos,
-                format!(
-                    "`reinterpret` makes {} only from UInt[{total}], not {}",
-                    ev.tys.text(to),
-                    ev.opnd_text(d)
-                ),
-            )
-        };
-        match d {
-            Opnd::Static(out) => {
-                let Seen::Static(Value::UInt(x)) = self.store.seen(out) else {
-                    return bad(self);
-                };
-                if x.width() != total {
-                    return bad(self);
-                }
-                self.enum_depth(pos, to)?;
-                let x = x.clone();
-                // The size does not read the bits, so the charge comes before the split.
-                let size = 1
-                    + width_size(widths.tag)
-                    + if widths.payload == 0 {
-                        0
-                    } else {
-                        width_size(widths.payload)
-                    };
-                self.charge(pos, u128::from(size))?;
-                let tag = x.extract(0, widths.tag);
-                let payload = (widths.payload > 0).then(|| x.extract(widths.tag, widths.payload));
-                Ok(Val::Static(Value::Enum(to, tag, payload)))
+        match self.store.seen(&out) {
+            Seen::Static(v @ (Value::UInt(x) | Value::SInt(x))) if finite => {
+                let made = ops::reinterpret(signed, x, v.size(), &mut self.fuel);
+                return Ok(Val::Static(made.map_err(at(pos))?));
             }
-            Opnd::Hw(b) => {
-                let b = *b;
-                if self.graph.ty(b) != Ty::UInt(total) {
-                    return bad(self);
+            Seen::Static(_) => {
+                // The size does not read the leaves, so the charge comes before the pack.
+                self.charge(pos, u128::from(width_size(width)))?;
+                let mut buf = BitBuf::new(width);
+                if let Seen::Static(v) = self.store.seen(&out) {
+                    v.pack_into(&mut buf);
                 }
-                self.enum_depth(pos, to)?;
-                let parts = if widths.payload == 0 {
-                    vec![Agg::Hw(b)]
-                } else {
-                    let env = (&mut self.fuel, &mut self.graph, &mut self.naming);
-                    let b = share(pos, 2, env, b)?;
-                    let tag_ty = Ty::UInt(widths.tag);
-                    let extract = Op::Extract {
-                        off: 0,
-                        w: widths.tag,
-                    };
-                    let tag = self.graph.mk(pos, tag_ty, extract, vec![b]);
-                    let payload_ty = Ty::UInt(widths.payload);
-                    let extract = Op::Extract {
-                        off: widths.tag,
-                        w: widths.payload,
-                    };
-                    let payload = self.graph.mk(pos, payload_ty, extract, vec![b]);
-                    vec![Agg::Hw(tag), Agg::Hw(payload)]
+                let Some(bits) = buf.finish(width) else {
+                    return fail(
+                        Code::S010,
+                        pos,
+                        format!("a part of UInt[{width}] has no leaves"),
+                    );
                 };
-                let Some(node) = Agg::node(&self.graph, &self.tys, to, parts) else {
-                    return fail(Code::S010, pos, "the part has the wrong shape".to_owned());
-                };
-                Ok(node.into_val())
+                return Ok(Val::Static(Value::UInt(bits)));
             }
-        }
-    }
-
-    /// The bits `UInt[W + P]` of the enum value `d` of the enum type `from`.
-    fn pack(&mut self, pos: Pos, to: TyId, from: TyId, d: Opnd) -> Res<Val> {
-        let Some(widths) = self.tys.widths(from) else {
-            return fail(
-                Code::S010,
-                pos,
-                format!("{} has no entry", self.tys.text(from)),
-            );
-        };
-        let total = widths.tag + widths.payload;
-        if *self.tys.get(to) != Ty::UInt(total) {
-            return fail(
-                Code::S010,
-                pos,
-                format!(
-                    "`reinterpret` gives the bits of {} only as UInt[{total}], not {}",
-                    self.tys.text(from),
-                    self.tys.text(to)
-                ),
-            );
-        }
-        let Opnd::Static(out) = d else {
-            return fail(Code::S010, pos, "an enum is not hardware data".to_owned());
-        };
-        if let Seen::Static(Value::Enum(_, tag, payload)) = self.store.seen(&out) {
-            let bits = match payload {
-                Some(p) => p.concat(tag),
-                None => tag.clone(),
-            };
-            self.charge(pos, u128::from(width_size(total)))?;
-            return Ok(Val::Static(Value::UInt(bits)));
+            _ => {}
         }
         let val = self.store.take(out);
-        let h = self.pack_hw(pos, total, &[(from, val)])?;
-        if widths.payload == 0
-            && let Some(Node { args, .. }) = self.graph.node(h)
-            && let [tag] = args.as_slice()
+        let h = self.pack_hw(pos, width, &[(from, val)])?;
+        if let Some(Node { args, .. }) = self.graph.node(h)
+            && let [leaf] = args.as_slice()
         {
-            return Ok(Val::Hw(*tag));
+            let leaf = *leaf;
+            return Ok(Val::Hw(self.graph.retype(pos, leaf, Ty::UInt(width))));
         }
         Ok(Val::Hw(h))
     }
 
-    /// The hardware unpack of the payload leaf `y` from the bit `off` into a value of the type
-    /// `t` at `pos` (section 7.4). A data scalar is one `extract` node of `y`, charged as a
-    /// hardware operation with one operand: 2. A part without a leaf is its static value, which
-    /// the metadata tells with no walk. The other parts keep the packing order. The zero size of
-    /// the binder type paid for the walk before (section 5.4). The walk keeps its own stack.
-    pub(super) fn unpack_hw(&mut self, pos: Pos, y: HwId, t: TyId, off: u64) -> Res<Agg> {
+    /// The unpack at `pos` of the bits `d` to the data type `to`, after the pair check (Lean
+    /// `unpackOf`).
+    fn unpack_of(&mut self, pos: Pos, to: TyId, d: &Opnd) -> Res<Val> {
+        self.bounded(pos, self.tys.zero_depth(to))?;
+        limit::zero(&self.tys.meta(to).zero_size).map_err(at(pos))?;
+        match d {
+            Opnd::Static(out) => {
+                let Seen::Static(Value::UInt(x)) = self.store.seen(out) else {
+                    return fail(
+                        Code::S010,
+                        pos,
+                        format!("{} is not data", self.opnd_text(d)),
+                    );
+                };
+                // The size does not read the bits, so the charge comes before the unpack.
+                self.fuel
+                    .pay_int(&self.tys.meta(to).zero_size)
+                    .map_err(at(pos))?;
+                let Some(v) = unpack(&self.tys, &words(x), to, 0) else {
+                    return fail(
+                        Code::S010,
+                        pos,
+                        format!("{} has no static unpack", self.tys.text(to)),
+                    );
+                };
+                Ok(Val::Static(v))
+            }
+            Opnd::Hw(b) => {
+                let leaves = self.tys.meta(to).leaves.to_u64().unwrap_or(u64::MAX);
+                let env = (&mut self.fuel, &mut self.graph, &mut self.naming);
+                let b = share(pos, leaves, env, *b)?;
+                if !matches!(self.tys.get(to), Ty::Enum(_)) {
+                    self.fuel
+                        .pay_int(&self.tys.meta(to).zero_size)
+                        .map_err(at(pos))?;
+                }
+                let whole = Leaf::Whole(bits_width(&self.tys, to));
+                Ok(self.unpack_hw(pos, (b, whole), to, 0)?.into_val())
+            }
+        }
+    }
+
+    /// The hardware unpack of the bits `y` from the bit `off` into a value of the type `t` at
+    /// `pos` (section 7.4). A data scalar is one leaf of `y`, which `leaf` makes. A part without
+    /// a leaf is its static value, which the metadata tells with no walk. The other parts keep
+    /// the packing order. The zero size of the type paid for the walk before (section 5.4). The
+    /// walk keeps its own stack.
+    pub(super) fn unpack_hw(
+        &mut self,
+        pos: Pos,
+        (y, leaf): (HwId, Leaf),
+        t: TyId,
+        off: u64,
+    ) -> Res<Agg> {
         enum Step {
             Visit(TyId, u64),
             Node(TyId, usize),
@@ -346,8 +418,15 @@ impl Evaluator<'_> {
                         off: start,
                         w: width,
                     };
-                    let Val::Hw(h) = self.node(pos, scalar, op, vec![y])? else {
-                        return fail(Code::S010, pos, "an extract is hardware".to_owned());
+                    let h = match leaf {
+                        Leaf::Whole(all) if all == width => self.graph.retype(pos, y, scalar),
+                        Leaf::Whole(_) => self.graph.mk(pos, scalar, op, vec![y]),
+                        Leaf::Charged => {
+                            let Val::Hw(h) = self.node(pos, scalar, op, vec![y])? else {
+                                return fail(Code::S010, pos, "an extract is hardware".to_owned());
+                            };
+                            h
+                        }
                     };
                     done.push(Agg::Hw(h));
                 }

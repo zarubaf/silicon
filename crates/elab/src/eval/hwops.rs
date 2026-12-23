@@ -724,7 +724,7 @@ impl Evaluator<'_> {
 /// `u`, to the type `to`, with the text `t`, that does not exist (design section 6.2, Lean
 /// `convertText`). `resize` between `UInt` and `SInt` and `reinterpret` between two widths name
 /// the other conversion.
-fn convert_text(f: Prelude, to: &Ty, from: &Ty, u: &str, t: &str) -> String {
+pub(super) fn convert_text(f: Prelude, to: &Ty, from: &Ty, u: &str, t: &str) -> String {
     match (f, to, from) {
         (Prelude::Resize, Ty::UInt(_), Ty::SInt(_))
         | (Prelude::Resize, Ty::SInt(_), Ty::UInt(_)) => {

@@ -550,19 +550,13 @@ impl Evaluator<'_> {
         };
         let ty = *ty;
         let data = self.data(pos, arg)?;
-        if builtin == Prelude::Reinterpret
-            && (matches!(self.tys.get(ty), Ty::Enum(_)) || self.enum_of(&data).is_some())
-        {
+        if builtin == Prelude::Reinterpret {
             return Ok(Some(Out::Made(self.recast(pos, ty, data)?)));
         }
         match data {
             Opnd::Static(out) => {
                 let value = self.store.value(&out);
-                let made = if builtin == Prelude::Resize {
-                    ops::resize(ty, value, &mut self.fuel, &self.tys)
-                } else {
-                    ops::reinterpret(ty, value, &mut self.fuel, &self.tys)
-                };
+                let made = ops::resize(ty, value, &mut self.fuel, &self.tys);
                 Ok(Some(Out::Made(Val::Static(made.map_err(at(pos))?))))
             }
             Opnd::Hw(hw) => Ok(Some(Out::Made(self.hw_convert(pos, builtin, ty, hw)?))),
