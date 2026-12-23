@@ -2604,19 +2604,72 @@ fn run_of_a_source_file_with_an_extern_is_e014_in_both_front_ends() -> Test {
 }
 
 /// The extern of a design can be in a file of a package. Both front ends print the same `E014`
-/// line, which has no file path.
+/// line. It has the path of that file in the map before the position, as a source error has
+/// (front-end spec, section 8). The package `sram_a` has the lowest file index with an extern.
 #[test]
-fn run_of_a_source_file_with_an_extern_of_a_package_is_e014_in_both_front_ends() -> Test {
-    let (line, code) = run_in_both(
-        &source_file("corpus/extern_two_packages.si"),
-        "Top()",
-        &source_file("packages/extern_two_packages.deps"),
-        "",
-    )?;
-    assert!(line.starts_with("error[E014]: "), "{line}");
-    assert!(line.ends_with(": no environment for extern\n"), "{line}");
-    assert!(!line.contains("lib.si"), "{line}");
-    assert_eq!(code, Some(1));
+fn run_of_a_source_file_with_an_extern_of_a_package_names_the_file_in_both_front_ends() -> Test {
+    assert_eq!(
+        run_in_both(
+            &source_file("corpus/extern_two_packages.si"),
+            "Top()",
+            &source_file("packages/extern_two_packages.deps"),
+            "",
+        )?,
+        (
+            "error[E014]: sram_a/lib.si:2:5: no environment for extern\n".to_owned(),
+            Some(1)
+        )
+    );
+    Ok(())
+}
+
+const TOP_FORMS_SI: &str = "\
+module M() {
+    input a: Bool;
+    output b: Bool;
+    b := a;
+}
+module N(comptime W: Nat) {
+    input a: UInt[W];
+    output b: UInt[W];
+    b := a;
+}
+";
+
+/// A module name without parentheses is the top selection with no argument, in both front ends
+/// (front-end spec, section 8). So `M` gives the design of `M()`, and `N` lacks an argument.
+#[test]
+fn a_top_selection_without_parentheses_has_no_argument_in_both_front_ends() -> Test {
+    let path = file("top-forms.si", TOP_FORMS_SI.as_bytes())?;
+    let bare = agree("elab", &["--top", "M"], &path)?;
+    let call = agree("elab", &["--top", "M()"], &path)?;
+    assert_eq!(bare.status.code(), Some(0));
+    assert_eq!(text(&bare), text(&call));
+    let short = agree("elab", &["--top", "N"], &path)?;
+    assert_eq!(
+        (text(&short).as_str(), short.status.code()),
+        (
+            "error[S007]: 1:1: the top takes 1 argument(s), but it has 0\n",
+            Some(1)
+        )
+    );
+    Ok(())
+}
+
+/// A top selection of another form is a usage error that names the form, in both front ends.
+#[test]
+fn a_top_selection_of_another_form_is_a_usage_error_in_both_front_ends() -> Test {
+    let path = file("top-form-error.si", TOP_FORMS_SI.as_bytes())?;
+    for mut front_end in [silicon_command(), Command::new(bins::silicon_check())] {
+        front_end.arg("elab").arg(&path).args(["--top", "M("]);
+        let out = spawn(&mut front_end, "")?;
+        assert_eq!((text(&out).as_str(), out.status.code()), ("", Some(2)));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("the top selection `M(` is not a module name with literal arguments"),
+            "{stderr}"
+        );
+    }
     Ok(())
 }
 
