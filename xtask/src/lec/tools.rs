@@ -200,7 +200,7 @@ pub fn verilog(mlir: &str) -> Result<String> {
     let flags = [
         "--format=mlir",
         "--disable-all-randomization",
-        "--lowering-options=locationInfoStyle=none",
+        "--lowering-options=locationInfoStyle=none,disallowLocalVariables",
         "-",
     ];
     run("firtool", &args(&flags), mlir)
