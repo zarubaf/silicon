@@ -274,7 +274,8 @@ Each charge is known before its work, by the principle above:
 - **Charge of a shared mark.**
   Each mark charges the recursive size of its operand once, when elaboration makes the mark.
   The mark of an `if` charges at the `if`, after the join and before the walk.
-  The mark of an unpack `reinterpret(D, b)` charges at the call, after the type check of `b` and the depth check, and before the result exists.
+  The mark of an unpack `reinterpret(D, b)` charges at the call, after the pair check, the depth check, and the size limit.
+  It charges before the result exists.
   In a value that holds the mark, the mark has the size of a finite value of its type.
   A reference to a core name has this size too, and the operand does not count again.
   The lowering binds the mark to a temporary (section 7.4), so the mark is a core name in the output.
@@ -541,26 +542,24 @@ A **pack** converts a value of a data type `D` to its bits type `UInt[n]`, with 
 An **unpack** converts a value of `UInt[n]` to `D`.
 
 - **`reinterpret` of hardware data.**
-  The charges follow the order of the checks of section 5.6:
+  Section 5.6 gives the one order of the checks and the charges of `reinterpret`, in steps 1 to 9.
+  These are the sizes of its charges:
 
-  1. The call charges its node, and the arguments charge their sizes as copies (section 5.4).
-     The `S012` check of the width of `UInt[n]` comes in the evaluation of its type, before these copies.
-  2. The pair check has no charge.
-     It reads only the kind and `data_bits` of each type from the type metadata.
-  3. An unpack checks the depth of its result (section C3).
-     Then it checks the size limit at the zero size of `D` (below).
-  4. A static pack charges the size of its result, a finite value of `UInt[n]`.
-     A static unpack charges the zero size of `D`, from the type metadata.
-     Each of these charges comes before the conversion reads the bits.
-  5. A hardware unpack of `b` with two or more leaves marks `b` as a shared operand (**Charge of a shared mark**, slice 2).
-     The mark charges the size of `b` once.
-     A core name or a constant gets no mark, as the condition of a hardware `if` does.
-  6. Then a hardware unpack to a type that is not an enum charges the zero size of `D`, for the parts of its result.
-     An enum result has at most two leaves and no other part, so its unpack keeps the charges of slice 3.
-  7. A hardware pack has no charge at elaboration.
-     Its walk visits the leaves of `x`, and the copy of `x` paid for them.
-  8. The lowering charges 1 for each core node (front-end spec, section 7.4).
-     These are each `extract` node of an unpack, each `concat` node of a pack, and the nodes of each leaf.
+  - Step 2: each argument charges its recursive size as a copy, as for each builtin (section 5.4).
+  - Step 5: the pair check has no charge, because it reads only the type metadata.
+  - Step 8, a static pack: the size of its result, a finite value of `UInt[n]`.
+  - Step 8, a static unpack: the zero size of `D`, from the type metadata.
+    The charge comes before the conversion reads the bits.
+  - Step 8, a hardware unpack with two or more leaves: the mark of `b` charges the size of `b` once (**Charge of a shared mark**, slice 2).
+    A core name or a constant gets no mark, as the condition of a hardware `if` does.
+  - Step 8, a hardware unpack to a type that is not an enum: then the zero size of `D`, for the parts of its result.
+    This charge holds for each such type, also for `Bool` and for a type with one leaf.
+    An enum result has at most two leaves and no other part, so its unpack keeps the charges of slice 3.
+  - A hardware pack has no charge at elaboration.
+    Its walk visits the leaves of `x`, and the copy of `x` paid for them.
+  - The lowering charges 1 for each core node (front-end spec, section 7.4).
+    These are each `extract` node of an unpack, each `concat` node of a pack, and the nodes of each leaf.
+    A pack or an unpack with one leaf makes no core node, so the lowering charges nothing for it.
 
   A conversion between `UInt` and `SInt` keeps the charges of slice 1.
   A static conversion charges the operand size plus the result size.
@@ -568,8 +567,8 @@ An **unpack** converts a value of `UInt[n]` to `D`.
 
 - **Fuel of the enum forms.**
   These rules do not change the fuel of a program that converts only an enum, a `UInt`, or an `SInt`.
-  For an enum, the steps 3, 4, 5, and 8 are the rules of slice 3, and step 6 does not apply.
-  The size limit of step 3 cannot fail for an enum, because its zero size is at most 2049.
+  For an enum, each charge above is the charge of slice 3, and the zero size of step 8 does not apply.
+  The size limit of step 7 cannot fail for an enum, because its zero size is at most 2049.
 
 `Source.Eval` and `Source.Flatten` give the exact charges of these rules, as for each rule of this section.
 `Proof/Fuel` covers them for `eval_cost`.
