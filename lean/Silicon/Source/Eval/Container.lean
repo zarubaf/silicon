@@ -719,6 +719,77 @@ def Agg.set (ex : Base → Ty → Option Agg) (y : Agg) : Agg → List Nat → O
       return a.rebuild (xs.set! k (← Agg.set ex y (← xs[k]?) ks))
     | _, _ => none
 
+/-! The part count of the type `t`: the number of its elements or fields (cost spec, C2). -/
+def Ty.partCount (specs : Specs) : Ty → Nat
+  | .array _ n => n
+  | .tuple ts => ts.size
+  | t => ((specs.parts t).map Array.size).getD 0
+
+/-!
+The part counts of the references that `Agg.set` expands on the path `ks` in a reference of the
+type `t`. Each reference expands one level. A part without a hardware leaf is a static value,
+so the path ends there, as in `Ty.emptySize`.
+-/
+def Ty.expandCount (specs : Specs) : Ty → List Nat → Nat
+  | _, [] => 0
+  | t, k :: ks =>
+    let p : Option Ty := match t with
+      | .array e _ => some e
+      | .tuple ts => ts[k]?
+      | t => ((specs.parts t).bind (·[k]?)).map Prod.snd
+    match p with
+    | some p => if p.info.leaves = 0 then Ty.partCount specs t
+      else Ty.partCount specs t + Ty.expandCount specs p ks
+    | none => Ty.partCount specs t
+
+/-!
+The part counts of the static containers that open on the path `ks` of the static value `v`,
+because the new part has a hardware leaf (`Agg.opened`).
+-/
+def Value.openCount : Value → List Nat → Nat
+  | _, [] => 0
+  | v, k :: ks =>
+    match Agg.opened v with
+    | some (xs, _) => xs.size + match xs[k]? with
+      | some (.static w) => Value.openCount w ks
+      | _ => 0
+    | none => 0
+
+/-!
+The path charge of a place update in the normal case (cost spec, C2, **Path charge**). The new
+part `x` with `lx` hardware leaves replaces an old part with `lo` hardware leaves at the numbers
+`ks`. A reference on the path pays the part counts of its expansion and the zero size of each
+empty part that it makes (`Agg.emptySize`). When `x` has a hardware leaf (`hx`), a static
+container on the path pays its part count, because it opens. A container node below the root
+(`below`) that has no hardware leaf after the update pays its part count, because it becomes a
+static value. The stored numbers before the change give each term, so the walk reads only the
+nodes on the path.
+-/
+def Agg.pathCharge (specs : Specs) (hx : Bool) (lo lx : Nat) (below : Bool) :
+    Agg → List Nat → Nat
+  | _, [] => 0
+  | .ref _ t, ks => Ty.expandCount specs t ks + Ty.emptySize specs t ks
+  | .static v, ks => if hx then Value.openCount v ks else 0
+  | .array n xs, k :: ks | .tuple n xs, k :: ks | .record n xs, k :: ks
+  | .list n _ xs, k :: ks =>
+    (if below && n.leaves - lo + lx = 0 then xs.size else 0) + match xs[k]? with
+      | some x => Agg.pathCharge specs hx lo lx true x ks
+      | none => 0
+  | _, _ => 0
+
+/-!
+The core name of the part at the numbers `ks` in a root of the type `t` with the name `p`
+(section 7.3, **Place update**). Each step adds one leaf field: `<k>e` for an element of an
+array, a tuple, or a list, and the field name for a field of a record.
+-/
+def Ty.leafPath (specs : Specs) : Ty → Path → List Nat → Option Path
+  | _, p, [] => some p
+  | .array e _, p, k :: ks | .list e, p, k :: ks => Ty.leafPath specs e (p.push (.elem k)) ks
+  | .tuple ts, p, k :: ks => do Ty.leafPath specs (← ts[k]?) (p.push (.elem k)) ks
+  | t, p, k :: ks => do
+    let (x, u) ← (← specs.parts t)[k]?
+    Ty.leafPath specs u (p.push (.user x)) ks
+
 /-!
 The `S010` text "No field" of section 6.2, for the struct type `t` and the field name `f`. The
 caller gives `f` the limit of a string when it comes from a key (section 5.5).

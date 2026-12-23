@@ -14,10 +14,10 @@ Hardware values follow v0.1 sections 1 and 3:
 - A binding of a hardware aggregate takes one version, and each hardware leaf gets one core
   `let` at the name with its leaf fields. A reference expands into its leaves there, after the
   copy paid for them. An argument, a result, and a `mut` write-back bind the same way.
-- A place update whose new root has a hardware leaf binds each hardware leaf of the root again,
-  at the next version of the root. It charges the size of the new root from the stored sizes,
-  before the path copies and before a reference on the path expands. The held root then
-  charges, and the change and the core `let` statements follow (section 5.4).
+- A place update binds only the hardware leaves of its new part, at the next version of the
+  root. Each other leaf keeps its core name. It charges from the stored numbers before the path
+  copies and before a reference on the path expands. The held root then charges, and the core
+  `let` statements and the change follow (section 5.4).
 -/
 namespace Silicon.Source.Eval
 
@@ -161,36 +161,45 @@ def changeAt (p : Pos) (pl : Place) (f : Value → Value) (g : Array Agg → Arr
   | _, _ => fail .S010 p "the place has no static part to change"
 
 /-!
-The place update at `p` of the aggregate root `a` of the slot `sl` (section 5.4). The part `x` at
-the place replaces the old part `o`. The new root has a hardware leaf unless the update replaces
-each one. A new root with a hardware leaf, or of a type with the handle flag, has the rebind charge.
-It is the size of the new root from the stored sizes: the old size, minus the size of `o`, plus the
-size of `x`. It pays for the copy of the path, also of a list node of handles. This charge comes
-before the copy of the path and before a reference on the path expands. Then the held root charges,
-and the path copies. Only a new root with a hardware leaf binds each hardware leaf at the next
-version of the root. A new root without a hardware leaf and without the flag is a static value. It
-has no rebind charge. Instead, at the same point, it charges the zero size of each empty part that a
-reference on the path makes when it expands (`Agg.emptySize`). The type metadata gives these sizes,
-as in `normalize`. Before these charges, the zero size of the first reference on the path gets the
-size limit (`Agg.firstRef`).
+The place update at `p` of the aggregate root `a` of the slot `sl` (sections 5.4 and 7.3). The
+part `x` at the place replaces the old part `o`. The new root has a hardware leaf unless the
+update replaces each one. A new root with a hardware leaf, or of a type with the handle flag, has
+the rebind charge (cost spec, C2, **Rebind**). In the normal case, the place has a hardware data
+type and the root type has no handle flag. Then the charge is the size of `x` plus the path
+charge (`Agg.pathCharge`). In each other case, it is the size of the new root from the stored
+sizes: the old size, minus the size of `o`, plus the size of `x`. A new root without a hardware
+leaf and without the flag has no rebind charge. Instead, at the same point, it charges the zero
+size of each empty part that a reference on the path makes when it expands (`Agg.emptySize`).
+Before these charges, the zero size of the first reference on the path gets the size limit
+(`Agg.firstRef`). Then the held root charges. When `x` has a hardware leaf, the root takes its
+next version, and each hardware leaf of `x` gets one core `let` at the name of its place
+(`Ty.leafPath`). Each other leaf keeps its core name. Then the path copies.
 -/
 def rebind (p : Pos) (pl : Place) (sl : Slot) (a o x : Agg) : M Unit := do
   let hw := a.leaves - o.leaves + x.leaves != 0
   if let some t := Agg.firstRef a pl.keys then
     if over t.info.zeroSize then fail .S015 p zeroLimitText
+  let specs := (← get).specs
   let handles := a.ty?.any (·.info.handles)
-  if hw || handles then charge p (a.size - o.size + x.size)
-  else charge p (Agg.emptySize (← get).specs a pl.keys)
+  if hw || handles then
+    if pl.ty.any (·.info.data) && !handles then
+      charge p (x.size + Agg.pathCharge specs (x.leaves != 0) o.leaves x.leaves false a pl.keys)
+    else charge p (a.size - o.size + x.size)
+  else charge p (Agg.emptySize specs a pl.keys)
   held p pl.id
-  let r ← setAt p a x pl.keys
-  let v ← if hw then do pure (Val.agg (← bindAgg p (← fresh pl.id pl.name) r)) else pure r.val
-  bindLocal pl.id { sl with value := v }
+  let y ← if x.leaves = 0 then pure x else do
+    let root ← fresh pl.id pl.name
+    match a.ty?.bind (Ty.leafPath specs · root pl.keys) with
+    | some q => bindAgg p q x
+    | none => fail .S010 p "the place has no part for its value"
+  let r ← setAt p a y pl.keys
+  bindLocal pl.id { sl with value := r.val }
 
 /-!
 Writes `y` into the place `pl` (section 5.2). A place without a step binds its root again, so a
 value with a hardware leaf gets the next version of the root. A place with a step checks the new
 depth of the root: the number of steps plus the depth of the value (`S015` at `p`). Then it
-writes into the live value of the root, and an aggregate root binds again (`rebind`).
+writes into the live value of the root, and the new part of an aggregate root binds (`rebind`).
 A list holds no value with a hardware leaf: `S011` at `q`, the node of the value. A static root
 that takes a value with a hardware leaf becomes a hardware aggregate, so it binds as `rebind`
 gives.
