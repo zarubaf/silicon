@@ -10,7 +10,8 @@
 //! earlier certificate. A file without an `expected-error` line must print `ok`, and its
 //! certificate must pass `FileCheck` with the prefix `CERT`.
 //! Each `// DETAIL: ` line names a text that the output must hold. Before each run, `OUT.lean/`
-//! holds a symbolic link to a directory outside it, and the file there must stay.
+//! is the directory of an earlier run, with its marker. It holds a symbolic link to a directory
+//! outside it, and the file there must stay.
 //!
 //! Budget: each run builds the Lean modules of its map and replays them in the kernel, so it
 //! takes some seconds. The recipe prints the time of each run.
@@ -47,6 +48,10 @@ fn is_test(path: &Path) -> bool {
 
 /// The text of a certificate that a run must delete or replace.
 const STALE: &str = "(certificate 0\nstale\n";
+
+/// The name and the text of the marker of `OUT.lean/` (contracts spec, section 9). The checker
+/// clears only a directory with this file.
+const MARKER: (&str, &str) = ("silicon-certify.marker", "silicon-certify 1\n");
 
 /// Checks the result of one run against the expected error, or the certificate of a success.
 fn judge(
@@ -147,6 +152,7 @@ fn certify(
     std::fs::write(kept.join("file"), "kept\n")?;
     let tree = out.with_extension("lean");
     std::fs::create_dir_all(&tree)?;
+    std::fs::write(tree.join(MARKER.0), MARKER.1)?;
     let link = tree.join("link");
     let _ = std::fs::remove_file(&link);
     std::os::unix::fs::symlink(&kept, &link)?;
