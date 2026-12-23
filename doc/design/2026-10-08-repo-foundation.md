@@ -231,7 +231,7 @@ The repository is private on a personal GitHub account and uses the Apache-2.0 l
 | Files             | Tool                                                                             | Configuration                                                       |
 | ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Rust              | `rustfmt`                                                                        | Stable options only                                                 |
-| Markdown          | `mdformat` with GFM, tables, and front-matter plugins                            | `wrap = "no"`                                                       |
+| Markdown          | `mdformat` with GFM, tables, and front-matter plugins                            | `wrap = "keep"`; tables without padding                             |
 | Prose in Markdown | `vale`                                                                           | Silicon STE style; vocabulary from `CONTEXT.md`; code blocks exempt |
 | Lean              | Lean style linters, warnings as errors; `xtask` whitespace and line-length check | Lean 4 has no standard formatter. Adopt one when it exists.         |
 | TOML              | `taplo fmt`                                                                      |                                                                     |

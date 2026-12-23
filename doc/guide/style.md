@@ -49,7 +49,7 @@ No check enforces these STE rules. They stay in the output style only:
 | Files             | Tool                                                                             | Configuration                                                       |
 | ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Rust              | `rustfmt`                                                                        | Stable options only                                                 |
-| Markdown          | `mdformat` with GFM, tables, and front-matter plugins                            | `wrap = "no"`                                                       |
+| Markdown          | `mdformat` with GFM, tables, and front-matter plugins                            | `wrap = "keep"`; tables without padding                             |
 | Prose in Markdown | `vale`                                                                           | Silicon STE style; vocabulary from `CONTEXT.md`; code blocks exempt |
 | Lean              | Lean style linters, warnings as errors; `xtask` whitespace and line-length check | Lean 4 has no standard formatter. Adopt one when it exists.         |
 | TOML              | `taplo fmt`                                                                      |                                                                     |
@@ -58,7 +58,20 @@ No check enforces these STE rules. They stay in the output style only:
 | `justfile`        | `just --fmt`                                                                     |                                                                     |
 | All files         | `.editorconfig`                                                                  | LF, final newline, no trailing whitespace                           |
 
-`mdformat` joins the lines of a paragraph into one line. Write each line with a separate meaning as a list item. Write metadata, for example the status and the date, as a list with two items.
+`mdformat` keeps the line breaks of a paragraph, and it writes a table row as one line without alignment padding. `just fmt-check` enforces this form and the other rules of `mdformat`. A line break in a paragraph shows as a space. Thus write each line with a separate meaning as a list item. Write metadata, for example the status and the date, as a list with two items.
+
+The specs of the core IR, of the front end, and of the contracts in `doc/design/` have one sentence on each source line. So do the cost spec and the history of the front end. A changed word then shows as one changed sentence in a diff, not as a full paragraph. Obey these rules in a document of this form:
+
+- Start a new line after each sentence of a paragraph and of a list item.
+- Indent a continuation line of a list item to the text of the item.
+- Do not break a line in a sentence, a table cell, a heading, a code span, or a link.
+
+No check enforces these three rules. `mdformat` does not move a line break, so the review keeps the form. `vale` reads a paragraph as one text, so a line break does not end a sentence, and `Silicon.SentenceLength` counts the same words.
+
+These files keep another form:
+
+- `doc/adr/.mdformat.toml` sets `wrap = "no"` and padded tables for the ADRs. The rule `adr-frozen` compares the lines of an accepted ADR, so its format cannot change.
+- `AGENTS.md`, `CONTEXT.md`, and `doc/architecture.md` keep each list item on one line. Rules of `cargo xtask check` read these files line by line, and the guidance limits count lines.
 
 Generated output, for example emitted Verilog in `out/`, is not formatted and not committed. Snapshot files are compiler output. Tests compare them byte for byte.
 
