@@ -622,6 +622,24 @@ An **unpack** converts a value of `UInt[n]` to `D`.
 `Source.Eval` and `Source.Flatten` give the exact charges of these rules, as for each rule of this section.
 `Proof/Fuel` covers them for `eval_cost`.
 
+ADR 0043 adds this charge ([the front-end spec](2026-10-09-frontend.md), section 5.6):
+
+- **Walk of a short call.**
+  A call in the short form charges in this order, by the steps of the **Order of a call**:
+
+  1. Step 1: the node of the call and its callee name, 1 each.
+  2. Step 2: the selection of the form has no charge.
+  3. Step 3: each argument, as it evaluates, and each step of a `mut` actual (section 5.2).
+  4. Step 5: the walk charges 1 for each deducible position that it visits, before the visit.
+     It reads only the parts and the type metadata, so it has no other charge.
+  5. Step 7: each parameter in order charges its type, then the copy and the typed use of its argument.
+     An inferred parameter charges the copy of its value there, as a written static argument does.
+     Then the body block, the result, and the write-backs charge.
+
+  A call in the full form has no walk, so it charges exactly the units of a call without an inferable parameter.
+  Take the call `b::select(table, index)` and the signature `select(comptime T, comptime W, items: [T; 1 << W], index: UInt[W])`.
+  The walk visits `[T; 1 << W]`, `T`, and `1 << W` of `items`, then `UInt[W]` and `W` of `index`, so it charges 5.
+
 A static value has a **size limit** (issue #255).
 The fuel is a 64-bit number, so a large fuel can pay for a value that no machine can hold.
 The limit stops such a value before its charge.

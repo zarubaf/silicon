@@ -126,6 +126,7 @@ These rules apply to the text of sections H2 to H15:
 | F75 | What does `reset(d)` give? | The reset input of the domain `d`, as a `Bool` of that domain. `reset()` takes the default domain of a module with one domain (slice 6b, section 5.6). |
 | F76 | Which domains are events of the binding schema? | Each domain of a top with two or more domains. A top with one domain or none has no event, so each schema of slice 6a stays. `fits` asks for this number (contracts spec, section 11). |
 | F77 | Which types does `reinterpret` convert? | A `UInt` and an `SInt` of one width, as in slice 1. Also each hardware data type `T` to and from exactly `UInt[data_bits(T)]`, by the bits of a value (section 5.1). No conversion between two data types that are not a `UInt` or an `SInt` exists. This widens F26 from an enum to each hardware data type (section 5.6), and it deviates further from v0.1, section 3. |
+| F78 | Can a call leave out its static arguments? | Yes, for a function call. A `comptime` parameter is inferable when its bare name is a deducible position of the type of a parameter without `comptime`. The number of arguments selects the full form or the short form without each inferable parameter. A walk binds each such parameter from the first fixed part of an argument type, with no solver, and the binding then checks each type. A full call keeps its meaning and its charges (section 5.6, cost spec **Walk of a short call**). An instance, a struct use, and the top selection keep their forms. A form with static arguments in brackets at the call is open for a later decision. |
 | F79 | Which leaves does a place update bind? | Only the hardware leaves of its new part, at the next version of the root. Each other leaf keeps its core name, so the leaves of one root can have names of different versions. A new part without a hardware leaf takes no version. In the normal case, the rebind charge is the size of the new part plus a path charge (section 7.3, cost spec **Rebind**). |
 
 `doc/adr/0011-lean-reference-elaborator.md` gives the reasons for F1 to F3, F8, and F13.
@@ -147,7 +148,7 @@ Issue #431 gives the reasons for F45, F46, and F48.
 Issue #520 gives the reasons for F64 and F67.
 [ADR 0040](../adr/0040-domains-are-values-and-cross-only-at-an-extern.md) gives the reasons for F68 to F76.
 [ADR 0042](../adr/0042-reinterpret-gives-the-bits-of-each-hardware-data-type.md) gives the reasons for F77.
-[ADR 0043](../adr/0043-a-call-can-leave-out-the-static-arguments-that-argument-types-fix.md) reserves F78 for its spec slice.
+[ADR 0043](../adr/0043-a-call-can-leave-out-the-static-arguments-that-argument-types-fix.md) gives the reasons for F78.
 [ADR 0044](../adr/0044-place-update-binds-only-the-new-part.md) gives the reasons for F79.
 
 ## H12. Slices
