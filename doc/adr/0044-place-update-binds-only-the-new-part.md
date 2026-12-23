@@ -63,13 +63,13 @@ A place update `p = e` with at least one step writes the new part `x` (the value
 
 The root that held no hardware leaf before keeps its rule: its first counted binding gets no version field.
 
-An example from the LSF job uses a struct `s` with five hardware leaves. The source `s.a[1].f = !s.a[1].f; s.h = s.a[0].f && b;` gives ten `let` lines today. Five are at version 1, and five are at version 2. The rule above gives two lines, `s$1v$a$1e$f` and `s$2v$h`.
+An example from the LSF job uses a struct `s` with five hardware leaves. The source `s.a[1].f = !s.a[1].f; s.h = s.a[0].f && b;` gives ten `let` lines today. The binding `let mut s` has no version field, so the two updates take the versions 1 and 2. Five lines are at version 1, and five are at version 2. The rule above gives two lines, `s$1v$a$1e$f` and `s$2v$h`.
 
 ### The name rule
 
 A leaf keeps the core name of the binding that last wrote it. The version stays a field of the root, after the name of the binding, and the leaf fields follow it. Thus the leaves of one value can have names of different versions, for example `a$0e` and `a$1v$1e`. The grammar of section 7.3 does not change.
 
-Each name stays unique. A version of a root in a frame belongs to one binding, and one binding names each leaf path at most one time. `names_injective` then gives different texts. The version counter is the counter of today, and the evaluation order fixes it, so both front ends give equal names. A new `let` has the name that the rule of today gives to the same leaf. Only the numbers after an update of a part without a hardware leaf move down by one, because that update takes no version now.
+Each name stays unique. A version of a root in a frame belongs to one binding, and one binding names each leaf path at most one time. `names_injective` then gives different texts. The version counter is the counter of today, and the evaluation order fixes it, so both front ends give equal names. A new `let` has the name that the rule of today gives to the same leaf. Only the numbers after an update of a part without a hardware leaf move down. They move down by one for each such earlier update in the frame, because that update takes no version now.
 
 A version for each leaf is the alternative. It needs a counter for each leaf path, a version field after the leaf fields, and a change of each versioned name. No consumer reads the version of a leaf, so it gains nothing.
 
@@ -83,18 +83,22 @@ Step 4 of the place update order becomes one charge of the sum below, at the sam
 
 When the new root has a hardware leaf or its type has the handle flag, the rebind charge applies. It has two cases.
 
-- **The normal case.** The type of the place is hardware data, and the type of the root has no handle flag. The charge is the size of `x` plus a path charge.
-- **Any other case.** The charge is the size of the new root, as today. Examples are a place of a list type, of `Type`, or of a handle type, and a root of a type with the handle flag.
+- **The normal case.** The type of the place, `pl.ty` in Lean, is a hardware data type, and the type of the root has no handle flag. The charge is the size of `x` plus a path charge.
+- **Any other case.** The charge is the size of the new root, as today. Examples are a place of a list type, of `Type`, or of a handle type, and a root of a type with the handle flag. A place without a known type (`pl.ty` is `none`) is in this case too.
 
-The path charge is the sum of the part counts of these container nodes on the path:
+A root of a type with the handle flag keeps its node also without a hardware leaf. Both front ends build such a node again from its parts today. The Rust comment says it: "A root of a type with the handle flag rebuilds its node, so it pays the new size too". No measured use needs a faster form, so this case keeps the charge of today.
 
-- each reference that expands, with the part count of the node that it gives;
-- each static container that opens, because `x` has a hardware leaf;
-- each node below the root without a hardware leaf after the update, because it becomes a static value.
+The path charge is the sum of these terms for the container nodes on the path:
+
+- each reference that expands: the part count of its node, plus the zero size of each empty part that it makes (`Agg.emptySize`);
+- each static container that opens, because `x` has a hardware leaf: its part count;
+- each node below the root without a hardware leaf after the update, because it becomes a static value: its part count.
+
+A node that expands and then becomes static pays one time, by the term of a reference that expands. A static root pays the same zero-size term today (section 5.4, **Empty parts of a reference**). Thus the fuel bounds the work by the same rule in both cases, and the charge model has one rule for an empty part. For example, `input w: (UInt[8], [Unit; 3], UInt[8]); let mut q = w; q.0 = 5;` charges 3 for the part count and 4 for the zero of `[Unit; 3]`.
 
 The part count of a node is the number of its elements or fields. The stored numbers give each term before the change. The hardware leaves of a node after the update are its leaves, minus the leaves of the old part, plus the leaves of `x`. Thus the charge needs no walk, and both front ends compute one number at one position.
 
-A node on the path that keeps its form refreshes its stored size and leaf count by the delta of the part. Its depth does not change, because each value of a hardware data type has the depth of its type. Thus the refresh is O(1) for each such node, and the charge of 1 for each step pays for it. Rust must refresh by this delta, and it changes a node in place when the root is not logged. The scaling suite checks this work. Lean can keep `Agg.set` with its rebuild, because only the charge is normative, and no counter measures the work of Lean (testing guide).
+A node on the path that keeps its form refreshes its stored size and leaf count by the delta of the part. Its depth does not change, because each value of a hardware data type has the depth of its type. Thus the refresh is O(1) for each such node, and the charge of 1 for each step pays for it. Rust must refresh by this delta, and it changes a node in place when the root is not logged. The scaling suite checks this work. Lean can keep `Agg.set` with its rebuild, because only the charge is normative. Section C3 of the cost spec says: "This work bound is a claim about the Rust front end". It adds that the run time of the Lean reference "can be higher".
 
 The fuel for each shape, with a fill that writes each element one time:
 
@@ -109,18 +113,20 @@ One case keeps a cost in N for each update. An update that takes the last hardwa
 
 ### Compatibility
 
-The change is visible. The core IR text and the fuel change for some programs. Each such program has a place update on a root with a hardware leaf. A write-back into a place with a step counts too. The fuel of each other program does not change. A search of `main` at `28c96300` gives the tests that pin such an output:
+The change is visible. The core IR text and the fuel change for some programs. Each such program has a place update that gives a new root with a hardware leaf, also a static root that opens. A write-back into a place with a step counts too. The fuel of each other program does not change. A search of `main` at `28c96300` gives the tests that pin such an output:
 
-| Directory                     | Files  | Pins                                                                                                                 |
-| ----------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `tests/source/elab`           | 3      | `binding_version_leaves`, `field_key_changed_core`, `parked_read_hardware_root`                                      |
-| `tests/source/budget`         | 2 to 6 | `cost_aggregate_rebind` and `cost_parked_hardware_root` change. Four other files that name the rebind are candidates |
-| `crates/elab/src`, unit tests | 5      | `eval/tests_bind.rs`, `eval/tests_if.rs`, `eval/tests_lit.rs`, `tests_leaves.rs`, `names/tests.rs`                   |
-| `lean/Silicon/Source/Test`    | 2      | `Eval.lean` and `Flatten.lean`                                                                                       |
+| Directory                     | Files | Pins                                                                                                                        |
+| ----------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------- |
+| `tests/source/elab`           | 3     | `binding_version_leaves`, `field_key_changed_core`, `parked_read_hardware_root`                                             |
+| `tests/source/budget`         | 1     | `cost_aggregate_rebind`: `FUEL 458` becomes `FUEL 434`                                                                      |
+| `crates/elab/src`, unit tests | 6     | `eval/tests_bind.rs`, `eval/tests_if.rs`, `eval/tests_lit.rs`, `eval/tests_work_hw.rs`, `tests_leaves.rs`, `names/tests.rs` |
+| `lean/Silicon/Source/Test`    | 2     | `Eval.lean` and `Flatten.lean`                                                                                              |
+
+The review of this ADR traced these counts by hand. They are not measured, and the last commit of the implementation lists the exact files. `cost_parked_hardware_root` keeps `FUEL 410`, because its write-back goes into a `List[Nat]` place, which is any other case. The other budget files that name the rebind write back a whole root or change a static part, so they do not change. `tests_work_hw.rs` checks `assert_linear` of `bound` and `nodes` for `x[1] = 7`.
 
 Some of these pins are of a whole binding, and they do not change. The other suites (`run`, `check`, `corpus`, `book`, `lib`, `packages`) compare the two front ends and the vectors, not a pinned text. Thus they change no expectation.
 
-The emitted SystemVerilog must not change. A done criterion of the Rust slice checks this on the whole corpus. The simulation oracle and LEC pass. Each `.sv` file is byte-equal before and after, or the pull request lists each difference with its LEC result.
+The emitted SystemVerilog must not change. A done criterion of the implementation checks this on the whole corpus. The simulation oracle and LEC pass. Each `.sv` file is byte-equal before and after, or the pull request lists each difference with its LEC result.
 
 ### The Lean side
 
@@ -131,15 +137,25 @@ The emitted SystemVerilog must not change. A done criterion of the Rust slice ch
 
 ### The slices
 
-Each slice is below 1,500 changed lines. No commit touches `lean/` and `crates/` together, and the test expectations change alone:
+Each slice is below 1,500 changed lines. No commit touches `lean/` and `crates/` together. The rule of `doc/guide/commits.md` puts a change of a test value in its own commit after the code commit.
 
-1. **Spec.** Sections 5.4 and 7.3 of the front-end spec, **Rebind** of the cost spec, and a new decision row. Done: `just ci`.
-2. **Lean.** `rebind`, its two helpers, and `rebind_f`. Done: `lake build` with no `sorry`, and the fill of #725 at N = 3 gives the core IR below. A unit test checks that the delta numbers equal the numbers of the rebuild for each hardware data type of the suites.
-3. **Test expectations.** The files of the table above, in one commit that changes only tests.
-4. **Rust.** `rebind`, the path charge, the refresh by delta, and a new scaling template for the fill. Done: `just ci`, the measurements of #725 again for N = 16 to 1024 with linear growth, and the SystemVerilog criterion above.
-5. **Book and library.** Remove each note on the N squared cost of a fill, if an earlier change added one. The example `tests/source/book/ch05/array_reg.si` stays as it is.
+1. **Spec.** Sections 5.4 and 7.3 of the front-end spec, **Rebind** of the cost spec, and a new decision row. It is its own pull request. Done: `just ci`.
+2. **Implementation.** One pull request with at least four commits, in the order below.
+3. **Book and library.** Remove each note on the N squared cost of a fill, if an earlier change added one. The example `tests/source/book/ch05/array_reg.si` stays as it is.
 
-Slices 2, 3, and 4 land in one pull request with three commits. The diff suites need both front ends with the same rule. Thus no merged state has two rules, and `just ci` runs on the head of that pull request.
+The commits of the implementation, in order:
+
+1. Lean code: `rebind`, its two helpers, and `rebind_f`. `just check` is red at this commit, because the `#guard` values of `Test/Eval.lean` (lines 2252 to 2343) still hold the old output.
+2. Lean tests: the changed values of `lean/Silicon/Source/Test`. `lake build` passes with no `sorry`. The diff suites stay red, because Rust has the old rule.
+3. Rust code: `rebind`, the path charge, and the refresh by delta in `crates/elab`. The diff suites pass. The Rust tests and the source expectations are red.
+4. Source expectations and Rust tests: the files of the table above, and a new scaling template for the fill under `tests/source/scaling`. This commit is green: `just ci` passes.
+
+No merged state has two rules, because `just ci` runs on the head of the implementation pull request. Its done criteria:
+
+- the fill of #725 at N = 3 gives the core IR below;
+- the measurements of #725 again for N = 16 to 1024, with linear growth of the lines and the fuel;
+- the SystemVerilog criterion above;
+- a measured time of the Lean front end for the fill (a) of #725 at N = 1024. It is 12.5 s today. The expected time is below 1 s. Above 2 s, the delta refresh comes to Lean too. The review found that a delta in Lean needs no proof work, so that step is cheap.
 
 The core IR of the same fill at N = 3 after the change:
 
@@ -188,7 +204,8 @@ Each leaf has the name of the pass that wrote it. For N = 1024, the text has N `
 - A place update binds only the hardware leaves of its new part. Each other leaf keeps its name. Reason: no join of versions exists (`S016`), an old value keeps its own names, and no consumer reads a `let` name.
 - The version stays a field of the root, and a leaf keeps the name of the version that wrote it. Reason: the grammar, the counter, and the name of each new leaf stay as today. A version for each leaf gains nothing.
 - A new part without a hardware leaf takes no version. Reason: it is the rule of section 7.3 that a binding counts only with a core name.
-- The rebind charge is the size of the new part plus the part counts of the nodes that expand, open, or become static. Any other case keeps the size of the new root. Reason: a flat fill, a matrix, and a struct of arrays become O(N), and each term pays for real work.
-- Rust refreshes each node on the path by a delta, and Lean can keep its rebuild. Reason: only the charge is normative, and only Rust has the work counters.
+- The rebind charge is the size of the new part plus the part counts of the nodes that expand, open, or become static. Any other case keeps the size of the new root, also a place without a known type and a root with the handle flag. Reason: a flat fill, a matrix, and a struct of arrays become O(N), and each term pays for real work.
+- A reference that expands also pays the zero size of each empty part (`Agg.emptySize`), as a static root does. Reason: the fuel then bounds the work by one rule for an empty part.
+- Rust refreshes each node on the path by a delta. Lean can keep its rebuild while a fill of 1,024 elements takes at most 2 s in Lean. Reason: only the charge is normative, and the work bound is a claim about Rust (cost spec, section C3).
 - Some rules stay as today. They are the hardware `if`, the binding of a `let`, of an argument, and of a call result, and the charge of a list part. Reason: each is a separate rule with its own cost. #725 gives no evidence for a change of these rules.
-- Slices 2, 3, and 4 land in one pull request. Reason: the diff suites need both front ends with one rule.
+- The implementation is one pull request with four commits: Lean code, Lean tests, Rust code, then the source expectations and the Rust tests. Reason: no commit touches `lean/` and `crates/` together, and a test value changes after its code. The diff suites need both front ends with one rule.
