@@ -144,13 +144,15 @@ def findInstall : IO Install := do
 
 /-!
 The first error of the output of `lean`: the first line with `: error`, and the lines after it up
-to the next message of the file.
+to the next message of the file. The text ends with its last line that is not empty, so the
+output of the checker has no empty last line (section 8.6).
 -/
 def firstError (file : String) (out : String) : String :=
   let lines := out.splitOn "\n"
-  match lines.dropWhile (!·.contains ": error") with
-  | [] => out
-  | l :: rest => "\n".intercalate (l :: rest.takeWhile (!·.startsWith file))
+  let text := match lines.dropWhile (!·.contains ": error") with
+    | [] => lines
+    | l :: rest => l :: rest.takeWhile (!·.startsWith file)
+  "\n".intercalate (text.reverse.dropWhile (·.isEmpty)).reverse
 
 /-!
 Builds the module `u` in the directory `dir` with the `lean` of the install. The search path
