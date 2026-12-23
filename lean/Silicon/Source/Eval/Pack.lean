@@ -3,35 +3,12 @@ import Silicon.Source.Eval.Arms
 
 /-!
 The conversions of a hardware value: `resize` and `reinterpret`, the pack of the leaves of a
-value, and `reinterpret` between an enum and its bits. The Rust front end holds them in
-`eval/pack.rs`.
-
-These rules settle open points of the front-end spec:
-
-- `reinterpret` converts between an enum and exactly `UInt[W + P]` (`recast`). A static
-  conversion charges the size of its result. A hardware unpack makes two `extract` nodes of a
-  shared operand, and the mark charges the size of the operand once. A hardware pack makes one
-  `pack` node. With `P` 0, neither makes a node.
+value, and the unpack of bits. `recast` is `reinterpret` between a hardware data type and its
+bits (ADR 0042). The Rust front end holds them in `eval/pack.rs`.
 -/
 namespace Silicon.Source.Eval
 
 open Resolve Names
-
-/-!
-The `S010` text of a conversion `f` of a hardware value of the type `u` to the type `t` that
-does not exist (section 6.2). `resize` between `UInt` and `SInt` and `reinterpret` between two
-widths name the other conversion.
--/
-def convertText (f : PrimFn) (t u : Ty) : String :=
-  match f, t, u with
-  | .resize, .uint _, .sint _ | .resize, .sint _, .uint _ =>
-    s!"`resize` changes only the width, so it does not convert {u.text} to {t.text}; change " ++
-      "the signedness with `reinterpret`, at an equal width"
-  | .reinterpret, .uint _, .uint _ | .reinterpret, .uint _, .sint _
-  | .reinterpret, .sint _, .uint _ | .reinterpret, .sint _, .sint _ =>
-    s!"`reinterpret` gives a type of the same width, so it does not convert {u.text} to " ++
-      s!"{t.text}; change the width with `resize`"
-  | _, _, _ => s!"no conversion of {u.text} to {t.text} here"
 
 def hwConvert (pos : Pos) (f : PrimFn) (t : Ty) (x : Hw) : M Val :=
   let bad : M Val := fail .S010 pos (convertText f t x.ty)
@@ -86,57 +63,64 @@ def unpackHw (specs : Specs) (pos : Pos) (leaf : Ty → Nat → M Hw) : Nat → 
     | t => fail .S010 pos s!"{t.text} is not hardware data"
 
 /-!
-`reinterpret` at `p` between an enum and its bits (F26), after the copies of its arguments. The
-other side has exactly the type `UInt[W + P]`, else `S010` at the call. The tag is in the low `W`
-bits, and the payload in the next `P` bits.
+`reinterpret` at `p` to the finite type `t` of the value `v` of the type `u`, after the pair
+check. It is a conversion of slice 1 when `u` is finite, else a pack.
+-/
+def packOf (p : Pos) (t u : Ty) (v : Val) : M Val := do
+  let n := u.info.width
+  if let .static x := v then
+    if u.finite then return .static (← apply p (reinterpret t x))
+    charge p (Value.uint n 0).size
+    return .static (.uint n (BitVec.ofNat n (Value.pack (Bits.new n) x).toNat))
+  if u.finite then
+    let .hw x := v | fail .S010 p s!"{v.text} is not data"
+    return (← hwConvert p .reinterpret t x)
+  let some a := v.agg? | fail .S010 p s!"{v.text} is not data"
+  match ← packHw p n [(u, a)] with
+  | .node _ _ _ _ [l] => return .hw (l.retype p t)
+  | h => return .hw h
 
-- An unpack checks the depth of the new enum value after the type check (`S015`, section 5.5).
-- A static unpack or pack charges the size of its result, as a conversion does (section 5.4).
-  It splits or joins the bits with no loop over the bits.
-- A hardware unpack of `b` gives an enum node with `(extract b 0 W)` and `(extract b W P)`. Both
-  leaves read `b`, so `b` gets one mark of a shared operand (`shared`). The mark charges the size
-  of `b` after the type check. With `P` 0, the tag is `b`.
-- A hardware pack gives `(pack (W + P) tag payload)`. With `P` 0, it gives the tag leaf.
+/-! The unpack at `p` of the value `v` to the data type `t`, after the pair check. -/
+def unpackOf (p : Pos) (t : Ty) (v : Val) : M Val := do
+  let specs := (← get).specs
+  bounded p t.zeroDepth
+  if over t.info.zeroSize then fail .S015 p zeroLimitText
+  let n := t.info.width
+  match v with
+  | .static (.uint _ x) =>
+    charge p t.info.zeroSize
+    let some r := Value.unpack specs x.toNat t.depth t 0
+      | fail .S010 p s!"{t.text} has no static unpack"
+    return .static r
+  | .hw b =>
+    let b ← shared p b t.info.leaves
+    unless t matches .enum .. do charge p t.info.zeroSize
+    let leaf (l : Ty) (o : Nat) : M Hw :=
+      pure (if l.info.width = n then b.retype p l else .mk p l (.extract o l.info.width) [b])
+    return (← unpackHw specs p leaf t.depth t 0).val
+  | v => fail .S010 p s!"{v.text} is not data"
+
+/-!
+`reinterpret` at `p` to the type `t` of the value `v` (section 5.6). The copies of the arguments
+and the rules of a `data` context come before it. The pair check comes first, with no charge:
+`S010` with the text of its row (`pairText`). A `UInt` and an `SInt` of one width convert by the
+rule of slice 1. Else one side is a data type `D`, and the other side is exactly `UInt[n]`. Here
+`n` is `data_bits(D)`. The bits of a value put its first leaf in the low bits (section 5.1).
+
+- A static pack charges the size of its result, then packs the leaves (`Value.pack`).
+- A hardware pack gives the node `pack n` of the leaves (`packHw`), with no charge.
+- An unpack checks the depth of its result, then the size limit at its zero size. Each check
+  gives `S015` at the call.
+- A static unpack then charges the zero size of `D` and reads the leaves (`Value.unpack`).
+- A hardware unpack of `b` with two or more leaves marks `b` (`shared`). The mark charges the
+  size of `b`. Then the unpack charges the zero size of `D` for its parts, unless `D` is an enum.
+  Each leaf is `(extract b o w)`.
+- One leaf is the operand at the other type (`Hw.retype`), with no node.
 - A hardware node has no charge here: the lowering charges each core node (section 7.4).
 -/
 def recast (p : Pos) (t : Ty) (v : Val) : M Val := do
-  let specs := (← get).specs
-  match t, v.ty? with
-  | .enum .., _ =>
-    let some (w, pw) := specs.widths t | fail .S010 p s!"{t.text} has no entry"
-    let bad : M Val :=
-      fail .S010 p s!"`reinterpret` makes {t.text} only from UInt[{w + pw}], not {v.text}"
-    match v with
-    | .static (.uint n x) =>
-      if n != w + pw then bad else
-      bounded p (Value.enum t w 0 pw 0).depth
-      -- The size does not read the bits, so the charge comes before the split.
-      charge p (Value.enum t w 0 pw 0).size
-      return .static (.enum t w (BitVec.ofNat w x.toNat) pw (BitVec.ofNat pw (x.toNat >>> w)))
-    | .hw b =>
-      if !b.ty.same (.uint (w + pw)) then bad else
-      bounded p (Value.enum t w 0 pw 0).depth
-      if pw = 0 then return .agg (.mkRecord t #[.hw b])
-      else
-        let b ← shared p b 2
-        return .agg (.mkRecord t #[.hw (.mk p (.uint w) (.extract 0 w) [b]),
-          .hw (.mk p (.uint pw) (.extract w pw) [b])])
-    | _ => bad
-  | t, some u@(.enum ..) =>
-    let some (w, pw) := specs.widths u | fail .S010 p s!"{u.text} has no entry"
-    if !t.same (.uint (w + pw)) then
-      fail .S010 p s!"`reinterpret` gives the bits of {u.text} only as UInt[{w + pw}], not {t.text}"
-    match v with
-    | .static (.enum _ _ x _ y) =>
-      let r : Value := .uint (w + pw) 0
-      charge p r.size
-      return .static (.uint (w + pw) (BitVec.ofNat (w + pw) (x.toNat ||| (y.toNat <<< w))))
-    | v =>
-      let some a := v.agg? | fail .S010 p s!"{v.text} is not data"
-      let h ← packHw p (w + pw) [(u, a)]
-      match pw, h with
-      | 0, .node _ _ _ _ [tag] => return .hw tag
-      | _, h => return .hw h
-  | _, _ => fail .S010 p s!"`reinterpret` needs an enum here, not {v.text}"
+  let some u := v.ty? | fail .S010 p s!"{v.text} is not data"
+  if pairRow t u != 0 then fail .S010 p (pairText t u)
+  if t.finite then packOf p t u v else unpackOf p t v
 
 end Silicon.Source.Eval
