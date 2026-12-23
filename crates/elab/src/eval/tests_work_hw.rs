@@ -561,8 +561,8 @@ fn a_sibling_push_in_an_index_copies_no_parked_part() {
 /// An index chain over static siblings takes steps in the depth. Each level `Si` holds the next
 /// level and a static `Bool`, and the deepest leaf is hardware. The root has many static type
 /// leaves, so no bound on them tells that a part holds a hardware leaf. The read has a `push`
-/// into a sibling list at each level, and the decision of each level follows the witness to the
-/// hardware leaf instead of walking the path from the root again.
+/// into a sibling list at each level. The first `push` changes the root, so the read decides its
+/// hold once and walks its path once, and the steps after it take a new value.
 #[test]
 fn an_index_chain_over_static_siblings_takes_linear_steps() {
     let at = |n: u64, k: u64| {
@@ -656,12 +656,11 @@ fn a_held_read_rebuilds_the_old_value_within_its_charge() {
     }
 }
 
-/// A read that goes through the light part of a node misses its witness, and each miss walks the
-/// path from the root once. Each light part has at most half the hardware leaves of its node, so
-/// a read misses at most log2 of the leaves of the root plus one times. Here four levels near the
-/// leaf have a heavier sibling of 2, 4, 8, and 16 leaves, and the levels above have a sibling of
-/// one leaf. The read misses at four levels only, so its steps are linear in the depth `n`. A
-/// walk from the root at each level would take steps in the square of `n`.
+/// A read that goes through the light part of each node decides its hold once: the first index
+/// changes the root, so the read walks its path once and the steps after it take a new value.
+/// Here four levels near the leaf have a heavier sibling of 2, 4, 8, and 16 leaves, and the levels
+/// above have a sibling of one leaf. The steps stay linear in the depth `n`. A walk from the root
+/// at each level would take steps in the square of `n`.
 #[test]
 fn a_read_through_light_parts_walks_a_path_for_each_halving_of_the_leaves() {
     let at = |n: u64, k: u64| {
