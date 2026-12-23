@@ -711,7 +711,7 @@ impl Evaluator<'_> {
             // an index with a call, the first change of the root decides the hold (`arm`).
             let armed = held.is_some() && self.has_call(step);
             if armed {
-                self.store.arm(at, steps.len() - n);
+                self.store.arm(at);
             }
             let before = root.map(|r| self.store.changes_of(r));
             let key = self.key(step);
