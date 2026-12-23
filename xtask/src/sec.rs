@@ -145,10 +145,19 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let mut faults = Vec::new();
     for (index, source) in pair.sides.iter().enumerate() {
         let (file, top) = emitted(source, silicon, dir)?;
-        let (plain, classes) = engine::read_side(dir, &file, &top, index)?;
+        let side = ["reference", "subject"][index];
+        let (plain, classes) = match engine::read_side(dir, &file, &top, index) {
+            Ok(texts) => texts,
+            Err(error) => {
+                // The output of Yosys has paths, so it is not a part of the result line.
+                println!("{error:#}");
+                faults.push(format!("{side}: Yosys rejects the text"));
+                continue;
+            }
+        };
         match rtlil::read(&plain, &classes, &source.clock, &source.reset)? {
-            Ok(side) => sides.push(side),
-            Err(fault) => faults.push(format!("{}: {fault}", ["reference", "subject"][index])),
+            Ok(read) => sides.push(read),
+            Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
     let pairs = match &pair.map {
@@ -258,10 +267,11 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
     );
     let seconds = start.elapsed().as_secs_f64();
     let inventory = paths::sec_inventory();
+    // An `EXEMPT` line is not evidence: no engine ran on its pair.
+    let exempt = lines.iter().filter(|l| l.starts_with("EXEMPT ")).count();
+    let (count, file) = (lines.len(), inventory.display());
     println!(
-        "sec: {} pairs in {seconds:.1} s, against {}",
-        lines.len(),
-        inventory.display()
+        "sec: {count} pairs in {seconds:.1} s, {exempt} exempt with no evidence, against {file}"
     );
     Ok(audit(&repo.read(&inventory)?, &lines))
 }

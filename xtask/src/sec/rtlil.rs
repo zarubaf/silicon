@@ -61,7 +61,7 @@ struct Module {
     unknown: Option<String>,
 }
 
-fn parse(text: &str) -> Result<Module> {
+fn parse(text: &str) -> Module {
     let mut module = Module::default();
     let mut cell: Option<Cell> = None;
     for line in text.lines() {
@@ -84,9 +84,6 @@ fn parse(text: &str) -> Result<Module> {
                 let wire = ((*name).to_owned(), width.unwrap_or(1), port);
                 module.wires.push(wire);
             }
-            (["memory" | "process", ..], None) => {
-                bail!("the RTLIL has a memory or a process: `{}`", line.trim())
-            }
             (["cell", kind, _], None) => cell = Some(((*kind).to_owned(), BTreeMap::new())),
             (["end"], Some(_)) => module.cells.extend(cell.take()),
             ([key @ ("parameter" | "connect"), name, value @ ..], Some((_, fields))) => {
@@ -104,7 +101,7 @@ fn parse(text: &str) -> Result<Module> {
             _ => {}
         }
     }
-    Ok(module)
+    module
 }
 
 impl Module {
@@ -133,6 +130,83 @@ impl Module {
 /// Whether the parameter `key` of `cell` is the bit 1. Yosys writes `1` or `1'1`.
 fn is_one(cell: &Cell, key: &str) -> bool {
     matches!(cell.1.get(key).map(String::as_str), Some("1" | "1'1"))
+}
+
+/// The cells that are a function of two states: each output bit is 0 or 1
+/// when each input bit is 0 or 1. `$scopeinfo` has no function.
+const PLAIN: [&str; 35] = [
+    "$not",
+    "$pos",
+    "$neg",
+    "$reduce_and",
+    "$reduce_or",
+    "$reduce_xor",
+    "$reduce_xnor",
+    "$reduce_bool",
+    "$logic_not",
+    "$logic_and",
+    "$logic_or",
+    "$and",
+    "$or",
+    "$xor",
+    "$xnor",
+    "$shl",
+    "$shr",
+    "$sshl",
+    "$sshr",
+    "$lt",
+    "$le",
+    "$eq",
+    "$ne",
+    "$eqx",
+    "$nex",
+    "$ge",
+    "$gt",
+    "$add",
+    "$sub",
+    "$mul",
+    "$mux",
+    "$concat",
+    "$slice",
+    "$buf",
+    "$scopeinfo",
+];
+
+/// Why a cell other than a `$dff` is a fault, or `None` for a cell of
+/// [`PLAIN`]. A cell that can make an `x` is a fault, because the engines
+/// give an `x` different values: `yosys-smtbmc` reads 0, and `abc pdr` reads
+/// a free value. Each other cell is a fault too: state that is no plain
+/// register, a memory, a free value, a property, a child, and a cell with no
+/// class here, for example `$pow`, `$bmux`, `$demux`, and `$tribuf`.
+fn cell_fault(cell: &Cell) -> Option<&'static str> {
+    let (kind, fields) = cell;
+    let number = |key| fields.get(key).and_then(|v| v.parse::<u32>().ok());
+    let b = fields.get("\\B").map_or("", String::as_str);
+    match kind.as_str() {
+        kind if PLAIN.contains(&kind) => None,
+        "$shift" | "$shiftx" => {
+            // A signed index with a constant 0 as its first bit is never negative.
+            let padded = b.starts_with("{ 1'0 ");
+            let inside = || {
+                let index = number("\\B_WIDTH")?.checked_sub(u32::from(padded))?;
+                let last = 1_u32
+                    .checked_shl(index)?
+                    .checked_add(number("\\Y_WIDTH")?)?
+                    - 1;
+                let unsigned = padded || !is_one(cell, "\\B_SIGNED");
+                Some(unsigned && last <= number("\\A_WIDTH")?)
+            };
+            (inside() != Some(true)).then_some("an index past the width gives an `x`")
+        }
+        "$div" | "$mod" | "$divfloor" | "$modfloor" => {
+            let constant = b.split_once('\'').map_or(b, |(_, bits)| bits);
+            let nonzero =
+                constant.contains(|c| c != '0') && constant.bytes().all(|c| c.is_ascii_digit());
+            (!nonzero).then_some("a divisor of 0 gives an `x`")
+        }
+        "$pmux" => Some("two selects at 1 give an `x`"),
+        _ => Some("not in this version"),
+    }
 }
 
 /// The bits `(wire, index)` of a signal of RTLIL: a wire, a part of a wire,
@@ -166,7 +240,7 @@ fn public(name: &str) -> Option<&str> {
 /// the two ports of the unit. Returns the side, or the fault that stops the
 /// comparison before an engine runs.
 pub fn read(plain: &str, classes: &str, clock: &str, reset: &str) -> Result<Result<Side, String>> {
-    let module = parse(plain)?;
+    let module = parse(plain);
     let mut ports = Vec::new();
     for (name, width, direction) in &module.wires {
         match (public(name), direction.as_deref()) {
@@ -195,14 +269,10 @@ pub fn read(plain: &str, classes: &str, clock: &str, reset: &str) -> Result<Resu
     for cell in &module.cells {
         let (kind, fields) = cell;
         if kind != "$dff" {
-            // State that is no plain register, a free value, a property, and a child.
-            let outside = ["ff", "latch", "mem", "$sr", "$fsm", "$any", "$all", "$init"];
-            let property = ["$as", "$check", "$cover", "$live", "$fair"];
-            let found = outside.iter().chain(&property).any(|s| kind.contains(s));
-            if found || !kind.starts_with('$') {
-                return Ok(Err(format!("a cell `{kind}`: not in this version")));
+            match cell_fault(cell) {
+                Some(why) => return Ok(Err(format!("a cell `{kind}`: {why}"))),
+                None => continue,
             }
-            continue;
         }
         let q = fields.get("\\Q").context("a register has no `Q`")?;
         let clk = fields.get("\\CLK").context("a register has no `CLK`")?;
@@ -221,7 +291,7 @@ pub fn read(plain: &str, classes: &str, clock: &str, reset: &str) -> Result<Resu
             reset: vec![false; width],
         });
     }
-    let classes = parse(classes)?;
+    let classes = parse(classes);
     let mut resets = classes.group(&format!("\\{reset}"));
     let mut grown = true;
     while std::mem::take(&mut grown) {
