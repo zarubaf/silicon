@@ -112,10 +112,11 @@ fn w4_a_static_binder_unpacks_in_its_zero_size() {
             "match (reinterpret(E, UInt[1](0))) { E::A(_) => 1, _ => 2 }",
         );
         assert_eq!(with_binder.0, "(int 1)");
-        assert_eq!(with_wild.2.unpacked, 0);
+        // The static unpack of `reinterpret` visits its enum once.
+        assert_eq!(with_wild.2.unpacked, 1);
         // The binder adds its zero size to the charge of the `_` arm.
         assert_eq!(with_binder.1 - with_wild.1, 1 + n * (1 + n));
-        with_binder.2.unpacked
+        with_binder.2.unpacked - with_wild.2.unpacked
     };
     assert_eq!(at(64, 30), 1 + 64 * (1 + 64));
     assert_eq!(at(128, 31), 1 + 128 * (1 + 128));

@@ -1,0 +1,9 @@
+// A static `reinterpret` from a struct to its bits charges the size of its result, a `UInt[8]`. The fuel equal to the total
+// succeeds, and one unit less gives `S015`.
+// FUEL 110
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    output y: UInt[8];
+    y := reinterpret(UInt[8], S(true, -3, 5));
+}

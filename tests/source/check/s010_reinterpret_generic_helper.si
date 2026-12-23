@@ -1,0 +1,18 @@
+// S010: a generic helper checks the pair again in each call, with the type of that call. The first call is valid. The second
+// call fails, and the error is at the call of `reinterpret` in the body of the helper, not at the call of the helper.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+struct Mix { s: SInt[2], f: Bool }
+fn cast(comptime T: Type, comptime U: Type, x: U) -> T {
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` gives the bits of S only as UInt[8], not UInt[3]; convert to UInt[8], then convert that value to UInt[3]
+    return reinterpret(T, x);
+}
+module M() domains() {
+    input s: S;
+    input m: Mix;
+    output y: UInt[3];
+    output z: UInt[3];
+    y := cast(UInt[3], Mix, m);
+    z := cast(UInt[3], S, s);
+}

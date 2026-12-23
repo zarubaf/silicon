@@ -1,0 +1,13 @@
+// S010: the first statement with a fault gives the error, and the pair check comes before each later step. Here the first call has two data types, and the second call has an `Int`.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+struct One { s: SInt[8], u: () }
+module M() domains() {
+    input s: S;
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` converts S to One only through UInt[8]; convert the value to UInt[8] first
+    let z = reinterpret(One, s);
+    let w = reinterpret(UInt[8], 5);
+    y := 0;
+}

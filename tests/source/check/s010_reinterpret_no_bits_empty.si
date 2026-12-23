@@ -1,0 +1,11 @@
+// S010: a struct without leaves has 0 bits, so it has no bits type. This row comes before the row of two data types.
+// TOP M()
+struct Empty { u: (), v: [UInt[4]; 0] }
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    input s: S;
+    output y: Empty;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` has no bits type for Empty, because Empty has 0 bits, and a `UInt` has 1 to 65536 bits; convert its parts one at a time, or remove the conversion
+    y := reinterpret(Empty, s);
+}

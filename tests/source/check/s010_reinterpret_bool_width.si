@@ -1,0 +1,9 @@
+// S010: the bits of a `Bool` are only `UInt[1]`. Both front ends give one text that names the type and the fix (#721).
+// TOP M()
+module M() domains() {
+    input b: Bool;
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` gives the bits of Bool only as UInt[1], not UInt[8]; convert to UInt[1], then convert that value to UInt[8]
+    y := reinterpret(UInt[8], b);
+}

@@ -1,0 +1,36 @@
+// A pack or an unpack with one leaf is its operand at the other type, with no core node (frontend spec 7.4). A core name
+// stays a core name, so the later unpack `y1` reads `one$s` with no temporary. A conversion between `UInt` and `SInt` is a
+// node, so the later unpack `y2` binds it to a temporary. A shift of the `UInt[8]` result is `shru`, and the shift inside
+// the operand stays `shrs`.
+// CHECK: (let y1$a (bits 1) (extract one$s 0 1))
+// CHECK-NEXT: (let y1$b (bits 4) (extract one$s 1 4))
+// CHECK-NEXT: (let y1$c (bits 3) (extract one$s 5 3))
+// CHECK-NEXT: (let y2$a (bits 1) (extract y2$a$0t 0 1))
+// CHECK-NEXT: (let y2$a$0t (bits 8) si)
+// CHECK-NEXT: (let y2$b (bits 4) (extract y2$a$0t 1 4))
+// CHECK-NEXT: (let y2$c (bits 3) (extract y2$a$0t 5 3))
+// CHECK: (assign bit flag)
+// CHECK-NEXT: (assign sh (shru one$s (concat (const 5 0) k)))
+// CHECK-NEXT: (assign sh2 (shru (shrs one$s (concat (const 5 0) k)) (concat (const 5 0) k)))
+// CHECK-NOT: y1$a$0t
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+struct One { s: SInt[8], u: () }
+module M() domains() {
+    input one: One;
+    input si: SInt[8];
+    input k: UInt[3];
+    input flag: Bool;
+    output a: Bool;
+    output b: Bool;
+    output bit: UInt[1];
+    output sh: UInt[8];
+    output sh2: UInt[8];
+    let y1 = reinterpret(S, reinterpret(UInt[8], one));
+    let y2 = reinterpret(S, reinterpret(UInt[8], si));
+    a := y1.a;
+    b := y2.a;
+    bit := reinterpret(UInt[1], flag);
+    sh := reinterpret(UInt[8], one) >> k;
+    sh2 := reinterpret(UInt[8], One(one.s >> k, ())) >> k;
+}

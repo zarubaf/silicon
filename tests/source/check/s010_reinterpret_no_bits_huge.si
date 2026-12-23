@@ -1,0 +1,9 @@
+// S010: the number of bits of a type can be above 2^64. The text gives it as a full decimal integer.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` has no bits type for [[UInt[64]; 18446744073709551616]; 18446744073709551616], because [[UInt[64]; 18446744073709551616]; 18446744073709551616] has 21778071482940061661655974875633165533184 bits, and a `UInt` has 1 to 65536 bits; convert its parts one at a time, or remove the conversion
+    y := reinterpret(UInt[8], reinterpret([[UInt[64]; 18446744073709551616]; 18446744073709551616], x));
+}

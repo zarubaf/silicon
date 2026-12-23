@@ -1,0 +1,9 @@
+// S010: `SInt[8]` is not a bits type, so a static struct does not pack to it.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    output y: SInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` gives the bits of S only as UInt[8], not SInt[8]; convert to UInt[8], then convert that value to SInt[8]
+    y := reinterpret(SInt[8], S(true, 1, 1));
+}

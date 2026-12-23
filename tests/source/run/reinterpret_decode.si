@@ -1,0 +1,23 @@
+// The example of the front-end spec, section 5.6: `reinterpret` of a struct, of a `Bool` array, and
+// of a `Bool`. `fields.rd` reads the bits 7 to 11 of `insn`, and `word` has the bits of `insn`.
+// TOP Decode()
+struct IType { opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }
+type Pair = (UInt[7], UInt[25]);
+
+module Decode() domains() {
+    input insn: UInt[32];
+    input flag: Bool;
+    input x: UInt[4];
+    output rd: UInt[5];
+    output word: UInt[32];
+    output bit: UInt[1];
+    output low: Bool;
+    let fields = reinterpret(IType, insn);
+    let flags = reinterpret([Bool; 4], x);
+    rd := fields.rd;
+    word := reinterpret(UInt[32], fields);
+    bit := reinterpret(UInt[1], flag);
+    low := flags[0];
+}
+// STEP in=(flag true insn 10650259 x 5) out=(bit 1 low true rd 5 word 10650259)
+// STEP in=(flag false insn 4294164711 x 10) out=(bit 0 low false rd 1 word 4294164711)

@@ -1,0 +1,10 @@
+// S010: `x` runs the rules of a `data` context (step 4) before the pair check (step 5), so a memory gets its own text, not the text of a non-data type.
+// TOP M()
+module M() {
+    output y: UInt[8];
+    mem m: [UInt[8]; 4];
+    // expected-error S010 @+2
+    // expected-message: `m` is a memory, not data; read a word with `read_port`
+    let w = reinterpret(Int, m);
+    y := 0;
+}

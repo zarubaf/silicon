@@ -1,0 +1,9 @@
+// S010: a tuple that holds an `Int` is not hardware data. The row of a non-data type comes before the row of a type without bits, here a struct without leaves.
+// TOP M()
+struct Empty { u: (), v: [UInt[4]; 0] }
+module M() domains() {
+    output y: Empty;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` converts only hardware data, not (Int, Bool); use hardware data, for example a `UInt`, on both sides
+    y := reinterpret(Empty, (1, true));
+}

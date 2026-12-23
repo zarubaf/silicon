@@ -1,0 +1,11 @@
+// S010: a tuple of types in an expression is a tuple value, not a type. The type check of `T` comes before the pair check (frontend spec 5.6, step 3).
+// TOP M()
+struct IType { opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }
+module M() domains() {
+    input fields: IType;
+    output y: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` needs a type, not (Type, Type)
+    let z = reinterpret((UInt[7], UInt[25]), fields);
+    y := 0;
+}

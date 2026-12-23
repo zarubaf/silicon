@@ -1,0 +1,24 @@
+// `reinterpret` of a nested type (ADR 0042): a struct with an enum field, an `SInt` field, and a
+// `Bool` field, inside a struct with a tuple, a `Bool` array, and a struct with one leaf and an empty
+// part. The leaves go in packing order, the first leaf in the low bits. An enum part gives its tag,
+// then its payload, and its tag can be a tag that no variant declares.
+// TOP M()
+enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1, Pair(Bool, UInt[4]) = 2 }
+struct One { s: SInt[8], u: () }
+struct Mix { e: Op, s: SInt[2], f: Bool }
+struct Nest { m: Mix, t: (UInt[3], [Bool; 2]), o: One }
+module M() domains() {
+    input u: UInt[26];
+    input n: Nest;
+    output y: Nest;
+    output z: UInt[26];
+    output k: Nest;
+    output back: UInt[26];
+    y := reinterpret(Nest, u);
+    z := reinterpret(UInt[26], n);
+    k := reinterpret(Nest, UInt[26](41006681));
+    back := reinterpret(UInt[26], reinterpret(Nest, u +% 3));
+}
+// STEP in=(n.m.e.tag 1 n.m.e.payload 150 n.m.s 1 n.m.f true n.t.0 5 n.t.1.0 true n.t.1.1 false n.o.s -100 u 48123456) out=(back 48123459 k.m.e.tag 1 k.m.e.payload 150 k.m.s 1 k.m.f true k.t.0 5 k.t.1.0 true k.t.1.1 false k.o.s -100 y.m.e.tag 0 y.m.e.payload 144 y.m.s -1 y.m.f false y.t.0 2 y.t.1.0 false y.t.1.1 true y.o.s -73 z 41006681)
+// STEP in=(n.m.e.tag 2 n.m.e.payload 77 n.m.s -2 n.m.f false n.t.0 2 n.t.1.0 false n.t.1.1 true n.o.s 90 u 12345678) out=(back 12345681 k.m.e.tag 1 k.m.e.payload 150 k.m.s 1 k.m.f true k.t.0 5 k.t.1.0 true k.t.1.1 false k.o.s -100 y.m.e.tag 2 y.m.e.payload 83 y.m.s 0 y.m.f false y.t.0 3 y.t.1.0 false y.t.1.1 false y.o.s 47 z 23742774)
+// STEP in=(n.m.e.tag 3 n.m.e.payload 255 n.m.s -1 n.m.f true n.t.0 7 n.t.1.0 true n.t.1.1 true n.o.s -1 u 67108863) out=(back 2 k.m.e.tag 1 k.m.e.payload 150 k.m.s 1 k.m.f true k.t.0 5 k.t.1.0 true k.t.1.1 false k.o.s -100 y.m.e.tag 3 y.m.e.payload 255 y.m.s -1 y.m.f true y.t.0 7 y.t.1.0 true y.t.1.1 true y.o.s -1 z 67108863)

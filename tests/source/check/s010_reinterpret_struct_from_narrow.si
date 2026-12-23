@@ -1,0 +1,10 @@
+// S010: a struct comes only from its bits type, here `UInt[32]`, not from `UInt[4]` (frontend spec 5.6).
+// TOP M()
+struct IType { opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }
+module M() domains() {
+    input x: UInt[4];
+    output y: IType;
+    // expected-error S010 @+2
+    // expected-message: `reinterpret` makes IType only from UInt[32], not UInt[4]; convert the value to UInt[32] first
+    y := reinterpret(IType, x);
+}

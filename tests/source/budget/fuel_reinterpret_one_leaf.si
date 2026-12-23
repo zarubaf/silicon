@@ -1,0 +1,13 @@
+// A `reinterpret` with one leaf makes no core node and adds no size: the unpack charges only the zero size of its type, and
+// the pack charges nothing. The fuel equal to the total succeeds, and one unit less gives `S015`.
+// FUEL 115
+// TOP M()
+struct One { s: SInt[8], u: () }
+module M() domains() {
+    input u: UInt[8];
+    input o: One;
+    output y: One;
+    output z: UInt[8];
+    y := reinterpret(One, u);
+    z := reinterpret(UInt[8], o);
+}

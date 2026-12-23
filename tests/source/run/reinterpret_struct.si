@@ -1,0 +1,22 @@
+// `reinterpret` between a struct and its bits (ADR 0042): the first field takes the low bits, and an
+// `SInt` field gives its two's complement form. A static value converts at elaboration time to the
+// same bits as a hardware value. Each field has another value, so another bit order fails.
+// TOP M()
+struct S { a: Bool, b: SInt[4], c: UInt[3] }
+module M() domains() {
+    input u: UInt[8];
+    input s: S;
+    output y: S;
+    output z: UInt[8];
+    output k: UInt[8];
+    output t: S;
+    output same: Bool;
+    y := reinterpret(S, u);
+    z := reinterpret(UInt[8], s);
+    k := reinterpret(UInt[8], S(true, -3, 5));
+    t := reinterpret(S, UInt[8](77));
+    same := reinterpret(UInt[8], reinterpret(S, u +% 1)) == u +% 1;
+}
+// STEP in=(s.a false s.b -3 s.c 6 u 181) out=(k 187 same true t.a true t.b 6 t.c 2 y.a true y.b -6 y.c 5 z 218)
+// STEP in=(s.a true s.b 7 s.c 1 u 74) out=(k 187 same true t.a true t.b 6 t.c 2 y.a false y.b 5 y.c 2 z 47)
+// STEP in=(s.a false s.b -8 s.c 0 u 255) out=(k 187 same true t.a true t.b 6 t.c 2 y.a true y.b -1 y.c 7 z 16)
