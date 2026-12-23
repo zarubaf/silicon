@@ -4,7 +4,7 @@
 import counter_spec as spec;
 module Counter(comptime W: Nat)
     // expected-error C006 @+2
-    // expected-message: `CounterSpec.CountProof` is not a declaration of the Lean modules of the package `counter_spec`; declare the proof there, or fix the path
+    // expected-message: `CounterSpec.CountProof` is not a declaration of a built Lean module of the package `counter_spec`; the run skips `CounterSpec.Proof`, which depends on the actual module of another top; write a proof about `SiliconActual.«Counter$8»`, or certify the top of the skipped module
     conforms spec::Count(W) using spec::CountProof(W) {
     input enable: Bool;
     output value: UInt[W];

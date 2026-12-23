@@ -1,9 +1,9 @@
 // The proof of the incrementer on the complement counter. The proof module imports the actual
-// module of `Counter$4`, so the run of `CounterNot$4` skips it, and the proof is not in the package.
+// module of `Counter$4`, so the run of `CounterNot$4` skips it, and the message names the skipped module.
 // TOP CounterNot(4)
 // DEPS counter_up.deps
 // expected-error C006 @+4
-// expected-message: `Demo.CounterUpProof` is not a declaration of the Lean modules of the package `demo`; declare the proof there, or fix the path
+// expected-message: `Demo.CounterUpProof` is not a declaration of a built Lean module of the package `demo`; the run skips `Demo.CounterUp`, which depends on the actual module of another top; write a proof about `SiliconActual.«CounterNot$4»`, or certify the top of the skipped module
 import demo as demo;
 module CounterNot(comptime W: Nat)
     conforms demo::CounterStatus(W) using demo::CounterUpProof(W) {
