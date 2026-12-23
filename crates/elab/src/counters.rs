@@ -385,6 +385,15 @@ pub(crate) fn current() -> Option<u64> {
     RUN.with(Cell::get)
 }
 
+/// The result of `f`, whose work counts nowhere: a check of a debug build that is no work of
+/// the run.
+pub(crate) fn uncounted<T>(f: impl FnOnce() -> T) -> T {
+    let run = RUN.with(|run| run.replace(None));
+    let r = f();
+    RUN.with(|cell| cell.set(run));
+    r
+}
+
 /// Adds `n` to the count of the run of this thread. Work outside a run counts nowhere.
 pub(crate) fn add(count: Count, n: u64) {
     let Some(id) = RUN.with(Cell::get) else {

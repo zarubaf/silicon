@@ -74,6 +74,19 @@ pub(crate) enum Agg {
     List(Node, Parts),
 }
 
+/// The old forms of the path of a place update, so that the log of a local gives a waiting read
+/// its old part back without a copy of the root (`eval/store/history`). `levels` holds the form
+/// of the part at each depth of the path from the depth of the root: a node without its parts and
+/// with its old numbers, a static container without its elements, or a reference that the update
+/// expanded. The first reference on the path holds the old part below it, so the levels below it
+/// do not count. `old` is the part that the update replaced at the end of the path. When `levels`
+/// ends before the path does, the rest of the path lies inside a static part, and `old` is the
+/// static value that left there.
+pub(crate) struct Undo {
+    pub levels: Vec<Agg>,
+    pub old: Agg,
+}
+
 /// The parts of a container node. Its drop keeps its own stack, as the derived drop would
 /// recurse over the depth of the tree.
 pub(crate) struct Parts(pub Vec<Agg>);
@@ -314,8 +327,19 @@ impl Agg {
         }
     }
 
+    /// The form of a container node or a reference without its parts, for `Undo`: constant work.
+    /// A static part and a leaf have none.
+    pub(crate) fn header(&self) -> Option<Agg> {
+        match self {
+            Agg::Array(..) | Agg::Tuple(..) | Agg::Record(..) | Agg::List(..) | Agg::Ref(..) => {
+                Some(self.with(Vec::new()))
+            }
+            Agg::Static(_) | Agg::Hw(_) | Agg::Handle(_) => None,
+        }
+    }
+
     /// The same kind of node with the parts `xs`.
-    fn with(&self, xs: Vec<Agg>) -> Agg {
+    pub(crate) fn with(&self, xs: Vec<Agg>) -> Agg {
         match self {
             Agg::Array(n, _) => Agg::Array(*n, Parts(xs)),
             Agg::Tuple(n, _) => Agg::Tuple(*n, Parts(xs)),

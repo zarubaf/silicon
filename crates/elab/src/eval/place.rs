@@ -1184,10 +1184,11 @@ impl Evaluator<'_> {
         Ok(Out::Made(self.store.take(out)))
     }
 
-    /// The walk of a read whose steps go into a list that a change reached: `first` leads to the
-    /// list, and `rest` starts with the step into it. An index in the old range of the list
-    /// resolves the element alone, so no copy of the list is made. Else the read copies the list
-    /// as it was, which gives the error of the step.
+    /// The walk of a read whose steps go into a list or a part that a change reached: `first`
+    /// leads to the list or the container of the part, and `rest` starts with the step into it.
+    /// An index in the old range of the list resolves the element alone, so no copy of the list
+    /// is made. A part that a place update replaced resolves alone from the log too. Else the
+    /// read copies the list as it was, which gives the error of the step.
     fn follow_crossed(
         &mut self,
         parked: Out,
@@ -1202,10 +1203,11 @@ impl Evaluator<'_> {
             _ => None,
         });
         if let (Some(mark), Some(j), Out::Ref(r)) = (mark, step, &list)
-            && self
+            && (self
                 .store
                 .old_len(*mark, &r.path)
                 .is_some_and(|len| j < len)
+                || self.store.replaced_part(*mark, &r.path, j))
         {
             let element = elem(Opnd::Static(list), j);
             let out = self.resolve_ref(Some(mark), element);
