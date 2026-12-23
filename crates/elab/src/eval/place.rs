@@ -962,13 +962,10 @@ impl Evaluator<'_> {
     fn followed(&mut self, at: usize, keyed: &[Key<'_>], passed: &mut usize) -> Res<Followed> {
         let (parked, mark, split) = self.store.unpark(at);
         let followed = match (split, mark) {
-            // The steps walk the old part that a place update replaced, and only the end copies.
-            (None, Some(m)) if self.store.in_written() => self
-                .follow(Opnd::of_out(parked), keyed, None, passed)
-                .map(|w| {
-                    let out = self.store.leave_written(w.out, m.root);
-                    Followed::new(out, w.at_type, w.string_last)
-                }),
+            // The steps walk the old part that a place update replaced (`Walk::Inside`).
+            (None, Some(m)) if self.store.written_walk().is_some() => {
+                self.follow_written(parked, keyed, &m, passed)
+            }
             _ => match split {
                 Some(n) => {
                     let (first, rest) = keyed.split_at(n.min(keyed.len()));
@@ -1193,6 +1190,37 @@ impl Evaluator<'_> {
         Ok(Out::Made(self.store.take(out)))
     }
 
+    /// The walk of a read inside the old part of a place update, which the store shows, from the
+    /// part `part` that the steps `keyed` start at. The steps walk the old part, so their checks
+    /// see it as the read found it, up to a list that a `push` or a `pop` changed before the
+    /// update. There the steps go on as at any list that a change reached (`follow_crossed`).
+    /// The end resolves from the log, so the read copies only its end.
+    fn follow_written(
+        &mut self,
+        part: Out,
+        keyed: &[Key<'_>],
+        mark: &Mark,
+        passed: &mut usize,
+    ) -> Res<Followed> {
+        let (place, cross) = self.store.written_walk().unwrap_or_default();
+        let (to, after) = keyed.split_at(cross.map_or(keyed.len(), |n| n.min(keyed.len())));
+        let walked = self.follow(Opnd::of_out(part), to, None, passed);
+        self.store.leave_view();
+        let walked = walked?;
+        let Out::Ref(r) = walked.out else {
+            return Ok(walked);
+        };
+        let end = Out::Ref(Ref {
+            root: mark.root,
+            path: [&place[..], &r.path].concat(),
+        });
+        if after.is_empty() {
+            let out = self.resolve_ref(Some(mark), end);
+            return Ok(Followed::new(out, walked.at_type, walked.string_last));
+        }
+        self.follow_crossed(end, (&[], after), Some(mark), passed)
+    }
+
     /// The walk of a read whose steps go into a list or a part that a change reached: `first`
     /// leads to the list or the container of the part, and `rest` starts with the step into it.
     /// An index in the old range of the list resolves the element alone, so no copy of the list
@@ -1222,14 +1250,7 @@ impl Evaluator<'_> {
                 root: mark.root,
                 path: Vec::new(),
             });
-            let walked = self.follow(
-                Opnd::Static(part),
-                rest.get(1..).unwrap_or_default(),
-                None,
-                passed,
-            )?;
-            let out = self.store.leave_written(walked.out, mark.root);
-            return Ok(Followed::new(out, walked.at_type, walked.string_last));
+            return self.follow_written(part, rest.get(1..).unwrap_or_default(), mark, passed);
         }
         if let (Some(mark), Some(j), Out::Ref(r)) = (mark, step, &list)
             && (self
