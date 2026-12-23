@@ -66,6 +66,15 @@ def proofOutsideText (c p : String) : String :=
   s!"`{c}` is not a declaration of the Lean modules of the package `{p}`; declare the proof " ++
     "there, or fix the path"
 
+/-!
+The `C006` text "Proof in a skipped module". The run skips the module `u` of the package `p`,
+and `v` is the actual module of the run.
+-/
+def proofSkippedText (c p u v : String) : String :=
+  s!"`{c}` is not a declaration of a built Lean module of the package `{p}`; the run skips " ++
+    s!"`{u}`, which depends on the actual module of another top; write a proof about `{v}`, " ++
+    "or certify the top of the skipped module"
+
 /-! The `C006` text "Proof application". -/
 def proofApplicationText (c : String) : String :=
   s!"the proof `{c}` does not have the type `Cycle` of the contract and the actual machine; " ++
@@ -116,6 +125,8 @@ structure Built where
   install : Install
   /-- The built modules in build order, with their headers. -/
   order : Array Header
+  /-- The skipped modules in map order, with their headers (section 8.1). -/
+  skipped : Array Header
   /-- The data of each built module. -/
   data : Std.HashMap Lean.Name Lean.ModuleData
   /-- The import headers of the modules of the install, from the environment of its names. -/
@@ -263,7 +274,8 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
       if names.contains c then
         stop .C003 pos (reservedText (nameOf u) (nameOf c))
       owner := owner.insert c u
-  let b : Built := { install, order, data, installHeaders }
+  let b : Built := {
+    install, order, data, installHeaders, skipped := hs.filter (skip.contains ·.unit.name) }
   let mut envs : Std.HashMap Lean.Name Lean.Kernel.Environment := {}
   for h in order do
     let u := h.unit.name
@@ -358,8 +370,14 @@ def run (o : Cli.Opts) (file top out : String) : M Unit := do
     | .ok env => pure env
     | .error why =>
       stop .C005 a.contract.pos (contractApplicationText a.contract.name inst.id.module) [why]
+  -- The checker reads no skipped module, so a skipped module of the package can hold the proof.
   let some pMod := pMod?
-    | stop .C006 a.proof.pos (proofOutsideText a.proof.name (packageName a.proof.package))
+    | match b.skipped.find? (·.unit.package == some a.proof.package) with
+      | some h =>
+        stop .C006 a.proof.pos (proofSkippedText a.proof.name (packageName a.proof.package)
+          (nameOf h.unit.name) (nameOf actual))
+      | none =>
+        stop .C006 a.proof.pos (proofOutsideText a.proof.name (packageName a.proof.package))
   let pApp ← match applicationExpr env pName a.proof.args with
     | .ok e => pure e
     | .error why => stop .C006 a.proof.pos (proofApplicationText a.proof.name) [why]
