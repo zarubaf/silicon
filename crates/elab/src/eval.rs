@@ -580,7 +580,7 @@ impl Evaluator<'_> {
 
     /// The symbol of the source name of a declaration.
     fn sym(&self, id: DeclId) -> Sym {
-        self.syms.decls.get(&id).copied().unwrap_or(0)
+        self.syms.decl(id)
     }
 
     fn charge(&mut self, pos: Pos, units: u128) -> Res<()> {

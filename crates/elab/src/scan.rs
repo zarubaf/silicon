@@ -56,9 +56,10 @@ pub(crate) struct Syms {
     /// The symbol of each text. The scan fills it, and a name that the run computes extends it
     /// (`symbol_of`), so each text has one symbol.
     table: BTreeMap<String, Sym>,
-    /// The symbol of each declaration of a binder of the AST, and of the implicit domain `clock`
-    /// of each module without a `domains` clause.
-    pub decls: BTreeMap<DeclId, Sym>,
+    /// The symbol of the name of each declaration, at the index of its id: each declaration of
+    /// the file, then each binder of the top expression. The scan makes it from the list of
+    /// the declarations, so a declaration without a name node has its symbol too.
+    decls: Vec<Sym>,
     /// The symbol of each field name, by its node id.
     pub fields: BTreeMap<NodeId, Sym>,
     /// The symbol of the name of each item.
@@ -93,6 +94,21 @@ impl Syms {
         let s = self.texts.len();
         self.texts.push(x.to_owned());
         self.table.insert(x.to_owned(), s);
+        s
+    }
+
+    /// The symbol of the name of the declaration `id`. Only the resolver makes an id, and the
+    /// scan gives each declaration of its result a symbol. So an id without one is an id of
+    /// another file: a defect of the caller, never an input of the user. Thus the lookup stops
+    /// at once, and it never answers with the symbol of another name.
+    pub(crate) fn decl(&self, id: DeclId) -> Sym {
+        let Some(&s) = self.decls.get(id.index()) else {
+            panic!(
+                "the declaration {} is not in the table of symbols, which has {} declarations",
+                id.index(),
+                self.decls.len()
+            );
+        };
         s
     }
 
@@ -139,12 +155,13 @@ pub(crate) fn of(file: &Resolved, top: Option<&ResolvedExpr>) -> Scan {
     walk.syms.clock = walk.intern("clock");
     walk.syms.tag = walk.intern("tag");
     walk.syms.payload = walk.intern("payload");
-    for (i, item) in file.ast().iter().enumerate() {
-        // The implicit domain `clock` has no binder in the AST, so its symbol comes from here.
-        if let Some(id) = file.implicit_domain(i) {
-            walk.syms.decls.insert(id, walk.syms.clock);
-        }
+    for item in file.ast() {
         walk.item(item);
+    }
+    let binders = top.map_or(&[][..], ResolvedExpr::binders);
+    for d in file.decls().iter().chain(binders) {
+        let s = walk.intern(&d.name);
+        walk.syms.decls.push(s);
     }
     Scan {
         stack: NestedStack::new(walk.height, walk.nested),
@@ -202,23 +219,20 @@ impl Walk<'_> {
         self.syms.symbol_of(x)
     }
 
-    fn binder(&mut self, b: &Ident) {
-        let s = self.intern(&b.name);
-        if let Some(Target::Decl(id)) = self.file.target(b.id) {
-            self.syms.decls.insert(id, s);
-        }
+    /// The symbol of the name of the binder `b`. The names take their symbols in the order of
+    /// the walk. The declaration of `b` has the same name, so it gets this symbol in `of`.
+    fn binder(&mut self, b: &Ident) -> Sym {
+        self.intern(&b.name)
     }
 
-    /// Notes the port family of an indexed declaration at `pos`. Its name node targets the family,
-    /// whose kind tells the direction of its first entry. The earliest position in the source
-    /// stays.
-    fn family(&mut self, name: &Ident, pos: Pos) {
+    /// Notes the port family of an indexed declaration at `pos` with the symbol `s` of its name.
+    /// Its name node targets the family, whose kind tells the direction of its first entry. The
+    /// earliest position in the source stays.
+    fn family(&mut self, name: &Ident, s: Sym, pos: Pos) {
         let Some(Target::Decl(id)) = self.file.target(name.id) else {
             return;
         };
-        if let Kind::Family { input } = self.file.decl(id).kind
-            && let Some(&s) = self.syms.decls.get(&id)
-        {
+        if let Kind::Family { input } = self.file.decl(id).kind {
             let first = self.families.entry(s).or_insert((input, pos));
             if pos < first.1 {
                 first.1 = pos;
@@ -355,8 +369,8 @@ impl Walk<'_> {
                 if let PortForm::Keyed(k) = form {
                     self.expr(k, d);
                 }
-                self.binder(name);
-                self.family(name, *pos);
+                let s = self.binder(name);
+                self.family(name, s, *pos);
             }
             Stmt::Wire { name, ty, .. } | Stmt::Alias { name, ty, .. } => {
                 self.ty(ty, d);
