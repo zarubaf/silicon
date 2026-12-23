@@ -3256,3 +3256,253 @@ fn certify_removes_an_earlier_certificate_of_each_version() -> Test {
     }
     Ok(())
 }
+
+const CERTIFY_X: [&str; 4] = ["counter.si", "--deps", "c/counter.deps", "x"];
+
+/// The marker of `OUT.lean/` (contracts spec, section 9): the name of the file and its bytes.
+const MARKER: (&str, &str) = ("silicon-certify.marker", "silicon-certify 1\n");
+
+/// A directory `OUT.lean` of the user stays byte-equal (#704): the checker cleared it with all
+/// its content. A directory with content and no marker is not a directory of the command. The
+/// same holds for the directory of a checker before the marker, which the user removes one
+/// time.
+#[test]
+fn certify_keeps_a_user_directory_at_the_lean_directory() -> Test {
+    let message = "has content and no marker `silicon-certify.marker`";
+    certify_stops(
+        "folder-user",
+        |dir| {
+            std::fs::create_dir_all(dir.join("x.lean/notes"))?;
+            std::fs::write(dir.join("x.lean/notes/plan.txt"), "keep\n")?;
+            // The run must stop before it removes an earlier certificate.
+            std::fs::write(dir.join("x.cert"), "(certificate 1\n")
+        },
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "folder-before-marker",
+        |dir| {
+            std::fs::create_dir_all(dir.join("x.lean/SiliconActual"))?;
+            std::fs::write(dir.join("x.lean/SiliconActual/Counter$4.lean"), "")
+        },
+        &CERTIFY_X,
+        message,
+    )
+}
+
+/// Only a regular file with exactly the bytes of the marker shows a directory of the command.
+/// A marker with other bytes, a marker that is a symbolic link to such a file, and a marker
+/// that is a directory show nothing. An empty marker next to another entry is no rest of a
+/// stopped write.
+#[test]
+fn certify_keeps_a_directory_with_a_wrong_marker() -> Test {
+    let message = "has content and no marker";
+    certify_stops(
+        "marker-text",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(
+                dir.join("x.lean").join(MARKER.0),
+                "silicon-certify 1\nmore\n",
+            )
+        },
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "marker-link",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("real"), MARKER.1)?;
+            std::os::unix::fs::symlink("../real", dir.join("x.lean").join(MARKER.0))
+        },
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "marker-folder",
+        |dir| std::fs::create_dir_all(dir.join("x.lean").join(MARKER.0)),
+        &CERTIFY_X,
+        message,
+    )?;
+    certify_stops(
+        "marker-empty-and-file",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "")?;
+            std::fs::write(dir.join("x.lean/plan.txt"), "keep\n")
+        },
+        &CERTIFY_X,
+        message,
+    )
+}
+
+/// An `OUT.lean` that is a symbolic link is never a directory of the command, also a link to a
+/// directory with the marker. A file at `OUT.lean` is none either. Each one stays.
+#[test]
+fn certify_keeps_a_link_or_a_file_at_the_lean_directory() -> Test {
+    let link = "is a symbolic link";
+    certify_stops(
+        "link-marker",
+        |dir| {
+            std::fs::create_dir(dir.join("real"))?;
+            std::fs::write(dir.join("real").join(MARKER.0), MARKER.1)?;
+            std::fs::write(dir.join("real/plan.txt"), "keep\n")?;
+            std::os::unix::fs::symlink("real", dir.join("x.lean"))
+        },
+        &CERTIFY_X,
+        link,
+    )?;
+    certify_stops(
+        "link-folder",
+        |dir| {
+            std::fs::create_dir(dir.join("real"))?;
+            std::fs::write(dir.join("real/plan.txt"), "keep\n")?;
+            std::os::unix::fs::symlink("real", dir.join("x.lean"))
+        },
+        &CERTIFY_X,
+        link,
+    )?;
+    certify_stops(
+        "link-empty",
+        |dir| {
+            std::fs::create_dir(dir.join("real"))?;
+            std::os::unix::fs::symlink("real", dir.join("x.lean"))
+        },
+        &CERTIFY_X,
+        link,
+    )?;
+    certify_stops(
+        "link-file",
+        |dir| {
+            std::fs::write(dir.join("real"), "keep\n")?;
+            std::os::unix::fs::symlink("real", dir.join("x.lean"))
+        },
+        &CERTIFY_X,
+        link,
+    )?;
+    certify_stops(
+        "file",
+        |dir| std::fs::write(dir.join("x.lean"), "keep\n"),
+        &CERTIFY_X,
+        "is not a directory",
+    )
+}
+
+/// A link at `OUT.lean` without a file behind it does not resolve, so the rule of the input
+/// files stops the run first.
+#[test]
+fn certify_keeps_a_dangling_link_at_the_lean_directory() -> Test {
+    certify_stops(
+        "link-dangling",
+        |dir| std::os::unix::fs::symlink("none", dir.join("x.lean")),
+        &CERTIFY_X,
+        "cannot resolve the path",
+    )
+}
+
+/// Runs `certify` with the prefix `x` in a fresh `certify_folder` after `prepare` changed it,
+/// once with `silicon` and once with `silicon-check` alone. Each run must print `ok`. Then
+/// `x.lean/` must hold the marker, and no entry of `gone`, and the file `kept/file` must stay.
+/// Returns the folders, so a test can run again in them.
+fn certify_clears(
+    name: &str,
+    prepare: fn(&Path) -> std::io::Result<()>,
+    gone: &[&str],
+) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let mut folders = Vec::new();
+    for tool in ["silicon", "silicon-check"] {
+        let dir = certify_folder(&format!("{name}-{tool}"))?;
+        std::fs::create_dir(dir.join("kept"))?;
+        std::fs::write(dir.join("kept/file"), "keep\n")?;
+        prepare(&dir)?;
+        certify_again(tool, &dir, gone)?;
+        folders.push(dir);
+    }
+    Ok(folders)
+}
+
+/// One run of `certify_clears` with `tool` in the folder `dir`.
+fn certify_again(tool: &str, dir: &Path, gone: &[&str]) -> Test {
+    let mut command = match tool {
+        "silicon" => silicon_command(),
+        _ => Command::new(bins::silicon_check()),
+    };
+    command
+        .current_dir(dir)
+        .arg("certify")
+        .args(CERTIFY_X)
+        .args(["--top", "Counter(4)"]);
+    let out = spawn(&mut command, "")?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        (text(&out).as_str(), out.status.code()),
+        ("ok\n", Some(0)),
+        "{tool}: {stderr}"
+    );
+    let folder = dir.join("x.lean");
+    assert_eq!(std::fs::read_to_string(folder.join(MARKER.0))?, MARKER.1);
+    for entry in gone {
+        assert!(
+            std::fs::symlink_metadata(folder.join(entry)).is_err(),
+            "{tool}: {entry} stays"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(dir.join("kept/file"))?, "keep\n");
+    assert!(dir.join("x.cert").is_file(), "{tool}");
+    Ok(())
+}
+
+/// A run uses a directory `OUT.lean` that holds no entry, and it writes the marker there.
+#[test]
+fn certify_uses_an_empty_lean_directory() -> Test {
+    certify_clears(
+        "folder-empty",
+        |dir| std::fs::create_dir(dir.join("x.lean")),
+        &[],
+    )?;
+    Ok(())
+}
+
+/// A run that stops after the write of the marker leaves a directory with only the marker, and
+/// a run that stops during that write leaves an empty marker. The next run clears both.
+#[test]
+fn certify_clears_the_directory_of_a_stopped_run() -> Test {
+    certify_clears(
+        "folder-stopped",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), MARKER.1)
+        },
+        &[],
+    )?;
+    certify_clears(
+        "folder-stopped-write",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::write(dir.join("x.lean").join(MARKER.0), "")
+        },
+        &[],
+    )?;
+    Ok(())
+}
+
+/// A second run with the same `OUT` needs no manual step: the first run wrote the marker, so
+/// the second run clears the directory. Each entry that the build does not write goes. A
+/// symbolic link goes as a link, at the top and in a directory, and the file behind it stays.
+#[test]
+fn certify_clears_the_directory_of_an_earlier_run() -> Test {
+    let folders = certify_clears("folder-again", |_| Ok(()), &[])?;
+    for (tool, dir) in ["silicon", "silicon-check"].iter().zip(folders) {
+        let folder = dir.join("x.lean");
+        std::fs::create_dir(folder.join("old"))?;
+        std::fs::write(folder.join("old/file"), "old\n")?;
+        std::fs::write(folder.join("old.txt"), "old\n")?;
+        std::os::unix::fs::symlink("../../kept", folder.join("old/link"))?;
+        std::os::unix::fs::symlink("../kept", folder.join("link"))?;
+        std::os::unix::fs::symlink("../kept/file", folder.join("file-link"))?;
+        certify_again(tool, &dir, &["old", "old.txt", "link", "file-link"])?;
+    }
+    Ok(())
+}
