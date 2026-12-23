@@ -109,10 +109,9 @@ The first cycle applies the reset. `run` starts each register at zero, but that 
 
 ## `build`: write SystemVerilog
 
-The command `build` writes the artifacts of a design. It makes the SystemVerilog with CIRCT, the open-source compiler framework for hardware that also holds the tool `firtool`. `--out` gives the path of the artifacts without an extension.
+The command `build` writes the artifacts of a design. It makes the SystemVerilog with CIRCT, the open-source compiler framework for hardware that also holds the tool `firtool`. `--out` gives the path of the artifacts without an extension. The command makes the directory `out/` if it does not exist.
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch01/counter.si --top 'Counter()' --out out/counter
 ```
 

@@ -273,7 +273,6 @@ The map has one line for `Divider$10`, and two instances use that module: `high`
 The command `build` takes the map too, and it writes the name map next to the SystemVerilog:
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch10/watch.si --top 'Watch()' --deps tests/source/book/ch10/watch.deps --out out/watch
 grep '^module' out/watch.sv
 ```

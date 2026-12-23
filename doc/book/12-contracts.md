@@ -393,7 +393,6 @@ Without this build, each `certify` stops with `C003`: the module `CounterSpec.Co
 The command `certify` takes the source file, the top selection, the map, and the path of the artifacts without an extension:
 
 ```sh
-mkdir -p out
 silicon certify tests/source/book/ch12/counter.si --top 'Counter(4)' --deps tests/source/book/ch12/counter.deps out/counter
 ```
 

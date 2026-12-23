@@ -414,7 +414,6 @@ Each domain of an extern has a clock port. The real module `sync2` thus has the 
 The design builds as each design with an extern does:
 
 ```sh
-mkdir -p out
 silicon build tests/source/book/ch11/flag.si --top 'Flag()' --deps tests/source/book/ch11/flag.deps --out out/flag
 ```
 
