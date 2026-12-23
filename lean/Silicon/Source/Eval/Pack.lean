@@ -54,6 +54,38 @@ def packHw (pos : Pos) (w : Nat) (ps : List (Ty × Agg)) : M Hw := do
   return .mk pos (.uint w) (.pack w) ls.toList
 
 /-!
+The hardware unpack of the bits `y` from the bit `off` into a value of the type `t` at `pos`
+(section 7.4). `leaf u o` makes the leaf of the scalar type `u` at the bit `o` of `y`. A part
+without a leaf is its static value, which the metadata tells with no walk. The other parts keep
+the packing order of `Value.pack`. The depth `d` of `t` bounds the walk.
+-/
+def unpackHw (specs : Specs) (pos : Pos) (leaf : Ty → Nat → M Hw) : Nat → Ty → Nat → M Agg
+  | 0, t, _ => fail .S010 pos s!"{t.text} is deeper than its depth"
+  | d + 1, t, off => do
+    if t.info.leaves = 0 then
+      let some v := Value.unpack specs 0 (d + 1) t off
+        | fail .S010 pos s!"{t.text} has no static unpack"
+      return .static v
+    let seq (ts : List Ty) : M (Array Agg) := do
+      let mut xs := #[]
+      let mut o := off
+      for u in ts do
+        xs := xs.push (← unpackHw specs pos leaf d u o)
+        o := o + u.info.width
+      return xs
+    match t with
+    | .bool | .uint _ | .sint _ => return .hw (← leaf t off)
+    | .array e k => do
+      let mut xs := #[]
+      for i in [0:k] do xs := xs.push (← unpackHw specs pos leaf d e (off + i * e.info.width))
+      return .mkArray e xs
+    | .tuple ts => return .mkTuple ts (← seq ts.toList)
+    | .struct .. | .enum .. =>
+      let some fs := specs.parts t | fail .S010 pos s!"{t.text} has no specialization"
+      return .mkRecord t (← seq (fs.toList.map (·.2)))
+    | t => fail .S010 pos s!"{t.text} is not hardware data"
+
+/-!
 `reinterpret` at `p` between an enum and its bits (F26), after the copies of its arguments. The
 other side has exactly the type `UInt[W + P]`, else `S010` at the call. The tag is in the low `W`
 bits, and the payload in the next `P` bits.

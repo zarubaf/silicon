@@ -244,34 +244,6 @@ def Value.key : Value → Option Int
   | _ => none
 
 /-!
-The static unpack of the bits `y` from the bit `off` into a value of the type `t` (section 7.4).
-It reads the leaves at the offsets of the pack (`Value.pack`), the first leaf in the low bits.
-The depth `d` of `t` bounds the walk. A Lean leaf shifts the whole payload. A front end reads
-each leaf in `w / 64 + 1` word steps, in the charge of the zero size (section 5.4).
--/
-def Value.unpack (specs : Specs) (y : Nat) : Nat → Ty → Nat → Option Value
-  | 0, _, _ => none
-  | d + 1, t, off =>
-    let seq (ts : List Ty) : Option (Array Value) :=
-      (ts.foldlM (fun (acc : Array Value × Nat) u => do
-        return (acc.1.push (← Value.unpack specs y d u acc.2), acc.2 + u.info.width))
-        (#[], off)).map Prod.fst
-    match t with
-    | .bool => some (.bool (y.testBit off))
-    | .uint w => some (.uint w (BitVec.ofNat w (y >>> off)))
-    | .sint w => some (.sint w (BitVec.ofNat w (y >>> off)))
-    | .unit => some .unit
-    | .array e k => do
-      let xs ← (List.range k).mapM fun i => Value.unpack specs y d e (off + i * e.info.width)
-      return .array e xs.toArray
-    | .tuple ⟨ts⟩ => do return .tuple (← seq ts)
-    | .struct .. => do return .record t (← seq ((← specs.parts t).toList.map (·.2)))
-    | .enum .. => do
-      let (w, p) ← specs.widths t
-      return .enum t w (BitVec.ofNat w (y >>> off)) p (BitVec.ofNat p (y >>> (off + w)))
-    | _ => none
-
-/-!
 The binders of the pattern `q`, each with its type and the bit offset of its value. The offset
 is the offset of the value in the pack of the payload tuple. `_` and the other patterns bind
 nothing.
@@ -300,39 +272,6 @@ inductive Payload where
   | hw (h : Hw)
 
 /-!
-The hardware unpack of the payload leaf `y` from the bit `off` into a value of the type `t` at
-`pos` (section 7.4). A data scalar is one `extract` node of `y`, charged as a hardware operation
-with one operand: 2. A part without a leaf is its static value, which the metadata tells with no
-walk. The other parts keep the packing order of `Value.pack`. The zero size of the binder type
-paid for the walk before (section 5.4). The depth `d` of `t` bounds the walk.
--/
-def unpackHw (specs : Specs) (pos : Pos) (y : Hw) : Nat → Ty → Nat → M Agg
-  | 0, t, _ => fail .S010 pos s!"{t.text} is deeper than its depth"
-  | d + 1, t, off => do
-    if t.info.leaves = 0 then
-      let some v := Value.unpack specs 0 (d + 1) t off
-        | fail .S010 pos s!"{t.text} has no static unpack"
-      return .static v
-    let seq (ts : List Ty) : M (Array Agg) := do
-      let mut xs := #[]
-      let mut o := off
-      for u in ts do
-        xs := xs.push (← unpackHw specs pos y d u o)
-        o := o + u.info.width
-      return xs
-    match t with
-    | .bool | .uint _ | .sint _ => return .hw (← hwNode pos t (.extract off t.info.width) [y])
-    | .array e k => do
-      let mut xs := #[]
-      for i in [0:k] do xs := xs.push (← unpackHw specs pos y d e (off + i * e.info.width))
-      return .mkArray e xs
-    | .tuple ts => return .mkTuple ts (← seq ts.toList)
-    | .struct .. | .enum .. =>
-      let some fs := specs.parts t | fail .S010 pos s!"{t.text} has no specialization"
-      return .mkRecord t (← seq (fs.toList.map (·.2)))
-    | t => fail .S010 pos s!"{t.text} is not hardware data"
-
-/-!
 The binders `bs` of an arm with the payload `y` (section 5.4), each with its type and offset
 (`binderTys`). Each binder checks the depth of a zero of its type (section 5.5). Then it
 checks the size limit at its zero size, and charges that zero size. Both checks give `S015` at
@@ -353,7 +292,8 @@ def bindArm (y : Payload) (bs : List (Binder × Ty × Nat)) : M Unit := do
         | fail .S010 p s!"{u.text} has no static unpack"
       bindLocal b.id ⟨some u, false, .static x, true⟩
     | .hw h =>
-      let a ← unpackHw specs p h u.depth u off
+      let leaf (v : Ty) (o : Nat) := hwNode p v (.extract o v.info.width) [h]
+      let a ← unpackHw specs p leaf u.depth u off
       bindLocal b.id ⟨some u, false, ← named p b.id b.name.name a.val, true⟩
 
 /-!
