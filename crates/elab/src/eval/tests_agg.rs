@@ -6,7 +6,7 @@
 //! the steps on a reference, the work of a huge array type, and the node of an aggregate.
 
 use super::{Code, Evaluator, Out, Res, Stop};
-use crate::agg::{Agg, Base, Node, Parts};
+use crate::agg::{Agg, Base};
 use crate::counters;
 use crate::hw::{Handle, Kind, Op, Seen, Val};
 use crate::int::Int;
@@ -193,16 +193,8 @@ fn tower(ev: &mut Evaluator<'_>, n: u64) -> Agg {
     let mut a = Agg::Ref(base(ev), leaf);
     for k in 0..n {
         ty = ev.tys.array(ty, Int::from_u64(1));
-        a = Agg::Array(
-            Node {
-                ty,
-                size: k + 2,
-                depth: k + 2,
-                leaves: 1,
-                heavy: 0,
-            },
-            Parts(vec![a]),
-        );
+        a = Agg::node(&ev.graph, &ev.tys, ty, vec![a]).expect("an array node of one part");
+        assert_eq!(a.size(&ev.graph, &ev.tys), k + 2);
     }
     a
 }
