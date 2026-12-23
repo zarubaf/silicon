@@ -1,0 +1,16 @@
+// One update takes the last hardware leaf of two nested nodes, `t.1` and `t.1.0`. Both become static values, and
+// the rebind charges the part count of each (cost spec, C2, **Path charge**). The update binds nothing.
+// TOP M()
+// CHECK: (let t$0e (bits 4) x)
+// CHECK-NEXT: (let t$1e$0e$0e (bits 4) x)
+// CHECK-NEXT: (assign y$0e t$0e)
+// CHECK-NEXT: (assign y$1e$0e$0e (const 4 5))
+// CHECK-NEXT: (assign y$1e$0e$1e (const 1 0))
+// CHECK-NEXT: (assign y$1e$1e (const 4 3))
+module M() domains() {
+    input x: UInt[4];
+    output y: (UInt[4], ((UInt[4], Bool), UInt[4]));
+    let mut t = (x, ((x, false), 3));
+    t.1.0.0 = 5;
+    y := t;
+}

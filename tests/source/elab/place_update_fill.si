@@ -1,0 +1,18 @@
+// Example (a) of section 7.3: a loop fills a static array. Each update binds only its new leaf, in the frame of its
+// pass, so the core IR has one `let` for each element. The rebind charges `3 + 3`, then 3, then 3 (cost spec, C2).
+// TOP M()
+// CHECK: (let i$0$a$0e (bits 1) (icmp eq x (const 2 0)))
+// CHECK-NEXT: (let i$1$a$1e (bits 1) (icmp eq x (const 2 1)))
+// CHECK-NEXT: (let i$2$a$2e (bits 1) (icmp eq x (const 2 2)))
+// CHECK-NEXT: (assign y$0e i$0$a$0e)
+// CHECK-NEXT: (assign y$1e i$1$a$1e)
+// CHECK-NEXT: (assign y$2e i$2$a$2e)
+module M() domains() {
+    input x: UInt[2];
+    output y: [Bool; 3];
+    let mut a = [Bool; 3]();
+    comptime for i in 0..3 {
+        a[i] = x == i;
+    }
+    y := a;
+}

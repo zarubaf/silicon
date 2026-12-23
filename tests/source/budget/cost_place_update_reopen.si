@@ -1,0 +1,13 @@
+// Example (c) of section 7.3: an update opens the static part `t.1`, and the next update makes it a static value
+// again. The second update binds nothing, and `t$0e` keeps its name. The fuel equal to the total of `cost`
+// succeeds, and one unit less gives `S015`.
+// FUEL 190
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output y: (UInt[8], [UInt[8]; 2]);
+    let mut t = (x, [UInt[8]; 2]());
+    t.1[0] = x +% 1;
+    t.1[0] = 0;
+    y := t;
+}

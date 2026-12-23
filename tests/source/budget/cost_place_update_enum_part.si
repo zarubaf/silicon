@@ -1,0 +1,23 @@
+// An enum part on the path of a reference root and of a static root. A new enum value binds its hardware leaves
+// `tag` and `payload` at the name of its place. A static enum value binds nothing. The fuel equal to the total of
+// `cost` succeeds, and one unit less gives `S015`.
+// FUEL 549
+// TOP M()
+enum E: UInt[1] {
+    A = 0,
+    B(UInt[4]) = 1,
+}
+module M() domains() {
+    input u: (E, UInt[4]);
+    input x: UInt[4];
+    output y: (E, UInt[4]);
+    output z: (E, [E; 2]);
+    let mut t = u;
+    t.1 = x;
+    t.0 = E::B(x);
+    let mut r = (E::A, [E::A, E::B(2)]);
+    r.1[1] = E::B(x);
+    r.0 = E::B(3);
+    y := t;
+    z := r;
+}

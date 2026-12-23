@@ -1,0 +1,14 @@
+// Example (a) of section 7.3: a loop fills a static array. Each update binds only its new leaf, in the frame of its
+// pass, so the core IR has one `let` for each element. The rebind charges `3 + 3`, then 3, then 3 (cost spec, C2).
+// The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 191
+// TOP M()
+module M() domains() {
+    input x: UInt[2];
+    output y: [Bool; 3];
+    let mut a = [Bool; 3]();
+    comptime for i in 0..3 {
+        a[i] = x == i;
+    }
+    y := a;
+}

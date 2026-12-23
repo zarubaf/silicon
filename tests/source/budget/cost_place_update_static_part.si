@@ -1,0 +1,11 @@
+// A static value written into a static part below a hardware root binds nothing, and the root takes no version. The
+// rebind charges only the new part. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 160
+// TOP M()
+module M() domains() {
+    input a: UInt[8];
+    output y: (UInt[8], [UInt[8]; 2]);
+    let mut x = (a, [UInt[8]; 2]());
+    x.1[0] = 9;
+    y := x;
+}

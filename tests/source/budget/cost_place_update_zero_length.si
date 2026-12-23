@@ -1,0 +1,14 @@
+// A reference root with parts of zero length. The expansion of `q` makes the empty parts `[UInt[4]; 0]` and
+// `[[Bool; 0]; 2]`, and the rebind charges their zero sizes. A static value written into a part without a hardware
+// leaf binds nothing. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 268
+// TOP M()
+module M() domains() {
+    input u: ([UInt[4]; 0], UInt[4], [[Bool; 0]; 2]);
+    input x: UInt[4];
+    output y: ([UInt[4]; 0], UInt[4], [[Bool; 0]; 2]);
+    let mut q = u;
+    q.1 = x +% 1;
+    q.2[1] = [Bool; 0]();
+    y := q;
+}

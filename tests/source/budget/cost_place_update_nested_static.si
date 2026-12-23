@@ -1,0 +1,12 @@
+// One update takes the last hardware leaf of two nested nodes, `t.1` and `t.1.0`. Both become static values, and
+// the rebind charges the part count of each (cost spec, C2, **Path charge**). The update binds nothing. The fuel
+// equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 233
+// TOP M()
+module M() domains() {
+    input x: UInt[4];
+    output y: (UInt[4], ((UInt[4], Bool), UInt[4]));
+    let mut t = (x, ((x, false), 3));
+    t.1.0.0 = 5;
+    y := t;
+}

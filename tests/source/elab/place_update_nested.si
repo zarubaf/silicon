@@ -1,0 +1,41 @@
+// Example (b) of section 7.3: two updates of a nested part, an update of an aggregate part, and an update of a
+// scalar part. Each update binds only its new leaves, at the versions 1 to 4. The first update expands three
+// references with 2 parts each.
+// TOP M()
+// CHECK: (let s$1v$a$1e$f (bits 1) c)
+// CHECK-NEXT: (let s$2v$a$1e$f (bits 1) d)
+// CHECK-NEXT: (let s$3v$a$0e$f (bits 1) c)
+// CHECK-NEXT: (let s$3v$a$0e$g (bits 1) d)
+// CHECK-NEXT: (let s$3v$a$1e$f (bits 1) d)
+// CHECK-NEXT: (let s$3v$a$1e$g (bits 1) c)
+// CHECK-NEXT: (let s$4v$b (bits 1) d)
+// CHECK-NEXT: (let s$a$0e$f (bits 1) u$a$0e$f)
+// CHECK-NEXT: (let s$a$0e$g (bits 1) u$a$0e$g)
+// CHECK-NEXT: (let s$a$1e$f (bits 1) u$a$1e$f)
+// CHECK-NEXT: (let s$a$1e$g (bits 1) u$a$1e$g)
+// CHECK-NEXT: (let s$b (bits 1) u$b)
+// CHECK-NEXT: (assign y$a$0e$f s$3v$a$0e$f)
+// CHECK-NEXT: (assign y$a$0e$g s$3v$a$0e$g)
+// CHECK-NEXT: (assign y$a$1e$f s$3v$a$1e$f)
+// CHECK-NEXT: (assign y$a$1e$g s$3v$a$1e$g)
+// CHECK-NEXT: (assign y$b s$4v$b)
+struct P {
+    f: Bool,
+    g: Bool,
+}
+struct S {
+    a: [P; 2],
+    b: Bool,
+}
+module M() domains() {
+    input u: S;
+    input c: Bool;
+    input d: Bool;
+    output y: S;
+    let mut s = u;
+    s.a[1].f = c;
+    s.a[1].f = d;
+    s.a = [P(c, d), P(d, c)];
+    s.b = d;
+    y := s;
+}
