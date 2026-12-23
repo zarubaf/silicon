@@ -601,6 +601,7 @@ An **unpack** converts a value of `UInt[n]` to `D`.
     The charge comes before the conversion reads the bits.
   - Step 8, a hardware unpack with two or more leaves: the mark of `b` charges the size of `b` once (**Charge of a shared mark**, slice 2).
     A core name or a constant gets no mark, as the condition of a hardware `if` does.
+    The result of a pack or an unpack with one leaf of such an operand is that operand, so it gets no mark.
   - Step 8, a hardware unpack to a type that is not an enum: then the zero size of `D`, for the parts of its result.
     This charge holds for each such type, also for `Bool` and for a type with one leaf.
     An enum result has at most two leaves and no other part, so its unpack keeps the charges of slice 3.
@@ -609,6 +610,7 @@ An **unpack** converts a value of `UInt[n]` to `D`.
   - The lowering charges 1 for each core node (front-end spec, section 7.4).
     These are each `extract` node of an unpack, each `concat` node of a pack, and the nodes of each leaf.
     A pack or an unpack with one leaf makes no core node, so the lowering charges nothing for it.
+    Its result has the size of its operand, because the retype adds no size.
 
   A conversion between `UInt` and `SInt` keeps the charges of slice 1.
   A static conversion charges the operand size plus the result size.
