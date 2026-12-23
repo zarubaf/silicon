@@ -149,6 +149,7 @@ pub(crate) fn run(resolved: &Resolved) -> Vec<Error> {
         mutable: BTreeSet::new(),
         pending: BTreeMap::new(),
         comptime: false,
+        memory: None,
     };
     for (i, item) in resolved.ast().iter().enumerate() {
         // The prelude struct has no source position, so its errors would not rank by position.
@@ -172,6 +173,7 @@ pub(crate) fn run_expr(resolved: &Resolved, expr: &ResolvedExpr) -> Vec<Error> {
         mutable: BTreeSet::new(),
         pending: BTreeMap::new(),
         comptime: false,
+        memory: None,
     };
     walker.expr(true, expr.expr());
     walker.finish()
@@ -234,6 +236,24 @@ struct Walker<'a> {
     pending: BTreeMap<DeclId, usize>,
     /// Whether the body of a `comptime fn` is open, for `S006` at a memory port call.
     comptime: bool,
+    /// The name of the memory whose index holds the current expression, for the `S005` text.
+    memory: Option<String>,
+}
+
+/// The `S005` texts of design section 6.2 for the name of a resource of the kind `what`.
+/// `memory` is the memory whose index holds the name, if there is one.
+fn resource_text(name: &str, what: &str, memory: Option<&str>) -> String {
+    match memory {
+        None => format!(
+            "`{name}` is {what}; a static position needs a static value, for example a constant \
+             or a `comptime` parameter; use the hardware value in a hardware `if` or `match`, or \
+             pass it through a port"
+        ),
+        Some(m) => format!(
+            "`{name}` is {what}, but an index is a static position; `{m}` is a memory, not an \
+             array, so read a word with `{m}.read_port(address, true).data`"
+        ),
+    }
 }
 
 fn type_arity(p: Prelude) -> usize {
@@ -416,8 +436,19 @@ impl<'a> Walker<'a> {
             self.report(
                 Code::S005,
                 pos,
-                format!("`{name}` is {what}; a static position needs a static value"),
+                resource_text(name, what, self.memory.as_deref()),
             );
+        }
+    }
+
+    /// The name of the memory that the base of an index names.
+    fn memory_base(&self, base: &Expr) -> Option<String> {
+        let Expr::Name { id, name, .. } = base else {
+            return None;
+        };
+        match self.target(*id) {
+            Some(Target::Decl(d)) if self.decl(d).kind == Kind::Mem => Some(name.clone()),
+            _ => None,
         }
     }
 
@@ -732,9 +763,12 @@ impl<'a> Walker<'a> {
                 if let Some(h) = &head {
                     self.index_arity(*pos, h, args);
                 }
+                let memory = self.memory_base(base);
+                let outer = std::mem::replace(&mut self.memory, memory);
                 for arg in args {
                     self.expr(true, arg);
                 }
+                self.memory = outer;
                 head.map(|h| Head::complete(h.ctor))
             }
             Expr::Field { base, .. } | Expr::Select { base, .. } => {
