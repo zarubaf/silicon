@@ -9,6 +9,8 @@ use std::num::NonZeroU32;
 use anyhow::{Context, Result, bail, ensure};
 use backend_circt::names;
 
+use super::sv::escaped;
+
 const CLOCK: &str = "!seq.clock";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -444,7 +446,8 @@ fn stand_in(name: &str, header: &str) -> Result<String> {
 }
 
 /// The Verilog stand-in for each black box of `mlir`, with the registers and
-/// the names of the MLIR stand-in.
+/// the names of the MLIR stand-in. The name of the module and of each port is
+/// an escaped identifier, so a name that is a keyword stays.
 pub fn verilog_stand_ins(mlir: &str) -> Result<String> {
     let mut out = String::new();
     for line in mlir.lines() {
@@ -456,18 +459,20 @@ pub fn verilog_stand_ins(mlir: &str) -> Result<String> {
             data,
             further,
         } = black_box(name, line)?;
+        let clock = escaped(&clock);
         let mut ports = vec![format!("  input {clock}")];
         ports.extend(
             further
                 .iter()
-                .filter(|(c, _)| *c != clock)
-                .map(|(c, _)| format!("  input {c}")),
+                .map(|(c, _)| escaped(c))
+                .filter(|c| *c != clock)
+                .map(|c| format!("  input {c}")),
         );
         ports.extend(data.iter().map(|(p, w, _)| {
             let dir = if p.dir == Dir::In { "input" } else { "output" };
-            format!("  {dir} [{}:0] {}", w.get() - 1, p.name)
+            format!("  {dir} [{}:0] {}", w.get() - 1, escaped(&p.name))
         }));
-        let _ = writeln!(out, "module {name}(\n{}\n);", ports.join(",\n"));
+        let _ = writeln!(out, "module {}(\n{}\n);", escaped(name), ports.join(",\n"));
         for (_, width, reg) in &data {
             let _ = writeln!(out, "  reg [{}:0] {reg};", width.get() - 1);
         }
@@ -475,22 +480,23 @@ pub fn verilog_stand_ins(mlir: &str) -> Result<String> {
             let _ = writeln!(out, "  always_ff @(posedge {clock}) begin");
             for (port, _, reg) in &data {
                 let next = if port.dir == Dir::In {
-                    port.name.as_str()
+                    escaped(&port.name)
                 } else {
-                    "'0"
+                    "'0".to_owned()
                 };
                 let _ = writeln!(out, "    {reg} <= {next};");
             }
             out.push_str("  end\n");
         }
         for (clock, reg) in &further {
+            let clock = escaped(clock);
             let _ = writeln!(
                 out,
                 "  reg [0:0] {reg};\n  always_ff @(posedge {clock}) begin\n    {reg} <= '0;\n  end"
             );
         }
         for (port, _, reg) in data.iter().filter(|(p, _, _)| p.dir == Dir::Out) {
-            let _ = writeln!(out, "  assign {} = {reg};", port.name);
+            let _ = writeln!(out, "  assign {}= {reg};", escaped(&port.name));
         }
         out.push_str("endmodule\n");
     }
