@@ -39,6 +39,7 @@
             git
             circt
             verilator
+            yosys
             z3
             llvmPackages.libllvm
             (python3.withPackages (ps: [
