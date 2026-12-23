@@ -4,7 +4,7 @@
 use std::fmt;
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use backend_circt::{ToolError, lower, memory_configs, memory_model, verilog};
@@ -385,7 +385,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
             top: Some(top),
         } => match read_files(file, deps)? {
-            Ok(files) => run_source(&files, top, budget, input, out),
+            Ok(sources) => run_source(&sources.files, top, budget, input, out),
             Err(line) => write_output(line, out),
         },
         Command::Elab {
@@ -448,10 +448,10 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             file,
             top,
             out: prefix,
-        } => with_files(file, deps, out, |files| {
+        } => with_sources(file, deps, out, |sources| {
             let prefix = prefix.clone().unwrap_or_else(|| file.with_extension(""));
             named(&prefix)?;
-            build_source(file, files, deps, top, budget, validation, &prefix)
+            build_source(sources, deps, top, budget, validation, &prefix)
         }),
         Command::Certify {
             budget,
@@ -470,8 +470,8 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
                 }
             }
             remove_stale(&artifact(prefix, "cert"))?;
-            with_files(file, deps, out, |files| {
-                certify_source(file, files, deps, top, budget, prefix)
+            with_sources(file, deps, out, |sources| {
+                certify_source(file, sources, deps, top, budget, prefix)
             })
         }
         Command::Eval {
@@ -522,6 +522,14 @@ fn write_output((text, exit): Output, out: &mut impl Write) -> Result<Exit, Usag
     Ok(exit)
 }
 
+/// The source files of a command, with the path of each file that the command read: the root
+/// file, the map, and each source file and Lean file of the map. A command that writes files
+/// must write none of them.
+struct Sources {
+    files: Files,
+    paths: Vec<PathBuf>,
+}
+
 /// Reads the source files of the root file `file` and runs `then` on them, then writes its
 /// output. A design error of pass 0 is the output instead.
 fn with_files<W: Write>(
@@ -530,8 +538,18 @@ fn with_files<W: Write>(
     out: &mut W,
     then: impl FnOnce(&Files) -> Result<Output, Usage>,
 ) -> Result<Exit, Usage> {
+    with_sources(file, deps, out, |sources| then(&sources.files))
+}
+
+/// `with_files` for a command that writes files: `then` also gets the paths of the files.
+fn with_sources<W: Write>(
+    file: &Path,
+    deps: &Deps,
+    out: &mut W,
+    then: impl FnOnce(&Sources) -> Result<Output, Usage>,
+) -> Result<Exit, Usage> {
     let output = match read_files(file, deps)? {
-        Ok(files) => then(&files)?,
+        Ok(sources) => then(&sources)?,
         Err(line) => line,
     };
     write_output(output, out)
@@ -543,9 +561,12 @@ fn with_files<W: Write>(
 /// files in file order (slice 6a), and the digests. A missing file and a file that is not valid
 /// UTF-8 are usage errors. An `S023`
 /// prints without a file. A path of the map is relative to the directory of the map.
-fn read_files(file: &Path, deps: &Deps) -> Result<Result<Files, Output>, Usage> {
+fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage> {
     let Some(map_path) = &deps.deps else {
-        return Ok(Ok(Files::from(read_source(file)?)));
+        return Ok(Ok(Sources {
+            files: Files::from(read_source(file)?),
+            paths: vec![file.to_path_buf()],
+        }));
     };
     let map = match package::check(&read_source(map_path)?) {
         Ok(map) => map,
@@ -574,7 +595,18 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Files, Output>, Usage> 
     if let Err(e) = map.check_digests(&bytes, &leans) {
         return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
     }
-    Ok(Ok(map.workspace(root, texts)))
+    let paths = [file.to_path_buf(), map_path.clone()]
+        .into_iter()
+        .chain(
+            map.paths()
+                .chain(map.lean_paths())
+                .map(|path| dir.join(path)),
+        )
+        .collect();
+    Ok(Ok(Sources {
+        files: map.workspace(root, texts),
+        paths,
+    }))
 }
 
 /// The parse of each file of `files` with the syntax depth `depth`, in index order. The parser
@@ -914,27 +946,26 @@ fn validate_source(
 /// the artifacts of one build: the write of `PREFIX.sil` removes an old `PREFIX.sv` and an old
 /// `PREFIX.models.sv` first, and a later failure, also of the backend, removes each artifact
 /// and the temp files. No file is
-/// touched if an artifact path or its temp file is the input file. The command makes each
+/// touched if an artifact path or its temp file is a file that the command read. The command makes each
 /// missing directory of the prefix after the elaboration, and a failure removes the directories
 /// that it made and that hold no file. The command takes no lock,
 /// as a compiler output does not: two builds at the same time into one prefix can mix their
 /// files.
 fn build_source(
-    file: &Path,
-    files: &Files,
+    sources: &Sources,
     deps: &Deps,
     top: &str,
     budget: &Budgets,
     validation: &Validation,
     prefix: &Path,
 ) -> Result<Output, Usage> {
+    let files = &sources.files;
     let c = match checked(files, top, budget)? {
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
     let mut artifacts = Artifacts::of(prefix);
-    refuse_input(&artifacts.paths(), file)?;
-    artifacts.make_folders()?;
+    artifacts.prepare(|a| a.paths().to_vec(), &sources.paths)?;
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
     let _ = fs::remove_file(&artifacts.models);
@@ -975,19 +1006,19 @@ fn remove_stale(path: &Path) -> Result<(), Usage> {
 /// elaboration is a defect of the Rust front end.
 fn certify_source(
     file: &Path,
-    files: &Files,
+    sources: &Sources,
     deps: &Deps,
     top: &str,
     budget: &Budgets,
     prefix: &Path,
 ) -> Result<Output, Usage> {
+    let files = &sources.files;
     let c = match checked(files, top, budget)? {
         Ok(c) => c,
         Err(line) => return Ok(line),
     };
     let mut artifacts = Artifacts::of(prefix);
-    refuse_input(&[&artifacts.sil, &artifacts.names], file)?;
-    artifacts.make_folders()?;
+    artifacts.prepare(|a| vec![&a.sil, &a.names], &sources.paths)?;
     write_artifact(&artifacts.sil, &canonical(&c.lowered.design))
         .inspect_err(|_| artifacts.remove_folders())?;
     write_artifact(&artifacts.names, &name_map(files, &c))?;
@@ -1120,8 +1151,17 @@ struct Artifacts {
 }
 
 impl Artifacts {
-    /// The artifacts with the path prefix `prefix`.
+    /// The artifacts with the path prefix `prefix`. The directory of the prefix gets its one
+    /// spelling (`resolved`), so each check, each new directory, and each write names the same
+    /// file, also for a prefix with `..` after a directory that does not exist yet.
     fn of(prefix: &Path) -> Artifacts {
+        let prefix = match (prefix.parent(), prefix.file_name()) {
+            (Some(folder), Some(name)) if !folder.as_os_str().is_empty() => {
+                resolved(folder).join(name)
+            }
+            _ => prefix.to_path_buf(),
+        };
+        let prefix = &prefix;
         Artifacts {
             sil: artifact(prefix, "sil"),
             names: artifact(prefix, "names"),
@@ -1129,6 +1169,21 @@ impl Artifacts {
             sv: artifact(prefix, "sv"),
             made: Vec::new(),
         }
+    }
+
+    /// Makes the directories of the artifacts, if no path of `written` or its temp file is a
+    /// file of `inputs`. The check comes first, so a refusal touches no file and makes no
+    /// directory. It comes again after the directories exist, because a link that another
+    /// program makes there can change which file a path names. That refusal removes the new
+    /// directories.
+    fn prepare(
+        &mut self,
+        written: fn(&Artifacts) -> Vec<&PathBuf>,
+        inputs: &[PathBuf],
+    ) -> Result<(), Usage> {
+        refuse_inputs(&written(self), inputs)?;
+        self.make_folders()?;
+        refuse_inputs(&written(self), inputs).inspect_err(|_| self.remove_folders())
     }
 
     /// Makes each missing directory of the path of the artifacts, as a compiler does for its
@@ -1194,14 +1249,14 @@ fn artifact(prefix: &Path, extension: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// A usage error if a path of `paths` or its temp file is the file `input`: a write there would
-/// destroy the input.
-fn refuse_input(paths: &[&PathBuf], input: &Path) -> Result<(), Usage> {
+/// A usage error if a path of `paths` or its temp file is a file of `inputs`: a write there
+/// would destroy an input.
+fn refuse_inputs(paths: &[&PathBuf], inputs: &[PathBuf]) -> Result<(), Usage> {
     for path in paths {
         for path in [(*path).clone(), temp(path)] {
-            if is_same_file(&path, input) {
+            if inputs.iter().any(|input| is_same_file(&path, input)) {
                 return Err(Usage(format!(
-                    "{}: the output path is the input file",
+                    "{}: the output path is an input file",
                     path.display()
                 )));
             }
@@ -1210,15 +1265,40 @@ fn refuse_input(paths: &[&PathBuf], input: &Path) -> Result<(), Usage> {
     Ok(())
 }
 
-/// Whether `path` is the file `input`. A path that exists is the same file when device and
-/// inode are equal, which catches links and other spellings. A path that does not exist yet
-/// can only be the input by its text.
+/// Whether `path` is the file `input`. Two paths that exist are the same file when device and
+/// inode are equal, which catches a hard link. Otherwise the resolved paths decide, so the
+/// answer does not need the directories of `path` to exist.
 fn is_same_file(path: &Path, input: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    match (fs::metadata(path), fs::metadata(input)) {
-        (Ok(a), Ok(b)) => (a.dev(), a.ino()) == (b.dev(), b.ino()),
-        _ => path == input,
+    let linked = matches!(
+        (fs::metadata(path), fs::metadata(input)),
+        (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino())
+    );
+    linked || resolved(path) == resolved(input)
+}
+
+/// The one spelling of `path`: absolute, with each symbolic link of a part that exists
+/// resolved, and without `.` and `..`. The parts apply in order. A part that exists resolves
+/// before a later `..` applies, so `..` goes up from the target of a link. A part that does not
+/// exist yet stays as its text, and `..` after it removes it.
+fn resolved(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut resolved = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            part => {
+                resolved.push(part);
+                if let Ok(real) = fs::canonicalize(&resolved) {
+                    resolved = real;
+                }
+            }
+        }
     }
+    resolved
 }
 
 /// The temp file of an artifact: the path, then `.tmp`.
