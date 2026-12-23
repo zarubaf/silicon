@@ -779,8 +779,8 @@ def Agg.pathCharge (specs : Specs) (hx : Bool) (lo lx : Nat) (below : Bool) :
 
 /-!
 The core name of the part at the numbers `ks` in a root of the type `t` with the name `p`
-(section 7.3, **Place update**). Each step adds one leaf field: `<k>e` for an element of an
-array, a tuple, or a list, and the field name for a field of a record.
+(section 7.3, **Place update**). Each step adds one leaf field. An element of an array, a
+tuple, or a list gives `<k>e`, and a field of a record gives the field name.
 -/
 def Ty.leafPath (specs : Specs) : Ty → Path → List Nat → Option Path
   | _, p, [] => some p
