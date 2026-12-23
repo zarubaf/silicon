@@ -274,7 +274,7 @@ Each charge is known before its work, by the principle above:
 - **Charge of a shared mark.**
   Each mark charges the recursive size of its operand once, when elaboration makes the mark.
   The mark of an `if` charges at the `if`, after the join and before the walk.
-  The mark of `reinterpret(E, b)` charges at the call, after the type check of `b` and before the result exists.
+  The mark of an unpack `reinterpret(D, b)` charges at the call, after the type check of `b` and the depth check, and before the result exists.
   In a value that holds the mark, the mark has the size of a finite value of its type.
   A reference to a core name has this size too, and the operand does not count again.
   The lowering binds the mark to a temporary (section 7.4), so the mark is a core name in the output.
@@ -358,9 +358,7 @@ Each charge is known before its work, by the principle above:
   After the check of `P` (section 5.6), the metadata of the enum charges as the sums of the record of `UInt[W]` and `UInt[P]`.
   When `P` is 0, this record has only the part `UInt[W]`.
 - **`reinterpret` of an enum.**
-  An unpack checks the depth of its result after the type check (section C3).
-  A static pack or unpack then charges the size of its result, as a conversion does.
-  Each core node of a hardware pack or unpack charges 1 in the lowering.
+  An enum is a data type, so `reinterpret` of an enum charges by the rule **`reinterpret` of hardware data** (below).
 - **Coverage share.**
   Each arm whose pattern is not `_` charges its share of the coverage check: `1 + floor(log2 n) + s`.
   Here `n` is the number of arms whose pattern is not `_`, counted from the syntax.
@@ -538,6 +536,41 @@ They follow the principle above, and they add no new kind of charge ([ADR 0035](
   The sort by name has no charge, as the sort of the port order.
   The output is thus in `O(F log F)`.
 
+ADR 0042 adds these charges ([the front-end spec](2026-10-09-frontend.md), section 5.6).
+A **pack** converts a value of a data type `D` to its bits type `UInt[n]`, with `n = data_bits(D)`.
+An **unpack** converts a value of `UInt[n]` to `D`.
+
+- **`reinterpret` of hardware data.**
+  The charges follow the order of the checks of section 5.6:
+
+  1. The call charges its node, and the arguments charge their sizes as copies (section 5.4).
+     The `S012` check of the width of `UInt[n]` comes in the evaluation of its type, before these copies.
+  2. The pair check has no charge.
+     It reads only the kind and `data_bits` of each type from the type metadata.
+  3. An unpack checks the depth of its result (section C3).
+     Then it checks the size limit at the zero size of `D` (below).
+  4. A static pack charges the size of its result, a finite value of `UInt[n]`.
+     A static unpack charges the zero size of `D`, from the type metadata.
+     Each of these charges comes before the conversion reads the bits.
+  5. A hardware unpack of `b` with two or more leaves marks `b` as a shared operand (**Charge of a shared mark**, slice 2).
+     The mark charges the size of `b` once.
+     A core name or a constant gets no mark, as the condition of a hardware `if` does.
+  6. Then a hardware unpack to a type that is not an enum charges the zero size of `D`, for the parts of its result.
+     An enum result has at most two leaves and no other part, so its unpack keeps the charges of slice 3.
+  7. A hardware pack has no charge at elaboration.
+     Its walk visits the leaves of `x`, and the copy of `x` paid for them.
+  8. The lowering charges 1 for each core node (front-end spec, section 7.4).
+     These are each `extract` node of an unpack, each `concat` node of a pack, and the nodes of each leaf.
+
+  A conversion between `UInt` and `SInt` keeps the charges of slice 1.
+  A static conversion charges the operand size plus the result size.
+  A hardware conversion is a hardware operation with one operand, and it lowers to no core node.
+
+- **Fuel of the enum forms.**
+  These rules do not change the fuel of a program that converts only an enum, a `UInt`, or an `SInt`.
+  For an enum, the steps 3, 4, 5, and 8 are the rules of slice 3, and step 6 does not apply.
+  The size limit of step 3 cannot fail for an enum, because its zero size is at most 2049.
+
 `Source.Eval` and `Source.Flatten` give the exact charges of these rules, as for each rule of this section.
 `Proof/Fuel` covers them for `eval_cost`.
 
@@ -555,11 +588,12 @@ These are the limits:
 - The width, the leaf count, and the zero size of the type metadata each have a bit length of at most 2^32.
   Thus `data_bits(T)` always gives a static `Int` in the limit.
 - A value that a type makes has a zero size of at most 2^32.
-  There are four such values.
+  There are five such values.
   The first is the zero `T()`.
   The second is an empty part of a reference that becomes a static value (**Empty parts of a reference**, section 5.4).
   The third is the parts that a reference on the path of a place update makes when it expands.
   The fourth is a binder of a `match` (**Binders**, above).
+  The fifth is the result of an unpack of `reinterpret` (**`reinterpret` of hardware data**, above).
   The zero size of a type is the recursive size of such a value.
   Thus the limit also bounds the length of each array in it.
 - A `diagnostic` record renders each reference part from its type.
@@ -592,6 +626,7 @@ A bound above 2^32 is `S015`, also when the result is shorter:
 - `T()`: the zero size of the type, after the depth check and before the charge of the zero size.
 - An empty part of a reference: the zero size of its type, before the charge of the zero size.
 - A binder of a `match`: the zero size of its type, before the charge of the zero size.
+- An unpack of `reinterpret`: the zero size of its result type, after the depth check and before each charge of the unpack.
 - A place update with a step: the zero size of the type of the first reference on the path, when one exists.
   The check comes before step 4 of the **Place update order**, so it comes before each charge of the expansion.
 - `diagnostic`: the recursive size of the value, after the checks of section 6.2 and before the measure charge.
@@ -685,7 +720,7 @@ For each path, it states the bound.
 - **Depth of a hardware value (slice 2).**
   Each value of a hardware data type `T` has the depth of `T()`, so its type alone gives its depth.
   Each of these nodes checks the depth of its value before the value exists and before its charge.
-  The nodes are `T()`, a constructor, a container literal, a typed use that converts, a variant constructor, `reinterpret` to an enum, and the response of `read_port`.
+  The nodes are `T()`, a constructor, a container literal, a typed use that converts, a variant constructor, an unpack of `reinterpret`, and the response of `read_port`.
   A read of a port, a register, a wire, or a child output makes a reference to its name.
   The read checks the depth of the reference before the charge of an empty part.
   A read of an input port reports `S015` at its name.
