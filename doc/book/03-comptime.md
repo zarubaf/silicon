@@ -310,13 +310,13 @@ silicon elab tests/source/book/ch03/comptime_if.si --top 'Stage(false)'
 
 The two forms of `if` differ in these points:
 
-| Point     | Hardware `if`                | `comptime if`                          |
-| --------- | ---------------------------- | -------------------------------------- |
-| Form      | An expression                | A statement                            |
-| Condition | A `Bool` of the circuit      | A static `Bool`                        |
-| Arms      | One expression in each arm   | Statements, also declarations and `:=` |
-| `else`    | Necessary                    | Optional                               |
-| Result    | A multiplexer with both arms | The parts of the selected branch only  |
+| Point | Hardware `if` | `comptime if` |
+| -- | -- | -- |
+| Form | An expression | A statement |
+| Condition | A `Bool` of the circuit | A static `Bool` |
+| Arms | One expression in each arm | Statements, also declarations and `:=` |
+| `else` | Necessary | Optional |
+| Result | A multiplexer with both arms | The parts of the selected branch only |
 
 The output `y` has a `:=` in each branch, and that does not break the rule of exactly one binding. The rule counts the statements that elaboration executes, and it executes one of the two.
 
@@ -661,12 +661,12 @@ One loop builds the registers and both conditions, for each number of samples. T
 
 ## The errors of this chapter
 
-| Code   | Rule                                                              | Example                        |
-| ------ | ----------------------------------------------------------------- | ------------------------------ |
-| `S005` | A static position does not name a port, a register, or a wire     | `stage_port.si`                |
-| `S010` | The target of `=` is a `let mut` local or a `mut` parameter       | `reg_assign.si`                |
-| `S011` | A static position gets a static value                             | `stage.si`                     |
-| `S012` | A value fits its type, also a value that comes from a parameter   | `parameter_fit.si`             |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S005` | A static position does not name a port, a register, or a wire | `stage_port.si` |
+| `S010` | The target of `=` is a `let mut` local or a `mut` parameter | `reg_assign.si` |
+| `S011` | A static position gets a static value | `stage.si` |
+| `S012` | A value fits its type, also a value that comes from a parameter | `parameter_fit.si` |
 | `S014` | A `static_assert` condition is true, and no `error` call executes | `static_assert.si`, `error.si` |
 
 Chapter 4 puts modules into modules, and it shows what the arguments of a module do to its name.

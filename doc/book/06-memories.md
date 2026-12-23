@@ -37,10 +37,10 @@ The address has the type `UInt[A]`. `A` is the number of bits that the largest a
 
 The response is a struct of the language with two fields:
 
-| Field   | Type                 | Meaning                             |
-| ------- | -------------------- | ----------------------------------- |
-| `data`  | The type of one word | The word of the last read           |
-| `valid` | `Bool`               | True in the cycle after such a read |
+| Field | Type | Meaning |
+| -- | -- | -- |
+| `data` | The type of one word | The word of the last read |
+| `valid` | `Bool` | True in the cycle after such a read |
 
 The type of the response has the name `ReadResponse[T]`, where `T` is the type of one word.
 
@@ -455,12 +455,12 @@ Compare the two delay lines. `Delay(1000)` of chapter 3 has 1000 registers of 8 
 
 ## The errors of this chapter
 
-| Code   | Rule                                                         | Example            |
-| ------ | ------------------------------------------------------------ | ------------------ |
-| `S005` | An index does not name a port, a register, or a wire         | `index.si`         |
-| `S010` | The address of a memory port has the address type            | `address_width.si` |
-| `S016` | An arm of a hardware `if` has no graph effect                | `read_in_arm.si`   |
-| `S017` | A combinational module has no memory                         | `combinational.si` |
-| `S018` | Each memory has exactly one `read_port` and one `write_port` | `second_read.si`   |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S005` | An index does not name a port, a register, or a wire | `index.si` |
+| `S010` | The address of a memory port has the address type | `address_width.si` |
+| `S016` | An arm of a hardware `if` has no graph effect | `read_in_arm.si` |
+| `S017` | A combinational module has no memory | `combinational.si` |
+| `S018` | Each memory has exactly one `read_port` and one `write_port` | `second_read.si` |
 
 Chapter 7 gives a value a set of named cases: the `enum`, with the `match` that selects on it.

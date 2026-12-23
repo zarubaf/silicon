@@ -59,13 +59,13 @@ The Rust workspace has one crate per pipeline stage. A crate comes into existenc
 
 Libraries:
 
-| Library               | Use                                    |
-| --------------------- | -------------------------------------- |
-| `rowan`               | Lossless syntax trees for the LSP      |
-| `salsa`               | Incremental, query-based compilation   |
-| `ariadne` or `miette` | Diagnostics                            |
-| `insta`               | Snapshot tests for each compiler stage |
-| `proptest`            | Property tests                         |
+| Library | Use |
+| -- | -- |
+| `rowan` | Lossless syntax trees for the LSP |
+| `salsa` | Incremental, query-based compilation |
+| `ariadne` or `miette` | Diagnostics |
+| `insta` | Snapshot tests for each compiler stage |
+| `proptest` | Property tests |
 
 Reference projects:
 

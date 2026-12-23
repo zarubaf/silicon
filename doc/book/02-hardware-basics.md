@@ -582,13 +582,13 @@ Compare the module with its SystemVerilog form. Each width change is visible as 
 
 ## The errors of this chapter
 
-| Code   | Rule                                                      | Example                                                    |
-| ------ | --------------------------------------------------------- | ---------------------------------------------------------- |
-| `S001` | The source follows the grammar                            | `else_if.si`                                               |
-| `S010` | Operands, conditions, and arms have the required types    | `plus.si`, `condition.si`, `mixed_widths.si`, `if_arms.si` |
-| `S011` | A hardware `if` does not select between two static values | `if_literals.si`                                           |
-| `S012` | A value fits its type                                     | `literal_fit.si`                                           |
-| `S018` | Each wire, output, and register has exactly one binding   | `wire_twice.si`, `counter_unbound.si` of chapter 1         |
-| `S020` | The design has no combinational cycle                     | `wire_loop.si`                                             |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S001` | The source follows the grammar | `else_if.si` |
+| `S010` | Operands, conditions, and arms have the required types | `plus.si`, `condition.si`, `mixed_widths.si`, `if_arms.si` |
+| `S011` | A hardware `if` does not select between two static values | `if_literals.si` |
+| `S012` | A value fits its type | `literal_fit.si` |
+| `S018` | Each wire, output, and register has exactly one binding | `wire_twice.si`, `counter_unbound.si` of chapter 1 |
+| `S020` | The design has no combinational cycle | `wire_loop.si` |
 
 Chapter 3 goes to the other stage of the language: the code that runs in the compiler and builds the circuit.

@@ -265,13 +265,13 @@ The important point is what the file does not have. It has no second model of th
 
 A proof companion must show a **cycle refinement**. This is a relation `R` between a state of the actual machine and a state of the contract, with four obligations. The type `Cycle` of the library holds the relation and the proof of each obligation:
 
-| Field          | Obligation                                                                                                  |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| `R`            | The relation. It says which state of the design goes with which state of the contract                       |
-| `preserve`     | If `R` holds and the contract allows the input, `R` holds again after one step of both machines             |
-| `output`       | If `R` holds and the contract allows the input, the outputs of the design equal the outputs of the contract |
-| `reset_actual` | From each state of the design, a reset step gives a state that `R` relates to `start`                       |
-| `reset_spec`   | From each state of the contract, a reset step gives `start`                                                 |
+| Field | Obligation |
+| -- | -- |
+| `R` | The relation. It says which state of the design goes with which state of the contract |
+| `preserve` | If `R` holds and the contract allows the input, `R` holds again after one step of both machines |
+| `output` | If `R` holds and the contract allows the input, the outputs of the design equal the outputs of the contract |
+| `reset_actual` | From each state of the design, a reset step gives a state that `R` relates to `start` |
+| `reset_spec` | From each state of the contract, a reset step gives `start` |
 
 A reset step is a step whose input has the reset of each domain true. For a top with events, each event is true too. The schema fixes this meaning, so a contract cannot select a weaker reset.
 
@@ -658,16 +658,16 @@ The file builds, and `CountLater` has the correct type. The last step of the che
 
 ### The eight codes
 
-| Code   | The checker stops when                                                                                           |
-| ------ | ---------------------------------------------------------------------------------------------------------------- |
-| `C001` | The top module has no attachment                                                                                 |
-| `C002` | The design of the top reaches an `extern module`                                                                 |
-| `C003` | A Lean file of the map does not build, declares a reserved name, or fails the second check of the kernel         |
-| `C004` | The actual module does not have the values of the validated design                                               |
-| `C005` | The contract is not in the Lean files of its package, or it is not a `Spec` of the schema of the top             |
+| Code | The checker stops when |
+| -- | -- |
+| `C001` | The top module has no attachment |
+| `C002` | The design of the top reaches an `extern module` |
+| `C003` | A Lean file of the map does not build, declares a reserved name, or fails the second check of the kernel |
+| `C004` | The actual module does not have the values of the validated design |
+| `C005` | The contract is not in the Lean files of its package, or it is not a `Spec` of the schema of the top |
 | `C006` | The proof is not in the Lean files of its package, or it is not a `Cycle` of the contract and the actual machine |
-| `C007` | The contract module imports the actual module, a proof, or the core semantics                                    |
-| `C008` | The proof uses an axiom outside the evidence policy                                                              |
+| `C007` | The contract module imports the actual module, a proof, or the core semantics |
+| `C008` | The proof uses an axiom outside the evidence policy |
 
 The table has the order of the steps of the checker, and the first failure stops the run. [The contracts spec](../design/2026-12-19-contracts.md), section 8.6, gives each message.
 
@@ -718,14 +718,14 @@ A top with two or more clock domains can have a contract. Its schema lists the e
 
 ## The errors of this chapter
 
-| Code   | Rule                                                  | Example              |
-| ------ | ----------------------------------------------------- | -------------------- |
-| `S003` | A contract path has an import alias and a name        | `bare_path.si`       |
-| `S004` | An `extern module` takes no attachment                | `extern_contract.si` |
-| `C001` | The top of `certify` has an attachment                | `no_contract.si`     |
-| `C003` | Each Lean file of the map builds                      | `changed.si`         |
-| `C005` | The contract is a `Spec` of the schema of the top     | `flagged.si`         |
-| `C006` | The package has a proof for the top instantiation     | `counter_wide.si`    |
-| `C008` | The proof uses only the axioms of the evidence policy | `unfinished.si`      |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S003` | A contract path has an import alias and a name | `bare_path.si` |
+| `S004` | An `extern module` takes no attachment | `extern_contract.si` |
+| `C001` | The top of `certify` has an attachment | `no_contract.si` |
+| `C003` | Each Lean file of the map builds | `changed.si` |
+| `C005` | The contract is a `Spec` of the schema of the top | `flagged.si` |
+| `C006` | The package has a proof for the top instantiation | `counter_wide.si` |
+| `C008` | The proof uses only the axioms of the evidence policy | `unfinished.si` |
 
 [Chapter 13](13-trust.md) looks at the other messages of the compiler: the records of `diagnostic`, the form of an error line, and the checks behind the word `validated`.

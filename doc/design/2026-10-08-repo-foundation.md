@@ -71,11 +71,11 @@ The two existing notes change as follows:
 
 ## 4. Guidance hierarchy
 
-| Level | File                                 | Loaded                                  | Limit     |
-| ----- | ------------------------------------ | --------------------------------------- | --------- |
-| L0    | `AGENTS.md` at the root              | Always                                  | 100 lines |
-| L1    | `AGENTS.md` in a crate or in `lean/` | When an agent works in that directory   | 60 lines  |
-| L2    | `doc/**`                             | On demand, through a link from L0 or L1 | None      |
+| Level | File | Loaded | Limit |
+| -- | -- | -- | -- |
+| L0 | `AGENTS.md` at the root | Always | 100 lines |
+| L1 | `AGENTS.md` in a crate or in `lean/` | When an agent works in that directory | 60 lines |
+| L2 | `doc/**` | On demand, through a link from L0 or L1 | None |
 
 Each directory with an `AGENTS.md` also has `CLAUDE.md` as a symlink to it. Each agent thus reads one source.
 
@@ -122,16 +122,16 @@ The root `AGENTS.md` keeps this text as the owner wrote it. Only the numbering i
 
 ## 5. `doc/` content
 
-| Path                             | Content                                                                                                                                                                    |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doc/architecture.md`            | The pipeline, the crates and their order, and the trust boundary: what is proven, what is validated, and what is trusted                                                   |
-| `doc/adr/NNNN-title.md`          | One decision each. A metadata list with Status and Date sits above the headings Context, Decision, Consequences. An accepted ADR does not change. A new ADR supersedes it. |
-| `doc/design/YYYY-MM-DD-topic.md` | Specs that describe something that exists. A spec is deleted when its design is replaced.                                                                                  |
-| `doc/guide/agents.md`            | Orchestration rules and model choice (section 6)                                                                                                                           |
-| `doc/guide/commits.md`           | Commit and branch conventions (section 7)                                                                                                                                  |
-| `doc/guide/style.md`             | ASD-STE100 writing rules and formatting for each file type (section 8)                                                                                                     |
-| `doc/guide/testing.md`           | The test oracle for each layer                                                                                                                                             |
-| `CONTEXT.md`                     | The glossary. Each term has one definition and `_Avoid_` lines for rejected synonyms.                                                                                      |
+| Path | Content |
+| -- | -- |
+| `doc/architecture.md` | The pipeline, the crates and their order, and the trust boundary: what is proven, what is validated, and what is trusted |
+| `doc/adr/NNNN-title.md` | One decision each. A metadata list with Status and Date sits above the headings Context, Decision, Consequences. An accepted ADR does not change. A new ADR supersedes it. |
+| `doc/design/YYYY-MM-DD-topic.md` | Specs that describe something that exists. A spec is deleted when its design is replaced. |
+| `doc/guide/agents.md` | Orchestration rules and model choice (section 6) |
+| `doc/guide/commits.md` | Commit and branch conventions (section 7) |
+| `doc/guide/style.md` | ASD-STE100 writing rules and formatting for each file type (section 8) |
+| `doc/guide/testing.md` | The test oracle for each layer |
+| `CONTEXT.md` | The glossary. Each term has one definition and `_Avoid_` lines for rejected synonyms. |
 
 The first ADRs come from the two existing notes:
 
@@ -228,17 +228,17 @@ The repository is private on a personal GitHub account and uses the Apache-2.0 l
 
 `just fmt` writes. `just check` verifies. The Nix flake pins every tool.
 
-| Files             | Tool                                                                             | Configuration                                                       |
-| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Rust              | `rustfmt`                                                                        | Stable options only                                                 |
-| Markdown          | `mdformat` with GFM, tables, and front-matter plugins                            | `wrap = "no"`                                                       |
-| Prose in Markdown | `vale`                                                                           | Silicon STE style; vocabulary from `CONTEXT.md`; code blocks exempt |
-| Lean              | Lean style linters, warnings as errors; `xtask` whitespace and line-length check | Lean 4 has no standard formatter. Adopt one when it exists.         |
-| TOML              | `taplo fmt`                                                                      |                                                                     |
-| Nix               | `nixfmt`                                                                         | RFC style                                                           |
-| YAML              | `yamlfmt`                                                                        |                                                                     |
-| `justfile`        | `just --fmt`                                                                     |                                                                     |
-| All files         | `.editorconfig`                                                                  | LF, final newline, no trailing whitespace                           |
+| Files | Tool | Configuration |
+| -- | -- | -- |
+| Rust | `rustfmt` | Stable options only |
+| Markdown | `mdformat` with GFM, tables, and front-matter plugins | `wrap = "keep"`; tables without padding |
+| Prose in Markdown | `vale` | Silicon STE style; vocabulary from `CONTEXT.md`; code blocks exempt |
+| Lean | Lean style linters, warnings as errors; `xtask` whitespace and line-length check | Lean 4 has no standard formatter. Adopt one when it exists. |
+| TOML | `taplo fmt` |  |
+| Nix | `nixfmt` | RFC style |
+| YAML | `yamlfmt` |  |
+| `justfile` | `just --fmt` |  |
+| All files | `.editorconfig` | LF, final newline, no trailing whitespace |
 
 Generated output, for example emitted Verilog in `out/`, is not formatted and not committed. Snapshot files are compiler output. Tests compare them byte for byte.
 
@@ -307,23 +307,23 @@ Agent context:
 
 ## 12. Enforcement index
 
-| Rule                                                | Check                                                                                     |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Refactor first, then change behavior                | `commit-check`: `refactor` commits do not change test expectations                        |
-| Spec and implementation change in different commits | `commit-check`: no commit touches `lean/` and `crates/`                                   |
-| Test expectations change alone                      | `commit-check`                                                                            |
-| Conventional Commits, no attribution                | `commit-check`, `commit-msg` hook                                                         |
-| No shell scripts                                    | `cargo xtask check`: rules `tree-banned`, `tree-justfile`                                 |
-| No stray files                                      | `cargo xtask check`: rules `tree-root`, `tree-banned`                                     |
-| `TODO` needs an issue                               | `cargo xtask check`: rule `tree-todo`                                                     |
-| Crate layering                                      | `xtask` layering test                                                                     |
-| Workspace lints everywhere                          | `xtask`                                                                                   |
-| Guidance limits and symlink pairs                   | `xtask`                                                                                   |
-| Formatting                                          | `just check` (section 8)                                                                  |
-| STE prose and vocabulary                            | `vale`                                                                                    |
-| No unproven Lean                                    | `lake build` and `xtask` Lean scan                                                        |
-| Review before merge                                 | Pull request template checkbox and reviewer verdict; advisory until a GitHub check exists |
-| Comment and abstraction hygiene                     | Reviewer; advisory                                                                        |
+| Rule | Check |
+| -- | -- |
+| Refactor first, then change behavior | `commit-check`: `refactor` commits do not change test expectations |
+| Spec and implementation change in different commits | `commit-check`: no commit touches `lean/` and `crates/` |
+| Test expectations change alone | `commit-check` |
+| Conventional Commits, no attribution | `commit-check`, `commit-msg` hook |
+| No shell scripts | `cargo xtask check`: rules `tree-banned`, `tree-justfile` |
+| No stray files | `cargo xtask check`: rules `tree-root`, `tree-banned` |
+| `TODO` needs an issue | `cargo xtask check`: rule `tree-todo` |
+| Crate layering | `xtask` layering test |
+| Workspace lints everywhere | `xtask` |
+| Guidance limits and symlink pairs | `xtask` |
+| Formatting | `just check` (section 8) |
+| STE prose and vocabulary | `vale` |
+| No unproven Lean | `lake build` and `xtask` Lean scan |
+| Review before merge | Pull request template checkbox and reviewer verdict; advisory until a GitHub check exists |
+| Comment and abstraction hygiene | Reviewer; advisory |
 
 ## 13. Items to verify during implementation
 

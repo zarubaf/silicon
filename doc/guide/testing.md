@@ -18,37 +18,37 @@ The core suites are in `tests/core/`. The inventories of LEC and the differentia
 
 ## Oracles
 
-| Layer                                | Oracle                                                                                                                                                                   | Command                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| Rust crates                          | Unit tests and `insta` snapshot tests; `proptest` property tests                                                                                                         | `just test`                      |
-| `lean/`                              | The Lean kernel, with warnings as errors. `xtask` rejects `sorry`, new `axiom`, and `native_decide` outside the allowlist.                                               | `just lean`, `cargo xtask check` |
-| Checker and interpreter against Lean | The shared files of the suites run with `silicon` and with `silicon-check`                                                                                               | `just lean-check`, in `just ci`  |
-| Compiler against Lean                | Translation validation (build step 2)                                                                                                                                    | Not in `just ci` yet             |
-| Implementations together             | The differential tests: the two corpora and random designs through the Lean interpreter, `silicon run`, and `arcilator`                                                  | `just diff`, in `just ci`        |
-| Emitted Verilog                      | LEC with `circt-lec` against the Lean reference MLIR, on the two corpora                                                                                                 | `just lec`, in `just ci`         |
-| Emitted files of `build`             | Verilator simulates the emitted files of each `run` and `book` design alone, against its `STEP` vectors. Yosys reads the files, and Verilator simulates that reading too | `just svsim`, in `just ci`       |
-| Two modules, sequentially            | SymbiYosys proves each pair of `tests/sec/` equivalent or gives a counterexample, against the inventory `tests/inventory/sec.txt`                                        | `just sec`, in `just ci`         |
-| Actual modules                       | The Lean kernel checks `checkK` of each source corpus design without an extern, and `checkK_sound` gives `accepts`                                                       | `just actual`, in `just ci`      |
+| Layer | Oracle | Command |
+| -- | -- | -- |
+| Rust crates | Unit tests and `insta` snapshot tests; `proptest` property tests | `just test` |
+| `lean/` | The Lean kernel, with warnings as errors. `xtask` rejects `sorry`, new `axiom`, and `native_decide` outside the allowlist. | `just lean`, `cargo xtask check` |
+| Checker and interpreter against Lean | The shared files of the suites run with `silicon` and with `silicon-check` | `just lean-check`, in `just ci` |
+| Compiler against Lean | Translation validation (build step 2) | Not in `just ci` yet |
+| Implementations together | The differential tests: the two corpora and random designs through the Lean interpreter, `silicon run`, and `arcilator` | `just diff`, in `just ci` |
+| Emitted Verilog | LEC with `circt-lec` against the Lean reference MLIR, on the two corpora | `just lec`, in `just ci` |
+| Emitted files of `build` | Verilator simulates the emitted files of each `run` and `book` design alone, against its `STEP` vectors. Yosys reads the files, and Verilator simulates that reading too | `just svsim`, in `just ci` |
+| Two modules, sequentially | SymbiYosys proves each pair of `tests/sec/` equivalent or gives a counterexample, against the inventory `tests/inventory/sec.txt` | `just sec`, in `just ci` |
+| Actual modules | The Lean kernel checks `checkK` of each source corpus design without an extern, and `checkK_sound` gives `accepts` | `just actual`, in `just ci` |
 
 ## Suites
 
 Each language has one tree. A suite is one directory of a tree. The directory selects the command, and the crate `testkit` runs it. The suites use no shell `RUN:` lines. They find their files on their own, so a new file needs no change to `Cargo.toml`.
 
-| Suite                   | Command                                                          | Oracle                                                                                                        | Directives                                          |
-| ----------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `tests/core/check/`     | The Rust checker and the Lean checker                            | The same first code and line in both                                                                          | `expected-error`, `expected-message`                |
-| `tests/core/run/`       | The Rust interpreter and the Lean interpreter                    | The expected outputs in both                                                                                  | `STEP`                                              |
-| `tests/core/lower/`     | `silicon lower`                                                  | LLVM `FileCheck`                                                                                              | `CHECK` lines                                       |
-| `tests/core/corpus/`    | LEC and the differential tests                                   | `circt-lec`, the interpreters, `arcilator`                                                                    | None                                                |
-| `tests/source/parse/`   | `parse` in Rust and in Lean                                      | Equal AST dumps, or the same first code and line                                                              | `expected-error`                                    |
-| `tests/source/check/`   | `elab` in Rust and in Lean                                       | The same first code, line, and column in both                                                                 | `TOP`, `expected-error`, `expected-message`         |
-| `tests/source/run/`     | `run` in Rust and in Lean                                        | The expected outputs in both                                                                                  | `TOP`, `STEP`                                       |
-| `tests/source/elab/`    | `elab`, then `FileCheck` on both outputs                         | Equal outputs, then LLVM `FileCheck` on both                                                                  | `TOP`, `CHECK` lines, `OBSERVE` lines               |
-| `tests/source/budget/`  | `elab` with the budgets of the file                              | Success at the limit, failure one unit below                                                                  | `TOP`, `FUEL`, `DEPTH`, `SYNTAX-DEPTH`              |
-| `tests/source/scaling/` | `elab` at five sizes, with the work counters of the crate `elab` | Work within `c * B` at the whole fuel and at fractions of it, and no growth of the work for each unit of fuel | `SCALE`, `TOP`                                      |
-| `tests/source/corpus/`  | `validate`, then LEC and the differential tests                  | `silicon-check`, `circt-lec`, the interpreters                                                                | `TOP`                                               |
-| `tests/source/book/`    | `run` or `elab` in Rust and in Lean, as `run` or `check`         | The expected outputs, or the expected first error and message, in both                                        | `TOP`, `STEP`, `expected-error`, `expected-message` |
-| `tests/source/llm/`     | `elab`, and the quality loop of the front-end spec, section 6.3  | The expected first error, and a fixed version                                                                 | `TOP`, `expected-error`                             |
+| Suite | Command | Oracle | Directives |
+| -- | -- | -- | -- |
+| `tests/core/check/` | The Rust checker and the Lean checker | The same first code and line in both | `expected-error`, `expected-message` |
+| `tests/core/run/` | The Rust interpreter and the Lean interpreter | The expected outputs in both | `STEP` |
+| `tests/core/lower/` | `silicon lower` | LLVM `FileCheck` | `CHECK` lines |
+| `tests/core/corpus/` | LEC and the differential tests | `circt-lec`, the interpreters, `arcilator` | None |
+| `tests/source/parse/` | `parse` in Rust and in Lean | Equal AST dumps, or the same first code and line | `expected-error` |
+| `tests/source/check/` | `elab` in Rust and in Lean | The same first code, line, and column in both | `TOP`, `expected-error`, `expected-message` |
+| `tests/source/run/` | `run` in Rust and in Lean | The expected outputs in both | `TOP`, `STEP` |
+| `tests/source/elab/` | `elab`, then `FileCheck` on both outputs | Equal outputs, then LLVM `FileCheck` on both | `TOP`, `CHECK` lines, `OBSERVE` lines |
+| `tests/source/budget/` | `elab` with the budgets of the file | Success at the limit, failure one unit below | `TOP`, `FUEL`, `DEPTH`, `SYNTAX-DEPTH` |
+| `tests/source/scaling/` | `elab` at five sizes, with the work counters of the crate `elab` | Work within `c * B` at the whole fuel and at fractions of it, and no growth of the work for each unit of fuel | `SCALE`, `TOP` |
+| `tests/source/corpus/` | `validate`, then LEC and the differential tests | `silicon-check`, `circt-lec`, the interpreters | `TOP` |
+| `tests/source/book/` | `run` or `elab` in Rust and in Lean, as `run` or `check` | The expected outputs, or the expected first error and message, in both | `TOP`, `STEP`, `expected-error`, `expected-message` |
+| `tests/source/llm/` | `elab`, and the quality loop of the front-end spec, section 6.3 | The expected first error, and a fixed version | `TOP`, `expected-error` |
 
 The suites `elab`, `run`, `check`, and `budget` also compare the observation records of `observe` (front-end spec, section 8.2). They do this for each file whose text holds `diagnostic`. A `budget` file runs at its limit, with its budget flags. The record lines must be equal byte for byte in both front ends. A final error line compares by code, line, and column.
 
@@ -122,21 +122,21 @@ Each Rust task of a front-end phase that adds or changes evaluation work follows
 
 A directive is a comment line that gives the expectation of a test file. Both languages use the same names. Only the comment marker differs: `;` in a `.sil` file, `//` in a `.si` file.
 
-| Directive                                                                             | Meaning                                                                                                                                             |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `expected-error CODE @+N`                                                             | The first error has the code `CODE` at N lines below the directive                                                                                  |
-| `STEP in=(...) out=(...)` or `STEP in=(...) ev=(...) out=(...)`                       | One step: the inputs, the optional event, and the expected outputs. Without `ev=`, each clock has an edge. A `.si` file gets `ev=` only in slice 6b |
-| All `FileCheck` directives, for example `CHECK:`, `CHECK-NEXT:`, and `CHECK-COUNT-2:` | LLVM `FileCheck` reads these lines and checks the output                                                                                            |
-| `expected-message: TEXT`                                                              | Both front ends print exactly the message `TEXT` for the first error                                                                                |
-| `OBSERVE:` lines, with the other `FileCheck` suffixes such as `OBSERVE-COUNT-2:`      | LLVM `FileCheck --check-prefix=OBSERVE` checks the `observe` output of each front end                                                               |
-| `CONTRACT:` lines, with the other `FileCheck` suffixes                                | LLVM `FileCheck --check-prefix=CONTRACT` checks the `contract` output of each front end (slice 6a)                                                  |
-| `CONTRACT-NONE`                                                                       | The top has no attachment, so `contract` prints no line in both front ends (slice 6a)                                                               |
-| `SCHEMA:` and `ACTUAL:` lines, with the other `FileCheck` suffixes                    | LLVM `FileCheck` checks the output of `schema` and of `schema --lean` of each front end (slice 6a)                                                  |
-| `TOP M(args)`                                                                         | The top selection of a source file                                                                                                                  |
-| `FUEL N`                                                                              | The file elaborates with the fuel N. With the fuel N - 1, it fails with `S015`.                                                                     |
-| `DEPTH N`                                                                             | The file elaborates with the nesting depth N. With the depth N - 1, it fails with `S015`.                                                           |
-| `SYNTAX-DEPTH N`                                                                      | The file parses with the syntax depth N. With the depth N - 1, it fails with `S001`.                                                                |
-| `DEPS PATH`                                                                           | The dependency map of a source file, relative to the file (slice 5)                                                                                 |
+| Directive | Meaning |
+| -- | -- |
+| `expected-error CODE @+N` | The first error has the code `CODE` at N lines below the directive |
+| `STEP in=(...) out=(...)` or `STEP in=(...) ev=(...) out=(...)` | One step: the inputs, the optional event, and the expected outputs. Without `ev=`, each clock has an edge. A `.si` file gets `ev=` only in slice 6b |
+| All `FileCheck` directives, for example `CHECK:`, `CHECK-NEXT:`, and `CHECK-COUNT-2:` | LLVM `FileCheck` reads these lines and checks the output |
+| `expected-message: TEXT` | Both front ends print exactly the message `TEXT` for the first error |
+| `OBSERVE:` lines, with the other `FileCheck` suffixes such as `OBSERVE-COUNT-2:` | LLVM `FileCheck --check-prefix=OBSERVE` checks the `observe` output of each front end |
+| `CONTRACT:` lines, with the other `FileCheck` suffixes | LLVM `FileCheck --check-prefix=CONTRACT` checks the `contract` output of each front end (slice 6a) |
+| `CONTRACT-NONE` | The top has no attachment, so `contract` prints no line in both front ends (slice 6a) |
+| `SCHEMA:` and `ACTUAL:` lines, with the other `FileCheck` suffixes | LLVM `FileCheck` checks the output of `schema` and of `schema --lean` of each front end (slice 6a) |
+| `TOP M(args)` | The top selection of a source file |
+| `FUEL N` | The file elaborates with the fuel N. With the fuel N - 1, it fails with `S015`. |
+| `DEPTH N` | The file elaborates with the nesting depth N. With the depth N - 1, it fails with `S015`. |
+| `SYNTAX-DEPTH N` | The file parses with the syntax depth N. With the depth N - 1, it fails with `S001`. |
+| `DEPS PATH` | The dependency map of a source file, relative to the file (slice 5) |
 
 A budget file passes only when both front ends meet both conditions. A budget file has no `expected-error`. At N, both front ends succeed with the same design. The `cost` command with the default budgets exits 0 in both and gives the same output. At N - 1, each front end gives the exact code with the error exit code 1: `S015` for `FUEL` and `DEPTH`, `S001` for `SYNTAX-DEPTH`. A crash, a signal, a timeout, or a usage error with exit code 2 fails the test and covers nothing.
 
@@ -154,11 +154,11 @@ Examples: `; expected-error E004 @+1`, `// expected-error S010 @+1`, and `; STEP
 
 Three measures find a missing test. Each has an inventory of known gaps in `tests/inventory/`.
 
-| Measure          | Question                                  | Tool             | Command                                      |
-| ---------------- | ----------------------------------------- | ---------------- | -------------------------------------------- |
-| Spec coverage    | Does each item of the spec have a test?   | `testkit`        | `cargo xtask coverage`, in `just ci`         |
-| Code coverage    | Does a test run each line of Rust?        | `cargo-llvm-cov` | `just coverage`, in `just ci`                |
-| Mutation testing | Does a test find each change of the code? | `cargo-mutants`  | On each pull request, and in a weekly CI job |
+| Measure | Question | Tool | Command |
+| -- | -- | -- | -- |
+| Spec coverage | Does each item of the spec have a test? | `testkit` | `cargo xtask coverage`, in `just ci` |
+| Code coverage | Does a test run each line of Rust? | `cargo-llvm-cov` | `just coverage`, in `just ci` |
+| Mutation testing | Does a test find each change of the code? | `cargo-mutants` | On each pull request, and in a weekly CI job |
 
 ### Spec coverage
 
@@ -209,19 +209,19 @@ Lean has no coverage tool and no mutation tool. The shared files cover Lean, bec
 
 A SKIP hides a check, and a vanished check hides a bug. Thus each tool compares its results with a reviewed inventory in `tests/inventory/`. There are three kinds of inventory:
 
-| Kind         | Files                         | Rule                                                                                                                                |
-| ------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Exact result | `lec.txt`, `diff.txt`         | Each result must equal its line. A missing line, an extra line, and a changed line all fail. A fixed gap forces its line to change. |
-| Gap          | `coverage.txt`, `mutants.txt` | Each line is an accepted gap. A stale line fails: an item that has its test, or a mutant that a test now kills.                     |
-| Threshold    | `llvm-cov.txt`                | Each measured value must be at or above its floor. The tool does not compare the value for equality.                                |
+| Kind | Files | Rule |
+| -- | -- | -- |
+| Exact result | `lec.txt`, `diff.txt` | Each result must equal its line. A missing line, an extra line, and a changed line all fail. A fixed gap forces its line to change. |
+| Gap | `coverage.txt`, `mutants.txt` | Each line is an accepted gap. A stale line fails: an item that has its test, or a mutant that a test now kills. |
+| Threshold | `llvm-cov.txt` | Each measured value must be at or above its floor. The tool does not compare the value for equality. |
 
-| File           | Tool                   | Line format                                          |
-| -------------- | ---------------------- | ---------------------------------------------------- |
-| `lec.txt`      | `just lec`             | `FILE CHECK PASS` or `FILE CHECK SKIP TAG`           |
-| `diff.txt`     | `cargo xtask diff`     | `FILE CHECK PASS` or `FILE CHECK SKIP TAG`           |
-| `coverage.txt` | `cargo xtask coverage` | `ITEM SUITE SKIP TAG`                                |
-| `llvm-cov.txt` | `just coverage`        | `CRATE FLOOR`                                        |
-| `mutants.txt`  | `cargo-mutants`        | `#ISSUE MUTANT`, or `EQUIV MUTANT` and a reason line |
+| File | Tool | Line format |
+| -- | -- | -- |
+| `lec.txt` | `just lec` | `FILE CHECK PASS` or `FILE CHECK SKIP TAG` |
+| `diff.txt` | `cargo xtask diff` | `FILE CHECK PASS` or `FILE CHECK SKIP TAG` |
+| `coverage.txt` | `cargo xtask coverage` | `ITEM SUITE SKIP TAG` |
+| `llvm-cov.txt` | `just coverage` | `CRATE FLOOR` |
+| `mutants.txt` | `cargo-mutants` | `#ISSUE MUTANT`, or `EQUIV MUTANT` and a reason line |
 
 The fields:
 

@@ -52,15 +52,15 @@ silicon elab tests/source/book/ch08/alias.si --top 'Counter()'
 
 The position of a name decides between the two uses. A position that needs data reads the handle, and this is the implicit read of chapter 2. Each other position keeps the handle. The table gives the most frequent positions:
 
-| A position that reads the handle                               | A position that keeps the handle                     |
-| -------------------------------------------------------------- | ---------------------------------------------------- |
-| An operand of an operator, and a condition                     | A `let` without a type                               |
-| The right side of `:=`                                         | A `let` with a handle type                           |
+| A position that reads the handle | A position that keeps the handle |
+| -- | -- |
+| An operand of an operator, and a condition | A `let` without a type |
+| The right side of `:=` | A `let` with a handle type |
 | A `let` with a data type, and an `=` to a local of such a type | An element of an array literal or of a tuple literal |
-| An argument for a parameter of a data type                     | An argument for a parameter of a handle type         |
-| A `return` in a function with a data result type               | A `return` in a function with a handle result type   |
-| A constructor argument for a field of a data type              | A constructor argument for a field of a handle type  |
-| An arm of a hardware `if` or `match`, and a scrutinee          | The target of `:=`                                   |
+| An argument for a parameter of a data type | An argument for a parameter of a handle type |
+| A `return` in a function with a data result type | A `return` in a function with a handle result type |
+| A constructor argument for a field of a data type | A constructor argument for a field of a handle type |
+| An arm of a hardware `if` or `match`, and a scrutinee | The target of `:=` |
 
 A register can have an aggregate type. A field or an index of such a register is data, so `r.a` reads the register `r`.
 
@@ -74,13 +74,13 @@ Not each name of a signal is a handle. An input and an output of the module give
 
 A handle has a type, and the type names the kind of the part:
 
-| Part                | Declaration             | Type of the handle  |
-| ------------------- | ----------------------- | ------------------- |
-| A register          | `reg r: T = v;`         | `Reg[T]`            |
-| A wire              | `wire w: T;`            | `Wire[T]`           |
-| A memory            | `mem m: [T; N];`        | `Mem[T, N]`         |
-| An instance         | `instance u = M(args);` | `Instance[M, args]` |
-| An input of a child | The port `p` of `u`     | `Input[T]`          |
+| Part | Declaration | Type of the handle |
+| -- | -- | -- |
+| A register | `reg r: T = v;` | `Reg[T]` |
+| A wire | `wire w: T;` | `Wire[T]` |
+| A memory | `mem m: [T; N];` | `Mem[T, N]` |
+| An instance | `instance u = M(args);` | `Instance[M, args]` |
+| An input of a child | The port `p` of `u` | `Input[T]` |
 
 A `let` with a handle type keeps the handle: `let same: Reg[UInt[8]] = count;`. The type must be the exact type of the handle. No conversion applies, so a `Reg[UInt[8]]` is not a `Reg[UInt[4]]`.
 
@@ -194,13 +194,13 @@ A static value such as 8 means the same in each module. A handle belongs to the 
 
 The three kinds of value compare as follows:
 
-| Question                                       | Static value  | Hardware value          | Handle                                      |
-| ---------------------------------------------- | ------------- | ----------------------- | ------------------------------------------- |
-| What does elaboration know?                    | The value     | The type, not the value | The part of the circuit                     |
-| Can it be a module argument?                   | Yes           | No                      | No                                          |
-| Can a port or a register hold it?              | As a constant | Yes                     | No                                          |
-| Can a list hold it?                            | Yes           | No                      | Yes                                         |
-| Can a local carry it to the left side of `:=`? | No            | No                      | A register, a wire, and an input of a child |
+| Question | Static value | Hardware value | Handle |
+| -- | -- | -- | -- |
+| What does elaboration know? | The value | The type, not the value | The part of the circuit |
+| Can it be a module argument? | Yes | No | No |
+| Can a port or a register hold it? | As a constant | Yes | No |
+| Can a list hold it? | Yes | No | Yes |
+| Can a local carry it to the left side of `:=`? | No | No | A register, a wire, and an input of a child |
 
 An output of the module is a target of `:=` only by its own name. That name is not a handle, so no local and no parameter carries the output to another `:=`.
 
@@ -757,14 +757,14 @@ Compare the design with its SystemVerilog form: a `generate` loop, arrays of reg
 
 ## The errors of this chapter
 
-| Code   | Rule                                                          | Example                            |
-| ------ | ------------------------------------------------------------- | ---------------------------------- |
-| `S005` | An argument of a `comptime fn` does not name a register       | `comptime_argument.si`             |
-| `S010` | A handle type is not hardware data, and data is not a handle  | `handle_port.si`, `bank_result.si` |
-| `S011` | A module argument holds no handle                             | `handle_argument.si`               |
-| `S016` | A helper that an arm calls declares no hardware               | `helper_arm.si`                    |
-| `S017` | A `:=` target is a part of the circuit, not a value           | `select_register.si`               |
-| `S018` | A register has exactly one binding, through each of its names | `bank_twice.si`                    |
-| `S019` | Two ports of one module have different names                  | `bus_twice.si`                     |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S005` | An argument of a `comptime fn` does not name a register | `comptime_argument.si` |
+| `S010` | A handle type is not hardware data, and data is not a handle | `handle_port.si`, `bank_result.si` |
+| `S011` | A module argument holds no handle | `handle_argument.si` |
+| `S016` | A helper that an arm calls declares no hardware | `helper_arm.si` |
+| `S017` | A `:=` target is a part of the circuit, not a value | `select_register.si` |
+| `S018` | A register has exactly one binding, through each of its names | `bank_twice.si` |
+| `S019` | Two ports of one module have different names | `bus_twice.si` |
 
 Chapter 9 gives a port a name that the program computes: port families and keys.

@@ -20,17 +20,17 @@ just setup
 
 The `justfile` is the only entry point.
 
-| Command                  | Action                                                    |
-| ------------------------ | --------------------------------------------------------- |
-| `just`                   | List the recipes                                          |
-| `just setup`             | Install the git hooks                                     |
-| `just fmt`               | Format all files                                          |
-| `just check`             | Run the formatter checks, the linters, and the Lean build |
-| `just test`              | Run the Rust tests                                        |
-| `just ci`                | Run `just check`, `just test`, and the commit checks      |
-| `just prose`             | Lint the Markdown prose and the internal links            |
-| `just lean`              | Build the Lean project                                    |
-| `just commit-check base` | Check the commits from `base` to `HEAD`                   |
+| Command | Action |
+| -- | -- |
+| `just` | List the recipes |
+| `just setup` | Install the git hooks |
+| `just fmt` | Format all files |
+| `just check` | Run the formatter checks, the linters, and the Lean build |
+| `just test` | Run the Rust tests |
+| `just ci` | Run `just check`, `just test`, and the commit checks |
+| `just prose` | Lint the Markdown prose and the internal links |
+| `just lean` | Build the Lean project |
+| `just commit-check base` | Check the commits from `base` to `HEAD` |
 
 ## Read next
 

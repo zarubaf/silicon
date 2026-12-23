@@ -142,15 +142,15 @@ The text has one layout, so that its SHA-256 is stable. The first line is `(sche
 
 The types of the schema follow the source types:
 
-| Source type                         | Schema type                              |
-| ----------------------------------- | ---------------------------------------- |
-| `Bool`                              | `bool`                                   |
-| `UInt[W]`, `SInt[W]`                | `(uint W)`, `(sint W)`                   |
-| `[T; N]`                            | `(array T N)`                            |
-| `()` and a tuple                    | `(tuple T ...)`, with each element type  |
-| A struct or a generated record type | `(record ("a" T) ...)`, in field order   |
+| Source type | Schema type |
+| -- | -- |
+| `Bool` | `bool` |
+| `UInt[W]`, `SInt[W]` | `(uint W)`, `(sint W)` |
+| `[T; N]` | `(array T N)` |
+| `()` and a tuple | `(tuple T ...)`, with each element type |
+| A struct or a generated record type | `(record ("a" T) ...)`, in field order |
 | An enum with the tag type `UInt[W]` | `(enum W P)`, with the payload width `P` |
-| `UInt[1]`                           | `(uint 1)`, never `bool`                 |
+| `UInt[1]` | `(uint 1)`, never `bool` |
 
 A schema type records the widths, the signedness, the field names, and the field order. An enum keeps the two leaves `tag` and `payload` of the front-end spec (F24). A struct name is not part of the schema, because the binding is structural.
 
@@ -160,15 +160,15 @@ The library `Silicon.Contract` has the type `Schema`. A Lean schema keeps only t
 
 The actual module holds the Lean schema of its top as a literal (section 5). The library maps a schema to Lean types:
 
-| Schema type         | Lean type                                                 |
-| ------------------- | --------------------------------------------------------- |
-| `bool`              | `Bool`                                                    |
-| `(uint W)`          | `BitVec W`                                                |
-| `(sint W)`          | `BitVec W`. The schema records the signed reading.        |
-| `(array T N)`       | `Vector T' N`, with `T'` the Lean type of `T`             |
+| Schema type | Lean type |
+| -- | -- |
+| `bool` | `Bool` |
+| `(uint W)` | `BitVec W` |
+| `(sint W)` | `BitVec W`. The schema records the signed reading. |
+| `(array T N)` | `Vector T' N`, with `T'` the Lean type of `T` |
 | `(tuple T1 ... Tn)` | `T1' × (T2' × ... × Unit)`, a product that ends in `Unit` |
-| `(record ...)`      | The product of the field types, as for a tuple            |
-| `(enum W P)`        | `BitVec W × BitVec P`: the tag, then the payload          |
+| `(record ...)` | The product of the field types, as for a tuple |
+| `(enum W P)` | `BitVec W × BitVec P`: the tag, then the payload |
 
 `Schema.Input σ` is a product in schema order. It has one `Bool` for each reset, one `Bool` for each event, and the Lean type of each input port. `Schema.Output σ` is the product of the Lean types of the output ports. A contract names these types without an import of the actual module, so the import rule of section 8.4 holds.
 
@@ -206,16 +206,16 @@ For each run of `certify`, the checker writes one Lean module: the actual module
 
 The actual module imports only `Silicon.Contract.Actual.Proof.Kernel`, which imports `Silicon.Contract.Actual`. It defines these constants:
 
-| Constant    | Value                                                                                                                  |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `schema`    | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema`                                         |
-| `design`    | The canonical core design of the top, as a literal of type `Silicon.Core.Design`                                       |
-| `checked`   | A proof of `accepts`: `design` has no extern, `schema` fits it, and `Silicon.Core.check` accepts it, by `checkK_sound` |
-| `machine`   | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `schema`, and `checked`                             |
-| `reg.«x»`   | The projection of the register `x` of the top from the state of `machine`                                              |
-| `mem.«x»`   | The projection of the memory `x` of the top, a function from `Fin D` to `BitVec w`                                     |
-| `reg.«M.x»` | The projection of the register `x` of the module `M`, with the path of an instance of `M` as its argument              |
-| `mem.«M.x»` | The projection of the memory `x` of the module `M`, with the path of an instance of `M` as its argument                |
+| Constant | Value |
+| -- | -- |
+| `schema` | The Lean schema of section 4.2, as a literal of type `Silicon.Contract.Schema` |
+| `design` | The canonical core design of the top, as a literal of type `Silicon.Core.Design` |
+| `checked` | A proof of `accepts`: `design` has no extern, `schema` fits it, and `Silicon.Core.check` accepts it, by `checkK_sound` |
+| `machine` | The actual machine: `Silicon.Contract.Actual.machine` of `design`, `schema`, and `checked` |
+| `reg.«x»` | The projection of the register `x` of the top from the state of `machine` |
+| `mem.«x»` | The projection of the memory `x` of the top, a function from `Fin D` to `BitVec w` |
+| `reg.«M.x»` | The projection of the register `x` of the module `M`, with the path of an instance of `M` as its argument |
+| `mem.«M.x»` | The projection of the memory `x` of the module `M`, with the path of an instance of `M` as its argument |
 
 These rules apply:
 
@@ -285,34 +285,34 @@ A list at the indent `k` is `[]` when it is empty. Else it is `[`, then each ele
 
 The modules come in the order of the canonical design: by the bytes of their names. The canonical design has no extern, because a design with an extern is `C002`. The ports and the statements of a module come in canonical order. Each position is `default`, the erased position. A string is the core name in double quotes, and a core name needs no escape. A number is decimal. These are the forms of the elements:
 
-| Core form                           | Lean form                                                          |
-| ----------------------------------- | ------------------------------------------------------------------ |
-| A port of the direction `dir`       | `⟨default, .dir, "n", T⟩`, with `.input` or `.output`              |
-| The port type `clock`, `(bits w)`   | `.clock`, `(.bits w)`                                              |
-| `(let n w e)`                       | `.let_ default "n" w E`                                            |
-| `(reg n w c)`, without a reset      | `.reg default "n" w "c" none`                                      |
-| `(reg n w c (reset sync s v))`      | `.reg default "n" w "c" (some ⟨.sync, S, V⟩)`                      |
-| `(next n e)`                        | `.next default "n" E`                                              |
-| `(mem n w d c)`                     | `.mem default "n" w d "c"`                                         |
-| `(write m k a d e)`                 | `.write default "m" k A D E`                                       |
-| `(inst u M (a e) ...)`              | `.inst default "u" "M" [("a", E), ...]`, or `[]` with no input     |
-| `(assign n e)`                      | `.assign default "n" E`                                            |
-| The expression `n`                  | `(.ref default "n")`                                               |
-| The expression `u.q`                | `(.port default "u" "q")`                                          |
-| `(const w v)`                       | `(.const default w v)`                                             |
-| `(not a)`                           | `(.un default .not A)`                                             |
-| A binary operation `(op a b)`       | `(.bin default .op A B)`, with the operation name of the core text |
-| A comparison `(icmp p a b)`         | `(.icmp default .p A B)`, with the predicate name of the core text |
-| `(mux c a b)`                       | `(.mux default C A B)`                                             |
-| `(extract a lo w)`                  | `(.extract default A lo w)`                                        |
-| `(replicate a k)`                   | `(.replicate default A k)`                                         |
-| `(read m a)`                        | `(.read default "m" A)`                                            |
-| A schema port                       | `⟨T, P⟩`                                                           |
-| The schema types `bool`, `(uint w)` | `.bool`, `(.uint w)`                                               |
-| `(sint w)`, `(array t n)`           | `(.sint w)`, `(.array T n)`                                        |
-| `(tuple t ...)`, `(record ...)`     | `(.tuple [T, ...])`, with the field types for a record             |
-| `(enum w p)`                        | `(.enum w p)`                                                      |
-| The place `(in "d")`, `(comb)`      | `(.domain i)`, with the index `i` of `d` in `domains`, and `.comb` |
+| Core form | Lean form |
+| -- | -- |
+| A port of the direction `dir` | `⟨default, .dir, "n", T⟩`, with `.input` or `.output` |
+| The port type `clock`, `(bits w)` | `.clock`, `(.bits w)` |
+| `(let n w e)` | `.let_ default "n" w E` |
+| `(reg n w c)`, without a reset | `.reg default "n" w "c" none` |
+| `(reg n w c (reset sync s v))` | `.reg default "n" w "c" (some ⟨.sync, S, V⟩)` |
+| `(next n e)` | `.next default "n" E` |
+| `(mem n w d c)` | `.mem default "n" w d "c"` |
+| `(write m k a d e)` | `.write default "m" k A D E` |
+| `(inst u M (a e) ...)` | `.inst default "u" "M" [("a", E), ...]`, or `[]` with no input |
+| `(assign n e)` | `.assign default "n" E` |
+| The expression `n` | `(.ref default "n")` |
+| The expression `u.q` | `(.port default "u" "q")` |
+| `(const w v)` | `(.const default w v)` |
+| `(not a)` | `(.un default .not A)` |
+| A binary operation `(op a b)` | `(.bin default .op A B)`, with the operation name of the core text |
+| A comparison `(icmp p a b)` | `(.icmp default .p A B)`, with the predicate name of the core text |
+| `(mux c a b)` | `(.mux default C A B)` |
+| `(extract a lo w)` | `(.extract default A lo w)` |
+| `(replicate a k)` | `(.replicate default A k)` |
+| `(read m a)` | `(.read default "m" A)` |
+| A schema port | `⟨T, P⟩` |
+| The schema types `bool`, `(uint w)` | `.bool`, `(.uint w)` |
+| `(sint w)`, `(array t n)` | `(.sint w)`, `(.array T n)` |
+| `(tuple t ...)`, `(record ...)` | `(.tuple [T, ...])`, with the field types for a record |
+| `(enum w p)` | `(.enum w p)` |
+| The place `(in "d")`, `(comb)` | `(.domain i)`, with the index `i` of `d` in `domains`, and `.comb` |
 
 In this table, a capital letter stands for the Lean form of the part with the lowercase letter. A list of a `tuple` stays on one line, as the connections do. The name of an operation or a predicate is its name in the core text, for example `.add`, `.shru`, `.concat`, or `.ult`.
 
@@ -320,12 +320,12 @@ The projections of the top module come first. Then come the projections of each 
 
 A part has two lines. In these forms, `T` is the core name of the top module, and `M` is the core name of another module. `x` is the core name of the register or the memory, `w` is the width, and `d` is the depth of the memory:
 
-| Part                    | First line                                                                            | Second line                                                          |
-| ----------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| A `reg` of the top      | `noncomputable def reg.«x» : machine.State → BitVec w :=`                             | `  Silicon.Contract.Actual.reg design schema checked "T" [] "x" w`   |
-| A `mem` of the top      | `noncomputable def mem.«x» : machine.State → Fin d → BitVec w :=`                     | `  Silicon.Contract.Actual.mem design schema checked "T" [] "x" w d` |
-| A `reg` of the module M | `noncomputable def reg.«M.x» (p : List String) : machine.State → BitVec w :=`         | `  Silicon.Contract.Actual.reg design schema checked "M" p "x" w`    |
-| A `mem` of the module M | `noncomputable def mem.«M.x» (p : List String) : machine.State → Fin d → BitVec w :=` | `  Silicon.Contract.Actual.mem design schema checked "M" p "x" w d`  |
+| Part | First line | Second line |
+| -- | -- | -- |
+| A `reg` of the top | `noncomputable def reg.«x» : machine.State → BitVec w :=` | `  Silicon.Contract.Actual.reg design schema checked "T" [] "x" w` |
+| A `mem` of the top | `noncomputable def mem.«x» : machine.State → Fin d → BitVec w :=` | `  Silicon.Contract.Actual.mem design schema checked "T" [] "x" w d` |
+| A `reg` of the module M | `noncomputable def reg.«M.x» (p : List String) : machine.State → BitVec w :=` | `  Silicon.Contract.Actual.reg design schema checked "M" p "x" w` |
+| A `mem` of the module M | `noncomputable def mem.«M.x» (p : List String) : machine.State → Fin d → BitVec w :=` | `  Silicon.Contract.Actual.mem design schema checked "M" p "x" w d` |
 
 A core name holds no `.`, and no module has an instance of the top. Thus each name with a `.` names a module other than the top, and no two parts have the same name. The name of a part changes only when the emitted name of its module or the core name of its statement changes. Two modules with a register of one name get two parts, for example `reg.«A.count»` and `reg.«B.count»`. Two instances of one module share the part of the module. Each instantiation of a generic module is its own module of `design` with its own emitted name, for example `Counter$4` and `Counter$2`. So each gets its own parts.
 
@@ -373,17 +373,17 @@ The constant `N.C` must exist in the replayed environment. A module of the `lean
 
 The checker takes the binders in order. It reduces the type of `N.C` with the `whnf` of the kernel to show the first binder. For each later binder, it puts the earlier arguments into the rest of the type, and it reduces that rest with `whnf` again. It reduces each binder type with `whnf` too. The head constant of the result selects the first row of this table that matches. The static value must have the kind of that row. Another kind, or a type that no row matches, fails the application:
 
-| Binder type after `whnf`                               | Static value                                     | `Expr`                                                                                                                                                             |
-| ------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Bool`                                                 | `true` or `false`                                | `Bool.true` or `Bool.false`                                                                                                                                        |
-| `Nat`                                                  | An `Int` of 0 or more                            | The literal `Expr.lit (.natVal n)`                                                                                                                                 |
-| `Int`                                                  | An `Int`                                         | `Int.ofNat (lit n)`, or `Int.negSucc (lit n)` for the value `-(n + 1)`                                                                                             |
-| `BitVec e`, where the `whnf` of `e` is a literal `w`   | A `UInt[w]` or an `SInt[w]` value, with this `w` | `BitVec.ofNat (lit w) (lit n)`, with `n` the bits of the value as an unsigned number                                                                               |
-| `String`                                               | A `String`                                       | The literal `Expr.lit (.strVal s)`, with the same bytes                                                                                                            |
-| `Unit` or `PUnit`                                      | `()`                                             | `PUnit.unit`                                                                                                                                                       |
-| `Vector T e`, where the `whnf` of `e` is a literal `n` | An array of `n` elements                         | `Vector.mk (Array.mk l) (Eq.refl n)`. `l` is the `List.cons` chain of the elements at `T`, and the kernel checks the size.                                         |
-| `Prod A B`                                             | A tuple of `k ≥ 2` elements                      | `Prod.mk a b`. `a` is the first element at `A`. For `k = 2`, `b` is the second element at `B`. For `k > 2`, `b` is the tuple of the other `k - 1` elements at `B`. |
-| Another structure                                      | A record                                         | The constructor of the structure, with the parameters of the type. Its fields take the values of the record in order (below).                                      |
+| Binder type after `whnf` | Static value | `Expr` |
+| -- | -- | -- |
+| `Bool` | `true` or `false` | `Bool.true` or `Bool.false` |
+| `Nat` | An `Int` of 0 or more | The literal `Expr.lit (.natVal n)` |
+| `Int` | An `Int` | `Int.ofNat (lit n)`, or `Int.negSucc (lit n)` for the value `-(n + 1)` |
+| `BitVec e`, where the `whnf` of `e` is a literal `w` | A `UInt[w]` or an `SInt[w]` value, with this `w` | `BitVec.ofNat (lit w) (lit n)`, with `n` the bits of the value as an unsigned number |
+| `String` | A `String` | The literal `Expr.lit (.strVal s)`, with the same bytes |
+| `Unit` or `PUnit` | `()` | `PUnit.unit` |
+| `Vector T e`, where the `whnf` of `e` is a literal `n` | An array of `n` elements | `Vector.mk (Array.mk l) (Eq.refl n)`. `l` is the `List.cons` chain of the elements at `T`, and the kernel checks the size. |
+| `Prod A B` | A tuple of `k ≥ 2` elements | `Prod.mk a b`. `a` is the first element at `A`. For `k = 2`, `b` is the second element at `B`. For `k > 2`, `b` is the tuple of the other `k - 1` elements at `B`. |
+| Another structure | A record | The constructor of the structure, with the parameters of the type. Its fields take the values of the record in order (below). |
 
 These rules complete the table:
 
@@ -536,16 +536,16 @@ The audit rejects `sorryAx`, so a proof with `sorry` fails. It rejects `Lean.ofR
 
 The codes of the checker form the family `C`. Each one has the exit code 1, as a source error has. A usage error has the exit code 2, and a defect of the checker has the exit code 3.
 
-| Code   | Step | Rule                                                                                                                                                         |
-| ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `C001` | 2    | The top module has an attachment.                                                                                                                            |
-| `C002` | 2    | The design of the top reaches no extern. From phase 12 to phase 15, the top has at most one domain.                                                          |
-| `C003` | 3, 4 | Each Lean module of the build builds and keeps its `.olean` file. It declares no reserved name and no name of another module. It passes the kernel replay.   |
-| `C004` | 4    | The kernel finds the values of the actual module equal to the values of the checker.                                                                         |
-| `C005` | 5    | The contract constant is in the package of its path. The kernel accepts its application at the type `Spec` of the schema of the run.                         |
-| `C006` | 5    | The proof constant is in the package of its path. The kernel accepts its application at the type `Cycle` of the contract application and the actual machine. |
-| `C007` | 6    | The import closure of the contract module holds no actual module, no proof module, and no module of the core or the source.                                  |
-| `C008` | 6    | The closure of the two applications uses only the axioms of the evidence policy.                                                                             |
+| Code | Step | Rule |
+| -- | -- | -- |
+| `C001` | 2 | The top module has an attachment. |
+| `C002` | 2 | The design of the top reaches no extern. From phase 12 to phase 15, the top has at most one domain. |
+| `C003` | 3, 4 | Each Lean module of the build builds and keeps its `.olean` file. It declares no reserved name and no name of another module. It passes the kernel replay. |
+| `C004` | 4 | The kernel finds the values of the actual module equal to the values of the checker. |
+| `C005` | 5 | The contract constant is in the package of its path. The kernel accepts its application at the type `Spec` of the schema of the run. |
+| `C006` | 5 | The proof constant is in the package of its path. The kernel accepts its application at the type `Cycle` of the contract application and the actual machine. |
+| `C007` | 6 | The import closure of the contract module holds no actual module, no proof module, and no module of the core or the source. |
+| `C008` | 6 | The closure of the two applications uses only the axioms of the evidence policy. |
 
 The steps are those of `silicon-check certify` in section 3. The first failure wins, in the order of the steps, and in a step in the order of this section. Phase 4 of the history of the front end, section H14.6, brings the family into Lean and Rust, and the rule `arch-codes` then compares it.
 
@@ -562,23 +562,23 @@ The message ends with its fix. The lines after the first line give the detail, f
 
 <!-- vale off -->
 
-| Code   | Case                         | Message                                                                                                                                                                                                                                                    |
-| ------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `C001` | No attachment                | the module `{m}` has no contract; add a `conforms` attachment to `{m}`, or certify another module                                                                                                                                                          |
-| `C002` | Extern in the design         | the design of `{m}` reaches the extern `{x}`, which has no model; certify a module without an extern                                                                                                                                                       |
-| `C003` | Lean build                   | the Lean module `{u}` does not build; fix the first Lean error below                                                                                                                                                                                       |
-| `C003` | Built file changed           | the built file of the Lean module `{u}` changed after its build; remove the code that writes it                                                                                                                                                            |
-| `C003` | Reserved Lean name           | the Lean module `{u}` declares `{c}`, a name of the compiler or of the toolchain; rename the declaration                                                                                                                                                   |
-| `C003` | Name in two modules          | the Lean modules `{u}` and `{v}` both declare `{c}`; rename one of the two declarations                                                                                                                                                                    |
-| `C003` | Kernel replay                | the kernel replay of the Lean module `{u}` with its own imports fails at `{c}`; fix the declaration, the import, or the header                                                                                                                             |
-| `C004` | Actual module                | the actual module `{u}` does not have the values of the validated design; check that no metaprogram writes its file, else report a defect of the compiler                                                                                                  |
-| `C005` | Contract outside its package | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the contract there, or fix the path                                                                                                                                           |
-| `C005` | Contract application         | the contract `{c}` is not a `Spec` of the schema of `{m}`; fix the contract or its arguments, see the Lean error below                                                                                                                                     |
-| `C006` | Proof outside its package    | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the proof there, or fix the path                                                                                                                                              |
-| `C006` | Proof in a skipped module    | `{c}` is not a declaration of a built Lean module of the package `{p}`; the run skips `{u}`, which holds the name `{n}` and depends on the actual module of another top; write a proof about `{v}`, certify the top of the skipped module, or fix the path |
-| `C006` | Proof application            | the proof `{c}` does not have the type `Cycle` of the contract and the actual machine; fix the proof, see the Lean error below                                                                                                                             |
-| `C007` | Import rule                  | the contract module `{u}` imports `{v}`, which is the actual module, a proof, or the core; remove this import                                                                                                                                              |
-| `C008` | Axiom audit                  | the proof `{c}` uses the axiom `{x}`, which the base policy does not allow; remove the axiom, `sorry`, or `native_decide`                                                                                                                                  |
+| Code | Case | Message |
+| -- | -- | -- |
+| `C001` | No attachment | the module `{m}` has no contract; add a `conforms` attachment to `{m}`, or certify another module |
+| `C002` | Extern in the design | the design of `{m}` reaches the extern `{x}`, which has no model; certify a module without an extern |
+| `C003` | Lean build | the Lean module `{u}` does not build; fix the first Lean error below |
+| `C003` | Built file changed | the built file of the Lean module `{u}` changed after its build; remove the code that writes it |
+| `C003` | Reserved Lean name | the Lean module `{u}` declares `{c}`, a name of the compiler or of the toolchain; rename the declaration |
+| `C003` | Name in two modules | the Lean modules `{u}` and `{v}` both declare `{c}`; rename one of the two declarations |
+| `C003` | Kernel replay | the kernel replay of the Lean module `{u}` with its own imports fails at `{c}`; fix the declaration, the import, or the header |
+| `C004` | Actual module | the actual module `{u}` does not have the values of the validated design; check that no metaprogram writes its file, else report a defect of the compiler |
+| `C005` | Contract outside its package | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the contract there, or fix the path |
+| `C005` | Contract application | the contract `{c}` is not a `Spec` of the schema of `{m}`; fix the contract or its arguments, see the Lean error below |
+| `C006` | Proof outside its package | `{c}` is not a declaration of the Lean modules of the package `{p}`; declare the proof there, or fix the path |
+| `C006` | Proof in a skipped module | `{c}` is not a declaration of a built Lean module of the package `{p}`; the run skips `{u}`, which holds the name `{n}` and depends on the actual module of another top; write a proof about `{v}`, certify the top of the skipped module, or fix the path |
+| `C006` | Proof application | the proof `{c}` does not have the type `Cycle` of the contract and the actual machine; fix the proof, see the Lean error below |
+| `C007` | Import rule | the contract module `{u}` imports `{v}`, which is the actual module, a proof, or the core; remove this import |
+| `C008` | Axiom audit | the proof `{c}` uses the axiom `{x}`, which the base policy does not allow; remove the axiom, `sorry`, or `native_decide` |
 
 <!-- vale on -->
 

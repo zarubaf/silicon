@@ -47,15 +47,15 @@ The compiler does not search for a package. It reads one file that lists each pa
 
 The map has one `package` entry for each package. The fields of an entry are these, in order:
 
-| Field           | Example               | Meaning                                                                    |
-| --------------- | --------------------- | -------------------------------------------------------------------------- |
-| The index       | `0`                   | The number of the entry. The entries count from 0, in the order of the map |
-| The name        | `"counters"`          | The name of the package in an emitted name and in a message                |
-| The version     | `"1.0.0"`             | Three numbers with dots. A suffix such as `-rc1` can follow                |
-| The source      | `"path+counters"`     | A text that tells where the package comes from                             |
-| The digest      | 64 hexadecimal digits | The SHA-256 of the bytes of the file                                       |
-| The path        | `"counters/lib.si"`   | The file of the package, relative to the directory of the map              |
-| The alias table | `(aliases)`           | The packages that this package can import. `counters` imports none         |
+| Field | Example | Meaning |
+| -- | -- | -- |
+| The index | `0` | The number of the entry. The entries count from 0, in the order of the map |
+| The name | `"counters"` | The name of the package in an emitted name and in a message |
+| The version | `"1.0.0"` | Three numbers with dots. A suffix such as `-rc1` can follow |
+| The source | `"path+counters"` | A text that tells where the package comes from |
+| The digest | 64 hexadecimal digits | The SHA-256 of the bytes of the file |
+| The path | `"counters/lib.si"` | The file of the package, relative to the directory of the map |
+| The alias table | `(aliases)` | The packages that this package can import. `counters` imports none |
 
 The entry `root` comes first. It has only an alias table, for the **root package**: the package of the file on the command line. `(counters 0)` lets the root import the package with the index 0 under the name `counters`.
 
@@ -392,12 +392,12 @@ The map is [`ram.deps`](../../tests/source/book/ch10/ram.deps). It has no packag
 
 The entry gives what the source does not know about the real part:
 
-| Field                  | Meaning                                                                                  |
-| ---------------------- | ---------------------------------------------------------------------------------------- |
-| `"vendor::sram_16x8"`  | The key, as the source writes it                                                         |
-| `sram_16x8`            | The **external name**: the name of the module in the SystemVerilog                       |
-| `(clock CLK)`          | The name of the clock port of the part                                                   |
-| `(reset)`              | The name of the reset port. This part has none, so the field is empty                    |
+| Field | Meaning |
+| -- | -- |
+| `"vendor::sram_16x8"` | The key, as the source writes it |
+| `sram_16x8` | The **external name**: the name of the module in the SystemVerilog |
+| `(clock CLK)` | The name of the clock port of the part |
+| `(reset)` | The name of the reset port. This part has none, so the field is empty |
 | `(deps (data_out ()))` | The inputs that each output depends on in the same cycle. `data_out` depends on no input |
 
 The wrapper `Ram` is a usual module, and it uses the extern as it uses each child. Each input of the extern needs its one binding, and the outputs are values. The wrapper gives the macro the port names of the design, and it keeps the read data in a register.
@@ -537,9 +537,9 @@ Note: the v0.1 language proposal describes more than this chapter. [The front-en
 
 ## The errors of this chapter
 
-| Code   | Rule                                                                             | Example                                  |
-| ------ | -------------------------------------------------------------------------------- | ---------------------------------------- |
+| Code | Rule | Example |
+| -- | -- | -- |
 | `S003` | A path names a public item, an `import` names an alias, and a key names an entry | `private.si`, `unknown.si`, `ram_key.si` |
-| `S023` | The dependency map agrees with the files that it names                           | `stale.si`                               |
+| `S023` | The dependency map agrees with the files that it names | `stale.si` |
 
 Chapter 11 gives a module more than one clock, and it uses an extern for the one place where two clocks meet.

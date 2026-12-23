@@ -156,15 +156,15 @@ Note: [the front-end spec](../design/2026-10-09-frontend.md), section 6.3, descr
 
 The compiler works in passes. A pass checks one kind of rule on the whole design. The first pass with an error reports, and no later pass runs:
 
-| Pass | It checks                                                                                    | Codes                                            |
-| ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| 0    | The dependency map and the digests of its files                                              | `S023`                                           |
-| 1    | The syntax                                                                                   | `S001`, `S004`                                   |
-| 2    | That a name is unique in its scope                                                           | `S002`                                           |
-| 3    | That each name has a declaration                                                             | `S003`                                           |
-| 4    | Rules that need no evaluation: static positions, placement, argument counts, `mut` arguments | `S005` to `S008`                                 |
-| 5    | Elaboration: types, stages, values, bindings, and each other rule                            | `S010` to `S019`, `S021`, `S022`, `S023`, `S024` |
-| 6    | The lowered design                                                                           | `S020`                                           |
+| Pass | It checks | Codes |
+| -- | -- | -- |
+| 0 | The dependency map and the digests of its files | `S023` |
+| 1 | The syntax | `S001`, `S004` |
+| 2 | That a name is unique in its scope | `S002` |
+| 3 | That each name has a declaration | `S003` |
+| 4 | Rules that need no evaluation: static positions, placement, argument counts, `mut` arguments | `S005` to `S008` |
+| 5 | Elaboration: types, stages, values, bindings, and each other rule | `S010` to `S019`, `S021`, `S022`, `S023`, `S024` |
+| 6 | The lowered design | `S020` |
 
 Pass 5 can also give `S007` and `S008`, for a call through a function value. Its `S023` is for the map entry of an `extern module`.
 
@@ -293,11 +293,11 @@ This is an error of pass 5, so it depends on the argument. The same file elabora
 
 Chapter 4 gave the two budgets of elaboration: the fuel and the nesting depth, both with the code `S015`. The parser has a third budget. This table has all three:
 
-| Budget        | It limits                                                     | Default   | Flag             | Code   |
-| ------------- | ------------------------------------------------------------- | --------- | ---------------- | ------ |
-| Syntax depth  | The depth of brackets and the height of an expression or type | 4096      | `--syntax-depth` | `S001` |
-| Nesting depth | Calls, instantiations, and constants in progress              | 1000      | `--depth`        | `S015` |
-| Fuel          | The work of the elaboration, in cost units                    | 100000000 | `--fuel`         | `S015` |
+| Budget | It limits | Default | Flag | Code |
+| -- | -- | -- | -- | -- |
+| Syntax depth | The depth of brackets and the height of an expression or type | 4096 | `--syntax-depth` | `S001` |
+| Nesting depth | Calls, instantiations, and constants in progress | 1000 | `--depth` | `S015` |
+| Fuel | The work of the elaboration, in cost units | 100000000 | `--fuel` | `S015` |
 
 The syntax depth is far above the depth of code that a human or a generator writes. A small value shows its message on the counter of chapter 1:
 
@@ -384,26 +384,26 @@ The step from SystemVerilog to a circuit is outside Silicon. Synthesis, timing, 
 
 This table has the parts that a user of the language meets. The document has the full list, with the check and the gap of each part:
 
-| Part                                                            | Status                        |
-| --------------------------------------------------------------- | ----------------------------- |
-| The Lean checker and interpreter of the core IR                 | Proven                        |
-| The Lean reference lowering and the Lean memory models          | Proven                        |
-| A certificate of `silicon certify`                              | Proven                        |
-| The Rust front end on a validated build                         | Validated                     |
-| A rejection of the Rust front end                               | Validated for the first error |
-| The observation records of `diagnostic`                         | Validated                     |
-| The binding schema of the command `schema`                      | Validated                     |
-| The attachment of the command `contract`                        | Validated for the first error |
-| The emitted module names                                        | Validated                     |
-| The Rust lowering, the Rust memory models, and the CIRCT passes | Validated                     |
-| The tag check of a module with two or more domains              | Validated for the first error |
-| The Rust front end on a build with `--no-validate`              | Trusted                       |
-| The Lean reference elaborator                                   | Trusted                       |
-| The comparison `silicon-check validate`                         | Trusted                       |
-| The checker of certificates and the contract library            | Trusted                       |
-| The compiled `silicon-check`                                    | Trusted                       |
-| A black box and the crossing inputs of an extern                | Trusted                       |
-| `circt-lec`, Z3, and the other tools of LEC                     | Trusted                       |
+| Part | Status |
+| -- | -- |
+| The Lean checker and interpreter of the core IR | Proven |
+| The Lean reference lowering and the Lean memory models | Proven |
+| A certificate of `silicon certify` | Proven |
+| The Rust front end on a validated build | Validated |
+| A rejection of the Rust front end | Validated for the first error |
+| The observation records of `diagnostic` | Validated |
+| The binding schema of the command `schema` | Validated |
+| The attachment of the command `contract` | Validated for the first error |
+| The emitted module names | Validated |
+| The Rust lowering, the Rust memory models, and the CIRCT passes | Validated |
+| The tag check of a module with two or more domains | Validated for the first error |
+| The Rust front end on a build with `--no-validate` | Trusted |
+| The Lean reference elaborator | Trusted |
+| The comparison `silicon-check validate` | Trusted |
+| The checker of certificates and the contract library | Trusted |
+| The compiled `silicon-check` | Trusted |
+| A black box and the crossing inputs of an extern | Trusted |
+| `circt-lec`, Z3, and the other tools of LEC | Trusted |
 
 Some rows need a second look. The records of `diagnostic` have a second check outside the two front ends only where a test predicts them. For a record with a hardware value or a handle, only hand-written test lines do this, and the row names issue #244 for it. The front end does not read the Lean files, so the row of `contract` covers the names and the arguments only. The checker finds a wrong Lean name. A certificate has the status Proven, but its proof is relative to the Trusted rows of the checker and the library. Chapter 12 gave these conditions. A black box has the status Trusted in full. An `extern module` has no body, so the project assumes its behavior and the port dependencies of its map entry.
 
@@ -413,18 +413,18 @@ Read the table as a chain. A defect of the Rust front end shows in the validatio
 
 The project records each known gap with an issue. These are the gaps that touch a user of the language today:
 
-| Limit                                                                                                                                      | Issue                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| No proof covers the Rust front end. The validation checks each run                                                                         | [#134](https://github.com/zarubaf/silicon/issues/134) |
+| Limit | Issue |
+| -- | -- |
+| No proof covers the Rust front end. The validation checks each run | [#134](https://github.com/zarubaf/silicon/issues/134) |
 | No theorem shows that a design that the tag check accepts has no crossing. Both front ends come from one text, and only tests compare them | [#639](https://github.com/zarubaf/silicon/issues/639) |
-| The theorem about the fuel of the tag check is about the count functions of Lean. No theorem relates them to the counts of the spec        | [#636](https://github.com/zarubaf/silicon/issues/636) |
-| The work of the Lean front end for the port dependencies and for the tag check has no bound                                                | [#632](https://github.com/zarubaf/silicon/issues/632) |
-| No theorem relates the order of the values in a binding schema to the order of the ports of the core IR                                    | [#618](https://github.com/zarubaf/silicon/issues/618) |
-| The mutations of the tests do not reach the rejections with the codes `S006`, `S014`, and `S020`                                           | [#130](https://github.com/zarubaf/silicon/issues/130) |
-| The kernel can compute a contract proof only for a flat design without a memory                                                            | [#613](https://github.com/zarubaf/silicon/issues/613) |
-| LEC skips a design with a register whose next value is the register itself, and a memory model without a write port                        | [#20](https://github.com/zarubaf/silicon/issues/20)   |
-| The main LEC skips a design whose SystemVerilog has an array lookup for a chain of choices                                                 | [#197](https://github.com/zarubaf/silicon/issues/197) |
-| LEC rejects a design with a black box without a clock port. For each other black box, it checks the connections and not the behavior       | [#37](https://github.com/zarubaf/silicon/issues/37)   |
+| The theorem about the fuel of the tag check is about the count functions of Lean. No theorem relates them to the counts of the spec | [#636](https://github.com/zarubaf/silicon/issues/636) |
+| The work of the Lean front end for the port dependencies and for the tag check has no bound | [#632](https://github.com/zarubaf/silicon/issues/632) |
+| No theorem relates the order of the values in a binding schema to the order of the ports of the core IR | [#618](https://github.com/zarubaf/silicon/issues/618) |
+| The mutations of the tests do not reach the rejections with the codes `S006`, `S014`, and `S020` | [#130](https://github.com/zarubaf/silicon/issues/130) |
+| The kernel can compute a contract proof only for a flat design without a memory | [#613](https://github.com/zarubaf/silicon/issues/613) |
+| LEC skips a design with a register whose next value is the register itself, and a memory model without a write port | [#20](https://github.com/zarubaf/silicon/issues/20) |
+| The main LEC skips a design whose SystemVerilog has an array lookup for a chain of choices | [#197](https://github.com/zarubaf/silicon/issues/197) |
+| LEC rejects a design with a black box without a clock port. For each other black box, it checks the connections and not the behavior | [#37](https://github.com/zarubaf/silicon/issues/37) |
 
 Chapter 12 gave the limits of a certificate. They are the hostile package ([#543](https://github.com/zarubaf/silicon/issues/543), [#544](https://github.com/zarubaf/silicon/issues/544)), the empty contract ([#545](https://github.com/zarubaf/silicon/issues/545)), and the two limits of the checker ([#593](https://github.com/zarubaf/silicon/issues/593), [#610](https://github.com/zarubaf/silicon/issues/610)).
 
@@ -434,14 +434,14 @@ The list of limits is long, and that is the point of it. A tool that states wher
 
 ## The errors of this chapter
 
-| Code   | Rule                                               | Example              |
-| ------ | -------------------------------------------------- | -------------------- |
-| `S002` | A name is unique in its scope                      | `pass_order.si`      |
-| `S003` | Each name has a declaration                        | `unknown.si`         |
-| `S004` | An enum has no parameters                          | `no_generic_enum.si` |
-| `S006` | A module body has no `return`                      | `placement.si`       |
-| `S007` | A call has the number of arguments of its function | `arity.si`           |
-| `S013` | A static division has a divisor that is not zero   | `divide.si`          |
-| `S014` | A `static_assert` condition is true                | `observe_error.si`   |
+| Code | Rule | Example |
+| -- | -- | -- |
+| `S002` | A name is unique in its scope | `pass_order.si` |
+| `S003` | Each name has a declaration | `unknown.si` |
+| `S004` | An enum has no parameters | `no_generic_enum.si` |
+| `S006` | A module body has no `return` | `placement.si` |
+| `S007` | A call has the number of arguments of its function | `arity.si` |
+| `S013` | A static division has a divisor that is not zero | `divide.si` |
+| `S014` | A `static_assert` condition is true | `observe_error.si` |
 
 [Appendix A](A-verilog.md) puts the forms of the book next to their SystemVerilog forms. [Appendix B](B-error-codes.md) lists each error code with the chapter that shows it.
