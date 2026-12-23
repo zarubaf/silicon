@@ -2891,3 +2891,219 @@ fn a_prefix_without_a_file_name_is_a_usage_error() -> Test {
     assert_eq!(std::fs::read_dir(&dir)?.count(), 1);
     Ok(())
 }
+
+/// A fresh folder for one `certify` case, with the counter of the suite `certify`: the root
+/// file `counter.si`, the map `c/counter.deps`, and the files of the map under `c/demo/`.
+fn certify_folder(name: &str) -> std::io::Result<PathBuf> {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("certify-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("c/demo/Demo"))?;
+    for (from, to) in [
+        ("counter.si", "counter.si"),
+        ("counter.deps", "c/counter.deps"),
+        ("demo/lib.si", "c/demo/lib.si"),
+        ("demo/Demo/Status.lean", "c/demo/Demo/Status.lean"),
+        ("demo/Demo/Proof.lean", "c/demo/Demo/Proof.lean"),
+    ] {
+        std::fs::copy(source_file("certify").join(from), dir.join(to))?;
+    }
+    Ok(dir)
+}
+
+/// Each entry below `dir` in path order: its path, and the bytes of a file or the target of a
+/// symbolic link. Two equal results mean that no file changed, came, or went.
+fn tree(dir: &Path) -> std::io::Result<Vec<(PathBuf, Option<Vec<u8>>)>> {
+    let mut entries = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let path = entry?.path();
+            let kind = std::fs::symlink_metadata(&path)?.file_type();
+            let content = if kind.is_symlink() {
+                Some(
+                    std::fs::read_link(&path)?
+                        .into_os_string()
+                        .into_encoded_bytes(),
+                )
+            } else if kind.is_dir() {
+                folders.push(path.clone());
+                None
+            } else {
+                Some(std::fs::read(&path)?)
+            };
+            entries.push((path, content));
+        }
+    }
+    entries.sort();
+    Ok(entries)
+}
+
+/// Runs `certify ARGS` in a fresh `certify_folder` after `prepare` changed it, once with
+/// `silicon` and once with `silicon-check` alone. Each command must refuse as a usage error
+/// that names an input file, and it must leave each file and each directory as it was.
+fn certify_refuses(name: &str, prepare: fn(&Path) -> std::io::Result<()>, args: &[&str]) -> Test {
+    for (tool, mut command) in [
+        ("silicon", silicon_command()),
+        ("silicon-check", Command::new(bins::silicon_check())),
+    ] {
+        let dir = certify_folder(&format!("{name}-{tool}"))?;
+        prepare(&dir)?;
+        let before = tree(&dir)?;
+        command
+            .current_dir(&dir)
+            .arg("certify")
+            .args(args)
+            .args(["--top", "Counter(4)"]);
+        let out = spawn(&mut command, "")?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            (text(&out).as_str(), out.status.code()),
+            ("", Some(2)),
+            "{name}, {tool}: {stderr}"
+        );
+        assert!(stderr.contains("an input file"), "{name}, {tool}: {stderr}");
+        assert!(tree(&dir)? == before, "{name}, {tool}: a file changed");
+    }
+    Ok(())
+}
+
+/// Moves the file `from` of the map `c/counter.deps` to `to`, in the folder and in the map.
+fn move_in_map(dir: &Path, from: &str, to: &str) -> std::io::Result<()> {
+    std::fs::rename(dir.join("c").join(from), dir.join("c").join(to))?;
+    let map = std::fs::read_to_string(dir.join("c/counter.deps"))?;
+    std::fs::write(dir.join("c/counter.deps"), map.replace(from, to))
+}
+
+/// The checker removes `OUT.lean/` with all its content, so no input can be in it (#700): not
+/// the root file, and not the map with its files.
+#[test]
+fn certify_refuses_an_input_inside_the_lean_directory() -> Test {
+    certify_refuses(
+        "lean-root",
+        |dir| {
+            std::fs::create_dir(dir.join("x.lean"))?;
+            std::fs::rename(dir.join("counter.si"), dir.join("x.lean/counter.si"))
+        },
+        &["x.lean/counter.si", "--deps", "c/counter.deps", "x"],
+    )?;
+    certify_refuses(
+        "lean-map",
+        |dir| std::fs::rename(dir.join("c"), dir.join("y.lean")),
+        &["counter.si", "--deps", "y.lean/counter.deps", "y"],
+    )?;
+    // `OUT.lean` is a symbolic link to the directory of the Lean files.
+    certify_refuses(
+        "lean-link",
+        |dir| std::os::unix::fs::symlink("c/demo", dir.join("z.lean")),
+        &["counter.si", "--deps", "c/counter.deps", "z"],
+    )
+}
+
+/// `OUT.lean` must not be an input file either: here it is a Lean file of the map.
+#[test]
+fn certify_refuses_an_input_at_the_lean_directory() -> Test {
+    certify_refuses(
+        "lean-file",
+        |_| Ok(()),
+        &[
+            "counter.si",
+            "--deps",
+            "c/counter.deps",
+            "c/demo/Demo/Status",
+        ],
+    )
+}
+
+/// Both commands delete an earlier `OUT.cert`, so it must not be an input (#700): not the root
+/// file, not the map, and not a source file or a Lean file of the map. The same holds for
+/// `OUT.cert.tmp`, and for another spelling of the path.
+#[test]
+fn certify_refuses_an_input_at_the_certificate() -> Test {
+    certify_refuses(
+        "cert-root",
+        |dir| std::fs::rename(dir.join("counter.si"), dir.join("x.cert")),
+        &["x.cert", "--deps", "c/counter.deps", "x"],
+    )?;
+    certify_refuses(
+        "cert-map",
+        |dir| std::fs::rename(dir.join("c/counter.deps"), dir.join("c/m.cert")),
+        &["counter.si", "--deps", "c/m.cert", "c/m"],
+    )?;
+    certify_refuses(
+        "cert-package",
+        |dir| move_in_map(dir, "demo/lib.si", "demo/lib.cert"),
+        &["counter.si", "--deps", "c/counter.deps", "c/demo/lib"],
+    )?;
+    certify_refuses(
+        "cert-lean",
+        |dir| move_in_map(dir, "demo/Demo/Status.lean", "demo/Demo/Status.cert"),
+        &[
+            "counter.si",
+            "--deps",
+            "c/counter.deps",
+            "c/demo/Demo/Status",
+        ],
+    )?;
+    certify_refuses(
+        "cert-temp",
+        |dir| std::fs::rename(dir.join("counter.si"), dir.join("x.cert.tmp")),
+        &["x.cert.tmp", "--deps", "c/counter.deps", "x"],
+    )?;
+    certify_refuses(
+        "cert-spelling",
+        |dir| {
+            std::os::unix::fs::symlink(".", dir.join("link"))?;
+            std::fs::rename(dir.join("counter.si"), dir.join("x.cert"))
+        },
+        &["x.cert", "--deps", "c/counter.deps", "link/new/../x"],
+    )?;
+    certify_refuses(
+        "cert-link",
+        |dir| std::os::unix::fs::symlink("counter.si", dir.join("x.cert")),
+        &["counter.si", "--deps", "c/counter.deps", "x"],
+    )
+}
+
+/// The rule reads the paths of the map before pass 0 checks a digest. Thus a package file with
+/// a wrong digest at `OUT.cert` stays, and the run is a usage error and not `S023`.
+#[test]
+fn certify_refuses_an_input_at_the_certificate_before_the_digests() -> Test {
+    certify_refuses(
+        "cert-digest",
+        |dir| {
+            move_in_map(dir, "demo/lib.si", "demo/lib.cert")?;
+            std::fs::write(dir.join("c/demo/lib.cert"), "// changed\n")
+        },
+        &["counter.si", "--deps", "c/counter.deps", "c/demo/lib"],
+    )
+}
+
+/// A path that the command writes or removes must not be a directory above an input, and it
+/// must not lie under an input.
+#[test]
+fn certify_refuses_a_path_above_or_under_an_input() -> Test {
+    certify_refuses(
+        "cert-above",
+        |dir| {
+            std::fs::create_dir(dir.join("x.cert"))?;
+            std::fs::rename(dir.join("counter.si"), dir.join("x.cert/counter.si"))
+        },
+        &["x.cert/counter.si", "--deps", "c/counter.deps", "x"],
+    )?;
+    certify_refuses(
+        "under",
+        |_| Ok(()),
+        &["counter.si", "--deps", "c/counter.deps", "counter.si/x"],
+    )
+}
+
+/// A map that does not read names no file, so the rule still knows the root file and the map:
+/// the root file at `OUT.cert` stays.
+#[test]
+fn certify_refuses_the_root_file_at_the_certificate_without_a_map() -> Test {
+    certify_refuses(
+        "cert-no-map",
+        |dir| std::fs::rename(dir.join("counter.si"), dir.join("x.cert")),
+        &["x.cert", "--deps", "c/missing.deps", "x"],
+    )
+}
