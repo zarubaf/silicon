@@ -2796,3 +2796,175 @@ fn the_work_of_the_extern_keys_is_linear_in_their_number() {
     assert_eq!(steps[1] - steps[0], 3 * 64, "{steps:?}");
     assert_eq!(steps[2] - steps[1], 3 * 128, "{steps:?}");
 }
+
+/// A package with a `pub` item of each kind, for the receiver calls with a path (ADR 0046).
+const RECEIVER: &str = "pub fn f(x: Bool) -> Bool { return x; }\n\
+    fn h(x: Bool) -> Bool { return x; }\npub enum E: UInt[1] { V = 0 }\n\
+    pub struct S { a: Bool }\npub module M() {}\npub type T = Bool;\npub const K: Bool = true;\n";
+
+/// The errors of the root `import p0 as a;` with the line 2 `fn g(p: Bool) -> Bool { <body> }`,
+/// whose callee after `return p.` starts at the column 34, with their messages.
+fn receiver_errors(body: &str) -> Vec<(Code, usize, usize, String)> {
+    let root = format!("import p0 as a;\nfn g(p: Bool) -> Bool {{ {body} }}");
+    match resolve_files(workspace(&root, &[RECEIVER.to_owned()])) {
+        Ok(_) => Vec::new(),
+        Err(Failed::Names(errors)) => errors
+            .into_iter()
+            .map(|e| (e.code, e.pos.line, e.pos.col, e.message))
+            .collect(),
+        Err(Failed::Parse(_) | Failed::Stack(_)) => panic!("the workspace must parse"),
+    }
+}
+
+/// The first error of `receiver_errors` without its message.
+fn receiver_first(body: &str) -> Option<(Code, usize, usize)> {
+    receiver_errors(body).first().map(|e| (e.0, e.1, e.2))
+}
+
+/// The text of a receiver call of the kind `kind` that ends with "name a function after the dot".
+fn after_the_dot(x: &str, kind: &str) -> String {
+    format!(
+        "`{x}` is a {kind}, not a function; a receiver call `a.f()` names only a function, so \
+         name a function after the dot"
+    )
+}
+
+#[test]
+fn a_path_after_the_dot_names_a_function_of_a_package() {
+    for body in [
+        "return p.a::f();",
+        "return p.a::f().a::f();",
+        "return a::f(p).a::f();",
+        "let f = p;\nreturn p.a::f();",
+        "return p.std::prelude::resize(Bool);",
+    ] {
+        assert_eq!(receiver_errors(body), [], "{body}");
+    }
+    // The path becomes a name with the text of the path, at the start of the path.
+    let r = ok("fn f(xs: List[Int]) -> () { return xs.std::prelude::push(1); }");
+    assert_eq!(
+        target_at(&r, pos(1, 39)),
+        Some(Target::Prelude(Prelude::Push))
+    );
+}
+
+#[test]
+fn a_path_to_a_target_that_is_no_function_has_the_text_of_its_kind() {
+    let struct_text = "`a::S` is a struct, not a function; a receiver call `a.f()` names only a \
+                       function, so build a `a::S` with its constructor, or name a function after \
+                       the dot";
+    let const_text = "`a::K` is a constant, not a function; a receiver call `a.f()` names only a \
+                      function, so write `a::K(a)` if `a::K` holds a function value, or name a \
+                      function after the dot";
+    for (body, text) in [
+        ("return p.a::S();", struct_text.to_owned()),
+        ("return p.a::K();", const_text.to_owned()),
+        ("return p.a::T();", after_the_dot("a::T", "type")),
+        ("return p.a::E();", after_the_dot("a::E", "type")),
+        ("return p.a::M();", after_the_dot("a::M", "module")),
+        ("return p.a::E::V();", after_the_dot("a::E::V", "variant")),
+        (
+            "return p.std::prelude::Bool();",
+            after_the_dot("std::prelude::Bool", "type"),
+        ),
+    ] {
+        assert_eq!(receiver_errors(body), [(S003, 2, 34, text)], "{body}");
+    }
+    let src = "enum E: UInt[1] { B = 0 }\nfn g(p: Bool) -> Bool { return p.E::B(); }";
+    assert_eq!(errors(src), [(S003, 2, 34)]);
+    assert_eq!(message(src), after_the_dot("E::B", "variant"));
+}
+
+#[test]
+fn the_error_of_a_path_after_the_dot_stays_the_error_of_the_call() {
+    for (body, col) in [
+        ("return p.a::E::W();", 40),
+        ("return p.a::bitz();", 37),
+        ("return p.a::h();", 37),
+        ("return p.q::f();", 34),
+        ("return p.std::foo();", 39),
+        ("return p.std::prelude::foo();", 48),
+        ("return p.std::x::f();", 39),
+    ] {
+        assert_eq!(receiver_first(body), Some((S003, 2, col)), "{body}");
+    }
+    assert_eq!(
+        receiver_errors("return p.a::E::W();")[0].3,
+        "`a::E` has no variant `W`; use a variant that `a::E` declares"
+    );
+    let src = "enum E: UInt[1] { B = 0 }\nfn g(p: Bool) -> Bool { return p.E::W(); }";
+    assert_eq!(errors(src), [(S003, 2, 37)]);
+    // A local hides the import alias in a path.
+    assert_eq!(
+        receiver_first("let a = p;\nreturn p.a::f();"),
+        Some((S003, 3, 10))
+    );
+}
+
+#[test]
+fn a_bare_import_alias_after_the_dot_names_a_package() {
+    let package = |z: &str, w: &str| {
+        format!(
+            "`{z}` names a package, not a function; a receiver call `a.f()` names only a \
+             function, so name a function of its package by a path, as in `a.{w}::f()`"
+        )
+    };
+    let hidden = |z: &str| {
+        format!(
+            "`{z}` names a package, not a function; a receiver call `a.f()` names only a \
+             function, so name a function after the dot"
+        )
+    };
+    assert_eq!(
+        receiver_errors("return p.a();"),
+        [(S003, 2, 34, package("a", "a"))]
+    );
+    let root = "import p0 as std;\nfn g(p: Bool) -> Bool { return p.std(); }";
+    let Err(Failed::Names(errs)) = resolve_files(workspace(root, &[RECEIVER.to_owned()])) else {
+        panic!("expected an error");
+    };
+    assert_eq!(errs[0].message, package("std", "std"));
+    let root = "import p0 as a;\nfn g(a: Bool) -> Bool { return a.a(); }";
+    let Err(Failed::Names(errs)) = resolve_files(workspace(root, &[RECEIVER.to_owned()])) else {
+        panic!("expected an error");
+    };
+    assert_eq!(errs[0].message, hidden("a"));
+    let src = fn_body("let std = p;\nreturn p.std();");
+    assert_eq!(errors(&src), [(S003, 3, 10)]);
+    assert_eq!(message(&src), hidden("std"));
+}
+
+#[test]
+fn a_bare_local_name_after_the_dot_is_a_local_declaration() {
+    let local = |x: &str| {
+        format!(
+            "`{x}` is a local declaration, not a function item; a receiver call `a.f()` never \
+             names a local declaration, so write `{x}(a)` if `{x}` holds a function value, or \
+             name a function after the dot"
+        )
+    };
+    assert_eq!(message(&fn_body("let h = 1;\nreturn p.h();")), local("h"));
+    assert_eq!(
+        message("fn f(p: Bool, q: Bool) -> Bool { return p.q(); }"),
+        local("q")
+    );
+    assert_eq!(
+        message("module M() {\ninput x: Bool;\noutput y: Bool;\ny := y.x();\n}"),
+        local("x")
+    );
+    assert_eq!(
+        message(&fn_body("return p.foo();")),
+        "`foo` is not declared"
+    );
+    assert_eq!(
+        message(&format!(
+            "module Child() {{}}\n{}",
+            fn_body("return p.Child();")
+        )),
+        after_the_dot("Child", "module")
+    );
+    assert_eq!(
+        message(&format!("type T = Bool;\n{}", fn_body("return p.T();"))),
+        after_the_dot("T", "type")
+    );
+}
