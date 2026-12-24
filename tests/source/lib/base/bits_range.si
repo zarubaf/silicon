@@ -1,7 +1,7 @@
 // The package `base`: `bits` rejects a field that ends above the value: the bits 30 to 33 of a word of 32 bits.
 // TOP M()
 // DEPS ../../../../lib/base.deps
-// expected-error S014 @base/lib.si:163
+// expected-error S014 @base/lib.si:169
 // expected-message: static assertion failed: bits needs LO + N <= W, not LO = 30, N = 4, W = 32
 import base as b;
 module M() domains() {
