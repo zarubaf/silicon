@@ -1210,6 +1210,250 @@ mod waiting {
             .collect()
     }
 
+    /// The declarations of the second family (#745): the local `t` holds a reference to the input
+    /// port `r` and the hardware leaves that the helpers write into it, so each read walks
+    /// hardware parts and references and ends at a hardware leaf. The model names each leaf by the
+    /// input that the `let` statements of the output lead to.
+    const HW_HEAD: &str = "struct H {\n    x: UInt[8],\n    v: [UInt[8]; 2],\n}\n\
+    fn wx(mut z: H, c: UInt[8]) -> Int {\n    z.x = c;\n    return 0;\n}\n\
+    fn wv(mut z: [UInt[8]; 2], c: UInt[8]) -> Int {\n    z[1] = c;\n    return 0;\n}\n\
+    fn wh(mut z: H, h: H) -> Int {\n    z = h;\n    return 0;\n}\n\
+    fn wr(mut z: (UInt[8], [H; 4]), w: [H; 4]) -> Int {\n    z.1 = w;\n    return 0;\n}\n\
+    fn w0(mut z: UInt[8], c: UInt[8]) -> Int {\n    z = c;\n    return 0;\n}\n\
+    fn rec(mut o: UInt[8], x: UInt[8]) -> Int {\n    o = x;\n    return 0;\n}\n";
+
+    /// The number of the inputs `i0`, `i1`, ... that the helpers write into `t`.
+    const INPUTS: usize = 8;
+
+    /// The model of an `H` of the second family: the core name of the input leaf of each part.
+    #[derive(Clone)]
+    struct Hm {
+        x: String,
+        v: [String; 2],
+    }
+
+    /// The element `m` of the input port `r`.
+    fn port(m: usize) -> Hm {
+        Hm {
+            x: format!("r${m}e$x"),
+            v: [format!("r${m}e$v$0e"), format!("r${m}e$v$1e")],
+        }
+    }
+
+    /// The generator of the second family. It draws with `g`, and `live` is the model of `t`.
+    struct HwGen {
+        g: Gen,
+        first: String,
+        live: Vec<Hm>,
+        outs: Vec<String>,
+    }
+
+    impl HwGen {
+        /// One change of `t` as an element of an index tuple, or a read that records its value.
+        fn change(&mut self, depth: u32) {
+            let c = self.g.below(INPUTS);
+            let k = self.g.below(self.live.len());
+            match self.g.below(7) {
+                0 => {
+                    self.g.put(&format!("wx(t.1[{k}], j{c})"));
+                    self.live[k].x = format!("i{c}");
+                }
+                1 => {
+                    self.g.put(&format!("wv(t.1[{k}].v, j{c})"));
+                    self.live[k].v[1] = format!("i{c}");
+                }
+                2 => {
+                    let m = self.g.below(self.live.len());
+                    self.g.put(&format!("wh(t.1[{k}], q[{m}])"));
+                    self.live[k] = port(m);
+                }
+                3 => {
+                    self.g.put("wr(t, q)");
+                    self.live = (0..self.live.len()).map(port).collect();
+                }
+                4 => {
+                    self.g.put(&format!("w0(t.0, j{c})"));
+                    self.first = format!("i{c}");
+                }
+                5 if depth < 3 && self.g.used < POOL => self.recorded(depth + 1),
+                _ => self.g.put("0"),
+            }
+        }
+
+        /// A read of `t` that records its leaf in the next result local.
+        fn recorded(&mut self, depth: u32) {
+            let k = self.g.used;
+            self.g.used += 1;
+            self.g.put(&format!("rec(o{k}, "));
+            if let Some(v) = self.read(depth) {
+                self.outs[k] = v;
+            }
+            self.g.put(")");
+        }
+
+        /// A read `t.0`, `t.1[s0].x`, or `t.1[s0].v[s1]` with at most one index with calls. The
+        /// read sees `t` as it was when it started.
+        fn read(&mut self, depth: u32) -> Option<String> {
+            let (snap, first) = (self.live.clone(), self.first.clone());
+            let shape = self.g.below(3);
+            if shape == 0 {
+                self.g.put("t.0");
+                return self.g.err.is_none().then_some(first);
+            }
+            let call = self.g.below(shape);
+            self.g.put("t.1");
+            let mut h: Option<&Hm> = None;
+            let mut ok = true;
+            let mut end = None;
+            for step in 0..shape {
+                if step == 1 {
+                    self.g.put(".v");
+                }
+                self.g.put("[");
+                let len = if step == 0 { snap.len() } else { 2 };
+                let at = self.g.src.len();
+                let k = if step == call {
+                    self.g.put("(");
+                    let mut count = 0;
+                    for _ in 0..self.g.below(4) {
+                        self.change(depth);
+                        self.g.put(", ");
+                        count += 1;
+                    }
+                    let k = if self.g.chance(90) {
+                        self.g.below(len)
+                    } else {
+                        len + self.g.below(2)
+                    };
+                    self.g.put(&format!("{k}, 0).{count}"));
+                    k
+                } else {
+                    let k = self.g.number(len);
+                    self.g.put(&k.to_string());
+                    k
+                };
+                self.g.put("]");
+                if ok && k >= len {
+                    self.g.fail(at, range(k, len));
+                    ok = false;
+                }
+                match step {
+                    0 => h = snap.get(k).filter(|_| ok),
+                    _ => end = h.and_then(|h| h.v.get(k)),
+                }
+            }
+            if shape == 1 {
+                self.g.put(".x");
+                end = h.map(|h| &h.x);
+            }
+            self.leaf(end)
+        }
+
+        /// The leaf `v` of a read that ended, if no error came first.
+        fn leaf(&self, v: Option<&String>) -> Option<String> {
+            v.filter(|_| self.g.err.is_none()).cloned()
+        }
+    }
+
+    /// The program of `seed` in the second family and the outcome of its model: the input leaf of
+    /// each output, or the code, the position, and the message of the first error.
+    fn hw_program(seed: u64) -> (String, Result<Vec<String>, String>) {
+        let g = Gen {
+            rng: seed | 1,
+            src: HW_HEAD.to_owned(),
+            live: Vec::new(),
+            err: None,
+            outs: [0; POOL],
+            used: 0,
+        };
+        let mut h = HwGen {
+            g,
+            first: "a".to_owned(),
+            live: (0..4).map(port).collect(),
+            outs: vec!["0".to_owned(); POOL],
+        };
+        h.g.put("module M() domains() {\n    input a: UInt[8];\n    input r: [H; 4];\n");
+        for c in 0..INPUTS {
+            h.g.put(&format!("    input i{c}: UInt[8];\n"));
+        }
+        // An index names no port (pass 4), so the changes in an index take the inputs through
+        // the locals `j0`, `j1`, ... and `q`.
+        for c in 0..INPUTS {
+            h.g.put(&format!("    let j{c} = i{c};\n"));
+        }
+        h.g.put("    let q = r;\n");
+        for k in 0..POOL {
+            h.g.put(&format!(
+                "    output y{k}: UInt[8];\n    let mut o{k} = UInt[8](0);\n"
+            ));
+        }
+        h.g.put("    let mut t = (a, r);\n");
+        let mut s = 0;
+        while h.g.used < POOL && s < 4 {
+            if h.g.chance(30) {
+                h.g.put(&format!("    let s{s} = ("));
+                h.change(3);
+                h.g.put(", 0);\n");
+            } else {
+                h.g.put(&format!("    let d{s} = "));
+                h.recorded(0);
+                h.g.put(";\n");
+            }
+            s += 1;
+        }
+        for k in 0..POOL {
+            h.g.put(&format!("    y{k} := o{k};\n"));
+        }
+        h.g.put("}\n");
+        let want = match h.g.err.take() {
+            Some((at, message)) => {
+                let (line, col) = line_col(&h.g.src, at);
+                Err(format!("S013 {line}:{col} {message}"))
+            }
+            None => Ok(h.outs),
+        };
+        (h.g.src, want)
+    }
+
+    /// The outcome of the front end on a program of the second family: the input leaf that each
+    /// output reads through the `let` statements, `0` for the constant 0, or the first error.
+    fn hw_outcome(src: &str) -> Result<Vec<String>, String> {
+        let file = load(src)?;
+        match elaborate(&file, "M()", parse::DEFAULT_SYNTAX_DEPTH, Budget::default()) {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                return Err(format!(
+                    "{} {}:{} {}",
+                    e.code, e.pos.line, e.pos.col, e.message
+                ));
+            }
+            Err(e) => return Err(format!("{e:?}")),
+        }
+        let text = sil(src, "M()");
+        let lets: std::collections::BTreeMap<&str, &str> = text
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("(let "))
+            .filter_map(|l| l.split_once(" (bits 8) "))
+            .map(|(name, e)| (name, e.strip_suffix(')').unwrap_or(e)))
+            .collect();
+        (0..POOL)
+            .map(|k| {
+                let head = format!("(assign y{k} ");
+                let at = text.find(&head).ok_or_else(|| text.clone())?;
+                let rest = text.get(at + head.len()..).unwrap_or_default();
+                let line = rest.lines().next().unwrap_or_default();
+                if line.starts_with("(const 8 0)") {
+                    return Ok("0".to_owned());
+                }
+                let mut e = line.trim_end_matches(')');
+                while let Some(next) = lets.get(e) {
+                    e = next;
+                }
+                Ok(e.to_owned())
+            })
+            .collect()
+    }
+
     proptest::proptest! {
         #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4096))]
 
@@ -1219,6 +1463,16 @@ mod waiting {
         fn a_waiting_read_sees_its_local_as_it_was(seed in proptest::prelude::any::<u64>()) {
             let (src, want) = program(seed);
             let got = outcome(&src);
+            proptest::prop_assert_eq!(got, want, "{}", src);
+        }
+
+        /// The same for a local with references and hardware leaves on the read path (#745).
+        #[test]
+        fn a_waiting_read_of_hardware_sees_its_local_as_it_was(
+            seed in proptest::prelude::any::<u64>(),
+        ) {
+            let (src, want) = hw_program(seed);
+            let got = hw_outcome(&src);
             proptest::prop_assert_eq!(got, want, "{}", src);
         }
     }
