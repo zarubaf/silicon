@@ -11,7 +11,8 @@
 //! one. Each other port needs a partner of the same name, width, and
 //! direction on the other side. The key `map` names the register map
 //! ([`map`]). With the key `names = true`, the register map comes from the
-//! Verilog name maps of two Silicon sides instead ([`names`]).
+//! Verilog name maps of two Silicon sides ([`names`]), and the lines of `map`
+//! replace generated pairs.
 //!
 //! The command prints one line for each pair, with one of five classes:
 //!
@@ -183,7 +184,8 @@ fn prove_starts(
 }
 
 /// The register map of `pair` from the Verilog name maps of its two Silicon
-/// sides, which `silicon build` writes into `dir`. The clock and the reset of
+/// sides, which `silicon build` writes into `dir`. A line of the file `map`
+/// replaces the generated pairs of its registers. The clock and the reset of
 /// each side must equal those of its map.
 fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>> {
     let mut maps = Vec::new();
@@ -202,7 +204,11 @@ fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>>
     let [reference, subject] = maps.as_slice() else {
         bail!("a pair has two sides");
     };
-    names::pairs(reference, subject)
+    let hand = match &pair.map {
+        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
+        None => Vec::new(),
+    };
+    names::pairs(reference, subject, hand)
 }
 
 /// The result line of the pair `pair` with the name `name`. The files of

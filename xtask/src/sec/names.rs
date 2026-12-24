@@ -4,8 +4,11 @@
 //! emitted names (#699). The pair key `names = true` selects it.
 //!
 //! A register of the reference pairs with the register of the same path in
-//! the subject. A pair with no reset is a `start` pair, and each other pair
-//! is an `invariant` pair. A register that `firtool` removed has no pair.
+//! the subject, as an `invariant` pair: the engine proves it. A register that
+//! `firtool` removed has no pair. Each register of the source language has a
+//! reset, so a register with no reset is a fault until #696. A line of the
+//! file `map` of the pair replaces each generated pair of its registers, for
+//! two registers that swap their meanings.
 
 use std::collections::BTreeMap;
 
@@ -13,24 +16,22 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::map::{Kind, Pair};
 
-/// A register of the flattened top: its width and whether it has a reset.
-type Register = (u32, bool);
-
-/// The clock, the reset, and the registers of the top of one name map.
+/// The clock, the reset, and the registers of the flattened top of one name
+/// map, each register with its width.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Side {
     pub clock: String,
     pub reset: String,
-    registers: BTreeMap<String, Register>,
+    registers: BTreeMap<String, u32>,
 }
 
-/// One module of a name map: its clocks, its registers, and its instances
-/// with their units.
+/// One module of a name map: its clocks, its inputs, its registers with
+/// their widths and reset inputs, and its instances with their units.
 #[derive(Default)]
 struct Module<'a> {
     clocks: Vec<&'a str>,
-    resets: Vec<&'a str>,
-    registers: Vec<(&'a str, Register)>,
+    inputs: Vec<&'a str>,
+    registers: Vec<(&'a str, u32, &'a str)>,
     instances: Vec<(&'a str, &'a str)>,
 }
 
@@ -40,9 +41,8 @@ fn plain(name: &str) -> &str {
     name.strip_prefix('\\').unwrap_or(name)
 }
 
-/// The side of the name map `map`. Its top needs one clock and one reset
-/// input for its registers with a reset.
-pub fn side(map: &str) -> Result<Side> {
+/// The modules of the name map `map`, and its top.
+fn modules(map: &str) -> Result<(BTreeMap<&str, Module<'_>>, &str)> {
     let mut modules: BTreeMap<&str, Module> = BTreeMap::new();
     let mut top = None;
     let mut current = None;
@@ -58,38 +58,54 @@ pub fn side(map: &str) -> Result<Side> {
         let module = module.context("a line before a module")?;
         match words.as_slice() {
             ["clock", _, name] => module.clocks.push(*name),
+            ["input", _, name, _] => module.inputs.push(*name),
             ["reg", _, "-", ..] => {}
-            ["reg", _, name, width, _, reset, _] => {
+            ["reg", core, name, width, _, reset, _] => {
+                ensure!(
+                    *reset != "-",
+                    "the register `{core}` has no reset: the source language has none until #696"
+                );
                 let width = width
                     .parse()
                     .with_context(|| format!("a width: `{line}`"))?;
-                module.registers.push((*name, (width, *reset != "-")));
-                module.resets.extend((*reset != "-").then_some(*reset));
+                module.registers.push((*name, width, *reset));
             }
             ["inst", _, name, unit] => module.instances.push((*name, *unit)),
             _ => {}
         }
     }
-    let top = top.context("the map has no top")?;
+    Ok((modules, top.context("the map has no top")?))
+}
+
+/// The side of the name map `map`. The top needs one clock. Each register of
+/// the hierarchy needs a reset input, and each has the same name, which is an
+/// input of the top.
+pub fn side(map: &str) -> Result<Side> {
+    let (modules, top) = modules(map)?;
     let main = &modules[top];
-    let ([clock], [reset, ..]) = (main.clocks.as_slice(), main.resets.as_slice()) else {
-        bail!("the top `{top}` needs one clock and a register with a reset");
+    let [clock] = main.clocks.as_slice() else {
+        bail!("the top `{top}` needs one clock");
     };
-    if main.resets.iter().any(|r| r != reset) || *reset == "*" {
-        bail!("the registers of the top `{top}` need one reset input");
-    }
     let mut registers = BTreeMap::new();
+    let mut resets = Vec::new();
     let mut work = vec![(String::new(), top)];
     while let Some((path, name)) = work.pop() {
         let module = modules.get(name).context("an instance of no module")?;
-        for (register, value) in &module.registers {
-            registers.insert(format!("{path}{}", plain(register)), *value);
+        for (register, width, reset) in &module.registers {
+            registers.insert(format!("{path}{}", plain(register)), *width);
+            resets.push(*reset);
         }
         for (instance, unit) in &module.instances {
             if modules.contains_key(unit) {
                 work.push((format!("{path}{}.", plain(instance)), unit));
             }
         }
+    }
+    let Some(reset) = resets.first().copied() else {
+        bail!("the hierarchy of `{top}` has no register");
+    };
+    if resets.iter().any(|r| *r != reset) || !main.inputs.contains(&reset) {
+        bail!("the registers of `{top}` need one reset input of the top");
     }
     Ok(Side {
         clock: plain(clock).to_owned(),
@@ -98,24 +114,27 @@ pub fn side(map: &str) -> Result<Side> {
     })
 }
 
-/// The register map of the sides `reference` and `subject`.
-pub fn pairs(reference: &Side, subject: &Side) -> Result<Vec<Pair>> {
+/// The register map of the sides `reference` and `subject`, with the pairs
+/// of `hand` in place of each generated pair of their registers.
+pub fn pairs(reference: &Side, subject: &Side, hand: Vec<Pair>) -> Result<Vec<Pair>> {
     let mut pairs = Vec::new();
-    for (name, (width, reset)) in &reference.registers {
+    for (name, width) in &reference.registers {
+        if hand
+            .iter()
+            .any(|h| h.reference == *name || h.subject == *name)
+        {
+            continue;
+        }
         let partner = subject.registers.get(name);
         let partner = partner.with_context(|| format!("`{name}` has no partner"))?;
-        ensure!(partner.0 == *width, "`{name}` has two widths");
-        let kind = if *reset && partner.1 {
-            Kind::Invariant
-        } else {
-            Kind::Start
-        };
+        ensure!(partner == width, "`{name}` has two widths");
         pairs.push(Pair {
-            kind,
+            kind: Kind::Invariant,
             reference: name.clone(),
             subject: name.clone(),
         });
     }
+    pairs.extend(hand);
     Ok(pairs)
 }
 
