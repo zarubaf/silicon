@@ -5,7 +5,7 @@
 //! type error thus costs no fuel, and a value that does not fit (`S012`) fails after the
 //! charge.
 
-use super::{Fault, Fuel, finite, fit_text, fits, type_error};
+use super::{Fault, Fuel, expected_text, finite, fit_text, fits, type_error};
 use crate::Code;
 use crate::int::Int;
 use crate::types::{Joined, Ty, TyId, Types};
@@ -54,11 +54,7 @@ fn is_of(v: &Value, t: TyId, tys: &Types) -> bool {
 }
 
 fn wrong<T>(t: &Ty, v: &Value, tys: &Types) -> Result<T, Fault> {
-    type_error(format!(
-        "expected {}, but the value is {}",
-        tys.text_of(t),
-        v.text(tys)
-    ))
+    type_error(expected_text(&tys.text_of(t), &v.text(tys)))
 }
 
 /// What a typed use of a scalar or `()` at a type does.

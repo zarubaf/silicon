@@ -505,11 +505,7 @@ impl Evaluator<'_> {
         fail(
             Code::S010,
             pos,
-            format!(
-                "expected {}, but the value is {}",
-                self.tys.text(t),
-                self.text(a.seen())
-            ),
+            ops::expected_text(&self.tys.text(t), &self.text(a.seen())),
         )
     }
 

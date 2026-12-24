@@ -225,6 +225,12 @@ pub(crate) fn fit_text(t: &Ty, n: &Int, tys: &Types) -> String {
     }
 }
 
+/// The text of a typed use with the expected type `e` and the value `t` (section 5.4). Each
+/// typed use that names its expected type and its value gives this text (Lean `expectedText`).
+pub(crate) fn expected_text(e: &str, t: &str) -> String {
+    format!("expected {e}, but the value is {t}")
+}
+
 /// A typed use of `v` at the type `t`: the new value, or `None` if `v` itself is the result
 /// with no charge. A static integer takes a finite type, and a container converts element by
 /// element.

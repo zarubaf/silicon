@@ -113,7 +113,7 @@ fn mismatch<T>(pos: Pos, t: TyId, what: &str, tys: &Types) -> Res<T> {
     fail(
         Code::S010,
         pos,
-        format!("expected {}, but the value is {what}", tys.text(t)),
+        ops::expected_text(&tys.text(t), what),
     )
 }
 
@@ -241,11 +241,7 @@ impl Evaluator<'_> {
                     fail(
                         Code::S010,
                         pos,
-                        format!(
-                            "expected {}, but the value is {}",
-                            self.tys.text(t),
-                            self.tys.text_of(&ty)
-                        ),
+                        ops::expected_text(&self.tys.text(t), &self.tys.text_of(&ty)),
                     )
                 }
             }
