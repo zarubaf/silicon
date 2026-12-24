@@ -14,7 +14,7 @@ use crate::agg::Agg;
 use crate::hw::{Handle, Kind as Resource, Ref, Root, Seen, Val};
 use crate::int::Int;
 use crate::names::Step;
-use crate::ops::{int_text, str_text};
+use crate::ops::{self, int_text, str_text};
 use crate::types::{Ty, TyId};
 use crate::value::Value;
 use parse::ast::{BuiltinArgs, Expr, Ident, Nat, Pos};
@@ -1579,11 +1579,7 @@ impl Evaluator<'_> {
         fail(
             Code::S010,
             pos,
-            format!(
-                "expected {}, but the value is {}",
-                self.text(old),
-                self.text(new)
-            ),
+            ops::expected_text(&self.text(old), &self.text(new)),
         )
     }
 
