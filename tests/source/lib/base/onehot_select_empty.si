@@ -1,0 +1,12 @@
+// The package `base`: `onehot_select` rejects an array without elements.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+// expected-error S014 @base/lib.si:137
+// expected-message: static assertion failed: onehot_select needs N of at least 1
+import base as b;
+module M() domains() {
+    input items: [UInt[8]; 0];
+    input flags: [Bool; 0];
+    output y: UInt[8];
+    y := b::onehot_select(items, flags);
+}
