@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use super::miter::{FREE, Miter, SIDES, TOP};
 use super::rtlil;
+use crate::lec::sv::escaped;
 
 /// The tools that the check runs. The development shell has each of them.
 /// The engine `abc pdr` uses the `yosys-abc` of Yosys.
@@ -68,74 +69,105 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
 }
 
+/// The RTLIL of the side `side` that [`read_side`] wrote, with the input
+/// `reset` at the bit `active`, after the constant propagation of Yosys. The
+/// propagation keeps each `x` (`-keepdc`), so a constant there is a constant
+/// for each value of the state and of the other inputs. `-nounset` keeps the
+/// connections that read the input.
+pub fn reset_probe(dir: &Path, side: usize, reset: &str, active: bool) -> Result<String> {
+    let module = SIDES[side].0;
+    let script = format!(
+        "read_rtlil {module}.il; connect -nounset -set \\{reset} 1'{}; opt_expr -keepdc -fine; \
+         opt_clean; write_rtlil {module}.reset.il",
+        u8::from(active)
+    );
+    yosys(dir, &[script]).context("the reset probe")?;
+    Ok(std::fs::read_to_string(
+        dir.join(format!("{module}.reset.il")),
+    )?)
+}
+
 /// The limit of one SAT query of Yosys, in seconds.
 const SAT_TIMEOUT: usize = 60;
 
-/// The answer of one SAT query of Yosys. `Unknown` is no answer, for
-/// example at the time limit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sat {
-    Model,
-    NoModel,
-    Unknown,
-}
-
-/// Reads the answer of the log of one `sat` command.
-fn sat_answer(log: &str) -> Sat {
-    if log.contains("SAT solving finished - no model found.") {
-        Sat::NoModel
-    } else if log.contains("SAT solving finished - model found:") {
-        Sat::Model
-    } else {
-        Sat::Unknown
-    }
-}
-
-/// Asks Yosys for each bit of each register of `registers` (a name and a
-/// width) of the side `side` that [`read_side`] wrote: is there a value 0,
-/// and a value 1, of the bit in cycle 1? The input `reset` is at the bit
-/// `active` in cycle 0. `sat -seq 2` gives the state of step 1 and each
-/// input a free value, as the miter gives cycle 0. The query is complete:
-/// a `NoModel` is a proof.
-pub fn reset_queries(
+/// Asks Yosys for each register of `starts` of the side `side` that
+/// [`read_side`] wrote: does a proof show that the reset does not set it?
+/// Two copies `a` and `b` of the side share each input other than the
+/// reset, which is active in `a` and not in `b`. `sat -seq 2` gives both
+/// copies one free state in step 1, so step 2 holds the two next values of
+/// cycle 0. A register has a proof when the two next values are equal for
+/// each state and each input. `controls` names the clock and the reset, and
+/// whether the reset acts on 0; `inputs` are the other inputs, and
+/// `registers` each register of the side. A model, a time-out, and no answer
+/// give no proof.
+pub fn reset_sets(
     dir: &Path,
     side: usize,
-    reset: &str,
-    active: bool,
-    registers: &[(&str, usize)],
-) -> Result<Vec<Vec<[Sat; 2]>>> {
+    controls: (&str, &str, bool),
+    inputs: &[(&str, usize)],
+    registers: &[&str],
+    starts: &[&str],
+) -> Result<Vec<bool>> {
     let module = SIDES[side].0;
-    let mut script = format!("read_rtlil {module}.il");
-    let mut count = 0;
-    for (name, width) in registers {
-        for bit in 0..*width {
-            for value in 0..2 {
-                let _ = write!(
-                    script,
-                    "; tee -q -o {module}.sat{count}.log sat -seq 2 -set-at 1 \\{reset} 1'{} \
-                     -set-at 2 \\{name}[{bit}] 1'{value} -timeout {SAT_TIMEOUT}",
-                    u8::from(active)
-                );
-                count += 1;
-            }
-        }
+    let (clock, reset, low) = controls;
+    let mut text = format!("module sec_probe(input {}", escaped(clock));
+    for (name, width) in inputs {
+        let _ = write!(text, ", input [{}:0] {}", width - 1, escaped(name));
     }
-    yosys(dir, &[script]).context("the SAT queries of the reset")?;
-    let mut answers = (0..count).map(|index| {
-        let log = std::fs::read_to_string(dir.join(format!("{module}.sat{index}.log")));
-        log.map(|log| sat_answer(&log))
-    });
+    text.push_str(
+        ");
+",
+    );
+    for (copy, active) in [("a", true), ("b", false)] {
+        let level = u8::from(active != low);
+        let mut pins = vec![format!(".{}({})", escaped(clock), escaped(clock))];
+        pins.push(format!(".{}(1'b{level})", escaped(reset)));
+        pins.extend(
+            inputs
+                .iter()
+                .map(|(n, _)| format!(".{}({})", escaped(n), escaped(n))),
+        );
+        let _ = writeln!(text, "  {module} {copy} ({});", pins.join(", "));
+    }
+    text.push_str("endmodule\n");
+    std::fs::write(dir.join(format!("{module}.probe.sv")), text)?;
+    let both = |option: &str, names: &[&str]| {
+        names.iter().fold(String::new(), |mut text, r| {
+            let _ = write!(text, " {option} \\a.{r} \\b.{r}");
+            text
+        })
+    };
+    let same = both("-set-at 1", registers);
+    let query = |name: &str, proves: &[&str]| {
+        let proves = both("-prove", proves);
+        format!(
+            "tee -q -o {module}.{name}.log sat -seq 2{same} -prove-skip 1{proves} \
+             -timeout {SAT_TIMEOUT}"
+        )
+    };
+    let proved = |name: &str| {
+        let log = std::fs::read_to_string(dir.join(format!("{module}.{name}.log")));
+        log.map(|log| log.contains("SAT proof finished - no model found: SUCCESS!"))
+    };
+    let read = format!(
+        "read_rtlil {module}.il; read_verilog -sv {module}.probe.sv; \
+         hierarchy -top sec_probe; proc; flatten"
+    );
+    // One query for all registers first: it is the usual case, and it is one
+    // run of the solver.
+    let all = format!("{read}; {}", query("all", starts));
+    yosys(dir, &[all]).context("the reset query of the start relation")?;
+    if proved("all")? {
+        return Ok(vec![true; starts.len()]);
+    }
+    let mut each = read;
+    for (index, start) in starts.iter().enumerate() {
+        let _ = write!(each, "; {}", query(&format!("start{index}"), &[start]));
+    }
+    yosys(dir, &[each]).context("the reset query of the start relation")?;
     let mut found = Vec::new();
-    for (_, width) in registers {
-        let mut bits = Vec::new();
-        for _ in 0..*width {
-            let (zero, one) = (answers.next(), answers.next());
-            let (Some(zero), Some(one)) = (zero, one) else {
-                bail!("a SAT query has no log");
-            };
-            bits.push([zero?, one?]);
-        }
-        found.push(bits);
+    for index in 0..starts.len() {
+        found.push(proved(&format!("start{index}"))?);
     }
     Ok(found)
 }
