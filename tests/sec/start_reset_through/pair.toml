@@ -1,0 +1,15 @@
+# The reset sets `st` only through `y`, so rule 4 holds. The engine finds the
+# two reset values of `y` in `st` in cycle 2.
+map = "map.txt"
+
+[reference]
+file = "../designs/through_zero.sv"
+top = "through_zero"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/through_one.sv"
+top = "through_one"
+clock = "clock"
+reset = "reset"

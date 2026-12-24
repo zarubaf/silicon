@@ -1,0 +1,14 @@
+# Two start pairs that one input loads under the reset, on one side only.
+map = "map.txt"
+
+[reference]
+file = "../designs/load_two.sv"
+top = "load_two"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store_two.sv"
+top = "store_two"
+clock = "clock"
+reset = "reset"

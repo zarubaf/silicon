@@ -1,4 +1,4 @@
-EXEMPT rule4_silicon_exempt: no engine: rule 4: `reg$$st` of the subject has a reset; the reason: #696: the source language has no register with no reset value
+EXEMPT rule4_silicon_exempt: no engine: rule 4: no proof that the reset does not set `reg$$st` of the subject; remove the line `start st reg$$st`; the reason: #696: the source language has no register with no reset value
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL memory: no engine: reference: the constant `1'x` has an `x`; subject: the constant `1'x` has an `x`
 FAIL mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
@@ -12,10 +12,17 @@ FAIL reset_wrong_level: a counterexample of `smtbmc yices`: the output `q` diffe
 FAIL rule1_two_partners: no engine: rule 1: `st` of the reference has two partners
 FAIL rule2_not_injective: no engine: rule 2: `st` of the subject is the partner of two registers
 FAIL rule3_widths: no engine: rule 3: the pair `st`/`u.valid_q` has the widths 4 and 1
-FAIL rule4_reset: no engine: rule 4: `st` of the subject has a reset
-FAIL start_reset_hidden_case: no engine: rule 4: `st` of the subject has a reset
-FAIL start_reset_hidden_sub: no engine: rule 4: `st` of the subject has a reset
-FAIL start_reset_late: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
+FAIL rule4_reset: no engine: rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL start_reset_enable: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`
+FAIL start_reset_hidden_case: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL start_reset_hidden_sub: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL start_reset_hold: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`
+FAIL start_reset_joint: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL start_reset_joint_swapped: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL start_reset_late: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`
+FAIL start_reset_load_two: no engine: rule 4: no proof that the reset does not set `a` of the reference; remove the line `start a a`; rule 4: no proof that the reset does not set `b` of the reference; remove the line `start b b`
+FAIL start_reset_same: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL start_reset_through: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL two_clocks: no engine: reference: the register `b` is not on the rising edge of `clock`; subject: the register `b` is not on the rising edge of `clock`
 FAIL unread_latch: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
 FAIL unread_undriven: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
@@ -36,6 +43,7 @@ PASS reset_active_low: a proof by `smtbmc yices`; the cover reaches cycle 2; the
 PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
+PASS start_logic: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
 PASS start_pair: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
 PASS start_plain: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
 PASS x_case: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []

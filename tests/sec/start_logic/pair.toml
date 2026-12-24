@@ -1,0 +1,14 @@
+# Storage with no reset behind logic, in two forms.
+map = "map.txt"
+
+[reference]
+file = "../designs/store_add.sv"
+top = "store_add"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store_sub.sv"
+top = "store_sub"
+clock = "clock"
+reset = "reset"
