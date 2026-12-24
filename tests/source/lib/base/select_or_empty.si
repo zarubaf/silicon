@@ -1,7 +1,7 @@
 // The package `base`: `select_or` rejects an array without elements.
 // TOP M()
 // DEPS ../../../../lib/base.deps
-// expected-error S014 @base/lib.si:53
+// expected-error S014 @base/lib.si:51
 // expected-message: static assertion failed: select_or needs N from 1 to 2^W, not N = 0 and W = 1
 import base as b;
 module M() domains() {

@@ -1,7 +1,7 @@
 // The package `base`: `priority_encode` rejects an array without flags.
 // TOP M()
 // DEPS ../../../../lib/base.deps
-// expected-error S014 @base/lib.si:96
+// expected-error S014 @base/lib.si:119
 // expected-message: static assertion failed: priority_encode needs N of at least 1
 import base as b;
 module M() domains() {
