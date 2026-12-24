@@ -107,10 +107,11 @@ fn is_identifier(c: char) -> bool {
 
 /// The identifier of the core name `name` in the Verilog of a design: the
 /// escaped identifier `\<name>` for a keyword of the Verilog standard, else
-/// the name itself (spec section 7.3). Each tool of the repository that
-/// names a port, an instance, a memory, or a module in the Verilog takes it
-/// from here. An escaped identifier ends at the next space, which is not a
-/// part of the name.
+/// the name itself (spec section 7.3). The export, the Verilog name map,
+/// and the testbench of `cargo xtask svsim` take a core name from here.
+/// `cargo xtask lec` and `cargo xtask sec` write each name of any text as an
+/// escaped identifier, which names the same object. An escaped identifier
+/// ends at the next space, which is not a part of the name.
 #[must_use]
 pub fn verilog(name: &str) -> Cow<'_, str> {
     if holds(KEYWORDS, name) {
@@ -118,13 +119,6 @@ pub fn verilog(name: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(name)
     }
-}
-
-/// The simple identifiers of `text`, and the names of escaped identifiers
-/// without their `\`.
-pub(crate) fn identifiers(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c| !is_identifier(c))
-        .filter(|word| !word.is_empty())
 }
 
 /// The Verilog `text` of `firtool` with each reserved word back in the

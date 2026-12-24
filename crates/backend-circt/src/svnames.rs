@@ -5,15 +5,15 @@
 //!
 //! Each name is a function of the core name (`names`), so the map needs no
 //! reading of the Verilog, with one exception. `firtool` removes a register
-//! that no output reads. The map reads the identifiers of the text of each
-//! module to find the registers that stay.
+//! that no output reads. The map reads the register declarations of the
+//! text of each module to find the registers that stay.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use core_ir::typed::{Callee, Design, Expr, Module};
 
-use crate::names::{self, identifiers, verilog};
+use crate::names::{self, verilog};
 
 /// The word of a field that does not apply: the reset of a register with no
 /// reset, or the name of a register that `firtool` removed.
@@ -47,7 +47,7 @@ pub fn verilog_names(design: &Design, text: &str) -> String {
 }
 
 /// The lines of the ports, registers, memories, and instances of `module`.
-/// `words` holds the identifiers of its text.
+/// `words` holds the registers that its text declares.
 fn write_module(map: &mut String, design: &Design, module: &Module, words: &BTreeSet<&str>) {
     let mut ports: Vec<(usize, String)> = Vec::new();
     for clock in module.clocks() {
@@ -132,7 +132,15 @@ fn constant(value: &Expr) -> String {
     }
 }
 
-/// The identifiers of the text of each module of the Verilog `text`, by the
+/// The name of the register that the line `line` declares, in the form
+/// `reg [w:0] <name>;` of `firtool`. A comment or a use of the name declares
+/// nothing.
+fn register(line: &str) -> Option<&str> {
+    let declared = line.trim().strip_prefix("reg ")?.strip_suffix(';')?;
+    declared.rsplit(' ').next()
+}
+
+/// The registers that the text of each module of the Verilog `text` declares, by the
 /// name of the module as the text writes it. A module starts at a line
 /// `module <name>(` and ends at the line `endmodule`, as `firtool` writes it.
 fn modules(text: &str) -> BTreeMap<&str, BTreeSet<&str>> {
@@ -146,7 +154,7 @@ fn modules(text: &str) -> BTreeMap<&str, BTreeSet<&str>> {
         } else if line == "endmodule" {
             current = None;
         } else if let Some(words) = current.and_then(|name| modules.get_mut(name)) {
-            words.extend(identifiers(line));
+            words.extend(register(line));
         }
     }
     modules
@@ -206,6 +214,21 @@ inst e e \\byte
 ";
         assert_eq!(verilog_names(&design, &text), expected, "{text}");
         Ok(())
+    }
+
+    /// Only a declaration keeps a register: a comment or a use of its name
+    /// does not.
+    #[test]
+    fn only_a_declaration_keeps_a_register() {
+        assert_eq!(register("  reg [3:0] reg$$x;"), Some("reg$$x"));
+        assert_eq!(register("  reg reg$$y;"), Some("reg$$y"));
+        for line in [
+            "  // reg$$x",
+            "  wire _reg$$x_q = \\reg$$x.y ;",
+            "  reg$$x <= a;",
+        ] {
+            assert_eq!(register(line), None, "{line}");
+        }
     }
 
     #[test]
