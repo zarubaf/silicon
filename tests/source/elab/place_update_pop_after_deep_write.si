@@ -1,0 +1,33 @@
+// A read steps through the list `t.1` and the list `t.1[0].ps` to the array `t.1[0].ps[0].v`. Its index writes that
+// array back and then pops `t.1` (ADR 0044). The steps check on the old local, so the read gives the old element 1.
+// TOP M()
+// CHECK: (input a (bits 8))
+// CHECK-NEXT: (output y (bits 8))
+// CHECK-NEXT: (let t$0e (bits 8) a)
+// CHECK-NEXT: (assign y (xor t$0e (const 8 1)))
+struct P {
+    x: Int,
+    v: [UInt[8]; 2],
+}
+struct Q {
+    x: Int,
+    ps: List[P],
+}
+fn pv(x: Int, b: Int) -> P {
+    return P(x, [UInt[8](b), UInt[8](b + 1)]);
+}
+fn setq(mut z: [UInt[8]; 2]) -> Int {
+    z[0] = UInt[8](9);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut ps = list(P);
+    ps.push(pv(0, 1));
+    let mut l = list(Q);
+    l.push(Q(0, ps));
+    let mut t = (a, l);
+    let r = t.1[0].ps[0].v[(setq(t.1[0].ps[0].v), t.1.pop(), 0).2];
+    y := t.0 ^ r;
+}

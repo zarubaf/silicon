@@ -1,0 +1,31 @@
+// A read steps through the lists `t.1` and `t.1[0].ps` while its index writes an array of the inner list back, pops
+// `t.1`, and pushes onto it (ADR 0044). The steps check on the old local, and the read copies only its end. The fuel
+// equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 403
+// TOP M()
+struct P {
+    x: Int,
+    v: [UInt[8]; 2],
+}
+struct Q {
+    x: Int,
+    ps: List[P],
+}
+fn pv(x: Int, b: Int) -> P {
+    return P(x, [UInt[8](b), UInt[8](b + 1)]);
+}
+fn setq(mut z: [UInt[8]; 2]) -> Int {
+    z[0] = UInt[8](9);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut ps = list(P);
+    ps.push(pv(0, 1));
+    let mut l = list(Q);
+    l.push(Q(0, ps));
+    let mut t = (a, l);
+    let r = t.1[0].ps[0].v[(setq(t.1[0].ps[0].v), t.1.pop(), t.1.push(Q(5, list(P))), 0).3];
+    y := t.0 ^ r;
+}
