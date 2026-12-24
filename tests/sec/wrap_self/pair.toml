@@ -1,0 +1,14 @@
+# (a) A top with only an instance against itself, with the map of the names.
+names = true
+
+[reference]
+file = "../designs/wrap.si"
+top = "Wrap()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/wrap.si"
+top = "Wrap()"
+clock = "clock$0clk"
+reset = "clock$0rst"

@@ -1,0 +1,14 @@
+# (b) A top with only an instance against a mutant in the register of its child.
+names = true
+
+[reference]
+file = "../designs/wrap.si"
+top = "Wrap()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/wrap_mutant.si"
+top = "Wrap()"
+clock = "clock$0clk"
+reset = "clock$0rst"
