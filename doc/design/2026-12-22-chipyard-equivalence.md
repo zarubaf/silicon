@@ -189,7 +189,7 @@ No reading of `x` as zero is a default. A unit with a visible `x` at its border 
 
 ### 4.6 A unit with no reset
 
-33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register with no reset (section 6.4). The obligation of section 4.1 then has no reset cycle. The tool accepts a side with no reset only when the other side has none too.
+33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register, and it has a reset only when a reset writes it (section 6.4). The obligation of section 4.1 then has no reset cycle. The tool accepts a side with no reset only when the other side has none too.
 
 With no reset, no register bit has a reset value. Thus each register bit takes a fresh value in cycle 1, and the two sides are independent in it. A pair of the start relation shares one fresh value, and rule 4 holds for each register, because the side has no reset. Cycle 0 then has no function: no value of cycle 0 reaches cycle 1.
 
@@ -277,7 +277,7 @@ A memory macro of the reference has one port for read and write, a synchronous r
 - **The wrapper against the macro model.** This is one more obligation for each configuration. It was not measured, and it needs its own issue. A memory of 2048 words has 65,536 state bits as registers, so it probably needs the memory theory of the engine.
 - **Direct reads.** The source language has no combinational read (issue #698), so a port writes such a memory as registers. The queue experiment did this.
 
-`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. It has no reset, so it takes a fresh value in cycle 1, as section 4.6 gives. A line `start m[i] w` of the map pairs it with a register `w` of the other side, and the result is then `CONDITIONAL`. The other choice was a memory as a shared black box with equal outputs for equal input histories. It needs a proof that the two instances get equal inputs in each cycle. The child stand-in of section 6.1 gives that proof, and it does not exist yet. The map needs no new assumption: the start relation and its four rules already cover a word.
+`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. A word has a reset exactly when the reset writes it, as for each other register. A word that no reset writes takes a fresh value in cycle 1, as section 4.6 gives. A line `start m[i] w` of the map pairs it with a register `w` of the other side, and the result is then `CONDITIONAL`. The other choice was a memory as a shared black box with equal outputs for equal input histories. It needs a proof that the two instances get equal inputs in each cycle. The child stand-in of section 6.1 gives that proof, and it does not exist yet. The map needs no new assumption: the start relation and its four rules already cover a word.
 
 The map has these properties:
 
