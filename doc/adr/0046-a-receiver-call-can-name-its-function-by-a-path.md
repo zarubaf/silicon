@@ -136,7 +136,7 @@ Each cause has its own text, and each fix is a valid step for each case of its c
 
 <!-- vale on -->
 
-- Section 6.2 names the texts of rows 1 to 8 by their causes. Each name is "Receiver call of" and the cause: "a struct", "a constant", "a type", "a module", "a variant", "an import alias", "a hidden import alias", or "a local".
+- Section 6.2 names the texts of rows 1 to 8 by their causes. Each name is "Receiver call of" and the cause, for example "Receiver call of a struct" or "Receiver call of a local".
 - Row 9 includes a path `E::W` or `a::E::W` to a variant that the enum does not declare. It keeps the text "Unknown variant" at the second part.
 - A bare name with no declaration at the call keeps the `S003` text of an undeclared name (step 3). The item scope, the prelude, and the ordinary scoping count.
 - Row 8 holds for each declaration that the ordinary scoping finds, for example a local, a parameter, a port, a register, or a port family. A receiver call never names such a declaration. Its fix `{x}(a)` names its condition, so it is true also for a value that is no function.
