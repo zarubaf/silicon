@@ -225,10 +225,33 @@ pub(crate) fn fit_text(t: &Ty, n: &Int, tys: &Types) -> String {
     }
 }
 
+/// A note names an inferred parameter in a text of step 7 of a short call (section 6.2, Lean
+/// `Note`): the parameter, the text of its value, and the name of its source. It also holds the
+/// call form `decl` with the names of all parameters.
+pub(crate) struct Note {
+    pub param: String,
+    pub value: String,
+    pub source: String,
+    pub decl: String,
+}
+
 /// The text of a typed use with the expected type `e` and the value `t` (section 5.4). Each
 /// typed use that names its expected type and its value gives this text (Lean `expectedText`).
-pub(crate) fn expected_text(e: &str, t: &str) -> String {
-    format!("expected {e}, but the value is {t}")
+/// With the note `note`, it is the `S010` text "Typed use at an inferred parameter" of section
+/// 6.2.
+pub(crate) fn expected_text(note: Option<&Note>, e: &str, t: &str) -> String {
+    match note {
+        None => format!("expected {e}, but the value is {t}"),
+        Some(Note {
+            param,
+            value,
+            source,
+            decl,
+        }) => format!(
+            "expected {e} (`{param}` = {value} from `{source}`), but the value is {t}; give a \
+             value of {e}, or give each static argument, as in `{decl}`"
+        ),
+    }
 }
 
 /// A typed use of `v` at the type `t`: the new value, or `None` if `v` itself is the result
@@ -240,12 +263,23 @@ pub(crate) fn convert(
     fuel: &mut Fuel,
     tys: &Types,
 ) -> Result<Option<Value>, Fault> {
+    convert_noted(t, v, fuel, tys, None)
+}
+
+/// The typed use of `convert`, whose `S010` text has the note `note` of a short call.
+pub(crate) fn convert_noted(
+    t: TyId,
+    v: &Value,
+    fuel: &mut Fuel,
+    tys: &Types,
+    note: Option<&Note>,
+) -> Result<Option<Value>, Fault> {
     match tys.get(t) {
         Ty::Unit | Ty::Array(..) | Ty::Tuple(_) | Ty::List(_) => {
-            container::convert(t, v, fuel, tys)
+            container::convert(t, v, fuel, tys, note)
         }
-        Ty::Fn(..) => container::convert_fn(t, v, tys),
-        scalar => container::convert_scalar(scalar, v, fuel, tys),
+        Ty::Fn(..) => container::convert_fn(t, v, tys, note),
+        scalar => container::convert_scalar(scalar, v, fuel, tys, note),
     }
 }
 

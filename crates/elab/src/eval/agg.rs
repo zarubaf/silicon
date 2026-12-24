@@ -505,7 +505,7 @@ impl Evaluator<'_> {
         fail(
             Code::S010,
             pos,
-            ops::expected_text(&self.tys.text(t), &self.text(a.seen())),
+            ops::expected_text(self.note.as_ref(), &self.tys.text(t), &self.text(a.seen())),
         )
     }
 
@@ -534,8 +534,10 @@ impl Evaluator<'_> {
                 (Agg::Hw(leaf), ty) if self.graph.ty(*leaf) == *ty => {}
                 (Agg::Record(node, _) | Agg::List(node, _), _) if node.ty == want => {}
                 (Agg::Static(value), _) => {
-                    size = size
-                        .saturating_add(ops::plan_value(want, value, &self.tys).map_err(at(pos))?);
+                    size = size.saturating_add(
+                        ops::plan_value(want, value, &self.tys, self.note.as_ref())
+                            .map_err(at(pos))?,
+                    );
                     continue;
                 }
                 (Agg::Array(_, parts), Ty::Array(elem, len))

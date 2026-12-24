@@ -21,6 +21,13 @@ pub(super) fn print(e: &Expr, ctx: u8) -> String {
     out
 }
 
+/// The text of the type expression `t` in its source form (Lean `TypeExpr.print`).
+pub(super) fn print_type(t: &TypeExpr) -> String {
+    let mut out = String::new();
+    type_expr(t, &mut out);
+    out
+}
+
 fn binary_level(op: BinOp) -> u8 {
     match op {
         BinOp::Lor => 1,

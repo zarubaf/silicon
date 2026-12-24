@@ -29,6 +29,7 @@ mod field;
 mod generate;
 mod handle;
 mod hwops;
+mod infer;
 mod info;
 mod inst;
 mod list;
@@ -253,6 +254,9 @@ struct Evaluator<'a> {
     untyped: BTreeSet<DeclId>,
     /// The lengths of the types and the powers of ten that the records measured.
     lens: crate::serial::Cache,
+    /// The note of the typed use of a parameter of a short call (section 6.2), else none. Each
+    /// text of a typed use reads it, so the note is data and no text is parsed.
+    note: Option<ops::Note>,
 }
 
 /// The kind of a guard (section 9.4): a hardware arm or a structural context. A family key
@@ -485,6 +489,7 @@ impl<'a> Evaluator<'a> {
             untyped: BTreeSet::new(),
             data_tys: BTreeMap::new(),
             lens: crate::serial::Cache::default(),
+            note: None,
         }
     }
 }

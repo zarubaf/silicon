@@ -193,8 +193,14 @@ impl Evaluator<'_> {
     /// A typed use of a static result at the type `t`. Another value is `S011`.
     pub(super) fn conform(&mut self, pos: Pos, t: TyId, out: Out) -> Res<Value> {
         self.check_static(pos, &out)?;
-        let converted =
-            ops::convert(t, self.store.value(&out), &mut self.fuel, &self.tys).map_err(at(pos))?;
+        let converted = ops::convert_noted(
+            t,
+            self.store.value(&out),
+            &mut self.fuel,
+            &self.tys,
+            self.note.as_ref(),
+        )
+        .map_err(at(pos))?;
         match converted {
             Some(v) => Ok(v),
             None => self.static_value(pos, out),
@@ -218,7 +224,11 @@ impl Evaluator<'_> {
                     fail(
                         Code::S010,
                         pos,
-                        ops::expected_text(&self.tys.text(t), &self.tys.text_of(&ty)),
+                        ops::expected_text(
+                            self.note.as_ref(),
+                            &self.tys.text(t),
+                            &self.tys.text_of(&ty),
+                        ),
                     )
                 }
             }
