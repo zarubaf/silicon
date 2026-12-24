@@ -105,7 +105,7 @@ The resolver takes a receiver call in this order. Steps 1, 2, 5, and 6 are the s
 1. The call gets its call site. Call sites count in pre-order, so the call comes before its receiver (section 7.3).
 2. The receiver resolves.
 3. The callee resolves:
-   - A name resolves as today: in the item scope, then in the prelude, never to a local.
+   - A name resolves as today: in the item scope, then in the prelude, never to a local. A name that the item scope and the prelude do not declare is `S003` at the name, with the text of an undeclared name. This holds also when a local has the name, as today (`s003_method_unknown.si`, `s003_method_local.si`).
    - A path resolves as the callee path of a plain call. Its first part resolves by the ordinary scoping, so a local or a parameter with the name of an import alias shadows the alias. An import alias gives a `pub` item of its package, `std::prelude::f` gives a prelude item, and an enum gives a variant.
    - Each error of a path keeps its code, its text, and its position. These are "Unknown dependency", "No item in the package", "Private item", "Path without an enum", the paths of `std`, and the variant texts.
 4. The target must be a function: a `fn` item, a `comptime fn` item, or a prelude function. Else the call is `S003` (**Texts**, below). This check replaces the module check of a path. Thus a path to a module gets the receiver text, not the module text of a path.
@@ -113,6 +113,8 @@ The resolver takes a receiver call in this order. Steps 1, 2, 5, and 6 are the s
 6. The explicit arguments resolve in their order.
 
 After step 4, the resolved node holds the same reference as the plain call of the path. Pass 4, pass 5, the lowering, and the cost model thus need no new rule. The name of the call frame is the item name of the function, for example `bits$3c`, as for the plain call.
+
+Thus each rule of a call applies to both forms. A `mut` receiver follows the window rule of `S008` in both forms. A path to the prelude `push` or `pop` makes the receiver the first `mut` actual. A path to the prelude `read_port` or `write_port` is that memory port call for the checks of the memory order and the memory port order.
 
 ### Texts
 
@@ -135,7 +137,10 @@ Each cause has its own text, and each fix is a valid step for each case of its c
 
 <!-- vale on -->
 
-- In rows 6 and 7, `{z}` is the bare name. In row 6, `{w}` is `std::prelude` for the package `std`, and `{z}` for each other alias.
+- Section 6.2 names the texts of rows 1 to 7 by their causes. The names start with "Receiver call of": "a struct", "a constant", "a type", "a module", "a variant", "an import alias", and "a hidden import alias".
+- Row 8 includes a path `E::W` or `a::E::W` to a variant that the enum does not declare. It keeps the text "Unknown variant" at the second part.
+- A bare name that the item scope and the prelude do not declare keeps the `S003` text of an undeclared name (step 3). A local of that name does not change this.
+- In rows 6 and 7, `{z}` is the bare name. In row 6, `{w}` is `std::prelude` when `{z}` is the name `std` with no declaration. Else `{w}` is `{z}`, also for an import alias with the name `std`.
 - Row 6 needs the alias in the path of its fix. A local `std` or `b` hides the alias in a path (`tests/source/check/s003_std_receiver_with_local.si`), so the fix `a.std::prelude::f()` gives "Path without an enum". Row 7 takes that cause, and its fix names no path. The resolver knows the ordinary scoping at the call, so it selects the row with no new walk.
 - The fix of row 1 is valid also for a generic struct, because "the constructor of `{x}`" includes a specialization, for example `Valid[UInt[8]](a, true)`. The old fix `{x}(a)` stays in row 2, where it is true only for a function value, so the text names that condition.
 - Rows 1 to 4 replace the text "Receiver call of a non-function" of section 6.2. That text named the fix `{x}(a)` for each cause. That fix is false for a module, a constant of type `Int`, an import alias, and `std`.
