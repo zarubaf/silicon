@@ -10,7 +10,8 @@
 //! side is a Verilog file, or a Silicon file that `silicon build` turns into
 //! one. Each other port needs a partner of the same name, width, and
 //! direction on the other side. The key `map` names the register map
-//! ([`map`]).
+//! ([`map`]). With the key `names = true`, the register map comes from the
+//! Verilog name maps of two Silicon sides instead ([`names`]).
 //!
 //! The command prints one line for each pair, with one of five classes:
 //!
@@ -34,6 +35,7 @@
 mod engine;
 mod map;
 mod miter;
+mod names;
 mod rtlil;
 
 use std::path::{Path, PathBuf};
@@ -68,6 +70,8 @@ struct Source {
 struct Pair {
     sides: [Source; 2],
     map: Option<PathBuf>,
+    /// Whether the register map comes from the Verilog name maps.
+    names: bool,
     /// The engines of [`ENGINES`] that run.
     engines: Vec<String>,
     exempt: Option<String>,
@@ -111,6 +115,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
     Ok(Pair {
         sides,
         map,
+        names: table.get("names").and_then(toml::Value::as_bool) == Some(true),
         engines,
         exempt: string(&table, "exempt").ok(),
     })
@@ -177,11 +182,35 @@ fn prove_starts(
     Ok(())
 }
 
+/// The register map of `pair` from the Verilog name maps of its two Silicon
+/// sides, which `silicon build` writes into `dir`. The clock and the reset of
+/// each side must equal those of its map.
+fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>> {
+    let mut maps = Vec::new();
+    for source in &pair.sides {
+        let (file, _) = emitted(source, silicon, dir)?;
+        let map = std::fs::read_to_string(file.with_extension("svnames"));
+        let side = names::side(&map.context("the key `names` needs two Silicon sides")?)?;
+        ensure!(
+            [&side.clock, &side.reset] == [&source.clock, &source.reset],
+            "the name map gives the clock `{}` and the reset `{}`",
+            side.clock,
+            side.reset
+        );
+        maps.push(side);
+    }
+    let [reference, subject] = maps.as_slice() else {
+        bail!("a pair has two sides");
+    };
+    names::pairs(reference, subject)
+}
+
 /// The result line of the pair `pair` with the name `name`. The files of
 /// the tools go to `dir`.
 fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String> {
     std::fs::create_dir_all(dir)?;
     let pairs = match &pair.map {
+        _ if pair.names => name_pairs(pair, silicon, dir)?,
         Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
         None => Vec::new(),
     };
