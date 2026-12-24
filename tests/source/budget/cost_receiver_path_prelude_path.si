@@ -1,0 +1,8 @@
+// The receiver call `x.std::prelude::resize(UInt[16])` charges as its plain call: a path charges 1 for its node, as a name does (ADR 0046). The bare form and the path form have the same cost.
+// FUEL 70
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output y: UInt[16];
+    y := x.std::prelude::resize(UInt[16]);
+}

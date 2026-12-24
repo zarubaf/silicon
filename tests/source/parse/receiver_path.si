@@ -1,0 +1,9 @@
+// A receiver call names its function by a name or by a path of two or three parts (ADR 0046). The dump prints a path as the node `path`, for example `(method (name "insn") (path "b" "bits") ((num 7) (num 5)))`. The forms here are a chain, a path call as the receiver, and a path call with fields, selectors, and an index around it.
+fn f(insn: UInt[32], t: (UInt[8], UInt[8])) -> UInt[8] {
+    let rd = insn.b::bits(7, 5);
+    let wide = insn.std::prelude::resize(UInt[64]);
+    let funct3 = insn.b::bits(12, 6).b::bits(0, 3);
+    let field = b::bits(12, 6, insn).b::bits(3, 3);
+    let deep = t.0.a::E::f(1)[0].x.b::g().std::prelude::resize(UInt[8]);
+    return rd.b::cat(funct3);
+}
