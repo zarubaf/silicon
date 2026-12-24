@@ -1,0 +1,13 @@
+# A memory whose reset writes each word, against itself: no start line is needed.
+
+[reference]
+file = "../designs/cleared.sv"
+top = "cleared"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/cleared.sv"
+top = "cleared"
+clock = "clock"
+reset = "reset"

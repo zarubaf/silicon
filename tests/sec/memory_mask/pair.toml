@@ -1,0 +1,14 @@
+# A write mask for each bit against the mask ignored.
+map = "map.txt"
+
+[reference]
+file = "../designs/lanes.sv"
+top = "lanes"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lanes_whole.sv"
+top = "lanes"
+clock = "clock"
+reset = "reset"

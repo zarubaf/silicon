@@ -1,0 +1,14 @@
+# Two write ports to one address, in the other order.
+map = "map.txt"
+
+[reference]
+file = "../designs/ports.sv"
+top = "ports"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/ports_swap.sv"
+top = "ports"
+clock = "clock"
+reset = "reset"
