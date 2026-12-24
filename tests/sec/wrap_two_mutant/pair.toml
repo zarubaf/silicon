@@ -1,0 +1,14 @@
+# (b) Registers two levels deep against a mutant in each register of `Leaf`.
+names = true
+
+[reference]
+file = "../designs/wrap.si"
+top = "Two()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/wrap_mutant.si"
+top = "Two()"
+clock = "clock$0clk"
+reset = "clock$0rst"
