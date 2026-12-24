@@ -65,7 +65,8 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 /// of the side.
 ///
 /// Each memory becomes registers (`memory_map`): the word `i` of the memory
-/// `m` is the register `m[i]`, with no reset. A read decodes the address
+/// `m` is the register `m[i]`. It has a reset exactly when the reset writes
+/// it, as each other register. A read decodes the address
 /// with multiplexers, and a write sets each word whose index equals the
 /// address. Thus a write outside the range sets no word. A read outside the
 /// range has no driver. `check -assert` runs before the map, so each wire
