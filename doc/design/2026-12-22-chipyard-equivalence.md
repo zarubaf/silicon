@@ -120,9 +120,13 @@ The tool checks four rules for the start relation, with no engine:
 1. It is a function: a register of `R` has at most one partner.
 2. It is injective: no register of `S` is the partner of two registers.
 3. The two registers of a pair have the same width.
-4. Neither register of a pair has a reset.
+4. The reset does not set either register of a pair.
 
-A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. It never gives `PASS`. The check of rule 4 needs a proof that each bit is free in cycle 1. Two SAT queries find a value 0 and a value 1 there, after a cycle with the reset at its active level. The check is for each bit alone, and section 7 lists this limit.
+A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken rule never gives `PASS`. A relation that keeps the four rules goes to the engine, and it can pass.
+
+The check of rule 4 is one SAT query for each register of a pair. Two copies of the unit share the state and each input of cycle 0 other than the reset. The reset is active in one copy only. The query asks if the next values of the register in the two copies can differ. A model, a time-out, or no answer is a fault. The query covers all bits of the register together, so a reset that joins two bits is a fault too.
+
+Rule 4 is sound for this reason. When the reset does not change the next value of cycle 0, the value of cycle 1 is a usual update from a free state. The shared fresh value of section 4.1 replaces only such an update, so it hides no reset value. A reset can still reach the register through another register. Then the reset value arrives in cycle 2 or later, and the engine compares it there. A register with the same reset on both sides breaks rule 4 too: it needs no start pair, because the engine compares its reset value.
 
 ### 4.3 The direction of the relation
 
@@ -277,7 +281,7 @@ The engine is outside Lean. Its result is "validated by an external tool". `doc/
 | The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
 | The composition theorem of section 6.1 | Trusted | None | An argument on paper |
 | The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, and JDK 17 | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. |
-| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | The check is for each bit alone. It does not see a reset that only joins two bits. |
+| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | The check is one SAT query for each register. A time-out is a fault. |
 | Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
 | Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
 
