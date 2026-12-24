@@ -238,8 +238,7 @@ impl Agg {
     /// The container of the stored numbers `node` with the parts `xs`, in its normal form.
     pub(crate) fn finish(tys: &Types, node: Node, xs: Vec<Agg>) -> Agg {
         let ty = node.ty;
-        if node.leaves == 0 && !ty.holds_handles() && xs.iter().all(|x| matches!(x, Agg::Static(_)))
-        {
+        if node.leaves == 0 && !ty.holds_handles() && all_static(&xs) {
             let vs: Vec<Value> = xs
                 .into_iter()
                 .filter_map(|x| match x {
@@ -358,6 +357,15 @@ impl Agg {
             _ => &[],
         }
     }
+}
+
+/// Whether each part of `xs` is a static value. The search stops at the first other part, and
+/// the tests count the parts that it visits.
+fn all_static(xs: &[Agg]) -> bool {
+    let other = xs.iter().position(|x| !matches!(x, Agg::Static(_)));
+    #[cfg(test)]
+    crate::counters::searched(other.map_or(xs.len(), |k| k + 1) as u64);
+    other.is_none()
 }
 
 /// The last `n` results of the walk that clones.

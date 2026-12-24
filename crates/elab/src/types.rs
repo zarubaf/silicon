@@ -94,6 +94,16 @@ impl Clone for Ty {
     }
 }
 
+/// The number of parts that a walk over the list of a tuple type or a function type visits.
+#[cfg(test)]
+fn listed(ty: &Ty) -> u64 {
+    match ty {
+        Ty::Tuple(ts) => ts.len() as u64,
+        Ty::Fn(ps, _) => ps.len() as u64,
+        _ => 0,
+    }
+}
+
 /// A parameter type of a function type, with its `mut` mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TyParam {
@@ -759,6 +769,8 @@ impl Types {
 
     /// Adds the type `ty` with its metadata to the table.
     fn insert(&mut self, ty: Ty, meta: Meta) -> TyId {
+        #[cfg(test)]
+        crate::counters::searched(3 * listed(&ty));
         let (size, depth) = Types::shape(&ty);
         let strings = match &ty {
             Ty::String => true,
@@ -840,6 +852,8 @@ impl Types {
         meta: Meta,
         prefix: Vec<u64>,
     ) -> TyId {
+        #[cfg(test)]
+        crate::counters::searched(2 * listed(&ty));
         let ints = match &ty {
             Ty::Nat | Ty::Int => true,
             Ty::Array(elem, _) | Ty::List(elem) => elem.holds_ints(),
@@ -901,6 +915,8 @@ impl Types {
     /// the parts, and 1 node for each `mut` mark. A mark adds no depth.
     #[must_use]
     pub fn fn_shape(params: &[TyParam], ret: TyId) -> (u64, u64) {
+        #[cfg(test)]
+        crate::counters::searched(2 * params.len() as u64);
         let size = params.iter().fold(1u64.saturating_add(ret.size), |sum, p| {
             sum.saturating_add(p.ty.size)
                 .saturating_add(u64::from(p.mutable))
@@ -921,6 +937,8 @@ impl Types {
     /// The recursive size and the depth of a tuple of `parts`, before the type exists.
     #[must_use]
     pub fn tuple_shape(parts: &[TyId]) -> (u64, u64) {
+        #[cfg(test)]
+        crate::counters::searched(2 * parts.len() as u64);
         (
             parts
                 .iter()
@@ -1036,6 +1054,8 @@ impl Types {
     /// sizes of the four integers of each part. It bounds the work of the additions.
     #[must_use]
     pub fn read_charge(&self, parts: &[TyId]) -> u128 {
+        #[cfg(test)]
+        crate::counters::searched(parts.len() as u64);
         parts
             .iter()
             .map(|part| self.meta(*part).int_charge(part.depth))
@@ -1283,6 +1303,8 @@ impl Types {
     /// argument.
     #[must_use]
     pub fn inst_shape(args: &[Value]) -> (u64, u64) {
+        #[cfg(test)]
+        crate::counters::searched(2 * args.len() as u64);
         (
             args.iter()
                 .fold(1u64, |sum, arg| sum.saturating_add(arg.size())),
@@ -1346,6 +1368,8 @@ impl Types {
     /// deepest field type and static argument. It needs no metadata sum.
     #[must_use]
     pub fn struct_depth(&self, s: SpecId, fields: &[TyId]) -> u64 {
+        #[cfg(test)]
+        crate::counters::searched(fields.len() as u64);
         1 + fields
             .iter()
             .map(|f| f.depth)
@@ -1375,6 +1399,8 @@ impl Types {
         meta: Meta,
         depth: u64,
     ) -> TyId {
+        #[cfg(test)]
+        crate::counters::searched(4 * fields.len() as u64);
         let strings = fields.iter().any(|field| field.holds_string());
         // The function flag of a struct reads the field types, not the static arguments.
         let funcs = fields.iter().any(|field| field.holds_fn());
@@ -1398,6 +1424,8 @@ impl Types {
     /// deepest field type. It has no static argument.
     #[must_use]
     pub fn generated_depth(types: &[TyId]) -> u64 {
+        #[cfg(test)]
+        crate::counters::searched(types.len() as u64);
         1 + types.iter().map(|t| t.depth).max().unwrap_or(0)
     }
 

@@ -16,7 +16,7 @@ use crate::limit;
 use crate::names::{PathId, Step, Sym};
 use crate::ops;
 use crate::types::{PartNames, Ty, TyId};
-use crate::value::{Value, copy_list};
+use crate::value::{Value, copy_list, copy_text};
 use parse::ast::{Ident, Nat, Pos};
 use resolve::DeclId;
 
@@ -231,7 +231,7 @@ impl Evaluator<'_> {
             Index::Number(num) if (*num as u64) < len => Ok(*num),
             Index::Number(num) => range(&num.to_string()),
             Index::Wide(num) => range(num),
-            Index::Bad(msg) => fail(Code::S010, ipos, msg.clone()),
+            Index::Bad(msg) => fail(Code::S010, ipos, copy_text(msg)),
         }
     }
 
@@ -1253,6 +1253,8 @@ impl Evaluator<'_> {
     fn leaf_path(&mut self, pos: Pos, root: &Agg, id: DeclId, keys: &[usize]) -> Res<PathId> {
         let mut t = root.ty(&self.graph, &mut self.tys);
         let mut path = self.fresh(id);
+        #[cfg(test)]
+        crate::counters::searched(keys.len() as u64);
         for &k in keys {
             let step = self.leaf_step(pos, t, k)?;
             path = self.paths.push(path, step);
@@ -1534,6 +1536,8 @@ impl Evaluator<'_> {
 /// reference in it, so its zero size bounds the parts that the expansion makes (Lean
 /// `Agg.firstRef`).
 fn first_ref(a: &Agg, keys: &[usize]) -> Option<TyId> {
+    #[cfg(test)]
+    crate::counters::searched(keys.len() as u64);
     let mut cur = a;
     for &k in keys {
         match cur {
@@ -1587,6 +1591,8 @@ impl<'a> ListMut<'a> {
 
 /// The static part of `v` at the numbers `keys`, for a change in place.
 fn part_in<'a>(v: &'a mut Value, keys: &[usize]) -> Option<&'a mut Value> {
+    #[cfg(test)]
+    crate::counters::searched(keys.len() as u64);
     let mut cur = v;
     for &k in keys {
         cur = match cur {

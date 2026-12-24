@@ -158,6 +158,8 @@ impl Evaluator<'_> {
         let Some(fields) = field_list(&self.tys, seen) else {
             return self.struct_arg_error(at_arg, out);
         };
+        #[cfg(test)]
+        crate::counters::searched(2 * fields.len() as u64);
         // A field type `Domain` is "Domain inside a type", after the checks of the argument
         // (section 5.6).
         if fields

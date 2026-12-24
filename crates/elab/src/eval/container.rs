@@ -57,6 +57,8 @@ fn cow(store: &Store, out: Out) -> Cow<'_, Value> {
 
 /// A tuple literal at `pos`: its depth, then the charge of its size.
 fn tuple_of(env: Env<'_>, fuel: &mut Fuel, pos: Pos, elems: Vec<Cow<'_, Value>>) -> Res<Value> {
+    #[cfg(test)]
+    crate::counters::searched(2 * elems.len() as u64);
     let depth = 1 + elems.iter().map(|e| e.depth()).max().unwrap_or(0);
     bounded(env.limit, env.site, pos, depth)?;
     let size = 1 + elems.iter().map(|e| u128::from(e.size())).sum::<u128>();
@@ -75,6 +77,8 @@ fn array_of<'x>(
     pos: Pos,
     elems: Vec<Cow<'x, Value>>,
 ) -> Res<Value> {
+    #[cfg(test)]
+    crate::counters::searched(3 * elems.len() as u64);
     let (units, common, clash) = ops::common_of(
         elems.iter().map(|e| &**e),
         |v, tys| v.ty(tys),
@@ -165,9 +169,13 @@ impl<'x> Piece<'x> {
 impl Evaluator<'_> {
     /// Whether each piece is a static value.
     fn all_static(&self, pieces: &[Piece<'_>]) -> bool {
-        pieces
+        let other = pieces
             .iter()
-            .all(|p| matches!(piece_seen(&self.store, p), Seen::Static(_)))
+            .position(|p| !matches!(piece_seen(&self.store, p), Seen::Static(_)));
+        // The search stops at the first other piece.
+        #[cfg(test)]
+        crate::counters::searched(other.map_or(pieces.len(), |k| k + 1) as u64);
+        other.is_none()
     }
 
     /// The type of a piece.

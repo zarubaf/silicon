@@ -434,6 +434,8 @@ impl Evaluator<'_> {
 
     /// Whether one of the parts `parts` of a new type is `Domain` (Lean `notInside`).
     pub(super) fn holds_domain(&self, parts: &[TyId]) -> bool {
+        #[cfg(test)]
+        crate::counters::searched(parts.len() as u64);
         parts.iter().any(|p| matches!(self.tys.get(*p), Ty::Domain))
     }
 

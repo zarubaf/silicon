@@ -428,6 +428,9 @@ impl Evaluator<'_> {
     fn attachment(&mut self, file: &Resolved, i: usize, a: &Attachment) -> Res<String> {
         // Pass 3 resolves the paths of each attachment, so they exist.
         let (contract, proof) = file.attachment(i).cloned().unwrap_or_default();
+        // The clone and the quote below each copy the two names.
+        #[cfg(test)]
+        crate::counters::copied(2 * (contract.name.len() + proof.name.len()) as u64);
         let mut parts = Vec::new();
         for (kind, app, args) in [
             ("contract", contract, &a.contract_args),

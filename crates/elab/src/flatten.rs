@@ -44,7 +44,7 @@ use crate::layout::{self, Env, Leaves, Shapes};
 use crate::names::{Field, Name, PathId, Role, Sym, encode};
 use crate::tags::{self, Child, Info, Memory, Request};
 use crate::types::{Ty, TyId};
-use crate::value::{Value, int_size};
+use crate::value::{Value, copy_text, int_size};
 use crate::{Code, Error};
 use core_ir::ast::{
     BinOp as CBin, Conn, Dep, Design as CDesign, Dir, Expr, Extern, Item, Module, Name as CName,
@@ -1151,9 +1151,9 @@ impl<'d> Lower<'d> {
                     .inputs
                     .iter()
                     .filter(|(u, _)| live.contains(u.as_str()))
-                    .map(|(u, _)| u.clone())
+                    .map(|(u, _)| copy_text(u))
                     .collect(),
-                None => inputs.clone(),
+                None => inputs.iter().map(|u| copy_text(u)).collect(),
             };
             self.charge(q.pos, listed.len() as u128)?;
             #[cfg(test)]

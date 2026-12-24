@@ -638,6 +638,8 @@ impl Evaluator<'_> {
             Part::Value(a) => a.size(&self.graph, &self.tys),
             Part::Empty(_) => 1,
             Part::Array(_, ps) | Part::Tuple(_, ps) => {
+                #[cfg(test)]
+                crate::counters::searched(ps.len() as u64);
                 1 + ps.iter().map(|p| self.part_size(p)).sum::<u64>()
             }
         }

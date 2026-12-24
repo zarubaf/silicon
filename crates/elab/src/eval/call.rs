@@ -543,6 +543,8 @@ impl<'a> Evaluator<'a> {
             return self.data_bits(pos, g, &vs);
         }
         let mut sizes = 0u128;
+        #[cfg(test)]
+        crate::counters::searched(vs.len() as u64);
         for v in &vs {
             sizes += self.size(v);
         }

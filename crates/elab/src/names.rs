@@ -16,7 +16,7 @@
 //! a larger key with `S012`, so `decode` gives `None` for a larger number.
 
 use crate::int::Int;
-use crate::value::{InstantiationId, Value};
+use crate::value::{InstantiationId, Value, copy_text};
 use package::sha256;
 
 /// The roles of section 7.2: clock, reset, call result, memory response, and memory request.
@@ -111,7 +111,7 @@ impl Field {
     #[must_use]
     pub fn encode(&self) -> String {
         match self {
-            Field::User(s) => s.clone(),
+            Field::User(s) => copy_text(s),
             Field::Int(n) if n.is_negative() => format!("{}n", n.neg()),
             Field::Int(n) => n.to_string(),
             Field::Call(k) => format!("{k}c"),
@@ -315,7 +315,7 @@ impl Prefix {
             _ => (0, 0, 0),
         };
         Prefix {
-            name: p.name.clone(),
+            name: copy_text(&p.name),
             fields: vec![
                 Field::Release(a, b, c),
                 Field::Digest(digest(&p.serialize())),
@@ -328,11 +328,13 @@ impl Prefix {
     /// field, the digest field, then the fields of `bare`.
     #[must_use]
     pub(crate) fn before(&self, bare: Name) -> Name {
+        #[cfg(test)]
+        crate::counters::copied(self.fields.len() as u64);
         let mut rest = self.fields.clone();
         rest.push(Field::User(bare.head));
         rest.extend(bare.rest);
         Name {
-            head: self.name.clone(),
+            head: copy_text(&self.name),
             rest,
         }
     }
@@ -347,7 +349,7 @@ pub fn module_name(digest: fn(&str) -> String, id: &InstantiationId, serial: &st
     let fields: Option<Vec<Field>> = id.args.iter().map(readable).collect();
     if let Some(rest) = fields {
         let p = Name {
-            head: id.module.clone(),
+            head: copy_text(&id.module),
             rest,
         };
         if p.byte_size() <= 64 {
@@ -355,7 +357,7 @@ pub fn module_name(digest: fn(&str) -> String, id: &InstantiationId, serial: &st
         }
     }
     Name {
-        head: id.module.clone(),
+        head: copy_text(&id.module),
         rest: vec![Field::Digest(digest(serial))],
     }
 }
@@ -382,7 +384,7 @@ impl Step {
     /// The field of a name that the step makes, with the text of each symbol from `texts`.
     pub(crate) fn field(&self, texts: &[String]) -> Field {
         match self {
-            Step::User(s) => Field::User(texts.get(*s).cloned().unwrap_or_default()),
+            Step::User(s) => Field::User(texts.get(*s).map(|t| copy_text(t)).unwrap_or_default()),
             Step::Int(n) => Field::Int(n.clone()),
             Step::Call(k) => Field::Call(*k),
             Step::Version(k) => Field::Version(*k),
@@ -398,7 +400,7 @@ impl Step {
 pub(crate) fn entry_text(x: &str, key: Option<u32>) -> String {
     match key {
         Some(k) => format!("{x}[{k}]"),
-        None => x.to_owned(),
+        None => copy_text(x),
     }
 }
 
@@ -484,7 +486,7 @@ impl Paths {
     }
 
     fn source_text(&self, p: PathId, texts: &[String]) -> String {
-        let text = |s: Sym| texts.get(s).cloned().unwrap_or_default();
+        let text = |s: Sym| texts.get(s).map(|t| copy_text(t)).unwrap_or_default();
         let mut first = None;
         let mut at = p;
         loop {
@@ -512,7 +514,7 @@ impl Paths {
 
     /// The name of a path, with the text of each symbol from `texts`.
     pub(crate) fn name(&self, p: PathId, texts: &[String]) -> Name {
-        let text = |s: Sym| texts.get(s).cloned().unwrap_or_default();
+        let text = |s: Sym| texts.get(s).map(|t| copy_text(t)).unwrap_or_default();
         let mut rest = Vec::new();
         let mut at = p;
         loop {

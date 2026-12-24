@@ -77,6 +77,8 @@ impl Value {
     /// each element.
     #[must_use]
     pub fn tuple(elems: Vec<Value>) -> Value {
+        #[cfg(test)]
+        crate::counters::searched(2 * elems.len() as u64);
         let flags = Flags {
             funcs: elems.iter().any(Value::holds_fn),
             enums: elems.iter().any(Value::holds_enum),
