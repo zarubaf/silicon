@@ -6,9 +6,9 @@
 
 use super::field::{At, InstInfo};
 use super::handle::same_form;
-use super::store::Mark;
+use super::store::{Mark, OldAt, Source};
 use super::typed::Whole;
-use super::{Evaluator, Opnd, Out, Res, fail, need};
+use super::{Evaluator, Opnd, Out, Res, Stop, fail, need};
 use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{Handle, Kind as Resource, Ref, Root, Seen, Val};
@@ -98,6 +98,20 @@ impl Followed {
             string_last,
         }
     }
+}
+
+/// The defect of a changed part that the log gives no form.
+fn formless() -> Stop {
+    Stop::Defect("a changed part has no form".to_owned())
+}
+
+/// An old part that lies whole somewhere (`Evaluator::follow_whole`): its local, its path, where
+/// it is in the log, and the position of the step from a changed part that entered it, if one did.
+struct OldPart {
+    root: Root,
+    path: Vec<usize>,
+    at: OldAt,
+    entered: Option<Pos>,
 }
 
 /// What the walk along a place knows of the type of the part: its type, no type, or the type
@@ -658,7 +672,6 @@ impl Evaluator<'_> {
         let mut keyed = Keyed::new(steps.len());
         let mut stop = None;
         let held = self.held_path(&base, known);
-        let tracked = held.is_none().then(|| self.static_path(&base)).flatten();
         let on_agg = matches!(self.opnd_seen(&base), Seen::Agg(_));
         // A base that the step of an `@field` reads (Lean `baseData`) reads after the key of the
         // step evaluates and before the next key, so such a step ends its segment.
@@ -671,15 +684,11 @@ impl Evaluator<'_> {
         let at = self.store.park(base.into_out());
         let mut held = match held {
             Some((r, ty)) => {
-                self.store.cursor(at, r, true);
+                self.store.cursor(at, r);
                 Some(ty)
             }
             None => None,
         };
-        let follows = tracked.is_some();
-        if let Some(r) = tracked {
-            self.store.cursor(at, r, false);
-        }
         for (n, step) in steps.iter().enumerate() {
             // A selection of a hardware aggregate normalizes an empty part, which charges its
             // size. As in Lean, that charge comes before the next index evaluates, so the
@@ -722,12 +731,7 @@ impl Evaluator<'_> {
                 Ok(mut k) => {
                     self.pay_named(&mut k, n == 0 && reads_base);
                     let next = held.and_then(|ty| self.held_step(ty, &k));
-                    let number = if follows {
-                        self.held_step(known, &k).map(|(number, _)| number)
-                    } else {
-                        next.map(|(number, _)| number)
-                    };
-                    self.store.cursor_step(at, number);
+                    self.store.cursor_step(at, next.map(|(number, _)| number));
                     held = next.map(|(_, ty)| ty);
                     after = known.and_then(|t| self.key_ty(t, &k));
                     self.push_key(&mut keyed, k, known);
@@ -955,10 +959,9 @@ impl Evaluator<'_> {
         }
     }
 
-    /// The walk of the segment that waited at `at` along its evaluated steps `keyed`. A step that
-    /// goes into a list a change reached splits the walk: the first steps walk the live local, and
-    /// only the part where they end gets a copy of its old value. `passed` counts the steps that
-    /// passed, so an error names its step.
+    /// The walk of the segment that waited at `at` along its evaluated steps `keyed`. A read whose
+    /// local changed while it waited walks the local as it was (`follow_old`). `passed` counts the
+    /// steps that passed, so an error names its step.
     fn followed(
         &mut self,
         at: usize,
@@ -969,19 +972,10 @@ impl Evaluator<'_> {
         // A segment whose key `failed` ends the run with its error, or with the error of a check
         // of its steps. Its result is never used, so the part where it ends does not resolve.
         self.store.discard(failed);
-        let (parked, mark, split) = self.store.unpark(at);
-        let followed = match (split, mark) {
-            // The steps walk the old part that a place update replaced (`Walk::Inside`).
-            (None, Some(m)) if self.store.written_walk().is_some() => {
-                self.follow_written(parked, keyed, &m, passed)
-            }
-            _ => match split {
-                Some(n) => {
-                    let (first, rest) = keyed.split_at(n.min(keyed.len()));
-                    self.follow_crossed(parked, (first, rest), mark.as_ref(), passed)
-                }
-                None => self.follow(Opnd::of_out(parked), keyed, mark.as_ref(), passed),
-            },
+        let (parked, mark) = self.store.unpark(at);
+        let followed = match mark {
+            Some(mark) => self.follow_old(parked, keyed, mark, passed),
+            None => self.follow(Opnd::of_out(parked), keyed, passed),
         };
         if let Some(mark) = &mark {
             self.store.finish(mark);
@@ -999,16 +993,6 @@ impl Evaluator<'_> {
         };
         (matches!(r.root, Root::Local(..)) && matches!(self.store.root(&r.root), Val::Agg(_)))
             .then(|| (r.clone(), ty))
-    }
-
-    /// The reference of a base that is a part of a static local. The read follows the numbers of
-    /// its steps, so its result resolves at the part where it ends.
-    fn static_path(&self, base: &Opnd) -> Option<Ref> {
-        let Opnd::Static(Out::Ref(r)) = base else {
-            return None;
-        };
-        (matches!(r.root, Root::Local(..)) && matches!(self.store.root(&r.root), Val::Static(_)))
-            .then(|| r.clone())
     }
 
     /// The number of the step `key`, which the walk takes from a part of type `ty`, and the type
@@ -1066,41 +1050,15 @@ impl Evaluator<'_> {
         }
     }
 
-    /// The result `out` of a read, as the window left the part it refers to. The steps of the
-    /// read have walked: the part is the one where the read ends, or the list where a split walk
-    /// stops, and it resolves here.
-    fn resolve_ref(&mut self, mark: Option<&Mark>, out: Out) -> Out {
-        if self.store.discarding() {
-            return out;
-        }
-        self.resolve_mid(mark, out)
-    }
-
-    /// `resolve_ref` for a part that later steps of the read walk, so it resolves also on a run
-    /// that fails: the checks of those steps read it.
-    fn resolve_mid(&mut self, mark: Option<&Mark>, out: Out) -> Out {
-        let Some(mark) = mark else {
-            return out;
-        };
-        self.store.resolved(out, *mark)
-    }
-
     /// The walk of a read along the evaluated indices `keyed`, in one pass: the result, and
     /// whether the container after the last step is a type. A string container ends a segment:
     /// its index makes a new string, which is the base of the next segment. `passed` gains the
     /// steps that passed.
-    fn follow(
-        &mut self,
-        base: Opnd,
-        keyed: &[Key<'_>],
-        mark: Option<&Mark>,
-        passed: &mut usize,
-    ) -> Res<Followed> {
+    fn follow(&mut self, base: Opnd, keyed: &[Key<'_>], passed: &mut usize) -> Res<Followed> {
         let start = *passed;
         let mut base = base;
         let mut string_last = false;
         let mut rest = keyed;
-        let mut mark = mark;
         let followed = 'walk: loop {
             // An `@field` step that needs its whole base takes it as a result: a handle, or a name
             // that waits for its charge. The steps after it go on from its part.
@@ -1111,7 +1069,7 @@ impl Evaluator<'_> {
                 let out = self.named_step(base.into_out(), n)?;
                 rest = rest.get(1..).unwrap_or_default();
                 if rest.is_empty() {
-                    break 'walk Followed::new(self.resolve_ref(mark, out), false, false);
+                    break 'walk Followed::new(out, false, false);
                 }
                 base = Opnd::of_out(out);
             }
@@ -1121,7 +1079,7 @@ impl Evaluator<'_> {
             base = through;
             rest = rest.get(taken..).unwrap_or_default();
             if taken > 0 && rest.is_empty() {
-                break 'walk Followed::new(self.resolve_ref(mark, base.into_out()), false, false);
+                break 'walk Followed::new(base.into_out(), false, false);
             }
             // The steps on an aggregate each give a part in constant work, so they take no walk
             // along a path. A part that is not an aggregate ends them.
@@ -1135,7 +1093,7 @@ impl Evaluator<'_> {
                 };
                 rest = rest.get(1..).unwrap_or_default();
                 if rest.is_empty() {
-                    break 'walk Followed::new(self.resolve_ref(mark, out), false, false);
+                    break 'walk Followed::new(out, false, false);
                 }
                 base = Opnd::of_out(out);
             }
@@ -1178,15 +1136,9 @@ impl Evaluator<'_> {
             for number in path {
                 out = elem(Opnd::Static(out), number);
             }
-            let out = if name_step.is_some() || string_step.is_some() {
-                self.resolve_mid(mark, out)
-            } else {
-                self.resolve_ref(mark, out)
-            };
             if let Some(at) = name_step {
                 base = Opnd::of_out(out);
                 rest = rest.get(at..).unwrap_or_default();
-                mark = None;
                 continue;
             }
             let Some(at) = string_step else {
@@ -1199,7 +1151,6 @@ impl Evaluator<'_> {
             base = Opnd::Static(self.str_at(*q, *xp, &out, i)?);
             rest = rest.get(at + 1..).unwrap_or_default();
             string_last = rest.is_empty();
-            mark = None;
         };
         *passed = start + keyed.len();
         Ok(followed)
@@ -1213,106 +1164,226 @@ impl Evaluator<'_> {
         Ok(Out::Made(self.store.take(out)))
     }
 
-    /// The walk of a read inside the old part of a place update, which the store shows, from the
-    /// part `part` that the steps `keyed` start at. The steps walk the old part, so their checks
-    /// see it as the read found it, up to a list that a `push` or a `pop` changed before the
-    /// update. There the steps go on as at any list that a change reached (`follow_crossed`).
-    /// The end resolves from the log, so the read copies only its end.
-    fn follow_written(
-        &mut self,
-        part: Out,
-        keyed: &[Key<'_>],
-        mark: &Mark,
-        passed: &mut usize,
-    ) -> Res<Followed> {
-        let (place, cross) = self.store.written_walk().unwrap_or_default();
-        let (to, after) = keyed.split_at(cross.map_or(keyed.len(), |n| n.min(keyed.len())));
-        let walked = self.follow(Opnd::of_out(part), to, None, passed);
-        self.store.leave_view();
-        let walked = walked?;
-        let Out::Ref(r) = walked.out else {
-            return Ok(walked);
-        };
-        let end = Out::Ref(Ref {
-            root: mark.root,
-            path: [&place[..], &r.path].concat(),
-        });
-        if after.is_empty() {
-            let out = self.resolve_ref(Some(mark), end);
-            return Ok(Followed::new(out, walked.at_type, walked.string_last));
-        }
-        self.follow_crossed(end, (&[], after), Some(mark), passed)
-    }
-
-    /// The walk of a read whose steps go into a list or a part that a change reached: `first`
-    /// leads to the list or the container of the part, and `rest` starts with the step into it.
-    /// An index in the old range of the list resolves the element alone, so no copy of the list
-    /// is made. A part that a place update replaced resolves alone from the log too. Else the
-    /// read copies the list as it was, which gives the error of the step.
-    fn follow_crossed(
+    /// The walk of a read at the part `parked` of a local that changed while the read waited: the
+    /// steps see the local as it was at `mark` (`eval/store/history`). While no stored value
+    /// holds the old part whole (`Source::Changed`), a step takes its number from the form of the
+    /// part (`old_step`), and the walk goes on to the old part of that number. A part that lies
+    /// whole somewhere takes the later steps where it lies (`follow_whole`). When it lies in the
+    /// part that gave the form, the walk there takes the step into it too, so the step normalizes
+    /// it as any step does. A read that ends at a changed part copies that part. A step that the
+    /// form does not pass copies the changed part once, and the walk of the copy gives the result
+    /// or the error of the step.
+    fn follow_old(
         &mut self,
         parked: Out,
-        (first, rest): (&[Key<'_>], &[Key<'_>]),
-        mark: Option<&Mark>,
+        keyed: &[Key<'_>],
+        mark: Mark,
         passed: &mut usize,
     ) -> Res<Followed> {
-        let list = self.follow(Opnd::of_out(parked), first, None, passed)?.out;
-        let step = rest.first().and_then(|key| match key {
-            Key::Index(_, _, Index::Number(j)) => Some(*j),
-            Key::Named(n) => n.at,
+        let Out::Ref(Ref { root, mut path }) = parked else {
+            return Err(Stop::Defect(
+                "a read with a mark refers to no local".to_owned(),
+            ));
+        };
+        let mut at = self.store.old_at(mark, &path);
+        let source = self.store.old_source(mark, &at);
+        if !matches!(source, Source::Changed) {
+            let part = OldPart {
+                root,
+                path,
+                at,
+                entered: None,
+            };
+            return self.follow_whole(mark, source, part, keyed, passed);
+        }
+        let mut shape = self
+            .store
+            .old_shape(mark, &at, &path)
+            .ok_or_else(formless)?;
+        let mut rest = keyed;
+        loop {
+            let Some(key) = rest.first() else {
+                let out = if self.store.discarding() {
+                    Out::Ref(Ref { root, path })
+                } else {
+                    Out::Kept(self.old_copy(mark, &path)?, root)
+                };
+                return Ok(Followed::new(out, false, false));
+            };
+            let Some(k) = self.old_step(mark, &at, shape, key) else {
+                let part = Out::Kept(self.old_copy(mark, &path)?, root);
+                return self.follow(Opnd::of_out(part), rest, passed);
+            };
+            let child = self.store.old_child(mark, &at, k);
+            let source = self.store.old_source(mark, &child);
+            let within = match source {
+                Source::Changed => {
+                    shape = self
+                        .store
+                        .old_shape_child(mark, &at, &child, shape, k)
+                        .ok_or_else(formless)?;
+                    *passed += 1;
+                    path.push(k);
+                    at = child;
+                    rest = rest.get(1..).unwrap_or_default();
+                    continue;
+                }
+                Source::Live => at.start.is_none(),
+                Source::Saved(s) => at.start.is_some_and(|p| p.pos == s.pos),
+                Source::Header(_) => false,
+            };
+            let part = if within {
+                OldPart {
+                    root,
+                    path,
+                    at,
+                    entered: None,
+                }
+            } else {
+                *passed += 1;
+                rest = rest.get(1..).unwrap_or_default();
+                path.push(k);
+                OldPart {
+                    root,
+                    path,
+                    at: child,
+                    entered: Some(key_pos(key)),
+                }
+            };
+            return self.follow_whole(mark, source, part, rest, passed);
+        }
+    }
+
+    /// The copy of the changed old part at `path`. A change reached it, so the log gives it.
+    fn old_copy(&mut self, mark: Mark, path: &[usize]) -> Res<Val> {
+        self.store
+            .old_copy(mark, path)
+            .ok_or_else(|| Stop::Defect("a changed part has no old value".to_owned()))
+    }
+
+    /// The number of the part that `key` takes from the changed old part `at` with the form
+    /// `shape`, if the step passes on that form. A change below a part keeps its kind and its parts, so the part
+    /// where it lies now checks the step, and a list checks it against its old length. A key that
+    /// pays for its name at its step takes the part as a value first, so it gives no number.
+    fn old_step(&self, mark: Mark, at: &OldAt, shape: Seen<'_>, key: &Key<'_>) -> Option<usize> {
+        let len = match shape {
+            Seen::Static(Value::List(_, xs)) => Some(xs.len()),
+            Seen::Agg(Agg::List(_, p)) => Some(p.0.len()),
             _ => None,
-        });
-        // A part that a place update replaced: the later steps walk the old part where it lies in
-        // the log, and the read copies only its end. The trail of the read gave the step into the
-        // part its number by the type, so the step needs no check of the value.
-        if let (Some(mark), Some(_), Out::Ref(r)) = (mark, rest.first(), &list)
-            && step.is_none_or(|j| self.store.old_len(*mark, &r.path).is_none_or(|len| j < len))
-            && self.store.enter_written(*mark, &r.path)
-        {
-            *passed += 1;
-            let part = Out::Ref(Ref {
-                root: mark.root,
-                path: Vec::new(),
-            });
-            return self.follow_written(part, rest.get(1..).unwrap_or_default(), mark, passed);
+        };
+        match key {
+            Key::Named(n) if n.charges && !n.paid => None,
+            _ if len.is_some() => {
+                let len = self.store.old_len(mark, at).or(len)?;
+                let k = match key {
+                    Key::Index(_, _, Index::Number(k)) => Some(*k),
+                    Key::Named(n) => n.at,
+                    _ => None,
+                }?;
+                (k < len).then_some(k)
+            }
+            Key::Named(n) => self.named_number(n, shape).ok().map(|(k, _)| k),
+            key => self.step_at(key, shape).ok().map(|(k, _)| k),
         }
-        if let (Some(mark), Some(j), Out::Ref(r)) = (mark, step, &list)
-            && (self
-                .store
-                .old_len(*mark, &r.path)
-                .is_some_and(|len| j < len)
-                || self.store.replaced_part(*mark, &r.path, j))
-        {
-            let at = [&r.path[..], &[j]].concat();
-            let after = rest.get(1..).unwrap_or_default();
-            // A place update replaced a part below the element: the steps walk the live local up
-            // to the container of that part, and then the old part.
-            if let Some(len) = self.store.place_below(*mark, &at)
-                && let Some((to, tail)) = after.split_at_checked(len - 1 - at.len())
+    }
+
+    /// The walk from the old part `part`, which lies whole at `source`: in the live local, in the
+    /// part that an entry took out, which a view then shows, or as a reference that a place update
+    /// expanded. A step into the part from a changed part normalizes it as the step of a node
+    /// does (`agg_part`). The read copies only the part where it ends.
+    fn follow_whole(
+        &mut self,
+        mark: Mark,
+        source: Source,
+        part: OldPart,
+        rest: &[Key<'_>],
+        passed: &mut usize,
+    ) -> Res<Followed> {
+        let OldPart {
+            root,
+            path,
+            at,
+            entered,
+        } = part;
+        let (base, shown) = match source {
+            Source::Live => (Out::Ref(Ref { root, path }), false),
+            Source::Saved(s) => {
+                self.store.show(mark, s.pos);
+                let rel = path.get(s.used..).unwrap_or_default().to_vec();
+                (Out::Ref(Ref { root, path: rel }), true)
+            }
+            Source::Header(pos) => match self.store.old_header(mark, pos, &at) {
+                Some(v) => (Out::Kept(v, root), false),
+                None => return Err(Stop::Defect("an expanded part has no form".to_owned())),
+            },
+            Source::Changed => {
+                return Err(Stop::Defect("a changed part is not whole".to_owned()));
+            }
+        };
+        let walked = self.walk_whole(base, entered, rest, passed);
+        // The end of a walk in a shown part is a part of the log: the result copies it.
+        let walked = match walked {
+            Ok(mut w) if shown => {
+                if !self.store.discarding()
+                    && let Out::Ref(r) = &w.out
+                    && r.root == root
+                {
+                    let out = std::mem::replace(&mut w.out, Out::Made(Val::Static(Value::Unit)));
+                    w.out = Out::Kept(self.store.take(out), root);
+                }
+                Ok(w)
+            }
+            other => other,
+        };
+        self.store.hide();
+        walked
+    }
+
+    /// The walk of the steps `rest` from the old part `base`, after the step at `entered` into it
+    /// normalizes it, if a step from a changed part entered it.
+    fn walk_whole(
+        &mut self,
+        base: Out,
+        entered: Option<Pos>,
+        rest: &[Key<'_>],
+        passed: &mut usize,
+    ) -> Res<Followed> {
+        let base = match entered {
+            Some(pos) => self.entered(pos, base)?,
+            None => base,
+        };
+        if rest.is_empty() {
+            return Ok(Followed::new(base, false, false));
+        }
+        self.follow(Opnd::of_out(base), rest, passed)
+    }
+
+    /// The part `out` that a step at `pos` from a changed part entered. A reference without a
+    /// hardware leaf or of a scalar type is not in its normal form, so it normalizes as a part
+    /// of a node does (`agg_part`). The changed part is an old value, so the result keeps the
+    /// local of the read.
+    fn entered(&mut self, pos: Pos, out: Out) -> Res<Out> {
+        let abnormal = match self.store.seen(&out) {
+            Seen::Agg(Agg::Ref(b, t))
+                if self.tys.meta(*t).leaves.is_zero()
+                    || matches!(self.tys.get(*t), Ty::Bool | Ty::UInt(_) | Ty::SInt(_)) =>
             {
-                *passed += 1;
-                let element = elem(Opnd::Static(list), j);
-                return self.follow_crossed(element, (to, tail), Some(mark), passed);
+                Some((b.clone(), *t))
             }
-            // No change reached the element, so it is the old one: the steps walk it in the live
-            // local, and the read resolves at its end.
-            if !self.store.reached(*mark, &at) {
-                *passed += 1;
-                let element = elem(Opnd::Static(list), j);
-                return self.follow(Opnd::of_out(element), after, Some(mark), passed);
-            }
-            let element = elem(Opnd::Static(list), j);
-            let out = self.resolve_mid(Some(mark), element);
-            *passed += 1;
-            return self.follow(
-                Opnd::of_out(out),
-                rest.get(1..).unwrap_or_default(),
-                None,
-                passed,
-            );
-        }
-        let list = self.resolve_mid(mark, list);
-        self.follow(Opnd::of_out(list), rest, None, passed)
+            _ => None,
+        };
+        let Some((b, t)) = abnormal else {
+            return Ok(out);
+        };
+        let root = match &out {
+            Out::Ref(r) => Some(r.root),
+            o => o.kept(),
+        };
+        let v = self.normalize(pos, Agg::Ref(b, t))?;
+        Ok(match root {
+            Some(root) => Out::Kept(v, root),
+            None => Out::Made(v),
+        })
     }
 
     /// The longest run of steps of `keys` that stay inside the nodes of an aggregate root, taken

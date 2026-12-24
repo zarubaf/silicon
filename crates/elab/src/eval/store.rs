@@ -7,7 +7,7 @@ mod cursor;
 mod history;
 mod park;
 
-pub(super) use history::Mark;
+pub(super) use history::{Mark, OldAt, Source};
 
 use super::Out;
 use crate::agg::Agg;
@@ -70,8 +70,6 @@ pub(super) struct Store {
     marks: Vec<Option<history::Mark>>,
     /// The old local that the walk of a read finds in place of a live one (`history::View`).
     view: Option<history::View>,
-    /// The read that walks through a part that a place update replaced (`history::Through`).
-    through: Option<history::Through>,
     /// The walk of a read whose key failed: its end does not resolve (`Store::discard`).
     discard: bool,
     /// The number of parked results that hold each local (section 5.4): a reference to a static
@@ -111,7 +109,6 @@ impl Store {
             parked: Vec::new(),
             marks: Vec::new(),
             view: None,
-            through: None,
             discard: false,
             holds: BTreeMap::new(),
             held_by: Vec::new(),
