@@ -10,6 +10,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use super::miter::{FREE, Miter, SIDES, TOP};
+use super::pattern::concatenations;
 use super::rtlil;
 use crate::lec::sv::escaped;
 
@@ -54,16 +55,20 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 }
 
 /// Reads the module `top` of the Verilog `file` as the side `side` (0 or 1)
-/// into `dir`. Yosys reads the text with the macro `SYNTHESIS`, makes each
-/// process a cell, and flattens the hierarchy. Returns the RTLIL of the side.
+/// into `dir`. Each constant table of `firtool` becomes a concatenation
+/// ([`concatenations`]). Yosys reads the text with the macro `SYNTHESIS`,
+/// makes each process a cell, and flattens the hierarchy. Returns the RTLIL
+/// of the side.
 pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<String> {
     let module = SIDES[side].0;
+    let text = std::fs::read_to_string(file).with_context(|| format!("{}", file.display()))?;
+    std::fs::write(dir.join(format!("{module}.sv")), concatenations(&text))?;
     // A name with `\` is a public name of Yosys, exactly as the text has it.
     // The second `hierarchy` removes each module that `flatten` made unused.
     let script = format!(
-        "read_verilog -sv -DSYNTHESIS {}; hierarchy -check -top \\{top}; proc; flatten; \
-         hierarchy -top \\{top}; check -assert; rename -top {module}; write_rtlil {module}.il",
-        file.display()
+        "read_verilog -sv -DSYNTHESIS {module}.sv; hierarchy -check -top \\{top}; proc; \
+         flatten; hierarchy -top \\{top}; check -assert; rename -top {module}; \
+         write_rtlil {module}.il"
     );
     yosys(dir, &[script]).with_context(|| format!("the module `{top}` of {}", file.display()))?;
     Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
