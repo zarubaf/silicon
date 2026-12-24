@@ -171,6 +171,15 @@ The reference has three sources of `x`:
 
 This document reads an `x` constant as a free value, on the reference side. The port has no such value. Thus the obligation fails when an `x` reaches an output or a register of the unit.
 
+The Yosys reading of the reference adds more `x` bits, also in a module with no `x` constant (#766). A read port with a combinational read has the clock `1'x`. A write port has an `x` address and `x` data when its enable is 0. After the map of section 6.4, a read outside the range has no driver.
+
+`cargo xtask sec` gives each `x` bit its own free value, in each cycle and on each side (`setundef -anyseq` of Yosys). A wire with no driver gets the same value. The model of an `x` of a cell, such as a `$shiftx`, is the same (#715). The argument has two parts:
+
+- **Each value of the text is a value of the model.** A 2-state reading puts some value in place of each `x` in each cycle. A free value can take that value. Thus each trace of the text is a trace of the model, on each side.
+- **The model does not hide a difference.** The engine proves the outputs equal for each choice of the free values on the two sides. The choices are independent, so a design with an `x` passes against a design with a fixed value only if no output can show the `x`.
+
+The pairs `x_constant`, `x_constant_case`, and `x_constant_state` have an `x` on one side and a fixed value on the other side. They fail. In `x_constant_state`, the `x` reaches the output only after an input sets a register. The pair `x_constant_self` compares a visible `x` with itself, and it fails too. The pair `x_constant_masked` has a mask that clears the `x`, and it passes.
+
 Each of the 18 memory modules shows its `x` at its own border, so none of them can be a unit. Thus a unit is a module together with these children:
 
 - Each memory module with a direct read. Its parent drives the enable with 1 in each case of this configuration, and the `x` then stays inside.
@@ -180,7 +189,7 @@ No reading of `x` as zero is a default. A unit with a visible `x` at its border 
 
 ### 4.6 A unit with no reset
 
-33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either, but the tool still rejects a memory. The obligation of section 4.1 then has no reset cycle. The tool accepts a side with no reset only when the other side has none too.
+33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register with no reset (section 6.4). The obligation of section 4.1 then has no reset cycle. The tool accepts a side with no reset only when the other side has none too.
 
 With no reset, no register bit has a reset value. Thus each register bit takes a fresh value in cycle 1, and the two sides are independent in it. A pair of the start relation shares one fresh value, and rule 4 holds for each register, because the side has no reset. Cycle 0 then has no function: no value of cycle 0 reaches cycle 1.
 
@@ -211,7 +220,7 @@ The Verilog reader of Yosys is the weak part:
 
 - It rejected the SystemVerilog of `silicon build` and each emitted memory model. A local variable in an `always_ff` block was the cause in both. The lowering option `disallowLocalVariables` removes it, and Yosys now reads both texts (#697). The packed array of a model is not a cause.
 - It rejects 8 files of the reference at or below `ChipTop`. With `disallowPackedArrays`, it reads each of them.
-- The cause is one form: a constant table as a packed array with an assignment pattern, for example `wire [3:0][2:0] t = '{3'h6, 3'h1, 3'h7, 3'h2};`. The nix environment has no other reader of SystemVerilog for Yosys: no plugin `slang` and no `sv2v`. Thus `cargo xtask sec` writes such a table as a concatenation before Yosys reads the text. It does this only for an array `[N-1:0][W-1:0]` with N elements. Each element must be a literal `W'h...` whose value fits in W bits. Then the two forms have the same value. In IEEE 1800-2017, section 10.9.1 gives the first element of the pattern to the index N-1. Section 7.4.1 makes the element N-1 the most significant part. A concatenation puts its first operand there too. Each literal keeps its width W. Yosys rejects each other pattern of a packed array. It reads the pattern of an unpacked array, such as `wire [3:0] t [3:0]`, and its reading then has an `x` constant, which the tool rejects (`table_unpacked`). The rewrite is a part of the trusted reader. The pair `table_order` compares a table with a chain of selections, so a wrong order of the elements fails.
+- The cause is one form: a constant table as a packed array with an assignment pattern, for example `wire [3:0][2:0] t = '{3'h6, 3'h1, 3'h7, 3'h2};`. The nix environment has no other reader of SystemVerilog for Yosys: no plugin `slang` and no `sv2v`. Thus `cargo xtask sec` writes such a table as a concatenation before Yosys reads the text. It does this only for an array `[N-1:0][W-1:0]` with N elements. Each element must be a literal `W'h...` whose value fits in W bits. Then the two forms have the same value. In IEEE 1800-2017, section 10.9.1 gives the first element of the pattern to the index N-1. Section 7.4.1 makes the element N-1 the most significant part. A concatenation puts its first operand there too. Each literal keeps its width W. Yosys rejects each other pattern of a packed array. It reads the pattern of an unpacked array, such as `wire [3:0] t [3:0]`. Its reading has an `x` constant that no output reads, so the pair `table_unpacked` passes, and `table_unpacked_mutant` fails. The rewrite is a part of the trusted reader. The pair `table_order` compares a table with a chain of selections, so a wrong order of the elements fails.
 
 ## 6. Composition, black boxes, and clocks
 
@@ -267,6 +276,17 @@ A memory macro of the reference has one port for read and write, a synchronous r
 - **Macros.** The comparison uses the border of the macro. The macro is a black box, and section 6.2 assumes its state. The Silicon side needs a wrapper module with the ports of the macro. A mask needs one Silicon memory for each mask lane.
 - **The wrapper against the macro model.** This is one more obligation for each configuration. It was not measured, and it needs its own issue. A memory of 2048 words has 65,536 state bits as registers, so it probably needs the memory theory of the engine.
 - **Direct reads.** The source language has no combinational read (issue #698), so a port writes such a memory as registers. The queue experiment did this.
+
+`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. It has no reset, so it takes a fresh value in cycle 1, as section 4.6 gives. A line `start m[i] w` of the map pairs it with a register `w` of the other side, and the result is then `CONDITIONAL`. The other choice was a memory as a shared black box with equal outputs for equal input histories. It needs a proof that the two instances get equal inputs in each cycle. The child stand-in of section 6.1 gives that proof, and it does not exist yet. The map needs no new assumption: the start relation and its four rules already cover a word.
+
+The map has these properties:
+
+- **A read.** A combinational read decodes the address with multiplexers. A read in a clocked block gets the value before the write of the same edge, as in the text. A read outside the range has no driver, so it is a free value (section 4.5).
+- **A write.** A write sets each word whose index equals the address, where the enable is 1. A write outside the range sets no word.
+- **A word with no write.** It keeps its power-on value, the fresh value of cycle 1. Without a start pair, each side has its own value. Thus such a read against a constant fails (`memory_unwritten`).
+- **Cost.** Each word is a register for the engine. A macro of 2048 words with 32 bits is 65,536 such bits.
+
+A memory against itself with no map fails in cycle 1, because its output shows a word with no write (`memory`). With a start line for each word, the result is `CONDITIONAL` (`memory_self`). Other pairs of `tests/sec/` must fail. They change the depth, the width, the read latency, or the polarity of the write enable. Others change the data of a read on the address of a write, or a write outside the range.
 
 ### 6.5 Clocks and asynchronous reset
 
@@ -352,7 +372,7 @@ This document takes option 3 as the default plan. The evidence gives no argument
 
 1. Decide the questions of section 12.
 2. Add `yosys`, `sby`, `yices`, and `abc-verifier` to the flake. Add `firtool` 1.75.0 as a pinned download, for the reference only.
-3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the start relation with its four rules, the clock check, the cover, and pairs of the kind `invariant`. It does not have the black box stand-ins, a port with no partner, memories, an `x` constant, or the shared value of section 4.4. It has one reset cycle only, and it writes no build record file.
+3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the start relation with its four rules, the clock check, the cover, and pairs of the kind `invariant`. It does not have the black box stand-ins, a port with no partner, or the shared value of section 4.4. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
 4. Put the reference text of the pilot modules into the repository, after issue #673 on the license.
 5. Run the pilot of issue #666 as the first step of the main risk section. Its modules are `Queue2_TLBundleD_a32d8s1k1z4u`, `Arbiter3_LLWB`, and `rockettile_icache_tag_array_0` with its macro. The arbiter needs the constant rule. Put the queue into `just ci`, which closes the second done criterion of issue #668.
 
