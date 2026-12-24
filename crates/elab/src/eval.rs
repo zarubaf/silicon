@@ -915,7 +915,7 @@ impl Evaluator<'_> {
             return fail(Code::S010, pos, "the literal has no value".to_owned());
         };
         self.fuel.pay(u128::from(int_size(n))).map_err(at(pos))?;
-        Ok(Some(Out::Made(Val::Static(Value::Int(n.clone())))))
+        Ok(Some(Out::Made(Val::Static(Value::Int(n.literal())))))
     }
 
     fn made(&mut self, pos: Pos, v: Value) -> Res<Option<Out>> {

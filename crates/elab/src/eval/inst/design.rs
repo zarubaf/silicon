@@ -174,6 +174,8 @@ impl Iface {
                 .cmp(&x.input)
                 .then_with(|| layout::port_order(x.id(), y.id(), texts))
         });
+        #[cfg(test)]
+        crate::counters::searched(publics.len() as u64);
         Iface {
             name,
             ports,

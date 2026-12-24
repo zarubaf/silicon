@@ -828,6 +828,8 @@ impl Evaluator<'_> {
                 ),
             );
         }
+        #[cfg(test)]
+        crate::counters::searched(self.binding.len() as u64);
         if self.binding.contains(&i) {
             return fail(
                 Code::S019,

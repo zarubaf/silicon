@@ -421,6 +421,8 @@ impl<'a> Evaluator<'a> {
         for (c, r) in entry.fields() {
             for (role, named) in [("clock", c), ("reset", r)] {
                 let Some((n, _)) = named else { continue };
+                #[cfg(test)]
+                crate::counters::searched(body.ports.len() as u64);
                 let taken = body
                     .ports
                     .iter()

@@ -45,15 +45,21 @@ pub enum Value {
     Enum(TyId, Bits, Option<Bits>),
 }
 
-/// A copy of the list `xs` of numbers, ids, or paths. Each such copy goes through here.
+/// A copy of the list `xs` of numbers, ids, or paths. Each such copy goes through here, so the
+/// tests count its length.
 #[must_use]
 pub(crate) fn copy_list<T: Clone>(xs: &[T]) -> Vec<T> {
+    #[cfg(test)]
+    crate::counters::copied(xs.len() as u64);
     xs.to_vec()
 }
 
-/// A copy of the text `s`. Each copy of a name or a string goes through here.
+/// A copy of the text `s`. Each copy of a name or a string goes through here, so the tests count
+/// its bytes.
 #[must_use]
 pub(crate) fn copy_text(s: &str) -> String {
+    #[cfg(test)]
+    crate::counters::copied(s.len() as u64);
     s.to_owned()
 }
 

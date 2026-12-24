@@ -11,8 +11,27 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 
 /// An integer of any size, as Lean `Int`.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub struct Int(BigInt);
+
+/// A copy makes the words of the integer, so the tests count them.
+impl Clone for Int {
+    fn clone(&self) -> Int {
+        #[cfg(test)]
+        crate::counters::copied(self.0.bits().div_ceil(64).max(1));
+        self.literal()
+    }
+}
+
+impl Int {
+    /// The value of a number literal for one use of it. The literal makes its value, and its
+    /// charge pays the size, as a string literal does. The counters count no make of a literal,
+    /// so this copy is not counted.
+    #[must_use]
+    pub(crate) fn literal(&self) -> Int {
+        Int(self.0.clone())
+    }
+}
 
 impl Int {
     /// The one place that makes an integer from a result: every operation ends here, so the
@@ -314,9 +333,12 @@ pub(crate) fn word_count(x: &Bits) -> u64 {
     x.value().bits().div_ceil(64).max(1)
 }
 
-/// A copy of the finite value `x`. Each copy of a finite value goes through here.
+/// A copy of the finite value `x`. Each copy of a finite value goes through here, so the tests
+/// count its words.
 #[must_use]
 pub(crate) fn copy_bits(x: &Bits) -> Bits {
+    #[cfg(test)]
+    crate::counters::copied(word_count(x));
     x.clone()
 }
 

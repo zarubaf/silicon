@@ -287,21 +287,45 @@ pub(crate) enum Root {
 /// A reference to a value that exists: a root, then the numbers of the elements of the
 /// containers below it. It copies nothing, so a read that the cost model does not charge does
 /// no work in the size of the value.
-#[derive(Clone)]
 pub(crate) struct Ref {
     pub root: Root,
     pub path: Vec<usize>,
 }
 
+/// A copy of a reference copies its path, so the tests count its numbers.
+impl Clone for Ref {
+    fn clone(&self) -> Ref {
+        #[cfg(test)]
+        crate::counters::copied(self.path.len() as u64);
+        Ref {
+            root: self.root,
+            path: self.path.clone(),
+        }
+    }
+}
+
 /// A part of a literal that waits for its type. It is a value in its normal form as an
 /// aggregate part, the literal `[]` at the position, or an array or a tuple literal at the
 /// position. Such a literal has at least one part that waits.
-#[derive(Clone)]
 pub(crate) enum Part {
     Value(Agg),
     Empty(Pos),
     Array(Pos, Vec<Part>),
     Tuple(Pos, Vec<Part>),
+}
+
+/// A copy of a part counts each of its nodes. The clone of an aggregate counts its own nodes.
+impl Clone for Part {
+    fn clone(&self) -> Part {
+        #[cfg(test)]
+        crate::counters::copied(1);
+        match self {
+            Part::Value(a) => Part::Value(a.clone()),
+            Part::Empty(p) => Part::Empty(*p),
+            Part::Array(p, xs) => Part::Array(*p, xs.clone()),
+            Part::Tuple(p, xs) => Part::Tuple(*p, xs.clone()),
+        }
+    }
 }
 
 /// A value of the evaluator: a static value, a hardware value, or a handle. `Pending` is a

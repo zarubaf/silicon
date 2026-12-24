@@ -44,6 +44,9 @@ fn parameter_of(k: usize, bound: usize) -> usize {
 /// binds at the parameter `bound`.
 fn in_parameter_order<T>(mut vs: Vec<T>, bound: usize) -> Vec<T> {
     if bound > 0 && !vs.is_empty() {
+        // The remove and the insert each move the values after their position.
+        #[cfg(test)]
+        crate::counters::searched(2 * vs.len() as u64);
         let receiver = vs.remove(0);
         vs.insert(bound.min(vs.len()), receiver);
     }
