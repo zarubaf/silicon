@@ -180,6 +180,21 @@ def PrimFn.port : PrimFn → Bool
   | _ => false
 
 /-!
+A prelude declaration: a prelude type, a prelude function, or the prelude struct with the item
+`index` (`preludeStructs`).
+-/
+inductive PreludeDecl where
+  | type (t : PrimType)
+  | fn (f : PrimFn)
+  | struct (index : Nat)
+
+/-! The reference of a prelude declaration. -/
+def PreludeDecl.ref : PreludeDecl → Ref
+  | .type t => .type t
+  | .fn f => .fn f
+  | .struct i => .item i
+
+/-!
 The prelude. It holds the scalar types of section 12.1 and the functions `resize`,
 `reinterpret`, `static_assert`, and `error` of slice 1. It also holds `Unit` and `len`, the
 names of the containers of slice 2, and `Type` and `data_bits`, the names of the types as values.
@@ -190,7 +205,7 @@ type families are `Reg`, `Wire`, `Input`, `Mem`, and `Instance`, and `read` read
 `true` and `false` are keywords, and `T(n)` is syntax, so they need no name. The prelude structs
 are items (`preludeStructs`).
 -/
-def prelude : List (String × Ref) :=
+def prelude : List (String × PreludeDecl) :=
   [("Bool", .type .bool), ("UInt", .type .uint), ("SInt", .type .sint), ("Nat", .type .nat),
    ("Int", .type .int), ("Unit", .type .unit), ("Type", .type .type), ("resize", .fn .resize),
    ("reinterpret", .fn .reinterpret), ("static_assert", .fn .staticAssert),
@@ -928,12 +943,14 @@ def missing (pos : Pos) (n : String) : M Unit :=
 The prelude declaration of the name `n`. A prelude struct is an item after the user items
 (`preludeStructs`).
 -/
-def inPrelude (n : String) : M (Option Ref) := do
+def preludeDecl (n : String) : M (Option PreludeDecl) := do
   match prelude.lookup n with
-  | some r => return some r
+  | some d => return some d
   | none => do
     let k := (← read).items.size
-    return (preludeStruct n).map (.item <| k + ·)
+    return (preludeStruct n).map (.struct <| k + ·)
+
+def inPrelude (n : String) : M (Option Ref) := return (← preludeDecl n).map (·.ref)
 
 /-!
 The declaration of the name `n` at `pos`, or `S003`. After an error, the walk continues with a
@@ -1020,7 +1037,7 @@ The target of a path: a variant of an enum item, an item of a package, a prelude
 inductive Target where
   | variant (item index : Nat)
   | item (index : Nat)
-  | prelude (ref : Ref)
+  | prelude (decl : PreludeDecl)
   | none
 
 /-! True when the name `n` is the built-in package: `std` with no declaration in scope. -/
@@ -1043,8 +1060,8 @@ def stdPath (h : Option Ident) (x y : Ident) : M Target := do
   | none => noItem y
   | some _ =>
     if x.name != "prelude" then return ← noItem x
-    match ← inPrelude y.name with
-    | some r => return .prelude r
+    match ← preludeDecl y.name with
+    | some d => return .prelude d
     | none => noItem y
 
 /-!
@@ -1115,13 +1132,12 @@ def pathRef (pos : Pos) (h : Option Ident) (x y : Ident) : M Target := do
 
 /-!
 The kind of the target of a receiver call that is no function (section 6.2, ADR 0046). An import
-alias is `package` with the `{w}` of its fix when the ordinary scoping at the call finds it, and
-`hidden` when another declaration hides it. `local` is a bare name that only the ordinary scoping
-declares.
+alias is a `package`, with the path of its fix when the ordinary scoping at the call finds the
+alias (rows 6 and 7). `local` is a bare name that only the ordinary scoping declares.
 -/
 inductive NotFn where
   | struct | constant | type | module | variant
-  | package (w : String) | hidden | «local»
+  | package (fix : Option String) | «local»
 
 /-!
 The `S003` texts "Receiver call of" a kind of section 6.2, for the name or path `x`. The kinds
@@ -1140,40 +1156,46 @@ def notFnText (x : String) : NotFn → String
     "function, so name a function after the dot"
   | .variant => s!"`{x}` is a variant, not a function; a receiver call `a.f()` names only a " ++
     "function, so name a function after the dot"
-  | .package w => s!"`{x}` names a package, not a function; a receiver call `a.f()` names only " ++
-    s!"a function, so name a function of its package by a path, as in `a.{w}::f()`"
-  | .hidden => s!"`{x}` names a package, not a function; a receiver call `a.f()` names only a " ++
-    "function, so name a function after the dot"
+  | .package (some w) => s!"`{x}` names a package, not a function; a receiver call `a.f()` " ++
+    s!"names only a function, so name a function of its package by a path, as in `a.{w}::f()`"
+  | .package none => s!"`{x}` names a package, not a function; a receiver call `a.f()` names " ++
+    "only a function, so name a function after the dot"
   | .«local» => s!"`{x}` is a local declaration, not a function item; a receiver call `a.f()` " ++
     s!"never names a local declaration, so write `{x}(a)` if `{x}` holds a function value, or " ++
     "name a function after the dot"
 
 /-!
-Section 6.2 gives the kind of the import alias `z` after the dot of a receiver call. It is
-`package` when the ordinary scoping at the call finds the alias, as `found` tells, else it is
-`hidden`.
+The kind of the item `it` after the dot of a receiver call, or `none` for a function. A `pub`
+mark keeps the kind of its item. An import alias is a package with the fix `fix`.
 -/
-def aliasKind (z : String) (found : Bool) : NotFn :=
-  if found then .package z else .hidden
+def itemKind (fix : Option String) : Source.Item → Option NotFn
+  | .fn .. => none
+  | .const .. => some .constant
+  | .struct .. => some .struct
+  | .alias .. | .enum .. => some .type
+  | .module .. | .extern .. => some .module
+  | .«import» .. => some (.package fix)
+  | .pub _ it => itemKind fix it
 
 /-!
-The target `r` of a receiver call when it is a function, else the kind of the target. The
-functions are the `fn` items and the prelude functions. An import alias has the kind that `imp`
-gives. An item after the user items is a prelude struct. The callee is never a local.
+The kind of the item `i` after the dot, as `itemKind`. An index after the user items is a prelude
+struct (`preludeStructs`).
 -/
-def calleeKind (imp : NotFn) (r : Ref) : M (Except NotFn Ref) := do
-  match r with
-  | .fn _ => return .ok r
-  | .type _ => return .error .type
-  | .local _ | .family .. => return .error .«local»
-  | .item i =>
-    match (← read).items[i]? with
-    | some (.fn ..) => return .ok r
-    | some (.const ..) => return .error .constant
-    | some (.alias ..) | some (.enum ..) => return .error .type
-    | some (.module ..) | some (.extern ..) => return .error .module
-    | some (.«import» ..) => return .error imp
-    | _ => return .error .struct
+def kindAt (fix : Option String) (i : Nat) : M (Option NotFn) := do
+  match (← read).items[i]? with
+  | some it => return itemKind fix it
+  | none => return some .struct
+
+/-! The kind of a prelude declaration after the dot, or `none` for a prelude function. -/
+def preludeKind : PreludeDecl → M (Option NotFn)
+  | .fn _ => return none
+  | .type _ => return some .type
+  | .struct i => kindAt none i
+
+/-! The reference `r` of a function, or the kind `k` of a target that is no function. -/
+def asFn (r : Ref) : Option NotFn → Except NotFn Ref
+  | none => .ok r
+  | some k => .error k
 
 /-!
 The function of the receiver call with the callee `m` (section 5.6, ADR 0046), with its reference.
@@ -1184,7 +1206,7 @@ stays the error of the call. Each target that is no function is `S003` at the na
 of the path, with the text of its kind (`notFnText`). Take a bare name that the item scope and
 the prelude do not declare. It is "Receiver call of a local" when the ordinary scoping at the
 call declares it, else it has the text of an undeclared name. The name `std` without an item is
-the built-in package.
+the built-in package. A path after the dot never continues, so its fix never names a path.
 -/
 def method : Source.Callee → M Ref
   | .name m => do
@@ -1192,28 +1214,32 @@ def method : Source.Callee → M Ref
       recordUnknown ⟨.S003, m.pos, notFnText m.name k⟩
       return default
     let found := (← get).env.get? m.name
-    let r ← match (← read).names.get? m.name with
-      | some i => pure (some (Ref.item i))
-      | none => inPrelude m.name
-    match r with
-    | some r =>
-      match ← calleeKind (aliasKind m.name (found.map (·.ref) == some r)) r with
-      | .ok f => return f
-      | .error k => notFn k
+    let named ← match (← read).names.get? m.name with
+      | some i =>
+        let fix := if found.map (·.ref) == some (.item i) then some m.name else none
+        pure (some (asFn (.item i) (← kindAt fix i)))
+      | none => match ← preludeDecl m.name with
+        | some d => pure (some (asFn d.ref (← preludeKind d)))
+        | none => pure none
+    match named with
+    | some (.ok f) => return f
+    | some (.error k) => notFn k
     | none =>
       if m.name == stdName then
-        return ← notFn (if found.isNone then .package "std::prelude" else .hidden)
+        return ← notFn (.package (if found.isNone then some "std::prelude" else none))
       if found.isSome then return ← notFn .«local»
       missing m.pos m.name; return default
   | .path q h x y => do
+    -- `variantOf` gives the variant 0 after its error, which a type path needs, so the count of
+    -- the errors tells whether the path resolved.
     let before := (← get).failed
     let t ← pathRef q h x y
     if (← get).failed != before then return default
-    -- An import alias is never `pub`, so no path names one: `imp` is never used here.
     let r ← match t with
       | .variant .. => pure (Except.error NotFn.variant)
-      | .item j => calleeKind .hidden (.item j)
-      | .prelude r => calleeKind .hidden r
+      | .item j => pure (asFn (.item j) (← kindAt none j))
+      | .prelude d => pure (asFn d.ref (← preludeKind d))
+      -- An import of an unknown dependency has its own `S003`, so its path adds none.
       | .none => return default
     match r with
     | .ok f => return f
@@ -1234,7 +1260,7 @@ def pathItem (p : Pos) (h : Option Ident) (x y : Ident) : Target → M Expr
     if ← isModule j then
       wrongKind p (pathName h x y) "a value; a module is used only in an `instance`"
     return .name p (pathName h x y) (.item j)
-  | .prelude r => return .name p (pathName h x y) r
+  | .prelude d => return .name p (pathName h x y) d.ref
   | _ => return .name p (pathName h x y) default
 
 /-! The name `n` at `p` in an expression. A module and an import alias are no value. -/
@@ -1345,9 +1371,9 @@ mutual
       | .item j =>
         unless ← isType (.item j) do wrongKind p x "a type"
         return .name p x (.item j)
-      | .prelude r =>
-        unless ← isType r do wrongKind p x "a type"
-        return .name p x r
+      | .prelude d =>
+        unless ← isType d.ref do wrongKind p x "a type"
+        return .name p x d.ref
       | .variant .. => wrongKind p x "a type"; return .name p x default
       | .none => return .name p x default
 
