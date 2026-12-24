@@ -138,6 +138,13 @@ fn parse_log(log: &str) -> Result<(Status, Vec<(String, usize)>)> {
     Ok((status, events))
 }
 
+/// Fails the script of `sby` when a cell that can make an `x` has no module
+/// of the map [`FREE`] around it. `prep` runs after the map, so this checks
+/// that no pass of `prep` makes such a cell. The cells inside the map carry
+/// the attribute `sec_free`.
+const UNMODELED: &str = "select -assert-none t:$shiftx t:$div t:$mod t:$pmux t:$divfloor \
+     t:$modfloor t:$pow %u %u %u %u %u %u a:sec_free %d";
+
 /// Runs the engine `engine` of `sby` in the mode `mode` (`prove` or `cover`)
 /// on `miter.il` of `dir`. `name` names the files of the run.
 pub fn sby(
@@ -148,7 +155,8 @@ pub fn sby(
 ) -> Result<(Status, Vec<(String, usize)>)> {
     let config = format!(
         "[options]\nmode {mode}\ndepth {DEPTH}\ntimeout {TIMEOUT}\n[engines]\n{engine}\n\
-         [script]\nread_rtlil miter.il\nprep -top {TOP}\ncheck -assert\n[files]\nmiter.il\n"
+         [script]\nread_rtlil miter.il\nprep -top {TOP}\n{UNMODELED}\ncheck -assert\n\
+         [files]\nmiter.il\n"
     );
     std::fs::write(dir.join(format!("{name}.sby")), config)?;
     let mut command = Command::new("sby");
@@ -170,6 +178,13 @@ mod tests {
             .map(|l| format!("SBY 0:00:00 [p] {l}\n"))
             .collect();
         parse_log(&lines.concat())
+    }
+
+    #[test]
+    fn the_check_after_prep_names_each_cell_of_the_map() {
+        for kind in rtlil::FREE {
+            assert!(UNMODELED.contains(&format!("t:{kind} ")), "{kind}");
+        }
     }
 
     #[test]

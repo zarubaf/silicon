@@ -177,7 +177,7 @@ const PLAIN: [&str; 38] = [
 
 /// The cells that can make an `x`. The miter gives each `x` of them a
 /// free value ([`super::miter::FREE`]).
-const FREE: [&str; 4] = ["$shiftx", "$div", "$mod", "$pmux"];
+pub const FREE: [&str; 4] = ["$shiftx", "$div", "$mod", "$pmux"];
 
 /// Why a cell other than a `$dff` is a fault, or `None` for a cell of
 /// [`PLAIN`] or [`FREE`]. Each other cell is a fault: state that is no plain
