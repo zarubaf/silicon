@@ -235,7 +235,7 @@ A reset sequence of N cycles changes two things. The reset-delivery assumption t
 - **Ports.** A port map gives the partner of each port. The clock and the reset of a Silicon module have the names `clock$0clk` and `clock$0rst`, and a struct leaf has a name such as `x$valid`. The reference has `clock`, `reset`, and `io_x_valid`. The widths and the directions must be equal.
 - **Registers.** The emitted name of a register `r` is `reg$$r`. The reference names come from `firtool`: the two pointers of the queue are `wrap` and `wrap_1`.
 
-`PREFIX.names` holds only modules today. The method needs the emitted name of each port and of each register in a file, so that no tool guesses a name (issue #699). A silent rename of a keyword (issue #685) then shows as a missing port, and the comparison fails.
+`PREFIX.names` holds only modules. The method needs the emitted name of each port and of each register in a file, so that no tool guesses a name. `silicon build` writes it as `PREFIX.svnames`, the Verilog name map of the core IR spec, section 7.3 (issue #699). Each register line gives the clock, the reset input, and the reset value, or `-` for a register with no reset. A silent rename of a keyword (issue #685) then shows as a missing port, and the comparison fails.
 
 The reference modules are not the modules of the generators. `firtool` removes what a context does not use, and it moves constants across borders. The queue above lost 1 input and 6 outputs, and its storage has 10 of 21 bits. `Arbiter3_LLWB` keeps 1 of its 3 arbiter inputs, which is 4 input ports. Its text is `io_out_valid = io_in_0_valid`, because the parent tied the two other inputs to 0. With `--disable-opt`, the queue has its full interface, and the text has three times the lines.
 
