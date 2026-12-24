@@ -733,7 +733,19 @@ The call `x.max(8, low)` means `max(8, x, low)`. The receiver goes to the first 
 
 The functions of the language follow the same rule: `y.resize(UInt[16])` is `resize(UInt[16], y)`, and `xs.len()` is `len(xs)`.
 
-A receiver call is only a way to write a call. The language has no methods and no classes. The name after the dot is a usual function of the file or of the language. The type of the receiver does not select it. A name after a dot with parentheses is always a function. This holds also when a struct has a field with that name.
+A receiver call is only a way to write a call. The language has no methods and no classes. The name after the dot is a usual function of the file or of the language. The type of the receiver does not select it.
+
+A path can also name the function after the dot. [`receiver_path.si`](../../tests/source/book/ch05/receiver_path.si) names `resize` of the prelude by its path:
+
+```si ch05/receiver_path.si#widen
+module Widen() domains() {
+    input x: UInt[8];
+    output y: UInt[16];
+    y := x.std::prelude::resize(UInt[16]);
+}
+```
+
+`x.std::prelude::resize(UInt[16])` is the call `std::prelude::resize(UInt[16], x)`. A path also names a function of a package, as in `insn.b::bits(7, 5)` of [chapter 10](10-packages.md#the-package-base). A name after a dot with parentheses is always a function. This holds also when a struct has a field with that name.
 
 ## `mut` parameters
 
