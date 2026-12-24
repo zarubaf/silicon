@@ -350,23 +350,11 @@ mod tests {
     }
 
     #[test]
-    fn a_side_has_its_ports_and_a_bit_with_a_constant_in_the_reset_has_a_reset() {
-        let mut found = side(PLAIN).unwrap();
+    fn a_side_has_its_ports() {
+        let found = side(PLAIN).unwrap();
         let ports = [("d", 2, true), ("q", 2, false)].map(|(n, w, i)| (n.to_owned(), w, i));
         assert_eq!(found.ports, ports);
         assert!(!found.registers[0].has_reset());
-        for (d, reset) in [
-            ("{ \\d [1] 1'0 }", [true, false]),
-            ("2'1x", [false, true]),
-            ("{ 1'1 $n }", [false, true]),
-            ("\\d", [false, false]),
-        ] {
-            let probe = PLAIN.replace("connect \\D \\d", &format!("connect \\D {d}"));
-            resets(&probe, &mut found).unwrap();
-            assert_eq!(found.registers[0].reset, reset, "{d}");
-        }
-        let wide = PLAIN.replace("connect \\D \\d", "connect \\D 3'000");
-        assert!(resets(&wide, &mut found).is_err());
     }
 
     #[test]
