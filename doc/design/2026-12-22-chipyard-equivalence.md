@@ -199,6 +199,7 @@ The Verilog reader of Yosys is the weak part:
 
 - It rejected the SystemVerilog of `silicon build` and each emitted memory model. A local variable in an `always_ff` block was the cause in both. The lowering option `disallowLocalVariables` removes it, and Yosys now reads both texts (#697). The packed array of a model is not a cause.
 - It rejects 8 files of the reference at or below `ChipTop`. With `disallowPackedArrays`, it reads each of them.
+- The cause is one form: a constant table as a packed array with an assignment pattern, for example `wire [3:0][3:0] t = '{4'hC, 4'h8, 4'hE, 4'h6};`. The nix environment has no other reader of SystemVerilog for Yosys: no plugin `slang` and no `sv2v`. Thus `cargo xtask sec` writes such a table as a concatenation before Yosys reads the text. It does this only when the array is `[N-1:0][W-1:0]`, the pattern has N elements, and each element is a literal `W'h...` whose value fits in W bits. Then the two forms have the same value. IEEE 1800-2017 gives the first element of the pattern to the index N-1 (section 10.9.1). The element N-1 of a packed array is the most significant part (section 7.4.1). A concatenation puts its first operand there too, and each literal keeps its width W. Each other pattern stays, and Yosys rejects it. The rewrite is a part of the trusted reader. The pair `table_order` compares a table with a chain of selections, so a wrong order of the elements fails.
 
 ## 6. Composition, black boxes, and clocks
 
