@@ -122,7 +122,7 @@ The tool checks four rules for the start relation, with no engine:
 3. The two registers of a pair have the same width.
 4. Neither register of a pair has a reset.
 
-A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. It never gives `PASS`. The check of rule 4 reads the register cells that Yosys makes. A reset in the logic before a register is invisible to it, and section 7 lists this limit.
+A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. It never gives `PASS`. The check of rule 4 reads the reset of each bit from the constant propagation of Yosys, with the reset at its active level. A reset that the propagation cannot reduce to a constant is invisible to it, and section 7 lists this limit.
 
 ### 4.3 The direction of the relation
 
@@ -277,7 +277,7 @@ The engine is outside Lean. Its result is "validated by an external tool". `doc/
 | The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
 | The composition theorem of section 6.1 | Trusted | None | An argument on paper |
 | The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, and JDK 17 | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. |
-| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | The check reads register cells. It does not see a reset in the logic before a register. |
+| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | The check reads the constant propagation of Yosys. It does not see a reset that the propagation cannot reduce to a constant. |
 | Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
 | Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
 
