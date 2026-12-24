@@ -3,6 +3,7 @@
 //! builds the miter, and `sby` runs an engine on it. Each warning of Yosys
 //! is an error, as in `cargo xtask svsim`.
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -67,22 +68,76 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
 }
 
-/// The RTLIL of the side `side` that [`read_side`] wrote, with the input
-/// `reset` at the bit `active`, after the constant propagation of Yosys. The
-/// propagation keeps each `x` (`-keepdc`), so a constant there is a constant
-/// for each value of the state and of the other inputs. `-nounset` keeps the
-/// connections that read the input.
-pub fn reset_probe(dir: &Path, side: usize, reset: &str, active: bool) -> Result<String> {
+/// The limit of one SAT query of Yosys, in seconds.
+const SAT_TIMEOUT: usize = 60;
+
+/// The answer of one SAT query of Yosys. `Unknown` is no answer, for
+/// example at the time limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sat {
+    Model,
+    NoModel,
+    Unknown,
+}
+
+/// Reads the answer of the log of one `sat` command.
+fn sat_answer(log: &str) -> Sat {
+    if log.contains("SAT solving finished - no model found.") {
+        Sat::NoModel
+    } else if log.contains("SAT solving finished - model found:") {
+        Sat::Model
+    } else {
+        Sat::Unknown
+    }
+}
+
+/// Asks Yosys for each bit of each register of `registers` (a name and a
+/// width) of the side `side` that [`read_side`] wrote: is there a value 0,
+/// and a value 1, of the bit in cycle 1? The input `reset` is at the bit
+/// `active` in cycle 0. `sat -seq 2` gives the state of step 1 and each
+/// input a free value, as the miter gives cycle 0. The query is complete:
+/// a `NoModel` is a proof.
+pub fn reset_queries(
+    dir: &Path,
+    side: usize,
+    reset: &str,
+    active: bool,
+    registers: &[(&str, usize)],
+) -> Result<Vec<Vec<[Sat; 2]>>> {
     let module = SIDES[side].0;
-    let script = format!(
-        "read_rtlil {module}.il; connect -nounset -set \\{reset} 1'{}; opt_expr -keepdc -fine; \
-         opt_clean; write_rtlil {module}.reset.il",
-        u8::from(active)
-    );
-    yosys(dir, &[script]).context("the reset probe")?;
-    Ok(std::fs::read_to_string(
-        dir.join(format!("{module}.reset.il")),
-    )?)
+    let mut script = format!("read_rtlil {module}.il");
+    let mut count = 0;
+    for (name, width) in registers {
+        for bit in 0..*width {
+            for value in 0..2 {
+                let _ = write!(
+                    script,
+                    "; tee -q -o {module}.sat{count}.log sat -seq 2 -set-at 1 \\{reset} 1'{} \
+                     -set-at 2 \\{name}[{bit}] 1'{value} -timeout {SAT_TIMEOUT}",
+                    u8::from(active)
+                );
+                count += 1;
+            }
+        }
+    }
+    yosys(dir, &[script]).context("the SAT queries of the reset")?;
+    let mut answers = (0..count).map(|index| {
+        let log = std::fs::read_to_string(dir.join(format!("{module}.sat{index}.log")));
+        log.map(|log| sat_answer(&log))
+    });
+    let mut found = Vec::new();
+    for (_, width) in registers {
+        let mut bits = Vec::new();
+        for _ in 0..*width {
+            let (zero, one) = (answers.next(), answers.next());
+            let (Some(zero), Some(one)) = (zero, one) else {
+                bail!("a SAT query has no log");
+            };
+            bits.push([zero?, one?]);
+        }
+        found.push(bits);
+    }
+    Ok(found)
 }
 
 /// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two
@@ -178,6 +233,14 @@ mod tests {
             .map(|l| format!("SBY 0:00:00 [p] {l}\n"))
             .collect();
         parse_log(&lines.concat())
+    }
+
+    #[test]
+    fn a_sat_query_gives_a_model_no_model_or_no_answer() {
+        let log = |line: &str| format!("Solving problem.\n\nSAT solving finished - {line}\n");
+        assert_eq!(sat_answer(&log("model found:")), Sat::Model);
+        assert_eq!(sat_answer(&log("no model found.")), Sat::NoModel);
+        assert_eq!(sat_answer("Solving problem.\nTimeout.\n"), Sat::Unknown);
     }
 
     #[test]

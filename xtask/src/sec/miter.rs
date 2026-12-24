@@ -240,6 +240,7 @@ mod tests {
         let register = |(name, reset): &(&str, &[bool])| Register {
             name: (*name).to_owned(),
             reset: reset.to_vec(),
+            free: reset.iter().map(|bit| !bit).collect(),
         };
         let ports = vec![("d".to_owned(), 2, true), ("q".to_owned(), 2, false)];
         Side {
