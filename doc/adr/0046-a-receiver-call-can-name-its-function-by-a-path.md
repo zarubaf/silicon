@@ -15,7 +15,7 @@ let funct3 = b::bits(0, 3, b::bits(12, 3, insn));
 
 ### What works today
 
-LSF job 26680888 ran these sources with the Rust front end on `main` at `84bb729b`. Each file has `import base as b;`. The Lean resolver (`Resolve.method`) and the Lean parser (`Parse.suffixes`) have the same rules:
+The Rust front end ran these sources on `main` at `84bb729b`. Each file has `import base as b;`. The Lean resolver (`Resolve.method`) and the Lean parser (`Parse.suffixes`) have the same rules:
 
 | Form                                                                                                                    | Result                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,7 +58,7 @@ The book defines the receiver call as a second spelling of a plain call. The cal
 
 ### Option A: a path after the dot
 
-The function of a receiver call is a name or a path, as the callee of a plain call is. `x.p(args)` is the plain call `p(...)` with the receiver bound by the rule **Receiver binding**, for each callee `p` that a plain call accepts:
+The function of a receiver call is a name or a path. `x.p(args)` is the plain call `p(...)` with the receiver bound by the rule **Receiver binding**, for each name or path `p` to a function:
 
 ```text
 let rd = insn.b::bits(7, 5);                 // b::bits(7, 5, insn)
@@ -69,11 +69,11 @@ let wide = insn.std::prelude::resize(UInt[64]);
 
 Reasons:
 
-- **One concept for each thing.** The call form and the name form become independent. A receiver call takes each callee that a plain call takes, so the rule "`x.p(a)` is a call of `p`" has no exception for packages.
+- **One concept for each thing.** The call form and the name form become independent. A receiver call takes each name or path to a function, so the rule "`x.p(a)` is a call of `p`" has no exception for packages.
 - **No new concept.** The language gets no keyword, no token, no new item kind, and no namespace for a type. The resolver reuses the path rule of the plain call, so each path error keeps its text and position.
 - **Errors at the right place.** The resolver (pass 3) finds the function before any type is known. An error is at the path in the source of the caller, as for `b::f(x)` today.
 - **The library is not second class.** A function of `base` joins a chain as a function of the file does.
-- **It closes nothing.** An item import and a lookup by the type of the receiver stay open (see **Alternatives**). With either, the path form stays the explicit form, as `Trait::f(x)` in Rust and `T.f x` in Lean.
+- **It closes nothing.** An item import and a lookup by the type of the receiver stay open (see **Alternatives**). With either, the path form stays the form that names the package of the function.
 
 ### Grammar
 
@@ -116,28 +116,41 @@ After step 4, the resolved node holds the same reference as the plain call of th
 
 ### Texts
 
+Each cause has its own text, and each fix is a valid step for each case of its cause. `{x}` is the name or the whole path as the source writes it. Each text is at the name, or at the start of the path.
+
 <!-- vale off -->
 
-| Case                                                                                                               | Code           | Text                                                                                                                                  | Position                           |
-| ------------------------------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| The bare name or the path names no function, for example a module, a struct, a constant, or a variant. Both forms. | `S003`         | Changed: "`{x}` is not a function, so a receiver call `a.f()` cannot name it; after the dot, name a function or a path to a function" | The name, or the start of the path |
-| The bare name is an import alias, also the undeclared name `std`.                                                  | `S003`         | New: "`{z}` is an import alias, not a function; name a function of its package by a path after the dot, as in `a.{w}::f()`"           | The name                           |
-| The path names no item, for example a private item or an unknown dependency.                                       | `S003`, `S004` | Unchanged texts of the path                                                                                                           | Unchanged positions of the path    |
-| A token other than `(` after the path.                                                                             | `S001`         | "expected `(`"                                                                                                                        | That token                         |
-| The target has no parameter without `comptime`, or another number of arguments.                                    | `S007`         | Unchanged texts. `{f}` is the path as the source writes it, for example `b::select_or`.                                               | The start of the receiver          |
+| No. | Cause | Code | Text |
+| --- | ----- | ---- | ---- |
+| 1 | A struct: a `struct` item of the file or of a package, or a prelude struct (`ReadResponse`, `PortKey`). Both forms. | `S003` | Changed: "`{x}` is a struct, not a function; a receiver call `a.f()` names only a function, so pass `a` to the constructor of `{x}`, or name a function after the dot" |
+| 2 | A constant: a `const` item of the file or of a package. Both forms. | `S003` | Changed: "`{x}` is a constant, not a function; a receiver call `a.f()` names only a function, so write `{x}(a)` if `{x}` holds a function value, or name a function after the dot" |
+| 3 | A type that is not a struct: a `type` item, an `enum` item, or a prelude type, for example `Bool`, `UInt`, or `Reg`. Both forms. | `S003` | Changed: "`{x}` is a type, not a function; a receiver call `a.f()` names only a function, so name a function after the dot" |
+| 4 | A module: a `module` item or an `extern module` item. Both forms. | `S003` | Changed: "`{x}` is a module, not a function; a receiver call `a.f()` names only a function, so name a function after the dot" |
+| 5 | A variant, for example `E::V` or `a::E::V`. Path form only. | `S003` | New: "`{x}` is a variant, not a function; a receiver call `a.f()` names only a function, so name a function after the dot" |
+| 6 | A bare name that is an import alias `{z}`, or the undeclared name `std`, when the ordinary scoping at the call finds the alias or the package. | `S003` | New: "`{z}` is an import alias, not a function; a receiver call `a.f()` names only a function, so name a function of its package by a path, as in `a.{w}::f()`" |
+| 7 | A bare name that is an import alias or `std`, when a local or a parameter at the call hides it in a path. | `S003` | New: "`{z}` is an import alias, not a function; a receiver call `a.f()` names only a function, so name a function after the dot" |
+| 8 | The path names no item: an unknown dependency, no item in the package, a private item, a path without an enum, a path of `std`, or four parts. | `S003`, `S004` | Unchanged texts and positions of the path |
+| 9 | A token other than `(` after the path. | `S001` | "expected `(`", at that token |
+| 10 | The target has no parameter without `comptime`, or another number of arguments. | `S007` | Unchanged texts, at the start of the receiver. `{f}` is the path as the source writes it, for example `b::select_or`. |
 
 <!-- vale on -->
 
-- `{x}` is the name or the whole path as the source writes it. `{z}` is the import alias. `{w}` is `std::prelude` for the package `std`, and `{z}` for each other alias.
-- The changed text replaces the text "Receiver call of a non-function" of section 6.2 for both forms. Its fix names a valid step for each cause. The causes are a module, a struct, a type alias, an enum, a constant, a function value in a constant, and a variant.
-- Section 5.6 gives `std` without a path "the text of an import alias" in a receiver call. The new text makes this rule true.
+- In rows 6 and 7, `{z}` is the bare name. In row 6, `{w}` is `std::prelude` for the package `std`, and `{z}` for each other alias.
+- Row 6 needs the alias in the path of its fix. A local `std` or `b` hides the alias in a path (`tests/source/check/s003_std_receiver_with_local.si`), so the fix `a.std::prelude::f()` gives "Path without an enum". Row 7 takes that cause, and its fix names no path. The resolver knows the ordinary scoping at the call, so it selects the row with no new walk.
+- The fix of row 1 is valid also for a generic struct, because "the constructor of `{x}`" includes a specialization, for example `Valid[UInt[8]](a, true)`. The old fix `{x}(a)` stays in row 2, where it is true only for a function value, so the text names that condition.
+- Rows 1 to 4 replace the text "Receiver call of a non-function" of section 6.2. That text named the fix `{x}(a)` for each cause. That fix is false for a module, a constant of type `Int`, an import alias, and `std`.
+- Section 5.6 gives `std` without a path "the text of an import alias" in a receiver call. Rows 6 and 7 make this rule true.
 - `{f}` of section 6.2 becomes "the name or the path after the dot" for a receiver call.
+
+### Constructors stay outside the receiver form
+
+`x.P()` for a struct `P` and `x.E::V()` for a variant stay `S003` (rows 1 and 5). The receiver form takes a name or a path to a function, not a constructor. No library or port showed a need for a constructor with a receiver. A later ADR can add it with evidence.
 
 ### Interaction with ADR 0043
 
 - The number of arguments of a receiver call counts its receiver, as today. The number selects the full form or the short form before the arguments evaluate.
 - An inferable parameter has a written `comptime` mark, so the receiver never binds to one. The receiver is a source when it binds to a parameter without `comptime`, and the walk reads its type as for each other argument.
-- Examples on `base`: `insn.b::bits(7, 5)` has 3 arguments, the short form of `bits`, with `W` from `insn`. `insn.b::bits(32, 7, 5)` has 4, the full form. `index.b::index_to_onehot(8)` binds `index` and gives `N = 8`.
+- Examples on `base`: `bits(comptime W, comptime LO, comptime N, x: UInt[W])` has one inferable parameter, `W`. Thus `insn.b::bits(7, 5)` has 3 arguments, because the receiver counts, and it is the short form, with `W` from `insn`. `insn.b::bits(32, 7, 5)` has 4, the full form. `index.b::index_to_onehot(8)` binds `index` and gives `N = 8`.
 - The texts of ADR 0043 name `{decl}`, the plain call, also for a receiver call. That stays true for a path.
 
 ### Interaction with shadowing
@@ -170,11 +183,12 @@ Errors:
 ```text
 rd := insn.b::bits;               // S001 "expected `(`" at `;`
 rd := insn.b::bitz(7, 5);         // S003 "No item in the package" at `bitz`
-rd := insn.b::Valid(7, 5);        // S003 "`b::Valid` is not a function, ..." at `b`
-rd := insn.b(7, 5);               // S003 "`b` is an import alias, not a function; ... as in `a.b::f()`"
+rd := insn.b::Valid(7, 5);        // S003 row 1 "`b::Valid` is a struct, ..." at `b`
+rd := insn.b(7, 5);               // S003 row 6 "`b` is an import alias, ... as in `a.b::f()`"
+let b = 1; rd := insn.b(7, 5);    // S003 row 7: the local `b` hides the alias in a path
 let b = 1; rd := insn.b::bits(7, 5);  // S003 "Path without an enum" at `b`
 rd := insn.b::bits(7, 5, 3, 1);   // S007: 5 arguments, `b::bits` takes 4, or 3 without `W`
-k := E::A.E::B();                 // S003 "`E::B` is not a function, ..." at `E`
+k := x.E::B();                    // S003 row 5 "`E::B` is a variant, ..." at `E`
 ```
 
 ### Slices
@@ -186,9 +200,9 @@ One pull request, below 1,500 changed lines outside test data. No commit touches
    - the row `S003` of section 6.1;
    - the texts, the positions, and `{f}` of section 6.2;
    - the dump of section 11.1.
-2. **Lean.** `feat(lean)`: `Syntax`, `Parse`, `Print`, and `Resolve`, the proof `parse_print`, and unit tests.
-3. **Rust.** `feat(parse)` and `feat(resolve)`: the parser, the dump, the resolver, and the list `api.txt` of each crate whose public items change.
-4. **Tests.** `test(...)`, test only: the new source files, and the new expected texts of six files of `tests/source/check/`. Four `s003_method_*` files get the changed text, and the two `s003_std_*` receiver files get the text of an import alias.
+2. **Lean.** `feat(lean)`: `Syntax`, `Parse`, `Print`, and `Resolve`, the proof `parse_print`, and the new unit tests. Then `test(lean)`, test only: the five changed expectations of the old text in `lean/Silicon/Source/Test/Resolve.lean`.
+3. **Rust.** `feat(parse)` and `feat(resolve)`: the parser, the dump, the resolver, and the list `api.txt` of each crate whose public items change. Then `test(resolve)`, test only: the helper `not_a_function` and its uses in `crates/resolve/src/tests.rs`.
+4. **Tests.** `test(...)`, test only: the new source files, and the new expected texts of six files of `tests/source/check/`. `s003_method_struct.si` and `s003_method_prelude_struct.si` get row 1, `s003_method_constant.si` row 2, `s003_method_module.si` row 4, `s003_std_as_receiver.si` row 6, and `s003_std_receiver_with_local.si` row 7.
 5. **`srcgen`.** `feat(srcgen)`: a call of a package function in the receiver form. The oracle is that of section 10.4. A function with no leading `comptime` parameter gives the same `.sil` in both forms.
 6. **Book and library.** `test(doc)` for the example files, then `docs(doc)` for chapter 5 (**Receiver calls**), chapter 10, and `lib/base/README.md`.
 
@@ -196,7 +210,7 @@ One pull request, below 1,500 changed lines outside test data. No commit touches
 
 - `just ci` exits with 0 on the head of the pull request. This runs both front ends on each source file, `silicon-check validate`, the rule `arch-codes`, the rule `book-examples`, and `lake build` with no `sorry`.
 - A source file in `tests/source/lib/base/` calls `bits`, `bit`, `cat`, `select_or`, and `update` in the receiver form with a path, next to the plain form. Its STEP vectors give equal outputs for the two forms.
-- One file in `tests/source/check/` for each error case of **Texts** and **Examples**, each with its `expected-error` and `expected-message`.
+- One file in `tests/source/check/` for each row of **Texts** and each error of **Examples**, each with its `expected-error` and `expected-message`. Rows 1 to 7 each have a file for the bare form, where the row allows it, and for the path form.
 - `grep -rn "to call a type or a function value" lean crates doc/design tests` finds nothing.
 - `grep -n "A function of a dependency needs" doc/design/2026-10-09-frontend.md` finds nothing.
 - `srcgen` draws the new form: a test of `crates/srcgen` finds a receiver call with a path in its drawn programs. The rule `srcgen-size` passes.
@@ -206,7 +220,8 @@ One pull request, below 1,500 changed lines outside test data. No commit touches
 - A function of a package joins a chain. `insn.b::bits(12, 3).b::bits(0, 3)` reads from left to right.
 - The receiver call stays syntax for a call. No type selects a function, so the book sentence "The type of the receiver does not select it" stays true.
 - A chain with a path is longer than a chain with a bare name. A shorter form needs an item import or a lookup by type, each with its own ADR.
-- Six check files change their expected text. Each new text is true for each of their causes.
+- Six check files change their expected text. Each new text is true for each case of its cause.
+- A chain repeats the alias at each call, for example `insn.b::bits(12, 3).b::bits(0, 3)`. This repeat is accepted until the decision on source namespaces brings an item import.
 - #719, row 4, closes with the pull request of the slices.
 
 ## Alternatives considered
@@ -217,9 +232,10 @@ One pull request, below 1,500 changed lines outside test data. No commit touches
 - **(E) No change.** A port writes each chain from the inside out, or writes a wrapper with the full signature for each function in each file. The functions of a package stay second class against the functions of the file and of the prelude. The false text of "Receiver call of a non-function" stays.
 - **A path between the receiver and the dot: `insn.(b::bits)(7, 5)`.** Parentheses after the dot are a new form, and `(x.f)(a)` already calls a field. The form reads as a call of a function value.
 
-## Decisions that the owner must confirm
+## Decisions
 
-- Option A: a path after the dot, with no new keyword, token, or item kind. Reason: the receiver call then takes each callee that a plain call takes, and the item import and the lookup by type stay open.
-- One changed text for "Receiver call of a non-function", for the bare form and the path form. Reason: the text of today names a false fix for a module, a constant, and an import alias. Six check files change their expected text.
-- A new text for an import alias in a receiver call, with the path form as its fix. Reason: `x.b()` is the likely mistake of a user who wants `x.b::f()`.
-- No item import now. Reason: it belongs to source namespaces, and option A covers the chains of the library.
+- Option A: a path after the dot, with no new keyword, token, or item kind. Reason: the receiver call then takes each name or path to a function, and the item import and the lookup by type stay open.
+- One text for each cause, not one text for all names that are not functions. Reason: each fix must be true for its cause, and the fix `{x}(a)` is true only for some causes. Rows 1 and 2 keep a fix with the constructor or the function value.
+- An import alias that the scoping at the call finds gets the path form as its fix. A hidden alias gets a fix with no path. Reason: `x.b()` is the likely mistake of a user who wants `x.b::f()`, and the path fix fails when a local hides the alias.
+- A constructor has no receiver form: `x.P()` and `x.E::V()` stay errors. Reason: no need exists, and a later ADR can add it.
+- No item import now, so a chain repeats the alias. Reason: the item import belongs to the decision on source namespaces.
