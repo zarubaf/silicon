@@ -31,7 +31,7 @@ module Pick() domains() {
     input taps: [UInt[8]; 4];
     input index: UInt[2];
     output y: UInt[8];
-    y := b::select(UInt[8], 2, taps, index);
+    y := b::select(taps, index);
 }
 ```
 
@@ -39,11 +39,12 @@ module Pick() domains() {
 
 ## Conventions
 
-- The static parameters come first: the element type `T`, then the length `N`, then the width `W` of the index. The language does not infer a static argument, so each call gives them.
+- The static parameters come first: the element type `T`, then the length `N`, then the width `W` of the index.
+- A call can leave out each static parameter that the type of an argument fixes. This is the short form of [chapter 3 of the book](../../doc/book/03-comptime.md#the-short-form-of-a-call). `b::select(taps, index)` is the short form of `b::select(UInt[8], 2, taps, index)`. The section [Short calls](#short-calls) lists the short form of each function.
 - A function has `N` and `W` only when both carry information. Where one follows from the other, the type of a parameter or of the result computes it.
 - A set of flags has the type `[Bool; N]`. The flag `i` belongs to the element `i`.
 - Each function has a defined result for each input. This file states the result for an index out of range and for each value of the flags.
-- A tuple type is not an argument: `b::select((Bool, UInt[8]), 1, pairs, bit)` is `S010` with the message `expected Type, but the value is (Type, Type)`. Give the tuple type a name with `type Pair = (Bool, UInt[8]);` and pass `Pair`.
+- A tuple type is not an argument: `b::select((Bool, UInt[8]), 1, pairs, bit)` is `S010` with the message `expected Type, but the value is (Type, Type)`. Use the short form `b::select(pairs, bit)`, which takes no type argument. Or give the tuple type a name with `type Pair = (Bool, UInt[8]);` and pass `Pair`.
 - `select`, `select_or`, `priority_select`, and `priority_encode` declare wires in the module that calls them. A `const` and a type thus cannot call them: that call is the error `S016`. A static index selects an element without a function, as `items[2]` does.
 
 ## Static helpers
@@ -98,13 +99,13 @@ A `:=` binds a whole register, so a write of one element is a function that give
 
 ```text
 reg words: [UInt[8]; 4] = [UInt[8]; 4]();
-words := b::update(UInt[8], 4, 2, words, write_index, write_data, write_enable);
-read_data := b::select(UInt[8], 2, words, read_index);
+words := b::update(words, write_index, write_data, write_enable);
+read_data := b::select(words, read_index);
 ```
 
 This is a register file with a combinational read. A `mem` has a registered read.
 
-`update` builds its result in a `let mut` local, element by element. The core IR of such a loop has `N * N` nodes. Use `update` for `N` up to 256. At 256 elements of 8 bits, the core IR has 67,338 lines, and the Lean front end needs 1.1 seconds. The function `index_to_onehot` has the same form, with 33,668 lines at `N` of 256. The emitted SystemVerilog does not have this cost: it has one line for each element.
+`update` builds its result in a `let mut` local, element by element. Each write binds only the new element, so the fuel of the elaboration grows linearly with `N`. At 1024 elements of 8 bits, a module with one `update` uses 267,121 units of fuel, and the Lean front end needs 0.07 seconds. The function `index_to_onehot` has the same form.
 
 ## Priority helpers and one-hot helpers
 
@@ -130,11 +131,34 @@ The widths:
 - `priority_encode` and `onehot_to_index` give an index of `index_width(N)` bits. The width follows from `N`, and `resize` makes the result wider without a loss.
 - `index_to_onehot` keeps `W`. A `resize` of a wide index to `index_width(N)` bits drops bits, so an index out of range then names a flag.
 
-`priority_select` is a priority multiplexer, not a one-hot multiplexer. With a one-hot value of the flags, the two give the same result. The priority costs logic. For 64 elements of 8 bits, `priority_select` has 575 cells and a depth of 22 in Yosys. `select` has 504 cells and a depth of 6. The name `onehot_select` stays free for the cheap form, a network of AND gates and OR gates. The language cannot express that form for each element type today, because it has no OR of two values of a struct.
+`priority_select` is a priority multiplexer, not a one-hot multiplexer. With a one-hot value of the flags, the two give the same result. A one-hot multiplexer for each element type is possible with `reinterpret`: an OR of the bits of each element whose flag is true. The package does not have it, because it is not smaller. For 64 elements of 16 bits, Yosys without ABC gives these cells:
+
+| Form | Multiplexer cells | OR cells | Depth |
+| -- | -- | -- | -- |
+| `priority_select` | 1024 | 63 | 22 |
+| One-hot, AND-OR | 1024 | 1008 | 64 |
+
+`firtool` writes the OR of the 64 terms as one flat expression, so the depth without ABC is a chain.
 
 For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also when no variant has the tag 0.
 
 `priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
+
+## Short calls
+
+| Function | Short call | The call leaves out |
+| -- | -- | -- |
+| `select` | `select(items, index)` | `T`, `W` |
+| `select_or` | `select_or(items, index, default)` | `T`, `N`, `W` |
+| `update` | `update(items, index, value, enable)` | `T`, `N`, `W` |
+| `priority_select` | `priority_select(items, flags)` | `T`, `N` |
+| `priority_encode` | `priority_encode(flags)` | `N` |
+| `onehot_to_index` | `onehot_to_index(onehot)` | `N` |
+| `index_to_onehot` | `index_to_onehot(N, index)` | `W` |
+
+A call gives all of the parameters in the last column or none of them. `N` of `index_to_onehot` stays, because only the result type has it, and no argument fixes it.
+
+A static integer has no width, so it fixes no parameter. `b::select_or([1, 2, 3], index, 0)` is `S007`. Give the type of one element, as in `[UInt[8](1), 2, 3]`, or use the full form.
 
 ## Tests
 
