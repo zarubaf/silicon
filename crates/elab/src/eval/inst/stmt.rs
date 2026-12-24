@@ -8,7 +8,7 @@ use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
 use crate::eval::typed::Whole;
-use crate::eval::{Evaluator, Mode, Out, Res, Slot, fail, need};
+use crate::eval::{Evaluator, Mode, Out, Res, Slot, fail, need, need_at};
 use crate::hw::{Handle, Kind, Op, Seen, Val};
 use crate::names::{Role, Step, Sym};
 use crate::types::{Ty, TyId};
@@ -217,13 +217,10 @@ impl Evaluator<'_> {
     /// The name charges as an expression node, and its value is a domain of the owner, else
     /// `S024` "Not a domain" at the name.
     fn domain_value(&mut self, d: &Ident, s: &str) -> Res<usize> {
-        let e = Expr::Name {
-            pos: d.pos,
-            id: d.id,
-            name: d.name.clone(),
-        };
-        let out = self.eval(&e)?;
-        let out = need(&e, out)?;
+        // The charge and the work of the node of the name, in place, so the name is not copied.
+        self.charge(d.pos, 1)?;
+        let out = self.under_arg(d.pos, |ev, _| ev.name(d.pos, d.id, &d.name).map(Some))?;
+        let out = need_at(d.pos, out)?;
         let domain = if let Seen::Handle(Handle::Domain(id)) = self.store.seen(&out) {
             self.elab.work.formal(self.sym(*id))
         } else {
