@@ -32,7 +32,7 @@ fn is_prelude_field_info(tys: &Types, t: TyId) -> bool {
     match tys.get(t) {
         Ty::Struct(s) => {
             let spec = tys.spec(*s);
-            spec.origin() == Origin::Prelude && spec.name() == FIELD_INFO
+            spec.origin() == Origin::Prelude && tys.spec_name(*s) == FIELD_INFO
         }
         _ => false,
     }
@@ -44,7 +44,7 @@ fn holds_user_field_info(tys: &Types, t: TyId) -> bool {
     let user = |u: TyId| match tys.get(u) {
         Ty::Struct(s) => {
             let spec = tys.spec(*s);
-            spec.origin() == Origin::User && spec.name() == FIELD_INFO
+            spec.origin() == Origin::User && tys.spec_name(*s) == FIELD_INFO
         }
         _ => false,
     };

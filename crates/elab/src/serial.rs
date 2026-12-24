@@ -278,7 +278,7 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         }
         Ty::Instance(i) => {
             let inst = tys.inst(*i);
-            let (package, name) = PackageToken::of_item(inst.name());
+            let (package, name) = PackageToken::of_item(tys.inst_name(*i));
             write!(out, "(instance {} ", tys.token(package)).unwrap_or_default();
             work.push(Item::Text("))"));
             push_list(work, inst.args().iter().map(Item::Value));
@@ -315,8 +315,8 @@ fn type_node<'a, S: Sink>(tys: &'a Types, ty: &'a Ty, out: &mut S, work: &mut Ve
         Ty::Struct(s) => {
             let spec = tys.spec(*s);
             let (package, name) = match spec.origin() {
-                Origin::Prelude => (PackageToken::Std, spec.name()),
-                _ => PackageToken::of_item(spec.name()),
+                Origin::Prelude => (PackageToken::Std, tys.spec_name(*s)),
+                _ => PackageToken::of_item(tys.spec_name(*s)),
             };
             write!(out, "(struct {} ", tys.token(package)).unwrap_or_default();
             work.push(Item::Text("))"));

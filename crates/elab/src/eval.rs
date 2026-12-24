@@ -88,6 +88,7 @@ use parse::ast::{
 };
 use parse::{NestedStack, StackError};
 use resolve::{DeclId, Kind, Resolved, ResolvedExpr, Target};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The result of an expression. Only `Made` is a new value. The others are references, so a
@@ -555,6 +556,17 @@ fn need_at(pos: Pos, out: Option<Out>) -> Res<Out> {
 }
 
 impl Evaluator<'_> {
+    /// The marked name (`package::mark`) of the item `i`, written `name` in the file `file`, for
+    /// the table of types. The table keeps the first name of each item, so an item that it names
+    /// gets the empty text: a use then makes and copies no name.
+    fn item_text<'n>(&self, i: usize, file: usize, name: &'n str) -> Cow<'n, str> {
+        if self.tys.named(i) {
+            Cow::Borrowed("")
+        } else {
+            package::mark(file, name)
+        }
+    }
+
     fn target(&self, id: NodeId) -> Option<Target> {
         match self.names {
             Names::Top => self.top.and_then(|t| t.target(id)),

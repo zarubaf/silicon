@@ -559,9 +559,12 @@ impl Evaluator<'_> {
         let shape = Types::inst_shape(&args);
         self.bounded(pos, shape.1)?;
         self.charge(pos, u128::from(shape.0))?;
-        Ok(self
-            .tys
-            .instance_shaped(i, &package::mark(name.pos.file, &name.name), args, shape))
+        Ok(self.tys.instance_shaped(
+            i,
+            &self.item_text(i, name.pos.file, &name.name),
+            args,
+            shape,
+        ))
     }
 
     /// The word type of a memory at `pos`: its `mem` statement or its use `Mem[T, N]`
@@ -714,7 +717,7 @@ impl Evaluator<'_> {
         let (parts, ret) = signature?;
         let sig = self.fn_ty(pos, parts, ret)?;
         self.tys
-            .name_fn(i, &package::mark(name.pos.file, &name.name));
+            .name_fn(i, &self.item_text(i, name.pos.file, &name.name));
         Ok(Out::Made(Val::Static(Value::Function(i, sig))))
     }
 
@@ -1188,9 +1191,12 @@ impl Evaluator<'_> {
         self.fuel.pay(1 + u128::from(sizes)).map_err(at(pos))?;
         let args: Vec<Value> = values.into_iter().cloned().collect();
         let prelude = self.file.is_prelude_item(i);
-        let s = self
-            .tys
-            .begin_spec(&package::mark(name.pos.file, &name.name), i, args, prelude);
+        let s = self.tys.begin_spec(
+            &self.item_text(i, name.pos.file, &name.name),
+            i,
+            args,
+            prelude,
+        );
         let mut types = Vec::with_capacity(fields.len());
         for f in fields {
             let t = self.type_expr(&f.ty)?;

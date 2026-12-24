@@ -620,7 +620,7 @@ impl Evaluator<'_> {
         let done = self.instantiate(pos, i, args)?;
         let ty = self
             .tys
-            .instance(i, &package::mark(m.pos.file, &m.name), values);
+            .instance(i, &self.item_text(i, m.pos.file, &m.name), values);
         let id = self.decl(name)?;
         let path = self.fresh(id);
         let k = self.elab.work.add_child(ChildDecl {
