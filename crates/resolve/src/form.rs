@@ -19,6 +19,8 @@ pub struct Form {
     kept: Vec<usize>,
     /// For each parameter, the inferable parameters that its type names at any position.
     named: Vec<Vec<usize>>,
+    /// The index of each inferable parameter by its declaration.
+    index: BTreeMap<DeclId, usize>,
 }
 
 impl Form {
@@ -46,6 +48,12 @@ impl Form {
     #[must_use]
     pub fn first(&self, k: usize) -> Option<(usize, NodeId)> {
         self.entries.get(k).copied().flatten()
+    }
+
+    /// The index of the inferable parameter that the declaration `d` declares, if there is one.
+    #[must_use]
+    pub fn inferable(&self, d: DeclId) -> Option<usize> {
+        self.index.get(&d).copied()
     }
 
     /// The inferable parameters that the type of the parameter `j` names, in parameter order.
@@ -226,10 +234,15 @@ pub(crate) fn of(
                 .collect()
         })
         .collect();
+    let index = inferable
+        .iter()
+        .filter_map(|&k| ids.get(k).copied().flatten().map(|d| (d, k)))
+        .collect();
     Some(Form {
         entries,
         names: inferable_names,
         kept,
         named: by_type,
+        index,
     })
 }

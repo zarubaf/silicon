@@ -10,6 +10,7 @@ fn resolve::resolve_files
 method resolve::DeclId::index
 method resolve::Form::at
 method resolve::Form::first
+method resolve::Form::inferable
 method resolve::Form::kept
 method resolve::Form::named
 method resolve::Form::short
