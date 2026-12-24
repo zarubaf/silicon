@@ -1,7 +1,4 @@
 # (a) Registers two levels deep against themselves, with the map of the names.
-# A false FAIL: the pair `w.u.reg$$cnt` differs in cycle 1. The probable
-# cause is the reset reading of `xtask/src/sec/rtlil.rs`, which can miss a
-# reset and then gives each side a fresh value.
 names = true
 
 [reference]

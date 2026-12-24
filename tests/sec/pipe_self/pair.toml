@@ -1,0 +1,12 @@
+# (a) A design against itself, with no map. Only `b` drives an output.
+[reference]
+file = "../designs/pipe.sv"
+top = "pipe"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pipe.sv"
+top = "pipe"
+clock = "clock"
+reset = "reset"
