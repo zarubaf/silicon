@@ -46,6 +46,7 @@ module Pick() domains() {
 - A set of flags has the type `[Bool; N]`. The flag `i` belongs to the element `i`.
 - Each function has a defined result for each input. This file states the result for an index out of range and for each value of the flags.
 - A tuple type is not an argument: `b::select((Bool, UInt[8]), 1, pairs, bit)` is `S010` with the message `expected Type, but the value is (Type, Type)`. Use the short form `b::select(pairs, bit)`, which takes no type argument. Or give the tuple type a name with `type Pair = (Bool, UInt[8]);` and pass `Pair`.
+- A `const` and an arm of a hardware `if` can call `select`, `select_or`, `priority_select`, and `priority_encode`. These functions declare no wire, so such a call is not the error `S016`.
 
 ## Static helpers
 
@@ -135,7 +136,7 @@ The widths:
 - `priority_encode` and `onehot_to_index` give an index of `index_width(N)` bits. The width follows from `N`, and `resize` makes the result wider without a loss.
 - `index_to_onehot` keeps `W`. A `resize` of a wide index to `index_width(N)` bits drops bits, so an index out of range then names a flag.
 
-`priority_select` is a priority multiplexer. `onehot_select` is a one-hot multiplexer with the meaning of the Chisel `Mux1H`. Its result is the OR of the bits of each element whose flag is true. `reinterpret` gives these bits, so each hardware data type is an element type.
+`priority_select` is a priority multiplexer. `onehot_select` is a one-hot multiplexer with the meaning of the Chisel `Mux1H`. The Chisel call `Mux1H(sel, in)` has the flags first, and `onehot_select(items, flags)` has the data first, as `priority_select` has. Its result is the OR of the bits of each element whose flag is true. `reinterpret` gives these bits, so each hardware data type is an element type.
 
 With a one-hot value of the flags, the two functions give the same result. They are different when more than one flag is true. Then `priority_select` gives the element of the lowest true flag, and `onehot_select` gives the OR of the elements. For a struct or an enum, this OR can be a value that no constructor gives. Use `onehot_select` when at most one flag is true, or when the OR is the result that you need.
 
