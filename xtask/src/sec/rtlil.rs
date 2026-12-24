@@ -133,8 +133,10 @@ fn is_one(cell: &Cell, key: &str) -> bool {
 }
 
 /// The cells that are a function of two states: each output bit is 0 or 1
-/// when each input bit is 0 or 1. `$scopeinfo` has no function.
-const PLAIN: [&str; 35] = [
+/// when each input bit is 0 or 1. `$shift` gives 0 for an index outside
+/// its input. `$bmux` and `$demux` have one slice for each value of their
+/// select. `$scopeinfo` has no function.
+const PLAIN: [&str; 38] = [
     "$not",
     "$pos",
     "$neg",
@@ -152,6 +154,7 @@ const PLAIN: [&str; 35] = [
     "$xnor",
     "$shl",
     "$shr",
+    "$shift",
     "$sshl",
     "$sshr",
     "$lt",
@@ -166,45 +169,26 @@ const PLAIN: [&str; 35] = [
     "$sub",
     "$mul",
     "$mux",
+    "$bmux",
+    "$demux",
     "$concat",
     "$slice",
     "$buf",
     "$scopeinfo",
 ];
 
+/// The cells that can make an `x`. The miter gives each `x` of them a
+/// free value ([`super::miter::FREE`]).
+const FREE: [&str; 4] = ["$shiftx", "$div", "$mod", "$pmux"];
+
 /// Why a cell other than a `$dff` is a fault, or `None` for a cell of
-/// [`PLAIN`]. A cell that can make an `x` is a fault, because the engines
-/// give an `x` different values: `yosys-smtbmc` reads 0, and `abc pdr` reads
-/// a free value. Each other cell is a fault too: state that is no plain
-/// register, a memory, a free value, a property, a child, and a cell with no
-/// class here, for example `$pow`, `$bmux`, `$demux`, and `$tribuf`.
-fn cell_fault(cell: &Cell) -> Option<&'static str> {
-    let (kind, fields) = cell;
-    let number = |key| fields.get(key).and_then(|v| v.parse::<u32>().ok());
-    let b = fields.get("\\B").map_or("", String::as_str);
-    match kind.as_str() {
-        kind if PLAIN.contains(&kind) => None,
-        "$shift" | "$shiftx" => {
-            // A signed index with a constant 0 as its first bit is never negative.
-            let padded = b.starts_with("{ 1'0 ");
-            let inside = || {
-                let index = number("\\B_WIDTH")?.checked_sub(u32::from(padded))?;
-                let last = 1_u32
-                    .checked_shl(index)?
-                    .checked_add(number("\\Y_WIDTH")?)?
-                    - 1;
-                let unsigned = padded || !is_one(cell, "\\B_SIGNED");
-                Some(unsigned && last <= number("\\A_WIDTH")?)
-            };
-            (inside() != Some(true)).then_some("an index past the width gives an `x`")
-        }
-        "$div" | "$mod" | "$divfloor" | "$modfloor" => {
-            let constant = b.split_once('\'').map_or(b, |(_, bits)| bits);
-            let nonzero =
-                constant.contains(|c| c != '0') && constant.bytes().all(|c| c.is_ascii_digit());
-            (!nonzero).then_some("a divisor of 0 gives an `x`")
-        }
-        "$pmux" => Some("two selects at 1 give an `x`"),
+/// [`PLAIN`] or [`FREE`]. Each other cell is a fault: state that is no plain
+/// register, a memory, a free value, a property, a child, and a cell with
+/// no class here, for example `$tribuf`.
+fn cell_fault(kind: &str) -> Option<&'static str> {
+    match kind {
+        kind if PLAIN.contains(&kind) || FREE.contains(&kind) => None,
+        "$pow" => Some("`yosys-smtbmc` has no model of it, and a negative exponent gives an `x`"),
         _ => Some("not in this version"),
     }
 }
@@ -269,7 +253,7 @@ pub fn read(plain: &str, classes: &str, clock: &str, reset: &str) -> Result<Resu
     for cell in &module.cells {
         let (kind, fields) = cell;
         if kind != "$dff" {
-            match cell_fault(cell) {
+            match cell_fault(kind) {
                 Some(why) => return Ok(Err(format!("a cell `{kind}`: {why}"))),
                 None => continue,
             }
@@ -379,6 +363,16 @@ mod tests {
     }
 
     #[test]
+    fn the_map_gives_a_free_value_to_each_cell_that_can_make_an_x() {
+        let map = super::super::miter::FREE.lines();
+        let kinds = map.filter_map(|l| l.strip_prefix("(* techmap_celltype = \""));
+        let kinds: Vec<&str> = kinds.flat_map(|l| l.split(['"', ' '])).collect();
+        for kind in FREE {
+            assert!(kinds.contains(&kind), "{kind}");
+        }
+    }
+
+    #[test]
     fn a_side_outside_the_method_is_a_fault() {
         for (from, to, fault) in [
             (
@@ -395,6 +389,11 @@ mod tests {
                 "cell $dff",
                 "cell $adff",
                 "a cell `$adff`: not in this version",
+            ),
+            (
+                "cell $dff",
+                "cell $pow",
+                "a cell `$pow`: `yosys-smtbmc` has no model of it, and a negative exponent gives an `x`",
             ),
             (
                 "\\Q \\a",

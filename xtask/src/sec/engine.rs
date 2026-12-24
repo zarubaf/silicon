@@ -8,7 +8,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use super::miter::{Miter, SIDES, TOP};
+use super::miter::{FREE, Miter, SIDES, TOP};
 use super::rtlil;
 
 /// The tools that the check runs. The development shell has each of them.
@@ -72,12 +72,16 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<(Str
 }
 
 /// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two
-/// sides that [`read_side`] wrote there.
+/// sides that [`read_side`] wrote there. The map [`FREE`] then gives each
+/// `x` of a cell a free value. One iteration of `techmap` maps each such
+/// cell once, so the cell inside its map stays.
 pub fn build(dir: &Path, miter: &Miter) -> Result<()> {
     std::fs::write(dir.join("miter.sv"), &miter.verilog)?;
+    std::fs::write(dir.join("free.v"), FREE)?;
     let script = format!(
         "read_rtlil {}.il; read_rtlil {}.il; read_verilog -sv -formal miter.sv; \
-         hierarchy -check -top {TOP}; proc; flatten; hierarchy -top {TOP}; write_rtlil flat.il",
+         hierarchy -check -top {TOP}; proc; flatten; hierarchy -top {TOP}; \
+         techmap -max_iter 1 -map free.v; write_rtlil flat.il",
         SIDES[0].0, SIDES[1].0
     );
     yosys(dir, &[script]).context("the miter")?;

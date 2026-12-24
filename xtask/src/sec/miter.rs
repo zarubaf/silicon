@@ -25,6 +25,11 @@
 //!
 //! Each register of a side is cut in the flat netlist: its cell drives the
 //! wire `own`, and the miter drives the readers of the register with `view`.
+//!
+//! An `x` that a cell makes is a free value in each cycle, as the design says
+//! for an `x` (section 4.5). Each cell has its own value, so the two sides
+//! are independent in it, and an `x` that reaches an output makes the proof
+//! fail. The map [`FREE`] gives the value.
 
 use std::fmt::Write as _;
 
@@ -41,6 +46,74 @@ pub const COVER: &str = "reach";
 /// The modules of the two sides in the design of the miter, and the names of
 /// their instances.
 pub const SIDES: [(&str, &str); 2] = [("sec_reference", "R"), ("sec_subject", "S")];
+
+/// The map of `techmap` for each cell that can make an `x`. Each module
+/// keeps the value of the cell where the value has no `x`, and takes a value
+/// of `$anyseq` where it has one. The value of a `$shiftx` comes from a
+/// `$shift`, which gives 0 in place of the `x`.
+///
+/// - `$shiftx`: an `x` in each bit with an index outside `A`. The second
+///   `$shift` shifts ones, so it gives 1 for each bit with an index inside.
+/// - `$div` and `$mod`: an `x` in each bit for a divisor of 0.
+/// - `$pmux`: an `x` in each bit when two selects or more are 1. `S & (S -
+///   1)` clears the lowest bit at 1 of `S`.
+pub const FREE: &str = r#"(* techmap_celltype = "$shiftx" *)
+module sec_free_shiftx (A, B, Y);
+  parameter A_SIGNED = 0;
+  parameter B_SIGNED = 0;
+  parameter A_WIDTH = 1;
+  parameter B_WIDTH = 1;
+  parameter Y_WIDTH = 1;
+  input [A_WIDTH-1:0] A;
+  input [B_WIDTH-1:0] B;
+  output [Y_WIDTH-1:0] Y;
+  wire [Y_WIDTH-1:0] value, inside, free;
+  \$shift #(.A_SIGNED(0), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
+    .Y_WIDTH(Y_WIDTH)) shift (.A(A), .B(B), .Y(value));
+  \$shift #(.A_SIGNED(0), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
+    .Y_WIDTH(Y_WIDTH)) mask (.A({A_WIDTH{1'b1}}), .B(B), .Y(inside));
+  \$anyseq #(.WIDTH(Y_WIDTH)) any (.Y(free));
+  assign Y = value & inside | free & ~inside;
+endmodule
+
+(* techmap_celltype = "$div $mod" *)
+module sec_free_divide (A, B, Y);
+  parameter _TECHMAP_CELLTYPE_ = "";
+  parameter A_SIGNED = 0;
+  parameter B_SIGNED = 0;
+  parameter A_WIDTH = 1;
+  parameter B_WIDTH = 1;
+  parameter Y_WIDTH = 1;
+  input [A_WIDTH-1:0] A;
+  input [B_WIDTH-1:0] B;
+  output [Y_WIDTH-1:0] Y;
+  wire [Y_WIDTH-1:0] value, free;
+  generate
+    if (_TECHMAP_CELLTYPE_ == "$div")
+      \$div #(.A_SIGNED(A_SIGNED), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
+        .Y_WIDTH(Y_WIDTH)) cell (.A(A), .B(B), .Y(value));
+    else
+      \$mod #(.A_SIGNED(A_SIGNED), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
+        .Y_WIDTH(Y_WIDTH)) cell (.A(A), .B(B), .Y(value));
+  endgenerate
+  \$anyseq #(.WIDTH(Y_WIDTH)) any (.Y(free));
+  assign Y = |B ? value : free;
+endmodule
+
+(* techmap_celltype = "$pmux" *)
+module sec_free_pmux (A, B, S, Y);
+  parameter WIDTH = 1;
+  parameter S_WIDTH = 1;
+  input [WIDTH-1:0] A;
+  input [WIDTH*S_WIDTH-1:0] B;
+  input [S_WIDTH-1:0] S;
+  output [WIDTH-1:0] Y;
+  wire [WIDTH-1:0] value, free;
+  \$pmux #(.WIDTH(WIDTH), .S_WIDTH(S_WIDTH)) cell (.A(A), .B(B), .S(S), .Y(value));
+  \$anyseq #(.WIDTH(WIDTH)) any (.Y(free));
+  assign Y = |(S & (S - 1'b1)) ? free : value;
+endmodule
+"#;
 
 /// The miter of a pair, ready for Yosys.
 pub struct Miter {
