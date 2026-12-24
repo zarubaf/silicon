@@ -1564,7 +1564,7 @@ mod tests {
         let input = tys.input(u8t);
         let mem = tys.mem(u8t, Int::from_u64(16));
         let counter = tys.instance(3, "Counter", vec![int("8")]);
-        let top = tys.instance(3, "Top", Vec::new());
+        let top = tys.instance(4, "Top", Vec::new());
         assert_eq!(Value::Type(reg).serialize(&tys), "(type (reg (uint 8)))");
         assert_eq!(Value::Type(wire).serialize(&tys), "(type (wire bool))");
         assert_eq!(
@@ -1591,12 +1591,12 @@ mod tests {
         }
         let big = tys.mem(bool_t, Int::from_u64(1).shl(64));
         let arr = array_ty(&mut tys, bool_t, 4);
-        let many = tys.instance(3, "C", vec![Value::Type(arr), int("18446744073709551616")]);
+        let many = tys.instance(5, "C", vec![Value::Type(arr), int("18446744073709551616")]);
         let sizes = [reg, wire, input, mem, big, counter, top, many].map(TyId::size);
         assert_eq!(sizes, [3, 2, 3, 4, 4, 2, 1, 6]);
         let deep = tys.mem(arr, Int::from_u64(16));
         let reg_arr = tys.reg(arr);
-        let nested = tys.instance(3, "C", vec![Value::Type(reg_arr)]);
+        let nested = tys.instance(5, "C", vec![Value::Type(reg_arr)]);
         assert_eq!(
             [reg, deep, counter, top, nested].map(TyId::depth),
             [2, 3, 2, 1, 4]
@@ -1608,7 +1608,7 @@ mod tests {
         assert_eq!(tys.text(counter), "Instance[Counter, 8]");
         assert_eq!(tys.text(top), "Instance[Top]");
         let sees = tys.reg(bool_t);
-        let two = tys.instance(3, "C", vec![Value::Type(sees), Value::Bool(true)]);
+        let two = tys.instance(5, "C", vec![Value::Type(sees), Value::Bool(true)]);
         assert_eq!(tys.text(two), "Instance[C, Reg[Bool], true]");
         let huge = tys.mem(bool_t, Int::from_u64(1).shl(300));
         assert_eq!(tys.text(huge), "Mem[Bool, an integer of 301 bits]");
