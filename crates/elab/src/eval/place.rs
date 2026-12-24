@@ -16,7 +16,7 @@ use crate::int::Int;
 use crate::names::Step;
 use crate::ops::{self, int_text, str_text};
 use crate::types::{Ty, TyId};
-use crate::value::Value;
+use crate::value::{Value, copy_list};
 use parse::ast::{BuiltinArgs, Expr, Ident, Nat, Pos};
 use resolve::{DeclId, Target};
 use std::borrow::Cow;
@@ -1309,7 +1309,7 @@ impl Evaluator<'_> {
             Source::Live => (Out::Ref(Ref { root, path }), false),
             Source::Saved(s) => {
                 self.store.show(mark, s.pos);
-                let rel = path.get(s.used..).unwrap_or_default().to_vec();
+                let rel = copy_list(path.get(s.used..).unwrap_or_default());
                 (Out::Ref(Ref { root, path: rel }), true)
             }
             Source::Header(pos) => match self.store.old_header(mark, pos, &at) {

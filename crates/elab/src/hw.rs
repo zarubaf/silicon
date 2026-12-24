@@ -7,7 +7,7 @@
 use crate::agg::Agg;
 use crate::names::{Field, Name, PathId, Sym};
 use crate::types::{Ty, TyId, Types};
-use crate::value::{Value, width_size};
+use crate::value::{Value, copy_list, width_size};
 use parse::ast::{BinOp, Pos, UnOp};
 use resolve::DeclId;
 
@@ -187,7 +187,7 @@ impl Graph {
             size: node.size,
             height: node.height,
             op,
-            args: node.args.clone(),
+            args: copy_list(&node.args),
         };
         self.nodes.push(same);
         HwId(self.nodes.len() - 1)

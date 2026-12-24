@@ -15,7 +15,7 @@ use crate::Code;
 use crate::eval::{Emitted, Mode, Stop, at, type_pos};
 use crate::names::Name;
 use crate::types::{Ty, TyId};
-use crate::value::InstantiationId;
+use crate::value::{InstantiationId, copy_text};
 use parse::ast::{Ident, Item, Pos, TypeExpr};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -326,17 +326,17 @@ impl<'a> Evaluator<'a> {
         let index = self.elab.done.len();
         self.elab
             .names
-            .insert(entry.name.clone(), Emission::Extern { item: i, pos });
+            .insert(copy_text(&entry.name), Emission::Extern { item: i, pos });
         self.elab
             .externs
-            .insert(entry.key.clone(), Shared { done: index, pos });
+            .insert(copy_text(&entry.key), Shared { done: index, pos });
         iface.name = Name {
-            head: entry.name.clone(),
+            head: copy_text(&entry.name),
             rest: Vec::new(),
         };
         iface.ext = Some(entry.clone());
         self.elab.done.push(Inst {
-            id: InstantiationId::of_file(module.pos.file, module.name.clone(), Vec::new()),
+            id: InstantiationId::of_file(module.pos.file, copy_text(&module.name), Vec::new()),
             iface,
             body,
             units: used,

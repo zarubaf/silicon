@@ -15,7 +15,7 @@ use crate::limit;
 use crate::ops::{self, MAX_WIDTH, int_text};
 use crate::types::{Ty, TyId, Types};
 use crate::unpack::unpack;
-use crate::value::{Value, width_size};
+use crate::value::{Value, copy_list, width_size};
 use parse::ast::Pos;
 use resolve::Prelude;
 
@@ -454,7 +454,7 @@ impl Evaluator<'_> {
                             format!("{} has no specialization", self.tys.text(t)),
                         );
                     };
-                    let parts = parts.types.to_vec();
+                    let parts = copy_list(parts.types);
                     work.push(Step::Node(t, parts.len()));
                     work.extend(parts.iter().enumerate().rev().map(|(k, part)| {
                         Step::Visit(*part, off.saturating_add(self.tys.offset(t, k as u64)))

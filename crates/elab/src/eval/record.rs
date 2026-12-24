@@ -11,12 +11,12 @@ use super::{Evaluator, Names, Opnd, Out, Res, at, fail, need};
 use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{Seen, Val};
-use crate::int::BitBuf;
+use crate::int::{BitBuf, copy_bits};
 use crate::limit;
 use crate::names::Sym;
 use crate::ops::{int_text, str_text};
 use crate::types::{PartNames, Ty, TyId};
-use crate::value::{Value, int_size, width_size};
+use crate::value::{Value, copy_list, int_size, width_size};
 use parse::ast::{Expr, Ident, Pos};
 
 /// A field name at a selection: its symbol, if the file or the run has one, and its text. A name
@@ -165,7 +165,7 @@ impl Evaluator<'_> {
                 format!("{} has no variant {j}", self.tys.text(t)),
             );
         };
-        let (tag, payload) = (variant.tag.clone(), variant.payload.clone());
+        let (tag, payload) = (copy_bits(&variant.tag), copy_list(&variant.payload));
         if payload.len() != outs.len() {
             // Pass 4 reports each arity (`S007`), so this is a defect.
             return fail(
@@ -273,7 +273,7 @@ impl Evaluator<'_> {
                 ),
             );
         }
-        let fields = fields.to_vec();
+        let fields = copy_list(fields);
         let at = self.store.park(callee);
         let args = self.args(xs)?;
         self.store.resume_one(at);

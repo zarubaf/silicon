@@ -11,7 +11,7 @@ use crate::hw::{Ref, Seen, Val};
 use crate::names::{Role, Step};
 use crate::ops::{self, Note, str_text};
 use crate::types::{Ty, TyId};
-use crate::value::Value;
+use crate::value::{Value, copy_list};
 use parse::ast::{Expr, Ident, Item, NodeId, Param, ParamMode, Pos};
 use resolve::{DeclId, Kind, Prelude, Target};
 
@@ -466,7 +466,7 @@ impl<'a> Evaluator<'a> {
                     Some(own) => Out::Named(own),
                     None => Out::Ref(Ref {
                         root: place.root,
-                        path: place.keys.clone(),
+                        path: copy_list(&place.keys),
                     }),
                 };
                 self.charge(pos, self.size(&part))?;

@@ -16,7 +16,7 @@ use crate::limit;
 use crate::names::{PathId, Step, Sym};
 use crate::ops;
 use crate::types::{PartNames, Ty, TyId};
-use crate::value::Value;
+use crate::value::{Value, copy_list};
 use parse::ast::{Ident, Nat, Pos};
 use resolve::DeclId;
 
@@ -597,7 +597,7 @@ impl Evaluator<'_> {
                     work.push(Convert::Build(t, parts.len()));
                     let tys: Vec<TyId> = match self.tys.get(t) {
                         Ty::Array(e, _) | Ty::List(e) => vec![*e; parts.len()],
-                        Ty::Tuple(ts) => ts.clone(),
+                        Ty::Tuple(ts) => copy_list(ts),
                         _ => Vec::new(),
                     };
                     for (x, ty) in parts.into_iter().zip(tys).rev() {

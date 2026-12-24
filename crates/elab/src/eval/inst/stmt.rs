@@ -12,7 +12,7 @@ use crate::eval::{Evaluator, Mode, Out, Res, Slot, fail, need, need_at};
 use crate::hw::{Handle, Kind, Op, Seen, Val};
 use crate::names::{Role, Step, Sym};
 use crate::types::{Ty, TyId};
-use crate::value::Value;
+use crate::value::{Value, copy_text};
 use parse::ast::{DomainBinding, Expr, Ident, Item, PortForm, Pos, Stmt, TypeExpr};
 use resolve::Target as Ref;
 use std::collections::{BTreeMap, BTreeSet};
@@ -627,7 +627,7 @@ impl Evaluator<'_> {
             path,
             inst: done,
             pos,
-            name: name.name.clone(),
+            name: copy_text(&name.name),
             domains: mapped,
         });
         self.bind(

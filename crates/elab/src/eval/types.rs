@@ -12,7 +12,7 @@
 use super::place::chain;
 use super::{ArgRec, Evaluator, Out, ROOT, Res, Slot, Stop, at, fail, need, need_at, type_pos};
 use crate::hw::{Handle, Kind as Resource, Ref, Root, Seen, Val};
-use crate::int::Int;
+use crate::int::{Int, copy_bits};
 use crate::limit;
 use crate::ops::{self, str_text};
 use crate::types::{EnumStatus, Meta, Ty, TyId, TyParam, Types, Variant};
@@ -951,7 +951,7 @@ impl Evaluator<'_> {
             let o = need(&variant.tag, o)?;
             let converted = self.conform(tag_pos, tag_ty, o)?;
             let tag = match &converted {
-                Value::UInt(bits) => bits.clone(),
+                Value::UInt(bits) => copy_bits(bits),
                 other => {
                     return fail(
                         Code::S010,

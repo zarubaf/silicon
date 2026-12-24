@@ -12,7 +12,7 @@ use crate::int::Int;
 use crate::names::{Paths, Step};
 use crate::ops::{self, Fuel, int_text};
 use crate::types::{Ty, TyId, Types};
-use crate::value::Value;
+use crate::value::{Value, copy_list};
 use parse::ast::Pos;
 
 /// A container position of the walk whose parts wait: the next part to visit and the count.
@@ -300,7 +300,7 @@ pub(super) fn onehot_leaf(
     sides: &[Side<'_>],
     (fuel, graph, tys): (&mut Fuel, &mut Graph, &mut Types),
 ) -> Res<HwId> {
-    let mut args = selects.to_vec();
+    let mut args = copy_list(selects);
     for (i, side) in sides.iter().enumerate() {
         match (side.value(), side) {
             (Some(v), _) => args.push(lit_value_at(pos, t, v, fuel, graph, tys)?),

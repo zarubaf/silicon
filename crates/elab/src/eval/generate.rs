@@ -19,7 +19,7 @@ use crate::int::Int;
 use crate::limit;
 use crate::ops::str_text;
 use crate::types::{Generated, Member, Origin, Ty, TyId, Types};
-use crate::value::Value;
+use crate::value::{Value, copy_text};
 use parse::ast::{Builtin, Expr, Pos};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -164,7 +164,7 @@ impl Evaluator<'_> {
             .iter()
             .any(|(_, t)| matches!(self.tys.get(*t), Ty::Domain))
         {
-            let names: Vec<String> = fields.iter().map(|(x, _)| (*x).to_owned()).collect();
+            let names: Vec<String> = fields.iter().map(|(x, _)| copy_text(x)).collect();
             let types: Vec<TyId> = fields.iter().map(|(_, t)| *t).collect();
             return fail(
                 Code::S010,
@@ -204,7 +204,7 @@ impl Evaluator<'_> {
                 }
             }
             order.push(y);
-            names.push(name.to_owned());
+            names.push(copy_text(name));
             types.push(t);
         }
         limit::metadata(limit::sum_bits(types.iter().map(|t| self.tys.meta(*t))))

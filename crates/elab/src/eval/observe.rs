@@ -34,7 +34,7 @@ use crate::limit;
 use crate::names::{Name, PathId, write_encoded};
 use crate::serial::{self, Item, Len, Sink};
 use crate::types::{Ty, TyId, Types};
-use crate::value::Value;
+use crate::value::{Value, copy_text};
 use parse::ast::Pos;
 use resolve::DeclId;
 
@@ -218,7 +218,7 @@ impl Evaluator<'_> {
         }
         match self.data(pos, m)? {
             Opnd::Static(o) => match self.store.seen(&o) {
-                Seen::Static(Value::Str(s)) => Ok(s.clone()),
+                Seen::Static(Value::Str(s)) => Ok(copy_text(s)),
                 Seen::Static(v) => fail(
                     Code::S010,
                     pos,
