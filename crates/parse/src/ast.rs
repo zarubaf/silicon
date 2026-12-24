@@ -335,12 +335,13 @@ pub enum Expr {
         base: Box<Expr>,
         args: Vec<Expr>,
     },
-    /// The receiver call `recv.name(args)`. Its position is the position of the receiver.
+    /// The receiver call `recv.f(args)`, with the function `f` as a name or a path (ADR 0046).
+    /// Its position is the position of the receiver.
     Method {
         pos: Pos,
         id: NodeId,
         recv: Box<Expr>,
-        name: Ident,
+        callee: Callee,
         args: Vec<Expr>,
     },
     Field {
@@ -399,6 +400,30 @@ pub enum Expr {
         params: Vec<FnParam>,
         ret: Box<TypeExpr>,
     },
+}
+
+/// The function of a receiver call (ADR 0046): a name, or a path with the fields of `Expr::Path`.
+#[cfg_attr(test, derive(Clone, Debug, PartialEq, Eq))]
+pub enum Callee {
+    Name(Ident),
+    Path {
+        pos: Pos,
+        head: Option<Ident>,
+        ty: Ident,
+        variant: Ident,
+    },
+}
+
+impl Callee {
+    /// The name node of the function. `resolve` rewrites a path to a function as a name with the
+    /// text of the path, at the start of the path, so each later pass sees a name. Before that,
+    /// a path gives its last part.
+    #[must_use]
+    pub fn name(&self) -> &Ident {
+        match self {
+            Callee::Name(name) | Callee::Path { variant: name, .. } => name,
+        }
+    }
 }
 
 /// A pattern of a `match` arm: `_`, an integer literal with its sign, `true`, `false`, or a

@@ -5,6 +5,7 @@ enum parse::DepthError
 enum parse::ast::BinOp
 enum parse::ast::Builtin
 enum parse::ast::BuiltinArgs
+enum parse::ast::Callee
 enum parse::ast::Expr
 enum parse::ast::Item
 enum parse::ast::ParamMode
@@ -34,6 +35,7 @@ method parse::ast::Builtin::name
 method parse::ast::BuiltinArgs::builtin
 method parse::ast::BuiltinArgs::operands
 method parse::ast::BuiltinArgs::operands_mut
+method parse::ast::Callee::name
 method parse::ast::Expr::pos
 method parse::ast::Item::name
 method parse::ast::Item::unpub

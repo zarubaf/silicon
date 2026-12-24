@@ -477,6 +477,21 @@ impl Parser<'_> {
                     })?;
                     self.height = 0;
                 }
+                // A path after the dot names the function of a receiver call (ADR 0046). The
+                // `(` of the arguments must follow the path.
+                Some(Dot)
+                    if self.next() == Some(Ident) && self.after_next() == Some(ColonColon) =>
+                {
+                    place = false;
+                    ast_place = false;
+                    self.chain_at(checkpoint, MethodExpr, height, |p| {
+                        p.bump();
+                        p.bump();
+                        p.bump();
+                        p.path_rest()?;
+                        p.arg_list(RParen, true)
+                    })?;
+                }
                 Some(Dot) if self.next() == Some(Ident) && self.after_next() == Some(LParen) => {
                     place = false;
                     ast_place = false;
