@@ -974,6 +974,20 @@ theorem noted_f (p : Pos) (nt : Option Note) {x y : M α} (h : Follows cap x y) 
   · exact h
   · exact retext_f p _ h
 
+/-- The steps 4 to 6 of a short call follow themselves: the walk is pure, and its visits charge. -/
+theorem short_f (p : Pos) (g : String) (ps : List Resolve.Param) (fs : List (Option (Nat × Pos)))
+    (acts : List Actual) : Follows cap (short p g ps fs acts) (short p g ps fs acts) := by
+  unfold short; follows
+
+/-- A call of a function item follows itself when its actions do. -/
+theorem itemCall_f (p : Pos) (g : String) (ps : List Resolve.Param) (count b : Nat)
+    {a a' : List Bool → M (List Actual)} {r r' : M Unit}
+    {run run' : List Actual → List (Option Note) → M α}
+    (ha : ∀ ms, Follows cap (a ms) (a' ms)) (hr : Follows cap r r')
+    (hrun : ∀ acts notes, Follows cap (run acts notes) (run' acts notes)) :
+    Follows cap (itemCall p g ps count b a r run) (itemCall p g ps count b a' r' run') := by
+  unfold itemCall; follows [ha, hr, hrun, short_f]
+
 theorem result_f (p : Pos) (path : Names.Path) (u : String) (o : Option Val) :
     Follows cap (result p path u o) (result p path u o) := by
   unfold result; follows [bindHw_f, bindAgg_f]
@@ -1307,8 +1321,8 @@ theorem call_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (xs : List Resolve.Expr) (b j : Nat) :
     Follows m (call k p f xs b j) (call m p f xs b j) := by
   rw [call.eq_def k, call.eq_def m]
-  follows [he, placeAt_f he, args_f he, ctor_f he, actuals_f he, invoke_f ht hb, need_f,
-    hold_f, release_f, shut_f, pushOnto_f, popFrom_f, primCall_f, resetOf_f,
+  follows [he, placeAt_f he, args_f he, ctor_f he, actuals_f he, invoke_f ht hb,
+    itemCall_f, need_f, hold_f, release_f, shut_f, pushOnto_f, popFrom_f, primCall_f, resetOf_f,
     portCall_f (responseTy_f ht _)]
 
 end evaluator

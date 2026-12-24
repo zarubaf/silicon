@@ -630,6 +630,24 @@ mutual
 end
 
 /-!
+The integer flag of a type (ADR 0043, section 5.4). `Int` and `Nat` have it. An array, a list,
+and a tuple have it when an element type has it. A struct, an enum, a function type, and a
+handle type do not have it. It reads only the element types, as `Ty.info` reads them, with no
+charge. Only the walk of a short call reads it (section 5.6).
+-/
+mutual
+  def Ty.ints : Ty → Bool
+    | .nat | .int => true
+    | .array t _ | .list t => t.ints
+    | .tuple ⟨ts⟩ => Ty.intsAny ts
+    | _ => false
+
+  def Ty.intsAny : List Ty → Bool
+    | [] => false
+    | t :: ts => t.ints || Ty.intsAny ts
+end
+
+/-!
 The package token and the name of the item `x` in a serialization. The mark of a package item
 (`Package.mark`) gives its token. `ids` holds the `PackageId` of each package in index order.
 -/

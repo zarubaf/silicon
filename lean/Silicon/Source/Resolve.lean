@@ -546,6 +546,56 @@ def generic (ps : List Param) (ret : TypeExpr) : Bool :=
   let ids : Ids := ps.foldl (fun m q => m.insert q.name.id ()) {}
   ps.any (fun q => q.mode == .comptime || q.ty.namesLocal ids) || ret.namesLocal ids
 
+/-!
+The bare names in the deducible positions of a type expression (section 5.6, **Deducible
+position**), as local numbers with their positions, in pre-order. A deducible position is the
+type expression itself, and each part of `[T; N]`, of `UInt[W]` and `SInt[W]`, of a tuple type,
+and of a struct specialization `P[a0, ...]`. A length, a width, and a static argument are
+expressions, so `Expr.deducible` gives the same forms in an expression: a name, `[T; N]`,
+`UInt[W]`, `SInt[W]`, and `P[...]`. `struct i` tells if the item `i` is a struct. Each other form
+has no deducible part, so `W` of `[T; 1 << W]` is not in a deducible position.
+-/
+mutual
+  def TypeExpr.deducible (struct : Nat → Bool) : TypeExpr → List (Nat × Pos)
+    | .name p _ (.local id) => [(id, p)]
+    | .array _ t n => t.deducible struct ++ n.deducible struct
+    | .index _ (.name _ _ (.type .uint)) [w] | .index _ (.name _ _ (.type .sint)) [w] =>
+      w.deducible struct
+    | .index _ (.name _ _ (.item i)) xs => if struct i then Expr.deducibleAll struct xs else []
+    | .tuple _ ts => TypeExpr.deducibleAll struct ts
+    | _ => []
+
+  def TypeExpr.deducibleAll (struct : Nat → Bool) : List TypeExpr → List (Nat × Pos)
+    | [] => []
+    | t :: ts => t.deducible struct ++ TypeExpr.deducibleAll struct ts
+
+  def Expr.deducible (struct : Nat → Bool) : Expr → List (Nat × Pos)
+    | .name p _ (.local id) => [(id, p)]
+    | .arrayType _ t n => t.deducible struct ++ n.deducible struct
+    | .index _ (.name _ _ (.type .uint)) [w] | .index _ (.name _ _ (.type .sint)) [w] =>
+      w.deducible struct
+    | .index _ (.name _ _ (.item i)) xs => if struct i then Expr.deducibleAll struct xs else []
+    | _ => []
+
+  def Expr.deducibleAll (struct : Nat → Bool) : List Expr → List (Nat × Pos)
+    | [] => []
+    | x :: xs => x.deducible struct ++ Expr.deducibleAll struct xs
+end
+
+/-!
+The inferable parameters of a function with the parameters `ps` (section 5.6, **Inferable
+parameter**). A source is a parameter without the written `comptime` mark. A parameter `P` with
+the mark is inferable when the type of a source has the bare name `P` in a deducible position.
+Its entry is the index of its first source and the position of the first deducible occurrence of
+`P` in the type of that source. Each other entry is `none`. `struct` tells if an item is a struct.
+-/
+def inferable (struct : Nat → Bool) (ps : List Param) : List (Option (Nat × Pos)) :=
+  let sources := ps.zipIdx.filterMap fun (q, j) =>
+    if q.mode == .comptime then none else some (j, q.ty.deducible struct)
+  ps.map fun q =>
+    if q.mode != .comptime then none
+    else sources.findSome? fun (j, ds) => (ds.find? (·.1 == q.name.id)).map fun (_, p) => (j, p)
+
 /-! `a` comes before `b` in position order (`Pos.compare`). -/
 def before (a b : Pos) : Bool := Pos.compare a b == .lt
 

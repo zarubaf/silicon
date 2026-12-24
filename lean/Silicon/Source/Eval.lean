@@ -737,10 +737,11 @@ mutual
   evaluates once, before the arguments, and its result selects the call. The arguments `xs` are
   in their evaluation order, and the first binds at the parameter `b` (`bound`). A function item
   runs in the call frame of the call site `k` (`invoke`). A `mut` actual resolves its place in
-  the evaluation order of the arguments. A function value checks the number of arguments before
-  they evaluate (`S007`), and its callee waits while they evaluate. The `mut` marks of its type
-  select the `mut` actuals. It then runs as a call of its function item. Another value that is
-  not a type is `S010` at the call (`ctor`).
+  the evaluation order of the arguments. A function item selects its form by the number of its
+  arguments (`itemCall`, ADR 0043). A function value checks the number of
+  arguments before they evaluate (`S007`), and its callee waits while they evaluate. The `mut`
+  marks of its type select the `mut` actuals. It then runs as a call of its function item.
+  Another value that is not a type is `S010` at the call (`ctor`).
   -/
   def call (n : Nat) (p : Pos) (f : Resolve.Expr) (xs : List Resolve.Expr) (b k : Nat) :
       M (Option Out) := do
@@ -757,11 +758,8 @@ mutual
       | _ => pure (Callee.value (← need f (← eval n f)))
     match callee with
     | .item g i ip c u ps ret body =>
-      if ps.length != xs.length then
-        let _ ← args n b xs
-        fail .S007 p s!"`{g}` takes {ps.length} argument(s), but it has {xs.length}"
-      let acts ← actuals n xs ((unbound b ps).map (·.mode == .mut))
-      invoke n p i k c u ps ret ip body (bound b acts) (ps.map fun _ => none)
+      itemCall p g ps xs.length b (actuals n xs) (do let _ ← args n b xs)
+        (invoke n p i k c u ps ret ip body)
     | .prim g .push =>
       let [l, x] := xs | fail .S007 p s!"`{g}` takes 2 argument(s), but it has {xs.length}"
       let pl ← placeAt n l.pos .S008 l
