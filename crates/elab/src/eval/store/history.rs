@@ -351,6 +351,9 @@ enum Walk {
     Inside(Through),
     /// The first steps walk the live local up to the list that a change reached.
     Split(usize),
+    /// The same, and a place update replaced a part below that list. The steps walk the live
+    /// local from the element of the list to that part, and then the old part.
+    SplitThrough(usize, Through),
     Copy,
 }
 
@@ -757,29 +760,25 @@ impl Store {
                     })
                 ) && (s.used <= c.base || c.exact) =>
             {
-                if let Some(d) = log
+                let above = log
                     .first_crossed(&ends, c.base, mark.at, usize::MAX)
-                    .filter(|&d| d < s.used)
-                {
-                    Walk::Split(d - c.base)
-                } else {
-                    let from = s.used.max(c.base);
-                    // The container of the step after the trail counts too: a step with no
-                    // number or the last step of the read goes into it.
-                    let reach = [&ends[..], &[usize::MAX]].concat();
-                    let t = Through {
-                        root: mark.root,
-                        pos: s.pos,
-                        place: ends.get(..s.used).unwrap_or_default().to_vec(),
-                        from,
-                        cross: log.first_crossed(&reach, from, mark.at, s.pos),
-                        entered: false,
-                    };
-                    if s.used > c.base {
-                        Walk::Through(s.used - 1 - c.base, t)
-                    } else {
-                        Walk::Inside(t)
-                    }
+                    .filter(|&d| d < s.used);
+                let from = s.used.max(c.base);
+                // The container of the step after the trail counts too: a step with no number or
+                // the last step of the read goes into it.
+                let reach = [&ends[..], &[usize::MAX]].concat();
+                let t = Through {
+                    root: mark.root,
+                    pos: s.pos,
+                    place: ends.get(..s.used).unwrap_or_default().to_vec(),
+                    from,
+                    cross: log.first_crossed(&reach, from, mark.at, s.pos),
+                    entered: false,
+                };
+                match above {
+                    Some(d) => Walk::SplitThrough(d - c.base, t),
+                    None if s.used > c.base => Walk::Through(s.used - 1 - c.base, t),
+                    None => Walk::Inside(t),
                 }
             }
             // A `pop` took out the element that the steps name, or a part above it. The read
@@ -864,7 +863,7 @@ impl Store {
                     return (out, None, None);
                 }
                 Walk::Split(head) => return (out, Some(mark), Some(head)),
-                Walk::Through(head, through) => {
+                Walk::Through(head, through) | Walk::SplitThrough(head, through) => {
                     self.through = Some(through);
                     return (out, Some(mark), Some(head));
                 }
@@ -938,6 +937,31 @@ impl Store {
             }
             _ => false,
         }
+    }
+
+    /// The length of the path of the part that a place update replaced below the element at
+    /// `path` of a list, when the walk of the read at `mark` goes on to it (`Walk::SplitThrough`)
+    /// and no change crossed the steps between them. The steps then walk the live local up to
+    /// that part.
+    pub(in crate::eval) fn place_below(&self, mark: Mark, path: &[usize]) -> Option<usize> {
+        let t = self.through.as_ref().filter(|t| {
+            t.root == mark.root
+                && !t.entered
+                && t.place.len() > path.len()
+                && t.place.starts_with(path)
+        })?;
+        let log = self.history.get(&mark.root)?;
+        log.first_crossed(&t.place, path.len(), mark.at, usize::MAX)
+            .is_none()
+            .then_some(t.place.len())
+    }
+
+    /// Whether a change in the window of the read at `mark` reached the part at `path`: it
+    /// replaced the part or a part above it, or it changed a part at or below it.
+    pub(in crate::eval) fn reached(&self, mark: Mark, path: &[usize]) -> bool {
+        self.history.get(&mark.root).is_some_and(|log| {
+            log.start(path, mark.at).is_some() || !log.window(path, mark.at).is_empty()
+        })
     }
 
     /// The walk inside the old part of a place update, while the store shows it: the path of the
