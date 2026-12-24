@@ -58,6 +58,8 @@ impl Store {
             _ => return,
         };
         if let Some(list) = self.armed.get_mut(&root) {
+            #[cfg(test)]
+            crate::counters::searched(list.len() as u64);
             if let Some(i) = list.iter().rposition(|&a| a == at) {
                 list.remove(i);
             }

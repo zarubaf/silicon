@@ -92,6 +92,13 @@ pub(crate) struct Counts {
     pub logged: u64,
     /// The nodes of the values that a clone visited.
     pub cloned: u64,
+    /// The units that a copy made beyond the nodes that `cloned` and `nodes` count: the words of
+    /// an integer or a bit vector, the bytes of a string, the parts of a type, and the numbers
+    /// of a path. Each such copy counts through `copied`.
+    pub copied: u64,
+    /// The elements that a linear search of a list visited. Each such search counts through
+    /// `searched`.
+    pub searched: u64,
     /// The recursive size of the values that references copied.
     pub copies: u64,
     /// The word steps of the bit buffer of a static pack, and the parts that the walk of a
@@ -196,6 +203,8 @@ impl Counts {
             powered,
             logged,
             cloned,
+            copied,
+            searched,
             copies,
             packed,
             covered,
@@ -258,6 +267,8 @@ impl Counts {
             powered,
             logged,
             cloned,
+            copied,
+            searched,
             copies,
             packed,
             covered,
@@ -327,6 +338,8 @@ pub(crate) enum Count {
     Powered,
     Logged,
     Cloned,
+    Copied,
+    Searched,
     Copies,
     Packed,
     Covered,
@@ -439,6 +452,8 @@ pub(crate) fn add(count: Count, n: u64) {
             Count::Powered => &mut c.powered,
             Count::Logged => &mut c.logged,
             Count::Cloned => &mut c.cloned,
+            Count::Copied => &mut c.copied,
+            Count::Searched => &mut c.searched,
             Count::Copies => &mut c.copies,
             Count::Packed => &mut c.packed,
             Count::Covered => &mut c.covered,
@@ -466,6 +481,17 @@ pub(crate) fn add(count: Count, n: u64) {
         };
         *field += n;
     }
+}
+
+/// Counts a copy of `n` units that no node count sees (`Counts::copied`). Every such copy counts
+/// here, so one measure covers each copy path.
+pub(crate) fn copied(n: u64) {
+    add(Count::Copied, n);
+}
+
+/// Counts a linear search over `n` elements of a list (`Counts::searched`).
+pub(crate) fn searched(n: u64) {
+    add(Count::Searched, n);
 }
 
 /// The counts of the last run of this thread.

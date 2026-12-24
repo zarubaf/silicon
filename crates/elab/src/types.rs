@@ -23,7 +23,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 ///
 /// This is one node of the table `Types`. The parts of a container type are ids, so a type
 /// is never copied by its parts. The hardware values hold only scalar types of this form.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Ty {
     Bool,
     Nat,
@@ -56,6 +56,42 @@ pub enum Ty {
     /// `Domain`, the type of a domain value (slice 6b). It has the handle flag, and it is not
     /// hardware data.
     Domain,
+}
+
+/// A copy of a tuple type or a function type copies its list of ids, so the tests count them.
+impl Clone for Ty {
+    fn clone(&self) -> Ty {
+        match self {
+            Ty::Tuple(ts) => {
+                #[cfg(test)]
+                crate::counters::copied(ts.len() as u64);
+                Ty::Tuple(ts.clone())
+            }
+            Ty::Fn(ps, r) => {
+                #[cfg(test)]
+                crate::counters::copied(ps.len() as u64);
+                Ty::Fn(ps.clone(), *r)
+            }
+            Ty::Array(e, n) => Ty::Array(*e, n.clone()),
+            Ty::Mem(e, n) => Ty::Mem(*e, n.clone()),
+            Ty::Bool => Ty::Bool,
+            Ty::Nat => Ty::Nat,
+            Ty::Int => Ty::Int,
+            Ty::UInt(w) => Ty::UInt(*w),
+            Ty::SInt(w) => Ty::SInt(*w),
+            Ty::Unit => Ty::Unit,
+            Ty::Type => Ty::Type,
+            Ty::Struct(s) => Ty::Struct(*s),
+            Ty::Enum(e) => Ty::Enum(*e),
+            Ty::String => Ty::String,
+            Ty::List(e) => Ty::List(*e),
+            Ty::Reg(e) => Ty::Reg(*e),
+            Ty::Wire(e) => Ty::Wire(*e),
+            Ty::Input(e) => Ty::Input(*e),
+            Ty::Instance(i) => Ty::Instance(*i),
+            Ty::Domain => Ty::Domain,
+        }
+    }
 }
 
 /// A parameter type of a function type, with its `mut` mark.
