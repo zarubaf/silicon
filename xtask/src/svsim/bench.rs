@@ -11,15 +11,16 @@
 //!
 //! The top module of the emitted file keeps the name of the core top, and
 //! each of its ports keeps the name of its core port. The testbench connects
-//! each port by that name. It writes each port name as an escaped identifier,
-//! so a core name that is a Verilog keyword is still a valid name of the
-//! testbench. An entry of a vector has the source name of its core port
-//! (front-end spec, sections 7.2 and 11.2), and [`leaf_name`] checks each
-//! entry against that rule.
+//! each port by that name. It takes each name in the Verilog from
+//! `backend_circt::names::verilog`, the rule of the emitted text, so a core
+//! name that is a Verilog keyword is an escaped identifier in both. An entry
+//! of a vector has the source name of its core port (front-end spec, sections
+//! 7.2 and 11.2), and [`leaf_name`] checks each entry against that rule.
 
 use std::fmt::Write as _;
 
 use anyhow::{Context, Result, anyhow, ensure};
+use backend_circt::names::verilog;
 use core_ir::typed::{Module, Port};
 use core_ir::vectors::{event, input_tokens};
 use num_bigint::BigUint;
@@ -170,20 +171,20 @@ pub fn steps(top: &Module, stdin: &str, stdout: &str) -> Result<Vec<Step>> {
         .collect()
 }
 
-/// The escaped identifier of the core name `name`, with the space that ends
-/// it. It names the same object as the plain identifier.
-fn escaped(name: &str) -> String {
-    format!("\\{name} ")
+/// The identifier of the core name `name` in the Verilog, with a space that
+/// ends an escaped identifier.
+fn identifier(name: &str) -> String {
+    format!("{} ", verilog(name))
 }
 
 fn names(ports: &[Port]) -> impl Iterator<Item = String> {
-    ports.iter().map(|p| escaped(&p.name))
+    ports.iter().map(|p| identifier(&p.name))
 }
 
 /// The Verilog testbench that runs `steps` on the emitted module of
 /// `top`.
 pub fn testbench(top: &Module, steps: &[Step]) -> String {
-    let clocks = || top.clocks().iter().map(|c| escaped(&c.name));
+    let clocks = || top.clocks().iter().map(|c| identifier(&c.name));
     let mut sv = format!("module {NAME};\n");
     // A write to a `String` cannot fail.
     for clock in clocks() {
@@ -191,7 +192,7 @@ pub fn testbench(top: &Module, steps: &[Step]) -> String {
     }
     for (kind, ports) in [("bit", top.inputs()), ("wire", top.outputs())] {
         for port in ports {
-            let name = escaped(&port.name);
+            let name = identifier(&port.name);
             let _ = writeln!(sv, "  {kind} [{}:0] {name};", port.width.get() - 1);
         }
     }
@@ -203,7 +204,7 @@ pub fn testbench(top: &Module, steps: &[Step]) -> String {
     let _ = writeln!(
         sv,
         "  {}{DESIGN} ({});",
-        escaped(top.name()),
+        identifier(top.name()),
         connections.join(", ")
     );
     let mut sample = format!("$display(\"{MARK}{}\"", " %h".repeat(top.outputs().len()));
@@ -213,7 +214,7 @@ pub fn testbench(top: &Module, steps: &[Step]) -> String {
     sv.push_str("  initial begin\n");
     for step in steps {
         for (port, value) in top.inputs().iter().zip(&step.inputs) {
-            let name = escaped(&port.name);
+            let name = identifier(&port.name);
             let _ = writeln!(sv, "    {name}= {}'h{value:x};", port.width);
         }
         let _ = writeln!(sv, "    #1;\n    {sample});");
