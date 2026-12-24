@@ -8,9 +8,9 @@ module Grant() domains() {
     input words: [UInt[8]; 3];
     output grant: b::Valid[UInt[2]];
     output word: UInt[8];
-    let first = b::priority_encode(3, requests);
+    let first = b::priority_encode(requests);
     grant := first;
-    word := b::select_or(UInt[8], 3, 2, words, first.data, 0);
+    word := b::select_or(words, first.data, 0);
 }
 // END grant
 // BEGIN steps

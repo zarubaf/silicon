@@ -1,0 +1,20 @@
+// Chapter 3: a call can leave out each static argument that the type of another argument fixes.
+// TOP Clamp()
+fn max(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a > b) { a } else { b };
+}
+fn min(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a < b) { a } else { b };
+}
+// BEGIN clamp
+module Clamp() domains() {
+    input x: UInt[8];
+    input low: UInt[8];
+    input high: UInt[8];
+    output y: UInt[8];
+    y := min(max(x, low), high);
+}
+// END clamp
+// STEP in=(high 100 low 10 x 5) out=(y 10)
+// STEP in=(high 100 low 10 x 50) out=(y 50)
+// STEP in=(high 100 low 10 x 200) out=(y 100)
