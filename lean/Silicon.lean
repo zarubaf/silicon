@@ -161,6 +161,7 @@ import Silicon.Source.Eval.Query
 import Silicon.Source.Eval.Place
 import Silicon.Source.Eval
 import Silicon.Source.Test.Eval
+import Silicon.Source.Test.Short
 import Silicon.Source.Elab
 import Silicon.Source.Test.Elab
 import Silicon.Source.Test.Extern
