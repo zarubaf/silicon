@@ -145,9 +145,9 @@ pub fn port_fault(reference: &[Port], subject: &[Port]) -> Option<String> {
 }
 
 /// The miter of the two sides with the pairs `pairs`. `controls` names the
-/// clock and the reset of each side. The ports and the pairs must have no
-/// fault.
-pub fn miter(sides: [&Side; 2], controls: [[&str; 2]; 2], pairs: &[Pair]) -> Miter {
+/// clock and the reset of each side, and whether the reset acts on 0. The
+/// ports and the pairs must have no fault.
+pub fn miter(sides: [&Side; 2], controls: [(&str, &str, bool); 2], pairs: &[Pair]) -> Miter {
     let wire =
         |prefix: &str, side: usize, index: usize| format!("{prefix}_{}_{index}", ["r", "s"][side]);
     let range = |width: usize| format!("[{}:0]", width - 1);
@@ -162,8 +162,10 @@ pub fn miter(sides: [&Side; 2], controls: [[&str; 2]; 2], pairs: &[Pair]) -> Mit
     text.push_str("  wire first = cycle == 2'd1;\n");
     let mut cuts = Vec::new();
     for (side, (module, instance)) in SIDES.iter().enumerate() {
-        let [clock, reset] = controls[side].map(escaped);
-        let mut pins = vec![format!(".{clock}(clock)"), format!(".{reset}(reset)")];
+        let (clock, reset, low) = controls[side];
+        let level = if low { "~reset" } else { "reset" };
+        let (clock, reset) = (escaped(clock), escaped(reset));
+        let mut pins = vec![format!(".{clock}(clock)"), format!(".{reset}({level})")];
         pins.extend(inputs().map(|(i, p)| format!(".{}(in_{i})", escaped(&p.0))));
         for (i, (name, width, _)) in outputs() {
             let out = wire("out", side, i);
@@ -259,7 +261,7 @@ mod tests {
             pair(Kind::Start, "st", "u.st"),
             pair(Kind::Invariant, "mix", "mix"),
         ];
-        let controls = [["clk", "rst"], ["c$0clk", "c$0rst"]];
+        let controls = [("clk", "rst", false), ("c$0clk", "c$0rst", false)];
         let miter = miter([&reference, &subject], controls, &pairs);
         for line in [
             "  sec_subject S (.\\c$0clk (clock), .\\c$0rst (reset), .\\d (in_0), .\\q (out_s_0));",
@@ -297,6 +299,15 @@ mod tests {
             miter.labels,
             labels.map(|(l, w)| (l.to_owned(), w.to_owned()))
         );
+    }
+
+    #[test]
+    fn a_reset_that_acts_on_0_gets_the_inverted_reset() {
+        let side = side(&[]);
+        let controls = [("clock", "rst_n", true), ("clock", "rst", false)];
+        let text = miter([&side, &side], controls, &[]).verilog;
+        assert!(text.contains("sec_reference R (.\\clock (clock), .\\rst_n (~reset), "));
+        assert!(text.contains("sec_subject S (.\\clock (clock), .\\rst (reset), "));
     }
 
     #[test]

@@ -53,22 +53,36 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 
 /// Reads the module `top` of the Verilog `file` as the side `side` (0 or 1)
 /// into `dir`. Yosys reads the text with the macro `SYNTHESIS`, makes each
-/// process a cell, and flattens the hierarchy. Returns the RTLIL of the
-/// side, and its RTLIL after `opt_dff`.
-pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<(String, String)> {
+/// process a cell, and flattens the hierarchy. Returns the RTLIL of the side.
+pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<String> {
     let module = SIDES[side].0;
     // A name with `\` is a public name of Yosys, exactly as the text has it.
     // The second `hierarchy` removes each module that `flatten` made unused.
     let script = format!(
         "read_verilog -sv -DSYNTHESIS {}; hierarchy -check -top \\{top}; proc; flatten; \
-         hierarchy -top \\{top}; check -assert; rename -top {module}; write_rtlil {module}.il; \
-         opt_dff; write_rtlil {module}.classes.il",
+         hierarchy -top \\{top}; check -assert; rename -top {module}; write_rtlil {module}.il",
         file.display()
     );
     yosys(dir, &[script]).with_context(|| format!("the module `{top}` of {}", file.display()))?;
-    let plain = std::fs::read_to_string(dir.join(format!("{module}.il")))?;
-    let classes = std::fs::read_to_string(dir.join(format!("{module}.classes.il")))?;
-    Ok((plain, classes))
+    Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
+}
+
+/// The RTLIL of the side `side` that [`read_side`] wrote, with the input
+/// `reset` at the bit `active`, after the constant propagation of Yosys. The
+/// propagation keeps each `x` (`-keepdc`), so a constant there is a constant
+/// for each value of the state and of the other inputs. `-nounset` keeps the
+/// connections that read the input.
+pub fn reset_probe(dir: &Path, side: usize, reset: &str, active: bool) -> Result<String> {
+    let module = SIDES[side].0;
+    let script = format!(
+        "read_rtlil {module}.il; connect -nounset -set \\{reset} 1'{}; opt_expr -keepdc -fine; \
+         opt_clean; write_rtlil {module}.reset.il",
+        u8::from(active)
+    );
+    yosys(dir, &[script]).context("the reset probe")?;
+    Ok(std::fs::read_to_string(
+        dir.join(format!("{module}.reset.il")),
+    )?)
 }
 
 /// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two

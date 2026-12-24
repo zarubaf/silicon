@@ -6,10 +6,11 @@
 //!
 //! Each directory of `tests/sec/` with a file `pair.toml` is one pair. The
 //! file names a reference and a subject, each with its top, its clock, and
-//! its reset. A side is a Verilog file, or a Silicon file that `silicon
-//! build` turns into one. Each other port needs a partner of the same name,
-//! width, and direction on the other side. The key `map` names the register
-//! map ([`map`]).
+//! its reset. The key `reset_low = true` marks a reset that acts on 0. A
+//! side is a Verilog file, or a Silicon file that `silicon build` turns into
+//! one. Each other port needs a partner of the same name, width, and
+//! direction on the other side. The key `map` names the register map
+//! ([`map`]).
 //!
 //! The command prints one line for each pair, with one of four classes:
 //!
@@ -53,6 +54,8 @@ struct Source {
     top: String,
     clock: String,
     reset: String,
+    /// Whether the reset acts on 0.
+    low: bool,
 }
 
 /// The file `pair.toml` of one pair.
@@ -78,11 +81,13 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         let table = table.with_context(|| format!("no table `{key}`"))?;
         let (file, top) = (dir.join(string(table, "file")?), string(table, "top")?);
         let (clock, reset) = (string(table, "clock")?, string(table, "reset")?);
+        let low = table.get("reset_low").and_then(toml::Value::as_bool);
         anyhow::Ok(Source {
             file,
             top,
             clock,
             reset,
+            low: low.unwrap_or(false),
         })
     };
     let engines = match table.get("engines").and_then(toml::Value::as_array) {
@@ -146,8 +151,8 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     for (index, source) in pair.sides.iter().enumerate() {
         let (file, top) = emitted(source, silicon, dir)?;
         let side = ["reference", "subject"][index];
-        let (plain, classes) = match engine::read_side(dir, &file, &top, index) {
-            Ok(texts) => texts,
+        let plain = match engine::read_side(dir, &file, &top, index) {
+            Ok(plain) => plain,
             Err(error) => {
                 // The output of Yosys has paths, so it is not a part of the result line.
                 println!("{error:#}");
@@ -155,8 +160,12 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
                 continue;
             }
         };
-        match rtlil::read(&plain, &classes, &source.clock, &source.reset)? {
-            Ok(read) => sides.push(read),
+        match rtlil::read(&plain, &source.clock, &source.reset)? {
+            Ok(mut read) => {
+                let probe = engine::reset_probe(dir, index, &source.reset, !source.low)?;
+                rtlil::resets(&probe, &mut read)?;
+                sides.push(read);
+            }
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
@@ -182,7 +191,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let controls = pair
         .sides
         .each_ref()
-        .map(|s| [s.clock.as_str(), s.reset.as_str()]);
+        .map(|s| (s.clock.as_str(), s.reset.as_str(), s.low));
     let miter = miter::miter([reference, subject], controls, &pairs);
     engine::build(dir, &miter)?;
     let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
@@ -292,6 +301,10 @@ mod tests {
             ["B()", "clock$0clk", "rst"]
         );
         assert_eq!(pair.map, Some(PathBuf::from("tests/sec/name/map.txt")));
+        assert!(!subject.low);
+        let low = text.replace("rst\"\n[subject]", "rst\"\nreset_low = true\n[subject]");
+        let low = super::pair(Path::new("p"), &low).unwrap();
+        assert!(low.sides[0].low && !low.sides[1].low);
         assert_eq!(
             (pair.engines, pair.exempt),
             (ENGINES.map(str::to_owned).to_vec(), None)
