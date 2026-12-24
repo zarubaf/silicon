@@ -69,7 +69,7 @@ declaration. A family is no mutable root, so a `mut` actual with a family root i
 - A call to a `fn` item has one argument for each parameter. A function with an inferable
   parameter (ADR 0043) also takes the short form: one argument for each parameter that is not
   inferable. The number of arguments selects the form, and the arguments then map to the
-  parameters of that form (`Callee.form`), also for `S005` and `S008`. A receiver binds to a
+  parameters of that form (`Callee.select`), also for `S005` and `S008`. A receiver binds to a
   parameter that is not inferable, so it keeps its place in the short form (`Callee.at`).
 - `resize`, `reinterpret`, `static_assert`, and `push` have two arguments. `error`, `len`,
   `data_bits`, `list`, `pop`, `str`, and `read` have one. `read_port` has three, and `write_port`
@@ -176,26 +176,22 @@ inductive Local where
 
 /-!
 The signature of an item. A function has its `comptime` mark, the mode of each parameter, and
-the name of each inferable parameter (`Resolve.inferable`). Each parameter of a `comptime fn` is
-static. A module has its number of parameters. A struct has
-its number of parameters and its number of fields. An enum has the number of payload types of
-each variant.
+its short form (`Resolve.Form`), if it has one. Each parameter of a `comptime fn` is static. A
+module has its number of parameters. A struct has its number of parameters and its number of
+fields. An enum has the number of payload types of each variant.
 -/
 inductive Sig where
   | const
-  | fn (comptime : Bool) (modes : Array ParamMode) (inferable : Array (Option String))
+  | fn (comptime : Bool) (modes : Array ParamMode) (form : Option Resolve.Form)
   | module (arity : Nat)
   | struct (params fields : Nat)
   | alias
   | enum (payloads : Array Nat)
   | «import»
 
-def sig (struct : Nat → Bool) : Resolve.Item → Sig
+def sig (form : Option Resolve.Form) : Resolve.Item → Sig
   | .const .. => .const
-  | .fn _ c _ ps _ _ =>
-    let inf := (Resolve.inferable struct ps).zip ps |>.map fun (e, q) => e.map fun _ =>
-      q.name.name.name
-    .fn c (ps.map (·.mode)).toArray inf.toArray
+  | .fn _ c _ ps _ _ => .fn c (ps.map (·.mode)).toArray form
   | .module _ _ ps _ _ _ _ => .module ps.length
   | .struct _ _ ps fs _ => .struct ps.length fs.length
   | .alias .. => .alias
@@ -269,47 +265,42 @@ def portCall (pos : Pos) : Ref → M Unit
   | _ => pure ()
 
 /-!
-A function that a call names: its parameter modes, its static parameters, and the name of each
-inferable parameter, by index.
+A function that a call names: its parameter modes and its static parameters, by index, and its
+short form, if it has one.
 -/
 structure Callee where
   modes : Array ParamMode
   static : Nat → Bool
-  inferable : Array (Option String) := #[]
+  form : Option Resolve.Form := none
 
 /-! The callee of a `fn` item or a prelude function. Another name has no known parameters. -/
 def callee : Ref → M (Option Callee)
   | .item i => do
     match (← read)[i]? with
-    | some (.fn c ms inf) => return some ⟨ms, fun k => c || ms[k]? == some .comptime, inf⟩
+    | some (.fn c ms f) => return some ⟨ms, fun k => c || ms[k]? == some .comptime, f⟩
     | _ => return none
-  | .fn f => return some ⟨fnModes f, fnStatic f, #[]⟩
+  | .fn f => return some ⟨fnModes f, fnStatic f, none⟩
   | _ => return none
 
-/-! The names of the inferable parameters of `c`, in parameter order. -/
-def Callee.names (c : Callee) : List String := c.inferable.toList.filterMap id
-
-/-! The indices of the parameters of `c` that are not inferable: those of the short form. -/
-def Callee.kept (c : Callee) : List Nat :=
-  (List.range c.modes.size).filter fun k => c.inferable[k]?.join.isNone
-
-/-! True if `got` arguments select the short form of `c` (section 5.6, **Two forms**). -/
-def Callee.short (c : Callee) (got : Nat) : Bool := !c.names.isEmpty && got == c.kept.length
-
 /-!
-The callee `c` in the form that `got` arguments select. The short form has the parameters that
-are not inferable, in their order. Each other number keeps the full form.
+The callee `c` in the form that `got` arguments select (`Resolve.Form`). The short form has the
+parameters that are not inferable, in their order. Each other number keeps the full form.
 -/
-def Callee.form (c : Callee) (got : Nat) : Callee :=
-  if c.short got then
-    let ks := c.kept
-    { modes := (ks.map fun k => c.modes.getD k .none).toArray
-      static := fun j => c.static (ks.getD j 0) }
-  else c
+def Callee.select (c : Callee) (got : Nat) : Callee :=
+  match c.form with
+  | some f =>
+    if f.short got then
+      let ks := f.kept
+      { modes := (ks.map fun k => c.modes.getD k .none).toArray
+        static := fun j => c.static (ks.getD j 0) }
+    else c
+  | none => c
 
 /-! The place of the parameter `b` of `c` in the form that `got` arguments select. -/
 def Callee.at (c : Callee) (got b : Nat) : Nat :=
-  if c.short got then (c.kept.filter (· < b)).length else b
+  match c.form with
+  | some f => if f.short got then f.at b else b
+  | none => b
 
 /-!
 The names `ps` in a message, each in backticks: `` `A` ``, `` `A` and `B` ``, or
@@ -495,9 +486,11 @@ inferable parameter also takes the number of its short form.
 def calleeArity (pos : Pos) (g : String) (r : Ref) (c : Callee) (got : Nat) : M Unit :=
   if r == .fn .reset then
     if got ≤ 1 then pure () else report .S007 pos (resetArityText got)
-  else if c.names.isEmpty then arity pos s!"`{g}`" c.modes.size got (readFix r)
-  else if got == c.modes.size || c.short got then pure ()
-  else report .S007 pos (shortArityText g c.modes.size got c.names)
+  else match c.form with
+    | none => arity pos s!"`{g}`" c.modes.size got (readFix r)
+    | some f =>
+      if got == c.modes.size || f.short got then pure ()
+      else report .S007 pos (shortArityText g c.modes.size got f.names)
 
 /-!
 The `S007` text of a struct constructor with `n` fields and `m` arguments (section 6.2). Pass 4
@@ -519,7 +512,7 @@ def call (pos : Pos) (f : Resolve.Expr) (h : Option Head) (got : Nat) : M (Optio
     | .convert =>
       if got > 1 then
         report .S007 pos s!"a constructor takes 0 or 1 argument(s), but it has {got}"
-      return some ⟨#[], fun _ => true, #[]⟩
+      return some ⟨#[], fun _ => true, none⟩
     | .record k =>
       unless got == 0 || got == k do
         report .S007 pos (structArity k got)
@@ -528,7 +521,7 @@ def call (pos : Pos) (f : Resolve.Expr) (h : Option Head) (got : Nat) : M (Optio
   | none, .name _ g r =>
     let c ← callee r
     if let some c := c then calleeArity pos g r c got
-    return c.map (·.form got)
+    return c.map (·.select got)
   | none, _ => return none
 
 /-!
@@ -545,7 +538,7 @@ def receiver (pos : Pos) (m : Ident) (r : Ref) (b : Option Nat) (got : Nat) :
     return none
   | some b =>
     calleeArity pos m.name r c (got + 1)
-    return some (c.form (got + 1), c.at (got + 1) b)
+    return some (c.select (got + 1), c.at (got + 1) b)
 
 /-! The local of the root of a place, if the expression is a place with a local root. -/
 def root : Resolve.Expr → Option Nat
@@ -850,7 +843,7 @@ def item : Resolve.Item → M Unit
 
 /-! The signature of each item. -/
 def sigs (items : Array Resolve.Item) : Array Sig :=
-  items.map (sig fun i => items[i]? matches some (.struct ..))
+  (items.zip (Resolve.forms items)).map fun (it, f) => sig f it
 
 /-! The resolved items, or the first error of pass 4 by position. It runs after `resolve`. -/
 def check (items : Array Resolve.Item) : Except Error (Array Resolve.Item) :=

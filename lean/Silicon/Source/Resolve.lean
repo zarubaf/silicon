@@ -596,6 +596,71 @@ def inferable (struct : Nat → Bool) (ps : List Param) : List (Option (Nat × P
     if q.mode != .comptime then none
     else sources.findSome? fun (j, ds) => (ds.find? (·.1 == q.name.id)).map fun (_, p) => (j, p)
 
+/-!
+The short form of a function with an inferable parameter (section 5.6, **Two forms**). `entries`
+holds the entry of each parameter in `inferable`. `names` holds the names of the inferable
+parameters in parameter order.
+-/
+structure Form where
+  entries : List (Option (Nat × Pos))
+  names : List String
+
+/-!
+The form of a function with the parameters `ps`, or `none` when it has no inferable parameter.
+The resolver gives it once for each item (`forms`), and pass 4 and pass 5 read it.
+-/
+def Form.of (struct : Nat → Bool) (ps : List Param) : Option Form :=
+  let fs := inferable struct ps
+  let names := (ps.zip fs).filterMap fun (q, e) => e.map fun _ => q.name.name.name
+  if names.isEmpty then none else some ⟨fs, names⟩
+
+/-! The number of arguments of the short form: one for each parameter that is not inferable. -/
+def Form.size (f : Form) : Nat := (f.entries.filter (·.isNone)).length
+
+/-! True if `got` arguments select the short form. -/
+def Form.short (f : Form) (got : Nat) : Bool := got == f.size
+
+/-! The indices of the parameters of the short form, in parameter order. -/
+def Form.kept (f : Form) : List Nat :=
+  (List.range f.entries.length).filter fun k => f.entries[k]?.join.isNone
+
+/-! The place of the parameter `b` in the short form: the earlier parameters that it keeps. -/
+def Form.at (f : Form) (b : Nat) : Nat := ((f.entries.take b).filter (·.isNone)).length
+
+/-! The form of each item of a file, by item index. Only a function item can have one. -/
+def forms (items : Array Item) : Array (Option Form) :=
+  let struct (i : Nat) := items[i]? matches some (.struct ..)
+  items.map fun
+    | .fn _ _ _ ps _ _ => Form.of struct ps
+    | _ => none
+
+/-!
+No number of arguments selects both forms (section 5.6, **Two forms**). A function with a form
+has at least one inferable parameter. Thus its short form has fewer arguments.
+-/
+theorem Form.short_ne {struct : Nat → Bool} {ps : List Param} {f : Form}
+    (h : Form.of struct ps = some f) {got : Nat} (hs : f.short got = true) :
+    got ≠ ps.length := by
+  have hlt : f.size < ps.length := by
+    unfold Form.of at h
+    dsimp only at h
+    split at h
+    · cases h
+    · next hn =>
+      cases h
+      have hl : (inferable struct ps).length = ps.length := by simp [inferable]
+      simp only [Form.size]
+      rw [← hl, List.length_filter_lt_length_iff_exists]
+      refine Classical.byContradiction fun hc => hn ?_
+      simp only [List.isEmpty_iff, List.filterMap_eq_nil_iff]
+      intro ⟨q, e⟩ hm
+      have he : e ∈ inferable struct ps := (List.of_mem_zip hm).2
+      cases e with
+      | none => rfl
+      | some x => exact absurd ⟨some x, he, by simp⟩ hc
+  simp only [Form.short, beq_iff_eq] at hs
+  omega
+
 /-! `a` comes before `b` in position order (`Pos.compare`). -/
 def before (a b : Pos) : Bool := Pos.compare a b == .lt
 

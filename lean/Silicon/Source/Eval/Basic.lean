@@ -854,6 +854,7 @@ the current call, and a module body has 0. It tells two calls of one function ap
 `prefixes` holds the prefix of each package in the same order (section 7.1). `paths` holds the
 path in the map of each package in the same order, for the file field of a record (section 8.2).
 `note` is the note of the typed use of a parameter of a short call (section 6.2), else `none`.
+`forms` holds the short form of each item (`Resolve.forms`), made once for the run.
 -/
 structure Ctx where
   items : Array Resolve.Item
@@ -876,6 +877,7 @@ structure Ctx where
   prefixes : Array Names.Prefix
   paths : Array String
   note : Option Note
+  forms : Array (Option Resolve.Form)
 
 /-! The source name of the item `i`, for an error text. -/
 def Ctx.itemName (c : Ctx) (i : Nat) : String := (c.items[i]?.map Eval.itemName).getD ""

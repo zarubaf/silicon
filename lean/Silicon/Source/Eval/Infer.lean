@@ -269,19 +269,19 @@ def noteOf (decl : String) (ps : List Resolve.Param)
 
 /-!
 The steps 4 to 6 of the short call at `p` of the callee `g` with the parameters `ps` (section
-5.6, **Order of a call**). Its arguments evaluated before. `fs` is the entry of each parameter
-in `Resolve.inferable`. `acts` holds the actuals of the other parameters, in their order. The
-walk takes each source in parameter order and charges its visits at `p`. The first inferable
-parameter without a value is `S007` at `p`. The result holds the actual of each parameter, with
-each inferred value as a static value. It also holds the note of each typed use of step 7.
+5.6, **Order of a call**). Its arguments evaluated before. `f` is the short form of the callee.
+`acts` holds the actuals of the parameters of the short form, in their order. The walk takes
+each source in parameter order and charges its visits at `p`. The first inferable parameter
+without a value is `S007` at `p`. The result holds the actual of each parameter, with each
+inferred value as a static value. It also holds the note of each typed use of step 7.
 -/
-def short (p : Pos) (g : String) (ps : List Resolve.Param) (fs : List (Option (Nat × Pos)))
+def short (p : Pos) (g : String) (ps : List Resolve.Param) (f : Resolve.Form)
     (acts : List Actual) : M (List Actual × List (Option Note)) := do
+  let fs := f.entries
   let ctx ← read
   let specs := (← get).specs
   -- The actual of each parameter that is not inferable, by its index.
-  let kept := (List.range ps.length).filter fun j => (fs[j]?).join.isNone
-  let byIndex : Std.HashMap Nat Actual := (kept.zip acts).foldl (fun m (j, a) => m.insert j a) {}
+  let byIndex : Std.HashMap Nat Actual := (f.kept.zip acts).foldl (fun m (j, a) => m.insert j a) {}
   let first := fs.toArray
   let param (id : Nat) : Option Nat :=
     (ps.findIdx? (·.name.id == id)).filter fun k => (fs[k]?).join.isSome
@@ -313,35 +313,32 @@ def short (p : Pos) (g : String) (ps : List Resolve.Param) (fs : List (Option (N
   return (full, ps.zipIdx.map fun (q, j) => noteOf decl ps inf j q)
 
 /-!
-The call at `p` of the function item `g` with the parameters `ps` (section 5.6, **Order of a
-call**). It has `count` arguments, and the first binds at the parameter `b`. The number of arguments
-selects the form before the arguments evaluate. `actualsOf` evaluates the arguments as the
-actuals of the given `mut` marks, `argsOf` evaluates them as values, and `run` binds the
-actuals and runs the call (`Eval.invoke`). The full form runs as a call without an inferable
-parameter. The short form runs `short` after its arguments, and `run` gets each actual. Another
-number evaluates the arguments, then is `S007`. The receiver binds to a parameter that is not
-inferable. Its place in the short form counts the earlier parameters that are not inferable.
+The call at `p` of the function item `g` with the index `i` and the parameters `ps` (section
+5.6, **Order of a call**). It has `count` arguments, and the first binds at the parameter `b`.
+The number of arguments selects the form before the arguments evaluate. `actualsOf` evaluates the
+arguments as the actuals of the given `mut` marks, `argsOf` evaluates them as values, and `run`
+binds the actuals and runs the call (`Eval.invoke`). The full form runs as a call without an
+inferable parameter. The short form (`Ctx.forms`) runs `short` after its arguments, and `run` gets
+each actual. Another number evaluates the arguments, then is `S007`. The receiver binds to a
+parameter that is not inferable. Its place in the short form is `Form.at`.
 -/
-def itemCall (p : Pos) (g : String) (ps : List Resolve.Param) (count b : Nat)
+def itemCall (p : Pos) (g : String) (i : Nat) (ps : List Resolve.Param) (count b : Nat)
     (actualsOf : List Bool → M (List Actual)) (argsOf : M Unit)
     (run : List Actual → List (Option Note) → M α) : M α := do
-  let items := (← read).items
-  let fs := inferable (fun j => items[j]? matches some (.struct ..)) ps
-  if ps.length == count then
+  let whole := do
     let acts ← actualsOf ((unbound b ps).map (·.mode == .mut))
     run (bound b acts) (ps.map fun _ => none)
+  if ps.length == count then whole
   else
-    let names := (ps.zip fs).filterMap fun (q, e) => e.map fun _ => q.name.name.name
-    if names.isEmpty then
+    let some f := (← read).forms[i]?.join | do
       argsOf
       fail .S007 p s!"`{g}` takes {ps.length} argument(s), but it has {count}"
-    let kept := (ps.zip fs).filterMap fun (q, e) => if e.isNone then some q else none
-    if kept.length != count then
+    unless f.short count do
       argsOf
-      fail .S007 p (Check.shortArityText g ps.length count names)
-    let b' := ((ps.take b).zip fs).countP (·.2.isNone)
-    let acts ← actualsOf ((unbound b' kept).map (·.mode == .mut))
-    let (full, notes) ← short p g ps fs (bound b' acts)
+      fail .S007 p (Check.shortArityText g ps.length count f.names)
+    let kept := f.kept.filterMap (ps[·]?)
+    let acts ← actualsOf ((unbound (f.at b) kept).map (·.mode == .mut))
+    let (full, notes) ← short p g ps f (bound (f.at b) acts)
     run full notes
 
 end Silicon.Source.Eval
