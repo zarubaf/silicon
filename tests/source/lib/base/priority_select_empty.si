@@ -1,7 +1,7 @@
 // The package `base`: `priority_select` rejects an array without elements.
 // TOP M()
 // DEPS ../../../../lib/base.deps
-// expected-error S014 @base/lib.si:87
+// expected-error S014 @base/lib.si:114
 // expected-message: static assertion failed: priority_select needs N of at least 1
 import base as b;
 module M() domains() {

@@ -1,7 +1,7 @@
 // The package `base`: `cat_array` rejects an array without parts. The result type `UInt[W * N]` has the width 0, which no type has.
 // TOP M()
 // DEPS ../../../../lib/base.deps
-// expected-error S012 @base/lib.si:149
+// expected-error S012 @base/lib.si:168
 // expected-message: the width 0 is not 1 to 65536
 import base as b;
 module M() domains() {
