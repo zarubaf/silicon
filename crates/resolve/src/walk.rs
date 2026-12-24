@@ -189,23 +189,21 @@ enum Path {
 }
 
 /// The kind of the target of a receiver call that is no function (section 6.2, ADR 0046), as Lean
-/// `NotFn`. An import alias is `Package` with the `{w}` of its fix when the ordinary scoping at
-/// the call finds it, and `Hidden` when another declaration hides it. `Local` is a bare name that
-/// only the ordinary scoping declares.
+/// `NotFn`. An import alias is a `Package`, with the path of its fix when the ordinary scoping at
+/// the call finds the alias (rows 6 and 7). `Local` is a bare name that only the ordinary scoping
+/// declares.
 enum NotFn {
     Struct,
     Constant,
     Type,
     Module,
     Variant,
-    Package(String),
-    Hidden,
+    Package(Option<String>),
     Local,
 }
 
-/// The `S003` texts "Receiver call of a struct", "of a constant", "of a type", "of a module", "of
-/// a variant", "of an import alias", "of a hidden import alias", and "of a local" of section 6.2
-/// for the name or path `x`.
+/// The `S003` texts "Receiver call of" a kind of section 6.2, for the name or path `x`: a struct,
+/// a constant, a type, a module, a variant, an import alias, a hidden import alias, and a local.
 fn not_fn_text(x: &str, kind: &NotFn) -> String {
     match kind {
         NotFn::Struct => format!(
@@ -228,11 +226,11 @@ fn not_fn_text(x: &str, kind: &NotFn) -> String {
             "`{x}` is a variant, not a function; a receiver call `a.f()` names only a function, so \
              name a function after the dot"
         ),
-        NotFn::Package(w) => format!(
+        NotFn::Package(Some(w)) => format!(
             "`{x}` names a package, not a function; a receiver call `a.f()` names only a \
              function, so name a function of its package by a path, as in `a.{w}::f()`"
         ),
-        NotFn::Hidden => format!(
+        NotFn::Package(None) => format!(
             "`{x}` names a package, not a function; a receiver call `a.f()` names only a \
              function, so name a function after the dot"
         ),
@@ -244,14 +242,9 @@ fn not_fn_text(x: &str, kind: &NotFn) -> String {
     }
 }
 
-/// The import alias `z` after the dot of a receiver call (section 6.2), as Lean `aliasKind`:
-/// `Package` when the ordinary scoping at the call finds the alias, else `Hidden`.
-fn alias_kind(z: &str, found: bool) -> NotFn {
-    if found {
-        NotFn::Package(z.to_owned())
-    } else {
-        NotFn::Hidden
-    }
+/// The reference `target` of a function, or the kind of a target that is no function.
+fn as_fn(target: Target, kind: Option<NotFn>) -> Result<Target, NotFn> {
+    kind.map_or(Ok(target), Err)
 }
 
 /// The text of the path `h::x::y`, or `x::y` without `h`.
@@ -1490,7 +1483,8 @@ impl Walker {
     /// an import alias in it. Its target must be a function only when the path resolves without
     /// an error, so the error of the path stays the error of the call. A path to a function
     /// becomes a name with the text of the path, as the callee of a plain call does. Each target
-    /// that is no function is `S003` at the name or the start of the path (`not_fn_text`).
+    /// that is no function is `S003` at the name or the start of the path (`not_fn_text`). A
+    /// path after the dot never continues, so its fix never names a path.
     fn method(&mut self, callee: &mut Callee) {
         let Callee::Path {
             pos,
@@ -1502,16 +1496,18 @@ impl Walker {
             return self.method_name(callee.name());
         };
         let pos = *pos;
+        // `variant_of` gives the variant 0 after its error, which a type path needs, so the count
+        // of the errors tells whether the path resolved.
         let before = self.unresolved.len();
         let path = self.path_ref(pos, head.as_ref(), ty, variant);
         if self.unresolved.len() != before {
             return;
         }
-        // An import alias is never `pub`, so no path names one: `Hidden` is never used here.
         let kind = match path {
             Path::Variant(..) => Err(NotFn::Variant),
-            Path::Item(j) => self.callee_kind(Target::Decl(j), || NotFn::Hidden),
-            Path::Prelude(target) => self.callee_kind(target, || NotFn::Hidden),
+            Path::Item(j) => as_fn(Target::Decl(j), self.item_kind(j, None)),
+            Path::Prelude(target) => as_fn(target, self.prelude_kind(target)),
+            // An import of an unknown dependency has its own `S003`, so its path adds none.
             Path::None => return,
         };
         let name = path_name(head.as_ref(), ty, variant);
@@ -1529,19 +1525,20 @@ impl Walker {
     /// declare is "Receiver call of a local" when the ordinary scoping declares it, else the
     /// text of an undeclared name. The name `std` without an item is the package `std::prelude`.
     fn method_name(&mut self, name: &Ident) {
-        let target = match self.scopes.item(&name.name) {
-            Some(id) => Some(Target::Decl(id)),
-            None => self.prelude_target(&name.name),
-        };
-        let found = self.scopes.lookup(&name.name).map(Target::Decl);
-        let kind = match target {
-            Some(t) => self.callee_kind(t, || alias_kind(&name.name, found == Some(t))),
-            None if name.name == STD && found.is_none() => {
-                Err(NotFn::Package(format!("{STD}::{NAMESPACE}")))
+        let found = self.scopes.lookup(&name.name);
+        let kind = match self.scopes.item(&name.name) {
+            Some(id) => {
+                let fix = (found == Some(id)).then(|| name.name.clone());
+                as_fn(Target::Decl(id), self.item_kind(id, fix))
             }
-            None if name.name == STD => Err(NotFn::Hidden),
-            None if found.is_some() => Err(NotFn::Local),
-            None => return self.unknown(name.pos, &name.name),
+            None => match self.prelude_target(&name.name) {
+                Some(target) => as_fn(target, self.prelude_kind(target)),
+                None if name.name == STD => Err(NotFn::Package(
+                    found.is_none().then(|| format!("{STD}::{NAMESPACE}")),
+                )),
+                None if found.is_some() => Err(NotFn::Local),
+                None => return self.unknown(name.pos, &name.name),
+            },
         };
         match kind {
             Ok(target) => {
@@ -1551,22 +1548,36 @@ impl Walker {
         }
     }
 
-    /// The target of a receiver call as a function, or the kind of a target that is no function,
-    /// as Lean `calleeKind`. A `fn` item and a prelude function are functions. An import alias
-    /// has the kind of `import`. Each other prelude name is a type.
-    fn callee_kind(&self, target: Target, import: impl FnOnce() -> NotFn) -> Result<Target, NotFn> {
+    /// The kind of the item `id` after the dot, or `None` for a function, as Lean `itemKind`. An
+    /// import alias is a package with the fix `fix`. The item scope and a path hold only items.
+    fn item_kind(&self, id: DeclId, fix: Option<String>) -> Option<NotFn> {
+        match self.decls[id.0].kind {
+            Kind::Fn => None,
+            Kind::Const => Some(NotFn::Constant),
+            Kind::Struct => Some(NotFn::Struct),
+            Kind::Alias | Kind::Enum => Some(NotFn::Type),
+            Kind::Module => Some(NotFn::Module),
+            Kind::Import => Some(NotFn::Package(fix)),
+            Kind::Param
+            | Kind::Local
+            | Kind::Loop
+            | Kind::Reg
+            | Kind::Wire
+            | Kind::Mem
+            | Kind::Input
+            | Kind::Output
+            | Kind::Family { .. }
+            | Kind::Instance
+            | Kind::Domain => unreachable!("an item scope and a path give only items"),
+        }
+    }
+
+    /// The kind of a prelude declaration after the dot, or `None` for a prelude function, as Lean
+    /// `preludeKind`. Each other prelude name is a type, and a prelude struct is an item.
+    fn prelude_kind(&self, target: Target) -> Option<NotFn> {
         match target {
-            Target::Prelude(p) if p.is_fn() => Ok(target),
-            Target::Prelude(_) => Err(NotFn::Type),
-            Target::Decl(id) => match self.decls[id.0].kind {
-                Kind::Fn => Ok(target),
-                Kind::Struct => Err(NotFn::Struct),
-                Kind::Const => Err(NotFn::Constant),
-                Kind::Alias | Kind::Enum => Err(NotFn::Type),
-                Kind::Module => Err(NotFn::Module),
-                Kind::Import => Err(import()),
-                _ => Err(NotFn::Local),
-            },
+            Target::Prelude(p) => (!p.is_fn()).then_some(NotFn::Type),
+            Target::Decl(id) => self.item_kind(id, None),
         }
     }
 
