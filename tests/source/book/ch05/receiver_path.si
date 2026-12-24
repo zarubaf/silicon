@@ -1,0 +1,11 @@
+// Chapter 5: a path after the dot names the function of a receiver call.
+// TOP Widen()
+// BEGIN widen
+module Widen() domains() {
+    input x: UInt[8];
+    output y: UInt[16];
+    y := x.std::prelude::resize(UInt[16]);
+}
+// END widen
+// STEP in=(x 5) out=(y 5)
+// STEP in=(x 255) out=(y 255)
