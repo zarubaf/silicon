@@ -83,29 +83,33 @@ enum Statics {
 }
 
 /// A function that a call names: the modes of its parameters, its static positions, and its
-/// short form (ADR 0043), if it has one. A constructor `T(n)` has no modes, and its argument is
-/// static. `kept` holds the parameters of the short form when the call selects it.
+/// short form (ADR 0043), if it has one, with the mark that the call selects it. A constructor
+/// `T(n)` has no modes, and its argument is static.
 #[derive(Clone, Copy)]
 struct Callee<'a> {
     modes: &'a [ParamMode],
     statics: Statics,
-    form: Option<&'a Form>,
-    kept: Option<&'a [usize]>,
+    form: Option<(&'a Form, bool)>,
 }
 
 impl<'a> Callee<'a> {
-    /// The parameter of the argument `k` in the form that the call selects.
-    fn param(&self, k: usize) -> usize {
-        match self.kept {
-            Some(ks) => ks.get(k).copied().unwrap_or(0),
-            None => k,
+    /// The parameter of the argument `k` in the form that the call selects, if there is one.
+    fn param(&self, k: usize) -> Option<usize> {
+        match self.form {
+            Some((f, true)) => f.kept().get(k).copied(),
+            _ => Some(k),
         }
+    }
+
+    /// The mode of the parameter of the argument `k`, if the argument has a parameter.
+    fn param_mode(&self, k: usize) -> Option<ParamMode> {
+        self.param(k).and_then(|j| self.modes.get(j)).copied()
     }
 
     fn is_static(&self, k: usize) -> bool {
         match self.statics {
             Statics::Params { comptime } => {
-                comptime || self.modes.get(self.param(k)) == Some(&ParamMode::Comptime)
+                comptime || self.param_mode(k) == Some(ParamMode::Comptime)
             }
             Statics::All => true,
         }
@@ -113,33 +117,23 @@ impl<'a> Callee<'a> {
 
     /// The mode of the parameter of the argument `k`.
     fn mode(&self, k: usize) -> ParamMode {
-        match self.kept {
-            Some(ks) if k >= ks.len() => ParamMode::None,
-            _ => self
-                .modes
-                .get(self.param(k))
-                .copied()
-                .unwrap_or(ParamMode::None),
-        }
+        self.param_mode(k).unwrap_or(ParamMode::None)
     }
 
     /// The callee in the form that `got` arguments select (Lean `Callee.select`). The short form
     /// has the parameters that are not inferable, in their order. Each other number keeps the
     /// full form.
     fn select(self, got: usize) -> Callee<'a> {
-        match self.form {
-            Some(f) if f.short(got) => Callee {
-                kept: Some(f.kept()),
-                ..self
-            },
-            _ => self,
+        Callee {
+            form: self.form.map(|(f, _)| (f, f.short(got))),
+            ..self
         }
     }
 
     /// The place of the parameter `b` in the form that `got` arguments select.
     fn at(&self, got: usize, b: usize) -> usize {
         match self.form {
-            Some(f) if f.short(got) => f.at(b),
+            Some((f, _)) if f.short(got) => f.at(b),
             _ => b,
         }
     }
@@ -424,7 +418,7 @@ impl<'a> Walker<'a> {
             return;
         }
         let want = callee.modes.len();
-        if let Some(f) = callee.form {
+        if let Some((f, _)) = callee.form {
             if got != want && !f.short(got) {
                 self.report(Code::S007, pos, f.short_arity_text(name, got));
             }
@@ -510,8 +504,7 @@ impl<'a> Walker<'a> {
                     statics: Statics::Params {
                         comptime: *comptime,
                     },
-                    form: self.resolved.decl(id).form.as_ref(),
-                    kept: None,
+                    form: self.resolved.decl(id).form.as_ref().map(|f| (f, false)),
                 }),
                 _ => None,
             },
@@ -520,7 +513,6 @@ impl<'a> Walker<'a> {
                 modes: p.modes(),
                 statics: prelude_statics(p),
                 form: None,
-                kept: None,
             }),
         }
     }
@@ -548,7 +540,6 @@ impl<'a> Walker<'a> {
                         modes: &[],
                         statics: Statics::All,
                         form: None,
-                        kept: None,
                     })
                 }
                 Ctor::Record(fields) => {
