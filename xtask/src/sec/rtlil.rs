@@ -227,10 +227,10 @@ fn public(name: &str) -> Option<&str> {
 }
 
 /// Reads one side: `plain` is its RTLIL after `proc` and `flatten`. `clock`
-/// and `reset` name the two ports of the unit. Returns the side with no bit
+/// and `reset` name the control ports of the unit. Returns the side with no bit
 /// that has a reset or is free, or the fault that stops the comparison
 /// before an engine runs.
-pub fn read(plain: &str, clock: &str, reset: &str) -> Result<Result<Side, String>> {
+pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side, String>> {
     let module = parse(plain);
     let mut ports = Vec::new();
     for (name, width, direction) in &module.wires {
@@ -242,7 +242,7 @@ pub fn read(plain: &str, clock: &str, reset: &str) -> Result<Result<Side, String
             _ => {}
         }
     }
-    for control in [clock, reset] {
+    for control in [Some(clock), reset].into_iter().flatten() {
         let wanted = (control.to_owned(), 1, true);
         let Some(at) = ports.iter().position(|p| *p == wanted) else {
             return Ok(Err(format!("`{control}` is no input of one bit")));
@@ -349,7 +349,7 @@ mod tests {
 
     /// The side of `plain`.
     fn side(plain: &str) -> Result<Side, String> {
-        read(plain, "clock", "rst").unwrap()
+        read(plain, "clock", Some("rst")).unwrap()
     }
 
     #[test]

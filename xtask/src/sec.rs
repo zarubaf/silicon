@@ -63,7 +63,8 @@ struct Source {
     /// The module of a `.sv` file, or the top selection of a `.si` file.
     top: String,
     clock: String,
-    reset: String,
+    /// The reset input, if the side has one.
+    reset: Option<String>,
     /// Whether the reset acts on 0.
     low: bool,
 }
@@ -92,7 +93,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         let table = table.get(key).and_then(toml::Value::as_table);
         let table = table.with_context(|| format!("no table `{key}`"))?;
         let (file, top) = (dir.join(string(table, "file")?), string(table, "top")?);
-        let (clock, reset) = (string(table, "clock")?, string(table, "reset")?);
+        let (clock, reset) = (string(table, "clock")?, Some(string(table, "reset")?));
         let low = table.get("reset_low").and_then(toml::Value::as_bool);
         anyhow::Ok(Source {
             file,
@@ -172,9 +173,12 @@ fn prove_starts(
     if starts.is_empty() {
         return Ok(());
     }
+    let Some(reset) = &source.reset else {
+        bail!("a side with no reset: not in this version");
+    };
     let inputs = read.ports.iter().filter(|p| p.2);
     let inputs: Vec<(&str, usize)> = inputs.map(|p| (p.0.as_str(), p.1)).collect();
-    let controls = (source.clock.as_str(), source.reset.as_str(), source.low);
+    let controls = (source.clock.as_str(), reset.as_str(), source.low);
     let proofs = engine::reset_sets(dir, index, controls, &inputs, &names, &starts)?;
     let proved = starts.iter().zip(proofs).filter(|(_, proof)| *proof);
     let proved: Vec<String> = proved.map(|(start, _)| (*start).to_owned()).collect();
@@ -195,7 +199,7 @@ fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>>
         let map = std::fs::read_to_string(file.with_extension("svnames"));
         let side = names::side(&map.context("the key `names` needs two Silicon sides")?)?;
         ensure!(
-            [&side.clock, &side.reset] == [&source.clock, &source.reset],
+            (&side.clock, Some(&side.reset)) == (&source.clock, source.reset.as_ref()),
             "the name map gives the clock `{}` and the reset `{}`",
             side.clock,
             side.reset
@@ -235,10 +239,12 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
                 continue;
             }
         };
-        match rtlil::read(&plain, &source.clock, &source.reset)? {
+        match rtlil::read(&plain, &source.clock, source.reset.as_deref())? {
             Ok(mut read) => {
-                let probe = engine::reset_probe(dir, index, &source.reset, !source.low)?;
-                rtlil::resets(&probe, &mut read)?;
+                if let Some(reset) = &source.reset {
+                    let probe = engine::reset_probe(dir, index, reset, !source.low)?;
+                    rtlil::resets(&probe, &mut read)?;
+                }
                 prove_starts(dir, index, source, &pairs, &mut read)?;
                 sides.push(read);
             }
@@ -263,7 +269,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let controls = pair
         .sides
         .each_ref()
-        .map(|s| (s.clock.as_str(), s.reset.as_str(), s.low));
+        .map(|s| (s.clock.as_str(), s.reset.as_deref(), s.low));
     let miter = miter::miter([reference, subject], controls, &pairs);
     engine::build(dir, &miter)?;
     let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
@@ -404,8 +410,8 @@ mod tests {
         let subject = &pair.sides[1];
         assert_eq!(subject.file, Path::new("tests/sec/name/a.sv"));
         assert_eq!(
-            [&subject.top, &subject.clock, &subject.reset],
-            ["B()", "clock$0clk", "rst"]
+            (&*subject.top, &*subject.clock, subject.reset.as_deref()),
+            ("B()", "clock$0clk", Some("rst"))
         );
         assert_eq!(pair.map, Some(PathBuf::from("tests/sec/name/map.txt")));
         assert!(!subject.low);
