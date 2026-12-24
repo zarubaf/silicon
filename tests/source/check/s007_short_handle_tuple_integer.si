@@ -1,0 +1,13 @@
+// S007: the tuple `(r, 1)` of a register and a static integer at `T`: its type has the integer flag and the handle flag, and the rule of the integer flag comes first.
+// TOP M()
+fn t1(comptime T: Type, x: T) -> Nat {
+    return 0;
+}
+module M() {
+    input a: UInt[8];
+    reg r: UInt[8] = 0;
+    r := a;
+    // expected-error S007 @+2
+    // expected-message: `t1` leaves out `T`, but `x` has a static integer there, with no type; give each static argument, as in `t1(T, x)`
+    let v = t1((r, 1));
+}

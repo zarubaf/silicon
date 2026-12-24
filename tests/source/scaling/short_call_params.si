@@ -1,0 +1,28 @@
+// N short calls of one function with N inferable widths, each with its own source. The walk of a
+// call visits each source once, and each visit finds its parameter in constant or logarithmic work,
+// so the work follows the fuel. A visit that searches the parameter list makes N more work for each
+// visit, and a call that builds the texts of its notes makes N more for each parameter.
+// SCALE short_call_params 4 8 16 32 64
+// TOP M()
+fn g(
+// REPEAT i {N}
+    comptime W{i}: Nat,
+// END
+// REPEAT i {N}
+    a{i}: UInt[W{i}],
+// END
+) -> Bool {
+    return true;
+}
+module M() domains() {
+// REPEAT i {N}
+    input x{i}: UInt[8];
+// END
+    comptime for k in 0..{N} {
+        let r = g(
+// REPEAT i {N}
+            x{i},
+// END
+        );
+    }
+}
