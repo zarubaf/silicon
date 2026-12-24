@@ -1,0 +1,13 @@
+# A mutant of the dynamic bit select inside the width.
+
+[reference]
+file = "../designs/pick.sv"
+top = "pick"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pick_index.sv"
+top = "pick_index"
+clock = "clock"
+reset = "reset"

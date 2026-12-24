@@ -1,0 +1,13 @@
+# A mutant of the remainder for a divisor that is not 0.
+
+[reference]
+file = "../designs/divide_guard.sv"
+top = "divide_guard"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divide_guard_mutant.sv"
+top = "divide_guard_mutant"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,13 @@
+# A `$pmux` with two selects at 1 against the first select first.
+
+[reference]
+file = "../designs/onehot.sv"
+top = "onehot"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/onehot_first.sv"
+top = "onehot_first"
+clock = "clock"
+reset = "reset"
