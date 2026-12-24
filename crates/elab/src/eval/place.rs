@@ -16,7 +16,7 @@ use crate::int::Int;
 use crate::names::Step;
 use crate::ops::{self, int_text, str_text};
 use crate::types::{Ty, TyId};
-use crate::value::{Value, copy_list};
+use crate::value::{Value, copy_list, copy_text};
 use parse::ast::{BuiltinArgs, Expr, Ident, Nat, Pos};
 use resolve::{DeclId, Target};
 use std::borrow::Cow;
@@ -1023,6 +1023,8 @@ impl Evaluator<'_> {
             return None;
         };
         let mut t = self.store.root_ty(&r.root)?;
+        #[cfg(test)]
+        crate::counters::searched(r.path.len() as u64);
         for &k in &r.path {
             t = self.part_ty(t, k)?;
         }
@@ -2021,5 +2023,5 @@ impl Evaluator<'_> {
 
 /// A selector in a message, with at most 256 bits of a large number.
 pub(super) fn selector_text(index: &Nat) -> String {
-    Int::from_decimal(index.as_str()).map_or_else(|| index.as_str().to_owned(), |n| int_text(&n))
+    Int::from_decimal(index.as_str()).map_or_else(|| copy_text(index.as_str()), |n| int_text(&n))
 }

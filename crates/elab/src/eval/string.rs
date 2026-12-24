@@ -9,7 +9,7 @@ use super::{Evaluator, Opnd, Out, Res, at, fail};
 use crate::Code;
 use crate::hw::Val;
 use crate::int::Int;
-use crate::value::{Value, int_size};
+use crate::value::{Value, copy_text, int_size};
 use parse::ast::Pos;
 
 impl Evaluator<'_> {
@@ -35,12 +35,15 @@ impl Evaluator<'_> {
     /// scan, then the range.
     pub(super) fn str_at(&mut self, pos: Pos, xp: Pos, base: &Out, i: &Index) -> Res<Out> {
         if let Index::Bad(m) = i {
-            return fail(Code::S010, xp, m.clone());
+            return fail(Code::S010, xp, copy_text(m));
         }
         self.charge_scan(pos, base)?;
         let Value::Str(s) = self.store.value(base) else {
             return fail(Code::S010, pos, "an index needs a string".to_owned());
         };
+        // The scan of the charge counted the scalars once; the scan for the index is a second one.
+        #[cfg(test)]
+        crate::counters::searched(s.len() as u64);
         match i {
             Index::Number(k) => {
                 if let Some(c) = s.chars().nth(*k) {
@@ -59,6 +62,8 @@ impl Evaluator<'_> {
         let Value::Str(s) = self.store.value(o) else {
             return fail(Code::S010, pos, "`len` takes a string".to_owned());
         };
+        #[cfg(test)]
+        crate::counters::searched(s.len() as u64);
         Ok(Value::Int(Int::from_u64(s.chars().count() as u64)))
     }
 

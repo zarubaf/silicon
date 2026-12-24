@@ -180,6 +180,8 @@ impl Evaluator<'_> {
             );
         }
         let mut copies = 0u128;
+        #[cfg(test)]
+        crate::counters::searched(outs.len() as u64);
         for o in &outs {
             copies += self.size(o);
         }
@@ -191,6 +193,8 @@ impl Evaluator<'_> {
         self.enum_depth(pos, t)?;
         let result_size =
             |p: u32| 1 + width_size(widths.tag) + if p == 0 { 0 } else { width_size(p) };
+        #[cfg(test)]
+        crate::counters::searched(vals.len() as u64);
         if vals.iter().all(|v| matches!(v, Val::Static(_))) {
             // The size does not read the payload bits, so the charge comes before the pack.
             self.charge(pos, u128::from(result_size(widths.payload)))?;

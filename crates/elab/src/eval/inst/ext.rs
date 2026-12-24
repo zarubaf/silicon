@@ -334,6 +334,13 @@ impl<'a> Evaluator<'a> {
             head: copy_text(&entry.name),
             rest: Vec::new(),
         };
+        // The clone copies the texts and the lists of the entry.
+        #[cfg(test)]
+        crate::counters::copied(
+            (entry.key.len() + entry.name.len())
+                .saturating_add(entry.deps.len() + entry.domains.len() + entry.crossings.len())
+                as u64,
+        );
         iface.ext = Some(entry.clone());
         self.elab.done.push(Inst {
             id: InstantiationId::of_file(module.pos.file, copy_text(&module.name), Vec::new()),

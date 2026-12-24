@@ -93,8 +93,9 @@ pub(crate) struct Counts {
     /// The nodes of the values that a clone visited.
     pub cloned: u64,
     /// The units that a copy made beyond the nodes that `cloned` and `nodes` count: the words of
-    /// an integer or a bit vector, the bytes of a string, the parts of a type, and the numbers
-    /// of a path. Each such copy counts through `copied`.
+    /// an integer or a bit vector, the bytes of a text, the parts of a type, and the numbers of a
+    /// path or a list. Each such copy counts through `copied`, apart from the copies of names
+    /// that `text_bytes` counted before.
     pub copied: u64,
     /// The elements that a linear search of a list visited. Each such search counts through
     /// `searched`.

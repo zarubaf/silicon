@@ -377,6 +377,8 @@ fn visit(lhs: TyId, rhs: TyId, tys: &mut Types, budget: &mut u64) -> Visit {
         }
         (Ty::List(a), Ty::List(b)) => Some(Some((Form::List, vec![(*a, *b)]))),
         (Ty::Tuple(ls), Ty::Tuple(rs)) => Some((ls.len() == rs.len()).then(|| {
+            #[cfg(test)]
+            crate::counters::searched(ls.len() as u64);
             (
                 Form::Tuple,
                 ls.iter().copied().zip(rs.iter().copied()).collect(),
@@ -454,6 +456,8 @@ pub(crate) fn common_ty(lhs: TyId, rhs: TyId, tys: &mut Types, budget: &mut u64)
             };
             if done.clash.is_some() {
                 // The walk stops: its units are those of the open pairs and of this pair.
+                #[cfg(test)]
+                crate::counters::searched(stack.len() as u64);
                 let total = stack
                     .iter()
                     .fold(done.charge.clone(), |sum, open| sum.add(&open.charge));

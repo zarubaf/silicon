@@ -399,6 +399,8 @@ impl Evaluator<'_> {
     /// arm order (`cover_arm`), then its coverage check (`cover_check`). They all run before an
     /// arm evaluates (section 5.6). The result is the ordered map.
     fn match_arms(&mut self, pos: Pos, t: TyId, arms: &[Arm]) -> Res<Cover> {
+        #[cfg(test)]
+        crate::counters::searched(arms.len() as u64);
         let others = arms
             .iter()
             .filter(|a| !matches!(a.pat, Pattern::Wild { .. }))
@@ -575,6 +577,8 @@ impl Evaluator<'_> {
         arms: &[Arm],
         cover: &Cover,
     ) -> Res<Option<Out>> {
+        #[cfg(test)]
+        crate::counters::searched(2 * arms.len() as u64);
         let (sel, payload) = self.scrut_parts(sp, t, d)?;
         let keys = &cover.arms;
         let others = keys.iter().flatten().count() as u64;
@@ -729,6 +733,8 @@ impl Evaluator<'_> {
             });
         }
         let leaves = self.tys.meta(joined).leaves.to_u64().unwrap_or(u64::MAX);
+        #[cfg(test)]
+        crate::counters::searched(keys.len() as u64);
         let wild = keys.iter().any(Option::is_none);
         let uses = leaves.saturating_add(u64::from(wild));
         let sel_ty = self.graph.ty(sel);

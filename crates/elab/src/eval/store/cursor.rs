@@ -86,6 +86,8 @@ impl Store {
         let Some(list) = self.armed.remove(&root) else {
             return;
         };
+        #[cfg(test)]
+        crate::counters::searched(list.len() as u64);
         for at in list {
             let holds = match self.cursors.get(at) {
                 Some(Some(c)) if c.live => self.is_static_part(c),
