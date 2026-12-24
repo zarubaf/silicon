@@ -13,14 +13,14 @@ module Convert() domains() {
     output eight: [Bool; 8];
     output wide: [Bool; 2];
     output back: UInt[3];
-    binary := b::onehot_to_index(5, flags);
+    binary := b::onehot_to_index(flags);
     exact := b::onehot_to_index(4, [flags[0], flags[1], flags[2], flags[3]]);
-    single := b::onehot_to_index(1, [flags[0]]);
-    onehot := b::index_to_onehot(5, 3, index);
-    pair := b::index_to_onehot(2, 1, resize(UInt[1], index));
+    single := b::onehot_to_index([flags[0]]);
+    onehot := b::index_to_onehot(5, index);
+    pair := b::index_to_onehot(2, resize(UInt[1], index));
     eight := b::index_to_onehot(8, 3, index);
-    wide := b::index_to_onehot(2, 3, index);
-    back := b::onehot_to_index(5, onehot);
+    wide := b::index_to_onehot(2, index);
+    back := b::onehot_to_index(onehot);
 }
 // STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false index 0) out=(back 0 binary 0 eight.0 true eight.1 false eight.2 false eight.3 false eight.4 false eight.5 false eight.6 false eight.7 false exact 0 onehot.0 true onehot.1 false onehot.2 false onehot.3 false onehot.4 false pair.0 true pair.1 false single 0 wide.0 true wide.1 false)
 // STEP in=(flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false index 1) out=(back 1 binary 0 eight.0 false eight.1 true eight.2 false eight.3 false eight.4 false eight.5 false eight.6 false eight.7 false exact 0 onehot.0 false onehot.1 true onehot.2 false onehot.3 false onehot.4 false pair.0 false pair.1 true single 0 wide.0 false wide.1 true)

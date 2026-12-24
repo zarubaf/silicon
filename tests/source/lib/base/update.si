@@ -25,18 +25,18 @@ module File() {
     reg words: [UInt[8]; 3] = [UInt[8]; 3]();
     words := b::update(UInt[8], 3, 2, words, index, value, enable);
     store := words;
-    read := b::select_or(UInt[8], 3, 2, words, read_index, 0);
+    read := b::select_or(words, read_index, 0);
     reg pixels: [Pixel; 2] = [Pixel; 2]();
-    pixels := b::update(Pixel, 2, 1, pixels, low, color, enable);
+    pixels := b::update(pixels, low, color, enable);
     colors := pixels;
     reg flags: [Bool; 1] = [false];
-    flags := b::update(Bool, 1, 1, flags, low, value >= 8, enable);
+    flags := b::update(flags, low, value >= 8, enable);
     flag := flags[0];
     reg deltas: [SInt[8]; 3] = [SInt[8]; 3]();
-    deltas := b::update(SInt[8], 3, 8, deltas, far, offset, enable);
+    deltas := b::update(deltas, far, offset, enable);
     signed := deltas;
     reg pairs: [Pair; 2] = [Pair; 2]();
-    pairs := b::update(Pair, 2, 1, pairs, low, (value >= 8, value), enable);
+    pairs := b::update(pairs, low, (value >= 8, value), enable);
     tagged := pairs;
 }
 // STEP in=(clock$0rst true color.red 0 color.green 1 enable false far 0 index 0 offset 0 read_index 0 value 0) out=(colors.0.red 0 colors.0.green 0 colors.1.red 0 colors.1.green 0 flag false read 0 signed.0 0 signed.1 0 signed.2 0 store.0 0 store.1 0 store.2 0 tagged.0.0 false tagged.0.1 0 tagged.1.0 false tagged.1.1 0)

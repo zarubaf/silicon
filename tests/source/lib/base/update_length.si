@@ -8,5 +8,5 @@ module M() domains() {
     input items: [UInt[8]; 3];
     input index: UInt[1];
     output y: [UInt[8]; 3];
-    y := b::update(UInt[8], 3, 1, items, index, 0, true);
+    y := b::update(items, index, 0, true);
 }

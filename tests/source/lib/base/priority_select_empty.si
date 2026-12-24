@@ -8,5 +8,5 @@ module M() domains() {
     input items: [UInt[8]; 0];
     input flags: [Bool; 0];
     output y: UInt[8];
-    y := b::priority_select(UInt[8], 0, items, flags);
+    y := b::priority_select(items, flags);
 }
