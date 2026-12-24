@@ -8,6 +8,12 @@ enum resolve::Target
 fn resolve::resolve_expr
 fn resolve::resolve_files
 method resolve::DeclId::index
+method resolve::Form::at
+method resolve::Form::first
+method resolve::Form::kept
+method resolve::Form::named
+method resolve::Form::short
+method resolve::Form::short_arity_text
 method resolve::Prelude::is_fn
 method resolve::Prelude::is_type
 method resolve::Prelude::modes
@@ -43,6 +49,7 @@ method resolve::ResolvedExpr::variant
 struct resolve::Decl
 struct resolve::DeclId
 struct resolve::Error
+struct resolve::Form
 struct resolve::LeanRef
 struct resolve::Resolved
 struct resolve::ResolvedExpr

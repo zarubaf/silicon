@@ -3,6 +3,7 @@
 //! AST. See [the front end design](../../doc/design/2026-10-09-frontend.md), sections 4.1
 //! and 6.
 
+mod form;
 mod prelude;
 mod scope;
 mod walk;
@@ -12,6 +13,7 @@ use parse::{Parse, ParsedExpr, StackError};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use form::Form;
 pub use package::Workspace;
 pub use prelude::{Prelude, RESPONSE, TYPE_NAMES};
 
@@ -106,6 +108,8 @@ pub struct Decl {
     /// For a `fn` item, whether it is generic: it has a `comptime` parameter, or a parameter
     /// type or its result type names one of its parameters. A generic function is no value.
     pub generic: bool,
+    /// For a `fn` item with an inferable parameter, its short form (ADR 0043).
+    pub form: Option<Form>,
 }
 
 /// The enum item and the variant that a variant path `E::V` names. The item is the index of the
