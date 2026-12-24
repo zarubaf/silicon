@@ -46,7 +46,7 @@ use super::Store;
 use crate::agg::{Agg, Undo};
 use crate::eval::Out;
 use crate::hw::{Root, Seen, Val};
-use crate::value::Value;
+use crate::value::{Value, copy_list};
 use std::collections::BTreeMap;
 
 /// A change of a local.
@@ -690,7 +690,7 @@ impl Store {
     ) -> Before {
         Before(self.stats_before(root, keys).map(|stats| Pending {
             root,
-            keys: keys.to_vec(),
+            keys: copy_list(keys),
             len,
             stats,
         }))
@@ -720,7 +720,7 @@ impl Store {
         if let Some(part) = self.part_mut(root, keys) {
             let old = std::mem::replace(part, w);
             if self.is_logged(root) {
-                self.log_edit(root, Edit::replace(keys.to_vec(), old));
+                self.log_edit(root, Edit::replace(copy_list(keys), old));
             }
         }
     }
@@ -751,7 +751,7 @@ impl Store {
     pub(in crate::eval) fn put_written(&mut self, root: Root, keys: &[usize], v: Val, undo: Undo) {
         self.put_back(root, v);
         if self.is_logged(root) {
-            self.log_edit(root, Edit::write(keys.to_vec(), undo));
+            self.log_edit(root, Edit::write(copy_list(keys), undo));
         }
     }
 
@@ -959,7 +959,7 @@ impl Store {
         // The memo serves another read that waits at the local. Without one, its clone is waste.
         if let Some(log) = self.history.get_mut(&mark.root).filter(|l| l.open > 1) {
             log.memo.insert(
-                path.to_vec(),
+                copy_list(path),
                 Memo {
                     at: mark.at,
                     from,

@@ -314,6 +314,12 @@ pub(crate) fn word_count(x: &Bits) -> u64 {
     x.value().bits().div_ceil(64).max(1)
 }
 
+/// A copy of the finite value `x`. Each copy of a finite value goes through here.
+#[must_use]
+pub(crate) fn copy_bits(x: &Bits) -> Bits {
+    x.clone()
+}
+
 /// The 64-bit words of a finite value, the least significant word first. A value of at most
 /// 65536 bits has at most 1024 words.
 #[must_use]

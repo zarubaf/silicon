@@ -20,7 +20,7 @@ use crate::hw::{Handle, Part, Seen, Val};
 use crate::int::Int;
 use crate::ops::Note;
 use crate::types::{Ty, TyId, Types};
-use crate::value::Value;
+use crate::value::{Value, copy_list, copy_text};
 use parse::ast::{Expr, NodeId, Param, ParamMode, Pos, TypeExpr};
 use resolve::{DeclId, Form, Kind, Prelude, Resolved, Target};
 use std::collections::BTreeMap;
@@ -347,7 +347,7 @@ impl<'a> Evaluator<'a> {
             Some(v) => self.val_ty(v),
             None => self.out_ty(&Out::Ref(crate::hw::Ref {
                 root: place.root,
-                path: place.keys.clone(),
+                path: copy_list(&place.keys),
             })),
         }
     }
@@ -390,7 +390,7 @@ impl<'a> Evaluator<'a> {
                 }
                 let part = Out::Ref(crate::hw::Ref {
                     root: place.root,
-                    path: place.keys.clone(),
+                    path: copy_list(&place.keys),
                 });
                 self.about(self.store.seen(&part))
             }
@@ -449,7 +449,7 @@ impl<'a> Evaluator<'a> {
             self.charge(pos, 1)?;
         }
         let mut note = Note {
-            callee: g.to_owned(),
+            callee: copy_text(g),
             params,
             form,
             vals: Vec::new(),

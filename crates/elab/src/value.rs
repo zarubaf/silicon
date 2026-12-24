@@ -9,7 +9,7 @@
 //! walk over a value or a type recurses: each one keeps its own stack, so it runs on any
 //! thread, also after the evaluator ends.
 
-use crate::int::{BitBuf, Int};
+use crate::int::{BitBuf, Int, copy_bits};
 use crate::serial::{self, Item, Len};
 use crate::text::Text;
 use crate::types::{Ty, TyId, Types};
@@ -45,6 +45,18 @@ pub enum Value {
     Enum(TyId, Bits, Option<Bits>),
 }
 
+/// A copy of the list `xs` of numbers, ids, or paths. Each such copy goes through here.
+#[must_use]
+pub(crate) fn copy_list<T: Clone>(xs: &[T]) -> Vec<T> {
+    xs.to_vec()
+}
+
+/// A copy of the text `s`. Each copy of a name or a string goes through here.
+#[must_use]
+pub(crate) fn copy_text(s: &str) -> String {
+    s.to_owned()
+}
+
 /// The flags of the type of a tuple value that its elements give: a function type is a part,
 /// and an enum type is a part (section 5.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,9 +84,9 @@ impl Value {
     #[must_use]
     pub(crate) fn of_enum(ty: TyId, vs: Vec<Value>) -> Value {
         match vs.as_slice() {
-            [Value::UInt(tag)] => Value::Enum(ty, tag.clone(), None),
+            [Value::UInt(tag)] => Value::Enum(ty, copy_bits(tag), None),
             [Value::UInt(tag), Value::UInt(payload)] => {
-                Value::Enum(ty, tag.clone(), Some(payload.clone()))
+                Value::Enum(ty, copy_bits(tag), Some(copy_bits(payload)))
             }
             _ => Value::Record(ty, vs),
         }
@@ -340,12 +352,14 @@ impl Value {
         match self {
             Value::Int(n) => Value::Int(n.clone()),
             Value::Bool(b) => Value::Bool(*b),
-            Value::Str(s) => Value::Str(s.clone()),
-            Value::UInt(x) => Value::UInt(x.clone()),
-            Value::SInt(x) => Value::SInt(x.clone()),
+            Value::Str(s) => Value::Str(copy_text(s)),
+            Value::UInt(x) => Value::UInt(copy_bits(x)),
+            Value::SInt(x) => Value::SInt(copy_bits(x)),
             Value::Type(t) => Value::Type(*t),
             Value::Function(i, t) => Value::Function(*i, *t),
-            Value::Enum(t, tag, payload) => Value::Enum(*t, tag.clone(), payload.clone()),
+            Value::Enum(t, tag, payload) => {
+                Value::Enum(*t, copy_bits(tag), payload.as_ref().map(copy_bits))
+            }
             Value::Unit
             | Value::Array(..)
             | Value::Tuple(..)

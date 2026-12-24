@@ -9,7 +9,7 @@ use crate::hw::{Graph, Kind, Port, PortId};
 use crate::layout;
 use crate::names::{Name, PathId, Paths, Sym, encode};
 use crate::types::{Ty, TyId, Types};
-use crate::value::{InstantiationId, Value};
+use crate::value::{InstantiationId, Value, copy_list};
 use parse::StackError;
 use parse::ast::Pos;
 use std::collections::{BTreeMap, BTreeSet};
@@ -180,7 +180,7 @@ impl Iface {
             item,
             inputs,
             schema,
-            domains: b.domains.clone(),
+            domains: copy_list(&b.domains),
             families: publics
                 .iter()
                 .filter(|(_, (form, ..))| matches!(form, Public::Family(_)))

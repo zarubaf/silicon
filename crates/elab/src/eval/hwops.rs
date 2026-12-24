@@ -12,7 +12,7 @@ use super::{Evaluator, Naming, Opnd, Res, Store, at, fail};
 use crate::Code;
 use crate::agg::{Agg, Base};
 use crate::hw::{Graph, HwId, Op, Seen, Val};
-use crate::int::unsigned_size;
+use crate::int::{copy_bits, unsigned_size};
 use crate::names::{Paths, Step};
 use crate::ops::{self, Fuel, MAX_WIDTH, binop_text, int_text, unop_text};
 use crate::types::{Ty, TyId, Types};
@@ -166,8 +166,10 @@ impl<'a> Side<'a> {
                         xs.get(k).map(Side::Val)
                     }
                     Value::Enum(_, tag, payload) => match k {
-                        0 => Some(Side::Own(Value::UInt(tag.clone()))),
-                        1 => payload.as_ref().map(|p| Side::Own(Value::UInt(p.clone()))),
+                        0 => Some(Side::Own(Value::UInt(copy_bits(tag)))),
+                        1 => payload
+                            .as_ref()
+                            .map(|p| Side::Own(Value::UInt(copy_bits(p)))),
                         _ => None,
                     },
                     _ => None,

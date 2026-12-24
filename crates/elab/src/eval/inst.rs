@@ -43,7 +43,7 @@ pub(super) use crate::names::entry_text;
 use crate::names::{Name, Prefix, Sym, encode, module_name};
 use crate::scan::Scan;
 use crate::types::TyId;
-use crate::value::{InstantiationId, PackageToken, Value, int_size};
+use crate::value::{InstantiationId, PackageToken, Value, copy_text, int_size};
 use crate::{Budget, Code};
 use parse::ast::{Attachment, Expr, Ident, Item, Pos, UnOp};
 use resolve::Resolved;
@@ -151,7 +151,7 @@ impl Literal {
         match e {
             Expr::Num { pos, value, .. } => Some(Literal::Num(*pos, num(value)?)),
             Expr::Bool { pos, value } => Some(Literal::Bool(*pos, *value)),
-            Expr::Str { pos, value } => Some(Literal::Str(*pos, value.clone())),
+            Expr::Str { pos, value } => Some(Literal::Str(*pos, copy_text(value))),
             Expr::Unary {
                 pos,
                 op: UnOp::Neg,
@@ -333,7 +333,7 @@ impl Evaluator<'_> {
         if ext.is_some() {
             return self.instantiate_extern(pos, i);
         }
-        let id = InstantiationId::of_file(m.pos.file, m.name.clone(), vs);
+        let id = InstantiationId::of_file(m.pos.file, copy_text(&m.name), vs);
         let key = self.serialize(pos, &id)?;
         match self.elab.table.get(&key) {
             Some(Status::InProgress) => {
@@ -357,8 +357,8 @@ impl Evaluator<'_> {
             ev.charge(pos, u128::from(name.byte_size()))?;
             let text = encode(&name);
             ev.check_name(pos, &text, &m.name)?;
-            ev.elab.table.insert(key.clone(), Status::InProgress);
-            ev.emitted.push(Emitted::Text(text.clone()));
+            ev.elab.table.insert(copy_text(&key), Status::InProgress);
+            ev.emitted.push(Emitted::Text(copy_text(&text)));
             ev.elab
                 .names
                 .insert(text, Emission::Module { item: i, pos });

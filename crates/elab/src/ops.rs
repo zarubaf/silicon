@@ -13,7 +13,7 @@ pub(crate) use container::{
 pub(crate) use container::{plan as plan_value, run as run_value};
 
 use crate::Code;
-use crate::int::Int;
+use crate::int::{Int, copy_bits};
 use crate::limit;
 use crate::text::literal;
 use crate::types::{Ty, TyId, Types};
@@ -661,7 +661,7 @@ pub(crate) fn reinterpret(
     fuel: &mut Fuel,
 ) -> Result<Value, Fault> {
     fuel.pay(u128::from(size) + u128::from(width_size(x.width())))?;
-    Ok(finite(signed, x.clone()))
+    Ok(finite(signed, copy_bits(x)))
 }
 
 /// `UInt[w]`, `SInt[w]`, or `List[T]`. The width is 1 to 65536.

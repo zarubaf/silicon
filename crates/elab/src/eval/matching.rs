@@ -23,7 +23,7 @@ use crate::limit;
 use crate::ops::{self, Fuel, int_text};
 use crate::types::{Ty, TyId, Types};
 use crate::unpack::unpack;
-use crate::value::{Value, int_size, width_size};
+use crate::value::{Value, copy_list, int_size, width_size};
 use parse::ast::{Arm, BinOp, Expr, Ident, Item, Pattern, Pos};
 
 /// The payload of a scrutinee for its binders: the words of a static payload, or the hardware
@@ -741,7 +741,7 @@ impl Evaluator<'_> {
             selects.push(self.mark(pos, uses, eq)?);
         }
         let rest = if wild {
-            let Val::Hw(r) = self.node(pos, Ty::Bool, Op::Rest, selects.clone())? else {
+            let Val::Hw(r) = self.node(pos, Ty::Bool, Op::Rest, copy_list(&selects))? else {
                 return fail(Code::S010, pos, "a select is hardware".to_owned());
             };
             Some(self.mark(pos, leaves, r)?)
