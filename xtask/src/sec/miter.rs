@@ -90,10 +90,10 @@ module sec_free_divide (A, B, Y);
   wire [Y_WIDTH-1:0] value, free;
   generate
     if (_TECHMAP_CELLTYPE_ == "$div")
-      \$div #(.A_SIGNED(A_SIGNED), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
+      (* sec_free *) \$div #(.A_SIGNED(A_SIGNED), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
         .Y_WIDTH(Y_WIDTH)) cell (.A(A), .B(B), .Y(value));
     else
-      \$mod #(.A_SIGNED(A_SIGNED), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
+      (* sec_free *) \$mod #(.A_SIGNED(A_SIGNED), .B_SIGNED(B_SIGNED), .A_WIDTH(A_WIDTH), .B_WIDTH(B_WIDTH),
         .Y_WIDTH(Y_WIDTH)) cell (.A(A), .B(B), .Y(value));
   endgenerate
   \$anyseq #(.WIDTH(Y_WIDTH)) any (.Y(free));
@@ -109,7 +109,7 @@ module sec_free_pmux (A, B, S, Y);
   input [S_WIDTH-1:0] S;
   output [WIDTH-1:0] Y;
   wire [WIDTH-1:0] value, free;
-  \$pmux #(.WIDTH(WIDTH), .S_WIDTH(S_WIDTH)) cell (.A(A), .B(B), .S(S), .Y(value));
+  (* sec_free *) \$pmux #(.WIDTH(WIDTH), .S_WIDTH(S_WIDTH)) cell (.A(A), .B(B), .S(S), .Y(value));
   \$anyseq #(.WIDTH(WIDTH)) any (.Y(free));
   assign Y = |(S & (S - 1'b1)) ? free : value;
 endmodule
