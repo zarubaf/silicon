@@ -48,6 +48,7 @@ PASS pick_self: a proof by `abc pdr`; the cover reaches cycle 2; the start relat
 PASS reset_active_low: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_case: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_constant: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_guard: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []

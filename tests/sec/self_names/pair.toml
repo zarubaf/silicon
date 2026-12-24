@@ -1,0 +1,15 @@
+# (a) A Silicon design against itself. The register map comes from the
+# Verilog name maps of the two builds (#699), so no file names a register.
+names = true
+
+[reference]
+file = "../designs/unit.si"
+top = "Unit()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/unit.si"
+top = "Unit()"
+clock = "clock$0clk"
+reset = "clock$0rst"
