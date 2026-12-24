@@ -1,4 +1,4 @@
-// S003: a struct is a type, not a function, so it is no method.
+// S003 "Receiver call of a struct": a struct is no function, so the fix builds it with its constructor or names a function.
 // TOP M()
 struct P {
     a: Bool,
@@ -6,6 +6,6 @@ struct P {
 module M() {
     let x = true;
     // expected-error S003 @+2
-    // expected-message: `P` is not a function; a receiver call `a.f()` needs a function `f`, so write `P(a)` to call a type or a function value
+    // expected-message: `P` is a struct, not a function; a receiver call `a.f()` names only a function, so build a `P` with its constructor, or name a function after the dot
     x.P();
 }

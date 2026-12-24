@@ -1,4 +1,4 @@
-// S003: a method never resolves to a local, also not to a local function value.
+// S003 "Receiver call of a local": a receiver call never resolves to a local, also not to a local function value, so the fix calls the value.
 // TOP M()
 fn id(x: Int) -> Int {
     return x;
@@ -6,6 +6,7 @@ fn id(x: Int) -> Int {
 module M() {
     let x = 1;
     let g = id;
-    // expected-error S003 @+1
+    // expected-error S003 @+2
+    // expected-message: `g` is a local declaration, not a function item; a receiver call `a.f()` never names a local declaration, so write `g(a)` if `g` holds a function value, or name a function after the dot
     let y = x.g();
 }

@@ -1,8 +1,8 @@
-// S003: a prelude struct is a type, not a function, so it is no method.
+// S003 "Receiver call of a struct": a prelude struct is no function.
 // TOP M()
 module M() domains() {
     let x = true;
     // expected-error S003 @+2
-    // expected-message: `PortKey` is not a function; a receiver call `a.f()` needs a function `f`, so write `PortKey(a)` to call a type or a function value
+    // expected-message: `PortKey` is a struct, not a function; a receiver call `a.f()` names only a function, so build a `PortKey` with its constructor, or name a function after the dot
     x.PortKey();
 }

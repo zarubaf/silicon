@@ -1,9 +1,9 @@
-// S003: `std` is no function of a receiver call.
+// S003 "Receiver call of an import alias": `std` without an item names the built-in package, so the fix names a function of `std::prelude`.
 // TOP M()
 module M() domains() {
     input x: Bool;
     output y: Bool;
     // expected-error S003 @+2
-    // expected-message: `std` is not a function; a receiver call `a.f()` needs a function `f`, so write `std(a)` to call a type or a function value
+    // expected-message: `std` names a package, not a function; a receiver call `a.f()` names only a function, so name a function of its package by a path, as in `a.std::prelude::f()`
     y := x.std();
 }

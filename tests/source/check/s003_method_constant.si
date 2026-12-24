@@ -1,9 +1,9 @@
-// S003: a constant is no function, so it is no method.
+// S003 "Receiver call of a constant": a constant is no function, and the fix holds only for a constant that holds a function value.
 // TOP M()
 const N: Int = 1;
 module M() {
     let x = 1;
     // expected-error S003 @+2
-    // expected-message: `N` is not a function; a receiver call `a.f()` needs a function `f`, so write `N(a)` to call a type or a function value
+    // expected-message: `N` is a constant, not a function; a receiver call `a.f()` names only a function, so write `N(a)` if `N` holds a function value, or name a function after the dot
     x.N();
 }
