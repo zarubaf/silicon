@@ -815,6 +815,29 @@ def itemName : Resolve.Item → String
   | .enum _ n .. | .«import» _ _ n => n.name
 
 /-!
+A note names an inferred parameter in a text of step 7 of a short call (section 6.2).
+It holds the parameter `param`, the text of its value, and the name of its source.
+It also holds the call form `decl` with the names of all parameters.
+-/
+structure Note where
+  param : String
+  value : String
+  source : String
+  decl : String
+
+/-!
+The text of a typed use with the expected type `e` and the value `t` (section 5.4).
+Each typed use that names its expected type and its value gives this text.
+With the note `nt`, it is the `S010` text "Typed use at an inferred parameter" of section 6.2.
+-/
+def expectedText (note : Option Note) (e t : String) : String :=
+  match note with
+  | none => s!"expected {e}, but the value is {t}"
+  | some nt =>
+    s!"expected {e} (`{nt.param}` = {nt.value} from `{nt.source}`), but the value is {t}; " ++
+      s!"give a value of {e}, or give each static argument, as in `{nt.decl}`"
+
+/-!
 The items, the depth limit, the current depth, and the return type of the current call. The item
 whose body runs, its symbols, and the current frame name the hardware. `binding` holds the
 struct items whose parameter types evaluate now. `guard` is the innermost guard (section 9.4).
@@ -830,6 +853,7 @@ the current call, and a module body has 0. It tells two calls of one function ap
 `ids` holds the `PackageId` of each package in index order, for the package tokens.
 `prefixes` holds the prefix of each package in the same order (section 7.1). `paths` holds the
 path in the map of each package in the same order, for the file field of a record (section 8.2).
+`note` is the note of the typed use of a parameter of a short call (section 6.2), else `none`.
 -/
 structure Ctx where
   items : Array Resolve.Item
@@ -851,6 +875,7 @@ structure Ctx where
   ids : Array Package.Id
   prefixes : Array Names.Prefix
   paths : Array String
+  note : Option Note
 
 /-! The source name of the item `i`, for an error text. -/
 def Ctx.itemName (c : Ctx) (i : Nat) : String := (c.items[i]?.map Eval.itemName).getD ""
@@ -1513,9 +1538,9 @@ elements. A record needs its own struct type, because a struct type is nominal. 
 needs its own enum type for the same reason, and it converts nothing (section 5.1). A function
 needs its exact function type, also in the `mut` marks, and charges nothing.
 -/
-def convertLeaf (t : Ty) (v : Value) : Except Fault Step :=
+def convertLeaf (note : Option Note) (t : Ty) (v : Value) : Except Fault Step :=
   let same := Except.ok ⟨0, fun _ => .ok v⟩
-  let wrong := typeError s!"expected {t.text}, but the value is {v.text}"
+  let wrong := typeError (expectedText note t.text v.text)
   match t, v with
   | .unit, .unit | .bool, .bool _ | .int, .int _ | .type, .type _ | .string, .str _ => same
   | .struct .., .record s _ | .enum .., .enum s .. => if s.same t then same else wrong

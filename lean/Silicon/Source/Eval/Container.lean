@@ -85,35 +85,37 @@ converted value and the conversion. A shape or a scalar type that differs is `S0
 charge. A value that does not fit is `S012` in the conversion, after the charge.
 -/
 mutual
-  def plan : Ty → Value → Except Fault (Nat × (Unit → Except Fault Value))
+  def plan (note : Option Note) : Ty → Value → Except Fault (Nat × (Unit → Except Fault Value))
     | .array t n, v@(.array _ ⟨xs⟩) =>
       if xs.length = n then do
-        let (k, f) ← planEach t xs
+        let (k, f) ← planEach note t xs
         .ok (1 + k, fun u => do return .array t (← f u).toArray)
-      else typeError s!"expected {(Ty.array t n).text}, but the value is {v.text}"
+      else typeError (expectedText note (Ty.array t n).text v.text)
     | .list t, .list _ ⟨xs⟩ => do
-      let (k, f) ← planEach t xs
+      let (k, f) ← planEach note t xs
       .ok (1 + k, fun u => do return .list t (← f u).toArray)
     | .tuple ⟨ts⟩, v@(.tuple ⟨xs⟩) =>
       if ts.length = xs.length then do
-        let (k, f) ← planZip ts xs
+        let (k, f) ← planZip note ts xs
         .ok (1 + k, fun u => do return .tuple (← f u).toArray)
-      else typeError s!"expected {(Ty.tuple ⟨ts⟩).text}, but the value is {v.text}"
+      else typeError (expectedText note (Ty.tuple ⟨ts⟩).text v.text)
     | t, v => do
-      let s ← convertLeaf t v
+      let s ← convertLeaf note t v
       .ok (leafSize t v, s.run)
 
-  def planEach (t : Ty) : List Value → Except Fault (Nat × (Unit → Except Fault (List Value)))
+  def planEach (note : Option Note) (t : Ty) :
+      List Value → Except Fault (Nat × (Unit → Except Fault (List Value)))
     | [] => .ok (0, fun _ => .ok [])
     | x :: xs => do
-      let (k, f) ← plan t x
-      let (ks, fs) ← planEach t xs
+      let (k, f) ← plan note t x
+      let (ks, fs) ← planEach note t xs
       .ok (k + ks, fun u => do return (← f u) :: (← fs u))
 
-  def planZip : List Ty → List Value → Except Fault (Nat × (Unit → Except Fault (List Value)))
+  def planZip (note : Option Note) :
+      List Ty → List Value → Except Fault (Nat × (Unit → Except Fault (List Value)))
     | t :: ts, x :: xs => do
-      let (k, f) ← plan t x
-      let (ks, fs) ← planZip ts xs
+      let (k, f) ← plan note t x
+      let (ks, fs) ← planZip note ts xs
       .ok (k + ks, fun u => do return (← f u) :: (← fs u))
     | _, _ => .ok (0, fun _ => .ok [])
 end
@@ -122,14 +124,14 @@ end
 A typed use of `v` at the type `t`. A value of the type `t` charges nothing. Another container
 charges its size plus the size of the result, as a scalar conversion does.
 -/
-def convert (t : Ty) (v : Value) : Except Fault Step :=
+def convert (note : Option Note) (t : Ty) (v : Value) : Except Fault Step :=
   match t with
   | .unit | .array .. | .tuple _ | .list _ =>
     if v.ty? = some t then .ok ⟨0, fun _ => .ok v⟩
     else do
-      let (k, f) ← plan t v
+      let (k, f) ← plan note t v
       .ok ⟨v.size + k, f⟩
-  | _ => convertLeaf t v
+  | _ => convertLeaf note t v
 
 /-!
 The common type of the elements of an array literal, if they have one. It joins the type of each
@@ -152,10 +154,10 @@ def leafEq (a b : Value) : Except Fault (Unit → Except Fault Bool) :=
   let cmp (x y : Value) : Except Fault Bool := do return (← equal x y) ()
   match a, b, a.finiteTy?, b.finiteTy? with
   | .int _, _, _, some t => do
-    let s ← convertLeaf t a
+    let s ← convertLeaf none t a
     .ok fun u => do cmp (← s.run u) b
   | _, .int _, some t, _ => do
-    let s ← convertLeaf t b
+    let s ← convertLeaf none t b
     .ok fun u => do cmp a (← s.run u)
   | _, _, _, _ => do
     let r ← equal a b
@@ -224,7 +226,8 @@ def containerOp (pos : Pos) (op : BinOp) (a b : Value) : M Value :=
   | .lt | .le | .gt | .ge => lift pos (typeError s!"`{op.text}` takes no container")
   | _ => lift pos (typeError s!"`{op.text}` does not accept {a.text} and {b.text}")
 
-def conform (pos : Pos) (t : Ty) (v : Value) : M Value := apply pos (convert t v)
+def conform (pos : Pos) (t : Ty) (v : Value) : M Value := do
+  apply pos (convert (← read).note t v)
 
 /-!
 The part of the type `t` of the base `b` at `pos` in its normal form (section 5.1), with no
@@ -874,8 +877,8 @@ def zero (pos : Pos) (t : Ty) : M Value := do
   | none => fail .S010 pos s!"{t.text} has no zero"
 
 /-! A typed use of the aggregate `a` at `t` with another type is `S010`. -/
-def Agg.wrong (t : Ty) (a : Agg) : Except Fault α :=
-  typeError s!"expected {t.text}, but the value is {a.val.text}"
+def Agg.wrong (note : Option Note) (t : Ty) (a : Agg) : Except Fault α :=
+  typeError (expectedText note t.text a.val.text)
 
 /-!
 A part `a` at a position of the handle type `t` (section 5.4). It needs a handle of exactly this
@@ -899,46 +902,48 @@ in the conversion, after the charge. An array, a tuple, and a list of a type wit
 walk part by part. A record compares the identity of its type, so the walk does not enter it.
 -/
 mutual
-  def Agg.plan : Ty → Agg → Except Fault (Nat × (Unit → Except Fault Agg))
+  def Agg.plan (note : Option Note) : Ty → Agg → Except Fault (Nat × (Unit → Except Fault Agg))
     | t@(.reg _), a | t@(.wire _), a | t@(.input _), a | t@(.mem ..), a | t@(.inst ..), a =>
       Agg.handleAt t a
-    | t, a@(.ref _ u) => if u.same t then .ok (a.size, fun _ => .ok a) else Agg.wrong t a
-    | t, a@(.hw h) => if h.ty.same t then .ok (a.size, fun _ => .ok a) else Agg.wrong t a
+    | t, a@(.ref _ u) => if u.same t then .ok (a.size, fun _ => .ok a) else Agg.wrong note t a
+    | t, a@(.hw h) => if h.ty.same t then .ok (a.size, fun _ => .ok a) else Agg.wrong note t a
     | t, .static v => do
-      let (k, f) ← Eval.plan t v
+      let (k, f) ← Eval.plan note t v
       .ok (k, fun u => do return .typed t (← f u))
     | .array e n, a@(.array _ ⟨xs⟩) =>
       if xs.length = n then do
-        let (k, f) ← Agg.planEach e xs
+        let (k, f) ← Agg.planEach note e xs
         .ok (1 + k, fun u => do return .mkArray e (← f u).toArray)
-      else Agg.wrong (.array e n) a
+      else Agg.wrong note (.array e n) a
     | .tuple ⟨ts⟩, a@(.tuple _ ⟨xs⟩) =>
       if ts.length = xs.length then do
-        let (k, f) ← Agg.planZip ts xs
+        let (k, f) ← Agg.planZip note ts xs
         .ok (1 + k, fun u => do return .mkTuple ⟨ts⟩ (← f u).toArray)
-      else Agg.wrong (.tuple ⟨ts⟩) a
+      else Agg.wrong note (.tuple ⟨ts⟩) a
     | .list e, a@(.list n _ ⟨xs⟩) =>
       if n.ty.same (.list e) then .ok (a.size, fun _ => .ok a) else do
-        let (k, f) ← Agg.planEach e xs
+        let (k, f) ← Agg.planEach note e xs
         .ok (1 + k, fun u => do return .mkList e (← f u).toArray)
     | t, a@(.record n _) | t, a@(.list n ..) =>
-      if n.ty.same t then .ok (a.size, fun _ => .ok a) else Agg.wrong t a
+      if n.ty.same t then .ok (a.size, fun _ => .ok a) else Agg.wrong note t a
     | t, a@(.handle _) =>
       if t.info.handles then typeError (handleUseText t a.val.about)
       else typeError (dataLeafText t a.val.about)
-    | t, a => Agg.wrong t a
+    | t, a => Agg.wrong note t a
 
-  def Agg.planEach (t : Ty) : List Agg → Except Fault (Nat × (Unit → Except Fault (List Agg)))
+  def Agg.planEach (note : Option Note) (t : Ty) :
+      List Agg → Except Fault (Nat × (Unit → Except Fault (List Agg)))
     | [] => .ok (0, fun _ => .ok [])
     | x :: xs => do
-      let (k, f) ← Agg.plan t x
-      let (ks, fs) ← Agg.planEach t xs
+      let (k, f) ← Agg.plan note t x
+      let (ks, fs) ← Agg.planEach note t xs
       .ok (k + ks, fun u => do return (← f u) :: (← fs u))
 
-  def Agg.planZip : List Ty → List Agg → Except Fault (Nat × (Unit → Except Fault (List Agg)))
+  def Agg.planZip (note : Option Note) :
+      List Ty → List Agg → Except Fault (Nat × (Unit → Except Fault (List Agg)))
     | t :: ts, x :: xs => do
-      let (k, f) ← Agg.plan t x
-      let (ks, fs) ← Agg.planZip ts xs
+      let (k, f) ← Agg.plan note t x
+      let (ks, fs) ← Agg.planZip note ts xs
       .ok (k + ks, fun u => do return (← f u) :: (← fs u))
     | _, _ => .ok (0, fun _ => .ok [])
 end
@@ -950,7 +955,7 @@ size of the result, then converts its static parts. Each new node checks its dep
 -/
 def typedAgg (pos : Pos) (t : Ty) (a : Agg) : M Agg := do
   if a.ty?.any (·.same t) then return a
-  let (k, f) ← lift pos (Agg.plan t a)
+  let (k, f) ← lift pos (Agg.plan (← read).note t a)
   charge pos (a.size + k)
   let r ← lift pos (f ())
   bounded pos r.depth
@@ -964,7 +969,7 @@ def conformAgg (pos : Pos) (t : Ty) : Agg → M Agg
   | .static v => do return .typed t (← conform pos t v)
   | .hw h =>
     if h.ty.same t then pure (.hw h)
-    else fail .S010 pos s!"expected {t.text}, but the value is {h.ty.text}"
+    else do fail .S010 pos (expectedText (← read).note t.text h.ty.text)
   | a => typedAgg pos t a
 
 /-!
@@ -1038,19 +1043,19 @@ mutual
       | .array e 0 => do
         bounded q (Value.array e #[]).depth
         return .mkArray e #[]
-      | _ => fail .S010 pos s!"expected {t.text}, but the value is {p.text}"
+      | _ => do fail .S010 pos (expectedText (← read).note t.text p.text)
     | p@(.array q ps) =>
       match t with
       | .array e k =>
         if ps.length = k then do arrayOf q (← buildAll pos e ps)
-        else fail .S010 pos s!"expected {t.text}, but the value is {p.text}"
-      | _ => fail .S010 pos s!"expected {t.text}, but the value is {p.text}"
+        else do fail .S010 pos (expectedText (← read).note t.text p.text)
+      | _ => do fail .S010 pos (expectedText (← read).note t.text p.text)
     | p@(.tuple q ps) =>
       match t with
       | .tuple ⟨ts⟩ =>
         if ps.length = ts.length then do tupleOf q (← buildZip pos ts ps)
-        else fail .S010 pos s!"expected {t.text}, but the value is {p.text}"
-      | _ => fail .S010 pos s!"expected {t.text}, but the value is {p.text}"
+        else do fail .S010 pos (expectedText (← read).note t.text p.text)
+      | _ => do fail .S010 pos (expectedText (← read).note t.text p.text)
 
   def buildAll (pos : Pos) (t : Ty) : List Part → M (List Agg)
     | [] => pure []
