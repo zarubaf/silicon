@@ -1,0 +1,10 @@
+// S007: each part at `T` has the integer flag, so `T` has no value (section 5.6).
+// TOP M()
+fn f(comptime T: Type, x: T, y: T) -> T {
+    return x;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `f` leaves out `T`, but `x` has a static integer there, with no type; give each static argument, as in `f(T, x, y)`
+    let v = f(0, 1);
+}

@@ -1,0 +1,10 @@
+// S007: a domain gives the type `Domain`, which fixes no `T`.
+// TOP M()
+fn t1(comptime T: Type, x: T) -> Nat {
+    return 0;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `t1` leaves out `T`, but `x` has the type Domain, which fixes no `T`; give each static argument, as in `t1(T, x)`
+    let v = t1(clock);
+}

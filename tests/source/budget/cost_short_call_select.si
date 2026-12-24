@@ -1,0 +1,12 @@
+// The short call `h(table, index)` charges the walk of its sources: `[T; 1 << W]`, `T`, and `1 << W` of `items`, then `UInt[W]` and `W` of `index`, 5 units at the call (ADR 0043). The walk does not solve `1 << W`, and the typed use of `items` checks it.
+// FUEL 537
+// TOP M()
+fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return items[0];
+}
+module M() domains() {
+    input table: [UInt[8]; 16];
+    input index: UInt[4];
+    output y: UInt[8];
+    y := h(table, index);
+}

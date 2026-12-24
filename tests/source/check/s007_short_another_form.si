@@ -1,0 +1,11 @@
+// S007: the short call `h(5, index)` binds `W`, but the part `Int` of `items` does not have the form `[T; 1 << W]` (section 5.6).
+// TOP M()
+fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return items[0];
+}
+module M() {
+    input i: UInt[2];
+    // expected-error S007 @+2
+    // expected-message: `h` leaves out `T`, but `items` gets a value of `Int`, which does not have the form `[T; 1 << W]`; pass a value of the form `[T; 1 << W]` as `items`
+    let v = h(5, i);
+}

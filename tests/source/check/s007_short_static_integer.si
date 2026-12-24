@@ -1,0 +1,10 @@
+// S007: a static integer has the type `Int` with the integer flag, so it fixes no `T`.
+// TOP M()
+fn n(comptime T: Type, x: T) -> Nat {
+    return 0;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `n` leaves out `T`, but `x` has a static integer there, with no type; give each static argument, as in `n(T, x)`
+    let v = n(0);
+}

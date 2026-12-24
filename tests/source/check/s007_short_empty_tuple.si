@@ -1,0 +1,10 @@
+// S007: a tuple literal that waits gives `B = Bool`, but its element `[]` gives no `A`.
+// TOP M()
+fn tp(comptime A: Type, comptime B: Type, x: (A, B)) -> Nat {
+    return 0;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `tp` leaves out `A`, but `x` holds `[]` with no element type; give each static argument, as in `tp(A, B, x)`
+    let v = tp(([], true));
+}

@@ -1,0 +1,15 @@
+// S007: an array of registers gives only its length; its element type fixes no `E`.
+// TOP M()
+fn z(comptime E: Type, comptime N: Nat, x: [E; N]) -> Nat {
+    return N;
+}
+module M() {
+    input a: UInt[8];
+    reg r: UInt[8] = 0;
+    reg s: UInt[8] = 0;
+    r := a;
+    s := a;
+    // expected-error S007 @+2
+    // expected-message: `z` leaves out `E`, but `x` has the type Reg[UInt[8]], which fixes no `E`; give each static argument, as in `z(E, N, x)`
+    let v = z([r, s]);
+}

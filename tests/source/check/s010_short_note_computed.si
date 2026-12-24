@@ -1,0 +1,12 @@
+// S010: the walk does not solve `1 << W`, and the typed use of `items` names `W` from `index`.
+// TOP M()
+fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return items[0];
+}
+module M() {
+    input table: [UInt[8]; 16];
+    input i: UInt[3];
+    // expected-error S010 @+2
+    // expected-message: expected [UInt[8]; 8] (`W` = 3 from `index`), but the value is hardware [UInt[8]; 16]; give a value of [UInt[8]; 8], or give each static argument, as in `h(T, W, items, index)`
+    let v = h(table, i);
+}

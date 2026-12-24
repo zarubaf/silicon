@@ -1,0 +1,10 @@
+// S010: `V[(UInt[8], Bool)]` gives a tuple of types to a parameter of type `Type`.
+// TOP M()
+struct V(comptime T: Type) {
+    v: Bool,
+}
+module M() {
+    // expected-error S010 @+2
+    // expected-message: expected Type, but the value is (Type, Type)
+    let v = V[(UInt[8], Bool)](true);
+}

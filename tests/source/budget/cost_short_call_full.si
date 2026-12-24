@@ -1,0 +1,12 @@
+// The full call `g(8, a, b)` of a function with an inferable parameter charges as a call without one: no walk, and the evaluation of `8` (ADR 0043). Its total is 2 less than that of the short call in `cost_short_call_walk.si`, because `8` charges 2 and the walk charges 4. The copy of `8` charges in both forms.
+// FUEL 132
+// TOP M()
+fn g(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return a ^ b;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    y := g(8, a, b);
+}

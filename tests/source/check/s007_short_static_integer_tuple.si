@@ -1,0 +1,10 @@
+// S007: the tuple `(1, true)` gives `B = Bool`, but `Int` fixes no `A`.
+// TOP M()
+fn tp(comptime A: Type, comptime B: Type, x: (A, B)) -> Nat {
+    return 0;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `tp` leaves out `A`, but `x` has a static integer there, with no type; give each static argument, as in `tp(A, B, x)`
+    let v = tp((1, true));
+}

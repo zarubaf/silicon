@@ -1,0 +1,11 @@
+// S007: a `mut` actual gives the type of its place, `Nat`, which does not have the form `[T; 2]`.
+// TOP M()
+fn mm(comptime T: Type, mut x: [T; 2]) -> Nat {
+    return 0;
+}
+module M() {
+    let mut a: Nat = 1;
+    // expected-error S007 @+2
+    // expected-message: `mm` leaves out `T`, but `x` gets a value of `Nat`, which does not have the form `[T; 2]`; pass a value of the form `[T; 2]` as `x`
+    let v = mm(a);
+}

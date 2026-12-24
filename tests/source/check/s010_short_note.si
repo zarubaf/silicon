@@ -1,0 +1,12 @@
+// S010: `W` = 8 comes from `a`, and the typed use of `b` names it (section 6.2).
+// TOP M()
+fn g(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return a;
+}
+module M() {
+    input a: UInt[8];
+    input b: UInt[16];
+    // expected-error S010 @+2
+    // expected-message: expected UInt[8] (`W` = 8 from `a`), but the value is UInt[16]; give a value of UInt[8], or give each static argument, as in `g(W, a, b)`
+    let v = g(a, b);
+}

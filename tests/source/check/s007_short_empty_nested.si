@@ -1,0 +1,10 @@
+// S007: an array literal that waits for its type gives no element type, also when a later element has one.
+// TOP M()
+fn z(comptime E: Type, comptime N: Nat, x: [E; N]) -> Nat {
+    return N;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `z` leaves out `E`, but `x` holds `[]` with no element type; give each static argument, as in `z(E, N, x)`
+    let v = z([[], [UInt[8](1)]]);
+}
