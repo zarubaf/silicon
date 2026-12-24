@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The package `base`, version 0.1.0: selection by a hardware index, priority and one-hot helpers,
-// and static helpers. `README.md` in this directory gives the contract of each public function.
+// bit fields, and static helpers. `README.md` in this directory gives the contract of each function.
 
 // The smallest `k` with `2^k >= n`.
 pub comptime fn log2_ceil(n: Nat) -> Nat {
@@ -125,4 +125,31 @@ pub fn index_to_onehot(comptime N: Nat, comptime W: Nat, index: UInt[W]) -> [Boo
         onehot[i] = index == i;
     }
     return onehot;
+}
+
+// The `N` bits of `x` from the bit `LO`: `x[LO + N - 1:LO]` in SystemVerilog. `firtool` folds the
+// shift and the `resize` into that one slice.
+pub fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> UInt[N] {
+    static_assert(LO + N <= W, "bits needs LO + N <= W, not LO = " + str(LO) + ", N = " + str(N) + ", W = " + str(W));
+    return resize(UInt[N], x >> LO);
+}
+// The bit `I` of `x`: `x[I]` in SystemVerilog.
+pub fn bit(comptime W: Nat, comptime I: Nat, x: UInt[W]) -> Bool {
+    static_assert(I < W, "bit needs I < W, not I = " + str(I) + " and W = " + str(W));
+    return reinterpret(Bool, bits(I, 1, x));
+}
+// The concatenation `{high, low}`: the first argument takes the high bits. A tuple puts its first
+// element in the low bits, so the tuple is `(low, high)`.
+pub fn cat(comptime A: Nat, comptime B: Nat, high: UInt[A], low: UInt[B]) -> UInt[A + B] {
+    return reinterpret(UInt[A + B], (low, high));
+}
+// The concatenation of the `N` parts, with the element 0 in the high bits, as `cat` puts its first
+// argument. `reinterpret` of the array puts the element 0 in the low bits, so the loop reverses
+// the order first. The result type rejects `N = 0`: a width is at least 1.
+pub fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[W * N] {
+    let mut low_first = parts;
+    comptime for i in 0..N {
+        low_first[i] = parts[N - 1 - i];
+    }
+    return reinterpret(UInt[W * N], low_first);
 }
