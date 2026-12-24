@@ -39,7 +39,8 @@ a check here:
 - Each number is below 2^65536: `Expr.printable` at `num` and at `select`, and
   `Pattern.printable` at `int`.
 
-A method name is a name in the sense of the first clause: `Expr.printable` at `method`.
+The function of a receiver call is a name, or a path whose parts are names, in the sense of the
+first clause: `Callee.printable` (F80).
 
 The proof covers the container forms of slice 2. These are the unit value, the unit type, a
 tuple, an array, an array type `[T; N]` in a type and in an expression, and a selector `.N`. It
@@ -72,6 +73,10 @@ def Pattern.erase : Pattern → Pattern
   | .bool _ v => .bool Pos.zero v
   | .variant _ h t v bs =>
     .variant Pos.zero (h.map Ident.erase) t.erase v.erase (bs.map (·.map Ident.erase))
+
+def Callee.erase : Callee → Callee
+  | .name m => .name m.erase
+  | .path _ h t v => .path Pos.zero (h.map Ident.erase) t.erase v.erase
 
 mutual
 def Expr.erase : Expr → Expr
@@ -199,6 +204,11 @@ def binderOk : Option Ident → Bool
   | none => true
   | some i => validName i.name && i.name != "_"
 
+/-! The function of a receiver call: a name, or a path whose parts are names (F80). -/
+def Callee.printable : Callee → Bool
+  | .name m => validName m.name
+  | .path _ h t v => h.all (validName ·.name) && validName t.name && validName v.name
+
 /-! A part of a path: a name that is not `_`. -/
 def partOk (i : Ident) : Bool := validName i.name && i.name != "_"
 
@@ -230,7 +240,7 @@ mutual
     | .array _ xs => Expr.printableAll xs
     | .select _ b _ i => b.printable && i < numberBound
     | .arrayType _ t n => t.printable && n.printable
-    | .method _ r m xs => r.printable && validName m.name && Expr.printableAll xs
+    | .method _ r m xs => r.printable && m.printable && Expr.printableAll xs
     | .fnType _ ps r => FnParam.printableAll ps && r.printable
     | .path _ h t v => h.all (validName ·.name) && validName t.name && validName v.name
     | .«match» _ s arms => s.printable && Arm.printableAll arms
@@ -474,6 +484,19 @@ theorem TypeExpr.ind (motive : TypeExpr → Prop)
 
 @[simp] theorem Ident.erase_comp_erase : (Ident.erase ∘ Ident.erase) = Ident.erase := rfl
 
+@[simp] theorem Callee.erase_erase (m : Callee) : m.erase.erase = m.erase := by
+  cases m <;> simp [Callee.erase]
+
+@[simp] theorem Callee.print_erase (m : Callee) : m.erase.print = m.print := by
+  cases m with
+  | name => rfl
+  | path p h t v => cases h <;> rfl
+
+@[simp] theorem Callee.printable_erase (m : Callee) : m.erase.printable = m.printable := by
+  cases m with
+  | name => rfl
+  | path p h t v => cases h <;> rfl
+
 @[simp] theorem Pattern.erase_erase (q : Pattern) : q.erase.erase = q.erase := by
   cases q <;> simp [Pattern.erase, List.map_map, Function.comp_def, Option.map_map]
 
@@ -575,7 +598,7 @@ private theorem print_erase_all :
     simp only [Expr.erase]
     conv => lhs; rw [Expr.print.eq_def]
     conv => rhs; rw [Expr.print.eq_def]
-    simp only [Expr.level, ihr, List.map_map, Function.comp_def, hm, Ident.erase_name] <;> rfl
+    simp only [Expr.level, ihr, List.map_map, Function.comp_def, hm, Callee.print_erase] <;> rfl
   case case12 | case13 =>
     intro p xs ih c
     have hm : List.map (fun x => Expr.print 0 x.erase) xs = List.map (Expr.print 0) xs :=
@@ -800,7 +823,7 @@ private theorem printable_erase_all :
   case case16 =>
     intro p r m xs ihr ih
     simp only [Expr.erase, Expr.printable, ihr, Expr.printableAll_eq, List.all_map,
-      Function.comp_def, Ident.erase_name]
+      Function.comp_def, Callee.printable_erase]
     rw [all_congr_mem ih]
   case case12 | case13 =>
     intro p xs ih

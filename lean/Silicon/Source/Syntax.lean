@@ -91,20 +91,38 @@ def Builtin.form : Builtin → String
   | .field => "@field(x, k)" | .ports => "@ports(h)"
 
 /-!
+The function of a receiver call (ADR 0046): a name, or a path with the fields of the node `path`
+of an expression. A path has two parts, or three with the first part in `head`.
+-/
+inductive Callee where
+  | name (name : Ident)
+  | path (pos : Pos) (head : Option Ident) (ty variant : Ident)
+  deriving Repr, DecidableEq, BEq, Inhabited
+
+/-!
+The callee as the source writes it, at its first token: the name, or the parts of the path with
+`::` between them. A message names the function by this text.
+-/
+def Callee.ident : Callee → Ident
+  | .name m => m
+  | .path p h x y => ⟨p, ((h.map (·.name ++ "::")).getD "") ++ x.name ++ "::" ++ y.name⟩
+
+/-!
 An expression and a type expression. The two are mutually recursive, because an array type
 `[T; N]` is also an expression (`arrayType`). Its element `T` is a type expression, and its
 length `N` is an expression.
 
 A type in an expression position, such as `UInt[8]`, is an `index`. A `tuple` holds at least one
 element: `()` is `unit`. A `select` is the selector `.N` of a tuple. Its `litPos` is the position
-of the number literal, for `S013`. A `method` is the receiver call `recv.name(args)`. Its position
-is the position of the receiver, the start of the call. A `path` is a path `x::y` of two names
-(slice 3), or a path `a::x::y` of three names with the first name in `head` (slice 5). A
-constructor `E::V(args)` is a `call` of a `path`. A `match` holds its
-scrutinee and its arms, and an `Arm` holds a pattern and its expression (slice 3). A `builtin`
-is `@name(args)` at the position of its `@` (slice 4). Its `BuiltinArgs` names the builtin and
-holds its operands in source order: one for `@TypeOf`, `@typeInfo`, `@Struct`, and `@ports`,
-and two for `@field`. Thus each builtin node has the number of operands of its name.
+of the number literal, for `S013`. A `method` is the receiver call `recv.f(args)`, and its `fn` is
+a name or a path (`Callee`). Its position is the position of the receiver, the start of the
+call. A `path` is a path `x::y` of two names (slice 3), or a path `a::x::y` of three names with
+the first name in `head` (slice 5). A constructor `E::V(args)` is a `call` of a `path`. A
+`match` holds its scrutinee and its arms, and an `Arm` holds a pattern and its expression
+(slice 3). A `builtin` is `@name(args)` at the position of its `@` (slice 4). Its `BuiltinArgs`
+names the builtin and holds its operands in source order: one for `@TypeOf`, `@typeInfo`,
+`@Struct`, and `@ports`, and two for `@field`. Thus each builtin node has the number of operands
+of its name.
 
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
@@ -132,7 +150,7 @@ mutual
     | array (pos : Pos) (elems : List Expr)
     | select (pos : Pos) (base : Expr) (litPos : Pos) (index : Nat)
     | arrayType (pos : Pos) (elem : TypeExpr) (len : Expr)
-    | method (pos : Pos) (recv : Expr) (name : Ident) (args : List Expr)
+    | method (pos : Pos) (recv : Expr) (fn : Callee) (args : List Expr)
     | fnType (pos : Pos) (params : List FnParam) (ret : TypeExpr)
     | path (pos : Pos) (head : Option Ident) (ty variant : Ident)
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)

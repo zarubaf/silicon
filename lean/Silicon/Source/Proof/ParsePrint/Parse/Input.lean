@@ -339,7 +339,8 @@ private theorem trans_all (s : Sep) :
     refine Expr.trans_paren _ ?_
     have ha := Inner.argToks (xss := xs.map (Expr.toks 0)) (by simpa using fun x hx => ih x hx 0)
     intro d rest
-    simp [Expr.toks, scan, OpenK, CloseK, ihr _ d, ha d]
+    rcases m with _ | ⟨_, _ | _, _, _⟩ <;>
+      simp [Expr.toks, Callee.toks, Print.headToks, scan, OpenK, CloseK, ihr _ d, ha d]
   case case17 =>
     intro p ps r ih ihr
     refine Expr.trans_paren _ ?_

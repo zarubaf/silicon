@@ -274,11 +274,12 @@ follow it. `(x.m)(args)` calls the field `x.m`, and `t.0(x)` calls the element `
   "(method (binary add (name \"a\") (name \"b\")) \"f\" ((name \"c\")))"
 #guard match constValue "(a).f(x)" with
   | .ok (.method p (.name q _) m [.name r _]) =>
-    p == Pos.root 1 14 && q == Pos.root 1 15 && m.pos == Pos.root 1 18 && r == Pos.root 1 20
+    p == Pos.root 1 14 && q == Pos.root 1 15 && m.ident.pos == Pos.root 1 18 &&
+      r == Pos.root 1 20
   | _ => false
 #guard match constValue "x.f().g()" with
   | .ok (.method p (.method q _ _ _) m []) =>
-    p == Pos.root 1 14 && q == Pos.root 1 14 && m.pos == Pos.root 1 20
+    p == Pos.root 1 14 && q == Pos.root 1 14 && m.ident.pos == Pos.root 1 20
   | _ => false
 #guard st "xs.push(x);" == "(expr (method (name \"xs\") \"push\" ((name \"x\"))))"
 #guard ex "x.f(" == "error S001 1:18"
@@ -1248,7 +1249,8 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
     bi (.typeOf (.select p (bi (.field (.field p (v "x") (nm "f")) (.str p "a"))) p 0)),
     bi (.typeOf (.index p (v "UInt") [n 8])), bi (.field (.call p (v "f") []) (n 0)),
     .field p (bi (.field (v "x") (n 0))) (nm "a"), bin .add (bi (.typeOf (v "x"))) (n 1),
-    .call p (bi (.field (v "x") (n 0))) [n 1], .method p (bi (.field (v "x") (n 0))) (nm "m") [],
+    .call p (bi (.field (v "x") (n 0))) [n 1],
+    .method p (bi (.field (v "x") (n 0))) (.name (nm "m")) [],
     .unary p .neg (bi (.typeOf (v "x"))),
     .index p (v "x") [bi (.typeOf (bi (.field (v "y") (bi (.typeOf (v "z"))))))],
     bi (.typeInfo (v "T")), bi (.typeInfo (.index p (v "UInt") [n 8])),

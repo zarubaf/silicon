@@ -14,6 +14,8 @@ open Silicon.Source
 /-! The dump and the printer ignore positions, so one position serves each node. -/
 def p : Pos := Pos.root 1 1
 def nm (s : String) : Ident := ⟨p, s⟩
+/-! The bare function name `s` of a receiver call. -/
+def fn (s : String) : Callee := .name (nm s)
 def n (v : Nat) : Expr := .num p v
 def v (s : String) : Expr := .name p s
 def t (s : String) : TypeExpr := .name p s
@@ -71,9 +73,9 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
 #guard exprDump (.select p (v "t") p 16) == "(select (name \"t\") 16)"
 
 /-! A receiver call prints its receiver, its name, and its arguments. -/
-#guard exprDump (.method p (v "xs") (nm "push") [n 1]) ==
+#guard exprDump (.method p (v "xs") (fn "push") [n 1]) ==
   "(method (name \"xs\") \"push\" ((num 1)))"
-#guard exprDump (.method p (.method p (v "x") (nm "f") []) (nm "g") [n 1, v "y"]) ==
+#guard exprDump (.method p (.method p (v "x") (fn "f") []) (fn "g") [n 1, v "y"]) ==
   "(method (method (name \"x\") \"f\" ()) \"g\" ((num 1) (name \"y\")))"
 
 /-! Each type kind. -/
@@ -265,13 +267,13 @@ level 0. A `select` is a postfix form.
 A receiver call is a postfix form. Its receiver prints at the postfix level, and its arguments
 at level 0.
 -/
-#guard exprText (.method p (v "xs") (nm "push") [bin .add (v "a") (n 1)]) == "xs.push(a + 1)"
-#guard exprText (.method p (v "x") (nm "f") []) == "x.f()"
-#guard exprText (.method p (bin .add (v "a") (v "b")) (nm "f") [n 1, n 2]) == "(a + b).f(1, 2)"
-#guard exprText (.method p (.method p (v "x") (nm "f") []) (nm "g") []) == "x.f().g()"
-#guard exprText (.method p (.select p (v "t") p 0) (nm "f") []) == "t.0.f()"
-#guard exprText (.unary p .neg (.method p (v "x") (nm "f") [])) == "-x.f()"
-#guard exprText (.index p (.method p (v "x") (nm "f") []) [n 0]) == "x.f()[0]"
+#guard exprText (.method p (v "xs") (fn "push") [bin .add (v "a") (n 1)]) == "xs.push(a + 1)"
+#guard exprText (.method p (v "x") (fn "f") []) == "x.f()"
+#guard exprText (.method p (bin .add (v "a") (v "b")) (fn "f") [n 1, n 2]) == "(a + b).f(1, 2)"
+#guard exprText (.method p (.method p (v "x") (fn "f") []) (fn "g") []) == "x.f().g()"
+#guard exprText (.method p (.select p (v "t") p 0) (fn "f") []) == "t.0.f()"
+#guard exprText (.unary p .neg (.method p (v "x") (fn "f") [])) == "-x.f()"
+#guard exprText (.index p (.method p (v "x") (fn "f") []) [n 0]) == "x.f()[0]"
 
 /-! A type prints `()`, a tuple type, and `[T; N]` with `N` at level 0. -/
 #guard (TypeExpr.unit p).print == "()"

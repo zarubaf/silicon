@@ -634,7 +634,7 @@ mutual
       -- The receiver evaluates first. It binds to the parameter `b`, so the argument `k` binds
       -- to the parameter `k` before `b` and to `k + 1` from `b` on.
       portCall p f
-      let cb ← receiver p m f b xs.length
+      let cb ← receiver p m.ident f b xs.length
       let c := cb.map (·.1)
       let b := (cb.map (·.2)).getD 0
       let mut held ← pre c b r
