@@ -1,0 +1,11 @@
+// The package `base`: `bits` rejects a field that ends above the value: the bits 30 to 33 of a word of 32 bits.
+// TOP M()
+// DEPS ../../../../lib/base.deps
+// expected-error S014 @base/lib.si:133
+// expected-message: static assertion failed: bits needs LO + N <= W, not LO = 30, N = 4, W = 32
+import base as b;
+module M() domains() {
+    input insn: UInt[32];
+    output y: UInt[4];
+    y := b::bits(30, 4, insn);
+}
