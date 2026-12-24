@@ -102,7 +102,7 @@ impl<'a> Text<'a> {
             Ty::Instance(i) => {
                 let inst = tys.inst(*i);
                 self.out.push_str("Instance[");
-                self.out.push_str(inst.name());
+                self.out.push_str(tys.inst_name(*i));
                 if inst.args().is_empty() {
                     self.out.push(']');
                 } else {
@@ -125,7 +125,7 @@ impl<'a> Text<'a> {
             }
             Ty::Struct(s) => {
                 let spec = tys.spec(*s);
-                self.item_name(spec.name(), spec.origin());
+                self.item_name(tys.spec_name(*s), spec.origin());
                 if !spec.args().is_empty() {
                     self.out.push('[');
                     self.work.push(Piece::Text("]"));

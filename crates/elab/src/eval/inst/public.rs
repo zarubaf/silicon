@@ -232,7 +232,7 @@ impl Evaluator<'_> {
         match self.tys.get(t) {
             Ty::Struct(s) => {
                 let spec = self.tys.spec(*s);
-                spec.origin() == Origin::Prelude && spec.name() == "PortKey"
+                spec.origin() == Origin::Prelude && self.tys.spec_name(*s) == "PortKey"
             }
             _ => false,
         }

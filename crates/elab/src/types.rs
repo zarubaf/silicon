@@ -11,7 +11,7 @@ use crate::int::Int;
 use crate::names::Sym;
 use crate::serial::{self, Item, Len};
 use crate::text::{Piece, Text};
-use crate::value::{PackageToken, Value, int_size, width_int, width_size};
+use crate::value::{PackageToken, Value, copy_text, int_size, width_int, width_size};
 use core_ir::Bits;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -199,13 +199,13 @@ pub struct SpecId(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstId(usize);
 
-/// An instance type (section 5.4): the module item, its name, and its converted arguments. The
+/// An instance type (section 5.4): the module item and its converted arguments. The table keeps
+/// the name of the item once (`Types::item_name`). The
 /// arguments are static values, so a `Vec<Value>` cannot be the key of the index of types. The
 /// table finds an instance type by the fingerprint of its item and its arguments, as it finds a
 /// struct specialization.
 pub struct InstTy {
     item: usize,
-    name: String,
     args: Vec<Value>,
 }
 
@@ -214,12 +214,6 @@ impl InstTy {
     #[must_use]
     pub fn item(&self) -> usize {
         self.item
-    }
-
-    /// The name of the module item.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
     }
 
     /// The converted arguments of the module.
@@ -372,11 +366,11 @@ enum SpecState {
     Done { ty: TyId, fields: Vec<TyId> },
 }
 
-/// A struct specialization (section 5.6): its key, its name, its static arguments after their
-/// typed use, and its state. A done entry holds its struct type and its field types.
+/// A struct specialization (section 5.6): its key, its static arguments after their typed use,
+/// and its state. A done entry holds its struct type and its field types. The table keeps the
+/// name of the struct item once (`Types::spec_name`).
 pub struct Spec {
     key: SpecKey,
-    name: String,
     args: Vec<Value>,
     state: SpecState,
     origin: Origin,
@@ -461,12 +455,6 @@ impl Spec {
         &self.args
     }
 
-    /// The name of the struct item. A generated record type has none.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
     /// The origin of the struct type.
     #[must_use]
     pub fn origin(&self) -> Origin {
@@ -491,7 +479,7 @@ impl Spec {
     #[must_use]
     pub fn field_types(&self) -> &[TyId] {
         let SpecState::Done { fields, .. } = &self.state else {
-            panic!("the specialization `{}` is not done", self.name);
+            panic!("a specialization in progress has no field types");
         };
         fields
     }
@@ -680,9 +668,9 @@ pub struct Types {
     specs: Vec<Spec>,
     /// The enums by their item.
     enums: BTreeMap<usize, EnumEntry>,
-    /// The name of each function item that a function value names, by its item. A value holds
-    /// the item, so a copy of it copies no name.
-    fn_names: BTreeMap<usize, String>,
+    /// The name of each item that a type or a value names, by its item: a function, a struct,
+    /// or a module. A type and a value hold the item, so a new one copies no name.
+    item_names: BTreeMap<usize, String>,
     /// The specializations by the fingerprint of their item and arguments.
     spec_index: BTreeMap<u64, Vec<SpecId>>,
     /// The generated record types by the fingerprint of their symbols and field types. Their
@@ -1142,13 +1130,42 @@ impl Types {
 
     /// Keeps the name of the function item `item`, once.
     pub fn name_fn(&mut self, item: usize, name: &str) {
-        self.fn_names.entry(item).or_insert_with(|| name.to_owned());
+        self.name_item(item, name);
+    }
+
+    /// Keeps the name `name` of the item `item` if the table has none yet. Thus each item copies
+    /// its name once, and a later use passes no text (`Types::named`).
+    fn name_item(&mut self, item: usize, name: &str) {
+        if !self.named(item) {
+            self.item_names.insert(item, copy_text(name));
+        }
+    }
+
+    /// Whether the table holds the name of the item `item`.
+    #[must_use]
+    pub fn named(&self, item: usize) -> bool {
+        self.item_names.contains_key(&item)
     }
 
     /// The name of the function item `item`.
     #[must_use]
     pub fn fn_name(&self, item: usize) -> &str {
-        self.fn_names.get(&item).map_or("", String::as_str)
+        self.item_names.get(&item).map_or("", String::as_str)
+    }
+
+    /// The name of the struct item of the specialization `s`. A generated record type has none.
+    #[must_use]
+    pub fn spec_name(&self, s: SpecId) -> &str {
+        match self.specs.get(s.0).map(|spec| &spec.key) {
+            Some(SpecKey::Item(item)) => self.fn_name(*item),
+            _ => "",
+        }
+    }
+
+    /// The name of the module item of the instance type `i`.
+    #[must_use]
+    pub fn inst_name(&self, i: InstId) -> &str {
+        self.fn_name(self.inst(i).item)
     }
 
     /// The table of the elaboration of a workspace with the `PackageId`s `ids` in index order.
@@ -1217,7 +1234,9 @@ impl Types {
     }
 
     /// Starts the specialization of the struct item `item` named `name`, which is the prelude
-    /// struct if `prelude`. The caller paid the size of the arguments, which it moves here.
+    /// struct if `prelude`. The caller paid the size of the arguments, which it moves here. The
+    /// table keeps the name of the first specialization of the item, so a caller can pass an
+    /// empty name for an item that the table names (`Types::named`).
     pub fn begin_spec(
         &mut self,
         name: &str,
@@ -1227,6 +1246,7 @@ impl Types {
     ) -> SpecId {
         #[cfg(test)]
         self.tick(1 + args.len() as u64);
+        self.name_item(item, name);
         let s = SpecId(self.specs.len());
         self.spec_index
             .entry(fingerprint(item, &args))
@@ -1234,7 +1254,6 @@ impl Types {
             .push(s);
         self.specs.push(Spec {
             key: SpecKey::Item(item),
-            name: name.to_owned(),
             args,
             state: SpecState::InProgress,
             origin: if prelude {
@@ -1272,7 +1291,8 @@ impl Types {
     }
 
     /// The instance type of the module item `item` named `name` with the converted arguments
-    /// `args`. The fingerprint narrows the search, and the arguments decide. The hash and the
+    /// `args`. The table keeps the name of the first instance type of the item, as `begin_spec`
+    /// does. The fingerprint narrows the search, and the arguments decide. The hash and the
     /// comparison read each argument in full, and the size of the type reads them again, so the
     /// caller pays their sizes. A new type has the size 1 plus the sizes of its arguments, as a
     /// struct type does, and the depth 1 plus the deepest argument.
@@ -1302,11 +1322,8 @@ impl Types {
             return ty;
         }
         let i = InstId(self.insts.len());
-        self.insts.push(InstTy {
-            item,
-            name: name.to_owned(),
-            args,
-        });
+        self.name_item(item, name);
+        self.insts.push(InstTy { item, args });
         let ty = self.insert_shaped(
             Ty::Instance(i),
             (size, depth),
@@ -1442,7 +1459,6 @@ impl Types {
         self.gen_index.entry(print).or_default().push(s);
         self.specs.push(Spec {
             key: SpecKey::Generated(fields),
-            name: String::new(),
             args: Vec::new(),
             state: SpecState::InProgress,
             origin: Origin::Generated,
@@ -1533,7 +1549,7 @@ impl Types {
         self.enums.insert(
             item,
             EnumEntry {
-                name: name.to_owned(),
+                name: copy_text(name),
                 state: EnumState::InProgress,
             },
         );
