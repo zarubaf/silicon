@@ -1,0 +1,13 @@
+# An `x` constant against 0 there: the `x` is a free value, so the pair must not pass.
+
+[reference]
+file = "../designs/pad_x.sv"
+top = "pad"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pad_zero.sv"
+top = "pad"
+clock = "clock"
+reset = "reset"

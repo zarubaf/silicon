@@ -40,7 +40,7 @@ FAIL start_reset_load_two: no engine: rule 4: no proof that the reset does not s
 FAIL start_reset_same: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
 FAIL start_reset_through: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL table_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
-FAIL table_unpacked: no engine: subject: the constant `4'x` has an `x`
+FAIL table_unpacked_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
 FAIL table_width: no engine: subject: Yosys rejects the text
 FAIL two_clocks: no engine: reference: the register `b` is not on the rising edge of `clock`; subject: the register `b` is not on the rising edge of `clock`
 FAIL unread_latch: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
@@ -50,6 +50,11 @@ FAIL wrap_mutant: a counterexample of `smtbmc yices`: the output `q` differs in 
 FAIL wrap_two_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
 FAIL wrong_pair: a counterexample of `smtbmc yices`: the pair `cnt`/`u.mem_q` differs in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
 FAIL x_case_overlap: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
+FAIL x_constant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
+FAIL x_constant_case: a counterexample of `smtbmc yices`: the output `y` differs in cycle 1; the cover reaches cycle 2; the start relation: []
+FAIL x_constant_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
+FAIL x_constant_self: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
+FAIL x_constant_state: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
 FAIL x_divide: a counterexample of `smtbmc yices`: the output `m` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL x_divide_guard_mutant: a counterexample of `smtbmc yices`: the output `m` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL x_divide_register: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
@@ -68,9 +73,11 @@ PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start
 PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS table_order: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS table_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+PASS table_unpacked: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS wrap_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS wrap_two: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_case: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+PASS x_constant_masked: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_constant: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_guard: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_index_inside: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
