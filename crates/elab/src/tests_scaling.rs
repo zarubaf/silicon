@@ -29,8 +29,9 @@ use crate::tests_flatten::lowered_in;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The constant of the absolute check: the next power of 2 of 4 times the largest `W / B` of
-/// the templates.
+/// The constant of the absolute check: a fixed limit above the largest `W / B` of the templates
+/// at the whole fuel and at each fraction. That ratio is near 0.31 (`place_update_heavy_part` at
+/// a sixteenth of the fuel, #744), so the margin is a factor of about 1.6.
 const C: f64 = 0.5;
 
 /// The growth exponent at which two steps in a row fail: the work for each unit of fuel then
