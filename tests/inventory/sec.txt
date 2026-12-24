@@ -1,3 +1,4 @@
+CONDITIONAL multiply_self: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`product`/`product`, `multiplicand`/`multiplicand`, `multiplier`/`multiplier`, `count`/`count`]
 CONDITIONAL reset_none_self: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 CONDITIONAL self: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 CONDITIONAL start_logic: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
@@ -8,6 +9,10 @@ CONDITIONAL start_power_on_swapped: a proof by `smtbmc yices` if each start pair
 EXEMPT rule4_silicon_exempt: no engine: rule 4: no proof that the reset does not set `reg$$st` of the subject; remove the line `start st reg$$st`; the reason: #696: the source language has no register with no reset value
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL memory: no engine: reference: the constant `1'x` has an `x`; subject: the constant `1'x` has an `x`
+FAIL multiply_enable: no engine: rule 4: no proof that the reset does not set `product` of the subject; remove the line `start product product`; rule 4: no proof that the reset does not set `multiplicand` of the subject; remove the line `start multiplicand multiplicand`; rule 4: no proof that the reset does not set `multiplier` of the subject; remove the line `start multiplier multiplier`; rule 4: no proof that the reset does not set `count` of the subject; remove the line `start count count`
+FAIL multiply_flush: a counterexample of `smtbmc yices`: the pair `product`/`product` differs in cycle 2; the cover reaches cycle 2; the start relation: [`product`/`product`, `multiplicand`/`multiplicand`, `multiplier`/`multiplier`, `count`/`count`]
+FAIL multiply_mutant: a counterexample of `smtbmc yices`: the pair `product`/`product` differs in cycle 4; the cover reaches cycle 2; the start relation: [`product`/`product`, `multiplicand`/`multiplicand`, `multiplier`/`multiplier`, `count`/`count`]
+FAIL multiply_sets: no engine: rule 4: no proof that the reset does not set `product` of the subject; remove the line `start product product`
 FAIL mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL no_start: a counterexample of `smtbmc yices`: the output `s` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL pick_mutant_case: a counterexample of `smtbmc yices`: the output `r` differs in cycle 1; the cover reaches cycle 2; the start relation: []
