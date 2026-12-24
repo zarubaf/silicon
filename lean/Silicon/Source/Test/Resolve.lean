@@ -1206,4 +1206,158 @@ def withSram (root : String) : Package.Workspace String :=
   .S003 0 2 10
 #guard okW (withSram ("extern module S() = \"v::sram\" {\nlet w = 8;\n" ++
   "input a: UInt[w];\n}\nmodule M() {\ninstance u = S();\n}"))
+/-!
+ADR 0046: the function of a receiver call can be a path. The path resolves as the callee path of
+a plain call, and its target must be a function. `rcv` has a `pub` item of each kind. The line 2
+of the root starts with `fn g(p: Bool) -> Bool { return p.`. Thus the callee starts at column 34.
+-/
+def rcv : Package.Pkg String :=
+  pkg "axi" ("pub fn f(x: Bool) -> Bool { return x; }\nfn h(x: Bool) -> Bool { return x; }\n" ++
+    "pub enum E: UInt[1] { V = 0 }\npub struct S { a: Bool }\npub module M() {}\n" ++
+    "pub type T = Bool;\npub const K: Bool = true;\npub comptime fn c(x: Bool) -> Bool " ++
+    "{ return x; }")
+
+/-! The root file with the import alias `a` and the line 2 `fn g(p: Bool) -> Bool { <s> }`. -/
+def rcvRoot (s : String) : String := "import axi as a;\nfn g(p: Bool) -> Bool { " ++ s ++ " }"
+
+/-! The function and the parameter of the receiver call `return x.m(...);` of the root item 1. -/
+def rcvMethod (s : String) : Option (Ref × Option Nat × Nat) :=
+  match runW (ws (rcvRoot s) [rcv]) with
+  | .ok items =>
+    match items[1]? with
+    | some (Resolve.Item.fn _ _ _ _ _ b) =>
+      match b.getLast? with
+      | some (.ret _ (some (.method _ _ _ f q _ k))) => some (f, q, k)
+      | _ => none
+    | _ => none
+  | .error _ => none
+
+def rcvFails (s : String) (col : Nat) : Bool := failsW (ws (rcvRoot s) [rcv]) .S003 0 2 col
+def rcvMessage (s : String) : String := messageW (ws (rcvRoot s) [rcv])
+
+/-! A path names a function of a package, also a `comptime fn`, or a prelude function. -/
+#guard rcvMethod "return p.a::f();" == some (.item 2, some 0, 0)
+#guard rcvMethod "return p.a::c();" == some (.item 9, some 0, 0)
+#guard rcvMethod "return p.a::f().a::f();" == some (.item 2, some 0, 0)
+#guard rcvMethod "return a::f(p).a::f();" == some (.item 2, some 0, 0)
+#guard rcvMethod "return p.std::prelude::resize(Bool);" == some (.fn .resize, some 1, 0)
+#guard retMethod "fn f(xs: List[Int]) -> () { return xs.std::prelude::push(1); }" ==
+  some (.fn .push, 0)
+#guard rcvMethod "let f = p;\nreturn p.a::f();" == some (.item 2, some 0, 0)
+
+/-! A target that is no function has the text of its kind, at the start of the path. -/
+#guard rcvFails "return p.a::S();" 34
+#guard rcvMessage "return p.a::S();" ==
+  "`a::S` is a struct, not a function; a receiver call `a.f()` names only a function, so " ++
+    "build a `a::S` with its constructor, or name a function after the dot"
+#guard rcvFails "return p.a::K();" 34
+#guard rcvMessage "return p.a::K();" ==
+  "`a::K` is a constant, not a function; a receiver call `a.f()` names only a function, so " ++
+    "write `a::K(a)` if `a::K` holds a function value, or name a function after the dot"
+#guard rcvMessage "return p.a::T();" ==
+  "`a::T` is a type, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard rcvMessage "return p.a::E();" ==
+  "`a::E` is a type, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard rcvMessage "return p.std::prelude::Bool();" ==
+  "`std::prelude::Bool` is a type, not a function; a receiver call `a.f()` names only a " ++
+    "function, so name a function after the dot"
+#guard rcvMessage "return p.std::prelude::PortKey();" ==
+  "`std::prelude::PortKey` is a struct, not a function; a receiver call `a.f()` names only a " ++
+    "function, so build a `std::prelude::PortKey` with its constructor, or name a function " ++
+    "after the dot"
+#guard rcvFails "return p.a::M();" 34
+#guard rcvMessage "return p.a::M();" ==
+  "`a::M` is a module, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard rcvFails "return p.a::E::V();" 34
+#guard rcvMessage "return p.a::E::V();" ==
+  "`a::E::V` is a variant, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard message "enum E: UInt[1] { B = 0 }\nfn g(p: Bool) -> Bool { return p.E::B(); }" ==
+  "`E::B` is a variant, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard fails "enum E: UInt[1] { B = 0 }\nfn g(p: Bool) -> Bool { return p.E::B(); }" .S003 2 34
+
+/-!
+Step 4 runs only when the path resolves without an error. Thus the error of the path stays the
+error of the call, with its text and its position.
+-/
+#guard rcvFails "return p.a::E::W();" 40
+#guard rcvMessage "return p.a::E::W();" ==
+  "`a::E` has no variant `W`; use a variant that `a::E` declares"
+#guard fails "enum E: UInt[1] { B = 0 }\nfn g(p: Bool) -> Bool { return p.E::W(); }" .S003 2 37
+#guard rcvFails "return p.a::bitz();" 37
+#guard rcvMessage "return p.a::bitz();" ==
+  "the package `axi` has no item `bitz`; use an item that `axi` declares"
+#guard rcvFails "return p.a::h();" 37
+#guard rcvMessage "return p.a::h();" ==
+  "`h` is private to the package `axi`; mark it `pub` in `axi`, or use a `pub` item"
+#guard rcvFails "return p.q::f();" 34
+#guard rcvMessage "return p.q::f();" ==
+  "`q` is not an enum or an import, so `q::f` names nothing; use the name of an enum or of " ++
+    "an import"
+#guard rcvFails "return p.std::foo();" 39
+#guard rcvFails "return p.std::prelude::foo();" 48
+#guard rcvMessage "return p.std::x::f();" ==
+  "the package `std` has no item `x`; use an item that `std` declares"
+
+/-! A local hides an import alias in a path, as in each path. -/
+#guard failsW (ws (rcvRoot "let a = p;\nreturn p.a::f();") [rcv]) .S003 0 3 10
+#guard failsW (ws "import axi as a;\nfn g(a: Bool) -> Bool { return a.a::f(); }" [rcv])
+  .S003 0 2 34
+#guard messageW (ws "import axi as a;\nfn g(a: Bool) -> Bool { return a.a::f(); }" [rcv]) ==
+  "`a` is not an enum or an import, so `a::f` names nothing; use the name of an enum or of " ++
+    "an import"
+
+/-!
+A bare import alias gets "Receiver call of an import alias" when the ordinary scoping finds it.
+The fix then has the path of the alias. Else the text is "Receiver call of a hidden import
+alias". The name `std` without an item is the package `std::prelude`.
+-/
+#guard rcvFails "return p.a();" 34
+#guard rcvMessage "return p.a();" ==
+  "`a` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function of its package by a path, as in `a.a::f()`"
+#guard messageW (ws "import axi as std;\nfn g(p: Bool) -> Bool { return p.std(); }" [rcv]) ==
+  "`std` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function of its package by a path, as in `a.std::f()`"
+#guard messageW (ws "import axi as a;\nfn g(a: Bool) -> Bool { return a.a(); }" [rcv]) ==
+  "`a` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard message (fnBody "let std = p;\nreturn p.std();") ==
+  "`std` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard fails (fnBody "let std = p;\nreturn p.std();") .S003 3 10
+
+/-!
+A bare name that the item scope and the prelude do not declare gets "Receiver call of a local"
+when the ordinary scoping declares it. Else it gets the text of an undeclared name.
+-/
+#guard message (fnBody "let h = 1;\nreturn p.h();") ==
+  "`h` is a local declaration, not a function item; a receiver call `a.f()` never names a " ++
+    "local declaration, so write `h(a)` if `h` holds a function value, or name a function " ++
+    "after the dot"
+#guard message "fn f(p: Bool, q: Bool) -> Bool { return p.q(); }" ==
+  "`q` is a local declaration, not a function item; a receiver call `a.f()` never names a " ++
+    "local declaration, so write `q(a)` if `q` holds a function value, or name a function " ++
+    "after the dot"
+#guard message ("module M() {\ninput x: Bool;\noutput y: Bool;\ny := y.x();\n}") ==
+  "`x` is a local declaration, not a function item; a receiver call `a.f()` never names a " ++
+    "local declaration, so write `x(a)` if `x` holds a function value, or name a function " ++
+    "after the dot"
+#guard message (fnBody "return p.foo();") == "`foo` is not declared"
+
+/-! A bare item name keeps its kind, also when a local of that name hides it in a path. -/
+#guard message ("module Child() {}\n" ++ fnBody "return p.Child();") ==
+  "`Child` is a module, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+#guard message ("struct S { a: Bool }\n" ++ fnBody "let S = 1;\nreturn p.S();") ==
+  "`S` is a struct, not a function; a receiver call `a.f()` names only a function, so " ++
+    "build a `S` with its constructor, or name a function after the dot"
+#guard message ("type T = Bool;\n" ++ fnBody "return p.T();") ==
+  "`T` is a type, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
+
 end Silicon.Source.Test.Resolve

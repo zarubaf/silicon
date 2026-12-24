@@ -573,6 +573,7 @@ is `S004` "Path of four parts" at it.
 #guard ex "a::b::c(1)" == "(call (path \"a\" \"b\" \"c\") ((num 1)))"
 #guard ex "a::b::c.d" == "(field (path \"a\" \"b\" \"c\") \"d\")"
 #guard ex "a::b::c::d" == "error S004 1:21"
+
 #guard ex "a::b::c::" == "error S004 1:21"
 #guard ex "a::b::" == "error S001 1:20"
 #guard ex "a::b::1" == "error S001 1:20"
@@ -597,6 +598,41 @@ is `S004` "Path of four parts" at it.
 #guard message (ctBody "instance u = a::b::c::M();") == Parse.fourPartsText
 #guard Parse.fourPartsText == "a path has at most three parts in this slice, for example " ++
   "`a::E::V`; name the item through its import"
+
+/-!
+The function of a receiver call is a name or a path of two or three parts (ADR 0046). A path
+needs the `(` right after it: another token is `S001` "expected `(`" at that token. A token
+other than a name after a `::` is `S001` "expected a name", and a fourth part is `S004` at the
+third `::`. A selector stays a number, so `t.0::f(x)` is `S001` at the `::`. A keyword is no
+name after the dot.
+-/
+#guard ex "insn.b::bits(7, 5)" ==
+  "(method (name \"insn\") (path \"b\" \"bits\") ((num 7) (num 5)))"
+#guard ex "x.std::prelude::resize(T)" ==
+  "(method (name \"x\") (path \"std\" \"prelude\" \"resize\") ((name \"T\")))"
+#guard ex "x.b::f().b::g(1)" ==
+  "(method (method (name \"x\") (path \"b\" \"f\") ()) (path \"b\" \"g\") ((num 1)))"
+#guard ex "b::f(x).b::g()[0]" ==
+  "(index (method (call (path \"b\" \"f\") ((name \"x\"))) (path \"b\" \"g\") ()) ((num 0)))"
+#guard ex "x.y.b::f(1).z" ==
+  "(field (method (field (name \"x\") \"y\") (path \"b\" \"f\") ((num 1))) \"z\")"
+#guard ex "t.0.b::f()" == "(method (select (name \"t\") 0) (path \"b\" \"f\") ())"
+#guard ex "x.b::f" == "error S001 1:20"
+#guard message "const X: T = x.b::f;" == "expected `(`"
+#guard ex "x.b::f[3]" == "error S001 1:20"
+#guard message "const X: T = x.b::f[3];" == "expected `(`"
+#guard ex "x.b::f.g()" == "error S001 1:20"
+#guard ex "x.b::(1)" == "error S001 1:19"
+#guard message "const X: T = x.b::(1);" == "expected a name"
+#guard ex "x.a::b::c::d()" == "error S004 1:23"
+#guard message "const X: T = x.a::b::c::d();" == Parse.fourPartsText
+#guard ex "t.0::f(x)" == "error S001 1:17"
+#guard ex "x.in(1)" == "error S001 1:16"
+#guard ex "x.b::in(1)" == "error S001 1:19"
+#guard stFails "x.b::f() = 1;" .S001 10
+#guard match parseSource defaultSyntaxDepth "const X: T = x.a::E::f(1).b::g()[0].std::h();" with
+  | .ok items => roundtrip items
+  | .error _ => false
 
 /-!
 A `match` (slice 3) is an expression at the level of `if`, also as an argument. Each pattern
