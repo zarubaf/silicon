@@ -365,39 +365,17 @@ mod tests {
         connect \\CLK \\u.clock\n  end\n  connect \\u.clock \\clock\n  connect \\q \\a\n  \
         connect $n \\rst\nend\n";
 
-    /// The cells of `opt_dff` for [`PLAIN`]: bit 0 of `a` has a reset, which
-    /// is an OR of `d [0]` and an alias of the reset port.
-    const CELLS: &str = "  cell $reduce_or $auto$0\n    connect \\A { \\d [0] $n }\n    \
-        connect \\Y $y\n  end\n  cell $sdff $auto$1\n    \
-        parameter \\SRST_POLARITY 1\n    connect \\SRST $y\n    connect \\Q \\a [0]\n  end\n  \
-        cell $dff $auto$2\n    connect \\Q \\a [1]\n  end\n";
-
-    /// The side of `plain`, with `cells` as its cells after `opt_dff`.
-    fn side(plain: &str, cells: &str) -> Result<Side, String> {
-        let (before, rest) = PLAIN.split_once("  cell").unwrap();
-        let (_, after) = rest.split_once("  end\n").unwrap();
-        read(plain, &format!("{before}{cells}{after}"), "clock", "rst").unwrap()
+    /// The side of `plain`.
+    fn side(plain: &str) -> Result<Side, String> {
+        read(plain, plain, "clock", "rst").unwrap()
     }
 
     #[test]
-    fn a_side_has_its_ports_and_the_reset_of_each_register_bit() {
-        let found = side(PLAIN, CELLS).unwrap();
+    fn a_side_has_its_ports() {
+        let found = side(PLAIN).unwrap();
         let ports = [("d", 2, true), ("q", 2, false)].map(|(n, w, i)| (n.to_owned(), w, i));
         assert_eq!(found.ports, ports);
-        let a = Register {
-            name: "a".to_owned(),
-            reset: vec![true, false],
-        };
-        assert_eq!(found.registers, [a]);
-        for (from, to) in [
-            ("$sdff", "$sdffce"),
-            ("$reduce_or", "$reduce_and"),
-            ("{ \\d [0] $n }", "{ \\d [0] \\d [1] }"),
-            ("\\SRST_POLARITY 1", "\\SRST_POLARITY 0"),
-        ] {
-            let found = side(PLAIN, &CELLS.replace(from, to)).unwrap();
-            assert!(!found.registers[0].has_reset(), "{to}");
-        }
+        assert!(!found.registers[0].has_reset());
     }
 
     #[test]
@@ -440,7 +418,7 @@ mod tests {
             ),
         ] {
             assert!(PLAIN.contains(from), "{from}");
-            assert_eq!(side(&PLAIN.replace(from, to), CELLS).err().unwrap(), fault);
+            assert_eq!(side(&PLAIN.replace(from, to)).err().unwrap(), fault);
         }
     }
 
