@@ -150,9 +150,11 @@ struct Walker {
     variant_names: VariantNames,
     /// The next call site of the current item body.
     next_site: usize,
-    /// The parameters that the names of the current signature resolved to, in order. A `fn` item
-    /// reads them to tell whether it is generic, and which parameters each parameter type names.
-    param_uses: Vec<DeclId>,
+    /// The parameters that the names of the current signature resolved to, in order, while the
+    /// walk reads a `fn` signature, else `None`. A `fn` item reads them to tell whether it is
+    /// generic, and which parameters each parameter type names. A body records none, so the
+    /// list holds one signature only.
+    param_uses: Option<Vec<DeclId>>,
     /// The declaration of each prelude struct, in the order of `STRUCTS`.
     prelude: Vec<DeclId>,
     /// The port names of the module body or the `fn` body that the walk is in (`families`). A
@@ -415,9 +417,10 @@ impl Walker {
                 self.scopes.open();
                 let uses = self.signature(params);
                 self.ty(ret);
+                let in_ret = self.param_uses.take().unwrap_or_default();
                 // A function is generic when it has a `comptime` parameter, or when a
                 // parameter type or the result type names a parameter.
-                let generic = !self.param_uses.is_empty()
+                let generic = !in_ret.is_empty()
                     || uses.iter().any(|u| !u.is_empty())
                     || params.iter().any(|q| q.mode == ParamMode::Comptime);
                 let form = form::of(params, &uses, &self.names, &self.decls);
@@ -609,21 +612,22 @@ impl Walker {
         }
     }
 
-    /// A parameter type can use the parameters before it.
-    /// The parameters of a `fn` item. The result holds, for each parameter, the parameters that
-    /// its type names.
+    /// The parameters of a `fn` item. A parameter type can use the parameters before it. The
+    /// result holds, for each parameter, the parameters that its type names. The record of the
+    /// uses stays on for the result type, and the item ends it.
     fn signature(&mut self, params: &mut [Param]) -> Vec<Vec<DeclId>> {
-        self.param_uses.clear();
         let mut uses = Vec::with_capacity(params.len());
         for param in params {
-            let start = self.param_uses.len();
+            self.param_uses = Some(Vec::new());
             self.ty(&mut param.ty);
-            uses.push(self.param_uses.split_off(start));
+            uses.push(self.param_uses.take().unwrap_or_default());
             self.declare(&param.name, Kind::Param);
         }
+        self.param_uses = Some(Vec::new());
         uses
     }
 
+    /// A parameter type can use the parameters before it.
     fn params(&mut self, params: &mut [Param]) {
         for param in params {
             self.ty(&mut param.ty);
@@ -1496,8 +1500,9 @@ impl Walker {
     fn bind(&mut self, id: NodeId, target: Target) {
         if let Target::Decl(d) = target
             && self.decls[d.0].kind == Kind::Param
+            && let Some(uses) = &mut self.param_uses
         {
-            self.param_uses.push(d);
+            uses.push(d);
         }
         self.names.insert(id, target);
     }
