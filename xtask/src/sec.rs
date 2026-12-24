@@ -162,13 +162,15 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
 }
 
 /// Sets `unset` of each register of the side `read` that is in a start pair
-/// of `pairs`, when a query proves that the reset does not set it. `index`
-/// is the side, and `source` its pair description. A side with no reset
-/// input has no reset that sets a register.
+/// of `pairs`, when a proof shows that the reset does not set it (rule 4).
+/// `plain` is the RTLIL of the side, `index` the side, and `source` its pair
+/// description. A side with no reset input has no reset that sets a
+/// register. A register whose cone does not hold the reset has its proof
+/// with no solver ([`rtlil::read_by`]). Each other register gets the query of
+/// [`engine::reset_sets`].
 fn prove_starts(
     dir: &Path,
-    index: usize,
-    source: &Source,
+    (index, source, plain): (usize, &Source, &str),
     pairs: &[map::Pair],
     read: &mut rtlil::Side,
 ) -> Result<()> {
@@ -179,20 +181,26 @@ fn prove_starts(
     if starts.is_empty() {
         return Ok(());
     }
-    let Some(reset) = &source.reset else {
-        for register in &mut read.registers {
-            register.unset = starts.contains(&register.name.as_str());
-        }
-        return Ok(());
-    };
-    let inputs = read.ports.iter().filter(|p| p.2);
-    let inputs: Vec<(&str, usize)> = inputs.map(|p| (p.0.as_str(), p.1)).collect();
-    let controls = (source.clock.as_str(), reset.as_str(), source.low);
-    let proofs = engine::reset_sets(dir, index, controls, &inputs, &names, &starts)?;
-    let proved = starts.iter().zip(proofs).filter(|(_, proof)| *proof);
-    let proved: Vec<String> = proved.map(|(start, _)| (*start).to_owned()).collect();
+    let mut queried = Vec::new();
+    if let Some(reset) = &source.reset {
+        let readers = rtlil::read_by(plain, reset)?;
+        queried.extend(starts.iter().filter(|s| readers.contains(**s)).copied());
+    }
+    let mut proved: Vec<&str> = starts
+        .iter()
+        .filter(|s| !queried.contains(s))
+        .copied()
+        .collect();
+    if let (Some(reset), false) = (&source.reset, queried.is_empty()) {
+        let inputs = read.ports.iter().filter(|p| p.2);
+        let inputs: Vec<(&str, usize)> = inputs.map(|p| (p.0.as_str(), p.1)).collect();
+        let controls = (source.clock.as_str(), reset.as_str(), source.low);
+        let proofs = engine::reset_sets(dir, index, controls, &inputs, &names, &queried)?;
+        let found = queried.iter().zip(proofs).filter(|(_, proof)| *proof);
+        proved.extend(found.map(|(start, _)| *start));
+    }
     for register in &mut read.registers {
-        register.unset = proved.contains(&register.name);
+        register.unset = proved.contains(&register.name.as_str());
     }
     Ok(())
 }
@@ -257,7 +265,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
                     let probe = engine::reset_probe(dir, index, reset, !source.low)?;
                     rtlil::resets(&probe, &mut read)?;
                 }
-                prove_starts(dir, index, source, &pairs, &mut read)?;
+                prove_starts(dir, (index, source, &plain), &pairs, &mut read)?;
                 sides.push(read);
             }
             Err(fault) => faults.push(format!("{side}: {fault}")),
