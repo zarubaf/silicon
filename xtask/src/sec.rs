@@ -37,6 +37,7 @@ mod engine;
 mod map;
 mod miter;
 mod names;
+mod pattern;
 mod rtlil;
 
 use std::path::{Path, PathBuf};
