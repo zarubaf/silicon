@@ -1,0 +1,13 @@
+# A signed index with a guard against an unsigned select.
+
+[reference]
+file = "../designs/index_signed_guard.sv"
+top = "index_signed_guard"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/index_signed_zero.sv"
+top = "index_signed_zero"
+clock = "clock"
+reset = "reset"

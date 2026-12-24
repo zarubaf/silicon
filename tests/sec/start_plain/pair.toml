@@ -1,0 +1,14 @@
+# A start pair of storage with no reset on either side.
+map = "map.txt"
+
+[reference]
+file = "../designs/store.sv"
+top = "store"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store_mux.sv"
+top = "store_mux"
+clock = "clock"
+reset = "reset"

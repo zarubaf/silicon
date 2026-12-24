@@ -1,0 +1,14 @@
+# The pair `start_reset_hidden_case` with the reset as arithmetic.
+map = "map.txt"
+
+[reference]
+file = "../designs/late_reset.sv"
+top = "late_reset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/hidden_sub.sv"
+top = "hidden_sub"
+clock = "clock"
+reset = "reset"
