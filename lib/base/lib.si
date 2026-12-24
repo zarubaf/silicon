@@ -85,7 +85,10 @@ fn join(comptime T: Type, low: Valid[T], high: Valid[T]) -> Valid[T] {
 // two that is at least `N`. Each node above the depth `up` has two halves. The node `j` of the depth
 // `up` holds two positions when the reverse of the `up` bits of `j` is less than `N - 2^up`, else one.
 // The loop joins the nodes from that depth up. It writes the node `j` after it reads the nodes `2j`
-// and `2j + 1`, so one array holds each depth.
+// and `2j + 1`, so one array holds each depth. The bit reverse keeps the tree of the recursion that
+// this loop replaced. The rule `j < N - 2^up` puts all pairs first: it gives the same function for
+// 10 % less fuel, but at N = 24 and 100 the Yosys netlist of `priority_encode` has 3 and 4 more
+// levels before ABC, and 3 and 5 more after `abc -g AND`.
 fn first_set(comptime T: Type, comptime N: Nat, items: [T; N], flags: [Bool; N]) -> Valid[T] {
     comptime if (N == 1) {
         return Valid[T](items[0], flags[0]);
@@ -125,8 +128,11 @@ pub fn priority_encode(comptime N: Nat, flags: [Bool; N]) -> Valid[UInt[index_wi
     let found = first_set(UInt[W], N, values, flags);
     return Valid[UInt[W]](if (found.valid) { found.data } else { 0 }, found.valid);
 }
-// The OR of the elements whose flags are true, as the Chisel `Mux1H` gives it. No true flag gives
-// the zero of the type. `reinterpret` gives the bits of each element, so each data type works.
+// The OR of the elements whose flags are true, as the Chisel `Mux1H(sel, in)` gives it. The data
+// comes first, as in `priority_select`, so the order of the arguments is the opposite of Chisel. No
+// true flag gives the zero of the type, and `N` is at least 1. `reinterpret` gives the bits of each
+// element, so each data type works. For a struct or an enum, the OR of two or more elements can be
+// a value that no constructor gives.
 pub fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], flags: [Bool; N]) -> T {
     static_assert(N >= 1, "onehot_select needs N of at least 1");
     let B = data_bits(T);
