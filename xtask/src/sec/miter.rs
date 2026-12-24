@@ -29,7 +29,8 @@
 //! An `x` that a cell makes is a free value in each cycle, as the design says
 //! for an `x` (section 4.5). Each cell has its own value, so the two sides
 //! are independent in it, and an `x` that reaches an output makes the proof
-//! fail. The map [`FREE`] gives the value.
+//! fail. The map [`FREE`] gives the value. An `x` constant has its free value
+//! from the reading of the side ([`super::engine::read_side`]).
 
 use std::fmt::Write as _;
 
