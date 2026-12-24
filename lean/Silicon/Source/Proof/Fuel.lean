@@ -950,6 +950,30 @@ theorem copyIn_f (p : Pos) (c : Bool) (q : Resolve.Param) (t : Ty) (a : Actual) 
   follows [handleWrong_f, staticValue_f, staticHandle_f, static_f, settle_f, conform_f, typedUse_f,
     named_f, bindLocal_f]
 
+/-- An action with the new text of its `S010` errors at `p` follows itself: the fuel does not
+change, and an `S015` stays an `S015`. -/
+theorem retext_f (p : Pos) (g : String → String) {x y : M α} (h : Follows cap x y) :
+    Follows cap (retext p g x) (retext p g y) := by
+  delta Follows at h ⊢
+  intro c s a s' hx
+  have hx' : x c s = .ok (a, s') := by
+    unfold retext at hx
+    split at hx
+    · next r e => cases hx; rw [e]
+    · cases hx
+  obtain ⟨m, k⟩ := h c s a s' hx'
+  refine ⟨m, fun F hF => ⟨fun hu => ?_, fun hu => ?_⟩⟩
+  · unfold retext; rw [(k F hF).1 hu]
+  · obtain ⟨q, msg, rs, he⟩ := (k F hF).2 hu
+    unfold retext; rw [he]
+    exact ⟨q, _, rs, rfl⟩
+
+theorem noted_f (p : Pos) (nt : Option Note) {x y : M α} (h : Follows cap x y) :
+    Follows cap (noted p nt x) (noted p nt y) := by
+  cases nt
+  · exact h
+  · exact retext_f p _ h
+
 theorem result_f (p : Pos) (path : Names.Path) (u : String) (o : Option Val) :
     Follows cap (result p path u o) (result p path u o) := by
   unfold result; follows [bindHw_f, bindAgg_f]
@@ -1270,11 +1294,12 @@ theorem actuals_f (he : ∀ e, Follows m (eval k e) (eval m e)) (xs : List Resol
 theorem invoke_f (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t))
     (hb : ∀ p ss, Follows m (block k p ss) (block m p ss)) (p : Pos) (i j : Nat) (c : Bool)
     (u : Ident) (ps : List Resolve.Param) (ret : Resolve.TypeExpr) (ip : Pos)
-    (body : List Resolve.Stmt) (acts : List Actual) :
-    Follows m (invoke k p i j c u ps ret ip body acts)
-      (invoke m p i j c u ps ret ip body acts) := by
+    (body : List Resolve.Stmt) (acts : List Actual) (notes : List (Option Note)) :
+    Follows m (invoke k p i j c u ps ret ip body acts notes)
+      (invoke m p i j c u ps ret ip body acts notes) := by
   rw [invoke.eq_def k, invoke.eq_def m]
-  follows [ht, hb, copyIn_f, result_f, frameOf_f, nested_f, inFrame_f, finals_f, writeBack_f]
+  follows [ht, hb, noted_f, copyIn_f, result_f, frameOf_f, nested_f, inFrame_f, finals_f,
+    writeBack_f]
 
 theorem call_f (he : ∀ e, Follows m (eval k e) (eval m e))
     (ht : ∀ t, Follows m (typeExpr k t) (typeExpr m t))

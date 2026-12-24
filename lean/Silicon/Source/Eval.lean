@@ -3,6 +3,7 @@ import Silicon.Source.Eval.Target
 import Silicon.Source.Eval.Query
 import Silicon.Source.Eval.Place
 import Silicon.Source.Eval.Scan
+import Silicon.Source.Eval.Infer
 
 /-!
 The evaluator of slice 1 with the budgets and the cost model of section 5.4 of the front-end
@@ -705,14 +706,15 @@ mutual
   The run at `p` of the function item `i` with the actuals `acts`, in the order of the
   parameters `ps`. It runs in the call frame `<fn>$<k>c` of the call site `k`: the copy-in of
   each actual, then the body `body` at `ip` with the return type `ret`. The write-backs of its
-  `mut` actuals then run in the frame of the caller. `c` is true for a `comptime fn`. The call
-  sets the mode when it names no function and `c` holds, and it records `i` in a guard without
-  a record (section 9.4). It sets `call` to the number of its frame (section 6.2). Each is O(1),
-  and the return of the call ends each.
+  `mut` actuals then run in the frame of the caller. The typed use of each parameter gives its
+  `S010` texts the note in `notes`, if there is one (`noted`). `c` is true for a `comptime fn`.
+  The call sets the mode when it names no function and `c` holds, and it records `i` in a guard
+  without a record (section 9.4). It sets `call` to the number of its frame (section 6.2). Each is
+  O(1), and the return of the call ends each.
   -/
   def invoke (n : Nat) (p : Pos) (i k : Nat) (c : Bool) (u : Ident) (ps : List Resolve.Param)
-      (ret : Resolve.TypeExpr) (ip : Pos) (body : List Resolve.Stmt) (acts : List Actual) :
-      M (Option Out) := do
+      (ret : Resolve.TypeExpr) (ip : Pos) (body : List Resolve.Stmt) (acts : List Actual)
+      (notes : List (Option Note)) : M (Option Out) := do
     let ctx ← read
     let (r, outs) ← nested p <| inFrame none do
       let (path, fr) ← frameOf u.name (ctx.syms.items.getD i 0) (.call k)
@@ -720,7 +722,9 @@ mutual
           item := i, frame := fr, calls := (u.name, p) :: x.calls, call := fr.id,
           mode := x.mode <|> (if c then some (.static i) else none),
           guard := x.guard.map fun g => { g with callee := g.callee <|> some i } }) do
-        for (q, a) in ps.zip acts do copyIn p c q (← typeExpr n q.ty) a
+        for ((q, a), nt) in (ps.zip acts).zip notes do
+          let t ← typeExpr n q.ty
+          noted p nt (copyIn p c q t a)
         let rt ← typeExpr n ret
         let o ← withReader (fun c => { c with ret := some rt }) (block n ip body)
         return (← result p path u.name o, ← finals ps acts)
@@ -757,7 +761,7 @@ mutual
         let _ ← args n b xs
         fail .S007 p s!"`{g}` takes {ps.length} argument(s), but it has {xs.length}"
       let acts ← actuals n xs ((unbound b ps).map (·.mode == .mut))
-      invoke n p i k c u ps ret ip body (bound b acts)
+      invoke n p i k c u ps ret ip body (bound b acts) (ps.map fun _ => none)
     | .prim g .push =>
       let [l, x] := xs | fail .S007 p s!"`{g}` takes 2 argument(s), but it has {xs.length}"
       let pl ← placeAt n l.pos .S008 l
@@ -782,7 +786,7 @@ mutual
       hold o
       let acts ← actuals n xs (qs.toList.map fun (.mk m _) => m)
       release o
-      invoke n p i k c u ps ret ip body (bound b acts)
+      invoke n p i k c u ps ret ip body (bound b acts) (ps.map fun _ => none)
   termination_by (n + 1, 2)
 
   /-- A statement. The result is the value of a `return`. -/
