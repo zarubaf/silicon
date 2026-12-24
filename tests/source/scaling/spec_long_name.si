@@ -1,0 +1,15 @@
+// N specializations of a struct whose name has N + 1 characters. The charge of a new
+// specialization does not grow with the name, so the table keeps the name of the item once, and a
+// new specialization copies no name.
+// SCALE spec_long_name 16 32 64 128 256
+// TOP M()
+struct SNEST{a||}(comptime K: Nat) {
+    v: Bool,
+}
+module M() domains() {
+    output o: Bool;
+    comptime for k in 0..{N} {
+        let z = SNEST{a||}[k]();
+    }
+    o := true;
+}

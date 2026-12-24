@@ -1,0 +1,14 @@
+// N instance types of a module whose name has N + 1 characters. The charge of a new instance type
+// does not grow with the name, so the table keeps the name of the item once, and a new instance
+// type copies no name.
+// SCALE instance_type_long_name 16 32 64 128 256
+// TOP M()
+module MNEST{a||}(comptime K: Nat) domains() {
+}
+module M() domains() {
+    output o: Bool;
+    comptime for k in 0..{N} {
+        let t = Instance[MNEST{a||}, k];
+    }
+    o := true;
+}
