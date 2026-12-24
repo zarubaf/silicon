@@ -113,6 +113,7 @@ This is a register file with a combinational read. A `mem` has a registered read
 
 ```text
 fn priority_select(comptime T: Type, comptime N: Nat, items: [T; N], flags: [Bool; N]) -> T
+fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], flags: [Bool; N]) -> T
 fn priority_encode(comptime N: Nat, flags: [Bool; N]) -> Valid[UInt[index_width(N)]]
 fn onehot_to_index(comptime N: Nat, onehot: [Bool; N]) -> UInt[index_width(N)]
 fn index_to_onehot(comptime N: Nat, comptime W: Nat, index: UInt[W]) -> [Bool; N]
@@ -123,6 +124,7 @@ fn index_to_onehot(comptime N: Nat, comptime W: Nat, index: UInt[W]) -> [Bool; N
 | Function | Exactly one flag is true | No flag is true | More than one flag is true |
 | -- | -- | -- | -- |
 | `priority_select` | The element of the flag | The zero of the type, `T()` | The element of the lowest true flag |
+| `onehot_select` | The element of the flag | The zero of the type, `T()` | The OR of the bits of the elements of the true flags |
 | `priority_encode` | Its index, and `valid` is true | The index 0, and `valid` is false | The index of the lowest true flag |
 | `onehot_to_index` | Its index | The index 0 | The OR of the indices of the flags |
 
@@ -133,7 +135,18 @@ The widths:
 - `priority_encode` and `onehot_to_index` give an index of `index_width(N)` bits. The width follows from `N`, and `resize` makes the result wider without a loss.
 - `index_to_onehot` keeps `W`. A `resize` of a wide index to `index_width(N)` bits drops bits, so an index out of range then names a flag.
 
-`priority_select` is a priority multiplexer, not a one-hot multiplexer. With a one-hot value of the flags, the two give the same result. A one-hot multiplexer for each element type is possible with `reinterpret`: an OR of the bits of each element whose flag is true. The package does not have it yet. No measure with a mapped netlist exists for the two forms. Issue [#750](https://github.com/zarubaf/silicon/issues/750) adds `onehot_select` with the meaning of the Chisel `Mux1H`. It differs from `priority_select` when more than one flag is true.
+`priority_select` is a priority multiplexer. `onehot_select` is a one-hot multiplexer with the meaning of the Chisel `Mux1H`. Its result is the OR of the bits of each element whose flag is true. `reinterpret` gives these bits, so each hardware data type is an element type.
+
+With a one-hot value of the flags, the two functions give the same result. They are different when more than one flag is true. Then `priority_select` gives the element of the lowest true flag, and `onehot_select` gives the OR of the elements. For a struct or an enum, this OR can be a value that no constructor gives. Use `onehot_select` when at most one flag is true, or when the OR is the result that you need.
+
+The SystemVerilog of `onehot_select` is one OR of `N` terms, with the term `flags[i] ? items[i] : 0` for each element. Yosys with ABC (`synth -noabc`, then `abc -g AND`) maps elements of 32 bits to graphs of AND cells with NOT cells:
+
+| `N` | `onehot_select` cells | `onehot_select` depth | `priority_select` cells | `priority_select` depth |
+| -- | -- | -- | -- | -- |
+| 8 | 768 | 6 | 1,182 | 10 |
+| 64 | 6,144 | 9 | 10,151 | 25 |
+
+The depth is the longest path in cells. These numbers come from Yosys 0.69 and have no cell library, so they compare the two forms only.
 
 For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also when no variant has the tag 0.
 
@@ -190,6 +203,7 @@ let fields = reinterpret(IType, insn);
 | `select_or` | `select_or(items, index, default)` | `T`, `N`, `W` |
 | `update` | `update(items, index, value, enable)` | `T`, `N`, `W` |
 | `priority_select` | `priority_select(items, flags)` | `T`, `N` |
+| `onehot_select` | `onehot_select(items, flags)` | `T`, `N` |
 | `priority_encode` | `priority_encode(flags)` | `N` |
 | `onehot_to_index` | `onehot_to_index(onehot)` | `N` |
 | `index_to_onehot` | `index_to_onehot(N, index)` | `W` |
