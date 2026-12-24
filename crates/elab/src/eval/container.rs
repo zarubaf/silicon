@@ -109,11 +109,11 @@ fn array_of<'x>(
     ))
 }
 
-fn mismatch<T>(pos: Pos, t: TyId, what: &str, tys: &Types, note: Option<&Note>) -> Res<T> {
+fn mismatch<T>(pos: Pos, t: TyId, what: &str, tys: &Types, note: Option<&Note<'_>>) -> Res<T> {
     fail(
         Code::S010,
         pos,
-        ops::expected_text(note, &tys.text(t), what),
+        ops::expected_text(note, tys, &tys.text(t), what),
     )
 }
 
@@ -245,6 +245,7 @@ impl Evaluator<'_> {
                         pos,
                         ops::expected_text(
                             self.note.as_ref(),
+                            &self.tys,
                             &self.tys.text(t),
                             &self.tys.text_of(&ty),
                         ),

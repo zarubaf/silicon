@@ -15,11 +15,12 @@ pub(crate) use container::{plan as plan_value, run as run_value};
 use crate::Code;
 use crate::int::Int;
 use crate::limit;
+use crate::text::literal;
 use crate::types::{Ty, TyId, Types};
 use crate::value::{Value, width_size};
 use core_ir::{Bits, Pred};
-use parse::ast::{BinOp, UnOp};
-use resolve::Prelude;
+use parse::ast::{BinOp, Param, UnOp};
+use resolve::{Form, Prelude};
 
 /// An error without a position. The evaluator adds the position of its node.
 pub(crate) type Fault = (Code, String);
@@ -225,29 +226,55 @@ pub(crate) fn fit_text(t: &Ty, n: &Int, tys: &Types) -> String {
     }
 }
 
-/// A note names an inferred parameter in a text of step 7 of a short call (section 6.2, Lean
-/// `Note`): the parameter, the text of its value, and the name of its source. It also holds the
-/// call form `decl` with the names of all parameters.
-pub(crate) struct Note {
-    pub param: String,
-    pub value: String,
-    pub source: String,
-    pub decl: String,
+/// The note of the typed use of the parameter `at` of a short call (section 6.2, Lean `Note`).
+/// It holds the callee `callee` as the source writes it, the parameters, the short form, and
+/// the value of each inferable parameter with the index of its source. A text of step 7 builds
+/// its words from it, so a typed use that succeeds builds no text.
+pub(crate) struct Note<'a> {
+    pub callee: String,
+    pub params: &'a [Param],
+    pub form: &'a Form,
+    pub vals: Vec<Option<(Value, usize)>>,
+    pub at: usize,
+}
+
+impl Note<'_> {
+    /// The words of the note: the first inferred parameter that the type of `at` names and
+    /// whose source is another parameter, else the first one that it names, then the text of
+    /// its value, the name of its source, and the call form with the names of all parameters.
+    /// `None` when the type of `at` names no inferred parameter.
+    fn words(&self, tys: &Types) -> Option<[String; 4]> {
+        let by_type = self.form.named(self.at);
+        let value_of = |k: usize| self.vals.get(k).and_then(Option::as_ref);
+        let pick = by_type
+            .iter()
+            .find(|&&k| value_of(k).is_some_and(|(_, s)| *s != self.at))
+            .or_else(|| by_type.iter().find(|&&k| value_of(k).is_some()))?;
+        let (v, s) = value_of(*pick)?;
+        let name = |k: usize| self.params.get(k).map(|q| q.name.name.clone());
+        Some([
+            name(*pick)?,
+            literal(tys, v),
+            name(*s).unwrap_or_default(),
+            self.decl(),
+        ])
+    }
+
+    /// The call form `f(p1, ..., pn)` with the names of all parameters.
+    pub(crate) fn decl(&self) -> String {
+        let all: Vec<&str> = self.params.iter().map(|q| q.name.name.as_str()).collect();
+        format!("{}({})", self.callee, all.join(", "))
+    }
 }
 
 /// The text of a typed use with the expected type `e` and the value `t` (section 5.4). Each
 /// typed use that names its expected type and its value gives this text (Lean `expectedText`).
 /// With the note `note`, it is the `S010` text "Typed use at an inferred parameter" of section
 /// 6.2.
-pub(crate) fn expected_text(note: Option<&Note>, e: &str, t: &str) -> String {
-    match note {
+pub(crate) fn expected_text(note: Option<&Note<'_>>, tys: &Types, e: &str, t: &str) -> String {
+    match note.and_then(|n| n.words(tys)) {
         None => format!("expected {e}, but the value is {t}"),
-        Some(Note {
-            param,
-            value,
-            source,
-            decl,
-        }) => format!(
+        Some([param, value, source, decl]) => format!(
             "expected {e} (`{param}` = {value} from `{source}`), but the value is {t}; give a \
              value of {e}, or give each static argument, as in `{decl}`"
         ),
@@ -272,7 +299,7 @@ pub(crate) fn convert_noted(
     v: &Value,
     fuel: &mut Fuel,
     tys: &Types,
-    note: Option<&Note>,
+    note: Option<&Note<'_>>,
 ) -> Result<Option<Value>, Fault> {
     match tys.get(t) {
         Ty::Unit | Ty::Array(..) | Ty::Tuple(_) | Ty::List(_) => {

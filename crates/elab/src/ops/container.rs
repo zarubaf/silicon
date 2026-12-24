@@ -53,8 +53,8 @@ fn is_of(v: &Value, t: TyId, tys: &Types) -> bool {
     true
 }
 
-fn wrong<T>(t: &Ty, v: &Value, tys: &Types, note: Option<&Note>) -> Result<T, Fault> {
-    type_error(expected_text(note, &tys.text_of(t), &v.text(tys)))
+fn wrong<T>(t: &Ty, v: &Value, tys: &Types, note: Option<&Note<'_>>) -> Result<T, Fault> {
+    type_error(expected_text(note, tys, &tys.text_of(t), &v.text(tys)))
 }
 
 /// What a typed use of a scalar or `()` at a type does.
@@ -67,7 +67,7 @@ enum Leaf {
 
 /// The check of a typed use of a scalar or `()` at `t`, before any charge. A `()` part of a
 /// container comes here, because it has no elements.
-fn leaf(t: &Ty, v: &Value, tys: &Types, note: Option<&Note>) -> Result<Leaf, Fault> {
+fn leaf(t: &Ty, v: &Value, tys: &Types, note: Option<&Note<'_>>) -> Result<Leaf, Fault> {
     match (t, v) {
         (Ty::Unit, Value::Unit)
         | (Ty::Bool, Value::Bool(_))
@@ -119,7 +119,7 @@ pub(crate) fn convert_scalar(
     v: &Value,
     fuel: &mut Fuel,
     tys: &Types,
-    note: Option<&Note>,
+    note: Option<&Note<'_>>,
 ) -> Result<Option<Value>, Fault> {
     match leaf(t, v, tys, note)? {
         Leaf::Same => Ok(None),
@@ -139,7 +139,7 @@ pub(crate) fn convert_fn(
     t: TyId,
     v: &Value,
     tys: &Types,
-    note: Option<&Note>,
+    note: Option<&Note<'_>>,
 ) -> Result<Option<Value>, Fault> {
     #[cfg(test)]
     crate::counters::add(crate::counters::Count::Compared, 1);
@@ -160,7 +160,12 @@ fn leaf_size(t: &Ty, v: &Value) -> u64 {
 /// The size of the converted container, and the check of its shape. A shape or a scalar type
 /// that differs is `S010`. A negative `Nat` is `S012`. Both come before the charge. The walk
 /// checks each node before its elements, from left to right.
-pub(crate) fn plan(t: TyId, v: &Value, tys: &Types, noted: Option<&Note>) -> Result<u64, Fault> {
+pub(crate) fn plan(
+    t: TyId,
+    v: &Value,
+    tys: &Types,
+    noted: Option<&Note<'_>>,
+) -> Result<u64, Fault> {
     let mut size = 0u64;
     let mut work = vec![(t, v)];
     while let Some((t, v)) = work.pop() {
@@ -264,7 +269,7 @@ pub(crate) fn convert(
     v: &Value,
     fuel: &mut Fuel,
     tys: &Types,
-    note: Option<&Note>,
+    note: Option<&Note<'_>>,
 ) -> Result<Option<Value>, Fault> {
     if is_of(v, t, tys) {
         return Ok(None);

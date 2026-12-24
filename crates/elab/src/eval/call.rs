@@ -50,7 +50,7 @@ fn in_parameter_order<T>(mut vs: Vec<T>, bound: usize) -> Vec<T> {
     vs
 }
 
-impl Evaluator<'_> {
+impl<'a> Evaluator<'a> {
     /// The call site of the call node or the method node `node`: its number in the pre-order
     /// of its item, from the resolver. A call outside a body runs on static values only, so its
     /// site never names hardware.
@@ -231,7 +231,7 @@ impl Evaluator<'_> {
                 xs,
                 bound,
             )?;
-            return self.run_fn(pos, node, i, acts, Vec::new());
+            return self.run_fn(pos, node, i, acts, None);
         }
         // The number of arguments selects the form before the arguments evaluate (ADR 0043).
         let Some(form) = file.decl(id).form.as_ref() else {
@@ -260,8 +260,8 @@ impl Evaluator<'_> {
             xs,
             form.at(bound),
         )?;
-        let (acts, notes) = self.short(pos, g, params, form, acts)?;
-        self.run_fn(pos, node, i, acts, notes)
+        let (acts, noted) = self.short(pos, g, params, form, acts)?;
+        self.run_fn(pos, node, i, acts, Some(noted))
     }
 
     /// A call through the function value of the item `i` with the signature `sig`, whose
@@ -297,19 +297,19 @@ impl Evaluator<'_> {
         let at = self.store.park(callee);
         let acts = self.actuals(|k| marks.get(k).copied().unwrap_or(false), xs, 0);
         self.store.resume_one(at);
-        self.run_fn(pos, node, i, acts?, Vec::new())
+        self.run_fn(pos, node, i, acts?, None)
     }
 
     /// The run of the function item `i` with the actuals `acts` in the order of the
-    /// parameters. The typed use of each parameter gives its `S010` texts the note in `notes`,
-    /// if there is one. A call in the full form has none.
+    /// parameters. The typed use of each parameter gives its `S010` texts the note `noted` of a
+    /// short call. A call in the full form has none.
     fn run_fn(
         &mut self,
         pos: Pos,
         node: NodeId,
         i: usize,
         acts: Vec<Actual>,
-        notes: Vec<Option<Note>>,
+        mut noted: Option<Note<'a>>,
     ) -> Res<Option<Out>> {
         let file = self.file;
         let Some(Item::Fn {
@@ -342,10 +342,11 @@ impl Evaluator<'_> {
                 ev.call = frame.id;
                 ev.in_item(i, frame, |ev| {
                     let mut places = Vec::new();
-                    let mut each = notes.into_iter();
-                    for (q, a) in params.iter().zip(acts) {
-                        let given = each.next().flatten();
-                        ev.param(pos, *comptime, q, a, given, &mut places)?;
+                    for (j, (q, a)) in params.iter().zip(acts).enumerate() {
+                        if let Some(n) = &mut noted {
+                            n.at = j;
+                        }
+                        ev.param(pos, *comptime, q, a, &mut noted, &mut places)?;
                     }
                     let rt = ev.type_expr(ret)?;
                     ev.ret = Some(rt);
@@ -414,20 +415,20 @@ impl Evaluator<'_> {
     /// Binds a parameter of a call. Its type can use the parameters before it. A static
     /// parameter needs a static argument. A `mut` formal copies its place, after the charge,
     /// and it is a mutable local of the callee. The copy runs with the note `note` of a short
-    /// call (Lean `noted`), and the note ends with it.
+    /// call (Lean `noted`), and the note ends with it: it moves in and back out.
     fn param(
         &mut self,
         pos: Pos,
         comptime: bool,
         q: &Param,
         actual: Actual,
-        note: Option<Note>,
+        note: &mut Option<Note<'a>>,
         places: &mut Vec<(DeclId, Place)>,
     ) -> Res<()> {
         let t = self.type_expr(&q.ty)?;
-        let saved = std::mem::replace(&mut self.note, note);
+        std::mem::swap(&mut self.note, note);
         let done = self.copy_in(pos, comptime, q, t, actual, places);
-        self.note = saved;
+        std::mem::swap(&mut self.note, note);
         done
     }
 

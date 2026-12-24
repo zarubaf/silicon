@@ -256,7 +256,7 @@ struct Evaluator<'a> {
     lens: crate::serial::Cache,
     /// The note of the typed use of a parameter of a short call (section 6.2), else none. Each
     /// text of a typed use reads it, so the note is data and no text is parsed.
-    note: Option<ops::Note>,
+    note: Option<ops::Note<'a>>,
 }
 
 /// The kind of a guard (section 9.4): a hardware arm or a structural context. A family key

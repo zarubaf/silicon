@@ -7,7 +7,10 @@
 //! part of its argument (`Piece`). It reads only the parts and the type metadata, it has no error,
 //! and it counts its visits. `short` then charges 1 for each visit at the call, before it uses the
 //! result. Thus the charges and the `S015` equal those of a charge before each visit. Each visit is
-//! one deducible position of the signature, so the visits bound the work of the walk.
+//! one deducible position of the signature. It does constant work apart from look-ups in ordered
+//! maps (the target of a name, its index in `Form::inferable`, and the item of a struct), so the
+//! visits bound the work of the walk up to a logarithmic factor. The texts of step 6 and the
+//! notes of step 7 build their words only when an error needs them.
 
 use super::call::Actual;
 use super::source::print_type;
@@ -16,7 +19,6 @@ use crate::Code;
 use crate::hw::{Handle, Part, Seen, Val};
 use crate::int::Int;
 use crate::ops::Note;
-use crate::text::literal;
 use crate::types::{Ty, TyId, Types};
 use crate::value::Value;
 use parse::ast::{Expr, NodeId, Param, ParamMode, Pos, TypeExpr};
@@ -142,14 +144,12 @@ struct Found {
 }
 
 /// The context of the walk: the resolved file, the item index of each struct declaration, the
-/// table of types, the short form, the parameter of each inferable declaration, and the current
-/// source.
+/// table of types, the short form, and the current source.
 struct Walk<'t> {
     file: &'t Resolved,
     items: &'t BTreeMap<DeclId, usize>,
     tys: &'t Types,
     form: &'t Form,
-    params: &'t [Option<DeclId>],
     source: usize,
 }
 
@@ -161,12 +161,9 @@ impl<'t> Walk<'t> {
         let Some(Target::Decl(decl)) = self.file.target(id) else {
             return;
         };
-        let Some(k) = self.params.iter().position(|p| *p == Some(decl)) else {
+        let Some(k) = self.form.inferable(decl) else {
             return;
         };
-        if self.form.first(k).is_none() {
-            return;
-        }
         if self.form.first(k) == Some((self.source, id))
             && let Some(slot) = d.seen.get_mut(k)
         {
@@ -315,7 +312,7 @@ fn left_out_text(names: &LeftOut<'_>, at: Reached) -> String {
     }
 }
 
-impl Evaluator<'_> {
+impl<'a> Evaluator<'a> {
     /// The type of the value `v` (Lean `Val.ty?`): a handle has its handle type, and a literal
     /// that waits has none.
     fn val_ty(&mut self, v: &Val) -> Option<TyId> {
@@ -405,16 +402,16 @@ impl Evaluator<'_> {
     /// actuals of the parameters of the short form, in their order, after their evaluation. The
     /// walk takes each source in parameter order, and its visits charge at `pos`. The first
     /// inferable parameter without a value is `S007` at `pos`. The result holds the actual of each
-    /// parameter, with each inferred value as a static value, and the note of each typed use of
+    /// parameter, with each inferred value as a static value, and the note of the typed uses of
     /// step 7.
     pub(super) fn short(
         &mut self,
         pos: Pos,
         g: &str,
-        params: &[Param],
-        form: &Form,
+        params: &'a [Param],
+        form: &'a Form,
         acts: Vec<Actual>,
-    ) -> Res<(Vec<Actual>, Vec<Option<Note>>)> {
+    ) -> Res<(Vec<Actual>, Note<'a>)> {
         let mut by_index: Vec<Option<Actual>> = params.iter().map(|_| None).collect();
         for (&k, a) in form.kept().iter().zip(acts) {
             if let Some(slot) = by_index.get_mut(k) {
@@ -428,13 +425,6 @@ impl Evaluator<'_> {
             }
         }
         let file = self.file;
-        let ids: Vec<Option<DeclId>> = params
-            .iter()
-            .map(|q| match file.target(q.name.id) {
-                Some(Target::Decl(d)) => Some(d),
-                _ => None,
-            })
-            .collect();
         let mut found = Found {
             vals: params.iter().map(|_| None).collect(),
             seen: params.iter().map(|_| None).collect(),
@@ -446,7 +436,6 @@ impl Evaluator<'_> {
                 items: &self.items,
                 tys: &self.tys,
                 form,
-                params: &ids,
                 source: j,
             };
             if let Some(q) = params.get(j) {
@@ -459,8 +448,13 @@ impl Evaluator<'_> {
         for _ in 0..found.visits {
             self.charge(pos, 1)?;
         }
-        let all: Vec<&str> = params.iter().map(|q| q.name.name.as_str()).collect();
-        let decl = format!("{g}({})", all.join(", "));
+        let mut note = Note {
+            callee: g.to_owned(),
+            params,
+            form,
+            vals: Vec::new(),
+            at: 0,
+        };
         for (k, q) in params.iter().enumerate() {
             let Some((j, _)) = form.first(k) else {
                 continue;
@@ -480,6 +474,7 @@ impl Evaluator<'_> {
                 Some(Visited::Ty(t)) if t.holds_ints() => Reached::Ints,
                 Some(Visited::Ty(t)) => Reached::Handle(self.tys.text(t)),
             };
+            let decl = note.decl();
             let names = LeftOut {
                 f: g,
                 p: &q.name.name,
@@ -490,41 +485,15 @@ impl Evaluator<'_> {
             };
             return fail(Code::S007, pos, left_out_text(&names, at));
         }
-        let notes = self.notes(params, form, &found, &decl);
         let full = by_index
             .into_iter()
-            .zip(found.vals)
+            .zip(&found.vals)
             .map(|(a, v)| match v {
-                Some((v, _)) => Actual::Value(Out::Made(Val::Static(v))),
+                Some((v, _)) => Actual::Value(Out::Made(Val::Static(v.clone()))),
                 None => a.unwrap_or(Actual::Value(Out::Made(Val::Static(Value::Unit)))),
             })
             .collect();
-        Ok((full, notes))
-    }
-
-    /// The note of the typed use of each parameter `j` of a short call with the call form
-    /// `decl` (section 6.2). It names the first inferred parameter that the type of `j` names
-    /// and whose source is another parameter, else the first one that it names.
-    fn notes(&self, params: &[Param], form: &Form, found: &Found, decl: &str) -> Vec<Option<Note>> {
-        (0..params.len())
-            .map(|j| {
-                let by_type = form.named(j);
-                let value_of = |k: usize| found.vals.get(k).and_then(Option::as_ref);
-                let pick = by_type
-                    .iter()
-                    .find(|&&k| value_of(k).is_some_and(|(_, s)| *s != j))
-                    .or_else(|| by_type.iter().find(|&&k| value_of(k).is_some()))?;
-                let (v, s) = value_of(*pick)?;
-                Some(Note {
-                    param: params.get(*pick)?.name.name.clone(),
-                    value: literal(&self.tys, v),
-                    source: params
-                        .get(*s)
-                        .map(|q| q.name.name.clone())
-                        .unwrap_or_default(),
-                    decl: decl.to_owned(),
-                })
-            })
-            .collect()
+        note.vals = found.vals;
+        Ok((full, note))
     }
 }
