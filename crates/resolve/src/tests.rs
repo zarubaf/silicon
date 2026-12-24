@@ -247,10 +247,10 @@ impl Ids {
                 self.exprs(args);
             }
             Expr::Method {
-                recv, name, args, ..
+                recv, callee, args, ..
             } => {
                 self.expr(recv);
-                self.ident(name);
+                self.ident(callee.name());
                 self.exprs(args);
             }
             Expr::Index { base, args, .. } => {
@@ -294,11 +294,20 @@ fn target_at(resolved: &Resolved, at: Pos) -> Option<Target> {
     resolved.target(Ids::of_items(&resolved.ast()[..user]).at(at))
 }
 
-/// The `S003` text of a receiver call whose name `n` is not a function.
-fn not_a_function(n: &str) -> String {
+/// The `S003` text of a receiver call whose function `x` is a struct, a constant, or a type
+/// (section 6.2, ADR 0046).
+fn not_a_function(x: &str, kind: &str) -> String {
+    let fix = match kind {
+        "struct" => format!("build a `{x}` with its constructor, or name a function after the dot"),
+        "constant" => {
+            format!(
+                "write `{x}(a)` if `{x}` holds a function value, or name a function after the dot"
+            )
+        }
+        _ => "name a function after the dot".to_owned(),
+    };
     format!(
-        "`{n}` is not a function; a receiver call `a.f()` needs a function `f`, so write \
-         `{n}(a)` to call a type or a function value"
+        "`{x}` is a {kind}, not a function; a receiver call `a.f()` names only a function, so {fix}"
     )
 }
 
@@ -1271,7 +1280,7 @@ fn s003_the_name_of_a_receiver_call_is_not_a_function_there() {
     fails(&format!("{c}{}", fn_body("return p.g();")), 3, 10);
     assert_eq!(
         message(&format!("{c}{}", fn_body("return p.g();"))),
-        not_a_function("g")
+        not_a_function("g", "constant")
     );
     fails(
         &format!("const len: Nat = 1;\n{}", fn_body("return p.len();")),
@@ -1291,13 +1300,16 @@ fn s003_the_name_of_a_receiver_call_is_not_a_function_there() {
     fails(&fn_body("return p.Bool();"), 2, 10);
     assert_eq!(
         message(&fn_body("return p.Bool();")),
-        not_a_function("Bool")
+        not_a_function("Bool", "type")
     );
     fails(&fn_body("return p.Reg();"), 2, 10);
-    assert_eq!(message(&fn_body("return p.Reg();")), not_a_function("Reg"));
+    assert_eq!(
+        message(&fn_body("return p.Reg();")),
+        not_a_function("Reg", "type")
+    );
     assert_eq!(
         message(&fn_body("return p.PortKey();")),
-        not_a_function("PortKey")
+        not_a_function("PortKey", "struct")
     );
 }
 
@@ -1817,7 +1829,7 @@ fn a_user_struct_shadows_the_prelude_struct() {
 fn the_prelude_struct_is_no_function() {
     let src = fn_body("return p.ReadResponse();");
     assert_eq!(errors(&src), [(S003, 2, 10)]);
-    assert_eq!(message(&src), not_a_function("ReadResponse"));
+    assert_eq!(message(&src), not_a_function("ReadResponse", "struct"));
 }
 
 #[test]
@@ -2662,7 +2674,11 @@ fn the_name_std_alone_gets_the_texts_of_an_import_alias() {
     assert_eq!(first_message(src), "`std` is not a module");
     let src = "fn f(x: Bool) -> Bool { return x.std(); }";
     assert_eq!(errors(src), [(S003, 1, 34)]);
-    assert_eq!(first_message(src), not_a_function("std"));
+    assert_eq!(
+        first_message(src),
+        "`std` names a package, not a function; a receiver call `a.f()` names only a function, \
+         so name a function of its package by a path, as in `a.std::prelude::f()`"
+    );
     let src = "fn f(u: Instance[std]) -> Bool { return true; }";
     assert_eq!(errors(src), [(S003, 1, 18)]);
 }
