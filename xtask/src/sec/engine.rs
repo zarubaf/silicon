@@ -38,11 +38,15 @@ pub fn require() -> Result<()> {
     Ok(())
 }
 
-/// Runs Yosys with `commands` in the directory `dir`.
+/// Runs Yosys with `commands` in the directory `dir`. The commands go to a
+/// script file: a query for each register of a large side is longer than
+/// the limit of one argument of a process.
 fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
+    std::fs::write(dir.join("run.ys"), commands.join("\n") + "\n")?;
     let mut command = Command::new("yosys");
-    command.args(["-q", "-e", "."]).current_dir(dir);
-    command.args(commands.iter().flat_map(|line| ["-p", line.as_str()]));
+    command
+        .args(["-q", "-e", ".", "-s", "run.ys"])
+        .current_dir(dir);
     let out = command.output().context("cannot run `yosys`")?;
     let (stdout, stderr) = (
         String::from_utf8_lossy(&out.stdout),
