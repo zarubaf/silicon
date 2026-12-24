@@ -10,8 +10,8 @@ module File() {
     input read_index: UInt[2];
     output read_data: UInt[8];
     reg words: [UInt[8]; 4] = [UInt[8]; 4]();
-    words := b::update(UInt[8], 4, 2, words, write_index, write_data, write);
-    read_data := b::select(UInt[8], 2, words, read_index);
+    words := b::update(words, write_index, write_data, write);
+    read_data := b::select(words, read_index);
 }
 // END file
 // BEGIN steps

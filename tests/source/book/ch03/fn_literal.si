@@ -1,0 +1,11 @@
+// Chapter 3: a static integer has no width, so it fixes no static parameter.
+// TOP Limit()
+fn max(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a > b) { a } else { b };
+}
+module Limit() domains() {
+    output y: UInt[8];
+    // expected-error S007 @+2
+    // expected-message: `max` leaves out `W`, but `a` gets a value of `Int`, which does not have the form `UInt[W]`; pass a value of the form `UInt[W]` as `a`
+    y := max(3, 5);
+}
