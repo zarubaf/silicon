@@ -248,10 +248,15 @@ def leftOutText (f P q decl a pt : String) : Option Piece → String
     s!"`{f}` leaves out `{P}`, but `{q}` holds `[]` with no element type; " ++
       s!"give each static argument, as in `{decl}`"
 
-/-! The text of the argument `a` in a message (`Val.about`). -/
+/-!
+The text of the argument `a` in a message (`Val.about`). A `mut` actual names the type of its
+place, the part that the walk visits (`Piece.ofActual`).
+-/
 def Actual.about : Actual → String
   | .value v => v.about
-  | .place pl => pl.part.about
+  | .place pl => match pl.ty <|> pl.part.ty? with
+    | some t => s!"a value of `{t.text}`"
+    | none => pl.part.about
 
 /-!
 The note of the parameter `q` at the index `j` of a short call (section 6.2, "Typed use at an
@@ -292,6 +297,8 @@ def short (p : Pos) (g : String) (ps : List Resolve.Param) (f : Resolve.Form)
     | _, some a =>
       let w : Deduce := ⟨specs, fun i => ctx.items[i]? matches some (.struct ..), param, first, j⟩
       w.ty d q.ty (Piece.ofActual a)) start
+  -- The walk is pure and has no error, and it visits at most the type nodes of the signature.
+  -- Thus its charges after it give the fuel and the `S015` of a charge before each visit.
   for _ in [0:found.visits] do charge p 1
   let decl := s!"{g}({", ".intercalate (ps.map (·.name.name.name))})"
   for (q, k) in ps.zipIdx do
