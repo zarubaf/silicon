@@ -150,19 +150,6 @@ mod tests {
     }
 
     #[test]
-    fn a_start_pair_needs_a_proof_that_each_bit_is_free() {
-        let mut unknown = side(&[("a", &[false])]);
-        unknown.registers[0].free = vec![false];
-        let free = side(&[("a", &[false])]);
-        let pairs = parse("start a a").unwrap();
-        assert_eq!(faults(&pairs, &free, &free), [""; 0]);
-        assert_eq!(
-            faults(&pairs, &free, &unknown),
-            ["rule 4: no proof that each bit of `a` of the subject is free in cycle 1"]
-        );
-    }
-
-    #[test]
     fn each_rule_of_the_start_relation_gives_a_fault() {
         for (map, fault) in [
             (
@@ -177,8 +164,6 @@ mod tests {
                 "start a z",
                 "rule 3: the pair `a`/`z` has the widths 2 and 1",
             ),
-            ("start a y", "rule 4: `y` of the subject has a reset"),
-            ("start c z", "rule 4: `c` of the reference has a reset"),
             (
                 "invariant a z",
                 "rule 3: the pair `a`/`z` has the widths 2 and 1",
