@@ -46,7 +46,6 @@ module Pick() domains() {
 - A set of flags has the type `[Bool; N]`. The flag `i` belongs to the element `i`.
 - Each function has a defined result for each input. This file states the result for an index out of range and for each value of the flags.
 - A tuple type is not an argument: `b::select((Bool, UInt[8]), 1, pairs, bit)` is `S010` with the message `expected Type, but the value is (Type, Type)`. Use the short form `b::select(pairs, bit)`, which takes no type argument. Or give the tuple type a name with `type Pair = (Bool, UInt[8]);` and pass `Pair`.
-- `select`, `select_or`, `priority_select`, and `priority_encode` declare wires in the module that calls them. A `const` and a type thus cannot call them: that call is the error `S016`. A static index selects an element without a function, as `items[2]` does.
 
 ## Static helpers
 
@@ -87,6 +86,8 @@ Use `select` when the length is a power of two. It needs no policy and no length
 `select_or` keeps `N` and `W`. An index that is wider than the length needs is a usual case. For a length of `2^k`, only such an index is out of range.
 
 Each function builds a balanced tree of multiplexers with `log2_ceil(N)` levels. The level `k` uses the bit `k` of the index. When `W` is larger than the tree needs, one compare of the high bits selects the default.
+
+A loop builds the tree in a `let mut` array, one level after the other, so the fuel grows linearly with `N`. At 1024 elements of 8 bits, a module with one `select` uses 358,889 units of fuel.
 
 ## Update of one element
 
@@ -136,7 +137,7 @@ The widths:
 
 For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also when no variant has the tag 0.
 
-`priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
+`priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. A loop builds the tree in a `let mut` array, so the fuel grows almost linearly with `N`. At 1024 flags, a module with one `priority_encode` uses 1,085,593 units of fuel. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
 
 ## Bit fields and concatenation
 
