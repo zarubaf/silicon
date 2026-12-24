@@ -7,7 +7,7 @@ use parse::ast::{
     Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern,
     PortForm, Pos, Stmt, TypeExpr,
 };
-use resolve::{DeclId, Kind, Prelude, Resolved, ResolvedExpr, Target};
+use resolve::{DeclId, Form, Kind, Prelude, Resolved, ResolvedExpr, Target};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The item whose body is open, for `S006`.
@@ -82,27 +82,66 @@ enum Statics {
     All,
 }
 
-/// A function that a call names: the modes of its parameters and its static positions. A
-/// constructor `T(n)` has no modes, and its argument is static.
+/// A function that a call names: the modes of its parameters, its static positions, and its
+/// short form (ADR 0043), if it has one. A constructor `T(n)` has no modes, and its argument is
+/// static. `kept` holds the parameters of the short form when the call selects it.
 #[derive(Clone, Copy)]
 struct Callee<'a> {
     modes: &'a [ParamMode],
     statics: Statics,
+    form: Option<&'a Form>,
+    kept: Option<&'a [usize]>,
 }
 
-impl Callee<'_> {
+impl<'a> Callee<'a> {
+    /// The parameter of the argument `k` in the form that the call selects.
+    fn param(&self, k: usize) -> usize {
+        match self.kept {
+            Some(ks) => ks.get(k).copied().unwrap_or(0),
+            None => k,
+        }
+    }
+
     fn is_static(&self, k: usize) -> bool {
         match self.statics {
             Statics::Params { comptime } => {
-                comptime || self.modes.get(k) == Some(&ParamMode::Comptime)
+                comptime || self.modes.get(self.param(k)) == Some(&ParamMode::Comptime)
             }
             Statics::All => true,
         }
     }
 
-    /// The mode of the parameter `k`.
+    /// The mode of the parameter of the argument `k`.
     fn mode(&self, k: usize) -> ParamMode {
-        self.modes.get(k).copied().unwrap_or(ParamMode::None)
+        match self.kept {
+            Some(ks) if k >= ks.len() => ParamMode::None,
+            _ => self
+                .modes
+                .get(self.param(k))
+                .copied()
+                .unwrap_or(ParamMode::None),
+        }
+    }
+
+    /// The callee in the form that `got` arguments select (Lean `Callee.select`). The short form
+    /// has the parameters that are not inferable, in their order. Each other number keeps the
+    /// full form.
+    fn select(self, got: usize) -> Callee<'a> {
+        match self.form {
+            Some(f) if f.short(got) => Callee {
+                kept: Some(f.kept()),
+                ..self
+            },
+            _ => self,
+        }
+    }
+
+    /// The place of the parameter `b` in the form that `got` arguments select.
+    fn at(&self, got: usize, b: usize) -> usize {
+        match self.form {
+            Some(f) if f.short(got) => f.at(b),
+            _ => b,
+        }
     }
 }
 
@@ -374,18 +413,25 @@ impl<'a> Walker<'a> {
         self.arity(pos, &head.text, want, args.len(), &head.fix);
     }
 
-    /// `S007` at `pos` if the callee with the name node `id` and `want` parameters has `got`
-    /// arguments, a receiver included. The prelude `reset` takes zero or one argument (design
-    /// section 5.6), with the text "Arity of `reset`".
-    fn callee_arity(&mut self, pos: Pos, id: NodeId, name: &str, want: usize, got: usize) {
+    /// `S007` at `pos` if the callee with the name node `id` has `got` arguments, a receiver
+    /// included, and neither the number of its parameters nor that of its short form. The prelude
+    /// `reset` takes zero or one argument (design section 5.6), with the text "Arity of `reset`".
+    fn callee_arity(&mut self, pos: Pos, id: NodeId, name: &str, callee: &Callee<'_>, got: usize) {
         if self.target(id) == Some(Target::Prelude(Prelude::Reset)) {
             if got > 1 {
                 self.report(Code::S007, pos, reset_arity_text(got));
             }
             return;
         }
-        let fix = self.read_fix(id);
-        self.arity(pos, &format!("`{name}`"), want, got, fix);
+        let want = callee.modes.len();
+        if let Some(f) = callee.form {
+            if got != want && !f.short(got) {
+                self.report(Code::S007, pos, f.short_arity_text(name, got));
+            }
+        } else {
+            let fix = self.read_fix(id);
+            self.arity(pos, &format!("`{name}`"), want, got, fix);
+        }
     }
 
     /// The fix of the `S007` text of the prelude `read`. Another callee has none.
@@ -464,6 +510,8 @@ impl<'a> Walker<'a> {
                     statics: Statics::Params {
                         comptime: *comptime,
                     },
+                    form: self.resolved.decl(id).form.as_ref(),
+                    kept: None,
                 }),
                 _ => None,
             },
@@ -471,6 +519,8 @@ impl<'a> Walker<'a> {
             Target::Prelude(p) => Some(Callee {
                 modes: p.modes(),
                 statics: prelude_statics(p),
+                form: None,
+                kept: None,
             }),
         }
     }
@@ -497,6 +547,8 @@ impl<'a> Walker<'a> {
                     Some(Callee {
                         modes: &[],
                         statics: Statics::All,
+                        form: None,
+                        kept: None,
                     })
                 }
                 Ctor::Record(fields) => {
@@ -519,8 +571,8 @@ impl<'a> Walker<'a> {
             return None;
         };
         let callee = self.callee(*id)?;
-        self.callee_arity(pos, *id, name, callee.modes.len(), got);
-        Some(callee)
+        self.callee_arity(pos, *id, name, &callee, got);
+        Some(callee.select(got))
     }
 
     /// Checks the receiver call `node` at `pos` to the function with the name node `id`,
@@ -544,8 +596,8 @@ impl<'a> Walker<'a> {
             );
             return None;
         };
-        self.callee_arity(pos, id, name, callee.modes.len(), got + 1);
-        Some((callee, bound))
+        self.callee_arity(pos, id, name, &callee, got + 1);
+        Some((callee.select(got + 1), callee.at(got + 1, bound)))
     }
 
     /// The root of a place: the declaration of the name at its base.
