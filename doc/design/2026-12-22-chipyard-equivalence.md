@@ -199,6 +199,7 @@ The Verilog reader of Yosys is the weak part:
 
 - It rejected the SystemVerilog of `silicon build` and each emitted memory model. A local variable in an `always_ff` block was the cause in both. The lowering option `disallowLocalVariables` removes it, and Yosys now reads both texts (#697). The packed array of a model is not a cause.
 - It rejects 8 files of the reference at or below `ChipTop`. With `disallowPackedArrays`, it reads each of them.
+- The cause is one form: a constant table as a packed array with an assignment pattern, for example `wire [3:0][2:0] t = '{3'h6, 3'h1, 3'h7, 3'h2};`. The nix environment has no other reader of SystemVerilog for Yosys: no plugin `slang` and no `sv2v`. Thus `cargo xtask sec` writes such a table as a concatenation before Yosys reads the text. It does this only for an array `[N-1:0][W-1:0]` with N elements. Each element must be a literal `W'h...` whose value fits in W bits. Then the two forms have the same value. In IEEE 1800-2017, section 10.9.1 gives the first element of the pattern to the index N-1. Section 7.4.1 makes the element N-1 the most significant part. A concatenation puts its first operand there too. Each literal keeps its width W. Yosys rejects each other pattern of a packed array. It reads the pattern of an unpacked array, such as `wire [3:0] t [3:0]`, and its reading then has an `x` constant, which the tool rejects (`table_unpacked`). The rewrite is a part of the trusted reader. The pair `table_order` compares a table with a chain of selections, so a wrong order of the elements fails.
 
 ## 6. Composition, black boxes, and clocks
 
@@ -280,7 +281,7 @@ The engine is outside Lean. Its result is "validated by an external tool". `doc/
 | The obligation of one unit (`cargo xtask sec`) | Validated | SymbiYosys `mode prove`, with a build record | The emitted SystemVerilog of one configuration, not the generators. |
 | The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
 | The composition theorem of section 6.1 | Trusted | None | An argument on paper |
-| The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, and JDK 17 | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. |
+| The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, JDK 17, and the rewrite of a constant table (section 5) | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. The rewrite is code of `xtask` with no second check. |
 | The start relation and its four rules | Trusted | The mechanical check of section 4.2 | Rule 4 is a necessary check, and not a proof that each start pair holds equal values in cycle 1. No check discharges that condition, so a result with a start pair is `CONDITIONAL`. |
 | Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
 | Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
