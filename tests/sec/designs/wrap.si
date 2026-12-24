@@ -1,0 +1,32 @@
+// A top with only instances, the usual shape of a Chipyard top. `Wrap` holds
+// one counter, and `Two` holds a `Wrap` and a counter, so its registers are
+// two levels deep.
+module Leaf() {
+    input en: Bool;
+    input d: UInt[4];
+    output q: UInt[4];
+    reg cnt: UInt[4] = 0;
+    cnt := if (en) { cnt +% d } else { cnt };
+    q := cnt;
+}
+module Wrap() {
+    input en: Bool;
+    input d: UInt[4];
+    output q: UInt[4];
+    instance u = Leaf();
+    u.en := en;
+    u.d := d;
+    q := u.q;
+}
+module Two() {
+    input en: Bool;
+    input d: UInt[4];
+    output q: UInt[4];
+    instance w = Wrap();
+    instance v = Leaf();
+    w.en := en;
+    w.d := d;
+    v.en := en;
+    v.d := w.q;
+    q := v.q;
+}

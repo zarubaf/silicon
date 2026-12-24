@@ -33,6 +33,8 @@ FAIL two_clocks: no engine: reference: the register `b` is not on the rising edg
 FAIL unread_latch: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
 FAIL unread_undriven: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
 FAIL vacuous: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`r`/`r`]
+FAIL wrap_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
+FAIL wrap_two: a counterexample of `smtbmc yices`: the pair `w.u.reg$$cnt`/`w.u.reg$$cnt` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL wrong_pair: a counterexample of `smtbmc yices`: the pair `cnt`/`u.mem_q` differs in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
 FAIL x_case_overlap: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL x_divide: a counterexample of `smtbmc yices`: the output `m` differs in cycle 1; the cover reaches cycle 2; the start relation: []
@@ -49,6 +51,7 @@ PASS reset_active_low: a proof by `smtbmc yices`; the cover reaches cycle 2; the
 PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+PASS wrap_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_case: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_constant: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_guard: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
