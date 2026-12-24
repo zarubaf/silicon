@@ -142,45 +142,74 @@ pub fn pairs(reference: &Side, subject: &Side, hand: Vec<Pair>) -> Result<Vec<Pa
 mod tests {
     use super::*;
 
-    const MAP: &str = "module Leaf Leaf\nclock c c\ninput r r 1\nreg q reg$$q 2 c - -\n\
+    const MAP: &str = "module Leaf Leaf\nclock c c\ninput r r 1\n\
+        reg q reg$$q 2 c clock$0rst 2'h0\n\
         top \\byte \\byte\nclock clock$0clk clock$0clk\ninput clock$0rst clock$0rst 1\n\
         reg cnt reg$$cnt 4 clock$0clk clock$0rst 4'h0\nreg dead - 4 clock$0clk - -\n\
         mem m m 4 8 clock$0clk\ninst begin \\begin Leaf\ninst e e Extern\n";
+
+    /// A wrapper top with only instances, two levels deep.
+    const WRAPPER: &str = "module Leaf Leaf\nclock clock$0clk clock$0clk\n\
+        input clock$0rst clock$0rst 1\nreg q reg$$q 2 clock$0clk clock$0rst 2'h0\n\
+        module Mid Mid\nclock clock$0clk clock$0clk\ninput clock$0rst clock$0rst 1\n\
+        inst a a Leaf\ninst b b Leaf\ntop Top Top\nclock clock$0clk clock$0clk\n\
+        input clock$0rst clock$0rst 1\ninst m m Mid\n";
+
+    fn names(side: &Side) -> Vec<&str> {
+        side.registers.keys().map(String::as_str).collect()
+    }
 
     #[test]
     fn a_map_gives_the_controls_and_each_register_of_the_flat_top() {
         let side = side(MAP).unwrap();
         assert_eq!((&*side.clock, &*side.reset), ("clock$0clk", "clock$0rst"));
-        let found: Vec<(&str, Register)> = side
-            .registers
+        assert_eq!(names(&side), ["begin.reg$$q", "reg$$cnt"]);
+        let pairs = pairs(&side, &side, Vec::new()).unwrap();
+        assert!(pairs.iter().all(|p| p.kind == Kind::Invariant));
+        assert_eq!(pairs[1].subject, "reg$$cnt");
+        let wrapper = super::side(WRAPPER).unwrap();
+        assert_eq!(names(&wrapper), ["m.a.reg$$q", "m.b.reg$$q"]);
+        assert_eq!(wrapper.reset, "clock$0rst");
+    }
+
+    #[test]
+    fn a_line_of_the_hand_replaces_the_pairs_of_its_registers() {
+        let side = side(WRAPPER).unwrap();
+        let swap = |r: &str, s: &str| Pair {
+            kind: Kind::Invariant,
+            reference: r.to_owned(),
+            subject: s.to_owned(),
+        };
+        let hand = vec![
+            swap("m.a.reg$$q", "m.b.reg$$q"),
+            swap("m.b.reg$$q", "m.a.reg$$q"),
+        ];
+        let pairs = pairs(&side, &side, hand).unwrap();
+        let found: Vec<(&str, &str)> = pairs
             .iter()
-            .map(|(n, r)| (n.as_str(), *r))
+            .map(|p| (p.reference.as_str(), p.subject.as_str()))
             .collect();
         assert_eq!(
             found,
-            [("begin.reg$$q", (2, false)), ("reg$$cnt", (4, true))]
+            [("m.a.reg$$q", "m.b.reg$$q"), ("m.b.reg$$q", "m.a.reg$$q")]
         );
-        let pairs = pairs(&side, &side).unwrap();
-        let kinds: Vec<Kind> = pairs.iter().map(|p| p.kind).collect();
-        assert_eq!(kinds, [Kind::Start, Kind::Invariant]);
-        assert_eq!(pairs[1].subject, "reg$$cnt");
     }
 
     #[test]
     fn a_map_without_one_reset_or_a_partner_is_an_error() {
         let error = |map: &str| side(map).err().unwrap().to_string();
-        let two = MAP.replace("4'h0\n", "4'h0\nreg x reg$$x 1 clock$0clk other 1'h0\n");
-        assert_eq!(
-            error(&two),
-            "the registers of the top `\\byte` need one reset input"
-        );
+        let child = MAP.replace("2 c clock$0rst", "2 c other");
+        let one = "the registers of `\\byte` need one reset input of the top";
+        assert_eq!(error(&child), one);
         let none = MAP.replace("clock$0rst 4'h0", "- -");
-        assert_eq!(
-            error(&none),
-            "the top `\\byte` needs one clock and a register with a reset"
-        );
+        let text = "the register `cnt` has no reset: the source language has none until #696";
+        assert_eq!(error(&none), text);
+        let bare = "top Bare Bare\nclock c c\ninput r r 1\n";
+        assert_eq!(error(bare), "the hierarchy of `Bare` has no register");
         let other = side(&MAP.replace("reg$$cnt", "reg$$count")).unwrap();
-        let error = pairs(&side(MAP).unwrap(), &other).err().unwrap();
+        let error = pairs(&side(MAP).unwrap(), &other, Vec::new())
+            .err()
+            .unwrap();
         assert_eq!(error.to_string(), "`reg$$cnt` has no partner");
     }
 }
