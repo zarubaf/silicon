@@ -1,0 +1,14 @@
+// The receiver form names a prelude function by a bare name. The file pair `receiver_path_prelude_bare.si` and `receiver_path_prelude_path.si` gives the same core IR, because a path to a function is the plain call of its function.
+// TOP M()
+// CHECK: (input x (bits 8))
+// CHECK-NEXT: (output y (bits 16))
+// CHECK-NEXT: (output z (bits 8))
+// CHECK-NEXT: (assign y (concat (const 8 0) x))
+// CHECK-NEXT: (assign z x)))
+module M() domains() {
+    input x: UInt[8];
+    output y: UInt[16];
+    output z: SInt[8];
+    y := x.resize(UInt[16]);
+    z := x.reinterpret(SInt[8]);
+}
