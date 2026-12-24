@@ -10,10 +10,10 @@ module Encode() domains() {
     output two: b::Valid[UInt[1]];
     output single: b::Valid[UInt[1]];
     seven := b::priority_encode(7, [flags[0], flags[1], flags[2], flags[3], flags[4], flags[5], flags[6]]);
-    eight := b::priority_encode(8, flags);
-    four := b::priority_encode(4, [flags[0], flags[1], flags[2], flags[3]]);
-    two := b::priority_encode(2, [flags[2], flags[3]]);
-    single := b::priority_encode(1, [flags[0]]);
+    eight := b::priority_encode(flags);
+    four := b::priority_encode([flags[0], flags[1], flags[2], flags[3]]);
+    two := b::priority_encode([flags[2], flags[3]]);
+    single := b::priority_encode([flags[0]]);
 }
 // STEP in=(flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 0 eight.valid false four.data 0 four.valid false seven.data 0 seven.valid false single.data 0 single.valid false two.data 0 two.valid false)
 // STEP in=(flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false flags.5 false flags.6 false flags.7 false) out=(eight.data 0 eight.valid true four.data 0 four.valid true seven.data 0 seven.valid true single.data 0 single.valid true two.data 0 two.valid false)

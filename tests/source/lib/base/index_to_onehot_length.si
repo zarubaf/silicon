@@ -7,5 +7,5 @@ import base as b;
 module M() domains() {
     input index: UInt[1];
     output y: [Bool; 3];
-    y := b::index_to_onehot(3, 1, index);
+    y := b::index_to_onehot(3, index);
 }

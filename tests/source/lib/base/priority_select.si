@@ -30,11 +30,11 @@ module Hot() domains() {
     output picked: Op;
     output kind: Kind;
     y := b::priority_select(UInt[8], 5, five, flags);
-    color := b::priority_select(Pixel, 3, colors, [flags[0], flags[1], flags[2]]);
-    word := b::priority_select(UInt[72], 2, big, [flags[3], flags[4]]);
-    single := b::priority_select(Bool, 1, one, [flags[0]]);
-    picked := b::priority_select(Op, 2, ops, [flags[1], flags[2]]);
-    kind := b::priority_select(Kind, 2, kinds, [flags[1], flags[2]]);
+    color := b::priority_select(colors, [flags[0], flags[1], flags[2]]);
+    word := b::priority_select(big, [flags[3], flags[4]]);
+    single := b::priority_select(one, [flags[0]]);
+    picked := b::priority_select(ops, [flags[1], flags[2]]);
+    kind := b::priority_select(kinds, [flags[1], flags[2]]);
 }
 // STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 false flags.1 false flags.2 false flags.3 false flags.4 false kinds.0.tag 1 kinds.0.payload 0 kinds.1.tag 2 kinds.1.payload 9 one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 0 color.green 0 kind.tag 0 kind.payload 0 picked.tag 0 picked.payload 0 single false word 0 y 0)
 // STEP in=(big.0 1180591620717411303425 big.1 2361183241434822606850 colors.0.red 1 colors.0.green 2 colors.1.red 3 colors.1.green 4 colors.2.red 5 colors.2.green 6 five.0 11 five.1 22 five.2 33 five.3 44 five.4 55 flags.0 true flags.1 false flags.2 false flags.3 false flags.4 false kinds.0.tag 1 kinds.0.payload 0 kinds.1.tag 2 kinds.1.payload 9 one.0 true ops.0.tag 1 ops.0.payload 200 ops.1.tag 2 ops.1.payload 0) out=(color.red 1 color.green 2 kind.tag 0 kind.payload 0 picked.tag 0 picked.payload 0 single true word 0 y 11)

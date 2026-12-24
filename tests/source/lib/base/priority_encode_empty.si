@@ -7,5 +7,5 @@ import base as b;
 module M() domains() {
     input flags: [Bool; 0];
     output y: b::Valid[UInt[1]];
-    y := b::priority_encode(0, flags);
+    y := b::priority_encode(flags);
 }
