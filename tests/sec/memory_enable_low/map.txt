@@ -1,0 +1,4 @@
+start slot[0] slot[0]
+start slot[1] slot[1]
+start slot[2] slot[2]
+start slot[3] slot[3]

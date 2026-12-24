@@ -1,0 +1,14 @@
+# A write outside the range sets no word of the memory, but it sets a register of the subject.
+map = "map.txt"
+
+[reference]
+file = "../designs/trio.sv"
+top = "trio"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/trio_regs.sv"
+top = "trio"
+clock = "clock"
+reset = "reset"

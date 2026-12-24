@@ -1,0 +1,14 @@
+# A write enable that acts on 1 against one that acts on 0.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_low.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

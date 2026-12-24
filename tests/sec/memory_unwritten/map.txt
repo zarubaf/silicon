@@ -1,0 +1,3 @@
+start slot[0] w0
+start slot[1] w1
+start slot[2] w2

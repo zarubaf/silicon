@@ -1,0 +1,14 @@
+# A read outside the range of a memory, against itself: each side has its own value.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank_three.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_three.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

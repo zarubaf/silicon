@@ -1,0 +1,14 @@
+# A memory against four registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_regs.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# A memory with a read one cycle later, against itself.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank_late.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_late.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
