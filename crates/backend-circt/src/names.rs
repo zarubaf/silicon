@@ -120,6 +120,13 @@ pub fn verilog(name: &str) -> Cow<'_, str> {
     }
 }
 
+/// The simple identifiers of `text`, and the names of escaped identifiers
+/// without their `\`.
+pub(crate) fn identifiers(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c| !is_identifier(c))
+        .filter(|word| !word.is_empty())
+}
+
 /// The Verilog `text` of `firtool` with each reserved word back in the
 /// place of its placeholder. A keyword becomes an escaped identifier, which
 /// a space ends, and it is the same name for each reader of the Verilog.

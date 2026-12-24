@@ -7,6 +7,7 @@ mod lower;
 mod mlir;
 mod models;
 pub mod names;
+mod svnames;
 mod verilog;
 
 use std::collections::BTreeSet;
@@ -16,6 +17,7 @@ use core_ir::typed::{Design, address_width};
 use crate::mlir::{Dir, Pin, Ty};
 pub use crate::models::memory_model;
 use crate::names::Target;
+pub use crate::svnames::verilog_names;
 use crate::verilog::verilog;
 pub use crate::verilog::{FIRTOOL_ARGS, ToolError};
 
