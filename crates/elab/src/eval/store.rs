@@ -72,6 +72,8 @@ pub(super) struct Store {
     view: Option<history::View>,
     /// The read that walks through a part that a place update replaced (`history::Through`).
     through: Option<history::Through>,
+    /// The walk of a read whose key failed: its end does not resolve (`Store::discard`).
+    discard: bool,
     /// The number of parked results that hold each local (section 5.4): a reference to a static
     /// value in the local, from its park to its resume. A copy does not end the hold. The
     /// local that each parked result holds, if any, by its position.
@@ -110,6 +112,7 @@ impl Store {
             marks: Vec::new(),
             view: None,
             through: None,
+            discard: false,
             holds: BTreeMap::new(),
             held_by: Vec::new(),
             cursors: Vec::new(),
@@ -267,6 +270,17 @@ impl Store {
         #[cfg(test)]
         crate::counters::add(crate::counters::Count::Windows, 1);
         self.pending.remove(&root);
+    }
+
+    /// The walk of a read from now on belongs to a segment whose key failed (`on`), so the part
+    /// where it ends needs no copy.
+    pub(super) fn discard(&mut self, on: bool) {
+        self.discard = on;
+    }
+
+    /// Whether the end of the walk of a read needs no copy (`discard`).
+    pub(super) fn discarding(&self) -> bool {
+        self.discard
     }
 
     /// Counts a mutation of the local at `root`.

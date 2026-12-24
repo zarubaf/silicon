@@ -754,7 +754,7 @@ impl Evaluator<'_> {
             known = after;
         }
         let mut passed = 0;
-        let followed = self.followed(at, keyed.keys(), &mut passed);
+        let followed = self.followed(at, keyed.keys(), &mut passed, stop.is_some());
         let Followed {
             out,
             at_type,
@@ -959,7 +959,16 @@ impl Evaluator<'_> {
     /// goes into a list a change reached splits the walk: the first steps walk the live local, and
     /// only the part where they end gets a copy of its old value. `passed` counts the steps that
     /// passed, so an error names its step.
-    fn followed(&mut self, at: usize, keyed: &[Key<'_>], passed: &mut usize) -> Res<Followed> {
+    fn followed(
+        &mut self,
+        at: usize,
+        keyed: &[Key<'_>],
+        passed: &mut usize,
+        failed: bool,
+    ) -> Res<Followed> {
+        // A segment whose key `failed` ends the run with its error, or with the error of a check
+        // of its steps. Its result is never used, so the part where it ends does not resolve.
+        self.store.discard(failed);
         let (parked, mark, split) = self.store.unpark(at);
         let followed = match (split, mark) {
             // The steps walk the old part that a place update replaced (`Walk::Inside`).
@@ -977,6 +986,7 @@ impl Evaluator<'_> {
         if let Some(mark) = &mark {
             self.store.finish(mark);
         }
+        self.store.discard(false);
         followed
     }
 
@@ -1060,6 +1070,15 @@ impl Evaluator<'_> {
     /// read have walked: the part is the one where the read ends, or the list where a split walk
     /// stops, and it resolves here.
     fn resolve_ref(&mut self, mark: Option<&Mark>, out: Out) -> Out {
+        if self.store.discarding() {
+            return out;
+        }
+        self.resolve_mid(mark, out)
+    }
+
+    /// `resolve_ref` for a part that later steps of the read walk, so it resolves also on a run
+    /// that fails: the checks of those steps read it.
+    fn resolve_mid(&mut self, mark: Option<&Mark>, out: Out) -> Out {
         let Some(mark) = mark else {
             return out;
         };
@@ -1159,7 +1178,11 @@ impl Evaluator<'_> {
             for number in path {
                 out = elem(Opnd::Static(out), number);
             }
-            let out = self.resolve_ref(mark, out);
+            let out = if name_step.is_some() || string_step.is_some() {
+                self.resolve_mid(mark, out)
+            } else {
+                self.resolve_ref(mark, out)
+            };
             if let Some(at) = name_step {
                 base = Opnd::of_out(out);
                 rest = rest.get(at..).unwrap_or_default();
@@ -1243,6 +1266,7 @@ impl Evaluator<'_> {
         // the log, and the read copies only its end. The trail of the read gave the step into the
         // part its number by the type, so the step needs no check of the value.
         if let (Some(mark), Some(_), Out::Ref(r)) = (mark, rest.first(), &list)
+            && step.is_none_or(|j| self.store.old_len(*mark, &r.path).is_none_or(|len| j < len))
             && self.store.enter_written(*mark, &r.path)
         {
             *passed += 1;
@@ -1259,8 +1283,26 @@ impl Evaluator<'_> {
                 .is_some_and(|len| j < len)
                 || self.store.replaced_part(*mark, &r.path, j))
         {
+            let at = [&r.path[..], &[j]].concat();
+            let after = rest.get(1..).unwrap_or_default();
+            // A place update replaced a part below the element: the steps walk the live local up
+            // to the container of that part, and then the old part.
+            if let Some(len) = self.store.place_below(*mark, &at)
+                && let Some((to, tail)) = after.split_at_checked(len - 1 - at.len())
+            {
+                *passed += 1;
+                let element = elem(Opnd::Static(list), j);
+                return self.follow_crossed(element, (to, tail), Some(mark), passed);
+            }
+            // No change reached the element, so it is the old one: the steps walk it in the live
+            // local, and the read resolves at its end.
+            if !self.store.reached(*mark, &at) {
+                *passed += 1;
+                let element = elem(Opnd::Static(list), j);
+                return self.follow(Opnd::of_out(element), after, Some(mark), passed);
+            }
             let element = elem(Opnd::Static(list), j);
-            let out = self.resolve_ref(Some(mark), element);
+            let out = self.resolve_mid(Some(mark), element);
             *passed += 1;
             return self.follow(
                 Opnd::of_out(out),
@@ -1269,7 +1311,7 @@ impl Evaluator<'_> {
                 passed,
             );
         }
-        let list = self.resolve_ref(mark, list);
+        let list = self.resolve_mid(mark, list);
         self.follow(Opnd::of_out(list), rest, None, passed)
     }
 
