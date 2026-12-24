@@ -1,0 +1,12 @@
+# Two registers with no reset that store other values.
+map = "map.txt"
+
+[reference]
+file = "../designs/hold.sv"
+top = "hold"
+clock = "clock"
+
+[subject]
+file = "../designs/hold_invert.sv"
+top = "hold"
+clock = "clock"
