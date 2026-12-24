@@ -1,10 +1,10 @@
-// S003: a local `std` does not hide the receiver call `x.std()`, and `std` is no function.
+// S003 "Receiver call of a hidden import alias": a local `std` hides the package in a path, so the fix names no path.
 // TOP M()
 module M() domains() {
     input x: Bool;
     output y: Bool;
     let std = x;
     // expected-error S003 @+2
-    // expected-message: `std` is not a function; a receiver call `a.f()` needs a function `f`, so write `std(a)` to call a type or a function value
+    // expected-message: `std` names a package, not a function; a receiver call `a.f()` names only a function, so name a function after the dot
     y := x.std();
 }
