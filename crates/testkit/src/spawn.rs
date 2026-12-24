@@ -37,3 +37,17 @@ pub fn spawn(command: &mut Command, stdin: &str) -> std::io::Result<Output> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cat` writes its input back as it reads it. An input above the size of a pipe thus
+    /// blocks a write of the whole input before the read of the output.
+    #[test]
+    fn an_input_above_the_pipe_size_does_not_block() {
+        let input = "0123456789abcdef\n".repeat(1 << 16);
+        let output = spawn(&mut Command::new("cat"), &input).unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, input.as_bytes());
+    }
+}
