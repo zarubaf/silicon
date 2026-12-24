@@ -73,12 +73,17 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
 /// `reset` at the bit `active`, after the constant propagation of Yosys. The
 /// propagation keeps each `x` (`-keepdc`), so a constant there is a constant
 /// for each value of the state and of the other inputs. `-nounset` keeps the
-/// connections that read the input.
+/// connections that read the input. Each register cell is kept: with the
+/// reset active, a register that only other registers read has no reader,
+/// and `opt_clean` would remove it and its reset with it. The attribute
+/// changes no value, so the probe still finds a reset only where the `D`
+/// input of the register is a constant.
 pub fn reset_probe(dir: &Path, side: usize, reset: &str, active: bool) -> Result<String> {
     let module = SIDES[side].0;
     let script = format!(
-        "read_rtlil {module}.il; connect -nounset -set \\{reset} 1'{}; opt_expr -keepdc -fine; \
-         opt_clean; write_rtlil {module}.reset.il",
+        "read_rtlil {module}.il; setattr -set keep 1 t:$dff; \
+         connect -nounset -set \\{reset} 1'{}; opt_expr -keepdc -fine; opt_clean; \
+         write_rtlil {module}.reset.il",
         u8::from(active)
     );
     yosys(dir, &[script]).context("the reset probe")?;
