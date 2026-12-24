@@ -724,7 +724,7 @@ mutual
           guard := x.guard.map fun g => { g with callee := g.callee <|> some i } }) do
         for ((q, a), nt) in (ps.zip acts).zip notes do
           let t ← typeExpr n q.ty
-          noted p nt (copyIn p c q t a)
+          noted nt (copyIn p c q t a)
         let rt ← typeExpr n ret
         let o ← withReader (fun c => { c with ret := some rt }) (block n ip body)
         return (← result p path u.name o, ← finals ps acts)
