@@ -174,6 +174,14 @@ Each of the 18 memory modules shows its `x` at its own border, so none of them c
 
 No reading of `x` as zero is a default. A unit with a visible `x` at its border is `EXEMPT` with zero as its listed reading. The reading of Yosys for a read outside the range was not examined, and it is a part of the trusted reader.
 
+### 4.6 A unit with no reset
+
+33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either, but the tool still rejects a memory. The obligation of section 4.1 then has no reset cycle. The tool accepts a side with no reset only when the other side has none too.
+
+With no reset, no register bit has a reset value. Thus each register bit takes a fresh value in cycle 1, and the two sides are independent in it. A pair of the start relation shares one fresh value, and rule 4 holds for each register, because the side has no reset. Cycle 0 then has no function: no value of cycle 0 reaches cycle 1.
+
+Thus a pair with no reset and no start line proves this: from each two power-on states, the outputs are equal from cycle 1 on. Only designs whose outputs do not read the power-on state pass. An example is a register that no output reads (`reset_none_unread`). A register `if (en) st <= d` against itself gives `FAIL` with no start line, in cycle 1 (`reset_none_free`). This is right: two chips with this register can show different values until `en` is 1. With the line `start st st`, the result is `CONDITIONAL` (`reset_none_self`). It holds if the two registers hold equal values in cycle 1. That condition is the claim of a register with no reset, and no check discharges it. A register with no partner stays free on its own side, so a design that shows its power-on state fails (`reset_none_power_on`).
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
