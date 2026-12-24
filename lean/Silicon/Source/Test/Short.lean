@@ -273,6 +273,29 @@ def parts : String :=
     "value of [UInt[2]; 2], or give each static argument, as in `c(W, x)`"
 #guard out parts "c([UInt[2](1), 2])" == "(int 2)"
 
+/-!
+The note is data: an expected type whose text holds `, but the value is ` keeps its text, and the
+`S010` text names it whole.
+-/
+#guard out ("struct S(comptime N: String, comptime W: Nat) { a: UInt[W] }\n" ++
+  "fn g(comptime W: Nat, x: UInt[W], y: S[\", but the value is \", W]) -> Nat { return W; }")
+  "g(UInt[8](1), true)" ==
+  "S010 1:1 expected S[\", but the value is \", 8] (`W` = 8 from `x`), but the value is Bool; " ++
+    "give a value of S[\", but the value is \", 8], or give each static argument, as in " ++
+    "`g(W, x, y)`"
+
+-- A `mut` actual names the type of its place, `Nat` here.
+#guard out ("fn mm(comptime T: Type, mut x: [T; 2]) -> Nat { return 0; }\n" ++
+  "fn w() -> Nat { let mut a: Nat = 1; return mm(a); }") "w()" ==
+  "S007 2:44 `mm` leaves out `T`, but `x` gets a value of `Nat`, which does not have the form " ++
+    "`[T; 2]`; pass a value of the form `[T; 2]` as `x`"
+
+-- A tuple in a static argument of a specialization is a value, not a type (section 5.6).
+#guard inferable ("fn tv(comptime T: Type, x: V[(T, Bool)]) -> Nat {}\n" ++
+  "struct V(comptime T: Type) { v: Bool }") == []
+#guard out "struct V(comptime T: Type) { v: Bool }" "V[(UInt[8], Bool)]" ==
+  "S010 1:1 expected Type, but the value is (Type, Type)"
+
 /-! The order of the arguments in the short form, with a receiver and with explicit statics. -/
 def order : String :=
   "fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> Nat " ++
