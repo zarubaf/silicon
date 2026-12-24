@@ -1796,6 +1796,23 @@ fn build_of_a_design_without_a_memory_writes_no_models_file() -> Test {
     Ok(())
 }
 
+/// The Verilog name map gives each port and register of `x.sv` with its core name.
+#[test]
+fn build_writes_the_verilog_name_map() -> Test {
+    let (dir, path) = build_folder("svnames", COUNTER_SI)?;
+    let out = build(&path, "Counter(4)", &[], None)?;
+    assert_eq!(out.status.code(), Some(0));
+    let map = std::fs::read_to_string(dir.join("x.svnames"))?;
+    assert_eq!(
+        map,
+        "top Counter$4 Counter$4\nclock clock$0clk clock$0clk\ninput clock$0rst clock$0rst 1\n\
+         input i i 4\noutput q q 4\nreg r reg$$r 4 clock$0clk clock$0rst 4'h0\n"
+    );
+    let sv = std::fs::read_to_string(dir.join("x.sv"))?;
+    assert!(sv.contains("reg$$r") && sv.contains("clock$0rst"), "{sv}");
+    Ok(())
+}
+
 #[test]
 fn build_without_validation_says_so() -> Test {
     let (dir, path) = build_folder("skipped", COUNTER_SI)?;
@@ -1857,7 +1874,14 @@ fn build_into_a_missing_folder_makes_the_folder() -> Test {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    for name in ["name.sil", "name.names", "name.sv", "name.models.sv"] {
+    let names = [
+        "name.sil",
+        "name.names",
+        "name.sv",
+        "name.models.sv",
+        "name.svnames",
+    ];
+    for name in names {
         assert!(dir.join("a/b").join(name).is_file(), "{name}");
     }
     Ok(())
