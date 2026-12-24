@@ -29,6 +29,9 @@ FAIL start_reset_late: no engine: rule 4: no proof that the reset does not set `
 FAIL start_reset_load_two: no engine: rule 4: no proof that the reset does not set `a` of the reference; remove the line `start a a`; rule 4: no proof that the reset does not set `b` of the reference; remove the line `start b b`
 FAIL start_reset_same: no engine: rule 4: no proof that the reset does not set `st` of the reference; remove the line `start st st`; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
 FAIL start_reset_through: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
+FAIL table_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: []
+FAIL table_unpacked: no engine: subject: the constant `4'x` has an `x`
+FAIL table_width: no engine: subject: Yosys rejects the text
 FAIL two_clocks: no engine: reference: the register `b` is not on the rising edge of `clock`; subject: the register `b` is not on the rising edge of `clock`
 FAIL unread_latch: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
 FAIL unread_undriven: no engine: reference: Yosys rejects the text; subject: Yosys rejects the text
@@ -52,6 +55,8 @@ PASS reset_active_low: a proof by `smtbmc yices`; the cover reaches cycle 2; the
 PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+PASS table_order: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
+PASS table_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS wrap_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS wrap_two: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_case: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
