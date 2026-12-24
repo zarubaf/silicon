@@ -21,10 +21,11 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-/// A packed array of two dimensions with an assignment pattern: the text
-/// before the pattern, the two left bounds, and the elements.
+/// A wire of a packed array of two dimensions with an assignment pattern, at
+/// the start of a line: the text before the pattern, the two left bounds, and
+/// the elements.
 static TABLE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(wire \[(\d+):0\]\[(\d+):0\] [A-Za-z_][\w$]* =\s*)'\{([^}]*)\};")
+    Regex::new(r"(?m)(^[ \t]*wire \[(\d+):0\]\[(\d+):0\] [A-Za-z_][\w$]* =\s*)'\{([^}]*)\};")
         .unwrap_or_else(|e| unreachable!("{e}"))
 });
 
@@ -106,6 +107,9 @@ mod tests {
             "wire [1:0][3:0] t = '{a, 4'h1};",
             "wire [1:0][3:0] t = '{4'd4, 4'h1};",
             "wire [1:0][3:0] t = '{default: 4'h0};",
+            // A type whose name ends in `wire` can have elements of another width.
+            "my_wire [1:0][3:0] t = '{4'h4, 4'h1};",
+            "my$wire [1:0][3:0] t = '{4'h4, 4'h1};",
         ] {
             assert_eq!(concatenations(text), text);
         }
