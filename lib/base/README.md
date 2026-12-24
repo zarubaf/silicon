@@ -5,6 +5,7 @@
 - The selection of an array element by a signal.
 - The update of one element of a register array.
 - Priority helpers and one-hot helpers.
+- Bit fields and concatenation of `UInt` values.
 - Static helpers for widths.
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It adds nothing to the language. Each function is a helper that builds its hardware in the module that calls it.
@@ -144,6 +145,35 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 
 `priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
 
+## Bit fields and concatenation
+
+```text
+fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> UInt[N]
+fn bit(comptime W: Nat, comptime I: Nat, x: UInt[W]) -> Bool
+fn cat(comptime A: Nat, comptime B: Nat, high: UInt[A], low: UInt[B]) -> UInt[A + B]
+fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[W * N]
+```
+
+| Function | Result | SystemVerilog |
+| -- | -- | -- |
+| `bits(7, 5, insn)` | The 5 bits of `insn` from the bit 7 | `insn[11:7]` |
+| `bit(31, insn)` | The bit 31 of `insn` | `insn[31]` |
+| `cat(high, low)` | `high` in the high bits, `low` in the low bits | `{high, low}` |
+| `cat_array(parts)` | The element 0 in the high bits | `{parts[0], parts[1], parts[2]}` |
+
+The bounds of a field are the low bit `LO` and the width `N`. The width is the result type. `LO + N` is at most `W`, else the call is `S014`. The bounds are static. For a bit at a hardware index `i`, write `reinterpret(Bool, resize(UInt[1], x >> i))`.
+
+The order rule: the first argument of `cat` and the element 0 of `cat_array` take the high bits, as in a SystemVerilog concatenation. `reinterpret` has the opposite order: the element 0 of an array and the first element of a tuple take the low bits. `reinterpret(UInt[12], parts)` thus gives `{parts[2], parts[1], parts[0]}`.
+
+`cat` joins two values. Join more values with nested calls, for example `b::cat(b::cat(a, c), d)`. The parts of `cat_array` have one width.
+
+A struct gives a view of all the fields of a word at one time. The first field takes the low bits:
+
+```text
+struct IType { opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12] }
+let fields = reinterpret(IType, insn);
+```
+
 ## Short calls
 
 | Function | Short call | The call leaves out |
@@ -155,8 +185,15 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 | `priority_encode` | `priority_encode(flags)` | `N` |
 | `onehot_to_index` | `onehot_to_index(onehot)` | `N` |
 | `index_to_onehot` | `index_to_onehot(N, index)` | `W` |
+| `bits` | `bits(LO, N, x)` | `W` |
+| `bit` | `bit(I, x)` | `W` |
+| `cat` | `cat(high, low)` | `A`, `B` |
+| `cat_array` | `cat_array(parts)` | `W`, `N` |
 
-A call gives all of the parameters in the last column or none of them. `N` of `index_to_onehot` stays, because only the result type has it, and no argument fixes it.
+A call gives all of the parameters in the last column or none of them. The other static parameters stay:
+
+- `N` of `index_to_onehot` is only in the result type, so no argument fixes it.
+- `LO` and `N` of `bits` and `I` of `bit` select the field. No type holds them.
 
 A static integer has no width, so it fixes no parameter. `b::select_or([1, 2, 3], index, 0)` is `S007`. Give the type of one element, as in `[UInt[8](1), 2, 3]`, or use the full form.
 
