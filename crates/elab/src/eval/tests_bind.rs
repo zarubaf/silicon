@@ -848,3 +848,378 @@ proptest::proptest! {
         proptest::prop_assert!(r.is_ok(), "{src}\n{r:?}");
     }
 }
+
+/// A differential test of the reads that wait while their local changes (ADR 0044). A generator
+/// writes a program that changes the local `t` by place updates, pushes, pops, and writes that
+/// bind `t` again. The changes run in the indices of reads of `t`, and the reads nest at random
+/// depths. A model runs the same changes on plain values and keeps a whole copy of `t` when each
+/// read starts. The value of each read, or the first error, must equal that of the model.
+mod waiting {
+    use crate::tests_elab::load;
+    use crate::tests_flatten::sil;
+    use crate::{Budget, elaborate};
+
+    /// The number of the result locals `o0`, `o1`, ... and of their outputs.
+    const POOL: usize = 8;
+
+    /// The declarations of the program. Each helper changes its `mut` formal, so its call is a place
+    /// update of the actual.
+    const HEAD: &str = "struct P {\n    x: Int,\n    v: [UInt[8]; 2],\n}\n\
+    struct Q {\n    x: Int,\n    ps: List[P],\n}\n\
+    fn pv(x: Int, b: Int) -> P {\n    return P(x, [UInt[8](b), UInt[8](b + 1)]);\n}\n\
+    fn qv(c: Int) -> Q {\n    let mut ps = list(P);\n    ps.push(pv(c, c));\n    return Q(c, ps);\n}\n\
+    fn wq(mut z: Q, c: Int) -> Int {\n    z.x = c;\n    return 0;\n}\n\
+    fn wp(mut z: P, c: Int) -> Int {\n    z.x = c;\n    z.v[1] = UInt[8](c);\n    return 0;\n}\n\
+    fn wv(mut z: [UInt[8]; 2], c: Int) -> Int {\n    z[0] = UInt[8](c);\n    return 0;\n}\n\
+    fn shrink(mut z: List[P]) -> Int {\n    z.pop();\n    return 0;\n}\n\
+    fn grow(mut z: List[P], c: Int) -> Int {\n    z.push(pv(c, c));\n    return 0;\n}\n\
+    fn wt(mut z: (UInt[8], List[Q]), c: Int) -> Int {\n    z.1.push(qv(c));\n    return 0;\n}\n\
+    fn rec(mut o: UInt[8], x: UInt[8]) -> Int {\n    o = x;\n    return 0;\n}\n\
+    fn reci(mut o: UInt[8], x: Int) -> Int {\n    o = UInt[8](x);\n    return 0;\n}\n";
+
+    /// The model of a `P`.
+    #[derive(Clone)]
+    struct P {
+        x: i64,
+        v: [i64; 2],
+    }
+
+    /// The model of a `Q`.
+    #[derive(Clone)]
+    struct Q {
+        x: i64,
+        ps: Vec<P>,
+    }
+
+    fn pv(x: i64, b: i64) -> P {
+        P { x, v: [b, b + 1] }
+    }
+
+    fn qv(c: i64) -> Q {
+        Q {
+            x: c,
+            ps: vec![pv(c, c)],
+        }
+    }
+
+    /// The generator of a program and the model of its run. It writes the source in the order of
+    /// the evaluation, so the model changes `live`, the list `t.1`, as the program does. Each change
+    /// is valid on `live`. `err` is the first error with the offset of its position in `src`.
+    struct Gen {
+        rng: u64,
+        src: String,
+        live: Vec<Q>,
+        err: Option<(usize, String)>,
+        outs: [i64; POOL],
+        used: usize,
+    }
+
+    /// The message of an index out of range.
+    fn range(k: usize, len: usize) -> String {
+        format!("the index {k} is out of range for {len} element(s)")
+    }
+
+    impl Gen {
+        fn next(&mut self) -> u64 {
+            self.rng ^= self.rng << 13;
+            self.rng ^= self.rng >> 7;
+            self.rng ^= self.rng << 17;
+            self.rng
+        }
+
+        /// A number below `n`, or 0.
+        fn below(&mut self, n: usize) -> usize {
+            if n == 0 {
+                return 0;
+            }
+            usize::try_from(self.next() % n as u64).unwrap_or(0)
+        }
+
+        fn chance(&mut self, percent: u64) -> bool {
+            self.next() % 100 < percent
+        }
+
+        fn value(&mut self) -> i64 {
+            i64::try_from(self.below(100)).unwrap_or(0)
+        }
+
+        fn put(&mut self, s: &str) {
+            self.src.push_str(s);
+        }
+
+        fn fail(&mut self, at: usize, message: String) {
+            if self.err.is_none() {
+                self.err = Some((at, message));
+            }
+        }
+
+        /// One change of `t` that is valid on `live`, as an element of an index tuple, or a read
+        /// that records its value when `depth` allows one.
+        fn change(&mut self, depth: u32) {
+            let c = self.value();
+            let len = self.live.len();
+            let qi = self.below(len);
+            let inner = self.live.get(qi).map_or(0, |q| q.ps.len());
+            let pi = self.below(inner);
+            match self.below(11) {
+                0 if len < 4 => {
+                    self.put(&format!("t.1.push(qv({c}))"));
+                    self.live.push(qv(c));
+                }
+                1 if len > 0 => {
+                    self.put("t.1.pop()");
+                    self.live.pop();
+                }
+                2 if len > 0 && inner < 4 => {
+                    self.put(&format!("t.1[{qi}].ps.push(pv({c}, {c}))"));
+                    self.live[qi].ps.push(pv(c, c));
+                }
+                3 if inner > 0 => {
+                    self.put(&format!("t.1[{qi}].ps.pop()"));
+                    self.live[qi].ps.pop();
+                }
+                4 if len > 0 => {
+                    self.put(&format!("wq(t.1[{qi}], {c})"));
+                    self.live[qi].x = c;
+                }
+                5 if inner > 0 => {
+                    self.put(&format!("wp(t.1[{qi}].ps[{pi}], {c})"));
+                    let part = &mut self.live[qi].ps[pi];
+                    part.x = c;
+                    part.v[1] = c;
+                }
+                6 if inner > 0 => {
+                    self.put(&format!("wv(t.1[{qi}].ps[{pi}].v, {c})"));
+                    self.live[qi].ps[pi].v[0] = c;
+                }
+                7 if inner > 0 => {
+                    self.put(&format!("shrink(t.1[{qi}].ps)"));
+                    self.live[qi].ps.pop();
+                }
+                8 if len > 0 && inner < 4 => {
+                    self.put(&format!("grow(t.1[{qi}].ps, {c})"));
+                    self.live[qi].ps.push(pv(c, c));
+                }
+                9 if len < 4 => {
+                    self.put(&format!("wt(t, {c})"));
+                    self.live.push(qv(c));
+                }
+                10 if depth < 3 && self.used < POOL => self.recorded(depth + 1),
+                _ => self.put("0"),
+            }
+        }
+
+        /// A read of `t` that records its value in the next result local.
+        fn recorded(&mut self, depth: u32) {
+            let k = self.used;
+            self.used += 1;
+            let ends_at_int = self.chance(40);
+            self.put(&format!(
+                "{}(o{k}, ",
+                if ends_at_int { "reci" } else { "rec" }
+            ));
+            if let Some(v) = self.read(depth, ends_at_int) {
+                self.outs[k] = v;
+            }
+            self.put(")");
+        }
+
+        /// The number of the step into a container of `len` parts: in range at most times.
+        fn number(&mut self, len: usize) -> usize {
+            if self.chance(95) {
+                self.below(len)
+            } else {
+                len + self.below(2)
+            }
+        }
+
+        /// A read `t.1[s0].x`, `t.1[s0].ps[s1].x`, or `t.1[s0].ps[s1].v[s2]` with one index with
+        /// calls. The read sees `t` as it was when it started, and each step checks on that copy.
+        /// The steps before the index with calls check before its changes run, and the others after.
+        fn read(&mut self, depth: u32, ends_at_int: bool) -> Option<i64> {
+            let snap = self.live.clone();
+            let steps = if ends_at_int { 1 + self.below(2) } else { 3 };
+            let call = self.below(steps);
+            self.put("t.1");
+            let mut q: Option<&Q> = None;
+            let mut p: Option<&P> = None;
+            let mut ok = true;
+            for step in 0..steps {
+                match step {
+                    1 => self.put(".ps"),
+                    2 => self.put(".v"),
+                    _ => {}
+                }
+                self.put("[");
+                let len = match step {
+                    0 => Some(snap.len()),
+                    1 => q.map(|q| q.ps.len()),
+                    _ => p.map(|_| 2),
+                };
+                let at = self.src.len();
+                let k = if step == call {
+                    self.put("(");
+                    let mut count = 0;
+                    for _ in 0..self.below(4) {
+                        self.change(depth);
+                        self.put(", ");
+                        count += 1;
+                    }
+                    // Mostly the old range of the list, else up to one beyond the old and the
+                    // new range.
+                    let old = len.unwrap_or(0);
+                    let wide = match step {
+                        0 => old.max(self.live.len()) + 2,
+                        _ => old + 2,
+                    };
+                    let k = if self.chance(80) {
+                        self.below(old.max(1))
+                    } else {
+                        self.below(wide)
+                    };
+                    self.put(&format!("{k}, 0).{count}"));
+                    k
+                } else {
+                    let k = self.number(len.unwrap_or(1));
+                    self.put(&k.to_string());
+                    k
+                };
+                self.put("]");
+                match len {
+                    Some(len) if ok && k < len => {}
+                    Some(len) if ok => {
+                        self.fail(at, range(k, len));
+                        ok = false;
+                    }
+                    _ => ok = false,
+                }
+                if !ok {
+                    continue;
+                }
+                match step {
+                    0 => q = snap.get(k),
+                    1 => p = q.and_then(|q| q.ps.get(k)),
+                    _ => {
+                        return self.finish_read(p.map(|p| p.v[k]), ok);
+                    }
+                }
+            }
+            if ends_at_int {
+                self.put(".x");
+            }
+            let v = match steps {
+                1 => q.map(|q| q.x),
+                _ => p.map(|p| p.x),
+            };
+            self.finish_read(v, ok)
+        }
+
+        fn finish_read(&self, v: Option<i64>, ok: bool) -> Option<i64> {
+            if ok && self.err.is_none() { v } else { None }
+        }
+    }
+
+    /// The line and the column of the byte `at` of `src`.
+    fn line_col(src: &str, at: usize) -> (usize, usize) {
+        let before = src.get(..at).unwrap_or_default();
+        let line = before.matches('\n').count() + 1;
+        let col = at - before.rfind('\n').map_or(0, |n| n + 1) + 1;
+        (line, col)
+    }
+
+    /// The program of `seed` and the outcome of its model: the value of each output, or the code,
+    /// the position, and the message of the first error.
+    fn program(seed: u64) -> (String, Result<Vec<i64>, String>) {
+        let mut g = Gen {
+            rng: seed | 1,
+            src: HEAD.to_owned(),
+            live: Vec::new(),
+            err: None,
+            outs: [0; POOL],
+            used: 0,
+        };
+        g.put("module M() domains() {\n    input a: UInt[8];\n");
+        for k in 0..POOL {
+            g.put(&format!(
+                "    output y{k}: UInt[8];\n    let mut o{k} = UInt[8](0);\n"
+            ));
+        }
+        g.put("    let mut l = list(Q);\n");
+        for _ in 0..=g.below(3) {
+            let c = g.value();
+            g.put(&format!("    l.push(qv({c}));\n"));
+            g.live.push(qv(c));
+            if g.chance(50) {
+                let d = g.value();
+                let i = g.live.len() - 1;
+                g.put(&format!("    l[{i}].ps.push(pv({d}, {d}));\n"));
+                g.live[i].ps.push(pv(d, d));
+            }
+        }
+        g.put("    let mut t = (a, l);\n");
+        let mut s = 0;
+        while g.used < POOL && s < 4 {
+            if g.chance(30) {
+                g.put(&format!("    let s{s} = ("));
+                g.change(3);
+                g.put(", 0);\n");
+            } else {
+                g.put(&format!("    let d{s} = "));
+                g.recorded(0);
+                g.put(";\n");
+            }
+            s += 1;
+        }
+        for k in 0..POOL {
+            g.put(&format!("    y{k} := a ^ o{k};\n"));
+        }
+        g.put("}\n");
+        let want = match g.err.take() {
+            Some((at, message)) => {
+                let (line, col) = line_col(&g.src, at);
+                Err(format!("S013 {line}:{col} {message}"))
+            }
+            None => Ok(g.outs.to_vec()),
+        };
+        (g.src, want)
+    }
+
+    /// The outcome of the front end on `src`: the value of each output, or the code, the position,
+    /// and the message of the first error.
+    fn outcome(src: &str) -> Result<Vec<i64>, String> {
+        let file = load(src)?;
+        match elaborate(&file, "M()", parse::DEFAULT_SYNTAX_DEPTH, Budget::default()) {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                return Err(format!(
+                    "{} {}:{} {}",
+                    e.code, e.pos.line, e.pos.col, e.message
+                ));
+            }
+            Err(e) => return Err(format!("{e:?}")),
+        }
+        let text = sil(src, "M()");
+        (0..POOL)
+            .map(|k| {
+                let head = format!("(assign y{k} (xor a (const 8 ");
+                let at = text.find(&head).ok_or_else(|| text.clone())?;
+                let rest = text.get(at + head.len()..).unwrap_or_default();
+                let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                digits.parse::<i64>().map_err(|_| text.clone())
+            })
+            .collect()
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4096))]
+
+        /// Each read that waits while its index changes `t` gives the value of the copy of `t` that
+        /// the model kept when the read started, and the first error is the error of the model.
+        #[test]
+        fn a_waiting_read_sees_its_local_as_it_was(seed in proptest::prelude::any::<u64>()) {
+            let (src, want) = program(seed);
+            let got = outcome(&src);
+            proptest::prop_assert_eq!(got, want, "{}", src);
+        }
+    }
+}
