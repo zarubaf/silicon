@@ -28,26 +28,24 @@
 //! undoes the entries at or below the path that came before that start, newest first. A part
 //! that no entry reaches stays a reference.
 //!
-//! A waiting read copies at most the part where it ends. The exceptions are these:
-//!
-//! - A step of the read goes into a list or a part that a change reached (`Walk::Split`). The
-//!   first steps walk the live local. An index in the old range of the list, which the log gives
-//!   (`Store::old_len`), copies only the element. Else the read copies the list as it was, and
-//!   the check of the step fails on it. An index that changed its own root pays for the size of
-//!   its result before the result is a new value (#237). The element that a `pop` took out is
-//!   the saved value of that `pop`, so a read of it takes the same way. A step into a part that
-//!   a write replaced above the read copies the part where the read waits (`Walk::Copy`).
-//!
-//! Every other path copies nothing or the part where the read ends: a resume of a reference, a
-//! hold decision (it walks the live root, as a read ends at the index that changes it), a view of
-//! the old root, an error, and a frame that ends.
+//! The steps of a read walk the local as it was at the mark (`Evaluator::follow_old`), and they
+//! never walk a live part that a change replaced. At each path the log tells where the old part
+//! is (`Store::old_source`): whole in the live local, whole in the entry of its start, or nowhere
+//! whole, because a change reached a part below it. A change below a part keeps its kind and its
+//! parts, and only a `push` or a `pop` of the part changes its length. So a step from a changed
+//! part checks its number on the part where it lies now, with the old length of a list from the
+//! log (`Store::old_len`). A part that lies whole somewhere takes its later steps there, and a
+//! view shows a saved part in place of the local. The read copies only the part where it ends.
+//! A step that the form of a changed part does not pass copies that part once, and the walk of
+//! the copy gives its error. A key that pays for its name at its step copies it too, as a read of
+//! the live local resolves its part before that step.
 //!
 //! Every walk keeps to the path of a place, and no walk recurses over the depth of a value.
 
-use super::{Cursor, Store};
+use super::Store;
 use crate::agg::{Agg, Undo};
 use crate::eval::Out;
-use crate::hw::{Ref, Root, Val};
+use crate::hw::{Root, Seen, Val};
 use crate::value::Value;
 use std::collections::BTreeMap;
 
@@ -138,9 +136,10 @@ struct Node {
 }
 
 /// The entry that a part resolves from, and the number of steps of the path that it consumed.
-struct Start {
-    pos: usize,
-    used: usize,
+#[derive(Clone, Copy)]
+pub(in crate::eval) struct Start {
+    pub(in crate::eval) pos: usize,
+    pub(in crate::eval) used: usize,
 }
 
 /// The first position of `list` from `mark` on, if there is one.
@@ -254,39 +253,75 @@ impl History {
             .unwrap_or_default()
     }
 
-    /// The depth of the first node, from the depth `from` on, where a walk down `path` passes an
-    /// entry from `mark` on and before `before` that has the path of the node. Such an entry
-    /// changes a list or a part that the steps of a read go through.
-    fn first_crossed(
-        &self,
-        path: &[usize],
-        from: usize,
-        mark: usize,
-        before: usize,
-    ) -> Option<usize> {
-        let mut at = Some(0usize);
-        for d in 0..path.len() {
-            let node = at.and_then(|n| self.nodes.get(n))?;
-            if d >= from && first_from(&node.here, mark).is_some_and(|pos| pos < before) {
-                return Some(d);
-            }
-            at = path.get(d).and_then(|k| node.children.get(k)).copied();
+    /// The old part at the root of the local, for a read with the mark `mark`.
+    fn old_root(&self, mark: usize) -> OldAt {
+        let start = self
+            .nodes
+            .first()
+            .and_then(|n| first_from(&n.own, mark))
+            .map(|pos| Start { pos, used: 0 });
+        OldAt {
+            node: Some(0),
+            start,
+            depth: 0,
         }
-        None
     }
 
-    /// Whether a place update from `mark` on reached the part at `path` or a part below it.
-    fn written(&self, path: &[usize], mark: usize) -> bool {
-        self.node(path)
-            .is_some_and(|node| first_from(&node.writes, mark).is_some())
+    /// The old part `k` of the old part `at`. Its start is the earliest of the start of `at`, a
+    /// write of the part itself, and the first `pop` of the list `at` that took the part out (the
+    /// list had `k + 1` elements). Constant work up to the binary searches at the two nodes.
+    fn old_child(&self, at: &OldAt, mark: usize, k: usize) -> OldAt {
+        let node = at.node.and_then(|n| self.nodes.get(n));
+        let child = node.and_then(|n| n.children.get(&k)).copied();
+        let depth = at.depth + 1;
+        let pop = node
+            .and_then(|n| k.checked_add(1).and_then(|len| n.pops.get(&len)))
+            .and_then(|list| first_from(list, mark));
+        let own = child
+            .and_then(|c| self.nodes.get(c))
+            .and_then(|n| first_from(&n.own, mark));
+        let mut start = at.start;
+        for pos in pop.into_iter().chain(own) {
+            if start.is_none_or(|b| pos < b.pos) {
+                start = Some(Start { pos, used: depth });
+            }
+        }
+        OldAt {
+            node: child,
+            start,
+            depth,
+        }
     }
 
-    /// The length that the list at `path` had at `mark`: the length before its first `push` or
-    /// `pop` from `mark` on. It is the length of the list as the read found it, if no write
-    /// replaced the list or a part above it (`start`).
-    fn old_len(&self, path: &[usize], mark: usize) -> Option<usize> {
-        let node = self.node(path)?;
-        let pos = first_from(&node.here, mark)?;
+    /// Where the old part `at` is. It changed when an entry from `mark` on and before its start
+    /// is at or below its path: then no stored value holds it whole. The first place update
+    /// among those entries keeps the old form of the part, and a reference that the update
+    /// expanded is the whole old part. A `push` and a `pop` keep each form, so they never give
+    /// that form. An unchanged part lies whole in the entry of its start, or in the live local.
+    fn source(&self, at: &OldAt, mark: usize) -> Source {
+        let limit = at.start.map_or(usize::MAX, |s| s.pos);
+        let node = at.node.and_then(|n| self.nodes.get(n));
+        let first = |list: &[usize]| first_from(list, mark).filter(|&pos| pos < limit);
+        if node.and_then(|n| first(&n.below)).is_none() {
+            return at.start.map_or(Source::Live, Source::Saved);
+        }
+        let header = node.and_then(|n| first(&n.writes)).filter(|&pos| {
+            matches!(
+                self.entries.get(pos),
+                Some(Edit { change: Change::Write(undo), .. })
+                    if matches!(undo.levels.get(at.depth), Some(Agg::Ref(..)))
+            )
+        });
+        header.map_or(Source::Changed, Source::Header)
+    }
+
+    /// The length that the list `at` had at `mark`, if a `push` or a `pop` of it came from
+    /// `mark` on and before its start: the length before the first of them. Else the list has
+    /// the length of the part where its start or the live local holds it.
+    fn old_list_len(&self, at: &OldAt, mark: usize) -> Option<usize> {
+        let limit = at.start.map_or(usize::MAX, |s| s.pos);
+        let node = self.nodes.get(at.node?)?;
+        let pos = first_from(&node.here, mark).filter(|&pos| pos < limit)?;
         match self.entries.get(pos)?.change {
             Change::Push { len } | Change::Pop { len, .. } => Some(len),
             _ => None,
@@ -343,50 +378,36 @@ pub(in crate::eval) struct Mark {
     at: usize,
 }
 
-/// How the steps of a read walk (`Store::walk_of`).
-enum Walk {
-    Live,
-    Old(usize),
-    /// The first steps walk the live local up to the container of the part that a place update
-    /// replaced. The later steps walk that old part, and the read copies only its end.
-    Through(usize, Through),
-    /// The read waits at or below the part that a place update replaced. Its steps walk that old
-    /// part, and the read copies only its end.
-    Inside(Through),
-    /// The first steps walk the live local up to the list that a change reached.
-    Split(usize),
-    /// The same, and a place update replaced a part below that list. The steps walk the live
-    /// local from the element of the list to that part, and then the old part.
-    SplitThrough(usize, Through),
-    Copy,
+/// The old part at a path of a read: the node of the path in the index, if a change named the
+/// path or a path below it, the earliest entry that replaced the part (`History::start`), and the
+/// depth of the path. A walk takes it one step at a time (`Store::old_child`).
+pub(in crate::eval) struct OldAt {
+    node: Option<usize>,
+    pub(in crate::eval) start: Option<Start>,
+    depth: usize,
 }
 
-/// The local that a read walks as it was: the log entry that took the local out. While it is set,
-/// `Store::root` returns that old local in place of the live one. It is the one global mode of
-/// the store. It spans `Store::unpark` to `Store::finish` of one read, and in that time only
-/// the walk of the read runs (`Evaluator::follow`): its indices have evaluated, so no user code
-/// runs and no change reaches the local.
+/// Where the old part at a path is (`Store::old_source`). `Live`: the live local holds it.
+/// `Saved`: the entry of its start holds it, below the path of that entry. `Header`: it is the
+/// reference that the place update at the position expanded. `Changed`: a change reached a part
+/// below it, so no stored value holds it whole, but each part of its form is the old one.
+#[derive(Clone, Copy)]
+pub(in crate::eval) enum Source {
+    Live,
+    Saved(Start),
+    Header(usize),
+    Changed,
+}
+
+/// The part that a read walks as it was: the part that the log entry at `pos` took out. While it
+/// is set, `Store::root` returns that part in place of the live local, and the walk names its
+/// steps from the part. It is the one global mode of the store. It spans one walk of a read
+/// (`Evaluator::follow_old`): its indices have evaluated, so no user code runs and no change
+/// reaches the local.
 #[derive(Clone, Copy)]
 pub(super) struct View {
     root: Root,
     pos: usize,
-    /// The view shows the part that the place update at `pos` replaced, in place of the local.
-    /// The walk of a read below that part then names its steps from the part.
-    part: bool,
-}
-
-/// A read whose steps go through the part `place` that the place update at `pos` replaced
-/// (`Walk::Through`, `Walk::Inside`). The walk of the old part starts at the depth `from`.
-/// `cross` is the depth of the first list below it on the steps of the read that a `push` or a
-/// `pop` changed before the update. `entered` tells that the store shows the old part now.
-#[derive(Clone)]
-pub(super) struct Through {
-    root: Root,
-    pos: usize,
-    place: Vec<usize>,
-    from: usize,
-    cross: Option<usize>,
-    entered: bool,
 }
 
 /// The size and the depth of each aggregate node of `root` on the path `keys`, from the root. A
@@ -734,145 +755,19 @@ impl Store {
         }
     }
 
-    /// How the steps of the read parked at `at` walk, when it takes its result back. The steps
-    /// walk the live local while no entry crossed them and none started the old part. They walk
-    /// the old local in the log (`View`) when a write that bound the local again started it and
-    /// no entry before that write crossed them. Otherwise the read copies the part where it
-    /// waits, because a step goes into a list or a part that a change took out or replaced.
-    fn walk_of(&self, mark: Mark, c: &Cursor, quiet: bool) -> Walk {
-        let Some(log) = self.history.get(&mark.root) else {
-            return Walk::Live;
-        };
-        let base = c.part.path.get(..c.base).unwrap_or_default();
-        let ends = [base, &c.trail].concat();
-        let path = if c.exact { &ends[..] } else { base };
-        match log.start(path, mark.at) {
-            // A step with no number reads the part where the trail ends as a whole. After a place
-            // update below the base, only a run that then fails reaches it: an index with a call
-            // is static, so such a step is a negative or a wide index (`S013`). The read copies
-            // the part where the trail ends as it was, and the step fails on that copy.
-            None if !c.exact => {
-                if !log.written(base, mark.at) {
-                    if quiet { Walk::Live } else { Walk::Copy }
-                } else if log.start(&ends, mark.at).is_none()
-                    && log
-                        .first_crossed(&ends, c.base, mark.at, usize::MAX)
-                        .is_none()
-                {
-                    Walk::Split(c.trail.len())
-                } else {
-                    Walk::Copy
-                }
-            }
-            None => match log.first_crossed(&ends, c.base, mark.at, usize::MAX) {
-                Some(d) => Walk::Split(d - c.base),
-                None => Walk::Live,
-            },
-            // A place update replaced the part where the read waits, the part where its steps go,
-            // or a part above them. The steps walk the old part where it lies in the log, from the
-            // part or from the base of the read. A change of a list above the part goes the way
-            // of a list (`Walk::Split`).
-            Some(s)
-                if matches!(
-                    log.entries.get(s.pos),
-                    Some(Edit {
-                        change: Change::Write(_),
-                        ..
-                    })
-                ) && (s.used <= c.base || c.exact) =>
-            {
-                let above = log
-                    .first_crossed(&ends, c.base, mark.at, usize::MAX)
-                    .filter(|&d| d < s.used);
-                let from = s.used.max(c.base);
-                // The container of the step after the trail counts too: a step with no number or
-                // the last step of the read goes into it.
-                let reach = [&ends[..], &[usize::MAX]].concat();
-                let t = Through {
-                    root: mark.root,
-                    pos: s.pos,
-                    place: ends.get(..s.used).unwrap_or_default().to_vec(),
-                    from,
-                    cross: log.first_crossed(&reach, from, mark.at, s.pos),
-                    entered: false,
-                };
-                match above {
-                    Some(d) => Walk::SplitThrough(d - c.base, t),
-                    None if s.used > c.base => Walk::Through(s.used - 1 - c.base, t),
-                    None => Walk::Inside(t),
-                }
-            }
-            // A `pop` took out the element that the steps name, or a part above it. The read
-            // walks the live local up to the list, and the saved element is the old part.
-            Some(s)
-                if !matches!(
-                    log.entries.get(s.pos),
-                    Some(Edit {
-                        change: Change::Rebind(_),
-                        ..
-                    })
-                ) =>
-            {
-                match log.entries.get(s.pos) {
-                    Some(Edit {
-                        change: Change::Pop { .. },
-                        ..
-                    }) if c.exact && s.used > c.base => Walk::Split(s.used - 1 - c.base),
-                    _ => Walk::Copy,
-                }
-            }
-            Some(s) => {
-                let clear = if c.exact {
-                    log.first_crossed(&ends, c.base, mark.at, s.pos).is_none()
-                } else {
-                    quiet && log.window(base, mark.at).first() == Some(&s.pos)
-                };
-                if clear { Walk::Old(s.pos) } else { Walk::Copy }
-            }
-        }
-    }
-
-    /// The length that the list at `path` had when the read at `mark` parked, if a `push` or a
-    /// `pop` of the list is in its window. The read then checks an index against this length and
-    /// resolves the element, with no copy of the list.
-    pub(in crate::eval) fn old_len(&self, mark: Mark, path: &[usize]) -> Option<usize> {
-        self.history.get(&mark.root)?.old_len(path, mark.at)
-    }
-
-    /// Whether a place update in the window of the read at `mark` replaced the part `j` of the
-    /// part at `path` first. The read then resolves that part alone from the log, and it copies
-    /// no part above it.
-    pub(in crate::eval) fn replaced_part(&self, mark: Mark, path: &[usize], j: usize) -> bool {
-        let Some(log) = self.history.get(&mark.root) else {
-            return false;
-        };
-        let part = [path, &[j]].concat();
-        log.start(&part, mark.at).is_some_and(|s| {
-            s.used == part.len()
-                && matches!(
-                    log.entries.get(s.pos),
-                    Some(Edit {
-                        change: Change::Write(_),
-                        ..
-                    })
-                )
-        })
-    }
-
     /// Whether the log has entries from the mark on.
     fn changed_since(&self, mark: Mark) -> bool {
         self.logged(mark.root) > mark.at
     }
 
-    /// Takes the read parked at `at` back, with its mark and the number of steps to walk before
-    /// the copy. A read that follows the steps of its index at a part of a local keeps its window
-    /// until `finish`, so that its steps walk the local and the result resolves once at its last
-    /// step (`Evaluator::resolve_ref`). `walk_of` tells how the steps walk: the live local, the
-    /// old local in the log (`View`), the live local up to a list that a change reached (the
-    /// third result, and the copy is that list), or no walk, and the read resolves now.
-    pub(in crate::eval) fn unpark(&mut self, at: usize) -> (Out, Option<Mark>, Option<usize>) {
-        let quiet = matches!(self.held_by.get(at), Some(None));
-        let cursor = self.cursors.get_mut(at).and_then(Option::take);
+    /// Takes the read parked at `at` back, with its mark if the read walks its steps in the old
+    /// local (`Evaluator::follow_old`): the read refers to a part of the local, and the log has
+    /// entries in its window. A result of another kind resolves now. The window of a read with a
+    /// mark stays open until `finish`, so the walk reads the log.
+    pub(in crate::eval) fn unpark(&mut self, at: usize) -> (Out, Option<Mark>) {
+        if let Some(slot) = self.cursors.get_mut(at) {
+            *slot = None;
+        }
         let (outs, marks) = self.release(at);
         let out = outs
             .into_iter()
@@ -884,129 +779,138 @@ impl Store {
             self.close_log(later.root);
         }
         let Some(mark) = mark else {
-            return (out, None, None);
+            return (out, None);
         };
-        if let (Some(c), Out::Ref(_)) = (&cursor, &out) {
-            match self.walk_of(mark, c, quiet) {
-                Walk::Live if self.changed_since(mark) => return (out, Some(mark), None),
-                Walk::Live => {
-                    self.close_log(mark.root);
-                    return (out, None, None);
-                }
-                Walk::Split(head) => return (out, Some(mark), Some(head)),
-                Walk::Through(head, through) | Walk::SplitThrough(head, through) => {
-                    self.through = Some(through);
-                    return (out, Some(mark), Some(head));
-                }
-                Walk::Inside(mut t) => {
-                    if let Out::Ref(r) = &out {
-                        let path = r.path.get(t.place.len()..).unwrap_or_default().to_vec();
-                        self.view = Some(View {
-                            root: t.root,
-                            pos: t.pos,
-                            part: true,
-                        });
-                        let root = t.root;
-                        t.entered = true;
-                        self.through = Some(t);
-                        return (Out::Ref(Ref { root, path }), Some(mark), None);
-                    }
-                }
-                Walk::Old(pos) => {
-                    self.view = Some(View {
-                        root: mark.root,
-                        pos,
-                        part: false,
-                    });
-                    return (out, Some(mark), None);
-                }
-                Walk::Copy => {}
-            }
+        if self.changed_since(mark) && matches!(&out, Out::Ref(r) if r.root == mark.root) {
+            return (out, Some(mark));
         }
         let out = self.resolved(out, mark);
         self.close_log(mark.root);
-        (out, None, None)
+        (out, None)
     }
 
     /// The read resolved: its window and its view are not needed any more.
     pub(in crate::eval) fn finish(&mut self, mark: &Mark) {
         self.view = None;
-        self.through = None;
         self.close_log(mark.root);
     }
 
-    /// The old local that the walk of a read finds in place of the live `root`, if a view is
-    /// set for it.
+    /// The old local, or the old part, that the walk of a read finds in place of the live `root`,
+    /// if a view is set for it.
     pub(super) fn viewed(&self, root: &Root) -> Option<&Val> {
         let view = self.view.as_ref()?;
         if view.root != *root {
             return None;
         }
-        let log = self.history.get(root)?;
-        if view.part {
-            return match &log.entries.get(view.pos)?.change {
-                Change::Write(undo) => Some(&undo.old),
-                _ => None,
+        self.history.get(root)?.saved(view.pos)
+    }
+
+    /// The old part at `path`, for the read at `mark`: one walk down the index.
+    pub(in crate::eval) fn old_at(&self, mark: Mark, path: &[usize]) -> OldAt {
+        let Some(log) = self.history.get(&mark.root) else {
+            return OldAt {
+                node: None,
+                start: None,
+                depth: path.len(),
             };
+        };
+        let mut at = log.old_root(mark.at);
+        for &k in path {
+            at = log.old_child(&at, mark.at, k);
         }
-        log.saved(view.pos)
+        at
     }
 
-    /// The walk of the read at `mark` steps into a part of the part at `path`. If a place
-    /// update replaced that part (`Walk::Through`), the store shows that old part in place of the
-    /// local from now on, and the walk names its later steps from it.
-    pub(in crate::eval) fn enter_written(&mut self, mark: Mark, path: &[usize]) -> bool {
-        match self.through.as_mut() {
-            Some(t) if t.root == mark.root && !t.entered && t.place.len() == path.len() + 1 => {
-                t.entered = true;
-                self.view = Some(View {
-                    root: t.root,
-                    pos: t.pos,
-                    part: true,
-                });
-                true
+    /// The old part `k` of the old part `at`, for the read at `mark`.
+    pub(in crate::eval) fn old_child(&self, mark: Mark, at: &OldAt, k: usize) -> OldAt {
+        match self.history.get(&mark.root) {
+            Some(log) => log.old_child(at, mark.at, k),
+            None => OldAt {
+                node: None,
+                start: None,
+                depth: at.depth + 1,
+            },
+        }
+    }
+
+    /// Where the old part `at` of the read at `mark` is.
+    pub(in crate::eval) fn old_source(&self, mark: Mark, at: &OldAt) -> Source {
+        self.history
+            .get(&mark.root)
+            .map_or(Source::Live, |log| log.source(at, mark.at))
+    }
+
+    /// The form of the changed old part `at` at `path`: the part where its start or the live
+    /// local holds it now. Each change below the part kept its kind and its parts, so a step
+    /// with a number checks on it as on the old part. Only the length of a list can differ
+    /// (`old_len`).
+    pub(in crate::eval) fn old_shape(
+        &self,
+        mark: Mark,
+        at: &OldAt,
+        path: &[usize],
+    ) -> Option<Seen<'_>> {
+        match at.start {
+            Some(s) => {
+                let log = self.history.get(&mark.root)?;
+                Some(self.part_of(log.saved(s.pos)?, path.get(s.used..)?))
             }
-            _ => false,
+            None => Some(self.current(mark.root, path)),
         }
     }
 
-    /// The length of the path of the part that a place update replaced below the element at
-    /// `path` of a list, when the walk of the read at `mark` goes on to it (`Walk::SplitThrough`)
-    /// and no change crossed the steps between them. The steps then walk the live local up to
-    /// that part.
-    pub(in crate::eval) fn place_below(&self, mark: Mark, path: &[usize]) -> Option<usize> {
-        let t = self.through.as_ref().filter(|t| {
-            t.root == mark.root
-                && !t.entered
-                && t.place.len() > path.len()
-                && t.place.starts_with(path)
-        })?;
-        let log = self.history.get(&mark.root)?;
-        log.first_crossed(&t.place, path.len(), mark.at, usize::MAX)
-            .is_none()
-            .then_some(t.place.len())
+    /// The form of the changed old part `child`, the part `k` of the changed old part `at` with
+    /// the form `shape`, in constant work. A part with the start of `at` lies at the step `k` of
+    /// that form. A part with a start of its own lies whole in the entry of that start.
+    pub(in crate::eval) fn old_shape_child<'s>(
+        &'s self,
+        mark: Mark,
+        at: &OldAt,
+        child: &OldAt,
+        shape: Seen<'s>,
+        k: usize,
+    ) -> Option<Seen<'s>> {
+        match child.start {
+            Some(s) if at.start.is_none_or(|p| p.pos != s.pos) => {
+                let log = self.history.get(&mark.root)?;
+                Some(self.part_of(log.saved(s.pos)?, &[]))
+            }
+            _ => Some(self.step(shape, k)),
+        }
     }
 
-    /// Whether a change in the window of the read at `mark` reached the part at `path`: it
-    /// replaced the part or a part above it, or it changed a part at or below it.
-    pub(in crate::eval) fn reached(&self, mark: Mark, path: &[usize]) -> bool {
-        self.history.get(&mark.root).is_some_and(|log| {
-            log.start(path, mark.at).is_some() || !log.window(path, mark.at).is_empty()
-        })
+    /// The old length of the changed list `at`, if a `push` or a `pop` changed it.
+    pub(in crate::eval) fn old_len(&self, mark: Mark, at: &OldAt) -> Option<usize> {
+        self.history.get(&mark.root)?.old_list_len(at, mark.at)
     }
 
-    /// The walk inside the old part of a place update, while the store shows it: the path of the
-    /// part, and the number of steps from the start of the walk to the list that a change before
-    /// the update reached, if one did.
-    pub(in crate::eval) fn written_walk(&self) -> Option<(Vec<usize>, Option<usize>)> {
-        let t = self.through.as_ref().filter(|t| t.entered)?;
-        Some((t.place.clone(), t.cross.map(|d| d.saturating_sub(t.from))))
+    /// The reference that the place update at `pos` expanded at the depth of `at`: the whole old
+    /// part, in constant work.
+    pub(in crate::eval) fn old_header(&self, mark: Mark, pos: usize, at: &OldAt) -> Option<Val> {
+        match &self.history.get(&mark.root)?.entries.get(pos)?.change {
+            Change::Write(undo) => undo.levels.get(at.depth).map(|a| a.clone().into_val()),
+            _ => None,
+        }
     }
 
-    /// The walk inside the old part of a place update ended: the store shows the live local again.
-    pub(in crate::eval) fn leave_view(&mut self) {
+    /// Shows the part that the entry at `pos` took out in place of the local of the read at
+    /// `mark`, until `hide` or `finish`.
+    pub(in crate::eval) fn show(&mut self, mark: Mark, pos: usize) {
+        self.view = Some(View {
+            root: mark.root,
+            pos,
+        });
+    }
+
+    /// The live local shows again.
+    pub(in crate::eval) fn hide(&mut self) {
         self.view = None;
-        self.through = None;
+    }
+
+    /// A copy of the part at `path` as it was at the mark of the read, if a change reached it
+    /// (`old_part`).
+    pub(in crate::eval) fn old_copy(&mut self, mark: Mark, path: &[usize]) -> Option<Val> {
+        self.old_part(mark, path)
     }
 
     /// The part at `path` of the local, as it was at the mark of a read, if a change in its

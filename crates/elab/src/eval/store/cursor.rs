@@ -10,32 +10,19 @@ use crate::hw::{Ref, Root, Val};
 /// follows the steps of the read, so one path names the part.
 pub(super) struct Cursor {
     pub(super) part: Ref,
-    /// The length of the path of the parked reference. The trail of the steps follows it.
-    pub(super) base: usize,
-    /// The numbers of the steps of the read from the parked reference, while each step had one.
-    /// A step with no number ends the trail (`exact`). The read ends at the part with the path of
-    /// the reference followed by the trail.
-    pub(super) trail: Vec<usize>,
-    pub(super) exact: bool,
     /// Whether the path still follows the read. A step with no number, or a decided hold, ends
-    /// it. A cursor that is not live stays in the table, because the log rebuilds the old value
-    /// when a change replaced the part of the read.
+    /// it.
     pub(super) live: bool,
 }
 
 impl Store {
-    /// The read parked at `at` waits at the part `r` of a local. With `live`, the part is in an
-    /// aggregate root and a later index with a call may hold the root there. Without it, the
-    /// part is in a static local: it decides no hold, since a reference to a part of a static
-    /// local holds it already, but it keeps the trail of its steps.
-    pub(in crate::eval) fn cursor(&mut self, at: usize, r: Ref, live: bool) {
+    /// The read parked at `at` waits at the part `r` of an aggregate root, and a later index
+    /// with a call may hold the root there.
+    pub(in crate::eval) fn cursor(&mut self, at: usize, r: Ref) {
         if let Some(slot) = self.cursors.get_mut(at) {
             *slot = Some(Cursor {
-                base: r.path.len(),
                 part: r,
-                trail: Vec::new(),
-                exact: true,
-                live,
+                live: true,
             });
         }
     }
@@ -46,12 +33,6 @@ impl Store {
         let Some(slot) = self.cursors.get_mut(at) else {
             return;
         };
-        if let Some(c) = slot.as_mut() {
-            match k {
-                Some(number) if c.exact => c.trail.push(number),
-                _ => c.exact = false,
-            }
-        }
         match (k, slot.as_mut()) {
             (Some(k), Some(c)) if c.live => c.part.path.push(k),
             (_, Some(c)) => c.live = false,
