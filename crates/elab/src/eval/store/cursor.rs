@@ -58,9 +58,12 @@ impl Store {
             _ => return,
         };
         if let Some(list) = self.armed.get_mut(&root) {
+            let found = list.iter().rposition(|&a| a == at);
+            // The search from the back visits the elements from its find, and the remove moves
+            // the elements after it.
             #[cfg(test)]
-            crate::counters::searched(list.len() as u64);
-            if let Some(i) = list.iter().rposition(|&a| a == at) {
+            crate::counters::searched(2 * (list.len() - found.unwrap_or(0)) as u64);
+            if let Some(i) = found {
                 list.remove(i);
             }
             if list.is_empty() {
