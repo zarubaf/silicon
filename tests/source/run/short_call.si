@@ -1,0 +1,62 @@
+// The short form of a call gets each inferable parameter from the types of the other arguments (ADR 0043). The calls cover the examples of section 5.6, a struct argument, a nested struct in an array, a `mut` actual, a receiver call, a call in a `const`, and a recursion through short calls.
+// TOP M()
+struct P(comptime W: UInt[4]) {
+    a: Bool,
+}
+struct V(comptime T: Type) {
+    v: T,
+}
+fn f(comptime T: Type, x: T, y: T) -> T {
+    return x;
+}
+fn g(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return a ^ b;
+}
+fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return items[0];
+}
+fn k(comptime W: Nat, x: P[W]) -> Nat {
+    return W;
+}
+fn ks(comptime W: Nat, x: [V[UInt[W]]; 2]) -> Nat {
+    return W;
+}
+fn m(comptime T: Type, mut x: T, y: T) -> T {
+    x = y;
+    return x;
+}
+fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> Nat {
+    return 100 * W + 10 * LO + N;
+}
+fn rec(comptime W: Nat, n: Nat, x: UInt[W]) -> UInt[W] {
+    comptime if (n == 0) {
+        return x;
+    }
+    return rec(n - 1, x);
+}
+const C0: Nat = k(P[3](true));
+const C1: Nat = bits(7, 5, UInt[3](0));
+const C2: Nat = ks([V[UInt[5]](1), V[UInt[5]](2)]);
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    input t: [UInt[8]; 4];
+    input i: UInt[2];
+    output o1: UInt[8];
+    output o2: UInt[8];
+    output o3: UInt[8];
+    output o4: UInt[8];
+    output o5: UInt[8];
+    output n1: UInt[16];
+    output n2: UInt[8];
+    o1 := f(0, a);
+    o2 := g(a, b);
+    o3 := h(t, i);
+    o4 := rec(3, a);
+    o5 := t.h(i);
+    n1 := UInt[16](C0 + C1 + C2);
+    let mut q: UInt[8] = b;
+    n2 := m(q, a);
+}
+// STEP in=(a 5 b 3 i 1 t.0 10 t.1 20 t.2 30 t.3 40) out=(n1 383 n2 5 o1 0 o2 6 o3 10 o4 5 o5 10)
+// STEP in=(a 255 b 15 i 3 t.0 7 t.1 20 t.2 30 t.3 40) out=(n1 383 n2 255 o1 0 o2 240 o3 7 o4 255 o5 7)

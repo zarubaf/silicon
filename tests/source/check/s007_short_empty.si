@@ -1,0 +1,10 @@
+// S007: `[]` gives no element type at `T`.
+// TOP M()
+fn n(comptime T: Type, x: T) -> Nat {
+    return 0;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `n` leaves out `T`, but `x` holds `[]` with no element type; give each static argument, as in `n(T, x)`
+    let v = n([]);
+}

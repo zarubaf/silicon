@@ -1,0 +1,37 @@
+// The package `base`: the short call of `select` leaves out `T` and `W`, which the types of the arguments fix (ADR 0043). A local function `pick` gives the receiver form. The results equal those of `select.si`.
+// TOP Select()
+// DEPS ../../../../lib/base.deps
+import base as b;
+fn pick(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return b::select(items, index);
+}
+module Select() domains() {
+    input bytes: [UInt[8]; 4];
+    input index: UInt[2];
+    input pair: [Bool; 2];
+    input bit: UInt[1];
+    input table: [UInt[8]; 16];
+    input deep: UInt[4];
+    output byte: UInt[8];
+    output flag: Bool;
+    output entry: UInt[8];
+    byte := bytes.pick(index);
+    flag := b::select(pair, bit);
+    entry := b::select(table, deep);
+}
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 0 index 0 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 10 entry 3 flag true)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 1 index 1 pair.0 false pair.1 true table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 20 entry 10 flag false)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 2 index 2 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 30 entry 17 flag true)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 3 index 3 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 40 entry 24 flag true)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 4 index 0 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 10 entry 31 flag false)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 5 index 1 pair.0 false pair.1 true table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 20 entry 38 flag true)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 6 index 2 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 30 entry 45 flag false)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 7 index 3 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 40 entry 52 flag false)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 8 index 0 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 10 entry 59 flag true)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 9 index 1 pair.0 false pair.1 true table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 20 entry 66 flag false)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 10 index 2 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 30 entry 73 flag true)
+// STEP in=(bit 0 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 11 index 3 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 40 entry 80 flag true)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 12 index 0 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 10 entry 87 flag false)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 13 index 1 pair.0 false pair.1 true table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 20 entry 94 flag true)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 14 index 2 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 30 entry 101 flag false)
+// STEP in=(bit 1 bytes.0 10 bytes.1 20 bytes.2 30 bytes.3 40 deep 15 index 3 pair.0 true pair.1 false table.0 3 table.1 10 table.2 17 table.3 24 table.4 31 table.5 38 table.6 45 table.7 52 table.8 59 table.9 66 table.10 73 table.11 80 table.12 87 table.13 94 table.14 101 table.15 108) out=(byte 40 entry 108 flag false)

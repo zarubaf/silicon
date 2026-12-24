@@ -1,0 +1,11 @@
+// S007: a call of a function with inferable parameters has neither the number of the full form nor that of the short form (ADR 0043).
+// TOP M()
+fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return items[0];
+}
+module M() {
+    input i: UInt[2];
+    // expected-error S007 @+2
+    // expected-message: `h` takes 4 argument(s), or 2 without `T` and `W`, but it has 3; pass one argument for each parameter, or leave out exactly `T` and `W`
+    let v = h(UInt[8], 2, i);
+}

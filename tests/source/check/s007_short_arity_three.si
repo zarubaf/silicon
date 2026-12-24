@@ -1,0 +1,11 @@
+// S007: the text lists three inferable parameters with a comma and `and`.
+// TOP M()
+fn so(comptime T: Type, comptime N: Nat, comptime W: Nat, items: [T; N], index: UInt[W], default: T) -> T {
+    return default;
+}
+module M() {
+    input t: [UInt[8]; 3];
+    // expected-error S007 @+2
+    // expected-message: `so` takes 6 argument(s), or 3 without `T`, `N`, and `W`, but it has 1; pass one argument for each parameter, or leave out exactly `T`, `N`, and `W`
+    let v = so(t);
+}

@@ -1,0 +1,11 @@
+// S007: in the short call `bits(1, 5)`, the part `Int` of `x` does not have the form `UInt[W]`. The full call `bits(8, 1, 5)` converts `5` and is valid.
+// TOP M()
+fn bits(comptime W: Nat, comptime LO: Nat, x: UInt[W]) -> Nat {
+    return W;
+}
+const FULL: Nat = bits(8, 1, 5);
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `bits` leaves out `W`, but `x` gets a value of `Int`, which does not have the form `UInt[W]`; pass a value of the form `UInt[W]` as `x`
+    let v = bits(1, 5);
+}

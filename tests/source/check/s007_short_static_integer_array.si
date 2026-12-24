@@ -1,0 +1,10 @@
+// S007: `[1, 2]` gives `N = 2`, but its element type `Int` fixes no `E`.
+// TOP M()
+fn z(comptime E: Type, comptime N: Nat, x: [E; N]) -> Nat {
+    return N;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `z` leaves out `E`, but `x` has a static integer there, with no type; give each static argument, as in `z(E, N, x)`
+    let v = z([1, 2]);
+}

@@ -1,0 +1,11 @@
+// S007: a receiver call counts its receiver against both forms, and the text names the method.
+// TOP M()
+fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return items[0];
+}
+module M() {
+    input t: [UInt[8]; 4];
+    // expected-error S007 @+2
+    // expected-message: `h` takes 4 argument(s), or 2 without `T` and `W`, but it has 1; pass one argument for each parameter, or leave out exactly `T` and `W`
+    let v = t.h();
+}

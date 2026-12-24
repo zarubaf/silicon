@@ -1,0 +1,10 @@
+// S010: `W` comes from `x` itself, so the text names `x` as its source. The first fixed part wins.
+// TOP M()
+fn c(comptime W: Nat, x: [UInt[W]; W]) -> Nat {
+    return W;
+}
+module M() {
+    // expected-error S010 @+2
+    // expected-message: expected [UInt[2]; 2] (`W` = 2 from `x`), but the value is [UInt[2]; 3]; give a value of [UInt[2]; 2], or give each static argument, as in `c(W, x)`
+    let v = c([UInt[2](1), 2, 3]);
+}

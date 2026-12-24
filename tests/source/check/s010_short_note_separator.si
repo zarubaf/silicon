@@ -1,0 +1,13 @@
+// S010: the note is data, so an expected type whose text holds `, but the value is ` keeps its text.
+// TOP M()
+struct S(comptime N: String, comptime W: Nat) {
+    a: UInt[W],
+}
+fn g(comptime W: Nat, x: UInt[W], y: S[", but the value is ", W]) -> Nat {
+    return W;
+}
+module M() {
+    // expected-error S010 @+2
+    // expected-message: expected S[", but the value is ", 8] (`W` = 8 from `x`), but the value is Bool; give a value of S[", but the value is ", 8], or give each static argument, as in `g(W, x, y)`
+    let v = g(UInt[8](1), true);
+}

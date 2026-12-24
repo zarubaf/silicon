@@ -1,0 +1,13 @@
+// S007: a tuple in a static argument of a struct specialization is a tuple value, not a type, so `T` is not inferable.
+// TOP M()
+struct V(comptime T: Type) {
+    v: Bool,
+}
+fn tv(comptime T: Type, x: V[(T, Bool)]) -> Nat {
+    return 0;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `tv` takes 2 argument(s), but it has 1
+    let v = tv(V[Bool](true));
+}

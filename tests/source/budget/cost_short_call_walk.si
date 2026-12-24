@@ -1,0 +1,12 @@
+// The short call `g(a, b)` charges the walk of its sources: `UInt[W]` and `W` of `a`, then of `b`, 4 units at the call (ADR 0043). The full call `g(8, a, b)` charges the evaluation of `8` instead. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 134
+// TOP M()
+fn g(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return a ^ b;
+}
+module M() domains() {
+    input a: UInt[8];
+    input b: UInt[8];
+    output y: UInt[8];
+    y := g(a, b);
+}
