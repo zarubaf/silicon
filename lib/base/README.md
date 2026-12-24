@@ -204,6 +204,19 @@ A call gives all of the parameters in the last column or none of them. The other
 
 A static integer has no width, so it fixes no parameter. `b::select_or([1, 2, 3], index, 0)` is `S007`. Give the type of one element, as in `[UInt[8](1), 2, 3]`, or use the full form.
 
+## Receiver calls
+
+A receiver call names a function of the package by a path. The receiver goes to the first parameter without `comptime`, and the short call leaves out the width:
+
+```text
+let rd = insn.b::bits(7, 5);
+let funct3 = insn.b::bits(12, 3);
+let low = insn.b::bits(15, 5).b::bits(0, 2);
+let word = words.b::select_or(index, 0);
+```
+
+`insn.b::bits(7, 5)` is `b::bits(7, 5, insn)`. A port from Chisel: `x(hi, lo)` is `x.b::bits(lo, hi - lo + 1)`.
+
 ## Tests
 
 The tests of the package are the files of [`tests/source/lib/base/`](../../tests/source/lib/base). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins the error of a wrong length.

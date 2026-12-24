@@ -404,6 +404,23 @@ The length 3 is no power of two, so `b::select` does not accept `words`. `b::sel
 // STEP in=(requests.0 false requests.1 false requests.2 true words.0 10 words.1 20 words.2 30) out=(grant.data 2 grant.valid true word 30)
 ```
 
+A receiver call names a function of the package by a path. [`fields.si`](../../tests/source/book/ch10/fields.si) takes fields of an instruction word:
+
+```si ch10/fields.si#fields
+import base as b;
+module Fields() domains() {
+    input insn: UInt[32];
+    output rd: UInt[5];
+    output funct3: UInt[3];
+    output low: UInt[2];
+    rd := insn.b::bits(7, 5);
+    funct3 := insn.b::bits(12, 3);
+    low := insn.b::bits(15, 5).b::bits(0, 2);
+}
+```
+
+`insn.b::bits(7, 5)` is `b::bits(7, 5, insn)`, the short call that leaves out the width of `insn`. A chain reads from left to right: `low` takes the 5 bits from the bit 15, then the 2 low bits of that field. The nested form `b::bits(0, 2, b::bits(15, 5, insn))` reads from the inside out.
+
 [The README of the package](../../lib/base/README.md) gives the signature of each function, with its result for each input.
 
 ## An `extern module`
