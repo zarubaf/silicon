@@ -40,7 +40,7 @@ use core_ir::text::parse;
 
 use crate::repo::Repo;
 use crate::{paths, silicon};
-use engine::Status;
+use engine::{Sat, Status};
 
 /// The engines of `sby` in the order of their runs. Each one gives a proof
 /// for all time or no proof. The first result ends the runs.
@@ -162,8 +162,18 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         };
         match rtlil::read(&plain, &source.clock, &source.reset)? {
             Ok(mut read) => {
-                let probe = engine::reset_probe(dir, index, &source.reset, !source.low)?;
-                rtlil::resets(&probe, &mut read)?;
+                let registers = read.registers.iter();
+                let registers: Vec<(&str, usize)> = registers
+                    .map(|r| (r.name.as_str(), r.reset.len()))
+                    .collect();
+                let (reset, active) = (&source.reset, !source.low);
+                let answers = engine::reset_queries(dir, index, reset, active, &registers)?;
+                for (register, bits) in read.registers.iter_mut().zip(answers) {
+                    let constant =
+                        |[zero, one]: &[Sat; 2]| *zero == Sat::NoModel || *one == Sat::NoModel;
+                    register.reset = bits.iter().map(constant).collect();
+                    register.free = bits.iter().map(|b| *b == [Sat::Model; 2]).collect();
+                }
                 sides.push(read);
             }
             Err(fault) => faults.push(format!("{side}: {fault}")),

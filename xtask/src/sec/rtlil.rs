@@ -4,20 +4,16 @@
 //! the RTLIL text that Yosys writes after `proc` and `flatten`, so each
 //! register is one cell and the side is one module.
 //!
-//! A register bit **has a reset** when its next value in a reset cycle is a
-//! constant. The pair file names the reset port and the level at which it
-//! acts. Yosys ties the port to that level and propagates the constants
-//! ([`super::engine::reset_probe`]). The bit has a reset when the `D` input
-//! of its register is then 0 or 1. Thus `if (reset) r <= 0; else ...`, `r <=
-//! reset ? 0 : d`, a reset that acts on 0, and a mask `d & ~reset` all give
-//! a reset. A reset that needs an enable gives none, because the next value
-//! then depends on the state. The propagation is not complete, so a bit can
-//! lose its reset, and then it gets a fresh value in cycle 1. A bit never
-//! gets a reset that it does not have.
+//! The reset of each register bit comes from the SAT queries of Yosys
+//! ([`super::engine::reset_queries`]): does the bit have a value 0, and a
+//! value 1, in cycle 1 after a cycle with the reset at its active level?
+//! The bit **has a reset** when one of the two queries has no model: the
+//! value in cycle 1 is then a constant. The bit is **free** when both have a
+//! model. A query with no answer gives neither.
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 
 /// A port of a side: its name, its width, and whether it is an input.
 pub type Port = (String, usize, bool);
@@ -28,11 +24,17 @@ pub struct Register {
     pub name: String,
     /// Whether each bit has a reset, from bit 0.
     pub reset: Vec<bool>,
+    /// Whether each bit is free, from bit 0.
+    pub free: Vec<bool>,
 }
 
 impl Register {
     pub fn has_reset(&self) -> bool {
         self.reset.contains(&true)
+    }
+
+    pub fn is_free(&self) -> bool {
+        self.free.iter().all(|free| *free)
     }
 }
 
@@ -191,43 +193,15 @@ fn cell_fault(kind: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether each bit of the RTLIL signal `signal` is a constant 0 or 1, from
-/// bit 0. A signal is a wire, a part of a wire, a constant such as `4'01x0`,
-/// or a list of them in braces with the highest part first.
-fn constant_bits(signal: &str, module: &Module) -> Result<Vec<bool>> {
-    let mut found = Vec::new();
-    let words = signal.split_whitespace();
-    let mut words = words.filter(|w| !matches!(*w, "{" | "}")).peekable();
-    while let Some(word) = words.next() {
-        let constant = word.starts_with(|c: char| c.is_ascii_digit());
-        if let (true, Some((_, bits))) = (constant, word.split_once('\'')) {
-            found.extend(bits.chars().map(|bit| matches!(bit, '0' | '1')));
-            continue;
-        }
-        let width = module.width(word).context("a signal names no wire")?;
-        let range = words.next_if(|w| w.starts_with('['));
-        let count = match range.map(|r| r.trim_matches(['[', ']'])) {
-            None => width,
-            Some(range) => {
-                let (high, low) = range.split_once(':').unwrap_or((range, range));
-                high.parse::<usize>()? + 1 - low.parse::<usize>()?
-            }
-        };
-        found.extend(std::iter::repeat_n(false, count));
-    }
-    found.reverse();
-    Ok(found)
-}
-
 /// The public name of an RTLIL name, without its `\\`.
 fn public(name: &str) -> Option<&str> {
     name.strip_prefix('\\')
 }
 
 /// Reads one side: `plain` is its RTLIL after `proc` and `flatten`. `clock`
-/// and `reset` name the two ports of the unit. Returns the side with no
-/// reset on each bit ([`resets`] reads them), or the fault that stops the
-/// comparison before an engine runs.
+/// and `reset` name the two ports of the unit. Returns the side with no bit
+/// that has a reset or is free, or the fault that stops the comparison
+/// before an engine runs.
 pub fn read(plain: &str, clock: &str, reset: &str) -> Result<Result<Side, String>> {
     let module = parse(plain);
     let mut ports = Vec::new();
@@ -278,35 +252,10 @@ pub fn read(plain: &str, clock: &str, reset: &str) -> Result<Result<Side, String
         registers.push(Register {
             name: name.to_owned(),
             reset: vec![false; width],
+            free: vec![false; width],
         });
     }
     Ok(Ok(Side { ports, registers }))
-}
-
-/// Marks each register bit of `side` that the reset sets. `probe` is the
-/// RTLIL of [`super::engine::reset_probe`]: the side with its reset at the
-/// active level, after the propagation of the constants.
-pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
-    let module = parse(probe);
-    for (kind, fields) in &module.cells {
-        let (Some(q), Some(d)) = (fields.get("\\Q"), fields.get("\\D")) else {
-            continue;
-        };
-        let register = side
-            .registers
-            .iter_mut()
-            .find(|r| public(q) == Some(&*r.name));
-        if let (true, Some(register)) = (kind == "$dff", register) {
-            let constant = constant_bits(d, &module)?;
-            ensure!(
-                constant.len() == register.reset.len(),
-                "the register `{}` changes its width",
-                register.name
-            );
-            register.reset = constant;
-        }
-    }
-    Ok(())
 }
 
 /// One cut of a register of the flat miter: the wire of the register, the
