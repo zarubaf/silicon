@@ -1,0 +1,17 @@
+// The fill loops of the package `base` are linear in their fuel (ADR 0044): `update` and `index_to_onehot` on 1024
+// elements. Each update of the loop binds only its new element, so a growth of the cost escapes this budget.
+// FUEL 424956
+// TOP M()
+// DEPS ../../../lib/base.deps
+import base as b;
+module M() {
+    input index: UInt[10];
+    input value: UInt[8];
+    input enable: Bool;
+    output store: [UInt[8]; 1024];
+    output onehot: [Bool; 1024];
+    reg words: [UInt[8]; 1024] = [UInt[8]; 1024]();
+    words := b::update(words, index, value, enable);
+    store := words;
+    onehot := b::index_to_onehot(1024, index);
+}
