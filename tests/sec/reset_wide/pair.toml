@@ -1,0 +1,13 @@
+# A register of 32 bits with a reset, against itself.
+
+[reference]
+file = "../designs/wide.sv"
+top = "wide"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/wide.sv"
+top = "wide"
+clock = "clock"
+reset = "reset"
