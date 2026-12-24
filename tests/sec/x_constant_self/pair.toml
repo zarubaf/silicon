@@ -1,0 +1,13 @@
+# An `x` constant that reaches the output, against itself: each side has its own value.
+
+[reference]
+file = "../designs/pad_x.sv"
+top = "pad"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pad_x.sv"
+top = "pad"
+clock = "clock"
+reset = "reset"

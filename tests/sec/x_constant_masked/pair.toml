@@ -1,0 +1,13 @@
+# An `x` constant that a mask clears, against 0 there.
+
+[reference]
+file = "../designs/pad_masked.sv"
+top = "pad"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pad_zero.sv"
+top = "pad"
+clock = "clock"
+reset = "reset"

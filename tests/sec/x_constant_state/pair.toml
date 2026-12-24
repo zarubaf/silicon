@@ -1,0 +1,13 @@
+# An `x` that reaches the output only in some states, against a fixed value there.
+
+[reference]
+file = "../designs/mode_x.sv"
+top = "mode"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/mode_fixed.sv"
+top = "mode"
+clock = "clock"
+reset = "reset"

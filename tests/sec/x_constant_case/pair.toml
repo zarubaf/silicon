@@ -1,0 +1,13 @@
+# An `x` in the default arm of a `case` statement, against 0 there.
+
+[reference]
+file = "../designs/choose_x.sv"
+top = "choose"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/choose_zero.sv"
+top = "choose"
+clock = "clock"
+reset = "reset"

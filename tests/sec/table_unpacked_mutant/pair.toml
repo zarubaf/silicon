@@ -1,0 +1,13 @@
+# A mutant of the table against the unpacked array: Yosys reads its pattern, so the pair must fail.
+
+[reference]
+file = "../designs/table_mutant.sv"
+top = "lookup"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/table_unpacked.sv"
+top = "lookup"
+clock = "clock"
+reset = "reset"
