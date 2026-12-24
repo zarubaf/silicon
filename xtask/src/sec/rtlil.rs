@@ -4,16 +4,18 @@
 //! the RTLIL text that Yosys writes after `proc` and `flatten`, so each
 //! register is one cell and the side is one module.
 //!
-//! The reset of each register bit comes from the SAT queries of Yosys
-//! ([`super::engine::reset_queries`]): does the bit have a value 0, and a
-//! value 1, in cycle 1 after a cycle with the reset at its active level?
-//! The bit **has a reset** when one of the two queries has no model: the
-//! value in cycle 1 is then a constant. The bit is **free** when both have a
-//! model. A query with no answer gives neither.
+//! A register bit **has a reset** when Yosys proves its value in cycle 1 a
+//! constant: with the reset port at its active level, the constant
+//! propagation of Yosys gives the `D` input of its register 0 or 1
+//! ([`super::engine::reset_probe`]). Only such a bit keeps its real value in
+//! cycle 1; the miter gives each other bit a fresh value. The propagation is
+//! not complete, so a missed reset gives a fresh value and can make a
+//! correct pair fail, but not pass. Rule 4 of the start relation does not
+//! use this reading ([`super::engine::reset_sets`]).
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 /// A port of a side: its name, its width, and whether it is an input.
 pub type Port = (String, usize, bool);
@@ -24,18 +26,9 @@ pub struct Register {
     pub name: String,
     /// Whether each bit has a reset, from bit 0.
     pub reset: Vec<bool>,
-    /// Whether each bit is free, from bit 0.
-    pub free: Vec<bool>,
-}
-
-impl Register {
-    pub fn has_reset(&self) -> bool {
-        self.reset.contains(&true)
-    }
-
-    pub fn is_free(&self) -> bool {
-        self.free.iter().all(|free| *free)
-    }
+    /// Whether a proof shows that the reset does not set the register. Only
+    /// a register of a start pair gets the query.
+    pub unset: bool,
 }
 
 /// The ports without the clock and the reset, and the registers.
@@ -193,6 +186,41 @@ fn cell_fault(kind: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether each bit of the RTLIL signal `signal` is a constant 0 or 1, from
+/// bit 0. A signal is a wire, a part of a wire, a constant such as `4'01x0`
+/// or `-1`, or a list of them in braces with the highest part first.
+fn constant_bits(signal: &str, module: &Module) -> Result<Vec<bool>> {
+    let mut found = Vec::new();
+    let words = signal.split_whitespace();
+    let mut words = words.filter(|w| !matches!(*w, "{" | "}")).peekable();
+    while let Some(word) = words.next() {
+        let constant = word.starts_with(|c: char| c.is_ascii_digit() || c == '-');
+        match (constant, word.split_once('\'')) {
+            (true, Some((_, bits))) => {
+                found.extend(bits.chars().map(|bit| matches!(bit, '0' | '1')));
+                continue;
+            }
+            // RTLIL writes a constant of 32 bits as a decimal integer.
+            (true, None) => {
+                found.extend([true; 32]);
+                continue;
+            }
+            (false, _) => {}
+        }
+        let width = module.width(word).context("a signal names no wire")?;
+        let range = words.next_if(|w| w.starts_with('['));
+        let count = match range.map(|r| r.trim_matches(['[', ']'])) {
+            None => width,
+            Some(range) => {
+                let (high, low) = range.split_once(':').unwrap_or((range, range));
+                high.parse::<usize>()? + 1 - low.parse::<usize>()?
+            }
+        };
+        found.extend(std::iter::repeat_n(false, count));
+    }
+    found.reverse();
+    Ok(found)
+}
 /// The public name of an RTLIL name, without its `\\`.
 fn public(name: &str) -> Option<&str> {
     name.strip_prefix('\\')
@@ -252,10 +280,36 @@ pub fn read(plain: &str, clock: &str, reset: &str) -> Result<Result<Side, String
         registers.push(Register {
             name: name.to_owned(),
             reset: vec![false; width],
-            free: vec![false; width],
+            unset: false,
         });
     }
     Ok(Ok(Side { ports, registers }))
+}
+
+/// Marks each register bit of `side` that the reset sets. `probe` is the
+/// RTLIL of [`super::engine::reset_probe`]: the side with its reset at the
+/// active level, after the propagation of the constants.
+pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
+    let module = parse(probe);
+    for (kind, fields) in &module.cells {
+        let (Some(q), Some(d)) = (fields.get("\\Q"), fields.get("\\D")) else {
+            continue;
+        };
+        let register = side
+            .registers
+            .iter_mut()
+            .find(|r| public(q) == Some(&*r.name));
+        if let (true, Some(register)) = (kind == "$dff", register) {
+            let constant = constant_bits(d, &module)?;
+            ensure!(
+                constant.len() == register.reset.len(),
+                "the register `{}` changes its width",
+                register.name
+            );
+            register.reset = constant;
+        }
+    }
+    Ok(())
 }
 
 /// One cut of a register of the flat miter: the wire of the register, the
@@ -303,7 +357,31 @@ mod tests {
         let found = side(PLAIN).unwrap();
         let ports = [("d", 2, true), ("q", 2, false)].map(|(n, w, i)| (n.to_owned(), w, i));
         assert_eq!(found.ports, ports);
-        assert!(!found.registers[0].has_reset());
+        assert!(!found.registers[0].reset.contains(&true));
+    }
+
+    #[test]
+    fn a_bit_with_a_constant_in_the_reset_has_a_reset() {
+        let mut found = side(PLAIN).unwrap();
+        for (d, reset) in [
+            ("{ \\d [1] 1'0 }", [true, false]),
+            ("2'1x", [false, true]),
+            ("{ 1'1 $n }", [false, true]),
+            ("\\d", [false, false]),
+        ] {
+            let probe = PLAIN.replace("connect \\D \\d", &format!("connect \\D {d}"));
+            resets(&probe, &mut found).unwrap();
+            assert_eq!(found.registers[0].reset, reset, "{d}");
+        }
+        let wide = PLAIN.replace("connect \\D \\d", "connect \\D 3'000");
+        assert!(resets(&wide, &mut found).is_err());
+        // A constant of 32 bits is a decimal integer.
+        let word = PLAIN
+            .replace("width 2 \\a", "width 32 \\a")
+            .replace("WIDTH 2", "WIDTH 32");
+        let mut wide = side(&word).unwrap();
+        resets(&word.replace("connect \\D \\d", "connect \\D 0"), &mut wide).unwrap();
+        assert!(wide.registers[0].reset.iter().all(|bit| *bit));
     }
 
     #[test]

@@ -56,9 +56,10 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
 
 /// The faults of `pairs` on the two sides. Each pair needs two registers of
 /// equal width. The start relation must be a function (rule 1) and injective
-/// (rule 2), with equal widths (rule 3) and no reset on either register
-/// (rule 4). Rule 4 needs a proof that each bit of both registers is free
-/// in cycle 1: it has a value 0 and a value 1 there.
+/// (rule 2), with equal widths (rule 3), and the reset must not set either
+/// register (rule 4). Rule 4 needs a proof for each register of the pair:
+/// the next value of cycle 0 does not depend on the reset
+/// ([`super::engine::reset_sets`]).
 pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
     let mut faults = Vec::new();
     for (at, pair) in pairs.iter().enumerate() {
@@ -93,11 +94,10 @@ pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
             ));
         }
         for (register, name, side) in [(first, r, "reference"), (second, s, "subject")] {
-            if register.has_reset() {
-                faults.push(format!("rule 4: `{name}` of the {side} has a reset"));
-            } else if !register.is_free() {
+            if !register.unset {
                 faults.push(format!(
-                    "rule 4: no proof that each bit of `{name}` of the {side} is free in cycle 1"
+                    "rule 4: no proof that the reset does not set `{name}` of the {side}; \
+                     remove the line `start {r} {s}`"
                 ));
             }
         }
@@ -114,7 +114,7 @@ mod tests {
         let register = |(name, reset): &(&str, &[bool])| Register {
             name: (*name).to_owned(),
             reset: reset.to_vec(),
-            free: reset.iter().map(|bit| !bit).collect(),
+            unset: !reset.contains(&true),
         };
         Side {
             ports: Vec::new(),
@@ -147,6 +147,24 @@ mod tests {
         );
         assert!(parse("start a\n").is_err());
         assert!(parse("shared a x\n").is_err());
+    }
+
+    #[test]
+    fn a_start_pair_needs_a_proof_that_the_reset_does_not_set_it() {
+        for (map, fault) in [
+            (
+                "start a y",
+                "rule 4: no proof that the reset does not set `y` of the subject; \
+                 remove the line `start a y`",
+            ),
+            (
+                "start c z",
+                "rule 4: no proof that the reset does not set `c` of the reference; \
+                 remove the line `start c z`",
+            ),
+        ] {
+            assert_eq!(faults_of(map), [fault], "{map}");
+        }
     }
 
     #[test]

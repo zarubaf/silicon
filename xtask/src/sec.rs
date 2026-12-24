@@ -40,7 +40,7 @@ use core_ir::text::parse;
 
 use crate::repo::Repo;
 use crate::{paths, silicon};
-use engine::{Sat, Status};
+use engine::Status;
 
 /// The engines of `sby` in the order of their runs. Each one gives a proof
 /// for all time or no proof. The first result ends the runs.
@@ -142,10 +142,43 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
     Ok((prefix.with_extension("sv"), top.name().to_owned()))
 }
 
+/// Sets `unset` of each register of the side `read` that is in a start pair
+/// of `pairs`, when a query proves that the reset does not set it. `index`
+/// is the side, and `source` its pair description.
+fn prove_starts(
+    dir: &Path,
+    index: usize,
+    source: &Source,
+    pairs: &[map::Pair],
+    read: &mut rtlil::Side,
+) -> Result<()> {
+    let names: Vec<&str> = read.registers.iter().map(|r| r.name.as_str()).collect();
+    let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
+    let starts = starts.map(|p| [p.reference.as_str(), p.subject.as_str()][index]);
+    let starts: Vec<&str> = starts.filter(|s| names.contains(s)).collect();
+    if starts.is_empty() {
+        return Ok(());
+    }
+    let inputs = read.ports.iter().filter(|p| p.2);
+    let inputs: Vec<(&str, usize)> = inputs.map(|p| (p.0.as_str(), p.1)).collect();
+    let controls = (source.clock.as_str(), source.reset.as_str(), source.low);
+    let proofs = engine::reset_sets(dir, index, controls, &inputs, &names, &starts)?;
+    let proved = starts.iter().zip(proofs).filter(|(_, proof)| *proof);
+    let proved: Vec<String> = proved.map(|(start, _)| (*start).to_owned()).collect();
+    for register in &mut read.registers {
+        register.unset = proved.contains(&register.name);
+    }
+    Ok(())
+}
+
 /// The result line of the pair `pair` with the name `name`. The files of
 /// the tools go to `dir`.
 fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String> {
     std::fs::create_dir_all(dir)?;
+    let pairs = match &pair.map {
+        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
+        None => Vec::new(),
+    };
     let mut sides = Vec::new();
     let mut faults = Vec::new();
     for (index, source) in pair.sides.iter().enumerate() {
@@ -162,27 +195,14 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         };
         match rtlil::read(&plain, &source.clock, &source.reset)? {
             Ok(mut read) => {
-                let registers = read.registers.iter();
-                let registers: Vec<(&str, usize)> = registers
-                    .map(|r| (r.name.as_str(), r.reset.len()))
-                    .collect();
-                let (reset, active) = (&source.reset, !source.low);
-                let answers = engine::reset_queries(dir, index, reset, active, &registers)?;
-                for (register, bits) in read.registers.iter_mut().zip(answers) {
-                    let constant =
-                        |[zero, one]: &[Sat; 2]| *zero == Sat::NoModel || *one == Sat::NoModel;
-                    register.reset = bits.iter().map(constant).collect();
-                    register.free = bits.iter().map(|b| *b == [Sat::Model; 2]).collect();
-                }
+                let probe = engine::reset_probe(dir, index, &source.reset, !source.low)?;
+                rtlil::resets(&probe, &mut read)?;
+                prove_starts(dir, index, source, &pairs, &mut read)?;
                 sides.push(read);
             }
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
-    let pairs = match &pair.map {
-        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
-        None => Vec::new(),
-    };
     if let [reference, subject] = sides.as_slice() {
         faults.extend(miter::port_fault(&reference.ports, &subject.ports));
         faults.extend(map::faults(&pairs, reference, subject));
