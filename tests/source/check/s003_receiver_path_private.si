@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "Private item": a private function of a package keeps the text of a path, at its second part.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `hidden` is private to the package `receiver`; mark it `pub` in `receiver`, or use a `pub` item
+    y := x.r::hidden();
+}

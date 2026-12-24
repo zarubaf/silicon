@@ -1,0 +1,8 @@
+// TOP M()
+// DEPS ../../../lib/base.deps
+// S003 "Private item": `fits` is a private `comptime fn` of `base`, so the path after the dot keeps the text of a path at its second part.
+import base as b;
+module M() domains() {
+    // expected-error S003 @+1
+    static_assert(4.b::fits(2), "fits");
+}

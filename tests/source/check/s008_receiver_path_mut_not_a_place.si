@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S008: the receiver of a path to a function with a `mut` first parameter is its first `mut` actual, and a sum is no place.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S008 @+1
+    (x +% x).r::twice();
+}

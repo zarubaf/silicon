@@ -1,0 +1,14 @@
+// The package `base` under the import alias `std` (ADR 0046): the alias shadows the built-in package, so `insn.std::bits(7, 5)` calls `bits` of `base`, and `std::prelude` names nothing in this file. The two outputs are equal.
+// TOP Alias()
+// DEPS ../../../../lib/base.deps
+import base as std;
+module Alias() domains() {
+    input insn: UInt[32];
+    output rd: UInt[5];
+    output rd_plain: UInt[5];
+    rd := insn.std::bits(7, 5);
+    rd_plain := std::bits(7, 5, insn);
+}
+// STEP in=(insn 0) out=(rd 0 rd_plain 0)
+// STEP in=(insn 4294115987) out=(rd 5 rd_plain 5)
+// STEP in=(insn 3969) out=(rd 31 rd_plain 31)

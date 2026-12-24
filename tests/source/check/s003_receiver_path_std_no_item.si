@@ -1,0 +1,9 @@
+// TOP M()
+// S003 "No item in the package": a path of `std` other than `std::prelude::x` keeps its text.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: the package `std` has no item `id`; use an item that `std` declares
+    y := x.std::id();
+}

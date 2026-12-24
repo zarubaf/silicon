@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "No item in the package": the path after the dot keeps the error of the path, at its second part, and step 4 does not run.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: the package `receiver` has no item `bitz`; use an item that `receiver` declares
+    y := x.r::bitz();
+}

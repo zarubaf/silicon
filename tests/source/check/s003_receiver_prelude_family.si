@@ -1,0 +1,9 @@
+// TOP M()
+// S003 "Receiver call of a type": the handle type family `Reg` is no function.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `Reg` is a type, not a function; a receiver call `a.f()` names only a function, so name a function after the dot
+    y := x.Reg();
+}

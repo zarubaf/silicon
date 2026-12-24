@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S008: the receiver of a path to a function with a `mut` first parameter needs a `let mut` local.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    let m = x;
+    // expected-error S008 @+1
+    m.r::twice();
+}

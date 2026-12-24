@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S007: a function of a package whose each parameter has the `comptime` mark has no parameter for the receiver, at the start of the call.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S007 @+2
+    // expected-message: `r::count` has no parameter without `comptime` for the receiver
+    let n = x.r::count();
+}

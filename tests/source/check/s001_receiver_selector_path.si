@@ -1,0 +1,10 @@
+// TOP M()
+// S001: a selector stays a number, so a `::` after `t.0` ends no postfix form.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    let t = (x, x);
+    // expected-error S001 @+2
+    // expected-message: expected `;`
+    y := t.0::f(x);
+}

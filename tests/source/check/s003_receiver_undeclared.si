@@ -1,0 +1,9 @@
+// TOP M()
+// S003: a bare name with no declaration at the call keeps the text of an undeclared name.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `nothere` is not declared
+    y := x.nothere();
+}

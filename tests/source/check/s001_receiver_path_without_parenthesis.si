@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S001: after the path of a receiver call, a token other than `(` is "expected `(`" at that token.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S001 @+2
+    // expected-message: expected `(`
+    y := x.r::id;
+}

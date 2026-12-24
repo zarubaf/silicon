@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "Receiver call of a constant": a path after the dot names a `pub` constant of a package. The fix holds only for a constant that holds a function value, so the text names that condition.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `r::K` is a constant, not a function; a receiver call `a.f()` names only a function, so write `r::K(a)` if `r::K` holds a function value, or name a function after the dot
+    y := x.r::K();
+}

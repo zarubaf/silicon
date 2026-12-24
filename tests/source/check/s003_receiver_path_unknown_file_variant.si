@@ -1,0 +1,10 @@
+// TOP M()
+// S003 "Unknown variant": a path to a variant that the enum of the file does not declare keeps its text at the variant name.
+enum E: UInt[1] { A = 0, B = 1 }
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `E` has no variant `C`; use a variant that `E` declares
+    y := x.E::C();
+}

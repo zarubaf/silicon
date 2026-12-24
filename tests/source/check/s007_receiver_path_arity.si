@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S007: a receiver call with a path counts its receiver, and the text names the path.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S007 @+2
+    // expected-message: `r::add` takes 2 argument(s), but it has 3
+    y := x.r::add(x, x);
+}

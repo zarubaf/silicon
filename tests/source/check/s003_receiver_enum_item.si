@@ -1,0 +1,10 @@
+// TOP M()
+// S003 "Receiver call of a type": an `enum` item is no function.
+enum E: UInt[1] { A = 0, B = 1 }
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `E` is a type, not a function; a receiver call `a.f()` names only a function, so name a function after the dot
+    y := x.E();
+}

@@ -1,0 +1,34 @@
+// A package with a `pub` item of each kind for the receiver calls with a path (ADR 0046).
+pub fn id(x: UInt[4]) -> UInt[4] {
+    return x;
+}
+pub fn add(x: UInt[4], y: UInt[4]) -> UInt[4] {
+    return x +% y;
+}
+pub fn low(comptime W: Nat, comptime N: Nat, x: UInt[W]) -> UInt[N] {
+    return resize(UInt[N], x);
+}
+pub fn twice(mut x: UInt[4]) -> () {
+    x = x +% x;
+}
+pub fn put(mut xs: List[Nat], v: Nat) -> () {
+    push(xs, v);
+}
+pub fn count(comptime N: Nat) -> Nat {
+    return N;
+}
+pub comptime fn square(x: Nat) -> Nat {
+    return x * x;
+}
+fn hidden(x: UInt[4]) -> UInt[4] {
+    return x;
+}
+pub struct Pair {
+    a: UInt[4],
+    b: UInt[4],
+}
+pub const K: UInt[4] = 5;
+pub type T = UInt[4];
+pub enum E: UInt[1] { A = 0, B = 1 }
+pub module M() domains() {
+}

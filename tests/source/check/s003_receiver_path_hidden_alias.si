@@ -1,0 +1,12 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "Path without an enum": a local `r` hides the import alias in the path after the dot, as in each path.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    let r = 1;
+    // expected-error S003 @+2
+    // expected-message: `r` is not an enum or an import, so `r::id` names nothing; use the name of an enum or of an import
+    y := x.r::id();
+}

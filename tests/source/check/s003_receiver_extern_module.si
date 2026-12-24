@@ -1,0 +1,15 @@
+// TOP M()
+// DEPS ../packages/extern_no_domain.deps
+// S003 "Receiver call of a module": an `extern module` item is no function.
+extern module A() domains() = "k::a" {
+    input a: UInt[4];
+    input b: Bool;
+    output y: UInt[4];
+}
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `A` is a module, not a function; a receiver call `a.f()` names only a function, so name a function after the dot
+    y := x.A();
+}
