@@ -319,6 +319,9 @@ mod tests {
         let text = miter([&side, &side], controls, &[]).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\rst_n (~reset), "));
         assert!(text.contains("sec_subject S (.\\clock (clock), .\\rst (reset), "));
+        // A side with no reset has no reset pin.
+        let text = miter([&side, &side], [("clock", None, false); 2], &[]).verilog;
+        assert!(text.contains("sec_reference R (.\\clock (clock), .\\d (in_0), "));
     }
 
     #[test]
