@@ -1,0 +1,36 @@
+// A read steps through the two lists `t.1` and `t.1[0].ps`. Its index pops the second list, pushes onto the first
+// list, and writes an array of the second list back (ADR 0044). The read takes the old element `t.1[0].ps[1]` that
+// the pop took out, and it gives 3.
+// TOP M()
+// CHECK: (input a (bits 8))
+// CHECK-NEXT: (output y (bits 8))
+// CHECK-NEXT: (let t$0e (bits 8) a)
+// CHECK-NEXT: (assign y (xor t$0e (const 8 3)))
+struct P {
+    x: Int,
+    v: [UInt[8]; 2],
+}
+struct Q {
+    x: Int,
+    ps: List[P],
+}
+fn pv(x: Int, b: Int) -> P {
+    return P(x, [UInt[8](b), UInt[8](b + 1)]);
+}
+fn setq(mut z: [UInt[8]; 2]) -> Int {
+    z[0] = UInt[8](9);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut ps = list(P);
+    ps.push(pv(0, 1));
+    ps.push(pv(1, 3));
+    let mut l = list(Q);
+    l.push(Q(0, ps));
+    l.push(Q(1, ps));
+    let mut t = (a, l);
+    let r = t.1[0].ps[1].v[(t.1[0].ps.pop(), t.1.push(Q(5, list(P))), setq(t.1[0].ps[0].v), 0).3];
+    y := t.0 ^ r;
+}

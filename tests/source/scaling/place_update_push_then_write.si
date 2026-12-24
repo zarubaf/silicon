@@ -1,0 +1,26 @@
+// N reads nest, and each one steps through the list `t.1` and its element to an element of `t.1[0].w.v`. The
+// innermost index pushes onto `t.1` an element with an array of N leaves, and then it writes the array `t.1[0].w.v`
+// back (ADR 0044). Each read checks its index of `t.1` against the old length and copies only its end.
+// SCALE place_update_push_then_write 16 32 64 128 256
+// TOP M()
+struct W {
+    n: Nat,
+    v: [UInt[8]; 2],
+}
+struct E {
+    w: W,
+    b: [UInt[8]; {N}],
+}
+fn setv(mut z: [UInt[8]; 2]) -> Int {
+    z[0] = UInt[8](9);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut l = list(E);
+    l.push(E(W(0, [UInt[8](1), UInt[8](2)]), [UInt[8]; {N}]()));
+    let mut t = (a, l);
+    let r = NEST{t.1[0].w.v[(|(t.1.push(E(W(0, [UInt[8](1), UInt[8](2)]), [UInt[8]; {N}]())), setv(t.1[0].w.v), 0).2|, 0).1]};
+    y := t.0 ^ r;
+}
