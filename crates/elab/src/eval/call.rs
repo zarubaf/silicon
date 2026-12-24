@@ -9,7 +9,7 @@ use super::{Evaluator, Mode, Names, Opnd, Out, Res, Slot, at, fail, need};
 use crate::Code;
 use crate::hw::{Ref, Seen, Val};
 use crate::names::{Role, Step};
-use crate::ops::{self, str_text};
+use crate::ops::{self, Note, str_text};
 use crate::types::{Ty, TyId};
 use crate::value::Value;
 use parse::ast::{Expr, Ident, Item, NodeId, Param, ParamMode, Pos};
@@ -25,7 +25,7 @@ enum Callee<'e> {
 
 /// What a call binds to a parameter: the result of its argument, or the place of a `mut`
 /// actual.
-enum Actual {
+pub(super) enum Actual {
     Value(Out),
     Place(Place),
 }
@@ -225,7 +225,16 @@ impl Evaluator<'_> {
         let Some(Item::Fn { params, .. }) = file.ast().get(i) else {
             return fail(Code::S010, fp, format!("`{g}` is not a function"));
         };
-        if params.len() != xs.len() {
+        if params.len() == xs.len() {
+            let acts = self.actuals(
+                |k| params.get(k).is_some_and(|q| q.mode == ParamMode::Mut),
+                xs,
+                bound,
+            )?;
+            return self.run_fn(pos, node, i, acts, Vec::new());
+        }
+        // The number of arguments selects the form before the arguments evaluate (ADR 0043).
+        let Some(form) = file.decl(id).form.as_ref() else {
             self.args(xs.iter().copied())?;
             return fail(
                 Code::S007,
@@ -236,13 +245,23 @@ impl Evaluator<'_> {
                     xs.len()
                 ),
             );
+        };
+        if !form.short(xs.len()) {
+            self.args(xs.iter().copied())?;
+            return fail(Code::S007, pos, form.short_arity_text(g, xs.len()));
         }
+        let kept = form.kept();
         let acts = self.actuals(
-            |k| params.get(k).is_some_and(|q| q.mode == ParamMode::Mut),
+            |k| {
+                kept.get(k)
+                    .and_then(|&j| params.get(j))
+                    .is_some_and(|q| q.mode == ParamMode::Mut)
+            },
             xs,
-            bound,
+            form.at(bound),
         )?;
-        self.run_fn(pos, node, i, acts)
+        let (acts, notes) = self.short(pos, g, params, form, acts)?;
+        self.run_fn(pos, node, i, acts, notes)
     }
 
     /// A call through the function value of the item `i` with the signature `sig`, whose
@@ -278,12 +297,20 @@ impl Evaluator<'_> {
         let at = self.store.park(callee);
         let acts = self.actuals(|k| marks.get(k).copied().unwrap_or(false), xs, 0);
         self.store.resume_one(at);
-        self.run_fn(pos, node, i, acts?)
+        self.run_fn(pos, node, i, acts?, Vec::new())
     }
 
     /// The run of the function item `i` with the actuals `acts` in the order of the
-    /// parameters.
-    fn run_fn(&mut self, pos: Pos, node: NodeId, i: usize, acts: Vec<Actual>) -> Res<Option<Out>> {
+    /// parameters. The typed use of each parameter gives its `S010` texts the note in `notes`,
+    /// if there is one. A call in the full form has none.
+    fn run_fn(
+        &mut self,
+        pos: Pos,
+        node: NodeId,
+        i: usize,
+        acts: Vec<Actual>,
+        notes: Vec<Option<Note>>,
+    ) -> Res<Option<Out>> {
         let file = self.file;
         let Some(Item::Fn {
             pos: ip,
@@ -315,8 +342,10 @@ impl Evaluator<'_> {
                 ev.call = frame.id;
                 ev.in_item(i, frame, |ev| {
                     let mut places = Vec::new();
+                    let mut each = notes.into_iter();
                     for (q, a) in params.iter().zip(acts) {
-                        ev.param(pos, *comptime, q, a, &mut places)?;
+                        let given = each.next().flatten();
+                        ev.param(pos, *comptime, q, a, given, &mut places)?;
                     }
                     let rt = ev.type_expr(ret)?;
                     ev.ret = Some(rt);
@@ -384,16 +413,34 @@ impl Evaluator<'_> {
 
     /// Binds a parameter of a call. Its type can use the parameters before it. A static
     /// parameter needs a static argument. A `mut` formal copies its place, after the charge,
-    /// and it is a mutable local of the callee.
+    /// and it is a mutable local of the callee. The copy runs with the note `note` of a short
+    /// call (Lean `noted`), and the note ends with it.
     fn param(
         &mut self,
         pos: Pos,
         comptime: bool,
         q: &Param,
         actual: Actual,
+        note: Option<Note>,
         places: &mut Vec<(DeclId, Place)>,
     ) -> Res<()> {
         let t = self.type_expr(&q.ty)?;
+        let saved = std::mem::replace(&mut self.note, note);
+        let done = self.copy_in(pos, comptime, q, t, actual, places);
+        self.note = saved;
+        done
+    }
+
+    /// The copy of the actual of the parameter `q` of the type `t`, and its binding.
+    fn copy_in(
+        &mut self,
+        pos: Pos,
+        comptime: bool,
+        q: &Param,
+        t: TyId,
+        actual: Actual,
+        places: &mut Vec<(DeclId, Place)>,
+    ) -> Res<()> {
         let id = self.decl(&q.name)?;
         let (x, mutable) = match actual {
             Actual::Value(v) => {

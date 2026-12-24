@@ -301,3 +301,11 @@ impl<'a> Text<'a> {
         self.out
     }
 }
+
+/// The literal form of the static argument `v` in a message, at most `TEXT_LIMIT` bytes and
+/// `...` (Lean `Value.literal`).
+pub(crate) fn literal(tys: &Types, v: &Value) -> String {
+    let mut text = Text::default();
+    text.work.push(Piece::Lit(v));
+    text.finish(tys)
+}

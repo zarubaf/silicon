@@ -5,7 +5,7 @@
 //! type error thus costs no fuel, and a value that does not fit (`S012`) fails after the
 //! charge.
 
-use super::{Fault, Fuel, expected_text, finite, fit_text, fits, type_error};
+use super::{Fault, Fuel, Note, expected_text, finite, fit_text, fits, type_error};
 use crate::Code;
 use crate::int::Int;
 use crate::types::{Joined, Ty, TyId, Types};
@@ -53,8 +53,8 @@ fn is_of(v: &Value, t: TyId, tys: &Types) -> bool {
     true
 }
 
-fn wrong<T>(t: &Ty, v: &Value, tys: &Types) -> Result<T, Fault> {
-    type_error(expected_text(&tys.text_of(t), &v.text(tys)))
+fn wrong<T>(t: &Ty, v: &Value, tys: &Types, note: Option<&Note>) -> Result<T, Fault> {
+    type_error(expected_text(note, &tys.text_of(t), &v.text(tys)))
 }
 
 /// What a typed use of a scalar or `()` at a type does.
@@ -67,7 +67,7 @@ enum Leaf {
 
 /// The check of a typed use of a scalar or `()` at `t`, before any charge. A `()` part of a
 /// container comes here, because it has no elements.
-fn leaf(t: &Ty, v: &Value, tys: &Types) -> Result<Leaf, Fault> {
+fn leaf(t: &Ty, v: &Value, tys: &Types, note: Option<&Note>) -> Result<Leaf, Fault> {
     match (t, v) {
         (Ty::Unit, Value::Unit)
         | (Ty::Bool, Value::Bool(_))
@@ -90,18 +90,18 @@ fn leaf(t: &Ty, v: &Value, tys: &Types) -> Result<Leaf, Fault> {
             if x.width() == *w {
                 Ok(Leaf::Same)
             } else {
-                wrong(t, v, tys)
+                wrong(t, v, tys, note)
             }
         }
         (Ty::UInt(_) | Ty::SInt(_), Value::Int(_)) => Ok(Leaf::Fit),
-        _ => wrong(t, v, tys),
+        _ => wrong(t, v, tys, note),
     }
 }
 
 /// The finite value of the static integer `n` at the finite type `t`, if it fits.
 fn fit(t: &Ty, n: &Int, tys: &Types) -> Result<Value, Fault> {
     let (Ty::UInt(w) | Ty::SInt(w)) = t else {
-        return wrong(t, &Value::Int(n.clone()), tys);
+        return wrong(t, &Value::Int(n.clone()), tys, None);
     };
     if !fits(t, n) {
         return Err((Code::S012, fit_text(t, n, tys)));
@@ -119,12 +119,13 @@ pub(crate) fn convert_scalar(
     v: &Value,
     fuel: &mut Fuel,
     tys: &Types,
+    note: Option<&Note>,
 ) -> Result<Option<Value>, Fault> {
-    match leaf(t, v, tys)? {
+    match leaf(t, v, tys, note)? {
         Leaf::Same => Ok(None),
         Leaf::Fit => {
             let (Ty::UInt(w) | Ty::SInt(w), Value::Int(n)) = (t, v) else {
-                return wrong(t, v, tys);
+                return wrong(t, v, tys, note);
             };
             fuel.pay(u128::from(int_size(n)) + u128::from(width_size(*w)))?;
             fit(t, n, tys).map(Some)
@@ -134,12 +135,17 @@ pub(crate) fn convert_scalar(
 
 /// A typed use of a function value at the function type `t`: its signature must be exactly
 /// `t`, with the `mut` marks. It compares two ids and charges nothing.
-pub(crate) fn convert_fn(t: TyId, v: &Value, tys: &Types) -> Result<Option<Value>, Fault> {
+pub(crate) fn convert_fn(
+    t: TyId,
+    v: &Value,
+    tys: &Types,
+    note: Option<&Note>,
+) -> Result<Option<Value>, Fault> {
     #[cfg(test)]
     crate::counters::add(crate::counters::Count::Compared, 1);
     match v {
         Value::Function(_, sig) if *sig == t => Ok(None),
-        _ => wrong(tys.get(t), v, tys),
+        _ => wrong(tys.get(t), v, tys, note),
     }
 }
 
@@ -154,7 +160,7 @@ fn leaf_size(t: &Ty, v: &Value) -> u64 {
 /// The size of the converted container, and the check of its shape. A shape or a scalar type
 /// that differs is `S010`. A negative `Nat` is `S012`. Both come before the charge. The walk
 /// checks each node before its elements, from left to right.
-pub(crate) fn plan(t: TyId, v: &Value, tys: &Types) -> Result<u64, Fault> {
+pub(crate) fn plan(t: TyId, v: &Value, tys: &Types, noted: Option<&Note>) -> Result<u64, Fault> {
     let mut size = 0u64;
     let mut work = vec![(t, v)];
     while let Some((t, v)) = work.pop() {
@@ -162,7 +168,7 @@ pub(crate) fn plan(t: TyId, v: &Value, tys: &Types) -> Result<u64, Fault> {
         match (node, v) {
             (Ty::Array(e, n), Value::Array(_, xs)) => {
                 if n.cmp_u64(xs.len() as u64) != Ordering::Equal {
-                    return wrong(node, v, tys);
+                    return wrong(node, v, tys, noted);
                 }
                 size = size.saturating_add(1);
                 work.extend(xs.iter().rev().map(|x| (*e, x)));
@@ -173,7 +179,7 @@ pub(crate) fn plan(t: TyId, v: &Value, tys: &Types) -> Result<u64, Fault> {
             }
             (Ty::Tuple(ts), Value::Tuple(_, xs)) => {
                 if ts.len() != xs.len() {
-                    return wrong(node, v, tys);
+                    return wrong(node, v, tys, noted);
                 }
                 size = size.saturating_add(1);
                 work.extend(ts.iter().copied().zip(xs).rev());
@@ -182,7 +188,7 @@ pub(crate) fn plan(t: TyId, v: &Value, tys: &Types) -> Result<u64, Fault> {
                 size = size.saturating_add(1);
             }
             _ => {
-                leaf(node, v, tys)?;
+                leaf(node, v, tys, noted)?;
                 size = size.saturating_add(leaf_size(node, v));
             }
         }
@@ -227,7 +233,7 @@ pub(crate) fn run(t: TyId, v: &Value, tys: &Types) -> Result<Value, Fault> {
                                 .map(|(t, x)| Step::Visit(t, x)),
                         );
                     }
-                    (_, Value::Int(n)) if matches!(leaf(node, v, tys), Ok(Leaf::Fit)) => {
+                    (_, Value::Int(n)) if matches!(leaf(node, v, tys, None), Ok(Leaf::Fit)) => {
                         done.push(fit(node, n, tys)?);
                     }
                     _ => done.push(v.clone()),
@@ -258,11 +264,12 @@ pub(crate) fn convert(
     v: &Value,
     fuel: &mut Fuel,
     tys: &Types,
+    note: Option<&Note>,
 ) -> Result<Option<Value>, Fault> {
     if is_of(v, t, tys) {
         return Ok(None);
     }
-    let result = plan(t, v, tys)?;
+    let result = plan(t, v, tys, note)?;
     fuel.pay(u128::from(v.size()) + u128::from(result))?;
     run(t, v, tys).map(Some)
 }
@@ -520,8 +527,8 @@ pub(crate) fn common_of<T>(
 /// the other side.
 fn leaf_eq_check(a: &Value, b: &Value, tys: &Types) -> Result<(), Fault> {
     match (a, b, a.finite_ty(), b.finite_ty()) {
-        (Value::Int(_), _, _, Some(t)) => leaf(&t, a, tys).map(|_| ()),
-        (_, Value::Int(_), Some(t), _) => leaf(&t, b, tys).map(|_| ()),
+        (Value::Int(_), _, _, Some(t)) => leaf(&t, a, tys, None).map(|_| ()),
+        (_, Value::Int(_), Some(t), _) => leaf(&t, b, tys, None).map(|_| ()),
         _ => super::equal_check(a, b, tys),
     }
 }
@@ -740,7 +747,7 @@ mod tests {
             let same = v == w;
             assert!(same);
             let mut fuel = Fuel::new(u64::MAX);
-            let n = convert(tn, &v, &mut fuel, &tys);
+            let n = convert(tn, &v, &mut fuel, &tys, None);
             assert!(matches!(n, Ok(Some(_))));
             let eq = container_op(BinOp::Eq, &v, &w, &mut fuel, &mut tys);
             assert!(matches!(eq, Ok(Value::Bool(true))));
@@ -773,9 +780,9 @@ mod tests {
             assert_eq!(v.ty(&mut tys), t);
             let w = v.clone();
             let mut fuel = Fuel::new(u64::MAX);
-            let n = convert(tn, &v, &mut fuel, &tys);
+            let n = convert(tn, &v, &mut fuel, &tys, None);
             assert!(matches!(n, Ok(Some(_))));
-            assert!(matches!(convert(t, &v, &mut fuel, &tys), Ok(None)));
+            assert!(matches!(convert(t, &v, &mut fuel, &tys, None), Ok(None)));
             let eq = container_op(BinOp::Eq, &v, &w, &mut fuel, &mut tys);
             assert!(matches!(eq, Ok(Value::Bool(true))));
             let mut budget = u64::MAX;
@@ -818,7 +825,7 @@ mod tests {
             let mut fuel = Fuel::new(u64::MAX);
             let eq = container_op(BinOp::Eq, &v, &w, &mut fuel, &mut tys);
             assert!(matches!(eq, Ok(Value::Bool(true))));
-            assert!(matches!(convert(t, &v, &mut fuel, &tys), Ok(None)));
+            assert!(matches!(convert(t, &v, &mut fuel, &tys, None), Ok(None)));
             let zero = tys.zero(t).map(|z| z.serialize(&tys));
             assert_eq!(zero, Some(text.replace("(bool true)", "(bool false)")));
             assert!(format!("{v:?}").len() > DEPTH);

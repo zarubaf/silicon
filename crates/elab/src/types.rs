@@ -73,7 +73,8 @@ pub struct TyId {
     index: usize,
     size: u64,
     depth: u64,
-    /// The flags of the type metadata, as the bits `STRINGS`, `FUNCS`, `ENUMS`, and `HANDLES`.
+    /// The flags of the type metadata, as the bits `STRINGS`, `FUNCS`, `ENUMS`, `HANDLES`, and
+    /// `INTS`.
     flags: u8,
 }
 
@@ -82,6 +83,7 @@ const STRINGS: u8 = 1;
 const FUNCS: u8 = 2;
 const ENUMS: u8 = 4;
 const HANDLES: u8 = 8;
+const INTS: u8 = 16;
 
 /// The bit `flag` when `on`, else none.
 fn bit(on: bool, flag: u8) -> u8 {
@@ -142,6 +144,14 @@ impl TyId {
     #[must_use]
     pub fn holds_handles(self) -> bool {
         self.has(HANDLES)
+    }
+
+    /// Whether the type is `Int` or `Nat`, or an element type of it has the flag (the integer
+    /// flag of ADR 0043, Lean `Ty.ints`). The element types are those of an array, a list, and
+    /// a tuple. Only the walk of a short call reads it.
+    #[must_use]
+    pub fn holds_ints(self) -> bool {
+        self.has(INTS)
     }
 }
 
@@ -806,6 +816,12 @@ impl Types {
         meta: Meta,
         prefix: Vec<u64>,
     ) -> TyId {
+        let ints = match &ty {
+            Ty::Nat | Ty::Int => true,
+            Ty::Array(elem, _) | Ty::List(elem) => elem.holds_ints(),
+            Ty::Tuple(parts) => parts.iter().any(|part| part.holds_ints()),
+            _ => false,
+        };
         let id = TyId {
             index: self.entries.len(),
             size,
@@ -813,7 +829,8 @@ impl Types {
             flags: bit(strings, STRINGS)
                 | bit(funcs, FUNCS)
                 | bit(enums, ENUMS)
-                | bit(handles, HANDLES),
+                | bit(handles, HANDLES)
+                | bit(ints, INTS),
         };
         let zero_depth = self.zero_depth_of(&ty, depth);
         self.entries.push(Entry {

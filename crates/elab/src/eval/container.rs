@@ -13,7 +13,7 @@ use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{Graph, Handle, Kind as Resource, Part, Seen, Val};
 use crate::int::Int;
-use crate::ops::{self, Fuel};
+use crate::ops::{self, Fuel, Note};
 use crate::types::{Ty, TyId, Types};
 use crate::value::Value;
 use parse::ast::{Expr, Pos};
@@ -109,11 +109,11 @@ fn array_of<'x>(
     ))
 }
 
-fn mismatch<T>(pos: Pos, t: TyId, what: &str, tys: &Types) -> Res<T> {
+fn mismatch<T>(pos: Pos, t: TyId, what: &str, tys: &Types, note: Option<&Note>) -> Res<T> {
     fail(
         Code::S010,
         pos,
-        ops::expected_text(&tys.text(t), what),
+        ops::expected_text(note, &tys.text(t), what),
     )
 }
 
@@ -227,7 +227,9 @@ impl Evaluator<'_> {
                 let Seen::Static(v) = piece_seen(&self.store, &p) else {
                     return Ok(p);
                 };
-                match ops::convert(t, v, &mut self.fuel, &self.tys).map_err(at(pos))? {
+                match ops::convert_noted(t, v, &mut self.fuel, &self.tys, self.note.as_ref())
+                    .map_err(at(pos))?
+                {
                     Some(w) => Ok(Piece::New(Agg::typed(&mut self.tys, t, w))),
                     None => Ok(p),
                 }
@@ -241,7 +243,11 @@ impl Evaluator<'_> {
                     fail(
                         Code::S010,
                         pos,
-                        ops::expected_text(&self.tys.text(t), &self.tys.text_of(&ty)),
+                        ops::expected_text(
+                            self.note.as_ref(),
+                            &self.tys.text(t),
+                            &self.tys.text_of(&ty),
+                        ),
                     )
                 }
             }
@@ -358,7 +364,7 @@ impl Evaluator<'_> {
                     self.bounded(*node, empty.depth())?;
                     Ok(Piece::New(Agg::typed(&mut self.tys, ty, empty)))
                 }
-                _ => mismatch(pos, ty, "`[]`", &self.tys),
+                _ => mismatch(pos, ty, "`[]`", &self.tys, self.note.as_ref()),
             },
             Part::Array(node, parts) => match self.tys.get(ty) {
                 Ty::Array(elem, len) if len.cmp_u64(parts.len() as u64) == Ordering::Equal => {
@@ -369,7 +375,13 @@ impl Evaluator<'_> {
                     }
                     self.array_piece(*node, pieces).map(Piece::New)
                 }
-                _ => mismatch(pos, ty, "an array literal with `[]`", &self.tys),
+                _ => mismatch(
+                    pos,
+                    ty,
+                    "an array literal with `[]`",
+                    &self.tys,
+                    self.note.as_ref(),
+                ),
             },
             Part::Tuple(node, parts) => match self.tys.get(ty) {
                 Ty::Tuple(types) if types.len() == parts.len() => {
@@ -380,7 +392,13 @@ impl Evaluator<'_> {
                     }
                     self.tuple_piece(*node, pieces).map(Piece::New)
                 }
-                _ => mismatch(pos, ty, "a tuple literal with `[]`", &self.tys),
+                _ => mismatch(
+                    pos,
+                    ty,
+                    "a tuple literal with `[]`",
+                    &self.tys,
+                    self.note.as_ref(),
+                ),
             },
         }
     }
