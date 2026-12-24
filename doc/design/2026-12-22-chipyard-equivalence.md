@@ -28,7 +28,7 @@ Section 9 states the main risk of the method. Read it before the plan.
 | C3 | The configurations | `TinyRocketConfig`, then `RocketConfig`, then `DualRocketConfig`. Each one generates at the pinned commit (section 11.1). |
 | C4 | The border | One result for each unit of the reference at or below `ChipTop`. A unit is a module with the children that section 4.5 puts into it. |
 | C5 | The start | Cycle 0 is the reset cycle of the unit. The comparison starts in cycle 1 (section 4.1). |
-| C6 | A register with no reset | In cycle 1, it takes one fresh value that both sides share (section 4.2). Silicon cannot write such a register today (section 4.4). |
+| C6 | A register with no reset | In cycle 1, it takes one fresh value that both sides share (section 4.2). A result with such a pair is `CONDITIONAL`: it holds only if both registers hold equal values in cycle 1. Silicon cannot write such a register today (section 4.4). |
 | C7 | The 2-state reading | The macro `SYNTHESIS` is set, and no other macro. An `x` constant of the reference is a free value, and it must stay inside a unit (section 4.5). |
 | C8 | The engine | SymbiYosys with a miter. `cargo xtask lec` cannot state the obligation (section 5). |
 | C9 | Simulation | Equal traces are a test. This document never calls them a proof. |
@@ -122,15 +122,15 @@ The tool checks four rules for the start relation, with no engine:
 3. The two registers of a pair have the same width.
 4. The reset does not set either register of a pair.
 
-A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken rule never gives `PASS`. A relation that keeps the four rules goes to the engine, and it can pass.
+A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken rule never gives `PASS`. A relation that keeps the four rules goes to the engine, and its best result is `CONDITIONAL`.
 
 The check of rule 4 is one SAT query for each register of a pair. Two copies of the unit share the state and each input of cycle 0 other than the reset. The reset is active in one copy only. The query asks if the next values of the register in the two copies can differ. A model, a time-out, or no answer is a fault. The query covers all bits of the register together, so a reset that joins two bits is a fault too.
 
-Rule 4 is sound for this reason. When the reset does not change the next value of cycle 0, the value of cycle 1 is a usual update from a free state. The shared fresh value of section 4.1 replaces only such an update, so it hides no reset value. A reset can still reach the register through another register. Then the reset value arrives in cycle 2 or later, and the engine compares it there. A register with the same reset on both sides breaks rule 4 too: it needs no start pair, because the engine compares its reset value.
+Rule 4 is a necessary check, and not a proof of the condition below. When the reset does not change the next value of cycle 0, the value of cycle 1 is a usual update from a free state. Thus the shared fresh value of section 4.1 hides no reset value of the register itself. But no engine checks that update. It can read the free start value of another register, which later holds a reset value. Then each side can reach values in cycle 1 that the other side cannot reach (the pair `start_power_on`). Thus the engine proves only a conditional statement: if each start pair holds equal values in cycle 1, the outputs are equal from cycle 1 on. The tool gives such a result the class `CONDITIONAL`, and no check discharges the condition. A reset can still reach the register through another register. Then the reset value arrives in cycle 2 or later, and the engine compares it there. A register with the same reset on both sides breaks rule 4 too: it needs no start pair, because the engine compares its reset value.
 
 ### 4.3 The direction of the relation
 
-The obligation is symmetric when the start relation covers each register with no reset on both sides. Then each behavior of `R` from cycle 1 on is a behavior of `S`, and the reverse holds too. This is the equivalence of C1.
+The obligation is symmetric when the start relation covers each register with no reset on both sides. Then each behavior of `R` from cycle 1 on is a behavior of `S`, and the reverse holds too, under the condition of section 4.2: each start pair holds equal values in cycle 1. Without a proof of that condition, the result is not the equivalence of C1.
 
 A register with no reset and no partner stays free on its own side. The proof then shows that no output depends on it.
 
@@ -281,7 +281,7 @@ The engine is outside Lean. Its result is "validated by an external tool". `doc/
 | The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
 | The composition theorem of section 6.1 | Trusted | None | An argument on paper |
 | The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, and JDK 17 | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. |
-| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | The check is one SAT query for each register. A time-out is a fault. |
+| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | Rule 4 is a necessary check, and not a proof that each start pair holds equal values in cycle 1. No check discharges that condition, so a result with a start pair is `CONDITIONAL`. |
 | Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
 | Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
 
@@ -298,7 +298,7 @@ A build record names these items:
 
 The criterion is mechanical. `cargo xtask sec --config TinyRocketConfig` exits with 0 only if each condition holds:
 
-1. Each of the 275 modules is in exactly one unit or is a `SAME` module, and each unit has exactly one state: `PASS` or `EXEMPT`.
+1. Each of the 275 modules is in exactly one unit or is a `SAME` module, and each unit has exactly one state: `PASS` or `EXEMPT`. A `CONDITIONAL` unit does not meet this condition.
 2. `PASS`: SymbiYosys `mode prove` gives `PASS` for the obligation, from an induction step or from `abc pdr`. A bounded run and `UNKNOWN` are never `PASS`. The cover of the record holds.
 3. `SAME`: both sides use the same text, and the module is on a reviewed list.
 4. `EXEMPT`: the unit is in an inventory file with a reason, as `tests/inventory/lec.txt` works today.
