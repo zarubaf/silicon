@@ -1,0 +1,9 @@
+start product product
+start multiplicand multiplicand
+start multiplier multiplier
+start count count
+invariant state state
+invariant product product
+invariant multiplicand multiplicand
+invariant multiplier multiplier
+invariant count count

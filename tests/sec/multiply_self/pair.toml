@@ -1,0 +1,15 @@
+# A multiplier against itself. The reset sets only the state, so rule 4 holds
+# for the datapath with no solver.
+map = "map.txt"
+
+[reference]
+file = "../designs/multiply.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/multiply.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"

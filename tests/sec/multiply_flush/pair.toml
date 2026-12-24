@@ -1,0 +1,15 @@
+# The reset reaches the product of the subject only through another register.
+# Rule 4 holds, and the engine finds the difference in cycle 2.
+map = "map.txt"
+
+[reference]
+file = "../designs/multiply.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/multiply_flush.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"
