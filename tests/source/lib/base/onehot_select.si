@@ -1,0 +1,31 @@
+// The package `base`: `onehot_select` gives the OR of the elements whose flags are true, as the Chisel `Mux1H`. No true flag gives the zero of the type. The elements are `UInt[8]`, a struct, and an array, and the lengths are 4 and 1. `priority_select` takes only the lowest true flag, so `first` differs when two flags are true.
+// TOP Hot()
+// DEPS ../../../../lib/base.deps
+import base as b;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[4],
+}
+module Hot() domains() {
+    input flags: [Bool; 4];
+    input bytes: [UInt[8]; 4];
+    input pixels: [Pixel; 4];
+    input pairs: [[UInt[4]; 2]; 4];
+    output byte: UInt[8];
+    output pixel: Pixel;
+    output pair: [UInt[4]; 2];
+    output single: UInt[8];
+    output first: UInt[8];
+    byte := b::onehot_select(UInt[8], 4, bytes, flags);
+    pixel := b::onehot_select(pixels, flags);
+    pair := b::onehot_select(pairs, flags);
+    single := b::onehot_select([bytes[3]], [flags[3]]);
+    first := b::priority_select(bytes, flags);
+}
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 false flags.1 false flags.2 false flags.3 false pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 0 first 0 pair.0 0 pair.1 0 pixel.red 0 pixel.green 0 single 0)
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 true flags.1 false flags.2 false flags.3 false pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 17 first 17 pair.0 1 pair.1 2 pixel.red 1 pixel.green 3 single 0)
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 false flags.1 false flags.2 true flags.3 false pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 68 first 68 pair.0 3 pair.1 5 pixel.red 4 pixel.green 6 single 0)
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 false flags.1 false flags.2 false flags.3 true pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 129 first 129 pair.0 6 pair.1 12 pixel.red 8 pixel.green 9 single 129)
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 false flags.1 true flags.2 false flags.3 true pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 163 first 34 pair.0 6 pair.1 12 pixel.red 10 pixel.green 13 single 129)
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 true flags.1 false flags.2 true flags.3 false pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 85 first 17 pair.0 3 pair.1 7 pixel.red 5 pixel.green 7 single 0)
+// STEP in=(bytes.0 17 bytes.1 34 bytes.2 68 bytes.3 129 flags.0 true flags.1 true flags.2 true flags.3 true pairs.0.0 1 pairs.0.1 2 pairs.1.0 4 pairs.1.1 8 pairs.2.0 3 pairs.2.1 5 pairs.3.0 6 pairs.3.1 12 pixels.0.red 1 pixels.0.green 3 pixels.1.red 2 pixels.1.green 5 pixels.2.red 4 pixels.2.green 6 pixels.3.red 8 pixels.3.green 9) out=(byte 247 first 17 pair.0 7 pair.1 15 pixel.red 15 pixel.green 15 single 129)
