@@ -1579,7 +1579,12 @@ impl Evaluator<'_> {
         fail(
             Code::S010,
             pos,
-            ops::expected_text(self.note.as_ref(), &self.text(old), &self.text(new)),
+            ops::expected_text(
+                self.note.as_ref(),
+                &self.tys,
+                &self.text(old),
+                &self.text(new),
+            ),
         )
     }
 

@@ -226,6 +226,7 @@ impl Evaluator<'_> {
                         pos,
                         ops::expected_text(
                             self.note.as_ref(),
+                            &self.tys,
                             &self.tys.text(t),
                             &self.tys.text_of(&ty),
                         ),

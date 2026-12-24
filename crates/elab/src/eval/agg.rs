@@ -505,7 +505,12 @@ impl Evaluator<'_> {
         fail(
             Code::S010,
             pos,
-            ops::expected_text(self.note.as_ref(), &self.tys.text(t), &self.text(a.seen())),
+            ops::expected_text(
+                self.note.as_ref(),
+                &self.tys,
+                &self.tys.text(t),
+                &self.text(a.seen()),
+            ),
         )
     }
 
