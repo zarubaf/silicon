@@ -222,7 +222,7 @@ The checks of `typeck` that need no static values. They run on each item, also o
 
 ### receiver call
 
-The call `x.m(args)`. It calls the function `m`, and its receiver `x` binds to the first parameter of `m` without a written `comptime` mark. The receiver evaluates before the explicit arguments.
+The call `x.m(args)`. It calls the function `m`, and its receiver `x` binds to the first parameter of `m` without a written `comptime` mark. The function can also be a path, as in `x.b::f(args)`. The receiver evaluates before the explicit arguments.
 
 ### pending root
 

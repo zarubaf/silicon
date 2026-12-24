@@ -202,6 +202,9 @@ Each charge is known before its work, by the principle above:
   A receiver call charges as the call that it binds to.
   Its node charges first.
   Its function name then charges 1, as the callee name of a call does.
+  The function name is a name or a path (F80).
+  A path charges 1 for its node, as the callee path of a call does.
+  Thus a path after the dot adds no charge, and the resolver walks no new structure.
   The receiver and the explicit arguments then evaluate in their order (section 5.6).
   After all arguments run, the copies charge in the binding order of the parameters.
   Thus `x.m(a)` and `m(x, a)` charge the same units when the receiver binds to the first parameter.
