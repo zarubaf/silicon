@@ -122,7 +122,7 @@ The tool checks four rules for the start relation, with no engine:
 3. The two registers of a pair have the same width.
 4. Neither register of a pair has a reset.
 
-A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. It never gives `PASS`. The check of rule 4 needs a proof that each bit is free in cycle 1: two SAT queries find a value 0 and a value 1 after a cycle with the reset at its active level. The check is for each bit alone, and section 7 lists this limit.
+A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. It never gives `PASS`. The check of rule 4 needs a proof that each bit is free in cycle 1. Two SAT queries find a value 0 and a value 1 there, after a cycle with the reset at its active level. The check is for each bit alone, and section 7 lists this limit.
 
 ### 4.3 The direction of the relation
 
