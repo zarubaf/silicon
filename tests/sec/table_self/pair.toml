@@ -1,0 +1,12 @@
+# A constant table of `firtool` against itself.
+[reference]
+file = "../designs/table.sv"
+top = "lookup"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/table.sv"
+top = "lookup"
+clock = "clock"
+reset = "reset"
