@@ -53,7 +53,8 @@ struct Module {
     links: Vec<(String, String)>,
     /// Whether a wire has a start value.
     init: bool,
-    /// The first constant with an `x` or a `z`.
+    /// The first constant with an `x` or a `z`. The reading gives each `x`
+    /// a free value, so such a constant is a fault of the reading.
     unknown: Option<String>,
 }
 
@@ -220,13 +221,18 @@ const PLAIN: [&str; 38] = [
 /// free value ([`super::miter::FREE`]).
 pub const FREE: [&str; 4] = ["$shiftx", "$div", "$mod", "$pmux"];
 
+/// The cell of a free value in each cycle. The reading of a side gives one
+/// to each `x` constant ([`super::engine::read_side`]).
+const ANY: &str = "$anyseq";
+
 /// Why a cell other than a `$dff` is a fault, or `None` for a cell of
-/// [`PLAIN`] or [`FREE`]. Each other cell is a fault: state that is no plain
-/// register, a memory, a free value, a property, a child, and a cell with
-/// no class here, for example `$tribuf`.
+/// [`PLAIN`] or [`FREE`], or [`ANY`]. Each other cell is a fault: state that
+/// is no plain register, a memory that the reading did not map, a free value
+/// of another kind, a property, a child, and a cell with no class here, for
+/// example `$tribuf`.
 fn cell_fault(kind: &str) -> Option<&'static str> {
     match kind {
-        kind if PLAIN.contains(&kind) || FREE.contains(&kind) => None,
+        kind if PLAIN.contains(&kind) || FREE.contains(&kind) || kind == ANY => None,
         "$pow" => Some("`yosys-smtbmc` has no model of it, and a negative exponent gives an `x`"),
         _ => Some("not in this version"),
     }
@@ -365,7 +371,8 @@ pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
 /// next value depends, and more. Thus an input outside the cone does not
 /// change the next value of the register, for any state and any other input.
 /// The search runs once, forward from the input. Each cell other than a
-/// register must be a cell of [`PLAIN`] or [`FREE`], whose one output is `Y`.
+/// register must be a cell of [`PLAIN`], [`FREE`], or [`ANY`], whose one
+/// output is `Y`.
 pub fn read_by(plain: &str, input: &str) -> Result<BTreeSet<String>> {
     let module = parse(plain);
     let mut kinds = module.cells.iter().map(|c| c.0.as_str());
@@ -480,6 +487,17 @@ mod tests {
         for kind in FREE {
             assert!(kinds.contains(&kind), "{kind}");
         }
+    }
+
+    #[test]
+    fn a_free_value_is_no_fault() {
+        let free = PLAIN.replace(
+            "  connect $n \\rst\n",
+            "  cell $anyseq $f\n    parameter \\WIDTH 1\n    connect \\Y $n\n  end\n",
+        );
+        assert!(free.contains("$anyseq"));
+        assert!(side(&free).is_ok());
+        assert!(read_by(&free, "rst").unwrap().is_empty());
     }
 
     #[test]

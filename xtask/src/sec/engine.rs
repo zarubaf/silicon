@@ -59,6 +59,10 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 /// ([`concatenations`]). Yosys reads the text with the macro `SYNTHESIS`,
 /// makes each process a cell, and flattens the hierarchy. Returns the RTLIL
 /// of the side.
+///
+/// Each `x` constant gets its own value of `$anyseq` (`setundef -anyseq`),
+/// in each cycle and on each side. This is the reading of an `x` of the
+/// design (section 4.5).
 pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<String> {
     let module = SIDES[side].0;
     let text = std::fs::read_to_string(file).with_context(|| format!("{}", file.display()))?;
@@ -67,7 +71,8 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     // The second `hierarchy` removes each module that `flatten` made unused.
     let script = format!(
         "read_verilog -sv -DSYNTHESIS {module}.sv; hierarchy -check -top \\{top}; proc; \
-         flatten; hierarchy -top \\{top}; check -assert; rename -top {module}; \
+         flatten; hierarchy -top \\{top}; check -assert; \
+         setundef -anyseq; rename -top {module}; \
          write_rtlil {module}.il"
     );
     yosys(dir, &[script]).with_context(|| format!("the module `{top}` of {}", file.display()))?;
