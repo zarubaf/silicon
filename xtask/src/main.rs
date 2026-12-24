@@ -31,6 +31,7 @@ mod skips;
 mod spec_texts;
 mod srcgen_size;
 mod subset;
+mod svnames;
 mod svsim;
 #[cfg(test)]
 mod testgit;
@@ -142,6 +143,8 @@ enum Command {
     Sec,
     /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run`, `book`, and `lib` in Verilator, against its vectors.
     Svsim,
+    /// Check the Verilog name map of `silicon build` against its Verilog, in both directions, for each design of the suites `corpus`, `run`, `book`, and `lib`.
+    Svnames,
     /// Build the actual module of each design of the source corpus with the pinned Lean, so the kernel checks each design (contracts spec, section 5.1).
     Actual,
     /// Run the checker `certify` on each test of `tests/source/certify/` with the pinned Lean (contracts spec, sections 8 and 9).
@@ -220,6 +223,7 @@ fn main() -> Result<ExitCode> {
         } else {
             ExitCode::FAILURE
         }),
+        Command::Svnames => Ok(ExitCode::from(u8::from(!svnames::run(&Repo::discover()?)?))),
         Command::Actual => Ok(if actual::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {

@@ -234,7 +234,10 @@ fn designs(repo: &Repo) -> Result<(Vec<PathBuf>, usize)> {
 
 /// Calls `work` on each item of `items` with its index, on each processor,
 /// and returns the results in the order of the items.
-fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(usize, &T) -> R + Sync) -> Result<Vec<R>> {
+pub(crate) fn each<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(usize, &T) -> R + Sync,
+) -> Result<Vec<R>> {
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let mut results = std::thread::scope(|scope| {
