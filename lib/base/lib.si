@@ -30,7 +30,7 @@ comptime fn fits(N: Nat, W: Nat) -> Bool {
 // The subtree of a balanced tree of multiplexers over `items`: the `2^level` positions from
 // `first`. The bit `level - 1` of `index` selects one of its two halves. A position of `N` or
 // more gives `default`. `items` is the handle of a wire, so a call copies no element.
-// TODO(#719): a loop over a `let mut` array needs less fuel and less core IR. Measure its
+// TODO(#751): a loop over a `let mut` array needs less fuel and less core IR. Measure its
 // circuit, and replace this recursion if the circuit is the same.
 fn mux_tree(comptime T: Type, comptime N: Nat, comptime W: Nat, items: Wire[[T; N]], index: UInt[W], default: T, comptime first: Nat, comptime level: Nat) -> T {
     comptime if (first >= N) {
