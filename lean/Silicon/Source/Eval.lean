@@ -1137,7 +1137,7 @@ of its top expression. The digest function is `Names.sha16`, and the context has
 def start (budget : Budget) (items : Array Resolve.Item) (top : Scan) : Ctx × St :=
   let syms := symbols items ((items.map scanItem).push top) (items.map scanRest)
   (⟨items, budget.depth, 0, none, 0, syms, ⟨none, 0⟩, [], none, none, none, none, "-", [], 0,
-    Names.sha16, #[], #[], #[]⟩,
+    Names.sha16, #[], #[], #[], none⟩,
    ⟨budget.fuel, Array.replicate items.size .notStarted, {}, {}, {}, {}, {}, {}, {}, #[], {}⟩)
 
 /-!

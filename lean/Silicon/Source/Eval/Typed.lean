@@ -52,7 +52,7 @@ def conformVal (pos : Pos) (t : Ty) (v : Val) : M Val := do
   | .static x => return (Agg.typed t (← conform pos t x)).val
   | .hw h =>
     if h.ty.same t then return .hw h
-    else fail .S010 pos s!"expected {t.text}, but the value is {h.ty.text}"
+    else fail .S010 pos (expectedText (← read).note t.text h.ty.text)
   | .agg a => return .agg (← typedAgg pos t a)
   | .handle _ => handleWrong pos t v
   | v => fail .S010 pos s!"{v.text} is not data"
@@ -171,7 +171,7 @@ def heldUse (pos : Pos) (held : Val) (o : Out) : M Val := do
     let r := strText (sourceOf path)
     fail .S010 pos (s!"the local holds the output `{r}`, so it takes only an output of " ++
       s!"`{t.text}`, not {o.value.about}; use the output `{r}` directly")
-  fail .S010 pos s!"expected {held.text}, but the value is {o.value.text}"
+  fail .S010 pos (expectedText (← read).note held.text o.value.text)
 
 /-!
 The variant `j` of the enum type `t` at `p` with the payload values `vs` (section 5.4). The node,

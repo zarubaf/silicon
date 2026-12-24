@@ -1428,7 +1428,7 @@ It charges nothing. Another value is `S010` at the typed use.
 -/
 def fnG : Value := .function 0 "g" #[] .bool
 def typedFn (t : Ty) (v : Value) : String :=
-  match Eval.convertLeaf t v with
+  match Eval.convertLeaf none t v with
   | .ok s => match s.run () with
     | .ok w => s!"{w.serialize #[]} {s.charge}"
     | .error (c, _) => s!"{c}"

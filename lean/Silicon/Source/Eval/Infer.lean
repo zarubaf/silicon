@@ -23,26 +23,6 @@ namespace Silicon.Source.Eval
 open Resolve
 
 /-!
-The `S010` text "Typed use at an inferred parameter" of section 6.2.
-`e` is the expected type, `t` the value, `P` the inferred parameter, and `v` its value.
-`q` is the source of `v`, and `decl` is the call form with the names of all parameters.
--/
-def inferredText (e P v q decl t : String) : String :=
-  s!"expected {e} (`{P}` = {v} from `{q}`), but the value is {t}; give a value of {e}, or give " ++
-    s!"each static argument, as in `{decl}`"
-
-/-!
-A note names an inferred parameter in a text of step 7 (section 6.2).
-It holds the parameter `param`, the text of its value, and the name of its source.
-It also holds the call form `decl` with the names of all parameters.
--/
-structure Note where
-  param : String
-  value : String
-  source : String
-  decl : String
-
-/-!
 Gives the note `nt` to the text `m` of a typed use.
 Only the plain text of a typed use changes (section 6.2).
 That text starts with its expected type, and the first `sep` ends that type.
@@ -52,8 +32,7 @@ def Note.text (nt : Note) (m : String) : String :=
   if m.startsWith "expected " && !m.startsWith "expected `" then
     match m.splitOn sep with
     | e :: t :: ts =>
-      inferredText (e.drop "expected ".length).toString nt.param nt.value nt.source nt.decl
-        (sep.intercalate (t :: ts))
+      expectedText (some nt) (e.drop "expected ".length).toString (sep.intercalate (t :: ts))
     | _ => m
   else m
 
