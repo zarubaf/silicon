@@ -1,0 +1,45 @@
+// N reads of a local wait, and after each read a write-back replaces the part `t.0` of N + 1 hardware
+// leaves by another one. Each read undoes the writes after its mark on a copy of its old part, and
+// each undo copies the part that its write replaced. The writes pay for their parts and the tuple
+// pays for each copy, so the work of the copies grows as the fuel.
+// SCALE copy_hw_waiting_writes 8 16 32 64 128
+// TOP M()
+fn swap(comptime K: Nat, mut v: [UInt[8]; K], w: [UInt[8]; K]) -> Int {
+    v = w;
+    return 0;
+}
+module M() domains() {
+// REPEAT i {N}
+    input x{i}: UInt[8];
+// END
+    input z: UInt[8];
+    output y: UInt[8];
+    let b = [
+// REPEAT i {N}
+        x{i} ^ z,
+// END
+        z
+    ];
+    let c = [
+// REPEAT i {N}
+        x{i} & z,
+// END
+        z
+    ];
+    let mut t = ([
+// REPEAT i {N}
+        x{i},
+// END
+        z
+    ], z);
+    let q = (
+// REPEAT i {N}
+        t,
+        swap(t.0, b),
+        t,
+        swap(t.0, c),
+// END
+        0
+    );
+    y := q.0.1;
+}

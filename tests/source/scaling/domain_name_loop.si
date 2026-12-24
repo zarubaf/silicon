@@ -1,0 +1,13 @@
+// N family inputs from a loop in a domain whose name has N + 1 characters. The source writes the
+// name twice, and the fuel of a declaration does not grow with the name, so a copy of the name at
+// each declaration makes work in N * N.
+// SCALE domain_name_loop 16 32 64 128 256
+// TOP M()
+module M() domains(f, dNEST{a||}) {
+    input x: UInt[8] in f;
+    output y: UInt[8] in f;
+    comptime for k in 0..{N} {
+        input p[k]: UInt[8] in dNEST{a||};
+    }
+    y := x;
+}

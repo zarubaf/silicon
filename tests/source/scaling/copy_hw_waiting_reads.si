@@ -1,0 +1,30 @@
+// N reads of a local with N + 1 hardware leaves wait while a write-back changes one leaf. Each read
+// resumes with a copy of the old local, from the live local or from the memo of the read before it.
+// The tuple pays the size of each copy, so the work of the copies grows as the fuel.
+// SCALE copy_hw_waiting_reads 16 32 64 128 256
+// TOP M()
+fn set(mut v: UInt[8], w: UInt[8]) -> Int {
+    v = w;
+    return 0;
+}
+module M() domains() {
+// REPEAT i {N}
+    input x{i}: UInt[8];
+// END
+    input z: UInt[8];
+    output y: UInt[8];
+    let mut a = [
+// REPEAT i {N}
+        x{i},
+// END
+        z
+    ];
+    let q = (
+// REPEAT i {N}
+        a,
+// END
+        set(a[0], z),
+        0
+    );
+    y := q.0[0];
+}
