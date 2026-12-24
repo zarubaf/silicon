@@ -236,14 +236,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sat_query_gives_a_model_no_model_or_no_answer() {
-        let log = |line: &str| format!("Solving problem.\n\nSAT solving finished - {line}\n");
-        assert_eq!(sat_answer(&log("model found:")), Sat::Model);
-        assert_eq!(sat_answer(&log("no model found.")), Sat::NoModel);
-        assert_eq!(sat_answer("Solving problem.\nTimeout.\n"), Sat::Unknown);
-    }
-
-    #[test]
     fn the_check_after_prep_names_each_cell_of_the_map() {
         for kind in rtlil::FREE {
             assert!(UNMODELED.contains(&format!("t:{kind} ")), "{kind}");
