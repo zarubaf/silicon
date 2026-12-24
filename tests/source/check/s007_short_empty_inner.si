@@ -1,0 +1,10 @@
+// S007: `[[], []]` gives `N = 2`, and the walk drops the inner `[]`, so `T` and `M` get no value. The text says that `x` gets `[]` without the form (issue #747).
+// TOP M()
+fn t3(comptime T: Type, comptime M: Nat, comptime N: Nat, x: [[T; M]; N]) -> Nat {
+    return N;
+}
+module M() {
+    // expected-error S007 @+2
+    // expected-message: `t3` leaves out `T`, but `x` gets `[]`, which does not have the form `[[T; M]; N]`; pass a value of the form `[[T; M]; N]` as `x`
+    let v = t3([[], []]);
+}

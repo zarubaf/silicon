@@ -1,0 +1,82 @@
+// The short form of the calls of `short_call_full.si`: a package call, a receiver call of a local
+// function, and a struct argument, each without the static arguments that the argument types fix
+// (ADR 0043). The two files pin the same core IR, so a short call elaborates as its full form.
+// TOP M()
+// CHECK: (design M
+// CHECK-NEXT: (module M
+// CHECK-NEXT: (input bytes$0e (bits 8))
+// CHECK-NEXT: (input bytes$1e (bits 8))
+// CHECK-NEXT: (input index (bits 1))
+// CHECK-NEXT: (input x (bits 4))
+// CHECK-NEXT: (input y (bits 4))
+// CHECK-NEXT: (output byte (bits 8))
+// CHECK-NEXT: (output entry (bits 8))
+// CHECK-NEXT: (output z (bits 4))
+// CHECK-NEXT: (let mix$2c$0ret (bits 4) (xor mix$2c$p$a mix$2c$p$b))
+// CHECK-NEXT: (let mix$2c$p$a (bits 4) x)
+// CHECK-NEXT: (let mix$2c$p$b (bits 4) y)
+// CHECK-NEXT: (let pick$0c$0ret (bits 8) pick$0c$select$0c$0ret)
+// CHECK-NEXT: (let pick$0c$index (bits 1) index)
+// CHECK-NEXT: (let pick$0c$items$0e (bits 8) bytes$0e)
+// CHECK-NEXT: (let pick$0c$items$1e (bits 8) bytes$1e)
+// CHECK-NEXT: (let pick$0c$select$0c$0ret (bits 8) pick$0c$select$0c$mux_tree$0c$0ret)
+// CHECK-NEXT: (let pick$0c$select$0c$all$0e (bits 8) pick$0c$select$0c$items$0e)
+// CHECK-NEXT: (let pick$0c$select$0c$all$1e (bits 8) pick$0c$select$0c$items$1e)
+// CHECK-NEXT: (let pick$0c$select$0c$index (bits 1) pick$0c$index)
+// CHECK-NEXT: (let pick$0c$select$0c$items$0e (bits 8) pick$0c$items$0e)
+// CHECK-NEXT: (let pick$0c$select$0c$items$1e (bits 8) pick$0c$items$1e)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$0ret (bits 8) (mux (icmp eq (and (shru pick$0c$select$0c$mux_tree$0c$index (const 1 0)) (const 1 1)) (const 1 1)) pick$0c$select$0c$mux_tree$0c$high pick$0c$select$0c$mux_tree$0c$low))
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$default (bits 8) pick$0c$select$0c$items$0e)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$high (bits 8) pick$0c$select$0c$mux_tree$0c$mux_tree$1c$0ret)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$index (bits 1) pick$0c$select$0c$index)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$low (bits 8) pick$0c$select$0c$mux_tree$0c$mux_tree$0c$0ret)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$mux_tree$0c$0ret (bits 8) pick$0c$select$0c$all$0e)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$mux_tree$0c$default (bits 8) pick$0c$select$0c$mux_tree$0c$default)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$mux_tree$0c$index (bits 1) pick$0c$select$0c$mux_tree$0c$index)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$mux_tree$1c$0ret (bits 8) pick$0c$select$0c$all$1e)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$mux_tree$1c$default (bits 8) pick$0c$select$0c$mux_tree$0c$default)
+// CHECK-NEXT: (let pick$0c$select$0c$mux_tree$0c$mux_tree$1c$index (bits 1) pick$0c$select$0c$mux_tree$0c$index)
+// CHECK-NEXT: (let select$1c$0ret (bits 8) select$1c$mux_tree$0c$0ret)
+// CHECK-NEXT: (let select$1c$all$0e (bits 8) select$1c$items$0e)
+// CHECK-NEXT: (let select$1c$all$1e (bits 8) select$1c$items$1e)
+// CHECK-NEXT: (let select$1c$index (bits 1) index)
+// CHECK-NEXT: (let select$1c$items$0e (bits 8) bytes$0e)
+// CHECK-NEXT: (let select$1c$items$1e (bits 8) bytes$1e)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$0ret (bits 8) (mux (icmp eq (and (shru select$1c$mux_tree$0c$index (const 1 0)) (const 1 1)) (const 1 1)) select$1c$mux_tree$0c$high select$1c$mux_tree$0c$low))
+// CHECK-NEXT: (let select$1c$mux_tree$0c$default (bits 8) select$1c$items$0e)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$high (bits 8) select$1c$mux_tree$0c$mux_tree$1c$0ret)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$index (bits 1) select$1c$index)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$low (bits 8) select$1c$mux_tree$0c$mux_tree$0c$0ret)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$mux_tree$0c$0ret (bits 8) select$1c$all$0e)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$mux_tree$0c$default (bits 8) select$1c$mux_tree$0c$default)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$mux_tree$0c$index (bits 1) select$1c$mux_tree$0c$index)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$mux_tree$1c$0ret (bits 8) select$1c$all$1e)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$mux_tree$1c$default (bits 8) select$1c$mux_tree$0c$default)
+// CHECK-NEXT: (let select$1c$mux_tree$0c$mux_tree$1c$index (bits 1) select$1c$mux_tree$0c$index)
+// CHECK-NEXT: (assign byte pick$0c$0ret)
+// CHECK-NEXT: (assign entry select$1c$0ret)
+// CHECK-NEXT: (assign z mix$2c$0ret)))
+// DEPS ../../../lib/base.deps
+import base as b;
+struct P(comptime W: Nat) {
+    a: UInt[W],
+    b: UInt[W],
+}
+fn pick(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T {
+    return b::select(items, index);
+}
+fn mix(comptime W: Nat, p: P[W]) -> UInt[W] {
+    return p.a ^ p.b;
+}
+module M() domains() {
+    input bytes: [UInt[8]; 2];
+    input index: UInt[1];
+    input x: UInt[4];
+    input y: UInt[4];
+    output byte: UInt[8];
+    output entry: UInt[8];
+    output z: UInt[4];
+    byte := bytes.pick(index);
+    entry := b::select(bytes, index);
+    z := mix(P[4](x, y));
+}

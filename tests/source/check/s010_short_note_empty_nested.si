@@ -1,0 +1,11 @@
+// S010: the inner `[]` of `[[], []]` at the type `[UInt[W]; 1]`, with `W` = 8 from `a`, gives the note.
+// TOP M()
+fn g(comptime W: Nat, a: UInt[W], b: [[UInt[W]; 1]; 2]) -> UInt[W] {
+    return a;
+}
+module M() {
+    input a: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: expected [UInt[8]; 1] (`W` = 8 from `a`), but the value is `[]`; give a value of [UInt[8]; 1], or give each static argument, as in `g(W, a, b)`
+    let v = g(a, [[], []]);
+}

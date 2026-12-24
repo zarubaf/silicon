@@ -1,0 +1,14 @@
+// S010: a function value at the type `UInt[W]`, with `W` = 8 from `a`, gives the note.
+// TOP M()
+fn h(x: Bool) -> Bool {
+    return x;
+}
+fn g(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return a;
+}
+module M() {
+    input a: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: expected UInt[8] (`W` = 8 from `a`), but the value is fn (Bool) -> Bool; give a value of UInt[8], or give each static argument, as in `g(W, a, b)`
+    let v = g(a, h);
+}
