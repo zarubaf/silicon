@@ -395,23 +395,23 @@ prelude. A local never hides it, and an item hides a prelude function.
 #guard fails (fnBody "let h = 1;\nreturn p.h();") .S003 3 10
 #guard fails ("const g: Nat = 1;\n" ++ fnBody "return p.g();") .S003 3 10
 #guard message ("const g: Nat = 1;\n" ++ fnBody "return p.g();") ==
-  "`g` is not a function; a receiver call `a.f()` needs a function `f`, so " ++
-    "write `g(a)` to call a type or a function value"
+  "`g` is a constant, not a function; a receiver call `a.f()` names only a function, so " ++
+    "write `g(a)` if `g` holds a function value, or name a function after the dot"
 #guard fails ("const len: Nat = 1;\n" ++ fnBody "return p.len();") .S003 3 10
 #guard fails ("module M() {}\n" ++ fnBody "return p.M();") .S003 3 10
 #guard fails ("struct S {}\n" ++ fnBody "return p.S();") .S003 3 10
 #guard fails (fnBody "return p.Bool();") .S003 2 10
 #guard message (fnBody "return p.Bool();") ==
-  "`Bool` is not a function; a receiver call `a.f()` needs a function `f`, so " ++
-    "write `Bool(a)` to call a type or a function value"
+  "`Bool` is a type, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
 #guard fails (fnBody "return p.Reg();") .S003 2 10
 #guard message (fnBody "return p.Reg();") ==
-  "`Reg` is not a function; a receiver call `a.f()` needs a function `f`, so " ++
-    "write `Reg(a)` to call a type or a function value"
+  "`Reg` is a type, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function after the dot"
 #guard fails (fnBody "return p.PortKey();") .S003 2 10
 #guard message (fnBody "return p.PortKey();") ==
-  "`PortKey` is not a function; a receiver call `a.f()` needs a function `f`, so " ++
-    "write `PortKey(a)` to call a type or a function value"
+  "`PortKey` is a struct, not a function; a receiver call `a.f()` names only a function, so " ++
+    "build a `PortKey` with its constructor, or name a function after the dot"
 
 /-! `S003` in the receiver or an argument of a receiver call. The first error by position wins. -/
 #guard fails (fnBody "return q.len();") .S003 2 8
@@ -1181,8 +1181,8 @@ module, and no path of `std` is a variant of a pattern.
 #guard fails "fn f(x: Bool) -> Bool { return x.std(); }" .S003 1 34
 
 #guard message "fn f(x: Bool) -> Bool { return x.std(); }" ==
-  "`std` is not a function; a receiver call `a.f()` needs a function `f`, so write `std(a)` " ++
-    "to call a type or a function value"
+  "`std` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function of its package by a path, as in `a.std::prelude::f()`"
 
 #guard ok "const std: Bool = true;\nfn f() -> Bool { return std; }"
 
