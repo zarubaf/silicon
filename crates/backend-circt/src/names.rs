@@ -105,14 +105,29 @@ fn is_identifier(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '$'
 }
 
-/// The Verilog `verilog` of `firtool` with each reserved word back in the
+/// The identifier of the core name `name` in the Verilog of a design: the
+/// escaped identifier `\<name>` for a keyword of the Verilog standard, else
+/// the name itself (spec section 7.3). Each tool of the repository that
+/// names a port, an instance, a memory, or a module in the Verilog takes it
+/// from here. An escaped identifier ends at the next space, which is not a
+/// part of the name.
+#[must_use]
+pub fn verilog(name: &str) -> Cow<'_, str> {
+    if holds(KEYWORDS, name) {
+        Cow::Owned(format!("\\{name}"))
+    } else {
+        Cow::Borrowed(name)
+    }
+}
+
+/// The Verilog `text` of `firtool` with each reserved word back in the
 /// place of its placeholder. A keyword becomes an escaped identifier, which
 /// a space ends, and it is the same name for each reader of the Verilog.
 /// Only a whole identifier is a placeholder, so a wire that `firtool` names
 /// after an instance with a placeholder keeps its name.
-pub(crate) fn restore(verilog: &str) -> String {
-    let mut out = String::with_capacity(verilog.len());
-    let mut rest = verilog;
+pub(crate) fn restore(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
     while let Some(start) = rest.find(is_identifier) {
         let (before, tail) = rest.split_at(start);
         let end = tail.find(|c| !is_identifier(c)).unwrap_or(tail.len());
@@ -122,13 +137,13 @@ pub(crate) fn restore(verilog: &str) -> String {
             .strip_prefix(PLACEHOLDER)
             .and_then(|t| t.strip_prefix("$$"))
             .filter(|word| is_reserved(word));
-        match word {
-            Some(word) if holds(KEYWORDS, word) => {
-                out.push('\\');
-                out.push_str(word);
+        match word.map(verilog) {
+            // The space ends an escaped identifier.
+            Some(name) if name.starts_with('\\') => {
+                out.push_str(&name);
                 out.push(' ');
             }
-            Some(word) => out.push_str(word),
+            Some(name) => out.push_str(&name),
             None => out.push_str(token),
         }
         rest = after;
