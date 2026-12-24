@@ -1,0 +1,23 @@
+// Three reads nest, and each one steps through the list `t.1` and its element `t.1[0]` to an element of
+// `t.1[0].v`, while the innermost index pushes onto `t.1` and writes `t.1[0]` back (ADR 0044). Each read
+// walks the old part from the element and copies only its end. The fuel equal to the total of `cost` succeeds,
+// and one unit less gives `S015`.
+// FUEL 348
+// TOP M()
+struct E {
+    n: Nat,
+    v: [UInt[8]; 4],
+}
+fn setp(mut z: E) -> Int {
+    z.n = 1;
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut l = list(E);
+    l.push(E(0, [UInt[8]; 4]()));
+    let mut t = (a, l);
+    let r = t.1[0].v[(t.1[0].v[(t.1[0].v[((t.1.push(E(2, [UInt[8]; 4]())), setp(t.1[0]), 0).2, 0).1], 0).1], 0).1];
+    y := t.0 ^ r;
+}
