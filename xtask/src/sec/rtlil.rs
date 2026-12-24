@@ -13,7 +13,7 @@
 //! correct pair fail, but not pass. Rule 4 of the start relation does not
 //! use this reading ([`super::engine::reset_sets`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -48,6 +48,9 @@ struct Module {
     cells: Vec<Cell>,
     /// The connections of the module between two whole wires.
     aliases: Vec<(String, String)>,
+    /// Each signal that a connection of the module or the output `Y` of a
+    /// cell drives, with a signal that it reads.
+    links: Vec<(String, String)>,
     /// Whether a wire has a start value.
     init: bool,
     /// The first constant with an `x` or a `z`.
@@ -57,6 +60,8 @@ struct Module {
 fn parse(text: &str) -> Module {
     let mut module = Module::default();
     let mut cell: Option<Cell> = None;
+    // The signals of the connections of the cell `cell`.
+    let mut pins: Vec<String> = Vec::new();
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         let unknown = |values: &[&str]| {
@@ -78,10 +83,19 @@ fn parse(text: &str) -> Module {
                 module.wires.push(wire);
             }
             (["cell", kind, _], None) => cell = Some(((*kind).to_owned(), BTreeMap::new())),
-            (["end"], Some(_)) => module.cells.extend(cell.take()),
+            (["end"], Some((kind, fields))) => {
+                if kind != "$dff" {
+                    let output = fields.get("\\Y").cloned().unwrap_or_default();
+                    let pins = pins.drain(..).filter(|pin| *pin != output);
+                    module.links.extend(pins.map(|pin| (output.clone(), pin)));
+                }
+                pins.clear();
+                module.cells.extend(cell.take());
+            }
             ([key @ ("parameter" | "connect"), name, value @ ..], Some((_, fields))) => {
                 if *key == "connect" {
                     module.unknown = module.unknown.take().or_else(|| unknown(value));
+                    pins.push(value.join(" "));
                 }
                 fields.insert((*name).to_owned(), value.join(" "));
             }
@@ -90,11 +104,43 @@ fn parse(text: &str) -> Module {
                 if let [a, b] = rest {
                     module.aliases.push(((*a).to_owned(), (*b).to_owned()));
                 }
+                if let Some(at) = signal_end(rest) {
+                    let (driven, read) = rest.split_at(at);
+                    module.links.push((driven.join(" "), read.join(" ")));
+                }
             }
             _ => {}
         }
     }
     module
+}
+
+/// The count of the words of the first signal of the words `words`: a
+/// wire with its range, a constant, or a list in braces.
+fn signal_end(words: &[&str]) -> Option<usize> {
+    if words.first() != Some(&"{") {
+        let range = words.get(1).is_some_and(|w| w.starts_with('['));
+        return (!words.is_empty()).then_some(if range { 2 } else { 1 });
+    }
+    let mut depth = 0_usize;
+    for (at, word) in words.iter().enumerate() {
+        match *word {
+            "{" => depth += 1,
+            "}" => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return Some(at + 1);
+        }
+    }
+    None
+}
+
+/// The names of the wires of the RTLIL signal `signal`.
+fn wires(signal: &str) -> impl Iterator<Item = &str> {
+    signal
+        .split_whitespace()
+        .filter(|w| w.starts_with(['\\', '$']))
 }
 
 impl Module {
@@ -312,6 +358,48 @@ pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
     Ok(())
 }
 
+/// The registers of the side `plain` whose cone holds the input `input`.
+/// The cone of a register is the set of wires that the inputs `D` and `CLK`
+/// of its cell read through cells and connections, up to the outputs of
+/// registers. It is a set of whole wires, so it holds each wire on which the
+/// next value depends, and more. Thus an input outside the cone does not
+/// change the next value of the register, for any state and any other input.
+/// The search runs once, forward from the input. Each cell other than a
+/// register must be a cell of [`PLAIN`] or [`FREE`], whose one output is `Y`.
+pub fn read_by(plain: &str, input: &str) -> Result<BTreeSet<String>> {
+    let module = parse(plain);
+    let mut kinds = module.cells.iter().map(|c| c.0.as_str());
+    if let Some(kind) = kinds.find(|k| *k != "$dff" && cell_fault(k).is_some()) {
+        bail!("the cone of a register has a cell `{kind}`");
+    }
+    let mut readers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (driven, read) in &module.links {
+        for wire in wires(read) {
+            readers.entry(wire).or_default().extend(wires(driven));
+        }
+    }
+    let start = format!("\\{input}");
+    let mut found = vec![start.as_str()];
+    let mut seen: BTreeSet<&str> = found.iter().copied().collect();
+    while let Some(wire) = found.pop() {
+        for reader in readers.get(wire).into_iter().flatten() {
+            if seen.insert(reader) {
+                found.push(reader);
+            }
+        }
+    }
+    let mut registers = BTreeSet::new();
+    for (_, fields) in module.cells.iter().filter(|c| c.0 == "$dff") {
+        let pins = ["\\D", "\\CLK"].iter().filter_map(|pin| fields.get(*pin));
+        let mut cone = pins.flat_map(|signal| wires(signal));
+        let q = fields.get("\\Q").and_then(|q| public(q));
+        if let (true, Some(q)) = (cone.any(|wire| seen.contains(wire)), q) {
+            registers.insert(q.to_owned());
+        }
+    }
+    Ok(registers)
+}
+
 /// One cut of a register of the flat miter: the wire of the register, the
 /// wire `own` that takes the output of its cell, and the wire `view` that
 /// each reader of the register gets.
@@ -441,6 +529,48 @@ mod tests {
             assert!(PLAIN.contains(from), "{from}");
             assert_eq!(side(&PLAIN.replace(from, to)).err().unwrap(), fault);
         }
+    }
+
+    #[test]
+    fn the_cone_of_a_register_holds_each_wire_that_its_next_value_reads() {
+        // `D` reads `\d`, and only `$n` reads the reset.
+        assert!(read_by(PLAIN, "rst").unwrap().is_empty());
+        assert_eq!(
+            read_by(PLAIN, "d").unwrap(),
+            BTreeSet::from(["a".to_owned()])
+        );
+        let mux = "  cell $mux $m\n    parameter \\WIDTH 2\n    connect \\A \\d\n    \
+            connect \\B 2'00\n    connect \\S $y\n    connect \\Y $w\n  end\n";
+        let through = |link: &str| {
+            let text = PLAIN
+                .replace("connect \\D \\d", "connect \\D $w")
+                .replace("  wire $y\n", "  wire $y\n  wire width 2 $w\n")
+                .replace(
+                    "  connect $n \\rst\n",
+                    &format!("  connect $n \\rst\n{link}{mux}"),
+                );
+            !read_by(&text, "rst").unwrap().is_empty()
+        };
+        // Through a connection and the select of a cell, also in a part of a list.
+        assert!(through("  connect $y $n\n"));
+        assert!(through("  connect { $y \\u.clock } { $n \\clock }\n"));
+        assert!(through("  connect $y [0] \\rst\n"));
+        // A register stops the cone: the reset reaches `$y` only through `a` itself.
+        assert!(!through("  connect $y \\a [0]\n"));
+        // The cone does not run backwards through a connection or a cell.
+        assert!(!through("  connect $n $y\n"));
+        let other = PLAIN.replace("cell $dff", "cell $adff");
+        assert!(read_by(&other, "rst").is_err());
+    }
+
+    #[test]
+    fn a_signal_ends_after_its_range_or_its_list() {
+        let words = |text: &'static str| -> Vec<&'static str> { text.split(' ').collect() };
+        assert_eq!(signal_end(&words("\\a [1:0] \\b")), Some(2));
+        assert_eq!(signal_end(&words("\\a \\b")), Some(1));
+        assert_eq!(signal_end(&words("{ \\a { 1'0 \\b } } \\c")), Some(7));
+        assert_eq!(signal_end(&words("{ \\a")), None);
+        assert_eq!(signal_end(&[]), None);
     }
 
     #[test]
