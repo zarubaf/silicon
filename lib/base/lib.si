@@ -125,6 +125,17 @@ pub fn priority_encode(comptime N: Nat, flags: [Bool; N]) -> Valid[UInt[index_wi
     let found = first_set(UInt[W], N, values, flags);
     return Valid[UInt[W]](if (found.valid) { found.data } else { 0 }, found.valid);
 }
+// The OR of the elements whose flags are true, as the Chisel `Mux1H` gives it. No true flag gives
+// the zero of the type. `reinterpret` gives the bits of each element, so each data type works.
+pub fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], flags: [Bool; N]) -> T {
+    static_assert(N >= 1, "onehot_select needs N of at least 1");
+    let B = data_bits(T);
+    let mut bits = UInt[B](0);
+    comptime for i in 0..N {
+        bits = bits | (if (flags[i]) { reinterpret(UInt[B], items[i]) } else { UInt[B](0) });
+    }
+    return reinterpret(T, bits);
+}
 // The OR of the indices of the true flags. The index 0 adds nothing, so the loop starts at 1.
 // The loop builds a chain, and a tree in the source gives no other circuit: the Verilog has
 // one flat OR for each of the two forms.
