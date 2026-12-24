@@ -1,0 +1,9 @@
+// TOP M()
+// S003 "Path without an enum": a first part with no declaration names nothing, at the start of the path.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `q` is not an enum or an import, so `q::f` names nothing; use the name of an enum or of an import
+    y := x.q::f();
+}

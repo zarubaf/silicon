@@ -1,0 +1,9 @@
+// TOP M()
+// S001: a keyword after the dot is no name of a receiver call.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S001 @+2
+    // expected-message: expected a field name
+    y := x.in();
+}

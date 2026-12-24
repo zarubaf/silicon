@@ -1,0 +1,13 @@
+// TOP M()
+// S018: a second `read_port` call by the path `std::prelude::read_port` is a second read request of the memory, as in the bare form.
+module M() domains(clk) {
+    input addr: UInt[2];
+    output q: UInt[8];
+    mem m: [UInt[8]; 4];
+    let r = m.read_port(addr, true);
+    // expected-error S018 @+2
+    // expected-message: the memory `m` has a second `read_port`; the first call is at 7:13; call `read_port` once and keep its response in a `let`
+    let s = m.std::prelude::read_port(addr, true);
+    m.write_port(addr, 0, false);
+    q := r.data;
+}

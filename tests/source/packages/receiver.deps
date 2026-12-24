@@ -1,0 +1,4 @@
+; The root names the package `receiver` with the alias `r`.
+(deps
+  (root (aliases (r 0)))
+  (package 0 "receiver" "1.0.0" "path+receiver" cbc20d690d3019501ed496931de7e67125ebb4517d566a9532e65d776096d241 "receiver/lib.si" (aliases)))

@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S004 "Path of four parts": the path after the dot has at most three parts, so the third `::` is S004.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S004 @+2
+    // expected-message: a path has at most three parts in this slice, for example `a::E::V`; name the item through its import
+    y := x.r::E::A::B();
+}

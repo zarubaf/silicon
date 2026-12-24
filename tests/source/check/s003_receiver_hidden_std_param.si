@@ -1,0 +1,9 @@
+// TOP M()
+// S003 "Receiver call of a hidden import alias": a parameter `std` hides the package `std` in a path.
+fn f(std: UInt[4]) -> UInt[4] {
+    // expected-error S003 @+2
+    // expected-message: `std` names a package, not a function; a receiver call `a.f()` names only a function, so name a function after the dot
+    return std.std();
+}
+module M() domains() {
+}

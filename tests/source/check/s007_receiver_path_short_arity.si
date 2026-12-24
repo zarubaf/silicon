@@ -1,0 +1,10 @@
+// TOP M()
+// DEPS ../../../lib/base.deps
+// S007 "Arity of a call with inferable parameters": the receiver counts, so `insn.b::bits(7, 5, 3, 1)` has 5 arguments, and `b::bits` takes 4, or 3 without `W`.
+import base as b;
+module M() domains() {
+    input insn: UInt[32];
+    output rd: UInt[5];
+    // expected-error S007 @+1
+    rd := insn.b::bits(7, 5, 3, 1);
+}

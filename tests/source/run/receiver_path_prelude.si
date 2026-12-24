@@ -1,0 +1,22 @@
+// A receiver call names a prelude function by the path `std::prelude::f` (ADR 0046). `resize` binds the receiver to its parameter without `comptime`, and each output equals the output of the bare form. `push` and `pop` take the receiver as their first `mut` actual, and `len` counts the list.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output wide: UInt[16];
+    output wide_bare: UInt[16];
+    output count: UInt[8];
+    output count_bare: UInt[8];
+    wide := x.std::prelude::resize(UInt[16]);
+    wide_bare := x.resize(UInt[16]);
+    let mut xs = list(Nat);
+    xs.std::prelude::push(3);
+    xs.std::prelude::push(4);
+    xs.push(5);
+    let top = xs.std::prelude::pop();
+    static_assert(top == 5, "pop by a path gives the last element");
+    count := UInt[8](xs.std::prelude::len());
+    count_bare := UInt[8](xs.len());
+}
+// STEP in=(x 5) out=(count 2 count_bare 2 wide 5 wide_bare 5)
+// STEP in=(x 255) out=(count 2 count_bare 2 wide 255 wide_bare 255)
+// STEP in=(x 0) out=(count 2 count_bare 2 wide 0 wide_bare 0)

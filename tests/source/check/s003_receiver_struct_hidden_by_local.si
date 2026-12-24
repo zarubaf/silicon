@@ -1,0 +1,13 @@
+// TOP M()
+// S003 "Receiver call of a struct": a local never hides the name after the dot, so a struct item keeps its text with a local of its name.
+struct P {
+    a: UInt[4],
+}
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    let P = x;
+    // expected-error S003 @+2
+    // expected-message: `P` is a struct, not a function; a receiver call `a.f()` names only a function, so build a `P` with its constructor, or name a function after the dot
+    y := x.P();
+}

@@ -1,0 +1,9 @@
+// TOP M()
+// S003 "Receiver call of a type": `std::prelude::UInt` names the prelude type, and the text names the whole path.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `std::prelude::UInt` is a type, not a function; a receiver call `a.f()` names only a function, so name a function after the dot
+    y := x.std::prelude::UInt();
+}

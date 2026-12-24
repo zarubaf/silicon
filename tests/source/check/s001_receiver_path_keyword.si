@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S001: a keyword after the `::` of the path of a receiver call is no name.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S001 @+2
+    // expected-message: expected a name
+    y := x.r::in();
+}

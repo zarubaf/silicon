@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "Path without an enum": a struct of a package in a path of three parts is no enum, at the start of the path.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `r::Pair` is not an enum or an import, so `r::Pair::A` names nothing; use the name of an enum or of an import
+    y := x.r::Pair::A();
+}

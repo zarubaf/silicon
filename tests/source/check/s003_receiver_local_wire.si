@@ -1,0 +1,11 @@
+// TOP M()
+// S003 "Receiver call of a local": a wire is a local declaration.
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    wire g: UInt[4];
+    g := x;
+    // expected-error S003 @+2
+    // expected-message: `g` is a local declaration, not a function item; a receiver call `a.f()` never names a local declaration, so write `g(a)` if `g` holds a function value, or name a function after the dot
+    y := x.g();
+}

@@ -1,0 +1,8 @@
+// TOP M()
+// S006: a `comptime fn` has no memory port call, also through the path `std::prelude::read_port`. The rule reads the resolved callee.
+comptime fn h(m: Bool) -> Bool {
+    // expected-error S006 @+1
+    return m.std::prelude::read_port(0, true);
+}
+module M() domains() {
+}

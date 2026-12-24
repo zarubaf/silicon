@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "Unknown variant": a path to a variant that the enum of the package does not declare keeps its text at the variant name, and step 4 does not run.
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `r::E` has no variant `C`; use a variant that `r::E` declares
+    y := x.r::E::C();
+}

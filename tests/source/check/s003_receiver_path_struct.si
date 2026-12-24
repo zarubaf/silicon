@@ -1,0 +1,11 @@
+// TOP M()
+// DEPS ../packages/receiver.deps
+// S003 "Receiver call of a struct": a path after the dot names a `pub` struct of a package. A receiver call names only a function, so the fix builds the struct or names a function (ADR 0046).
+import r as r;
+module M() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S003 @+2
+    // expected-message: `r::Pair` is a struct, not a function; a receiver call `a.f()` names only a function, so build a `r::Pair` with its constructor, or name a function after the dot
+    y := x.r::Pair();
+}
