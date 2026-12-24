@@ -420,22 +420,22 @@ mod tests {
         assert_eq!(
             testbench(&top, &steps),
             "module svsim$$tb;
-  bit \\a$0clk ;
-  bit \\b$0clk ;
-  bit [0:0] \\a$0rst ;
-  bit [7:0] \\req$1f$0e ;
-  wire [3:0] \\q$tag ;
-  wire [0:0] \\add$0k ;
-  \\Two svsim$$dut (.\\a$0clk (\\a$0clk ), .\\b$0clk (\\b$0clk ), .\\a$0rst (\\a$0rst ), \
-             .\\req$1f$0e (\\req$1f$0e ), .\\q$tag (\\q$tag ), .\\add$0k (\\add$0k ));
+  bit a$0clk ;
+  bit b$0clk ;
+  bit [0:0] a$0rst ;
+  bit [7:0] req$1f$0e ;
+  wire [3:0] q$tag ;
+  wire [0:0] add$0k ;
+  Two svsim$$dut (.a$0clk (a$0clk ), .b$0clk (b$0clk ), .a$0rst (a$0rst ), \
+             .req$1f$0e (req$1f$0e ), .q$tag (q$tag ), .add$0k (add$0k ));
   initial begin
-    \\a$0rst = 1'h1;
-    \\req$1f$0e = 8'hfe;
+    a$0rst = 1'h1;
+    req$1f$0e = 8'hfe;
     #1;
-    $display(\"svsim %h %h\", \\q$tag , \\add$0k );
-    \\b$0clk = 1'b1;
+    $display(\"svsim %h %h\", q$tag , add$0k );
+    b$0clk = 1'b1;
     #1;
-    \\b$0clk = 1'b0;
+    b$0clk = 1'b0;
     #1;
     $display(\"svsim done\");
     $finish;
