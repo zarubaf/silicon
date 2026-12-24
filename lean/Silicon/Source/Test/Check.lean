@@ -443,6 +443,19 @@ def lists (s : String) : String :=
 #guard message (lists "xs.push();") == "`push` takes 2 argument(s), but it has 1"
 #guard fails (lists "let a = xs.pop(1);") .S007 6 9
 #guard fails (lists "let a = xs.len(1);") .S007 6 9
+
+/-!
+A receiver call with a path (ADR 0046) is the plain call of its path. It binds, counts, and
+checks its `mut` receiver as the bare form does. Its texts name the path as the source writes it.
+-/
+#guard ok (lists "xs.std::prelude::push(1);\nlet n = xs.std::prelude::pop();")
+#guard fails (lists "zs.std::prelude::push(1);") .S008 6 1
+#guard fails (lists "let t = Int.std::prelude::list();") .S007 6 9
+#guard message (lists "let t = Int.std::prelude::list();") ==
+  "`std::prelude::list` has no parameter without `comptime` for the receiver"
+#guard message (lists "xs.std::prelude::push();") ==
+  "`std::prelude::push` takes 2 argument(s), but it has 1"
+#guard fails (lists "(1 + 1).std::prelude::push(1);") .S008 6 2
 #guard fails (lists "xs.helper();") .S007 6 1
 #guard fails (lists "xs.helper(1, 2);") .S007 6 1
 #guard fails (lists "let a = 1.pair(2, 3);") .S007 6 9

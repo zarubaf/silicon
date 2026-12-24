@@ -78,6 +78,16 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
 #guard exprDump (.method p (.method p (v "x") (fn "f") []) (fn "g") [n 1, v "y"]) ==
   "(method (method (name \"x\") \"f\" ()) \"g\" ((num 1) (name \"y\")))"
 
+/-! A receiver call with a path prints the path as the node `path` (ADR 0046). -/
+#guard exprDump (.method p (v "insn") (.path p none (nm "b") (nm "bits")) [n 7, n 5]) ==
+  "(method (name \"insn\") (path \"b\" \"bits\") ((num 7) (num 5)))"
+#guard exprDump (.method p (v "x") (.path p (some (nm "std")) (nm "prelude") (nm "resize")) []) ==
+  "(method (name \"x\") (path \"std\" \"prelude\" \"resize\") ())"
+#guard exprText (.method p (v "insn") (.path p none (nm "b") (nm "bits")) [n 7, n 5]) ==
+  "insn.b::bits(7, 5)"
+#guard exprText (.method p (.method p (v "x") (.path p (some (nm "a")) (nm "E") (nm "f")) [])
+  (.path p none (nm "b") (nm "g")) []) == "x.a::E::f().b::g()"
+
 /-! Each type kind. -/
 #guard u8.dump == "(index (name \"UInt\") ((num 8)))"
 #guard (t "Bool").dump == "(name \"Bool\")"
