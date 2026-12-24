@@ -1,0 +1,20 @@
+// N reads nest, and each one steps into the array `t.1.0`. The innermost index writes that array back, and then it
+// binds the root `t` again, which holds an array of N leaves (ADR 0044). Each read steps from the part that the write
+// took out and copies only its end, not the root.
+// SCALE place_update_write_rebind 16 32 64 128 256
+// TOP M()
+fn setq(mut z: [UInt[8]; 2]) -> Int {
+    z[0] = UInt[8](9);
+    return 0;
+}
+fn sett(mut z: (UInt[8], ([UInt[8]; 2], [UInt[8]; {N}]))) -> Int {
+    z = (z.0, z.1);
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut t = (a, ([UInt[8](1), UInt[8](2)], [UInt[8]; {N}]()));
+    let r = NEST{t.1.0[(|(setq(t.1.0), sett(t), 0).2|, 0).1]};
+    y := t.0 ^ r;
+}
