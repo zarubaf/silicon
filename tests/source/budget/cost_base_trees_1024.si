@@ -1,0 +1,15 @@
+// The fuel of the trees of the package `base` grows almost linearly: `select` on 1024 elements and `priority_encode` on 1024
+// flags. A tree that a recursion builds pays for names that grow with its depth, so that form escapes this budget.
+// FUEL 1443137
+// TOP M()
+// DEPS ../../../lib/base.deps
+import base as b;
+module M() domains() {
+    input items: [UInt[8]; 1024];
+    input index: UInt[10];
+    input flags: [Bool; 1024];
+    output y: UInt[8];
+    output first: b::Valid[UInt[10]];
+    y := b::select(items, index);
+    first := b::priority_encode(flags);
+}
