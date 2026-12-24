@@ -6,9 +6,10 @@
 //!
 //! Each directory of `tests/sec/` with a file `pair.toml` is one pair. The
 //! file names a reference and a subject, each with its top, its clock, and
-//! its reset. The key `reset_low = true` marks a reset that acts on 0. A
-//! side is a Verilog file, or a Silicon file that `silicon build` turns into
-//! one. Each other port needs a partner of the same name, width, and
+//! its reset. A side with no key `reset` has no reset, and then the other
+//! side has none too. The key `reset_low = true` marks a reset that acts on
+//! 0. A side is a Verilog file, or a Silicon file that `silicon build` turns
+//! into one. Each other port needs a partner of the same name, width, and
 //! direction on the other side. The key `map` names the register map
 //! ([`map`]). With the key `names = true`, the register map comes from the
 //! Verilog name maps of two Silicon sides ([`names`]), and the lines of `map`
@@ -93,7 +94,11 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         let table = table.get(key).and_then(toml::Value::as_table);
         let table = table.with_context(|| format!("no table `{key}`"))?;
         let (file, top) = (dir.join(string(table, "file")?), string(table, "top")?);
-        let (clock, reset) = (string(table, "clock")?, Some(string(table, "reset")?));
+        let clock = string(table, "clock")?;
+        let reset = match table.get("reset") {
+            None => None,
+            Some(_) => Some(string(table, "reset")?),
+        };
         let low = table.get("reset_low").and_then(toml::Value::as_bool);
         anyhow::Ok(Source {
             file,
@@ -158,7 +163,8 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
 
 /// Sets `unset` of each register of the side `read` that is in a start pair
 /// of `pairs`, when a query proves that the reset does not set it. `index`
-/// is the side, and `source` its pair description.
+/// is the side, and `source` its pair description. A side with no reset
+/// input has no reset that sets a register.
 fn prove_starts(
     dir: &Path,
     index: usize,
@@ -174,7 +180,10 @@ fn prove_starts(
         return Ok(());
     }
     let Some(reset) = &source.reset else {
-        bail!("a side with no reset: not in this version");
+        for register in &mut read.registers {
+            register.unset = starts.contains(&register.name.as_str());
+        }
+        return Ok(());
     };
     let inputs = read.ports.iter().filter(|p| p.2);
     let inputs: Vec<(&str, usize)> = inputs.map(|p| (p.0.as_str(), p.1)).collect();
@@ -227,6 +236,9 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     };
     let mut sides = Vec::new();
     let mut faults = Vec::new();
+    if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
+        faults.push("one side has a reset, and the other has none".to_owned());
+    }
     for (index, source) in pair.sides.iter().enumerate() {
         let (file, top) = emitted(source, silicon, dir)?;
         let side = ["reference", "subject"][index];
@@ -418,6 +430,8 @@ mod tests {
         let low = text.replace("rst\"\n[subject]", "rst\"\nreset_low = true\n[subject]");
         let low = super::pair(Path::new("p"), &low).unwrap();
         assert!(low.sides[0].low && !low.sides[1].low);
+        let bare = super::pair(Path::new("p"), &text.replace("reset = \"rst\"\n", "")).unwrap();
+        assert_eq!(bare.sides.map(|s| s.reset), [None, None]);
         assert_eq!(
             (pair.engines, pair.exempt),
             (ENGINES.map(str::to_owned).to_vec(), None)
