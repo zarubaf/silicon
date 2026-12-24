@@ -1,3 +1,9 @@
+CONDITIONAL self: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
+CONDITIONAL start_logic: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
+CONDITIONAL start_pair: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
+CONDITIONAL start_plain: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
+CONDITIONAL start_power_on: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
+CONDITIONAL start_power_on_swapped: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 EXEMPT rule4_silicon_exempt: no engine: rule 4: no proof that the reset does not set `reg$$st` of the subject; remove the line `start st reg$$st`; the reason: #696: the source language has no register with no reset value
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL memory: no engine: reference: the constant `1'x` has an `x`; subject: the constant `1'x` has an `x`
@@ -42,10 +48,6 @@ PASS pick_self: a proof by `abc pdr`; the cover reaches cycle 2; the start relat
 PASS reset_active_low: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
-PASS self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
-PASS start_logic: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
-PASS start_pair: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
-PASS start_plain: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: [`st`/`st`]
 PASS x_case: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_constant: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS x_divide_guard: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
