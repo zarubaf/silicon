@@ -330,3 +330,31 @@ unlisted | Sxxx unscannable crates/parse/src/lib.rs | 354 | 1
 unlisted | S001 unscannable crates/parse/src/lib.rs | 354 | 2
 unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
+# The texts of a receiver call by the kind of its target (#755, ADR 0046): the spec slice
+# replaces "Receiver call of a non-function" with seven rows. The Lean slice removes the `lean`
+# lines and the `unlisted` line of the old text, the Rust slice removes the `rust` lines, and the
+# test slice removes the `pin` lines. The S010 text of a call through a value that is no function
+# matched the old row as a prefix, so it is unlisted now.
+lean | S003 Receiver call of a struct | 755
+rust | S003 Receiver call of a struct | 755
+pin | S003 Receiver call of a struct | 755
+lean | S003 Receiver call of a constant | 755
+rust | S003 Receiver call of a constant | 755
+pin | S003 Receiver call of a constant | 755
+lean | S003 Receiver call of a type | 755
+rust | S003 Receiver call of a type | 755
+pin | S003 Receiver call of a type | 755
+lean | S003 Receiver call of a module | 755
+rust | S003 Receiver call of a module | 755
+pin | S003 Receiver call of a module | 755
+lean | S003 Receiver call of a variant | 755
+rust | S003 Receiver call of a variant | 755
+pin | S003 Receiver call of a variant | 755
+lean | S003 Receiver call of an import alias | 755
+rust | S003 Receiver call of an import alias | 755
+pin | S003 Receiver call of an import alias | 755
+lean | S003 Receiver call of a hidden import alias | 755
+rust | S003 Receiver call of a hidden import alias | 755
+pin | S003 Receiver call of a hidden import alias | 755
+unlisted | S003 `{}` is not a function; a receiver call `a.f()` | 755
+unlisted | S010 `{}` is not a function | 354
