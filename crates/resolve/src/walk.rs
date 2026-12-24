@@ -3,6 +3,7 @@
 //! of passes 2 and 3 apart, because pass 2 errors rank before pass 3 errors (design
 //! section 6.2). It recurses over the AST, so it runs on the front-end thread.
 
+use crate::form;
 use crate::prelude::{Built, INSTANCE_TEXT, Leaf, NAMESPACE, Prelude, STD, STRUCTS};
 use crate::scope::Scopes;
 use crate::{
@@ -149,9 +150,9 @@ struct Walker {
     variant_names: VariantNames,
     /// The next call site of the current item body.
     next_site: usize,
-    /// How many names so far resolved to a parameter. A `fn` item reads the change over its
-    /// signature to tell whether it is generic.
-    param_uses: usize,
+    /// The parameters that the names of the current signature resolved to, in order. A `fn` item
+    /// reads them to tell whether it is generic, and which parameters each parameter type names.
+    param_uses: Vec<DeclId>,
     /// The declaration of each prelude struct, in the order of `STRUCTS`.
     prelude: Vec<DeclId>,
     /// The port names of the module body or the `fn` body that the walk is in (`families`). A
@@ -237,6 +238,7 @@ impl Walker {
             name: name.name.clone(),
             pos: name.pos,
             generic: false,
+            form: None,
         });
         self.names.insert(name.id, Target::Decl(id));
         id
@@ -362,6 +364,7 @@ impl Walker {
             name: name.name.clone(),
             pos: Pos::root(0, 0),
             generic: false,
+            form: None,
         });
         self.names.insert(name.id, Target::Decl(id));
         id
@@ -385,6 +388,7 @@ impl Walker {
             name: "clock".to_owned(),
             pos,
             generic: false,
+            form: None,
         });
         // The scope is new, so the name cannot repeat.
         let _ = self.scopes.declare_local("clock", id);
@@ -409,15 +413,17 @@ impl Walker {
             } => {
                 // The parameters and the top statements of the body share one scope.
                 self.scopes.open();
-                let before = self.param_uses;
-                self.params(params);
+                let uses = self.signature(params);
                 self.ty(ret);
                 // A function is generic when it has a `comptime` parameter, or when a
                 // parameter type or the result type names a parameter.
-                let generic = self.param_uses > before
+                let generic = !self.param_uses.is_empty()
+                    || uses.iter().any(|u| !u.is_empty())
                     || params.iter().any(|q| q.mode == ParamMode::Comptime);
+                let form = form::of(params, &uses, &self.names, &self.decls);
                 if let Some(Target::Decl(id)) = self.names.get(&name.id) {
                     self.decls[id.0].generic = generic;
+                    self.decls[id.0].form = form;
                 }
                 self.next_site = 0;
                 self.ports.clear();
@@ -604,6 +610,20 @@ impl Walker {
     }
 
     /// A parameter type can use the parameters before it.
+    /// The parameters of a `fn` item. The result holds, for each parameter, the parameters that
+    /// its type names.
+    fn signature(&mut self, params: &mut [Param]) -> Vec<Vec<DeclId>> {
+        self.param_uses.clear();
+        let mut uses = Vec::with_capacity(params.len());
+        for param in params {
+            let start = self.param_uses.len();
+            self.ty(&mut param.ty);
+            uses.push(self.param_uses.split_off(start));
+            self.declare(&param.name, Kind::Param);
+        }
+        uses
+    }
+
     fn params(&mut self, params: &mut [Param]) {
         for param in params {
             self.ty(&mut param.ty);
@@ -1474,8 +1494,10 @@ impl Walker {
 
     /// Points the name node `id` at its target.
     fn bind(&mut self, id: NodeId, target: Target) {
-        if matches!(target, Target::Decl(d) if self.decls[d.0].kind == Kind::Param) {
-            self.param_uses += 1;
+        if let Target::Decl(d) = target
+            && self.decls[d.0].kind == Kind::Param
+        {
+            self.param_uses.push(d);
         }
         self.names.insert(id, target);
     }
