@@ -694,3 +694,50 @@ fn the_function_flag_check_does_constant_work() {
     assert!(out("", expr, fuel, 1000).starts_with("S010"));
     assert_eq!(last().flagged, 1);
 }
+
+/// The functions of the short form of a call (ADR 0043), as in Lean `Test.Short`.
+const SHORT: &str = "fn g(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] { return a; }\n\
+    fn h(comptime T: Type, comptime W: Nat, items: [T; 1 << W], index: UInt[W]) -> T \
+    { return items[0]; }\n\
+    fn s(comptime T: Type, x: T, y: Bool) -> T { return x; }\n";
+
+/// The walk charges 1 for each deducible position that it visits. The full form charges its
+/// static arguments instead, and the copy of each static argument charges in both forms.
+#[test]
+fn the_walk_of_a_short_call_charges_each_visit() {
+    let g = cost(SHORT, "g(UInt[8](1), UInt[8](2))");
+    assert_eq!(
+        g + cost("", "8"),
+        cost(SHORT, "g(8, UInt[8](1), UInt[8](2))") + 4
+    );
+    let h = cost(SHORT, "h([UInt[8](1), 2, 3, 4], UInt[2](1))");
+    assert_eq!(
+        h + cost("", "UInt[8]") + cost("", "2"),
+        cost(SHORT, "h(UInt[8], 2, [UInt[8](1), 2, 3, 4], UInt[2](1))") + 5
+    );
+    exact(SHORT, "h([UInt[8](1), 2, 3, 4], UInt[2](1))", h);
+    // A source whose type names no inferable parameter charges its visit too.
+    assert_eq!(
+        cost(SHORT, "s(UInt[8](1), true)") + cost("", "UInt[8]"),
+        cost(SHORT, "s(UInt[8], UInt[8](1), true)") + 2
+    );
+}
+
+/// The number of fuel values below the cost whose `S015` is at the position `at`.
+fn s015_at(src: &str, expr: &str, at: &str) -> u64 {
+    let units = cost(src, expr);
+    let want = format!("S015 {at}");
+    (0..units)
+        .filter(|&u| out(src, expr, u, 1000) == want)
+        .count() as u64
+}
+
+/// An `S015` of the walk is at the call. The receiver call puts the callee name at another
+/// position, so the call position takes only the node of the call and the visits of the walk.
+#[test]
+fn an_s015_of_the_walk_is_at_the_call() {
+    let at = "1:1";
+    let short = s015_at(SHORT, "UInt[8](1).g(UInt[8](2))", at);
+    let full = s015_at(SHORT, "UInt[8](1).g(8, UInt[8](2))", at);
+    assert_eq!(short, full + 4);
+}
