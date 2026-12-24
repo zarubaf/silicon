@@ -131,8 +131,11 @@ impl Program {
         }
         let (params, clocked, _) =
             module_of(&self.items, &self.top).ok_or(BuildFault(Fault::Type))?;
+        // The call names the function by a path, in the plain form or in the receiver form
+        // (ADR 0046), as the program draws it.
+        let receiver = Sha256::digest(self.text().as_bytes())[1] % 2 == 1;
         let (callee, calls) =
-            root_calls(&self.items).map_or((None, Vec::new()), |(f, c)| (Some(f), c));
+            root_calls(&self.items, receiver).map_or((None, Vec::new()), |(f, c)| (Some(f), c));
         let mark = |item: &Item| match item {
             Item::Module { name, .. } if public && *name == self.top => "pub ",
             Item::MutFn(f) if callee.as_ref() == Some(&f.name) => "pub ",
@@ -195,7 +198,9 @@ impl Program {
             external.as_ref().map_or_else(String::new, External::item)
         );
         if let Some(f) = &callee {
-            root = root.replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("));
+            root = root
+                .replace(&format!("= {f}("), &format!("= {ALIAS}::{f}("))
+                .replace(&format!(".{f}("), &format!(".{ALIAS}::{f}("));
         }
         let mid = chain.then(|| {
             format!(
@@ -262,9 +267,9 @@ impl Program {
 
 /// The name of the first function of `items` with a `mut` formal of type
 /// `Int` that runs a `diagnostic`, and the statements of the root that call
-/// it at the sample (0, 0) of the builder. The record of the call thus has
-/// a frame in the root.
-fn root_calls(items: &[Item]) -> Option<(String, Vec<Stmt>)> {
+/// it at the sample (0, 0) of the builder, in the receiver form if
+/// `receiver`. The record of the call thus has a frame in the root.
+fn root_calls(items: &[Item], receiver: bool) -> Option<(String, Vec<Stmt>)> {
     let f = items.iter().find_map(|item| match item {
         Item::MutFn(f) if f.root == STy::Int && f.diag.is_some() => Some(f.name.clone()),
         _ => None,
@@ -274,7 +279,7 @@ fn root_calls(items: &[Item]) -> Option<(String, Vec<Stmt>)> {
         root: "q1".to_owned(),
         f: f.clone(),
         args: vec![int(0)],
-        receiver: false,
+        receiver,
     };
     let root = Stmt::MutLet("q1".to_owned(), STy::Int, int(0));
     Some((f, vec![root, call]))
@@ -540,6 +545,42 @@ mod tests {
         );
         assert!(names.iter().any(|n| n.1.contains(' ')), "{names:?}");
         assert!(names.iter().any(|n| n.1.contains("-1/")), "{names:?}");
+    }
+
+    /// A call in the root names the function of the package by a path, also in the receiver
+    /// form (ADR 0046), and the frame of a receiver call is at its receiver.
+    #[test]
+    fn a_call_in_the_root_names_the_package_function_by_a_path_after_the_dot() {
+        use proptest::strategy::{Strategy, ValueTree};
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let (mut plain, mut receiver) = (0, 0);
+        for _ in 0..64 {
+            let Ok(p) = crate::typed().new_tree(&mut runner).unwrap().current() else {
+                continue;
+            };
+            if !p.ports().domains.is_empty() {
+                continue;
+            }
+            let w = p.workspace().unwrap();
+            plain += usize::from(w.root.contains("= a::k"));
+            let Some((n, line)) = (w.root.lines().enumerate()).find(|(_, l)| l.contains(".a::k"))
+            else {
+                continue;
+            };
+            receiver += 1;
+            let col = line.find("q1.a::").unwrap() + 1;
+            let f = line[col + 5..].split('(').next().unwrap();
+            let frame = format!("((call {f} {} {col}", n + 1);
+            assert!(
+                (w.records.iter()).any(|r| r.contains(&frame)),
+                "{frame} in {:?}",
+                w.records
+            );
+        }
+        assert!(
+            plain >= 1 && receiver >= 1,
+            "{plain} plain, {receiver} receiver"
+        );
     }
 
     /// The extern of a workspace has each port type, each `deps` form, and
