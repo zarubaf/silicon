@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::ast::{
-    BuiltinArgs, Expr, FnParam, Ident, Item, ParamMode, PortForm, Pos, Stmt, TypeExpr,
+    BuiltinArgs, Callee, Expr, FnParam, Ident, Item, ParamMode, PortForm, Pos, Stmt, TypeExpr,
 };
 use crate::{Code, DEFAULT_SYNTAX_DEPTH, Parse};
 use proptest::prelude::*;
@@ -57,8 +57,8 @@ fn sx(e: &Expr) -> String {
         Expr::Call { callee, args, .. } => format!("(call {} {})", sx(callee), list(args)),
         Expr::Index { base, args, .. } => format!("(index {} {})", sx(base), list(args)),
         Expr::Method {
-            recv, name, args, ..
-        } => format!("(method {} {} {})", sx(recv), name.name, list(args)),
+            recv, callee, args, ..
+        } => format!("(method {} {} {})", sx(recv), callee_sx(callee), list(args)),
         Expr::Field { base, field, .. } => format!("(field {} {})", sx(base), field.name),
         Expr::Unit { .. } => "()".to_owned(),
         Expr::Tuple { elems, .. } => format!("(tuple {})", list(elems)),
@@ -135,6 +135,21 @@ fn tx(t: &TypeExpr) -> String {
 /// The first part of a path of three parts with a space, or nothing.
 fn head_sx(head: Option<&Ident>) -> String {
     head.map_or_else(String::new, |h| format!("{} ", h.name))
+}
+
+/// The function of a receiver call: its name, or its path in the shape of a path expression.
+fn callee_sx(callee: &Callee) -> String {
+    match callee {
+        Callee::Name(name) => name.name.clone(),
+        Callee::Path {
+            head, ty, variant, ..
+        } => format!(
+            "(path {}{} {})",
+            head_sx(head.as_ref()),
+            ty.name,
+            variant.name
+        ),
+    }
 }
 
 /// The AST of `const X: T = <expr>;` as the shape of the expression.
@@ -2025,7 +2040,7 @@ fn a_receiver_call_lowers_with_the_positions_of_lean() {
     let Expr::Method {
         pos: p,
         recv,
-        name,
+        callee,
         args,
         ..
     } = value
@@ -2034,7 +2049,7 @@ fn a_receiver_call_lowers_with_the_positions_of_lean() {
     };
     assert_eq!(*p, pos(1, 14));
     assert!(matches!(&**recv, Expr::Name { pos: q, .. } if *q == pos(1, 15)));
-    assert_eq!(name.pos, pos(1, 18));
+    assert_eq!(callee.name().pos, pos(1, 18));
     assert!(matches!(args.as_slice(), [Expr::Name { pos: r, .. }] if *r == pos(1, 20)));
     assert_eq!(shape("x.f().g()"), "(method (method x f ) g )");
 }
@@ -2677,5 +2692,43 @@ fn an_extern_port_with_a_scalar_form_is_valid() {
     assert_eq!(
         first_error("extern module S() = \"k\" { input a: [T; 2][3]; }"),
         None
+    );
+}
+
+#[test]
+fn a_receiver_call_names_its_function_by_a_path() {
+    assert_eq!(
+        shape("insn.b::bits(7, 5)"),
+        "(method insn (path b bits) 7 5)"
+    );
+    assert_eq!(
+        shape("x.std::prelude::resize(T).b::g()[0]"),
+        "(index (method (method x (path std prelude resize) T) (path b g) ) 0)"
+    );
+    assert_eq!(
+        parse("const X: T = x.a::b::f(1);").dump().unwrap().unwrap(),
+        "(const \"X\" (name \"T\") (method (name \"x\") (path \"a\" \"b\" \"f\") ((num 1))))\n"
+    );
+    let first = |expr: &str| {
+        let p = parse(&format!("const X: T = {expr};"));
+        p.errors
+            .first()
+            .map(|e| (e.code, e.pos.col, e.message.clone()))
+    };
+    let paren = "expected `(`".to_owned();
+    assert_eq!(first("x.b::f"), Some((Code::S001, 20, paren.clone())));
+    assert_eq!(first("x.b::f[3]"), Some((Code::S001, 20, paren.clone())));
+    assert_eq!(first("x.b::f.g()"), Some((Code::S001, 20, paren)));
+    assert_eq!(
+        first("x.b::(1)"),
+        Some((Code::S001, 19, "expected a name".to_owned()))
+    );
+    let at = |expr: &str| first(expr).map(|e| (e.0, e.1));
+    assert_eq!(at("x.a::b::c::d()"), Some((Code::S004, 23)));
+    assert_eq!(at("t.0::f(x)"), Some((Code::S001, 17)));
+    assert_eq!(at("x.b::in(1)"), Some((Code::S001, 19)));
+    assert_eq!(
+        first_error("fn f() -> T {\nx.b::f() = 1;\n}"),
+        Some((Code::S001, 2, 10))
     );
 }
