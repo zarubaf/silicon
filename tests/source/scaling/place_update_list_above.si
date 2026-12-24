@@ -1,0 +1,23 @@
+// N reads nest, and each one steps through the list `t.1` and its element `t.1[0]` to an element of `t.1[0].v`.
+// The innermost index pushes onto `t.1` and then writes `t.1[0]` back (ADR 0044). Each read checks its index of
+// `t.1` against the old length, walks the live local to the element, and walks the old part in the log from
+// there, so it copies only its end.
+// SCALE place_update_list_above 16 32 64 128 256
+// TOP M()
+struct E {
+    n: Nat,
+    v: [UInt[8]; {N}],
+}
+fn setp(mut z: E) -> Int {
+    z.n = 1;
+    return 0;
+}
+module M() domains() {
+    input a: UInt[8];
+    output y: UInt[8];
+    let mut l = list(E);
+    l.push(E(0, [UInt[8]; {N}]()));
+    let mut t = (a, l);
+    let r = NEST{t.1[0].v[(|(t.1.push(E(2, [UInt[8]; {N}]())), setp(t.1[0]), 0).2|, 0).1]};
+    y := t.0 ^ r;
+}
