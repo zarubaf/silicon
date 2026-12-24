@@ -232,12 +232,12 @@ inst e e \\byte
     }
 
     #[test]
-    fn the_identifiers_of_a_module_stop_at_its_end() {
+    fn the_registers_of_a_module_stop_at_its_end() {
         let text = "// a\nmodule \\byte (\n  input a\n);\n  reg reg$$x;\nendmodule\n\n\
                     module m(\n);\n  wire _reg$$y_q;\nendmodule\n";
         let found = modules(text);
         let words = |name: &str| found[name].iter().copied().collect::<Vec<_>>();
-        assert_eq!(words("\\byte"), ["a", "input", "reg", "reg$$x"]);
-        assert_eq!(words("m"), ["_reg$$y_q", "wire"]);
+        assert_eq!(words("\\byte"), ["reg$$x"]);
+        assert_eq!(words("m"), [""; 0]);
     }
 }
