@@ -3,9 +3,9 @@
 //! tree that does not have the shape that the parser builds.
 
 use crate::ast::{
-    Arm, Attachment, BinOp, Builtin, BuiltinArgs, DomainBinding, Expr, FnParam, Ident, Item, Key,
-    Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr, UnOp,
-    Variant,
+    Arm, Attachment, BinOp, Builtin, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident,
+    Item, Key, Nat, NodeId, Param, ParamMode, Pattern, PortForm, Pos, Stmt, StructField, TypeExpr,
+    UnOp, Variant,
 };
 use crate::error::LineIndex;
 use rowan::NodeOrToken;
@@ -238,6 +238,21 @@ impl<'a> Lower<'a> {
         } else {
             Some((None, self.ident_at(node, 0)?, self.ident_at(node, 1)?))
         }
+    }
+
+    /// The function of a receiver call: its name, or the parts of its path. The tokens of the
+    /// node are the dot and the parts, because the arguments are in a child node.
+    fn method_callee(&self, node: &SyntaxNode) -> Option<Callee> {
+        if !tokens(node).any(|t| t.kind() == SyntaxKind::ColonColon) {
+            return Some(Callee::Name(self.ident(node)?));
+        }
+        let (head, ty, variant) = self.path_parts(node)?;
+        Some(Callee::Path {
+            pos: head.as_ref().unwrap_or(&ty).pos,
+            head,
+            ty,
+            variant,
+        })
     }
 
     pub(crate) fn source(&self, root: &SyntaxNode) -> Option<Vec<Item>> {
@@ -853,7 +868,7 @@ impl<'a> Lower<'a> {
                 pos,
                 id: self.id(),
                 recv: operand()?,
-                name: self.ident(node)?,
+                callee: self.method_callee(node)?,
                 args: self.args(node)?,
             }),
             IndexExpr => Some(Expr::Index {

@@ -782,9 +782,10 @@ impl<'a> Walker<'a> {
                 pos,
                 id,
                 recv,
-                name,
+                callee,
                 args,
             } => {
+                let name = callee.name();
                 // The receiver evaluates first. It binds to the parameter `bound`, so the
                 // argument `k` binds to the parameter `k` before `bound` and to `k + 1` from
                 // `bound` on.

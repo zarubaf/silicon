@@ -121,13 +121,13 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
         }
         Expr::Method {
             recv,
-            name,
+            callee,
             args: xs,
             ..
         } => {
             expr(recv, POSTFIX, out);
             out.push('.');
-            out.push_str(&name.name);
+            out.push_str(&callee.name().name);
             out.push('(');
             args(xs, out);
             out.push(')');

@@ -1041,14 +1041,14 @@ impl Walker {
             Expr::Method {
                 id,
                 recv,
-                name,
+                callee,
                 args,
                 ..
             } => {
                 self.site(*id);
                 self.expr(recv);
-                self.method_name(name);
-                self.bind_receiver(*id, name);
+                self.method_name(callee.name());
+                self.bind_receiver(*id, callee.name());
                 for arg in args {
                     self.expr(arg);
                 }

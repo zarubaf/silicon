@@ -6,8 +6,8 @@
 //! depth of the parse that made the AST. `Parse::dump` runs it on a stack for that depth.
 
 use crate::ast::{
-    Arm, Attachment, BuiltinArgs, DomainBinding, Expr, FnParam, Ident, Item, Param, Pattern,
-    PortForm, Stmt, StructField, TypeExpr, Variant,
+    Arm, Attachment, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident, Item, Param,
+    Pattern, PortForm, Stmt, StructField, TypeExpr, Variant,
 };
 use std::fmt::{Debug, Write};
 
@@ -96,6 +96,17 @@ fn port_form(form: &PortForm, out: &mut String) {
     }
 }
 
+/// The node `path` of an expression, also as the function of a receiver call.
+fn path(head: Option<&Ident>, ty: &Ident, variant: &Ident, out: &mut String) {
+    node("path", out, |out| {
+        out.push(' ');
+        head_dump(head, out);
+        ident(ty, out);
+        out.push(' ');
+        ident(variant, out);
+    });
+}
+
 fn expr(e: &Expr, out: &mut String) {
     let sp = |out: &mut String| out.push(' ');
     match e {
@@ -142,12 +153,17 @@ fn expr(e: &Expr, out: &mut String) {
             list(args, out, expr);
         }),
         Expr::Method {
-            recv, name, args, ..
+            recv, callee, args, ..
         } => node("method", out, |out| {
             sp(out);
             expr(recv, out);
             sp(out);
-            ident(name, out);
+            match callee {
+                Callee::Name(name) => ident(name, out),
+                Callee::Path {
+                    head, ty, variant, ..
+                } => path(head.as_ref(), ty, variant, out),
+            }
             sp(out);
             list(args, out, expr);
         }),
@@ -180,13 +196,7 @@ fn expr(e: &Expr, out: &mut String) {
         }),
         Expr::Path {
             head, ty, variant, ..
-        } => node("path", out, |out| {
-            sp(out);
-            head_dump(head.as_ref(), out);
-            ident(ty, out);
-            sp(out);
-            ident(variant, out);
-        }),
+        } => path(head.as_ref(), ty, variant, out),
         Expr::Match { scrut, arms, .. } => match_expr(scrut, arms, out),
         Expr::Builtin { args, .. } => builtin(args, out),
         Expr::ArrayType { .. } | Expr::FnType { .. } => type_expr_in_expr(e, out),
