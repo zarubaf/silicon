@@ -7,7 +7,9 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-use backend_circt::{ToolError, design_verilog, lower, memory_configs, models_verilog};
+use backend_circt::{
+    ToolError, design_verilog, lower, memory_configs, models_verilog, verilog_names,
+};
 use clap::{Args, Parser, Subcommand};
 use core_ir::check::check;
 use core_ir::diag::Diagnostic;
@@ -163,9 +165,10 @@ pub enum Command {
     },
     /// Elaborate a Silicon source file and write its core IR, its name map, and its Verilog.
     ///
-    /// Write `F.sil`, `F.names`, and `F.sv` next to the source, or at `--out`. For a design
-    /// with a memory, also write `F.models.sv` with one memory model for each memory
-    /// configuration. The Lean `silicon-check` validates the elaboration first. Print
+    /// Write `F.sil`, `F.names`, `F.svnames`, and `F.sv` next to the source, or at `--out`.
+    /// `F.svnames` maps each port, register, memory, and instance of `F.sv` to its core name.
+    /// For a design with a memory, also write `F.models.sv` with one memory model for each
+    /// memory configuration. The Lean `silicon-check` validates the elaboration first. Print
     /// `validated` or `not validated`, or the first error. A design error touches no file. A
     /// later failure removes each artifact at the prefix.
     Build {
@@ -971,14 +974,15 @@ fn validate_source(
 }
 
 /// The output and the exit code of `build`: the core IR in `PREFIX.sil`, the Verilog of the
-/// design in `PREFIX.sv`, and the Verilog of the memory models in `PREFIX.models.sv`, in the
+/// design in `PREFIX.sv` with its name map `PREFIX.svnames`, and the Verilog of the memory
+/// models in `PREFIX.models.sv`, in the
 /// order of spec section 8.1. A design without a memory gets no models file. Rust elaborates, the command writes
 /// `PREFIX.sil`, Lean validates, and then the backend runs on the text that Lean checks. So a
 /// failure of the backend cannot hide a disagreement of Lean. A Lean rejection of a source
 /// that Rust accepted is a defect of the Rust front end, and it leaves no artifact. A write
 /// goes to a `.tmp` file and then renames, so no artifact is partial. Each exit leaves at most
-/// the artifacts of one build: the write of `PREFIX.sil` removes an old `PREFIX.sv` and an old
-/// `PREFIX.models.sv` first, and a later failure, also of the backend, removes each artifact
+/// the artifacts of one build: the write of `PREFIX.sil` removes an old `PREFIX.sv`, an old
+/// `PREFIX.svnames`, and an old `PREFIX.models.sv` first, and a later failure, also of the backend, removes each artifact
 /// and the temp files. No file is
 /// touched if an artifact path or its temp file is a file that the command read. The command makes each
 /// missing directory of the prefix after the elaboration, and a failure removes the directories
@@ -1003,6 +1007,7 @@ fn build_source(
     let sil = canonical(&c.lowered.design);
     let _ = fs::remove_file(&artifacts.sv);
     let _ = fs::remove_file(&artifacts.models);
+    let _ = fs::remove_file(&artifacts.svnames);
     write_artifact(&artifacts.sil, &sil).inspect_err(|_| artifacts.remove())?;
     write_artifact(&artifacts.names, &name_map(files, &c)).inspect_err(|_| artifacts.remove())?;
     let backend = || backend(&sil);
@@ -1118,19 +1123,26 @@ fn backend(sil: &str) -> Result<Result<Verilog, Output>, Usage> {
         Err(diagnostic) => return Ok(Err(defect(&diagnostic.to_string()))),
     };
     let design = design_verilog(&typed)?;
+    let names = verilog_names(&typed, &design);
     let configs = memory_configs(&typed);
     let models = if configs.is_empty() {
         None
     } else {
         Some(models_verilog(&configs)?)
     };
-    Ok(Ok(Verilog { design, models }))
+    Ok(Ok(Verilog {
+        design,
+        names,
+        models,
+    }))
 }
 
 /// The Verilog of one build.
 struct Verilog {
     /// The text of the design, as `verilog` prints it.
     design: String,
+    /// The Verilog name map of the design (core IR spec, section 7.3).
+    names: String,
     /// The text of the memory models, as `verilog --models` prints it. A design without a
     /// memory has none.
     models: Option<String>,
@@ -1161,8 +1173,8 @@ fn finish(
     }
 }
 
-/// Runs `backend`, writes its Verilog, and prints `status`. The models file comes first, so a
-/// design file never waits for its models. A failure removes the artifacts.
+/// Runs `backend`, writes its Verilog, and prints `status`. The models file and the name map
+/// come first, so a design file never waits for them. A failure removes the artifacts.
 fn emit(
     backend: impl FnOnce() -> Result<Result<Verilog, Output>, Usage>,
     artifacts: &Artifacts,
@@ -1173,6 +1185,7 @@ fn emit(
             .models
             .as_deref()
             .map_or(Ok(()), |models| write_artifact(&artifacts.models, models))
+            .and_then(|()| write_artifact(&artifacts.svnames, &verilog.names))
             .and_then(|()| write_artifact(&artifacts.sv, &verilog.design))
             .map(|()| (status.to_owned(), Exit::Success)),
         Err(output) => Ok(output),
@@ -1184,11 +1197,12 @@ fn emit(
 }
 
 /// The artifact paths of one build: `PREFIX.sil`, the name map `PREFIX.names`, the memory
-/// models `PREFIX.models.sv`, and the design `PREFIX.sv`.
+/// models `PREFIX.models.sv`, the Verilog name map `PREFIX.svnames`, and the design `PREFIX.sv`.
 struct Artifacts {
     sil: PathBuf,
     names: PathBuf,
     models: PathBuf,
+    svnames: PathBuf,
     sv: PathBuf,
     /// The directories that this command made for the artifacts, the innermost first.
     made: Vec<PathBuf>,
@@ -1204,6 +1218,7 @@ impl Artifacts {
             sil: artifact(prefix, "sil"),
             names: artifact(prefix, "names"),
             models: artifact(prefix, "models.sv"),
+            svnames: artifact(prefix, "svnames"),
             sv: artifact(prefix, "sv"),
             made: Vec::new(),
         })
@@ -1242,8 +1257,14 @@ impl Artifacts {
     }
 
     /// Each artifact path, in the order of the writes.
-    fn paths(&self) -> [&PathBuf; 4] {
-        [&self.sil, &self.names, &self.models, &self.sv]
+    fn paths(&self) -> [&PathBuf; 5] {
+        [
+            &self.sil,
+            &self.names,
+            &self.models,
+            &self.svnames,
+            &self.sv,
+        ]
     }
 
     /// Removes each artifact, then the directories of `remove_folders`. A missing file is no
@@ -1791,6 +1812,7 @@ mod tests {
     fn design(text: &str) -> Verilog {
         Verilog {
             design: text.to_owned(),
+            names: String::new(),
             models: None,
         }
     }
@@ -1800,6 +1822,7 @@ mod tests {
         let (_folder, a) = artifacts("models")?;
         let verilog = Verilog {
             design: "top".to_owned(),
+            names: "map".to_owned(),
             models: Some("mem".to_owned()),
         };
         finish(
@@ -1811,6 +1834,7 @@ mod tests {
         .map_err(|u| io::Error::other(u.0))?;
         assert_eq!(fs::read_to_string(&a.sv)?, "top");
         assert_eq!(fs::read_to_string(&a.models)?, "mem");
+        assert_eq!(fs::read_to_string(&a.svnames)?, "map");
         Ok(())
     }
 
