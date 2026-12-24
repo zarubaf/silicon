@@ -12,10 +12,16 @@
 //! direction on the other side. The key `map` names the register map
 //! ([`map`]).
 //!
-//! The command prints one line for each pair, with one of four classes:
+//! The command prints one line for each pair, with one of five classes:
 //!
 //! - `PASS`: an engine proves the obligation for all time, by an induction
-//!   step or by `abc pdr`, and the cover holds.
+//!   step or by `abc pdr`, and the cover holds. The pair has no start pair.
+//! - `CONDITIONAL`: the same proof for a pair with a start relation. It holds
+//!   only if each start pair holds equal values in cycle 1, and no engine
+//!   proves that condition: the shared value of cycle 1 replaces the update
+//!   of cycle 0, which can read the free start state. Rule 4 of the map is a
+//!   necessary check of the condition, not a proof. Thus the class is no
+//!   `PASS`.
 //! - `FAIL`: a check with no engine finds a fault, or an engine gives a
 //!   counterexample.
 //! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
@@ -233,6 +239,11 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         starts.join(", ")
     );
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0])?;
+    if status == Status::Unknown {
+        return Ok(format!(
+            "UNKNOWN {name}: the cover run reached its time limit"
+        ));
+    }
     if status != Status::Pass || !reached.contains(&(miter::COVER.to_owned(), 2)) {
         return Ok(format!(
             "FAIL {name}: no trace reaches cycle 2: the assumption removes each trace"
@@ -244,7 +255,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         failed.sort_by_key(|(label, cycle)| (*cycle, label.starts_with("inv_")));
         match (status, failed.first()) {
             (Status::Pass, _) => {
-                return Ok(format!("PASS {name}: a proof by `{solver}`; {record}"));
+                return Ok(proof_line(name, solver, !starts.is_empty(), &record));
             }
             (Status::Unknown, _) => {}
             (Status::Fail, None) => bail!("`{solver}` gives a counterexample with no assertion"),
@@ -260,6 +271,37 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let (engines, depth) = (pair.engines.join("` or `"), engine::DEPTH);
     let found = format!("no proof by `{engines}`: a bounded check of {depth} cycles is no proof");
     Ok(format!("UNKNOWN {name}: {found}; {record}"))
+}
+
+/// The result line of a proof of the pair `name` by `solver`. A proof with
+/// a start relation (`conditional`) holds only under the condition that each
+/// start pair holds equal values in cycle 1, so it is no `PASS`.
+fn proof_line(name: &str, solver: &str, conditional: bool, record: &str) -> String {
+    if conditional {
+        let condition = "if each start pair holds equal values in cycle 1";
+        format!("CONDITIONAL {name}: a proof by `{solver}` {condition}; {record}")
+    } else {
+        format!("PASS {name}: a proof by `{solver}`; {record}")
+    }
+}
+
+/// The count of the result lines `lines` and of each class. A `CONDITIONAL`
+/// line is no `PASS`, and an `EXEMPT` line is no evidence: no engine ran on
+/// its pair.
+fn summary(lines: &[String]) -> String {
+    let count = |class: &str| {
+        let prefix = format!("{class} ");
+        lines.iter().filter(|l| l.starts_with(&prefix)).count()
+    };
+    format!(
+        "{} pairs: {} PASS, {} CONDITIONAL, {} FAIL, {} UNKNOWN, {} EXEMPT with no evidence",
+        lines.len(),
+        count("PASS"),
+        count("CONDITIONAL"),
+        count("FAIL"),
+        count("UNKNOWN"),
+        count("EXEMPT")
+    )
 }
 
 /// The problems of the result lines `lines` against the inventory `text`.
@@ -306,11 +348,10 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
     );
     let seconds = start.elapsed().as_secs_f64();
     let inventory = paths::sec_inventory();
-    // An `EXEMPT` line is not evidence: no engine ran on its pair.
-    let exempt = lines.iter().filter(|l| l.starts_with("EXEMPT ")).count();
-    let (count, file) = (lines.len(), inventory.display());
     println!(
-        "sec: {count} pairs in {seconds:.1} s, {exempt} exempt with no evidence, against {file}"
+        "sec: {} in {seconds:.1} s, against {}",
+        summary(&lines),
+        inventory.display()
     );
     Ok(audit(&repo.read(&inventory)?, &lines))
 }
@@ -350,6 +391,24 @@ mod tests {
         assert_eq!(
             error(&format!("engines = [\"smtbmc\"]\n{text}")),
             "`smtbmc` is no engine"
+        );
+    }
+
+    #[test]
+    fn a_proof_with_a_start_relation_is_conditional() {
+        assert_eq!(
+            proof_line("p", "abc pdr", false, "r"),
+            "PASS p: a proof by `abc pdr`; r"
+        );
+        assert_eq!(
+            proof_line("p", "abc pdr", true, "r"),
+            "CONDITIONAL p: a proof by `abc pdr` if each start pair holds equal values in \
+             cycle 1; r"
+        );
+        let lines = ["PASS a", "CONDITIONAL b", "UNKNOWN c", "UNKNOWN d"].map(str::to_owned);
+        assert_eq!(
+            summary(&lines),
+            "4 pairs: 1 PASS, 1 CONDITIONAL, 0 FAIL, 2 UNKNOWN, 0 EXEMPT with no evidence"
         );
     }
 
