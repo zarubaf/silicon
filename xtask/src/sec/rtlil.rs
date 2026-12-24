@@ -4,22 +4,20 @@
 //! the RTLIL text that Yosys writes after `proc` and `flatten`, so each
 //! register is one cell and the side is one module.
 //!
-//! A register bit **has a reset** when, after `opt_dff`, a cell `$sdff` or
-//! `$sdffe` drives it, the cell acts on a reset of 1, and its `SRST` input is
-//! the reset port of the unit. An OR with the reset port as an input counts
-//! as the reset port too: it is 1 when the reset is 1. In both cells the
-//! reset wins over the enable. `opt_dff` makes such a cell from a
-//! multiplexer with a constant input before the register. Thus `if (reset)
-//! r <= 0; else ...` in an `always` block and `r <= reset ? 0 : d` give the
-//! same cell. For a register with a second condition for the same constant,
-//! `opt_dff` makes a `$reduce_or` of the two conditions. A cell `$sdffce` is
-//! no reset here, because its reset needs the enable. A reset in other logic
-//! before a register, for example `d & ~reset`, is invisible to this
-//! reading: the bit counts as a bit with no reset.
+//! A register bit **has a reset** when its next value in a reset cycle is a
+//! constant. The pair file names the reset port and the level at which it
+//! acts. Yosys ties the port to that level and propagates the constants
+//! ([`super::engine::reset_probe`]). The bit has a reset when the `D` input
+//! of its register is then 0 or 1. Thus `if (reset) r <= 0; else ...`, `r <=
+//! reset ? 0 : d`, a reset that acts on 0, and a mask `d & ~reset` all give
+//! a reset. A reset that needs an enable gives none, because the next value
+//! then depends on the state. The propagation is not complete, so a bit can
+//! lose its reset, and then it gets a fresh value in cycle 1. A bit never
+//! gets a reset that it does not have.
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 /// A port of a side: its name, its width, and whether it is an input.
 pub type Port = (String, usize, bool);
@@ -193,24 +191,31 @@ fn cell_fault(kind: &str) -> Option<&'static str> {
     }
 }
 
-/// The bits `(wire, index)` of a signal of RTLIL: a wire, a part of a wire,
-/// or a list of them in braces.
-fn bits(signal: &str, module: &Module) -> Result<Vec<(String, usize)>> {
+/// Whether each bit of the RTLIL signal `signal` is a constant 0 or 1, from
+/// bit 0. A signal is a wire, a part of a wire, a constant such as `4'01x0`,
+/// or a list of them in braces with the highest part first.
+fn constant_bits(signal: &str, module: &Module) -> Result<Vec<bool>> {
     let mut found = Vec::new();
     let words = signal.split_whitespace();
     let mut words = words.filter(|w| !matches!(*w, "{" | "}")).peekable();
-    while let Some(name) = words.next() {
-        let width = module.width(name).context("a signal names no wire")?;
+    while let Some(word) = words.next() {
+        let constant = word.starts_with(|c: char| c.is_ascii_digit());
+        if let (true, Some((_, bits))) = (constant, word.split_once('\'')) {
+            found.extend(bits.chars().map(|bit| matches!(bit, '0' | '1')));
+            continue;
+        }
+        let width = module.width(word).context("a signal names no wire")?;
         let range = words.next_if(|w| w.starts_with('['));
-        let (high, low) = match range.map(|r| r.trim_matches(['[', ']'])) {
-            None => (width - 1, 0),
+        let count = match range.map(|r| r.trim_matches(['[', ']'])) {
+            None => width,
             Some(range) => {
                 let (high, low) = range.split_once(':').unwrap_or((range, range));
-                (high.parse()?, low.parse()?)
+                high.parse::<usize>()? + 1 - low.parse::<usize>()?
             }
         };
-        found.extend((low..=high).map(|bit| (name.to_owned(), bit)));
+        found.extend(std::iter::repeat_n(false, count));
     }
+    found.reverse();
     Ok(found)
 }
 
@@ -219,11 +224,11 @@ fn public(name: &str) -> Option<&str> {
     name.strip_prefix('\\')
 }
 
-/// Reads one side: `plain` is its RTLIL after `proc` and `flatten`, and
-/// `classes` is the same design after `opt_dff`. `clock` and `reset` name
-/// the two ports of the unit. Returns the side, or the fault that stops the
+/// Reads one side: `plain` is its RTLIL after `proc` and `flatten`. `clock`
+/// and `reset` name the two ports of the unit. Returns the side with no
+/// reset on each bit ([`resets`] reads them), or the fault that stops the
 /// comparison before an engine runs.
-pub fn read(plain: &str, classes: &str, clock: &str, reset: &str) -> Result<Result<Side, String>> {
+pub fn read(plain: &str, clock: &str, reset: &str) -> Result<Result<Side, String>> {
     let module = parse(plain);
     let mut ports = Vec::new();
     for (name, width, direction) in &module.wires {
@@ -275,43 +280,33 @@ pub fn read(plain: &str, classes: &str, clock: &str, reset: &str) -> Result<Resu
             reset: vec![false; width],
         });
     }
-    let classes = parse(classes);
-    let mut resets = classes.group(&format!("\\{reset}"));
-    let mut grown = true;
-    while std::mem::take(&mut grown) {
-        for cell in &classes.cells {
-            let (kind, fields) = cell;
-            let bit = kind == "$or" && is_one(cell, "\\A_WIDTH") && is_one(cell, "\\B_WIDTH");
-            let or = bit || matches!(kind.as_str(), "$reduce_or" | "$logic_or");
-            let reads = |key| {
-                let words = fields.get(key).map(|s| s.split(' '));
-                words.is_some_and(|mut words| words.any(|w| resets.iter().any(|r| r == w)))
-            };
-            // Each name of `resets` is a wire of one bit, so a word is the whole signal.
-            let y = fields.get("\\Y").filter(|y| classes.width(y) == Some(1));
-            let y = y.filter(|y| !resets.contains(y));
-            if let (true, Some(y)) = (or && (reads("\\A") || reads("\\B")), y) {
-                resets.extend(classes.group(y));
-                grown = true;
-            }
-        }
-    }
-    for cell in &classes.cells {
-        let (kind, fields) = cell;
-        let srst = fields.get("\\SRST").is_some_and(|s| resets.contains(s));
-        if matches!(kind.as_str(), "$sdff" | "$sdffe") && srst && is_one(cell, "\\SRST_POLARITY") {
-            let q = fields.get("\\Q").context("a register has no `Q`")?;
-            for (wire, bit) in bits(q, &classes)? {
-                let mut named = registers
-                    .iter_mut()
-                    .filter(|r| public(&wire) == Some(&*r.name));
-                if let Some(flag) = named.next().and_then(|r| r.reset.get_mut(bit)) {
-                    *flag = true;
-                }
-            }
-        }
-    }
     Ok(Ok(Side { ports, registers }))
+}
+
+/// Marks each register bit of `side` that the reset sets. `probe` is the
+/// RTLIL of [`super::engine::reset_probe`]: the side with its reset at the
+/// active level, after the propagation of the constants.
+pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
+    let module = parse(probe);
+    for (kind, fields) in &module.cells {
+        let (Some(q), Some(d)) = (fields.get("\\Q"), fields.get("\\D")) else {
+            continue;
+        };
+        let register = side
+            .registers
+            .iter_mut()
+            .find(|r| public(q) == Some(&*r.name));
+        if let (true, Some(register)) = (kind == "$dff", register) {
+            let constant = constant_bits(d, &module)?;
+            ensure!(
+                constant.len() == register.reset.len(),
+                "the register `{}` changes its width",
+                register.name
+            );
+            register.reset = constant;
+        }
+    }
+    Ok(())
 }
 
 /// One cut of a register of the flat miter: the wire of the register, the
@@ -351,15 +346,27 @@ mod tests {
 
     /// The side of `plain`.
     fn side(plain: &str) -> Result<Side, String> {
-        read(plain, plain, "clock", "rst").unwrap()
+        read(plain, "clock", "rst").unwrap()
     }
 
     #[test]
-    fn a_side_has_its_ports() {
-        let found = side(PLAIN).unwrap();
+    fn a_side_has_its_ports_and_a_bit_with_a_constant_in_the_reset_has_a_reset() {
+        let mut found = side(PLAIN).unwrap();
         let ports = [("d", 2, true), ("q", 2, false)].map(|(n, w, i)| (n.to_owned(), w, i));
         assert_eq!(found.ports, ports);
         assert!(!found.registers[0].has_reset());
+        for (d, reset) in [
+            ("{ \\d [1] 1'0 }", [true, false]),
+            ("2'1x", [false, true]),
+            ("{ 1'1 $n }", [false, true]),
+            ("\\d", [false, false]),
+        ] {
+            let probe = PLAIN.replace("connect \\D \\d", &format!("connect \\D {d}"));
+            resets(&probe, &mut found).unwrap();
+            assert_eq!(found.registers[0].reset, reset, "{d}");
+        }
+        let wide = PLAIN.replace("connect \\D \\d", "connect \\D 3'000");
+        assert!(resets(&wide, &mut found).is_err());
     }
 
     #[test]
