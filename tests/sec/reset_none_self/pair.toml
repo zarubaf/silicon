@@ -1,0 +1,12 @@
+# A register with no reset against itself, with a start pair.
+map = "map.txt"
+
+[reference]
+file = "../designs/hold.sv"
+top = "hold"
+clock = "clock"
+
+[subject]
+file = "../designs/hold.sv"
+top = "hold"
+clock = "clock"

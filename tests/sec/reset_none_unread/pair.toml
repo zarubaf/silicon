@@ -1,0 +1,10 @@
+# Two designs with no reset whose outputs read no register.
+[reference]
+file = "../designs/sum_late.sv"
+top = "sum_late"
+clock = "clock"
+
+[subject]
+file = "../designs/sum_late_other.sv"
+top = "sum_late"
+clock = "clock"

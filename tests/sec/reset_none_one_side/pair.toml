@@ -1,0 +1,13 @@
+# A reset on one side only.
+map = "map.txt"
+
+[reference]
+file = "../designs/hold.sv"
+top = "hold"
+clock = "clock"
+
+[subject]
+file = "../designs/hold_reset.sv"
+top = "hold"
+clock = "clock"
+reset = "reset"

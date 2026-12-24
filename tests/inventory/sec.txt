@@ -1,3 +1,4 @@
+CONDITIONAL reset_none_self: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 CONDITIONAL self: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 CONDITIONAL start_logic: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 CONDITIONAL start_pair: a proof by `smtbmc yices` if each start pair holds equal values in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`u.mem_q`]
@@ -13,6 +14,10 @@ FAIL pick_mutant_case: a counterexample of `smtbmc yices`: the output `r` differ
 FAIL pick_mutant_index: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL reset_active_low_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL reset_in_logic_mutant: a counterexample of `abc pdr`: the output `bad` differs in cycle 8; the cover reaches cycle 2; the start relation: []
+FAIL reset_none_free: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
+FAIL reset_none_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; the start relation: [`st`/`st`]
+FAIL reset_none_one_side: no engine: one side has a reset, and the other has none; rule 4: no proof that the reset does not set `st` of the subject; remove the line `start st st`
+FAIL reset_none_power_on: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: [`st`/`st`]
 FAIL reset_wide_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL reset_wrong_level: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the start relation: []
 FAIL rule1_two_partners: no engine: rule 1: `st` of the reference has two partners
@@ -52,6 +57,7 @@ PASS pick_self: a proof by `abc pdr`; the cover reaches cycle 2; the start relat
 PASS pipe_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS reset_active_low: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; the start relation: []
+PASS reset_none_unread: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []
 PASS table_order: a proof by `smtbmc yices`; the cover reaches cycle 2; the start relation: []

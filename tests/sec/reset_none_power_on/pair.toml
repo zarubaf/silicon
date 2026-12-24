@@ -1,0 +1,12 @@
+# Two designs with no reset that differ in their power-on behavior.
+map = "map.txt"
+
+[reference]
+file = "../designs/hold.sv"
+top = "hold"
+clock = "clock"
+
+[subject]
+file = "../designs/hold_seen.sv"
+top = "hold"
+clock = "clock"
