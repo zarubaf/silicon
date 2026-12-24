@@ -56,9 +56,9 @@ enum Change {
     /// A `push`, and the length that the list had before.
     Push { len: usize },
     /// A `pop`: the element that left, and the length that the list had before.
-    Pop { saved: Agg, len: usize },
-    /// A write into the part of a static local: the part that left.
-    Replace(Value),
+    Pop { saved: Val, len: usize },
+    /// A write into the part of a static local: the static part that left.
+    Replace(Val),
     /// A place update in place: the part that left and the old forms of its path.
     Write(Undo),
     /// A write that binds the local again: the local that left.
@@ -85,7 +85,7 @@ impl Edit {
     }
 
     /// A `pop` of the list at `keys`, which had `len` elements.
-    fn pop(keys: Vec<usize>, saved: Agg, len: usize, stats: Vec<(u64, u64)>) -> Edit {
+    fn pop(keys: Vec<usize>, saved: Val, len: usize, stats: Vec<(u64, u64)>) -> Edit {
         Edit {
             keys,
             change: Change::Pop { saved, len },
@@ -97,7 +97,7 @@ impl Edit {
     fn replace(keys: Vec<usize>, old: Value) -> Edit {
         Edit {
             keys,
-            change: Change::Replace(old),
+            change: Change::Replace(Val::Static(old)),
             stats: Vec::new(),
         }
     }
@@ -232,11 +232,15 @@ impl History {
         self.entries.push(e);
     }
 
-    /// The local that the `Rebind` entry at `pos` took out.
+    /// The part that the entry at `pos` took out: the element of a `pop`, the part of a write,
+    /// or the local of a `Rebind`. A `push` takes nothing out.
     fn saved(&self, pos: usize) -> Option<&Val> {
         match &self.entries.get(pos)?.change {
-            Change::Rebind(old) => Some(old),
-            _ => None,
+            Change::Pop { saved, .. } | Change::Replace(saved) | Change::Rebind(saved) => {
+                Some(saved)
+            }
+            Change::Write(undo) => Some(&undo.old),
+            Change::Push { .. } => None,
         }
     }
 
@@ -407,6 +411,16 @@ fn node_stats(root: &Agg, keys: &[usize]) -> Vec<(u64, u64)> {
     stats
 }
 
+/// The size of the static parts of a saved part, which a test counts as copied.
+#[cfg(test)]
+fn val_size(v: &Val) -> u64 {
+    match v {
+        Val::Agg(a) => super::static_size(a),
+        Val::Static(v) => v.size(),
+        _ => 0,
+    }
+}
+
 /// The part of the value `v` at the numbers `keys`.
 fn value_at<'a>(v: &'a mut Value, keys: &[usize]) -> Option<&'a mut Value> {
     let mut cur = v;
@@ -438,12 +452,12 @@ fn undo_in(copy: &mut Val, at: usize, e: &Edit) {
         }
         (
             Change::Pop {
-                saved: Agg::Static(saved),
+                saved: Val::Static(saved),
                 ..
             },
             Value::List(_, ys),
         ) => ys.push(saved.clone()),
-        (Change::Replace(saved), part) => *part = saved.clone(),
+        (Change::Replace(Val::Static(saved)), part) => *part = saved.clone(),
         _ => {}
     };
     match copy {
@@ -489,7 +503,11 @@ fn undo_in(copy: &mut Val, at: usize, e: &Edit) {
                         Change::Push { .. } => {
                             parts.0.pop();
                         }
-                        Change::Pop { saved, .. } => parts.0.push(saved.clone()),
+                        Change::Pop { saved, .. } => {
+                            if let Ok(saved) = Agg::of_val(saved.clone()) {
+                                parts.0.push(saved);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -667,7 +685,10 @@ impl Store {
     /// Logs the `pop` of `saved` that `before` was made for, if a read waits at the local.
     pub(in crate::eval) fn log_pop(&mut self, before: Before, saved: &Agg) {
         if let Some(p) = before.0 {
-            self.log_edit(p.root, Edit::pop(p.keys, saved.clone(), p.len, p.stats));
+            self.log_edit(
+                p.root,
+                Edit::pop(p.keys, saved.clone().into_val(), p.len, p.stats),
+            );
         }
     }
 
@@ -783,13 +804,23 @@ impl Store {
             }
             // A `pop` took out the element that the steps name, or a part above it. The read
             // walks the live local up to the list, and the saved element is the old part.
-            Some(s) if log.saved(s.pos).is_none() => match log.entries.get(s.pos) {
-                Some(Edit {
-                    change: Change::Pop { .. },
-                    ..
-                }) if c.exact && s.used > c.base => Walk::Split(s.used - 1 - c.base),
-                _ => Walk::Copy,
-            },
+            Some(s)
+                if !matches!(
+                    log.entries.get(s.pos),
+                    Some(Edit {
+                        change: Change::Rebind(_),
+                        ..
+                    })
+                ) =>
+            {
+                match log.entries.get(s.pos) {
+                    Some(Edit {
+                        change: Change::Pop { .. },
+                        ..
+                    }) if c.exact && s.used > c.base => Walk::Split(s.used - 1 - c.base),
+                    _ => Walk::Copy,
+                }
+            }
             Some(s) => {
                 let clear = if c.exact {
                     log.first_crossed(&ends, c.base, mark.at, s.pos).is_none()
@@ -1015,13 +1046,8 @@ impl Store {
                 crate::counters::Count::Copies,
                 match &e.change {
                     Change::Push { .. } | Change::Rebind(_) => 0,
-                    Change::Pop { saved: w, .. } => super::static_size(w),
-                    Change::Replace(w) => w.size(),
-                    Change::Write(undo) => match &undo.old {
-                        Val::Agg(a) => super::static_size(a),
-                        Val::Static(v) => v.size(),
-                        _ => 0,
-                    },
+                    Change::Pop { saved: w, .. } | Change::Replace(w) => val_size(w),
+                    Change::Write(undo) => val_size(&undo.old),
                 },
             );
             undo_in(&mut v, path.len(), e);
@@ -1048,15 +1074,7 @@ impl Store {
             None => Store::own(self.current(mark.root, path)),
             Some(s) => {
                 let rel = path.get(s.used..)?;
-                match &log.entries.get(s.pos)?.change {
-                    Change::Pop { saved: part, .. } => Store::own(self.agg_element(part, rel)),
-                    Change::Replace(part) => {
-                        Store::own(crate::hw::Seen::Static(self.element(part, rel)))
-                    }
-                    Change::Write(undo) => Store::own(self.part_of(&undo.old, rel)),
-                    Change::Rebind(old) => Store::own(self.part_of(old, rel)),
-                    Change::Push { .. } => return None,
-                }
+                Store::own(self.part_of(log.saved(s.pos)?, rel))
             }
         })
     }
