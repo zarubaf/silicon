@@ -48,6 +48,7 @@ theorem Statement.of_erased
 
 private def p : Pos := ⟨0, 1, 1⟩
 private def nm (s : String) : Ident := ⟨p, s⟩
+private def fn (s : String) : Callee := .name (nm s)
 private def v (s : String) : Expr := .name p s
 private def t (s : String) : TypeExpr := .name p s
 
@@ -169,17 +170,17 @@ Receiver calls: on a name, a field, a sum, and a call result, then an index and 
 result.
 -/
 example : Printable [.const p (nm "X") (t "T")
-    (.tuple p [.method p (v "a") (nm "m") [], .method p (.field p (v "a") (nm "b")) (nm "m")
-      [v "x", .num p 1], .method p (.binary p .add (v "a") (v "b")) (nm "m") [],
-      .index p (.method p (.method p (v "a") (nm "m") [v "x"]) (nm "n") []) [.num p 0],
-      .call p (.method p (v "a") (nm "m") []) [v "y"]])] := by decide +kernel
+    (.tuple p [.method p (v "a") (fn "m") [], .method p (.field p (v "a") (nm "b")) (fn "m")
+      [v "x", .num p 1], .method p (.binary p .add (v "a") (v "b")) (fn "m") [],
+      .index p (.method p (.method p (v "a") (fn "m") [v "x"]) (fn "n") []) [.num p 0],
+      .call p (.method p (v "a") (fn "m") []) [v "y"]])] := by decide +kernel
 example : Printable [.fn p false (nm "f") [] (t "T")
-    [.expr p (.method p (v "xs") (nm "push") [v "x"])]] := by decide +kernel
+    [.expr p (.method p (v "xs") (fn "push") [v "x"])]] := by decide +kernel
 
 /-! A keyword as a method name, and a receiver call as an assignment target. -/
-example : ¬ Printable [.const p (nm "X") (t "T") (.method p (v "a") (nm "in") [])] := by decide
+example : ¬ Printable [.const p (nm "X") (t "T") (.method p (v "a") (fn "in") [])] := by decide
 example : ¬ Printable [.fn p false (nm "f") [] (t "T")
-    [.assign p (.method p (v "a") (nm "m") []) (v "x")]] := by decide
+    [.assign p (.method p (v "a") (fn "m") []) (v "x")]] := by decide
 
 /-! An enum with and without payload types, a variant path, and a constructor call. -/
 example : Printable [.enum p (nm "Op") (t "T")

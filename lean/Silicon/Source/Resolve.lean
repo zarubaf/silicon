@@ -230,8 +230,9 @@ inductive Pattern where
 /-!
 The resolved expression and type expression. They are those of `Source.Syntax` with a `Ref` at
 each name, so they are mutually recursive too. The container forms keep the shape of the parsed
-forms. A `call` and a `method` hold their call site. The `fn` of a `method` is a `fn` item or
-a prelude function, and its `param` is the parameter that the receiver binds to. A type name
+forms. A `call` and a `method` hold their call site. The `callee` of a `method` is its parsed
+name or path. Its `fn` is a `fn` item or a prelude function: the reference of the plain call of
+that name or path. Its `param` is the parameter that the receiver binds to. A type name
 refers to a prelude type, a `struct` item, a `type` item, or a local. A local holds a value of
 type `Type`, which `Elab` checks. A function type keeps its form, with the `mut` mark of each
 parameter type. A `match` holds its scrutinee and its arms. The parser checked the operands
@@ -259,7 +260,7 @@ mutual
     | array (pos : Pos) (elems : List Expr)
     | select (pos : Pos) (base : Expr) (litPos : Pos) (index : Nat)
     | arrayType (pos : Pos) (elem : TypeExpr) (len : Expr)
-    | method (pos : Pos) (recv : Expr) (name : Ident) (fn : Ref) (param : Option Nat)
+    | method (pos : Pos) (recv : Expr) (callee : Source.Callee) (fn : Ref) (param : Option Nat)
         (args : List Expr) (site : Nat)
     | fnType (pos : Pos) (params : List FnParam) (ret : TypeExpr)
     | variant (pos : Pos) (ty variant : Ident) (item index : Nat) (args : List Expr)
@@ -767,6 +768,7 @@ The state of the walk. `env` maps each visible name to its innermost declaration
 number of the current scope, and `scopes` the next free scope number. `locals` is the next local
 number of the current item, and `sites` its next call site. `ports` holds the port names of the
 current body (`PortName`). `dup` holds the first `S002`, and `unknown` the first `S003`.
+`failed` counts the `S003` errors, so a step can tell whether an earlier step failed.
 -/
 structure St where
   env : Std.TreeMap String Binding compare
@@ -777,6 +779,7 @@ structure St where
   ports : Std.TreeMap String PortName compare
   dup : Option Error
   unknown : Option Error
+  failed : Nat
 
 /-! An item scope: each item name of a file and the index of its item. -/
 abbrev Names := Std.TreeMap String Nat compare
@@ -806,7 +809,7 @@ abbrev M := ReaderT File (StateM St)
 def recordDup (e : Error) : M Unit := modify fun s => { s with dup := earlier s.dup e }
 
 def recordUnknown (e : Error) : M Unit :=
-  modify fun s => { s with unknown := earlier s.unknown e }
+  modify fun s => { s with unknown := earlier s.unknown e, failed := s.failed + 1 }
 
 /-!
 Adds `n` to the current scope with `ref`. Another declaration of the same scope is `S002` at the
@@ -968,25 +971,6 @@ def isType : Ref → M Bool
 def site : M Nat := modifyGet fun s => (s.sites, { s with sites := s.sites + 1 })
 
 /-!
-The function `m` of a receiver call: a `fn` item of the item scope, else a prelude function. A
-local does not hide it. Another name is `S003` at `m`. The package `std` is no function.
--/
-def method (m : Ident) : M Ref := do
-  let notFn : M Ref := do
-    recordUnknown ⟨.S003, m.pos, s!"`{m.name}` is not a function; a receiver call `a.f()` " ++
-      s!"needs a function `f`, so write `{m.name}(a)` to call a type or a function value"⟩
-    return default
-  match (← read).names.get? m.name with
-  | some i => if (← read).items[i]? matches some (.fn ..) then return .item i else notFn
-  | none =>
-    match ← inPrelude m.name with
-    | some (.fn f) => return .fn f
-    | some _ => notFn
-    | none =>
-      if m.name == stdName then return ← notFn
-      missing m.pos m.name; return default
-
-/-!
 The parameter of the function `f` that the receiver of a receiver call binds to. It is the first
 parameter without a written `comptime` mark, also in a `comptime fn` (section 5.6).
 -/
@@ -1128,6 +1112,114 @@ def pathRef (pos : Pos) (h : Option Ident) (x y : Ident) : M Target := do
   | some (_, .enum ..), some _ => notEnum (pathPrefix h x) y.name
   | _, none => notEnum x.name y.name
   | _, some a => notEnum a.name x.name
+
+/-!
+The kind of the target of a receiver call that is no function (section 6.2, ADR 0046). An import
+alias is `package` with the `{w}` of its fix when the ordinary scoping at the call finds it, and
+`hidden` when another declaration hides it. `local` is a bare name that only the ordinary scoping
+declares.
+-/
+inductive NotFn where
+  | struct | constant | type | module | variant
+  | package (w : String) | hidden | «local»
+
+/-!
+The `S003` texts "Receiver call of" a kind of section 6.2, for the name or path `x`. The kinds
+are a struct, a constant, a type, a module, a variant, an import alias, a hidden import alias,
+and a local.
+-/
+def notFnText (x : String) : NotFn → String
+  | .struct => s!"`{x}` is a struct, not a function; a receiver call `a.f()` names only a " ++
+    s!"function, so build a `{x}` with its constructor, or name a function after the dot"
+  | .constant => s!"`{x}` is a constant, not a function; a receiver call `a.f()` names only a " ++
+    s!"function, so write `{x}(a)` if `{x}` holds a function value, or name a function after " ++
+    "the dot"
+  | .type => s!"`{x}` is a type, not a function; a receiver call `a.f()` names only a " ++
+    "function, so name a function after the dot"
+  | .module => s!"`{x}` is a module, not a function; a receiver call `a.f()` names only a " ++
+    "function, so name a function after the dot"
+  | .variant => s!"`{x}` is a variant, not a function; a receiver call `a.f()` names only a " ++
+    "function, so name a function after the dot"
+  | .package w => s!"`{x}` names a package, not a function; a receiver call `a.f()` names only " ++
+    s!"a function, so name a function of its package by a path, as in `a.{w}::f()`"
+  | .hidden => s!"`{x}` names a package, not a function; a receiver call `a.f()` names only a " ++
+    "function, so name a function after the dot"
+  | .«local» => s!"`{x}` is a local declaration, not a function item; a receiver call `a.f()` " ++
+    s!"never names a local declaration, so write `{x}(a)` if `{x}` holds a function value, or " ++
+    "name a function after the dot"
+
+/-!
+Section 6.2 gives the kind of the import alias `z` after the dot of a receiver call. It is
+`package` when the ordinary scoping at the call finds the alias, as `found` tells, else it is
+`hidden`.
+-/
+def aliasKind (z : String) (found : Bool) : NotFn :=
+  if found then .package z else .hidden
+
+/-!
+The target `r` of a receiver call when it is a function, else the kind of the target. The
+functions are the `fn` items and the prelude functions. An import alias has the kind that `imp`
+gives. An item after the user items is a prelude struct. The callee is never a local.
+-/
+def calleeKind (imp : NotFn) (r : Ref) : M (Except NotFn Ref) := do
+  match r with
+  | .fn _ => return .ok r
+  | .type _ => return .error .type
+  | .local _ | .family .. => return .error .«local»
+  | .item i =>
+    match (← read).items[i]? with
+    | some (.fn ..) => return .ok r
+    | some (.const ..) => return .error .constant
+    | some (.alias ..) | some (.enum ..) => return .error .type
+    | some (.module ..) | some (.extern ..) => return .error .module
+    | some (.«import» ..) => return .error imp
+    | _ => return .error .struct
+
+/-!
+The function of the receiver call with the callee `m` (section 5.6, ADR 0046), with its reference.
+A name resolves in the item scope, then in the prelude, and never to a local. A path resolves as
+the callee path of a plain call (`pathRef`), so a local hides an import alias in it. Its target
+must be a function only when the path resolves without an error. Thus the error of the path
+stays the error of the call. Each target that is no function is `S003` at the name or the start
+of the path, with the text of its kind (`notFnText`). Take a bare name that the item scope and
+the prelude do not declare. It is "Receiver call of a local" when the ordinary scoping at the
+call declares it, else it has the text of an undeclared name. The name `std` without an item is
+the built-in package.
+-/
+def method : Source.Callee → M Ref
+  | .name m => do
+    let notFn (k : NotFn) : M Ref := do
+      recordUnknown ⟨.S003, m.pos, notFnText m.name k⟩
+      return default
+    let found := (← get).env.get? m.name
+    let r ← match (← read).names.get? m.name with
+      | some i => pure (some (Ref.item i))
+      | none => inPrelude m.name
+    match r with
+    | some r =>
+      match ← calleeKind (aliasKind m.name (found.map (·.ref) == some r)) r with
+      | .ok f => return f
+      | .error k => notFn k
+    | none =>
+      if m.name == stdName then
+        return ← notFn (if found.isNone then .package "std::prelude" else .hidden)
+      if found.isSome then return ← notFn .«local»
+      missing m.pos m.name; return default
+  | .path q h x y => do
+    let before := (← get).failed
+    let t ← pathRef q h x y
+    if (← get).failed != before then return default
+    -- An import alias is never `pub`, so no path names one: `imp` is never used here.
+    let r ← match t with
+      | .variant .. => pure (Except.error NotFn.variant)
+      | .item j => calleeKind .hidden (.item j)
+      | .prelude r => calleeKind .hidden r
+      | .none => return default
+    match r with
+    | .ok f => return f
+    | .error k =>
+      recordUnknown ⟨.S003, q, notFnText (pathName h x y) k⟩
+      return default
 
 /-! The `S003` text of a path `x` in a pattern that names no variant. -/
 def notVariantText (x : String) : String :=
@@ -1651,7 +1743,7 @@ def scope (w : Package.Workspace (List Source.Item)) (sp : Space) (file base : N
   let aliases := if file == 0 then w.aliases else ((w.packages[file - 1]?).map (·.aliases)).getD {}
   let ctx : File := ⟨sp.items, (sp.tables[file]?).getD {}, sp.pubs, aliases, sp.tables,
     w.packages.map (·.id.name), w.externs, w.namespaces⟩
-  let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none⟩
+  let (out, s) := (walk.run ctx).run ⟨{}, 0, 0, 0, 0, {}, none, none, 0⟩
   (s.dup, s.unknown, out)
 
 /-!

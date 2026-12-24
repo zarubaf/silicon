@@ -459,7 +459,7 @@ theorem Runs.suffixes_index {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl
 theorem Runs.suffixes_field {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
     {m : String} {t : Kind} {R : List Kind}
     (hw : Win ctx.input i (.symbol "." :: .ident m :: t :: R)) (ht : t ≠ .symbol "(")
-    {l : Nat} {Q : Node × Bool → Prop}
+    (ht2 : t ≠ .symbol "::") {l : Nat} {Q : Node × Bool → Prop}
     (hk : ∀ p, Runs (suffixes f start ⟨.field start n.expr ⟨p, m⟩, n.height + 1⟩ pl) ctx
         (i + 2) l Q) :
     Runs (suffixes (f + 1) start n pl) ctx i l Q := by
@@ -472,22 +472,29 @@ theorem Runs.suffixes_field {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl
   refine Runs.peek_bind ?_
   simp only [hw.tail.head]
   refine Runs.bump_bind ?_
+  refine Runs.peek_bind ?_
+  simp only [hw.tail.tail.head, ht2, ite_false]
   refine Runs.bind (Runs.acceptSym_false (by rw [hw.tail.tail.head]; exact ht)) fun b hb => ?_
   subst hb
   simp only [Bool.false_eq_true, ite_false]
   exact hk _
 
+/-!
+A receiver call: `.`, the name or the path of its function, `(`, the arguments, and `)`. A path
+reads its parts with `pathRest`, then needs the `(` (ADR 0046).
+-/
 theorem Runs.suffixes_method {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
-    {m : String} {xs : List Expr} (hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true) {R : List Kind}
-    (hw : Win ctx.input i (.symbol "." :: .ident m :: .symbol "(" ::
-      (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: R)))
+    {m : Callee} {xs : List Expr} (hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true) {R : List Kind}
+    (hw : Win ctx.input i (.symbol "." :: (m.toks ++ .symbol "(" ::
+      (argToks (xs.map (Expr.toks 0)) ++ .symbol ")" :: R))))
     (hf : 4 * (argToks (xs.map (Expr.toks 0))).length + 3 ≤ f) {l : Nat}
     {Q : Node × Bool → Prop}
-    (hk : ∀ p (ns : List Node), ns.map (·.expr.erase) = xs.map Expr.erase →
+    (hk : ∀ m' : Callee, m'.erase = m.erase → ∀ ns : List Node,
+      ns.map (·.expr.erase) = xs.map Expr.erase →
       (∀ m' ∈ ns, m'.height ≤ (argToks (xs.map (Expr.toks 0))).length) →
-      Runs (suffixes f start ⟨.method start n.expr ⟨p, m⟩ (ns.map (·.expr)),
+      Runs (suffixes f start ⟨.method start n.expr m' (ns.map (·.expr)),
         height (n.height :: ns.map (·.height))⟩ false) ctx
-        (i + (argToks (xs.map (Expr.toks 0))).length + 4) l Q) :
+        (i + m.toks.length + (argToks (xs.map (Expr.toks 0))).length + 3) l Q) :
     Runs (suffixes (f + 1) start n pl) ctx i l Q := by
   rw [Parse.suffixes]
   refine Runs.peek_bind ?_
@@ -495,15 +502,55 @@ theorem Runs.suffixes_method {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {p
   simp only [show ("." : String) ≠ "(" by decide, show ("." : String) ≠ "[" by decide,
     ite_false, ite_true]
   refine Runs.bump_bind ?_
-  refine Runs.peek_bind ?_
-  simp only [hw.tail.head]
-  refine Runs.bump_bind ?_
-  refine Runs.bind (Runs.acceptSym_true hw.tail.tail.head) fun b hb => ?_
-  subst hb
-  simp only [ite_true]
-  refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := false) hE (fun _ => rfl)
-    ctx (i + 1 + 1 + 1) f R hw.tail.tail.tail hf (by simp)) fun ns hns => ?_
-  exact Runs.start (by omega) (hk _ ns hns.1 hns.2)
+  rcases m with ⟨x⟩ | ⟨q, _ | a, t, v⟩
+  · simp only [Callee.toks, List.cons_append, List.nil_append] at hw
+    refine Runs.peek_bind ?_
+    simp only [hw.tail.head]
+    refine Runs.bump_bind ?_
+    refine Runs.peek_bind ?_
+    simp only [hw.tail.tail.head, Kind.symbol.injEq, show ("(" : String) ≠ "::" by decide,
+      ite_false]
+    refine Runs.bind (Runs.acceptSym_true hw.tail.tail.head) fun b hb => ?_
+    subst hb
+    simp only [ite_true]
+    refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := false) hE
+      (fun _ => rfl) ctx (i + 1 + 1 + 1) f R hw.tail.tail.tail hf (by simp)) fun ns hns => ?_
+    exact Runs.start (by simp [Callee.toks]; omega)
+      (hk _ (by simp [Callee.erase, Ident.erase]) ns hns.1 hns.2)
+  · simp only [Callee.toks, Print.headToks, List.cons_append, List.nil_append] at hw
+    refine Runs.peek_bind ?_
+    simp only [hw.tail.head]
+    refine Runs.bump_bind ?_
+    refine Runs.peek_bind ?_
+    simp only [hw.tail.tail.head, ite_true]
+    refine Runs.bump_bind ?_
+    refine Runs.bind (Runs.pathRest_two hw.tail.tail.tail (by decide)) fun r hr => ?_
+    obtain ⟨hd, x, y⟩ := r
+    dsimp only at hr
+    obtain ⟨rfl, rfl, hy⟩ := hr
+    refine Runs.sym_bind hw.tail.tail.tail.tail.head ?_
+    refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := false) hE
+      (fun _ => rfl) ctx (i + 1 + 1 + 1 + 1 + 1) f R hw.tail.tail.tail.tail.tail hf (by simp))
+      fun ns hns => ?_
+    exact Runs.start (by simp [Callee.toks, Print.headToks]; omega)
+      (hk _ (by simp [Callee.erase, Ident.erase, hy]) ns hns.1 hns.2)
+  · simp only [Callee.toks, Print.headToks, List.cons_append, List.nil_append] at hw
+    refine Runs.peek_bind ?_
+    simp only [hw.tail.head]
+    refine Runs.bump_bind ?_
+    refine Runs.peek_bind ?_
+    simp only [hw.tail.tail.head, ite_true]
+    refine Runs.bump_bind ?_
+    refine Runs.bind (Runs.pathRest_three hw.tail.tail.tail (by decide)) fun r hr => ?_
+    obtain ⟨hd, x, y⟩ := r
+    dsimp only at hr
+    obtain ⟨rfl, hx, hy⟩ := hr
+    refine Runs.sym_bind hw.tail.tail.tail.tail.tail.tail.head ?_
+    refine Runs.bind (Runs.args (Or.inl rfl) (allowEmpty := true) (top := false) hE
+      (fun _ => rfl) ctx (i + 1 + 1 + 1 + 1 + 1 + 1 + 1) f R
+      hw.tail.tail.tail.tail.tail.tail.tail hf (by simp)) fun ns hns => ?_
+    exact Runs.start (by simp [Callee.toks, Print.headToks]; omega)
+      (hk _ (by simp [Callee.erase, Ident.erase, hx, hy]) ns hns.1 hns.2)
 
 
 /-! ## Postfix forms -/
@@ -651,9 +698,9 @@ theorem Expr.toks11_index (p : Pos) (b : Expr) (xs : List Expr) :
       b.toks 11 ++ .symbol "[" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"]) := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
-theorem Expr.toks11_method (p : Pos) (r : Expr) (m : Ident) (xs : List Expr) :
-    (Expr.method p r m xs).toks 11 = r.toks 11 ++ .symbol "." :: .ident m.name :: .symbol "(" ::
-      (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]) := by
+theorem Expr.toks11_method (p : Pos) (r : Expr) (m : Callee) (xs : List Expr) :
+    (Expr.method p r m xs).toks 11 = r.toks 11 ++ .symbol "." :: (m.toks ++ .symbol "(" ::
+      (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"])) := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
 theorem Expr.toks11_field (p : Pos) (b : Expr) (m : Ident) :
@@ -1835,11 +1882,13 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
+    have hm1 : 1 ≤ m.toks.length := by
+      rcases m with _ | ⟨_, _ | _, _, _⟩ <;> simp [Callee.toks, Print.headToks]
     refine Runs.suffixes_method hE hw.drop (by omega) ?_
-    intro pos ns hns hh
-    have hres : (Expr.method (tokenAt ctx.input i).pos n.expr ⟨pos, m.name⟩
+    intro m' hm' ns hns hh
+    have hres : (Expr.method (tokenAt ctx.input i).pos n.expr m'
         (ns.map (·.expr))).erase = (Expr.method p r m xs).erase := by
-      simp only [Expr.erase, hn.1, List.map_map, Function.comp_def, Ident.erase]
+      simp only [Expr.erase, hn.1, List.map_map, Function.comp_def, hm']
       rw [← hns]
     refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
     refine Nat.le_trans (height_le (B := (Expr.toks 11 r).length +
@@ -2156,7 +2205,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
-    refine Runs.suffixes_field hw.drop (hfield p b m rfl) fun pos => ?_
+    refine Runs.suffixes_field hw.drop (hfield p b m rfl) ht fun pos => ?_
     have hres : (Expr.field (tokenAt ctx.input i).pos n.expr ⟨pos, m.name⟩).erase =
         (Expr.field p b m).erase := by
       simp [Expr.erase, hn.1, Ident.erase]

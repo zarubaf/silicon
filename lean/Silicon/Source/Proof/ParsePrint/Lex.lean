@@ -168,6 +168,23 @@ theorem head_append {s t : String} (h : ∃ x xs, s.toList = x :: xs ∧ exprSta
   obtain ⟨x, xs, hs, hx⟩ := h
   exact ⟨x, xs ++ t.toList, by simp [hs], hx⟩
 
+/-! The function of a receiver call starts with a name. -/
+theorem Callee.head (m : Callee) (h : m.printable = true) :
+    ∃ x xs, m.print.toList = x :: xs ∧ exprStart x = true := by
+  cases m with
+  | name m => simpa [Callee.print] using name_exprStart (n := m.name) h
+  | path p hd t v =>
+    simp only [Callee.printable, Bool.and_eq_true] at h
+    cases hd with
+    | none =>
+      obtain ⟨x, xs, hn, hx⟩ := name_exprStart h.1.2
+      exact ⟨x, xs ++ ("::" ++ v.name).toList, by simp [Callee.print, Print.headText, hn], hx⟩
+    | some a =>
+      simp only [Option.all] at h
+      obtain ⟨x, xs, hn, hx⟩ := name_exprStart h.1.1
+      exact ⟨x, xs ++ ("::" ++ t.name ++ "::" ++ v.name).toList,
+        by simp [Callee.print, Print.headText, hn], hx⟩
+
 theorem Expr.head (e : Expr) :
     e.printable = true → ∀ ctx, ∃ x xs, (e.print ctx).toList = x :: xs ∧ exprStart x = true := by
   induction e using Expr.ind with
@@ -326,6 +343,15 @@ theorem Lexes.path {D : Nat} (h : Option Ident) {t v : String}
     have h3 := (Lexes.name (D := D) hh).append (hc.append h2 (Starts.any _))
       (Starts.glue "::" (by decide) _)
     simpa [Print.headText, Print.headToks] using h3
+
+/-! The function of a receiver call: a name, or a path. -/
+theorem Callee.lexes {D : Nat} (m : Callee) (h : m.printable = true) :
+    Lexes D .sep m.print.toList m.toks := by
+  cases m with
+  | name m => simpa [Callee.print, Callee.toks] using Lexes.name (D := D) (n := m.name) h
+  | path p hd t v =>
+    simp only [Callee.printable, Bool.and_eq_true] at h
+    simpa [Callee.print, Callee.toks] using Lexes.path (D := D) hd h.1.1 h.1.2 h.2
 
 /-! The module of an `instance`: each part before it with its `::`, then its name. -/
 theorem Lexes.module {D : Nat} (qs : List Ident) {m : String}
@@ -515,10 +541,10 @@ private theorem lexes_all (D : Nat) :
     rw [Expr.print, Expr.toks]
     have hd : Lexes D (.sym '.') ".".toList [.symbol "."] := Lexes.glue (by decide)
     have ha := Lexes.argsClose (D := D) xs (fun x hx => ihx x hx (h.2 x hx) 0) hcl hcs
-    have hm := (Lexes.name h.1.2).append (hop.append ha (Starts.any _))
+    have hm := (Callee.lexes (D := D) m h.1.2).append (hop.append ha (Starts.any _))
       (Starts.glue "(" (by decide) _)
     have := (ihr h.1.1 postfixLevel).append (hd.append hm
-      ((starts_of_exprStart (by decide) (name_exprStart h.1.2)).append _))
+      ((starts_of_exprStart (by decide) (Callee.head m h.1.2)).append _))
       (Starts.glue "." (by decide) _)
     simpa using Lexes.any (f := .sep) this
   case case15 =>

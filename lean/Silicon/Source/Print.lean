@@ -33,6 +33,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   `head` of `none` prints nothing: `(path "E" "V")` and `(path "a" "E" "V")`. The same holds for a
   variant pattern and a type path. The module of an `inst` prints as its name when it has no
   `quals`, else as `(path <quals> <module>)`, for example `(path "a" "M")`.
+- The function of a `method` prints as its name when it is a name, else as the node `path` of an
+  expression (ADR 0046), for example `(method (name "insn") (path "b" "bits") ((num 7)))`.
 - An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`. An
   `extern module` prints as `(extern <name> <domains> <key> <body>)`.
 - A `module` prints as `(module <name> <params> <domains> <attach> <body>)`. An attachment
@@ -118,6 +120,11 @@ def Pattern.dumpTo (acc : String) : Pattern → String
     listTo (optionTo fun acc i => acc ++ ident i)
       (headTo (acc ++ "(variant ") h ++ ident t ++ " " ++ ident v ++ " ") bs ++ ")"
 
+/-! The function of a receiver call: a name as a string, or a path as the node `path`. -/
+def Callee.dumpTo (acc : String) : Callee → String
+  | .name m => acc ++ Print.ident m
+  | .path _ h t v => headTo (acc ++ "(path ") h ++ Print.ident t ++ " " ++ Print.ident v ++ ")"
+
 mutual
   def Expr.dumpTo (acc : String) : Expr → String
     | .num _ v => acc ++ "(num " ++ toString v ++ ")"
@@ -136,7 +143,7 @@ mutual
     | .select _ b _ i => b.dumpTo (acc ++ "(select ") ++ " " ++ toString i ++ ")"
     | .arrayType _ t n => n.dumpTo (t.dumpTo (acc ++ "(arraytype ") ++ " ") ++ ")"
     | .method _ r m xs =>
-      Expr.dumpsTo (r.dumpTo (acc ++ "(method ") ++ " " ++ ident m ++ " (") xs ++ "))"
+      Expr.dumpsTo (m.dumpTo (r.dumpTo (acc ++ "(method ") ++ " ") ++ " (") xs ++ "))"
     | .fnType _ ps r => r.dumpTo (FnParam.dumpsTo (acc ++ "(fntype (") ps ++ ") ") ++ ")"
     | .path _ h t v => headTo (acc ++ "(path ") h ++ ident t ++ " " ++ ident v ++ ")"
     | .«match» _ s arms => Arm.dumpsTo (s.dumpTo (acc ++ "(match ") ++ " (") arms ++ "))"
@@ -363,6 +370,11 @@ def Print.headText : Option Ident → String
   | none => ""
   | some h => h.name ++ "::"
 
+/-! The function of a receiver call as the source writes it after the dot. -/
+def Callee.print : Callee → String
+  | .name m => m.name
+  | .path _ h t v => headText h ++ t.name ++ "::" ++ v.name
+
 def Pattern.print : Pattern → String
   | .wild _ => "_"
   | .int _ neg v => (if neg then "-" else "") ++ toString v
@@ -400,7 +412,7 @@ mutual
       | .select _ b _ i => b.print postfixLevel ++ "." ++ toString i
       | .arrayType _ t n => "[" ++ t.print ++ "; " ++ n.print 0 ++ "]"
       | .method _ r m xs =>
-        r.print postfixLevel ++ "." ++ m.name ++ "(" ++ args (xs.map (Expr.print 0)) ++ ")"
+        r.print postfixLevel ++ "." ++ m.print ++ "(" ++ args (xs.map (Expr.print 0)) ++ ")"
       | .fnType _ ps r => fnText (ps.map FnParam.print) r.print
       | .path _ h t v => headText h ++ t.name ++ "::" ++ v.name
       | .«match» _ s arms =>

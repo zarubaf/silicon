@@ -20,6 +20,11 @@ def Print.headToks : Option Ident → List Kind
   | none => []
   | some h => [.ident h.name, .symbol "::"]
 
+/-! The kinds of `m.print`: a name, or the parts of a path with `::` between them. -/
+def Callee.toks : Callee → List Kind
+  | .name m => [.ident m.name]
+  | .path _ h t v => headToks h ++ [.ident t.name, .symbol "::", .ident v.name]
+
 /-! The kinds of the parts before the module of an `inst`, each with its `::`. -/
 def Print.qualToks (qs : List Ident) : List Kind :=
   qs.flatMap fun q => [.ident q.name, .symbol "::"]
@@ -84,8 +89,8 @@ mutual
       | .select _ b _ i => b.toks postfixLevel ++ [.symbol ".", .number i]
       | .arrayType _ t n => .symbol "[" :: t.toks ++ .symbol ";" :: n.toks 0 ++ [.symbol "]"]
       | .method _ r m xs =>
-        r.toks postfixLevel ++ [.symbol ".", .ident m.name, .symbol "("]
-          ++ argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]
+        r.toks postfixLevel ++ .symbol "." :: m.toks ++ .symbol "("
+          :: argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]
       | .fnType _ ps r =>
         [.keyword "fn", .symbol "("] ++ argToks (ps.map FnParam.toks)
           ++ [.symbol ")", .symbol "->"] ++ r.toks

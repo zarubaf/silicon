@@ -249,8 +249,8 @@ mutual
         | .call p f xs k => call n p f xs 0 k
         | .method p r m f b xs k => do
           let some b := b
-            | fail .S007 p s!"`{m.name}` has no parameter without `comptime` for the receiver"
-          call n p (.name m.pos m.name f) (r :: xs) b k
+            | fail .S007 p s!"`{m.ident.name}` has no parameter without `comptime` for the receiver"
+          call n p (.name m.ident.pos m.ident.name f) (r :: xs) b k
         | .index p b xs => do
           if let .name bp _ (.type k) := b then
             charge bp 1

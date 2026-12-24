@@ -96,7 +96,8 @@ These rules settle the open points of the grammar:
   reject it.
 - `x.m(args)` is a receiver call: a `method` node at the position of `x`. `t.0(x)` is a call of
   the element `t.0`, not a receiver call: a selector is no method name. `(x.m)(args)` calls the
-  field `x.m`.
+  field `x.m`. After `.` and a name, `::` starts a path of two or three parts (ADR 0046), and the
+  `(` of the arguments must follow the path: `x.b::f(args)`.
 - A function type `fn (T, mut U) -> V` is a type, and in an expression a unary operand. Its
   result type takes each suffix after it: `fn () -> UInt[8]` indexes `UInt`. A `,` can end the
   parameters. A `comptime` mark on a parameter is `S001` at the mark. `(fn () -> T)[8]` parses
@@ -678,10 +679,17 @@ mutual
         match s.kind with
         | .ident n =>
           bump
-          if ← acceptSym "(" then
+          if isSym "::" (← peek) then
+            bump
+            let (hd, x, y) ← pathRest ⟨s.pos, n⟩
+            sym "("
             let xs ← args f ")" true false
             let h := height (e.height :: xs.map (·.height))
-            suffixes f start ⟨.method start e.expr ⟨s.pos, n⟩ (xs.map (·.expr)), h⟩ false
+            suffixes f start ⟨.method start e.expr (.path s.pos hd x y) (xs.map (·.expr)), h⟩ false
+          else if ← acceptSym "(" then
+            let xs ← args f ")" true false
+            let h := height (e.height :: xs.map (·.height))
+            suffixes f start ⟨.method start e.expr (.name ⟨s.pos, n⟩) (xs.map (·.expr)), h⟩ false
           else suffixes f start ⟨.field start e.expr ⟨s.pos, n⟩, e.height + 1⟩ place
         | .number v =>
           bump
