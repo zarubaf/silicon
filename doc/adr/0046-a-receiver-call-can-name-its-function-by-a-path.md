@@ -1,6 +1,6 @@
 # 46. A receiver call can name its function by a path
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-24
 
 ## Context
