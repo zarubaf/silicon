@@ -132,14 +132,7 @@ The widths:
 - `priority_encode` and `onehot_to_index` give an index of `index_width(N)` bits. The width follows from `N`, and `resize` makes the result wider without a loss.
 - `index_to_onehot` keeps `W`. A `resize` of a wide index to `index_width(N)` bits drops bits, so an index out of range then names a flag.
 
-`priority_select` is a priority multiplexer, not a one-hot multiplexer. With a one-hot value of the flags, the two give the same result. A one-hot multiplexer for each element type is possible with `reinterpret`: an OR of the bits of each element whose flag is true. The package does not have it, because it is not smaller. For 64 elements of 16 bits, Yosys without ABC gives these cells:
-
-| Form | Multiplexer cells | OR cells | Depth |
-| -- | -- | -- | -- |
-| `priority_select` | 1024 | 63 | 22 |
-| One-hot, AND-OR | 1024 | 1008 | 64 |
-
-`firtool` writes the OR of the 64 terms as one flat expression, so the depth without ABC is a chain.
+`priority_select` is a priority multiplexer, not a one-hot multiplexer. With a one-hot value of the flags, the two give the same result. A one-hot multiplexer for each element type is possible with `reinterpret`: an OR of the bits of each element whose flag is true. The package does not have it yet. No measure with a mapped netlist exists for the two forms. Issue [#750](https://github.com/zarubaf/silicon/issues/750) adds `onehot_select` with the meaning of the Chisel `Mux1H`. It differs from `priority_select` when more than one flag is true.
 
 For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also when no variant has the tag 0.
 
@@ -161,7 +154,21 @@ fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[W * 
 | `cat(high, low)` | `high` in the high bits, `low` in the low bits | `{high, low}` |
 | `cat_array(parts)` | The element 0 in the high bits | `{parts[0], parts[1], parts[2]}` |
 
-The bounds of a field are the low bit `LO` and the width `N`. The width is the result type. `LO + N` is at most `W`, else the call is `S014`. The bounds are static. For a bit at a hardware index `i`, write `reinterpret(Bool, resize(UInt[1], x >> i))`.
+The bounds of a field are the low bit `LO` and the width `N`. The width is the result type. The bounds are static. A port from Chisel: `x(hi, lo)` is `bits(lo, hi - lo + 1, x)`.
+
+These bounds hold. A call outside them is an error:
+
+| Function | Bounds | Error |
+| -- | -- | -- |
+| `bits` | `N` is at least 1 | `S012`: the width 0 is not 1 to 65536 |
+| `bits` | `LO + N` is at most `W` | `S014`: the static assertion of `bits` |
+| `bit` | `I` is less than `W` | `S014`: the static assertion of `bit` |
+| `cat` | `A + B` is at most 65536 | `S012`: the width is not 1 to 65536 |
+| `cat_array` | `N` is at least 1, and `W * N` is at most 65536 | `S012`: the width is not 1 to 65536 |
+
+Each of these errors points at a line of `lib.si`, not at the call. [#719](https://github.com/zarubaf/silicon/issues/719) row 10 tracks this.
+
+For a bit at a hardware index `i`, write `reinterpret(Bool, resize(UInt[1], x >> i))`.
 
 The order rule: the first argument of `cat` and the element 0 of `cat_array` take the high bits, as in a SystemVerilog concatenation. `reinterpret` has the opposite order: the element 0 of an array and the first element of a tuple take the low bits. `reinterpret(UInt[12], parts)` thus gives `{parts[2], parts[1], parts[0]}`.
 
