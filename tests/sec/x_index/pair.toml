@@ -1,4 +1,5 @@
-# An index past the width: the two engines give the `x` two values.
+# An index past the width against 0 there: the `x` is a free value, so the pair
+# must not pass.
 
 [reference]
 file = "../designs/index2.sv"

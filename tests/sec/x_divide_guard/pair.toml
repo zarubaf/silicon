@@ -1,0 +1,13 @@
+# A division with a guard for a divisor of 0 against itself.
+
+[reference]
+file = "../designs/divide_guard.sv"
+top = "divide_guard"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divide_guard.sv"
+top = "divide_guard"
+clock = "clock"
+reset = "reset"

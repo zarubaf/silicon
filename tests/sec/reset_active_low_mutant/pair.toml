@@ -1,0 +1,15 @@
+# A reset that acts on 0 against a mutant reset value.
+
+[reference]
+file = "../designs/reset_low.sv"
+top = "reset_low"
+clock = "clock"
+reset = "reset_n"
+reset_low = true
+
+[subject]
+file = "../designs/reset_low_one.sv"
+top = "reset_low_one"
+clock = "clock"
+reset = "reset_n"
+reset_low = true

@@ -1,0 +1,13 @@
+# A dynamic bit select and a `case` statement against themselves.
+
+[reference]
+file = "../designs/pick.sv"
+top = "pick"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pick.sv"
+top = "pick"
+clock = "clock"
+reset = "reset"

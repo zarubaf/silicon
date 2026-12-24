@@ -1,13 +1,15 @@
-# A limit of the reading of the reset: a reset that acts on 0 is not seen. The pair is correct, and it fails.
+# A reset that acts on 0 against itself. The pair file says so with the key `reset_low`.
 
 [reference]
 file = "../designs/reset_low.sv"
 top = "reset_low"
 clock = "clock"
 reset = "reset_n"
+reset_low = true
 
 [subject]
 file = "../designs/reset_low.sv"
 top = "reset_low"
 clock = "clock"
 reset = "reset_n"
+reset_low = true

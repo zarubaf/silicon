@@ -1,0 +1,13 @@
+# A mutant item of the `case` statement.
+
+[reference]
+file = "../designs/pick.sv"
+top = "pick"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pick_case.sv"
+top = "pick_case"
+clock = "clock"
+reset = "reset"

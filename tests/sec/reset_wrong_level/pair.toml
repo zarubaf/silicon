@@ -1,0 +1,14 @@
+# A reset that acts on 0, and the pair file does not say so. In cycle 0
+# the reset is not active, so the register gets a fresh value in cycle 1.
+
+[reference]
+file = "../designs/reset_low.sv"
+top = "reset_low"
+clock = "clock"
+reset = "reset_n"
+
+[subject]
+file = "../designs/reset_low.sv"
+top = "reset_low"
+clock = "clock"
+reset = "reset_n"

@@ -1,0 +1,13 @@
+# A reset in an AND mask that clears 3 of the 4 bits.
+
+[reference]
+file = "../designs/chain_mask_part.sv"
+top = "chain_mask_part"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/zero.sv"
+top = "zero"
+clock = "clock"
+reset = "reset"
