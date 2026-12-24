@@ -1,0 +1,14 @@
+# A memory against four registers, with a write to the wrong register.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_regs_swap.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

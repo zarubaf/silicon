@@ -1,0 +1,14 @@
+# A read of the address of a write: the old data against the new data.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank_late.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_new.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

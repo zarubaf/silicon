@@ -1,0 +1,14 @@
+# A word with no write, against 0 there: the word keeps its power-on value.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank_skip.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_skip_zero.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
