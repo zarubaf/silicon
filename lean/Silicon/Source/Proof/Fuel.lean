@@ -950,29 +950,9 @@ theorem copyIn_f (p : Pos) (c : Bool) (q : Resolve.Param) (t : Ty) (a : Actual) 
   follows [handleWrong_f, staticValue_f, staticHandle_f, static_f, settle_f, conform_f, typedUse_f,
     named_f, bindLocal_f]
 
-/-- An action with the new text of its `S010` errors at `p` follows itself: the fuel does not
-change, and an `S015` stays an `S015`. -/
-theorem retext_f (p : Pos) (g : String → String) {x y : M α} (h : Follows cap x y) :
-    Follows cap (retext p g x) (retext p g y) := by
-  delta Follows at h ⊢
-  intro c s a s' hx
-  have hx' : x c s = .ok (a, s') := by
-    unfold retext at hx
-    split at hx
-    · next r e => cases hx; rw [e]
-    · cases hx
-  obtain ⟨m, k⟩ := h c s a s' hx'
-  refine ⟨m, fun F hF => ⟨fun hu => ?_, fun hu => ?_⟩⟩
-  · unfold retext; rw [(k F hF).1 hu]
-  · obtain ⟨q, msg, rs, he⟩ := (k F hF).2 hu
-    unfold retext; rw [he]
-    exact ⟨q, _, rs, rfl⟩
-
-theorem noted_f (p : Pos) (nt : Option Note) {x y : M α} (h : Follows cap x y) :
-    Follows cap (noted p nt x) (noted p nt y) := by
-  cases nt
-  · exact h
-  · exact retext_f p _ h
+theorem noted_f (nt : Option Note) {x y : M α} (h : Follows cap x y) :
+    Follows cap (noted nt x) (noted nt y) := by
+  unfold noted; exact Follows.withReader _ h
 
 /-- The steps 4 to 6 of a short call follow themselves: the walk is pure, and its visits charge. -/
 theorem short_f (p : Pos) (g : String) (ps : List Resolve.Param) (fs : List (Option (Nat × Pos)))
