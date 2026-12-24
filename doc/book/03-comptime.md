@@ -518,7 +518,7 @@ silicon elab tests/source/book/ch03/fn.si --top 'Clamp()'
     (assign y min$0c$0ret)))
 ```
 
-A function parameter with `comptime` takes a static argument, and a later type can use it. `max(8, x, low)` passes the width first. The language does not infer the width from the other arguments: you write each static argument at the call.
+A function parameter with `comptime` takes a static argument, and a later type can use it. `max(8, x, low)` passes the width first. The next section shows a shorter call without the width.
 
 These rules hold for a function:
 
@@ -528,6 +528,46 @@ These rules hold for a function:
 - A `comptime fn` cannot take a hardware value. It also cannot declare a register or use `:=`.
 
 A helper can do more than compute a value: it can declare registers in the module that calls it. Chapter 8 shows such helpers.
+
+### The short form of a call
+
+In `max(8, x, low)`, the width 8 is also in the type of `x`. A call can leave out each static argument that the type of another argument fixes. [`fn_short.si`](../../tests/source/book/ch03/fn_short.si) has the same two functions and a shorter call:
+
+```si ch03/fn_short.si#clamp
+module Clamp() domains() {
+    input x: UInt[8];
+    input low: UInt[8];
+    input high: UInt[8];
+    output y: UInt[8];
+    y := min(max(x, low), high);
+}
+```
+
+The parameter `a` has the type `UInt[W]`, and the argument `x` has the type `UInt[8]`. Thus `W` is 8. The two forms give the same core IR.
+
+These rules hold for the short form:
+
+- A static parameter is **inferable** when the type of a parameter without `comptime` names it directly. `UInt[W]` and `SInt[W]` name `W` directly. The arrays, tuples, and structs of chapter 5 name their parts directly too.
+- A name inside a computation is not inferable. For `x: UInt[W + 1]`, the call gives `W`. A parameter that only the result type names also stays in the call.
+- A call gives all inferable arguments or none of them. The number of arguments tells the form. The other static arguments stay in their order.
+- The first argument that fixes a parameter gives its value. Each other argument then gets the usual type check.
+- A static integer has no width, so it fixes no parameter. `max(x, 5)` is correct, because `x` fixes `W`. `max(3, 5)` is an error:
+
+```si ch03/fn_literal.si
+// Chapter 3: a static integer has no width, so it fixes no static parameter.
+// TOP Limit()
+fn max(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return if (a > b) { a } else { b };
+}
+module Limit() domains() {
+    output y: UInt[8];
+    // expected-error S007 @+2
+    // expected-message: `max` leaves out `W`, but `a` gets a value of `Int`, which does not have the form `UInt[W]`; pass a value of the form `UInt[W]` as `a`
+    y := max(3, 5);
+}
+```
+
+The text names the parameter that the call leaves out and the argument that does not fix it. The full form `max(8, 3, 5)` is correct.
 
 ## The stage rule
 
@@ -664,6 +704,7 @@ One loop builds the registers and both conditions, for each number of samples. T
 | Code | Rule | Example |
 | -- | -- | -- |
 | `S005` | A static position does not name a port, a register, or a wire | `stage_port.si` |
+| `S007` | A call has one argument for each parameter, or for each parameter that is not inferable | `fn_literal.si` |
 | `S010` | The target of `=` is a `let mut` local or a `mut` parameter | `reg_assign.si` |
 | `S011` | A static position gets a static value | `stage.si` |
 | `S012` | A value fits its type, also a value that comes from a parameter | `parameter_fit.si` |

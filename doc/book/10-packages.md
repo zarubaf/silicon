@@ -358,12 +358,12 @@ module File() {
     input read_index: UInt[2];
     output read_data: UInt[8];
     reg words: [UInt[8]; 4] = [UInt[8]; 4]();
-    words := b::update(UInt[8], 4, 2, words, write_index, write_data, write);
-    read_data := b::select(UInt[8], 2, words, read_index);
+    words := b::update(words, write_index, write_data, write);
+    read_data := b::select(words, read_index);
 }
 ```
 
-`b::select` gives the element of `words` that `read_index` names. Its static arguments are the element type and the width `W` of the index. It does the work of the function `select` of [chapter 5](05-aggregates.md#the-index-is-static), with two differences. It takes each element type, and it builds a balanced tree of multiplexers. The array has exactly `2^W` elements, so each value of the index names an element. An array with another length is a type error at the call.
+`b::select` gives the element of `words` that `read_index` names. Its static parameters are the element type and the width `W` of the index. The calls use the short form of [chapter 3](03-comptime.md#the-short-form-of-a-call): the types of `words` and `read_index` fix both parameters. It does the work of the function `select` of [chapter 5](05-aggregates.md#the-index-is-static), with two differences. It takes each element type, and it builds a balanced tree of multiplexers. The array has exactly `2^W` elements, so each value of the index names an element. An array with another length is a type error at the call.
 
 `b::update` gives the next value of the whole array. A `:=` binds a whole register, as chapter 5 showed, so a write of one element is a function from the array to the array. The result has `write_data` in the place of the element `write_index` when `write` is true.
 
@@ -388,15 +388,15 @@ module Grant() domains() {
     input words: [UInt[8]; 3];
     output grant: b::Valid[UInt[2]];
     output word: UInt[8];
-    let first = b::priority_encode(3, requests);
+    let first = b::priority_encode(requests);
     grant := first;
-    word := b::select_or(UInt[8], 3, 2, words, first.data, 0);
+    word := b::select_or(words, first.data, 0);
 }
 ```
 
 `b::priority_encode` gives the index of the lowest request that is true. Its result is a `b::Valid`, a struct of the package with the fields `data` and `valid`. Without a request, `valid` is false and `data` is 0.
 
-The length 3 is no power of two, so `b::select` does not accept `words`. `b::select_or` takes the length and the width, and its last argument is the result for an index out of range. The index 3 names no element, and the result for it is 0.
+The length 3 is no power of two, so `b::select` does not accept `words`. `b::select_or` accepts each length from 1 to `2^W`, and its last argument is the result for an index out of range. The index 3 names no element, and the result for it is 0.
 
 ```si ch10/grant.si#steps
 // STEP in=(requests.0 false requests.1 false requests.2 false words.0 10 words.1 20 words.2 30) out=(grant.data 0 grant.valid false word 10)
