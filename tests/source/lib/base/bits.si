@@ -1,0 +1,36 @@
+// The package `base`: `bits`, `bit`, `cat`, and `cat_array`. The fields are those of RISC-V: `rd` is `insn[11:7]`, and `branch` is the B immediate `{insn[31], insn[7], insn[30:25], insn[11:8], 1'b0}`. Each function has one call in the full form.
+// TOP Bits()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Bits() domains() {
+    input insn: UInt[32];
+    input high: UInt[3];
+    input low: UInt[5];
+    input parts: [UInt[4]; 3];
+    output rd: UInt[5];
+    output imm: UInt[12];
+    output whole: UInt[32];
+    output sign: Bool;
+    output lsb: Bool;
+    output joined: UInt[8];
+    output branch: UInt[13];
+    output packed: UInt[12];
+    output pair: UInt[8];
+    static_assert(b::bits(4, 4, UInt[16](4660)) == 3, "bits of a static value");
+    static_assert(b::cat(UInt[4](1), UInt[4](2)) == 18, "cat of static values");
+    rd := b::bits(7, 5, insn);
+    imm := b::bits(32, 20, 12, insn);
+    whole := b::bits(0, 32, insn);
+    sign := b::bit(31, insn);
+    lsb := b::bit(32, 0, insn);
+    joined := b::cat(3, 5, high, low);
+    branch := b::cat(b::cat(b::bits(31, 1, insn), b::bits(7, 1, insn)), b::cat(b::bits(25, 6, insn), b::cat(b::bits(8, 4, insn), UInt[1](0))));
+    packed := b::cat_array(parts);
+    pair := b::cat_array(4, 2, [parts[2], parts[0]]);
+}
+// STEP in=(high 0 insn 0 low 0 parts.0 0 parts.1 0 parts.2 0) out=(branch 0 imm 0 joined 0 lsb false packed 0 pair 0 rd 0 sign false whole 0)
+// STEP in=(high 5 insn 4294115987 low 9 parts.0 1 parts.1 2 parts.2 3) out=(branch 8164 imm 4095 joined 169 lsb true packed 291 pair 49 rd 5 sign true whole 4294115987)
+// STEP in=(high 7 insn 2147483648 low 31 parts.0 15 parts.1 0 parts.2 15) out=(branch 4096 imm 2048 joined 255 lsb false packed 3855 pair 255 rd 0 sign true whole 2147483648)
+// STEP in=(high 4 insn 4267695331 low 16 parts.0 10 parts.1 11 parts.2 12) out=(branch 8184 imm 4069 joined 144 lsb true packed 2748 pair 202 rd 25 sign true whole 4267695331)
+// STEP in=(high 2 insn 3969 low 1 parts.0 9 parts.1 6 parts.2 5) out=(branch 2078 imm 0 joined 65 lsb true packed 2405 pair 89 rd 31 sign false whole 3969)
+// STEP in=(high 7 insn 4294967295 low 31 parts.0 15 parts.1 15 parts.2 15) out=(branch 8190 imm 4095 joined 255 lsb true packed 4095 pair 255 rd 31 sign true whole 4294967295)
