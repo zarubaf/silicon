@@ -60,9 +60,20 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 /// makes each process a cell, and flattens the hierarchy. Returns the RTLIL
 /// of the side.
 ///
-/// Each `x` constant gets its own value of `$anyseq` (`setundef -anyseq`),
-/// in each cycle and on each side. This is the reading of an `x` of the
-/// design (section 4.5).
+/// Each memory becomes registers (`memory_map`): the word `i` of the memory
+/// `m` is the register `m[i]`, with no reset. A read decodes the address
+/// with multiplexers, and a write sets each word whose index equals the
+/// address. Thus a write outside the range sets no word. A read outside the
+/// range has no driver. `check -assert` runs before the map, so each wire
+/// with no driver after it comes from the map. `opt_clean` removes the
+/// registers of the write ports of `proc`, which nothing reads after the map.
+/// These registers have private names. Each register with a public name keeps
+/// its cell (`keep`), also when nothing reads it, so a line of the map still
+/// names it.
+///
+/// Each `x` constant and each wire with no driver then gets its own value
+/// of `$anyseq` (`setundef -anyseq`), in each cycle and on each side. This
+/// is the reading of an `x` of the design (section 4.5).
 pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<String> {
     let module = SIDES[side].0;
     let text = std::fs::read_to_string(file).with_context(|| format!("{}", file.display()))?;
@@ -72,7 +83,8 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     let script = format!(
         "read_verilog -sv -DSYNTHESIS {module}.sv; hierarchy -check -top \\{top}; proc; \
          flatten; hierarchy -top \\{top}; check -assert; \
-         setundef -anyseq; rename -top {module}; \
+         setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; memory_collect; memory_map; \
+         opt_clean; setundef -undriven -anyseq; rename -top {module}; \
          write_rtlil {module}.il"
     );
     yosys(dir, &[script]).with_context(|| format!("the module `{top}` of {}", file.display()))?;
