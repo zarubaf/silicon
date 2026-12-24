@@ -955,17 +955,17 @@ theorem noted_f (nt : Option Note) {x y : M α} (h : Follows cap x y) :
   unfold noted; exact Follows.withReader _ h
 
 /-- The steps 4 to 6 of a short call follow themselves: the walk is pure, and its visits charge. -/
-theorem short_f (p : Pos) (g : String) (ps : List Resolve.Param) (fs : List (Option (Nat × Pos)))
-    (acts : List Actual) : Follows cap (short p g ps fs acts) (short p g ps fs acts) := by
+theorem short_f (p : Pos) (g : String) (ps : List Resolve.Param) (f : Resolve.Form)
+    (acts : List Actual) : Follows cap (short p g ps f acts) (short p g ps f acts) := by
   unfold short; follows
 
 /-- A call of a function item follows itself when its actions do. -/
-theorem itemCall_f (p : Pos) (g : String) (ps : List Resolve.Param) (count b : Nat)
+theorem itemCall_f (p : Pos) (g : String) (i : Nat) (ps : List Resolve.Param) (count b : Nat)
     {a a' : List Bool → M (List Actual)} {r r' : M Unit}
     {run run' : List Actual → List (Option Note) → M α}
     (ha : ∀ ms, Follows cap (a ms) (a' ms)) (hr : Follows cap r r')
     (hrun : ∀ acts notes, Follows cap (run acts notes) (run' acts notes)) :
-    Follows cap (itemCall p g ps count b a r run) (itemCall p g ps count b a' r' run') := by
+    Follows cap (itemCall p g i ps count b a r run) (itemCall p g i ps count b a' r' run') := by
   unfold itemCall; follows [ha, hr, hrun, short_f]
 
 theorem result_f (p : Pos) (path : Names.Path) (u : String) (o : Option Val) :

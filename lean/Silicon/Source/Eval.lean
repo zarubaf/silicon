@@ -758,7 +758,7 @@ mutual
       | _ => pure (Callee.value (← need f (← eval n f)))
     match callee with
     | .item g i ip c u ps ret body =>
-      itemCall p g ps xs.length b (actuals n xs) (do let _ ← args n b xs)
+      itemCall p g i ps xs.length b (actuals n xs) (do let _ ← args n b xs)
         (invoke n p i k c u ps ret ip body)
     | .prim g .push =>
       let [l, x] := xs | fail .S007 p s!"`{g}` takes 2 argument(s), but it has {xs.length}"
@@ -1137,7 +1137,7 @@ of its top expression. The digest function is `Names.sha16`, and the context has
 def start (budget : Budget) (items : Array Resolve.Item) (top : Scan) : Ctx × St :=
   let syms := symbols items ((items.map scanItem).push top) (items.map scanRest)
   (⟨items, budget.depth, 0, none, 0, syms, ⟨none, 0⟩, [], none, none, none, none, "-", [], 0,
-    Names.sha16, #[], #[], #[], none⟩,
+    Names.sha16, #[], #[], #[], none, Resolve.forms items⟩,
    ⟨budget.fuel, Array.replicate items.size .notStarted, {}, {}, {}, {}, {}, {}, {}, #[], {}⟩)
 
 /-!
