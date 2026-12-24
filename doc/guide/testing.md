@@ -27,6 +27,7 @@ The core suites are in `tests/core/`. The inventories of LEC and the differentia
 | Implementations together | The differential tests: the two corpora and random designs through the Lean interpreter, `silicon run`, and `arcilator` | `just diff`, in `just ci` |
 | Emitted Verilog | LEC with `circt-lec` against the Lean reference MLIR, on the two corpora | `just lec`, in `just ci` |
 | Emitted files of `build` | Verilator simulates the emitted files of each `run`, `book`, and `lib` design alone, against its `STEP` vectors. Yosys reads the files, and Verilator simulates that reading too | `just svsim`, in `just ci` |
+| The Verilog name map of `build` | The map against a scan of the declarations of `PREFIX.sv`, in both directions, for each design of the suites `corpus`, `run`, `book`, and `lib` | `just svnames`, in `just ci` |
 | Two modules, sequentially | SymbiYosys proves each pair of `tests/sec/` equivalent or gives a counterexample, against the inventory `tests/inventory/sec.txt` | `just sec`, in `just ci` |
 | Actual modules | The Lean kernel checks `checkK` of each source corpus design without an extern, and `checkK_sound` gives `accepts` | `just actual`, in `just ci` |
 
@@ -269,7 +270,7 @@ LEC and the differential tests read a source design as core IR. `silicon elab` m
 - **Corpus.** Each `.si` file of `tests/source/run/`, `tests/source/book/`, and `tests/source/lib/` with a `STEP` line. A file without a `STEP` line is not a design of the corpus. It expects an error, it is a package file, or it has an extern. An extern has no definition, and the interpreters reject it (`E014`). Thus such a file has no vectors.
 - **Build.** `silicon build --no-validate` writes `PREFIX.sil`, `PREFIX.sv`, and, for a design with a memory, `PREFIX.models.sv`. The suites compare the elaboration with Lean, so this check does not validate it again.
 - **Simulator.** Verilator from the development shell. It has its own parser and its own simulation code, and it shares no code with CIRCT. The simulation gets `PREFIX.sv`, `PREFIX.models.sv`, and the testbench, and no other file.
-- **Names.** The top module has the name of the core top of `PREFIX.sil`, and each port has the name of its core port. The testbench writes the name of the top module and of each port as an escaped identifier. Thus a name that is a SystemVerilog keyword connects too (`sv_keyword_names.si`). Each entry of a vector must have the source name of its core port (front-end spec, sections 7.2 and 11.2). Examples are `p.a` for `p$a`, `v.3` for `v$3e`, `req[3]` for `req$3f`, and `add` for `add$0k`. An entry with another name is a failure.
+- **Names.** The top module has the name of the core top of `PREFIX.sil`, and each port has the name of its core port. The testbench takes the name of the top module and of each port from `backend_circt::names::verilog`, the rule of the emitted text. Thus a name that is a SystemVerilog keyword connects too (`sv_keyword_names.si`). Each entry of a vector must have the source name of its core port (front-end spec, sections 7.2 and 11.2). Examples are `p.a` for `p$a`, `v.3` for `v$3e`, `req[3]` for `req$3f`, and `add` for `add$0k`. An entry with another name is a failure.
 - **Values.** `true` is 1, and `false` is 0, and each needs a port of one bit. A number must fit the width of its core port. A negative value is in two's complement, and it must fit the width as a signed value. The compare is on the bits of each output, at each width. The core port has no sign, so the suites check a value against its source type.
 - **Warnings.** Each warning of Verilator is an error, and the run disables no class. A warning of the class `PINMISSING` shows a port that the core top does not have. A warning of a class `WIDTH*` shows a port with another width. Without this rule, such a port can pass: a new input stays at 0, and Verilator cuts or extends a value.
 - **Steps.** For each line, the testbench sets the inputs with each clock low. It prints the outputs. Then it raises the clocks of the event in one time step, and it lowers them. A line without an event field raises each clock. A reset is a usual input.
@@ -289,6 +290,14 @@ The check has these limits:
 - It simulates the memory models of `PREFIX.models.sv`. A flow with a memory macro uses another module, which this check does not see.
 - It trusts Verilator, and it does not compare a second simulator.
 - The step with Yosys is a parse and elaboration check, plus the vectors. It is no proof that Yosys and Verilator read each text the same. The start state of the reading is all zero too, and SymbiYosys gives a register without a reset a free start value (#693). A design with an extern is not in the corpus, and Yosys needs a definition or a black box for the module of an extern. Yosys reads a memory model as one flat register, so the check does not see its memory path (`$mem`). The check does not run SymbiYosys.
+
+## The Verilog name map
+
+`silicon build` writes `PREFIX.svnames`, the Verilog name map of `PREFIX.sv` ([the core IR spec](../design/2026-10-08-core-ir.md), section 7.3). `cargo xtask svnames` checks it. It builds each `.si` file of `tests/source/corpus/`, `tests/source/run/`, `tests/source/book/`, and `tests/source/lib/` that has a `TOP` line and no `expected-error` line. Then it compares the map with the declarations of `PREFIX.sv` in both directions. These are the modules, the ports in order with their widths, the registers with their widths, the memories, and the instances with their units. A register that `firtool` removed has the name `-` in the map, and the summary line counts these registers.
+
+The scan of `PREFIX.sv` is not a parser. It reads the form of `firtool` 1.160. A header has one port on each line, a register is `reg [w:0] <name>;`, and an instance is `  <unit> <name> (`. A text of another form gives a difference, never a pass. The module is `xtask/src/svnames.rs`.
+
+A pair of `cargo xtask sec` with the key `names = true` takes its register map from the name maps of its two Silicon sides. The module is `xtask/src/sec/names.rs`. A register pairs with the register of the same path. The pair is a `start` pair when one of the two has no reset, else an `invariant` pair. The clock and the reset of each side must equal those of the map. The pair `tests/sec/self_names/` uses it.
 
 ## Sequential equivalence
 
