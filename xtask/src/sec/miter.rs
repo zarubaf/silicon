@@ -46,7 +46,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use super::map::{Kind, Pair};
+use super::map::{self, Kind, Pair};
 use super::rtlil::{Cut, Port, Side};
 use crate::lec::sv::escaped;
 
@@ -304,12 +304,7 @@ pub fn miter(
     let widths: Vec<usize> = inputs().map(|(_, port)| port.1).collect();
     let mut text = head(controls[0].0.len(), &widths);
     let mut cuts = Vec::new();
-    let mut registers: [BTreeMap<&str, usize>; 2] = Default::default();
-    for (side, found) in registers.iter_mut().enumerate() {
-        for (at, register) in sides[side].registers.iter().enumerate() {
-            found.entry(register.name.as_str()).or_insert(at);
-        }
-    }
+    let registers = sides.map(map::index);
     let index = |side: usize, name: &str| registers[side].get(name).copied();
     let found = |pair: &Pair| match pair.kind {
         Kind::Child => (None, None),
@@ -418,11 +413,7 @@ mod tests {
     fn the_miter_states_the_obligation() {
         let reference = side(&[("st", 2), ("mix", 2), ("free", 1), ("sh", 2)]);
         let subject = side(&[("u.st", 2), ("mix", 2), ("sh", 2)]);
-        let pair = |kind, r: &str, s: &str| Pair {
-            kind,
-            reference: r.to_owned(),
-            subject: s.to_owned(),
-        };
+        let pair = Pair::new;
         let pairs = [
             pair(Kind::PowerOn, "st", "u.st"),
             pair(Kind::Invariant, "mix", "mix"),
@@ -539,11 +530,7 @@ mod tests {
     #[test]
     fn each_clock_is_an_input_and_the_lines_pair_step_0() {
         let side = side(&[("b", 2)]);
-        let pairs = [Pair {
-            kind: Kind::Shared,
-            reference: "b".to_owned(),
-            subject: "b".to_owned(),
-        }];
+        let pairs = [Pair::new(Kind::Shared, "b", "b")];
         let controls = [
             (&["clock", "clock_b"][..], Some("reset"), false),
             (&["c$0clk", "b$0clk"][..], Some("reset"), false),
@@ -567,11 +554,7 @@ mod tests {
         let mut subject = side(&[("a", 2), ("b", 2)]);
         subject.registers[0].asynchronous = Some(false);
         subject.registers[1].asynchronous = Some(true);
-        let pair = |r: &str, s: &str| Pair {
-            kind: Kind::PowerOn,
-            reference: r.to_owned(),
-            subject: s.to_owned(),
-        };
+        let pair = |r, s| Pair::new(Kind::PowerOn, r, s);
         let pairs = [pair("a", "a"), pair("b", "b")];
         let controls = [(&["clock"][..], Some("reset"), false); 2];
         let miter = miter([&reference, &subject], controls, &pairs, &[], true);

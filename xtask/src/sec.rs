@@ -621,11 +621,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(side.registers.len(), COUNT);
-        let pair = |kind, index| map::Pair {
-            kind,
-            reference: link("", index),
-            subject: link("", index),
-        };
+        let pair = |kind, index| map::Pair::new(kind, &link("", index), &link("", index));
         let pairs: Vec<map::Pair> = (0..COUNT)
             .map(|i| pair([map::Kind::Invariant, map::Kind::PowerOn][i % 2], i))
             .collect();
