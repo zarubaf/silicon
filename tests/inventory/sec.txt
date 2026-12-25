@@ -1,3 +1,4 @@
+FAIL alu_mutant: a counterexample of `smtbmc yices`: the output `io_out` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 FAIL async_child_cycle: no engine: a combinational cycle through the pin `q` of the child `u`/`u`
 FAIL async_child_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: []; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 FAIL async_child_output_mutant: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
@@ -19,6 +20,7 @@ FAIL async_synchronized: no engine: subject: the asynchronous reset of the regis
 FAIL async_synchronizer_mutant: a counterexample of `smtbmc yices`: the shared pair `s1`/`s1` differs in step 3; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`s0`/`s0`, `s1`/`s1`]; the bits with no line: 0/0
 FAIL async_unknown: no engine: subject: the reset value of the register `r` has an `x`
 FAIL async_value: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: []; the bits with no line: 2/2
+FAIL breakpoint_mutant: a counterexample of `smtbmc yices`: the output `io_debug_st` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 FAIL child_after: a counterexample of `smtbmc yices`: the shared pair `acc`/`acc` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`acc`/`acc`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 FAIL child_box: no engine: the child `u`/`u`: the attribute `blackbox`: the module is a box
 FAIL child_clock: no engine: reference: the pin `clock` of the child `u` is not the clock `clock`; subject: the pin `clock` of the child `u` is not the clock `clock`
@@ -130,6 +132,7 @@ FAIL reset_wrong_level: a counterexample of `smtbmc yices`: the output `q` diffe
 FAIL retime_invariant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL retime_power_on: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL retime_shared: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
+FAIL rvc_mutant: a counterexample of `smtbmc yices`: the output `io_out_rs2` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 FAIL shared_bit_twice: no engine: `st` of the subject is in two lines
 FAIL shared_constant_next: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL shared_next: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
@@ -196,6 +199,7 @@ FAIL x_index: a counterexample of `smtbmc yices`: the output `q` differs in cycl
 FAIL x_index_pdr: a counterexample of `abc pdr`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
 FAIL x_index_self: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
 FAIL x_index_signed: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
+PASS alu_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS async_child_output: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 PASS async_child_self: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: []; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 PASS async_clocks_self: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for more clocks and an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]; the bits with no line: 0/0
@@ -203,6 +207,7 @@ PASS async_low_self: a proof by `smtbmc yices`; the cover reaches cycle 2; steps
 PASS async_renamed: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`x`]; the bits with no line: 0/0
 PASS async_self: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: []; the bits with no line: 2/2
 PASS async_synchronizer_self: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`s0`/`s0`, `s1`/`s1`]; the bits with no line: 0/0
+PASS breakpoint_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS child_cross_flat: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
 PASS child_deep: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`seen`/`seen`, `m.last`/`m.last`]; the bits with no line: 0/0; the child stand-ins: [`m.u`/`m.u`]
 PASS child_other: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`acc`/`acc`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
@@ -245,6 +250,7 @@ PASS reset_in_logic: a proof by `abc pdr`; the cover reaches cycle 2; one step i
 PASS reset_none_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`st`]; the bits with no line: 0/0
 PASS reset_none_unread: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 4/4
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
+PASS rvc_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`st`, `cnt`/`cnt`]; the bits with no line: 0/0
 PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`reg$$cnt`/`reg$$cnt`, `reg$$st`/`reg$$st`]; the bits with no line: 0/0
 PASS shared_unreachable_invariant: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`a`/`a`, `b`/`b`]; the bits with no line: 0/0

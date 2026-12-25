@@ -1,0 +1,66 @@
+// The combinational modules of the package `rocket`, each with the port names of its Rocket
+// module. Each top has the default domain only because `cargo xtask sec` needs a clock input.
+import rocket as r;
+module Alu() {
+    input io_fn: UInt[5];
+    input io_in2: UInt[32];
+    input io_in1: UInt[32];
+    output io_out: UInt[32];
+    output io_adder_out: UInt[32];
+    output io_cmp_out: Bool;
+    instance a = r::RocketALU();
+    a.io_fn := io_fn;
+    a.io_in2 := io_in2;
+    a.io_in1 := io_in1;
+    io_out := a.io_out;
+    io_adder_out := a.io_adder_out;
+    io_cmp_out := a.io_cmp_out;
+}
+module Breakpoint() {
+    input io_status_debug: Bool;
+    input io_bp_0_control_action: Bool;
+    input io_bp_0_control_tmatch: UInt[2];
+    input io_bp_0_control_x: Bool;
+    input io_bp_0_control_w: Bool;
+    input io_bp_0_control_r: Bool;
+    input io_bp_0_address: UInt[32];
+    input io_pc: UInt[32];
+    input io_ea: UInt[32];
+    output io_xcpt_if: Bool;
+    output io_xcpt_ld: Bool;
+    output io_xcpt_st: Bool;
+    output io_debug_if: Bool;
+    output io_debug_ld: Bool;
+    output io_debug_st: Bool;
+    instance u = r::BreakpointUnit();
+    u.io_status_debug := io_status_debug;
+    u.io_bp_0_control_action := io_bp_0_control_action;
+    u.io_bp_0_control_tmatch := io_bp_0_control_tmatch;
+    u.io_bp_0_control_x := io_bp_0_control_x;
+    u.io_bp_0_control_w := io_bp_0_control_w;
+    u.io_bp_0_control_r := io_bp_0_control_r;
+    u.io_bp_0_address := io_bp_0_address;
+    u.io_pc := io_pc;
+    u.io_ea := io_ea;
+    io_xcpt_if := u.io_xcpt_if;
+    io_xcpt_ld := u.io_xcpt_ld;
+    io_xcpt_st := u.io_xcpt_st;
+    io_debug_if := u.io_debug_if;
+    io_debug_ld := u.io_debug_ld;
+    io_debug_st := u.io_debug_st;
+}
+module Expander() {
+    input io_in: UInt[32];
+    output io_out_bits: UInt[32];
+    output io_out_rd: UInt[5];
+    output io_out_rs1: UInt[5];
+    output io_out_rs2: UInt[5];
+    output io_rvc: Bool;
+    instance e = r::RVCExpander();
+    e.io_in := io_in;
+    io_out_bits := e.io_out_bits;
+    io_out_rd := e.io_out_rd;
+    io_out_rs1 := e.io_out_rs1;
+    io_out_rs2 := e.io_out_rs2;
+    io_rvc := e.io_rvc;
+}
