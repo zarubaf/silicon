@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// A port of src/main/scala/rocket/Multiplier.scala of Rocket Chip
+// Ports of src/main/scala/rocket/{Multiplier,ALU}.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
-// public Chisel source. `../NOTICE` holds the upstream licenses. `README.md` states what each port
-// keeps and what is proven.
+// public Chisel source. Each section names its upstream file and the license of that file.
+// `../NOTICE` holds the upstream licenses. `README.md` states what each port keeps and what is
+// proven.
 import base as b;
+
+// `MulDiv`: a port of src/main/scala/rocket/Multiplier.scala (Apache-2.0 AND BSD-3-Clause).
 
 // The states of `MulDiv`. The tags are the encoding of the Chisel source, so a register map can
 // pair the state register with the state of the reference. The tag 4 has no use.
@@ -184,4 +187,95 @@ pub module MulDiv() {
     io_resp_valid := done;
     io_resp_bits_data := result;
     io_resp_bits_tag := req_tag;
+}
+
+// `RocketALU`: a port of src/main/scala/rocket/ALU.scala (Apache-2.0 AND BSD-3-Clause).
+
+// The bits of `x` in the reverse order: the bit 0 goes to the bit `W - 1`.
+fn reverse(comptime W: Nat, x: UInt[W]) -> UInt[W] {
+    let bits = reinterpret([Bool; W], x);
+    let mut flipped = bits;
+    comptime for i in 0..W {
+        flipped[i] = bits[W - 1 - i];
+    }
+    return reinterpret(UInt[W], flipped);
+}
+
+// 1 for true and 0 for false, in 32 bits.
+fn word_of(x: Bool) -> UInt[32] {
+    return resize(UInt[32], reinterpret(UInt[1], x));
+}
+
+// The ALU of the Rocket core as `TinyRocketConfig` configures it: words of 32 bits, thus no input
+// for the word width, and none of the extensions `Zbb`, `Zbs`, and `Zicond`. `io_fn` takes the
+// function codes of the Chisel object `ALU`: ADD 0, SL 1, SEQ 2, SNE 3, XOR 4, SR 5, OR 6, AND 7,
+// SUB 10, SRA 11, SLT 12, SGE 13, SLTU 14, SGEU 15. The Chisel source also gives a result to the
+// code 19 (a logical right shift) and to the codes 24, 25, and 26 (AND, OR, and XOR with the
+// inverted `io_in2`), and this port keeps them. Each other code gives 0 at `io_out`.
+pub module RocketALU() domains() {
+    input io_fn: UInt[5];
+    input io_in2: UInt[32];
+    input io_in1: UInt[32];
+    output io_out: UInt[32];
+    output io_adder_out: UInt[32];
+    output io_cmp_out: Bool;
+
+    // The bit 3 of a code marks a subtract: SUB, SRA, the compares, and the codes from 24 up.
+    let sub = b::bit(3, io_fn);
+    let in2_inv = if (sub) { ~io_in2 } else { io_in2 };
+    let in1_xor_in2 = io_in1 ^ in2_inv;
+    let in1_and_in2 = io_in1 & in2_inv;
+    let adder_out = io_in1 +% in2_inv +% word_of(sub);
+
+    // The less-than comes from the sign of the difference. When the signs differ, the operand
+    // with the sign bit is the smaller one if signed, and the larger one if unsigned (the bit 1).
+    let sign1 = b::bit(31, io_in1);
+    let sign2 = b::bit(31, io_in2);
+    let slt = if (sign1 == sign2) { b::bit(31, adder_out) } else { if (b::bit(1, io_fn)) { sign2 } else { sign1 } };
+    // The bit 3 selects the less-than or the equality, and the bit 0 inverts the result.
+    let compare = if (sub) { slt } else { in1_xor_in2 == 0 };
+    io_cmp_out := b::bit(0, io_fn) != compare;
+
+    // One right shift serves each shift. A left shift reverses the operand and the result.
+    let shamt = b::bits(0, 5, io_in2);
+    let shin_right = match (io_fn) {
+        5 => true,
+        11 => true,
+        18 => true,
+        19 => true,
+        _ => false,
+    };
+    let shin = if (shin_right) { io_in1 } else { reverse(io_in1) };
+    let extended = reinterpret(SInt[33], b::cat(reinterpret(UInt[1], sub && b::bit(31, shin)), shin));
+    let shout_r = b::bits(0, 32, reinterpret(UInt[33], extended >> shamt));
+    let shout_right = match (io_fn) {
+        5 => true,
+        11 => true,
+        19 => true,
+        _ => false,
+    };
+    let shout = (if (shout_right) { shout_r } else { 0 }) | (if (io_fn == 1) { reverse(shout_r) } else { 0 });
+
+    // OR is the OR of the XOR and the AND. The codes 24, 25, and 26 read the inverted operand.
+    let use_xor = match (io_fn) {
+        4 => true,
+        6 => true,
+        25 => true,
+        26 => true,
+        _ => false,
+    };
+    let use_and = match (io_fn) {
+        6 => true,
+        7 => true,
+        24 => true,
+        25 => true,
+        _ => false,
+    };
+    let logic = (if (use_xor) { in1_xor_in2 } else { 0 }) | (if (use_and) { in1_and_in2 } else { 0 });
+
+    let is_compare = io_fn >= 12 && io_fn <= 15;
+    let shift_logic = word_of(is_compare && slt) | logic | shout;
+    let is_add = io_fn == 0 || io_fn == 10;
+    io_out := if (is_add) { adder_out } else { shift_logic };
+    io_adder_out := adder_out;
 }
