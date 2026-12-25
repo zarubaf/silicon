@@ -1,0 +1,2 @@
+power-on u.mem_q st
+power-on u.last_q st

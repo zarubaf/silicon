@@ -1,0 +1,15 @@
+# Storage with a reset that acts from cycle 1 on, against storage with no
+# reset. `started` of the reference has no line, so it is free at power-on.
+map = "map.txt"
+
+[reference]
+file = "../designs/late_reset.sv"
+top = "late_reset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store.sv"
+top = "store"
+clock = "clock"
+reset = "reset"

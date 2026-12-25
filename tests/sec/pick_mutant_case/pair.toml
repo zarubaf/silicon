@@ -1,4 +1,5 @@
 # A mutant item of the `case` statement.
+map = "map.txt"
 
 [reference]
 file = "../designs/pick.sv"

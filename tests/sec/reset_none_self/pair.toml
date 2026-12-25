@@ -1,4 +1,4 @@
-# A register with no reset against itself, with a start pair.
+# A register with no reset against itself, with a `power-on` line.
 map = "map.txt"
 
 [reference]

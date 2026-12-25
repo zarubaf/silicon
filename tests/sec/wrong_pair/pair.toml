@@ -1,4 +1,5 @@
-# (e) A wrong pair of the kind `invariant`: the engine refutes it.
+# (e) A register in a `power-on` line and in an `invariant` line: an
+# `invariant` line pairs the power-on values too, so the register is in two lines.
 map = "map.txt"
 
 [reference]

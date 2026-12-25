@@ -1,4 +1,4 @@
-start cell[0] cell[0]
-start cell[1] cell[1]
-start cell[2] cell[2]
-start cell[3] cell[3]
+power-on cell[0] cell[0]
+power-on cell[1] cell[1]
+power-on cell[2] cell[2]
+power-on cell[3] cell[3]

@@ -1,4 +1,6 @@
 # A pattern that the tool does not rewrite: Yosys rejects it.
+map = "map.txt"
+
 [reference]
 file = "../designs/table.sv"
 top = "lookup"

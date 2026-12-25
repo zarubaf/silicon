@@ -1,5 +1,5 @@
-# A multiplier against itself. The reset sets only the state, so rule 4 holds
-# for the datapath with no solver.
+# A multiplier against itself. The reset sets only the state, and the lines
+# pair each register.
 map = "map.txt"
 
 [reference]

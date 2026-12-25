@@ -1,4 +1,5 @@
 # A division with a free divisor before a register.
+map = "map.txt"
 
 [reference]
 file = "../designs/divide_reg.sv"

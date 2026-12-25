@@ -1,5 +1,5 @@
-# The reset sets the product of the subject through a bit of a vector: rule 4
-# fails.
+# The reset sets the product of the subject through a bit of a vector: the
+# engine finds the difference.
 map = "map.txt"
 
 [reference]

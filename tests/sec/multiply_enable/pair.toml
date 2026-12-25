@@ -1,4 +1,5 @@
-# The reset reaches the datapath of the subject through its enable: rule 4 fails.
+# The reset reaches the datapath of the subject through its enable: the
+# engine finds the difference.
 map = "map.txt"
 
 [reference]

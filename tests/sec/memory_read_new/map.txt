@@ -1,5 +1,5 @@
-start slot[0] slot[0]
-start slot[1] slot[1]
-start slot[2] slot[2]
-start slot[3] slot[3]
-start out out
+power-on slot[0] slot[0]
+power-on slot[1] slot[1]
+power-on slot[2] slot[2]
+power-on slot[3] slot[3]
+power-on out out

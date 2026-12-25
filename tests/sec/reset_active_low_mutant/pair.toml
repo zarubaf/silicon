@@ -1,4 +1,5 @@
 # A reset that acts on 0 against a mutant reset value.
+map = "map.txt"
 
 [reference]
 file = "../designs/reset_low.sv"

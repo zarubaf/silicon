@@ -1,3 +1,2 @@
-start st st
 invariant st st
 invariant cnt cnt

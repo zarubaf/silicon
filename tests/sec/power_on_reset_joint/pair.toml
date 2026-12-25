@@ -1,0 +1,15 @@
+# The pair of the second review: the reset sets `st` on each side, to values
+# that differ in `q` when `y` of the power-on state is 1.
+map = "map.txt"
+
+[reference]
+file = "../designs/joint_reset.sv"
+top = "joint_reset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/joint_pair.sv"
+top = "joint_pair"
+clock = "clock"
+reset = "reset"

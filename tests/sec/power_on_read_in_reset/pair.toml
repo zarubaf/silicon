@@ -1,0 +1,16 @@
+# The two designs DIFFER: in cycle 1, `q` of the reference is `~y` of the
+# power-on state, and `q` of the subject is 1. The line pairs only `st`, so
+# the engine finds the difference in cycle 1.
+map = "map.txt"
+
+[reference]
+file = "../designs/power_on.sv"
+top = "power_on"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/power_on_plain.sv"
+top = "power_on_plain"
+clock = "clock"
+reset = "reset"

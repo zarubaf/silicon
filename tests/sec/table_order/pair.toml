@@ -1,4 +1,6 @@
 # The table against a chain of selections: the order of the elements.
+map = "map.txt"
+
 [reference]
 file = "../designs/table.sv"
 top = "lookup"

@@ -1,3 +1,0 @@
-start st u.mem_q
-invariant st u.mem_q
-invariant cnt q

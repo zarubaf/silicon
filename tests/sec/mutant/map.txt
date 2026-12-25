@@ -1,2 +1,2 @@
-start st st
+power-on cnt cnt
 invariant st st

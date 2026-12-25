@@ -1,4 +1,5 @@
 # A mutant of the table against the unpacked array: Yosys reads its pattern, so the pair must fail.
+map = "map.txt"
 
 [reference]
 file = "../designs/table_mutant.sv"
