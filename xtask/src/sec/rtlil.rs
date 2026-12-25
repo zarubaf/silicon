@@ -314,31 +314,11 @@ mod tests {
         let found = side(PLAIN).unwrap();
         let ports = [("d", 2, true), ("q", 2, false)].map(|(n, w, i)| (n.to_owned(), w, i));
         assert_eq!(found.ports, ports);
-        assert!(!found.registers[0].reset.contains(&true));
-    }
-
-    #[test]
-    fn a_bit_with_a_constant_in_the_reset_has_a_reset() {
-        let mut found = side(PLAIN).unwrap();
-        for (d, reset) in [
-            ("{ \\d [1] 1'0 }", [true, false]),
-            ("2'1x", [false, true]),
-            ("{ 1'1 $n }", [false, true]),
-            ("\\d", [false, false]),
-        ] {
-            let probe = PLAIN.replace("connect \\D \\d", &format!("connect \\D {d}"));
-            resets(&probe, &mut found).unwrap();
-            assert_eq!(found.registers[0].reset, reset, "{d}");
-        }
-        let wide = PLAIN.replace("connect \\D \\d", "connect \\D 3'000");
-        assert!(resets(&wide, &mut found).is_err());
-        // A constant of 32 bits is a decimal integer.
-        let word = PLAIN
-            .replace("width 2 \\a", "width 32 \\a")
-            .replace("WIDTH 2", "WIDTH 32");
-        let mut wide = side(&word).unwrap();
-        resets(&word.replace("connect \\D \\d", "connect \\D 0"), &mut wide).unwrap();
-        assert!(wide.registers[0].reset.iter().all(|bit| *bit));
+        let register = Register {
+            name: "a".to_owned(),
+            width: 2,
+        };
+        assert_eq!(found.registers, [register]);
     }
 
     #[test]
@@ -359,7 +339,6 @@ mod tests {
         );
         assert!(free.contains("$anyseq"));
         assert!(side(&free).is_ok());
-        assert!(read_by(&free, "rst").unwrap().is_empty());
     }
 
     #[test]
@@ -409,48 +388,6 @@ mod tests {
             assert!(PLAIN.contains(from), "{from}");
             assert_eq!(side(&PLAIN.replace(from, to)).err().unwrap(), fault);
         }
-    }
-
-    #[test]
-    fn the_cone_of_a_register_holds_each_wire_that_its_next_value_reads() {
-        // `D` reads `\d`, and only `$n` reads the reset.
-        assert!(read_by(PLAIN, "rst").unwrap().is_empty());
-        assert_eq!(
-            read_by(PLAIN, "d").unwrap(),
-            BTreeSet::from(["a".to_owned()])
-        );
-        let mux = "  cell $mux $m\n    parameter \\WIDTH 2\n    connect \\A \\d\n    \
-            connect \\B 2'00\n    connect \\S $y\n    connect \\Y $w\n  end\n";
-        let through = |link: &str| {
-            let text = PLAIN
-                .replace("connect \\D \\d", "connect \\D $w")
-                .replace("  wire $y\n", "  wire $y\n  wire width 2 $w\n")
-                .replace(
-                    "  connect $n \\rst\n",
-                    &format!("  connect $n \\rst\n{link}{mux}"),
-                );
-            !read_by(&text, "rst").unwrap().is_empty()
-        };
-        // Through a connection and the select of a cell, also in a part of a list.
-        assert!(through("  connect $y $n\n"));
-        assert!(through("  connect { $y \\u.clock } { $n \\clock }\n"));
-        assert!(through("  connect $y [0] \\rst\n"));
-        // A register stops the cone: the reset reaches `$y` only through `a` itself.
-        assert!(!through("  connect $y \\a [0]\n"));
-        // The cone does not run backwards through a connection or a cell.
-        assert!(!through("  connect $n $y\n"));
-        let other = PLAIN.replace("cell $dff", "cell $adff");
-        assert!(read_by(&other, "rst").is_err());
-    }
-
-    #[test]
-    fn a_signal_ends_after_its_range_or_its_list() {
-        let words = |text: &'static str| -> Vec<&'static str> { text.split(' ').collect() };
-        assert_eq!(signal_end(&words("\\a [1:0] \\b")), Some(2));
-        assert_eq!(signal_end(&words("\\a \\b")), Some(1));
-        assert_eq!(signal_end(&words("{ \\a { 1'0 \\b } } \\c")), Some(7));
-        assert_eq!(signal_end(&words("{ \\a")), None);
-        assert_eq!(signal_end(&[]), None);
     }
 
     #[test]
