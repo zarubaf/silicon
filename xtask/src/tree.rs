@@ -162,18 +162,29 @@ pub fn justfile_violations(text: &str) -> Vec<(usize, String, String)> {
     out
 }
 
-/// The first line a Rust or Lean source file must hold, or `None` for other files.
-fn spdx_header(path: &Path) -> Option<&'static str> {
+/// The comment marker of the SPDX line of a file, or `None` for a file with no SPDX rule.
+fn spdx_comment(path: &Path) -> Option<&'static str> {
     match path.extension().and_then(|e| e.to_str()) {
-        Some("rs") => Some("// SPDX-License-Identifier: Apache-2.0"),
-        Some("lean") => Some("-- SPDX-License-Identifier: Apache-2.0"),
+        Some("rs") => Some("//"),
+        Some("lean") => Some("--"),
         _ => None,
     }
 }
 
-/// True when `text` starts with the SPDX line its file kind requires.
+/// The license expressions that the SPDX line of `path` may name.
+fn spdx_licenses(_path: &Path) -> &'static [&'static str] {
+    &["Apache-2.0"]
+}
+
+/// True when `text` starts with an SPDX line that its file permits.
 pub fn spdx_ok(path: &Path, text: &str) -> bool {
-    spdx_header(path).is_none_or(|want| text.lines().next() == Some(want))
+    let Some(comment) = spdx_comment(path) else {
+        return true;
+    };
+    let first = text.lines().next().unwrap_or_default();
+    spdx_licenses(path)
+        .iter()
+        .any(|license| first == format!("{comment} SPDX-License-Identifier: {license}"))
 }
 
 pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
@@ -226,7 +237,7 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
                 });
             }
         }
-        if spdx_header(&file.path).is_some() && !spdx_ok(&file.path, &repo.read(&file.path)?) {
+        if spdx_comment(&file.path).is_some() && !spdx_ok(&file.path, &repo.read(&file.path)?) {
             out.push(Violation {
                 path: file.path.clone(),
                 line: Some(1),
