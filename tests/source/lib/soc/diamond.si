@@ -1,0 +1,50 @@
+// The package `soc`: a diamond. Two clients with 5 and 3 source identifiers share a crossbar with two managers, and one manager has a beat of 4 bytes behind a width adapter. The crossbar gives the clients the blocks 0 to 7 and 8 to 11, so its outputs need 4 source bits where a sum of the identifiers needs 3. Each edge gets the address bits of the managers that it reaches and the size bits of their largest transfer.
+// TOP Diamond()
+// DEPS ../../../../lib/soc.deps
+import tilelink as tl;
+import soc as soc;
+
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let wide = soc::add(g, soc::source("wide", 5, soc::accesses(8)));
+    let narrow = soc::add(g, soc::source("narrow", 3, soc::reads(8)));
+    let xbar = soc::add(g, soc::xbar("xbar"));
+    let near = soc::add(g, soc::device("near", 0, 0x1000, 8, soc::accesses(8)));
+    let width = soc::add(g, soc::width("width", 8));
+    let far = soc::add(g, soc::device("far", 0x2000, 0x1000, 4, soc::accesses(4)));
+    soc::link(g, wide, xbar);
+    soc::link(g, narrow, xbar);
+    soc::link(g, xbar, near);
+    soc::link(g, xbar, width);
+    soc::link(g, width, far);
+    return g;
+}
+comptime fn sizes(N: Nat, xs: [Nat; N]) -> List[Nat] {
+    let mut out = list(Nat);
+    comptime for i in 0..N {
+        out.push(xs[i]);
+    }
+    return out;
+}
+
+module Diamond() domains() {
+    output first: [UInt[8]; 2];
+    output equal: [UInt[8]; 2];
+    output mixed: [UInt[8]; 3];
+    output source: UInt[8];
+    let T = soc::negotiate(described());
+    static_assert(soc::params(T[0]) == tl::Params(14, 64, 3, 1, 2, false), "edge from wide");
+    static_assert(soc::params(T[1]) == tl::Params(14, 64, 2, 1, 2, false), "edge from narrow");
+    static_assert(soc::params(T[2]) == tl::Params(12, 64, 4, 1, 2, false), "edge to near");
+    static_assert(soc::params(T[3]) == tl::Params(14, 64, 4, 1, 2, false), "edge to width");
+    static_assert(soc::params(T[4]) == tl::Params(14, 32, 4, 1, 2, false), "edge to far");
+    // The blocks of the crossbar, of two equal clients, and of three clients.
+    let B = soc::blocks(sizes(2, [5, 3]));
+    let E = soc::blocks(sizes(2, [1, 1]));
+    let M = soc::blocks(sizes(3, [3, 16, 3]));
+    first := [B[0], B[1]];
+    equal := [E[0], E[1]];
+    mixed := [M[0], M[1], M[2]];
+    source := soc::params(T[2]).source;
+}
+// STEP in=() out=(equal.0 1 equal.1 0 first.0 0 first.1 8 mixed.0 20 mixed.1 0 mixed.2 16 source 4)

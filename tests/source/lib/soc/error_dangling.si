@@ -1,0 +1,18 @@
+// The package `soc`: `negotiate` rejects an edge to a node that the graph does not have. The graph has 2 nodes, and the second edge names the node 5.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:443
+// expected-message: static assertion failed: edge 1 names no node
+import soc as soc;
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let cpu = soc::add(g, soc::source("cpu", 1, soc::reads(8)));
+    let memory = soc::add(g, soc::device("memory", 0, 0x1000, 8, soc::accesses(8)));
+    soc::link(g, cpu, memory);
+    soc::link(g, cpu, 5);
+    return g;
+}
+module M() domains() {
+    output n: UInt[8];
+    n := soc::negotiate(described()).len();
+}

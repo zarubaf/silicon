@@ -1,0 +1,17 @@
+// The package `soc`: `negotiate` rejects an edge with no operation that both sides do. The client only writes, and the ROM only reads.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:484
+// expected-message: static assertion failed: no operation in common on the edge into rom
+import soc as soc;
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let writer = soc::add(g, soc::source("writer", 1, soc::Sizes(0, 8, 0, 0, 0, 0, 0)));
+    let rom = soc::add(g, soc::device("rom", 0, 0x1000, 8, soc::reads(8)));
+    soc::link(g, writer, rom);
+    return g;
+}
+module M() domains() {
+    output n: UInt[8];
+    n := soc::negotiate(described()).len();
+}

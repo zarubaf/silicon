@@ -1,0 +1,21 @@
+// The package `soc`: `negotiate` rejects a crossbar whose managers have addresses in common. The range of `small` is inside the range of `large`.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:335
+// expected-message: static assertion failed: xbar xbar: two address ranges overlap
+import soc as soc;
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let cpu = soc::add(g, soc::source("cpu", 1, soc::reads(8)));
+    let xbar = soc::add(g, soc::xbar("xbar"));
+    let large = soc::add(g, soc::device("large", 0, 0x2000, 8, soc::accesses(8)));
+    let small = soc::add(g, soc::device("small", 0x1000, 0x1000, 8, soc::accesses(8)));
+    soc::link(g, cpu, xbar);
+    soc::link(g, xbar, large);
+    soc::link(g, xbar, small);
+    return g;
+}
+module M() domains() {
+    output n: UInt[8];
+    n := soc::negotiate(described()).len();
+}

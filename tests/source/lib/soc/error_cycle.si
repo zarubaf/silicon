@@ -1,0 +1,22 @@
+// The package `soc`: `negotiate` rejects a cycle. The crossbar feeds a buffer, and the buffer feeds the crossbar again.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:424
+// expected-message: error: the graph has a cycle through xbar
+import soc as soc;
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let cpu = soc::add(g, soc::source("cpu", 1, soc::reads(8)));
+    let xbar = soc::add(g, soc::xbar("xbar"));
+    let loop = soc::add(g, soc::identity("loop"));
+    let memory = soc::add(g, soc::device("memory", 0, 0x1000, 8, soc::accesses(8)));
+    soc::link(g, cpu, xbar);
+    soc::link(g, xbar, loop);
+    soc::link(g, loop, xbar);
+    soc::link(g, xbar, memory);
+    return g;
+}
+module M() domains() {
+    output n: UInt[8];
+    n := soc::negotiate(described()).len();
+}

@@ -1,0 +1,20 @@
+// The package `soc`: `negotiate` rejects a client whose two source ranges overlap. The identifiers 2 and 3 are in both ranges.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:285
+// expected-message: static assertion failed: client dma: two source ranges overlap
+import soc as soc;
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let mut ids = list(soc::Ids);
+    ids.push(soc::Ids(0, 4));
+    ids.push(soc::Ids(2, 6));
+    let dma = soc::add(g, soc::client("dma", ids, soc::reads(8), soc::NO_SIZES));
+    let memory = soc::add(g, soc::device("memory", 0, 0x1000, 8, soc::accesses(64)));
+    soc::link(g, dma, memory);
+    return g;
+}
+module M() domains() {
+    output n: UInt[8];
+    n := soc::negotiate(described()).len();
+}
