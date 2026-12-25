@@ -1,0 +1,2 @@
+shared w[8:5] hi
+shared w[4:1] lo

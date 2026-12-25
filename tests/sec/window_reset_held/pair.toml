@@ -1,0 +1,16 @@
+# An output that differs whenever the reset is 1, compared after the reset only. The
+# environment can hold the reset after cycle 0, so the pair fails in cycle 1.
+after_reset = ["o"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_pass"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_reset_held"
+clock = "clock"
+reset = "reset"

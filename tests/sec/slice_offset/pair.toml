@@ -1,0 +1,15 @@
+# A word declared as `[8:1]` against its two halves. The ranges count in the declared
+# indices.
+map = "map.txt"
+
+[reference]
+file = "../designs/slice_index.sv"
+top = "slice_offset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slice_index.sv"
+top = "slice_halves"
+clock = "clock"
+reset = "reset"

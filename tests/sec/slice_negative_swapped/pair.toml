@@ -1,0 +1,14 @@
+# `slice_negative` with the two halves swapped.
+map = "map.txt"
+
+[reference]
+file = "../designs/slice_index.sv"
+top = "slice_negative"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slice_index.sv"
+top = "slice_halves"
+clock = "clock"
+reset = "reset"

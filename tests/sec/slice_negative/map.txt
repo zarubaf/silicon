@@ -1,0 +1,2 @@
+shared s[3:0] hi
+shared s[-1:-4] lo

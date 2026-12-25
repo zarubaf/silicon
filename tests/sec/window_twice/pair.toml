@@ -1,0 +1,17 @@
+# `window_clocks` with its output twice in `after_reset`.
+after_reset = ["o", "o"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
