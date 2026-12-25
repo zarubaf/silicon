@@ -1,7 +1,7 @@
 // The package `tilelink`: `Xbar` rejects two ranges that overlap. The addresses 32 to 63 are in both ranges.
 // TOP M()
 // DEPS ../../../../lib/tilelink.deps
-// expected-error S014 @tilelink/lib.si:346
+// expected-error S014 @tilelink/lib.si:405
 // expected-message: static assertion failed: Xbar needs ranges that do not overlap
 import base as b;
 import tilelink as tl;
