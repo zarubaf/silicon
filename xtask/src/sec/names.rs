@@ -188,6 +188,26 @@ mod tests {
         assert_eq!(wrapper.reset, "clock$0rst");
     }
 
+    /// A register without a reset value has `-` as its reset (#696). It pairs as each other
+    /// register does, and the other registers give the reset. A hierarchy with only such
+    /// registers takes the reset of the pair file.
+    #[test]
+    fn a_register_without_a_reset_value_pairs_too() {
+        let none = MAP.replace("clock$0rst 4'h0", "- -");
+        let side = side(&none, None).unwrap();
+        assert_eq!(names(&side), ["begin.reg$$q", "reg$$cnt"]);
+        assert_eq!(side.reset, "clock$0rst");
+        let all = none.replace("2 c clock$0rst 2'h0", "2 c - -");
+        let side = super::side(&all, Some("clock$0rst")).unwrap();
+        assert_eq!(names(&side), ["begin.reg$$q", "reg$$cnt"]);
+        assert_eq!(side.reset, "clock$0rst");
+        let error = super::side(&all, Some("other")).err().unwrap().to_string();
+        assert_eq!(
+            error,
+            "the registers of `\\byte` need one reset input of the top"
+        );
+    }
+
     #[test]
     fn a_line_of_the_hand_replaces_the_pairs_of_its_registers() {
         let side = side(WRAPPER, None).unwrap();
@@ -226,9 +246,8 @@ mod tests {
         let child = MAP.replace("2 c clock$0rst", "2 c other");
         let one = "the registers of `\\byte` need one reset input of the top";
         assert_eq!(error(&child), one);
-        let none = MAP.replace("clock$0rst 4'h0", "- -");
-        let text = "the register `cnt` has no reset: the source language has none until #696";
-        assert_eq!(error(&none), text);
+        let free = "top Free Free\nclock c c\ninput r r 1\nreg q reg$$q 2 c - -\n";
+        assert_eq!(error(free), "the hierarchy of `Free` has no reset");
         let bare = "top Bare Bare\nclock c c\ninput r r 1\n";
         assert_eq!(error(bare), "the hierarchy of `Bare` has no register");
         let other = side(&MAP.replace("reg$$cnt", "reg$$count"), None).unwrap();
