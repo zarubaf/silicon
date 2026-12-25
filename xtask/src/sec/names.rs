@@ -144,11 +144,7 @@ pub fn pairs(reference: &Side, subject: &Side, hand: Vec<Pair>) -> Result<Vec<Pa
         let partner = subject.registers.get(name);
         let partner = partner.with_context(|| format!("`{name}` has no partner"))?;
         ensure!(partner == width, "`{name}` has two widths");
-        pairs.push(Pair {
-            kind: Kind::Shared,
-            reference: name.clone(),
-            subject: name.clone(),
-        });
+        pairs.push(Pair::new(Kind::Shared, name, name));
     }
     pairs.extend(hand);
     Ok(pairs)
@@ -211,11 +207,7 @@ mod tests {
     #[test]
     fn a_line_of_the_hand_replaces_the_pairs_of_its_registers() {
         let side = side(WRAPPER, None).unwrap();
-        let swap = |r: &str, s: &str| Pair {
-            kind: Kind::Invariant,
-            reference: r.to_owned(),
-            subject: s.to_owned(),
-        };
+        let swap = |r, s| Pair::new(Kind::Invariant, r, s);
         let hand = vec![
             swap("m.a.reg$$q", "m.b.reg$$q"),
             swap("m.b.reg$$q", "m.a.reg$$q"),
@@ -230,11 +222,7 @@ mod tests {
             [("m.a.reg$$q", "m.b.reg$$q"), ("m.b.reg$$q", "m.a.reg$$q")]
         );
         // A `child` line removes the pairs of the registers below its instance.
-        let child = vec![Pair {
-            kind: Kind::Child,
-            reference: "m.a".to_owned(),
-            subject: "m.a".to_owned(),
-        }];
+        let child = vec![Pair::new(Kind::Child, "m.a", "m.a")];
         let pairs = super::pairs(&side, &side, child).unwrap();
         let names: Vec<&str> = pairs.iter().map(|p| p.reference.as_str()).collect();
         assert_eq!(names, ["m.b.reg$$q", "m.a"]);
