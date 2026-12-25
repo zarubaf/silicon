@@ -1,0 +1,18 @@
+# The `IBuf` of the package `rocket` against itself, with the register map of
+# the names. The proof against the reference of Chipyard is not here, because
+# its text is not in the repository (#673).
+names = true
+
+[reference]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
