@@ -143,6 +143,14 @@ def PortForm.asToks : PortForm Expr → List Kind
   | .keyed e => .keyword "as" :: e.toks 0
   | _ => []
 
+/-!
+The kinds of `Print.resetText i`, the reset value of a `reg` after its `=`. The name `_` prints in
+parentheses, as `(` and the kinds of the name and `)`.
+-/
+def Print.resetToks : Option Expr → List Kind
+  | none => [.ident "_"]
+  | some v => if v.isWild then .symbol "(" :: (v.toks 0 ++ [.symbol ")"]) else v.toks 0
+
 mutual
   /-- The kinds of `s.print d`, for each depth `d`. -/
   def Stmt.toks : Stmt → List Kind
@@ -154,7 +162,7 @@ mutual
     | .connect _ t v => t.toks 0 ++ .symbol ":=" :: v.toks 0 ++ [.symbol ";"]
     | .reg _ n ty dm i =>
       [.keyword "reg", .ident n.name, .symbol ":"] ++ ty.toks ++ domainToks dm
-        ++ .symbol "=" :: i.toks 0 ++ [.symbol ";"]
+        ++ .symbol "=" :: resetToks i ++ [.symbol ";"]
     | .wire _ n ty dm =>
       [.keyword "wire", .ident n.name, .symbol ":"] ++ ty.toks ++ domainToks dm ++ [.symbol ";"]
     | .mem _ n ty d dm =>

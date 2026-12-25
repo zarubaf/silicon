@@ -896,9 +896,13 @@ mutual
           "module, or move the register to a clocked module")
       let t ← Elab.dataType p (← typeExpr n ty)
       let j := (← declDomain n p true "register" x.name.name dm).getD 0
-      let o ← need init (← eval n init)
-      copy p o
-      let v ← conform p t (← static p (← settle p t o.value))
+      -- A register without a reset value skips the steps of the value (section 5.6).
+      let v ← match init with
+        | none => pure none
+        | some e => do
+          let o ← need e (← eval n e)
+          copy p o
+          pure (some (← conform p t (← static p (← settle p t o.value))))
       let path ← fresh x.id x.name.name
       Elab.modifyBody fun b => { b with regs := b.regs.push ⟨path, t, v, p, j⟩ }
       bindLocal x.id ⟨some (.reg t), false, ← Elab.resource .reg path t p x.name.name, true⟩

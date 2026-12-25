@@ -566,7 +566,8 @@ statement, and another type is `S010`.
 -/
 def regInit (ty v : String) : String := s!"module M() \{\n  reg r: {ty} = {v};\n  r := r;\n}\n"
 #guard ((topBody (regInit "[UInt[4]; 2]" "[1, 2]") "M").map
-  (·.regs.toList.map (·.init.serialize #[]))) == some ["(array (uint 4) ((uint 4 1) (uint 4 2)))"]
+  (·.regs.toList.map (·.init.map (·.serialize #[])))) ==
+  some [some "(array (uint 4) ((uint 4 1) (uint 4 2)))"]
 #guard elabOnly (regInit "[UInt[4]; 2]" "[1, 16]") "M" == "S012 2:3"
 #guard elabOnly (ps ++ regInit "P[8]" "1") "M" == "S010 3:3"
 #guard (elabOnly (regInit "[Bool; 0]" "[]") "M").startsWith "ok"
@@ -1924,7 +1925,8 @@ A register of an enum type takes a static enum as its reset value, and a `:=` bi
 hardware enum. A wire of an enum type reads as a reference to its leaves.
 -/
 #guard ((topBody (hwEnum "  reg r: Op = Op::Pair(true, 3);\n  r := Op::Load(x);\n") "M").map
-  (·.regs.toList.map (·.init.serialize #[]))) == some ["(enum (enum root Op ()) 2 (uint 8 7))"]
+  (·.regs.toList.map (·.init.map (·.serialize #[])))) ==
+  some [some "(enum (enum root Op ()) 2 (uint 8 7))"]
 #guard hwLets
   (hwEnum "  wire w: Op;\n  w := Op::Pair(c, y);\n  let a = reinterpret(UInt[10], w);\n") ==
   ["a = (pack 10 (ref w$tag) (ref w$payload))"]

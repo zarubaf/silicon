@@ -129,8 +129,13 @@ example : Printable [.module p (nm "M") [] (some [nm "a", nm "b"]) none
     [.input p (nm "i") .scalar (t "T") (some (nm "a")),
      .output p (nm "o") (.keyed (.str p "k")) (t "T") (some (nm "b")),
      .output p (nm "e") (.indexed (.num p 0)) (t "T") (some (nm "b")),
-     .reg p (nm "r") (t "T") (some (nm "a")) (.num p 0),
+     .reg p (nm "r") (t "T") (some (nm "a")) (some (.num p 0)),
      .mem p (nm "m") (t "T") (.num p 4) (some (nm "b"))]] := by decide +kernel
+
+/-! A register without a reset value, and a register whose reset value is the name `_` (F81). -/
+example : Printable [.fn p false (nm "f") [] (t "T")
+    [.reg p (nm "r") (t "T") none none, .reg p (nm "s") (t "T") none (some (v "_"))]] := by
+  decide +kernel
 example : ¬ Printable
     [.fn p false (nm "f") [] (t "T") [.wire p (nm "w") (t "T") (some (nm "in"))]] := by decide
 

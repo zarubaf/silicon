@@ -300,18 +300,147 @@ theorem After.dots {c : Nat} : After c (.symbol "..") :=
 theorem After.brace {c : Nat} : After c (.symbol "{") :=
   After.sym (fun op => by cases op <;> decide) (by decide)
 
-theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) (v : Expr) :
-    SGoal (.reg p n ty dm v) := by
+/-! ## A register and its reset value -/
+
+/-! An expression whose kinds are the one name `_` is that name. -/
+theorem Expr.isWild_of_toks {v : Expr} (h : v.toks 0 = [.ident "_"]) : v.isWild = true := by
+  have hm : ∀ k, k ∈ v.toks 0 → k = .ident "_" := by
+    intro k hk; rw [h] at hk; simpa using hk
+  cases v with
+  | name p n =>
+    simp [Expr.toks, Expr.level, postfixLevel] at h
+    simp [Expr.isWild, h]
+  | unary p op a => exact absurd (hm (.symbol op.text) (by simp [Expr.toks])) (by simp)
+  | binary p op l r => exact absurd (hm (.symbol op.text) (by simp [Expr.toks])) (by simp)
+  | num | bool | str => simp [Expr.toks] at h
+  | cond => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
+  | call p g xs =>
+    have hc : Kind.symbol ")" ∈ Expr.toks 0 (.call p g xs) := by
+      rw [Expr.toks.eq_def]
+      simp only [Nat.not_lt_zero, ite_false]
+      split <;> simp
+    exact absurd (hm _ hc) (by simp)
+  | unit => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
+  | tuple => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
+  | fnType => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
+  | «match» => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
+  | builtin => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
+  | index => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
+  | array => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
+  | arrayType => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
+  | field => exact absurd (hm (.symbol ".") (by simp [Expr.toks])) (by simp)
+  | select => exact absurd (hm (.symbol ".") (by simp [Expr.toks])) (by simp)
+  | method => exact absurd (hm (.symbol ".") (by simp [Expr.toks])) (by simp)
+  | path => exact absurd (hm (.symbol "::") (by simp [Expr.toks])) (by simp)
+
+/-!
+A present reset value that is not the name `_` does not start with `_` and `;`. Its kinds start
+with `_` only in a longer expression, and a `;` comes only inside brackets.
+-/
+theorem noReset_false {inp : Input} {j : Nat} {v : Expr} {R : List Kind}
+    (hv : v.isWild = false) (w : Win inp j (v.toks 0 ++ .symbol ";" :: R)) :
+    noReset (tokenAt inp j) (tokenAt inp (j + 1)) = false := by
+  obtain ⟨k, hk, -⟩ := Expr.toks_head v 0
+  obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
+  rw [hks, List.cons_append] at w
+  unfold noReset
+  by_cases hk_ : k = .ident "_"
+  · subst hk_
+    cases ks with
+    | nil =>
+      have := Expr.isWild_of_toks hks
+      rw [hv] at this
+      cases this
+    | cons k2 ks2 =>
+      rw [List.cons_append] at w
+      have hk2 : k2 ≠ .symbol ";" := by
+        intro e
+        subst e
+        have tr := Expr.trans .semi v 0 0 []
+        rw [hks] at tr
+        simp [scan, OpenK, CloseK] at tr
+      have h2 := w.tail.head
+      simp only [isSym, w.head, h2, beq_self_eq_true, Bool.true_and]
+      simpa using hk2
+  · simp only [w.head, Bool.and_eq_false_iff]
+    left
+    simpa using hk_
+
+/-!
+`value` reads an expression in parentheses: the text of `Print` for a reset value that is the
+name `_` (section 11.1).
+-/
+theorem Runs.value_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f : Nat) (t : Kind)
+    (R : List Kind) (hw : Win ctx.input i (.symbol "(" :: (x.toks 0 ++ .symbol ")" :: t :: R)))
+    (ht : After 0 t) (hf : 4 * (x.toks 0).length + 8 ≤ f)
+    (hd : (x.toks 0).length + 2 ≤ ctx.depth) :
+    Runs (Parse.value f) ctx i (i + ((x.toks 0).length + 2)) (fun v => v.erase = x.erase) := by
+  have h0 := hw.head
+  have hm : isKw "match" (tokenAt ctx.input i) = false := by unfold isKw; rw [h0]; decide
+  have hi : isKw "if" (tokenAt ctx.input i) = false := by unfold isKw; rw [h0]; decide
+  have hps : PStart (tokenAt ctx.input i).kind := by rw [h0]; rfl
+  have hw3 := hw.tail.drop.tail
+  have ht3 : (tokenAt ctx.input (i + 1 + (x.toks 0).length + 1)).kind = t := hw3.head
+  unfold Parse.value
+  refine Runs.peek_bind ?_
+  refine Runs.bind (Q := Res x ((x.toks 0).length + 2)) ?_ fun n hn =>
+    Runs.bind (Runs.checkHeight (Nat.le_trans hn.2 hd)) fun _ _ => Runs.pure hn.1
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.expr]
+  refine Runs.peek_bind ?_
+  simp only [hm, hi, Bool.false_eq_true, ite_false]
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.operand]
+  refine Runs.peek_bind ?_
+  refine Runs.bind (Q := Res x ((x.toks 0).length + 2)) (j := i + ((x.toks 0).length + 2)) ?_
+    fun n hn => ?_
+  · obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.unary]
+    refine Runs.peek_bind ?_
+    simp only [unOp_pstart hps, isKw_pstart hps, Bool.false_eq_true, ite_false]
+    refine Runs.bind (Q := fun r => Res x ((x.toks 0).length + 2) r.1)
+      (j := i + ((x.toks 0).length + 2)) ?_ ?_
+    · obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by omega⟩
+      refine Runs.postfix_base (T := (x.toks 0).length + 2) (pl := false)
+        (Runs.idx (by omega) (Runs.primary_paren (Runs.expr_print x) hp ctx i f _ hw
+          (by omega))) ?_
+      intro n f' hn hf'
+      subst hf'
+      refine Runs.mono (Runs.suffixes_stop ?_) fun r hr => by subst hr; exact hn
+      have : i + ((x.toks 0).length + 2) = i + 1 + (x.toks 0).length + 1 := by omega
+      rw [this, ht3]
+      exact ht.1
+    · rintro ⟨n, pl⟩ hn
+      exact Runs.pure hn
+  · obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [climb_eq]
+    have hw4 : Win ctx.input (i + ((x.toks 0).length + 2)) (pairToks [] ++ t :: R) := by
+      have : i + ((x.toks 0).length + 2) = i + 1 + (x.toks 0).length + 1 := by omega
+      rw [this]
+      simpa [pairToks] using hw3
+    have hp0 : (pairToks []).length = 0 := by
+      simp only [pairToks, List.flatMap_nil, List.length_nil]
+    refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 10 (by decide)
+      (Nat.le_refl _) [] n x ctx _ f _ t R (by simp) List.Pairwise.nil (by simp) hn.1 hw4
+      (ht.mono (by decide)) (by omega)) ?_)
+    intro m hm
+    have h1 := hn.2
+    have h2 := hm.2
+    exact ⟨hm.1, by omega⟩
+
+theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident)
+    (v : Option Expr) : SGoal (.reg p n ty dm v) := by
   intro ctx i f t R hp hw ht hf hd
   simp only [Stmt.printable, Bool.and_eq_true] at hp
   obtain ⟨⟨⟨hn, hty⟩, hv⟩, -⟩ := hp
   have e : (Stmt.reg p n ty dm v).toks ++ t :: R = .keyword "reg" :: .ident n.name ::
-      .symbol ":" :: (ty.toks ++ (Print.domainToks dm ++ .symbol "=" :: (v.toks 0 ++
+      .symbol ":" :: (ty.toks ++ (Print.domainToks dm ++ .symbol "=" :: (Print.resetToks v ++
         .symbol ";" :: t :: R))) := by
     simp [Stmt.toks]
   have hT : (Stmt.reg p n ty dm v).toks.length =
-      ty.toks.length + (Print.domainToks dm).length + (v.toks 0).length + 5 := by
-    simp [Stmt.toks] <;> omega
+      ty.toks.length + (Print.domainToks dm).length + (Print.resetToks v).length + 5 := by
+    simp only [Stmt.toks, List.length_append, List.length_cons, List.length_nil]
+    omega
   rw [e] at hw
   rw [hT] at hf hd ⊢
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
@@ -328,10 +457,35 @@ theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) 
   refine Runs.bind (Runs.domain dm w1 (by decide)) fun dm' hdm' => ?_
   have w2 := w1.drop
   refine Runs.symOr_bind w2.head ?_
-  refine Runs.bind (Runs.value v hv ctx _ f _ _ w2.tail After.semi (by omega) (by omega))
-    fun v' hv' => ?_
-  refine Runs.symOr_bind w2.tail.drop.head (Runs.idx (by omega) (Runs.pure ?_))
-  simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', hty', hdm']
+  refine Runs.peek_bind (Runs.peekAt_bind ?_)
+  have w3 := w2.tail
+  cases v with
+  | none =>
+    simp only [Print.resetToks, List.cons_append, List.nil_append] at w3
+    simp only [noReset, isSym, w3.head, w3.tail.head, beq_self_eq_true, Bool.and_self,
+      ite_true]
+    refine Runs.bump_bind (Runs.bump_bind (Runs.idx
+      (by simp only [Print.resetToks, List.length_cons, List.length_nil]; omega) (Runs.pure ?_)))
+    simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hty', hdm']
+  | some v =>
+    simp only [Option.all_some] at hv
+    by_cases hwd : v.isWild = true
+    · simp only [Print.resetToks, hwd, ite_true, List.cons_append, List.append_assoc] at w3 hf hd ⊢
+      have hne : (Kind.symbol "(" == Kind.ident "_") = false := by decide
+      simp only [noReset, w3.head, hne, Bool.false_and, Bool.false_eq_true, ite_false]
+      simp only [List.length_cons, List.length_append, List.length_nil] at hf hd ⊢
+      refine Runs.bind (Runs.value_paren v hv ctx _ f _ _ w3 After.semi (by omega) (by omega))
+        fun v' hv' => ?_
+      have w4 := w3.tail.drop.tail
+      refine Runs.start (by omega) (Runs.symOr_bind w4.head (Runs.idx (by omega) (Runs.pure ?_)))
+      simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', hty', hdm']
+    · simp only [Bool.not_eq_true] at hwd
+      simp only [Print.resetToks, hwd, Bool.false_eq_true, ite_false] at w3 hf hd ⊢
+      simp only [noReset_false hwd w3, Bool.false_eq_true, ite_false]
+      refine Runs.bind (Runs.value v hv ctx _ f _ _ w3 After.semi (by omega) (by omega))
+        fun v' hv' => ?_
+      refine Runs.symOr_bind w3.drop.head (Runs.idx (by omega) (Runs.pure ?_))
+      simp [Stmt.erase, Ident.erase_of_name (b := n) hid, hv', hty', hdm']
 
 theorem Runs.stmt_wire (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident) :
     SGoal (.wire p n ty dm) := by

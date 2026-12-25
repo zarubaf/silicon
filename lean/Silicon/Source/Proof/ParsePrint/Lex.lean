@@ -956,9 +956,26 @@ theorem Stmt.lexes {D : Nat} (s : Stmt) :
     obtain ⟨h, hdm⟩ := h
     rw [Stmt.print, Stmt.toks]
     have g : Lexes D .any "reg ".toList [.keyword "reg"] := Lexes.glue (by decide)
+    have hv : Lexes D .any (" = ".toList ++ ((Print.resetText i).toList ++ ";\n".toList))
+        (.symbol "=" :: (Print.resetToks i ++ [.symbol ";"])) := by
+      cases i with
+      | none =>
+        simp only [Print.resetText, Print.resetToks]
+        exact Lexes.glue (by decide)
+      | some v =>
+        simp only [Option.all_some] at h
+        by_cases hw : v.isWild = true
+        · cases v <;> simp [Expr.isWild] at hw
+          subst hw
+          simp [Print.resetText, Print.resetToks, Expr.isWild, Expr.toks, Expr.level,
+            postfixLevel]
+          exact Lexes.glue (by decide)
+        · simp only [Bool.not_eq_true] at hw
+          simp only [Print.resetText, Print.resetToks, hw, Bool.false_eq_true, ite_false]
+          exact eq.append ((Expr.lexes v h.2 0).append semi
+            (Starts.glue ";\n" (by decide) _)) (Starts.any _)
     have := (Lexes.indent (D := D) d).append (g.append ((Lexes.declIn h.1.1 h.1.2 hdm).append
-      (eq.append ((Expr.lexes i h.2 0).append semi (Starts.glue ";\n" (by decide) _))
-      (Starts.any _)) (Starts.glue " = " (by decide) _)) (Starts.any _)) (Starts.any _)
+      hv (Starts.glue " = " (by decide) _)) (Starts.any _)) (Starts.any _)
     simpa using this
   | case5 p n ty dm =>
     intro h d

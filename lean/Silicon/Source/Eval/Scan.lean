@@ -87,7 +87,7 @@ mutual
       scanExpr v
       scanBinder b
     | .assign _ t v | .connect _ t v => do scanExpr t; scanExpr v
-    | .reg _ b ty _ i => do scanType ty; scanExpr i; scanBinder b
+    | .reg _ b ty _ i => do scanType ty; i.forM scanExpr; scanBinder b
     | .wire _ b ty _ => do scanType ty; scanBinder b
     | .input p b k ty _ => scanPort p b k ty true
     | .output p b k ty _ => scanPort p b k ty false

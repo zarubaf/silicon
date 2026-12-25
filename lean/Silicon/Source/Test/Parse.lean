@@ -987,7 +987,7 @@ def exprs : List Expr :=
 def counter : Item :=
   .module p (nm "Counter") [⟨p, .comptime, nm "W", t "Nat"⟩] (some [nm "clk"]) none
     [.input p (nm "en") .scalar (t "Bool") none, .output p (nm "q") .scalar (uint (v "W")) none,
-     .reg p (nm "r") (uint (v "W")) none (n 0), .wire p (nm "w") (t "Bool") none,
+     .reg p (nm "r") (uint (v "W")) none (some (n 0)), .wire p (nm "w") (t "Bool") none,
      .connect p (v "q") (v "r"), .connect p (.field p (v "u") (nm "d")) (v "w"),
      .inst p (nm "u") [] (nm "Child") [bin .add (v "W") (n 1)] none,
      .expr p (.cond p (v "en") (n 1) (n 0)),

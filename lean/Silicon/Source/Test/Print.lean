@@ -108,7 +108,7 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
 #guard stmtDump (.local p false (nm "x") none (n 1)) == "(local false \"x\" none (num 1))"
 #guard stmtDump (.assign p (v "x") (n 1)) == "(assign (name \"x\") (num 1))"
 #guard stmtDump (.connect p (v "o") (v "x")) == "(connect (name \"o\") (name \"x\"))"
-#guard stmtDump (.reg p (nm "r") (t "Bool") none (.bool p false)) ==
+#guard stmtDump (.reg p (nm "r") (t "Bool") none (some (.bool p false))) ==
   "(reg \"r\" (name \"Bool\") none (bool false))"
 #guard stmtDump (.wire p (nm "w") (t "Bool") none) == "(wire \"w\" (name \"Bool\") none)"
 #guard stmtDump (.mem p (nm "m") u8 (n 4) none) ==
@@ -398,7 +398,7 @@ and the printed text parses again to the same dump.
 -/
 def helper : Item :=
   .fn p false (nm "mk") [⟨p, .none, nm "x", t "Bool"⟩] (t "Bool")
-    [.reg p (nm "r") (t "Bool") none (v "x"), .wire p (nm "w") (t "Bool") none,
+    [.reg p (nm "r") (t "Bool") none (some (v "x")), .wire p (nm "w") (t "Bool") none,
      .mem p (nm "m") u8 (n 4) none, .inst p (nm "u") [] (nm "C") [n 8] none,
      .connect p (v "w") (v "r"), .ret p (some (v "w"))]
 

@@ -725,17 +725,19 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × 
   let layout := Layout.arrange domain.toList ports
   let mut body : Array Core.Stmt := #[]
   -- A register and a memory use the clock and the reset of their declared domain.
+  -- A register without a reset value has no reset node and no reset constant (section 7.5).
   for r in b.regs do
     let some d := b.domains[r.domain]? | defect "a register without its domain"
     body ← Layout.foldLeaves fs (sub fs r.pos) (fun body l x => do
       charge r.pos 2
       let y ← pathText r.pos l.path
       let clk ← nameText r.pos (clockName d)
+      if r.init.isNone then return body.push (.reg (cpos r.pos) y (width l.ty) clk none)
       let sig ← domainRef r.pos (resetName d)
       charge r.pos 1
       let reset : Core.Reset := ⟨.sync, sig, ← leafConst (cpos r.pos) x⟩
       return body.push (.reg (cpos r.pos) y (width l.ty) clk (some reset)))
-      noFields r.ty.depth r.path r.ty (some (.static r.init)) body
+      noFields r.ty.depth r.path r.ty (r.init.map .static) body
   for m in b.mems do
     let some d := b.domains[m.domain]? | defect "a memory without its domain"
     body ← lowerMem fs d body m

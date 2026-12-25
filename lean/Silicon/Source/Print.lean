@@ -26,7 +26,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   empty.
 - An `Option` prints as `none`, or as `(some <value>)`. The `domain` of a declaration is an
   `Option` of its name (slice 6b). The `map` of an `inst` is an `Option` of its list of entries,
-  and an entry prints as `(domainbinding <formal> <actual>)`.
+  and an entry prints as `(domainbinding <formal> <actual>)`. The reset value of a `reg` is an
+  `Option` of its expression (F81).
 - A `PortForm` prints as the `Option` of its family key: `none` for `scalar`, and
   `(some <key>)` for `indexed`. `keyed` prints as `(keyed <key>)`.
 - The `head` of a path of three parts (slice 5) prints as the first name of its node, and a
@@ -224,7 +225,8 @@ mutual
     | .assign _ t v => v.dumpTo (t.dumpTo (acc ++ "(assign ") ++ " ") ++ ")"
     | .connect _ t v => v.dumpTo (t.dumpTo (acc ++ "(connect ") ++ " ") ++ ")"
     | .reg _ n ty dm i =>
-      i.dumpTo (domainTo (ty.dumpTo (acc ++ "(reg " ++ ident n ++ " ") ++ " ") dm ++ " ") ++ ")"
+      let acc := domainTo (ty.dumpTo (acc ++ "(reg " ++ ident n ++ " ") ++ " ") dm ++ " "
+      optionTo Expr.dumpTo acc i ++ ")"
     | .wire _ n ty dm => domainTo (ty.dumpTo (acc ++ "(wire " ++ ident n ++ " ") ++ " ") dm ++ ")"
     | .mem _ n ty d dm =>
       domainTo (d.dumpTo (ty.dumpTo (acc ++ "(mem " ++ ident n ++ " ") ++ " ") ++ " ") dm ++ ")"
@@ -462,6 +464,19 @@ def Print.domainText : Option Ident → String
   | some d => " in " ++ d.name
   | none => ""
 
+/-! The expression is the name `_`. -/
+def Expr.isWild : Expr → Bool
+  | .name _ n => n == "_"
+  | _ => false
+
+/-!
+The text of the reset value of a `reg` after its `=`. A register without a reset value prints `_`
+(section 5.6). The name `_` prints as `(_)`, because `= _;` parses back as no value.
+-/
+def Print.resetText : Option Expr → String
+  | none => "_"
+  | some v => if v.isWild then "(_)" else v.print 0
+
 /-! The text ` with { c = p, ... }` of a domain map, ` with {}` without entries, or no text. -/
 def Print.mapText : Option (List DomainBinding) → String
   | none => ""
@@ -482,7 +497,7 @@ mutual
     | .assign _ t v => indent d ++ t.print 0 ++ " = " ++ v.print 0 ++ ";\n"
     | .connect _ t v => indent d ++ t.print 0 ++ " := " ++ v.print 0 ++ ";\n"
     | .reg _ n ty dm i => indent d ++ "reg " ++ n.name ++ ": " ++ ty.print ++ domainText dm
-      ++ " = " ++ i.print 0 ++ ";\n"
+      ++ " = " ++ resetText i ++ ";\n"
     | .wire _ n ty dm => indent d ++ "wire " ++ n.name ++ ": " ++ ty.print ++ domainText dm
       ++ ";\n"
     | .mem _ n ty e dm => indent d ++ "mem " ++ n.name ++ ": [" ++ ty.print ++ "; " ++ e.print 0
