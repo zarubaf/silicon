@@ -15,6 +15,11 @@
 //!   clock is a free input in each step. Cycle 0 is the steps before the
 //!   first rising edge of the first clock, and the lines pair the power-on
 //!   values in step 0 (the design, section 4.10).
+//! - A pair with a register with an asynchronous reset runs in steps too
+//!   (the design, section 4.11). The miter reads the reset of such a
+//!   register through the wire `reset`. Its line pairs the two registers in
+//!   step 0 only where neither reset is active: an active reset hides the
+//!   power-on value.
 //! - Each output must be equal on the two sides in each cycle from cycle 0
 //!   on, and so must each pair of the kind `invariant`.
 //! - The readers of the two registers of a pair of the kind `shared` read one
@@ -236,6 +241,50 @@ fn head(clocks: usize, widths: &[usize]) -> String {
     text
 }
 
+/// The wire `<prefix>_<r or s>_<index>` of the side `side`.
+fn wire(prefix: &str, side: usize, index: usize) -> String {
+    format!("{prefix}_{}_{index}", ["r", "s"][side])
+}
+
+/// The condition that the asynchronous reset of the register `index` of the
+/// side `side` is active, if it has such a reset (the design, section 4.11).
+fn active(found: &Side, side: usize, index: usize) -> Option<String> {
+    let level = found.registers[index].asynchronous?;
+    let not = if level { "" } else { "!" };
+    Some(format!("{not}{}", wire("reset", side, index)))
+}
+
+/// The wires of each register of `found`, the side `side`, in `text`, and
+/// their cuts. Each reader of a register reads `view`: `own`, or the free
+/// value of its line in `shared` for a register of a `shared` pair. A
+/// register with an asynchronous reset gets the wire `reset`, which the cut
+/// connects to that reset.
+fn side_cuts(
+    text: &mut String,
+    found: &Side,
+    side: usize,
+    shared: &BTreeMap<usize, usize>,
+) -> Vec<Cut> {
+    let mut cuts = Vec::new();
+    for (i, register) in found.registers.iter().enumerate() {
+        let (own, view) = (wire("own", side, i), wire("view", side, i));
+        let span = format!("[{}:0]", register.width - 1);
+        let _ = writeln!(text, "  (* keep *) wire {span} {own};");
+        let source = match shared.get(&i) {
+            Some(k) => format!("shared_{k}"),
+            None => own.clone(),
+        };
+        let _ = writeln!(text, "  wire {span} {view} = {source};");
+        let reset = register.asynchronous.map(|_| wire("reset", side, i));
+        if let Some(reset) = &reset {
+            let _ = writeln!(text, "  (* keep *) wire {reset};");
+        }
+        let instance = SIDES[side].1;
+        cuts.push((format!("{instance}.{}", register.name), own, view, reset));
+    }
+    cuts
+}
+
 /// The miter of the two sides with the pairs `pairs` and the stand-ins
 /// `children`. `controls` names the clocks and the reset of each side, and
 /// whether the reset acts on 0. The two sides have one number of clocks.
@@ -249,8 +298,6 @@ pub fn miter(
     children: &[Child],
     steps: bool,
 ) -> Miter {
-    let wire =
-        |prefix: &str, side: usize, index: usize| format!("{prefix}_{}_{index}", ["r", "s"][side]);
     let range = |width: usize| format!("[{}:0]", width - 1);
     let inputs = || sides[0].ports.iter().filter(|p| p.2).enumerate();
     let outputs = || sides[0].ports.iter().filter(|p| !p.2).enumerate();
@@ -297,17 +344,7 @@ pub fn miter(
         }
         pins.extend(child_pins(&mut text, children, side));
         let _ = writeln!(text, "  {module} {instance} ({});", pins.join(", "));
-        for (i, register) in sides[side].registers.iter().enumerate() {
-            let (own, view) = (wire("own", side, i), wire("view", side, i));
-            let span = range(register.width);
-            let _ = writeln!(text, "  (* keep *) wire {span} {own};");
-            let source = match shared[side].get(&i) {
-                Some(k) => format!("shared_{k}"),
-                None => own.clone(),
-            };
-            let _ = writeln!(text, "  wire {span} {view} = {source};");
-            cuts.push((format!("{instance}.{}", register.name), own, view));
-        }
+        cuts.extend(side_cuts(&mut text, sides[side], side, &shared[side]));
     }
     let mut labels = Vec::new();
     text.push_str("  always @* begin\n    if (cycle == 2'd0) begin\n      assume (reset);\n");
@@ -319,7 +356,10 @@ pub fn miter(
     }
     for pair in pairs {
         if let (Some(r), Some(s)) = found(pair) {
-            let _ = writeln!(text, "      assume (own_r_{r} == own_s_{s});");
+            let held = [active(sides[0], 0, r), active(sides[1], 1, s)];
+            let mut held: Vec<String> = held.into_iter().flatten().collect();
+            held.push(format!("own_r_{r} == own_s_{s}"));
+            let _ = writeln!(text, "      assume ({});", held.join(" || "));
         }
     }
     text.push_str("    end\n");
@@ -364,6 +404,7 @@ mod tests {
         let register = |(name, width): &(&str, usize)| Register {
             name: (*name).to_owned(),
             width: *width,
+            asynchronous: None,
         };
         let ports = vec![("d".to_owned(), 2, true), ("q".to_owned(), 2, false)];
         Side {
@@ -427,7 +468,7 @@ mod tests {
         let cut = ("S.u.st", "own_s_0", "view_s_0");
         assert_eq!(
             miter.cuts[4],
-            (cut.0.to_owned(), cut.1.to_owned(), cut.2.to_owned())
+            (cut.0.to_owned(), cut.1.to_owned(), cut.2.to_owned(), None)
         );
         let labels = [
             ("out_0", "the output `q`"),
@@ -516,6 +557,46 @@ mod tests {
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
+    }
+
+    #[test]
+    fn a_line_pairs_an_asynchronous_register_where_no_reset_is_active() {
+        let mut reference = side(&[("a", 2), ("b", 2)]);
+        reference.registers[0].asynchronous = Some(true);
+        let mut subject = side(&[("a", 2), ("b", 2)]);
+        subject.registers[0].asynchronous = Some(false);
+        subject.registers[1].asynchronous = Some(true);
+        let pair = |r: &str, s: &str| Pair {
+            kind: Kind::PowerOn,
+            reference: r.to_owned(),
+            subject: s.to_owned(),
+        };
+        let pairs = [pair("a", "a"), pair("b", "b")];
+        let controls = [(&["clock"][..], Some("reset"), false); 2];
+        let miter = miter([&reference, &subject], controls, &pairs, &[], true);
+        for line in [
+            "  (* keep *) wire reset_r_0;",
+            "  (* keep *) wire reset_s_1;",
+            "    if ($initstate) begin",
+            "      assume (reset_r_0 || !reset_s_0 || own_r_0 == own_s_0);",
+            "      assume (reset_s_1 || own_r_1 == own_s_1);",
+        ] {
+            assert!(
+                miter.verilog.contains(&format!("{line}\n")),
+                "{line}\n{}",
+                miter.verilog
+            );
+        }
+        assert!(!miter.verilog.contains("reset_r_1"));
+        let reset = |c: &Cut| c.3.clone();
+        let resets: Vec<Option<String>> = miter.cuts.iter().map(reset).collect();
+        let wires = [
+            Some("reset_r_0"),
+            None,
+            Some("reset_s_0"),
+            Some("reset_s_1"),
+        ];
+        assert_eq!(resets, wires.map(|w| w.map(str::to_owned)));
     }
 
     #[test]
