@@ -528,15 +528,24 @@ The start relation of section 4.2 tried to give this witness in cycle 1. That pl
 
 #### The rule
 
-> A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks with no engine that the lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width.
+> A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks two conditions with no engine. First, the lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width. The pairs that `shared` and `invariant` lines imply count as lines in this check. Second, no paired bit has a start value on its side, from an `initial` block or from the init of a declaration. The tool has this check today as the fault "a register has a start value", and the rule keeps it.
 
 The `power-on` line replaces the `start` line. The class `CONDITIONAL`, the fresh values of cycle 1, and rule 4 of section 4.2 go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays.
 
 #### Soundness
 
-Take a start state `s` of `R` and an input sequence `u` with the reset at 1 in cycle 0. Make a start state `t` of `S`: copy the value of `s` into each paired bit, and give each other bit any value. The lines pair the bits one to one, so such a `t` exists for each `s`. Then `(s, t, u)` is a trace of the miter, and each of its two halves is a real trace of its side. The engine proves equal outputs for this trace. Thus each behavior of `R` is a behavior of `S`. The argument from `S` to `R` is the same.
+Let `P_R` and `P_S` be the paired parts of the two sides. Let `L` be the one-to-one map of bits from `P_S` to `P_R` that the lines give. The engines prove this statement:
 
-The pairing is the choice of the witness. It is not a claim about a reachable state. The only assumption on an input stays the reset in cycle 0. A line that breaks the one-to-one rule can remove a behavior of one side, so the tool rejects it before the engine.
+- Take each start state `r0` of `R` and each start state `s0` of `S` with `r0|P_R = L(s0|P_S)`.
+- Take each input sequence with the reset at 1 in cycle 0 and a free reset after it.
+- Take each choice of each `x` on each side.
+- Then the outputs of the two sides are equal in each cycle `t ≥ 0`.
+
+This is stronger than "for each start state of one side, a start state of the other side with the same behavior exists". That statement follows from it in both directions. For a start state `r0` of `R`, copy the paired bits into `s0` and give each other bit of `s0` any value. `L` is one to one, so such an `s0` exists, and the reverse is the same.
+
+A bit with no partner is free on its side, and it is independent of each bit of the other side. The statement assumes nothing about a physical chip. The pairing only chooses the witness, and it is not a claim about a reachable state. The only assumption on an input stays the reset in cycle 0.
+
+The two checks with no engine keep the argument true. A line that is not one to one makes the copy impossible for some start states. A paired bit with a start value has one value only, so the line forces its partner to that value. Then the miter removes each behavior of the other side with another value of the partner.
 
 #### What the claim assumes and what the engine proves
 
@@ -559,6 +568,7 @@ Each pair must not pass. The experiments of section 13.6 ran each one.
 - **The power-on value through a register with a reset** (`start_power_on`, #762). `R` computes `st` from `y` in cycle 0, and the reset then clears `y`. `S` has no `y`. With the line `power-on st st`, both engines give `FAIL` (`a1`). The witness copies `st` at power-on, and the update of cycle 0 then differs.
 - **The next values `d` and `~d`** (`vacuous`). Both engines give `FAIL` (`a6`).
 - **A line that is not one to one.** `R` shows `a ^ b` of two registers until a write, and `S` always gives 0. The lines `power-on a c` and `power-on b c` make `a` and `b` equal at power-on. Both engines then give `PASS` (`a7`). Thus the check with no engine is necessary.
+- **A start value on one side.** `R` has `reg a = 1'b0; always @(posedge clock) a <= a; assign q = a;`. `S` has the same text with no start value, and the map has the line `power-on a a`. Without the start value check, both engines give `PASS`, but `S` can show 1 (the review of #775). The check stops the pair before the engine.
 - **A register with a reset and no line.** `power_on` against itself with only `st` paired fails (`a3`). The power-on value of `y` reaches `st` in cycle 0 on each side. With both registers paired, it passes (`a2`). Thus a map pairs each register, also a register with a reset.
 
 #### The options
@@ -593,22 +603,32 @@ Under option 2 or 3, #696 must deliver the same items. These options fail the re
 
 #### The rule
 
-> A memory of a unit is a child of the unit, with the kind `memory`. In the parent obligation, each read data output of the memory is one free value that both sides share in each cycle. The parent proves the equalities of the inputs of the memory from cycle 0 on. These are the write enable, and the write address, the data, and the mask when the write enable is 1. They are also the read enable of a synchronous read port and its read address when the enable is 1. A combinational read port has its read address in each cycle. A separate obligation compares the two memory implementations, as a unit with the same equalities as its assumption on its inputs. In it, each word is a register, and the tool pairs the words with `power-on` lines. A memory with the same text on both sides, such as a macro, needs no memory obligation.
+> A memory of a unit is a child of the unit, with the kind `memory`. In the parent obligation, each read data output of the memory is one free value that both sides share in each cycle. The parent proves the equalities of the inputs of the memory from cycle 0 on. These are the write enable, and the write address, the data, and the mask when the write enable is 1. They are also the read enable of a synchronous read port and its read address when the enable is 1. A combinational read port has its read address in each cycle. These conditional equalities are the contract of the memory. A memory child is permitted only in one of three cases. First, a memory obligation proves the contract for the two implementations. Second, the memory is a macro model with the same text on both sides. The contract of the model is then a Trusted assumption of the claim. Third, the memory has the same text on both sides, and the parent compares each input in each cycle, with no condition. The memory obligation is a unit with the contract as its assumption on its inputs. In it, each word is a register, and the tool pairs the words with `power-on` lines.
 
 #### Soundness
 
 The argument is the composition of section 6.1, with one change: a child gets a conditional equality of its inputs. The memory obligation proves equal read data for each input sequence that keeps the equalities. It starts from each power-on state that the lines of the words permit. The parent proves the equalities. By induction over the cycles, the read data of the two sides are equal in each cycle. Thus the shared free value of the parent stands for a value that the real designs give. The memory obligation has a second assumption, on its inputs. Some trace keeps it, because the inputs are free. Condition 6 of section 8 must permit it for the kind `memory`.
 
-The conditional equality is necessary. In the Yosys reading of the reference, a write port has an `x` address and `x` data when its enable is 0 (section 4.5). Each side then has its own free value there, so an equality in each cycle would fail the reference against itself. A memory that reads an address with the enable at 0 fails its memory obligation, so the condition hides no difference.
+The conditional equality is necessary in general. In the Yosys reading of the reference, a write port has an `x` address and `x` data when its enable is 0 (section 4.5). Each side then has its own free value there, so an equality in each cycle would fail the reference against itself. A memory that reads an address with the enable at 0 fails its memory obligation, so the condition hides no difference.
+
+The same text alone does not prove the contract. Take a child with `ra_q <= raddr`, with no read enable, and `rdata = m[ra_q]`. Parent `R` drives `raddr = ren ? a : 0`, and parent `S` drives `raddr = ren ? a : 1`. The output is `rdata`. Let the parent compare the read address only when `ren` is 1. Then the parent obligation passes in both engines, but the flat pair fails (the review of #775). The memory obligation of this child under the contract fails, which is right. With a comparison in each cycle, the parent obligation fails, which is right too.
+
+The third case needs no obligation. Two copies of one text are the same function of their power-on state and their inputs. The parent proves equal inputs in each cycle, and the `power-on` lines pair the words. Thus the read data are equal in each cycle.
 
 The cases of the problem statement:
 
 - **A read of a word with no write.** The `power-on` line of the word gives the two memories one value. Without the line, a memory against itself fails (`memory`).
 - **A read and a write of one word in one cycle.** The memory obligation compares the two implementations. A memory that keeps the read address in a register gives the new data. It fails against a memory that keeps the read data, which gives the old data (`r3`).
 - **Two implementations.** A memory of 32 bits with a byte mask passes against four memories of 8 bits, one for each lane (`r1`). The lines pair each word with the concatenation of the four lanes. This is the form of a Silicon memory with a mask (section 6.4).
-- **A macro.** Section 6.4 compares at the border of the macro, and the macro is a black box on both sides. Thus the memory child has the same text on both sides. The model of the macro stays an assumption of the claim (section 6.2). Its contents get `power-on` lines, so the assumption of equal contents in cycle 1 goes away.
+- **A macro.** Section 6.4 compares at the border of the macro, and the macro is a black box on both sides. Thus the memory child has the same text on both sides. Its contents get `power-on` lines, so the assumption of equal contents in cycle 1 goes away. A conditional comparison of its inputs needs the contract of its model, which the Trusted row below states.
 
-Attack pairs: `memory_enable_low` changes the polarity of the write enable, so the parent fails on the write enable. `r3` fails in the memory obligation. A parent that writes another address when the enable is 1 fails on the address.
+Attack pairs: the pair with `ra_q` above must not pass, so a same-text child gets a comparison in each cycle or an obligation. `memory_enable_low` changes the polarity of the write enable, so the parent fails on the write enable. `r3` fails in the memory obligation. A parent that writes another address when the enable is 1 fails on the address.
+
+`doc/trust.md` would get this row. This proposal does not change that file.
+
+| Part | Status | Oracle | Gap |
+| -- | -- | -- | -- |
+| The contract of a macro model | Trusted | None | With equal enables, and equal addresses, data, and masks where an enable is 1, the read data of the model are equal. No obligation proves it for a depth above the scaling limit. |
 
 #### The options of Yosys
 
@@ -621,25 +641,31 @@ Attack pairs: `memory_enable_low` changes the polarity of the write enable, so t
 
 The parent with the memory as a child is cheap. A queue of 1,024 words passes in 0.3 s with the memory as a child (`f2`). As one flat unit, it reaches the limit of 300 s (`f1`).
 
-**Recommendation:** the memory child of the rule. Run one memory obligation in `memory_map` form for each pair of memory implementations, not for each instance. This is enough for `TinyRocketConfig`:
+A memory obligation holds for one depth, one width, and one set of ports. It does not carry over to another shape. A memory against registers has no child pair, so its unit is flat, and the words are registers of the unit.
 
-- Each module with a direct read has 31 words or fewer: `rf_31x32`, and modules `ram_2x*` and `ram_8x*`. Experiment `r1` passes with 64 words.
-- The 3 macro configurations have the same text on both sides, so they need no memory obligation.
+The scaling limit of a memory obligation in `memory_map` form is low. 64 words of 32 bits pass in 31 s (`r1`). 256 words pass only with `abc pdr` against the same text, in 278 s (`r7`). 256 words against four lanes, and each memory of 1,024 or 2,048 words, reach the limit of 300 s (`r4`, `r5`, `r8`).
+
+**Recommendation:** the memory child of the rule. Run one memory obligation in `memory_map` form for each pair of memory implementations, not for each instance. For `TinyRocketConfig`, this means:
+
+- Each module with a direct read has 31 words or fewer: `rf_31x32`, and modules `ram_2x*` and `ram_8x*`. Their obligations are below the limit.
+- The 3 macros have 2,048, 512, and 64 words. They have the same text on both sides. The parent compares their inputs in each cycle, or the claim lists the contract of the macro model as Trusted. The macro of 64 words is below the limit, so its obligation can run.
 - The parent loses each word. `RocketTile` then has about 400 registers on each side, in place of 17,917 (#766).
 
-A port that gives a large memory another implementation needs another form of the memory obligation, for example one tracked word at a free address. This section does not design it, and no experiment measured it.
+A large memory needs another form of the memory obligation when it has a conditional comparison or another implementation. An example is one tracked word at a free address. This section does not design it, and no experiment measured it.
 
 ### 13.4 C: a proof by parts
 
 #### The rule
 
-> A pair of registers has one of two kinds. A `shared` pair reads one free value on both sides in each cycle, and the engine proves its two next values equal. An `invariant` pair keeps its two registers, and the engine proves them equal in each cycle. Each pair implies its `power-on` line. A child unit is a stand-in, as in section 6.1. Its parent proves the inputs of the child equal from cycle 0 on. The tool makes the pairs, the port map, and the module map from `PREFIX.svnames` and the netlist of the reference. A map file can change the kind of a pair.
+> A pair of registers has one of two kinds. A `shared` pair reads one free value on both sides in each cycle, and the engine proves its two next values equal. An `invariant` pair keeps its two registers, and the engine proves them equal in each cycle. Each pair implies its `power-on` line. A child unit is a stand-in, as in section 6.1. Its parent proves the inputs of the child equal from cycle 0 on. The parent also proves that the reset of the child is 1 in cycle 0, as item 7 of section 4.1 says. Without this proof, the tool does not permit the stand-in. Take the port dependencies of the children on the two sides. The union of the two combinational graphs must have no cycle (condition 4 of section 6.1). The tool makes the pairs, the port map, and the module map from `PREFIX.svnames` and the netlist of the reference. A map file can change the kind of a pair.
 
 #### Soundness
 
 - **A `shared` pair.** The two registers are equal at power-on, by the line. Let them be equal in a cycle. The engine proved their next values equal for each shared value and each value of the other state. Thus they are equal in the next cycle, by induction. The shared value covers more states than the design reaches, so a correct pair can fail, but two different designs cannot pass.
 - **An `invariant` pair.** The base case is the power-on line and the reset. The induction of the engine proves the step from reachable states.
 - **A child.** The proof of the child holds for each input sequence with equal inputs from cycle 0 on. It is not limited to the sequences that the parent gives, so the stand-in is sound in each parent. The parent proves that its sequences are in this set. The port map pairs each port of the child and each port of the stand-in; the tool checks it with no engine.
+- **The reset of a child.** The proof of the child assumes its reset at 1 in cycle 0. Thus the stand-in is sound only where the parent proves that reset. Without the condition, this pair passes by parts and fails flat (the review of #775). Child `R` has `ok <= reset ? 1 : ok` and `o = (ok | reset) ? d : ~d`, and child `S` has `o = d`. The child obligation passes. Each parent gives the child its reset through a register `rq <= reset`, so the child reset is not 1 in cycle 0.
+- **The combinational order.** The induction over one cycle goes over the children in an order. If the union of the two graphs has a cycle, two stand-ins can each assume the output of the other, and the argument fails.
 - **The power-on lines of the top** are the union of the lines of the units. Each set is one to one, and the instance trees correspond one to one (section 6.1), so the union is one to one too.
 
 The obligation compares from cycle 0. In cycle 0, a child output is then a shared free value only after the child obligation proved it equal in cycle 0. A register with no partner that an output reads in cycle 0 makes the obligation fail. In a port that keeps each register of the reference, no such register exists.
@@ -670,6 +696,11 @@ This is a port that has the shape of the Chisel reference. Section 9 named it th
 | A refinement map with expressions | Kept for one unit at a time (section 12, question 13). |
 | k-induction with more depth | Rejected as the method. At depth 5, the flat unit ends `UNKNOWN` (`c1`). A greater depth was not measured. |
 
+The rules give false `FAIL` results in two known classes. A correct pair can fail, but a different pair cannot pass:
+
+- **A retimed pair.** A witness that only copies bits cannot prove `r <= d + 1; q = r` against `r <= d; q = r + 1`. The two registers hold different values, and no line pairs them.
+- **A `shared` pair that needs a reachable state.** The shared value covers states that the design never reaches. Such a pair fails as `shared`, and it passes with `power-on` lines and outputs only, or as `invariant`.
+
 **Recommendation:** `shared` pairs from the name map by default. Use an `invariant` pair where a `shared` pair fails on a correct port. Use a stand-in for each child at each border of the reference.
 
 ### 13.5 D: slices, milestone, and decisions
@@ -682,7 +713,7 @@ Each slice is one pull request. The tool changes in `xtask/`, and the test pairs
 | 2 | The kind `shared` | `multiply_self` gives `PASS` with `shared` pairs. Each mutant pair gives `FAIL`. A new correct pair that needs a reachable state fails as `shared` and passes as `invariant`. |
 | 3 | The map from `PREFIX.svnames` and the reference netlist, with the rename rules of section 6.3 | A Silicon queue against a reference queue in `tests/sec/` passes with no map file. |
 | 4 | Child stand-ins with inputs compared from cycle 0, and a record with the child results | A pair with a child mutant fails in the child obligation. A pair with a parent that drives a child input in another way fails in the parent obligation. |
-| 5 | The memory child and the memory obligation | A queue with a memory of 1,024 words passes. `r3`, `memory_enable_low`, and `memory_unwritten` without lines fail. |
+| 5 | The memory child, its three cases, and the memory obligation | A queue with a same-text memory of 1,024 words passes with its inputs compared in each cycle. A memory obligation of 64 words passes. The pair with `ra_q`, `r3`, `memory_enable_low`, and `memory_unwritten` without lines fail. |
 | 6 | The first real units, by hand outside `just ci` (#673) | `MulDiv` gives `PASS` against itself. Then `Rocket` does, with each child as a stand-in, except `CSRFile`, which is in its unit (section 6.5). |
 
 The first milestone is the end of slice 2. `MulDiv` against itself then gives `PASS` with `power-on` and `shared` pairs by name, and the inventory has no `CONDITIONAL` line. The run of `MulDiv` is by hand until #673 permits its text in the repository. Slices 1 and 2 need neither #696 nor #699. The second milestone is `Rocket` against itself by parts, after slice 4.
@@ -690,11 +721,13 @@ The first milestone is the end of slice 2. `MulDiv` against itself then gives `P
 The decisions for the owner:
 
 1. **The claim.** Does the equivalence of C1 use a power-on witness, with the `power-on` line in place of the `start` line and the class `CONDITIONAL`? Recommendation: yes. Consequence: the claim text says "for each power-on state of one side, a power-on state of the other side gives equal outputs". Section 6.2 loses the assumption on the contents of the macros.
-2. **The first compared cycle.** Does the obligation compare from cycle 0, and not from cycle 1 as C5 says? Recommendation: yes. Consequence: a register with no partner that an output reads in cycle 0 fails the unit, and the composition needs no rule for cycle 0.
+2. **The first compared cycle.** Does the obligation compare from cycle 0, and not from cycle 1 as C5 says? Recommendation: yes. Consequence: a register with no partner that an output reads in cycle 0 fails the unit, and the composition needs no rule for cycle 0. The outputs in the reset cycle count, so a port that encodes a state register with a reset in another way fails.
 3. **A register with no reset value (#696).** Recommendation: accept it with the four items of section 13.2 and no more. Consequence: the queue of the pilot passes with no restriction, and the vectors of #693 must start with a reset.
-4. **The memory child.** Is a memory a child with a memory obligation for each pair of implementations? Recommendation: yes. Consequence: a parent obligation loses its words, and the memory obligation becomes a part of each claim.
+4. **The memory child.** Is a memory a child in the three cases of section 13.3? Recommendation: yes. Consequence: a parent obligation loses its words. A conditional comparison needs a memory obligation or a Trusted contract, and a same-text memory without one gets its inputs compared in each cycle.
 5. **The shape of the port.** Must step 1 of the port keep the module borders, the instance names, and the registers of the reference? Recommendation: yes, for step 1 only. Consequence: the port of step 1 is throwaway code in the shape of Chisel, and step 2 needs the contracts of ADR 0041.
 6. **The proof of the rules.** Must Lean prove the witness argument and the composition of section 13.4 before the milestone claim? Recommendation: yes, as question 7 asks for the composition. Consequence: until then, the rules have the status Trusted in `doc/trust.md`.
+7. **False `FAIL` results.** Does the method accept that a witness that only copies bits fails a correct retimed or re-encoded port? Recommendation: yes. Consequence: such a unit is `EXEMPT` or needs a refinement map (question 13).
+8. **The contract of a macro model.** Is the contract of section 13.3 for a macro model a Trusted assumption of the claim? Recommendation: yes, with a row in `doc/trust.md`. Consequence: the macros of 512 and 2,048 words need no memory obligation, and the claim lists their contracts.
 
 ### 13.6 Evidence
 
@@ -705,6 +738,7 @@ The miter has the forms of this section. The time limit of each engine was 300 s
 - `mdu` is a unit for multiply and divide of 32 bits, one bit in each cycle. It has 107 register bits, and only its state of 2 bits has a reset. Its result shows the state also when it is not valid. It is easier than `MulDiv` of the reference: `abc pdr` proves it against itself with outputs only (`m2`).
 - `cluster` puts 24 units of `mdu` behind a dispatcher, with 2,640 register bits. This is about the size of `Rocket`.
 - A copy in single gates comes from `proc`, `techmap`, and `aigmap` of Yosys. It has another structure, and it keeps the names of the registers.
+- Each pair compares a design with itself, with a copy in gates, or with a mutant. Only `r1` and `r3` have another structure on the two sides. Thus the times show the cost for a faithful copy, not for a port with another structure.
 - `ram` has one write port with a byte mask and one synchronous read port. `fifo` is a queue on `ram`, and it shows the read data also when it is empty.
 
 | # | Pair | Form | Register bits of each side | `smtbmc` | `abc pdr` |
