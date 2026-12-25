@@ -1,0 +1,16 @@
+# Each register of the subject is on the other clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_swap"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

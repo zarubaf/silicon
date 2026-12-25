@@ -1,0 +1,16 @@
+# A copy with other register names and another name of the second clock. The two sides pair the clocks by position.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_renamed"
+clock = "clock"
+clocks = ["clk2"]
+reset = "reset"

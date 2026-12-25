@@ -1,0 +1,16 @@
+# The subject swaps the order of the two clocks in its pair file.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_two"
+clock = "clock_b"
+clocks = ["clock"]
+reset = "reset"

@@ -1,0 +1,16 @@
+# The child gets the second clock on one side and the first clock on the other side.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_parent"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_parent_a"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
