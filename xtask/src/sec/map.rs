@@ -168,6 +168,13 @@ mod tests {
                 subject: "x".to_owned()
             }
         );
+        // A `child` line names instances, not registers.
+        let child = parse("child a x\npower-on a x\n").unwrap();
+        assert_eq!(child[0].kind, Kind::Child);
+        assert_eq!(
+            faults(&child, &side(&[("a", 2)]), &side(&[("x", 2)])),
+            [""; 0]
+        );
         assert!(parse("power-on a\n").is_err());
         assert!(parse("same a x\n").is_err());
     }

@@ -399,6 +399,32 @@ mod tests {
     }
 
     #[test]
+    fn a_child_stand_in_has_free_outputs_and_compared_inputs() {
+        let side = side(&[]);
+        let pins = [("i", 2, true), ("o", 3, false)].map(|(n, w, i)| (n.to_owned(), w, i));
+        let children = [(["u", "m.v"], &pins[..])];
+        let miter = miter([&side, &side], [("clock", None, false); 2], &[], &children);
+        for line in [
+            "  wire [2:0] pin_0_1 = $anyseq;",
+            "  wire [1:0] pin_0_r_0;",
+            "  sec_reference R (.\\clock (clock), .\\d (in_0), .\\q (out_r_0), .\\u.i (pin_0_r_0), .\\u.o (pin_0_1));",
+            "  sec_subject S (.\\clock (clock), .\\d (in_0), .\\q (out_s_0), .\\m.v.i (pin_0_s_0), .\\m.v.o (pin_0_1));",
+            "    child_0_0: assert (pin_0_r_0 == pin_0_s_0);",
+        ] {
+            assert!(
+                miter.verilog.contains(&format!("{line}\n")),
+                "{line}\n{}",
+                miter.verilog
+            );
+        }
+        let label = (
+            "child_0_0".to_owned(),
+            "the input `i` of the child `u`/`m.v`".to_owned(),
+        );
+        assert_eq!(miter.labels.last(), Some(&label));
+    }
+
+    #[test]
     fn a_reset_that_acts_on_0_gets_the_inverted_reset() {
         let side = side(&[]);
         let controls = [

@@ -506,3 +506,188 @@ pub fn cycle(edges: &[(Pin, Pin)]) -> Option<Pin> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A child `\leaf` with a register on `clk`, a path from `d` to `c`,
+    /// and a write of the memory `\m` in the form of `proc`, below a top.
+    const KEPT: &str = "attribute \\keep_hierarchy 1\nmodule \\leaf\n  \
+        attribute \\src \"a.sv:1.1-2.2\"\n  wire input 1 \\clk\n  wire width 2 input 2 \\d\n  \
+        wire width 2 output 3 \\q\n  wire width 2 output 4 \\c\n  wire width 2 \\r\n  \
+        wire width 2 $add$a.sv:5$2_Y\n  wire $data\n  wire $en\n  memory width 1 size 4 \\m\n  \
+        cell $add $add$a.sv:5$2\n    connect \\A \\d\n    connect \\B 2'01\n    \
+        connect \\Y $add$a.sv:5$2_Y\n  end\n  cell $dff $procdff$4\n    parameter \\WIDTH 2\n    \
+        parameter \\CLK_POLARITY 1'1\n    connect \\D \\d\n    connect \\Q \\r\n    \
+        connect \\CLK \\clk\n  end\n  cell $mux $procmux$1\n    connect \\A 1'x\n    \
+        connect \\B \\d [0]\n    connect \\S \\d [1]\n    connect \\Y $data\n  end\n  \
+        cell $mux $procmux$2\n    connect \\A 1'0\n    connect \\B 1'1\n    \
+        connect \\S \\d [1]\n    connect \\Y $en\n  end\n  cell $memwr_v2 $w\n    \
+        parameter \\MEMID \"\\\\m\"\n    parameter \\CLK_ENABLE 1'1\n    \
+        parameter \\CLK_POLARITY 1'1\n    connect \\ADDR 2'00\n    connect \\DATA $data\n    \
+        connect \\EN $en\n    connect \\CLK \\clk\n  end\n  connect \\q \\r\n  \
+        connect \\c $add$a.sv:5$2_Y\nend\nmodule \\top\n  cell \\leaf \\u\n  end\nend\n";
+
+    fn kept_of(text: &str) -> Kept {
+        kept(text, "\\leaf").unwrap()
+    }
+
+    #[test]
+    fn keep_marks_the_module_of_a_path_and_names_a_missing_instance() {
+        let hier = "module \\leaf\nend\nmodule \\mid\n  cell \\leaf \\u\n  end\nend\n\
+            module \\top\n  cell \\mid \\m\n  end\n  cell $and $a\n  end\nend\n";
+        let (text, kinds) = keep(hier, "top", &["m.u"]).unwrap();
+        assert_eq!(kinds, ["\\leaf"]);
+        assert!(text.starts_with("attribute \\keep_hierarchy 1\nmodule \\leaf\n"));
+        assert_eq!(text.matches("keep_hierarchy").count(), 1);
+        let fault = |path| keep(hier, "top", &[path]).err().unwrap();
+        assert_eq!(fault("m.v"), "`m.v` is no instance of a module");
+        assert_eq!(fault("a"), "`a` is no instance of a module");
+        assert_eq!(fault("m..u"), "`m..u` is no path of an instance");
+        assert_eq!(fault("m/u"), "`m/u` is no path of an instance");
+    }
+
+    #[test]
+    fn a_kept_module_gives_its_pins_clocks_and_paths() {
+        let kept = kept_of(KEPT);
+        let pins = [
+            ("clk", 1, true),
+            ("d", 2, true),
+            ("q", 2, false),
+            ("c", 2, false),
+        ];
+        assert_eq!(kept.pins, pins.map(|(n, w, i)| (n.to_owned(), w, i)));
+        assert_eq!(kept.fault, None);
+        assert_eq!(kept.clocks, BTreeSet::from(["clk".to_owned()]));
+        // `q` reads a register, and `c` reads `d` through a cell.
+        assert_eq!(kept.deps["q"], BTreeSet::new());
+        assert_eq!(kept.deps["c"], BTreeSet::from(["d".to_owned()]));
+        assert_eq!(
+            inside(3, &kept),
+            [((3, "d".to_owned()), (3, "c".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn two_texts_differ_in_a_cell_and_not_in_a_private_name_or_a_source() {
+        let renamed = KEPT
+            .replace("$add$a.sv:5$2", "$add$b.sv:9$7")
+            .replace("a.sv:1.1-2.2", "b.sv");
+        assert_eq!(same([&kept_of(KEPT), &kept_of(&renamed)]), None);
+        let other = KEPT.replace("cell $add", "cell $sub");
+        let fault = same([&kept_of(KEPT), &kept_of(&other)]).unwrap();
+        assert_eq!(
+            fault,
+            "two texts: a child with its own proof is not in this version"
+        );
+        let wider = KEPT.replace("memory width 1 size 4", "memory width 1 size 8");
+        assert!(same([&kept_of(KEPT), &kept_of(&wider)]).is_some());
+    }
+
+    #[test]
+    fn a_free_value_or_another_clock_in_the_child_is_a_fault() {
+        for (from, to, fault) in [
+            // The `x` of the write reaches the data where the enable is 1.
+            (
+                "connect \\A 1'0\n",
+                "connect \\A 1'1\n",
+                "an `x` constant, which is a free value of each side",
+            ),
+            // Another reader of the multiplexer of the write data.
+            (
+                "connect \\c $add$a.sv:5$2_Y",
+                "connect \\c $data",
+                "an `x` constant, which is a free value of each side",
+            ),
+            (
+                "connect \\B 2'01",
+                "connect \\B 2'0x",
+                "an `x` constant, which is a free value of each side",
+            ),
+            (
+                "cell $add",
+                "cell $pmux",
+                "a cell `$pmux`, which can make an `x`",
+            ),
+            (
+                "cell $add",
+                "cell $adff",
+                "a cell `$adff`: not in this version",
+            ),
+            (
+                "cell $add",
+                "cell \\other",
+                "a cell `\\other`: not in this version",
+            ),
+            (
+                "connect \\CLK \\clk\n  end\n  cell $mux",
+                "connect \\CLK \\d [0]\n  end\n  cell $mux",
+                "a register that is not on the rising edge of a pin",
+            ),
+            (
+                "\\CLK_POLARITY 1'1\n    connect \\D",
+                "\\CLK_POLARITY 1'0\n    connect \\D",
+                "a register that is not on the rising edge of a pin",
+            ),
+        ] {
+            assert!(KEPT.contains(from), "{from}");
+            assert_eq!(
+                kept_of(&KEPT.replace(from, to)).fault.as_deref(),
+                Some(fault),
+                "{to}"
+            );
+        }
+        // Yosys writes a zero of 32 bits as a number.
+        let number = KEPT.replace("connect \\A 1'0\n", "connect \\A 0\n");
+        assert_eq!(kept_of(&number).fault, None);
+        // A read of a memory of 3 words with an address of 2 bits.
+        let read = "  cell $memrd $r\n    parameter \\MEMID \"\\\\m\"\n    parameter \\ABITS 2\n    \
+            parameter \\CLK_ENABLE 0\n    connect \\CLK 1'x\n    connect \\EN 1'x\n    \
+            connect \\ADDR \\d\n    connect \\DATA $data2\n  end\n  connect \\q \\r";
+        let whole = KEPT.replace("  connect \\q \\r", read);
+        assert_eq!(kept_of(&whole).fault, None);
+        let short = whole.replace("size 4", "size 3");
+        let fault = Some("a memory read that can be outside the range");
+        assert_eq!(kept_of(&short).fault.as_deref(), fault);
+    }
+
+    #[test]
+    fn the_parent_gives_the_faults_of_the_pins_and_its_paths() {
+        let kept = kept_of(KEPT);
+        let side = "module \\s\n  wire input 1 \\clock\n  wire output 2 \\u.clk\n  \
+            wire width 2 output 3 \\u.d\n  wire width 2 input 4 \\u.q\n  \
+            wire width 2 input 5 \\u.c\n  connect \\u.clk \\clock\n  connect \\u.d \\u.c\nend\n";
+        let (faults, edges) = parent(side, "clock", &[("u", &kept)]);
+        assert_eq!(faults, [""; 0]);
+        assert_eq!(edges, [((0, "c".to_owned()), (0, "d".to_owned()))]);
+        let mut all = edges;
+        all.extend(inside(0, &kept));
+        assert_eq!(cycle(&all), Some((0, "c".to_owned())));
+        let other = side.replace("connect \\u.clk \\clock", "connect \\u.clk \\u.q [0]");
+        let other = other.replace("wire width 2 output 3 \\u.d", "wire output 3 \\u.d");
+        let (faults, _) = parent(&other, "clock", &[("u", &kept)]);
+        assert_eq!(
+            faults,
+            [
+                "the pin `d` of the child `u` has no connection",
+                "the pin `clk` of the child `u` is not the clock `clock`"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cycle_is_found_only_where_the_edges_close_one() {
+        let pin = |line: usize, name: &str| (line, name.to_owned());
+        let chain = [
+            (pin(0, "a"), pin(0, "b")),
+            (pin(0, "b"), pin(1, "c")),
+            (pin(0, "a"), pin(1, "c")),
+        ];
+        assert_eq!(cycle(&chain), None);
+        let mut closed = chain.to_vec();
+        closed.push((pin(1, "c"), pin(0, "a")));
+        assert!(cycle(&closed).is_some());
+        assert_eq!(cycle(&[(pin(2, "x"), pin(2, "x"))]), Some(pin(2, "x")));
+    }
+}
