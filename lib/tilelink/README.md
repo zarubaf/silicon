@@ -172,7 +172,7 @@ Each channel has two ports on each side:
 | D | `output in_d`, `input in_d_ready` | `input out_d`, `output out_d_ready` |
 | E | `input in_e`, `output in_e_ready` | `output out_e`, `input out_e_ready` |
 
-The ports of B, C, and E exist only when `P.cached` is true. Thus one module serves TL-UL and TL-C, and an instance of TL-UL binds 4 inputs. Each channel behaves as its stage: a queue gives the rules of `Queue` in [the README of `util`](../util/README.md#queue). The queue keeps its entries in registers with a reset value. A queue of Chisel keeps them in a memory with no reset. Thus a data output of an empty queue can differ from Chisel, also when `valid` is false ([issue #696](https://github.com/zarubaf/silicon/issues/696)).
+The ports of B, C, and E exist only when `P.cached` is true. Thus one module serves TL-UL and TL-C, and an instance of TL-UL binds 4 inputs. Each channel behaves as its stage: a queue gives the rules of `Queue` in [the README of `util`](../util/README.md#queue). The queue keeps its entries in registers without a reset value, as a queue of Chisel keeps them in a memory with no reset. Thus a data output of an empty queue shows the word at the head, as in Chisel.
 
 ```text
 pub struct Hop(comptime T: Type) { deq: b::Valid[T], enq_ready: Bool }
