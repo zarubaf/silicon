@@ -10,14 +10,18 @@
 //! two sides pair them by position (the design, section 4.10). A pair with a
 //! register with an asynchronous reset runs in steps too, also with one clock
 //! (section 4.11). A side with no key `reset` has no reset, and then the
-//! other side has none too. The key `reset_low = true` marks a reset that
-//! acts on 0. A side is a Verilog file, or a Silicon file that `silicon build` turns
-//! into one. The key `deps` of a Silicon side names its dependency map, so the
-//! side can import a package. Each other port needs a partner of the same
-//! name, width, and direction on the other side. The key `map` names the register map
-//! ([`map`]). With the key `names = true`, the register map comes from the
-//! Verilog name maps of two Silicon sides ([`names`]), and the lines of `map`
-//! replace generated pairs.
+//! other side has none too. A side with no key `clock` has no clock and no
+//! reset, and then the other side has none too. The key `reset_low = true`
+//! marks a reset that acts on 0. A side is a Verilog file, or a Silicon file
+//! that `silicon build` turns into one. The key `deps` of a Silicon side
+//! names its dependency map, so the side can import a package. Each other
+//! port needs a partner of the same width and direction on the other side:
+//! the port of a `port` line of the map, or else the port of its name. The
+//! key `map` names the register map ([`map`]). With the key `names = true`,
+//! the register map comes from the Verilog name maps of two Silicon sides
+//! ([`names`]), and the lines of `map` replace generated pairs. A `child`
+//! line of the map can name another pair as the proof of the child
+//! ([`proof`]), and one run of the tool runs each pair once.
 //!
 //! The command prints one line for each pair, with one of four classes:
 //!
@@ -42,6 +46,7 @@ mod map;
 mod miter;
 mod names;
 mod pattern;
+mod proof;
 mod rtlil;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,6 +93,8 @@ impl Source {
 
 /// The file `pair.toml` of one pair.
 struct Pair {
+    /// The directory of the pair.
+    home: PathBuf,
     sides: [Source; 2],
     map: Option<PathBuf>,
     /// Whether the register map comes from the Verilog name maps.
@@ -113,8 +120,12 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         let table = table.get(key).and_then(toml::Value::as_table);
         let table = table.with_context(|| format!("no table `{key}`"))?;
         let (file, top) = (dir.join(string(table, "file")?), string(table, "top")?);
-        let mut clocks = vec![string(table, "clock")?];
+        let mut clocks = Vec::new();
+        if table.contains_key("clock") {
+            clocks.push(string(table, "clock")?);
+        }
         if let Some(more) = table.get("clocks") {
+            ensure!(!clocks.is_empty(), "`{key}` has `clocks` and no `clock`");
             let more = more.as_array().context("`clocks` is no list")?;
             for name in more {
                 clocks.push(name.as_str().context("a clock is no text")?.to_owned());
@@ -124,6 +135,11 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
             None => None,
             Some(_) => Some(string(table, "reset")?),
         };
+        // The reset rule names the first clock (the design, section 4.10).
+        ensure!(
+            reset.is_none() || !clocks.is_empty(),
+            "`{key}` has a `reset` and no `clock`"
+        );
         let low = table.get("reset_low").and_then(toml::Value::as_bool);
         let deps = match table.get("deps") {
             None => None,
@@ -164,6 +180,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         }
     }
     Ok(Pair {
+        home: dir.to_owned(),
         sides,
         map,
         names: table.get("names").and_then(toml::Value::as_bool) == Some(true),
@@ -220,10 +237,15 @@ fn build_error(stdout: &[u8], stderr: &[u8]) -> String {
 }
 
 /// The register map of `pair` from the Verilog name maps of its two Silicon
-/// sides, which `silicon build` writes into `dir`. A line of the file `map`
-/// replaces the generated pairs of its registers. The clock and the reset of
-/// each side must equal those of its map.
-fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>> {
+/// sides, which `silicon build` writes into `dir`. A line of `hand`, the
+/// lines of the file `map`, replaces the generated pairs of its registers.
+/// The clock and the reset of each side must equal those of its map.
+fn name_pairs(
+    pair: &Pair,
+    silicon: &Path,
+    dir: &Path,
+    hand: Vec<map::Pair>,
+) -> Result<Vec<map::Pair>> {
     let mut maps = Vec::new();
     for source in &pair.sides {
         let (file, _) = emitted(source, silicon, dir)?;
@@ -242,44 +264,150 @@ fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>>
     let [reference, subject] = maps.as_slice() else {
         bail!("a pair has two sides");
     };
-    let hand = match &pair.map {
-        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
-        None => Vec::new(),
-    };
     names::pairs(reference, subject, hand)
 }
 
-/// The faults of the stand-ins `children` on the two read sides `sides`:
-/// each side with its RTLIL and the module of each stand-in. Takes the pins
-/// of the stand-ins out of the ports of each side.
-fn stand_in_faults(children: &[[&str; 2]], sides: [&mut Read; 2], pair: &Pair) -> Vec<String> {
+/// A `child` line: the path of the instance on each side, and how the
+/// stand-in is sound.
+struct Line<'a> {
+    paths: [&'a str; 2],
+    kind: Stand,
+}
+
+/// Why a stand-in is sound: one text on the two sides, or the proof of the
+/// child with the module of each top of its pair. A line whose proof the
+/// tool refuses has a fault already.
+enum Stand {
+    OneText,
+    Proof(Box<(proof::Proof, [child::Kept; 2])>),
+    Refused,
+}
+
+/// The `child` lines of `pairs`, the lines of the map of `pair`. Runs the
+/// pair of each proof with `runs`, and adds each fault of a proof to
+/// `faults`.
+fn child_lines<'a>(
+    pairs: &'a [map::Pair],
+    pair: &Pair,
+    runs: &mut Runs,
+    faults: &mut Vec<String>,
+) -> Result<Vec<Line<'a>>> {
+    let mut lines = Vec::new();
+    for line in pairs.iter().filter(|p| p.kind == map::Kind::Child) {
+        let paths = [line.reference.as_str(), line.subject.as_str()];
+        let kind = match &line.proof {
+            None => Stand::OneText,
+            Some(name) => match runs.proof(&pair.home.with_file_name(name)) {
+                Ok(found) => {
+                    let tops = [0, 1].map(|i| engine::top_kept(&found.dir, i, &found.tops[i]));
+                    let [r, s] = tops;
+                    Stand::Proof(Box::new((found, [r?, s?])))
+                }
+                Err(fault) => {
+                    faults.push(format!("the child `{}`/`{}`: {fault}", paths[0], paths[1]));
+                    Stand::Refused
+                }
+            },
+        };
+        lines.push(Line { paths, kind });
+    }
+    Ok(lines)
+}
+
+/// The stand-ins of the `child` lines `lines` on the two read sides `sides`,
+/// and their faults. Takes the pins of the stand-ins out of the ports of
+/// each side. The check of a cycle reads the paths of the modules of both
+/// sides, with each pin by its name in the reference (the design, section
+/// 4.15).
+fn stand_ins<'a>(
+    lines: &[Line<'a>],
+    sides: [&mut Read; 2],
+    pair: &Pair,
+) -> (Vec<miter::Child<'a>>, Vec<String>) {
     let mut faults = Vec::new();
-    let mut edges = Vec::new();
-    for (line, paths) in children.iter().enumerate() {
-        if let Some(fault) = child::same([&sides[0].2[line], &sides[1].2[line]]) {
-            faults.push(format!("the child `{}`/`{}`: {fault}", paths[0], paths[1]));
-        }
-        edges.extend(child::inside(line, &sides[0].2[line]));
+    // The paths of the reference, and the paths of the subject by its names.
+    let (mut edges, mut subject) = (Vec::new(), Vec::new());
+    let mut children = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let [r, s] = line.paths;
+        let kept = [&sides[0].kept[index], &sides[1].kept[index]];
+        let found = match &line.kind {
+            Stand::OneText => child::same(kept).map_or(Ok(one_text(line.paths, kept[0])), Err),
+            Stand::Proof(proof) => {
+                let pins = proof.0.pins(kept, [&proof.1[0], &proof.1[1]]);
+                pins.map(|pins| miter::Child {
+                    paths: line.paths,
+                    pins,
+                })
+            }
+            Stand::Refused => Ok(one_text(line.paths, kept[0])),
+        };
+        let child = found.unwrap_or_else(|fault| {
+            faults.push(format!("the child `{r}`/`{s}`: {fault}"));
+            one_text(line.paths, kept[0])
+        });
+        edges.extend(child::inside(index, kept[0]));
+        subject.extend(child::inside(index, kept[1]));
+        children.push(child);
     }
     for (index, side) in sides.into_iter().enumerate() {
-        let (read, plain, kept) = side;
-        let instances: Vec<(&str, &child::Kept)> =
-            children.iter().map(|c| c[index]).zip(kept.iter()).collect();
-        let (found, paths) = child::parent(plain, &pair.sides[index].clock_names(), &instances);
-        let side = ["reference", "subject"][index];
-        faults.extend(found.into_iter().map(|fault| format!("{side}: {fault}")));
-        edges.extend(paths);
+        let instances: Vec<(&str, &child::Kept)> = lines
+            .iter()
+            .map(|l| l.paths[index])
+            .zip(side.kept.iter())
+            .collect();
+        let clocks = pair.sides[index].clock_names();
+        let (found, paths) = child::parent(&side.plain, &clocks, &instances);
+        let which = ["reference", "subject"][index];
+        faults.extend(found.into_iter().map(|fault| format!("{which}: {fault}")));
+        faults.extend(first_clock_faults(lines, index, &side.plain, &clocks));
+        [&mut edges, &mut subject][index].extend(paths);
         let pins: BTreeSet<String> = instances
             .iter()
             .flat_map(|(path, kept)| kept.pins.iter().map(move |p| format!("{path}.{}", p.0)))
             .collect();
-        read.ports.retain(|port| !pins.contains(&port.0));
+        side.side.ports.retain(|port| !pins.contains(&port.0));
     }
+    // The name in the reference of a pin of the subject.
+    let rename = |(line, name): child::Pin| {
+        let pin = children[line].pins.iter().find(|p| p.names[1] == name);
+        (line, pin.map_or(name, |p| p.names[0].clone()))
+    };
+    edges.extend(subject.into_iter().map(|(a, b)| (rename(a), rename(b))));
     if let Some((line, pin)) = child::cycle(&edges) {
-        let [r, s] = children[line];
+        let [r, s] = lines[line].paths;
         faults.push(format!(
             "a combinational cycle through the pin `{pin}` of the child `{r}`/`{s}`"
         ));
+    }
+    (children, faults)
+}
+
+/// The faults of the side `index` of `lines`, a side with the RTLIL `plain`
+/// and the clocks `clocks`. A proof with a reset assumes the reset until the
+/// first rising edge of its first clock. The parent proves the reset in its
+/// own cycle 0, so the first clock pin of such a child is the first clock of
+/// the parent, with no cell between (the design, section 4.15).
+fn first_clock_faults(lines: &[Line], index: usize, plain: &str, clocks: &[&str]) -> Vec<String> {
+    let first = clocks.first().map_or(&[][..], std::slice::from_ref);
+    let wires = rtlil::parse(plain).clock_wires(first);
+    let mut faults = Vec::new();
+    for line in lines {
+        let Stand::Proof(proof) = &line.kind else {
+            continue;
+        };
+        let (proof, _) = proof.as_ref();
+        let (Some(_), Some(pins)) = (&proof.reset, &proof.first) else {
+            continue;
+        };
+        let (path, pin) = (line.paths[index], &pins[index]);
+        if !wires.contains(&format!("\\{path}.{pin}")) {
+            let which = ["reference", "subject"][index];
+            faults.push(format!(
+                "{which}: the pin `{pin}` of the child `{path}` is not the first clock, and the proof `{}` has a reset",
+                proof.name
+            ));
+        }
     }
     faults
 }
@@ -291,6 +419,8 @@ fn one_text<'a>(paths: [&'a str; 2], kept: &child::Kept) -> miter::Child<'a> {
         names: [name.clone(), name.clone()],
         width: *width,
         input: *input,
+        late: false,
+        reset: None,
     };
     miter::Child {
         paths,
@@ -299,8 +429,13 @@ fn one_text<'a>(paths: [&'a str; 2], kept: &child::Kept) -> miter::Child<'a> {
 }
 
 /// One side as the checks read it: the ports and the registers, the RTLIL,
-/// and the module of each stand-in.
-type Read = (rtlil::Side, String, Vec<child::Kept>);
+/// the module of each stand-in, and the top module.
+struct Read {
+    side: rtlil::Side,
+    plain: String,
+    kept: Vec<child::Kept>,
+    top: String,
+}
 
 /// Reads the two sides of `pair` with the stand-ins `children` into `dir`.
 /// Returns each side that has no fault, the faults, and the causes of the
@@ -341,17 +476,23 @@ fn read_sides(
             }
         };
         match rtlil::read(&plain, &source.clock_names(), source.reset.as_deref())? {
-            Ok(read) => {
-                clocked.extend(clock_causes(&read.clocked, &child_pins(&paths, &kept)));
-                sides.push((read, plain, kept));
+            Ok(side) => {
+                clocked.extend(clock_causes(&side.clocked, &child_pins(&paths, &kept)));
+                sides.push(Read {
+                    side,
+                    plain,
+                    kept,
+                    top,
+                });
             }
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
     // The causes of the steps (the design, sections 4.10, 4.11, and 4.12).
-    let asynchronous = sides.iter().any(|(read, _, kept)| {
-        let registers = &read.registers;
-        registers.iter().any(|r| r.asynchronous.is_some()) || kept.iter().any(|k| k.asynchronous)
+    let asynchronous = sides.iter().any(|read| {
+        let registers = &read.side.registers;
+        registers.iter().any(|r| r.asynchronous.is_some())
+            || read.kept.iter().any(|k| k.asynchronous)
     });
     let causes = [
         (pair.sides[0].clocks.len() > 1, "more clocks"),
@@ -421,18 +562,19 @@ fn after_reset_faults(pair: &Pair, ports: &[rtlil::Port]) -> Vec<String> {
 /// The record of a result: the cover, the mode with the `causes` of its
 /// steps, the reset clock `clocks` of each side in steps, the power-on pairs
 /// of `pairs`, the number of the bits `unpaired` of each side with no line,
-/// and the stand-ins.
+/// the stand-ins of one text, and the stand-ins with a proof `proofs`.
 fn record(
     pair: &Pair,
     pairs: &[map::Pair],
     clocks: [&str; 2],
     causes: &[String],
     unpaired: [usize; 2],
+    proofs: &[String],
 ) -> String {
     let shown = |child: bool| {
         let lines = pairs
             .iter()
-            .filter(|p| (p.kind == map::Kind::Child) == child);
+            .filter(|p| (p.kind == map::Kind::Child) == child && p.proof.is_none());
         let lines: Vec<String> = lines
             .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
             .collect();
@@ -458,8 +600,13 @@ fn record(
         "; the bits with no line: {}/{}",
         unpaired[0], unpaired[1]
     );
-    if pairs.iter().any(|p| p.kind == map::Kind::Child) {
+    let one_text = |p: &map::Pair| p.kind == map::Kind::Child && p.proof.is_none();
+    if pairs.iter().any(one_text) {
         let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
+    }
+    // A `PASS` rests on these proofs (the design, section 4.15).
+    if !proofs.is_empty() {
+        let _ = write!(record, "; the child proofs: [{}]", proofs.join(", "));
     }
     // A `PASS` does not cover these outputs in the reset of cycle 0.
     if !pair.after_reset.is_empty() {
@@ -473,68 +620,143 @@ fn record(
     record
 }
 
-/// The result line of the pair `pair` with the name `name`. The files of
-/// the tools go to `dir`.
-fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String> {
-    std::fs::create_dir_all(dir)?;
-    let pairs = match &pair.map {
-        _ if pair.names => name_pairs(pair, silicon, dir)?,
-        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
-        None => Vec::new(),
-    };
-    let children: Vec<[&str; 2]> = pairs
+/// The proof that the pair `pair` with the name `name` gives as a child, from
+/// its result line `line`, its two read sides `sides`, and its bits
+/// `unpaired` with no line. Its files are in `dir`.
+fn proof_of(
+    name: &str,
+    line: &str,
+    pair: &Pair,
+    sides: [&Read; 2],
+    unpaired: [usize; 2],
+    dir: &Path,
+) -> proof::Proof {
+    let [r, s] = &pair.sides;
+    let both = |a: &String, b: &String| [a.clone(), b.clone()];
+    let mut pins: Vec<proof::Pin> = r
+        .clocks
         .iter()
-        .filter(|p| p.kind == map::Kind::Child)
-        .map(|p| [p.reference.as_str(), p.subject.as_str()])
+        .zip(&s.clocks)
+        .map(|(a, b)| (both(a, b), 1, true))
         .collect();
-    let (mut sides, mut faults, causes) = read_sides(pair, &children, silicon, dir)?;
-    let steps = !causes.is_empty();
+    let reset = r
+        .reset
+        .as_ref()
+        .zip(s.reset.as_ref())
+        .map(|(a, b)| both(a, b));
+    pins.extend(reset.clone().map(|names| (names, 1, true)));
+    for (port, width, input) in &sides[0].side.ports {
+        let partner = sides[1].side.names.get(port).unwrap_or(port);
+        pins.push((both(port, partner), *width, *input));
+    }
+    proof::Proof {
+        name: name.to_owned(),
+        line: line.to_owned(),
+        dir: dir.to_owned(),
+        tops: [sides[0].top.clone(), sides[1].top.clone()],
+        pins,
+        reset: reset.map(|names| (names, [r.low, s.low])),
+        first: r
+            .clocks
+            .first()
+            .zip(s.clocks.first())
+            .map(|(a, b)| both(a, b)),
+        late: pair.after_reset.clone(),
+        unpaired,
+    }
+}
+
+/// The result line of the pair `pair` with the name `name`, and its proof
+/// for a `PASS`. The files of the tools go to `dir`. `runs` runs the pair of
+/// each proof that a `child` line names.
+fn compare(
+    name: &str,
+    pair: &Pair,
+    runs: &mut Runs,
+    dir: &Path,
+) -> Result<(String, Option<proof::Proof>)> {
+    std::fs::create_dir_all(dir)?;
+    let silicon = runs.silicon;
+    let map = match &pair.map {
+        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
+        None => map::Map::default(),
+    };
+    let pairs = match map.pairs {
+        hand if pair.names => name_pairs(pair, silicon, dir, hand)?,
+        hand => hand,
+    };
+    let mut faults = Vec::new();
+    let lines = child_lines(&pairs, pair, runs, &mut faults)?;
+    let paths: Vec<[&str; 2]> = lines.iter().map(|l| l.paths).collect();
+    let (mut sides, found, causes) = read_sides(pair, &paths, silicon, dir)?;
+    faults.extend(found);
+    let mut children = Vec::new();
     if let [reference, subject] = sides.as_mut_slice() {
-        faults.extend(stand_in_faults(&children, [reference, subject], pair));
-        faults.extend(miter::port_fault(&reference.0.ports, &subject.0.ports));
-        faults.extend(map::faults(&pairs, &reference.0, &subject.0));
-        faults.extend(after_reset_faults(pair, &reference.0.ports));
+        let (found, more) = stand_ins(&lines, [reference, subject], pair);
+        (children, faults) = (found, [faults, more].concat());
+        let renamed = miter::rename(&reference.side.ports, &mut subject.side, &map.ports);
+        let ports = [&reference.side.ports, &subject.side.ports];
+        faults.extend(renamed.or_else(|| miter::port_fault(ports[0], ports[1])));
+        faults.extend(map::faults(&pairs, &reference.side, &subject.side));
+        faults.extend(after_reset_faults(pair, &reference.side.ports));
     }
     let ([reference, subject], true) = (sides.as_slice(), faults.is_empty()) else {
         let faults = faults.join("; ");
-        return Ok(match &pair.exempt {
-            Some(reason) => format!("EXEMPT {name}: no engine: {faults}; the reason: {reason}"),
-            None => format!("FAIL {name}: no engine: {faults}"),
-        });
+        return Ok((
+            match &pair.exempt {
+                Some(reason) => format!("EXEMPT {name}: no engine: {faults}; the reason: {reason}"),
+                None => format!("FAIL {name}: no engine: {faults}"),
+            },
+            None,
+        ));
     };
     ensure!(
         pair.exempt.is_none(),
         "the pair is exempt, and no check with no engine fails"
     );
     let clocks = pair.sides.each_ref().map(Source::clock_names);
-    let step = if steps { "step" } else { "cycle" };
     let controls = [0, 1].map(|i| {
         let side = &pair.sides[i];
         (clocks[i].as_slice(), side.reset.as_deref(), side.low)
     });
-    let stand_ins: Vec<miter::Child> = children
-        .iter()
-        .zip(&reference.2)
-        .map(|(paths, kept)| one_text(*paths, kept))
-        .collect();
-    let sides = [&reference.0, &subject.0];
-    let miter = miter::miter(
-        sides,
-        controls,
-        &pairs,
-        &stand_ins,
-        &pair.after_reset,
-        steps,
-    );
+    let read = [&reference.side, &subject.side];
+    let steps = !causes.is_empty();
+    let miter = miter::miter(read, controls, &pairs, &children, &pair.after_reset, steps);
     engine::build(dir, &miter)?;
-    let unpaired = map::unpaired(&pairs, sides);
-    let record = record(
-        pair,
-        &pairs,
-        clocks.each_ref().map(|c| c[0]),
-        &causes,
-        unpaired,
-    );
+    let unpaired = map::unpaired(&pairs, read);
+    let proofs: Vec<String> = lines
+        .iter()
+        .filter_map(|line| match &line.kind {
+            Stand::Proof(proof) => {
+                let (proof, tops) = proof.as_ref();
+                Some(proof.shown(line.paths, &proof.digest([&tops[0], &tops[1]])))
+            }
+            Stand::OneText | Stand::Refused => None,
+        })
+        .collect();
+    let first = clocks
+        .each_ref()
+        .map(|c| c.first().copied().unwrap_or_default());
+    let record = record(pair, &pairs, first, &causes, unpaired, &proofs);
+    let line = prove(name, pair, dir, &miter, steps, &record)?;
+    let proof = line.starts_with("PASS ").then(|| {
+        let sides = [reference, subject];
+        proof_of(name, &line, pair, sides, unpaired, dir)
+    });
+    Ok((line, proof))
+}
+
+/// The result line of the pair `pair` with the name `name` from its engine
+/// runs on `miter` in `dir`, in steps with `steps`, with the record `record`.
+fn prove(
+    name: &str,
+    pair: &Pair,
+    dir: &Path,
+    miter: &miter::Miter,
+    steps: bool,
+    record: &str,
+) -> Result<String> {
+    let step = if steps { "step" } else { "cycle" };
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], steps)?;
     if status == Status::Unknown {
         return Ok(format!(
@@ -561,8 +783,14 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
             (Status::Fail, Some((label, cycle))) => {
                 let what = miter.labels.iter().find(|(known, _)| known == label);
                 let (_, what) = what.with_context(|| format!("`{label}` is no assertion"))?;
+                // The reset of a proof must be active, not equal on the two sides.
+                let verb = if label.starts_with("reset_") {
+                    "is not active"
+                } else {
+                    "differs"
+                };
                 let found =
-                    format!("a counterexample of `{solver}`: {what} differs in {step} {cycle}");
+                    format!("a counterexample of `{solver}`: {what} {verb} in {step} {cycle}");
                 return Ok(format!("FAIL {name}: {found}; {record}"));
             }
         }
@@ -570,6 +798,63 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let (engines, depth) = (pair.engines.join("` or `"), engine::DEPTH);
     let found = format!("no proof by `{engines}`: a bounded check of {depth} {step}s is no proof");
     Ok(format!("UNKNOWN {name}: {found}; {record}"))
+}
+
+/// The results of the pairs of one run of the tool, by the directory of each
+/// pair. A pair runs once, also when it is the proof of a child (the design,
+/// section 4.15).
+struct Runs<'a> {
+    silicon: &'a Path,
+    work: &'a Path,
+    done: BTreeMap<PathBuf, (String, Option<proof::Proof>)>,
+}
+
+impl Runs<'_> {
+    /// The result line of the pair of the directory `dir`, and its proof for
+    /// a `PASS`.
+    fn result(&mut self, dir: &Path) -> (String, Option<proof::Proof>) {
+        if let Some(done) = self.done.get(dir) {
+            return done.clone();
+        }
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let text = std::fs::read_to_string(dir.join("pair.toml"));
+        let found = text.map_err(anyhow::Error::from).and_then(|text| {
+            let pair = pair(dir, &text)?;
+            let work = self.work.join(&*name);
+            compare(&name, &pair, self, &work)
+        });
+        let done = found.unwrap_or_else(|e| (format!("ERROR {name}: {e:#}"), None));
+        self.done.insert(dir.to_owned(), done.clone());
+        done
+    }
+
+    /// The proof of the pair of the directory `dir`, or why it is no proof.
+    /// The tool refuses a proof whose map names a proof of a child. The check
+    /// comes before the run, so the run of a proof runs no other pair.
+    fn proof(&mut self, dir: &Path) -> Result<proof::Proof, String> {
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let Ok(text) = std::fs::read_to_string(dir.join("pair.toml")) else {
+            return Err(format!("`{name}` is no pair"));
+        };
+        let found = pair(dir, &text).map_err(|e| format!("the proof `{name}`: {e:#}"))?;
+        let map = found
+            .map
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok());
+        let map = map
+            .and_then(|text| map::parse(&text).ok())
+            .unwrap_or_default();
+        if map.pairs.iter().any(|p| p.proof.is_some()) {
+            return Err(format!(
+                "the proof `{name}` names a proof of a child: not in this version"
+            ));
+        }
+        let (line, proof) = self.result(dir);
+        proof.ok_or_else(|| {
+            let class = line.split_whitespace().next().unwrap_or_default();
+            format!("the proof `{name}` gives `{class}`, not `PASS`")
+        })
+    }
 }
 
 /// The count of the result lines `lines` and of each class. An `EXEMPT` line
@@ -610,6 +895,11 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
     let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
     let work = tempfile::tempdir().context("cannot make a temporary directory")?;
     let start = Instant::now();
+    let mut runs = Runs {
+        silicon: &silicon,
+        work: work.path(),
+        done: BTreeMap::new(),
+    };
     let mut lines = Vec::new();
     for file in repo.files.iter().map(|f| &f.path) {
         let (Some(dir), true) = (file.parent(), file.ends_with("pair.toml")) else {
@@ -619,10 +909,7 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
             continue;
         }
         let clock = Instant::now();
-        let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let pair = pair(&repo.root.join(dir), &repo.read(file)?);
-        let line = pair.and_then(|pair| compare(&name, &pair, &silicon, &work.path().join(&*name)));
-        let line = line.unwrap_or_else(|e| format!("ERROR {name}: {e:#}"));
+        let (line, _) = runs.result(&repo.root.join(dir));
         println!("{line} ({:.1} s)", clock.elapsed().as_secs_f64());
         lines.push(line);
     }
@@ -843,6 +1130,19 @@ mod tests {
             error(&text.replace("\"p\"]", "1]")),
             "an output of `after_reset` is no text"
         );
+    }
+
+    #[test]
+    fn a_side_can_have_no_clock_and_then_no_reset() {
+        let side = "file = \"a.sv\"\ntop = \"m\"\n";
+        let text = format!("[reference]\n{side}[subject]\n{side}");
+        let pair = pair(Path::new("p"), &text).unwrap();
+        assert!(pair.sides[0].clocks.is_empty() && pair.sides[1].reset.is_none());
+        let error = |text: &str| super::pair(Path::new("p"), text).err().unwrap().to_string();
+        let reset = text.replace("[subject]", "reset = \"r\"\n[subject]");
+        assert_eq!(error(&reset), "`reference` has a `reset` and no `clock`");
+        let more = text.replace("[subject]", "clocks = [\"c\"]\n[subject]");
+        assert_eq!(error(&more), "`reference` has `clocks` and no `clock`");
     }
 
     #[test]

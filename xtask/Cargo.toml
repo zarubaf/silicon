@@ -18,6 +18,7 @@ num-bigint = "0.4.6"
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 proptest = { version = "1.11.0", default-features = false, features = ["std"] }
 regex = "1.13.1"
+sha2 = "0.10.9"
 srcgen = { path = "../crates/srcgen" }
 syn = { version = "2.0.119", features = ["full", "visit"] }
 tempfile = "3.27.0"

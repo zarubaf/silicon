@@ -31,7 +31,12 @@
 //!   before. Thus the assertion compares the next values of each cycle.
 //! - Each output pin of a child stand-in is one free value in each cycle,
 //!   on both sides, and each input pin must be equal on the two sides in
-//!   each cycle from cycle 0 on ([`super::child`]).
+//!   each cycle from cycle 0 on ([`super::child`]). A child with its own
+//!   proof can have outputs that its proof compares only after the reset:
+//!   in cycle 0, each such pin has its own free value on each side. The
+//!   reset pin of such a child must be active in cycle 0 (the design,
+//!   section 4.15).
+//! - A `port` line gives a port of the reference a partner of another name.
 //! - A cover reaches cycle 2, so the assumptions remove no trace.
 //!
 //! Each register of a side is cut in the flat netlist: its cell drives the
@@ -47,7 +52,7 @@
 //! fail. The map [`FREE`] gives the value. An `x` constant has its free value
 //! from the reading of the side ([`super::engine::read_side`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::map::{self, Bits, Kind, Pair};
@@ -161,12 +166,53 @@ pub fn port_fault(reference: &[Port], subject: &[Port]) -> Option<String> {
     })
 }
 
+/// Gives each port of `subject` that a `port` line of `ports` names the name
+/// of its partner in `reference`, the ports of the reference. The side keeps
+/// the own name of the port for the miter. Each line names a port of each
+/// side, and each port is in at most one line. A port of the subject in no
+/// line with the name of a port of the reference in a line has no partner.
+/// Returns the first fault.
+pub fn rename(reference: &[Port], subject: &mut Side, ports: &[[String; 2]]) -> Option<String> {
+    let mut seen: [BTreeSet<&str>; 2] = Default::default();
+    for line in ports {
+        for (side, name) in line.iter().enumerate() {
+            let (which, list) = [("reference", reference), ("subject", &subject.ports)][side];
+            if !list.iter().any(|port| port.0 == *name) {
+                return Some(format!(
+                    "the `port` line names `{name}`, no port of the {which}"
+                ));
+            }
+            if !seen[side].insert(name) {
+                return Some(format!(
+                    "the port `{name}` of the {which} is in two `port` lines"
+                ));
+            }
+        }
+    }
+    for port in &mut subject.ports {
+        if let Some([partner, _]) = ports.iter().find(|line| line[1] == port.0) {
+            subject.names.insert(partner.clone(), port.0.clone());
+            port.0.clone_from(partner);
+        } else if seen[0].contains(port.0.as_str()) {
+            return Some(format!(
+                "the port `{}` of the subject has no partner of its name, width, and direction",
+                port.0
+            ));
+        }
+    }
+    None
+}
+
 /// A pin of a child stand-in: its name on each side, its width, and whether
-/// it is an input pin.
+/// it is an input pin. `late` marks an output that the proof of the child
+/// compares only after the reset, and `reset` the reset pin of such a proof,
+/// with whether it acts on 1 (the design, section 4.15).
 pub struct Pin {
     pub names: [String; 2],
     pub width: usize,
     pub input: bool,
+    pub late: bool,
+    pub reset: Option<bool>,
 }
 
 /// A child stand-in: the path of its instance on each side, and its pins.
@@ -182,6 +228,13 @@ fn child_free(text: &mut String, children: &[Child]) {
         for (j, pin) in child.pins.iter().enumerate() {
             if !pin.input {
                 let _ = writeln!(text, "  wire [{}:0] pin_{k}_{j} = $anyseq;", pin.width - 1);
+            }
+            // In cycle 0, the two sides of such a pin are independent.
+            if pin.late {
+                for side in ["r", "s"] {
+                    let wire = format!("early_{k}_{side}_{j}");
+                    let _ = writeln!(text, "  wire [{}:0] {wire} = $anyseq;", pin.width - 1);
+                }
             }
         }
     }
@@ -203,6 +256,18 @@ fn child_asserts(text: &mut String, children: &[Child]) -> Vec<(String, String)>
                 pin.names[0], paths[0], paths[1]
             );
             labels.push((format!("child_{k}_{j}"), what));
+            if let Some(high) = pin.reset {
+                let level = u8::from(high);
+                let _ = writeln!(
+                    text,
+                    "    if (cycle == 2'd0) reset_{k}_{j}: assert (pin_{k}_r_{j} == 1'b{level} && pin_{k}_s_{j} == 1'b{level});"
+                );
+                let what = format!(
+                    "the reset pin `{}` of the child `{}`/`{}`",
+                    pin.names[0], paths[0], paths[1]
+                );
+                labels.push((format!("reset_{k}_{j}"), what));
+            }
         }
     }
     labels
@@ -220,6 +285,9 @@ fn child_pins(text: &mut String, children: &[Child], side: usize) -> Vec<String>
                 let wire = format!("pin_{k}_{}_{j}", ["r", "s"][side]);
                 let _ = writeln!(text, "  wire [{}:0] {wire};", pin.width - 1);
                 pins.push(format!(".{name}({wire})"));
+            } else if pin.late {
+                let early = format!("early_{k}_{}_{j}", ["r", "s"][side]);
+                pins.push(format!(".{name}(cycle == 2'd0 ? {early} : pin_{k}_{j})"));
             } else {
                 pins.push(format!(".{name}(pin_{k}_{j})"));
             }
@@ -242,10 +310,11 @@ fn clock(index: usize) -> String {
 
 /// The head of the module [`TOP`]: an input for each of the `clocks`
 /// clocks, the reset, and an input of each width of `widths`. The counter
-/// `cycle` counts the rising edges of the first clock up to 2.
+/// `cycle` counts the rising edges of the first clock up to 2. A pair with
+/// no clock has one step in each cycle, so its counter counts the steps.
 fn head(clocks: usize, widths: &[usize]) -> String {
     let mut text = format!("module {TOP}(\n");
-    for index in 0..clocks {
+    for index in 0..clocks.max(1) {
         let _ = writeln!(text, "  input {},", clock(index));
     }
     text.push_str("  input reset");
@@ -515,11 +584,13 @@ pub fn miter(
             .map(|(i, name)| format!(".{}({})", escaped(name), clock(i)))
             .collect();
         pins.extend(reset.map(|reset| format!(".{}({level})", escaped(reset))));
-        pins.extend(inputs().map(|(i, p)| format!(".{}(in_{i})", escaped(&p.0))));
+        // The name of a port of the reference on this side.
+        let port = |name: &String| escaped(sides[side].names.get(name).unwrap_or(name));
+        pins.extend(inputs().map(|(i, p)| format!(".{}(in_{i})", port(&p.0))));
         for (i, (name, width, _)) in outputs() {
             let out = wire("out", side, i);
             let _ = writeln!(text, "  wire {} {out};", range(*width));
-            pins.push(format!(".{}({out})", escaped(name)));
+            pins.push(format!(".{}({out})", port(name)));
         }
         pins.extend(child_pins(&mut text, children, side));
         let _ = writeln!(text, "  {module} {instance} ({});", pins.join(", "));
@@ -593,6 +664,7 @@ mod tests {
             ports,
             registers: registers.iter().map(register).collect(),
             clocked: Vec::new(),
+            names: BTreeMap::new(),
         }
     }
 
@@ -667,6 +739,8 @@ mod tests {
             names: [name.to_owned(), name.to_owned()],
             width,
             input,
+            late: false,
+            reset: None,
         };
         let children = [Child {
             paths: ["u", "m.v"],
@@ -696,6 +770,45 @@ mod tests {
         let label = (
             "child_0_0".to_owned(),
             "the input `i` of the child `u`/`m.v`".to_owned(),
+        );
+        assert_eq!(miter.labels.last(), Some(&label));
+    }
+
+    #[test]
+    fn a_child_with_a_proof_pairs_its_pins_by_name_and_has_a_window() {
+        let side = side(&[]);
+        let pin = |names: [&str; 2], input, late, reset| Pin {
+            names: names.map(str::to_owned),
+            width: 1,
+            input,
+            late,
+            reset,
+        };
+        let children = [Child {
+            paths: ["u", "v"],
+            pins: vec![
+                pin(["rst", "r$0rst"], true, false, Some(true)),
+                pin(["o", "out"], false, true, None),
+            ],
+        }];
+        let mut subject = side.clone();
+        subject.ports[0].0 = "e".to_owned();
+        let line = ["d".to_owned(), "e".to_owned()];
+        assert_eq!(rename(&side.ports, &mut subject, &[line]), None);
+        let controls = [(&[][..], None, false); 2];
+        let miter = miter([&side, &subject], controls, &[], &children, &[], false);
+        for line in [
+            "module sec_miter(\n  input clock,\n  input reset,\n",
+            "  wire [0:0] early_0_s_1 = $anyseq;\n",
+            "  sec_reference R (.\\d (in_0), .\\q (out_r_0), .\\u.rst (pin_0_r_0), .\\u.o (cycle == 2'd0 ? early_0_r_1 : pin_0_1));\n",
+            "  sec_subject S (.\\e (in_0), .\\q (out_s_0), .\\v.r$0rst (pin_0_s_0), .\\v.out (cycle == 2'd0 ? early_0_s_1 : pin_0_1));\n",
+            "    if (cycle == 2'd0) reset_0_0: assert (pin_0_r_0 == 1'b1 && pin_0_s_0 == 1'b1);\n",
+        ] {
+            assert!(miter.verilog.contains(line), "{line}\n{}", miter.verilog);
+        }
+        let label = (
+            "reset_0_0".to_owned(),
+            "the reset pin `rst` of the child `u`/`v`".to_owned(),
         );
         assert_eq!(miter.labels.last(), Some(&label));
     }
@@ -796,6 +909,43 @@ mod tests {
         );
         let fault = port_fault(&reference.ports[..1], &subject.ports).unwrap();
         assert_eq!(fault, "the reference has no output");
+        // A `port` line pairs `q` with `p`.
+        let line = |r: &str, s: &str| [r.to_owned(), s.to_owned()];
+        let renamed = |ports: &[(&str, usize, bool)], lines: &[[String; 2]]| {
+            let mut subject = side(&[]);
+            subject.ports = ports
+                .iter()
+                .map(|(n, w, i)| ((*n).to_owned(), *w, *i))
+                .collect();
+            let fault = rename(&reference.ports, &mut subject, lines);
+            (fault, subject)
+        };
+        let (fault, subject) = renamed(&[("d", 2, true), ("p", 2, false)], &[line("q", "p")]);
+        assert_eq!(fault, None);
+        assert_eq!(port_fault(&reference.ports, &subject.ports), None);
+        assert_eq!(
+            subject.names,
+            BTreeMap::from([("q".to_owned(), "p".to_owned())])
+        );
+        for (ports, lines, fault) in [
+            (
+                &[("q", 2, false), ("p", 2, false)][..],
+                vec![line("q", "p")],
+                "the port `q` of the subject has no partner of its name, width, and direction",
+            ),
+            (
+                &[("p", 2, false)][..],
+                vec![line("q", "z")],
+                "the `port` line names `z`, no port of the subject",
+            ),
+            (
+                &[("p", 2, false)][..],
+                vec![line("q", "p"), line("d", "p")],
+                "the port `p` of the subject is in two `port` lines",
+            ),
+        ] {
+            assert_eq!(renamed(ports, &lines).0.as_deref(), Some(fault));
+        }
     }
 
     #[test]
@@ -803,7 +953,9 @@ mod tests {
         let mut reference = side(&[("a", 4), ("b", 2)]);
         reference.registers[1].asynchronous = Some(true);
         let subject = side(&[("x", 2), ("y", 4)]);
-        let pairs = parse("shared a[3:2] x\ninvariant {a[1:0], b} y\n").unwrap();
+        let pairs = parse("shared a[3:2] x\ninvariant {a[1:0], b} y\n")
+            .unwrap()
+            .pairs;
         let controls = [(&["clock"][..], Some("reset"), false); 2];
         let miter = miter([&reference, &subject], controls, &pairs, &[], &[], true);
         for line in [
