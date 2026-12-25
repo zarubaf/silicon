@@ -1,5 +1,5 @@
-# The storage of the reference has no reset. A Silicon register has a reset
-# value until #696, so the engine finds the reset value of the subject.
+# The storage of the reference has no reset, and the Silicon storage has no
+# reset value (ADR 0047). A later reset clears neither side.
 map = "map.txt"
 
 [reference]
