@@ -87,13 +87,15 @@ A value of `Params` gives the widths of the fields of one link, in bits:
 
 ```text
 pub struct A(comptime P: Params) { opcode: OpA, param: UInt[3], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], mask: UInt[P.data / 8], data: UInt[P.data], corrupt: Bool }
-pub struct B(comptime P: Params) { opcode: OpB, param: UInt[2], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], mask: UInt[P.data / 8], data: UInt[P.data], corrupt: Bool }
+pub struct B(comptime P: Params) { opcode: OpB, param: UInt[3], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], mask: UInt[P.data / 8], data: UInt[P.data], corrupt: Bool }
 pub struct C(comptime P: Params) { opcode: OpC, param: UInt[3], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], data: UInt[P.data], corrupt: Bool }
 pub struct D(comptime P: Params) { opcode: OpD, param: UInt[2], size: UInt[P.size], source: UInt[P.source], sink: UInt[P.sink], denied: Bool, data: UInt[P.data], corrupt: Bool }
 pub struct E(comptime P: Params) { sink: UInt[P.sink] }
 ```
 
 The fields have the meaning of the TileLink specification. `source` names the client of a request, and `sink` names the manager of a grant. `mask` has one bit for each byte of `data`. `corrupt` tells that the data of the beat has an error. `denied` tells that the manager did not do the operation.
+
+`param` of B has 3 bits, as the specification gives it, because a forwarded `ArithmeticData` carries a value up to 4. The B channel of Rocket Chip has a `param` of 2 bits. A wrapper for an equivalence proof against Rocket Chip thus drops the high bit.
 
 The order of the fields is the order of the specification. The emitted ports of a field have the name of the port, the field, and a `$` between them, for example `in_a$data$size`.
 

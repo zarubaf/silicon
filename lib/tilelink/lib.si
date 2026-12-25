@@ -70,10 +70,11 @@ pub struct A(comptime P: Params) {
     data: UInt[P.data],
     corrupt: Bool,
 }
-// A request from the manager to a client that caches a block (TL-C).
+// A request from the manager to a client that caches a block (TL-C). `param` has 3 bits, as the
+// specification gives it: a forwarded `ArithmeticData` carries a value up to 4.
 pub struct B(comptime P: Params) {
     opcode: OpB,
-    param: UInt[2],
+    param: UInt[3],
     size: UInt[P.size],
     source: UInt[P.source],
     address: UInt[P.address],
