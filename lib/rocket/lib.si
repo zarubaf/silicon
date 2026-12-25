@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP}.scala of Rocket Chip
+// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf}.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
 // public Chisel source. Each section names its upstream file and the license of that file.
@@ -602,4 +602,119 @@ pub module PMPChecker() domains() {
     io_r := result.r;
     io_w := result.w;
     io_x := result.x;
+}
+
+// `IBuf`: a port of src/main/scala/rocket/IBuf.scala (Apache-2.0).
+
+// The instruction buffer of the Rocket core as `TinyRocketConfig` configures it: a fetch word of
+// 32 bits holds two parcels of 16 bits, the core takes one instruction in each cycle, and the
+// front end has no branch target buffer. The buffer gives the core one instruction from the fetch
+// word and from the parcel that it keeps. A compressed instruction takes one parcel, and each other
+// instruction takes two. The expander `exp` gives the 32-bit form.
+//
+// The buffer keeps at most one parcel. A fetch word goes into it only when the core takes all but
+// one of its parcels, and that parcel is always the upper parcel. `nBufValid` counts the kept
+// parcel, and the registers `buf_*` hold it with its address, its fetch exceptions, and its replay
+// flag. `io_kill` empties the buffer.
+pub module IBuf() {
+    output io_imem_ready: Bool;
+    input io_imem_valid: Bool;
+    input io_imem_bits_pc: UInt[32];
+    input io_imem_bits_data: UInt[32];
+    input io_imem_bits_xcpt_pf_inst: Bool;
+    input io_imem_bits_xcpt_gf_inst: Bool;
+    input io_imem_bits_xcpt_ae_inst: Bool;
+    input io_imem_bits_replay: Bool;
+    input io_kill: Bool;
+    output io_pc: UInt[32];
+    input io_inst_0_ready: Bool;
+    output io_inst_0_valid: Bool;
+    output io_inst_0_bits_xcpt0_pf_inst: Bool;
+    output io_inst_0_bits_xcpt0_gf_inst: Bool;
+    output io_inst_0_bits_xcpt0_ae_inst: Bool;
+    output io_inst_0_bits_xcpt1_pf_inst: Bool;
+    output io_inst_0_bits_xcpt1_gf_inst: Bool;
+    output io_inst_0_bits_xcpt1_ae_inst: Bool;
+    output io_inst_0_bits_replay: Bool;
+    output io_inst_0_bits_rvc: Bool;
+    output io_inst_0_bits_inst_bits: UInt[32];
+    output io_inst_0_bits_inst_rd: UInt[5];
+    output io_inst_0_bits_inst_rs1: UInt[5];
+    output io_inst_0_bits_inst_rs2: UInt[5];
+    output io_inst_0_bits_raw: UInt[32];
+
+    reg nBufValid: UInt[1] = 0;
+    reg buf_pc: UInt[32] = _;
+    reg buf_data: UInt[32] = _;
+    reg buf_xcpt_pf_inst: Bool = _;
+    reg buf_xcpt_gf_inst: Bool = _;
+    reg buf_xcpt_ae_inst: Bool = _;
+    reg buf_replay: Bool = _;
+
+    // A fetch address with the bit 1 set starts at the upper parcel, so the word has one parcel
+    // for the core. Each count below is a number of parcels.
+    let buffered = nBufValid == 1;
+    let kept = resize(UInt[2], nBufValid);
+    let upper = b::bit(1, io_imem_bits_pc);
+    let low = b::bits(0, 16, io_imem_bits_data);
+    let high = b::bits(16, 16, io_imem_bits_data);
+    let fetched = if (upper) { UInt[2](1) } else { UInt[2](2) };
+    let available = (if (io_imem_valid) { fetched } else { UInt[2](0) }) +% kept;
+    let valid_0 = available >= 1;
+    let valid_1 = available >= 2;
+
+    // The instruction starts at the kept parcel, else at the first parcel of the fetch word.
+    let first = if (upper) { high } else { low };
+    let inst = if (buffered) { b::cat(first, b::bits(0, 16, buf_data)) } else { b::cat(high, first) };
+    instance exp = RVCExpander();
+    exp.io_in := inst;
+    let rvc = exp.io_rvc;
+
+    // The replay flag of each parcel: the kept flag for the kept parcel, the fetch flag for each
+    // parcel of the fetch word.
+    let buf_replay_0 = buffered && buf_replay;
+    let replay_0 = buf_replay_0 || (io_imem_bits_replay && valid_0 && !buffered);
+    let replay_1 = io_imem_bits_replay && valid_1;
+    // A replay of the kept parcel sends the instruction on, also when its second parcel is missing.
+    let full = rvc || valid_1 || buf_replay_0;
+    let taken = if (full) { if (rvc) { UInt[2](1) } else { UInt[2](2) } } else { UInt[2](0) };
+
+    // The core takes the kept parcel first. The rest of the word goes into the buffer when one
+    // parcel is left.
+    let drained = taken >= kept;
+    let taken_from_word = taken -% kept;
+    let left = fetched -% taken_from_word;
+    let keep_one = io_imem_valid && drained && taken_from_word < fetched && left <= 1;
+    io_imem_ready := io_inst_0_ready && drained && (taken_from_word >= fetched || left <= 1);
+
+    let next_count = if (io_inst_0_ready) {
+        if (keep_one) { UInt[1](1) } else { if (drained) { UInt[1](0) } else { nBufValid } }
+    } else {
+        nBufValid
+    };
+    nBufValid := if (io_kill) { 0 } else { next_count };
+    let write = io_inst_0_ready && keep_one;
+    buf_pc := if (write) { io_imem_bits_pc | 2 } else { buf_pc };
+    buf_data := if (write) { resize(UInt[32], high) } else { buf_data };
+    buf_xcpt_pf_inst := if (write) { io_imem_bits_xcpt_pf_inst } else { buf_xcpt_pf_inst };
+    buf_xcpt_gf_inst := if (write) { io_imem_bits_xcpt_gf_inst } else { buf_xcpt_gf_inst };
+    buf_xcpt_ae_inst := if (write) { io_imem_bits_xcpt_ae_inst } else { buf_xcpt_ae_inst };
+    buf_replay := if (write) { io_imem_bits_replay } else { buf_replay };
+
+    io_pc := if (buffered) { buf_pc } else { io_imem_bits_pc };
+    io_inst_0_valid := valid_0 && full;
+    // The exceptions of the first parcel, and of the second parcel of an instruction of 32 bits.
+    io_inst_0_bits_xcpt0_pf_inst := if (buffered) { buf_xcpt_pf_inst } else { io_imem_bits_xcpt_pf_inst };
+    io_inst_0_bits_xcpt0_gf_inst := if (buffered) { buf_xcpt_gf_inst } else { io_imem_bits_xcpt_gf_inst };
+    io_inst_0_bits_xcpt0_ae_inst := if (buffered) { buf_xcpt_ae_inst } else { io_imem_bits_xcpt_ae_inst };
+    io_inst_0_bits_xcpt1_pf_inst := !rvc && io_imem_bits_xcpt_pf_inst;
+    io_inst_0_bits_xcpt1_gf_inst := !rvc && io_imem_bits_xcpt_gf_inst;
+    io_inst_0_bits_xcpt1_ae_inst := !rvc && io_imem_bits_xcpt_ae_inst;
+    io_inst_0_bits_replay := replay_0 || (!rvc && replay_1);
+    io_inst_0_bits_rvc := rvc;
+    io_inst_0_bits_inst_bits := exp.io_out_bits;
+    io_inst_0_bits_inst_rd := exp.io_out_rd;
+    io_inst_0_bits_inst_rs1 := exp.io_out_rs1;
+    io_inst_0_bits_inst_rs2 := exp.io_out_rs2;
+    io_inst_0_bits_raw := inst;
 }
