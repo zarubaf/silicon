@@ -24,7 +24,9 @@
 //! - `PASS`: an engine proves the obligation for all time, by an induction
 //!   step or by `abc pdr`, and the cover holds. The line lists the pairs of
 //!   power-on values, because the claim holds for this witness, and the
-//!   number of bits with no line on each side.
+//!   number of bits with no line on each side. It lists the outputs of the
+//!   key `after_reset`, which the miter compares only after the reset of
+//!   cycle 0 (the design, section 4.14).
 //! - `FAIL`: a check with no engine finds a fault, or an engine gives a
 //!   counterexample.
 //! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
@@ -93,6 +95,9 @@ struct Pair {
     /// The engines of [`ENGINES`] that run.
     engines: Vec<String>,
     exempt: Option<String>,
+    /// The outputs that the miter compares only after the reset of cycle 0
+    /// (the design, section 4.14).
+    after_reset: Vec<String>,
 }
 
 /// Reads the text `text` of the file `pair.toml` in the directory `dir`.
@@ -148,12 +153,23 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
     }
     let sides = [side("reference")?, side("subject")?];
     let map = string(&table, "map").ok().map(|file| dir.join(file));
+    let mut after_reset = Vec::new();
+    if let Some(names) = table.get("after_reset") {
+        let names = names.as_array().context("`after_reset` is no list")?;
+        for name in names {
+            let name = name
+                .as_str()
+                .context("an output of `after_reset` is no text")?;
+            after_reset.push(name.to_owned());
+        }
+    }
     Ok(Pair {
         sides,
         map,
         names: table.get("names").and_then(toml::Value::as_bool) == Some(true),
         engines,
         exempt: string(&table, "exempt").ok(),
+        after_reset,
     })
 }
 
@@ -369,11 +385,28 @@ fn clock_causes(clocked: &[(String, bool)], pins: &BTreeMap<String, ChildPin>) -
     causes
 }
 
+/// The faults of the key `after_reset` of `pair`, whose reference has the
+/// ports `ports`. Each name is an output. The window of the key is the reset
+/// of cycle 0, so a pair with no reset cannot have the key.
+fn after_reset_faults(pair: &Pair, ports: &[rtlil::Port]) -> Vec<String> {
+    let mut faults = Vec::new();
+    if !pair.after_reset.is_empty() && pair.sides[0].reset.is_none() {
+        faults.push("the key `after_reset` needs a reset".to_owned());
+    }
+    for name in &pair.after_reset {
+        if !ports.iter().any(|(port, _, input)| port == name && !input) {
+            faults.push(format!("`{name}` of `after_reset` is no output"));
+        }
+    }
+    faults
+}
+
 /// The record of a result: the cover, the mode with the `causes` of its
 /// steps, the reset clock `clocks` of each side in steps, the power-on pairs
 /// of `pairs`, the number of the bits `unpaired` of each side with no line,
 /// and the stand-ins.
 fn record(
+    pair: &Pair,
     pairs: &[map::Pair],
     clocks: [&str; 2],
     causes: &[String],
@@ -411,6 +444,15 @@ fn record(
     if pairs.iter().any(|p| p.kind == map::Kind::Child) {
         let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
     }
+    // A `PASS` does not cover these outputs in the reset of cycle 0.
+    if !pair.after_reset.is_empty() {
+        let names: Vec<String> = pair.after_reset.iter().map(|n| format!("`{n}`")).collect();
+        let _ = write!(
+            record,
+            "; compared after the reset only: [{}]",
+            names.join(", ")
+        );
+    }
     record
 }
 
@@ -434,6 +476,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         faults.extend(stand_in_faults(&children, [reference, subject], pair));
         faults.extend(miter::port_fault(&reference.0.ports, &subject.0.ports));
         faults.extend(map::faults(&pairs, &reference.0, &subject.0));
+        faults.extend(after_reset_faults(pair, &reference.0.ports));
     }
     let ([reference, subject], true) = (sides.as_slice(), faults.is_empty()) else {
         let faults = faults.join("; ");
@@ -458,10 +501,23 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         .map(|(paths, kept)| (*paths, kept.pins.as_slice()))
         .collect();
     let sides = [&reference.0, &subject.0];
-    let miter = miter::miter(sides, controls, &pairs, &stand_ins, steps);
+    let miter = miter::miter(
+        sides,
+        controls,
+        &pairs,
+        &stand_ins,
+        &pair.after_reset,
+        steps,
+    );
     engine::build(dir, &miter)?;
     let unpaired = map::unpaired(&pairs, sides);
-    let record = record(&pairs, clocks.each_ref().map(|c| c[0]), &causes, unpaired);
+    let record = record(
+        pair,
+        &pairs,
+        clocks.each_ref().map(|c| c[0]),
+        &causes,
+        unpaired,
+    );
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], steps)?;
     if status == Status::Unknown {
         return Ok(format!(
@@ -641,7 +697,7 @@ mod tests {
             .collect();
         assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
         let controls = [(&["clock"][..], Some("reset"), false); 2];
-        let miter = miter::miter([&side, &side], controls, &pairs, &[], false);
+        let miter = miter::miter([&side, &side], controls, &pairs, &[], &[], false);
         assert_eq!(miter.labels.len(), 1 + COUNT / 2);
         assert_eq!(miter.verilog.matches("assume (own_").count(), COUNT);
         let flat = format!(
@@ -738,6 +794,33 @@ mod tests {
         let error = build_error(b"error[S003]: 4:5: no `u` here\n", b"");
         assert_eq!(error, "error[S003]: 4:5: no `u` here");
         assert_eq!(build_error(b"a\n", b"b\n"), "a\nb");
+    }
+
+    #[test]
+    fn a_pair_can_compare_outputs_after_the_reset_only() {
+        let side = "file = \"a.sv\"\ntop = \"m\"\nclock = \"c\"\nreset = \"r\"\n";
+        let text = format!("after_reset = [\"q\", \"p\"]\n[reference]\n{side}[subject]\n{side}");
+        let pair = pair(Path::new("p"), &text).unwrap();
+        assert_eq!(pair.after_reset, ["q", "p"]);
+        let ports = [("q".to_owned(), 2, false), ("p".to_owned(), 1, true)];
+        assert_eq!(
+            after_reset_faults(&pair, &ports),
+            ["`p` of `after_reset` is no output"]
+        );
+        let bare = super::pair(Path::new("p"), &text.replace("reset = \"r\"\n", "")).unwrap();
+        assert_eq!(
+            after_reset_faults(&bare, &ports)[0],
+            "the key `after_reset` needs a reset"
+        );
+        let error = |text: &str| super::pair(Path::new("p"), text).err().unwrap().to_string();
+        assert_eq!(
+            error(&text.replace("[\"q\", \"p\"]", "\"q\"")),
+            "`after_reset` is no list"
+        );
+        assert_eq!(
+            error(&text.replace("\"p\"]", "1]")),
+            "an output of `after_reset` is no text"
+        );
     }
 
     #[test]
