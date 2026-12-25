@@ -1,0 +1,15 @@
+# `slice_pack` with a subject that inverts the field `f`. No line names `f`, and no
+# output shows it, so the designs are equal.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_4"
+clock = "clock"
+reset = "reset"

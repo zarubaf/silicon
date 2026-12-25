@@ -1,0 +1,5 @@
+shared in_at q.reg$$counter$2c$value
+shared out_at q.reg$$counter$3c$value
+shared up q.reg$$grew
+shared word[0] {q.reg$$slots$1e$last, q.reg$$slots$1e$data, q.reg$$slots$1e$flag}
+shared word[1] {q.reg$$slots$0e$last, q.reg$$slots$0e$data, q.reg$$slots$0e$flag}

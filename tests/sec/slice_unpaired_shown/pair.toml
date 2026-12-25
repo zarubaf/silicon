@@ -1,0 +1,15 @@
+# `slice_pack` with no line for the field `c`. The designs are equal only if the bit 9
+# of `w` and `u.c` start with one value, and no line says so.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_0"
+clock = "clock"
+reset = "reset"

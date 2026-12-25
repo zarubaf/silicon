@@ -1,0 +1,16 @@
+# A memory of packed words against the `Queue` of `util` with a struct element: each
+# slot of the queue is one register for each field.
+map = "map.txt"
+
+[reference]
+file = "../designs/pack_queue.sv"
+top = "pack_queue"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pack.si"
+deps = "../../../lib/util.deps"
+top = "Pack()"
+clock = "clock$0clk"
+reset = "clock$0rst"

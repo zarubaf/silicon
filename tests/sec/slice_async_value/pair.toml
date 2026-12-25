@@ -1,0 +1,14 @@
+# `slice_async_self` with the reset value `11` in place of `01` for the high half.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_async_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_async_value"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,31 @@
+// The `Queue` of the package `util` with a struct element, so that each slot is one register for
+// each field. `pack_queue.sv` keeps each element as one packed word.
+import base as b;
+import util as u;
+struct Entry {
+    flag: Bool,
+    data: UInt[8],
+    last: Bool,
+}
+module Pack() {
+    input enq_valid: Bool;
+    input enq_flag: Bool;
+    input enq_data: UInt[8];
+    input enq_last: Bool;
+    output enq_ready: Bool;
+    output deq_valid: Bool;
+    output deq_flag: Bool;
+    output deq_data: UInt[8];
+    output deq_last: Bool;
+    input deq_ready: Bool;
+    output count: UInt[2];
+    instance q = u::Queue(Entry, 2, false, false);
+    q.enq := b::Valid[Entry](Entry(enq_flag, enq_data, enq_last), enq_valid);
+    q.deq_ready := deq_ready;
+    enq_ready := q.enq_ready;
+    deq_valid := q.deq.valid;
+    deq_flag := q.deq.data.flag;
+    deq_data := q.deq.data.data;
+    deq_last := q.deq.data.last;
+    count := q.count;
+}

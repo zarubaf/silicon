@@ -1,0 +1,1 @@
+shared w[10:1] {u.c, u.d, u.e}

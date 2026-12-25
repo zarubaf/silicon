@@ -1,0 +1,15 @@
+# `slice_queue` with lines that pair the word 0 with the slot 1 and the reverse.
+map = "map.txt"
+
+[reference]
+file = "../designs/pack_queue.sv"
+top = "pack_queue"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pack.si"
+deps = "../../../lib/util.deps"
+top = "Pack()"
+clock = "clock$0clk"
+reset = "clock$0rst"
