@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC}.scala of Rocket Chip
+// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP}.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
 // public Chisel source. Each section names its upstream file and the license of that file.
@@ -514,4 +514,92 @@ pub module RVCExpander() domains() {
     io_out_rs1 := expanded.rs1;
     io_out_rs2 := expanded.rs2;
     io_rvc := quadrant != 3;
+}
+
+// `PMPChecker`: a port of src/main/scala/rocket/PMP.scala (Apache-2.0).
+
+// The number of PMP entries of the configuration.
+const PMP_ENTRIES: Nat = 8;
+
+// One PMP entry as the CSR file gives it to the checker: the lock bit `l`, the address mode `a`,
+// the permissions `x`, `w`, and `r`, the bits 31 to 2 of the address register, and the mask of a
+// NA4 or NAPOT region. The CSR file computes the mask from the address register: a 1 for each low
+// address bit inside the region.
+struct PmpEntry {
+    l: Bool,
+    a: UInt[2],
+    x: Bool,
+    w: Bool,
+    r: Bool,
+    addr: UInt[30],
+    mask: UInt[32],
+}
+
+// The permissions that a check gives.
+struct Permissions {
+    r: Bool,
+    w: Bool,
+    x: Bool,
+}
+
+// The input ports of the entry `i`, with the names of the reference.
+fn pmp_entry(comptime i: Nat) -> PmpEntry {
+    let name = "io_pmp_" + str(i);
+    input l: Bool as name + "_cfg_l";
+    input a: UInt[2] as name + "_cfg_a";
+    input x: Bool as name + "_cfg_x";
+    input w: Bool as name + "_cfg_w";
+    input r: Bool as name + "_cfg_r";
+    input addr: UInt[30] as name + "_addr";
+    input mask: UInt[32] as name + "_mask";
+    return PmpEntry(l, a, x, w, r, addr, mask);
+}
+
+// Whether `entry` matches `address`. The modes of `a`: 0 is OFF, 1 is TOR, 2 is NA4, and 3 is NAPOT.
+// The bit 1 selects a match under the mask, so NA4 and NAPOT have one rule. TOR matches from
+// `lower`, the address of the entry before, up to the address of this entry, which it excludes.
+fn pmp_hit(entry: PmpEntry, lower: UInt[32], address: UInt[32]) -> Bool {
+    let upper = b::cat(entry.addr, UInt[2](0));
+    let napot = ((address ^ upper) & ~entry.mask) == 0;
+    let tor = b::bit(0, entry.a) && address >= lower && address < upper;
+    return if (b::bit(1, entry.a)) { napot } else { tor };
+}
+
+// The PMP checker of the Rocket core as `TinyRocketConfig` configures it: 8 entries, a granularity
+// of 4 bytes, physical addresses of 32 bits, and accesses of at most 4 bytes. With this size and
+// granularity, an aligned access is in one region or in none. Thus the reference has no port for
+// the size of the access, and the port keeps that border. The entry with the lowest number that
+// matches gives the permissions. Machine mode ignores the permissions of an entry that is not
+// locked. When no entry matches, machine mode may do each access and the other modes may do none.
+pub module PMPChecker() domains() {
+    input io_prv: UInt[2];
+    input io_addr: UInt[32];
+    output io_r: Bool;
+    output io_w: Bool;
+    output io_x: Bool;
+
+    // The Chisel source compares the privilege with `PRV.S`: the reserved privilege 2 acts as
+    // machine mode.
+    let machine = b::bit(1, io_prv);
+    let mut entries = [PmpEntry; PMP_ENTRIES]();
+    comptime for i in 0..PMP_ENTRIES {
+        entries[i] = pmp_entry(i);
+    }
+    // A loop from the last entry to the first, so an entry with a lower number wins.
+    let mut result = Permissions(machine, machine, machine);
+    comptime for k in 0..PMP_ENTRIES {
+        let i = PMP_ENTRIES - 1 - k;
+        let entry = entries[i];
+        // TOR of the entry 0 matches from the address 0.
+        let mut lower = UInt[32](0);
+        comptime if (i > 0) {
+            lower = b::cat(entries[i - 1].addr, UInt[2](0));
+        }
+        let ignore = machine && !entry.l;
+        let own = Permissions(entry.r || ignore, entry.w || ignore, entry.x || ignore);
+        result = if (pmp_hit(entry, lower, io_addr)) { own } else { result };
+    }
+    io_r := result.r;
+    io_w := result.w;
+    io_x := result.x;
 }
