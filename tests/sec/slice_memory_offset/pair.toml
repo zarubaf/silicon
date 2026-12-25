@@ -1,0 +1,15 @@
+# A memory with the addresses 4 and 5 against two registers: a word has its declared
+# address.
+map = "map.txt"
+
+[reference]
+file = "../designs/slice_index.sv"
+top = "slice_memory_offset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slice_index.sv"
+top = "slice_memory_words"
+clock = "clock"
+reset = "reset"
