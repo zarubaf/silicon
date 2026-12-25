@@ -1,4 +1,4 @@
-// The package `util`: `counter` counts the cycles with `enable` true, from 0 to `N - 1`, and `wrap` is true in the cycle that goes back to 0. The bounds are 5, 4, and 1. A second reset clears each counter.
+// The package `util`: `counter` counts the cycles with `enable` true, from 0 to `N - 1`, and `wrap` is true in the cycle that goes back to 0. The bounds are 5, 4, and 1. A second reset clears each counter. A cycle with `enable` false keeps the last value, and `wrap` stays false then.
 // TOP Counters()
 // DEPS ../../../../lib/util.deps
 import util as u;
@@ -32,3 +32,11 @@ module Counters() {
 // STEP in=(clock$0rst false enable true) out=(five 2 five_wrap false four 3 four_wrap true one 0 one_wrap true)
 // STEP in=(clock$0rst true enable true) out=(five 3 five_wrap false four 0 four_wrap false one 0 one_wrap true)
 // STEP in=(clock$0rst false enable false) out=(five 0 five_wrap false four 0 four_wrap false one 0 one_wrap false)
+// STEP in=(clock$0rst false enable true) out=(five 0 five_wrap false four 0 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 1 five_wrap false four 1 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 2 five_wrap false four 2 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 3 five_wrap false four 3 four_wrap true one 0 one_wrap true)
+// STEP in=(clock$0rst false enable false) out=(five 4 five_wrap false four 0 four_wrap false one 0 one_wrap false)
+// STEP in=(clock$0rst false enable false) out=(five 4 five_wrap false four 0 four_wrap false one 0 one_wrap false)
+// STEP in=(clock$0rst false enable true) out=(five 4 five_wrap true four 0 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable false) out=(five 0 five_wrap false four 1 four_wrap false one 0 one_wrap false)

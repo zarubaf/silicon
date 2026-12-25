@@ -1,0 +1,16 @@
+// The package `util`: with `Pipe`, `enq_ready` reads `deq_ready` in the same cycle. A parent that drives `deq_ready` from `enq_ready` thus makes a combinational cycle.
+// TOP M()
+// DEPS ../../../../lib/util.deps
+import base as b;
+import util as u;
+module M() {
+    input enq: b::Valid[UInt[8]];
+    output deq: b::Valid[UInt[8]];
+    // The cycle closes through the instance, so the error is at its statement.
+    // expected-error S020 @+2
+    // expected-message: the design has a combinational cycle through this statement, so its value depends on itself in one cycle; break the cycle with a register
+    instance q = u::Queue(UInt[8], 1, false, true);
+    q.enq := enq;
+    q.deq_ready := q.enq_ready;
+    deq := q.deq;
+}
