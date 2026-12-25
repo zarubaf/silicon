@@ -115,6 +115,7 @@ A unit can need more reset cycles. Then the reset is 1 in the first N cycles, an
 
 A unit with more than one clock counts steps in place of cycles.
 Section 4.10 gives the meaning of cycle 0 and of each item above for such a unit.
+A unit with an asynchronous reset counts steps too, also with one clock (section 4.11).
 
 ### 4.2 The power-on pairs
 
@@ -373,7 +374,8 @@ The tool runs SymbiYosys in its mode `multiclock on`, and `sby` then runs `clk2f
 This pass gives the steps above.
 A scratch run on 2026-12-25 checked them with both engines.
 No register changed in step 0, and a register took the value of its input in the step before its edge.
-A pair with one clock keeps the rule of section 4.1, in which a step is a cycle.
+A pair with one clock and no asynchronous reset keeps the rule of section 4.1, in which a step is a cycle.
+A pair with an asynchronous reset counts steps also with one clock (section 4.11).
 
 #### The words of section 4.1 with more than one clock
 
@@ -534,6 +536,156 @@ Each time is the time of the result line.
   Four have a register with an asynchronous reset.
   `TilePRCIDomain` holds `RocketTile` with its macros as registers, and its cover run reaches its limit, as in section 4.7.
 
+### 4.11 An asynchronous reset
+
+#### The rule
+
+> A register with an asynchronous reset is a cell `$adff` or `$adffe` of Yosys, after `proc` and `flatten`.
+> Its reset value is a constant with no `x`.
+> Its asynchronous reset is a function of the inputs of its side, with no register and no free value between.
+> Thus the reset input, another input, or an expression of inputs such as `reset | ~x` can be such a reset.
+> A signal from a register cannot be such a reset, for example the output of a reset synchronizer.
+> In a child stand-in, the reset of such a register is a function of the input pins of the child in the same way.
+> A pair with such a register on either side, also in a child stand-in, runs in the steps of section 4.10.
+> This holds also for a pair with one clock.
+> In each step in which its reset is active, the register shows its reset value at once.
+> In each other step, it keeps its value, or it takes its next value of the step before where its clock rises.
+> Thus after a step with an active reset, the register holds its reset value until the next rising edge of its clock.
+> A `power-on` line pairs the power-on values of its two registers, as section 4.2 says.
+> The miter states the line in step 0: the two registers are equal there, or the reset of one of them is active there.
+> Check 2 of section 4.10 applies to each pair in steps, also with one clock.
+> The tool refuses each other state cell with no engine, for example `$aldff`, `$dffsr`, and `$dlatch`.
+
+#### Why the steps
+
+The miter of section 4.1 has one step in each cycle.
+SymbiYosys gives a register with an asynchronous reset there the model of `async2sync` of Yosys.
+The reset has one value in each cycle, so it cannot rise and fall between two edges of the clock.
+A register with an asynchronous reset clears at such a pulse, and a register with a synchronous reset does not.
+The pair `async_sync` shows the difference.
+Its reference has an asynchronous reset.
+Its subject has a synchronous reset, and its output shows 0 where the reset is 1.
+The two designs give equal outputs for each sequence with one reset value in each cycle.
+After a pulse between two edges, the reference shows 0, and the subject shows its old value.
+In the steps of section 4.10, the reset is a free input in each step, so the engine finds this pulse.
+In a scratch run, the miter of section 4.1 proved the pair, and the steps gave a counterexample.
+Thus the tool uses the steps for each pair with an asynchronous reset.
+The result line then names the reset clock of each side, as section 4.10 says.
+
+#### The power-on pairs
+
+Where the reset of a register is active in step 0, the register shows its reset value in step 0.
+It holds this value after step 0 too, so its power-on value never shows.
+Take one power-on value for the two registers of a line.
+The assumption of the rule then permits the same values in step 0 in each of three cases:
+
+- **Neither reset is active.** Both registers show the power-on value, so they are equal.
+- **One reset is active.** That register shows its reset value, and the other register shows the power-on value, which is free.
+- **Both resets are active.** Each register shows its reset value, and the power-on value never shows.
+
+Thus the assumption pairs the power-on values, as section 4.2 says.
+For each value of the inputs, one power-on value for the two registers satisfies it.
+Thus it removes no input sequence, and some trace always satisfies it.
+
+A form that assumes the two registers equal in step 0 with no condition is wrong.
+Take the pair `async_none`.
+Its reference holds its register, and the reset clears it at once.
+Its subject holds its register, and it has no reset.
+With the line `power-on r r`, that form forces the power-on value of the subject to 0, the reset value of the reference.
+Then the engine proves the pair, but the subject can show 1 in each cycle.
+With the rule, the pair fails in step 0.
+The pair `async_input` is the same, but a data input clears the register of its subject.
+The input can be 0 in step 0, so the subject can show its power-on value.
+Where two reset values differ, the form with no condition removes each trace, and only the cover finds it.
+With the rule, the pair `async_power_on_value` has a line between two registers with the reset values 0 and 1, and it fails in step 0.
+
+#### The other words
+
+- **A `shared` pair.**
+  The value of a register in step `t + 1` is a function of four values.
+  These are its value in step `t`, its next value of step `t`, its clock, and its reset in step `t + 1`.
+  Its reset is a function of the inputs, and the inputs are equal on the two sides.
+  Thus the induction of section 4.7 goes over the steps, as section 4.10 says.
+  A register with an asynchronous reset differs from a register with a synchronous reset in step 0 (`async_shared_sync`).
+- **A child.**
+  The rule of section 4.8 stays, so the two modules have one text.
+  The reset pin of a child is an input pin, and the engine compares it in each step (`async_child_reset`).
+  A register with an asynchronous reset shows its reset in the same step.
+  Thus the check of a cycle in section 4.8 follows a path from the reset of such a register to its output.
+  Without this path, the check does not see the cycle of `async_child_cycle`.
+- **A clock as data.**
+  A register reads its inputs in the step before its edge, as section 4.10 says.
+  Thus check 2 of section 4.10 refuses a clock that a cell reads, also with one clock (`async_clock_data`).
+
+#### Soundness
+
+The claim of section 4.10 holds, with the steps above for a register with an asynchronous reset.
+`clk2fflogic` of Yosys gives these steps.
+A scratch run on 2026-12-25 checked them with both engines.
+The reset acted in its own step, and the register held the reset value after the reset fell.
+
+- **A function of the inputs.**
+  In each step, the reset of a register is then a function of the inputs of the same step.
+  The inputs are equal on the two sides.
+  Thus the inductions of sections 4.7 and 4.8 need no order of the registers in one step.
+  A reset from a register would make the value of one register in a step depend on another register in the same step.
+  A `shared` pair cuts that read, and a cycle of such reads has no meaning.
+  Thus the tool refuses such a reset (`async_synchronized`).
+  The tool permits a reset synchronizer whose registers the reset input clears (`async_synchronizer_self`).
+- **The reset rule.**
+  The reset in cycle 0 stays the only assumption on an input.
+  After cycle 0, the reset is free in each step, so it can rise and fall between two edges.
+- **The reset value.**
+  An `x` in a reset value would be a value that the two engines read in two ways.
+  Thus the tool refuses it (`async_unknown`).
+- **Other cells.**
+  `$aldff` loads a value that is not a constant, and `$dffsr` sets and clears each bit with its own signal.
+  The tool refuses both (`async_load_value` and `async_set_reset`).
+
+The claim does not cover the release of a reset at an edge of the clock.
+It also does not cover a pulse shorter than the delay of a cell, or a value between 0 and 1 (section 6.5).
+
+#### False `FAIL` results
+
+These classes of correct pairs fail, or the tool refuses them.
+None of them can make two different designs pass.
+
+- **A reset from a register.**
+  The tool refuses it also when both sides have the same synchronizer.
+  The synchronizer and the registers that it clears must then be in two units.
+- **A register with an asynchronous reset and a `shared` line.**
+  The free value of the line covers each value, also a value that the reset does not permit.
+  Such a pair fails as `shared`, and it can pass with a `power-on` or an `invariant` line, as section 4.7 says.
+
+#### Attack pairs
+
+Each pair below must fail, or the tool must refuse it.
+The pairs are in `tests/sec/`, and the inventory holds their results.
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `async_sync` | An asynchronous reset against a synchronous reset, with the output at 0 in each cycle with the reset at 1 | `FAIL` in a later step, on an output |
+| `async_value` | The reset values 0 and 1 | `FAIL` in step 0, on an output |
+| `async_low` | A reset that acts on 0 on one side only | `FAIL`, on an output |
+| `async_none` | An asynchronous reset against no reset, with a `power-on` line | `FAIL` in step 0, on an output |
+| `async_synchronized` | The subject clears its register with a registered copy of the reset. | Refused |
+| `async_input` | A data input clears the register of the subject, with a `power-on` line. | `FAIL` in step 0, on an output |
+| `async_shared_sync` | A `shared` pair of an asynchronous and a synchronous reset | `FAIL` in step 0, on the pair |
+| `async_child_reset` | The reset pin of a child with an asynchronous reset gets two signals. | `FAIL` in step 0, on the pin |
+| `async_clocks_sync` | The register of the second clock has an asynchronous reset on one side only. | `FAIL`, on an output |
+| `async_power_on_value` | A `power-on` line between the reset values 0 and 1 | `FAIL` in step 0, on an output |
+| `async_child_cycle` | A cycle through the reset pin of a child and its output | Refused |
+| `async_clock_data` | A cell reads the one clock of a pair with an asynchronous reset. | Refused |
+| `async_unknown` | A reset value with an `x` | Refused |
+| `async_load_value` | A cell `$aldff` | Refused |
+| `async_set_reset` | A cell `$dffsr` | Refused |
+
+These pairs are correct, and each passes: `async_self`, `async_renamed`, `async_synchronizer_self`, `async_clocks_self`, `async_child_self`, `async_enable_self`, and `async_low_self`.
+`async_self` passes with no line, because the reset hides each power-on value in step 0.
+`async_enable_self` has a cell `$adffe` in its text.
+Their mutants fail: `async_mutant`, `async_renamed_mutant`, `async_synchronizer_mutant`, `async_clocks_mutant`, `async_child_mutant`, and `async_enable_mutant`.
+`async_low` is the mutant of `async_low_self`.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
@@ -640,7 +792,8 @@ Without its mode for more clocks, SymbiYosys steps each register in each cycle. 
   Thus `CSRFile` can be a unit of its own.
   A port that needs its two clocks tied goes into the unit of `Rocket`, which ties them.
 - `TLDebugModuleInner` and `ChipTop` have two clocks that are not tied.
-  Each of them also has a register with an asynchronous reset, which the tool refuses.
+- A register with an asynchronous reset runs in the steps of section 4.10, also with one clock.
+  Its reset must be a function of the inputs of the unit (section 4.11).
 
 Silicon has no asynchronous reset, no inverted clock, and no latch. The plan for the first configuration:
 
