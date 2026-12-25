@@ -4,6 +4,7 @@
 
 - `MulDiv`, the multiplier and divider of the core
 - `RocketALU`, its integer ALU
+- `BreakpointUnit`, its hardware breakpoints
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -11,6 +12,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | -- | -- | -- | -- |
 | `MulDiv` | `src/main/scala/rocket/Multiplier.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 | `RocketALU` | `src/main/scala/rocket/ALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
+| `BreakpointUnit` | `src/main/scala/rocket/Breakpoint.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -108,6 +110,30 @@ The function codes are those of the Chisel object `ALU`. The shift count is the 
 
 `io_cmp_out` is the equality of the operands when the bit 3 of `io_fn` is clear, and the less-than when it is set. The bit 1 selects the unsigned less-than, and the bit 0 inverts the result. Thus the codes 2, 3, and 12 to 15 give the branch conditions `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, and `BGEU`. For `SGE` and `SGEU`, `io_out` gives the less-than, not its inverse, as the Chisel source does.
 
+## `BreakpointUnit`
+
+`BreakpointUnit` has the configuration of `TinyRocketConfig`: one breakpoint, one action bit, and no context match. It has no register. The reference has no port for the privilege bits `m`, `h`, `s`, and `u`, the privilege level, the chain bit, the context, and the outputs `bpwatch`. Thus the port has none of them.
+
+| Port | Direction | Width | Meaning |
+| -- | -- | -- | -- |
+| `io_status_debug` | In | 1 | The hart is in debug mode |
+| `io_bp_0_control_action` | In | 1 | 0: a breakpoint exception. 1: an entry into debug mode |
+| `io_bp_0_control_tmatch` | In | 2 | The match mode, see below |
+| `io_bp_0_control_x`, `io_bp_0_control_w`, `io_bp_0_control_r` | In | 1 each | The breakpoint watches an instruction fetch, a store, or a load |
+| `io_bp_0_address` | In | 32 | The address of the breakpoint |
+| `io_pc`, `io_ea` | In | 32, 32 | The fetch address and the address of the load or the store |
+| `io_xcpt_if`, `io_xcpt_ld`, `io_xcpt_st` | Out | 1 each | A breakpoint exception on a fetch, a load, or a store |
+| `io_debug_if`, `io_debug_ld`, `io_debug_st` | Out | 1 each | An entry into debug mode on a fetch, a load, or a store |
+
+| `tmatch` | An address `a` matches when |
+| -- | -- |
+| 0 | `a` is equal to the address of the breakpoint |
+| 1 | `a` is in the naturally aligned range of the address (NAPOT). Each 1 bit at the low end of the address doubles the range, up to 16 bytes |
+| 2 | `a` is at or above the address |
+| 3 | `a` is below the address |
+
+A breakpoint fires when the hart is not in debug mode, the bit of the access kind is set, and the address matches. A fetch compares `io_pc`, and a load or a store compares `io_ea`. The action selects the output: `io_xcpt_*` for 0, `io_debug_*` for 1.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -118,6 +144,9 @@ The function codes are those of the Chisel object `ALU`. The shift count is the 
 | `RocketALU` is equal to the module `RocketALU` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 13 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The results of the 32 function codes, the adder carry, the shifts, and the signed and unsigned compares | The vectors of [`alu.si`](../../tests/source/lib/rocket/alu.si) in both front ends and in Verilator | CI |
 | The pair of the module finds a change of behavior | `alu_self` passes, and `alu_mutant` fails | CI, `tests/sec/` |
+| `BreakpointUnit` is equal to the module `BreakpointUnit` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 10 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| The results of each match mode, each kind bit, each action, and debug mode | The vectors of [`breakpoint.si`](../../tests/source/lib/rocket/breakpoint.si) in both front ends and in Verilator | CI |
+| The pair of the module finds a change of behavior | `breakpoint_self` passes, and `breakpoint_mutant` fails | CI, `tests/sec/` |
 
 ## Tests
 
