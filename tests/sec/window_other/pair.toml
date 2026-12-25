@@ -1,0 +1,15 @@
+# `window_listed` with only `out` compared after the reset only: `dup` differs in cycle 0.
+after_reset = ["out"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_memory"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_slots"
+clock = "clock"
+reset = "reset"

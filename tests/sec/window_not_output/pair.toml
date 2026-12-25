@@ -1,0 +1,17 @@
+# A name of `after_reset` that is no output.
+after_reset = ["d"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
