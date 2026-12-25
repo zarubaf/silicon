@@ -113,6 +113,9 @@ The obligation has two assumptions, both in cycle 0: the reset is 1, and each pa
 
 A unit can need more reset cycles. Then the reset is 1 in the first N cycles, and the record holds N.
 
+A unit with more than one clock counts steps in place of cycles.
+Section 4.10 gives the meaning of cycle 0 and of each item above for such a unit.
+
 ### 4.2 The power-on pairs
 
 Each register bit has a free value at power-on, before the update of cycle 0. A design with free start states has a set of behaviors. The equivalence of C1 then needs a witness. For each start state of one side, the witness gives a start state of the other side with the same behavior (section 13.1).
@@ -182,7 +185,7 @@ The pairs `x_constant`, `x_constant_case`, and `x_constant_state` have an `x` on
 Each of the 18 memory modules shows its `x` at its own border, so none of them can be a unit. Thus a unit is a module together with these children:
 
 - Each memory module with a direct read. Its parent drives the enable with 1 in each case of this configuration, and the `x` then stays inside.
-- Each child that needs two clocks which the parent ties together, for example `CSRFile` in `Rocket` (section 6.5).
+- Each child whose port needs two clocks which the parent ties together, for example `CSRFile` in `Rocket` (section 4.10).
 
 No reading of `x` as zero is a default. A unit with a visible `x` at its border is `EXEMPT` with zero as its listed reading. The reading of Yosys for a read outside the range was not examined, and it is a part of the trusted reader.
 
@@ -269,7 +272,9 @@ A fault of a check gives `FAIL` with no engine, as in section 4.2.
 
 1. **One text.** The two modules have one text. The tool compares them after `proc` of Yosys, with each level below them flattened into them. It ignores the source positions and the names that Yosys makes. The parameters are a part of a module, so two depths of a memory are two texts. A child with two texts needs its own proof, and the tool has no such proof. Thus two texts are a fault (`child_two_texts`). The text of a box is not its function. Yosys drops the body of a module with the attribute `blackbox`, and `flatten` does not go into a module with the attribute `whitebox`. Thus a box is a fault, also with one text (`child_box`).
 2. **No free value inside.** Each `x` is a free value of its side (section 4.5), so two copies of a text with an `x` are not one function. The module has no `x` constant, no cell of the table `FREE`, and no memory read that can be outside the range. The tool permits one `x`: `proc` gives the address and the data of a memory write an `x` where the enable of the write is 0. Such a write writes no bit, and the tool checks that nothing else reads the `x`. Each state cell other than a register and a memory port is a fault too, for example a latch. An output bit of the child that nothing drives is a free value of each side too, so it is a fault. This check is a safety net: `check -assert` of Yosys already rejects such a text, and Yosys makes a module with no body a black box (`child_empty`).
-3. **One clock.** Each register and each memory port with a clock is on the rising edge of a pin of the child. The parent drives each such pin with its own clock.
+3. **The clocks.**
+   Each register and each memory port with a clock is on the rising edge of a pin of the child.
+   The parent drives each such pin with a clock of the side, with no cell between (section 4.10).
 4. **The pins.** Each pin of the child has a connection on each side.
 5. **No cycle.** The union of the combinational paths through the stand-ins of the two sides has no cycle (see below).
 6. **One to one.** An instance is in at most one `child` line.
@@ -342,6 +347,124 @@ A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig
 - `CSRFile` has two clock pins, and `Rocket` drives both with its clock. Thus check 3 permits its stand-in.
 - The queue of `memory_child_queue` passes in about 1 s with its memory as a child, at 64, 256, 512, and 1,024 words. Flat, with a `power-on` line for each word, it passes at 64 and 256 words with `abc pdr`. At 512 and 1,024 words, both engines reach their limit of 300 s.
 
+### 4.10 More than one clock
+
+#### The rule
+
+> The key `clock` of a side names its first clock input, and the key `clocks` names its other clock inputs.
+> The two sides have the same number of clocks, and the tool pairs them by position.
+> Each pair of clocks is one free input of the miter, and the two sides share it.
+> With more than one clock, the engine counts steps.
+> In each step, each clock and each other input takes a free value, and no assumption relates two clocks.
+> A register changes in step `t + 1` only when its clock is 0 in step `t` and 1 in step `t + 1`.
+> It then takes its next value of step `t`.
+> No register changes in step 0.
+> The reset is 1 in each step before the first rising edge of the first clock.
+> After that edge, the reset is a free input.
+> The engine proves each assertion of section 4.1 in each step from step 0 on.
+> The tool checks three conditions with no engine, or it refuses the pair.
+> First, each register is on the rising edge of a clock of its side, with no cell between the clock input and the register.
+> Second, a clock drives only the clock pins of registers and the outputs of its side, with no cell between.
+> The pins of a child stand-in count as outputs of the side.
+> Third, each clock pin of a child stand-in is a clock of its side, with no cell between.
+
+The tool runs SymbiYosys in its mode `multiclock on`, and `sby` then runs `clk2fflogic` of Yosys.
+This pass gives the steps above.
+A scratch run on 2026-12-25 checked them with both engines.
+No register changed in step 0, and a register took the value of its input in the step before its edge.
+A pair with one clock keeps the rule of section 4.1, in which a step is a cycle.
+
+#### The words of section 4.1 with more than one clock
+
+- **Step 0** holds the power-on state.
+  Each register bit has its free power-on value in step 0.
+  The lines of the map pair these values in step 0 only (section 4.2).
+- **Cycle 0** is the steps before the first rising edge of the first clock.
+  With one clock, cycle 0 is step 0.
+- **The reset in cycle 0.**
+  The reset is 1 in each step of cycle 0.
+  Thus the first update of each register on the first clock reads the reset at 1.
+  Another clock can rise in cycle 0, also more than once, or it can stay still.
+  After cycle 0, the reset is free, as in section 4.1.
+- **The comparison.**
+  Each output, each `invariant` pair, each `shared` pair, and each input pin of each child must be equal in each step from step 0 on.
+- **A `shared` pair.**
+  Each reader of its two registers reads one free value in each step.
+  The engine proves the two registers equal in each step.
+  In a step where one clock rises alone, only the registers on that clock change.
+- **A child.**
+  A clock pin of a child is an input pin.
+  The engine compares it in each step, as each other input pin.
+- **The cover** reaches cycle 2, which is the second rising edge of the first clock.
+- **A counterexample** names the first step in which a value differs.
+  The depth of 5 of `smtbmc` counts steps.
+
+#### Soundness
+
+The claim has this form.
+Take each sequence of values of the clocks and the inputs in the steps, with the reset at 1 in cycle 0.
+Take each pair of power-on states that the lines permit.
+Then each output of the two sides is equal in each step.
+
+- **The steps.**
+  Each clock is free in each step.
+  Thus the steps hold each order of the edges: one clock alone, two clocks in one step, and a clock that never rises.
+  Two clocks with one frequency, with a ratio, or with no relation all give such sequences.
+  Thus the claim needs no relation of the clocks.
+  A simulator that raises two clocks at one time updates each register from the values before that time, and so does a step.
+- **The power-on pairs.**
+  The argument of section 13.2 holds with steps in place of cycles.
+  The assumption is only on the free power-on values in step 0.
+  A form that pairs the values in each step of cycle 0 is wrong.
+  A register on another clock can change in cycle 0, and the assumption then removes each trace in which the two sides differ there.
+- **The reset.**
+  The reset in cycle 0 stays the only assumption on an input.
+  It relates the reset and the first clock, and no other clock.
+  Another clock can rise while the reset is 1, so the claim covers this case too.
+- **A `shared` pair.**
+  The induction of section 4.7 goes over the steps.
+  In step `t + 1`, a register keeps its value of step `t`, or it takes its next value of step `t` when its clock rises.
+  The engine proves the two registers equal in each step, for each value of each clock.
+  Thus fact 1 of section 4.7 holds in each step, and each pair of real traces is a trace of the cut miter.
+- **A child.**
+  The induction of section 4.8 goes over the steps.
+  A child changes its state only at a rising edge of a clock pin.
+  Its pins are equal on the two sides in each step, so the two states stay equal.
+- **The clock checks.**
+  The engine sees only the clock inputs of the top as clocks.
+  A cell can make a clock, such as a gated clock or a falling edge.
+  The steps have no model of the edges of such a clock, so check 1 refuses a register on it.
+  A register reads its inputs in the step before its edge, and its own clock is 0 there.
+  A simulator reads 1 there, because the clock is 1 when the register reads it.
+  Thus a register that reads its clock as data has another value in the steps than in the text.
+  Check 2 refuses each such read, also through a cell to an output.
+  With one clock, the engine reads the clock as a free value in each cycle, which covers each value of a reader.
+  Thus the rule of section 4.1 needs no check 2.
+- **The order of the clocks.**
+  The pair file states which clocks pair.
+  Two sides with a wrong order differ in some step.
+  Thus a wrong order can make a correct pair fail, but it cannot make two different designs pass.
+
+The claim does not cover a race of an input with an edge in one instant.
+It also does not cover the timing of a crossing between two clocks, or a glitch of a clock (section 6.5).
+
+#### False `FAIL` results
+
+These classes of correct pairs fail, or the tool refuses them.
+None of them can make two different designs pass.
+
+- **A port that needs a relation of the clocks.**
+  `Rocket` drives both clocks of `CSRFile` with one clock.
+  A port that merges the two clocks of `CSRFile` fails against it alone.
+  Such a child goes into the unit of its parent, which ties the clocks.
+- **A gated clock or a falling edge.**
+  Check 1 refuses them, also when the other side has the same function with a register enable.
+- **A clock as data.**
+  Check 2 refuses each read of a clock by a cell, also when only an output reads the cell.
+- **A weaker induction of `smtbmc`.**
+  Its depth of 5 steps holds fewer cycles of each clock.
+  `abc pdr` has no depth.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
@@ -380,7 +503,9 @@ Let each unit `M` of the reference have a Silicon unit. The theorem has these co
 3. **Cycle 0.** The obligation of a child takes equal inputs from cycle 0 on. Item 6 of the parent proves them from cycle 0 on, and item 7 of the parent gives the reset in cycle 0.
 4. **Combinational order.** Take the port dependencies of each unit on the reference side and on the Silicon side. The union of the two combinational graphs has no cycle. Rule `E008` covers only the Silicon side, so the tool must compute both sides and check the union.
 5. **The state outside the obligations.** Section 6.2 lists it. The witness pairs its power-on values on the two sides.
-6. **One clock.** Each unit has one clock, or it passes the clock check of section 6.5.
+6. **The clocks.**
+   Each unit passes the clock checks of section 4.10.
+   With more than one clock, the induction goes over the steps of section 4.10.
 
 Then each output of the top equals its partner from cycle 0 on. It holds for each input sequence that the next section permits. It holds for each pair of start states that the power-on pairs of the units permit. The power-on pairs of the top are the union of the pairs of the units. Each set is one to one, and the instance trees correspond one to one, so the union is one to one too. The proof is an induction over the cycles. In one cycle, it goes over the combinational order of condition 4. The shared free value of a child output is sound there, because the inputs that this output reads are already equal.
 
@@ -439,9 +564,14 @@ A memory against itself with no map fails in cycle 0, because its output shows a
 
 Without its mode for more clocks, SymbiYosys steps each register in each cycle. A register on a wrong clock then passes. Thus the tool checks the clocks before the engine runs:
 
-- Each register of a unit has a clock that is the one clock port of the unit, on both sides. `cargo xtask lec` has such a check for the edge gate.
-- A unit with two clock ports fails this check. `CSRFile` is the example. It goes into the unit of `Rocket`, which ties its two clocks together.
-- A unit with two clocks that are not tied needs an obligation with an event for each clock. This document does not design it. `TLDebugModuleInner` and `ChipTop` are such units.
+- Each register of a unit is on the rising edge of a clock port of the unit, on both sides.
+  `cargo xtask lec` has such a check for the edge gate.
+- A unit with more than one clock port runs in the mode for more clocks (section 4.10).
+  Each clock then has a free value in each step.
+  Thus `CSRFile` can be a unit of its own.
+  A port that needs its two clocks tied goes into the unit of `Rocket`, which ties them.
+- `TLDebugModuleInner` and `ChipTop` have two clocks that are not tied.
+  Each of them also has a register with an asynchronous reset, which the tool refuses.
 
 Silicon has no asynchronous reset, no inverted clock, and no latch. The plan for the first configuration:
 
