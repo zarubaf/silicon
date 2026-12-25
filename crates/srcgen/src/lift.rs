@@ -252,8 +252,15 @@ fn state_names(m: &Module, modules: &HashMap<&str, &Module>) -> Vec<(String, Hom
         return Vec::new();
     };
     let regs = m.stmts.iter().filter_map(|s| match s {
-        Stmt::Reg { name, width, .. } if !memories.iter().any(|mem| mem.owns(s)) => {
-            Some((name.text.clone(), Home::Reg, width.value))
+        Stmt::Reg {
+            name, width, reset, ..
+        } if !memories.iter().any(|mem| mem.owns(s)) => {
+            let home = if reset.is_some() {
+                Home::Reg
+            } else {
+                Home::RegNoReset
+            };
+            Some((name.text.clone(), home, width.value))
         }
         _ => None,
     });
@@ -316,7 +323,7 @@ pub(super) fn lift_shaped(
         text,
         memories,
         aggregates: count_homes(shapes, |h| matches!(h, Home::Port(_))),
-        aggregate_regs: count_homes(shapes, |h| h == Home::Reg),
+        aggregate_regs: count_homes(shapes, |h| matches!(h, Home::Reg | Home::RegNoReset)),
         aggregate_wires: count_homes(shapes, |h| h == Home::Wire),
         domains: top.domains.len(),
         top,
@@ -575,29 +582,35 @@ fn group_lines(
                 .assigns
                 .push(format!("    {gname} := {};", g.literal(&parts)));
         }
-        Home::Reg => {
-            let resets = g
-                .members
-                .iter()
-                .enumerate()
-                .map(|(i, (reg, _))| {
-                    let reset = m.stmts.iter().find_map(|s| match s {
-                        Stmt::Reg { name, reset, .. } if name.text == *reg => Some(reset.as_ref()),
-                        _ => None,
-                    });
-                    match reset_value(reg, reset.ok_or_else(|| Unsupported::Name(reg.clone()))?)? {
-                        Expr::Const { value, .. } => {
-                            Ok(format!("UInt[{}]({value})", g.leaf_width(i)))
+        Home::Reg | Home::RegNoReset => {
+            let value = if g.home == Home::RegNoReset {
+                "_".to_owned()
+            } else {
+                let resets = g
+                    .members
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (reg, _))| {
+                        let reset = m.stmts.iter().find_map(|s| match s {
+                            Stmt::Reg { name, reset, .. } if name.text == *reg => {
+                                Some(reset.as_ref())
+                            }
+                            _ => None,
+                        });
+                        let reset = reset.ok_or_else(|| Unsupported::Name(reg.clone()))?;
+                        match reset_value(reg, reset)? {
+                            Expr::Const { value, .. } => {
+                                Ok(format!("UInt[{}]({value})", g.leaf_width(i)))
+                            }
+                            _ => Err(Unsupported::Reset(reg.clone())),
                         }
-                        _ => Err(Unsupported::Reset(reg.clone())),
-                    }
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            sections.regs.push(format!(
-                "    reg {gname}: {} = {};",
-                g.ty(),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
                 g.literal(&resets)
-            ));
+            };
+            sections
+                .regs
+                .push(format!("    reg {gname}: {} = {value};", g.ty()));
             let parts = leaves(g, m, env, |s| match s {
                 Stmt::Next { reg, expr, .. } => Some((reg.text.as_str(), expr)),
                 _ => None,
@@ -637,7 +650,7 @@ fn leaves<'a>(
 }
 
 /// The constant that a register resets to on the module reset. Source
-/// expresses no other reset.
+/// expresses no other reset. A register without a reset lifts to `= _`.
 fn reset_value<'a>(name: &str, reset: Option<&'a Reset>) -> Result<&'a Expr, Unsupported> {
     match reset {
         Some(r)
@@ -687,7 +700,10 @@ fn statement(s: &Stmt, env: &Env<'_>, out: &mut Sections) -> Result<(), Unsuppor
             ..
         } => {
             let n = name(&n.text)?;
-            let value = env.source(reset_value(n, reset.as_ref())?)?;
+            let value = match reset {
+                None => "_".to_owned(),
+                Some(_) => env.source(reset_value(n, reset.as_ref())?)?,
+            };
             out.regs
                 .push(format!("    reg {n}: UInt[{}] = {value};", width.value));
         }

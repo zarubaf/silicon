@@ -29,6 +29,9 @@ pub(super) enum Home {
     Port(Dir),
     /// A register.
     Reg,
+    /// A register without a reset value. A group holds no register of the other kind, because
+    /// the source has no partial reset value.
+    RegNoReset,
     /// A wire.
     Wire,
 }
