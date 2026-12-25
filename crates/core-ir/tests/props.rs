@@ -545,7 +545,7 @@ fn the_source_generator_covers_the_lift_forms() {
     assert_covers(&seen, FORMS);
     assert_covers(&seen, &["rst-conn"]);
     assert_covers(&seen, &["read"]);
-    assert!(!seen.forms.contains("no-reset"));
+    assert_covers(&seen, &["no-reset"]);
 }
 
 /// The statements of `m` that read a memory, write one, or declare one.
@@ -595,6 +595,7 @@ fn source_forms(d: &Design) -> Result<(), String> {
             match s {
                 Stmt::Reg { reset, .. } => match reset {
                     Some(r) if is_rst(&r.signal) && matches!(r.value, Expr::Const { .. }) => {}
+                    None => {}
                     _ => return Err("a register has no module reset to a constant".to_owned()),
                 },
                 Stmt::Inst { module, conns, .. } => {
