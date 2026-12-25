@@ -10,7 +10,8 @@
 //!
 //! The stand-in is sound only for two instances of one function. This
 //! version permits a child only when its two modules have the same text,
-//! and only when the text has no source of a free value ([`Kept`]). The
+//! and only when the text has no source of a free value ([`Kept`]). A box
+//! is a fault too, as the text of a box is not its body. The
 //! union of the combinational paths through the stand-ins of the two sides
 //! must have no cycle ([`cycle`]).
 
@@ -123,7 +124,12 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         .filter(|p| p.2)
         .map(|p| format!("\\{}", p.0))
         .collect();
-    let (clocks, fault) = match check(&module, block, &inputs) {
+    let checked = match boxed(text, kind) {
+        Some(key) => Err(format!("the attribute `{key}`: the module is a box")),
+        None => check(&module, block, &inputs)
+            .and_then(|clocks| undriven(&module).map_or(Ok(clocks), Err)),
+    };
+    let (clocks, fault) = match checked {
         Ok(clocks) => (clocks, None),
         Err(fault) => (BTreeSet::new(), Some(fault)),
     };
@@ -141,6 +147,131 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         deps,
         fault,
     })
+}
+
+/// The attribute `blackbox` or `whitebox` of the module `kind` of the RTLIL
+/// text `text`. Yosys drops the body of a black box, and `flatten` does not
+/// go into a box. Thus two boxes with two bodies can have one text.
+fn boxed<'a>(text: &'a str, kind: &str) -> Option<&'a str> {
+    let mut found = None;
+    for line in text.lines() {
+        match line.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["attribute", key @ ("\\blackbox" | "\\whitebox"), value] if *value != "0" => {
+                found = Some(&key[1..]);
+            }
+            ["attribute", ..] => {}
+            ["module", name] if *name == kind => return found,
+            _ => found = None,
+        }
+    }
+    None
+}
+
+/// A bit of a signal: a wire and an index, or `None` for a constant bit.
+type Bit<'a> = Option<(&'a str, usize)>;
+
+/// The bits of the words `words` of a signal, the lowest bit first, with the
+/// width of each wire from `widths`. `None` for a signal that this reading
+/// does not know.
+fn bits<'a>(widths: &BTreeMap<&str, usize>, words: &[&'a str]) -> Option<Vec<Bit<'a>>> {
+    // The parts of a signal and of a concatenation start with the highest.
+    let mut parts: Vec<Vec<Bit<'a>>> = Vec::new();
+    let mut at = 0;
+    while let Some(&word) = words.get(at) {
+        at += 1;
+        if word == "{" || word == "}" {
+            continue;
+        }
+        if !word.starts_with(['\\', '$']) {
+            // Yosys writes a constant of 32 bits as a decimal number.
+            let width = word.split_once('\'').map_or(32, |(_, b)| b.len());
+            parts.push(vec![None; width]);
+            continue;
+        }
+        let (low, high) = match words.get(at).and_then(|r| r.strip_prefix('[')) {
+            Some(range) => {
+                at += 1;
+                let range = range.strip_suffix(']')?;
+                let (high, low) = range.split_once(':').unwrap_or((range, range));
+                (low.parse().ok()?, high.parse().ok()?)
+            }
+            None => (0, widths.get(word)?.checked_sub(1)?),
+        };
+        parts.push((low..=high).map(|i| Some((word, i))).collect());
+    }
+    Some(parts.into_iter().rev().flatten().collect())
+}
+
+/// The first bit of an output pin of `module` that nothing drives: no cell,
+/// no input pin, and no constant. Such a bit is a free value of each side
+/// after the reading (section 4.5 of the design), so two copies are not one
+/// function. A connection that [`bits`] cannot read drives nothing.
+fn undriven(module: &Module) -> Option<String> {
+    let widths: BTreeMap<&str, usize> = module
+        .wires
+        .iter()
+        .map(|(name, width, _)| (name.as_str(), *width))
+        .collect();
+    let mut sources = Vec::new();
+    for (name, width, direction) in &module.wires {
+        if direction.as_deref() == Some("input") {
+            sources.extend((0..*width).map(|i| (name.as_str(), i)));
+        }
+    }
+    for cell in &module.cells {
+        for (port, value) in &cell.connects {
+            let words: Vec<&str> = value.split_whitespace().collect();
+            if let (true, Some(found)) = (drives(cell, port), bits(&widths, &words)) {
+                sources.extend(found.into_iter().flatten());
+            }
+        }
+    }
+    // Each bit points to a bit of its net, and the root of a net to nothing.
+    let mut up = BTreeMap::new();
+    for link in &module.links {
+        let words: Vec<&str> = link.iter().map(String::as_str).collect();
+        let (to, from) = words.split_at(first(link).min(link.len()));
+        let (Some(to), Some(from)) = (bits(&widths, to), bits(&widths, from)) else {
+            continue;
+        };
+        for pair in to.into_iter().zip(from) {
+            match pair {
+                (Some(a), Some(b)) => {
+                    let (a, b) = (root(&up, a), root(&up, b));
+                    if a != b {
+                        up.insert(a, b);
+                    }
+                }
+                (Some(bit), None) | (None, Some(bit)) => sources.push(bit),
+                (None, None) => {}
+            }
+        }
+    }
+    let driven: BTreeSet<(&str, usize)> = sources.into_iter().map(|b| root(&up, b)).collect();
+    for (name, width, direction) in &module.wires {
+        if direction.as_deref() != Some("output") {
+            continue;
+        }
+        if let Some(bit) = (0..*width).find(|i| !driven.contains(&root(&up, (name.as_str(), *i)))) {
+            let name = name.strip_prefix('\\').unwrap_or(name);
+            return Some(format!(
+                "the bit {bit} of the output pin `{name}` has no driver"
+            ));
+        }
+    }
+    None
+}
+
+/// The root of the net of `bit` in `up`, where each bit points to a bit of
+/// its net.
+fn root<'a>(
+    up: &BTreeMap<(&'a str, usize), (&'a str, usize)>,
+    mut bit: (&'a str, usize),
+) -> (&'a str, usize) {
+    while let Some(next) = up.get(&bit) {
+        bit = *next;
+    }
+    bit
 }
 
 /// The text `block` of a module without its name, without each source
@@ -653,6 +784,48 @@ mod tests {
         let short = whole.replace("size 4", "size 3");
         let fault = Some("a memory read that can be outside the range");
         assert_eq!(kept_of(&short).fault.as_deref(), fault);
+    }
+
+    #[test]
+    fn a_box_or_an_output_bit_with_no_driver_is_a_fault() {
+        let head = "attribute \\keep_hierarchy 1\n";
+        for key in ["blackbox", "whitebox"] {
+            let boxed = KEPT.replace(head, &format!("{head}attribute \\{key} 1\n"));
+            let fault = format!("the attribute `{key}`: the module is a box");
+            assert_eq!(kept_of(&boxed).fault, Some(fault));
+        }
+        // The attribute of another module, and the value 0.
+        let top = KEPT.replace("module \\top", "attribute \\blackbox 1\nmodule \\top");
+        assert_eq!(kept_of(&top).fault, None);
+        let zero = KEPT.replace(head, &format!("{head}attribute \\blackbox 0\n"));
+        assert_eq!(kept_of(&zero).fault, None);
+        let free = KEPT.replace("  wire $en\n", "  wire $en\n  wire $free\n");
+        let to = "connect \\c $add$a.sv:5$2_Y";
+        for (from, fault) in [
+            ("connect \\c [0] $add$a.sv:5$2_Y [1]", Some(1)),
+            ("connect \\c { \\d [0] 1'1 }", None),
+            ("connect \\c { $free \\d [1] }", Some(1)),
+            ("connect \\c { 1'0 $free }\n  connect $free \\r [0]", None),
+            ("connect $free \\q [1]", Some(0)),
+            ("connect \\c \\d", None),
+            ("connect \\c \\nowire", Some(0)),
+        ] {
+            let fault =
+                fault.map(|bit| format!("the bit {bit} of the output pin `c` has no driver"));
+            assert_eq!(kept_of(&free.replace(to, from)).fault, fault, "{from}");
+        }
+    }
+
+    #[test]
+    fn a_signal_gives_its_bits_with_the_lowest_first() {
+        let widths = BTreeMap::from([("\\w", 4)]);
+        let found = bits(&widths, &["{", "\\w", "[2:1]", "2'01", "\\w", "[3]", "}"]);
+        let w = |i| Some(("\\w", i));
+        assert_eq!(found, Some(vec![w(3), None, None, w(1), w(2)]));
+        assert_eq!(bits(&widths, &["0"]).map(|b| b.len()), Some(32));
+        assert_eq!(bits(&widths, &["\\w"]).map(|b| b.len()), Some(4));
+        assert_eq!(bits(&widths, &["\\v"]), None);
+        assert_eq!(bits(&widths, &["\\w", "[x]"]), None);
     }
 
     #[test]
