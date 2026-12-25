@@ -34,8 +34,10 @@
 //!
 //! Each register of a side is cut in the flat netlist: its cell drives the
 //! wire `own`, and the miter drives the readers of the register with `view`.
-//! The miter reads the register through these wires. `view` is `own`, or
-//! the free value of the pair for a register of a `shared` pair.
+//! The miter reads the register through these wires. Each bit of `view` is
+//! the bit of `own`, or the bit of the free value of its line for a bit of
+//! a `shared` line. A line can name parts of registers, so one register can
+//! have bits of both kinds (the design, section 4.13).
 //!
 //! An `x` that a cell makes is a free value in each cycle, as the design says
 //! for an `x` (section 4.5). Each cell has its own value, so the two sides
@@ -46,7 +48,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use super::map::{self, Kind, Pair};
+use super::map::{self, Bits, Kind, Pair};
 use super::rtlil::{Cut, Port, Side};
 use crate::lec::sv::escaped;
 
@@ -254,35 +256,206 @@ fn active(found: &Side, side: usize, index: usize) -> Option<String> {
     Some(format!("{not}{}", wire("reset", side, index)))
 }
 
+/// The name `name` of a value of `width` bits, or its bits from `high` down
+/// to `low` where they are not all of its bits.
+fn slice(name: &str, high: usize, low: usize, width: usize) -> String {
+    if high + 1 == width && low == 0 {
+        name.to_owned()
+    } else {
+        format!("{name}[{high}:{low}]")
+    }
+}
+
+/// The concatenation of the values `terms`, the first in the high bits.
+fn concatenation(terms: &[String]) -> String {
+    match terms {
+        [one] => one.clone(),
+        _ => format!("{{{}}}", terms.join(", ")),
+    }
+}
+
+/// The source of a bit of a register of a `shared` line: the index of the
+/// line and the bit of its free value `shared_<line>`.
+type Source = (usize, usize);
+
+/// The value that the readers of the register `own` of `width` bits read.
+/// `sources` gives the source of each bit that a `shared` line names, and
+/// `widths` the width of each `shared` line. Each other bit is the bit of
+/// `own`. A run of bits from one value is one term.
+fn view(
+    own: &str,
+    width: usize,
+    sources: &[Option<Source>],
+    widths: &BTreeMap<usize, usize>,
+) -> String {
+    // Each run: the value, the width of the value, and its bits from high to low.
+    let mut runs: Vec<(String, usize, usize, usize)> = Vec::new();
+    for bit in (0..width).rev() {
+        let (name, full, at) = match sources.get(bit).copied().flatten() {
+            Some((line, at)) => (format!("shared_{line}"), widths[&line], at),
+            None => (own.to_owned(), width, bit),
+        };
+        match runs.last_mut() {
+            Some(run) if run.0 == name && run.3 == at + 1 => run.3 = at,
+            _ => runs.push((name, full, at, at)),
+        }
+    }
+    let terms: Vec<String> = runs
+        .iter()
+        .map(|(n, full, h, l)| slice(n, *h, *l, *full))
+        .collect();
+    concatenation(&terms)
+}
+
 /// The wires of each register of `found`, the side `side`, in `text`, and
-/// their cuts. Each reader of a register reads `view`: `own`, or the free
-/// value of its line in `shared` for a register of a `shared` pair. A
-/// register with an asynchronous reset gets the wire `reset`, which the cut
-/// connects to that reset.
+/// their cuts. Each reader of a register reads `view`: `own`, with each bit
+/// of a `shared` line from the free value of its line, as `shared` and
+/// `widths` give it ([`view`]). A register with an asynchronous reset gets
+/// the wire `reset`, which the cut connects to that reset.
 fn side_cuts(
     text: &mut String,
     found: &Side,
     side: usize,
-    shared: &BTreeMap<usize, usize>,
+    shared: &BTreeMap<usize, Vec<Option<Source>>>,
+    widths: &BTreeMap<usize, usize>,
 ) -> Vec<Cut> {
     let mut cuts = Vec::new();
     for (i, register) in found.registers.iter().enumerate() {
-        let (own, view) = (wire("own", side, i), wire("view", side, i));
+        let (own, view_wire) = (wire("own", side, i), wire("view", side, i));
         let span = format!("[{}:0]", register.width - 1);
         let _ = writeln!(text, "  (* keep *) wire {span} {own};");
-        let source = match shared.get(&i) {
-            Some(k) => format!("shared_{k}"),
-            None => own.clone(),
-        };
-        let _ = writeln!(text, "  wire {span} {view} = {source};");
+        let sources = shared.get(&i).map_or(&[][..], Vec::as_slice);
+        let source = view(&own, register.width, sources, widths);
+        let _ = writeln!(text, "  wire {span} {view_wire} = {source};");
         let reset = register.asynchronous.map(|_| wire("reset", side, i));
         if let Some(reset) = &reset {
             let _ = writeln!(text, "  (* keep *) wire {reset};");
         }
         let instance = SIDES[side].1;
-        cuts.push((format!("{instance}.{}", register.name), own, view, reset));
+        cuts.push((
+            format!("{instance}.{}", register.name),
+            own,
+            view_wire,
+            reset,
+        ));
     }
     cuts
+}
+
+/// The segments of the bits `reference` and `subject` of one line, from the
+/// high bits: in each segment, a part of one register of each side, and the
+/// two parts have one width.
+fn segments(reference: &[Bits], subject: &[Bits]) -> Vec<[Bits; 2]> {
+    let mut lists = [reference.iter().copied(), subject.iter().copied()];
+    let mut heads = [lists[0].next(), lists[1].next()];
+    let mut found = Vec::new();
+    while let [Some(r), Some(s)] = heads {
+        let count = (r.1 - r.2 + 1).min(s.1 - s.2 + 1);
+        let [r, s] = [r, s].map(|(at, high, _)| (at, high, high + 1 - count));
+        found.push([r, s]);
+        for (side, head) in heads.iter_mut().enumerate() {
+            let (at, high, low) = head.unwrap_or_default();
+            *head = if high + 1 - count == low {
+                lists[side].next()
+            } else {
+                Some((at, high - count, low))
+            };
+        }
+    }
+    found
+}
+
+/// The source of each bit of the registers of each side.
+type Sources = [BTreeMap<usize, Vec<Option<Source>>>; 2];
+
+/// Declares in `text` the free value of each `shared` line of `pairs`, whose
+/// bits on the two sides `sides` are `bits`. Returns the source of each bit
+/// of a register that such a line names, by the register of each side, and
+/// the width of each value. The name of a value is the index of its line, so
+/// two lines never share one.
+fn shared_values(
+    text: &mut String,
+    sides: [&Side; 2],
+    pairs: &[Pair],
+    bits: &[Option<[Vec<Bits>; 2]>],
+) -> (Sources, BTreeMap<usize, usize>) {
+    let mut shared: Sources = Default::default();
+    let mut widths = BTreeMap::new();
+    for (i, (pair, bits)) in pairs.iter().zip(bits).enumerate() {
+        let (Kind::Shared, Some(bits)) = (pair.kind, bits) else {
+            continue;
+        };
+        let width = map::width(&bits[0]);
+        let _ = writeln!(text, "  wire [{}:0] shared_{i} = $anyseq;", width - 1);
+        widths.insert(i, width);
+        for (side, bits) in bits.iter().enumerate() {
+            let mut at = width;
+            for &(register, high, low) in bits {
+                let size = sides[side].registers[register].width;
+                let sources = shared[side]
+                    .entry(register)
+                    .or_insert_with(|| vec![None; size]);
+                for bit in (low..=high).rev() {
+                    at -= 1;
+                    sources[bit] = Some((i, at));
+                }
+            }
+        }
+    }
+    (shared, widths)
+}
+
+/// The bits `bits` of the wire `<prefix>_<side>_<register>` of the side
+/// `side` of `sides`.
+fn part(sides: [&Side; 2], prefix: &str, side: usize, (at, high, low): Bits) -> String {
+    let width = sides[side].registers[at].width;
+    slice(&wire(prefix, side, at), high, low, width)
+}
+
+/// The concatenation of the bits `bits` of the wires `<prefix>_<side>_*`.
+fn expression(sides: [&Side; 2], prefix: &str, side: usize, bits: &[Bits]) -> String {
+    let terms: Vec<String> = bits.iter().map(|b| part(sides, prefix, side, *b)).collect();
+    concatenation(&terms)
+}
+
+/// The assertions in `text` of each `invariant` and `shared` line of
+/// `pairs`, whose bits on the two sides `sides` are `bits`, with their
+/// labels.
+fn line_asserts(
+    text: &mut String,
+    sides: [&Side; 2],
+    pairs: &[Pair],
+    bits: &[Option<[Vec<Bits>; 2]>],
+) -> Vec<(String, String)> {
+    let mut labels = Vec::new();
+    for (i, (pair, bits)) in pairs.iter().zip(bits).enumerate() {
+        let (r, s) = (pair.reference.as_str(), pair.subject.as_str());
+        let Some([rb, sb]) = bits else {
+            continue;
+        };
+        let compare = |prefix| {
+            (
+                expression(sides, prefix, 0, rb),
+                expression(sides, prefix, 1, sb),
+            )
+        };
+        match pair.kind {
+            Kind::Invariant => {
+                let (r_view, s_view) = compare("view");
+                let _ = writeln!(text, "    inv_{i}: assert ({r_view} == {s_view});");
+                labels.push((format!("inv_{i}"), format!("the pair `{r}`/`{s}`")));
+            }
+            // The registers themselves, not their views: in cycle `t + 1` each
+            // holds its next value of cycle `t`.
+            Kind::Shared => {
+                let (r_own, s_own) = compare("own");
+                let _ = writeln!(text, "    next_{i}: assert ({r_own} == {s_own});");
+                labels.push((format!("next_{i}"), format!("the shared pair `{r}`/`{s}`")));
+            }
+            Kind::PowerOn | Kind::Child => {}
+        }
+    }
+    labels
 }
 
 /// The miter of the two sides with the pairs `pairs` and the stand-ins
@@ -305,23 +478,19 @@ pub fn miter(
     let mut text = head(controls[0].0.len(), &widths);
     let mut cuts = Vec::new();
     let registers = sides.map(map::index);
-    let index = |side: usize, name: &str| registers[side].get(name).copied();
-    let found = |pair: &Pair| match pair.kind {
-        Kind::Child => (None, None),
-        _ => (index(0, &pair.reference), index(1, &pair.subject)),
-    };
+    // The bits of each line of registers on each side, or `None` for a `child` line.
+    let bits: Vec<Option<[Vec<Bits>; 2]>> = pairs
+        .iter()
+        .map(|pair| {
+            let found = [0, 1].map(|i| map::resolve(&pair.parts[i], sides[i], &registers[i], ""));
+            match found {
+                [Ok(r), Ok(s)] if pair.kind != Kind::Child => Some([r, s]),
+                _ => None,
+            }
+        })
+        .collect();
     child_free(&mut text, children);
-    // The free value of each `shared` pair, by the register of each side. The
-    // name of a value is the index of its line, so two lines never share one.
-    let mut shared: [BTreeMap<usize, usize>; 2] = Default::default();
-    for (i, pair) in pairs.iter().enumerate() {
-        if let (Kind::Shared, (Some(r), Some(s))) = (pair.kind, found(pair)) {
-            let width = sides[0].registers[r].width;
-            let _ = writeln!(text, "  wire {} shared_{i} = $anyseq;", range(width));
-            shared[0].insert(r, i);
-            shared[1].insert(s, i);
-        }
-    }
+    let (shared, lengths) = shared_values(&mut text, sides, pairs, &bits);
     for (side, (module, instance)) in SIDES.iter().enumerate() {
         let (clocks, reset, low) = controls[side];
         let level = if low { "~reset" } else { "reset" };
@@ -339,7 +508,13 @@ pub fn miter(
         }
         pins.extend(child_pins(&mut text, children, side));
         let _ = writeln!(text, "  {module} {instance} ({});", pins.join(", "));
-        cuts.extend(side_cuts(&mut text, sides[side], side, &shared[side]));
+        cuts.extend(side_cuts(
+            &mut text,
+            sides[side],
+            side,
+            &shared[side],
+            &lengths,
+        ));
     }
     let mut labels = Vec::new();
     text.push_str("  always @* begin\n    if (cycle == 2'd0) begin\n      assume (reset);\n");
@@ -349,35 +524,24 @@ pub fn miter(
     if steps {
         text.push_str("    end\n    if ($initstate) begin\n");
     }
-    for pair in pairs {
-        if let (Some(r), Some(s)) = found(pair) {
-            let held = [active(sides[0], 0, r), active(sides[1], 1, s)];
-            let mut held: Vec<String> = held.into_iter().flatten().collect();
-            held.push(format!("own_r_{r} == own_s_{s}"));
-            let _ = writeln!(text, "      assume ({});", held.join(" || "));
-        }
+    // Each segment of a line pairs a part of one register of each side, so
+    // an active asynchronous reset of either register releases it.
+    for [r, s] in bits.iter().flatten().flat_map(|[r, s]| segments(r, s)) {
+        let held = [active(sides[0], 0, r.0), active(sides[1], 1, s.0)];
+        let mut held: Vec<String> = held.into_iter().flatten().collect();
+        held.push(format!(
+            "{} == {}",
+            part(sides, "own", 0, r),
+            part(sides, "own", 1, s)
+        ));
+        let _ = writeln!(text, "      assume ({});", held.join(" || "));
     }
     text.push_str("    end\n");
     for (i, (name, _, _)) in outputs() {
         let _ = writeln!(text, "    out_{i}: assert (out_r_{i} == out_s_{i});");
         labels.push((format!("out_{i}"), format!("the output `{name}`")));
     }
-    for (i, pair) in pairs.iter().enumerate() {
-        let (r, s) = (pair.reference.as_str(), pair.subject.as_str());
-        match (pair.kind, found(pair)) {
-            (Kind::Invariant, (Some(ri), Some(si))) => {
-                let _ = writeln!(text, "    inv_{i}: assert (view_r_{ri} == view_s_{si});");
-                labels.push((format!("inv_{i}"), format!("the pair `{r}`/`{s}`")));
-            }
-            // The registers themselves, not their views: in cycle `t + 1` each
-            // holds its next value of cycle `t`.
-            (Kind::Shared, (Some(ri), Some(si))) => {
-                let _ = writeln!(text, "    next_{i}: assert (own_r_{ri} == own_s_{si});");
-                labels.push((format!("next_{i}"), format!("the shared pair `{r}`/`{s}`")));
-            }
-            _ => {}
-        }
-    }
+    labels.extend(line_asserts(&mut text, sides, pairs, &bits));
     labels.extend(child_asserts(&mut text, children));
     let _ = writeln!(
         text,
@@ -392,6 +556,7 @@ pub fn miter(
 
 #[cfg(test)]
 mod tests {
+    use super::super::map::parse;
     use super::super::rtlil::Register;
     use super::*;
 
@@ -600,5 +765,60 @@ mod tests {
         );
         let fault = port_fault(&reference.ports[..1], &subject.ports).unwrap();
         assert_eq!(fault, "the reference has no output");
+    }
+
+    #[test]
+    fn a_line_pairs_parts_of_registers() {
+        let mut reference = side(&[("a", 4), ("b", 2)]);
+        reference.registers[1].asynchronous = Some(true);
+        let subject = side(&[("x", 2), ("y", 4)]);
+        let pairs = parse("shared a[3:2] x\ninvariant {a[1:0], b} y\n").unwrap();
+        let controls = [(&["clock"][..], Some("reset"), false); 2];
+        let miter = miter([&reference, &subject], controls, &pairs, &[], true);
+        for line in [
+            "  wire [1:0] shared_0 = $anyseq;",
+            // The bits that no `shared` line names stay the bits of the register.
+            "  wire [3:0] view_r_0 = {shared_0, own_r_0[1:0]};",
+            "  wire [1:0] view_r_1 = own_r_1;",
+            "  wire [1:0] view_s_0 = shared_0;",
+            // One assumption for each part of one register on each side.
+            "      assume (own_r_0[3:2] == own_s_0);",
+            "      assume (own_r_0[1:0] == own_s_1[3:2]);",
+            "      assume (reset_r_1 || own_r_1 == own_s_1[1:0]);",
+            "    next_0: assert (own_r_0[3:2] == own_s_0);",
+            "    inv_1: assert ({view_r_0[1:0], view_r_1} == view_s_1);",
+        ] {
+            assert!(
+                miter.verilog.contains(&format!("{line}\n")),
+                "{line}\n{}",
+                miter.verilog
+            );
+        }
+        let labels = [
+            ("next_0", "the shared pair `a[3:2]`/`x`"),
+            ("inv_1", "the pair `{a[1:0], b}`/`y`"),
+        ];
+        let labels = labels.map(|(l, w)| (l.to_owned(), w.to_owned()));
+        assert_eq!(miter.labels[1..], labels);
+    }
+
+    #[test]
+    fn a_view_takes_each_bit_from_its_source() {
+        let widths = BTreeMap::from([(2, 3), (5, 2)]);
+        let sources = [Some((2, 0)), None, Some((5, 1)), Some((5, 0)), Some((2, 2))];
+        assert_eq!(
+            view("own", 5, &sources, &widths),
+            "{shared_2[2:2], shared_5[0:0], shared_5[1:1], own[1:1], shared_2[0:0]}"
+        );
+        assert_eq!(view("own", 3, &[], &widths), "own");
+        let swapped = [Some((5, 1)), Some((5, 0))];
+        assert_eq!(
+            view("own", 2, &swapped, &widths),
+            "{shared_5[0:0], shared_5[1:1]}"
+        );
+        assert_eq!(
+            segments(&[(0, 3, 0)], &[(1, 1, 0), (2, 5, 4)]),
+            [[(0, 3, 2), (1, 1, 0)], [(0, 1, 0), (2, 5, 4)]]
+        );
     }
 }

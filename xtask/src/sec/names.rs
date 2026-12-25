@@ -123,15 +123,15 @@ pub fn side(map: &str, pair: Option<&str>) -> Result<Side> {
 }
 
 /// The register map of the sides `reference` and `subject`, with the pairs
-/// of `hand` in place of each generated pair of their registers. A register
+/// of `hand` in place of each generated pair of their registers. A line that
+/// names only some bits of a register also replaces its pair, so the other
+/// bits of the register have no line. A register
 /// below an instance of a `child` line of `hand` has no pair: the stand-in
 /// removes it.
 pub fn pairs(reference: &Side, subject: &Side, hand: Vec<Pair>) -> Result<Vec<Pair>> {
     let mut pairs = Vec::new();
-    let named = hand
-        .iter()
-        .flat_map(|h| [h.reference.as_str(), h.subject.as_str()]);
-    let named: BTreeSet<&str> = named.collect();
+    let named = hand.iter().flat_map(|h| h.parts.iter().flatten());
+    let named: BTreeSet<&str> = named.map(|part| part.register.as_str()).collect();
     let children: Vec<String> = hand
         .iter()
         .filter(|h| h.kind == Kind::Child)
