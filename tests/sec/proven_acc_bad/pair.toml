@@ -1,0 +1,14 @@
+# The accumulator against its mutant with another reset value: no proof.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "acc"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "acc_bad"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# A combinational loop through the child of the reference only.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_zero"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_zero"
+clock = "clock"
+reset = "reset"

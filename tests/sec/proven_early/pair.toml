@@ -1,0 +1,14 @@
+# The proof of an output that differs in the reset only.
+after_reset = ["o"]
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "early"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "early"
+clock = "clock"
+reset = "reset"

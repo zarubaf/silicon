@@ -1,0 +1,14 @@
+# The second pair of the review: the read address differs where the parent does not read.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_fetch"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_fetch"
+clock = "clock"
+reset = "reset"

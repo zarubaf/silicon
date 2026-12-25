@@ -1,0 +1,12 @@
+# The memory of the review against four registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "store"
+clock = "clock"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "store"
+clock = "clock"

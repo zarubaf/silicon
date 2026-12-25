@@ -1,0 +1,13 @@
+# A counter with no line that reaches the output after three cycles: no proof.
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "count"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "count"
+clock = "clock"
+reset = "reset"

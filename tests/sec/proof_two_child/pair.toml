@@ -1,0 +1,16 @@
+# The child of the subject is the mutant of the accumulator, with two clocks.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_two_child"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

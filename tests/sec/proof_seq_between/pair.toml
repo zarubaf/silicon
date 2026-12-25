@@ -1,0 +1,14 @@
+# A mutant of the logic between the two children.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_seq"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_seq_between"
+clock = "clock"
+reset = "reset"

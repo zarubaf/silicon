@@ -1,0 +1,14 @@
+# A register of the reference with no line that no output reads.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "keep"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "keep"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,10 @@
+# The proof of the difference: no clock, and ports of other names.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "sub"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "sub"
