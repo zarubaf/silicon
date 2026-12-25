@@ -351,21 +351,19 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
             width,
         });
     }
-    if let [_, _, ..] = clocks
-        && let Some(clock) = clocks.iter().find(|c| read_as_data(&module, c))
-    {
+    if let Some(clock) = clocks.iter().find(|c| read_as_data(&module, c)) {
         return Ok(Err(format!("the clock `{clock}` is read as data")));
     }
     Ok(Ok(Side { ports, registers }))
 }
 
 /// Whether a signal other than the clock pin of a register reads the clock
-/// `clock` of `module`. With one clock, the engine gives the clock a free
-/// value in each cycle, which covers each value that a reader can see. With
-/// more clocks, a register reads its inputs in the step before the edge of
-/// its clock (`clk2fflogic`). A register that reads its own clock then
-/// reads 0, and a simulator reads 1 (the design, section 4.10). Thus a clock
-/// can drive only clock pins and outputs of the side, with no cell between.
+/// `clock` of `module`. In steps, a register reads its inputs in the step
+/// before the edge of its clock (`clk2fflogic`). A register that reads its
+/// own clock then reads 0, and a simulator reads 1 (the design, section
+/// 4.10). In cycles, the engines do not give the clock a free value either
+/// (`clock_data_one`). Thus a clock can drive only clock pins and outputs of
+/// the side, with no cell between.
 fn read_as_data(module: &Module, clock: &str) -> bool {
     let group = module.group(&format!("\\{clock}"));
     let read = |value: &str| value.split_whitespace().any(|w| group.contains(w));
