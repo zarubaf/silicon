@@ -6,6 +6,7 @@
 - `RocketALU`, its integer ALU
 - `BreakpointUnit`, its hardware breakpoints
 - `RVCExpander`, the expander of its compressed instructions
+- `PMPChecker`, its check of the physical memory protection (PMP)
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -15,6 +16,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `RocketALU` | `src/main/scala/rocket/ALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | `BreakpointUnit` | `src/main/scala/rocket/Breakpoint.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `RVCExpander` | `src/main/scala/rocket/RVC.scala` | `LICENSE.SiFive` | `Apache-2.0` |
+| `PMPChecker` | `src/main/scala/rocket/PMP.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -170,6 +172,45 @@ C.LUI with `rd` 0 and an immediate that is not zero writes no register. It expan
 | 1 | The bits 11 to 7. `x1` for C.JAL, `rs1'` for the arithmetic group and C.BEQZ, `x0` for C.J and C.BNEZ | The bits 11 to 7. `x0` for C.LI, `rs1'` for the arithmetic group, C.J, C.BEQZ, and C.BNEZ | `rs2'`, and `x0` for C.BEQZ and C.BNEZ |
 | 2 | The bits 11 to 7. `x0` for C.JR, `x1` for C.JALR and C.EBREAK | `x2` for the loads and stores of the stack, `x0` for C.MV, else the bits 11 to 7 | The bits 6 to 2 |
 
+## `PMPChecker`
+
+`PMPChecker` has the configuration of `TinyRocketConfig`. The reference has one copy of it, `PMPChecker_s2`, and both the instruction TLB and the data TLB use it. It has no register.
+
+| Parameter | Value |
+| -- | -- |
+| PMP entries | 8 |
+| Granularity | 4 bytes, so NA4 is a valid mode |
+| Physical address | 32 bits |
+| Largest access | 4 bytes |
+
+| Port | Direction | Width | Meaning |
+| -- | -- | -- | -- |
+| `io_prv` | In | 2 | The privilege mode of the access: 0 user, 1 supervisor, 3 machine |
+| `io_pmp_N_cfg_l`, `io_pmp_N_cfg_a`, `io_pmp_N_cfg_x`, `io_pmp_N_cfg_w`, `io_pmp_N_cfg_r` | In | 1, 2, 1, 1, 1 | The fields L, A, X, W, and R of `pmpNcfg`, for N from 0 to 7 |
+| `io_pmp_N_addr` | In | 30 | `pmpaddrN`: the bits 31 to 2 of an address |
+| `io_pmp_N_mask` | In | 32 | The mask of a NA4 or NAPOT region: a 1 for each address bit inside the region. The CSR file computes it from `pmpaddrN`, and the checker trusts it |
+| `io_addr` | In | 32 | The physical address of the access |
+| `io_r`, `io_w`, `io_x` | Out | 1 each | The access may read, write, or execute |
+
+The Chisel class has an input for the size of the access. The reference has no such port, because with this granularity and this largest access the size has no effect. Thus the port has none.
+
+The entry with the lowest number that matches the address gives the permissions:
+
+| `a` | Mode | An address `y` matches when |
+| -- | -- | -- |
+| 0 | OFF | Never |
+| 1 | TOR | `4 * pmpaddr(N-1) <= y < 4 * pmpaddrN`, with the lower bound 0 for the entry 0 |
+| 2, 3 | NA4, NAPOT | `y` equals `4 * pmpaddrN` in each bit that the mask does not cover |
+
+Machine mode may do each access that an entry without the lock bit L matches. A locked entry also binds machine mode. When no entry matches, machine mode may do each access, and the other modes may do none.
+
+The Chisel source departs from the RISC-V privileged specification in two places:
+
+- The specification reserves the privilege 2. The checker takes it as machine mode, because it compares the privilege with the supervisor mode.
+- The checker sees the address, not the size. An aligned access of at most 4 bytes is in one region of 4 bytes or in none. Thus its result is that of the specification. For a misaligned access, the result is that of the region of its first byte. The specification asks that each byte of the access matches.
+
+The checker gives the permission bits as they come, also the reserved value of W without R.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -186,6 +227,11 @@ C.LUI with `rd` 0 and an immediate that is not zero writes no register. It expan
 | `RVCExpander` is equal to the module `RVCExpander` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.2 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 13 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The results of each instruction of RV32C, each reserved code, and the 32-bit instructions | The vectors of [`rvc.si`](../../tests/source/lib/rocket/rvc.si) in both front ends and in Verilator | CI |
 | The pair of the module finds a change of behavior | `rvc_self` passes, and `rvc_mutant` fails | CI, `tests/sec/` |
+| `PMPChecker` is equal to the module `PMPChecker_s2` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| The four modes, the borders of a region, the priority, the lock bit, the permissions, and the defaults | The vectors of [`pmp.si`](../../tests/source/lib/rocket/pmp.si) in both front ends and in Verilator | CI |
+| The pair of the module finds a change of behavior | `pmp_self` passes, and `pmp_mutant` fails | CI, `tests/sec/` |
+| Each kind of instruction, back-pressure, a kill, the exceptions, and the replays | The vectors of [`ibuf.si`](../../tests/source/lib/rocket/ibuf.si) in both front ends and in Verilator | CI |
+| The priority, the tags, the signals of stages 1 and 2, and the responses | The vectors of [`arbiter.si`](../../tests/source/lib/rocket/arbiter.si) in both front ends and in Verilator | CI |
 
 ## Tests
 
