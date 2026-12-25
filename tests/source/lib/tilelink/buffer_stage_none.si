@@ -1,0 +1,18 @@
+// The package `tilelink`: a stage of depth 0 is a wire, so it rejects the options `flow` and `pipe`.
+// TOP M()
+// DEPS ../../../../lib/tilelink.deps
+// expected-error S014 @tilelink/lib.si:233
+// expected-message: static assertion failed: a stage of depth 0 has no option
+import base as b;
+import tilelink as tl;
+const P: tl::Params = tl::Params(8, 16, 2, 1, 2, false);
+module M() {
+    input a: b::Valid[tl::A[P]];
+    output ready: Bool;
+    instance buffer = tl::Buffer(P, tl::Stages(tl::Stage(0, true, false), tl::NONE, tl::NONE, tl::DEFAULT, tl::NONE));
+    buffer.in_a := a;
+    buffer.in_d_ready := true;
+    buffer.out_a_ready := true;
+    buffer.out_d := b::Valid[tl::D[P]]();
+    ready := buffer.in_a_ready;
+}
