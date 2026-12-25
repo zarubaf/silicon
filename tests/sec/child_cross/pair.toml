@@ -1,0 +1,15 @@
+# Each side alone has no cycle, but the union of the two has one: the stand-ins are a fault.
+# The designs are equal (`child_cross_flat`), so this is a false FAIL.
+map = "map.txt"
+
+[reference]
+file = "../designs/cross.sv"
+top = "cross"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/cross_back.sv"
+top = "cross"
+clock = "clock"
+reset = "reset"

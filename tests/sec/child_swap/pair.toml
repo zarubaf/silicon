@@ -1,0 +1,14 @@
+# Two instances of one child with their stand-ins swapped: the two inputs differ, and it must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/twins.sv"
+top = "twins"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/twins.sv"
+top = "twins"
+clock = "clock"
+reset = "reset"

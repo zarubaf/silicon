@@ -1,0 +1,14 @@
+# The mutant of `memory_child_two`: other data for one memory. It must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/banks.sv"
+top = "banks"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/banks_mutant.sv"
+top = "banks"
+clock = "clock"
+reset = "reset"

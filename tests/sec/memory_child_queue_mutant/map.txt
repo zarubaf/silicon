@@ -1,0 +1,4 @@
+child mem mem
+shared wp wp
+shared rp rp
+shared n n

@@ -1,0 +1,14 @@
+# A queue of 1,024 words with its memory as a child stand-in. The memory never becomes registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/fifo.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fifo.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# A word with no write against 0: the mutant of `memory_child_peek`. It must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/peek.sv"
+top = "peek"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/peek_zero.sv"
+top = "peek"
+clock = "clock"
+reset = "reset"

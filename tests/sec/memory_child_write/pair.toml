@@ -1,0 +1,14 @@
+# One parent writes in a cycle in which the other does not. It must fail on the write enable.
+map = "map.txt"
+
+[reference]
+file = "../designs/fifo.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fifo_skip.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"

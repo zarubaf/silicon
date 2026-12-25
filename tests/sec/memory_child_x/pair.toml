@@ -1,0 +1,15 @@
+# A memory child with an `x` at its output when it does not read: each `x` is a free value
+# of its side, so two copies of the text are not one function. The stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/maybe.sv"
+top = "show"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/maybe.sv"
+top = "show"
+clock = "clock"
+reset = "reset"

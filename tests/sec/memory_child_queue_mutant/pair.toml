@@ -1,0 +1,14 @@
+# The mutant of `memory_child_queue`: another read address of the memory. It must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/fifo.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fifo_mutant.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"

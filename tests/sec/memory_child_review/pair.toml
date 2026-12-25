@@ -1,0 +1,15 @@
+# The pair of the review: the read address differs where the parent does not read. The output
+# shows the word, so the designs differ, and the comparison of each input in each cycle fails.
+map = "map.txt"
+
+[reference]
+file = "../designs/fetch.sv"
+top = "fetch"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fetch_one.sv"
+top = "fetch"
+clock = "clock"
+reset = "reset"

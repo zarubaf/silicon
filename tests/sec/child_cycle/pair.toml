@@ -1,0 +1,15 @@
+# A child whose output reads its input with no register, and a parent that makes that input
+# from that output. A stand-in would read a free value there: the cycle is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/loop.sv"
+top = "loop"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/loop.sv"
+top = "loop"
+clock = "clock"
+reset = "reset"

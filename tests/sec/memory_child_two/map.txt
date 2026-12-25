@@ -1,0 +1,3 @@
+child b0 b0
+child b1 b1
+shared s_q s_q

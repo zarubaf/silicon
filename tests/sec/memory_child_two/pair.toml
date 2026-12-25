@@ -1,0 +1,14 @@
+# A design with two memory children, each a stand-in.
+map = "map.txt"
+
+[reference]
+file = "../designs/banks.sv"
+top = "banks"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/banks.sv"
+top = "banks"
+clock = "clock"
+reset = "reset"

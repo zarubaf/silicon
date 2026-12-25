@@ -1,0 +1,15 @@
+# The pair of the review: the child of one side needs its reset in cycle 0, and the parents delay it.
+# The two texts of the child differ, so the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/guard_late.sv"
+top = "late"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/guard_plain.sv"
+top = "late"
+clock = "clock"
+reset = "reset"

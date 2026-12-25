@@ -1,0 +1,6 @@
+power-on mem.m[0] mem.m[0]
+power-on mem.m[1] mem.m[1]
+power-on mem.m[2] mem.m[2]
+power-on mem.m[3] mem.m[3]
+power-on mem.ra_q mem.ra_q
+power-on rv rv

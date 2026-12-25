@@ -1,0 +1,14 @@
+# The child has two texts, and no proof of its own: the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/outer_child.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# A parent with one child stand-in against itself. The child has the same text on both sides.
+map = "map.txt"
+
+[reference]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"

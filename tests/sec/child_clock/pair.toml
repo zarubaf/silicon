@@ -1,0 +1,14 @@
+# A child on a clock that the parent gates: the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/gated.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/gated.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
