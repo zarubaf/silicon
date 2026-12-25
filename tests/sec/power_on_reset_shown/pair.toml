@@ -1,0 +1,14 @@
+# A register with a reset against itself, with no line: each side has its own
+# power-on value, and the output shows it in cycle 0.
+
+[reference]
+file = "../designs/store_clear.sv"
+top = "store_clear"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store_clear.sv"
+top = "store_clear"
+clock = "clock"
+reset = "reset"

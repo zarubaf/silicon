@@ -1,0 +1,16 @@
+# Two lines with one register of the subject: `a ^ b` of the reference is 0
+# against 0 only if `a` and `b` share one power-on value. The lines are not
+# one to one, so no engine runs.
+map = "map.txt"
+
+[reference]
+file = "../designs/store_two.sv"
+top = "store_two"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store_zero.sv"
+top = "store_zero"
+clock = "clock"
+reset = "reset"

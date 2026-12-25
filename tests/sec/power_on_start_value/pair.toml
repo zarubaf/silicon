@@ -1,0 +1,15 @@
+# The pair of the review of #775: a register with a start value against the
+# same register with none. With the line, the miter would force the power-on
+# value of the subject to 0, and the subject can show 1. A start value is a
+# fault, so no engine runs.
+map = "map.txt"
+
+[reference]
+file = "../designs/keep_init.sv"
+top = "keep"
+clock = "clock"
+
+[subject]
+file = "../designs/keep.sv"
+top = "keep"
+clock = "clock"
