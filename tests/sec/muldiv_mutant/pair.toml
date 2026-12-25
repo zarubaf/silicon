@@ -1,5 +1,5 @@
-# `muldiv_self` against a mutant that clears the sign of a remainder on a
-# divide by zero. The register map comes from the names.
+# `muldiv_self` against a top that changes the result of a response with
+# the tag 21. The register map comes from the names.
 names = true
 
 [reference]

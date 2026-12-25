@@ -25,4 +25,3 @@ module Unit() {
     io_resp_bits_data := m.io_resp_bits_data;
     io_resp_bits_tag := m.io_resp_bits_tag;
 }
-// STEP in=(clock$0rst true io_kill false io_req_bits_fn 0 io_req_bits_in1 0 io_req_bits_in2 0 io_req_bits_tag 0 io_req_valid false io_resp_ready true) out=()
