@@ -284,6 +284,20 @@ fn stand_in_faults(children: &[[&str; 2]], sides: [&mut Read; 2], pair: &Pair) -
     faults
 }
 
+/// The stand-in of the instances `paths` of a child with one text, the
+/// module `kept`: each pin has one name on both sides.
+fn one_text<'a>(paths: [&'a str; 2], kept: &child::Kept) -> miter::Child<'a> {
+    let pin = |(name, width, input): &rtlil::Port| miter::Pin {
+        names: [name.clone(), name.clone()],
+        width: *width,
+        input: *input,
+    };
+    miter::Child {
+        paths,
+        pins: kept.pins.iter().map(pin).collect(),
+    }
+}
+
 /// One side as the checks read it: the ports and the registers, the RTLIL,
 /// and the module of each stand-in.
 type Read = (rtlil::Side, String, Vec<child::Kept>);
@@ -501,7 +515,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let stand_ins: Vec<miter::Child> = children
         .iter()
         .zip(&reference.2)
-        .map(|(paths, kept)| (*paths, kept.pins.as_slice()))
+        .map(|(paths, kept)| one_text(*paths, kept))
         .collect();
     let sides = [&reference.0, &subject.0];
     let miter = miter::miter(

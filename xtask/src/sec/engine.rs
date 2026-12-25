@@ -66,7 +66,9 @@ const KEEP: &str = "%ci1:+$dff[Q]:+$adff[Q]:+$adffe[Q] t:$dff t:$adff t:$adffe %
 /// into `dir`, with a stand-in for each instance of `paths`. Each constant
 /// table of `firtool` becomes a concatenation ([`concatenations`]). Yosys
 /// reads the text with the macro `SYNTHESIS` and makes each process a cell.
-/// It writes this hierarchy, and a second run reads it and flattens it.
+/// It writes this hierarchy, and a second run reads it and flattens it. The
+/// marks of the stand-ins go to a copy, so the file of the hierarchy stays as
+/// Yosys wrote it.
 /// Returns the RTLIL of the side and the module of each stand-in, or the
 /// fault of a path that names no instance.
 ///
@@ -116,10 +118,10 @@ pub fn read_side(
         Ok(kept) => kept,
         Err(fault) => return Ok(Err(fault)),
     };
-    std::fs::write(dir.join(format!("{module}.hier.il")), hier)?;
+    std::fs::write(dir.join(format!("{module}.marked.il")), hier)?;
     // The second `hierarchy` removes each module that `flatten` made unused.
     let mut script = format!(
-        "read_rtlil {module}.hier.il; flatten; hierarchy -top \\{top}; rename -top {module}; \
+        "read_rtlil {module}.marked.il; flatten; hierarchy -top \\{top}; rename -top {module}; \
          check -assert"
     );
     if !paths.is_empty() {
