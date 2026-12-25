@@ -19,7 +19,7 @@ The document departs from the decisions and defaults of issue #668 in these plac
 
 Section 9 states the main risk of the method. Read it before the plan.
 
-Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Section 4.7 gives the `shared` pairs of its rule C. Its rules for a memory as one object and for child stand-ins are a proposal that waits for the owner.
+Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Section 4.7 gives the `shared` pairs of its rule C. Section 4.8 gives the child stand-ins of rule C for a child with one text. Section 4.9 gives the third case of its rule B. A child with its own proof and the conditional contract of a memory are a proposal that waits for the owner.
 
 ## 2. Decisions and defaults
 
@@ -98,7 +98,7 @@ Take a unit `R` of the reference and its port `S`. A port map gives each port of
 4. After cycle 0, the reset is a free input, so it can be 1 again.
 5. Prove that each output of `R` equals its partner, in each cycle from cycle 0 on.
 6. Prove that each input of each child black box of `R` equals its partner, in the same cycles.
-7. Prove that each child black box gets the reset at 1 in cycle 0 on both sides.
+7. Prove that each child black box with its own proof gets the reset at 1 in cycle 0 on both sides. A child with one text on both sides needs no such proof (section 4.8).
 8. Prove that the two next values of each `shared` pair of the state map are equal, in each cycle from cycle 0 on. In each cycle, the readers of the two registers read one free value on both sides (section 4.7).
 
 The parts of the obligation:
@@ -107,7 +107,7 @@ The parts of the obligation:
 - **The reset cycle.** The outputs of cycle 0 count. A register with a synchronous reset holds its reset value in cycle 1 on each side. The engine proves that the two values are equal. It is not an assumption.
 - **The power-on pairs.** Section 4.2 defines them. They are an assumption on the start state in cycle 0, and they choose the witness.
 - **The `shared` pairs.** Section 4.7 defines them. Their free values are not an assumption: they add traces to the miter, and they remove none.
-- **Child black boxes.** In each cycle, one free value drives an output of a child on both sides. Item 6 proves the inputs (section 6.1).
+- **Child black boxes.** In each cycle, one free value drives an output of a child on both sides. Item 6 proves the inputs (sections 4.8 and 6.1).
 
 The obligation has two assumptions, both in cycle 0: the reset is 1, and each paired bit equals its partner. The first one is on a free input. The second one is on free start values, and the checks of section 4.2 keep it satisfiable. Thus some trace always satisfies both. The record of each result still holds a cover: the engine shows a trace that reaches cycle 2.
 
@@ -255,6 +255,75 @@ A scratch run on 2026-12-24 compared units of the reference of `TinyRocketConfig
 - `RocketTile` has 17,917 registers, and most of them are words of its macros. The cover run of `smtbmc` stops it. Rule B would remove the words.
 - The peak memory of each job was 1 GB or less, and 6 GB for `RocketTile`.
 
+### 4.8 Child stand-ins
+
+#### The rule
+
+> A `child` line of the map names an instance of `R` and an instance of `S`, each by its path below the top, for example `m.u`. The tool replaces the two instances with one stand-in. In each cycle, each output pin of the child is one free value on both sides. The engine proves that each input pin of the child is equal on the two sides, in each cycle from cycle 0 on. The line pairs the power-on state of the two instances bit for bit. The checks below must pass, or the tool refuses the stand-in.
+
+The tool removes each such instance before `flatten` and before `memory_map` of Yosys. Each input pin becomes an output of the side, and each output pin becomes an input of the side. Thus no register and no memory word of the child is in the miter. The obligation is item 6 of section 4.1 together with the outputs.
+
+#### The checks with no engine
+
+A fault of a check gives `FAIL` with no engine, as in section 4.2.
+
+1. **One text.** The two modules have one text. The tool compares them after `proc` of Yosys, with each level below them flattened into them. It ignores the source positions and the names that Yosys makes. The parameters are a part of a module, so two depths of a memory are two texts. A child with two texts needs its own proof, and the tool has no such proof. Thus two texts are a fault (`child_two_texts`).
+2. **No free value inside.** Each `x` is a free value of its side (section 4.5), so two copies of a text with an `x` are not one function. The module has no `x` constant, no cell of the table `FREE`, and no memory read that can be outside the range. The tool permits one `x`: `proc` gives the address and the data of a memory write an `x` where the enable of the write is 0. Such a write writes no bit, and the tool checks that nothing else reads the `x`. Each state cell other than a register and a memory port is a fault too, for example a latch.
+3. **One clock.** Each register and each memory port with a clock is on the rising edge of a pin of the child. The parent drives each such pin with its own clock.
+4. **The pins.** Each pin of the child has a connection on each side.
+5. **No cycle.** The union of the combinational paths through the stand-ins of the two sides has no cycle (see below).
+6. **One to one.** An instance is in at most one `child` line.
+
+#### Soundness
+
+Take a real trace of each side. The two traces start from power-on states that the lines permit, and they have equal inputs. The induction over the cycles shows two facts for each cycle `t`:
+
+1. The two instances of each `child` line have equal states in cycle `t`.
+2. The two real traces up to cycle `t` are a trace of the miter. In it, each free value of an output pin equals the real output of the child, on both sides.
+
+- **Base.** The `child` line pairs the power-on states, so fact 1 holds in cycle 0.
+- **Step.** Take the pins of cycle `t` in an order of the union graph below. An output pin reads only the state of its child and the input pins before it. These input pins are equal, and the two children are one function, so the two outputs are equal. The free value takes this value. An input pin reads only the output pins before it, and their free values are the real values. The engine proved the input pins equal in each trace of the miter, so they are equal. Equal states and equal inputs give equal next states, so both facts hold for cycle `t + 1`.
+
+The free values only add traces to the miter. Thus a `child` line can make a correct pair of designs fail, but it cannot make two different designs pass. The witness of section 13.1 copies the state of each instance into its partner. The two modules are one text, so their bits correspond one to one by name. The tool assumes nothing more about the state of a child.
+
+#### The reset of a child
+
+Item 7 of section 4.1 serves a child with its own proof. That proof assumes the reset of the child at 1 in cycle 0, so the parent must prove this reset. A child with one text needs no such proof. Its reset pin is an input, and the engine compares it in each cycle from cycle 0 on. The pair of the review in section 13.4 has two texts, so the tool refuses its stand-in (`child_reset_late`). Without a stand-in, the pair fails (`child_reset_flat`). With one text, a reset that only one parent delays fails on the reset pin in cycle 0 (`child_reset_shift`).
+
+#### The combinational order
+
+An output pin of a child can read an input pin of the child with no register between. The parent can make an input pin from an output pin with no register between. Take a graph with a node for each pin of each `child` line. It has an edge from an input pin to each output pin that reads it in the child. It has an edge from an output pin to each input pin that the parent makes from it, on either side. A cycle of this graph is a fault (condition 4 of section 6.1).
+
+The tool finds the paths in the netlists of Yosys, wire by wire. A register and a memory port with a clock end a path. The tool refuses these shapes:
+
+- An output of a child that reads an input of the child, which the parent makes from that output (`child_cycle`). Without the check, the free value stands for a value that the real design does not have, and the engine gives `PASS`.
+- Two children on one path through each other. One side can have the path in one direction, and the other side in the other direction (`child_cross`).
+
+#### False `FAIL` results
+
+These classes of correct pairs fail. None of them can make two different designs pass.
+
+- **Two texts.** A child with two texts fails also when the two texts are equivalent.
+- **An input that the child ignores.** The engine compares each input in each cycle, also where the child does not use it. An example is a read address where no read comes (`memory_child_masked`).
+- **A cycle of the union only.** Neither side has a cycle, but the union has one (`child_cross`, against `child_cross_flat`).
+- **An `x` that the child hides.** The tool does not prove that an `x` never reaches an output or a register of the child. It refuses each `x` outside the pattern of a memory write.
+- **A path through a wide wire.** The tool follows whole wires, not bits, so a wire with two unrelated bits can make a false cycle.
+- **A stand-in in a stand-in.** The module of a stand-in keeps each instance of a module of another stand-in. Such an instance is a fault of the outer child.
+
+### 4.9 A memory as a child
+
+A memory module can be a child of its parent. Section 13.3 gives three cases. The tool has the third case only. In it, the memory module has one text on both sides. The engine compares each input in each cycle, with no condition. This is the stand-in of section 4.8 for a module with a memory. The memory never becomes registers, because the tool removes the module before `memory_map`.
+
+- **A word with no write.** The `child` line pairs the words of the two memories at power-on. A read of a word with no write thus gives one value on both sides (`memory_child_peek`). Against 0, it fails (`memory_child_unwritten`).
+- **The pair of the review** (section 13.3). The read address differs where the parent does not read. The output shows the word there, so the designs differ, and the parent fails on the read address (`memory_child_review`). A parent that does not show the word is a false `FAIL` (`memory_child_masked`).
+- **Two depths or two widths** are two texts, so the stand-in is a fault (`memory_child_depth` and `memory_child_width`).
+- **A write in one parent only.** The parent fails on the write enable (`memory_child_write`).
+- **A memory with an `x`.** A memory module of `firtool` with a direct read gives `x` where its read enable is 0 (section 4.5). Its stand-in is a fault, so the memory stays in the unit of its parent, as registers (`memory_child_x`). A memory that can read outside its range is a fault too (`memory_child_range`). Thus `rf_31x32` stays in `Rocket`.
+
+The conditional comparison of the cases 1 and 2 of section 13.3 stays a proposal.
+
+Section 13.3 says that two copies of one text are the same function of their power-on state and their inputs. This is false for a text with an `x`: each copy reads its own free value. Condition 2 of section 4.8 closes this gap.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
@@ -337,7 +406,7 @@ A memory macro of the reference has one port for read and write, a synchronous r
 - **The wrapper against the macro model.** This is one more obligation for each configuration. It was not measured, and it needs its own issue. A memory of 2048 words has 65,536 state bits as registers, so it probably needs the memory theory of the engine.
 - **Direct reads.** The source language has no combinational read (issue #698), so a port writes such a memory as registers. The queue experiment did this.
 
-`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. A word has a reset exactly when the reset writes it, as for each other register. Each word has a free power-on value. A line `power-on m[i] w` of the map pairs it with a register `w` of the other side. The other choice was a memory as a shared black box with equal outputs for equal input histories. It needs a proof that the two instances get equal inputs in each cycle. The child stand-in of section 6.1 gives that proof, and it does not exist yet. The map needs no new assumption: the power-on pairs and their checks already cover a word.
+`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. A word has a reset exactly when the reset writes it, as for each other register. Each word has a free power-on value. A line `power-on m[i] w` of the map pairs it with a register `w` of the other side. The map needs no new assumption: the power-on pairs and their checks already cover a word. A memory module with one text on both sides can be a child stand-in instead (section 4.9). Then its words are not registers of the unit.
 
 The map has these properties:
 
@@ -432,7 +501,7 @@ This document takes option 3 as the default plan. The evidence gives no argument
 
 1. Decide the questions of section 12.
 2. Add `yosys`, `sby`, `yices`, and `abc-verifier` to the flake. Add `firtool` 1.75.0 as a pinned download, for the reference only.
-3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, and the cover. It has pairs of the kinds `invariant` and `shared` (section 4.7). It does not have the black box stand-ins or a port with no partner. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
+3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, and the cover. It has pairs of the kinds `invariant` and `shared` (section 4.7). It has child stand-ins for a child with one text, also for a memory module (sections 4.8 and 4.9). It does not have a child with its own proof or a port with no partner. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
 4. Put the reference text of the pilot modules into the repository, after issue #673 on the license.
 5. Run the pilot of issue #666 as the first step of the main risk section. Its modules are `Queue2_TLBundleD_a32d8s1k1z4u`, `Arbiter3_LLWB`, and `rockettile_icache_tag_array_0` with its macro. The arbiter needs the constant rule. Put the queue into `just ci`, which closes the second done criterion of issue #668.
 
@@ -571,10 +640,10 @@ No second implementation exists for these modules. Each row is a flattened subtr
 
 ## 13. Power-on state, and a proposal for memories and proof by parts
 
-- Status: rule A and the `shared` pairs of rule C are a part of the design. Rule B and the child stand-ins of rule C are a proposal that waits for the owner.
+- Status: rule A and the `shared` pairs of rule C are a part of the design. So are the child stand-ins of rule C for one text and the third case of rule B. A child with its own proof and the cases 1 and 2 of rule B are a proposal that waits for the owner.
 - Date: 2026-12-24
 
-This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Section 4.7 states the `shared` pairs of rule C. Rule B and the other parts of rule C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
+This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Section 4.7 states the `shared` pairs of rule C. Section 4.8 states its child stand-ins for a child with one text, and section 4.9 states the third case of rule B. The other parts of rules B and C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
 
 ### 13.1 The claim
 
@@ -673,7 +742,7 @@ The conditional equality is necessary in general. In the Yosys reading of the re
 
 The same text alone does not prove the contract. Take a child with `ra_q <= raddr`, with no read enable, and `rdata = m[ra_q]`. Parent `R` drives `raddr = ren ? a : 0`, and parent `S` drives `raddr = ren ? a : 1`. The output is `rdata`. Let the parent compare the read address only when `ren` is 1. Then the parent obligation passes in both engines, but the flat pair fails (the review of #775). The memory obligation of this child under the contract fails, which is right. With a comparison in each cycle, the parent obligation fails, which is right too.
 
-The third case needs no obligation. Two copies of one text are the same function of their power-on state and their inputs. The parent proves equal inputs in each cycle, and the `power-on` lines pair the words. Thus the read data are equal in each cycle.
+The third case needs no obligation. Two copies of one text with no free value inside are the same function of their power-on state and their inputs. The parent proves equal inputs in each cycle, and the `child` line pairs the words. Thus the read data are equal in each cycle. An earlier form of this paragraph had no condition on a free value. It was wrong for a text with an `x`, such as the memory modules of section 4.5 (section 4.9).
 
 The cases of the problem statement:
 
@@ -719,7 +788,7 @@ A large memory needs another form of the memory obligation when it has a conditi
 
 > A pair of registers has one of two kinds. A `shared` pair reads one free value on both sides in each cycle, and the engine proves its two next values equal. An `invariant` pair keeps its two registers, and the engine proves them equal in each cycle. Each pair implies its `power-on` line. A child unit is a stand-in, as in section 6.1. Its parent proves the inputs of the child equal from cycle 0 on. The parent also proves that the reset of the child is 1 in cycle 0, as item 7 of section 4.1 says. Without this proof, the tool does not permit the stand-in. Take the port dependencies of the children on the two sides. The union of the two combinational graphs must have no cycle (condition 4 of section 6.1). The tool makes the pairs, the port map, and the module map from `PREFIX.svnames` and the netlist of the reference. A map file can change the kind of a pair.
 
-Section 4.7 makes the `shared` pair a part of the design, with its obligation and its argument. The tool also keeps the `power-on` line as a third kind, for a pair that only chooses the witness. The child stand-ins and the map from `PREFIX.svnames` stay a proposal.
+Section 4.7 makes the `shared` pair a part of the design, with its obligation and its argument. The tool also keeps the `power-on` line as a third kind, for a pair that only chooses the witness. Section 4.8 makes the child stand-in a part of the design for a child with one text. A child with its own proof and the map from `PREFIX.svnames` stay a proposal.
 
 #### Soundness
 
