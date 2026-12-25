@@ -104,7 +104,7 @@ Take a unit `R` of the reference and its port `S`. A port map gives each port of
 The parts of the obligation:
 
 - **The start states are free.** This is the free initial state of the core IR spec, section 5.2. The state map only selects a witness: for each start state of one side, a start state of the other side (section 4.2). Thus the claim does not depend on a value before the reset.
-- **The reset cycle.** The outputs of cycle 0 count. A register with a synchronous reset holds its reset value in cycle 1 on each side. The engine proves that the two values are equal. It is not an assumption.
+- **The reset cycle.** The outputs of cycle 0 count. A register with a synchronous reset holds its reset value in cycle 1 on each side. The engine proves that the two values are equal. It is not an assumption. A pair file can list outputs that the engine compares only after the reset of cycle 0 (section 4.14).
 - **The power-on pairs.** Section 4.2 defines them. They are an assumption on the start state in cycle 0, and they choose the witness.
 - **The `shared` pairs.** Section 4.7 defines them. Their free values are not an assumption: they add traces to the miter, and they remove none.
 - **Child black boxes.** In each cycle, one free value drives an output of a child on both sides. Item 6 proves the inputs (sections 4.8 and 6.1).
@@ -965,6 +965,76 @@ Each pair below must fail, or the tool must refuse it.
 These pairs are correct, and each passes: `slice_pack`, `slice_queue`, and `slice_async_self`.
 `slice_dropped_differs` passes too.
 Its subject inverts a field that no line names and no output reads, so its outputs are equal to those of the reference.
+
+### 4.14 Outputs compared after the reset only
+
+#### The rule
+
+> The key `after_reset` of a pair file lists outputs of the pair.
+> The miter does not compare a listed output in the steps in which the reset rule of section 4.1 holds the reset at 1.
+> These steps are cycle 0, or the steps before the first rising edge of the first clock (section 4.10).
+> From the next step on, the miter compares each listed output as each other output.
+> Each other assertion stays from step 0 on.
+> These are the other outputs, the `invariant` and `shared` pairs, and the input pins of the child stand-ins.
+> The result line lists the outputs of the key, so a `PASS` names its weaker claim.
+> The tool refuses the key for a pair with no reset, and each name of the key must be an output.
+
+A queue of `firtool` with a depth that is no power of two has an index with more values than words (#766).
+The power-on value of the index can be outside the memory.
+In cycle 0, a read there has no driver, so it gives a free value in each cycle (section 4.5).
+The Silicon port reads a fixed word there.
+The source language has no free value in each cycle, so no port can be equal to such a read.
+The reset sets the index in cycle 0, so the index is outside the memory only in the reset of cycle 0.
+
+#### Soundness
+
+The claim with the key has this form.
+Take each input sequence with the reset at 1 in cycle 0, and each pair of power-on states that the lines permit.
+Then each output that the key does not list is equal on the two sides from step 0 on.
+Each listed output is equal on the two sides from the first step after the reset of cycle 0.
+
+- **No assumption.**
+  The key adds no assumption, and it removes no trace.
+  It only removes the assertions of the listed outputs in the reset of cycle 0.
+  Thus the engine proves exactly the claim above.
+- **The state in the window.**
+  The `shared` and `invariant` pairs keep their assertions from step 0 on, so the base case of the induction of section 4.7 stays.
+  The miter reads no output.
+  A register can keep the value of a listed output in the window, and the miter then compares that register or a later output (`window_state`).
+- **The child stand-ins.**
+  The engine compares each input pin of a child from step 0 on, so the induction of section 4.8 stays.
+- **Equal after the reset.**
+  From the first step after the window on, the claim compares each output in each step.
+  Thus the key keeps the claim that the two designs are equal after the reset.
+
+The key gives up the behavior of the listed outputs in the reset of cycle 0.
+A reader of such an output while the reset is 1 can see two different values.
+The composition of section 6.1 needs the outputs of a child equal from cycle 0 on.
+Thus such a unit can be a child with its own proof only where its parent does not read these outputs in cycle 0.
+The tool has no child with its own proof yet, so this point stays open.
+The claim for the top must list each such output.
+
+A `shared` line of an index is not sufficient here.
+Its free value can take a value outside the memory also after the reset, and the read there differs in that cycle.
+An `invariant` line of the index keeps the real index, and the engine then proves the pair (section 4.7).
+
+#### Attack pairs
+
+Each pair below must fail, or the tool must refuse it.
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `window_unlisted` | `window_listed` with no key | `FAIL` in cycle 0, on an output |
+| `window_other` | An output that differs in cycle 0, and the key does not list it | `FAIL` in cycle 0, on that output |
+| `window_late` | A listed output that differs also after the reset | `FAIL` in cycle 3, on that output |
+| `window_state` | A register keeps the value of a listed output in the reset. | `FAIL` in cycle 1, on its `shared` pair |
+| `window_clocks_mutant` | A listed output that differs in each step, with two clocks | `FAIL` in step 1, on that output |
+| `window_no_reset` | The key on a pair with no reset | Refused |
+| `window_not_output` | The key names an input. | Refused |
+
+These pairs are correct, and each passes: `window_listed` and `window_clocks`.
+In `window_listed`, the index of a memory of three words can be 3 in cycle 0.
+The key lists the two outputs of the read.
 
 ## 5. The engine
 
