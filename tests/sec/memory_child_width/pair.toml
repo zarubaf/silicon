@@ -1,0 +1,14 @@
+# The memory children have two widths: two texts, so the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/fifo.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fifo_width.sv"
+top = "fifo"
+clock = "clock"
+reset = "reset"

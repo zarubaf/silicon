@@ -1,0 +1,15 @@
+# One child text, and one parent delays the reset of the child: the reset is an input of the child,
+# and the parent compares it in cycle 0. It must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/guard_direct.sv"
+top = "late"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/guard_late.sv"
+top = "late"
+clock = "clock"
+reset = "reset"

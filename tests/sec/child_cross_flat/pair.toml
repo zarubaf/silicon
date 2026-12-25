@@ -1,0 +1,13 @@
+# The pair `child_cross` with no stand-in: it passes.
+
+[reference]
+file = "../designs/cross.sv"
+top = "cross"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/cross_back.sv"
+top = "cross"
+clock = "clock"
+reset = "reset"

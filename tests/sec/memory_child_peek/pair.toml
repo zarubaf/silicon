@@ -1,0 +1,14 @@
+# A parent that shows a word with no write: the `child` line pairs the power-on words.
+map = "map.txt"
+
+[reference]
+file = "../designs/peek.sv"
+top = "peek"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/peek.sv"
+top = "peek"
+clock = "clock"
+reset = "reset"

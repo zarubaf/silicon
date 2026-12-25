@@ -1,0 +1,14 @@
+# The child has one text, but a macro gives it two meanings: the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/step_one.sv"
+top = "count"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/step_two.sv"
+top = "count"
+clock = "clock"
+reset = "reset"

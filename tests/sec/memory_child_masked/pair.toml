@@ -1,0 +1,15 @@
+# The read address differs where the parent does not read, and no output shows that word.
+# The designs are equal (`memory_child_masked_flat`), but the comparison of each input fails: a false FAIL.
+map = "map.txt"
+
+[reference]
+file = "../designs/fetch_kept.sv"
+top = "fetch"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fetch_kept_one.sv"
+top = "fetch"
+clock = "clock"
+reset = "reset"

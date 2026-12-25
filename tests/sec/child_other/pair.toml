@@ -1,0 +1,14 @@
+# A parent with one child stand-in against a parent of another form with the same function.
+map = "map.txt"
+
+[reference]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/outer_other.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"

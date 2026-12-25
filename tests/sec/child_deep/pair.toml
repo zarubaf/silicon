@@ -1,0 +1,14 @@
+# A child two levels below the top as a stand-in, against itself.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest.sv"
+top = "nest"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest.sv"
+top = "nest"
+clock = "clock"
+reset = "reset"

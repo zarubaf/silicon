@@ -1,0 +1,14 @@
+# The mutant of `child_deep`: another update of a register above the child. It must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/nest.sv"
+top = "nest"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nest_mutant.sv"
+top = "nest"
+clock = "clock"
+reset = "reset"

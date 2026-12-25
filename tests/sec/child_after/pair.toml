@@ -1,0 +1,14 @@
+# The mutant of `child_self`: the parents differ only after the child output. It must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/outer_after.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"

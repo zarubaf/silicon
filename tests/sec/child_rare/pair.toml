@@ -1,0 +1,14 @@
+# The parents give the child another input in a rare state. It must fail on that input.
+map = "map.txt"
+
+[reference]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/outer_rare.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"

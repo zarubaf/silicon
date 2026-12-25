@@ -1,0 +1,14 @@
+# The pair `memory_child_masked` with no stand-in: it passes.
+map = "map.txt"
+
+[reference]
+file = "../designs/fetch_kept.sv"
+top = "fetch"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/fetch_kept_one.sv"
+top = "fetch"
+clock = "clock"
+reset = "reset"

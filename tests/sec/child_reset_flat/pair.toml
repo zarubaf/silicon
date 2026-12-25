@@ -1,0 +1,14 @@
+# The pair `child_reset_late` with no stand-in: the flat pair must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/guard_late.sv"
+top = "late"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/guard_plain.sv"
+top = "late"
+clock = "clock"
+reset = "reset"

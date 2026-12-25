@@ -1,0 +1,14 @@
+# A memory child that writes `x` where its enable is 0: the `x` reaches a word, so the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/blank.sv"
+top = "show"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/blank.sv"
+top = "show"
+clock = "clock"
+reset = "reset"
