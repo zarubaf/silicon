@@ -689,7 +689,10 @@ mod tests {
         let bare = super::pair(Path::new("p"), &text.replace("reset = \"rst\"\n", "")).unwrap();
         assert_eq!(bare.sides.map(|s| s.reset), [None, None]);
         assert_eq!(subject.deps, None);
-        let deps = text.replace("[subject]\n", "[subject]\ndeps = \"../../lib/util.deps\"\n");
+        let deps = text.replace(
+            "[subject]\nfile = \"a.sv\"\n",
+            "[subject]\nfile = \"a.si\"\ndeps = \"../../lib/util.deps\"\n",
+        );
         let deps = super::pair(Path::new("tests/sec/name"), &deps).unwrap();
         assert_eq!(
             deps.sides.map(|s| s.deps),
