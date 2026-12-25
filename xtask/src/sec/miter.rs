@@ -21,7 +21,9 @@
 //!   step 0 only where neither reset is active: an active reset hides the
 //!   power-on value.
 //! - Each output must be equal on the two sides in each cycle from cycle 0
-//!   on, and so must each pair of the kind `invariant`.
+//!   on, and so must each pair of the kind `invariant`. An output of the key
+//!   `after_reset` must be equal only after the reset of cycle 0 (the
+//!   design, section 4.14).
 //! - The readers of the two registers of a pair of the kind `shared` read one
 //!   free value `shared` in each cycle, on both sides. The two registers
 //!   themselves must be equal in each cycle. In cycle 0 the line makes them
@@ -469,6 +471,7 @@ pub fn miter(
     controls: [Controls; 2],
     pairs: &[Pair],
     children: &[Child],
+    after_reset: &[String],
     steps: bool,
 ) -> Miter {
     let range = |width: usize| format!("[{}:0]", width - 1);
@@ -538,7 +541,13 @@ pub fn miter(
     }
     text.push_str("    end\n");
     for (i, (name, _, _)) in outputs() {
-        let _ = writeln!(text, "    out_{i}: assert (out_r_{i} == out_s_{i});");
+        // The window is the steps with the reset at 1 by the assumption above.
+        let after = if after_reset.contains(name) {
+            "if (cycle != 2'd0) "
+        } else {
+            ""
+        };
+        let _ = writeln!(text, "    {after}out_{i}: assert (out_r_{i} == out_s_{i});");
         labels.push((format!("out_{i}"), format!("the output `{name}`")));
     }
     labels.extend(line_asserts(&mut text, sides, pairs, &bits));
@@ -588,7 +597,7 @@ mod tests {
             (&["clk"][..], Some("rst"), false),
             (&["c$0clk"][..], Some("c$0rst"), false),
         ];
-        let miter = miter([&reference, &subject], controls, &pairs, &[], false);
+        let miter = miter([&reference, &subject], controls, &pairs, &[], &[], false);
         for line in [
             "  sec_subject S (.\\c$0clk (clock), .\\c$0rst (reset), .\\d (in_0), .\\q (out_s_0));",
             "  (* keep *) wire [1:0] own_s_0;",
@@ -648,6 +657,7 @@ mod tests {
             [(&["clock"][..], None, false); 2],
             &[],
             &children,
+            &[],
             false,
         );
         for line in [
@@ -677,13 +687,14 @@ mod tests {
             (&["clock"][..], Some("rst_n"), true),
             (&["clock"][..], Some("rst"), false),
         ];
-        let text = miter([&side, &side], controls, &[], &[], false).verilog;
+        let text = miter([&side, &side], controls, &[], &[], &[], false).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\rst_n (~reset), "));
         assert!(text.contains("sec_subject S (.\\clock (clock), .\\rst (reset), "));
         // A side with no reset has no reset pin.
         let text = miter(
             [&side, &side],
             [(&["clock"][..], None, false); 2],
+            &[],
             &[],
             &[],
             false,
@@ -700,7 +711,7 @@ mod tests {
             (&["clock", "clock_b"][..], Some("reset"), false),
             (&["c$0clk", "b$0clk"][..], Some("reset"), false),
         ];
-        let text = miter([&side, &side], controls, &pairs, &[], true).verilog;
+        let text = miter([&side, &side], controls, &pairs, &[], &[], true).verilog;
         for line in [
             "module sec_miter(\n  input clock,\n  input clock_1,\n  input reset,\n",
             "  sec_reference R (.\\clock (clock), .\\clock_b (clock_1), .\\reset (reset), ",
@@ -722,7 +733,7 @@ mod tests {
         let pair = |r, s| Pair::new(Kind::PowerOn, r, s);
         let pairs = [pair("a", "a"), pair("b", "b")];
         let controls = [(&["clock"][..], Some("reset"), false); 2];
-        let miter = miter([&reference, &subject], controls, &pairs, &[], true);
+        let miter = miter([&reference, &subject], controls, &pairs, &[], &[], true);
         for line in [
             "  (* keep *) wire reset_r_0;",
             "  (* keep *) wire reset_s_1;",
@@ -774,7 +785,7 @@ mod tests {
         let subject = side(&[("x", 2), ("y", 4)]);
         let pairs = parse("shared a[3:2] x\ninvariant {a[1:0], b} y\n").unwrap();
         let controls = [(&["clock"][..], Some("reset"), false); 2];
-        let miter = miter([&reference, &subject], controls, &pairs, &[], true);
+        let miter = miter([&reference, &subject], controls, &pairs, &[], &[], true);
         for line in [
             "  wire [1:0] shared_0 = $anyseq;",
             // The bits that no `shared` line names stay the bits of the register.
@@ -819,6 +830,21 @@ mod tests {
         assert_eq!(
             segments(&[(0, 3, 0)], &[(1, 1, 0), (2, 5, 4)]),
             [[(0, 3, 2), (1, 1, 0)], [(0, 1, 0), (2, 5, 4)]]
+        );
+    }
+
+    #[test]
+    fn an_output_after_the_reset_has_no_assertion_in_cycle_0() {
+        let side = side(&[]);
+        let controls = [(&["clock"][..], Some("reset"), false); 2];
+        let late = ["q".to_owned()];
+        let text = miter([&side, &side], controls, &[], &[], &late, false).verilog;
+        let line = "    if (cycle != 2'd0) out_0: assert (out_r_0 == out_s_0);\n";
+        assert!(text.contains(line), "{text}");
+        let text = miter([&side, &side], controls, &[], &[], &[], false).verilog;
+        assert!(
+            text.contains("    out_0: assert (out_r_0 == out_s_0);\n"),
+            "{text}"
         );
     }
 }
