@@ -186,7 +186,8 @@ fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>>
     for source in &pair.sides {
         let (file, _) = emitted(source, silicon, dir)?;
         let map = std::fs::read_to_string(file.with_extension("svnames"));
-        let side = names::side(&map.context("the key `names` needs two Silicon sides")?)?;
+        let map = map.context("the key `names` needs two Silicon sides")?;
+        let side = names::side(&map, source.reset.as_deref())?;
         ensure!(
             (Some(&side.clock), Some(&side.reset))
                 == (source.clocks.first(), source.reset.as_ref()),
