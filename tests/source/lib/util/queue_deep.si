@@ -1,0 +1,45 @@
+// The package `util`: a `Queue` of depth 8 takes 8 entries, and `count` then equals the depth. A full queue is not ready. The indices go past the last slot and back to slot 0, and the entries still come out in the order that they came.
+// TOP Deep()
+// DEPS ../../../../lib/util.deps
+import base as b;
+import util as u;
+module Deep() {
+    input enq: b::Valid[UInt[8]];
+    input deq_ready: Bool;
+    output deq: b::Valid[UInt[8]];
+    output enq_ready: Bool;
+    output count: UInt[4];
+    instance q = u::Queue(UInt[8], 8, false, false);
+    q.enq := enq;
+    q.deq_ready := deq_ready;
+    deq := q.deq;
+    enq_ready := q.enq_ready;
+    count := q.count;
+}
+// STEP in=(clock$0rst true deq_ready false enq.data 0 enq.valid false) out=(count 0 deq.data 0 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 1 enq.valid true) out=(count 0 deq.data 0 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 2 enq.valid true) out=(count 1 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 3 enq.valid true) out=(count 2 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 4 enq.valid true) out=(count 3 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 5 enq.valid true) out=(count 4 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 6 enq.valid true) out=(count 5 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 7 enq.valid true) out=(count 6 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 8 enq.valid true) out=(count 7 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 9 enq.valid true) out=(count 8 deq.data 1 deq.valid true enq_ready false)
+// STEP in=(clock$0rst false deq_ready true enq.data 9 enq.valid true) out=(count 8 deq.data 1 deq.valid true enq_ready false)
+// STEP in=(clock$0rst false deq_ready true enq.data 10 enq.valid true) out=(count 7 deq.data 2 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 11 enq.valid true) out=(count 7 deq.data 3 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 12 enq.valid true) out=(count 7 deq.data 4 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 13 enq.valid true) out=(count 7 deq.data 5 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 14 enq.valid true) out=(count 7 deq.data 6 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 15 enq.valid true) out=(count 7 deq.data 7 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 16 enq.valid false) out=(count 7 deq.data 8 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 17 enq.valid false) out=(count 6 deq.data 10 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 18 enq.valid false) out=(count 5 deq.data 11 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 19 enq.valid false) out=(count 4 deq.data 12 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 20 enq.valid false) out=(count 3 deq.data 13 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 21 enq.valid false) out=(count 2 deq.data 14 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 22 enq.valid false) out=(count 1 deq.data 15 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 23 enq.valid false) out=(count 0 deq.data 7 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 24 enq.valid false) out=(count 0 deq.data 7 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 25 enq.valid false) out=(count 0 deq.data 7 deq.valid false enq_ready true)
