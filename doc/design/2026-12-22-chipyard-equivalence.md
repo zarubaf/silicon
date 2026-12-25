@@ -19,6 +19,8 @@ The document departs from the decisions and defaults of issue #668 in these plac
 
 Section 9 states the main risk of the method. Read it before the plan.
 
+Section 13 is a proposal that waits for the owner. It replaces the start relation with a power-on witness, makes a memory one object, and gives a proof by parts.
+
 ## 2. Decisions and defaults
 
 | # | Question | State |
@@ -506,3 +508,247 @@ No second implementation exists for these modules. Each row is a flattened subtr
 11. **The reset protocol of the top.** How many cycles does the top hold its reset, and do all units leave the reset in one cycle (section 6.2)? The review gave no recommendation. This document recommends a statement of the protocol in the claim text, from the harness of Chipyard.
 12. **Borders that are exact for each cycle.** Must each border of the port match the reference in each cycle, or can a subtree be one obligation (section 9)? The review gave no recommendation. This document recommends exact borders for step 1 of the port in two steps.
 13. **State maps as expressions.** Does the map permit a function of more registers (section 9)? The review gave no recommendation. This document recommends pairs only, until a unit needs more.
+
+## 13. Proposal: power-on state, memories, and proof by parts
+
+- Status: proposal. It waits for the owner.
+- Date: 2026-12-24
+
+This section proposes three rules for the three structural problems of #762 and #766. It changes no rule of sections 1 to 12 until the owner accepts it. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
+
+### 13.1 The claim
+
+A design with free start states has a set of behaviors. A behavior is the sequence of the outputs for one start state and one input sequence. Take each input sequence with the reset at 1 in cycle 0. The equivalence of C1 says that `R` and `S` have the same set of behaviors for it.
+
+The engines prove a statement "for each trace of the miter". Equivalence also needs "there is a start state of the other side". A proof of it needs a witness: for each start state of one side, a start state of the other side with the same behavior.
+
+The start relation of section 4.2 tried to give this witness in cycle 1. That place is wrong. The shared value of cycle 1 replaces a real update. Thus the miter trace of a side is not always a real trace of that side (#762). The proposal gives the witness at power-on, before the first update. Then each trace of the miter is a real trace of each side.
+
+### 13.2 A: power-on pairs
+
+#### The rule
+
+> A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks with no engine that the lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width.
+
+The `power-on` line replaces the `start` line. The class `CONDITIONAL`, the fresh values of cycle 1, and rule 4 of section 4.2 go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays.
+
+#### Soundness
+
+Take a start state `s` of `R` and an input sequence `u` with the reset at 1 in cycle 0. Make a start state `t` of `S`: copy the value of `s` into each paired bit, and give each other bit any value. The lines pair the bits one to one, so such a `t` exists for each `s`. Then `(s, t, u)` is a trace of the miter, and each of its two halves is a real trace of its side. The engine proves equal outputs for this trace. Thus each behavior of `R` is a behavior of `S`. The argument from `S` to `R` is the same.
+
+The pairing is the choice of the witness. It is not a claim about a reachable state. The only assumption on an input stays the reset in cycle 0. A line that breaks the one-to-one rule can remove a behavior of one side, so the tool rejects it before the engine.
+
+#### What the claim assumes and what the engine proves
+
+- **Assumed:** the reset is 1 in cycle 0, and the top gets the same inputs on the two sides. The second item is the definition of the equivalence, and not a gap.
+- **Chosen, not assumed:** the pairs of the power-on state. A wrong pair can make a correct pair of designs fail, but it cannot make two different designs pass.
+- **Proven:** each output in each cycle from cycle 0 on.
+
+#### The inputs of cycle 0
+
+Section 4.1 gives the two sides independent inputs in cycle 0. Section 11 says that shared inputs are sound only because no value of cycle 0 reaches cycle 1. The proposal changes both statements:
+
+- **Shared inputs at the top are sound.** The equivalence compares the two sides on one input sequence, and cycle 0 is a part of it.
+- **Shared inputs of a child are sound only with a proof.** The parent obligation must prove the inputs of each child equal from cycle 0 on. Thus the obligation compares from cycle 0, not from cycle 1 (section 13.4).
+- **Separate inputs in cycle 0 are not complete.** The update of cycle 0 then reads different inputs on the two sides. A register `if (en) st <= d` with no reset fails against itself (experiment `a8`). So does the unit `mdu` against itself (`m5`). Thus the speed of this form does not matter: it fails correct pairs.
+
+#### Attack pairs
+
+Each pair must not pass. The experiments of section 13.6 ran each one.
+
+- **The power-on value through a register with a reset** (`start_power_on`, #762). `R` computes `st` from `y` in cycle 0, and the reset then clears `y`. `S` has no `y`. With the line `power-on st st`, both engines give `FAIL` (`a1`). The witness copies `st` at power-on, and the update of cycle 0 then differs.
+- **The next values `d` and `~d`** (`vacuous`). Both engines give `FAIL` (`a6`).
+- **A line that is not one to one.** `R` shows `a ^ b` of two registers until a write, and `S` always gives 0. The lines `power-on a c` and `power-on b c` make `a` and `b` equal at power-on. Both engines then give `PASS` (`a7`). Thus the check with no engine is necessary.
+- **A register with a reset and no line.** `power_on` against itself with only `st` paired fails (`a3`). The power-on value of `y` reaches `st` in cycle 0 on each side. With both registers paired, it passes (`a2`). Thus a map pairs each register, also a register with a reset.
+
+#### The options
+
+| Option | Sound | Complete for the Rocket shape | Engine cost | Written by hand |
+| -- | -- | -- | -- | -- |
+| 1. Power-on pairs, shared inputs from cycle 0 (this rule) | Yes, with the one-to-one check | Yes, when each register has a partner | Each of `a1` to `a8` ends in 0.5 s or less | Nothing: the name map gives the lines (section 13.4) |
+| 2. Equivalence from each two independent power-on states, after the reset | Yes | No. It fails each design whose output reads its power-on state | Low | Nothing |
+| 3. A taint bit for each power-on value | Yes, if the taint covers each path | No, for the same designs as option 2 | One more bit for each state bit. Not measured. | Nothing |
+| 4. Register invariants, with the power-on of option 2 | Yes | No. The base case fails on a register with no reset that keeps its power-on value. | Section 13.4 | Nothing, with the name map |
+
+Option 2 is the special case of option 1 with no line. It fails `hold` against itself (`a5`), `mdu` against itself (`m1`), and a queue against itself (`f3`). These failures are real: two chips with these designs can show different outputs. A queue of Chisel shows the data of an empty entry, and software can read a register of `rf_31x32` before it writes it. Thus "written before read" is false for the outputs of the Rocket shape. A tool can show it only with an invariant for each register, and for these registers no such invariant holds.
+
+Option 3 removes nothing of this problem. The outputs of these designs depend on the power-on state, so a precise taint reaches them. The result is then the result of option 2. Taint is a diagnostic: it can name the outputs that read the power-on state.
+
+Option 4 is a part of the recommendation, but with the power-on of option 1 (section 13.4).
+
+**Recommendation:** option 1, with the rule text above.
+
+#### What #696 must deliver
+
+The rule does not remove the need for #696. A reset can come again after cycle 0. Take a port with a reset on a register that the reference does not reset. A second reset clears the register of the port, and the reference keeps its value (section 4.4). The witness cannot hide this difference. Thus #696 must deliver these items, and no more:
+
+1. A source register with no reset value, and its core IR register with a free start value. The core IR has it already.
+2. A read before the first write gives the power-on value, and the value stays until a write. It is not a new free value in each cycle, and it is not an `x`.
+3. The emitted SystemVerilog of such a register has no reset branch.
+4. Its line in `PREFIX.svnames` has `-` as its reset (section 6.3). The tool makes the `power-on` line from it.
+
+Under option 2 or 3, #696 must deliver the same items. These options fail the reference against itself, so they do not change the need. Without #696, a unit whose reference has a register with no reset and a reachable second reset stays `EXEMPT`.
+
+### 13.3 B: a memory as one object
+
+#### The rule
+
+> A memory of a unit is a child of the unit, with the kind `memory`. In the parent obligation, each read data output of the memory is one free value that both sides share in each cycle. The parent proves the equalities of the inputs of the memory from cycle 0 on. These are the write enable, and the write address, the data, and the mask when the write enable is 1. They are also the read enable of a synchronous read port and its read address when the enable is 1. A combinational read port has its read address in each cycle. A separate obligation compares the two memory implementations, as a unit with the same equalities as its assumption on its inputs. In it, each word is a register, and the tool pairs the words with `power-on` lines. A memory with the same text on both sides, such as a macro, needs no memory obligation.
+
+#### Soundness
+
+The argument is the composition of section 6.1, with one change: a child gets a conditional equality of its inputs. The memory obligation proves equal read data for each input sequence that keeps the equalities. It starts from each power-on state that the lines of the words permit. The parent proves the equalities. By induction over the cycles, the read data of the two sides are equal in each cycle. Thus the shared free value of the parent stands for a value that the real designs give. The memory obligation has a second assumption, on its inputs. Some trace keeps it, because the inputs are free. Condition 6 of section 8 must permit it for the kind `memory`.
+
+The conditional equality is necessary. In the Yosys reading of the reference, a write port has an `x` address and `x` data when its enable is 0 (section 4.5). Each side then has its own free value there, so an equality in each cycle would fail the reference against itself. A memory that reads an address with the enable at 0 fails its memory obligation, so the condition hides no difference.
+
+The cases of the problem statement:
+
+- **A read of a word with no write.** The `power-on` line of the word gives the two memories one value. Without the line, a memory against itself fails (`memory`).
+- **A read and a write of one word in one cycle.** The memory obligation compares the two implementations. A memory that keeps the read address in a register gives the new data. It fails against a memory that keeps the read data, which gives the old data (`r3`).
+- **Two implementations.** A memory of 32 bits with a byte mask passes against four memories of 8 bits, one for each lane (`r1`). The lines pair each word with the concatenation of the four lanes. This is the form of a Silicon memory with a mask (section 6.4).
+- **A macro.** Section 6.4 compares at the border of the macro, and the macro is a black box on both sides. Thus the memory child has the same text on both sides. The model of the macro stays an assumption of the claim (section 6.2). Its contents get `power-on` lines, so the assumption of equal contents in cycle 1 goes away.
+
+Attack pairs: `memory_enable_low` changes the polarity of the write enable, so the parent fails on the write enable. `r3` fails in the memory obligation. A parent that writes another address when the enable is 1 fails on the address.
+
+#### The options of Yosys
+
+| Reading | What the engines get | Result |
+| -- | -- | -- |
+| `memory_map` (today) | One register for each word | Exact. With lines, 64 words pass in 31 s (`r1`). At 256 words and more, both engines reach 300 s in each form (`r4`, `r5`, `r7`, `r8`). |
+| `memory_collect` without a map, `smtbmc` | One `$mem_v2` cell. `write_smt2` gives it as an SMT array (`r6`). | The bounded check works. The miter cannot state a `power-on` line or an invariant over an array. Thus an induction proof of a memory with no reset is not possible in this form. |
+| The same, `abc pdr` | An AIGER file, which has no arrays | `abc pdr` ran and gave `FAIL` on the memory with no lines (`r6`). |
+| `memory_nordff` | The read register of a port stays outside the memory cell | Not run. It moves the read register, and it does not remove a word. |
+
+The parent with the memory as a child is cheap. A queue of 1,024 words passes in 0.3 s with the memory as a child (`f2`). As one flat unit, it reaches the limit of 300 s (`f1`).
+
+**Recommendation:** the memory child of the rule. Run one memory obligation in `memory_map` form for each pair of memory implementations, not for each instance. This is enough for `TinyRocketConfig`:
+
+- Each module with a direct read has 31 words or fewer: `rf_31x32`, and modules `ram_2x*` and `ram_8x*`. Experiment `r1` passes with 64 words.
+- The 3 macro configurations have the same text on both sides, so they need no memory obligation.
+- The parent loses each word. `RocketTile` then has about 400 registers on each side, in place of 17,917 (#766).
+
+A port that gives a large memory another implementation needs another form of the memory obligation, for example one tracked word at a free address. This section does not design it, and no experiment measured it.
+
+### 13.4 C: a proof by parts
+
+#### The rule
+
+> A pair of registers has one of two kinds. A `shared` pair reads one free value on both sides in each cycle, and the engine proves its two next values equal. An `invariant` pair keeps its two registers, and the engine proves them equal in each cycle. Each pair implies its `power-on` line. A child unit is a stand-in, as in section 6.1. Its parent proves the inputs of the child equal from cycle 0 on. The tool makes the pairs, the port map, and the module map from `PREFIX.svnames` and the netlist of the reference. A map file can change the kind of a pair.
+
+#### Soundness
+
+- **A `shared` pair.** The two registers are equal at power-on, by the line. Let them be equal in a cycle. The engine proved their next values equal for each shared value and each value of the other state. Thus they are equal in the next cycle, by induction. The shared value covers more states than the design reaches, so a correct pair can fail, but two different designs cannot pass.
+- **An `invariant` pair.** The base case is the power-on line and the reset. The induction of the engine proves the step from reachable states.
+- **A child.** The proof of the child holds for each input sequence with equal inputs from cycle 0 on. It is not limited to the sequences that the parent gives, so the stand-in is sound in each parent. The parent proves that its sequences are in this set. The port map pairs each port of the child and each port of the stand-in; the tool checks it with no engine.
+- **The power-on lines of the top** are the union of the lines of the units. Each set is one to one, and the instance trees correspond one to one (section 6.1), so the union is one to one too.
+
+The obligation compares from cycle 0. In cycle 0, a child output is then a shared free value only after the child obligation proved it equal in cycle 0. A register with no partner that an output reads in cycle 0 makes the obligation fail. In a port that keeps each register of the reference, no such register exists.
+
+The rule differs from section 6.1 in two items. Condition 3 goes away: a child gets equal inputs also in cycle 0, and the parent proves them. Item 6 of section 4.1 starts in cycle 0.
+
+A child stand-in is a contract of the simplest kind: it requires equal inputs and ensures equal outputs. A contract of ADR 0041 can require a protocol and ensure a relation between other outputs. Such a contract lets a port have other state inside a child. Step 2 of section 9 needs it, and step 1 does not.
+
+#### What the port must keep
+
+The rule closes only when the port keeps these items of the reference:
+
+- The module borders after the deduplication of `firtool`, with equal instance names.
+- The registers: the name, the width, the clock, and the presence of a reset.
+- The next-state function of each register, up to the reachable states for an `invariant` pair.
+- The port names and widths, with the rename rules of section 6.3.
+
+This is a port that has the shape of the Chisel reference. Section 9 named it the faithful copy of step 1. The constraint is acceptable for step 1 only. A port that does not keep these items needs the Lean proof of step 2 against the faithful copy.
+
+#### The options
+
+| Option | Status |
+| -- | -- |
+| Whole subtrees with outputs only | Rejected. The flat unit of 24 copies of `mdu` (2,640 register bits) ends `UNKNOWN` (`c1`). |
+| `invariant` pairs for each register | Sound, and it passed each correct pair. It is slow: 104 s and 223 s for 2,640 bits (`c2`). It stays the fallback kind. |
+| `shared` pairs for each register | Recommended as the default kind. The same unit passes in 1.5 s (`c3`), and the mutant fails in 1.2 s (`c7`). A copy of 8 units in single gates passes too (`c6`). |
+| Children as stand-ins | Recommended at each border of the reference. The parent of the 24 units has 72 bits, and its proof takes 0.5 s (`c4`). The child proof is `m3` or `m4`. |
+| A refinement map with expressions | Kept for one unit at a time (section 12, question 13). |
+| k-induction with more depth | Rejected as the method. At depth 5, the flat unit ends `UNKNOWN` (`c1`). A greater depth was not measured. |
+
+**Recommendation:** `shared` pairs from the name map by default. Use an `invariant` pair where a `shared` pair fails on a correct port. Use a stand-in for each child at each border of the reference.
+
+### 13.5 D: slices, milestone, and decisions
+
+Each slice is one pull request. The tool changes in `xtask/`, and the test pairs change in their own commit.
+
+| Slice | Content | Done when |
+| -- | -- | -- |
+| 1 | `power-on` lines replace `start` lines. The miter compares from cycle 0. The one-to-one check replaces rules 1 to 4. | `start_power_on`, `vacuous`, and a new pair with a line that is not one to one give `FAIL`. `reset_none_self` and `memory_self` give `PASS`. The inventory has no `CONDITIONAL` line. |
+| 2 | The kind `shared` | `multiply_self` gives `PASS` with `shared` pairs. Each mutant pair gives `FAIL`. A new correct pair that needs a reachable state fails as `shared` and passes as `invariant`. |
+| 3 | The map from `PREFIX.svnames` and the reference netlist, with the rename rules of section 6.3 | A Silicon queue against a reference queue in `tests/sec/` passes with no map file. |
+| 4 | Child stand-ins with inputs compared from cycle 0, and a record with the child results | A pair with a child mutant fails in the child obligation. A pair with a parent that drives a child input in another way fails in the parent obligation. |
+| 5 | The memory child and the memory obligation | A queue with a memory of 1,024 words passes. `r3`, `memory_enable_low`, and `memory_unwritten` without lines fail. |
+| 6 | The first real units, by hand outside `just ci` (#673) | `MulDiv` gives `PASS` against itself. Then `Rocket` does, with each child as a stand-in, except `CSRFile`, which is in its unit (section 6.5). |
+
+The first milestone is the end of slice 2. `MulDiv` against itself then gives `PASS` with `power-on` and `shared` pairs by name, and the inventory has no `CONDITIONAL` line. The run of `MulDiv` is by hand until #673 permits its text in the repository. Slices 1 and 2 need neither #696 nor #699. The second milestone is `Rocket` against itself by parts, after slice 4.
+
+The decisions for the owner:
+
+1. **The claim.** Does the equivalence of C1 use a power-on witness, with the `power-on` line in place of the `start` line and the class `CONDITIONAL`? Recommendation: yes. Consequence: the claim text says "for each power-on state of one side, a power-on state of the other side gives equal outputs". Section 6.2 loses the assumption on the contents of the macros.
+2. **The first compared cycle.** Does the obligation compare from cycle 0, and not from cycle 1 as C5 says? Recommendation: yes. Consequence: a register with no partner that an output reads in cycle 0 fails the unit, and the composition needs no rule for cycle 0.
+3. **A register with no reset value (#696).** Recommendation: accept it with the four items of section 13.2 and no more. Consequence: the queue of the pilot passes with no restriction, and the vectors of #693 must start with a reset.
+4. **The memory child.** Is a memory a child with a memory obligation for each pair of implementations? Recommendation: yes. Consequence: a parent obligation loses its words, and the memory obligation becomes a part of each claim.
+5. **The shape of the port.** Must step 1 of the port keep the module borders, the instance names, and the registers of the reference? Recommendation: yes, for step 1 only. Consequence: the port of step 1 is throwaway code in the shape of Chisel, and step 2 needs the contracts of ADR 0041.
+6. **The proof of the rules.** Must Lean prove the witness argument and the composition of section 13.4 before the milestone claim? Recommendation: yes, as question 7 asks for the composition. Consequence: until then, the rules have the status Trusted in `doc/trust.md`.
+
+### 13.6 Evidence
+
+Each experiment ran on 2026-12-24 on a compute host with the tools of section 11, in a job directory that the job removed. A script of about 280 lines of Python wrote each miter with Yosys and SymbiYosys, and it is not in the repository. Each design is new for this experiment, or it comes from `tests/sec/designs/`. The experiments used no reference text of Chipyard.
+
+The miter has the forms of this section. The time limit of each engine was 300 s. `smtbmc` used a depth of 5, except where a row names depth 1. Yosys gave the registers with `expose -dff`, and with `expose -dff -cut` for `shared` pairs.
+
+- `mdu` is a unit for multiply and divide of 32 bits, one bit in each cycle. It has 107 register bits, and only its state of 2 bits has a reset. Its result shows the state also when it is not valid. It is easier than `MulDiv` of the reference: `abc pdr` proves it against itself with outputs only (`m2`).
+- `cluster` puts 24 units of `mdu` behind a dispatcher, with 2,640 register bits. This is about the size of `Rocket`.
+- A copy in single gates comes from `proc`, `techmap`, and `aigmap` of Yosys. It has another structure, and it keeps the names of the registers.
+- `ram` has one write port with a byte mask and one synchronous read port. `fifo` is a queue on `ram`, and it shows the read data also when it is empty.
+
+| # | Pair | Form | Register bits of each side | `smtbmc` | `abc pdr` |
+| -- | -- | -- | -- | -- | -- |
+| `a1` | `power_on` against `power_on_plain`, the line `power-on st st` | Power-on | 3, 2 | `FAIL`, 0.4 s | `FAIL`, 0.5 s |
+| `a1b` | The same, compared from cycle 1 | Power-on | 3, 2 | `FAIL`, 0.4 s | `FAIL`, 0.4 s |
+| `a2` | `power_on` against itself, a line for each register | Power-on | 3, 3 | `PASS`, 0.4 s | `PASS`, 0.3 s |
+| `a3` | `power_on` against itself, only the line for `st` | Power-on | 3, 3 | `FAIL`, 0.4 s | `FAIL`, 0.4 s |
+| `a4` | `hold` against itself, with its line | Power-on | 4, 4 | `PASS`, 0.4 s | `PASS`, 0.3 s |
+| `a5` | `hold` against itself, no line | Option 2 | 4, 4 | `FAIL`, 0.3 s | `FAIL`, 0.5 s |
+| `a6` | The next values `d` and `~d` | Power-on | 1, 1 | `FAIL`, 0.4 s | `FAIL`, 0.5 s |
+| `a7` | `a ^ b` against 0, lines that are not one to one | Power-on | 2, 1 | `PASS`, 0.4 s | `PASS`, 0.3 s |
+| `a8` | `hold` against itself, separate inputs in cycle 0 | Power-on | 4, 4 | `FAIL`, 0.3 s | `FAIL`, 0.3 s |
+| `m1` | `mdu` against itself, no line | Option 2 | 107 | `FAIL`, 0.5 s | `FAIL`, 0.7 s |
+| `m2` | `mdu` against itself, outputs only | Power-on | 107 | `UNKNOWN`, 0.6 s | `PASS`, 3.2 s |
+| `m3` | `mdu` against itself | `invariant` | 107 | `PASS`, 0.6 s | `PASS`, 0.7 s |
+| `m4` | `mdu` against itself | `shared` | 107 | `PASS`, 0.4 s | `PASS`, 0.5 s |
+| `m5` | `mdu` against itself, separate inputs in cycle 0 | `invariant` | 107 | `FAIL`, 0.5 s | `FAIL`, 0.7 s |
+| `m6` | `mdu` against its copy in gates, outputs only | Power-on | 107 | `UNKNOWN`, 1.3 s | `PASS`, 3.4 s |
+| `m7` | `mdu` against its copy in gates | `invariant` | 107 | `PASS`, 1.1 s | `PASS`, 1.1 s |
+| `m8` | `mdu` against its copy in gates | `shared` | 107 | `PASS`, 1.1 s | `PASS`, 0.8 s |
+| `m9` | `mdu` against a mutant of the divide step | `invariant` | 107 | `FAIL`, 0.5 s | `FAIL`, 0.7 s |
+| `m10` | The same mutant | `shared` | 107 | `FAIL`, 0.4 s | `FAIL`, 0.6 s |
+| `c1` | `cluster` against itself, outputs only | Power-on | 2,640 | `UNKNOWN`, 3.8 s | Limit |
+| `c2` | `cluster` against itself | `invariant` | 2,640 | `PASS`, 104 s | `PASS`, 223 s |
+| `c3` | `cluster` against itself | `shared` | 2,640 | `PASS`, 1.5 s | `PASS`, 18 s |
+| `c4` | The parent of `cluster` with 24 stand-ins | `invariant` | 72 | `PASS`, 0.5 s | `PASS`, 0.6 s |
+| `c5` | `cluster` of 8 units against its copy in gates | `invariant` | 928 | `PASS`, 16 s | `PASS`, 22 s |
+| `c6` | The same | `shared` | 928 | `PASS`, 31 s | `PASS`, 5.9 s |
+| `c7` | `cluster` against the mutant | `shared` | 2,640 | `FAIL`, 1.2 s | `FAIL`, 4.0 s |
+| `r1` | `ram` of 64 words against four lanes of 8 bits | `invariant` | 2,080 | `PASS`, 31 s | `PASS`, 22 s |
+| `r3` | `ram` against `ram_addr`, 64 words | `invariant` | 2,080, 2,054 | `FAIL`, 3.1 s | `FAIL`, 4.0 s |
+| `r4` | `ram` of 1,024 words against itself, at depth 5 and at depth 1 | `invariant`, `shared` | 32,800 | Limit | Limit |
+| `r5` | `ram` of 256 words against four lanes, at depth 5 and at depth 1 | `invariant` | 8,224 | Limit | Limit |
+| `r7` | `ram` of 256 words against itself, at depth 1 | `invariant`, `shared` | 8,224 | Limit | `PASS` with `shared`, 278 s. Limit with `invariant`. |
+| `r8` | `ram` of 2,048 words against itself, at depth 1 | `shared` | 65,568 | Limit | Limit |
+| `r6` | `ram` of 64 words against itself, as an array, no line | Option 2 | 0 | `FAIL`, 0.5 s | `FAIL`, 2.0 s |
+| `f1` | `fifo` of 1,024 words, flat, at depth 5 and at depth 1 | `invariant` | 32,823 | Limit | Limit |
+| `f2` | `fifo` of 1,024 words with the memory as a child | `invariant` | 23 | `PASS`, 0.3 s | `PASS`, 0.4 s |
+| `f3` | `fifo` of 1,024 words, no line | Option 2 | 32,823 | `FAIL`, 55 s | `FAIL`, 72 s |
+| `f4` | `fifo` of 64 words against itself, outputs only | Power-on | 2,095 | `UNKNOWN`, 4.7 s | Limit |
+
+- "Limit" is the limit of 300 s. "Outputs only" is a miter with `power-on` lines and no other pair.
+- The cover of `a1`, `a2`, `a4`, and `m2` reached cycle 2, so the `power-on` assumption removed no trace.
+- `r3` gives the new data on a read of the written word, and `ram` gives the old data.
+- In `r6`, the SMT-LIB text of the model names an array 12 times. The miter has no line for an array, so the pair fails.
+- `cluster` reads the ready of a unit with a loop over the units. A first form read it with an index outside the range, and `abc pdr` then stopped with no result. The cause was not examined.
