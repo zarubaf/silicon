@@ -1,0 +1,14 @@
+# A `shared` line between an asynchronous and a synchronous reset.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "async_load"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "sync_load"
+clock = "clock"
+reset = "reset"

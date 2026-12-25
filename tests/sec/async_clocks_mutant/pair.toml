@@ -1,0 +1,16 @@
+# The mutant of `async_clocks_self`.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "async_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_clocks_mutant"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

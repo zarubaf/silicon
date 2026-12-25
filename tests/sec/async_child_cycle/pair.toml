@@ -1,0 +1,14 @@
+# A path from the reset pin of the child through its output back to the pin.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "async_parent_cycle"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_parent_cycle"
+clock = "clock"
+reset = "reset"

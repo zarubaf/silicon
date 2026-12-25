@@ -1,0 +1,2 @@
+shared s0 s0
+shared s1 s1

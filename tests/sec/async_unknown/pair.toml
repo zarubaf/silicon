@@ -1,0 +1,13 @@
+# A reset value with an `x`.
+
+[reference]
+file = "../designs/async.sv"
+top = "async_load"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_unknown"
+clock = "clock"
+reset = "reset"

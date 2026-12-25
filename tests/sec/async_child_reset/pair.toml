@@ -1,0 +1,14 @@
+# The subject gives the reset pin of the child another signal.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "async_parent"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_parent_enable"
+clock = "clock"
+reset = "reset"
