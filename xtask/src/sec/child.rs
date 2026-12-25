@@ -20,12 +20,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result};
 
 use super::rtlil::{
-    Cell, FREE, Module, PLAIN, Port, cone, drives, first, graph, is_unknown, parse, wires,
+    Cell, FREE, Module, PLAIN, Port, REGISTERS, cone, drives, first, graph, held, is_unknown,
+    parse, reset_fault, wires,
 };
 
 /// The state cells that a child can hold: a register, and the ports of a
 /// memory. Each other cell kind outside [`PLAIN`] is a fault of a child.
-const STATE: [&str; 5] = ["$dff", "$memrd", "$memrd_v2", "$memwr", "$memwr_v2"];
+const STATE: [&str; 7] = [
+    "$dff",
+    "$adff",
+    "$adffe",
+    "$memrd",
+    "$memrd_v2",
+    "$memwr",
+    "$memwr_v2",
+];
 
 /// A pin of a stand-in: the index of its `child` line and its name.
 pub type Pin = (usize, String);
@@ -108,6 +117,9 @@ pub struct Kept {
     deps: BTreeMap<String, BTreeSet<String>>,
     /// Why the module cannot be a stand-in.
     pub fault: Option<String>,
+    /// Whether a register of the module has an asynchronous reset. The pair
+    /// then runs in steps (the design, section 4.11).
+    pub asynchronous: bool,
 }
 
 /// The module `kind` of the RTLIL text `text`, which [`keep`] kept.
@@ -126,16 +138,16 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         .filter(|p| p.2)
         .map(|p| format!("\\{}", p.0))
         .collect();
+    let graph = graph(&module);
     let checked = match boxed(text, kind) {
         Some(key) => Err(format!("the attribute `{key}`: the module is a box")),
-        None => check(&module, block, &inputs)
+        None => check(&module, block, &inputs, &graph)
             .and_then(|clocks| undriven(&module).map_or(Ok(clocks), Err)),
     };
     let (clocks, fault) = match checked {
         Ok(clocks) => (clocks, None),
         Err(fault) => (BTreeSet::new(), Some(fault)),
     };
-    let graph = graph(&module);
     let mut deps = BTreeMap::new();
     for (name, _, _) in pins.iter().filter(|p| !p.2) {
         let cone = cone(&graph, &format!("\\{name}"));
@@ -148,6 +160,7 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         text: normal(block),
         deps,
         fault,
+        asynchronous: module.cells.iter().any(Cell::is_asynchronous),
     })
 }
 
@@ -319,11 +332,14 @@ fn normal(block: &str) -> String {
 /// The clock pins of `module`, or the first reason why it cannot be a
 /// stand-in. Two copies of one text are one function of their power-on
 /// state and their inputs only with no free value inside: each `x` of the
-/// text is a free value of its side (the design, section 4.5).
+/// text is a free value of its side (the design, section 4.5). The
+/// asynchronous reset of a register is a function of the input pins, as
+/// [`reset_fault`] checks with `graph`, the paths of the module.
 fn check(
     module: &Module,
     block: &str,
     inputs: &BTreeSet<String>,
+    graph: &BTreeMap<&str, Vec<&str>>,
 ) -> Result<BTreeSet<String>, String> {
     let mut clocks = BTreeSet::new();
     let mut sizes = BTreeMap::new();
@@ -335,6 +351,7 @@ fn check(
         }
     }
     let gated = gated(module);
+    let held = held(module);
     for (index, cell) in module.cells.iter().enumerate() {
         let kind = cell.kind.as_str();
         if FREE.contains(&kind) {
@@ -343,7 +360,11 @@ fn check(
         if !PLAIN.contains(&kind) && !STATE.contains(&kind) {
             return Err(format!("a cell `{kind}`: not in this version"));
         }
-        let clocked = kind == "$dff" || (kind != "$scopeinfo" && cell.is_one("\\CLK_ENABLE"));
+        let register = REGISTERS.contains(&kind);
+        let clocked = register || (kind != "$scopeinfo" && cell.is_one("\\CLK_ENABLE"));
+        if let Some(fault) = reset_fault(cell, graph, &held, "a register") {
+            return Err(fault);
+        }
         for (port, value) in &cell.connects {
             let free =
                 kind.starts_with("$memrd") && !clocked && (port == "\\CLK" || port == "\\EN");
@@ -751,6 +772,25 @@ mod tests {
         let short = whole.replace("size 4", "size 3");
         let fault = Some("a memory read that can be outside the range");
         assert_eq!(kept_of(&short).fault.as_deref(), fault);
+    }
+
+    #[test]
+    fn the_asynchronous_reset_of_a_child_is_a_path_from_its_pin() {
+        let from = "cell $dff $procdff$4\n";
+        let to = |reset: &str| {
+            format!(
+                "cell $adff $procdff$4\n    parameter \\ARST_POLARITY 1'1\n    \
+                 parameter \\ARST_VALUE 2'00\n    connect \\ARST {reset}\n"
+            )
+        };
+        let kept = kept_of(&KEPT.replace(from, &to("\\d [0]")));
+        assert_eq!((kept.fault, kept.asynchronous), (None, true));
+        // `q` shows the register, which shows its reset in the same step.
+        assert_eq!(kept.deps["q"], BTreeSet::from(["d".to_owned()]));
+        let own = kept_of(&KEPT.replace(from, &to("\\r [1]")));
+        let fault = "the asynchronous reset of a register reads `r`, a register or a free value";
+        assert_eq!(own.fault.as_deref(), Some(fault));
+        assert!(!kept_of(KEPT).asynchronous);
     }
 
     #[test]

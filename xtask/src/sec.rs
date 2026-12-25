@@ -7,10 +7,11 @@
 //! Each directory of `tests/sec/` with a file `pair.toml` is one pair. The
 //! file names a reference and a subject, each with its top, its clock, and
 //! its reset. The key `clocks` of a side names more clock inputs, and the
-//! two sides pair them by position (the design, section 4.10). A side with
-//! no key `reset` has no reset, and then the other
-//! side has none too. The key `reset_low = true` marks a reset that acts on
-//! 0. A side is a Verilog file, or a Silicon file that `silicon build` turns
+//! two sides pair them by position (the design, section 4.10). A pair with a
+//! register with an asynchronous reset runs in steps too, also with one clock
+//! (section 4.11). A side with no key `reset` has no reset, and then the
+//! other side has none too. The key `reset_low = true` marks a reset that
+//! acts on 0. A side is a Verilog file, or a Silicon file that `silicon build` turns
 //! into one. Each other port needs a partner of the same name, width, and
 //! direction on the other side. The key `map` names the register map
 //! ([`map`]). With the key `names = true`, the register map comes from the
@@ -285,8 +286,13 @@ fn read_sides(
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
-    // With more clocks, the engine counts steps (the design, section 4.10).
-    let steps = pair.sides[0].clocks.len() > 1;
+    // With more clocks or an asynchronous reset, the engine counts steps (the
+    // design, sections 4.10 and 4.11).
+    let asynchronous = sides.iter().any(|(read, _, kept)| {
+        let registers = &read.registers;
+        registers.iter().any(|r| r.asynchronous.is_some()) || kept.iter().any(|k| k.asynchronous)
+    });
+    let steps = pair.sides[0].clocks.len() > 1 || asynchronous;
     Ok((sides, faults, steps))
 }
 

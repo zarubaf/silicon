@@ -137,6 +137,7 @@ mod tests {
         let register = |(name, width): &(&str, usize)| Register {
             name: (*name).to_owned(),
             width: *width,
+            asynchronous: None,
         };
         Side {
             ports: Vec::new(),

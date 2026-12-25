@@ -58,6 +58,10 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The selection of each register cell of [`rtlil::REGISTERS`] that drives
+/// a wire of the selection before it.
+const KEEP: &str = "%ci1:+$dff[Q]:+$adff[Q]:+$adffe[Q] t:$dff t:$adff t:$adffe %u %u %i";
+
 /// Reads the module `top` of the Verilog `file` as the side `side` (0 or 1)
 /// into `dir`, with a stand-in for each instance of `paths`. Each constant
 /// table of `firtool` becomes a concatenation ([`concatenations`]). Yosys
@@ -129,7 +133,7 @@ pub fn read_side(
     }
     let _ = write!(
         script,
-        "; memory_collect; memory_map; setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; \
+        "; memory_collect; memory_map; setattr -set keep 1 w:\\* {KEEP}; \
          opt_clean; setundef -undriven -anyseq; write_rtlil {module}.il"
     );
     yosys(dir, &[script]).with_context(context)?;
