@@ -1,0 +1,23 @@
+// The package `util`: `priority_arbiter` gives the output to the valid input with the lowest index. The input `i` is ready when the output is ready and no input below `i` is valid. With no valid input, the output shows the last input. The lengths are 3 and 1, and an element is a struct or a number.
+// TOP Pick()
+// DEPS ../../../../lib/util.deps
+import base as b;
+import util as u;
+struct Request {
+    address: UInt[4],
+    write: Bool,
+}
+module Pick() domains() {
+    input requests: [b::Valid[Request]; 3];
+    input word: b::Valid[UInt[8]];
+    input out_ready: Bool;
+    output three: u::Arbitration[Request, 3];
+    output one: u::Arbitration[UInt[8], 1];
+    three := u::priority_arbiter(requests, out_ready);
+    one := u::priority_arbiter(UInt[8], 1, [word], out_ready);
+}
+// STEP in=(out_ready true requests.0.data.address 1 requests.0.data.write false requests.0.valid false requests.1.data.address 2 requests.1.data.write true requests.1.valid false requests.2.data.address 3 requests.2.data.write false requests.2.valid false word.data 7 word.valid false) out=(one.out.data 7 one.out.valid false one.ready.0 true one.chosen 0 three.out.data.address 3 three.out.data.write false three.out.valid false three.ready.0 true three.ready.1 true three.ready.2 true three.chosen 2)
+// STEP in=(out_ready true requests.0.data.address 1 requests.0.data.write false requests.0.valid false requests.1.data.address 2 requests.1.data.write true requests.1.valid true requests.2.data.address 3 requests.2.data.write false requests.2.valid true word.data 7 word.valid true) out=(one.out.data 7 one.out.valid true one.ready.0 true one.chosen 0 three.out.data.address 2 three.out.data.write true three.out.valid true three.ready.0 true three.ready.1 true three.ready.2 false three.chosen 1)
+// STEP in=(out_ready true requests.0.data.address 1 requests.0.data.write false requests.0.valid true requests.1.data.address 2 requests.1.data.write true requests.1.valid true requests.2.data.address 3 requests.2.data.write false requests.2.valid true word.data 8 word.valid true) out=(one.out.data 8 one.out.valid true one.ready.0 true one.chosen 0 three.out.data.address 1 three.out.data.write false three.out.valid true three.ready.0 true three.ready.1 false three.ready.2 false three.chosen 0)
+// STEP in=(out_ready false requests.0.data.address 1 requests.0.data.write false requests.0.valid true requests.1.data.address 2 requests.1.data.write true requests.1.valid false requests.2.data.address 3 requests.2.data.write false requests.2.valid true word.data 9 word.valid false) out=(one.out.data 9 one.out.valid false one.ready.0 false one.chosen 0 three.out.data.address 1 three.out.data.write false three.out.valid true three.ready.0 false three.ready.1 false three.ready.2 false three.chosen 0)
+// STEP in=(out_ready true requests.0.data.address 5 requests.0.data.write true requests.0.valid false requests.1.data.address 6 requests.1.data.write false requests.1.valid false requests.2.data.address 7 requests.2.data.write true requests.2.valid true word.data 9 word.valid false) out=(one.out.data 9 one.out.valid false one.ready.0 true one.chosen 0 three.out.data.address 7 three.out.data.write true three.out.valid true three.ready.0 true three.ready.1 true three.ready.2 true three.chosen 2)

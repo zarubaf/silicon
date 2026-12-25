@@ -1,0 +1,12 @@
+// The package `util`: `priority_arbiter` rejects an array without inputs, because no input can win.
+// TOP M()
+// DEPS ../../../../lib/util.deps
+// expected-error S014 @util/lib.si:74
+// expected-message: static assertion failed: priority_arbiter needs N of at least 1
+import base as b;
+import util as u;
+module M() domains() {
+    input requests: [b::Valid[UInt[8]]; 0];
+    output y: Bool;
+    y := u::priority_arbiter(requests, true).out.valid;
+}
