@@ -1,0 +1,14 @@
+# An asynchronous reset against a data input that clears the register, with a line.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "hold_async"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "hold_input"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,13 @@
+# An asynchronous reset against a synchronous reset whose output is 0 where the reset is 1. They differ only after a reset pulse between two edges.
+
+[reference]
+file = "../designs/async.sv"
+top = "async_load"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "sync_masked"
+clock = "clock"
+reset = "reset"

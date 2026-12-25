@@ -1,0 +1,13 @@
+# A cell reads the one clock of a pair with an asynchronous reset.
+
+[reference]
+file = "../designs/async.sv"
+top = "async_load"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_clock_data"
+clock = "clock"
+reset = "reset"

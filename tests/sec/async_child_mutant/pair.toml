@@ -1,0 +1,14 @@
+# The mutant of `async_child_self`.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "async_parent"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_parent_mutant"
+clock = "clock"
+reset = "reset"

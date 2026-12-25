@@ -1,0 +1,14 @@
+# A cell reads the one clock of a pair. Without the check, the engine proves the pair.
+map = "map.txt"
+
+[reference]
+file = "../designs/clock_one.sv"
+top = "clock_one_plain"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/clock_one.sv"
+top = "clock_one_gated"
+clock = "clock"
+reset = "reset"

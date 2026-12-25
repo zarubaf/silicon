@@ -1,0 +1,15 @@
+# A reset that acts on 0 against itself.
+
+[reference]
+file = "../designs/async.sv"
+top = "async_low"
+clock = "clock"
+reset = "reset"
+reset_low = true
+
+[subject]
+file = "../designs/async.sv"
+top = "async_low"
+clock = "clock"
+reset = "reset"
+reset_low = true

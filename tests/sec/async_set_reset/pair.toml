@@ -1,0 +1,13 @@
+# A register with an asynchronous set and an asynchronous reset.
+
+[reference]
+file = "../designs/async.sv"
+top = "async_load"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_set_reset"
+clock = "clock"
+reset = "reset"
