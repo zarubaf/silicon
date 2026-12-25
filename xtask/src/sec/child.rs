@@ -19,7 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 
-use super::rtlil::{Cell, FREE, Module, PLAIN, Port, is_unknown, parse};
+use super::rtlil::{
+    Cell, FREE, Module, PLAIN, Port, cone, drives, first, graph, is_unknown, parse, wires,
+};
 
 /// The state cells that a child can hold: a register, and the ports of a
 /// memory. Each other cell kind outside [`PLAIN`] is a fault of a child.
@@ -377,79 +379,6 @@ fn check(
         return Err("an `x` constant, which is a free value of each side".to_owned());
     }
     Ok(clocks)
-}
-
-/// The number of words of the first signal of `words`, a connection.
-fn first(words: &[String]) -> usize {
-    if words.first().is_some_and(|w| w == "{") {
-        let mut depth = 0;
-        for (at, word) in words.iter().enumerate() {
-            depth += usize::from(word == "{");
-            depth -= usize::from(word == "}");
-            if depth == 0 {
-                return at + 1;
-            }
-        }
-    }
-    1 + usize::from(words.get(1).is_some_and(|w| w.starts_with('[')))
-}
-
-/// The wires of the words `words` of a signal.
-fn wires<'a>(words: impl IntoIterator<Item = &'a str>) -> impl Iterator<Item = &'a str> {
-    words.into_iter().filter(|w| w.starts_with(['\\', '$']))
-}
-
-/// The wires that each wire of `module` reads with no register between.
-/// The output of a cell reads each input of the cell. A register and a
-/// memory port with a clock end each path, and a memory read with no clock
-/// reads its address.
-fn graph(module: &Module) -> BTreeMap<&str, Vec<&str>> {
-    let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for cell in &module.cells {
-        let kind = cell.kind.as_str();
-        let state = kind == "$dff" || kind.starts_with("$memwr") || cell.is_one("\\CLK_ENABLE");
-        if state || kind == "$scopeinfo" {
-            continue;
-        }
-        let output = |port: &String| port == "\\Y" || port == "\\DATA";
-        let read: Vec<&str> = cell
-            .connects
-            .iter()
-            .filter(|(port, _)| !output(port))
-            .flat_map(|(_, value)| wires(value.split_whitespace()))
-            .collect();
-        for (_, value) in cell.connects.iter().filter(|(port, _)| output(port)) {
-            for wire in wires(value.split_whitespace()) {
-                graph.entry(wire).or_default().extend(&read);
-            }
-        }
-    }
-    for link in &module.links {
-        let (to, from) = link.split_at(first(link).min(link.len()));
-        let from: Vec<&str> = wires(from.iter().map(String::as_str)).collect();
-        for wire in wires(to.iter().map(String::as_str)) {
-            graph.entry(wire).or_default().extend(&from);
-        }
-    }
-    graph
-}
-
-/// The wires that `start` reads through `graph`.
-fn cone<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>, start: &str) -> BTreeSet<&'a str> {
-    let mut seen = BTreeSet::new();
-    let mut work: Vec<&str> = graph.get(start).cloned().unwrap_or_default();
-    while let Some(wire) = work.pop() {
-        if seen.insert(wire) {
-            work.extend(graph.get(wire).into_iter().flatten());
-        }
-    }
-    seen
-}
-
-/// Whether the port `port` of `cell` is an output of the cell, for each cell
-/// that a stand-in can hold.
-fn drives(cell: &Cell, port: &str) -> bool {
-    port == "\\Y" || port == "\\Q" || (port == "\\DATA" && cell.kind.starts_with("$memrd"))
 }
 
 /// Each `x` constant of `module` that only a memory write with its enable

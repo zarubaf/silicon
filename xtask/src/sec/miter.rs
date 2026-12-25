@@ -239,6 +239,7 @@ fn head(clocks: usize, widths: &[usize]) -> String {
 /// The miter of the two sides with the pairs `pairs` and the stand-ins
 /// `children`. `controls` names the clocks and the reset of each side, and
 /// whether the reset acts on 0. The two sides have one number of clocks.
+/// With `steps`, the engine counts steps (the design, section 4.10).
 /// The ports, the pairs, and the stand-ins must have no fault, and the
 /// ports of a side hold no pin of a stand-in.
 pub fn miter(
@@ -246,6 +247,7 @@ pub fn miter(
     controls: [Controls; 2],
     pairs: &[Pair],
     children: &[Child],
+    steps: bool,
 ) -> Miter {
     let wire =
         |prefix: &str, side: usize, index: usize| format!("{prefix}_{}_{index}", ["r", "s"][side]);
@@ -309,10 +311,10 @@ pub fn miter(
     }
     let mut labels = Vec::new();
     text.push_str("  always @* begin\n    if (cycle == 2'd0) begin\n      assume (reset);\n");
-    // With more clocks, `cycle` counts the rising edges of the first clock,
-    // so the reset is 1 in each step before its first edge. Another clock can
-    // rise in those steps, so the lines pair the power-on values in step 0.
-    if controls[0].0.len() > 1 {
+    // In steps, `cycle` counts the rising edges of the first clock, so the
+    // reset is 1 in each step before its first edge. Another clock can rise
+    // in those steps, so the lines pair the power-on values in step 0.
+    if steps {
         text.push_str("    end\n    if ($initstate) begin\n");
     }
     for pair in pairs {
@@ -388,7 +390,7 @@ mod tests {
             (&["clk"][..], Some("rst"), false),
             (&["c$0clk"][..], Some("c$0rst"), false),
         ];
-        let miter = miter([&reference, &subject], controls, &pairs, &[]);
+        let miter = miter([&reference, &subject], controls, &pairs, &[], false);
         for line in [
             "  sec_subject S (.\\c$0clk (clock), .\\c$0rst (reset), .\\d (in_0), .\\q (out_s_0));",
             "  (* keep *) wire [1:0] own_s_0;",
@@ -448,6 +450,7 @@ mod tests {
             [(&["clock"][..], None, false); 2],
             &[],
             &children,
+            false,
         );
         for line in [
             "  wire [2:0] pin_0_1 = $anyseq;",
@@ -476,11 +479,18 @@ mod tests {
             (&["clock"][..], Some("rst_n"), true),
             (&["clock"][..], Some("rst"), false),
         ];
-        let text = miter([&side, &side], controls, &[], &[]).verilog;
+        let text = miter([&side, &side], controls, &[], &[], false).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\rst_n (~reset), "));
         assert!(text.contains("sec_subject S (.\\clock (clock), .\\rst (reset), "));
         // A side with no reset has no reset pin.
-        let text = miter([&side, &side], [(&["clock"][..], None, false); 2], &[], &[]).verilog;
+        let text = miter(
+            [&side, &side],
+            [(&["clock"][..], None, false); 2],
+            &[],
+            &[],
+            false,
+        )
+        .verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\d (in_0), "));
     }
 
@@ -496,7 +506,7 @@ mod tests {
             (&["clock", "clock_b"][..], Some("reset"), false),
             (&["c$0clk", "b$0clk"][..], Some("reset"), false),
         ];
-        let text = miter([&side, &side], controls, &pairs, &[]).verilog;
+        let text = miter([&side, &side], controls, &pairs, &[], true).verilog;
         for line in [
             "module sec_miter(\n  input clock,\n  input clock_1,\n  input reset,\n",
             "  sec_reference R (.\\clock (clock), .\\clock_b (clock_1), .\\reset (reset), ",
