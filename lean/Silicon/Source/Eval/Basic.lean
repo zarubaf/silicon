@@ -1069,11 +1069,14 @@ def layoutOrder (ps : Array α) (decl : α → PortDecl) : List α × List α :=
   let sorted := ps.toList.mergeSort fun x y => portBefore (ident x) (ident y)
   (sorted.filter fun x => (decl x).input, sorted.filter fun x => !(decl x).input)
 
-/-! A register. Its declared domain is an index of the domain table (section 5.6). -/
+/-!
+A register. Its declared domain is an index of the domain table (section 5.6). A register without
+a reset value has no `init`.
+-/
 structure RegDecl where
   path : Path
   ty : Ty
-  init : Value
+  init : Option Value
   pos : Pos
   domain : Nat
 

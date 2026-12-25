@@ -398,7 +398,7 @@ inductive Stmt where
   | local (pos : Pos) (mutable : Bool) (name : Binder) (ty : Option TypeExpr) (value : Expr)
   | assign (pos : Pos) (target value : Expr)
   | connect (pos : Pos) (target value : Expr)
-  | reg (pos : Pos) (name : Binder) (ty : TypeExpr) (domain : Option Expr) (init : Expr)
+  | reg (pos : Pos) (name : Binder) (ty : TypeExpr) (domain : Option Expr) (init : Option Expr)
   | wire (pos : Pos) (name : Binder) (ty : TypeExpr) (domain : Option Expr)
   | mem (pos : Pos) (name : Binder) (word : TypeExpr) (depth : Expr) (domain : Option Expr)
   | input (pos : Pos) (name : Binder) (form : PortForm Expr) (ty : TypeExpr)
@@ -1520,7 +1520,7 @@ mutual
     | .reg p n ty dm i => do
       let ty ← typeExpr ty
       let dm ← domainRef dm
-      let i ← expr i
+      let i ← i.mapM expr
       return .reg p (← declare n) ty dm i
     | .wire p n ty dm => do
       let ty ← typeExpr ty

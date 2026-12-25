@@ -267,8 +267,8 @@ def ctElse : P Unit := do
 
 /-! The `S001` text "Register without a reset value" of section 6.2. -/
 def regResetText : String :=
-  "a register has a reset value; write `= VALUE` here, where `VALUE` is the value of the " ++
-    "register after reset"
+  "a register needs `= VALUE` here, where `VALUE` is the value of the register after reset; " ++
+    "write `= _` for a register without a reset value"
 
 /-!
 `S001` at the token `t` of a `reg` of the type `ty` that is not the `=` of its reset value. A
@@ -279,6 +279,12 @@ def regReset (ty : TypeExpr) (t : Token) : P Unit :=
   if !(ty matches .call ..) && (isSym ";" t || t.kind == .eof) then
     throw ⟨.S001, t.pos, regResetText⟩
   else unexpected t "`=`"
+
+/-!
+The tokens `_` and `;` after the `=` of a `reg`: the form of a register without a reset value
+(section 5.6). In each other place, `_` is a name.
+-/
+def noReset (u w : Token) : Bool := u.kind == .ident "_" && isSym ";" w
 
 /-! The `S001` text "Wire with a value" of section 6.2. -/
 def wireValueText : String :=
@@ -1014,9 +1020,16 @@ mutual
         let ty ← typeAnnotation f
         let dm ← domain
         symOr "=" (regReset ty)
-        let v ← value f
-        symOr ";" (afterValue v)
-        return .reg t.pos n ty dm v
+        let u ← peek
+        let w ← peekAt 1
+        if noReset u w then
+          bump
+          bump
+          return .reg t.pos n ty dm none
+        else
+          let v ← value f
+          symOr ";" (afterValue v)
+          return .reg t.pos n ty dm (some v)
       | .keyword "wire" =>
         bump
         let n ← ident

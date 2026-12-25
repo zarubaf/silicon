@@ -769,7 +769,7 @@ mutual
       placement o p "register" "reg"
       typeExpr ty
       dm.forM (expr false)
-      expr true i
+      i.forM (expr true)
       declare b (.resource .reg)
     | .wire p b ty dm => do
       placement o p "wire" "wire"

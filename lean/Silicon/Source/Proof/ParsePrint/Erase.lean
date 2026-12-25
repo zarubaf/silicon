@@ -130,7 +130,7 @@ def Stmt.erase : Stmt → Stmt
   | .local _ m n ty v => .local Pos.zero m n.erase (ty.map TypeExpr.erase) v.erase
   | .assign _ t v => .assign Pos.zero t.erase v.erase
   | .connect _ t v => .connect Pos.zero t.erase v.erase
-  | .reg _ n ty dm i => .reg Pos.zero n.erase ty.erase (dm.map Ident.erase) i.erase
+  | .reg _ n ty dm i => .reg Pos.zero n.erase ty.erase (dm.map Ident.erase) (i.map Expr.erase)
   | .wire _ n ty dm => .wire Pos.zero n.erase ty.erase (dm.map Ident.erase)
   | .mem _ n ty d dm => .mem Pos.zero n.erase ty.erase d.erase (dm.map Ident.erase)
   | .input _ n k ty dm => .input Pos.zero n.erase (k.map Expr.erase) ty.erase (dm.map Ident.erase)
@@ -310,7 +310,7 @@ mutual
     | .assign _ t v => t.place && t.printable && v.printable
     | .connect _ t v => t.place && t.printable && v.printable
     | .reg _ n ty dm i =>
-      (validName n.name && ty.printable && i.printable) && Stmt.domainPrintable dm
+      (validName n.name && ty.printable && i.all Expr.printable) && Stmt.domainPrintable dm
     | .wire _ n ty dm => (validName n.name && ty.printable) && Stmt.domainPrintable dm
     | .mem _ n ty d dm =>
       (validName n.name && ty.printable && d.printable) && Stmt.domainPrintable dm
@@ -699,6 +699,13 @@ theorem Stmt.body_erase (l : List Stmt) (h : ∀ s ∈ l, ∀ d, s.erase.print d
   rcases map with _ | _ | ⟨b, bs⟩ <;>
     simp [Print.mapText, DomainBinding.erase, Ident.erase, List.map_map, Function.comp_def]
 
+@[simp] theorem Expr.isWild_erase (e : Expr) : e.erase.isWild = e.isWild := by
+  cases e <;> simp [Expr.erase, Expr.isWild]
+
+@[simp] theorem Print.resetText_erase (i : Option Expr) :
+    Print.resetText (i.map Expr.erase) = Print.resetText i := by
+  cases i <;> simp [Print.resetText, Expr.print_erase]
+
 theorem Stmt.print_erase (s : Stmt) : ∀ d, s.erase.print d = s.print d := by
   induction s using Stmt.erase.induct with
   | case10 _ v => intro d; cases v <;> simp [Stmt.erase, Stmt.print, Expr.print_erase]
@@ -904,6 +911,7 @@ private theorem printable_erase_all :
     rw [all_congr_mem ih]
   | case1 _ _ _ ty _ => cases ty <;> simp [Stmt.erase, Stmt.printable]
   | case10 _ v => cases v <;> simp [Stmt.erase, Stmt.printable]
+  | case4 _ _ _ _ i => cases i <;> simp [Stmt.erase, Stmt.printable]
   | case7 _ _ k _ _ | case8 _ _ k _ _ =>
     cases k <;> simp [Stmt.erase, Stmt.printable, PortForm.map, PortForm.printable]
   | _ => simp [Stmt.erase, Stmt.printable, Expr.printableAll_eq, List.all_map,

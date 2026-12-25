@@ -274,13 +274,14 @@ A statement. A target of `assign` or `connect` is a `name` or a `field` expressi
 the statement `type N = T;`. The module of an `inst` is a path: the parts before its last part
 are in `quals`, for example `[a]` for `a::M` (slice 5). The `domain` of a port, a register, a
 wire, or a memory is the name of its annotation `in d`, or `none` (slice 6b). The `map` of an
-`inst` is its domain map `with { ... }`, or `none` without a `with` clause (slice 6b).
+`inst` is its domain map `with { ... }`, or `none` without a `with` clause (slice 6b). The `init`
+of a `reg` is its reset value, or `none` for a register without a reset value (`= _`, F81).
 -/
 inductive Stmt where
   | local (pos : Pos) (mutable : Bool) (name : Ident) (ty : Option TypeExpr) (value : Expr)
   | assign (pos : Pos) (target value : Expr)
   | connect (pos : Pos) (target value : Expr)
-  | reg (pos : Pos) (name : Ident) (ty : TypeExpr) (domain : Option Ident) (init : Expr)
+  | reg (pos : Pos) (name : Ident) (ty : TypeExpr) (domain : Option Ident) (init : Option Expr)
   | wire (pos : Pos) (name : Ident) (ty : TypeExpr) (domain : Option Ident)
   | mem (pos : Pos) (name : Ident) (word : TypeExpr) (depth : Expr) (domain : Option Ident)
   | input (pos : Pos) (name : Ident) (form : PortForm Expr) (ty : TypeExpr)
