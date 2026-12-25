@@ -730,7 +730,7 @@ The issues, each with its evidence:
 - **#699, the emitted names of ports and registers.** Section 6.3 gives the need. Issue #685 is a part of it.
 - **#12, a write mask and a synchronous read.** 1 of 3 macros has a mask in `TinyRocketConfig`, and 6 of 7 in `RocketConfig`. Only `cc_banks_0_ext` has none.
 - **#11, asynchronous reset.** 19 modules, the JTAG modules with their inverted clock, and one clock gate with a latch need shared text.
-- **#693, vectors that depend on the zero start state.** The obligation has a free start state, so the pilot tests must start with a reset.
+- **#693, vectors that depend on the zero start state.** The obligation has a free start state, so the pilot tests must start with a reset. A reset does not set a register without a reset value or a memory word. Thus a reset step does not remove the dependence of such state on the zero start ([ADR 0047](../adr/0047-a-register-can-have-no-reset-value.md), section 5).
 - **No issue yet.** The wrapper of a macro against the macro model, and an obligation for a unit with more clocks.
 
 ## 11. Evidence
@@ -1070,7 +1070,7 @@ The list below gives the decisions for the owner. Decisions 1, 2, and 7 have the
 
 1. **The claim.** Does the equivalence of C1 use a power-on witness, with the `power-on` line in place of the `start` line and the class `CONDITIONAL`? Recommendation: yes. Consequence: the claim text says "for each power-on state of one side, a power-on state of the other side gives equal outputs". Section 6.2 loses the assumption on the contents of the macros.
 2. **The first compared cycle.** Does the obligation compare from cycle 0, and not from cycle 1 as an earlier form of C5 said? Recommendation: yes. Consequence: a register with no partner that an output reads in cycle 0 fails the unit, and the composition needs no rule for cycle 0. The outputs in the reset cycle count, so a port that encodes a state register with a reset in another way fails.
-3. **A register with no reset value (#696).** Recommendation: accept it with the four items of section 13.2 and no more. Consequence: the queue of the pilot passes with no restriction, and the vectors of #693 must start with a reset.
+3. **A register with no reset value (#696).** Recommendation: accept it with the four items of section 13.2 and no more. Consequence: the queue of the pilot passes with no restriction, and the vectors of #693 must start with a reset. That reset step does not set a register without a reset value, so it does not remove the dependence on the zero start (ADR 0047, section 5).
 4. **The memory child.** Is a memory a child in the three cases of section 13.3? Recommendation: yes. Consequence: a parent obligation loses its words. A conditional comparison needs a memory obligation or a Trusted contract, and a same-text memory without one gets its inputs compared in each cycle.
 5. **The shape of the port.** Must step 1 of the port keep the module borders, the instance names, and the registers of the reference? Recommendation: yes, for step 1 only. Consequence: the port of step 1 is throwaway code in the shape of Chisel, and step 2 needs the contracts of ADR 0041.
 6. **The proof of the rules.** Must Lean prove the witness argument and the composition of section 13.4 before the milestone claim? Recommendation: yes, as question 7 asks for the composition. Consequence: until then, the rules have the status Trusted in `doc/trust.md`.
