@@ -252,7 +252,7 @@ A scratch run on 2026-12-24 compared units of the reference of `TinyRocketConfig
 
 - `MulDiv` against itself with `power-on` lines only gave `UNKNOWN` after 603 s, and so did the same pair with `invariant` lines. Both engines reached their limit in each run.
 - Thus the tool reaches the first milestone of section 13.5: `MulDiv` against itself passes with `shared` pairs by name.
-- `RocketTile` has 17,917 registers, and most of them are words of its macros. The cover run of `smtbmc` stops it. Rule B would remove the words.
+- `RocketTile` has 17,917 registers, and most of them are words of its macros. The cover run of `smtbmc` stops it. With its macros as child stand-ins, it passes (section 4.9).
 - The peak memory of each job was 1 GB or less, and 6 GB for `RocketTile`.
 
 ### 4.8 Child stand-ins
@@ -323,6 +323,24 @@ A memory module can be a child of its parent. Section 13.3 gives three cases. Th
 The conditional comparison of the cases 1 and 2 of section 13.3 stays a proposal.
 
 Section 13.3 says that two copies of one text are the same function of their power-on state and their inputs. This is false for a text with an `x`: each copy reads its own free value. Condition 2 of section 4.8 closes this gap.
+
+#### Evidence
+
+A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig` with themselves and with three mutants. The text of the reference is not in the repository (#673). The map has a `child` line for each stand-in and a `shared` line for each register of the parent. The mutants change the logic of the parent, the wiring of an input of a child, and the next value of a register. Each time is the time of the result line.
+
+| Unit | Stand-ins | Registers | Against itself | Logic | Wiring | Register |
+| -- | -- | -- | -- | -- | -- | -- |
+| `RocketTile` | The 5 macros | 423 | `PASS`, 131 s | `FAIL`, 17 s | `FAIL`, 17 s | `FAIL`, 21 s |
+| `DCache` | Its 2 macros | 62 | `PASS`, 2.7 s | `FAIL`, 2.0 s | `FAIL`, 2.1 s | `FAIL`, 2.3 s |
+| `ICache` | Its 3 macros | 12 | `PASS`, 1.1 s | `FAIL`, 1.0 s | `FAIL`, 1.1 s | `FAIL`, 1.0 s |
+| `Rocket` | `MulDiv`, `RocketALU`, `BreakpointUnit`, `Arbiter3_LLWB`, `CSRFile`, and `PlusArgTimeout` | 144 | `PASS`, 23 s | `FAIL`, 5.9 s | `FAIL`, 6.0 s | `FAIL`, 8.4 s |
+
+- `RocketTile` against itself now passes. With its macros as registers, the cover run reached its limit (section 4.7).
+- The largest process of a `RocketTile` run used 128 MB. With the macros as registers, the job used 6 GB (section 4.7). The largest process of each other run used 70 MB or less.
+- Each mutant fails with a counterexample of `smtbmc`. A wiring mutant fails on the input pin of its macro. The logic mutant of `RocketTile` fails on the address of a macro of the instruction cache.
+- The stand-in of `IBuf` is a fault, because it has a cell `$shiftx`. The stand-in of `rf_31x32` is a fault, because a read can be outside the range. Both stay in `Rocket`.
+- `CSRFile` has two clock pins, and `Rocket` drives both with its clock. Thus check 3 permits its stand-in.
+- The queue of `memory_child_queue` passes in about 1 s with its memory as a child, at 64, 256, 512, and 1,024 words. Flat, with a `power-on` line for each word, it passes at 64 and 256 words with `abc pdr`. At 512 and 1,024 words, both engines reach their limit of 300 s.
 
 ## 5. The engine
 
