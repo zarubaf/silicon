@@ -1,0 +1,5 @@
+shared state state
+shared product product
+shared multiplicand multiplicand
+shared multiplier multiplier
+shared count count

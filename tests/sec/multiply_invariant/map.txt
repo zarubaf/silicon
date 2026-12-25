@@ -1,0 +1,5 @@
+invariant state state
+invariant product product
+invariant multiplicand multiplicand
+invariant multiplier multiplier
+invariant count count

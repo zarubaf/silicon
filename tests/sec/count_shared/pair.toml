@@ -1,0 +1,17 @@
+# A FALSE FAIL. A counter to 9 against a copy that tests for 9 with `>=`.
+# They are equal in each reachable state, and differ in the state 10. The
+# free value of the `shared` line can be 10, so the pair fails. With an
+# `invariant` line it passes (`count_invariant`).
+map = "map.txt"
+
+[reference]
+file = "../designs/count10.sv"
+top = "count10"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/count10.sv"
+top = "count10_ge"
+clock = "clock"
+reset = "reset"

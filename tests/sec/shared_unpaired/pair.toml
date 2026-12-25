@@ -1,0 +1,16 @@
+# The two designs DIFFER (`power_on_read_in_reset`): the next value of `st`
+# in the reference reads `y`, which has no line and so its own power-on value
+# in cycle 0. The line shares only `st`.
+map = "map.txt"
+
+[reference]
+file = "../designs/power_on.sv"
+top = "power_on"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/power_on_plain.sv"
+top = "power_on_plain"
+clock = "clock"
+reset = "reset"

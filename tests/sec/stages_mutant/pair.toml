@@ -1,0 +1,14 @@
+# A pipeline of three stages against a mutant of its second stage.
+map = "map.txt"
+
+[reference]
+file = "../designs/stages.sv"
+top = "stages"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/stages_mutant.sv"
+top = "stages"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,2 @@
+shared st st
+power-on cnt st

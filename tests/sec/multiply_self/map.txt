@@ -1,5 +1,5 @@
-invariant state state
-invariant product product
-invariant multiplicand multiplicand
-invariant multiplier multiplier
-invariant count count
+shared state state
+shared product product
+shared multiplicand multiplicand
+shared multiplier multiplier
+shared count count

@@ -1,0 +1,15 @@
+# The two designs DIFFER in a reachable state: the reference gives 1 when
+# the token is in `b`.
+map = "map.txt"
+
+[reference]
+file = "../designs/ring.sv"
+top = "ring_second"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/ring.sv"
+top = "ring_zero"
+clock = "clock"
+reset = "reset"

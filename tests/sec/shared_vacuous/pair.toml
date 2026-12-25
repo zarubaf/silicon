@@ -1,0 +1,14 @@
+# `vacuous` with a `shared` line: `r <= d` against `r <= ~d`.
+map = "map.txt"
+
+[reference]
+file = "../designs/follow.sv"
+top = "follow"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/invert.sv"
+top = "invert"
+clock = "clock"
+reset = "reset"

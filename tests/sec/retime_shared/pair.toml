@@ -1,0 +1,14 @@
+# A FALSE FAIL in each kind of line. An adder before a register against the
+# same adder after it: equal from cycle 1 on, but the registers hold different
+# values, and the power-on value shows in cycle 0.
+map = "map.txt"
+
+[reference]
+file = "../designs/retime.sv"
+top = "retime_before"
+clock = "clock"
+
+[subject]
+file = "../designs/retime.sv"
+top = "retime_after"
+clock = "clock"

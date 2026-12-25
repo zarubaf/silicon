@@ -1,0 +1,15 @@
+# A multiplier and a mutant of its datapath, with `shared` lines. The
+# outputs read the free values, so only a next value shows the mutant.
+map = "map.txt"
+
+[reference]
+file = "../designs/multiply.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/multiply_xor.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"

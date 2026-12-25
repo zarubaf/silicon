@@ -1,5 +1,5 @@
-# A multiplier against itself. The reset sets only the state, and the lines
-# pair each register.
+# A multiplier against itself. The reset sets only the state, and a `shared`
+# line pairs each register.
 map = "map.txt"
 
 [reference]

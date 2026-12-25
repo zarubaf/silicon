@@ -1,0 +1,15 @@
+# The two designs DIFFER in cycle 0: the reference shows bit 39 of its
+# power-on value. The free value of the line must have each of the 40 bits.
+# A free value of 32 bits would give bit 39 the value 0, and the pair would
+# pass.
+map = "map.txt"
+
+[reference]
+file = "../designs/top_bit.sv"
+top = "top_bit_shown"
+clock = "clock"
+
+[subject]
+file = "../designs/top_bit.sv"
+top = "top_bit_zero"
+clock = "clock"

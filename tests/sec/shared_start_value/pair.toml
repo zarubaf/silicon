@@ -1,0 +1,13 @@
+# `power_on_start_value` with a `shared` line: a start value is a fault, so
+# no engine runs.
+map = "map.txt"
+
+[reference]
+file = "../designs/keep_init.sv"
+top = "keep"
+clock = "clock"
+
+[subject]
+file = "../designs/keep.sv"
+top = "keep"
+clock = "clock"

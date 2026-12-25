@@ -1,0 +1,16 @@
+# The two designs DIFFER: the next value is `r + d` against `r - d`. The
+# outputs read the free value of the pair, so the next value of the pair
+# shows the difference.
+map = "map.txt"
+
+[reference]
+file = "../designs/accumulate.sv"
+top = "accumulate"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/accumulate.sv"
+top = "accumulate_sub"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,13 @@
+# The two designs DIFFER: `a - b` against `b - a`. Each line has its own
+# free value. One value for both lines would make both outputs 0.
+map = "map.txt"
+
+[reference]
+file = "../designs/differ.sv"
+top = "differ_ab"
+clock = "clock"
+
+[subject]
+file = "../designs/differ.sv"
+top = "differ_ba"
+clock = "clock"
