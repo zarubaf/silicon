@@ -997,42 +997,42 @@ The port continues with loose ports.
 None of these issues exists yet.
 Each title follows the commit convention.
 
-1. **`lib: descriptions, builders, and one negotiation table`** (`C-feature`, `A-tooling`)
-   - Goal: the library of section 6 for TileLink, with the source blocks of a nexus and the size rule of section 3.2.
-   - Done: stage 0a of section 8.1.
-2. **`adr: an instance takes a computed name`** (`C-design`, `A-spec`)
-   - Goal: an ADR for a name key on an instance (gap 2, design 2).
-   - Done: the owner accepts or rejects the ADR.
-3. **`adr: a handle of any instance`** (`C-design`, `A-spec`)
-   - Goal: an ADR for gap 3, design 3, with the count of builders of stage 2.
-   - Done: the owner accepts or rejects the ADR.
-4. **`xtask: sec pairs the ports and the children of a bus unit`** (`C-feature`, `A-validation`)
-   - Goal: items 1 to 3 of gap 4, then items 4 to 7 in separate pull requests.
-   - Done: a pair in `tests/sec/` for each item passes, and its mutant fails.
-5. **`lib: TileLink widgets in the shape of the reference`** (`C-feature`, `A-tooling`)
-   - Goal: a package for step 1, with the crossbar first.
-   - Done: stage 0b of section 8.1.
-6. **`lib: the address decoder of a crossbar`** (`C-feature`, `A-tooling`)
-   - Goal: the decode bits of gap 6.
-   - Done: the bits equal the decode of each of the 8 crossbars of `TinyRocketConfig`.
-7. **`lib: the device tree of the boot ROM`** (`C-feature`, `A-tooling`)
-   - Goal: gap 7, design 1.
-   - Done: the generated words equal the 512 words of the reference, compared by a test that reads the reference outside the repository.
-8. **`lib: the parameters that change the widget logic`** (`C-feature`, `A-tooling`)
-   - Goal: the parameters of section 3.3 in the records of the library.
-   - Done: the fragmenter of section 8.1 and the FIFO fixer elaborate from them.
-9. **`lib: configuration fragments with a cycle check`** (`C-feature`, `A-tooling`)
-   - Goal: the scheme of section 5.5 as a library.
-   - Done: test files for a chain, a cycle, and a missing key in both front ends.
-10. **`lib: crossings on edges`** (`C-feature`, `A-tooling`)
-    - Goal: the crossing type of an edge selects an extern.
-    - Done: the debug crossing of stage 5 elaborates with the reference text as `SAME` modules.
-11. **`lib: forward a group of ports through one level`** (`C-feature`, `A-tooling`, `P-low`)
-    - Goal: a helper for the cross-module wires of gap 11.
-    - Done: a test file forwards the ports of a child in both front ends.
-12. **`lib: the crossbar takes a list of ranges`** (`C-enhancement`, `A-tooling`, `P-low`)
-    - Goal: `tl::Xbar` with a `List[Range]` parameter.
-    - Done: `top.si` of section 5.7 builds the ranges from the list of devices.
+- **Issue 1:** `lib: descriptions, builders, and one negotiation table` (`C-feature`, `A-tooling`)
+  - Goal: the library of section 6 for TileLink, with the source blocks of a nexus and the size rule of section 3.2.
+  - Done: stage 0a of section 8.1.
+- **Issue 2:** `adr: an instance takes a computed name` (`C-design`, `A-spec`)
+  - Goal: an ADR for a name key on an instance (gap 2, design 2).
+  - Done: the owner accepts or rejects the ADR.
+- **Issue 3:** `adr: a handle of any instance` (`C-design`, `A-spec`)
+  - Goal: an ADR for gap 3, design 3, with the count of builders of stage 2.
+  - Done: the owner accepts or rejects the ADR.
+- **Issue 4:** `xtask: sec pairs the ports and the children of a bus unit` (`C-feature`, `A-validation`)
+  - Goal: items 1 to 3 of gap 4, then items 4 to 7 in separate pull requests.
+  - Done: a pair in `tests/sec/` for each item passes, and its mutant fails.
+- **Issue 5:** `lib: TileLink widgets in the shape of the reference` (`C-feature`, `A-tooling`)
+  - Goal: a package for step 1, with the crossbar first.
+  - Done: stage 0b of section 8.1.
+- **Issue 6:** `lib: the address decoder of a crossbar` (`C-feature`, `A-tooling`)
+  - Goal: the decode bits of gap 6.
+  - Done: the bits equal the decode of each of the 8 crossbars of `TinyRocketConfig`.
+- **Issue 7:** `lib: the device tree of the boot ROM` (`C-feature`, `A-tooling`)
+  - Goal: gap 7, design 1.
+  - Done: the generated words equal the 512 words of the reference, compared by a test that reads the reference outside the repository.
+- **Issue 8:** `lib: the parameters that change the widget logic` (`C-feature`, `A-tooling`)
+  - Goal: the parameters of section 3.3 in the records of the library.
+  - Done: the fragmenter of section 8.1 and the FIFO fixer elaborate from them.
+- **Issue 9:** `lib: configuration fragments with a cycle check` (`C-feature`, `A-tooling`)
+  - Goal: the scheme of section 5.5 as a library.
+  - Done: test files for a chain, a cycle, and a missing key in both front ends.
+- **Issue 10:** `lib: crossings on edges` (`C-feature`, `A-tooling`)
+  - Goal: the crossing type of an edge selects an extern.
+  - Done: the debug crossing of stage 5 elaborates with the reference text as `SAME` modules.
+- **Issue 11:** `lib: forward a group of ports through one level` (`C-feature`, `A-tooling`, `P-low`)
+  - Goal: a helper for the cross-module wires of gap 11.
+  - Done: a test file forwards the ports of a child in both front ends.
+- **Issue 12:** `lib: the crossbar takes a list of ranges` (`C-enhancement`, `A-tooling`, `P-low`)
+  - Goal: `tl::Xbar` with a `List[Range]` parameter.
+  - Done: `top.si` of section 5.7 builds the ranges from the list of devices.
 
 Each issue goes into the milestone "Chipyard port".
 
