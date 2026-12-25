@@ -752,6 +752,28 @@ mod tests {
         assert_eq!(expr_of(big), format!("(num {big})"));
     }
 
+    /// Each accepted form of a reset value and the text that Lean `Print` writes for its AST give
+    /// one dump: parse, print, and parse again (ADR 0047). `Print` writes `= _` for no value and
+    /// `= (_)` for the name `_`.
+    #[test]
+    fn a_reset_value_parses_back_from_its_printed_text() {
+        let pairs = [
+            ("reg r: T = _;", "reg r: T = _;"),
+            ("reg r: T =/* a */_ // b\n ;", "reg r: T = _;"),
+            ("reg r: T in d =_;", "reg r: T in d = _;"),
+            ("reg r: T = ( _ );", "reg r: T = (_);"),
+            ("reg r: T = _+%1;", "reg r: T = _ +% 1;"),
+            ("reg r: T = _x;", "reg r: T = _x;"),
+        ];
+        for (source, printed) in pairs {
+            assert_eq!(stmt_of(source), stmt_of(printed), "{source}");
+        }
+        assert_eq!(
+            stmt_of("reg r: T = _ +% 1;"),
+            "(reg \"r\" (name \"T\") none (some (binary addw (name \"_\") (num 1))))"
+        );
+    }
+
     #[test]
     fn statements() {
         assert_eq!(stmt_of("let x = 1;"), "(local false \"x\" none (num 1))");
@@ -763,7 +785,15 @@ mod tests {
         assert_eq!(stmt_of("x := 1;"), "(connect (name \"x\") (num 1))");
         assert_eq!(
             stmt_of("reg r: T = 0;"),
-            "(reg \"r\" (name \"T\") none (num 0))"
+            "(reg \"r\" (name \"T\") none (some (num 0)))"
+        );
+        assert_eq!(
+            stmt_of("reg r: T = _;"),
+            "(reg \"r\" (name \"T\") none none)"
+        );
+        assert_eq!(
+            stmt_of("reg r: T = (_);"),
+            "(reg \"r\" (name \"T\") none (some (name \"_\")))"
         );
         assert_eq!(stmt_of("wire w: T;"), "(wire \"w\" (name \"T\") none)");
         assert_eq!(
@@ -780,7 +810,7 @@ mod tests {
         );
         assert_eq!(
             stmt_of("reg r: T in d = 0;"),
-            "(reg \"r\" (name \"T\") (some \"d\") (num 0))"
+            "(reg \"r\" (name \"T\") (some \"d\") (some (num 0)))"
         );
         assert_eq!(
             stmt_of("mem m: [T; 4] in d;"),
