@@ -365,6 +365,7 @@ A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig
 > The tool checks three conditions with no engine, or it refuses the pair.
 > First, each register is on the rising edge of a clock of its side, with no cell between the clock input and the register.
 > Second, a clock drives only the clock pins of registers and the outputs of its side, with no cell between.
+> The check reads the netlist after `proc` and `flatten` of Yosys.
 > The pins of a child stand-in count as outputs of the side.
 > Third, each clock pin of a child stand-in is a clock of its side, with no cell between.
 
@@ -437,13 +438,22 @@ Then each output of the two sides is equal in each step.
   A register reads its inputs in the step before its edge, and its own clock is 0 there.
   A simulator reads 1 there, because the clock is 1 when the register reads it.
   Thus a register that reads its clock as data has another value in the steps than in the text.
-  Check 2 refuses each such read, also through a cell to an output.
+  Check 2 refuses each such read by a cell, also a cell before an output (`clocks_output`).
+  The check reads the netlist of Yosys after `proc` and `flatten`, so it sees only the cells that stay there.
+  The reader of Yosys folds a cell with a constant operand, such as `clock_b & 1'b1`, into a connection.
+  The check then sees a connection, and it permits it.
   With one clock, the engine reads the clock as a free value in each cycle, which covers each value of a reader.
   Thus the rule of section 4.1 needs no check 2.
-- **The order of the clocks.**
-  The pair file states which clocks pair.
-  Two sides with a wrong order differ in some step.
-  Thus a wrong order can make a correct pair fail, but it cannot make two different designs pass.
+- **The first clock.**
+  The first clock is a part of the claim, because the reset rule names it.
+  The rule removes each trace in which the reset falls before the first rising edge of the first clock.
+  Thus two designs can pass with one clock as the first clock and fail with another (`clocks_first` and `clocks_first_other`).
+  Both results are correct for their claims.
+  The user must choose as the first clock the clock to which the environment makes the reset synchronous.
+  The result line names the first clock of each side as the reset clock, so the inventory shows this part of the claim.
+- **The other clocks.**
+  The pair file states which clocks pair, as a port map does.
+  This pairing adds no assumption, so a result holds for each value of each pair of clocks in each step.
 
 The claim does not cover a race of an input with an edge in one instant.
 It also does not cover the timing of a crossing between two clocks, or a glitch of a clock (section 6.5).
@@ -479,12 +489,16 @@ The pairs are in `tests/sec/`, and the inventory holds their results.
 | `clocks_shared_other` | The two registers of a `shared` pair are on two clocks. | `FAIL` in step 1, on the pair |
 | `clocks_child_other` | A child gets the second clock on one side and the first clock on the other side. | `FAIL` in step 0, on the clock pin |
 | `clocks_data` | A register reads its own clock as data. | Refused by check 2 |
+| `clocks_output` | A cell between the second clock and an output | Refused by check 2 |
+| `clocks_first_other` | The pair `clocks_first` with the second clock as the first clock | `FAIL` in step 3, on an output |
 | `clocks_gated` | A gated clock of the second clock and an enable, against a register enable | Refused by check 1 |
 | `clocks_order` | The pair file of the subject gives its two clocks in the other order. | `FAIL` in step 1, on a `shared` pair |
 | `clocks_count` | Only one side names the second clock. | Refused |
 | `clocks_unpaired` | The register on the second clock has no line, and an output shows it. | `FAIL` in step 0, on an output |
 
 Three pairs are correct, and each passes: `clocks_self`, `clocks_renamed`, and `clocks_child_self`.
+`clocks_first` passes, because its reset clock is `clock`.
+The subject differs from the reference only where the reset falls before the first rising edge of that clock.
 The mutants `clocks_mutant` and `clocks_renamed_mutant` fail in step 1.
 `clocks_child_other` is the mutant of `clocks_child_self`.
 
