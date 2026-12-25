@@ -966,6 +966,30 @@ These pairs are correct, and each passes: `slice_pack`, `slice_queue`, and `slic
 `slice_dropped_differs` passes too.
 Its subject inverts a field that no line names and no output reads, so its outputs are equal to those of the reference.
 
+#### Evidence
+
+A scratch run on 2026-12-25 compared three queues of the reference of `TinyRocketConfig` with the `Queue` of `util`.
+The element of each `Queue` is a struct of the package `tilelink`, so each slot has one register for each field.
+The text of the reference is not in the repository (#673).
+No module packs a field: a Silicon wrapper only gives the ports the names of the reference.
+The map has a `shared` line for each control register.
+Another `shared` line pairs each word of the memory with the fields of its slot.
+
+| Queue | Element | Fields in a word | Bits with no line in the subject | Map | Swapped fields |
+| -- | -- | -- | -- | -- | -- |
+| `Queue2_TLBundleD_a32d8s1k1z4u` | `D` | 3, 10 bits | 22 | `PASS`, 0.8 s | `FAIL` in cycle 0 |
+| `Queue2_TLBundleD_a32d32s7k1z3u` | `D` | 8, 50 bits | 0 | `PASS`, 0.9 s | `FAIL` in cycle 0 |
+| `Queue2_TLBundleA_a32d32s7k1z3u` | `A` | 7, 84 bits | 2 | `PASS`, 1.2 s | `FAIL` in cycle 0 |
+
+- The word of the first queue holds 3 of the 8 fields of the struct.
+  The other 11 bits of each slot of the subject have no line, and no output reads them.
+- The reference of the second queue writes 0 into four fields that have no input.
+  The wrapper gives these fields the same constants.
+- The third queue drops the field `corrupt`, 1 bit in each slot.
+- The column "Swapped fields" uses the same map with two fields of each word in the other order.
+- Each pair gave the same result in both modes: one step in each cycle, and steps with a scratch switch.
+  So did each pair `slice_*` of `tests/sec/`.
+
 ### 4.14 Outputs compared after the reset only
 
 #### The rule
@@ -1035,6 +1059,22 @@ Each pair below must fail, or the tool must refuse it.
 These pairs are correct, and each passes: `window_listed` and `window_clocks`.
 In `window_listed`, the index of a memory of three words can be 3 in cycle 0.
 The key lists the two outputs of the read.
+
+#### Evidence
+
+A scratch run on 2026-12-25 compared `Queue3_BankedStoreInnerDecoded` of `RocketConfig` with the `Queue` of `util` of depth 3 with the option `Flow`.
+The text of the reference is not in the repository (#673).
+The map pairs each word of the memory with its slot and the flag of a full queue, each as a `shared` line.
+
+| Lines of the two indices | The key `after_reset` | Result |
+| -- | -- | -- |
+| `invariant` | `io_deq_bits_data` | `PASS` by `abc pdr`, 1.6 s |
+| `invariant` | None | `FAIL` in cycle 0, on `io_deq_bits_data` |
+| `shared` | `io_deq_bits_data` | `FAIL` in cycle 1, on `io_deq_bits_data` |
+
+- Each pair gave the same result in both modes: one step in each cycle, and steps with a scratch switch.
+  So did each pair `window_*` of `tests/sec/`.
+- `smtbmc` gave no proof for the first row, so the induction of depth 5 is not sufficient for the range of the index.
 
 ## 5. The engine
 
