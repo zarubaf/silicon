@@ -1,0 +1,4 @@
+(deps
+  (root (aliases (base 0) (util 1)))
+  (package 0 "base" "0.1.0" "path+base" a470e0d44381dce89f2b3bcbfbcefe6af8dcba1d3aa1b579b6b3dabf28841357 "base/lib.si" (aliases))
+  (package 1 "util" "0.1.0" "path+util" 70ee9c8ea2e967113478f9dd436118e53ee91b3e09d5f5feb857a4cec5f9133b "util/lib.si" (aliases (base 0))))

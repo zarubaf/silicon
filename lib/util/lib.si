@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+// The package `util`, version 0.1.0: a counter, a delay line, arbiters, and a queue for ready and
+// valid channels. `README.md` in this directory gives the contract of each item.
+import base as b;
+
+// The value of a counter in this cycle, and `wrap` when this cycle moves the value from the last
+// value to 0.
+pub struct Count(comptime W: Nat) {
+    value: UInt[W],
+    wrap: Bool,
+}
+// A counter from 0 to `N - 1`. Each cycle with `enable` true adds 1, and `N - 1` goes back to 0.
+pub fn counter(comptime N: Nat, enable: Bool) -> Count[b::index_width(N)] {
+    static_assert(N >= 1, "counter needs N of at least 1");
+    let W = b::index_width(N);
+    // A counter to 1 has one value, so it needs no register, and each enabled cycle wraps.
+    comptime if (N == 1) {
+        return Count[W](0, enable);
+    }
+    reg value: UInt[W] = 0;
+    let last = value == N - 1;
+    value := if (enable) {
+        if (last) { 0 } else { value +% 1 }
+    } else { value };
+    return Count[W](value, enable && last);
+}
+
+// `x` after `N` cycles with `enable` true. Each stage is a register that takes the stage before it
+// when `enable` is true, so the line moves only in such a cycle.
+pub fn delay(comptime T: Type, comptime N: Nat, x: T, enable: Bool) -> T {
+    let mut value = x;
+    comptime for i in 0..N {
+        reg stage: T = T();
+        stage := if (enable) { value } else { stage };
+        value = stage;
+    }
+    return value;
+}
+
+// A ready and valid channel has two halves: the forward half `b::Valid[T]` and the backward half,
+// a `Bool` with the name `ready`. A transfer happens in a cycle with both `valid` and `ready` true.
+// An arbiter gives the output channel, the ready of each input, and the index of the input that
+// the output shows.
+pub struct Arbitration(comptime T: Type, comptime N: Nat) {
+    out: b::Valid[T],
+    ready: [Bool; N],
+    chosen: UInt[b::index_width(N)],
+}
+// The input `N - 1` is the default: with no valid input, the output shows it, and `chosen` names
+// it.
+// The flag of the default is true, so `priority_select` gives it when no other flag is true.
+fn last_default(comptime N: Nat, valid: [Bool; N]) -> [Bool; N] {
+    let mut flags = valid;
+    flags[N - 1] = true;
+    return flags;
+}
+fn data_of(comptime T: Type, comptime N: Nat, inputs: [b::Valid[T]; N]) -> [T; N] {
+    let mut items = [T; N]();
+    comptime for i in 0..N {
+        items[i] = inputs[i].data;
+    }
+    return items;
+}
+fn valid_of(comptime T: Type, comptime N: Nat, inputs: [b::Valid[T]; N]) -> [Bool; N] {
+    let mut flags = [Bool; N]();
+    comptime for i in 0..N {
+        flags[i] = inputs[i].valid;
+    }
+    return flags;
+}
+// The valid input with the lowest index wins. The input `i` is ready when the output is ready and
+// no input below `i` is valid. The ready of an input does not read its own `valid`.
+pub fn priority_arbiter(comptime T: Type, comptime N: Nat, inputs: [b::Valid[T]; N], out_ready: Bool) -> Arbitration[T, N] {
+    static_assert(N >= 1, "priority_arbiter needs N of at least 1");
+    let valid = valid_of(T, N, inputs);
+    let flags = last_default(N, valid);
+    let mut ready = [Bool; N]();
+    let mut free = true;
+    comptime for i in 0..N {
+        ready[i] = out_ready && free;
+        free = free && !valid[i];
+    }
+    let out = b::Valid[T](b::priority_select(data_of(T, N, inputs), flags), !free);
+    return Arbitration[T, N](out, ready, b::priority_encode(flags).data);
+}
+// The search for a valid input starts after the input of the last transfer, and it goes round to
+// the input 0. A register keeps the index of the last transfer. The input `i` is ready when the
+// output is ready and no valid input comes before `i` in the order of this search.
+pub fn round_robin_arbiter(comptime T: Type, comptime N: Nat, inputs: [b::Valid[T]; N], out_ready: Bool) -> Arbitration[T, N] {
+    static_assert(N >= 1, "round_robin_arbiter needs N of at least 1");
+    let W = b::index_width(N);
+    reg last: UInt[W] = 0;
+    let valid = valid_of(T, N, inputs);
+    let mut after = [Bool; N]();
+    comptime for i in 0..N {
+        after[i] = valid[i] && last < i;
+    }
+    let late = b::priority_encode(after);
+    let early = b::priority_encode(last_default(N, valid));
+    let chosen = if (late.valid) { late.data } else { early.data };
+    // `ahead` tells that a valid input with a lower index comes before `i`, and `ahead_after` the
+    // same for the inputs after `last` only.
+    let mut ready = [Bool; N]();
+    let mut ahead = false;
+    let mut ahead_after = false;
+    comptime for i in 0..N {
+        let first = if (last < i) { !ahead_after } else { !late.valid && !ahead };
+        ready[i] = out_ready && first;
+        ahead = ahead || valid[i];
+        ahead_after = ahead_after || after[i];
+    }
+    let out = b::Valid[T](b::select_or(data_of(T, N, inputs), chosen, inputs[0].data), ahead);
+    last := if (out_ready && ahead) { chosen } else { last };
+    return Arbitration[T, N](out, ready, chosen);
+}
+
+// A queue of `Depth` entries of the type `T`, first in and first out. `enq` and `enq_ready` are the
+// input channel, and `deq` and `deq_ready` the output channel. `count` is the number of entries.
+// `Flow` lets an entry pass through an empty queue in the cycle that it comes. `Pipe` lets a full
+// queue take an entry in a cycle in which it gives one.
+pub module Queue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
+    input enq: b::Valid[T];
+    output enq_ready: Bool;
+    output deq: b::Valid[T];
+    input deq_ready: Bool;
+    output count: UInt[b::index_width(Depth + 1)];
+    static_assert(Depth >= 1, "Queue needs Depth of at least 1");
+    wire push: Bool;
+    wire pop: Bool;
+    let tail = counter(Depth, push).value;
+    let head = counter(Depth, pop).value;
+    // The two indices are equal when the queue is empty and when it is full. `grew` tells the two
+    // cases apart: it is true when the last change of the number of entries was an increase.
+    reg grew: Bool = false;
+    let same = tail == head;
+    let empty = same && !grew;
+    let full = same && grew;
+    // A static condition of an `if` selects one arm, so `Flow` and `Pipe` leave no multiplexer.
+    // An entry that passes through an empty queue does not enter the slots.
+    let passes = if (Flow) { empty } else { false };
+    let ready = if (Pipe) { !full || deq_ready } else { !full };
+    push := enq.valid && ready && !(passes && deq_ready);
+    pop := deq_ready && !empty;
+    reg slots: [T; Depth] = [T; Depth]();
+    slots := b::update(slots, tail, enq.data, push);
+    grew := if (push != pop) { push } else { grew };
+    let stored = b::Valid[T](b::select_or(slots, head, slots[0]), !empty);
+    deq := if (passes) { enq } else { stored };
+    enq_ready := ready;
+    // The difference of the indices modulo `Depth` is the number of entries, and a full queue has
+    // `Depth` entries.
+    let C = b::index_width(Depth + 1);
+    let size = resize(UInt[C], tail) -% resize(UInt[C], head);
+    count := if (full || head > tail) { size +% Depth } else { size };
+}
