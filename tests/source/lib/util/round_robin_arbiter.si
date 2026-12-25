@@ -1,0 +1,25 @@
+// The package `util`: `round_robin_arbiter` starts its search after the input of the last transfer. Three inputs that stay valid get the output in turn. A cycle with `out_ready` false is no transfer, so the turn stays. The lengths are 3 and 1.
+// TOP Turns()
+// DEPS ../../../../lib/util.deps
+import base as b;
+import util as u;
+module Turns() {
+    input words: [b::Valid[UInt[8]]; 3];
+    input word: b::Valid[UInt[8]];
+    input out_ready: Bool;
+    output three: u::Arbitration[UInt[8], 3];
+    output one: u::Arbitration[UInt[8], 1];
+    three := u::round_robin_arbiter(words, out_ready);
+    one := u::round_robin_arbiter(UInt[8], 1, [word], out_ready);
+}
+// STEP in=(clock$0rst true out_ready false word.data 0 word.valid false words.0.data 10 words.0.valid false words.1.data 11 words.1.valid false words.2.data 12 words.2.valid false) out=(one.out.data 0 one.out.valid false one.ready.0 false one.chosen 0 three.out.data 12 three.out.valid false three.ready.0 false three.ready.1 false three.ready.2 false three.chosen 2)
+// STEP in=(clock$0rst false out_ready true word.data 1 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid true words.2.data 12 words.2.valid true) out=(one.out.data 1 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 11 three.out.valid true three.ready.0 false three.ready.1 true three.ready.2 false three.chosen 1)
+// STEP in=(clock$0rst false out_ready true word.data 2 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid true words.2.data 12 words.2.valid true) out=(one.out.data 2 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 12 three.out.valid true three.ready.0 false three.ready.1 false three.ready.2 true three.chosen 2)
+// STEP in=(clock$0rst false out_ready true word.data 3 word.valid false words.0.data 10 words.0.valid true words.1.data 11 words.1.valid true words.2.data 12 words.2.valid true) out=(one.out.data 3 one.out.valid false one.ready.0 true one.chosen 0 three.out.data 10 three.out.valid true three.ready.0 true three.ready.1 false three.ready.2 false three.chosen 0)
+// STEP in=(clock$0rst false out_ready false word.data 4 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid true words.2.data 12 words.2.valid true) out=(one.out.data 4 one.out.valid true one.ready.0 false one.chosen 0 three.out.data 11 three.out.valid true three.ready.0 false three.ready.1 false three.ready.2 false three.chosen 1)
+// STEP in=(clock$0rst false out_ready true word.data 5 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid true words.2.data 12 words.2.valid true) out=(one.out.data 5 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 11 three.out.valid true three.ready.0 false three.ready.1 true three.ready.2 false three.chosen 1)
+// STEP in=(clock$0rst false out_ready true word.data 6 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid false words.2.data 12 words.2.valid true) out=(one.out.data 6 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 12 three.out.valid true three.ready.0 false three.ready.1 false three.ready.2 true three.chosen 2)
+// STEP in=(clock$0rst false out_ready true word.data 7 word.valid true words.0.data 10 words.0.valid false words.1.data 11 words.1.valid true words.2.data 12 words.2.valid false) out=(one.out.data 7 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 11 three.out.valid true three.ready.0 true three.ready.1 true three.ready.2 false three.chosen 1)
+// STEP in=(clock$0rst false out_ready true word.data 8 word.valid true words.0.data 10 words.0.valid false words.1.data 11 words.1.valid false words.2.data 12 words.2.valid false) out=(one.out.data 8 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 12 three.out.valid false three.ready.0 true three.ready.1 true three.ready.2 true three.chosen 2)
+// STEP in=(clock$0rst true out_ready true word.data 8 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid false words.2.data 12 words.2.valid true) out=(one.out.data 8 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 12 three.out.valid true three.ready.0 false three.ready.1 false three.ready.2 true three.chosen 2)
+// STEP in=(clock$0rst false out_ready true word.data 8 word.valid true words.0.data 10 words.0.valid true words.1.data 11 words.1.valid false words.2.data 12 words.2.valid true) out=(one.out.data 8 one.out.valid true one.ready.0 true one.chosen 0 three.out.data 12 three.out.valid true three.ready.0 false three.ready.1 true three.ready.2 true three.chosen 2)

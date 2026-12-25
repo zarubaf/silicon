@@ -1,0 +1,45 @@
+// The package `util`: `Queue` gives its entries in the order that they came. A full queue is not ready, and `count` gives the number of entries. The depths are 3 and 2, and an entry is a number or a struct. A second reset empties each queue.
+// TOP Fifo()
+// DEPS ../../../../lib/util.deps
+import base as b;
+import util as u;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Fifo() {
+    input enq: b::Valid[UInt[8]];
+    input deq_ready: Bool;
+    output deq: b::Valid[UInt[8]];
+    output enq_ready: Bool;
+    output count: UInt[2];
+    output color: b::Valid[Pixel];
+    output color_ready: Bool;
+    output color_count: UInt[2];
+    instance three = u::Queue(UInt[8], 3, false, false);
+    three.enq := enq;
+    three.deq_ready := deq_ready;
+    deq := three.deq;
+    enq_ready := three.enq_ready;
+    count := three.count;
+    instance two = u::Queue(Pixel, 2, false, false);
+    two.enq := b::Valid[Pixel](Pixel(enq.data, enq.data +% 1), enq.valid);
+    two.deq_ready := deq_ready;
+    color := two.deq;
+    color_ready := two.enq_ready;
+    color_count := two.count;
+}
+// STEP in=(clock$0rst true deq_ready false enq.data 0 enq.valid false) out=(color.data.red 0 color.data.green 0 color.valid false color_count 0 color_ready true count 0 deq.data 0 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 1 enq.valid true) out=(color.data.red 0 color.data.green 0 color.valid false color_count 0 color_ready true count 0 deq.data 0 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 2 enq.valid true) out=(color.data.red 1 color.data.green 2 color.valid true color_count 1 color_ready true count 1 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 3 enq.valid true) out=(color.data.red 1 color.data.green 2 color.valid true color_count 2 color_ready false count 2 deq.data 1 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 4 enq.valid true) out=(color.data.red 1 color.data.green 2 color.valid true color_count 2 color_ready false count 3 deq.data 1 deq.valid true enq_ready false)
+// STEP in=(clock$0rst false deq_ready true enq.data 5 enq.valid true) out=(color.data.red 1 color.data.green 2 color.valid true color_count 2 color_ready false count 3 deq.data 1 deq.valid true enq_ready false)
+// STEP in=(clock$0rst false deq_ready true enq.data 6 enq.valid true) out=(color.data.red 2 color.data.green 3 color.valid true color_count 1 color_ready true count 2 deq.data 2 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 7 enq.valid false) out=(color.data.red 6 color.data.green 7 color.valid true color_count 1 color_ready true count 2 deq.data 3 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 8 enq.valid true) out=(color.data.red 2 color.data.green 3 color.valid false color_count 0 color_ready true count 1 deq.data 6 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 9 enq.valid false) out=(color.data.red 8 color.data.green 9 color.valid true color_count 1 color_ready true count 1 deq.data 8 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 10 enq.valid false) out=(color.data.red 6 color.data.green 7 color.valid false color_count 0 color_ready true count 0 deq.data 3 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 11 enq.valid true) out=(color.data.red 6 color.data.green 7 color.valid false color_count 0 color_ready true count 0 deq.data 3 deq.valid false enq_ready true)
+// STEP in=(clock$0rst true deq_ready false enq.data 12 enq.valid true) out=(color.data.red 11 color.data.green 12 color.valid true color_count 1 color_ready true count 1 deq.data 11 deq.valid true enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 13 enq.valid false) out=(color.data.red 0 color.data.green 0 color.valid false color_count 0 color_ready true count 0 deq.data 0 deq.valid false enq_ready true)

@@ -1,0 +1,15 @@
+// The package `util`: `Queue` rejects the depth 0, because such a queue holds no entry.
+// TOP M()
+// DEPS ../../../../lib/util.deps
+// expected-error S014 @util/lib.si:127
+// expected-message: static assertion failed: Queue needs Depth of at least 1
+import base as b;
+import util as u;
+module M() {
+    input enq: b::Valid[UInt[8]];
+    output ready: Bool;
+    instance q = u::Queue(UInt[8], 0, false, false);
+    q.enq := enq;
+    q.deq_ready := true;
+    ready := q.enq_ready;
+}

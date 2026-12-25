@@ -1,0 +1,34 @@
+// The package `util`: `counter` counts the cycles with `enable` true, from 0 to `N - 1`, and `wrap` is true in the cycle that goes back to 0. The bounds are 5, 4, and 1. A second reset clears each counter.
+// TOP Counters()
+// DEPS ../../../../lib/util.deps
+import util as u;
+module Counters() {
+    input enable: Bool;
+    output five: UInt[3];
+    output five_wrap: Bool;
+    output four: UInt[2];
+    output four_wrap: Bool;
+    output one: UInt[1];
+    output one_wrap: Bool;
+    let a = u::counter(5, enable);
+    let b = u::counter(4, enable);
+    let c = u::counter(1, enable);
+    five := a.value;
+    five_wrap := a.wrap;
+    four := b.value;
+    four_wrap := b.wrap;
+    one := c.value;
+    one_wrap := c.wrap;
+}
+// STEP in=(clock$0rst true enable false) out=(five 0 five_wrap false four 0 four_wrap false one 0 one_wrap false)
+// STEP in=(clock$0rst false enable true) out=(five 0 five_wrap false four 0 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 1 five_wrap false four 1 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable false) out=(five 2 five_wrap false four 2 four_wrap false one 0 one_wrap false)
+// STEP in=(clock$0rst false enable true) out=(five 2 five_wrap false four 2 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 3 five_wrap false four 3 four_wrap true one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 4 five_wrap true four 0 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 0 five_wrap false four 1 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 1 five_wrap false four 2 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable true) out=(five 2 five_wrap false four 3 four_wrap true one 0 one_wrap true)
+// STEP in=(clock$0rst true enable true) out=(five 3 five_wrap false four 0 four_wrap false one 0 one_wrap true)
+// STEP in=(clock$0rst false enable false) out=(five 0 five_wrap false four 0 four_wrap false one 0 one_wrap false)

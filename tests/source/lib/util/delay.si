@@ -1,0 +1,27 @@
+// The package `util`: `delay` gives its input after `N` cycles with `enable` true. A cycle with `enable` false keeps each stage. The lengths are 2 and 0, and an element is a number or a struct.
+// TOP Line()
+// DEPS ../../../../lib/util.deps
+import util as u;
+struct Pixel {
+    red: UInt[8],
+    green: UInt[8],
+}
+module Line() {
+    input enable: Bool;
+    input x: UInt[8];
+    input color: Pixel;
+    output late: UInt[8];
+    output late_color: Pixel;
+    output now: UInt[8];
+    late := u::delay(2, x, enable);
+    late_color := u::delay(2, color, true);
+    now := u::delay(0, x, enable);
+}
+// STEP in=(clock$0rst true color.red 0 color.green 0 enable false x 0) out=(late 0 late_color.red 0 late_color.green 0 now 0)
+// STEP in=(clock$0rst false color.red 1 color.green 2 enable true x 10) out=(late 0 late_color.red 0 late_color.green 0 now 10)
+// STEP in=(clock$0rst false color.red 3 color.green 4 enable false x 20) out=(late 0 late_color.red 0 late_color.green 0 now 20)
+// STEP in=(clock$0rst false color.red 5 color.green 6 enable true x 30) out=(late 0 late_color.red 1 late_color.green 2 now 30)
+// STEP in=(clock$0rst false color.red 7 color.green 8 enable true x 40) out=(late 10 late_color.red 3 late_color.green 4 now 40)
+// STEP in=(clock$0rst false color.red 9 color.green 10 enable true x 50) out=(late 30 late_color.red 5 late_color.green 6 now 50)
+// STEP in=(clock$0rst true color.red 0 color.green 0 enable true x 60) out=(late 40 late_color.red 7 late_color.green 8 now 60)
+// STEP in=(clock$0rst false color.red 0 color.green 0 enable false x 70) out=(late 0 late_color.red 0 late_color.green 0 now 70)

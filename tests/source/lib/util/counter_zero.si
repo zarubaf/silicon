@@ -1,0 +1,11 @@
+// The package `util`: `counter` rejects the bound 0, because no value is below it.
+// TOP M()
+// DEPS ../../../../lib/util.deps
+// expected-error S014 @util/lib.si:14
+// expected-message: static assertion failed: counter needs N of at least 1
+import util as u;
+module M() {
+    input enable: Bool;
+    output y: UInt[1];
+    y := u::counter(0, enable).value;
+}

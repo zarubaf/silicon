@@ -1,0 +1,44 @@
+// The package `util`: the options of `Queue`. With `Flow`, an entry passes through an empty queue in the cycle that it comes, and it does not enter the queue when the output takes it. With `Pipe`, a full queue is ready when the output is ready. A queue of depth 1 with `Pipe` is a pipeline stage with no lost cycle.
+// TOP Options()
+// DEPS ../../../../lib/util.deps
+import base as b;
+import util as u;
+module Options() {
+    input enq: b::Valid[UInt[8]];
+    input deq_ready: Bool;
+    output flow: b::Valid[UInt[8]];
+    output flow_ready: Bool;
+    output flow_count: UInt[2];
+    output pipe: b::Valid[UInt[8]];
+    output pipe_ready: Bool;
+    output pipe_count: UInt[1];
+    output both: b::Valid[UInt[8]];
+    output both_ready: Bool;
+    instance f = u::Queue(UInt[8], 2, true, false);
+    f.enq := enq;
+    f.deq_ready := deq_ready;
+    flow := f.deq;
+    flow_ready := f.enq_ready;
+    flow_count := f.count;
+    instance p = u::Queue(UInt[8], 1, false, true);
+    p.enq := enq;
+    p.deq_ready := deq_ready;
+    pipe := p.deq;
+    pipe_ready := p.enq_ready;
+    pipe_count := p.count;
+    instance fp = u::Queue(UInt[8], 1, true, true);
+    fp.enq := enq;
+    fp.deq_ready := deq_ready;
+    both := fp.deq;
+    both_ready := fp.enq_ready;
+}
+// STEP in=(clock$0rst true deq_ready false enq.data 0 enq.valid false) out=(both.data 0 both.valid false both_ready true flow.data 0 flow.valid false flow_count 0 flow_ready true pipe.data 0 pipe.valid false pipe_count 0 pipe_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 1 enq.valid true) out=(both.data 1 both.valid true both_ready true flow.data 1 flow.valid true flow_count 0 flow_ready true pipe.data 0 pipe.valid false pipe_count 0 pipe_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 2 enq.valid true) out=(both.data 2 both.valid true both_ready true flow.data 2 flow.valid true flow_count 0 flow_ready true pipe.data 1 pipe.valid true pipe_count 1 pipe_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 3 enq.valid true) out=(both.data 3 both.valid true both_ready true flow.data 3 flow.valid true flow_count 0 flow_ready true pipe.data 2 pipe.valid true pipe_count 1 pipe_ready false)
+// STEP in=(clock$0rst false deq_ready false enq.data 4 enq.valid true) out=(both.data 3 both.valid true both_ready false flow.data 3 flow.valid true flow_count 1 flow_ready true pipe.data 2 pipe.valid true pipe_count 1 pipe_ready false)
+// STEP in=(clock$0rst false deq_ready false enq.data 5 enq.valid true) out=(both.data 3 both.valid true both_ready false flow.data 3 flow.valid true flow_count 2 flow_ready false pipe.data 2 pipe.valid true pipe_count 1 pipe_ready false)
+// STEP in=(clock$0rst false deq_ready true enq.data 6 enq.valid true) out=(both.data 3 both.valid true both_ready true flow.data 3 flow.valid true flow_count 2 flow_ready false pipe.data 2 pipe.valid true pipe_count 1 pipe_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 7 enq.valid false) out=(both.data 6 both.valid true both_ready true flow.data 4 flow.valid true flow_count 1 flow_ready true pipe.data 6 pipe.valid true pipe_count 1 pipe_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 8 enq.valid false) out=(both.data 8 both.valid false both_ready true flow.data 8 flow.valid false flow_count 0 flow_ready true pipe.data 6 pipe.valid false pipe_count 0 pipe_ready true)
+// STEP in=(clock$0rst false deq_ready true enq.data 9 enq.valid false) out=(both.data 9 both.valid false both_ready true flow.data 9 flow.valid false flow_count 0 flow_ready true pipe.data 6 pipe.valid false pipe_count 0 pipe_ready true)
