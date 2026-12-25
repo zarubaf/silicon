@@ -145,3 +145,32 @@ module clocks_parent_a(input clock, input clock_b, input reset, input en, input 
   clocks_stage u (.clock(clock), .d(a), .q(p));
   assign q = a;
 endmodule
+
+// `ar` keeps the value of its reset, and `qb` shows it on `clock_b`, cleared by the reset.
+module clocks_first_hold(input clock, input clock_b, input reset, output q);
+  reg ar;
+  reg qb;
+  always @(posedge clock) ar <= reset ? 1'b0 : ar;
+  always @(posedge clock_b) qb <= reset ? 1'b0 : ar;
+  assign q = qb;
+endmodule
+
+// `qb` is always 0. This equals `clocks_first_hold` only when `ar` has its reset value before the reset falls.
+module clocks_first_zero(input clock, input clock_b, input reset, output q);
+  reg ar;
+  reg qb;
+  always @(posedge clock) ar <= reset ? 1'b0 : ar;
+  always @(posedge clock_b) qb <= 1'b0;
+  assign q = qb;
+endmodule
+
+// A cell between the second clock and an output.
+module clocks_output(input clock, input clock_b, input reset, input en, input [1:0] d,
+                     output [1:0] q, output [1:0] p);
+  reg [1:0] a;
+  reg [1:0] b;
+  always @(posedge clock) a <= reset ? 2'd0 : d;
+  always @(posedge clock_b) b <= a;
+  assign q = a;
+  assign p = b ^ {2{clock_b & en}};
+endmodule

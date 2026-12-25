@@ -1,0 +1,16 @@
+# The pair `clocks_first` with `clock_b` as the reset clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_first_hold"
+clock = "clock_b"
+clocks = ["clock"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_first_zero"
+clock = "clock_b"
+clocks = ["clock"]
+reset = "reset"
