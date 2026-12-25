@@ -129,6 +129,7 @@ These rules apply to the text of sections H2 to H15:
 | F78 | Can a call leave out its static arguments? | Yes, for a function call. A `comptime` parameter is inferable when its bare name is a deducible position of the type of a parameter without `comptime`. The number of arguments selects the full form or the short form without each inferable parameter. A walk binds each such parameter from the first fixed part of an argument type, with no solver, and the binding then checks each type. A full call keeps its meaning and its charges (section 5.6, cost spec **Walk of a short call**). An instance, a struct use, and the top selection keep their forms. A form with static arguments in brackets at the call is open for a later decision. |
 | F79 | Which leaves does a place update bind? | Only the hardware leaves of its new part, at the next version of the root. Each other leaf keeps its core name, so the leaves of one root can have names of different versions. A new part without a hardware leaf takes no version. In the normal case, the rebind charge is the size of the new part plus a path charge (section 7.3, cost spec **Rebind**). |
 | F80 | Can a receiver call name a function of a package? | Yes, by a path after the dot: `x.b::f(args)` is the plain call `b::f(...)`, with the receiver bound by the rule of slice 2. The path resolves as the callee path of a plain call, and each path error keeps its text. The target must be a function, else `S003` with one text for each kind of target, also for a bare name of a local declaration. A constructor has no receiver form. An item import and a lookup by the type of the receiver stay open for later decisions (section 5.6, slice 5). |
+| F81 | Can a register have no reset value? | Yes, with `= _`: `reg r: T = _;` lowers to a core `reg` without a `reset` form. Each core register leaf of each instance has one free start value, fixed for the run, and the reset has no effect on the register. The rule is all or none for each declaration. A `reg` without `=` stays `S001`, and no code is new. `run` keeps the all-zero start as a test convention. This departs from v0.1 section 4, which keeps a mandatory synchronous reset on each native register (sections 1, 5.6, and 11.2). |
 
 `doc/adr/0011-lean-reference-elaborator.md` gives the reasons for F1 to F3, F8, and F13.
 `doc/adr/0012-front-end-layer-order.md` gives the reasons for F11 and F12.
@@ -152,6 +153,7 @@ Issue #520 gives the reasons for F64 and F67.
 [ADR 0043](../adr/0043-a-call-can-leave-out-the-static-arguments-that-argument-types-fix.md) gives the reasons for F78.
 [ADR 0044](../adr/0044-place-update-binds-only-the-new-part.md) gives the reasons for F79.
 [ADR 0046](../adr/0046-a-receiver-call-can-name-its-function-by-a-path.md) gives the reasons for F80.
+[ADR 0047](../adr/0047-a-register-can-have-no-reset-value.md) gives the reasons for F81.
 
 ## H12. Slices
 
