@@ -1,0 +1,15 @@
+# `slice_pack` with a line that swaps the fields `c` and `e`: the two designs are
+# correct, and the wrong order makes the pair fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_0"
+clock = "clock"
+reset = "reset"

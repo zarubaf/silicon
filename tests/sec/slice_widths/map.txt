@@ -1,0 +1,1 @@
+shared w {u.d, u.e}

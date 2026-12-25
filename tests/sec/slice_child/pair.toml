@@ -1,0 +1,14 @@
+# A line that names bits of a register inside a child stand-in.
+map = "map.txt"
+
+[reference]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/outer.sv"
+top = "outer"
+clock = "clock"
+reset = "reset"

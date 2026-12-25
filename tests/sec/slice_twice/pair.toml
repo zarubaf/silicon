@@ -1,0 +1,14 @@
+# `slice_pack` with a line that names the bit 1 of `u.d` twice.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_0"
+clock = "clock"
+reset = "reset"

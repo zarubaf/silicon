@@ -1,0 +1,2 @@
+shared w[8:0] {u.d, u.e}
+power-on w[9:9] u.c

@@ -1,0 +1,15 @@
+# A packed word against one register for each field. The subject has a field `f` that
+# the reference lacks, and no output shows it, so `f` needs no line.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_0"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,15 @@
+# `slice_queue` with a reference that writes `last` into the bit of `flag`.
+map = "map.txt"
+
+[reference]
+file = "../designs/pack_queue.sv"
+top = "pack_queue_mutant"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/pack.si"
+deps = "../../../lib/util.deps"
+top = "Pack()"
+clock = "clock$0clk"
+reset = "clock$0rst"
