@@ -1,0 +1,17 @@
+# `arbiter_self` against a top that drops the nack of the scratchpad port for
+# one response tag. The register map comes from the names.
+names = true
+
+[reference]
+file = "../designs/arbiter.si"
+deps = "../../../lib/rocket.deps"
+top = "Arbiter()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/arbiter_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Arbiter()"
+clock = "clock$0clk"
+reset = "clock$0rst"
