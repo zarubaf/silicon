@@ -1,7 +1,7 @@
 // The package `soc`: `resolve` rejects a key that no fragment sets. No fragment sets `uart`, and the key has no default.
 // TOP M()
 // DEPS ../../../../lib/soc.deps
-// expected-error S014 @soc/lib.si:544
+// expected-error S014 @soc/lib.si:563
 // expected-message: static assertion failed: key uart has no value
 import soc as soc;
 struct Keys {

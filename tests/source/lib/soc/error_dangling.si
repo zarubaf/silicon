@@ -1,7 +1,7 @@
 // The package `soc`: `negotiate` rejects an edge to a node that the graph does not have. The graph has 2 nodes, and the second edge names the node 5.
 // TOP M()
 // DEPS ../../../../lib/soc.deps
-// expected-error S014 @soc/lib.si:443
+// expected-error S014 @soc/lib.si:458
 // expected-message: static assertion failed: edge 1 names no node
 import soc as soc;
 comptime fn described() -> soc::Graph {

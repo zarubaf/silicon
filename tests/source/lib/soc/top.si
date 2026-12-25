@@ -1,4 +1,4 @@
-// The package `soc`: the example top of section 5.7 of the diplomacy design, built with the library. Fragments give the number of tiles and a list of devices, each with its range and a builder. The top makes the graph, negotiates one table, gives each tile the parameters of its edge, and builds each device from the list. A `Get` from the host reads the boot ROM, and a `PutFullData` to the UART gets its acknowledge. Each device link has the fixed parameters `WIDE`, because the type of a builder cannot depend on the negotiated parameters of its edge.
+// The package `soc`: the example top of section 5.7 of the diplomacy design, built with the library. Fragments give the number of tiles and a list of devices, each with its range and the index of its builder. The top makes the graph, negotiates one table, gives each tile the parameters of its edge, and builds each device from the list. A `Get` from the host reads the boot ROM, and a `PutFullData` to the UART gets its acknowledge. Each device link has the fixed parameters `WIDE`, because the type of a builder cannot depend on the negotiated parameters of its edge.
 // TOP Soc()
 // DEPS ../../../../lib/soc.deps
 import base as b;
@@ -11,11 +11,13 @@ struct Reply {
     d: b::Valid[tl::D[WIDE]],
 }
 type Builder = fn (b::Valid[tl::A[WIDE]], Bool) -> Reply;
+// A configuration holds no function, so that `resolve` can compare its rounds. A device names its
+// builder by its index in `BUILDERS`.
 struct Device {
     name: String,
     base: Nat,
     size: Nat,
-    build: Builder,
+    build: Nat,
 }
 
 // A manager that answers each request at once: `AccessAckData` with `word` for a `Get`, and
@@ -46,6 +48,8 @@ fn uart(a: b::Valid[tl::A[WIDE]], d_ready: Bool) -> Reply {
     return Reply(device.in_a_ready, device.in_d);
 }
 
+const BUILDERS: [Builder; 2] = [rom, uart];
+
 struct Keys {
     tiles: soc::Key[Nat],
     devices: soc::Key[List[Device]],
@@ -66,10 +70,10 @@ comptime fn base(site: Keys, up: Keys) -> Keys {
     return c;
 }
 comptime fn with_bootrom(site: Keys, up: Keys) -> Keys {
-    return appended(up, Device("bootrom", 0x10000, 0x10000, rom));
+    return appended(up, Device("bootrom", 0x10000, 0x10000, 0));
 }
 comptime fn with_uart(site: Keys, up: Keys) -> Keys {
-    return appended(up, Device("uart", 0x10020000, 0x1000, uart));
+    return appended(up, Device("uart", 0x10020000, 0x1000, 1));
 }
 comptime fn two_tiles(site: Keys, up: Keys) -> Keys {
     let mut c = up;
@@ -136,7 +140,8 @@ module Soc() {
         let Q = soc::params(T[outs[i]]);
         diagnostic(C.devices.v[i].name, Q);
         static_assert(fits(Q), "a device link is wider than WIDE");
-        let r = (C.devices.v[i].build)(xbar.out_a[i], xbar.out_d_ready[i]);
+        let build = BUILDERS[C.devices.v[i].build];
+        let r = build(xbar.out_a[i], xbar.out_d_ready[i]);
         xbar.out_a_ready[i] := r.a_ready;
         xbar.out_d[i] := r.d;
     }

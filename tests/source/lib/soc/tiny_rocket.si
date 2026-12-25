@@ -1,4 +1,4 @@
-// The package `soc`: stage 0a of the diplomacy design. The TileLink graph below `ChipTop` of the Chipyard configuration `TinyRocketConfig` is a list of descriptions, and `negotiate` computes the bundle of each edge. The test compares each computed bundle with the facts of the reference: the bundle in the names of the 59 modules that carry one, and the size width of each port of the 8 crossbars that has a size field. The descriptions come from the public semantics of rocket-chip and Chipyard. The address map, the counts, and the widths are facts of the reference.
+// The package `soc`: stage 0a of the diplomacy design. The TileLink graph below `ChipTop` of the Chipyard configuration `TinyRocketConfig` is a list of descriptions, and `negotiate` computes the bundle of each edge. The test compares each computed bundle with the facts of the reference: the bundle in the names of the 51 modules that carry a negotiated one, the size width of each port of the 8 crossbars that has a size field, and the widths of 9 device ports. 8 more module names of the serial link carry a fixed bundle of the configuration, which no edge negotiates, so the test does not count them. The descriptions come from the public semantics of rocket-chip and Chipyard. The address map, the counts, and the widths are facts of the reference.
 // TOP Stage0a()
 // DEPS ../../../../lib/soc.deps
 import tilelink as tl;
@@ -16,10 +16,8 @@ struct Config {
     dtim_beat: soc::Key[Nat],
     // The source identifiers of the serial link into the front bus.
     serial_ids: soc::Key[Nat],
-    // The bundle of the serial link itself: a constant of the configuration, not a negotiated edge.
-    serial: soc::Key[tl::Params],
 }
-const UNSET: Config = Config(soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[tl::Params](false, tl::Params(1, 8, 1, 1, 1, false)));
+const UNSET: Config = Config(soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0));
 
 // The base system: a core of 64 bits, buses of 8 bytes, and blocks of 64 bytes. The scratchpad has
 // the beat of the final core, so a fragment to the left can change it through `xlen`.
@@ -31,11 +29,10 @@ comptime fn base_system(site: Config, up: Config) -> Config {
     c.dtim_beat = soc::from(Nat, Nat, site.xlen, site.xlen.v / 8);
     return c;
 }
-// The serial link of Chipyard: 16 source identifiers, and a fixed bundle for its beats.
+// The serial link of Chipyard: 16 source identifiers into the front bus.
 comptime fn with_serial(site: Config, up: Config) -> Config {
     let mut c = up;
     c.serial_ids = soc::some(Nat, 16);
-    c.serial = soc::some(tl::Params, tl::Params(64, 64, 8, 8, 8, true));
     return c;
 }
 // The tiny core of 32 bits.
@@ -95,13 +92,13 @@ comptime fn dmi_inner() -> soc::Node {
     comptime for i in 0..12 {
         ranges.push(tl::Range(words[i], 4));
     }
-    return soc::manager("dmi.inner", ranges, 4, soc::accesses(4));
+    return soc::manager("dmi.inner", ranges, 4, 0, soc::accesses(4));
 }
 comptime fn dmi_outer() -> soc::Node {
     let mut ranges = list(tl::Range);
     ranges.push(tl::Range(0x40, 4));
     ranges.push(tl::Range(0x48, 4));
-    return soc::manager("dmi.outer", ranges, 4, soc::accesses(4));
+    return soc::manager("dmi.outer", ranges, 4, 0, soc::accesses(4));
 }
 
 // The graph. The order of the edges into and out of a crossbar is the order of its ports.
@@ -252,19 +249,6 @@ comptime fn facts() -> List[Fact] {
     f.push(Fact("TLXbar_sbus_i2_o1_a32d64s6k1z4u", "sbus.xbar", ALL, p(32, 64, 6, 1, 4)));
     return f;
 }
-// The modules of the serial link carry the fixed bundle of the configuration.
-comptime fn serial_facts() -> List[String] {
-    let mut f = list(String);
-    f.push("Queue1_TLBundleD_a64d64s8k8z8c");
-    f.push("TLAFromBeat_serial_tl_0_a64d64s8k8z8c");
-    f.push("TLBFromBeat_serial_tl_0_a64d64s8k8z8c");
-    f.push("TLBToBeat_serial_tl_0_a64d64s8k8z8c");
-    f.push("TLCFromBeat_serial_tl_0_a64d64s8k8z8c");
-    f.push("TLDFromBeat_serial_tl_0_a64d64s8k8z8c");
-    f.push("TLDToBeat_serial_tl_0_a64d64s8k8z8c");
-    f.push("TLEFromBeat_serial_tl_0_a64d64s8k8z8c");
-    return f;
-}
 // A port of a crossbar of the reference with a size field: the crossbar, an input or an output,
 // its index, and the width of the field. The other 3 ports lost their size field in `firtool`.
 struct Port {
@@ -353,16 +337,11 @@ comptime fn computed(f: Fact) -> tl::Params {
 
 module Stage0a() domains() {
     output bundles: UInt[8];
-    output serial: UInt[8];
     output sizes: UInt[8];
     output inputs: UInt[8];
     let F = facts();
     comptime for i in 0..F.len() {
         static_assert(computed(F[i]) == F[i].want, F[i].name);
-    }
-    let S = serial_facts();
-    comptime for i in 0..S.len() {
-        static_assert(C.serial.v == tl::Params(64, 64, 8, 8, 8, true), S[i]);
     }
     let P = ports();
     comptime for i in 0..P.len() {
@@ -378,8 +357,7 @@ module Stage0a() domains() {
         static_assert(got.address == d.address && got.data == d.data && got.source == d.source && got.size == d.size, d.node);
     }
     bundles := F.len();
-    serial := S.len();
     sizes := P.len();
     inputs := D.len();
 }
-// STEP in=() out=(bundles 51 inputs 9 serial 8 sizes 27)
+// STEP in=() out=(bundles 51 inputs 9 sizes 27)
