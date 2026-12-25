@@ -252,3 +252,34 @@ module async_parent_cycle(input clock, input reset, input en, input [1:0] d,
   async_stage u (.clock(clock), .reset(reset | h[0]), .d(d), .q(h));
   assign q = h;
 endmodule
+
+// A child that holds a flag, with a synchronous reset.
+module async_flag(input clock, input reset, input set, output q);
+  reg f;
+  always @(posedge clock) f <= reset ? 1'b0 : set;
+  assign q = f;
+endmodule
+
+// The output of the child `u` clears `r` at once.
+module async_from_child(input clock, input reset, input en, input [1:0] d, output [1:0] q);
+  wire clear;
+  reg [1:0] r;
+  async_flag u (.clock(clock), .reset(reset), .set(en), .q(clear));
+  always @(posedge clock, posedge clear)
+    if (clear) r <= 2'd0;
+    else r <= d;
+  assign q = r;
+endmodule
+
+// A mutant: the output of the child clears `r` only where `d[0]` is 1.
+module async_from_child_mutant(input clock, input reset, input en, input [1:0] d,
+                               output [1:0] q);
+  wire clear;
+  wire gate = clear & d[0];
+  reg [1:0] r;
+  async_flag u (.clock(clock), .reset(reset), .set(en), .q(clear));
+  always @(posedge clock, posedge gate)
+    if (gate) r <= 2'd0;
+    else r <= d;
+  assign q = r;
+endmodule
