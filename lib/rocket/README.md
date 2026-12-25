@@ -1,8 +1,18 @@
 # The package `rocket`
 
-`rocket` holds modules of the Rocket core of Chipyard, ported to Silicon. The first module is `MulDiv`, the multiplier and divider of the core.
+`rocket` holds modules of the Rocket core of Chipyard, ported to Silicon:
 
-The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). `MulDiv` is a port of the algorithm of the public Chisel source `src/main/scala/rocket/Multiplier.scala` of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. The port keeps the registers, their names, the state encoding, the steps, and the rules of that file. Thus it is a derived work, and `lib.si` keeps the licenses of the upstream file: `Apache-2.0 AND BSD-3-Clause`. [`../NOTICE`](../NOTICE) holds the two license texts.
+- `MulDiv`, the multiplier and divider of the core
+- `RocketALU`, its integer ALU
+
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
+
+| Module | Upstream file | License files of its header | SPDX expression |
+| -- | -- | -- | -- |
+| `MulDiv` | `src/main/scala/rocket/Multiplier.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
+| `RocketALU` | `src/main/scala/rocket/ALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
+
+A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
 No text of the Verilog that Chipyard generates is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
 
@@ -17,6 +27,8 @@ A port keeps three things of its Rocket module (the Chipyard equivalence design,
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
 
 A register of the Rocket module without a reset has no reset value in the port (`= _`).
+
+A module of `TinyRocketConfig` can have fewer ports than its Chisel class, because `firtool` removes some ports. A port keeps the border of the reference, not the border of the Chisel class. The section of each module lists the ports that it does not have.
 
 ## Use
 
@@ -64,6 +76,38 @@ The response is valid 5 cycles after the request for a multiply. For a divide, i
 
 The register `state` resets to the state `Ready`. The other registers have no reset value, as in the Rocket module. Thus `io_resp_bits_data` and `io_resp_bits_tag` show a free start value until the first operation.
 
+## `RocketALU`
+
+`RocketALU` has the configuration of `TinyRocketConfig`: words of 32 bits, and none of the extensions `Zbb`, `Zbs`, and `Zicond`. It has no register. The Chisel input `io_dw` (the word width) is not a port, because the reference has no such port at 32 bits.
+
+| Port | Direction | Width | Meaning |
+| -- | -- | -- | -- |
+| `io_fn` | In | 5 | The function code |
+| `io_in1`, `io_in2` | In | 32, 32 | The operands |
+| `io_out` | Out | 32 | The result |
+| `io_adder_out` | Out | 32 | `in1 + in2`, or `in1 - in2` when the bit 3 of `io_fn` is set |
+| `io_cmp_out` | Out | 1 | The result of a compare for a branch |
+
+The function codes are those of the Chisel object `ALU`. The shift count is the low 5 bits of `io_in2`.
+
+| Code | Name | `io_out` |
+| -- | -- | -- |
+| 0 | `ADD` | `in1 + in2` |
+| 1 | `SL` | `in1` shifted left |
+| 4 | `XOR` | The XOR of the operands |
+| 5 | `SR` | `in1` shifted right, with zeros |
+| 6 | `OR` | The OR of the operands |
+| 7 | `AND` | The AND of the operands |
+| 10 | `SUB` | `in1 - in2` |
+| 11 | `SRA` | `in1` shifted right, with copies of the sign bit |
+| 12, 13 | `SLT`, `SGE` | 1 when `in1 < in2` as signed values, else 0 |
+| 14, 15 | `SLTU`, `SGEU` | 1 when `in1 < in2` as unsigned values, else 0 |
+| 19 | `BEXT` | `in1` shifted right, with zeros. Without `Zbs`, the Chisel source gives no mask |
+| 24, 25, 26 | `ANDN`, `ORN`, `XNOR` | The AND, the OR, and the XOR of `in1` and the inverse of `in2` |
+| Each other code |  | 0 |
+
+`io_cmp_out` is the equality of the operands when the bit 3 of `io_fn` is clear, and the less-than when it is set. The bit 1 selects the unsigned less-than, and the bit 0 inverts the result. Thus the codes 2, 3, and 12 to 15 give the branch conditions `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, and `BGEU`. For `SGE` and `SGEU`, `io_out` gives the less-than, not its inverse, as the Chisel source does.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -71,7 +115,10 @@ The register `state` resets to the state `Ready`. The other registers have no re
 | `MulDiv` is equal to the module `MulDiv` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.2 s, with a `shared` line for each of the 8 registers (116 bits) | A run in scratch, reported on [issue #666](https://github.com/zarubaf/silicon/issues/666). The reference text is not in the repository (#673), so CI does not repeat it |
 | The results of each operation, a divide by zero, an overflow, a wait for `io_resp_ready`, and a kill | The vectors of [`muldiv.si`](../../tests/source/lib/rocket/muldiv.si) in both front ends and in Verilator | CI |
 | The register map of the port finds a change of behavior | `muldiv_self` passes, and `muldiv_mutant` fails | CI, `tests/sec/` |
+| `RocketALU` is equal to the module `RocketALU` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 13 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| The results of the 32 function codes, the adder carry, the shifts, and the signed and unsigned compares | The vectors of [`alu.si`](../../tests/source/lib/rocket/alu.si) in both front ends and in Verilator | CI |
+| The pair of the module finds a change of behavior | `alu_self` passes, and `alu_mutant` fails | CI, `tests/sec/` |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors depend on the zero start of `run` (ADR 0047). A change of `lib.si` needs the new digest in `rocket.deps`.
+The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. A change of `lib.si` needs the new digest in `rocket.deps`.
