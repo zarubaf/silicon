@@ -6,7 +6,9 @@
 //!
 //! Each directory of `tests/sec/` with a file `pair.toml` is one pair. The
 //! file names a reference and a subject, each with its top, its clock, and
-//! its reset. A side with no key `reset` has no reset, and then the other
+//! its reset. The key `clocks` of a side names more clock inputs, and the
+//! two sides pair them by position (the design, section 4.10). A side with
+//! no key `reset` has no reset, and then the other
 //! side has none too. The key `reset_low = true` marks a reset that acts on
 //! 0. A side is a Verilog file, or a Silicon file that `silicon build` turns
 //! into one. Each other port needs a partner of the same name, width, and
@@ -100,7 +102,13 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         let table = table.get(key).and_then(toml::Value::as_table);
         let table = table.with_context(|| format!("no table `{key}`"))?;
         let (file, top) = (dir.join(string(table, "file")?), string(table, "top")?);
-        let clock = string(table, "clock")?;
+        let mut clocks = vec![string(table, "clock")?];
+        if let Some(more) = table.get("clocks") {
+            let more = more.as_array().context("`clocks` is no list")?;
+            for name in more {
+                clocks.push(name.as_str().context("a clock is no text")?.to_owned());
+            }
+        }
         let reset = match table.get("reset") {
             None => None,
             Some(_) => Some(string(table, "reset")?),
@@ -109,7 +117,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         anyhow::Ok(Source {
             file,
             top,
-            clocks: vec![clock],
+            clocks,
             reset,
             low: low.unwrap_or(false),
         })
@@ -248,6 +256,12 @@ fn read_sides(
     if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
         faults.push("one side has a reset, and the other has none".to_owned());
     }
+    let [r, s] = pair.sides.each_ref().map(|s| s.clocks.len());
+    if r != s {
+        faults.push(format!(
+            "the reference has {r} clocks, and the subject has {s}"
+        ));
+    }
     for (index, source) in pair.sides.iter().enumerate() {
         let (file, top) = emitted(source, silicon, dir)?;
         let side = ["reference", "subject"][index];
@@ -305,6 +319,9 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         "the pair is exempt, and no check with no engine fails"
     );
     let clocks = pair.sides.each_ref().map(Source::clock_names);
+    // With more clocks, a cycle of the engine is a step (the design, section 4.10).
+    let multiclock = clocks[0].len() > 1;
+    let step = if multiclock { "step" } else { "cycle" };
     let controls = [0, 1].map(|i| {
         let side = &pair.sides[i];
         (clocks[i].as_slice(), side.reset.as_deref(), side.low)
@@ -332,19 +349,21 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     if !children.is_empty() {
         let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
     }
-    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0])?;
+    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], multiclock)?;
     if status == Status::Unknown {
         return Ok(format!(
             "UNKNOWN {name}: the cover run reached its time limit"
         ));
     }
-    if status != Status::Pass || !reached.contains(&(miter::COVER.to_owned(), 2)) {
+    // With more clocks, the second edge of the first clock comes in a later step.
+    if status != Status::Pass || !reached.iter().any(|(label, _)| label == miter::COVER) {
         return Ok(format!(
             "FAIL {name}: no trace reaches cycle 2: the assumption removes each trace"
         ));
     }
     for (index, solver) in pair.engines.iter().enumerate() {
-        let (status, mut failed) = engine::sby(dir, &format!("prove{index}"), "prove", solver)?;
+        let run = format!("prove{index}");
+        let (status, mut failed) = engine::sby(dir, &run, "prove", solver, multiclock)?;
         // The first cycle with a difference, and an output before a pair.
         failed.sort_by_key(|(label, cycle)| (*cycle, !label.starts_with("out_")));
         match (status, failed.first()) {
@@ -357,13 +376,13 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
                 let what = miter.labels.iter().find(|(known, _)| known == label);
                 let (_, what) = what.with_context(|| format!("`{label}` is no assertion"))?;
                 let found =
-                    format!("a counterexample of `{solver}`: {what} differs in cycle {cycle}");
+                    format!("a counterexample of `{solver}`: {what} differs in {step} {cycle}");
                 return Ok(format!("FAIL {name}: {found}; {record}"));
             }
         }
     }
     let (engines, depth) = (pair.engines.join("` or `"), engine::DEPTH);
-    let found = format!("no proof by `{engines}`: a bounded check of {depth} cycles is no proof");
+    let found = format!("no proof by `{engines}`: a bounded check of {depth} {step}s is no proof");
     Ok(format!("UNKNOWN {name}: {found}; {record}"))
 }
 
@@ -560,6 +579,20 @@ mod tests {
             error(&format!("engines = [\"smtbmc\"]\n{text}")),
             "`smtbmc` is no engine"
         );
+    }
+
+    #[test]
+    fn a_side_can_name_more_clocks() {
+        let side = "file = \"a.sv\"\ntop = \"m\"\nclock = \"c\"\nclocks = [\"d\", \"e\"]\n";
+        let text = format!("[reference]\n{side}[subject]\n{side}");
+        let pair = pair(Path::new("p"), &text).unwrap();
+        assert_eq!(pair.sides[1].clock_names(), ["c", "d", "e"]);
+        let error = |text: &str| super::pair(Path::new("p"), text).err().unwrap().to_string();
+        assert_eq!(
+            error(&text.replace("[\"d\", \"e\"]", "\"d\"")),
+            "`clocks` is no list"
+        );
+        assert_eq!(error(&text.replace("\"e\"]", "1]")), "a clock is no text");
     }
 
     #[test]
