@@ -568,6 +568,8 @@ def regInit (ty v : String) : String := s!"module M() \{\n  reg r: {ty} = {v};\n
 #guard ((topBody (regInit "[UInt[4]; 2]" "[1, 2]") "M").map
   (·.regs.toList.map (·.init.map (·.serialize #[])))) ==
   some [some "(array (uint 4) ((uint 4 1) (uint 4 2)))"]
+#guard ((topBody (regInit "[UInt[4]; 2]" "_") "M").map
+  (·.regs.toList.map (·.init.isNone))) == some [true]
 #guard elabOnly (regInit "[UInt[4]; 2]" "[1, 16]") "M" == "S012 2:3"
 #guard elabOnly (ps ++ regInit "P[8]" "1") "M" == "S010 3:3"
 #guard (elabOnly (regInit "[Bool; 0]" "[]") "M").startsWith "ok"

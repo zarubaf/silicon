@@ -84,7 +84,8 @@ def roundtrip (items : List Item) : Bool :=
 #guard st "let mut x: Bool = true;" == "(local true \"x\" (some (name \"Bool\")) (bool true))"
 #guard st "x = 1;" == "(assign (name \"x\") (num 1))"
 #guard st "u.d := x;" == "(connect (field (name \"u\") \"d\") (name \"x\"))"
-#guard st "reg r: UInt[4] = 0;" == "(reg \"r\" (index (name \"UInt\") ((num 4))) none (num 0))"
+#guard st "reg r: UInt[4] = 0;" ==
+  "(reg \"r\" (index (name \"UInt\") ((num 4))) none (some (num 0)))"
 #guard st "wire w: Bool;" == "(wire \"w\" (name \"Bool\") none)"
 #guard st "input i: Bool;" == "(input \"i\" none (name \"Bool\") none)"
 #guard st "output o: Bool;" == "(output \"o\" none (name \"Bool\") none)"
@@ -407,7 +408,27 @@ comes after the arguments of an `instance`: names with `=`, and a `,` can end th
 #guard fails "module M() domains(a,, b) {}" .S001 1 22
 #guard st "@TypeOf(x);" == "(expr (builtin TypeOf ((name \"x\"))))"
 #guard st "@typeInfo(T);" == "(expr (builtin typeInfo ((name \"T\"))))"
-#guard st "reg r: T in d = 0;" == "(reg \"r\" (name \"T\") (some \"d\") (num 0))"
+#guard st "reg r: T in d = 0;" == "(reg \"r\" (name \"T\") (some \"d\") (some (num 0)))"
+
+/-!
+A register without a reset value (ADR 0047): `= _;` gives `none`, also with spaces and comments
+between `=`, `_`, and `;`, and after a domain. In each other place, `_` is a name: `(_)`, `_ +% 1`,
+and `_x` are values. At the end of the file, `= _` has no `;`. A `reg` without `=` is `S001` with
+the text of section 6.2.
+-/
+#guard st "reg r: UInt[8] = _;" == "(reg \"r\" (index (name \"UInt\") ((num 8))) none none)"
+#guard st "reg r: T in d = _;" == "(reg \"r\" (name \"T\") (some \"d\") none)"
+#guard st "reg r: T =/* a */_ // b\n  ;" == "(reg \"r\" (name \"T\") none none)"
+#guard st "reg r: T = (_);" == "(reg \"r\" (name \"T\") none (some (name \"_\")))"
+#guard st "reg r: T = _ +% 1;" ==
+  "(reg \"r\" (name \"T\") none (some (binary addw (name \"_\") (num 1))))"
+#guard st "reg r: T = _x;" == "(reg \"r\" (name \"T\") none (some (name \"_x\")))"
+#guard fails "module M() {\n  reg r: T = _" .S001 2 15
+#guard (match parseSource defaultSyntaxDepth (ctBody "reg r: T;") with
+  | .error e => e.code == .S001 && e.msg == Parse.regResetText
+  | .ok _ => false)
+#guard Parse.regResetText == "a register needs `= VALUE` here, where `VALUE` is the value of " ++
+  "the register after reset; write `= _` for a register without a reset value"
 #guard st "wire w: T in d;" == "(wire \"w\" (name \"T\") (some \"d\"))"
 #guard st "mem m: [T; 4] in d;" == "(mem \"m\" (name \"T\") (num 4) (some \"d\"))"
 #guard st "input i: T in d;" == "(input \"i\" none (name \"T\") (some \"d\"))"
