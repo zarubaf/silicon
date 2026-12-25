@@ -361,10 +361,9 @@ mod tests {
     }
 
     /// The cells and the wires of a chain of `count` registers of 8 bits,
-    /// in the RTLIL that Yosys writes. Each register reads the one before it.
-    /// Each even register has a reset through a `$mux`, and with `probe` its
-    /// `D` input is 0, as after the reset probe.
-    fn chain(prefix: &str, count: usize, probe: bool) -> String {
+    /// in the RTLIL that Yosys writes. Each register reads the one before it,
+    /// and each even register has a reset through a `$mux`.
+    fn chain(prefix: &str, count: usize) -> String {
         let mut text = String::new();
         for index in 0..count {
             let name = link(prefix, index);
@@ -376,9 +375,8 @@ mod tests {
                 text,
                 "  wire width 8 \\{name}\n  wire width 8 ${prefix}d{index}"
             );
-            let d = match (index % 2, probe) {
-                (0, true) => "8'00000000".to_owned(),
-                (0, false) => format!("${prefix}d{index}"),
+            let d = match index % 2 {
+                0 => format!("${prefix}d{index}"),
                 _ => before.clone(),
             };
             let _ = write!(
@@ -395,21 +393,17 @@ mod tests {
     }
 
     /// A side with a chain of `count` registers.
-    fn chain_side(count: usize, probe: bool) -> String {
+    fn chain_side(count: usize) -> String {
         let ports = "module \\m\n  wire input 1 \\clock\n  wire input 2 \\reset\n  \
                      wire width 8 input 3 \\d\n  wire width 8 output 4 \\q\n";
         let last = link("", count - 1);
-        format!(
-            "{ports}{}  connect \\q \\{last}\nend\n",
-            chain("", count, probe)
-        )
+        format!("{ports}{}  connect \\q \\{last}\nend\n", chain("", count))
     }
 
     /// A guard against a step of the tool whose work grows with the square of
     /// the registers, such as a search of the text for each register. The
     /// steps with no Yosys run on 50,000 registers of long names: the reading
-    /// of a side, the reset bits, the cone of rule 4, the map rules, the
-    /// miter, and the cut. They take about 6 s in a debug build. A search of
+    /// of a side, the map checks, the miter, and the cut. They take about 6 s in a debug build. A search of
     /// the miter text for each register made the cut alone take 28 minutes on
     /// one host, so the time limit of the test runner (5 minutes) stops the
     /// test, and it fails. The test asserts no time of its own. A search of
@@ -418,39 +412,29 @@ mod tests {
     #[test]
     fn the_steps_with_no_yosys_grow_with_the_registers_not_their_square() {
         const COUNT: usize = 50_000;
-        let plain = chain_side(COUNT, false);
-        let mut side = rtlil::read(&plain, "clock", Some("reset"))
+        let plain = chain_side(COUNT);
+        let side = rtlil::read(&plain, "clock", Some("reset"))
             .unwrap()
             .unwrap();
-        rtlil::resets(&chain_side(COUNT, true), &mut side).unwrap();
+        assert_eq!(side.registers.len(), COUNT);
         let pair = |kind, index| map::Pair {
             kind,
             reference: link("", index),
             subject: link("", index),
         };
-        // Each odd register has no reset in its cone, so rule 4 needs no Yosys.
         let pairs: Vec<map::Pair> = (0..COUNT)
-            .map(|i| pair([map::Kind::Invariant, map::Kind::Start][i % 2], i))
+            .map(|i| pair([map::Kind::Invariant, map::Kind::PowerOn][i % 2], i))
             .collect();
-        let source = Source {
-            file: PathBuf::new(),
-            top: "m".to_owned(),
-            clock: "clock".to_owned(),
-            reset: Some("reset".to_owned()),
-            low: false,
-        };
-        prove_starts(Path::new("."), (0, &source, &plain), &pairs, &mut side).unwrap();
-        let reset = side.registers.iter().filter(|r| !r.reset.contains(&false));
-        assert_eq!(reset.count(), COUNT / 2);
         assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
         let controls = [("clock", Some("reset"), false); 2];
         let miter = miter::miter([&side, &side], controls, &pairs);
         assert_eq!(miter.labels.len(), 1 + COUNT / 2);
+        assert_eq!(miter.verilog.matches("assume (own_").count(), COUNT);
         let flat = format!(
             "module \\{}\n{}{}end\n",
             miter::TOP,
-            chain("R.", COUNT, false),
-            chain("S.", COUNT, false)
+            chain("R.", COUNT),
+            chain("S.", COUNT)
         );
         let cut = rtlil::cut(&flat, &miter.cuts).unwrap();
         assert_eq!(cut.matches(" \\view_").count(), 2 * COUNT);
@@ -493,20 +477,11 @@ mod tests {
     }
 
     #[test]
-    fn a_proof_with_a_start_relation_is_conditional() {
-        assert_eq!(
-            proof_line("p", "abc pdr", false, "r"),
-            "PASS p: a proof by `abc pdr`; r"
-        );
-        assert_eq!(
-            proof_line("p", "abc pdr", true, "r"),
-            "CONDITIONAL p: a proof by `abc pdr` if each start pair holds equal values in \
-             cycle 1; r"
-        );
-        let lines = ["PASS a", "CONDITIONAL b", "UNKNOWN c", "UNKNOWN d"].map(str::to_owned);
+    fn the_summary_counts_each_class() {
+        let lines = ["PASS a", "FAIL b", "UNKNOWN c", "UNKNOWN d"].map(str::to_owned);
         assert_eq!(
             summary(&lines),
-            "4 pairs: 1 PASS, 1 CONDITIONAL, 0 FAIL, 2 UNKNOWN, 0 EXEMPT with no evidence"
+            "4 pairs: 1 PASS, 1 FAIL, 2 UNKNOWN, 0 EXEMPT with no evidence"
         );
     }
 

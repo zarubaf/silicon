@@ -115,11 +115,10 @@ mod tests {
     use super::super::rtlil::Register;
     use super::*;
 
-    fn side(registers: &[(&str, &[bool])]) -> Side {
-        let register = |(name, reset): &(&str, &[bool])| Register {
+    fn side(registers: &[(&str, usize)]) -> Side {
+        let register = |(name, width): &(&str, usize)| Register {
             name: (*name).to_owned(),
-            reset: reset.to_vec(),
-            unset: !reset.contains(&true),
+            width: *width,
         };
         Side {
             ports: Vec::new(),
@@ -128,71 +127,60 @@ mod tests {
     }
 
     fn faults_of(map: &str) -> Vec<String> {
-        let reference = side(&[
-            ("a", &[false, false]),
-            ("b", &[false, false]),
-            ("c", &[true]),
-        ]);
-        let subject = side(&[
-            ("x", &[false, false]),
-            ("y", &[false, true]),
-            ("z", &[false]),
-        ]);
+        let reference = side(&[("a", 2), ("b", 2), ("c", 1)]);
+        let subject = side(&[("x", 2), ("y", 2), ("z", 1)]);
         faults(&parse(map).unwrap(), &reference, &subject)
     }
 
     #[test]
-    fn a_map_within_the_rules_has_no_fault() {
-        let map = "# kind reference subject\nstart a x # the storage\n\ninvariant a x\n";
+    fn a_map_that_pairs_bits_one_to_one_has_no_fault() {
+        let map = "# kind reference subject\npower-on a x # the storage\n\ninvariant b y\n";
         assert_eq!(faults_of(map), [""; 0]);
-        // The engine proves an invariant, so a register can be in more than one.
         assert_eq!(
-            faults_of("invariant a x\ninvariant b x\ninvariant c z"),
-            [""; 0]
+            parse(map).unwrap()[0],
+            Pair {
+                kind: Kind::PowerOn,
+                reference: "a".to_owned(),
+                subject: "x".to_owned()
+            }
         );
-        assert!(parse("start a\n").is_err());
+        assert!(parse("power-on a\n").is_err());
         assert!(parse("shared a x\n").is_err());
     }
 
     #[test]
-    fn a_start_pair_needs_a_proof_that_the_reset_does_not_set_it() {
-        for (map, fault) in [
-            (
-                "start a y",
-                "rule 4: no proof that the reset does not set `y` of the subject; \
-                 remove the line `start a y`",
-            ),
-            (
-                "start c z",
-                "rule 4: no proof that the reset does not set `c` of the reference; \
-                 remove the line `start c z`",
-            ),
-        ] {
-            assert_eq!(faults_of(map), [fault], "{map}");
-        }
+    fn a_start_line_names_the_kind_that_replaces_it() {
+        let error = parse("\nstart a x\n").err().unwrap().to_string();
+        assert_eq!(
+            error,
+            "line 2: the kind `start` is gone: a `power-on` line pairs the power-on values"
+        );
     }
 
     #[test]
-    fn each_rule_of_the_start_relation_gives_a_fault() {
+    fn a_map_that_does_not_pair_bits_one_to_one_is_a_fault() {
         for (map, fault) in [
             (
-                "start a x\nstart a z",
-                "rule 1: `a` of the reference has two partners",
+                "power-on a x\npower-on a y",
+                "`a` of the reference is in two lines",
             ),
             (
-                "start a x\nstart b x",
-                "rule 2: `x` of the subject is the partner of two registers",
+                "power-on a x\npower-on b x",
+                "`x` of the subject is in two lines",
+            ),
+            // An `invariant` line pairs the power-on values too.
+            (
+                "invariant a x\ninvariant b x",
+                "`x` of the subject is in two lines",
             ),
             (
-                "start a z",
-                "rule 3: the pair `a`/`z` has the widths 2 and 1",
+                "power-on a x\ninvariant a x",
+                "`x` of the subject is in two lines",
             ),
-            (
-                "invariant a z",
-                "rule 3: the pair `a`/`z` has the widths 2 and 1",
-            ),
+            ("power-on a z", "the pair `a`/`z` has the widths 2 and 1"),
+            ("invariant a z", "the pair `a`/`z` has the widths 2 and 1"),
             ("invariant q x", "`q` is no register of the reference"),
-            ("start a q", "`q` is no register of the subject"),
+            ("power-on a q", "`q` is no register of the subject"),
         ] {
             assert_eq!(faults_of(map).last().unwrap(), fault, "{map}");
         }

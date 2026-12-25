@@ -222,11 +222,10 @@ mod tests {
     use super::super::rtlil::Register;
     use super::*;
 
-    fn side(registers: &[(&str, &[bool])]) -> Side {
-        let register = |(name, reset): &(&str, &[bool])| Register {
+    fn side(registers: &[(&str, usize)]) -> Side {
+        let register = |(name, width): &(&str, usize)| Register {
             name: (*name).to_owned(),
-            reset: reset.to_vec(),
-            unset: !reset.contains(&true),
+            width: *width,
         };
         let ports = vec![("d".to_owned(), 2, true), ("q".to_owned(), 2, false)];
         Side {
@@ -237,15 +236,15 @@ mod tests {
 
     #[test]
     fn the_miter_states_the_obligation() {
-        let reference = side(&[("st", &[false, false]), ("mix", &[true, false])]);
-        let subject = side(&[("u.st", &[false, false]), ("mix", &[true, false])]);
+        let reference = side(&[("st", 2), ("mix", 2), ("free", 1)]);
+        let subject = side(&[("u.st", 2), ("mix", 2)]);
         let pair = |kind, r: &str, s: &str| Pair {
             kind,
             reference: r.to_owned(),
             subject: s.to_owned(),
         };
         let pairs = [
-            pair(Kind::Start, "st", "u.st"),
+            pair(Kind::PowerOn, "st", "u.st"),
             pair(Kind::Invariant, "mix", "mix"),
         ];
         let controls = [
@@ -255,16 +254,18 @@ mod tests {
         let miter = miter([&reference, &subject], controls, &pairs);
         for line in [
             "  sec_subject S (.\\c$0clk (clock), .\\c$0rst (reset), .\\d (in_0), .\\q (out_s_0));",
-            // One fresh value for the two registers of the start pair, in cycle 1 only.
-            "  wire [1:0] start_0 = $anyseq;",
-            "  wire [1:0] view_r_0 = first ? (own_r_0 & 2'b00) | (start_0 & 2'b11) : own_r_0;",
-            "  wire [1:0] view_s_0 = first ? (own_s_0 & 2'b00) | (start_0 & 2'b11) : own_s_0;",
-            // A register with no start pair gets its own value, in the bit with no reset.
-            "  wire [1:0] view_r_1 = first ? (own_r_1 & 2'b01) | (fresh_r_1 & 2'b10) : own_r_1;",
-            "  wire [1:0] view_s_1 = first ? (own_s_1 & 2'b01) | (fresh_s_1 & 2'b10) : own_s_1;",
-            "    if (cycle == 2'd0) assume (reset);",
-            "      out_0: assert (out_r_0 == out_s_0);",
-            "      inv_1: assert (view_r_1 == view_s_1);",
+            "  (* keep *) wire [1:0] own_s_0;",
+            "  wire [1:0] view_s_0 = own_s_0;",
+            "  wire [0:0] view_r_2 = own_r_2;",
+            // Each line pairs the power-on values, and only in cycle 0.
+            "    if (cycle == 2'd0) begin",
+            "      assume (reset);",
+            "      assume (own_r_0 == own_s_0);",
+            "      assume (own_r_1 == own_s_1);",
+            "    end",
+            // The comparison starts in cycle 0.
+            "    out_0: assert (out_r_0 == out_s_0);",
+            "    inv_1: assert (view_r_1 == view_s_1);",
             "    reach: cover (cycle == 2'd2);",
         ] {
             assert!(
@@ -273,12 +274,13 @@ mod tests {
                 miter.verilog
             );
         }
-        // The only assumption is the reset of cycle 0.
-        assert_eq!(miter.verilog.matches("assume").count(), 1);
-        assert_eq!(miter.verilog.matches("start_0 = ").count(), 1);
+        // The assumptions are the reset and the lines, in cycle 0. A register
+        // with no line keeps its own power-on value.
+        assert_eq!(miter.verilog.matches("assume").count(), 3);
+        assert!(!miter.verilog.contains("own_r_2 =="));
         let cut = ("S.u.st", "own_s_0", "view_s_0");
         assert_eq!(
-            miter.cuts[2],
+            miter.cuts[3],
             (cut.0.to_owned(), cut.1.to_owned(), cut.2.to_owned())
         );
         let labels = [
