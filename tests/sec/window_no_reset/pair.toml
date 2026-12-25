@@ -1,0 +1,15 @@
+# A pair with no reset cannot compare an output after the reset only.
+after_reset = ["o"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+
+[subject]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]

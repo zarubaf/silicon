@@ -1,0 +1,5 @@
+invariant p u.p
+shared m[0] u.s0
+shared m[1] u.s1
+shared m[2] u.s2
+shared h u.h

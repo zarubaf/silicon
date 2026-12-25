@@ -1,0 +1,14 @@
+# `window_listed` with no output compared after the reset only.
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_memory"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_slots"
+clock = "clock"
+reset = "reset"
