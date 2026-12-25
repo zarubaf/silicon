@@ -77,9 +77,15 @@ Call `counter` once for each counter. A loop with a call in each pass makes one 
 fn delay(comptime T: Type, comptime N: Nat, x: T, enable: Bool) -> T
 ```
 
-`delay` gives `x` after `N` cycles with `enable` true. It declares `N` registers of the type `T`. A cycle with `enable` false keeps each register. The reset sets each register to the zero of the type, `T()`. With `N` at 0, the result is `x`. Give `true` as `enable` for a delay of `N` clock cycles.
+`delay` gives `x` after `N` cycles with `enable` true. It declares `N` registers of the type `T`. A cycle with `enable` false keeps each register. The registers have no reset value (`= _`), so the reset does not change them. Before the first cycles with `enable` true, the result is the free start value of a register. With `N` at 0, the result is `x`. Give `true` as `enable` for a delay of `N` clock cycles.
 
-This is the `ShiftRegister` of Chisel with an enable and a reset value of zero.
+This is the `ShiftRegister` of Chisel with an enable and without a reset value. The Chisel form with a reset value is `delay_init`:
+
+```text
+fn delay_init(comptime T: Type, comptime N: Nat, comptime Init: T, x: T, enable: Bool) -> T
+```
+
+`delay_init` is `delay` with the reset value `Init` in each register. A static flag cannot select `= _`, because `_` is no value. Thus each form is a function of its own.
 
 The short call is `u::delay(N, x, enable)`: the type of `x` gives `T`.
 
@@ -116,7 +122,7 @@ The order is the order of the indices. The valid input with the lowest index win
 
 ### `round_robin_arbiter`
 
-The arbiter declares a register with the index of the input of the last transfer. The reset sets it to 0. The order starts at the input after the last transfer and goes round to the input 0. Thus inputs that stay valid get the output in turn. A cycle with no transfer keeps the register. This is the `RRArbiter` of Chisel.
+The arbiter declares a register with the index of the input of the last transfer. The register has no reset value, as in Chisel, so the reset does not change it. Its start value is free, and a value of `N` or more is no input. Such a value gives the order of `priority_arbiter` until the first transfer. The order starts at the input after the last transfer and goes round to the input 0. Thus inputs that stay valid get the output in turn. A cycle with no transfer keeps the register. This is the `RRArbiter` of Chisel.
 
 ## `Queue`
 
@@ -137,7 +143,7 @@ Without options, these rules hold:
 - `enq_ready` is true when the queue is not full.
 - `deq.valid` is true when the queue is not empty. `deq.data` is the oldest entry.
 - A transfer at the input adds an entry, and a transfer at the output removes one. Both can occur in one cycle.
-- The reset empties the queue.
+- The reset empties the queue. It does not clear the entries, and a transfer at the input still writes an entry in a cycle with the reset at 1.
 
 The two options change the rules:
 
@@ -156,10 +162,29 @@ The options give the usual forms of a buffer:
 
 This is the `Queue` of Chisel, with the same names `flow`, `pipe`, and `count`.
 
-The queue keeps its entries in a register array, not in a `mem`. A `mem` gives the read data one cycle late, and the output of the queue needs it in the same cycle. The register array has a reset value, so the reset clears the entries too. A Chisel queue keeps its entries in a memory with no reset. [Issue #696](https://github.com/zarubaf/silicon/issues/696) tracks a register with no reset value.
+The queue keeps its entries in a register array, not in a `mem`. A `mem` gives the read data one cycle late, and the output of the queue needs it in the same cycle. The register array has no reset value (`= _`), as the memory of a Chisel queue. Thus `deq.data` of an empty queue shows the word at the head, also after a reset, as in Chisel.
+
+## Differences from Chisel
+
+These differences remain:
+
+| Item | Chisel | `util` |
+| -- | -- | -- |
+| `Queue` port names | `io.enq.bits`, `io.deq.valid`, and the other fields of `Decoupled` | `enq.data`, `enq.valid`, `enq_ready`, and the others. The Verilog of a struct port has a `$` in its name |
+| `Queue` storage | A `Mem` or a `SyncReadMem` | A register array. The output has registers in place of a memory |
+| `Queue` options | `useSyncReadMem`, `hasFlush`, and a depth of 0 | None of them. A depth of 0 is an error |
+| `Queue` count | Present, and `firtool` removes it when nothing reads it | Always a port |
+| A read of `Queue` outside the depth | A depth that is no power of two has an index value with no entry. A read there gives `x` | The read gives the slot 0. Only a start value of an index before the first reset can be such a value |
+| A word of `Queue` packs a `Bundle` | One word of memory with the fields in one order | One register for each field of a struct `T`. A port that must pair with a packed word uses an integer `T` |
+| `counter` | `Counter`, with `inc()` as the result | `wrap` is the result of `inc()` |
+| `delay` with a reset value | `ShiftRegister(in, n, resetData, en)` | `delay_init`, a function of its own |
+| Arbiter inputs | `Decoupled` ports with `ready` inside | The forward halves and `out_ready`, with `ready` in the result |
+| Locking arbiter | `LockingArbiter` and `LockingRRArbiter` | None |
 
 ## Tests
 
 The tests of the package are the files of [`tests/source/lib/util/`](../../tests/source/lib/util). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins the error for a bound of 0.
 
 Each file names the map `lib/util.deps` in its `DEPS` line. A change of `lib.si` needs the new digest in that map.
+
+The queue, the delay line, and the round-robin arbiter have registers without a reset value. Their tests thus depend on the zero start of `run` (ADR 0047). `tests/sec/` also compares the queue and the arbiters with queues and arbiters in SystemVerilog that have the rules of Chisel (`util_*` pairs).
