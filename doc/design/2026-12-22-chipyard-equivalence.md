@@ -782,6 +782,9 @@ Each end has one of these kinds:
 After `memory_map`, a side holds no memory port, so only a child stand-in has one.
 A unit test of `xtask` fails when a kind of the code has no row in this table.
 The tool sorts each end that it does not know as an `other cell`, so it refuses it.
+The result line names each cause of the steps: a clock at an output, or a clock at a named pin of a named child.
+A clock at a data pin that nothing in the child reads also forces steps.
+Cycles would be sound for such a pin, and this point stays open.
 
 #### Soundness
 
@@ -802,6 +805,9 @@ The tool sorts each end that it does not know as an `other cell`, so it refuses 
   A register reads its inputs in the step before its edge, as section 4.10 says.
   In cycles, it reads the clock as 0.
   Neither is the value of a simulator, so the tool refuses such a read in both modes.
+- **A clock in its own block.**
+  Yosys reads `if (clock)` in a block `always @(posedge clock)` as 1, so the walk sees no read of the clock there.
+  A simulator runs that block at the rising edge, where the clock is 1, so the reading keeps the meaning of the text.
 - **Cycles.**
   With the rule, no compared value reads a clock in cycles.
   Each such value is a function of the state, the inputs, and the free values of the cycle.
