@@ -45,6 +45,8 @@ type Cell = (String, BTreeMap<String, String>);
 struct Module {
     /// The width and the port direction (`input`, `output`, `inout`) of each wire.
     wires: Vec<(String, usize, Option<String>)>,
+    /// The width of each wire by its name, from the first wire of the name.
+    widths: BTreeMap<String, usize>,
     cells: Vec<Cell>,
     /// The connections of the module between two whole wires.
     aliases: Vec<(String, String)>,
@@ -81,6 +83,7 @@ fn parse(text: &str) -> Module {
                 let mut port = ["input", "output", "inout"].into_iter();
                 let port = port.find(|d| attributes.contains(d)).map(str::to_owned);
                 let wire = ((*name).to_owned(), width.unwrap_or(1), port);
+                module.widths.entry(wire.0.clone()).or_insert(wire.1);
                 module.wires.push(wire);
             }
             (["cell", kind, _], None) => cell = Some(((*kind).to_owned(), BTreeMap::new())),
@@ -146,24 +149,26 @@ fn wires(signal: &str) -> impl Iterator<Item = &str> {
 
 impl Module {
     /// The whole wires that the connections of the module make equal to `name`.
-    fn group(&self, name: &str) -> Vec<String> {
-        let mut group = vec![name.to_owned()];
-        let mut next = 0;
-        while let Some(member) = group.get(next).cloned() {
-            for (a, b) in &self.aliases {
-                for (from, to) in [(a, b), (b, a)] {
-                    if *from == member && !group.contains(to) {
-                        group.push(to.clone());
-                    }
+    fn group(&self, name: &str) -> BTreeSet<String> {
+        let mut equal: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (a, b) in &self.aliases {
+            equal.entry(a).or_default().push(b);
+            equal.entry(b).or_default().push(a);
+        }
+        let mut group = BTreeSet::from([name.to_owned()]);
+        let mut work = vec![name];
+        while let Some(member) = work.pop() {
+            for other in equal.get(member).into_iter().flatten() {
+                if group.insert((*other).to_owned()) {
+                    work.push(other);
                 }
             }
-            next += 1;
         }
         group
     }
 
     fn width(&self, name: &str) -> Option<usize> {
-        self.wires.iter().find(|w| w.0 == name).map(|w| w.1)
+        self.widths.get(name).copied()
     }
 }
 
@@ -343,14 +348,16 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
 /// active level, after the propagation of the constants.
 pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
     let module = parse(probe);
+    let mut by_name = BTreeMap::new();
+    for (at, register) in side.registers.iter().enumerate() {
+        by_name.entry(register.name.clone()).or_insert(at);
+    }
     for (kind, fields) in &module.cells {
         let (Some(q), Some(d)) = (fields.get("\\Q"), fields.get("\\D")) else {
             continue;
         };
-        let register = side
-            .registers
-            .iter_mut()
-            .find(|r| public(q) == Some(&*r.name));
+        let at = public(q).and_then(|name| by_name.get(name));
+        let register = at.and_then(|at| side.registers.get_mut(*at));
         if let (true, Some(register)) = (kind == "$dff", register) {
             let constant = constant_bits(d, &module)?;
             ensure!(

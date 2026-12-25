@@ -32,6 +32,7 @@
 //! fail. The map [`FREE`] gives the value. An `x` constant has its free value
 //! from the reading of the side ([`super::engine::read_side`]).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use super::map::{Kind, Pair};
@@ -166,6 +167,24 @@ pub fn miter(
     text.push_str("  always @(posedge clock) if (!cycle[1]) cycle <= cycle + 2'd1;\n");
     text.push_str("  wire first = cycle == 2'd1;\n");
     let mut cuts = Vec::new();
+    // The first start pair of each register, and the first register of each
+    // name, on each side.
+    let mut starts: [BTreeMap<&str, usize>; 2] = Default::default();
+    for (at, pair) in pairs
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.kind == Kind::Start)
+    {
+        for (side, name) in [&pair.reference, &pair.subject].into_iter().enumerate() {
+            starts[side].entry(name.as_str()).or_insert(at);
+        }
+    }
+    let mut registers: [BTreeMap<&str, usize>; 2] = Default::default();
+    for (side, found) in registers.iter_mut().enumerate() {
+        for (at, register) in sides[side].registers.iter().enumerate() {
+            found.entry(register.name.as_str()).or_insert(at);
+        }
+    }
     for (side, (module, instance)) in SIDES.iter().enumerate() {
         let (clock, reset, low) = controls[side];
         let level = if low { "~reset" } else { "reset" };
@@ -181,9 +200,7 @@ pub fn miter(
         for (i, register) in sides[side].registers.iter().enumerate() {
             let (own, view) = (wire("own", side, i), wire("view", side, i));
             let width = register.reset.len();
-            let start = pairs.iter().position(|p| {
-                p.kind == Kind::Start && *[&p.reference, &p.subject][side] == register.name
-            });
+            let start = starts[side].get(register.name.as_str()).copied();
             let fresh = start.map_or_else(|| wire("fresh", side, i), |p| format!("start_{p}"));
             let mask = |keep: bool| {
                 let bits = register
@@ -216,7 +233,7 @@ pub fn miter(
         let _ = writeln!(text, "      out_{i}: assert (out_r_{i} == out_s_{i});");
         labels.push((format!("out_{i}"), format!("the output `{name}`")));
     }
-    let index = |side: usize, name: &str| sides[side].registers.iter().position(|r| r.name == name);
+    let index = |side: usize, name: &str| registers[side].get(name).copied();
     for (i, pair) in pairs.iter().enumerate() {
         let found = (index(0, &pair.reference), index(1, &pair.subject));
         if let (Kind::Invariant, (Some(r), Some(s))) = (pair.kind, found) {
