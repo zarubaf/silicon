@@ -25,18 +25,32 @@ pub struct Side {
     pub registers: Vec<Register>,
 }
 
-/// The kind of a cell, and its parameters and connections by name.
-type Cell = (String, BTreeMap<String, String>);
-
+/// A cell: its kind, and its parameters and its connections by name.
 #[derive(Default)]
-struct Module {
+pub struct Cell {
+    pub kind: String,
+    pub params: BTreeMap<String, String>,
+    pub connects: BTreeMap<String, String>,
+}
+
+impl Cell {
+    /// Whether the parameter `key` is the bit 1. Yosys writes `1` or `1'1`.
+    pub fn is_one(&self, key: &str) -> bool {
+        matches!(self.params.get(key).map(String::as_str), Some("1" | "1'1"))
+    }
+}
+
+/// One module of an RTLIL text.
+#[derive(Default)]
+pub struct Module {
     /// The width and the port direction (`input`, `output`, `inout`) of each wire.
-    wires: Vec<(String, usize, Option<String>)>,
+    pub wires: Vec<(String, usize, Option<String>)>,
     /// The width of each wire by its name, from the first wire of the name.
     widths: BTreeMap<String, usize>,
-    cells: Vec<Cell>,
-    /// The connections of the module between two whole wires.
-    aliases: Vec<(String, String)>,
+    pub cells: Vec<Cell>,
+    /// The connections of the module, each as its words: a signal, and then
+    /// the signal that drives it.
+    pub links: Vec<Vec<String>>,
     /// Whether a wire has a start value.
     init: bool,
     /// The first constant with an `x` or a `z`. The reading gives each `x`
@@ -44,17 +58,20 @@ struct Module {
     unknown: Option<String>,
 }
 
-fn parse(text: &str) -> Module {
+/// Whether the word `word` is a constant with an `x` or a `z`.
+pub fn is_unknown(word: &str) -> bool {
+    word.split_once('\'')
+        .is_some_and(|(n, bits)| n.bytes().all(|b| b.is_ascii_digit()) && bits.contains(['x', 'z']))
+}
+
+/// The module of the RTLIL text `text`, which holds one module.
+pub fn parse(text: &str) -> Module {
     let mut module = Module::default();
     let mut cell: Option<Cell> = None;
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         let unknown = |values: &[&str]| {
-            let constant = values.iter().find(|w| {
-                w.split_once('\'').is_some_and(|(n, bits)| {
-                    n.bytes().all(|b| b.is_ascii_digit()) && bits.contains(['x', 'z'])
-                })
-            });
+            let constant = values.iter().find(|w| is_unknown(w));
             constant.map(|w| (*w).to_owned())
         };
         match (words.as_slice(), cell.as_mut()) {
@@ -68,19 +85,25 @@ fn parse(text: &str) -> Module {
                 module.widths.entry(wire.0.clone()).or_insert(wire.1);
                 module.wires.push(wire);
             }
-            (["cell", kind, _], None) => cell = Some(((*kind).to_owned(), BTreeMap::new())),
+            (["cell", kind, _], None) => {
+                cell = Some(Cell {
+                    kind: (*kind).to_owned(),
+                    ..Cell::default()
+                });
+            }
             (["end"], Some(_)) => module.cells.extend(cell.take()),
-            ([key @ ("parameter" | "connect"), name, value @ ..], Some((_, fields))) => {
-                if *key == "connect" {
-                    module.unknown = module.unknown.take().or_else(|| unknown(value));
-                }
-                fields.insert((*name).to_owned(), value.join(" "));
+            (["parameter", name, value @ ..], Some(cell)) => {
+                cell.params.insert((*name).to_owned(), value.join(" "));
+            }
+            (["connect", name, value @ ..], Some(cell)) => {
+                module.unknown = module.unknown.take().or_else(|| unknown(value));
+                cell.connects.insert((*name).to_owned(), value.join(" "));
             }
             (["connect", rest @ ..], None) => {
                 module.unknown = module.unknown.take().or_else(|| unknown(rest));
-                if let [a, b] = rest {
-                    module.aliases.push(((*a).to_owned(), (*b).to_owned()));
-                }
+                module
+                    .links
+                    .push(rest.iter().map(|w| (*w).to_owned()).collect());
             }
             _ => {}
         }
@@ -90,11 +113,13 @@ fn parse(text: &str) -> Module {
 
 impl Module {
     /// The whole wires that the connections of the module make equal to `name`.
-    fn group(&self, name: &str) -> BTreeSet<String> {
+    pub fn group(&self, name: &str) -> BTreeSet<String> {
         let mut equal: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (a, b) in &self.aliases {
-            equal.entry(a).or_default().push(b);
-            equal.entry(b).or_default().push(a);
+        for link in &self.links {
+            if let [a, b] = link.as_slice() {
+                equal.entry(a).or_default().push(b);
+                equal.entry(b).or_default().push(a);
+            }
         }
         let mut group = BTreeSet::from([name.to_owned()]);
         let mut work = vec![name];
@@ -113,16 +138,11 @@ impl Module {
     }
 }
 
-/// Whether the parameter `key` of `cell` is the bit 1. Yosys writes `1` or `1'1`.
-fn is_one(cell: &Cell, key: &str) -> bool {
-    matches!(cell.1.get(key).map(String::as_str), Some("1" | "1'1"))
-}
-
 /// The cells that are a function of two states: each output bit is 0 or 1
 /// when each input bit is 0 or 1. `$shift` gives 0 for an index outside
 /// its input. `$bmux` and `$demux` have one slice for each value of their
 /// select. `$scopeinfo` has no function.
-const PLAIN: [&str; 38] = [
+pub const PLAIN: [&str; 38] = [
     "$not",
     "$pos",
     "$neg",
@@ -223,7 +243,7 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
     let clocks = module.group(&format!("\\{clock}"));
     let mut registers = Vec::new();
     for cell in &module.cells {
-        let (kind, fields) = cell;
+        let (kind, fields) = (&cell.kind, &cell.connects);
         if kind != "$dff" {
             match cell_fault(kind) {
                 Some(why) => return Ok(Err(format!("a cell `{kind}`: {why}"))),
@@ -234,11 +254,11 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
         let clk = fields.get("\\CLK").context("a register has no `CLK`")?;
         let width = module
             .width(q)
-            .filter(|w| Some(&w.to_string()) == fields.get("\\WIDTH"));
+            .filter(|w| Some(&w.to_string()) == cell.params.get("\\WIDTH"));
         let (Some(name), Some(width)) = (public(q), width) else {
             return Ok(Err(format!("the register `{q}` is not one whole wire")));
         };
-        if !clocks.contains(clk) || !is_one(cell, "\\CLK_POLARITY") {
+        if !clocks.contains(clk) || !cell.is_one("\\CLK_POLARITY") {
             let text = format!("the register `{name}` is not on the rising edge of `{clock}`");
             return Ok(Err(text));
         }
