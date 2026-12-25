@@ -376,7 +376,8 @@ The tool runs SymbiYosys in its mode `multiclock on`, and `sby` then runs `clk2f
 This pass gives the steps above.
 A scratch run on 2026-12-25 checked them with both engines.
 No register changed in step 0, and a register took the value of its input in the step before its edge.
-A pair with one clock, no asynchronous reset, and no clock at an output keeps the rule of section 4.1, in which a step is a cycle.
+A pair with one clock keeps the rule of section 4.1, in which a step is a cycle.
+This holds where it has no asynchronous reset and no clock at an output.
 A pair with an asynchronous reset counts steps also with one clock (section 4.11).
 
 #### The words of section 4.1 with more than one clock
@@ -754,7 +755,7 @@ Only a pin that the engine reads as a clock is a faithful use of a clock there.
 
 #### The rule
 
-> In cycles, a clock can reach only a clock pin of a register or a clock pin of a child stand-in, with no cell between.
+> In cycles, a clock can reach only clock pins of registers and of child stand-ins, with no cell between.
 > A clock that reaches an output of the side or a data pin of a child stand-in makes the pair run in steps.
 > This holds with or without cells between.
 > In steps, each clock is a free input in each step, as section 4.10 says.
@@ -817,6 +818,25 @@ The tool sorts each end that it does not know as an `other cell`, so it refuses 
 Their twins compare each design with the clock with itself, and each passes.
 These are `clock_output_self`, `clock_output_through_self`, and `clock_child_data_self`.
 The code of the branch before this rule ran the three attack pairs in cycles, and each passed.
+
+#### Evidence
+
+A scratch run on 2026-12-25 compared units of the reference with themselves again, with the maps of section 4.11.
+The text of the reference is not in the repository (#673).
+
+| Unit | Mode | Result |
+| -- | -- | -- |
+| `CSRFile` | Steps for more clocks | `PASS`, 5.2 s |
+| `Rocket` with its 6 stand-ins | Steps for a clock at an output | `PASS`, 57 s |
+| `RocketTile` with its 5 macros as stand-ins | One step in each cycle | `PASS`, 130 s |
+| `AsyncQueue`, `AsyncQueueSink_Phit`, and `AsyncQueueSource_Phit` | Steps | `PASS`, 1.6 s or less each |
+
+- Only `Rocket` changed its mode, and its time grew from 23 s to 57 s.
+  With the macro `SYNTHESIS`, the stand-in `PlusArgTimeout` has no register.
+  Thus its pin `clock` is a data pin, and nothing in the child reads it.
+  The clock at that pin makes the pair run in steps.
+  A data pin that nothing reads could stay in cycles, but the rule does not use this yet.
+- Each job used 1 GB or less.
 
 ## 5. The engine
 
