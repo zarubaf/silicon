@@ -1,0 +1,14 @@
+# The output of a child stand-in clears a register at once, against itself.
+map = "map.txt"
+
+[reference]
+file = "../designs/async.sv"
+top = "async_from_child"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/async.sv"
+top = "async_from_child"
+clock = "clock"
+reset = "reset"

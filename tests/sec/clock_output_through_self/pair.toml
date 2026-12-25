@@ -1,0 +1,14 @@
+# An output that shows the clock through a module, against itself.
+map = "map.txt"
+
+[reference]
+file = "../designs/clock_use.sv"
+top = "clock_out_through"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/clock_use.sv"
+top = "clock_out_through"
+clock = "clock"
+reset = "reset"
