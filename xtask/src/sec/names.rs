@@ -9,8 +9,8 @@
 //! proves their next values equal. This is the default kind of the design
 //! of the Chipyard equivalence, section 4.7. A pair that needs a fact of the
 //! reachable states fails as `shared`. A register that `firtool` removed has
-//! no pair. Each register of the source language has a reset, so a register
-//! with no reset is a fault until #696. A line of the file `map` of the pair
+//! no pair. A register without a reset value has `-` as its reset, and it
+//! pairs as each other register does. A line of the file `map` of the pair
 //! replaces each generated pair of its registers: an `invariant` line for a
 //! pair that needs a fact of the reachable states, or lines for two
 //! registers that swap their meanings.
@@ -31,12 +31,13 @@ pub struct Side {
 }
 
 /// One module of a name map: its clocks, its inputs, its registers with
-/// their widths and reset inputs, and its instances with their units.
+/// their widths and reset inputs, and its instances with their units. A
+/// register without a reset value has no reset input.
 #[derive(Default)]
 struct Module<'a> {
     clocks: Vec<&'a str>,
     inputs: Vec<&'a str>,
-    registers: Vec<(&'a str, u32, &'a str)>,
+    registers: Vec<(&'a str, u32, Option<&'a str>)>,
     instances: Vec<(&'a str, &'a str)>,
 }
 
@@ -65,15 +66,12 @@ fn modules(map: &str) -> Result<(BTreeMap<&str, Module<'_>>, &str)> {
             ["clock", _, name] => module.clocks.push(*name),
             ["input", _, name, _] => module.inputs.push(*name),
             ["reg", _, "-", ..] => {}
-            ["reg", core, name, width, _, reset, _] => {
-                ensure!(
-                    *reset != "-",
-                    "the register `{core}` has no reset: the source language has none until #696"
-                );
+            ["reg", _, name, width, _, reset, _] => {
                 let width = width
                     .parse()
                     .with_context(|| format!("a width: `{line}`"))?;
-                module.registers.push((*name, width, *reset));
+                let reset = Some(*reset).filter(|r| *r != "-");
+                module.registers.push((*name, width, reset));
             }
             ["inst", _, name, unit] => module.instances.push((*name, *unit)),
             _ => {}
@@ -83,9 +81,10 @@ fn modules(map: &str) -> Result<(BTreeMap<&str, Module<'_>>, &str)> {
 }
 
 /// The side of the name map `map`. The top needs one clock. Each register of
-/// the hierarchy needs a reset input, and each has the same name, which is an
-/// input of the top.
-pub fn side(map: &str) -> Result<Side> {
+/// the hierarchy with a reset has the same reset input, which is an input of
+/// the top. A hierarchy whose registers all have no reset value takes the
+/// reset `pair` of the pair file.
+pub fn side(map: &str, pair: Option<&str>) -> Result<Side> {
     let (modules, top) = modules(map)?;
     let main = &modules[top];
     let [clock] = main.clocks.as_slice() else {
@@ -98,7 +97,7 @@ pub fn side(map: &str) -> Result<Side> {
         let module = modules.get(name).context("an instance of no module")?;
         for (register, width, reset) in &module.registers {
             registers.insert(format!("{path}{}", plain(register)), *width);
-            resets.push(*reset);
+            resets.extend(*reset);
         }
         for (instance, unit) in &module.instances {
             if modules.contains_key(unit) {
@@ -106,10 +105,14 @@ pub fn side(map: &str) -> Result<Side> {
             }
         }
     }
-    let Some(reset) = resets.first().copied() else {
-        bail!("the hierarchy of `{top}` has no register");
+    ensure!(
+        !registers.is_empty(),
+        "the hierarchy of `{top}` has no register"
+    );
+    let Some(reset) = resets.first().copied().or(pair) else {
+        bail!("the hierarchy of `{top}` has no reset");
     };
-    if resets.iter().any(|r| *r != reset) || !main.inputs.contains(&reset) {
+    if resets.iter().any(|r| *r != reset) || !main.inputs.iter().any(|i| plain(i) == plain(reset)) {
         bail!("the registers of `{top}` need one reset input of the top");
     }
     Ok(Side {
@@ -174,20 +177,20 @@ mod tests {
 
     #[test]
     fn a_map_gives_the_controls_and_each_register_of_the_flat_top() {
-        let side = side(MAP).unwrap();
+        let side = side(MAP, None).unwrap();
         assert_eq!((&*side.clock, &*side.reset), ("clock$0clk", "clock$0rst"));
         assert_eq!(names(&side), ["begin.reg$$q", "reg$$cnt"]);
         let pairs = pairs(&side, &side, Vec::new()).unwrap();
         assert!(pairs.iter().all(|p| p.kind == Kind::Shared));
         assert_eq!(pairs[1].subject, "reg$$cnt");
-        let wrapper = super::side(WRAPPER).unwrap();
+        let wrapper = super::side(WRAPPER, None).unwrap();
         assert_eq!(names(&wrapper), ["m.a.reg$$q", "m.b.reg$$q"]);
         assert_eq!(wrapper.reset, "clock$0rst");
     }
 
     #[test]
     fn a_line_of_the_hand_replaces_the_pairs_of_its_registers() {
-        let side = side(WRAPPER).unwrap();
+        let side = side(WRAPPER, None).unwrap();
         let swap = |r: &str, s: &str| Pair {
             kind: Kind::Invariant,
             reference: r.to_owned(),
@@ -219,7 +222,7 @@ mod tests {
 
     #[test]
     fn a_map_without_one_reset_or_a_partner_is_an_error() {
-        let error = |map: &str| side(map).err().unwrap().to_string();
+        let error = |map: &str| side(map, None).err().unwrap().to_string();
         let child = MAP.replace("2 c clock$0rst", "2 c other");
         let one = "the registers of `\\byte` need one reset input of the top";
         assert_eq!(error(&child), one);
@@ -228,8 +231,8 @@ mod tests {
         assert_eq!(error(&none), text);
         let bare = "top Bare Bare\nclock c c\ninput r r 1\n";
         assert_eq!(error(bare), "the hierarchy of `Bare` has no register");
-        let other = side(&MAP.replace("reg$$cnt", "reg$$count")).unwrap();
-        let error = pairs(&side(MAP).unwrap(), &other, Vec::new())
+        let other = side(&MAP.replace("reg$$cnt", "reg$$count"), None).unwrap();
+        let error = pairs(&side(MAP, None).unwrap(), &other, Vec::new())
             .err()
             .unwrap();
         assert_eq!(error.to_string(), "`reg$$cnt` has no partner");
