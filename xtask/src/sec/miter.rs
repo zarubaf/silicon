@@ -161,16 +161,27 @@ pub fn port_fault(reference: &[Port], subject: &[Port]) -> Option<String> {
     })
 }
 
+/// A pin of a child stand-in: its name on each side, its width, and whether
+/// it is an input pin.
+pub struct Pin {
+    pub names: [String; 2],
+    pub width: usize,
+    pub input: bool,
+}
+
 /// A child stand-in: the path of its instance on each side, and its pins.
-pub type Child<'a> = ([&'a str; 2], &'a [Port]);
+pub struct Child<'a> {
+    pub paths: [&'a str; 2],
+    pub pins: Vec<Pin>,
+}
 
 /// The free value `pin_<k>_<j>` of each output pin `j` of the stand-in of
 /// the line `k` of `children`, in `text`.
 fn child_free(text: &mut String, children: &[Child]) {
-    for (k, (_, pins)) in children.iter().enumerate() {
-        for (j, (_, width, input)) in pins.iter().enumerate() {
-            if !input {
-                let _ = writeln!(text, "  wire [{}:0] pin_{k}_{j} = $anyseq;", width - 1);
+    for (k, child) in children.iter().enumerate() {
+        for (j, pin) in child.pins.iter().enumerate() {
+            if !pin.input {
+                let _ = writeln!(text, "  wire [{}:0] pin_{k}_{j} = $anyseq;", pin.width - 1);
             }
         }
     }
@@ -180,15 +191,16 @@ fn child_free(text: &mut String, children: &[Child]) {
 /// is equal on the two sides, with their labels.
 fn child_asserts(text: &mut String, children: &[Child]) -> Vec<(String, String)> {
     let mut labels = Vec::new();
-    for (k, (paths, child)) in children.iter().enumerate() {
-        for (j, (name, _, _)) in child.iter().enumerate().filter(|(_, p)| p.2) {
+    for (k, child) in children.iter().enumerate() {
+        let paths = child.paths;
+        for (j, pin) in child.pins.iter().enumerate().filter(|(_, p)| p.input) {
             let _ = writeln!(
                 text,
                 "    child_{k}_{j}: assert (pin_{k}_r_{j} == pin_{k}_s_{j});"
             );
             let what = format!(
-                "the input `{name}` of the child `{}`/`{}`",
-                paths[0], paths[1]
+                "the input `{}` of the child `{}`/`{}`",
+                pin.names[0], paths[0], paths[1]
             );
             labels.push((format!("child_{k}_{j}"), what));
         }
@@ -201,15 +213,15 @@ fn child_asserts(text: &mut String, children: &[Child]) -> Vec<(String, String)>
 /// An output pin of a child reads the free value `pin_<k>_<j>` of its line.
 fn child_pins(text: &mut String, children: &[Child], side: usize) -> Vec<String> {
     let mut pins = Vec::new();
-    for (k, (paths, child)) in children.iter().enumerate() {
-        for (j, (name, width, input)) in child.iter().enumerate() {
-            let pin = escaped(&format!("{}.{name}", paths[side]));
-            if *input {
+    for (k, child) in children.iter().enumerate() {
+        for (j, pin) in child.pins.iter().enumerate() {
+            let name = escaped(&format!("{}.{}", child.paths[side], pin.names[side]));
+            if pin.input {
                 let wire = format!("pin_{k}_{}_{j}", ["r", "s"][side]);
-                let _ = writeln!(text, "  wire [{}:0] {wire};", width - 1);
-                pins.push(format!(".{pin}({wire})"));
+                let _ = writeln!(text, "  wire [{}:0] {wire};", pin.width - 1);
+                pins.push(format!(".{name}({wire})"));
             } else {
-                pins.push(format!(".{pin}(pin_{k}_{j})"));
+                pins.push(format!(".{name}(pin_{k}_{j})"));
             }
         }
     }
@@ -651,8 +663,15 @@ mod tests {
     #[test]
     fn a_child_stand_in_has_free_outputs_and_compared_inputs() {
         let side = side(&[]);
-        let pins = [("i", 2, true), ("o", 3, false)].map(|(n, w, i)| (n.to_owned(), w, i));
-        let children = [(["u", "m.v"], &pins[..])];
+        let pin = |name: &str, width, input| Pin {
+            names: [name.to_owned(), name.to_owned()],
+            width,
+            input,
+        };
+        let children = [Child {
+            paths: ["u", "m.v"],
+            pins: vec![pin("i", 2, true), pin("o", 3, false)],
+        }];
         let miter = miter(
             [&side, &side],
             [(&["clock"][..], None, false); 2],

@@ -115,8 +115,13 @@ pub struct Kept {
     text: String,
     /// The input pins that each output pin reads with no register between.
     deps: BTreeMap<String, BTreeSet<String>>,
-    /// Why the module cannot be a stand-in.
+    /// Why the module cannot be a stand-in: a box, a cell of no known kind,
+    /// or a register that is not on the rising edge of a pin.
     pub fault: Option<String>,
+    /// The first source of a free value in the module: an `x`, a cell of
+    /// [`FREE`], a memory read that can be outside the range, or an output
+    /// bit with no driver. Two copies of such a text are not one function.
+    pub free: Option<String>,
     /// Whether a register of the module has an asynchronous reset. The pair
     /// then runs in steps (the design, section 4.11).
     pub asynchronous: bool,
@@ -139,14 +144,12 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         .map(|p| format!("\\{}", p.0))
         .collect();
     let graph = graph(&module);
-    let checked = match boxed(text, kind) {
-        Some(key) => Err(format!("the attribute `{key}`: the module is a box")),
-        None => check(&module, block, &inputs, &graph)
-            .and_then(|clocks| undriven(&module).map_or(Ok(clocks), Err)),
-    };
-    let (clocks, fault) = match checked {
-        Ok(clocks) => (clocks, None),
-        Err(fault) => (BTreeSet::new(), Some(fault)),
+    let (clocks, fault, free) = if let Some(key) = boxed(text, kind) {
+        let fault = format!("the attribute `{key}`: the module is a box");
+        (BTreeSet::new(), Some(fault), None)
+    } else {
+        let (clocks, fault, free) = check(&module, block, &inputs, &graph);
+        (clocks, fault, free.or_else(|| undriven(&module)))
     };
     let mut deps = BTreeMap::new();
     for (name, _, _) in pins.iter().filter(|p| !p.2) {
@@ -160,6 +163,7 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         text: normal(block),
         deps,
         fault,
+        free,
         asynchronous: module.cells.iter().any(Cell::is_asynchronous),
     })
 }
@@ -329,19 +333,20 @@ fn normal(block: &str) -> String {
     out
 }
 
-/// The clock pins of `module`, or the first reason why it cannot be a
-/// stand-in. Two copies of one text are one function of their power-on
-/// state and their inputs only with no free value inside: each `x` of the
-/// text is a free value of its side (the design, section 4.5). The
-/// asynchronous reset of a register is a function of the input pins, as
-/// [`reset_fault`] checks with `graph`, the paths of the module.
+/// The clock pins of `module`, the first reason why it cannot be a stand-in,
+/// and its first source of a free value. Two copies of one text are one
+/// function of their power-on state and their inputs only with no free value
+/// inside: each `x` of the text is a free value of its side (the design,
+/// section 4.5). The asynchronous reset of a register is a function of the
+/// input pins, as [`reset_fault`] checks with `graph`, the paths of the module.
 fn check(
     module: &Module,
     block: &str,
     inputs: &BTreeSet<String>,
     graph: &BTreeMap<&str, Vec<&str>>,
-) -> Result<BTreeSet<String>, String> {
+) -> (BTreeSet<String>, Option<String>, Option<String>) {
     let mut clocks = BTreeSet::new();
+    let (mut fault, mut free) = (None, None);
     let mut sizes = BTreeMap::new();
     for line in block.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -352,25 +357,28 @@ fn check(
     }
     let gated = gated(module);
     let held = held(module);
+    let x = || "an `x` constant, which is a free value of each side".to_owned();
     for (index, cell) in module.cells.iter().enumerate() {
         let kind = cell.kind.as_str();
         if FREE.contains(&kind) {
-            return Err(format!("a cell `{kind}`, which can make an `x`"));
+            free.get_or_insert_with(|| format!("a cell `{kind}`, which can make an `x`"));
+            continue;
         }
         if !PLAIN.contains(&kind) && !STATE.contains(&kind) {
-            return Err(format!("a cell `{kind}`: not in this version"));
+            fault.get_or_insert_with(|| format!("a cell `{kind}`: not in this version"));
+            continue;
         }
         let register = REGISTERS.contains(&kind);
         let clocked = register || (kind != "$scopeinfo" && cell.is_one("\\CLK_ENABLE"));
-        if let Some(fault) = reset_fault(cell, graph, &held, "a register") {
-            return Err(fault);
+        if let Some(found) = reset_fault(cell, graph, &held, "a register") {
+            fault.get_or_insert(found);
         }
         for (port, value) in &cell.connects {
-            let free =
+            let unclocked =
                 kind.starts_with("$memrd") && !clocked && (port == "\\CLK" || port == "\\EN");
-            let x = value.split_whitespace().any(is_unknown);
-            if x && !free && !gated.contains(&(index, port.clone())) {
-                return Err("an `x` constant, which is a free value of each side".to_owned());
+            let unknown = value.split_whitespace().any(is_unknown);
+            if unknown && !unclocked && !gated.contains(&(index, port.clone())) {
+                free.get_or_insert_with(x);
             }
         }
         if kind.starts_with("$memrd") {
@@ -384,22 +392,29 @@ fn check(
                 .zip(size)
                 .is_some_and(|(n, s)| n <= *s);
             if !whole {
-                return Err("a memory read that can be outside the range".to_owned());
+                free.get_or_insert_with(|| {
+                    "a memory read that can be outside the range".to_owned()
+                });
             }
         }
         if clocked {
             let clock = cell.connects.get("\\CLK").map(|c| module.group(c));
             let pin = clock.and_then(|g| g.into_iter().find(|w| inputs.contains(w)));
             match pin {
-                Some(pin) if cell.is_one("\\CLK_POLARITY") => clocks.insert(pin[1..].to_owned()),
-                _ => return Err("a register that is not on the rising edge of a pin".to_owned()),
-            };
+                Some(pin) if cell.is_one("\\CLK_POLARITY") => {
+                    clocks.insert(pin[1..].to_owned());
+                }
+                _ => {
+                    let edge = "a register that is not on the rising edge of a pin";
+                    fault.get_or_insert_with(|| edge.to_owned());
+                }
+            }
         }
     }
     if module.links.iter().flatten().any(|w| is_unknown(w)) {
-        return Err("an `x` constant, which is a free value of each side".to_owned());
+        free.get_or_insert_with(x);
     }
-    Ok(clocks)
+    (clocks, fault, free)
 }
 
 /// Each `x` constant of `module` that only a memory write with its enable
@@ -553,7 +568,7 @@ pub fn same(kept: [&Kept; 2]) -> Option<String> {
     if kept[0].text != kept[1].text {
         return Some("two texts: a child with its own proof is not in this version".to_owned());
     }
-    kept[0].fault.clone()
+    kept[0].fault.clone().or_else(|| kept[0].free.clone())
 }
 
 /// The edges of the combinational paths inside the stand-in `kept` of the
@@ -628,6 +643,12 @@ mod tests {
 
     fn kept_of(text: &str) -> Kept {
         kept(text, "\\leaf").unwrap()
+    }
+
+    /// Why the module of `text` cannot be a stand-in of one text.
+    fn why(text: &str) -> Option<String> {
+        let kept = kept_of(text);
+        kept.fault.or(kept.free)
     }
 
     #[test]
@@ -754,24 +775,20 @@ mod tests {
             ),
         ] {
             assert!(KEPT.contains(from), "{from}");
-            assert_eq!(
-                kept_of(&KEPT.replace(from, to)).fault.as_deref(),
-                Some(fault),
-                "{to}"
-            );
+            assert_eq!(why(&KEPT.replace(from, to)).as_deref(), Some(fault), "{to}");
         }
         // Yosys writes a zero of 32 bits as a number.
         let number = KEPT.replace("connect \\A 1'0\n", "connect \\A 0\n");
-        assert_eq!(kept_of(&number).fault, None);
+        assert_eq!(why(&number), None);
         // A read of a memory of 3 words with an address of 2 bits.
         let read = "  cell $memrd $r\n    parameter \\MEMID \"\\\\m\"\n    parameter \\ABITS 2\n    \
             parameter \\CLK_ENABLE 0\n    connect \\CLK 1'x\n    connect \\EN 1'x\n    \
             connect \\ADDR \\d\n    connect \\DATA $data2\n  end\n  connect \\q \\r";
         let whole = KEPT.replace("  connect \\q \\r", read);
-        assert_eq!(kept_of(&whole).fault, None);
+        assert_eq!(why(&whole), None);
         let short = whole.replace("size 4", "size 3");
         let fault = Some("a memory read that can be outside the range");
-        assert_eq!(kept_of(&short).fault.as_deref(), fault);
+        assert_eq!(why(&short).as_deref(), fault);
     }
 
     #[test]
@@ -819,7 +836,7 @@ mod tests {
         ] {
             let fault =
                 fault.map(|bit| format!("the bit {bit} of the output pin `c` has no driver"));
-            assert_eq!(kept_of(&free.replace(to, from)).fault, fault, "{from}");
+            assert_eq!(why(&free.replace(to, from)), fault, "{from}");
         }
     }
 
