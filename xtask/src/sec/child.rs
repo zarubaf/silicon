@@ -734,8 +734,8 @@ mod tests {
             ),
             (
                 "cell $add",
-                "cell $adff",
-                "a cell `$adff`: not in this version",
+                "cell $aldff",
+                "a cell `$aldff`: not in this version",
             ),
             (
                 "cell $add",
