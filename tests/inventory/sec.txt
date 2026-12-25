@@ -142,7 +142,7 @@ FAIL shared_unreachable: a counterexample of `smtbmc yices`: the output `q` diff
 FAIL shared_vacuous: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL shared_wide: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL shared_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
-FAIL silicon_reset_storage: a counterexample of `smtbmc yices`: the output `s` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`reg$$st`, `cnt`/`reg$$cnt`]
+PASS silicon_reset_storage: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`reg$$st`, `cnt`/`reg$$cnt`]
 FAIL stages_mutant: a counterexample of `smtbmc yices`: the shared pair `d2`/`d2` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`v1`/`v1`, `v2`/`v2`, `v3`/`v3`, `d1`/`d1`, `d2`/`d2`, `d3`/`d3`]
 FAIL table_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL table_unpacked_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
