@@ -1,0 +1,15 @@
+// A hold register without a reset value next to a counter with a reset value (ADR 0047). The core register of `st`
+// has no `reset` form.
+// TOP Hold()
+module Hold() {
+    input en: Bool;
+    input d: UInt[4];
+    output s: UInt[4];
+    output n: UInt[4];
+    reg st: UInt[4] = _;
+    reg c: UInt[4] = 0;
+    st := if (en) { d } else { st };
+    c := if (en) { c +% 1 } else { c };
+    s := st;
+    n := c;
+}

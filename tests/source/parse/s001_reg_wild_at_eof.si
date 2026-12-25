@@ -1,0 +1,5 @@
+// S001: `= _` at the end of the file is no register without a reset value, because no `;` follows the `_`. The
+// `_` is a name, and the statement has no `;`.
+// expected-error S001 @+3
+module M() {
+    reg total: UInt[8] = _

@@ -61,6 +61,7 @@ tests/source/corpus/names_keywords_regs.si run PASS
 tests/source/corpus/names_keywords_wires.si run PASS
 tests/source/corpus/parked_reads.si run PASS
 tests/source/corpus/pipeline_map.si run PASS
+tests/source/corpus/reg_no_reset_hold.si run PASS
 tests/source/corpus/regfile_struct.si run PASS
 tests/source/corpus/register_resets.si run PASS
 tests/source/corpus/contract_counter_not.si run PASS

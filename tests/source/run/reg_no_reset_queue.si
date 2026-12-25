@@ -1,0 +1,35 @@
+// A queue of two entries whose storage is a register array without a reset value (ADR 0047). The pointers and the
+// count reset to 0, and the storage does not. The head shows the entry at the read pointer, also when the queue is
+// empty. Thus the design depends on the zero start of `run` (front-end spec, section 11.2), and after a second reset
+// the empty queue shows the word of the first push. A push during the reset stores its word.
+// TOP Queue()
+module Queue() {
+    input push: Bool;
+    input pop: Bool;
+    input din: UInt[8];
+    output head: UInt[8];
+    output count: UInt[2];
+    reg st: [UInt[8]; 2] = _;
+    reg wp: UInt[1] = 0;
+    reg rp: UInt[1] = 0;
+    reg cnt: UInt[2] = 0;
+    let do_push = push && cnt != 2;
+    let do_pop = pop && cnt != 0;
+    st := if (do_push) { if (wp == 0) { [din, st[1]] } else { [st[0], din] } } else { st };
+    wp := if (do_push) { wp +% 1 } else { wp };
+    rp := if (do_pop) { rp +% 1 } else { rp };
+    cnt := if (do_push && !do_pop) { cnt +% 1 } else { if (do_pop && !do_push) { cnt -% 1 } else { cnt } };
+    head := if (rp == 0) { st[0] } else { st[1] };
+    count := cnt;
+}
+// the empty queue shows the start value 0 of the storage
+// STEP in=(clock$0rst true din 0 pop false push false) out=(count 0 head 0)
+// STEP in=(clock$0rst false din 17 pop false push true) out=(count 0 head 0)
+// STEP in=(clock$0rst false din 34 pop false push true) out=(count 1 head 17)
+// STEP in=(clock$0rst false din 0 pop true push false) out=(count 2 head 17)
+// a second reset empties the queue, and the storage keeps its words
+// STEP in=(clock$0rst true din 0 pop false push false) out=(count 1 head 34)
+// STEP in=(clock$0rst false din 0 pop false push false) out=(count 0 head 17)
+// a push during the reset stores its word
+// STEP in=(clock$0rst true din 51 pop false push true) out=(count 0 head 17)
+// STEP in=(clock$0rst false din 0 pop false push false) out=(count 0 head 51)

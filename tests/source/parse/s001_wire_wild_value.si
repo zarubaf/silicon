@@ -1,0 +1,6 @@
+// S001: a wire has no reset value, also with `= _`. Only a register has the form `= _` (ADR 0047).
+module M() {
+    // expected-error S001 @+2
+    // expected-message: a wire has no reset value; end the declaration with `;`, and bind the wire in its own statement with `:=`
+    wire w: UInt[8] = _;
+}

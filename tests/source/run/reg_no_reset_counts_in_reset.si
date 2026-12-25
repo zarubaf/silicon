@@ -1,0 +1,21 @@
+// A register without a reset value (ADR 0047) takes its next value also when the reset is 1. The counter `c` has no
+// reset value, and it counts during the reset. The counter `k` resets to 0. The design depends on the zero start of
+// `run` (front-end spec, section 11.2): each value of `n` is the start value 0 of the test convention plus a count.
+// TOP Count()
+module Count() {
+    input en: Bool;
+    output m: UInt[4];
+    output n: UInt[4];
+    reg c: UInt[4] = _;
+    reg k: UInt[4] = 0;
+    c := if (en) { c +% 1 } else { c };
+    k := if (en) { k +% 1 } else { k };
+    n := c;
+    m := k;
+}
+// STEP in=(clock$0rst true en true) out=(m 0 n 0)
+// STEP in=(clock$0rst true en true) out=(m 0 n 1)
+// STEP in=(clock$0rst false en true) out=(m 0 n 2)
+// STEP in=(clock$0rst false en true) out=(m 1 n 3)
+// STEP in=(clock$0rst true en false) out=(m 2 n 4)
+// STEP in=(clock$0rst false en false) out=(m 0 n 4)

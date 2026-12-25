@@ -1,0 +1,8 @@
+// S003: an element `_` of an array is a name (ADR 0047). The source has no partial reset value.
+// TOP M()
+module M() {
+    input x: [UInt[8]; 2];
+    // expected-error S003 @+1
+    reg r: [UInt[8]; 2] = [_, 0];
+    r := x;
+}

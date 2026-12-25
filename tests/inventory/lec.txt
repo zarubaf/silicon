@@ -137,6 +137,8 @@ tests/source/corpus/parked_reads.si main PASS
 tests/source/corpus/parked_reads.si lowering PASS
 tests/source/corpus/pipeline_map.si main PASS
 tests/source/corpus/pipeline_map.si lowering PASS
+tests/source/corpus/reg_no_reset_hold.si main PASS
+tests/source/corpus/reg_no_reset_hold.si lowering PASS
 tests/source/corpus/regfile_struct.si main PASS
 tests/source/corpus/regfile_struct.si lowering PASS
 - model mem$$2x13_r1w1 PASS

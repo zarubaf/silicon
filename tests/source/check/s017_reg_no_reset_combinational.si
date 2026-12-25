@@ -1,0 +1,8 @@
+// S017: a register without a reset value in a combinational module (ADR 0047). The rule of a register stays.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    // expected-error S017 @+1
+    reg r: UInt[8] = _;
+    r := x;
+}

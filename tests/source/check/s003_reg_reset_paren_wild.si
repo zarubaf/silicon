@@ -1,0 +1,8 @@
+// S003: `= (_)` reads a name `_` (ADR 0047). No declaration binds it here.
+// TOP M()
+module M() {
+    input x: UInt[8];
+    // expected-error S003 @+1
+    reg r: UInt[8] = (_);
+    r := x;
+}

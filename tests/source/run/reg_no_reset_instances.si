@@ -1,0 +1,27 @@
+// Two instances of a module with a register without a reset value and a domain annotation (ADR 0047). Each
+// instance has its own start value, 0 by the test convention of `run`, so the design depends on the zero start
+// (front-end spec, section 11.2). A reset clears neither register.
+// TOP Top()
+module Cell() domains(d) {
+    input x: UInt[4] in d;
+    output y: UInt[4] in d;
+    reg r: UInt[4] in d = _;
+    r := x;
+    y := r;
+}
+module Top() {
+    input a: UInt[4];
+    input b: UInt[4];
+    output p: UInt[4];
+    output q: UInt[4];
+    instance u = Cell() with { d = clock };
+    instance v = Cell() with { d = clock };
+    u.x := a;
+    v.x := b;
+    p := u.y;
+    q := v.y;
+}
+// STEP in=(clock$0rst true a 1 b 2) out=(p 0 q 0)
+// STEP in=(clock$0rst false a 3 b 4) out=(p 1 q 2)
+// STEP in=(clock$0rst true a 5 b 6) out=(p 3 q 4)
+// STEP in=(clock$0rst false a 0 b 0) out=(p 5 q 6)

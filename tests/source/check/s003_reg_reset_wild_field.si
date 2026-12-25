@@ -1,0 +1,12 @@
+// S003: a field value `_` of a struct constructor is a name (ADR 0047). The source has no partial reset value.
+// TOP M()
+struct S {
+    a: UInt[4],
+    b: UInt[4],
+}
+module M() {
+    input x: S;
+    // expected-error S003 @+1
+    reg r: S = S(_, 0);
+    r := x;
+}
