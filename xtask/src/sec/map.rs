@@ -502,7 +502,7 @@ mod tests {
         for (map, fault) in [
             (
                 "power-on a[2:0] x",
-                "`a[2:0]` is outside the register of 2 bits of the reference",
+                "`a[2:0]` is outside the declared bits [1:0] of the register of the reference",
             ),
             (
                 "power-on {a, c} x",
