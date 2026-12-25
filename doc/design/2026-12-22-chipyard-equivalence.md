@@ -238,6 +238,23 @@ Two classes of correct pairs fail. Neither class can make two different designs 
 
 A `shared` pair is the default kind, and an `invariant` pair is the fallback for a pair that fails as `shared`. This is the recommendation of section 13.4. The name map of `cargo xtask sec` (the key `names = true`) gives each register a `shared` pair. A line of the map file replaces a generated pair, for example with the kind `invariant`.
 
+#### Evidence
+
+A scratch run on 2026-12-24 compared units of the reference of `TinyRocketConfig` with themselves and with a mutant. The text of the reference is not in the repository (#673). Each mutant changes the update of one register of the unit. The map paired each register with itself as a `shared` pair. Each time is the time of the result line, from the reading of the two sides to the result.
+
+| Unit | Register bits | Against itself | Against a mutant |
+| -- | -- | -- | -- |
+| `MulDiv` | 116 | `PASS`, 0.6 s | `FAIL`, 0.7 s |
+| `Rocket`, flat with its children | 2,778 | `PASS`, 51 s | `FAIL`, 10 s |
+| `Queue2_TLBundleD_a32d8s1k1z4u` with `ram_2x10` | 23 | `PASS`, 0.6 s | `FAIL`, 0.6 s |
+| `CSRFile` alone | Not counted | `FAIL` with no engine: two clocks (section 6.5) | The same |
+| `RocketTile`, flat, with its macro models as registers | 169,704 | `UNKNOWN`: the cover run reached its limit, 444 s | `UNKNOWN`, 442 s |
+
+- `MulDiv` against itself with `power-on` lines only gave `UNKNOWN` after 603 s, and so did the same pair with `invariant` lines. Both engines reached their limit in each run.
+- Thus the tool reaches the first milestone of section 13.5: `MulDiv` against itself passes with `shared` pairs by name.
+- `RocketTile` has 17,917 registers, and most of them are words of its macros. The cover run of `smtbmc` stops it. Rule B would remove the words.
+- The peak memory of each job was 1 GB or less, and 6 GB for `RocketTile`.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
