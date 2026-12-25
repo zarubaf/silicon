@@ -127,7 +127,9 @@ impl Ids {
                 Stmt::Reg { name, ty, init, .. } => {
                     self.ident(name);
                     self.ty(ty);
-                    self.expr(init);
+                    if let Some(init) = init {
+                        self.expr(init);
+                    }
                 }
                 Stmt::Wire { name, ty, .. } | Stmt::Alias { name, ty, .. } => {
                     self.ident(name);
