@@ -1,6 +1,7 @@
 # (c) The pair of the review: `r <= d` against `r <= ~d`, with no reset.
 # An assumption that the two registers are equal in cycle 1 removes each
-# trace, and the proof passes. The fresh shared value removes no trace.
+# trace, and the proof passes. The line pairs the power-on values, and the
+# assumption on them removes no trace.
 map = "map.txt"
 
 [reference]

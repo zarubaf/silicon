@@ -1,4 +1,5 @@
 # A dynamic bit select and a `case` statement against themselves.
+map = "map.txt"
 
 [reference]
 file = "../designs/pick.sv"

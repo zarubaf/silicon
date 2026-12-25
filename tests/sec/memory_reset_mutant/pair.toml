@@ -1,4 +1,5 @@
 # A mutant of `memory_reset`: the reset writes another value into one word.
+map = "map.txt"
 
 [reference]
 file = "../designs/cleared.sv"

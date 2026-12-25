@@ -1,2 +1,2 @@
-start st u.mem_q
+power-on st u.mem_q
 invariant cnt u.mem_q

@@ -1,11 +1,14 @@
-# A reset that acts on 0, and the pair file does not say so. In cycle 0
-# the reset is not active, so the register gets a fresh value in cycle 1.
+# A reset that acts on 0, and the pair file says so only for the reference.
+# In cycle 0, the reset of the subject is not active, so its register loads
+# `d` and not 0.
+map = "map.txt"
 
 [reference]
 file = "../designs/reset_low.sv"
 top = "reset_low"
 clock = "clock"
 reset = "reset_n"
+reset_low = true
 
 [subject]
 file = "../designs/reset_low.sv"

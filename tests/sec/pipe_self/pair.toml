@@ -1,4 +1,6 @@
-# (a) A design against itself, with no map. Only `b` drives an output.
+# (a) A design against itself. Only `b` drives an output.
+map = "map.txt"
+
 [reference]
 file = "../designs/pipe.sv"
 top = "pipe"

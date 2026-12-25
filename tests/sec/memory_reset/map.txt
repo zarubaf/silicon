@@ -1,0 +1,2 @@
+power-on cell[0] cell[0]
+power-on cell[1] cell[1]

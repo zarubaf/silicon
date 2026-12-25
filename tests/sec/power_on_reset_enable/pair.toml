@@ -1,0 +1,15 @@
+# A reset that loads storage through its enable, against storage that the
+# reset does not load: the engine finds the difference in cycle 1.
+map = "map.txt"
+
+[reference]
+file = "../designs/store_enable.sv"
+top = "store_enable"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store.sv"
+top = "store"
+clock = "clock"
+reset = "reset"

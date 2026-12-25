@@ -1,0 +1,15 @@
+# Storage with a reset that acts from cycle 1 on, against a reset in a `case`
+# statement that acts in cycle 0 too.
+map = "map.txt"
+
+[reference]
+file = "../designs/late_reset.sv"
+top = "late_reset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/hidden_case.sv"
+top = "hidden_case"
+clock = "clock"
+reset = "reset"

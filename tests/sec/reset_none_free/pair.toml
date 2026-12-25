@@ -1,5 +1,5 @@
-# A register with no reset against itself, with no start pair: the two
-# registers have independent power-on values, and the output shows them.
+# A register with no reset against itself, with no line: the two registers
+# have independent power-on values, and the output shows them.
 [reference]
 file = "../designs/hold.sv"
 top = "hold"

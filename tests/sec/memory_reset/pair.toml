@@ -1,4 +1,6 @@
-# A memory whose reset writes each word, against itself: no start line is needed.
+# A memory whose reset writes each word, against itself, with a line for each
+# word: the output of cycle 0 shows the power-on values.
+map = "map.txt"
 
 [reference]
 file = "../designs/cleared.sv"

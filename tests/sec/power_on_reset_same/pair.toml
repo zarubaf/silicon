@@ -1,0 +1,15 @@
+# A register with a reset against itself, with a line: the line gives the two
+# registers one power-on value, so the output of cycle 0 is equal.
+map = "map.txt"
+
+[reference]
+file = "../designs/store_clear.sv"
+top = "store_clear"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/store_clear.sv"
+top = "store_clear"
+clock = "clock"
+reset = "reset"

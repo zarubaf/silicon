@@ -1,4 +1,5 @@
 # A reset that acts on 0 against itself. The pair file says so with the key `reset_low`.
+map = "map.txt"
 
 [reference]
 file = "../designs/reset_low.sv"

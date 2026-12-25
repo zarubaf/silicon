@@ -1,5 +1,5 @@
-# (d) A Silicon design against a module by hand of another structure. Each
-# register has a reset, so the start relation is empty.
+# (d) A Silicon design against a module by hand of another structure. The
+# `invariant` line pairs the power-on values of the counters too.
 map = "map.txt"
 
 [reference]

@@ -1,1 +1,1 @@
-start r r
+power-on r r

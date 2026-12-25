@@ -1,4 +1,5 @@
 # A mutant of the dynamic bit select inside the width.
+map = "map.txt"
 
 [reference]
 file = "../designs/pick.sv"

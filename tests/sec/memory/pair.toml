@@ -1,4 +1,5 @@
-# A memory: Yosys gives its cells an `x` constant, and each of the two is a fault.
+# A memory against itself with no line: each side has its own power-on
+# value of each word.
 
 [reference]
 file = "../designs/array.sv"

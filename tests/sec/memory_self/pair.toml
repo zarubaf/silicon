@@ -1,4 +1,4 @@
-# A memory against itself: each word is a register with no reset, in a start pair.
+# A memory against itself: each word is a register with no reset, in a `power-on` line.
 map = "map.txt"
 
 [reference]

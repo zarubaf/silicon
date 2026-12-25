@@ -1,0 +1,14 @@
+# (e) A register of the subject in two lines.
+map = "map.txt"
+
+[reference]
+file = "../designs/split.sv"
+top = "split"
+clock = "clk"
+reset = "rst"
+
+[subject]
+file = "../designs/unit.sv"
+top = "unit"
+clock = "clock"
+reset = "reset"

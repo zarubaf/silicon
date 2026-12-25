@@ -1,1 +1,1 @@
-start st st
+power-on st st

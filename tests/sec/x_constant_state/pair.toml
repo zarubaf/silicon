@@ -1,4 +1,5 @@
 # An `x` that reaches the output only in some states, against a fixed value there.
+map = "map.txt"
 
 [reference]
 file = "../designs/mode_x.sv"

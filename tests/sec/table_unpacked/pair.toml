@@ -1,4 +1,6 @@
 # An unpacked array with an assignment pattern: the tool does not rewrite it.
+map = "map.txt"
+
 [reference]
 file = "../designs/table.sv"
 top = "lookup"

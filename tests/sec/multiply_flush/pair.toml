@@ -1,5 +1,5 @@
-# The reset reaches the product of the subject only through another register.
-# Rule 4 holds, and the engine finds the difference in cycle 2.
+# The reset reaches the product of the subject only through another register:
+# the engine finds the difference.
 map = "map.txt"
 
 [reference]

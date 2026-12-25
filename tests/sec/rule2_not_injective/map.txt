@@ -1,2 +1,0 @@
-start u.mem_q st
-start u.last_q st
