@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The package `soc`, version 0.1.0: the parameters of a TileLink graph as static values and one
-// table of negotiated edge parameters, computed once in topological order. `README.md` in this
-// directory gives the contract of each item.
+// The package `soc`, version 0.1.0: the parameters of a TileLink graph as static values, one table
+// of negotiated edge parameters, and configuration fragments with a cycle check. `README.md` in
+// this directory gives the contract of each item.
 import base as b;
 import tilelink as tl;
 
@@ -497,4 +497,65 @@ pub comptime fn xbar_ranges(G: Graph, T: List[Link], node: Nat) -> List[tl::Rang
         out.push(r[0]);
     }
     return out;
+}
+
+// A key of a configuration: a value and a flag that tells that a fragment set it.
+pub struct Key(comptime T: Type) {
+    set: Bool,
+    v: T,
+}
+pub comptime fn some(T: Type, v: T) -> Key[T] {
+    return Key[T](true, v);
+}
+// A value computed from the key `a`: it is set only when `a` is set. A fragment reads `site` only
+// through this helper, so a chain of reads keeps an unset key unset.
+pub comptime fn from(T: Type, U: Type, a: Key[T], v: U) -> Key[U] {
+    return Key[U](a.set, v);
+}
+pub comptime fn from2(T: Type, U: Type, V: Type, a: Key[T], c: Key[U], v: V) -> Key[V] {
+    return Key[V](a.set && c.set, v);
+}
+
+// One round: each fragment from the right to the left, with `site` as the final view. The
+// fragment 0 is the leftmost one, and it wins.
+pub comptime fn apply(C: Type, F: List[fn (C, C) -> C], none: C, site: C) -> C {
+    let mut up = none;
+    comptime for k in 0..F.len() {
+        up = F[F.len() - 1 - k](site, up);
+    }
+    return up;
+}
+// The final configuration of the fragments `F`. `none` holds each key unset. Each round reads the
+// result of the round before as `site`. A chain of `site` reads ends after one round for each key,
+// so a key that is unset after the keys + 1 rounds has no value or waits on a cycle.
+pub comptime fn resolve(C: Type, F: List[fn (C, C) -> C], none: C) -> C {
+    let keys = @typeInfo(C).fields;
+    let mut site = none;
+    comptime for r in 0..keys.len() + 1 {
+        site = apply(C, F, none, site);
+    }
+    // A key that stays unset when each key of `site` is set has no fragment that writes it.
+    let mut all = site;
+    comptime for i in 0..keys.len() {
+        @field(all, keys[i].name).set = true;
+    }
+    let written = apply(C, F, none, all);
+    comptime for i in 0..keys.len() {
+        static_assert(@field(written, keys[i].name).set, "key " + keys[i].name + " has no value");
+    }
+    // Each key has a fragment that writes it, so a key that is still unset waits on a cycle.
+    comptime for i in 0..keys.len() {
+        static_assert(@field(site, keys[i].name).set, "key " + keys[i].name + " waits on a cycle of site reads");
+    }
+    return site;
+}
+// The view at one place: the fragment `here` goes in front of `F`, so it wins, and each `site`
+// read of `F` sees its values.
+pub comptime fn alter(C: Type, F: List[fn (C, C) -> C], here: fn (C, C) -> C, none: C) -> C {
+    let mut G = list(fn (C, C) -> C);
+    G.push(here);
+    comptime for k in 0..F.len() {
+        G.push(F[k]);
+    }
+    return resolve(C, G, none);
 }

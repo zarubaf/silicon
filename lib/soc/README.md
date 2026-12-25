@@ -5,6 +5,7 @@
 - A description of each node of a TileLink graph: a client, a manager, a crossbar, and four adapters.
 - `negotiate`, which computes one table with the parameters of each edge of the graph.
 - Two functions that take the parameters of `tl::Buffer` and `tl::Xbar` from the table.
+- Configuration fragments with a final view, a check for a cycle, and a check for a missing key.
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`tilelink`](../tilelink/README.md). [The design of the gaps of diplomacy](../../doc/design/2026-12-25-diplomacy-gap.md) is its source, sections 3, 5, and 6. The package states its model from the public TileLink specification and from the public sources of rocket-chip and Chipyard. It is no port of an upstream file.
 
@@ -186,6 +187,43 @@ instance xbar = tl::Xbar(soc::params(T[k]), soc::xbar_ranges(G, T, soc::find(G, 
 
 `tl::Xbar` takes one parameter set for each of its ports. An output edge of the table can have fewer address bits or fewer size bits than the input edge. Thus a parent converts the messages between the crossbar and a manager with a narrower edge, as the worked example of the design does.
 
+## Configuration
+
+```text
+pub struct Key(comptime T: Type) { set: Bool, v: T }
+pub comptime fn some(T: Type, v: T) -> Key[T]
+pub comptime fn from(T: Type, U: Type, a: Key[T], v: U) -> Key[U]
+pub comptime fn from2(T: Type, U: Type, V: Type, a: Key[T], c: Key[U], v: V) -> Key[V]
+pub comptime fn apply(C: Type, F: List[fn (C, C) -> C], none: C, site: C) -> C
+pub comptime fn resolve(C: Type, F: List[fn (C, C) -> C], none: C) -> C
+pub comptime fn alter(C: Type, F: List[fn (C, C) -> C], here: fn (C, C) -> C, none: C) -> C
+```
+
+A configuration is a struct `C` of your design, and each field of `C` is a `Key`. The keys are thus a closed set. `none` holds each key with `set` false. A fragment is a function `fn (site: C, up: C) -> C`:
+
+- `up` is the answer of the fragments to its right. A fragment returns `up` with its own keys changed.
+- `site` is the final configuration. A fragment reads it for a value that a fragment to its left can change.
+
+The fragment 0 of the list is the leftmost one, and it wins. A fragment reads `site` only through `from` or `from2`. These give a key that is set only when the keys that they read are set. `some(T, v)` gives a key with the value `v`.
+
+```text
+comptime fn base(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.xlen = soc::some(Nat, 64);
+    c.beat = soc::from(Nat, Nat, site.xlen, site.xlen.v / 8);
+    return c;
+}
+```
+
+`resolve` applies the fragments in rounds. The first round has each key unset in `site`, and each later round reads the result of the round before. A chain of `site` reads gets one step longer in each round, so the keys + 1 rounds end each chain. Then `resolve` stops elaboration with `S014` for a key that is still unset:
+
+- `key K has no value`: no fragment writes `K`, also when each key of `site` has a value.
+- `key K waits on a cycle of site reads`: a fragment writes `K`, but the chain of its reads comes back to itself.
+
+`alter` gives the view at one place, for example of one tile. It puts the fragment `here` in front of `F`, so `here` wins, and each `site` read of `F` sees its values. Two tiles thus see two values of one key, and each key that reads it follows.
+
+A direct read of the field `v` of `site` hides an unset key, and the checks then cannot find a cycle. A key with no value has the value of `none`, so a division by it needs a guard.
+
 ## Cost
 
 These are the fuel units of `cost` in both front ends. The graph alone is the cost of `add` and `link`.
@@ -211,6 +249,6 @@ The table grows with the edges: 88 thousand units for 20 levels and 152 thousand
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/soc/`](../../tests/source/lib/soc). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins a message of `negotiate`.
+The tests of the package are the files of [`tests/source/lib/soc/`](../../tests/source/lib/soc). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins a message of `negotiate` or of `resolve`.
 
 Each file names the map `lib/soc.deps` in its `DEPS` line. A change of `lib.si` needs the new digest in that map.
