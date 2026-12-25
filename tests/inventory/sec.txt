@@ -1,3 +1,17 @@
+FAIL child_after: a counterexample of `smtbmc yices`: the shared pair `acc`/`acc` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
+FAIL child_clock: no engine: reference: the pin `clock` of the child `u` is not the clock `clock`; subject: the pin `clock` of the child `u` is not the clock `clock`
+FAIL child_cross: no engine: a combinational cycle through the pin `i` of the child `c1`/`c1`
+FAIL child_cycle: no engine: a combinational cycle through the pin `i` of the child `u`/`u`
+FAIL child_deep_mutant: a counterexample of `smtbmc yices`: the shared pair `seen`/`seen` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`seen`/`seen`, `m.last`/`m.last`]; the child stand-ins: [`m.u`/`m.u`]
+FAIL child_macro: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
+FAIL child_rare: a counterexample of `smtbmc yices`: the input `d` of the child `u`/`u` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
+FAIL child_reset_flat: a counterexample of `smtbmc yices`: the output `y` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`rq`/`rq`]
+FAIL child_reset_late: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
+FAIL child_reset_shift: a counterexample of `smtbmc yices`: the input `reset` of the child `u`/`u` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`rq`/`rq`]; the child stand-ins: [`u`/`u`]
+FAIL child_swap: a counterexample of `smtbmc yices`: the output `y1` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
+FAIL child_swap_names_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u2`/`u1` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
+FAIL child_twice: no engine: `u1` of the reference is in two lines
+FAIL child_two_texts: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
 FAIL count_shared: a counterexample of `smtbmc yices`: the shared pair `c`/`c` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`c`/`c`]
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the power-on pairs: [`cnt`/`cnt`, `st`/`st`]
 FAIL divider_mutant: a counterexample of `smtbmc yices`: the shared pair `state`/`state` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`state`/`state`, `count`/`count`, `quot`/`quot`, `rem`/`rem`, `divisor`/`divisor`]
@@ -8,6 +22,17 @@ FAIL line_shared_partner: no engine: `st` of the subject is in two lines
 FAIL line_two_partners: no engine: `st` of the reference is in two lines
 FAIL line_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
 FAIL memory: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
+FAIL memory_child_depth: no engine: the child `mem`/`mem`: two texts: a child with its own proof is not in this version
+FAIL memory_child_masked: a counterexample of `smtbmc yices`: the input `ra` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`rv`/`rv`]; the child stand-ins: [`mem`/`mem`]
+FAIL memory_child_queue_mutant: a counterexample of `smtbmc yices`: the input `ra` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`wp`/`wp`, `rp`/`rp`, `n`/`n`]; the child stand-ins: [`mem`/`mem`]
+FAIL memory_child_range: no engine: the child `mem`/`mem`: a memory read that can be outside the range
+FAIL memory_child_review: a counterexample of `smtbmc yices`: the input `ra` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`mem`/`mem`]
+FAIL memory_child_two_mutant: a counterexample of `smtbmc yices`: the input `wd` of the child `b1`/`b1` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`s_q`/`s_q`]; the child stand-ins: [`b0`/`b0`, `b1`/`b1`]
+FAIL memory_child_unwritten: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`mem`/`mem`]
+FAIL memory_child_width: no engine: the child `mem`/`mem`: two texts: a child with its own proof is not in this version
+FAIL memory_child_write: a counterexample of `smtbmc yices`: the input `we` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`wp`/`wp`, `rp`/`rp`, `n`/`n`]; the child stand-ins: [`mem`/`mem`]
+FAIL memory_child_x: no engine: the child `mem`/`mem`: an `x` constant, which is a free value of each side
+FAIL memory_child_x_write: no engine: the child `mem`/`mem`: an `x` constant, which is a free value of each side
 FAIL memory_depth: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`slot[0]`/`slot[0]`, `slot[1]`/`slot[1]`, `slot[2]`/`slot[2]`]
 FAIL memory_enable_low: a counterexample of `smtbmc yices`: the output `q` differs in cycle 1; the cover reaches cycle 2; the power-on pairs: [`slot[0]`/`slot[0]`, `slot[1]`/`slot[1]`, `slot[2]`/`slot[2]`, `slot[3]`/`slot[3]`]
 FAIL memory_latency: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: [`slot[0]`/`slot[0]`, `slot[1]`/`slot[1]`, `slot[2]`/`slot[2]`, `slot[3]`/`slot[3]`]
@@ -99,10 +124,19 @@ FAIL x_index: a counterexample of `smtbmc yices`: the output `q` differs in cycl
 FAIL x_index_pdr: a counterexample of `abc pdr`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
 FAIL x_index_self: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
 FAIL x_index_signed: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
+PASS child_cross_flat: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: []
+PASS child_deep: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`seen`/`seen`, `m.last`/`m.last`]; the child stand-ins: [`m.u`/`m.u`]
+PASS child_other: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
+PASS child_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
+PASS child_swap_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
 PASS count_invariant: a proof by `abc pdr`; the cover reaches cycle 2; the power-on pairs: [`c`/`c`]
 PASS counter_silicon: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`cnt_q`/`reg$$count`]
 PASS divider_other: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`state`/`state`, `count`/`count`, `quot`/`quot`, `rem`/`rem`, `divisor`/`divisor`]
 PASS divider_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`state`/`state`, `count`/`count`, `quot`/`quot`, `rem`/`rem`, `divisor`/`divisor`]
+PASS memory_child_masked_flat: a proof by `abc pdr`; the cover reaches cycle 2; the power-on pairs: [`mem.m[0]`/`mem.m[0]`, `mem.m[1]`/`mem.m[1]`, `mem.m[2]`/`mem.m[2]`, `mem.m[3]`/`mem.m[3]`, `mem.ra_q`/`mem.ra_q`, `rv`/`rv`]
+PASS memory_child_peek: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`mem`/`mem`]
+PASS memory_child_queue: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`wp`/`wp`, `rp`/`rp`, `n`/`n`]; the child stand-ins: [`mem`/`mem`]
+PASS memory_child_two: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`s_q`/`s_q`]; the child stand-ins: [`b0`/`b0`, `b1`/`b1`]
 PASS memory_late_self: a proof by `abc pdr`; the cover reaches cycle 2; the power-on pairs: [`slot[0]`/`slot[0]`, `slot[1]`/`slot[1]`, `slot[2]`/`slot[2]`, `slot[3]`/`slot[3]`, `out`/`out`]
 PASS memory_range_guard: a proof by `abc pdr`; the cover reaches cycle 2; the power-on pairs: [`slot[0]`/`slot[0]`, `slot[1]`/`slot[1]`, `slot[2]`/`slot[2]`]
 PASS memory_registers: a proof by `abc pdr`; the cover reaches cycle 2; the power-on pairs: [`slot[0]`/`w0`, `slot[1]`/`w1`, `slot[2]`/`w2`, `slot[3]`/`w3`]
