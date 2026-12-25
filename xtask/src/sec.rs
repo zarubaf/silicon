@@ -173,8 +173,11 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
         .arg("--out")
         .arg(&prefix)
         .output()?;
-    let error = String::from_utf8_lossy(&out.stderr);
-    ensure!(out.status.success(), "`silicon build` fails:\n{error}");
+    ensure!(
+        out.status.success(),
+        "`silicon build` fails:\n{}",
+        build_error(&out.stdout, &out.stderr)
+    );
     let models = prefix.with_extension("models.sv");
     ensure!(
         !models.exists(),
@@ -186,6 +189,14 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
     let top = design.modules().get(design.top().index());
     let top = top.context("the core design of `build` has no top")?;
     Ok((prefix.with_extension("sv"), top.name().to_owned()))
+}
+
+/// The message of a failed `silicon build`. `silicon` prints a diagnostic of
+/// the source on stdout and a fault of the tool on stderr, so the message
+/// holds both.
+fn build_error(stdout: &[u8], stderr: &[u8]) -> String {
+    let text = [stdout, stderr].map(String::from_utf8_lossy).concat();
+    text.trim_end().to_owned()
 }
 
 /// The register map of `pair` from the Verilog name maps of its two Silicon
@@ -700,6 +711,13 @@ mod tests {
             error(&format!("engines = [\"smtbmc\"]\n{text}")),
             "`smtbmc` is no engine"
         );
+    }
+
+    #[test]
+    fn a_failed_build_shows_the_diagnostic_on_stdout() {
+        let error = build_error(b"error[S003]: 4:5: no `u` here\n", b"");
+        assert_eq!(error, "error[S003]: 4:5: no `u` here");
+        assert_eq!(build_error(b"a\n", b"b\n"), "a\nb");
     }
 
     #[test]
