@@ -534,11 +534,11 @@ Each time is the time of the result line.
 - 26 modules have two or more inputs with `clock` in their names.
   In 11 of them, the registers below the module use two or more clocks.
   Of these 11, only `CSRFile` reaches an engine, and it passes.
-  Each of the other 10 has a register with an asynchronous reset, which the tool refuses (section 6.5).
+  Each of the other 10 has a register with an asynchronous reset, which the tool then refused (section 4.11).
 - The reader of section 5 rejects the text of `ChipTop`.
 - Of the other 14 modules, 9 pass against themselves.
   Their registers use one clock, or they only pass clocks through.
-  Four have a register with an asynchronous reset.
+  Four have a register with an asynchronous reset, which the tool then refused.
   `TilePRCIDomain` holds `RocketTile` with its macros as registers, and its cover run reaches its limit, as in section 4.7.
 
 ### 4.11 An asynchronous reset
@@ -644,7 +644,12 @@ The reset acted in its own step, and the register held the reset value after the
   Thus the tool refuses it (`async_unknown`).
 - **Other cells.**
   `$aldff` loads a value that is not a constant, and `$dffsr` sets and clears each bit with its own signal.
-  The tool refuses both (`async_load_value` and `async_set_reset`).
+  The reading of a side refuses both.
+  `proc` of Yosys already rejects the texts of the pairs `async_load_value` and `async_set_reset`.
+- **A cell `$adffe`.**
+  `proc` of Yosys gives a register with an asynchronous reset as a cell `$adff`, with its enable in its next value.
+  Only a later pass of Yosys gives a cell `$adffe`, and the tool runs no such pass.
+  Thus a unit test of `xtask`, and no pair, covers the reading of `$adffe`.
 
 The claim does not cover the release of a reset at an edge of the clock.
 It also does not cover a pulse shorter than the delay of a cell, or a value between 0 and 1 (section 6.5).
@@ -668,27 +673,64 @@ The pairs are in `tests/sec/`, and the inventory holds their results.
 
 | Pair | The attack | Result |
 | -- | -- | -- |
-| `async_sync` | An asynchronous reset against a synchronous reset, with the output at 0 in each cycle with the reset at 1 | `FAIL` in a later step, on an output |
+| `async_sync` | An asynchronous reset against a synchronous reset, with the output at 0 in each cycle with the reset at 1 | `FAIL` in step 4, on an output |
 | `async_value` | The reset values 0 and 1 | `FAIL` in step 0, on an output |
-| `async_low` | A reset that acts on 0 on one side only | `FAIL`, on an output |
+| `async_low` | A reset that acts on 0 on one side only | `FAIL` in step 0, on an output |
 | `async_none` | An asynchronous reset against no reset, with a `power-on` line | `FAIL` in step 0, on an output |
 | `async_synchronized` | The subject clears its register with a registered copy of the reset. | Refused |
 | `async_input` | A data input clears the register of the subject, with a `power-on` line. | `FAIL` in step 0, on an output |
 | `async_shared_sync` | A `shared` pair of an asynchronous and a synchronous reset | `FAIL` in step 0, on the pair |
 | `async_child_reset` | The reset pin of a child with an asynchronous reset gets two signals. | `FAIL` in step 0, on the pin |
-| `async_clocks_sync` | The register of the second clock has an asynchronous reset on one side only. | `FAIL`, on an output |
+| `async_clocks_sync` | The register of the second clock has an asynchronous reset on one side only. | `FAIL` in step 0, on a `shared` pair |
 | `async_power_on_value` | A `power-on` line between the reset values 0 and 1 | `FAIL` in step 0, on an output |
 | `async_child_cycle` | A cycle through the reset pin of a child and its output | Refused |
 | `async_clock_data` | A cell reads the one clock of a pair with an asynchronous reset. | Refused |
 | `async_unknown` | A reset value with an `x` | Refused |
-| `async_load_value` | A cell `$aldff` | Refused |
-| `async_set_reset` | A cell `$dffsr` | Refused |
+| `async_load_value` | A reset that loads a value that is not a constant | Refused by Yosys |
+| `async_set_reset` | An asynchronous set and an asynchronous reset | Refused by Yosys |
 
-These pairs are correct, and each passes: `async_self`, `async_renamed`, `async_synchronizer_self`, `async_clocks_self`, `async_child_self`, `async_enable_self`, and `async_low_self`.
+These pairs are correct, and each passes: `async_self`, `async_renamed`, `async_synchronizer_self`, `async_clocks_self`, `async_child_self`, and `async_low_self`.
 `async_self` passes with no line, because the reset hides each power-on value in step 0.
-`async_enable_self` has a cell `$adffe` in its text.
-Their mutants fail: `async_mutant`, `async_renamed_mutant`, `async_synchronizer_mutant`, `async_clocks_mutant`, `async_child_mutant`, and `async_enable_mutant`.
+Their mutants fail: `async_mutant`, `async_renamed_mutant`, `async_synchronizer_mutant`, `async_clocks_mutant`, and `async_child_mutant`.
 `async_low` is the mutant of `async_low_self`.
+
+Two scratch runs show that the rule needs its parts.
+Without the steps, `async_sync` passes.
+With the assumption in step 0 with no condition, `async_none` and `async_input` pass, and `async_power_on_value` fails only in the cover.
+
+#### Evidence
+
+A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig` with themselves.
+The text of the reference is not in the repository (#673).
+The map has a `shared` line for each register, and the stand-ins of section 4.9 for `Rocket` and `RocketTile`.
+The clocks of a unit are its inputs with a name that ends in `clock`, and its reset is the reset of its first clock.
+Each time is the time of the result line.
+
+| Units | `PASS` | `UNKNOWN` | Refused |
+| -- | -- | -- | -- |
+| The 19 modules with an asynchronous reset | 15, each in 2.2 s or less | 1: `TLDebugModuleInner` | 3 |
+| The 26 modules with two or more clock inputs | 13, from 0.7 s to 289 s | 10 | 3 |
+
+- The refused units are these.
+  `DebugTransportModuleJTAG` and `JtagTapController` have a register on the falling edge of the JTAG clock.
+  `DigitalTop` and `SerialTL0ClockSinkDomain` clear registers with the output of a reset synchronizer, so the reset reads a register.
+  The reader rejects the text of `ChipTop`, because an IO cell drives its pad with `z` where its output enable is 0.
+  Yosys rejects such a tri-state driver.
+- Each `UNKNOWN` result in steps has a cover run that reaches its limit of 300 s.
+  In the run of `CLINTClockSinkDomain`, Yices waited at step 3.
+  On the same model, `yosys-smtbmc` with `z3` reached the cover in 0.5 s.
+  Thus these results show a limit of the solver, not of the rule.
+- `AsyncQueue` has two clocks, and the second reset clears the registers of the second clock.
+  It passes in 2.5 s.
+- Three mutants of each of `AsyncQueueSink_Phit` and `AsyncQueue` fail, each in 2.0 s or less.
+  They change an output, invert the next value of a register, and set the reset value of that register to 1.
+  The mutants of `AsyncQueue` change the register of the second clock.
+  Each fails in step 0, or in step 1 or 3 for the next value.
+- `CSRFile`, `Rocket`, and `RocketTile` keep their result: `PASS` in 5.3 s, 23 s, and 129 s.
+- `TilePRCIDomain` holds `RocketTile` and registers with an asynchronous reset, so it runs in steps.
+  With its macros as stand-ins, both engines give no proof in 658 s.
+  With its macros as registers, the cover run reaches its limit after 482 s, and the job used 8 GB.
+  Each other job used 1 GB or less.
 
 ## 5. The engine
 
