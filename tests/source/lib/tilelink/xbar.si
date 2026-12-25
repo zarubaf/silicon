@@ -9,7 +9,7 @@ module Bus() {
     output in_a_ready: Bool;
     output in_d: b::Valid[tl::D[P]];
     input in_d_ready: Bool;
-    instance xbar = tl::Xbar(P, 2, [tl::Range(0, 64), tl::Range(128, 128)]);
+    instance xbar = tl::Xbar(P, tl::ranges(2, [tl::Range(0, 64), tl::Range(128, 128)]));
     xbar.in_a := in_a;
     in_a_ready := xbar.in_a_ready;
     in_d := xbar.in_d;
