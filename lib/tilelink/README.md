@@ -203,10 +203,17 @@ The helper reads the ports of `down` with `@ports`, and it selects the ports by 
 
 ```text
 pub struct Range { base: Nat, size: Nat }
-pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N])
+pub comptime fn ranges(N: Nat, R: [Range; N]) -> List[Range]
+pub module Xbar(comptime P: Params, comptime R: List[Range])
 ```
 
-`Xbar` connects one client of TL-UL or TL-UH to `N` managers. TL-UH adds messages of more than one beat, and the crossbar keeps the beats of each message together. The manager `i` has the addresses from `R[i].base` to `R[i].base + R[i].size - 1`. Each `size` is a power of two, each `base` is a multiple of its `size`, and two ranges do not overlap. A `static_assert` rejects other ranges and a link of TL-C. The message of a bad range gives its index, its base, and its size.
+`Xbar` connects one client of TL-UL or TL-UH to `N` managers, with `N` the length of `R`. A function can build the list from a table of managers. The language has no list literal, so `ranges(N, R)` makes the list from an array literal:
+
+```text
+instance xbar = tl::Xbar(P, tl::ranges(2, [tl::Range(0, 64), tl::Range(128, 128)]));
+```
+
+TL-UH adds messages of more than one beat, and the crossbar keeps the beats of each message together. The manager `i` has the addresses from `R[i].base` to `R[i].base + R[i].size - 1`. Each `size` is a power of two, each `base` is a multiple of its `size`, and two ranges do not overlap. A `static_assert` rejects other ranges and a link of TL-C. The message of a bad range gives its index, its base, and its size.
 
 The ports are `in_a`, `in_a_ready`, `in_d`, and `in_d_ready` at the client, and four port families at the managers: `out_a[i]`, `out_a_ready[i]`, `out_d[i]`, and `out_d_ready[i]`. A parent selects the entry `i` with `x.out_a[i]`.
 
