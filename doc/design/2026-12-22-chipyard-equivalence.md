@@ -19,7 +19,7 @@ The document departs from the decisions and defaults of issue #668 in these plac
 
 Section 9 states the main risk of the method. Read it before the plan.
 
-Section 13 is a proposal that waits for the owner. It replaces the start relation with a power-on witness, makes a memory one object, and gives a proof by parts.
+Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Its rules for a memory as one object and for a proof by parts are a proposal that waits for the owner.
 
 ## 2. Decisions and defaults
 
@@ -29,8 +29,8 @@ Section 13 is a proposal that waits for the owner. It replaces the start relatio
 | C2 | The reference | Chipyard at commit `a7946ede9bd625204435715dc40c750e2f8a251f`, with the submodules of that commit. The owner decided this. |
 | C3 | The configurations | `TinyRocketConfig`, then `RocketConfig`, then `DualRocketConfig`. Each one generates at the pinned commit (section 11.1). |
 | C4 | The border | One result for each unit of the reference at or below `ChipTop`. A unit is a module with the children that section 4.5 puts into it. |
-| C5 | The start | Cycle 0 is the reset cycle of the unit. The comparison starts in cycle 1 (section 4.1). |
-| C6 | A register with no reset | In cycle 1, it takes one fresh value that both sides share (section 4.2). A result with such a pair is `CONDITIONAL`: it holds only if both registers hold equal values in cycle 1. Silicon cannot write such a register today (section 4.4). |
+| C5 | The start | Cycle 0 is the reset cycle of the unit. The comparison starts in cycle 0, so the outputs in the reset cycle count (section 4.1). |
+| C6 | A register with no reset | Each register bit has a free value at power-on. A `power-on` line of the map gives two registers one such value (section 4.2). Silicon cannot write a register with no reset today (section 4.4). |
 | C7 | The 2-state reading | The macro `SYNTHESIS` is set, and no other macro. An `x` constant of the reference is a free value, and it must stay inside a unit (section 4.5). |
 | C8 | The engine | SymbiYosys with a miter. `cargo xtask lec` cannot state the obligation (section 5). |
 | C9 | Simulation | Equal traces are a test. This document never calls them a proof. |
@@ -92,53 +92,47 @@ More facts of `TinyRocketConfig`:
 
 Take a unit `R` of the reference and its port `S`. A port map gives each port of `R` its partner in `S`. A state map gives a part of a register of `R` its partner in `S`. The obligation has this form:
 
-1. Take each start state of `R` and each start state of `S`. The two are independent.
-2. In cycle 0, the reset is 1 on both sides. Each other input is independent on the two sides.
-3. In cycle 1, each pair of the start relation takes one fresh value that both sides share. This value replaces the update of cycle 0.
-4. From cycle 1 on, the inputs are equal on both sides. The reset is a free input, so it can be 1 again.
-5. Prove that each output of `R` equals its partner, in each cycle from cycle 1 on.
+1. Take each start state of `R` and each start state of `S`. Each bit that the state map pairs equals its partner. Each other bit is independent on the two sides.
+2. In cycle 0, the reset is 1 on both sides.
+3. In each cycle from cycle 0 on, each other input is equal on both sides.
+4. After cycle 0, the reset is a free input, so it can be 1 again.
+5. Prove that each output of `R` equals its partner, in each cycle from cycle 0 on.
 6. Prove that each input of each child black box of `R` equals its partner, in the same cycles.
 7. Prove that each child black box gets the reset at 1 in cycle 0 on both sides.
 
 The parts of the obligation:
 
-- **The start states are free.** This is the free initial state of the core IR spec, section 5.2. Thus the claim does not depend on a value before the reset.
-- **The reset cycle.** A register with a synchronous reset holds its reset value in cycle 1 on each side. The engine proves that the two values are equal. This is the base case. It is not an assumption.
-- **The start relation.** Section 4.2 defines it. It is a fresh shared value, not an assumption on state.
+- **The start states are free.** This is the free initial state of the core IR spec, section 5.2. The state map only selects a witness: for each start state of one side, a start state of the other side (section 4.2). Thus the claim does not depend on a value before the reset.
+- **The reset cycle.** The outputs of cycle 0 count. A register with a synchronous reset holds its reset value in cycle 1 on each side. The engine proves that the two values are equal. It is not an assumption.
+- **The power-on pairs.** Section 4.2 defines them. They are an assumption on the start state in cycle 0, and they choose the witness.
 - **Child black boxes.** In each cycle, one free value drives an output of a child on both sides. Item 6 proves the inputs (section 6.1).
 
-The only assumption of the obligation is the reset at 1 in cycle 0. It is an assumption on a free input, so some trace always satisfies it. The record of each result still holds a cover: the engine shows a trace that reaches cycle 2.
+The obligation has two assumptions, both in cycle 0: the reset is 1, and each paired bit equals its partner. The first one is on a free input. The second one is on free start values, and the checks of section 4.2 keep it satisfiable. Thus some trace always satisfies both. The record of each result still holds a cover: the engine shows a trace that reaches cycle 2.
 
-A unit can need more reset cycles. Then cycle 0 stands for N cycles with the reset at 1, the inputs are independent in each of them, and the record holds N.
+A unit can need more reset cycles. Then the reset is 1 in the first N cycles, and the record holds N.
 
-### 4.2 The start relation
+### 4.2 The power-on pairs
 
-A register that the reset does not set has no known value in cycle 1. The start relation is a part of the state map: it pairs each such register of `R` with one of `S`.
+Each register bit has a free value at power-on, before the update of cycle 0. A design with free start states has a set of behaviors. The equivalence of C1 then needs a witness. For each start state of one side, the witness gives a start state of the other side with the same behavior (section 13.1).
 
-An earlier form of this document assumed that each pair is equal in cycle 1. That form is wrong. Let `R` have a register `r` with the next value `d`, and let `S` have the next value `~d`. No trace has equal values in cycle 1, so the assumption removes each trace, and the proof passes. The form of section 4.1 has no such assumption. With it, both registers take the shared value in cycle 1, they differ in cycle 2, and the proof fails.
+A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on. Each other register bit has its own free value. An `invariant` line implies the `power-on` line of its two registers (section 4.4). The miter states the lines as an assumption on the start state in cycle 0.
 
-The tool checks four rules for the start relation, with no engine:
+An earlier form of this document gave each pair one fresh shared value in cycle 1, in place of the update of cycle 0. That update can read the free start value of another register. Thus the miter trace of a side was not always a real trace of that side (#762). The form before it assumed that each pair is equal in cycle 1. Let `R` have a register `r` with the next value `d`, and let `S` have the next value `~d`. No trace has equal values in cycle 1, so that assumption removes each trace, and the proof passes. A `power-on` line has neither fault: both registers start with one value, they differ in cycle 1, and the proof fails (`vacuous`).
 
-1. It is a function: a register of `R` has at most one partner.
-2. It is injective: no register of `S` is the partner of two registers.
-3. The two registers of a pair have the same width.
-4. The reset does not set either register of a pair.
+The tool checks two conditions with no engine:
 
-A relation that breaks a rule gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken rule never gives `PASS`. A relation that keeps the four rules goes to the engine, and its best result is `CONDITIONAL`.
+1. The lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width. The pairs that `invariant` lines imply count as lines in this check.
+2. No paired bit has a start value on its side, from an `initial` block or from the init of a declaration. A start value has one value only, so a line would force its partner to that value. The tool gives each start value of a register a fault.
 
-The check of rule 4 looks at the structure first. The cone of a register is the set of wires that its next value reads. It goes through cells and connections, up to the outputs of registers. The tool finds the cone on the flat netlist of the side, after `proc` and `flatten` of Yosys. The cone holds whole wires, and it holds each input of a cell that drives a wire of the cone. Thus the cone holds each wire on which the next value depends, and more. The clock input of the register is in the cone too. If the reset is not in the cone, the next value does not depend on it. It is the same function of the state and the other inputs, with the reset at 0 or 1. Then the reset does not set the register, and the rule holds with no solver. A side with no reset input has no reset in a cone, so each of its registers keeps the rule (section 4.6).
+A map that breaks a condition gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken condition never gives `PASS`. Section 13.2 gives the statement of a `PASS` and its argument. A wrong line can make a correct pair of designs fail, but it cannot make two different designs pass.
 
-If the reset is in the cone, the check is one SAT query for each register of a pair. Two copies of the unit share the state and each input of cycle 0 other than the reset. The reset is active in one copy only. The query asks if the next values of the register in the two copies can differ. A model, a time-out, or no answer is a fault. The query covers all bits of the register together, so a reset that joins two bits is a fault too.
-
-The structure decides `MulDiv` of the reference. Its reset sets only the state of 3 bits. Before, the query for each of its 116 register bits reached the time limit (247 s, #766). The pairs `multiply_*` of `tests/sec/` have a multiplier of this form. In `multiply_enable`, the reset reaches the datapath through an enable, so the query runs and finds a model. In `multiply_flush`, the reset reaches the product only through a register. Rule 4 holds, and the engine finds the difference in cycle 2.
-
-Rule 4 is a necessary check, and not a proof of the condition below. When the reset does not change the next value of cycle 0, the value of cycle 1 is a usual update from a free state. Thus the shared fresh value of section 4.1 hides no reset value of the register itself. But no engine checks that update. It can read the free start value of another register, which later holds a reset value. Then each side can reach values in cycle 1 that the other side cannot reach (the pair `start_power_on`). Thus the engine proves only a conditional statement. If each start pair holds equal values in cycle 1, the outputs are equal from cycle 1 on. The tool gives such a result the class `CONDITIONAL`, and no check discharges the condition. A reset can still reach the register through another register. Then the reset value arrives in cycle 2 or later, and the engine compares it there. A register with the same reset on both sides breaks rule 4 too: it needs no start pair, because the engine compares its reset value.
+A map pairs each register that an output can read in cycle 0, also a register with a reset. Without a line, the two registers have independent values in cycle 0, and an output that shows them differs (`power_on_reset_shown`).
 
 ### 4.3 The direction of the relation
 
-The obligation is symmetric when the start relation covers each register with no reset on both sides. Then each behavior of `R` from cycle 1 on is a behavior of `S`, and the reverse holds too. This holds under the condition of section 4.2: each start pair holds equal values in cycle 1. Without a proof of that condition, the result is not the equivalence of C1.
+The obligation is symmetric. A `PASS` gives each behavior of `R` a behavior of `S` with the same outputs, and the reverse holds too (section 13.2). Thus a `PASS` is the equivalence of C1 for each input sequence with the reset at 1 in cycle 0.
 
-A register with no reset and no partner stays free on its own side. The proof then shows that no output depends on it.
+A register bit with no partner stays free on its own side. The proof then shows that no output depends on it.
 
 A narrowed relation gives one direction only. The example is a port with a reset on a register that has none in the reference. Each behavior of the port is then a behavior of the reference, and not the reverse. The obligation of section 4.1 cannot state this, so such a unit is `EXEMPT`. A proof of the one direction is a refinement proof, and it needs its own design.
 
@@ -150,18 +144,19 @@ Three forms of the proof are possible:
 2. A full register map. The proof is then a combinational comparison of the next-state functions and the output functions. `cargo xtask lec` works this way.
 3. A mix: a map where names match, and the engine for the rest.
 
-This document selects one miter that covers the three forms, and the tool has a part of it (see below). Outside the start relation, a pair of the state map has one of two uses:
+This document selects one miter that covers the three forms, and the tool has a part of it (see below). Each pair of the state map pairs the power-on values of its registers (section 4.2). It has one of three uses:
 
-- **A shared value.** From cycle 1 on, both sides read the register from one free value. The engine proves that the two registers are equal in each cycle from cycle 1 on. Cycle 1 is the base case, with the reset values. Each later cycle compares the two next values. This is form 2 for that pair. It holds for each state, not only for each state that the design can reach, so it can fail on a correct pair.
-- **An invariant.** The engine proves that the pair is equal from cycle 1 on, together with the outputs. This use is for a pair that fails as a shared value, and for a part of a register.
+- **Power-on only.** The pair only chooses the witness. The engine proves the outputs.
+- **A shared value.** In each cycle, both sides read the register from one free value. The engine proves that the two next values are equal. The power-on pair is the base case. This is form 2 for that pair. It holds for each state, not only for each state that the design can reach, so it can fail on a correct pair.
+- **An invariant.** The engine proves that the pair is equal in each cycle from cycle 0 on, together with the outputs. This use is for a pair that fails as a shared value, and for a part of a register.
 
-The first version of `cargo xtask sec` does not build the shared value. Its map has two kinds of line. A `start` line is a pair of the start relation. Both registers read as one fresh value in cycle 1 only. Then each side goes on alone. An `invariant` line is an assertion from cycle 1 on, and it makes the induction step stronger. Thus the times of section 11 for shared values do not carry over to the tool, for example 2.6 s for `Rocket` against itself.
+The tool does not build the shared value yet. Its map has two kinds of line. A `power-on` line pairs the power-on values only. An `invariant` line pairs them too, and it is an assertion in each cycle, which makes the induction step stronger. Thus the times of section 11 for shared values do not carry over to the tool, for example 2.6 s for `Rocket` against itself.
 
-A wrong pair in one of these two uses makes the proof fail. It cannot make a wrong design pass, because the engine proves the pair. A pair of the start relation is different: it is a part of the claim, and the record lists it. The four rules of section 4.2 guard it.
+A wrong pair of any use can make a correct pair of designs fail. It cannot make two different designs pass: the pairs only choose the witness, and the engine proves each assertion. The record lists the pairs, and the two checks of section 4.2 guard them.
 
 The source language requires a reset value for each register. The reference does not: about 80% of its state bits have no reset. The queue experiment shows the result (section 11.3). The port with a reset on its storage is not equivalent to the reference. In the counterexample of the old harness, the reset is 1 again while a write comes. The reference stores the word, and the port clears its storage. The core IR has a register with no reset, and a port from an edited `.sil` file with such registers passes.
 
-An earlier form of this document offered a weaker claim for such a port: a restricted start, and no reset after cycle 0. This document removes it. Without a later reset, a shared value does not compare the reset values after cycle 1, and rule 4 fails. Thus C6 needs a source register with no reset value (issue #696), or the unit is `EXEMPT`.
+A reset can come again after cycle 0. Take a port with a reset on a register that the reference does not reset. A second reset clears the register of the port, and the reference keeps its value. No witness hides this difference. Thus such a unit needs a source register with no reset value (issue #696), or the unit is `EXEMPT`.
 
 ### 4.5 Two states, and what a unit is
 
@@ -191,25 +186,25 @@ No reading of `x` as zero is a default. A unit with a visible `x` at its border 
 
 ### 4.6 A unit with no reset
 
-33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register, and it has a reset only when a reset writes it (section 6.4). The obligation of section 4.1 then has no reset cycle. The tool accepts a side with no reset only when the other side has none too.
+33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register, and it has a reset only when a reset writes it (section 6.4). The obligation of section 4.1 then has no reset in cycle 0. The tool accepts a side with no reset only when the other side has none too.
 
-With no reset, no register bit has a reset value. Thus each register bit takes a fresh value in cycle 1, and the two sides are independent in it. A pair of the start relation shares one fresh value, and rule 4 holds for each register, because the side has no reset. Cycle 0 then has no function: no value of cycle 0 reaches cycle 1.
+Cycle 0 is then a usual cycle. Each register bit has its free power-on value, and the `power-on` lines pair the bits of the two sides.
 
-Thus a pair with no reset and no start line proves this. From each two power-on states, the outputs are equal from cycle 1 on. Only designs whose outputs do not read the power-on state pass. An example is a register that no output reads (`reset_none_unread`). A register `if (en) st <= d` against itself gives `FAIL` with no start line, in cycle 1 (`reset_none_free`). This is right: two chips with this register can show different values until `en` is 1. With the line `start st st`, the result is `CONDITIONAL` (`reset_none_self`). It holds if the two registers hold equal values in cycle 1. That condition is the claim of a register with no reset, and no check discharges it. A register with no partner stays free on its own side, so a design that shows its power-on state fails (`reset_none_power_on`).
+Only designs whose outputs do not read an unpaired power-on value pass. An example is a register that no output reads (`reset_none_unread`). A register `if (en) st <= d` against itself gives `FAIL` with no line, in cycle 0 (`reset_none_free`). This is right: two chips with this register can show different values until `en` is 1. With the line `power-on st st`, the result is `PASS` (`reset_none_self`). A register with no partner stays free on its own side, so a design that shows its power-on state fails (`reset_none_power_on`).
 
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
 | -- | -- | -- | -- |
-| `circt-lec` 1.160.0, as in `cargo xtask lec` | Yes, in the flake | Equal next-state and output functions, with the same registers by name on both sides. Sound, not complete. | It reads the reference queue. It cannot compare a `reg` array with registers. No start relation. |
+| `circt-lec` 1.160.0, as in `cargo xtask lec` | Yes, in the flake | Equal next-state and output functions, with the same registers by name on both sides. Sound, not complete. | It reads the reference queue. It cannot compare a `reg` array with registers. No power-on pairs. |
 | `circt-bmc` 1.160.0 | Yes, in the flake | Assertions up to a bound of cycles. Not a proof for all time. | Not run. |
 | Yosys 0.69 `equiv_make`, `equiv_simple`, `equiv_induct` | Yes | Points with equal names do not diverge after they were equal. No start state. Its help text calls this a weak definition. | Reference against itself: 76 of 76 points. Port: the outputs stay unproven. |
 | SymbiYosys 0.69, `smtbmc` with Yices 2.7.0 | Yes | The miter by induction to a depth. Complete only when the property is inductive at that depth. | Section 11. |
 | SymbiYosys 0.69, `abc pdr` | Yes | The miter for all time, with no depth. | Section 11. |
-| ABC `dsec` | Yes (`abc-verifier`) | Sequential equivalence of two AIGER files from the all-zero state. | Correct on the queue and on a mutant of `Rocket` (70 s). It cannot take a start relation. |
+| ABC `dsec` | Yes (`abc-verifier`) | Sequential equivalence of two AIGER files from the all-zero state. | Correct on the queue and on a mutant of `Rocket` (70 s). It cannot take power-on pairs. |
 | EQY; commercial tools | No; no tool on the path | Not evaluated. | Not run. |
 
-The recommendation is SymbiYosys with a miter, because it can state the obligation of section 4.1. `cargo xtask lec` stays the oracle of the compiler. It is form 2 only, and it has no start relation.
+The recommendation is SymbiYosys with a miter, because it can state the obligation of section 4.1. `cargo xtask lec` stays the oracle of the compiler. It is form 2 only, and it has no power-on pairs.
 
 The evidence for the engine is small, and the text must say so:
 
@@ -231,13 +226,13 @@ The Verilog reader of Yosys is the weak part:
 Let each unit `M` of the reference have a Silicon unit. The theorem has these conditions:
 
 1. **Trees.** The child black boxes of `M` and of its partner correspond one to one, by instance name, and corresponding instances have corresponding units.
-2. **Obligations.** The obligation of section 4.1 holds for each unit. Its only assumption is on a free input, so it is always satisfiable. It has no assumption on a state and none on a signal inside the unit.
-3. **Cycle 0.** The obligation of a child lets its inputs differ in cycle 0, except for the reset. Item 7 of the parent gives the reset. Thus the parent owes the child nothing more in cycle 0.
+2. **Obligations.** The obligation of section 4.1 holds for each unit. Its assumptions are the reset in cycle 0 and its power-on pairs, so it is always satisfiable. It has no other assumption on a state, and none on a signal inside the unit.
+3. **Cycle 0.** The obligation of a child takes equal inputs from cycle 0 on. Item 6 of the parent proves them from cycle 0 on, and item 7 of the parent gives the reset in cycle 0.
 4. **Combinational order.** Take the port dependencies of each unit on the reference side and on the Silicon side. The union of the two combinational graphs has no cycle. Rule `E008` covers only the Silicon side, so the tool must compute both sides and check the union.
-5. **The state outside the obligations.** Section 6.2 lists it. It is equal on both sides in cycle 1.
+5. **The state outside the obligations.** Section 6.2 lists it. The witness pairs its power-on values on the two sides.
 6. **One clock.** Each unit has one clock, or it passes the clock check of section 6.5.
 
-Then each output of the top equals its partner from cycle 1 on. This holds for each start state and each input sequence that the next section permits. The proof is an induction over the cycles. In one cycle, it goes over the combinational order of condition 4. The shared free value of a child output is sound there, because the inputs that this output reads are already equal.
+Then each output of the top equals its partner from cycle 0 on. It holds for each input sequence that the next section permits. It holds for each pair of start states that the power-on pairs of the units permit. The power-on pairs of the top are the union of the pairs of the units. Each set is one to one, and the instance trees correspond one to one, so the union is one to one too. The proof is an induction over the cycles. In one cycle, it goes over the combinational order of condition 4. The shared free value of a child output is sound there, because the inputs that this output reads are already equal.
 
 No Lean proof covers this theorem. It is an argument on paper, so it gets the status Trusted. A proof over the step function of the core IR is small, and section 12 asks for it.
 
@@ -246,10 +241,10 @@ No Lean proof covers this theorem. It is an argument on paper, so it gets the st
 The claim for the top has these assumptions. Each one is a part of the claim text:
 
 - **Reset delivery.** One cycle exists in which each unit with a synchronous reset has its reset at 1, on both sides. This is cycle 0. In `TinyRocketConfig`, the resets come from `ResetCatchAndSync_d3`, which is reference text on both sides, with an asynchronous reset. No obligation can prove its output. The assumption says that the top holds its reset long enough for these chains.
-- **The state of the shared modules.** The state of each `SAME` module and of each black box with state is equal on both sides in cycle 1. These modules have the same text on both sides, so equal states exist.
-- **The macros.** The contents of each macro are equal on both sides in cycle 1. The registers of the read path of each macro model are equal too.
+- **The state of the shared modules.** Each `SAME` module and each black box with state has the same text on both sides. The witness pairs each of its state bits with its partner at power-on, so the two copies start in one state.
+- **The macros.** The witness pairs the contents of each macro at power-on, in the same way. It also pairs the registers of the read path of each macro model.
 
-Thus the start relation of a unit is not the only statement about state. For a unit, it is a shared value. For the three items above, it is an assumption on state, and no result of this method discharges it.
+The power-on pairs of these modules are a part of the witness of the top, and not an assumption on a reachable state. The claim trusts that the two copies of one text are the same function of their state and their inputs.
 
 A reset sequence of N cycles changes two things. The reset-delivery assumption then names N cycles, and each unit takes its own number of them. Units that leave the reset in different cycles need a proof that an earlier unit does not disturb a later one. This document does not design that proof (section 12).
 
@@ -275,20 +270,20 @@ No experiment used these rules.
 
 A memory macro of the reference has one port for read and write, a synchronous read, and often a write mask. A Silicon memory has one read port with a combinational read, one write port, and no mask. The source adds a response register.
 
-- **Macros.** The comparison uses the border of the macro. The macro is a black box, and section 6.2 assumes its state. The Silicon side needs a wrapper module with the ports of the macro. A mask needs one Silicon memory for each mask lane.
+- **Macros.** The comparison uses the border of the macro. The macro is a black box, and section 6.2 pairs its state at power-on. The Silicon side needs a wrapper module with the ports of the macro. A mask needs one Silicon memory for each mask lane.
 - **The wrapper against the macro model.** This is one more obligation for each configuration. It was not measured, and it needs its own issue. A memory of 2048 words has 65,536 state bits as registers, so it probably needs the memory theory of the engine.
 - **Direct reads.** The source language has no combinational read (issue #698), so a port writes such a memory as registers. The queue experiment did this.
 
-`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. A word has a reset exactly when the reset writes it, as for each other register. A word that no reset writes takes a fresh value in cycle 1, as section 4.6 gives. A line `start m[i] w` of the map pairs it with a register `w` of the other side, and the result is then `CONDITIONAL`. The other choice was a memory as a shared black box with equal outputs for equal input histories. It needs a proof that the two instances get equal inputs in each cycle. The child stand-in of section 6.1 gives that proof, and it does not exist yet. The map needs no new assumption: the start relation and its four rules already cover a word.
+`cargo xtask sec` reads each memory as registers (`memory_map` of Yosys, #766). The word `i` of the memory `m` is the register `m[i]`. A word has a reset exactly when the reset writes it, as for each other register. Each word has a free power-on value. A line `power-on m[i] w` of the map pairs it with a register `w` of the other side. The other choice was a memory as a shared black box with equal outputs for equal input histories. It needs a proof that the two instances get equal inputs in each cycle. The child stand-in of section 6.1 gives that proof, and it does not exist yet. The map needs no new assumption: the power-on pairs and their checks already cover a word.
 
 The map has these properties:
 
 - **A read.** A combinational read decodes the address with multiplexers. A read in a clocked block gets the value before the write of the same edge, as in the text. A read outside the range has no driver, so it is a free value (section 4.5).
 - **A write.** A write sets each word whose index equals the address, where the enable is 1. A write outside the range sets no word.
-- **A word with no write.** It keeps its power-on value, the fresh value of cycle 1. Without a start pair, each side has its own value. Thus such a read against a constant fails (`memory_unwritten`).
+- **A word with no write.** It keeps its power-on value. Without a line, each side has its own value. Thus such a read against a constant fails (`memory_unwritten`).
 - **Cost.** Each word is a register for the engine. A macro of 2048 words with 32 bits is 65,536 such bits.
 
-A memory against itself with no map fails in cycle 1, because its output shows a word with no write (`memory`). With a start line for each word, the result is `CONDITIONAL` (`memory_self`). Other pairs of `tests/sec/` must fail. They change the depth, the width, the read latency, or the polarity of the write enable. Others change the data of a read on the address of a write, or a write outside the range.
+A memory against itself with no map fails in cycle 0, because its output shows a word with no write (`memory`). With a `power-on` line for each word, the result is `PASS` (`memory_self`). Other pairs of `tests/sec/` must fail. They change the depth, the width, the read latency, or the polarity of the write enable. Others change the data of a read on the address of a write, or a write outside the range.
 
 ### 6.5 Clocks and asynchronous reset
 
@@ -316,7 +311,7 @@ The engine is outside Lean. Its result is "validated by an external tool". `doc/
 | The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
 | The composition theorem of section 6.1 | Trusted | None | An argument on paper |
 | The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, JDK 17, and the rewrite of a constant table (section 5) | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. The rewrite is code of `xtask` with no second check. |
-| The start relation and its four rules | Trusted | The mechanical check of section 4.2 | Rule 4 is a necessary check, and not a proof that each start pair holds equal values in cycle 1. No check discharges that condition, so a result with a start pair is `CONDITIONAL`. |
+| The power-on pairs and their two checks | Trusted | The mechanical check of section 4.2 | The argument of section 13.2 is on paper. No Lean proof covers it. |
 | Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
 | Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
 
@@ -326,22 +321,22 @@ A build record names these items:
 
 - The Chipyard commit, the configuration, and the hash of each reference file.
 - The versions of `firtool`, Yosys, SymbiYosys, ABC, and the solver, and each option.
-- For each unit: the modules in it, the partner, the maps, the start relation, the engine, the result, the reset cycles, and the cover.
+- For each unit: the modules in it, the partner, the maps, the power-on pairs, the engine, the result, the reset cycles, and the cover.
 - The `SAME` modules and the `EXEMPT` units, each with its lines and its state bits.
 
 ## 8. What "the first configuration passes" means
 
 The criterion is mechanical. `cargo xtask sec --config TinyRocketConfig` exits with 0 only if each condition holds:
 
-1. Each of the 275 modules is in exactly one unit or is a `SAME` module, and each unit has exactly one state: `PASS` or `EXEMPT`. A `CONDITIONAL` unit does not meet this condition.
+1. Each of the 275 modules is in exactly one unit or is a `SAME` module, and each unit has exactly one state: `PASS` or `EXEMPT`.
 2. `PASS`: SymbiYosys `mode prove` gives `PASS` for the obligation, from an induction step or from `abc pdr`. A bounded run and `UNKNOWN` are never `PASS`. The cover of the record holds.
 3. `SAME`: both sides use the same text, and the module is on a reviewed list.
 4. `EXEMPT`: the unit is in an inventory file with a reason, as `tests/inventory/lec.txt` works today.
-5. The checks with no engine pass: the trees, the four rules of the start relation, the clocks, and the combinational order.
-6. The only assumption of an obligation is the reset in cycle 0. A unit that needs another assumption is `EXEMPT`.
+5. The checks with no engine pass: the trees, the two checks of the power-on pairs, the clocks, and the combinational order.
+6. The assumptions of an obligation are the reset in cycle 0 and its power-on pairs. A unit that needs another assumption is `EXEMPT`.
 7. The command writes the build record.
 
-The claim text then reads: under the assumptions of section 6.2, each output of `ChipTop` equals its partner from cycle 1 on. These items stay outside the claim, and the sizes are those of `TinyRocketConfig`:
+The claim text then reads as follows. Under the assumptions of section 6.2, each power-on state of one side has a partner on the other side. With it, the outputs of `ChipTop` are equal in each cycle from cycle 0 on. These items stay outside the claim, and the sizes are those of `TinyRocketConfig`:
 
 - `TestHarness` and each simulation model.
 - The 44 `TLMonitor` modules, with 139,613 declared state bits and no output.
@@ -349,7 +344,7 @@ The claim text then reads: under the assumptions of section 6.2, each output of 
 - The 19 modules with an asynchronous reset, if each stays whole as a `SAME` module: 5,404 lines and 4,543 state bits. This is 25% of the 17,856 state bits outside the monitors. With the cut at the register, `TLDebugModuleInner` comes back.
 - Each unit with two clocks that are not tied, and each `EXEMPT` unit.
 - The clock gate `EICG_wrapper`, the IO cells, and `plusarg_reader`.
-- The behavior before cycle 1, timing, area, and power.
+- Timing, area, and power.
 - Each other configuration, and the generators for other parameters.
 
 ## 9. The main risk
@@ -374,7 +369,7 @@ This document takes option 3 as the default plan. The evidence gives no argument
 
 1. Decide the questions of section 12.
 2. Add `yosys`, `sby`, `yices`, and `abc-verifier` to the flake. Add `firtool` 1.75.0 as a pinned download, for the reference only.
-3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the start relation with its four rules, the clock check, the cover, and pairs of the kind `invariant`. It does not have the black box stand-ins, a port with no partner, or the shared value of section 4.4. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
+3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, the cover, and pairs of the kind `invariant`. It does not have the black box stand-ins, a port with no partner, or the shared value of section 4.4. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
 4. Put the reference text of the pilot modules into the repository, after issue #673 on the license.
 5. Run the pilot of issue #666 as the first step of the main risk section. Its modules are `Queue2_TLBundleD_a32d8s1k1z4u`, `Arbiter3_LLWB`, and `rockettile_icache_tag_array_0` with its macro. The arbiter needs the constant rule. Put the queue into `just ci`, which closes the second done criterion of issue #668.
 
@@ -393,7 +388,9 @@ The issues, each with its evidence:
 
 Each experiment ran on 2026-12-22 on a compute host, in a job directory that the job removed. The tools came from the nixpkgs revision `151fa4e8ddfd` of the flake. They are `Yosys 0.69`, `SymbiYosys 0.69`, `abc-verifier 0.62`, `Yices 2.7.0`, and `CIRCT 1.160.0`.
 
-Two harnesses made the results. The first one was scratch code, and it does not exist now. It had three faults against section 4.1. It assumed the start relation in cycle 1. It let a value of cycle 0 reach cycle 1 through equal inputs. It compared a shared register only from cycle 2 on. A row with the mark "old harness" comes from it and was not checked again. Its Yosys, SymbiYosys, and `firtool` outputs were not kept.
+Each experiment of this section used an earlier form of section 4.1, with the start relation and the comparison from cycle 1. Section 13.6 gives the experiments of the power-on pairs.
+
+Two harnesses made the results. The first one was scratch code, and it does not exist now. It had three faults against that form of section 4.1. It assumed the start relation in cycle 1. It let a value of cycle 0 reach cycle 1 through equal inputs. It compared a shared register only from cycle 2 on. A row with the mark "old harness" comes from it and was not checked again. Its Yosys, SymbiYosys, and `firtool` outputs were not kept.
 
 The second harness has the corrected form. It is about 420 lines of Python. It exists next to the kept reference, with its inputs, a text on its model, and the result lines of each run. It is not in the repository. Its model:
 
@@ -503,18 +500,18 @@ No second implementation exists for these modules. Each row is a flattened subtr
 06. **The reference in the repository.** `just ci` needs the reference text of the pilot modules. Does issue #673 permit a copy? Recommendation of the review: copy the pilot files with attribution and hashes when #673 permits. No network access in CI.
 07. **The composition theorem.** Is an argument on paper sufficient for the first configuration? Recommendation of the review: no. A Lean proof over the step function of the core IR is small, and the milestone claim needs it.
 08. **The scope of the claim.** The result is for one configuration. It says nothing about the generators with other parameters. Is this the claim that issue #678 means? Recommendation of the review: yes, and the claim text says so.
-09. **Memory macros.** Is equal contents in cycle 1 acceptable? Recommendation of the review: yes, with the contents in the assumptions of section 6.2. The obligation of the macro model is an issue. It is not outside the claim for all time.
+09. **Memory macros.** The witness pairs the contents of each macro at power-on (section 6.2). Is this acceptable for the first configuration? Recommendation: yes. The obligation of the macro model is an issue. It is not outside the claim for all time.
 10. **The direction of the relation.** Is equivalence in both directions necessary for each unit, or is one direction sufficient where the port has a reset (section 4.3)? The review gave no recommendation. This document recommends both directions, with question 1.
 11. **The reset protocol of the top.** How many cycles does the top hold its reset, and do all units leave the reset in one cycle (section 6.2)? The review gave no recommendation. This document recommends a statement of the protocol in the claim text, from the harness of Chipyard.
 12. **Borders that are exact for each cycle.** Must each border of the port match the reference in each cycle, or can a subtree be one obligation (section 9)? The review gave no recommendation. This document recommends exact borders for step 1 of the port in two steps.
 13. **State maps as expressions.** Does the map permit a function of more registers (section 9)? The review gave no recommendation. This document recommends pairs only, until a unit needs more.
 
-## 13. Proposal: power-on state, memories, and proof by parts
+## 13. Power-on state, and a proposal for memories and proof by parts
 
-- Status: proposal. It waits for the owner.
+- Status: rule A is a part of the design. Rules B and C are a proposal that waits for the owner.
 - Date: 2026-12-24
 
-This section proposes three rules for the three structural problems of #762 and #766. It changes no rule of sections 1 to 12 until the owner accepts it. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
+This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Rules B and C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
 
 ### 13.1 The claim
 
@@ -522,7 +519,7 @@ A design with free start states has a set of behaviors. A behavior is the sequen
 
 The engines prove a statement "for each trace of the miter". Equivalence also needs "there is a start state of the other side". A proof of it needs a witness: for each start state of one side, a start state of the other side with the same behavior.
 
-The start relation of section 4.2 tried to give this witness in cycle 1. That place is wrong. The shared value of cycle 1 replaces a real update. Thus the miter trace of a side is not always a real trace of that side (#762). The proposal gives the witness at power-on, before the first update. Then each trace of the miter is a real trace of each side.
+The start relation of an earlier form of section 4.2 tried to give this witness in cycle 1. That place is wrong. The shared value of cycle 1 replaces a real update. Thus the miter trace of a side is not always a real trace of that side (#762). Rule A gives the witness at power-on, before the first update. Then each trace of the miter is a real trace of each side.
 
 ### 13.2 A: power-on pairs
 
@@ -530,7 +527,7 @@ The start relation of section 4.2 tried to give this witness in cycle 1. That pl
 
 > A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks two conditions with no engine. First, the lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width. The pairs that `shared` and `invariant` lines imply count as lines in this check. Second, no paired bit has a start value on its side, from an `initial` block or from the init of a declaration. The tool has this check today as the fault "a register has a start value", and the rule keeps it.
 
-The `power-on` line replaces the `start` line. The class `CONDITIONAL`, the fresh values of cycle 1, and rule 4 of section 4.2 go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays.
+The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays.
 
 #### Soundness
 
@@ -555,7 +552,7 @@ The two checks with no engine keep the argument true. A line that is not one to 
 
 #### The inputs of cycle 0
 
-Section 4.1 gives the two sides independent inputs in cycle 0. Section 11 says that shared inputs are sound only because no value of cycle 0 reaches cycle 1. The proposal changes both statements:
+An earlier form of section 4.1 gave the two sides independent inputs in cycle 0. Section 11 says that shared inputs are sound only because no value of cycle 0 reaches cycle 1. The rule changes both statements:
 
 - **Shared inputs at the top are sound.** The equivalence compares the two sides on one input sequence, and cycle 0 is a part of it.
 - **Shared inputs of a child are sound only with a proof.** The parent obligation must prove the inputs of each child equal from cycle 0 on. Thus the obligation compares from cycle 0, not from cycle 1 (section 13.4).
@@ -670,7 +667,7 @@ A large memory needs another form of the memory obligation when it has a conditi
 
 The obligation compares from cycle 0. In cycle 0, a child output is then a shared free value only after the child obligation proved it equal in cycle 0. A register with no partner that an output reads in cycle 0 makes the obligation fail. In a port that keeps each register of the reference, no such register exists.
 
-The rule differs from section 6.1 in two items. Condition 3 goes away: a child gets equal inputs also in cycle 0, and the parent proves them. Item 6 of section 4.1 starts in cycle 0.
+Rule A already gives section 6.1 its form for cycle 0. A child gets equal inputs also in cycle 0, and the parent proves them from cycle 0 on (item 6 of section 4.1).
 
 A child stand-in is a contract of the simplest kind: it requires equal inputs and ensures equal outputs. A contract of ADR 0041 can require a protocol and ensure a relation between other outputs. Such a contract lets a port have other state inside a child. Step 2 of section 9 needs it, and step 1 does not.
 
@@ -718,10 +715,10 @@ Each slice is one pull request. The tool changes in `xtask/`, and the test pairs
 
 The first milestone is the end of slice 2. `MulDiv` against itself then gives `PASS` with `power-on` and `shared` pairs by name, and the inventory has no `CONDITIONAL` line. The run of `MulDiv` is by hand until #673 permits its text in the repository. Slices 1 and 2 need neither #696 nor #699. The second milestone is `Rocket` against itself by parts, after slice 4.
 
-The decisions for the owner:
+The list below gives the decisions for the owner. Decisions 1, 2, and 7 have their recommendation as the default, and sections 2 to 8 state them. The other decisions wait for the owner.
 
 1. **The claim.** Does the equivalence of C1 use a power-on witness, with the `power-on` line in place of the `start` line and the class `CONDITIONAL`? Recommendation: yes. Consequence: the claim text says "for each power-on state of one side, a power-on state of the other side gives equal outputs". Section 6.2 loses the assumption on the contents of the macros.
-2. **The first compared cycle.** Does the obligation compare from cycle 0, and not from cycle 1 as C5 says? Recommendation: yes. Consequence: a register with no partner that an output reads in cycle 0 fails the unit, and the composition needs no rule for cycle 0. The outputs in the reset cycle count, so a port that encodes a state register with a reset in another way fails.
+2. **The first compared cycle.** Does the obligation compare from cycle 0, and not from cycle 1 as an earlier form of C5 said? Recommendation: yes. Consequence: a register with no partner that an output reads in cycle 0 fails the unit, and the composition needs no rule for cycle 0. The outputs in the reset cycle count, so a port that encodes a state register with a reset in another way fails.
 3. **A register with no reset value (#696).** Recommendation: accept it with the four items of section 13.2 and no more. Consequence: the queue of the pilot passes with no restriction, and the vectors of #693 must start with a reset.
 4. **The memory child.** Is a memory a child in the three cases of section 13.3? Recommendation: yes. Consequence: a parent obligation loses its words. A conditional comparison needs a memory obligation or a Trusted contract, and a same-text memory without one gets its inputs compared in each cycle.
 5. **The shape of the port.** Must step 1 of the port keep the module borders, the instance names, and the registers of the reference? Recommendation: yes, for step 1 only. Consequence: the port of step 1 is throwaway code in the shape of Chisel, and step 2 needs the contracts of ADR 0041.
