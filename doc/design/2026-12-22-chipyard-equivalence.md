@@ -19,7 +19,7 @@ The document departs from the decisions and defaults of issue #668 in these plac
 
 Section 9 states the main risk of the method. Read it before the plan.
 
-Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Its rules for a memory as one object and for a proof by parts are a proposal that waits for the owner.
+Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Section 4.7 gives the `shared` pairs of its rule C. Its rules for a memory as one object and for child stand-ins are a proposal that waits for the owner.
 
 ## 2. Decisions and defaults
 
@@ -99,12 +99,14 @@ Take a unit `R` of the reference and its port `S`. A port map gives each port of
 5. Prove that each output of `R` equals its partner, in each cycle from cycle 0 on.
 6. Prove that each input of each child black box of `R` equals its partner, in the same cycles.
 7. Prove that each child black box gets the reset at 1 in cycle 0 on both sides.
+8. Prove that the two next values of each `shared` pair of the state map are equal, in each cycle from cycle 0 on. In each cycle, the readers of the two registers read one free value on both sides (section 4.7).
 
 The parts of the obligation:
 
 - **The start states are free.** This is the free initial state of the core IR spec, section 5.2. The state map only selects a witness: for each start state of one side, a start state of the other side (section 4.2). Thus the claim does not depend on a value before the reset.
 - **The reset cycle.** The outputs of cycle 0 count. A register with a synchronous reset holds its reset value in cycle 1 on each side. The engine proves that the two values are equal. It is not an assumption.
 - **The power-on pairs.** Section 4.2 defines them. They are an assumption on the start state in cycle 0, and they choose the witness.
+- **The `shared` pairs.** Section 4.7 defines them. Their free values are not an assumption: they add traces to the miter, and they remove none.
 - **Child black boxes.** In each cycle, one free value drives an output of a child on both sides. Item 6 proves the inputs (section 6.1).
 
 The obligation has two assumptions, both in cycle 0: the reset is 1, and each paired bit equals its partner. The first one is on a free input. The second one is on free start values, and the checks of section 4.2 keep it satisfiable. Thus some trace always satisfies both. The record of each result still holds a cover: the engine shows a trace that reaches cycle 2.
@@ -115,13 +117,13 @@ A unit can need more reset cycles. Then the reset is 1 in the first N cycles, an
 
 Each register bit has a free value at power-on, before the update of cycle 0. A design with free start states has a set of behaviors. The equivalence of C1 then needs a witness. For each start state of one side, the witness gives a start state of the other side with the same behavior (section 13.1).
 
-A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on. Each other register bit has its own free value. An `invariant` line implies the `power-on` line of its two registers (section 4.4). The miter states the lines as an assumption on the start state in cycle 0.
+A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on. Each other register bit has its own free value. An `invariant` line and a `shared` line imply the `power-on` line of their two registers (sections 4.4 and 4.7). The miter states the lines as an assumption on the start state in cycle 0.
 
 An earlier form of this document gave each pair one fresh shared value in cycle 1, in place of the update of cycle 0. That update can read the free start value of another register. Thus the miter trace of a side was not always a real trace of that side (#762). The form before it assumed that each pair is equal in cycle 1. Let `R` have a register `r` with the next value `d`, and let `S` have the next value `~d`. No trace has equal values in cycle 1, so that assumption removes each trace, and the proof passes. A `power-on` line has neither fault: both registers start with one value, they differ in cycle 1, and the proof fails (`vacuous`).
 
 The tool checks two conditions with no engine:
 
-1. The lines pair the bits one to one. A line names whole registers, so no register is in two lines, and the two registers of a line have the same width. The pairs that `invariant` lines imply count as lines in this check.
+1. The lines pair the bits one to one. A line names whole registers, so no register is in two lines, and the two registers of a line have the same width. The pairs that `invariant` and `shared` lines imply count as lines in this check.
 2. No paired bit has a start value on its side, from an `initial` block or from the init of a declaration. A start value has one value only, so a line would force its partner to that value. The tool gives each start value of a register a fault.
 
 A map that breaks a condition gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken condition never gives `PASS`. Section 13.2 gives the statement of a `PASS` and its argument. A wrong line can make a correct pair of designs fail, but it cannot make two different designs pass.
@@ -147,12 +149,12 @@ Three forms of the proof are possible:
 This document selects one miter that covers the three forms, and the tool has a part of it (see below). Each pair of the state map pairs the power-on values of its registers (section 4.2). It has one of three uses:
 
 - **Power-on only.** The pair only chooses the witness. The engine proves the outputs.
-- **A shared value.** In each cycle, both sides read the register from one free value. The engine proves that the two next values are equal. The power-on pair is the base case. This is form 2 for that pair. It holds for each state, not only for each state that the design can reach, so it can fail on a correct pair.
+- **A shared value.** In each cycle, both sides read the register from one free value. The engine proves that the two next values are equal. The power-on pair is the base case. This is form 2 for that pair. It holds for each value of the free values, not only for the reachable values. Thus it can fail on a correct pair. Section 4.7 gives the rule.
 - **An invariant.** The engine proves that the pair is equal in each cycle from cycle 0 on, together with the outputs. This use is for a pair that fails as a shared value.
 
-The tool does not build the shared value yet. Its map has two kinds of line. A `power-on` line pairs the power-on values only. An `invariant` line pairs them too, and it is an assertion in each cycle, which makes the induction step stronger. Thus the times of section 11 for shared values do not carry over to the tool, for example 2.6 s for `Rocket` against itself.
+The map of the tool has three kinds of line, one for each use. A `power-on` line pairs the power-on values only. An `invariant` line pairs them too, and it is an assertion in each cycle, which makes the induction step stronger. A `shared` line pairs them too, and it gives the two registers one free value in each cycle (section 4.7).
 
-A wrong pair of any use can make a correct pair of designs fail. It cannot make two different designs pass: the pairs only choose the witness, and the engine proves each assertion. The record lists the pairs, and the two checks of section 4.2 guard them.
+A wrong pair of any use can make a correct pair of designs fail. It cannot make two different designs pass: the pairs only choose the witness, and the engine proves each assertion. Section 4.7 gives the argument for a `shared` pair. The record lists the pairs, and the two checks of section 4.2 guard them.
 
 The source language requires a reset value for each register. The reference does not: about 80% of its state bits have no reset. The queue experiment shows the result (section 11.3). The port with a reset on its storage is not equivalent to the reference. In the counterexample of the old harness, the reset is 1 again while a write comes. The reference stores the word, and the port clears its storage. The core IR has a register with no reset, and a port from an edited `.sil` file with such registers passes.
 
@@ -191,6 +193,50 @@ No reading of `x` as zero is a default. A unit with a visible `x` at its border 
 Cycle 0 is then a usual cycle. Each register bit has its free power-on value, and the `power-on` lines pair the bits of the two sides.
 
 Only designs whose outputs do not read an unpaired power-on value pass. An example is a register that no output reads (`reset_none_unread`). A register `if (en) st <= d` against itself gives `FAIL` with no line, in cycle 0 (`reset_none_free`). This is right: two chips with this register can show different values until `en` is 1. With the line `power-on st st`, the result is `PASS` (`reset_none_self`). A register with no partner stays free on its own side, so a design that shows its power-on state fails (`reset_none_power_on`).
+
+### 4.7 The `shared` pairs
+
+#### The rule
+
+> A `shared` line of the map pairs a register of `R` with a register of `S`. The line implies the `power-on` line of the two registers. In each cycle, each reader of the two registers reads one free value, on both sides. The engine proves that the next values of the two registers are equal, in each cycle from cycle 0 on. The checks of section 4.2 count the line: it pairs bits one to one, and no register of a line has a start value.
+
+The miter cuts each register of a `shared` pair from its readers. The register itself stays, and only the assertion reads it. In cycle 0, the `power-on` line makes the two registers equal. In a later cycle, each register holds its next value of the cycle before. Thus an assertion that the two registers are equal in each cycle compares the next values of each cycle. A counterexample names the first cycle in which the two registers differ, one cycle after the next values differ.
+
+The obligation is item 8 of section 4.1 together with the outputs. Take each value of each free value in each cycle, and each power-on value of each register bit with no line. Take equal inputs on the two sides, with the reset at 1 in cycle 0. The engine proves equal outputs in each cycle, and equal next values of each `shared` pair in each cycle.
+
+#### Soundness
+
+The proof is an induction over the cycles. It goes over all `shared` pairs together, because the next value of one pair can read another pair. Take a real trace of each side. The two traces start from power-on states that the lines permit, and they have equal inputs. The induction shows two facts for each cycle `t`:
+
+1. The two registers of each `shared` pair are equal in cycle `t`.
+2. The two real traces up to cycle `t` are a trace of the cut miter. In it, each free value equals the real value of its pair.
+
+- **Base.** In cycle 0, the `power-on` line makes the two registers of each pair equal. The free value of cycle 0 takes this value, so fact 2 holds for cycle 0.
+- **Step.** Let both facts hold for cycle `t`. In the miter trace, each reader of a `shared` register reads the real value, and each other register holds its real value. Thus each register of a `shared` pair gets its real next value. The engine proved the two next values equal in each trace of the miter, so fact 1 holds for cycle `t + 1`. The free value of cycle `t + 1` takes this value, so fact 2 holds too.
+
+Thus each pair of real traces is a trace of the cut miter, and the engine proved its outputs equal in each cycle. A real difference of the two designs then shows in the miter: an output differs, or the next values of some `shared` pair differ. The free values only add traces to the miter. Thus a `shared` line can make a correct pair of designs fail, but it cannot make two different designs pass.
+
+The engine proves the assertions for each trace of the cut miter, not for each value of the state. A register with no line keeps its own power-on value in the miter. The argument needs no more, because each real trace is a trace of the miter.
+
+#### The parts of the rule
+
+- **A reset.** The reset is 1 in cycle 0, so the next value of cycle 0 is the reset value on each side. The engine compares the two reset values, and a difference shows in cycle 1 (`shared_reset`). The assertion does not depend on the reset.
+- **An output in cycle 0.** A reader reads the free value also in cycle 0. In a real trace this is the power-on value, which the line pairs. An output that shows it on one side only fails in cycle 0 (`shared_reset_cycle`).
+- **A register with no line.** It keeps its own power-on value and its real update. If an output or a next value of a `shared` pair reads it, the pair fails (`shared_unpaired`, the shape of `power_on_read_in_reset`).
+- **An `invariant` line.** Its two registers are not cut. The engine proves them equal in each cycle, and the free values of the `shared` pairs are inputs of this proof.
+- **A word of a memory.** A word is a register (section 6.4), so a `shared` line can name it. Each read of the word then reads the free value. The engine proves the next value of the word, which is the write.
+- **Two lines.** Each line has its own free value, so two pairs of one width do not share one (`shared_two_pairs`).
+
+#### False `FAIL` results
+
+Two classes of correct pairs fail. Neither class can make two different designs pass.
+
+- **A pair that needs a fact of the reachable states.** The free value takes values that the design never reaches. A counter to 9 that tests `c == 9` is equal to a copy that tests `c >= 9` in each reachable state. In the state 10, the next values differ, so the pair fails as `shared` (`count_shared`). It passes as `invariant` (`count_invariant`), and it can pass with a `power-on` line and the outputs only. An output that reads an unreachable combination of two `shared` pairs fails in the same way (`shared_unreachable`).
+- **A retimed pair.** `r <= d + 1; q = r` against `r <= d; q = r + 1` has two registers with different values. A witness that only copies bits cannot prove it. It fails with each kind of line (`retime_shared`, `retime_invariant`, and `retime_power_on`).
+
+#### The default kind
+
+A `shared` pair is the default kind, and an `invariant` pair is the fallback for a pair that fails as `shared`. This is the recommendation of section 13.4. The name map of `cargo xtask sec` (the key `names = true`) gives each register a `shared` pair. A line of the map file replaces a generated pair, for example with the kind `invariant`.
 
 ## 5. The engine
 
@@ -311,7 +357,7 @@ The engine is outside Lean. Its result is "validated by an external tool". `doc/
 | The claim for the top of a configuration | Trusted | None. It rests on the rows below. | The composition theorem and the assumptions of section 6.2 |
 | The composition theorem of section 6.1 | Trusted | None | An argument on paper |
 | The reading of the reference: `SYNTHESIS`, `x` as a free value, the options of `firtool`, JDK 17, and the rewrite of a constant table (section 5) | Trusted | None | Chipyard names OpenJDK 20. A read outside the range of a memory has the reading of Yosys. The rewrite is code of `xtask` with no second check. |
-| The power-on pairs and their two checks | Trusted | The mechanical check of section 4.2 | The argument of section 13.2 is on paper. No Lean proof covers it. |
+| The power-on pairs, the `shared` pairs, and their two checks | Trusted | The mechanical check of section 4.2 | The arguments of sections 4.7 and 13.2 are on paper. No Lean proof covers them. |
 | Reset delivery, the state of the shared modules, and the contracts of the shared modules and the macros | Trusted | None | Section 6.2 |
 | Yosys, its Verilog reader, the miter of the tool, `abc pdr`, `yosys-smtbmc`, and Yices | Trusted | None | The tools themselves. The two engines share the reader and the miter, so a second engine checks only the solver. |
 
@@ -369,7 +415,7 @@ This document takes option 3 as the default plan. The evidence gives no argument
 
 1. Decide the questions of section 12.
 2. Add `yosys`, `sby`, `yices`, and `abc-verifier` to the flake. Add `firtool` 1.75.0 as a pinned download, for the reference only.
-3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, the cover, and pairs of the kind `invariant`. It does not have the black box stand-ins, a port with no partner, or the shared value of section 4.4. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
+3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, and the cover. It has pairs of the kinds `invariant` and `shared` (section 4.7). It does not have the black box stand-ins or a port with no partner. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
 4. Put the reference text of the pilot modules into the repository, after issue #673 on the license.
 5. Run the pilot of issue #666 as the first step of the main risk section. Its modules are `Queue2_TLBundleD_a32d8s1k1z4u`, `Arbiter3_LLWB`, and `rockettile_icache_tag_array_0` with its macro. The arbiter needs the constant rule. Put the queue into `just ci`, which closes the second done criterion of issue #668.
 
@@ -508,10 +554,10 @@ No second implementation exists for these modules. Each row is a flattened subtr
 
 ## 13. Power-on state, and a proposal for memories and proof by parts
 
-- Status: rule A is a part of the design. Rules B and C are a proposal that waits for the owner.
+- Status: rule A and the `shared` pairs of rule C are a part of the design. Rule B and the child stand-ins of rule C are a proposal that waits for the owner.
 - Date: 2026-12-24
 
-This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Rules B and C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
+This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Section 4.7 states the `shared` pairs of rule C. Rule B and the other parts of rule C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
 
 ### 13.1 The claim
 
@@ -527,7 +573,7 @@ The start relation of an earlier form of section 4.2 tried to give this witness 
 
 > A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks two conditions with no engine. First, the lines pair the bits one to one. No bit is in two lines, and the two registers of a line have the same width. The pairs that `invariant` lines imply count as lines in this check. Second, no paired bit has a start value on its side, from an `initial` block or from the init of a declaration. The tool has this check today as the fault "a register has a start value", and the rule keeps it.
 
-The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays. A line names whole registers. The `shared` line of rule C (section 13.4) comes with slice 2, and its pairs then count in the check too.
+The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays. A line names whole registers. A `shared` line (section 4.7) implies its `power-on` line, and its pairs count in the check too.
 
 #### Soundness
 
@@ -656,9 +702,11 @@ A large memory needs another form of the memory obligation when it has a conditi
 
 > A pair of registers has one of two kinds. A `shared` pair reads one free value on both sides in each cycle, and the engine proves its two next values equal. An `invariant` pair keeps its two registers, and the engine proves them equal in each cycle. Each pair implies its `power-on` line. A child unit is a stand-in, as in section 6.1. Its parent proves the inputs of the child equal from cycle 0 on. The parent also proves that the reset of the child is 1 in cycle 0, as item 7 of section 4.1 says. Without this proof, the tool does not permit the stand-in. Take the port dependencies of the children on the two sides. The union of the two combinational graphs must have no cycle (condition 4 of section 6.1). The tool makes the pairs, the port map, and the module map from `PREFIX.svnames` and the netlist of the reference. A map file can change the kind of a pair.
 
+Section 4.7 makes the `shared` pair a part of the design, with its obligation and its argument. The tool also keeps the `power-on` line as a third kind, for a pair that only chooses the witness. The child stand-ins and the map from `PREFIX.svnames` stay a proposal.
+
 #### Soundness
 
-- **A `shared` pair.** The two registers are equal at power-on, by the line. Let them be equal in a cycle. The engine proved their next values equal for each shared value and each value of the other state. Thus they are equal in the next cycle, by induction. The shared value covers more states than the design reaches, so a correct pair can fail, but two different designs cannot pass.
+- **A `shared` pair.** The two registers are equal at power-on, by the line. Let them be equal in a cycle. The engine proved their next values equal for each shared value, in each trace of the cut miter. Each real trace is such a trace, so they are equal in the next cycle, by induction over all pairs together (section 4.7). The shared value covers more states than the design reaches, so a correct pair can fail, but two different designs cannot pass.
 - **An `invariant` pair.** The base case is the power-on line and the reset. The induction of the engine proves the step from reachable states.
 - **A child.** The proof of the child holds for each input sequence with equal inputs from cycle 0 on. It is not limited to the sequences that the parent gives, so the stand-in is sound in each parent. The parent proves that its sequences are in this set. The port map pairs each port of the child and each port of the stand-in; the tool checks it with no engine.
 - **The reset of a child.** The proof of the child assumes its reset at 1 in cycle 0. Thus the stand-in is sound only where the parent proves that reset. Without the condition, this pair passes by parts and fails flat (the review of #775). Child `R` has `ok <= reset ? 1 : ok` and `o = (ok | reset) ? d : ~d`, and child `S` has `o = d`. The child obligation passes. Each parent gives the child its reset through a register `rq <= reset`, so the child reset is not 1 in cycle 0.
