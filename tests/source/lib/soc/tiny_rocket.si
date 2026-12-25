@@ -1,0 +1,385 @@
+// The package `soc`: stage 0a of the diplomacy design. The TileLink graph below `ChipTop` of the Chipyard configuration `TinyRocketConfig` is a list of descriptions, and `negotiate` computes the bundle of each edge. The test compares each computed bundle with the facts of the reference: the bundle in the names of the 59 modules that carry one, and the size width of each port of the 8 crossbars that has a size field. The descriptions come from the public semantics of rocket-chip and Chipyard. The address map, the counts, and the widths are facts of the reference.
+// TOP Stage0a()
+// DEPS ../../../../lib/soc.deps
+import tilelink as tl;
+import soc as soc;
+
+// The keys of the configuration.
+struct Config {
+    // The bits of a register of the core.
+    xlen: soc::Key[Nat],
+    // The bytes of a beat of the system, front, control, and periphery buses.
+    beat: soc::Key[Nat],
+    // The bytes of a cache block, and so the largest fragment of a bus.
+    block: soc::Key[Nat],
+    // The bytes of a beat of the scratchpad of the tile.
+    dtim_beat: soc::Key[Nat],
+    // The source identifiers of the serial link into the front bus.
+    serial_ids: soc::Key[Nat],
+    // The bundle of the serial link itself: a constant of the configuration, not a negotiated edge.
+    serial: soc::Key[tl::Params],
+}
+const UNSET: Config = Config(soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[tl::Params](false, tl::Params(1, 8, 1, 1, 1, false)));
+
+// The base system: a core of 64 bits, buses of 8 bytes, and blocks of 64 bytes. The scratchpad has
+// the beat of the final core, so a fragment to the left can change it through `xlen`.
+comptime fn base_system(site: Config, up: Config) -> Config {
+    let mut c = up;
+    c.xlen = soc::some(Nat, 64);
+    c.beat = soc::some(Nat, 8);
+    c.block = soc::some(Nat, 64);
+    c.dtim_beat = soc::from(Nat, Nat, site.xlen, site.xlen.v / 8);
+    return c;
+}
+// The serial link of Chipyard: 16 source identifiers, and a fixed bundle for its beats.
+comptime fn with_serial(site: Config, up: Config) -> Config {
+    let mut c = up;
+    c.serial_ids = soc::some(Nat, 16);
+    c.serial = soc::some(tl::Params, tl::Params(64, 64, 8, 8, 8, true));
+    return c;
+}
+// The tiny core of 32 bits.
+comptime fn tiny_core(site: Config, up: Config) -> Config {
+    let mut c = up;
+    c.xlen = soc::some(Nat, 32);
+    return c;
+}
+comptime fn tiny_rocket_config() -> Config {
+    let mut F = list(fn (Config, Config) -> Config);
+    F.push(tiny_core);
+    F.push(with_serial);
+    F.push(base_system);
+    return soc::resolve(Config, F, UNSET);
+}
+const C: Config = tiny_rocket_config();
+
+// A chain of adapters from `from`: each node of `chain` gets an edge from the node before it.
+comptime fn chain(mut g: soc::Graph, from: Nat, nodes: List[soc::Node]) -> Nat {
+    let mut at = from;
+    comptime for i in 0..nodes.len() {
+        let next = soc::add(g, nodes[i]);
+        soc::link(g, at, next);
+        at = next;
+    }
+    return at;
+}
+// A device behind a fragmenter of a bus, from the output `xbar` of that bus.
+comptime fn fragmented(mut g: soc::Graph, xbar: Nat, name: String, device: soc::Node) -> () {
+    let frag = soc::add(g, soc::fragmenter(name + "_frag", C.beat.v, C.block.v, false));
+    let d = soc::add(g, device);
+    soc::link(g, xbar, frag);
+    soc::link(g, frag, d);
+    return ();
+}
+comptime fn one(n: soc::Node) -> List[soc::Node] {
+    let mut out = list(soc::Node);
+    out.push(n);
+    return out;
+}
+comptime fn two(m: soc::Node, n: soc::Node) -> List[soc::Node] {
+    let mut out = one(m);
+    out.push(n);
+    return out;
+}
+comptime fn three(l: soc::Node, m: soc::Node, n: soc::Node) -> List[soc::Node] {
+    let mut out = two(l, m);
+    out.push(n);
+    return out;
+}
+
+// The words of the debug module that the debug transport reaches through the bypass, and the two
+// words of the outer part, as the register maps of the reference give them.
+comptime fn dmi_inner() -> soc::Node {
+    let words = [0x10, 0x44, 0x4c, 0x58, 0x5c, 0x60, 0x80, 0xe0, 0xe4, 0xf0, 0xf4, 0x100];
+    let mut ranges = list(tl::Range);
+    comptime for i in 0..12 {
+        ranges.push(tl::Range(words[i], 4));
+    }
+    return soc::manager("dmi.inner", ranges, 4, soc::accesses(4));
+}
+comptime fn dmi_outer() -> soc::Node {
+    let mut ranges = list(tl::Range);
+    ranges.push(tl::Range(0x40, 4));
+    ranges.push(tl::Range(0x48, 4));
+    return soc::manager("dmi.outer", ranges, 4, soc::accesses(4));
+}
+
+// The graph. The order of the edges into and out of a crossbar is the order of its ports.
+comptime fn tiny_rocket() -> soc::Graph {
+    let B = C.beat.v;
+    let core = C.xlen.v / 8;
+    let mut g = soc::graph();
+    // The tile: the data cache works as a scratchpad and has one identifier for its MMIO, and the
+    // instruction cache fetches blocks.
+    let dcache = soc::add(g, soc::source("tile.dcache", 1, soc::atomic(core)));
+    let icache = soc::add(g, soc::source("tile.icache", 1, soc::reads(C.block.v)));
+    let tile_xbar = soc::add(g, soc::xbar("tile.xbar"));
+    soc::link(g, dcache, tile_xbar);
+    soc::link(g, icache, tile_xbar);
+    let tile_out = chain(g, tile_xbar, one(soc::identity("tile_prci_domain.buffer")));
+    // The front bus: the system bus access of the debug module, of one byte, and the serial link.
+    let sb = soc::add(g, soc::source("debug.sb", 1, soc::accesses(4)));
+    let sb_out = chain(g, sb, one(soc::width("fbus.sb_widget", 1)));
+    let serial = soc::add(g, soc::source("fbus.serial", C.serial_ids.v, soc::accesses(C.block.v)));
+    let serial_out = chain(g, serial, one(soc::identity("fbus.serial_buffer")));
+    let fbus = soc::add(g, soc::xbar("fbus.xbar"));
+    soc::link(g, sb_out, fbus);
+    soc::link(g, serial_out, fbus);
+    let fbus_out = chain(g, fbus, one(soc::identity("fbus.buffer")));
+    // The system bus joins the front bus and the tile, and it feeds the control bus.
+    let sbus = soc::add(g, soc::xbar("sbus.xbar"));
+    soc::link(g, fbus_out, sbus);
+    soc::link(g, tile_out, sbus);
+    let boot_pin = soc::add(g, soc::source("cbus.boot_pin", 1, soc::Sizes(0, 4, 0, 0, 0, 0, 0)));
+    let cbus_in = soc::add(g, soc::xbar("cbus.in_xbar"));
+    soc::link(g, sbus, cbus_in);
+    soc::link(g, boot_pin, cbus_in);
+    let cbus_mid = chain(g, cbus_in, two(soc::atomics("cbus.atomics"), soc::identity("cbus.buffer")));
+    let cbus = soc::add(g, soc::xbar("cbus.out_xbar"));
+    soc::link(g, cbus_mid, cbus);
+    // The outputs of the control bus, in the order of the ports of its crossbar.
+    let error = chain(g, cbus, one(soc::identity("cbus.error_buffer")));
+    let error_device = soc::add(g, soc::device("cbus.error", 0x3000, 0x1000, B, soc::Sizes(4096, 4096, 4096, 8, 8, 4096, 0)));
+    soc::link(g, error, error_device);
+    let pbus_mid = chain(g, cbus, three(soc::identity("pbus.buffer_1"), soc::atomics("pbus.atomics"), soc::identity("pbus.buffer")));
+    let pbus = soc::add(g, soc::xbar("pbus.out_xbar"));
+    soc::link(g, pbus_mid, pbus);
+    fragmented(g, pbus, "pbus.bootaddressreg", soc::device("pbus.bootaddressreg", 0x1000, 0x1000, B, soc::accesses(B)));
+    fragmented(g, pbus, "pbus.uart", soc::device("pbus.uart", 0x10020000, 0x1000, B, soc::accesses(B)));
+    fragmented(g, cbus, "cbus.clint", soc::device("cbus.clint", 0x2000000, 0x10000, B, soc::accesses(B)));
+    fragmented(g, cbus, "cbus.plic", soc::device("cbus.plic", 0xc000000, 0x4000000, B, soc::accesses(B)));
+    fragmented(g, cbus, "cbus.debug", soc::device("cbus.debug", 0, 0x1000, B, soc::accesses(B)));
+    // The scratchpad of the tile, behind a width adapter, a buffer of the tile, and a fragmenter.
+    let dtim_beat = C.dtim_beat.v;
+    let dtim_in = chain(g, cbus, two(soc::width("cbus.tile_widget", B), soc::identity("tile_prci_domain.buffer_1")));
+    let dtim_frag = chain(g, dtim_in, one(soc::fragmenter("tile.dtim_frag", dtim_beat, C.block.v, true)));
+    let dtim = soc::add(g, soc::device("tile.dtim", 0x80000000, 0x4000, dtim_beat, soc::atomic(dtim_beat)));
+    soc::link(g, dtim_frag, dtim);
+    fragmented(g, cbus, "cbus.bootrom", soc::device("cbus.bootrom", 0x10000, 0x10000, B, soc::reads(B)));
+    let prci_in = chain(g, cbus, one(soc::identity("cbus.prci_buffer")));
+    let prci = soc::add(g, soc::xbar("prci.xbar"));
+    soc::link(g, prci_in, prci);
+    fragmented(g, prci, "prci.clock_gater", soc::device("prci.clock_gater", 0x100000, 0x1000, B, soc::accesses(B)));
+    fragmented(g, prci, "prci.reset_setter", soc::device("prci.reset_setter", 0x110000, 0x1000, B, soc::accesses(B)));
+    // The debug transport: its crossbar reaches the outer part and, through the bypass and an
+    // asynchronous crossing, the inner part of the debug module.
+    let dmi2tl = soc::add(g, soc::source("dmi.dmi2tl", 1, soc::accesses(4)));
+    let dmi = soc::add(g, soc::xbar("dmi.xbar"));
+    soc::link(g, dmi2tl, dmi);
+    let crossing = chain(g, dmi, three(soc::identity("dmi.bypass"), soc::identity("dmi.asource"), soc::identity("dmi.asink")));
+    let inner = soc::add(g, dmi_inner());
+    soc::link(g, crossing, inner);
+    let outer = soc::add(g, dmi_outer());
+    soc::link(g, dmi, outer);
+    return g;
+}
+const G: soc::Graph = tiny_rocket();
+const T: List[soc::Link] = soc::negotiate(G);
+
+// The sides of a node that a fact names: its edge in, its edge out, or the widest of its edges.
+const IN: Nat = 0;
+const OUT: Nat = 1;
+const ALL: Nat = 2;
+// A fact of the reference: a module name with a bundle, the node of the description that makes it,
+// the side, and the bundle of the name.
+struct Fact {
+    name: String,
+    node: String,
+    side: Nat,
+    want: tl::Params,
+}
+comptime fn p(a: Nat, d: Nat, s: Nat, k: Nat, z: Nat) -> tl::Params {
+    return tl::Params(a, d, s, k, z, false);
+}
+comptime fn facts() -> List[Fact] {
+    let mut f = list(Fact);
+    // The debug transport and its asynchronous crossing.
+    f.push(Fact("AsyncQueueSink_TLBundleA_a9d32s1k1z2u", "dmi.asink", IN, p(9, 32, 1, 1, 2)));
+    f.push(Fact("AsyncQueueSink_TLBundleD_a9d32s1k1z2u", "dmi.asink", IN, p(9, 32, 1, 1, 2)));
+    f.push(Fact("AsyncQueueSource_TLBundleA_a9d32s1k1z2u", "dmi.asink", IN, p(9, 32, 1, 1, 2)));
+    f.push(Fact("AsyncQueueSource_TLBundleD_a9d32s1k1z2u", "dmi.asink", IN, p(9, 32, 1, 1, 2)));
+    f.push(Fact("TLAsyncCrossingSource_a9d32s1k1z2u", "dmi.asource", IN, p(9, 32, 1, 1, 2)));
+    f.push(Fact("TLAsyncCrossingSink_a9d32s1k1z2u", "dmi.asink", OUT, p(9, 32, 1, 1, 2)));
+    f.push(Fact("TLXbar_dmixbar_i1_o2_a9d32s1k1z2u", "dmi.xbar", ALL, p(9, 32, 1, 1, 2)));
+    // The error device of the control bus.
+    f.push(Fact("Queue1_TLBundleA_a14d64s7k1z4u", "cbus.error", IN, p(14, 64, 7, 1, 4)));
+    f.push(Fact("Queue2_TLBundleA_a14d64s7k1z4u", "cbus.error_buffer", IN, p(14, 64, 7, 1, 4)));
+    f.push(Fact("Queue2_TLBundleD_a14d64s7k1z4u", "cbus.error_buffer", IN, p(14, 64, 7, 1, 4)));
+    f.push(Fact("TLBuffer_a14d64s7k1z4u", "cbus.error_buffer", IN, p(14, 64, 7, 1, 4)));
+    // The buffers and their queues.
+    f.push(Fact("Queue2_TLBundleA_a21d64s7k1z3u", "cbus.prci_buffer", IN, p(21, 64, 7, 1, 3)));
+    f.push(Fact("Queue2_TLBundleD_a21d64s7k1z3u", "cbus.prci_buffer", IN, p(21, 64, 7, 1, 3)));
+    f.push(Fact("TLBuffer_a21d64s7k1z3u", "cbus.prci_buffer", IN, p(21, 64, 7, 1, 3)));
+    f.push(Fact("Queue2_TLBundleA_a29d64s7k1z3u", "pbus.buffer", IN, p(29, 64, 7, 1, 3)));
+    f.push(Fact("Queue2_TLBundleD_a29d64s7k1z3u", "pbus.buffer", IN, p(29, 64, 7, 1, 3)));
+    f.push(Fact("TLBuffer_a29d64s7k1z3u", "pbus.buffer", IN, p(29, 64, 7, 1, 3)));
+    f.push(Fact("TLBuffer_a29d64s7k1z3u_1", "pbus.buffer_1", IN, p(29, 64, 7, 1, 3)));
+    f.push(Fact("Queue2_TLBundleA_a32d32s7k1z3u", "tile_prci_domain.buffer_1", IN, p(32, 32, 7, 1, 3)));
+    f.push(Fact("Queue2_TLBundleD_a32d32s7k1z3u", "tile_prci_domain.buffer_1", IN, p(32, 32, 7, 1, 3)));
+    f.push(Fact("TLBuffer_a32d32s7k1z3u_1", "tile_prci_domain.buffer_1", IN, p(32, 32, 7, 1, 3)));
+    f.push(Fact("Queue2_TLBundleA_a32d64s1k1z4u", "tile_prci_domain.buffer", IN, p(32, 64, 1, 1, 4)));
+    f.push(Fact("Queue2_TLBundleD_a32d64s1k1z4u", "tile_prci_domain.buffer", IN, p(32, 64, 1, 1, 4)));
+    f.push(Fact("TLBuffer_a32d64s1k1z4u_1", "tile_prci_domain.buffer", IN, p(32, 64, 1, 1, 4)));
+    f.push(Fact("Queue2_TLBundleA_a32d64s4k1z4u", "fbus.serial_buffer", IN, p(32, 64, 4, 1, 4)));
+    f.push(Fact("Queue2_TLBundleD_a32d64s4k1z4u", "fbus.serial_buffer", IN, p(32, 64, 4, 1, 4)));
+    f.push(Fact("TLBuffer_a32d64s4k1z4u", "fbus.serial_buffer", IN, p(32, 64, 4, 1, 4)));
+    f.push(Fact("Queue2_TLBundleA_a32d64s5k1z4u", "fbus.buffer", IN, p(32, 64, 5, 1, 4)));
+    f.push(Fact("Queue2_TLBundleD_a32d64s5k1z4u", "fbus.buffer", IN, p(32, 64, 5, 1, 4)));
+    f.push(Fact("TLBuffer_a32d64s5k1z4u", "fbus.buffer", IN, p(32, 64, 5, 1, 4)));
+    f.push(Fact("Queue2_TLBundleA_a32d64s7k1z4u", "cbus.buffer", IN, p(32, 64, 7, 1, 4)));
+    f.push(Fact("Queue2_TLBundleD_a32d64s7k1z4u", "cbus.buffer", IN, p(32, 64, 7, 1, 4)));
+    f.push(Fact("TLBuffer_a32d64s7k1z4u", "cbus.buffer", IN, p(32, 64, 7, 1, 4)));
+    // The access of the debug module to the system bus: one byte on its own edge.
+    f.push(Fact("Queue2_TLBundleD_a32d8s1k1z4u", "debug.sb", OUT, p(32, 8, 1, 1, 4)));
+    f.push(Fact("Repeater_TLBundleD_a32d64s1k1z4u", "fbus.sb_widget", OUT, p(32, 64, 1, 1, 4)));
+    // The repeaters of the fragmenters and of the width adapter of the scratchpad.
+    f.push(Fact("Repeater_TLBundleA_a12d64s7k1z3u", "cbus.debug_frag", IN, p(12, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a13d64s7k1z3u", "pbus.bootaddressreg_frag", IN, p(13, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a17d64s7k1z3u", "cbus.bootrom_frag", IN, p(17, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a21d64s7k1z3u", "prci.clock_gater_frag", IN, p(21, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a26d64s7k1z3u", "cbus.clint_frag", IN, p(26, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a28d64s7k1z3u", "cbus.plic_frag", IN, p(28, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a29d64s7k1z3u", "pbus.uart_frag", IN, p(29, 64, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a32d32s7k1z3u", "tile.dtim_frag", IN, p(32, 32, 7, 1, 3)));
+    f.push(Fact("Repeater_TLBundleA_a32d64s7k1z3u", "cbus.tile_widget", IN, p(32, 64, 7, 1, 3)));
+    // The crossbars: the name holds the widest of the bundles of its edges.
+    f.push(Fact("TLXbar_MasterXbar_RocketTile_i2_o1_a32d64s1k1z4u", "tile.xbar", ALL, p(32, 64, 1, 1, 4)));
+    f.push(Fact("TLXbar_cbus_in_i2_o1_a32d64s7k1z4u", "cbus.in_xbar", ALL, p(32, 64, 7, 1, 4)));
+    f.push(Fact("TLXbar_cbus_out_i1_o8_a32d64s7k1z4u", "cbus.out_xbar", ALL, p(32, 64, 7, 1, 4)));
+    f.push(Fact("TLXbar_fbus_i2_o1_a32d64s5k1z4u", "fbus.xbar", ALL, p(32, 64, 5, 1, 4)));
+    f.push(Fact("TLXbar_pbus_out_i1_o2_a29d64s7k1z3u", "pbus.out_xbar", ALL, p(29, 64, 7, 1, 3)));
+    f.push(Fact("TLXbar_prcibus_i1_o2_a21d64s7k1z3u", "prci.xbar", ALL, p(21, 64, 7, 1, 3)));
+    f.push(Fact("TLXbar_sbus_i2_o1_a32d64s6k1z4u", "sbus.xbar", ALL, p(32, 64, 6, 1, 4)));
+    return f;
+}
+// The modules of the serial link carry the fixed bundle of the configuration.
+comptime fn serial_facts() -> List[String] {
+    let mut f = list(String);
+    f.push("Queue1_TLBundleD_a64d64s8k8z8c");
+    f.push("TLAFromBeat_serial_tl_0_a64d64s8k8z8c");
+    f.push("TLBFromBeat_serial_tl_0_a64d64s8k8z8c");
+    f.push("TLBToBeat_serial_tl_0_a64d64s8k8z8c");
+    f.push("TLCFromBeat_serial_tl_0_a64d64s8k8z8c");
+    f.push("TLDFromBeat_serial_tl_0_a64d64s8k8z8c");
+    f.push("TLDToBeat_serial_tl_0_a64d64s8k8z8c");
+    f.push("TLEFromBeat_serial_tl_0_a64d64s8k8z8c");
+    return f;
+}
+// A port of a crossbar of the reference with a size field: the crossbar, an input or an output,
+// its index, and the width of the field. The other 3 ports lost their size field in `firtool`.
+struct Port {
+    node: String,
+    outward: Bool,
+    index: Nat,
+    size: Nat,
+}
+comptime fn ports() -> List[Port] {
+    let mut f = list(Port);
+    f.push(Port("tile.xbar", false, 0, 4));
+    f.push(Port("tile.xbar", false, 1, 4));
+    f.push(Port("tile.xbar", true, 0, 4));
+    f.push(Port("cbus.in_xbar", false, 0, 4));
+    f.push(Port("cbus.in_xbar", true, 0, 4));
+    f.push(Port("cbus.out_xbar", false, 0, 4));
+    f.push(Port("cbus.out_xbar", true, 0, 4));
+    comptime for i in 1..8 {
+        f.push(Port("cbus.out_xbar", true, i, 3));
+    }
+    f.push(Port("dmi.xbar", true, 0, 2));
+    f.push(Port("fbus.xbar", false, 0, 4));
+    f.push(Port("fbus.xbar", false, 1, 4));
+    f.push(Port("fbus.xbar", true, 0, 4));
+    f.push(Port("pbus.out_xbar", false, 0, 3));
+    f.push(Port("pbus.out_xbar", true, 0, 3));
+    f.push(Port("pbus.out_xbar", true, 1, 3));
+    f.push(Port("prci.xbar", false, 0, 3));
+    f.push(Port("prci.xbar", true, 0, 3));
+    f.push(Port("prci.xbar", true, 1, 3));
+    f.push(Port("sbus.xbar", false, 0, 4));
+    f.push(Port("sbus.xbar", false, 1, 4));
+    f.push(Port("sbus.xbar", true, 0, 4));
+    return f;
+}
+
+comptime fn most(x: Nat, y: Nat) -> Nat {
+    return if (x > y) { x } else { y };
+}
+// The ports of a device of the reference: the address, data, source, and size widths of its edge
+// in. `firtool` removed the sink fields, so the sink width is no fact here.
+struct Device {
+    node: String,
+    address: Nat,
+    data: Nat,
+    source: Nat,
+    size: Nat,
+}
+comptime fn devices() -> List[Device] {
+    let mut f = list(Device);
+    f.push(Device("cbus.clint", 26, 64, 11, 2));
+    f.push(Device("cbus.plic", 28, 64, 11, 2));
+    f.push(Device("cbus.bootrom", 17, 64, 11, 2));
+    f.push(Device("cbus.debug", 12, 64, 11, 2));
+    f.push(Device("cbus.error", 14, 64, 7, 4));
+    f.push(Device("pbus.uart", 29, 64, 11, 2));
+    f.push(Device("prci.clock_gater", 21, 64, 11, 2));
+    f.push(Device("tile.dtim", 32, 32, 13, 2));
+    f.push(Device("dmi.inner", 9, 32, 1, 2));
+    return f;
+}
+
+comptime fn wider(x: tl::Params, y: tl::Params) -> tl::Params {
+    return tl::Params(most(x.address, y.address), most(x.data, y.data), most(x.source, y.source), most(x.sink, y.sink), most(x.size, y.size), x.cached || y.cached);
+}
+// The computed bundle of a fact.
+comptime fn computed(f: Fact) -> tl::Params {
+    let i = soc::find(G, f.node);
+    let ins = soc::inward(G, i);
+    let outs = soc::outward(G, i);
+    comptime if (f.side == IN) {
+        return soc::params(T[ins[0]]);
+    }
+    comptime if (f.side == OUT) {
+        return soc::params(T[outs[0]]);
+    }
+    let mut all = soc::params(T[ins[0]]);
+    comptime for x in 0..ins.len() {
+        all = wider(all, soc::params(T[ins[x]]));
+    }
+    comptime for x in 0..outs.len() {
+        all = wider(all, soc::params(T[outs[x]]));
+    }
+    return all;
+}
+
+module Stage0a() domains() {
+    output bundles: UInt[8];
+    output serial: UInt[8];
+    output sizes: UInt[8];
+    output inputs: UInt[8];
+    let F = facts();
+    comptime for i in 0..F.len() {
+        static_assert(computed(F[i]) == F[i].want, F[i].name);
+    }
+    let S = serial_facts();
+    comptime for i in 0..S.len() {
+        static_assert(C.serial.v == tl::Params(64, 64, 8, 8, 8, true), S[i]);
+    }
+    let P = ports();
+    comptime for i in 0..P.len() {
+        let x = soc::find(G, P[i].node);
+        let edges = if (P[i].outward) { soc::outward(G, x) } else { soc::inward(G, x) };
+        let got = soc::params(T[edges[P[i].index]]).size;
+        static_assert(got == P[i].size, "size of a port of " + P[i].node);
+    }
+    let D = devices();
+    comptime for i in 0..D.len() {
+        let d = D[i];
+        let got = soc::params(T[soc::inward(G, soc::find(G, d.node))[0]]);
+        static_assert(got.address == d.address && got.data == d.data && got.source == d.source && got.size == d.size, d.node);
+    }
+    bundles := F.len();
+    serial := S.len();
+    sizes := P.len();
+    inputs := D.len();
+}
+// STEP in=() out=(bundles 51 inputs 9 serial 8 sizes 27)
