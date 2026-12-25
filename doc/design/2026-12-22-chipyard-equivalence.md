@@ -19,7 +19,7 @@ The document departs from the decisions and defaults of issue #668 in these plac
 
 Section 9 states the main risk of the method. Read it before the plan.
 
-Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Section 4.7 gives the `shared` pairs of its rule C. Section 4.8 gives the child stand-ins of rule C for a child with one text. Section 4.9 gives the third case of its rule B. A child with its own proof and the conditional contract of a memory are a proposal that waits for the owner.
+Section 13 gives the power-on witness of section 4.2 with its argument and its experiments. Section 4.7 gives the `shared` pairs of its rule C. Section 4.8 gives the child stand-ins of rule C for a child with one text. Section 4.9 gives the third case of its rule B. Section 4.15 gives a child with its own proof. The conditional contract of a memory is a proposal that waits for the owner.
 
 ## 2. Decisions and defaults
 
@@ -98,7 +98,7 @@ Take a unit `R` of the reference and its port `S`. A port map gives each port of
 4. After cycle 0, the reset is a free input, so it can be 1 again.
 5. Prove that each output of `R` equals its partner, in each cycle from cycle 0 on.
 6. Prove that each input of each child black box of `R` equals its partner, in the same cycles.
-7. Prove that each child black box with its own proof gets the reset at 1 in cycle 0 on both sides. A child with one text on both sides needs no such proof (section 4.8).
+7. Prove that each child black box with its own proof gets the reset at 1 in cycle 0 on both sides (section 4.15). A child with one text on both sides needs no such proof (section 4.8).
 8. Prove that the two next values of each `shared` pair of the state map are equal, in each cycle from cycle 0 on. In each cycle, the readers of the two registers read one free value on both sides (section 4.7).
 
 The parts of the obligation:
@@ -272,7 +272,7 @@ The tool removes each such instance before `flatten` and before `memory_map` of 
 
 A fault of a check gives `FAIL` with no engine, as in section 4.2.
 
-1. **One text.** The two modules have one text. The tool compares them after `proc` of Yosys, with each level below them flattened into them. It ignores the source positions and the names that Yosys makes. The parameters are a part of a module, so two depths of a memory are two texts. A child with two texts needs its own proof, and the tool has no such proof. Thus two texts are a fault (`child_two_texts`). The text of a box is not its function. Yosys drops the body of a module with the attribute `blackbox`, and `flatten` does not go into a module with the attribute `whitebox`. Thus a box is a fault, also with one text (`child_box`).
+1. **One text.** The two modules have one text. The tool compares them after `proc` of Yosys, with each level below them flattened into them. It ignores the source positions and the names that Yosys makes. The parameters are a part of a module, so two depths of a memory are two texts. A child with two texts needs its own proof (section 4.15). Without a proof, two texts are a fault (`child_two_texts`). The text of a box is not its function. Yosys drops the body of a module with the attribute `blackbox`, and `flatten` does not go into a module with the attribute `whitebox`. Thus a box is a fault, also with one text (`child_box`).
 2. **No free value inside.** Each `x` is a free value of its side (section 4.5), so two copies of a text with an `x` are not one function. The module has no `x` constant, no cell of the table `FREE`, and no memory read that can be outside the range. The tool permits one `x`: `proc` gives the address and the data of a memory write an `x` where the enable of the write is 0. Such a write writes no bit, and the tool checks that nothing else reads the `x`. Each state cell other than a register and a memory port is a fault too, for example a latch. An output bit of the child that nothing drives is a free value of each side too, so it is a fault. This check is a safety net: `check -assert` of Yosys already rejects such a text, and Yosys makes a module with no body a black box (`child_empty`).
 3. **The clocks.**
    Each register and each memory port with a clock is on the rising edge of a pin of the child.
@@ -295,7 +295,7 @@ The free values only add traces to the miter. Thus a `child` line can make a cor
 
 #### The reset of a child
 
-Item 7 of section 4.1 serves a child with its own proof. That proof assumes the reset of the child at 1 in cycle 0, so the parent must prove this reset. A child with one text needs no such proof. Its reset pin is an input, and the engine compares it in each cycle from cycle 0 on. The pair of the review in section 13.4 has two texts, so the tool refuses its stand-in (`child_reset_late`). Without a stand-in, the pair fails (`child_reset_flat`). With one text, a reset that only one parent delays fails on the reset pin in cycle 0 (`child_reset_shift`).
+Item 7 of section 4.1 serves a child with its own proof. That proof assumes the reset of the child at 1 in cycle 0, so the parent must prove this reset. A child with one text needs no such proof. Its reset pin is an input, and the engine compares it in each cycle from cycle 0 on. The pair of the review in section 13.4 has two texts, so the tool refuses its stand-in with no proof (`child_reset_late`). With its proof, the parent fails on the reset pin of the child in step 0 (`proof_reset_late`, section 4.15). Without a stand-in, the pair fails (`child_reset_flat`). With one text, a reset that only one parent delays fails on the reset pin in cycle 0 (`child_reset_shift`).
 
 #### The combinational order
 
@@ -1046,9 +1046,8 @@ The key gives up the behavior of the listed outputs in the reset of cycle 0.
 A reader of such an output while the reset is 1 can see two different values.
 The composition of section 6.1 needs the outputs of a child equal from cycle 0 on.
 Thus such a unit can be a child with its own proof only where its parent does not read these outputs in cycle 0.
-The tool cannot make this composition today, so it needs no check now.
-A `child` line accepts only a child with one text on both sides, which has no proof of its own (section 4.8).
-The slice that adds a child with its own proof must refuse a child whose proof has the key.
+Section 4.15 gives each such output of a child its own free value on each side in cycle 0 of the parent.
+A parent that reads such an output in cycle 0 then fails where its reader shows the difference.
 The claim for the top must list each such output.
 
 A `shared` line of an index is not sufficient here.
@@ -1090,6 +1089,230 @@ The map pairs each word of the memory with its slot and the flag of a full queue
 - Each pair gave the same result in both modes: one step in each cycle, and steps with a scratch switch.
   So did each pair `window_*` of `tests/sec/`.
 - `smtbmc` gave no proof for the first row, so the induction of depth 5 is not sufficient for the range of the index.
+
+### 4.15 A child with its own proof
+
+#### The rule
+
+> A `child` line with a third field names the proof of the child, for example `child exp m.exp proven_exp`.
+> The field names a pair of the directory of the parent pair.
+> The reference of that pair is the module of the reference instance, and its subject is the module of the subject instance.
+> The run of the parent runs the pair of the proof itself, and one run of the tool runs each pair once.
+> The pair must give `PASS`, or the tool refuses the stand-in.
+> The tool reads the top of each side of the proof as section 4.8 reads the module of a stand-in.
+> Thus each level below the top goes into it, and its text has the normal form of check 1 (section 4.8).
+> The text of each instance must equal the text of the top of its side of the proof, parameters included.
+> The proof pairs the pins of the child.
+> It pairs the clocks by their position, the reset by the key `reset`, and each other port by a `port` line or by its name.
+> The stand-in is then the stand-in of section 4.8, with five changes.
+> First, check 1 compares each text with its side of the proof, and check 2 does not apply.
+> Second, the miter compares each input pin with its partner, and each output pin and its partner read one free value.
+> Third, the reset pin of a proof with a reset must be active on both sides in each step of cycle 0 of the parent.
+> The first clock pin of such a child gets the first clock of the parent on each side, with no cell between.
+> Fourth, in cycle 0 of the parent, each output of the key `after_reset` of the proof has its own free value on each side.
+> Fifth, the check of a cycle reads the paths of both texts.
+> The tool refuses a proof whose map names a proof of a child.
+> It also refuses a proof with a reset that acts on 0 on one side only.
+> The result line names each stand-in of a proof with the pair of the proof and a short digest of its record.
+> It also names each part of the claim of the proof that is weaker than the claim of a unit (section 4.1).
+
+A port of the Chipyard reference proves leaf modules one by one.
+A parent such as `IBuf` with its expander, or `Rocket` with `MulDiv` and `CSRFile`, has children with two texts.
+A Silicon child never has the text of the reference child, so section 4.8 cannot give it a stand-in.
+Without this rule, the proof of each parent flattens each child.
+
+#### The pins
+
+> A `port` line of a map pairs a port of the reference with a port of the subject of another name, for example `port io_in in$bits`.
+> Each other port pairs with the port of its name.
+> Each port has exactly one partner, with the same width and direction, or the tool refuses the pair.
+> A side with no key `clock` has no clock and no reset, and the other side then has none too.
+> Such a pair has one step in each cycle, and a register on such a side is a fault.
+
+A leaf with no clock, such as the reference `RVCExpander`, can then be a side of a proof with no wrapper.
+A wrapper would make the top of the proof another text than the instance in the parent.
+
+#### The record
+
+The record of a proof holds the result line of its pair, the text of each top, the pins, the reset, and the first clocks.
+The result line gives the mode, the lines of the map, the bits with no line, and the key `after_reset`.
+The result line of the parent gives the first 8 hexadecimal digits of a SHA-256 digest of the record.
+The tool compares the texts themselves, not the digests.
+Thus the digest only names the record, and a collision of digests cannot make a stand-in.
+
+The tool runs the pair of the proof in the run of the parent, with the same tool.
+Thus no record outlives its run, and no record file can be stale or forged.
+The version of the tool is the version of the run.
+A proof of an older text of the child, or of another child, has another text, so the tool refuses it (`proof_one_stale` and `proof_seq_swap`).
+A run keeps the result of each pair, so a proof that two parents name runs once.
+A proof that names a proof of its own child would make the runs recursive, so the tool refuses it (`proof_nest`).
+
+#### The claim of a proof
+
+The pair of the proof proves the claim of section 4.1, with the key `after_reset` (section 4.14).
+Take each input sequence of the child with equal pins on the two sides.
+The reset is at its active level in cycle 0 of the child.
+Take each pair of power-on states that the lines of the proof permit.
+Then each output pin of the child is equal on the two sides in each step from step 0 on.
+An output of the key `after_reset` is equal from the first step after cycle 0.
+A proof with no reset has no assumption on an input, so its claim holds for each input sequence.
+
+#### Soundness
+
+Take a real trace of each parent.
+The two traces have equal inputs.
+They start from power-on states that the lines of the parent and the lines of each proof permit.
+Each line of a proof names registers of the child only.
+Each line of the parent names no register of a stand-in (section 4.13).
+Thus the union of the lines is one to one, and the witness of section 13.2 exists.
+The induction over the cycles shows three facts for each cycle `t`:
+
+1. The two registers of each `shared` pair of the parent are equal in cycle `t`.
+2. For each stand-in of a proof, the two children got equal pins in each cycle before `t`.
+   Their reset pins were active in cycle 0.
+3. The two real traces up to cycle `t` are a trace of the miter.
+   In it, each free value equals the real value of its pair or of its pin, on each side.
+
+- **Base.**
+  In cycle 0, the lines make the two registers of each pair equal, and fact 2 has no cycle before cycle 0.
+- **The pins in one cycle.**
+  Take the pins of cycle `t` in an order of the union graph of the check of a cycle.
+  An output pin of a child reads only the state of its child and some input pins of the same cycle.
+  The union graph holds the paths of both texts, so these input pins come before the output pin on each side.
+  The engine proved them equal, because each value that they read is a real value.
+  The output pin does not read the other input pins of cycle `t`, on either side.
+  Thus it keeps its value where the other input pins of one side take the values of the other side.
+  Then the two children have equal pins up to cycle `t`, from power-on states that the lines of the proof permit.
+  The claim of the proof makes the two outputs equal, and the free value takes their value.
+  An output of the key `after_reset` in cycle 0 has its own free value on each side, which takes the real value of its side.
+  An input pin reads only values before it, so it has its real value, and the engine proved it equal.
+- **Step.**
+  The pins of cycle `t` are equal, so fact 2 holds for cycle `t + 1`.
+  The argument of section 4.7 gives fact 1 for cycle `t + 1`, and each free value of cycle `t + 1` takes its real value.
+
+The free values only add traces to the miter.
+Thus a proof can make a correct pair of designs fail, but it cannot make two different designs pass.
+
+These cases show the order in one cycle:
+
+- **Two stand-ins in sequence.**
+  Child A gives an output to logic of the parent, and that logic gives an input of child B.
+  The order is the inputs of A, the outputs of A, the inputs of B, and then the outputs of B.
+  The free value of an output of A is real, so the miter computes the real input of B, and the engine proves it equal.
+  The proof of B then makes the outputs of B equal (`proof_seq`).
+  A mutant before A, between A and B, or after B fails on an input pin or an output (`proof_seq_before`, `proof_seq_between`, and `proof_seq_after`).
+- **A stand-in in a loop through a register of the parent.**
+  An output of child A goes to a `shared` register `f` of the parent, and `f` gives an input of A.
+  A register ends each path, so the loop is no cycle of the union graph.
+  In cycle `t`, the readers of `f` read its free value, which is real by facts 1 and 3.
+  The engine proves the input of A equal, and the proof of A makes its output equal.
+  The next value of `f` reads that output, and the engine proves the two next values equal, so fact 1 holds for cycle `t + 1` (`proof_loop`).
+
+#### The parts of the rule
+
+- **The reset of the child.**
+  The proof assumes its reset in each step before the first rising edge of its first clock.
+  The first clock pin of the child is the first clock of the parent, with no cell between.
+  Thus these steps are the steps of cycle 0 of the parent, and the miter asserts the reset pin active on both sides there.
+  Item 7 of section 4.1 asks for this proof.
+  A child on another clock of the parent can have its first edge after cycle 0 of the parent.
+  The proof then needs its reset in steps where the parent does not prove it, so the tool refuses such a child (`proof_two_other`).
+  The first pair of the review of section 13.4 fails on the reset pin in step 0, because its parent delays the reset (`proof_reset_late`).
+  A parent that never resets the child fails too (`proof_reset_never`).
+- **The bits with no line.**
+  A register bit of a child with no line in its proof has its own free power-on value on its side.
+  The proof holds for each such value, so the two outputs are equal for each of them.
+  Thus one free value for each output stands for both children (`proof_keep`).
+  The result line of the parent gives the number of such bits, because the witness leaves them free.
+  A child whose unpaired state reaches an output after three cycles has no proof, so the tool refuses its stand-in (`proof_count`).
+- **The outputs of the key `after_reset`.**
+  The proof does not compare them in cycle 0, so the two children can show two values there.
+  In cycle 0, the miter gives each such pin its own free value on each side.
+  Thus the miter has each pair of real values there.
+  A parent that reads such an output in cycle 0 fails where its reader shows the difference (`proof_window`).
+  A parent that hides it in cycle 0 can pass (`proof_window_gated`).
+- **An `x` in a child.**
+  Each `x` of a text is a free value of its side in the proof (section 4.5).
+  The proof holds for each value of each such free value, so check 2 of section 4.8 does not apply.
+  A box stays a fault, because the text of a box is not its function.
+- **The clocks and the modes.**
+  Check 3 of section 4.8 stays: each clock pin of the child is a clock of the parent, with no cell between.
+  The miter compares each clock pin with its partner in each step, as each other input pin.
+  A proof in cycles composes in a parent in steps.
+  In a step, the child shows an output of its state and of the inputs of that step.
+  Its state changes only at an edge.
+  Each step of the parent is thus a cycle of an input sequence of the claim, with the same state.
+  A proof in steps composes in a parent in cycles.
+  A cycle of the parent is a step with the clock at 0 and then a step with an edge.
+  The claim of the proof covers each such sequence of steps (`proof_mode`).
+- **The combinational paths.**
+  The tool finds the paths of each text in the module of the instance on its side, after the reading (section 4.8).
+  It gives each pin of the subject the name of its partner in the reference.
+  Thus a cycle that only one side has stops the stand-in (`proof_cycle`).
+- **The pins.**
+  A parent that connects the pins by another pairing than the proof fails on an input pin (`proof_ports_swap`).
+
+#### False `FAIL` results
+
+These classes of correct pairs fail, or the tool refuses them.
+None of them can make two different designs pass.
+
+- **A path of one text only.**
+  A text that reads an input with no effect on the output, such as `i > 1'b1` for one bit, still has the path.
+  The union graph can then have a cycle that no real design has (`proof_cycle`).
+- **The refusals of the rule.**
+  A child with a reset on another clock, a proof of a proof, and two levels of the reset are not in this version.
+
+#### Attack pairs
+
+Each pair below must fail, or the tool must refuse it.
+Each pair gave the same verdict in both modes: one step in each cycle, and steps with a scratch switch.
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `proof_reset_late` | The first pair of the review of section 13.4: the parent delays the reset of the child. | `FAIL` in step 0, on the reset pin |
+| `proof_reset_never` | The parent ties the reset pin of the child to 0. | `FAIL` in step 0, on the reset pin |
+| `proof_review` | The second pair of the review of section 13.3, with a memory and four registers as the two texts of the child | `FAIL` in cycle 0, on the read address |
+| `proof_one_stale` | The subject has a mutant child, and the line names the proof of the other text. | Refused |
+| `proof_one_child` | The subject has a mutant child, and the line names its proof, which gives `FAIL`. | Refused |
+| `proof_seq_swap` | Each line names the proof of the other child. | Refused |
+| `proof_ports_swap` | The parent connects the pins of the child by another pairing than the proof. | `FAIL` in cycle 0, on an input pin |
+| `proof_window` | A second child reads an output of the key `after_reset` of the first child. | `FAIL` in step 0, on an input pin |
+| `proof_cycle` | A path from the input to the output in the reference text only, and a loop through the parent | Refused |
+| `proof_count` | The child has state with no line that reaches the output after three cycles, so its proof fails. | Refused |
+| `proof_two_other` | A child with a reset on the second clock of the parent | Refused |
+| `proof_nest` | The proof of the child names a proof of its own child. | Refused |
+| `proof_*_mutant`, `proof_seq_before`, `proof_seq_between`, `proof_seq_after` | A mutant of the logic or a register of a parent | `FAIL` |
+| `proof_seq_child`, `proof_loop_child`, `proof_two_child` | The subject has the mutant child, and the line names its proof. | Refused |
+
+These pairs are correct, and each passes: `proof_one`, `proof_seq`, `proof_loop`, `proof_two`, `proof_ports`, `proof_keep`, `proof_mode`, and `proof_window_gated`.
+`proof_two` runs in steps for its two clocks, and its child has a proof in cycles.
+`proof_mode` runs in cycles, and its child has a proof in steps.
+The pairs `proven_*` are the proofs of the children.
+`proven_acc_bad` and `proven_count` fail, and each other pair passes.
+
+#### Evidence
+
+A scratch run on 2026-12-25 compared the `IBuf` of `TinyRocketConfig` with the `IBuf` of the package `rocket` of the branch of #678.
+The text of the reference is not in the repository (#673).
+The reference keeps its expander as the instance `exp`, so the tool needs no module map here.
+The map has a `shared` line for each of the 7 registers, and the line `child exp m.exp` with the proof of the expanders.
+The proof compares the two expanders with no clock and no wrapper.
+The reference expander has three cells `$shiftx`, so a stand-in of one text is a fault (section 4.9).
+
+| Pair | Result | Time |
+| -- | -- | -- |
+| The expanders | `PASS` | 1.1 s |
+| `IBuf` with its expander flat | `PASS` | 1.7 s |
+| `IBuf` with the stand-in of the proof | `PASS` | 1.1 s |
+| A mutant of the input of the expander | `FAIL` in cycle 0, on the input `io_in` of the child | 1.0 s |
+| A mutant of an output that reads the expander | `FAIL` in cycle 0, on that output | 0.9 s |
+| A mutant of the next value of `buf_replay` | `FAIL` in cycle 1, on its pair | 1.0 s |
+| A mutant of the reference expander, with its proof | Refused: the proof gives `FAIL` | 0.3 s |
+
+Each pair gave the same verdict in steps with a scratch switch.
+The tool runs the proof once in a run, so each parent with the stand-in then costs 1.1 s.
+The stand-in gives no gain on this small parent, and its use is a parent with large children, such as `Rocket`.
 
 ## 5. The engine
 
@@ -1152,7 +1375,7 @@ A reset sequence of N cycles changes two things. The reset-delivery assumption t
 ### 6.3 What must match
 
 - **Modules.** The reference module names come from Chisel and from `firtool`, for example `Queue2_TLBundleD_a32d8s1k1z4u`. A module map gives each one an emitted name of the name map `PREFIX.names`. One Silicon instantiation can be the partner of more than one reference module. The instance names are equal on both sides.
-- **Ports.** A port map gives the partner of each port. The clock and the reset of a Silicon module have the names `clock$0clk` and `clock$0rst`, and a struct leaf has a name such as `x$valid`. The reference has `clock`, `reset`, and `io_x_valid`. The widths and the directions must be equal.
+- **Ports.** A port map gives the partner of each port. The `port` line of a map of `cargo xtask sec` is such a map (section 4.15). The clock and the reset of a Silicon module have the names `clock$0clk` and `clock$0rst`, and a struct leaf has a name such as `x$valid`. The reference has `clock`, `reset`, and `io_x_valid`. The widths and the directions must be equal.
 - **Registers.** The emitted name of a register `r` is `reg$$r`. The reference names come from `firtool`: the two pointers of the queue are `wrap` and `wrap_1`.
 
 `PREFIX.names` holds only modules. The method needs the emitted name of each port and of each register in a file, so that no tool guesses a name. `silicon build` writes it as `PREFIX.svnames`, the Verilog name map of the core IR spec, section 7.3 (issue #699). Each register line gives the clock, the reset input, and the reset value, or `-` for a register with no reset. A silent rename of a keyword (issue #685) then shows as a missing port, and the comparison fails.
@@ -1276,7 +1499,7 @@ This document takes option 3 as the default plan. The evidence gives no argument
 
 1. Decide the questions of section 12.
 2. Add `yosys`, `sby`, `yices`, and `abc-verifier` to the flake. Add `firtool` 1.75.0 as a pinned download, for the reference only.
-3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, and the cover. It has pairs of the kinds `invariant` and `shared` (section 4.7). It has child stand-ins for a child with one text, also for a memory module (sections 4.8 and 4.9). It does not have a child with its own proof or a port with no partner. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
+3. Write `cargo xtask sec`: the miter of section 4.1, the checks with no engine, the black box stand-ins, and the record. The harness of section 11 is the model. The first version exists (#712), and `just ci` runs it on test pairs by hand. It has the miter, the power-on pairs with their two checks, the clock check, and the cover. It has pairs of the kinds `invariant` and `shared` (section 4.7). It has child stand-ins for a child with one text, also for a memory module (sections 4.8 and 4.9). It has a child with its own proof and a `port` line (section 4.15). It does not have a port with no partner. It reads an `x` as a free value and a memory as registers (#766). It has one reset cycle only, and it writes no build record file.
 4. Put the reference text of the pilot modules into the repository, after issue #673 on the license.
 5. Run the pilot of issue #666 as the first step of the main risk section. Its modules are `Queue2_TLBundleD_a32d8s1k1z4u`, `Arbiter3_LLWB`, and `rockettile_icache_tag_array_0` with its macro. The arbiter needs the constant rule. Put the queue into `just ci`, which closes the second done criterion of issue #668.
 
@@ -1415,10 +1638,10 @@ No second implementation exists for these modules. Each row is a flattened subtr
 
 ## 13. Power-on state, and a proposal for memories and proof by parts
 
-- Status: rule A and the `shared` pairs of rule C are a part of the design. So are the child stand-ins of rule C for one text and the third case of rule B. A child with its own proof and the cases 1 and 2 of rule B are a proposal that waits for the owner.
+- Status: rule A and the `shared` pairs of rule C are a part of the design. So are the child stand-ins of rule C (sections 4.8 and 4.15) and the third case of rule B. The cases 1 and 2 of rule B are a proposal that waits for the owner.
 - Date: 2026-12-24
 
-This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Section 4.7 states the `shared` pairs of rule C. Section 4.8 states its child stand-ins for a child with one text, and section 4.9 states the third case of rule B. The other parts of rules B and C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
+This section gives three rules for the three structural problems of #762 and #766. Rule A (section 13.2) takes the recommendation of decisions 1, 2, and 7 of section 13.5 as the default. Sections 2 to 8 state it. Section 4.7 states the `shared` pairs of rule C. Section 4.8 states its child stand-ins for a child with one text, and section 4.15 states a child with its own proof. Section 4.9 states the third case of rule B. The other parts of rules B and C change no rule of sections 1 to 12 until the owner accepts them. Section 13.6 gives the experiments, and section 13.5 gives the slices and the decisions.
 
 ### 13.1 The claim
 
@@ -1563,7 +1786,7 @@ A large memory needs another form of the memory obligation when it has a conditi
 
 > A pair of registers has one of two kinds. A `shared` pair reads one free value on both sides in each cycle, and the engine proves its two next values equal. An `invariant` pair keeps its two registers, and the engine proves them equal in each cycle. Each pair implies its `power-on` line. A child unit is a stand-in, as in section 6.1. Its parent proves the inputs of the child equal from cycle 0 on. A child with one text needs no proof of its reset. The parent compares its reset pin as an input in each cycle (section 4.8). A child with its own proof assumes its reset at 1 in cycle 0. Thus the parent also proves this reset, as item 7 of section 4.1 says. Without this proof, the tool does not permit the stand-in of such a child. Take the port dependencies of the children on the two sides. The union of the two combinational graphs must have no cycle (condition 4 of section 6.1). The tool makes the pairs, the port map, and the module map from `PREFIX.svnames` and the netlist of the reference. A map file can change the kind of a pair.
 
-Section 4.7 makes the `shared` pair a part of the design, with its obligation and its argument. The tool also keeps the `power-on` line as a third kind, for a pair that only chooses the witness. Section 4.8 makes the child stand-in a part of the design for a child with one text. A child with its own proof and the map from `PREFIX.svnames` stay a proposal.
+Section 4.7 makes the `shared` pair a part of the design, with its obligation and its argument. The tool also keeps the `power-on` line as a third kind, for a pair that only chooses the witness. Section 4.8 makes the child stand-in a part of the design for a child with one text. Section 4.15 does the same for a child with its own proof, with the exact rules of its reset, its window, and its paths. The map from `PREFIX.svnames` stays a proposal.
 
 #### Soundness
 
