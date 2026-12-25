@@ -122,13 +122,13 @@ So does a unit in which a clock reaches an output or a data pin of a child stand
 
 Each register bit has a free value at power-on, before the update of cycle 0. A design with free start states has a set of behaviors. The equivalence of C1 then needs a witness. For each start state of one side, the witness gives a start state of the other side with the same behavior (section 13.1).
 
-A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on. Each other register bit has its own free value. An `invariant` line and a `shared` line imply the `power-on` line of their two registers (sections 4.4 and 4.7). The miter states the lines as an assumption on the start state in cycle 0.
+A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on. A line can also pair parts of registers, bit for bit (section 4.13). Each other register bit has its own free value. An `invariant` line and a `shared` line imply the `power-on` line of their two registers (sections 4.4 and 4.7). The miter states the lines as an assumption on the start state in cycle 0.
 
 An earlier form of this document gave each pair one fresh shared value in cycle 1, in place of the update of cycle 0. That update can read the free start value of another register. Thus the miter trace of a side was not always a real trace of that side (#762). The form before it assumed that each pair is equal in cycle 1. Let `R` have a register `r` with the next value `d`, and let `S` have the next value `~d`. No trace has equal values in cycle 1, so that assumption removes each trace, and the proof passes. A `power-on` line has neither fault: both registers start with one value, they differ in cycle 1, and the proof fails (`vacuous`).
 
 The tool checks two conditions with no engine:
 
-1. The lines pair the bits one to one. A line names whole registers, so no register is in two lines, and the two registers of a line have the same width. The pairs that `invariant` and `shared` lines imply count as lines in this check.
+1. The lines pair the bits one to one. On each side, a bit is in at most one line, and the two sides of a line have one width (section 4.13). The pairs that `invariant` and `shared` lines imply count as lines in this check.
 2. No paired bit has a start value on its side, from an `initial` block or from the init of a declaration. A start value has one value only, so a line would force its partner to that value. The tool gives each start value of a register a fault.
 
 A map that breaks a condition gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken condition never gives `PASS`. Section 13.2 gives the statement of a `PASS` and its argument. A wrong line can make a correct pair of designs fail, but it cannot make two different designs pass.
@@ -205,7 +205,7 @@ Only designs whose outputs do not read an unpaired power-on value pass. An examp
 
 > A `shared` line of the map pairs a register of `R` with a register of `S`. The line implies the `power-on` line of the two registers. In each cycle, each reader of the two registers reads one free value, on both sides. The engine proves that the next values of the two registers are equal, in each cycle from cycle 0 on. The checks of section 4.2 count the line: it pairs bits one to one, and no register of a line has a start value.
 
-The miter cuts each register of a `shared` pair from its readers. The register itself stays, and only the assertion reads it. In cycle 0, the `power-on` line makes the two registers equal. In a later cycle, each register holds its next value of the cycle before. Thus an assertion that the two registers are equal in each cycle compares the next values of each cycle. A counterexample names the first cycle in which the two registers differ, one cycle after the next values differ.
+The miter cuts each register of a `shared` pair from its readers. The register itself stays, and only the assertion reads it. A line of parts of registers cuts only the bits of the line (section 4.13). In cycle 0, the `power-on` line makes the two registers equal. In a later cycle, each register holds its next value of the cycle before. Thus an assertion that the two registers are equal in each cycle compares the next values of each cycle. A counterexample names the first cycle in which the two registers differ, one cycle after the next values differ.
 
 The obligation is item 8 of section 4.1 together with the outputs. Take each value of each free value in each cycle, and each power-on value of each register bit with no line. Take equal inputs on the two sides, with the reset at 1 in cycle 0. The engine proves equal outputs in each cycle, and equal next values of each `shared` pair in each cycle.
 
@@ -844,6 +844,128 @@ The text of the reference is not in the repository (#673).
   A data pin that nothing reads could stay in cycles, but the rule does not use this yet.
 - Each job used 1 GB or less.
 
+### 4.13 Parts of registers in a line
+
+#### The rule
+
+> A line of the kind `power-on`, `invariant`, or `shared` pairs the bits of its two sides, bit for bit.
+> A side of such a line is one part, or a list of parts in braces, for example `{a, b[3:0]}`.
+> A part is a whole register, or the bits `h` down to `l` of a register with the range `[h:l]` after its name.
+> The first part of a list holds the high bits, as in a concatenation of Verilog.
+> Bit `k` of the reference side pairs with bit `k` of the subject side.
+> A word of a memory is the register `m[i]` (section 6.4), so `m[i][7:0]` names bits of a word, and `m[i]` names the whole word.
+> A `child` line keeps the paths of two instances.
+> The tool checks four conditions with no engine, or the pair fails.
+> First, each part names a register of its side, and its range is inside that register.
+> Second, the two sides of a line have the same number of bits.
+> Third, on each side, a bit is in at most one line of the three kinds, and at most once in that line.
+> Fourth, no paired bit has a start value (section 4.2).
+> A bit that no line names keeps its own free power-on value, and each reader reads its real value.
+> The result line gives the number of such bits on each side.
+> With the key `names`, a line replaces the generated pair of each register that it names, also in part.
+
+A Silicon register of a struct type is one register for each field (#719).
+The reference keeps such a value as one packed word, often in a memory, and `firtool` removes the fields that no reader uses.
+A line of whole registers cannot pair the two forms, so each such proof needed a wrapper that packs the fields (#793).
+With parts, the map pairs the packed word with the fields directly.
+
+#### The checks with no engine
+
+- **One line for each bit.**
+  Each line pairs power-on values (sections 4.4 and 4.7).
+  A bit in two lines gets two partners, and the assumption of cycle 0 then makes two bits of the other side equal.
+  These two bits are independent in the claim, so the witness of section 13.2 does not exist for each start state.
+  Section 13.2 shows the attack: such lines make `a ^ b` pass against 0.
+  A bit in a `shared` line and in a `power-on` line is in two lines too, so the check refuses it.
+  The check also refuses two lines with the same partner, because one rule for each bit is simpler than a rule for equal partners.
+- **Equal widths.**
+  A line with more bits on one side gives its extra bits no partner.
+  The check gives a fault, as for two registers of two widths in section 4.2.
+- **The order of the bits.**
+  No check finds a wrong order, for example two swapped fields.
+  Such a line pairs bits that hold different values, so the engine finds a difference (`slice_swapped`).
+
+#### Soundness
+
+- **The witness.**
+  The argument of section 13.2 is over bits: the lines give a one-to-one map `L` of the paired bits.
+  A part only changes which bits `L` pairs.
+  The third condition keeps `L` one to one, so the copy of the witness exists for each start state.
+- **The cut.**
+  The miter cuts each register as section 4.7 says.
+  The readers of a register read one value of its width.
+  Each bit of a `shared` line comes from the free value of its line, at the place of the bit in the line.
+  Each other bit comes from the register itself.
+- **A `shared` line.**
+  The induction of section 4.7 holds for each bit.
+  Fact 1 is about the bits of each `shared` line, and fact 2 gives each free bit the real value of its pair.
+  The engine asserts that exactly the bits of the line are equal on the two sides, in each cycle.
+  A bit with no `shared` line keeps its real update and its own value in the miter, as a register with no line does.
+  Thus each pair of real traces is still a trace of the cut miter.
+- **The rest of a register.**
+  A register can have bits in a `shared` line and other bits in no line.
+  These other bits are state of the miter with their own power-on values.
+  An output that reads them fails, as for a register with no line (`slice_unpaired_shown`).
+  A difference in the update of such bits shows on an output or on a pair in a later cycle (`slice_remainder`).
+- **An `invariant` line.**
+  The engine asserts that the bits of the two sides are equal, as their readers read them.
+  No bit of such a line is in a `shared` line, so the readers read the bits of the registers.
+- **An asynchronous reset.**
+  The tool splits a line into segments, and each segment holds a part of one register on each side.
+  The assumption of step 0 holds for each segment: the two parts are equal, or the reset of one of the two registers is active.
+  A reset acts on a whole register, so this is the condition of section 4.11 for each bit.
+  Where a reset is active, the segment shows the bits of the reset value of its register (`slice_async_value`).
+- **A child stand-in.**
+  The reading of a side removes each register of a stand-in (section 4.8).
+  Thus a part of such a register names no register of the side, and the first condition refuses it (`slice_child`).
+- **Cycles and steps.**
+  The rule adds no clock and no cell, so each mode keeps its rule of sections 4.10 to 4.12.
+- **The bits with no line.**
+  Each such bit is free on its side, and the proof shows that no output depends on it (section 4.3).
+  Its number in the result line shows how much of the state the witness leaves free.
+
+#### A memory of packed words
+
+A word of a memory is a register, so a line pairs a packed word with the registers of the fields of a struct.
+The pair `slice_queue` compares a queue in SystemVerilog with the `Queue` of the package `util` with a struct element.
+The queue packs each entry as `{last, data, flag}`, with the first field in the low bit.
+The Silicon side has one register for each field of each slot.
+These lines pair the two words with the two slots, the first in one line, the second in three:
+
+```text
+shared word[0] {q.reg$$slots$0e$last, q.reg$$slots$0e$data, q.reg$$slots$0e$flag}
+shared word[1][9:9] q.reg$$slots$1e$last
+shared word[1][8:1] q.reg$$slots$1e$data
+shared word[1][0:0] q.reg$$slots$1e$flag
+```
+
+A field that only one side keeps has no line.
+Its bits keep their own power-on values, so the pair passes only where no output reads them (`slice_pack` and `slice_dropped_shown`).
+
+#### Attack pairs
+
+Each pair below must fail, or the tool must refuse it.
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `slice_swapped` | A line that swaps two fields of two correct designs | `FAIL` in cycle 0, on an output |
+| `slice_widths` | A line of 10 bits against 9 bits | Refused |
+| `slice_twice` | A line that names one bit twice | Refused |
+| `slice_overlap` | Two lines that name one bit | Refused |
+| `slice_outside` | A range outside its register | Refused |
+| `slice_unpaired_shown` | Two correct designs, and no line for a field that an output shows | `FAIL` in cycle 0, on an output |
+| `slice_remainder` | A `shared` line for a part of a register, and a difference in the rest of the register | `FAIL` in cycle 1, on an output |
+| `slice_dropped_shown` | A field of one side only, with no line, that an output shows | `FAIL` in cycle 0, on an output |
+| `slice_async_value` | A line of parts with an asynchronous reset, and two reset values in a paired part | `FAIL` in step 0, on an output |
+| `slice_child` | A part of a register of a child stand-in | Refused |
+| `slice_pack_mutant` | The subject loads a field from the input of another field. | `FAIL` in cycle 1, on the pair |
+| `slice_queue_mutant` | The reference writes a wrong field into its memory. | `FAIL` in cycle 1, on a pair |
+| `slice_queue_swapped` | Lines that pair each word with the other slot | `FAIL` in cycle 0, on an output |
+
+These pairs are correct, and each passes: `slice_pack`, `slice_queue`, and `slice_async_self`.
+`slice_dropped_differs` passes too.
+Its subject inverts a field that no line names and no output reads, so its outputs are equal to those of the reference.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
@@ -1187,7 +1309,7 @@ The start relation of an earlier form of section 4.2 tried to give this witness 
 
 > A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks two conditions with no engine. First, the lines pair the bits one to one. No bit is in two lines, and the two registers of a line have the same width. The pairs that `invariant` lines imply count as lines in this check. Second, no paired bit has a start value on its side, from an `initial` block or from the init of a declaration. The tool has this check today as the fault "a register has a start value", and the rule keeps it.
 
-The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays. A line names whole registers. A `shared` line (section 4.7) implies its `power-on` line, and its pairs count in the check too.
+The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays. A line names whole registers or parts of them (section 4.13). A `shared` line (section 4.7) implies its `power-on` line, and its pairs count in the check too.
 
 #### Soundness
 
