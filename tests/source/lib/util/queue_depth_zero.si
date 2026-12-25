@@ -1,7 +1,7 @@
 // The package `util`: `Queue` rejects the depth 0, because such a queue holds no entry.
 // TOP M()
 // DEPS ../../../../lib/util.deps
-// expected-error S014 @util/lib.si:127
+// expected-error S014 @util/lib.si:140
 // expected-message: static assertion failed: Queue needs Depth of at least 1
 import base as b;
 import util as u;

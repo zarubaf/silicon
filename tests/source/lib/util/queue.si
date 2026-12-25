@@ -42,4 +42,4 @@ module Fifo() {
 // STEP in=(clock$0rst false deq_ready true enq.data 10 enq.valid false) out=(color.data.red 6 color.data.green 7 color.valid false color_count 0 color_ready true count 0 deq.data 3 deq.valid false enq_ready true)
 // STEP in=(clock$0rst false deq_ready false enq.data 11 enq.valid true) out=(color.data.red 6 color.data.green 7 color.valid false color_count 0 color_ready true count 0 deq.data 3 deq.valid false enq_ready true)
 // STEP in=(clock$0rst true deq_ready false enq.data 12 enq.valid true) out=(color.data.red 11 color.data.green 12 color.valid true color_count 1 color_ready true count 1 deq.data 11 deq.valid true enq_ready true)
-// STEP in=(clock$0rst false deq_ready false enq.data 13 enq.valid false) out=(color.data.red 0 color.data.green 0 color.valid false color_count 0 color_ready true count 0 deq.data 0 deq.valid false enq_ready true)
+// STEP in=(clock$0rst false deq_ready false enq.data 13 enq.valid false) out=(color.data.red 11 color.data.green 12 color.valid false color_count 0 color_ready true count 0 deq.data 12 deq.valid false enq_ready true)

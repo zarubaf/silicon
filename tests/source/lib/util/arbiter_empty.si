@@ -1,7 +1,7 @@
 // The package `util`: `priority_arbiter` rejects an array without inputs, because no input can win.
 // TOP M()
 // DEPS ../../../../lib/util.deps
-// expected-error S014 @util/lib.si:74
+// expected-error S014 @util/lib.si:86
 // expected-message: static assertion failed: priority_arbiter needs N of at least 1
 import base as b;
 import util as u;
