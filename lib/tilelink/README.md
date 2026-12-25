@@ -6,7 +6,8 @@
 - An enum for the opcodes of each channel, and a function that tells if an opcode has data.
 - Helpers for the beats of a message.
 - A buffer with a queue on each channel.
-- A crossbar of TL-UL from one client to more than one manager.
+- A crossbar of TL-UH from one client to more than one manager.
+- A manager that denies each request, for the addresses that no other manager has.
 - A helper that binds the manager side of one widget to the client side of the next.
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`util`](../util/README.md). This file states the contract of each item from the public TileLink specification, so you do not need the Rocket Chip sources.
@@ -205,14 +206,31 @@ pub struct Range { base: Nat, size: Nat }
 pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N])
 ```
 
-`Xbar` connects one client of TL-UL to `N` managers. The manager `i` has the addresses from `R[i].base` to `R[i].base + R[i].size - 1`. Each `size` is a power of two, each `base` is a multiple of its `size`, and two ranges do not overlap. A `static_assert` rejects other ranges and a link of TL-C.
+`Xbar` connects one client of TL-UL or TL-UH to `N` managers. TL-UH adds messages of more than one beat, and the crossbar keeps the beats of each message together. The manager `i` has the addresses from `R[i].base` to `R[i].base + R[i].size - 1`. Each `size` is a power of two, each `base` is a multiple of its `size`, and two ranges do not overlap. A `static_assert` rejects other ranges and a link of TL-C. The message of a bad range gives its index, its base, and its size.
 
 The ports are `in_a`, `in_a_ready`, `in_d`, and `in_d_ready` at the client, and four port families at the managers: `out_a[i]`, `out_a_ready[i]`, `out_d[i]`, and `out_d_ready[i]`. A parent selects the entry `i` with `x.out_a[i]`.
 
-- **A.** A request goes to the manager whose range holds its address. `in_a_ready` is the ready of that manager. A request outside each range has no manager, so it is never ready. A client must not send it.
-- **D.** A round-robin arbiter of `util` selects between the responses. A response of more than one beat keeps D until its last beat, and the other managers wait. `beat` counts the beats at the output of the arbiter.
+- **A.** A request goes to the manager whose range holds its address. `in_a_ready` is the ready of that manager. A request outside each range goes to an instance of `Error`.
+- **The gap.** The instance of `Error` exists only when the ranges do not cover each address. When they cover the address space, the crossbar has no logic for it. This is a static decision.
+- **D.** A round-robin arbiter of `util` selects between the responses. `Error` is the input `N` of the arbiter. A response of more than one beat keeps D until its last beat, and the other managers wait. `beat` counts the beats at the output of the arbiter.
 
 The crossbar has one client, so it does not change the field `source`. It has no queue. Put a `Buffer` before or after it for a register stage.
+
+## `Error`
+
+```text
+pub module Error(comptime P: Params)
+```
+
+`Error` is a manager of TL-UL or TL-UH that denies each request, as the TileLink specification requires for an address with no manager. It has the ports `in_a`, `in_a_ready`, `in_d`, and `in_d_ready`. `Xbar` uses it for its gap, and a design can use it alone.
+
+- It takes each beat of a request. A `PutFullData` of more than one beat thus ends before the response.
+- After the last beat of the request, it gives the response on D, and `in_a_ready` is false until the last beat of the response.
+- The response has the `size` and the `source` of the request, `denied` true, and `param`, `sink`, and `data` at 0.
+- The response opcode follows the request opcode: `AccessAck` for a `Put`, `AccessAckData` for a `Get` and for an atomic operation, `HintAck` for an `Intent`, and `Grant` for an `Acquire`.
+- A response with data has each beat that its `size` gives, and each beat has `corrupt` true.
+
+The registers of the response have a reset value, so the data outputs are known after the reset also when `valid` is false.
 
 ## Tests
 

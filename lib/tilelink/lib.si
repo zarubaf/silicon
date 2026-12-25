@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The package `tilelink`, version 0.1.0: the messages of the five TileLink channels, their
-// opcodes, helpers for the beats of a message, a buffer, a crossbar of TL-UL, and a helper that
-// binds two widgets. `README.md` in this directory gives the contract of each item.
+// opcodes, beat helpers, a buffer, a crossbar of TL-UH, a manager that denies each request, and
+// a helper that binds two widgets. `README.md` in this directory gives the contract of each item.
 import base as b;
 import util as u;
 
@@ -334,30 +334,98 @@ fn decode(comptime W: Nat, comptime r: Range, address: UInt[W]) -> Bool {
     return (address >> k) == ((r.base >> k) % (1 << W));
 }
 
-// A crossbar of TL-UL from one client to the managers of the ranges `R`. A request on A goes to
-// the manager whose range holds its address. The responses on D share the channel to the client.
-// A round-robin arbiter selects between them, and a message of more than one beat keeps the
-// channel until its last beat.
-pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N]) {
-    static_assert(valid_params(P) && !P.cached, "Xbar needs valid Params of TL-UL");
-    static_assert(N >= 1, "Xbar needs at least one range");
-    comptime for i in 0..N {
-        static_assert(aligned(R[i]) && R[i].base + R[i].size <= (1 << P.address), "each range is aligned and fits the address");
-    }
-    static_assert(disjoint(N, R), "Xbar needs ranges that do not overlap");
+// The response opcode of an error for each request opcode. An `Acquire` has no meaning without
+// TL-C, and it gets a `Grant`.
+fn error_opcode(op: OpA) -> OpD {
+    return match (op) {
+        OpA::PutFullData => OpD::AccessAck,
+        OpA::PutPartialData => OpD::AccessAck,
+        OpA::ArithmeticData => OpD::AccessAckData,
+        OpA::LogicalData => OpD::AccessAckData,
+        OpA::Get => OpD::AccessAckData,
+        OpA::Intent => OpD::HintAck,
+        OpA::AcquireBlock => OpD::Grant,
+        OpA::AcquirePerm => OpD::Grant,
+    };
+}
+// A manager of TL-UH that denies each request. It takes each beat of a request, then it gives the
+// response on D with `denied`, and with `corrupt` when the response has data. The response has the
+// `size` and the `source` of the request, and a response with data has each of its beats. The
+// manager takes the next request after the last beat of the response.
+pub module Error(comptime P: Params) {
+    static_assert(valid_params(P) && !P.cached, "Error needs valid Params without TL-C");
     input in_a: b::Valid[A[P]];
     output in_a_ready: Bool;
     output in_d: b::Valid[D[P]];
     input in_d_ready: Bool;
-    // A: the request goes to the manager of its address. An address outside each range has no
-    // manager, and its request is never ready.
+    reg busy: Bool = false;
+    reg opcode: OpD = OpD::AccessAck;
+    reg size: UInt[P.size] = 0;
+    reg source: UInt[P.source] = 0;
+    let request = in_a.data;
+    let a_fire = in_a.valid && !busy;
+    let a_beat = beat(P, a_fire, request.size, has_data_a(request.opcode));
+    let taken = a_fire && a_beat.last;
+    let data = has_data_d(opcode);
+    let d_fire = busy && in_d_ready;
+    let d_beat = beat(P, d_fire, size, data);
+    opcode := if (taken) { error_opcode(request.opcode) } else { opcode };
+    size := if (taken) { request.size } else { size };
+    source := if (taken) { request.source } else { source };
+    busy := if (taken) {
+        true
+    } else {
+        if (d_fire && d_beat.last) { false } else { busy }
+    };
+    in_a_ready := !busy;
+    in_d := b::Valid[D[P]](D[P](opcode, 0, size, source, 0, true, 0, data), busy);
+}
+
+// The ranges cover each address: they do not overlap, so their sizes add up to the address space.
+comptime fn covers(P: Params, N: Nat, R: [Range; N]) -> Bool {
+    let mut total = 0;
+    comptime for i in 0..N {
+        total = total + R[i].size;
+    }
+    return total == (1 << P.address);
+}
+
+// A crossbar of TL-UH from one client to the managers of the ranges `R`. A request on A goes to
+// the manager whose range holds its address. A request outside each range goes to an `Error`
+// manager, which exists only when the ranges leave a gap. The responses on D share the channel to
+// the client. A round-robin arbiter selects between them, and a message of more than one beat keeps
+// the channel until its last beat. The `Error` manager has the index `N` in the arbiter.
+pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N]) {
+    static_assert(valid_params(P) && !P.cached, "Xbar needs valid Params without TL-C");
+    static_assert(N >= 1, "Xbar needs at least one range");
+    comptime for i in 0..N {
+        let fits = aligned(R[i]) && R[i].base + R[i].size <= (1 << P.address);
+        static_assert(fits, "range " + str(i) + " (" + str(R[i].base) + ", " + str(R[i].size) + ") is unaligned or too large");
+    }
+    static_assert(disjoint(N, R), "Xbar needs ranges that do not overlap");
+    let gap = !covers(P, N, R);
+    let M = if (gap) { N + 1 } else { N };
+    input in_a: b::Valid[A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[D[P]];
+    input in_d_ready: Bool;
+    // A: the request goes to the manager of its address, or to the `Error` manager.
     let mut a_ready = false;
+    let mut mapped = false;
     comptime for i in 0..N {
         output out_a[i]: b::Valid[A[P]];
         input out_a_ready[i]: Bool;
         let hit = decode(P.address, R[i], in_a.data.address);
         out_a[i] := b::Valid[A[P]](in_a.data, in_a.valid && hit);
         a_ready = a_ready || (hit && out_a_ready[i]);
+        mapped = mapped || hit;
+    }
+    let mut errors = list(Instance[Error, P]);
+    comptime if (gap) {
+        instance error = Error(P);
+        error.in_a := b::Valid[A[P]](in_a.data, in_a.valid && !mapped);
+        a_ready = a_ready || (!mapped && error.in_a_ready);
+        errors.push(error);
     }
     in_a_ready := a_ready;
     // D: after the first beat of a message, only the manager of that message can go on.
@@ -365,18 +433,26 @@ pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N]) {
     wire d_fire: Bool;
     wire d_message: D[P];
     let d_beat = beat(P, d_fire, d_message.size, has_data_d(d_message.opcode));
-    reg owner: UInt[b::index_width(N)] = 0;
-    let mut responses = [b::Valid[D[P]]; N]();
-    let mut allowed = [Bool; N]();
+    reg owner: UInt[b::index_width(M)] = 0;
+    let mut responses = [b::Valid[D[P]]; M]();
+    let mut allowed = [Bool; M]();
+    comptime for i in 0..M {
+        allowed[i] = d_beat.first || owner == i;
+    }
     comptime for i in 0..N {
         input out_d[i]: b::Valid[D[P]];
         output out_d_ready[i]: Bool;
-        allowed[i] = d_beat.first || owner == i;
         responses[i] = b::Valid[D[P]](out_d[i].data, out_d[i].valid && allowed[i]);
+    }
+    comptime if (gap) {
+        responses[N] = b::Valid[D[P]](errors[0].in_d.data, errors[0].in_d.valid && allowed[N]);
     }
     let arbitration = u::round_robin_arbiter(responses, in_d_ready);
     comptime for i in 0..N {
         out_d_ready[i] := arbitration.ready[i] && allowed[i];
+    }
+    comptime if (gap) {
+        errors[0].in_d_ready := arbitration.ready[N] && allowed[N];
     }
     in_d := arbitration.out;
     d_fire := arbitration.out.valid && in_d_ready;
