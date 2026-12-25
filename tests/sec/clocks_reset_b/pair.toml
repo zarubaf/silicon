@@ -1,0 +1,16 @@
+# The subject is correct only when the second clock does not rise while the reset is 1.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_reset_b"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
