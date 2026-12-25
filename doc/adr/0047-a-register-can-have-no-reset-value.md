@@ -66,7 +66,7 @@ A `reg` declaration with `= _` declares a register without a reset value. A `reg
 ```text
 before: resource = "reg", IDENT, ":", type_expr, [ domain_annotation ], "=", expr, ";"
 after:  resource = "reg", IDENT, ":", type_expr, [ domain_annotation ], "=", reset_value, ";"
-        reset_value = "_" | expr ;   (* "_" is the identifier `_` directly before the ";" *)
+        reset_value = "_" | expr ;   (* "_": the token after "=" is the identifier `_`, and the token after `_` is ";" *)
 ```
 
 An example:
@@ -84,7 +84,7 @@ module Hold() {
 
 The core IR of `st` is `(reg st (bits 4) clock$0clk)` and `(next st ...)`. It has no `reset` form.
 
-The parser reads `= _ ;` as one form of the declaration. The `_` is then no expression, so no rule of an expression applies to it. The AST holds `init : Option Expr` with `none`. In each other place, `_` keeps its meaning of today. Thus `reg r: T = (_);` and `reg r: T = _ +% 1;` read a name `_`, which is `S003` when no declaration binds it.
+The parser reads `= _ ;` as one form of the declaration. The `_` is then no expression, so no rule of an expression applies to it. The AST holds `init : Option Expr` with `none`. In each other place, `_` keeps its meaning of today. Thus `reg r: T = (_);` and `reg r: T = _ +% 1;` read a name `_`, which is `S003` when no declaration binds it. Spaces and comments can come between `=`, `_`, and `;`. `Print` writes ` = (_)` for a present value that is the name `_`, because ` = _` parses back as no value. Thus `parse_print` holds.
 
 The options:
 
@@ -100,7 +100,7 @@ Option E is the recommendation. The language has no channel for a warning, so a 
 
 Option A is the main rejected option, and it has a fair case. It follows two rules of the project: merge two concepts where they overlap, and add no token without need ([ADR 0041](0041-contract-clauses-are-contextual-words-of-a-signature.md), [ADR 0046](0046-a-receiver-call-can-name-its-function-by-a-path.md)). It is also the default of SystemVerilog and of Chisel (`Reg` against `RegInit`). Its only cost is the silent default. The owner can still choose A before the acceptance of this ADR. Then sections 8 and 9 take the text of option A that `Open` gives.
 
-E adds no token and no concept, and it keeps `_` in its one meaning. E also changes one meaning. A source can bind the name `_` today, for example `let _ = 0;`. Under E, `reg r: T = _;` then means no reset, not the value of that binding. No file of `tests/` and `lib/` binds `_`, so no test changes.
+E adds no token and no concept, and it keeps `_` in its one meaning. E also changes one meaning. A source can bind the name `_` today, for example `let _ = 0;`. Under E, `reg r: T = _;` then means no reset, not the value of that binding. Such a source elaborates today, so it changes its meaning. `reg r: T = (_);` reads the binding. No file of `tests/` and `lib/` binds `_`, so no test changes.
 
 ### 2. Semantics in the 2-state model
 
@@ -112,7 +112,7 @@ The rules:
 
 Thus the register keeps its start value until the first edge of its clock. A hold form such as `st := if (en) { d } else { st };` keeps it until the first edge with `en`. This is the "first write" of the owner decision.
 
-A reset does nothing to such a register. The domain keeps its reset input, because each domain has a clock and a reset (front-end spec, section 7.5). The other registers of the domain use it.
+A reset sets only the registers with a reset value, which include the response registers of a memory. A reset does not set a register without a reset value or a memory word. Such a register takes its next value also during a reset, so its value after a reset can depend on the start state and on the inputs of the reset steps. The domain keeps its reset input, because each domain has a clock and a reset (front-end spec, section 7.5). The other registers of the domain use it.
 
 **An aggregate register.** The rule is all or none for each declaration. `reg r: T = v;` gives each leaf the reset constant of its part of `v`, as today. `reg r: T = _;` gives no leaf a reset. The source has no form for a partial value, and it gets none. `_` is no value, so `(0, _)` is no reset value either. A design that needs a reset on some fields declares two registers.
 
@@ -153,7 +153,7 @@ Two statements become weaker. Neither is a theorem today:
 - **After a reset, the state is known.** Front-end spec, section 11.2, says: "A design that needs a defined start applies its reset". This stays true only for the registers with a reset value. After a reset, the outputs can now depend on the start state through a register without a reset value. They could already do so through a word of a memory.
 - **Determinism of the outputs.** `solution_unique` and `interp_step` keep their statements: the outputs are a function of the state and the input. Over a run, the outputs are a function of the start state and the inputs. With a register without a reset value, this dependence can last after each reset.
 
-The prose that states the stronger form changes in the spec slice. These are section 11.2 of the front-end spec, section 7 of [the contracts spec](../design/2026-12-19-contracts.md), and chapter 2 of the book. The contracts spec says: "Each native register has a synchronous reset, so a clocked top always has a reset step". The second part stays true, because each clocked domain has a reset input.
+The prose that states the stronger form changes in the spec slice. These are section 11.2 of the front-end spec and section 7 of [the contracts spec](../design/2026-12-19-contracts.md). Chapter 2 of the book changes in slice 5. The contracts spec says: "Each native register has a synchronous reset, so a clocked top always has a reset step". The second part stays true, because each clocked domain has a reset input.
 
 ### 4. A read before the first write
 
@@ -202,7 +202,7 @@ A register without a reset value lowers to `seq.compreg %next, %clk : iW`, with 
 
 The actual machine is the core `step` of the design, and `Source/Actual.lean` already writes `none` for a register without a reset. Thus the contracts need no new form.
 
-A certificate gives the after-reset guarantee only (contracts spec, section 7). The obligations need equal outputs in each cycle after a reset, from each actual state. `reset_spec` gives one fixed start of the specification. Take a design whose output can show the value of a register without a reset value after a reset. Two start states then give two output traces, and one specification trace cannot equal both. Such a design has no certificate at all, for each specification.
+A certificate gives the after-reset guarantee only (contracts spec, section 7). The obligations need equal outputs in each cycle after a reset, from each actual state. `reset_spec` gives one fixed start of the specification. Take a design whose output can show the value of a register without a reset value after a reset. Two start states then give two output traces, and one specification trace cannot equal both. `Cycle.trace` makes `A.run (A.next a r) is` equal to `S.run S.start is`, independent of `a` and of the reset input `r`. Take two actual states `a` and `a'`, two reset inputs `r` and `r'`, and a list `is` that the specification allows from `S.start`. When `A.run (A.next a r) is` and `A.run (A.next a' r') is` differ, the design has no certificate for that specification.
 
 The queue of slice 4 is such a design: it shows the data of an empty entry. Thus it cannot get a certificate. A design whose outputs never show such a value can still get one. Its relation `R` must then leave the value of that register free.
 
@@ -237,6 +237,7 @@ Each slice is below 1,500 changed lines. No commit touches `lean/` and `crates/`
    - Front-end spec: the rows of section 7.5, the dump of section 11.1, and the start state of section 11.2.
    - The history of the front end: decision row F81.
    - Contracts spec: the sentences of section 7.
+   - [The Chipyard design](../design/2026-12-22-chipyard-equivalence.md): decision 3 of section 13.5 and the sentence of section 10 that the vectors must start with a reset. Each gets the statement that a reset step does not remove the dependence on the zero start.
    - The row "Register without a reset value" keeps its old text, because the code still has it.
    - Done: `just ci` passes, with `doc-sentence-lines` and `spec-texts`. No file below `lean/`, `crates/`, or `tests/` changes.
 
@@ -246,7 +247,7 @@ Each slice is below 1,500 changed lines. No commit touches `lean/` and `crates/`
 
    1. Lean code: the modules and the proofs of section 3. The same commit changes the text of the row in the front-end spec. `lake build` passes with no `sorry`.
    2. Lean tests: the new cases of `lean/Silicon/Source/Test/`.
-   3. Rust code: `crates/parse` (`ast.rs`, `stmt.rs`, `lower.rs`, `dump.rs`), `crates/resolve/src/walk.rs`, and `crates/typeck/src/walk.rs`. Also `crates/elab` (`scan.rs`, `eval/inst/stmt.rs`, `eval/inst/design.rs`, `flatten.rs`). Each of them reads the value of a source `reg` today.
+   3. Rust code: `crates/parse` (`ast.rs`, `stmt.rs`, `lower.rs`, `dump.rs`), `crates/resolve/src/walk.rs`, and `crates/typeck/src/walk.rs`. Also `crates/elab` (`scan.rs`, `eval/inst/stmt.rs`, `eval/inst/design.rs`, `flatten.rs`). Each of them reads the value of a source `reg` today. Then commit 3b: the Rust test expectations of `crates/parse/src/dump.rs`, in a commit of their own, because the dump of each `reg` changes.
    4. `srcgen`: `reset_value` in `crates/srcgen/src/lift.rs` lifts a core register with `reset: None` to `= _`, in place of `Unsupported::Reset`. The lift stays within the rule `srcgen-size`. Then `diff-si` covers the feature.
    5. Source expectations: the three pins of section 8. New files in `tests/source/run/` cover a scalar, an aggregate, a domain annotation, and two instances. `doc/guide/testing.md` names them as designs that depend on the zero start (section 5).
    6. `xtask`: `side` in `xtask/src/sec/names.rs` takes the reset of the side from the registers today, with `resets.first()`. A `-` row breaks this, and a hierarchy with only such registers has no reset to find. The new rule skips each `-` row, and it takes the reset from the pair file when no register has one. The module comment and the testing guide lose "a register with no reset is a fault until #696".
