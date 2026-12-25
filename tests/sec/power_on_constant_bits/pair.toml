@@ -1,0 +1,15 @@
+# Two bits of a register that get 0 in each update: Yosys must not remove
+# them, or their power-on value of cycle 0 is lost.
+map = "map.txt"
+
+[reference]
+file = "../designs/upper.sv"
+top = "upper"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/upper_masked.sv"
+top = "upper"
+clock = "clock"
+reset = "reset"

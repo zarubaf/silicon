@@ -1,0 +1,4 @@
+power-on slot[0] slot[0]
+power-on slot[1] slot[1]
+power-on slot[2] slot[2]
+power-on slot[3] slot[3]

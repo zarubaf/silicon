@@ -1,0 +1,15 @@
+# A memory with a start value of each word against the same memory with none.
+# A start value is a fault, so no engine runs.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank_init.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

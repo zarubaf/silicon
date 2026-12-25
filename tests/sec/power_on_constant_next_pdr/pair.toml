@@ -1,0 +1,14 @@
+# The pair `power_on_constant_next` with `abc pdr` alone.
+engines = ["abc pdr"]
+
+[reference]
+file = "../designs/constant_next.sv"
+top = "constant_next"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/twin_zero.sv"
+top = "twin"
+clock = "clock"
+reset = "reset"

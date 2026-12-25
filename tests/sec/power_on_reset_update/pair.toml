@@ -1,0 +1,15 @@
+# Two registers that differ only in a reset cycle, so in the update of cycle 0:
+# the engine finds the difference in cycle 1.
+map = "map.txt"
+
+[reference]
+file = "../designs/follow.sv"
+top = "follow"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/follow_reset.sv"
+top = "follow_reset"
+clock = "clock"
+reset = "reset"

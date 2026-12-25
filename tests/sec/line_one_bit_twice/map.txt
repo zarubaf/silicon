@@ -1,0 +1,2 @@
+power-on a c
+power-on b c
