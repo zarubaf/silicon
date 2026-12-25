@@ -1,21 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The reading of Yosys of one side, as the checks with no engine need it:
-//! the ports, the registers, and the bits that the reset sets. The input is
-//! the RTLIL text that Yosys writes after `proc` and `flatten`, so each
-//! register is one cell and the side is one module.
-//!
-//! A register bit **has a reset** when Yosys proves its value in cycle 1 a
-//! constant: with the reset port at its active level, the constant
-//! propagation of Yosys gives the `D` input of its register 0 or 1
-//! ([`super::engine::reset_probe`]). Only such a bit keeps its real value in
-//! cycle 1; the miter gives each other bit a fresh value. The propagation is
-//! not complete, so a missed reset gives a fresh value and can make a
-//! correct pair fail, but not pass. Rule 4 of the start relation does not
-//! use this reading ([`super::engine::reset_sets`]).
+//! the ports and the registers. The input is the RTLIL text that Yosys
+//! writes after `proc` and `flatten`, so each register is one cell and the
+//! side is one module.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 
 /// A port of a side: its name, its width, and whether it is an input.
 pub type Port = (String, usize, bool);
@@ -24,11 +15,7 @@ pub type Port = (String, usize, bool);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Register {
     pub name: String,
-    /// Whether each bit has a reset, from bit 0.
-    pub reset: Vec<bool>,
-    /// Whether a proof shows that the reset does not set the register. Only
-    /// a register of a start pair gets the query.
-    pub unset: bool,
+    pub width: usize,
 }
 
 /// The ports without the clock and the reset, and the registers.
@@ -50,9 +37,6 @@ struct Module {
     cells: Vec<Cell>,
     /// The connections of the module between two whole wires.
     aliases: Vec<(String, String)>,
-    /// Each signal that a connection of the module or the output `Y` of a
-    /// cell drives, with a signal that it reads.
-    links: Vec<(String, String)>,
     /// Whether a wire has a start value.
     init: bool,
     /// The first constant with an `x` or a `z`. The reading gives each `x`
@@ -63,8 +47,6 @@ struct Module {
 fn parse(text: &str) -> Module {
     let mut module = Module::default();
     let mut cell: Option<Cell> = None;
-    // The signals of the connections of the cell `cell`.
-    let mut pins: Vec<String> = Vec::new();
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         let unknown = |values: &[&str]| {
@@ -87,19 +69,10 @@ fn parse(text: &str) -> Module {
                 module.wires.push(wire);
             }
             (["cell", kind, _], None) => cell = Some(((*kind).to_owned(), BTreeMap::new())),
-            (["end"], Some((kind, fields))) => {
-                if kind != "$dff" {
-                    let output = fields.get("\\Y").cloned().unwrap_or_default();
-                    let pins = pins.drain(..).filter(|pin| *pin != output);
-                    module.links.extend(pins.map(|pin| (output.clone(), pin)));
-                }
-                pins.clear();
-                module.cells.extend(cell.take());
-            }
+            (["end"], Some(_)) => module.cells.extend(cell.take()),
             ([key @ ("parameter" | "connect"), name, value @ ..], Some((_, fields))) => {
                 if *key == "connect" {
                     module.unknown = module.unknown.take().or_else(|| unknown(value));
-                    pins.push(value.join(" "));
                 }
                 fields.insert((*name).to_owned(), value.join(" "));
             }
@@ -108,43 +81,11 @@ fn parse(text: &str) -> Module {
                 if let [a, b] = rest {
                     module.aliases.push(((*a).to_owned(), (*b).to_owned()));
                 }
-                if let Some(at) = signal_end(rest) {
-                    let (driven, read) = rest.split_at(at);
-                    module.links.push((driven.join(" "), read.join(" ")));
-                }
             }
             _ => {}
         }
     }
     module
-}
-
-/// The count of the words of the first signal of the words `words`: a
-/// wire with its range, a constant, or a list in braces.
-fn signal_end(words: &[&str]) -> Option<usize> {
-    if words.first() != Some(&"{") {
-        let range = words.get(1).is_some_and(|w| w.starts_with('['));
-        return (!words.is_empty()).then_some(if range { 2 } else { 1 });
-    }
-    let mut depth = 0_usize;
-    for (at, word) in words.iter().enumerate() {
-        match *word {
-            "{" => depth += 1,
-            "}" => depth -= 1,
-            _ => {}
-        }
-        if depth == 0 {
-            return Some(at + 1);
-        }
-    }
-    None
-}
-
-/// The names of the wires of the RTLIL signal `signal`.
-fn wires(signal: &str) -> impl Iterator<Item = &str> {
-    signal
-        .split_whitespace()
-        .filter(|w| w.starts_with(['\\', '$']))
 }
 
 impl Module {
@@ -243,50 +184,17 @@ fn cell_fault(kind: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether each bit of the RTLIL signal `signal` is a constant 0 or 1, from
-/// bit 0. A signal is a wire, a part of a wire, a constant such as `4'01x0`
-/// or `-1`, or a list of them in braces with the highest part first.
-fn constant_bits(signal: &str, module: &Module) -> Result<Vec<bool>> {
-    let mut found = Vec::new();
-    let words = signal.split_whitespace();
-    let mut words = words.filter(|w| !matches!(*w, "{" | "}")).peekable();
-    while let Some(word) = words.next() {
-        let constant = word.starts_with(|c: char| c.is_ascii_digit() || c == '-');
-        match (constant, word.split_once('\'')) {
-            (true, Some((_, bits))) => {
-                found.extend(bits.chars().map(|bit| matches!(bit, '0' | '1')));
-                continue;
-            }
-            // RTLIL writes a constant of 32 bits as a decimal integer.
-            (true, None) => {
-                found.extend([true; 32]);
-                continue;
-            }
-            (false, _) => {}
-        }
-        let width = module.width(word).context("a signal names no wire")?;
-        let range = words.next_if(|w| w.starts_with('['));
-        let count = match range.map(|r| r.trim_matches(['[', ']'])) {
-            None => width,
-            Some(range) => {
-                let (high, low) = range.split_once(':').unwrap_or((range, range));
-                high.parse::<usize>()? + 1 - low.parse::<usize>()?
-            }
-        };
-        found.extend(std::iter::repeat_n(false, count));
-    }
-    found.reverse();
-    Ok(found)
-}
 /// The public name of an RTLIL name, without its `\\`.
 fn public(name: &str) -> Option<&str> {
     name.strip_prefix('\\')
 }
 
 /// Reads one side: `plain` is its RTLIL after `proc` and `flatten`. `clock`
-/// and `reset` name the control ports of the unit. Returns the side with no bit
-/// that has a reset or is free, or the fault that stops the comparison
-/// before an engine runs.
+/// and `reset` name the control ports of the unit. Returns the side, or the
+/// fault that stops the comparison before an engine runs. A start value of
+/// a register is a fault: a `power-on` line would force the value of its
+/// partner, and a value on one side would then remove behaviors of the
+/// other side.
 pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side, String>> {
     let module = parse(plain);
     let mut ports = Vec::new();
@@ -336,82 +244,10 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
         }
         registers.push(Register {
             name: name.to_owned(),
-            reset: vec![false; width],
-            unset: false,
+            width,
         });
     }
     Ok(Ok(Side { ports, registers }))
-}
-
-/// Marks each register bit of `side` that the reset sets. `probe` is the
-/// RTLIL of [`super::engine::reset_probe`]: the side with its reset at the
-/// active level, after the propagation of the constants.
-pub fn resets(probe: &str, side: &mut Side) -> Result<()> {
-    let module = parse(probe);
-    let mut by_name = BTreeMap::new();
-    for (at, register) in side.registers.iter().enumerate() {
-        by_name.entry(register.name.clone()).or_insert(at);
-    }
-    for (kind, fields) in &module.cells {
-        let (Some(q), Some(d)) = (fields.get("\\Q"), fields.get("\\D")) else {
-            continue;
-        };
-        let at = public(q).and_then(|name| by_name.get(name));
-        let register = at.and_then(|at| side.registers.get_mut(*at));
-        if let (true, Some(register)) = (kind == "$dff", register) {
-            let constant = constant_bits(d, &module)?;
-            ensure!(
-                constant.len() == register.reset.len(),
-                "the register `{}` changes its width",
-                register.name
-            );
-            register.reset = constant;
-        }
-    }
-    Ok(())
-}
-
-/// The registers of the side `plain` whose cone holds the input `input`.
-/// The cone of a register is the set of wires that the inputs `D` and `CLK`
-/// of its cell read through cells and connections, up to the outputs of
-/// registers. It is a set of whole wires, so it holds each wire on which the
-/// next value depends, and more. Thus an input outside the cone does not
-/// change the next value of the register, for any state and any other input.
-/// The search runs once, forward from the input. Each cell other than a
-/// register must be a cell of [`PLAIN`], [`FREE`], or [`ANY`], whose one
-/// output is `Y`.
-pub fn read_by(plain: &str, input: &str) -> Result<BTreeSet<String>> {
-    let module = parse(plain);
-    let mut kinds = module.cells.iter().map(|c| c.0.as_str());
-    if let Some(kind) = kinds.find(|k| *k != "$dff" && cell_fault(k).is_some()) {
-        bail!("the cone of a register has a cell `{kind}`");
-    }
-    let mut readers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (driven, read) in &module.links {
-        for wire in wires(read) {
-            readers.entry(wire).or_default().extend(wires(driven));
-        }
-    }
-    let start = format!("\\{input}");
-    let mut found = vec![start.as_str()];
-    let mut seen: BTreeSet<&str> = found.iter().copied().collect();
-    while let Some(wire) = found.pop() {
-        for reader in readers.get(wire).into_iter().flatten() {
-            if seen.insert(reader) {
-                found.push(reader);
-            }
-        }
-    }
-    let mut registers = BTreeSet::new();
-    for (_, fields) in module.cells.iter().filter(|c| c.0 == "$dff") {
-        let pins = ["\\D", "\\CLK"].iter().filter_map(|pin| fields.get(*pin));
-        let mut cone = pins.flat_map(|signal| wires(signal));
-        let q = fields.get("\\Q").and_then(|q| public(q));
-        if let (true, Some(q)) = (cone.any(|wire| seen.contains(wire)), q) {
-            registers.insert(q.to_owned());
-        }
-    }
-    Ok(registers)
 }
 
 /// One cut of a register of the flat miter: the wire of the register, the

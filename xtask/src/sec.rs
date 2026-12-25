@@ -15,16 +15,11 @@
 //! Verilog name maps of two Silicon sides ([`names`]), and the lines of `map`
 //! replace generated pairs.
 //!
-//! The command prints one line for each pair, with one of five classes:
+//! The command prints one line for each pair, with one of four classes:
 //!
 //! - `PASS`: an engine proves the obligation for all time, by an induction
-//!   step or by `abc pdr`, and the cover holds. The pair has no start pair.
-//! - `CONDITIONAL`: the same proof for a pair with a start relation. It holds
-//!   only if each start pair holds equal values in cycle 1, and no engine
-//!   proves that condition: the shared value of cycle 1 replaces the update
-//!   of cycle 0, which can read the free start state. Rule 4 of the map is a
-//!   necessary check of the condition, not a proof. Thus the class is no
-//!   `PASS`.
+//!   step or by `abc pdr`, and the cover holds. The line lists the pairs of
+//!   power-on values, because the claim holds for this witness.
 //! - `FAIL`: a check with no engine finds a fault, or an engine gives a
 //!   counterexample.
 //! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
@@ -41,7 +36,6 @@ mod names;
 mod pattern;
 mod rtlil;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -162,52 +156,6 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
     Ok((prefix.with_extension("sv"), top.name().to_owned()))
 }
 
-/// Sets `unset` of each register of the side `read` that is in a start pair
-/// of `pairs`, when a proof shows that the reset does not set it (rule 4).
-/// `plain` is the RTLIL of the side, `index` the side, and `source` its pair
-/// description. A side with no reset input has no reset that sets a
-/// register. A register whose cone does not hold the reset has its proof
-/// with no solver ([`rtlil::read_by`]). Each other register gets the query of
-/// [`engine::reset_sets`].
-fn prove_starts(
-    dir: &Path,
-    (index, source, plain): (usize, &Source, &str),
-    pairs: &[map::Pair],
-    read: &mut rtlil::Side,
-) -> Result<()> {
-    let names: Vec<&str> = read.registers.iter().map(|r| r.name.as_str()).collect();
-    let known: BTreeSet<&str> = names.iter().copied().collect();
-    let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
-    let starts = starts.map(|p| [p.reference.as_str(), p.subject.as_str()][index]);
-    let starts: Vec<&str> = starts.filter(|s| known.contains(s)).collect();
-    if starts.is_empty() {
-        return Ok(());
-    }
-    let mut queried = Vec::new();
-    if let Some(reset) = &source.reset {
-        let readers = rtlil::read_by(plain, reset)?;
-        queried.extend(starts.iter().filter(|s| readers.contains(**s)).copied());
-    }
-    let asked: BTreeSet<&str> = queried.iter().copied().collect();
-    let mut proved: BTreeSet<&str> = starts
-        .iter()
-        .filter(|s| !asked.contains(*s))
-        .copied()
-        .collect();
-    if let (Some(reset), false) = (&source.reset, queried.is_empty()) {
-        let inputs = read.ports.iter().filter(|p| p.2);
-        let inputs: Vec<(&str, usize)> = inputs.map(|p| (p.0.as_str(), p.1)).collect();
-        let controls = (source.clock.as_str(), reset.as_str(), source.low);
-        let proofs = engine::reset_sets(dir, index, controls, &inputs, &names, &queried)?;
-        let found = queried.iter().zip(proofs).filter(|(_, proof)| *proof);
-        proved.extend(found.map(|(start, _)| *start));
-    }
-    for register in &mut read.registers {
-        register.unset = proved.contains(&register.name.as_str());
-    }
-    Ok(())
-}
-
 /// The register map of `pair` from the Verilog name maps of its two Silicon
 /// sides, which `silicon build` writes into `dir`. A line of the file `map`
 /// replaces the generated pairs of its registers. The clock and the reset of
@@ -263,14 +211,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
             }
         };
         match rtlil::read(&plain, &source.clock, source.reset.as_deref())? {
-            Ok(mut read) => {
-                if let Some(reset) = &source.reset {
-                    let probe = engine::reset_probe(dir, index, reset, !source.low)?;
-                    rtlil::resets(&probe, &mut read)?;
-                }
-                prove_starts(dir, (index, source, &plain), &pairs, &mut read)?;
-                sides.push(read);
-            }
+            Ok(read) => sides.push(read),
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
@@ -295,13 +236,13 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         .map(|s| (s.clock.as_str(), s.reset.as_deref(), s.low));
     let miter = miter::miter([reference, subject], controls, &pairs);
     engine::build(dir, &miter)?;
-    let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
-    let starts: Vec<String> = starts
+    let shown: Vec<String> = pairs
+        .iter()
         .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
         .collect();
     let record = format!(
-        "the cover reaches cycle 2; the start relation: [{}]",
-        starts.join(", ")
+        "the cover reaches cycle 2; the power-on pairs: [{}]",
+        shown.join(", ")
     );
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0])?;
     if status == Status::Unknown {
@@ -320,7 +261,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         failed.sort_by_key(|(label, cycle)| (*cycle, label.starts_with("inv_")));
         match (status, failed.first()) {
             (Status::Pass, _) => {
-                return Ok(proof_line(name, solver, !starts.is_empty(), &record));
+                return Ok(format!("PASS {name}: a proof by `{solver}`; {record}"));
             }
             (Status::Unknown, _) => {}
             (Status::Fail, None) => bail!("`{solver}` gives a counterexample with no assertion"),
@@ -338,31 +279,17 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     Ok(format!("UNKNOWN {name}: {found}; {record}"))
 }
 
-/// The result line of a proof of the pair `name` by `solver`. A proof with
-/// a start relation (`conditional`) holds only under the condition that each
-/// start pair holds equal values in cycle 1, so it is no `PASS`.
-fn proof_line(name: &str, solver: &str, conditional: bool, record: &str) -> String {
-    if conditional {
-        let condition = "if each start pair holds equal values in cycle 1";
-        format!("CONDITIONAL {name}: a proof by `{solver}` {condition}; {record}")
-    } else {
-        format!("PASS {name}: a proof by `{solver}`; {record}")
-    }
-}
-
-/// The count of the result lines `lines` and of each class. A `CONDITIONAL`
-/// line is no `PASS`, and an `EXEMPT` line is no evidence: no engine ran on
-/// its pair.
+/// The count of the result lines `lines` and of each class. An `EXEMPT` line
+/// is no evidence: no engine ran on its pair.
 fn summary(lines: &[String]) -> String {
     let count = |class: &str| {
         let prefix = format!("{class} ");
         lines.iter().filter(|l| l.starts_with(&prefix)).count()
     };
     format!(
-        "{} pairs: {} PASS, {} CONDITIONAL, {} FAIL, {} UNKNOWN, {} EXEMPT with no evidence",
+        "{} pairs: {} PASS, {} FAIL, {} UNKNOWN, {} EXEMPT with no evidence",
         lines.len(),
         count("PASS"),
-        count("CONDITIONAL"),
         count("FAIL"),
         count("UNKNOWN"),
         count("EXEMPT")

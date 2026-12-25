@@ -4,7 +4,8 @@
 //! emitted names (#699). The pair key `names = true` selects it.
 //!
 //! A register of the reference pairs with the register of the same path in
-//! the subject, as an `invariant` pair: the engine proves it. A register that
+//! the subject, as an `invariant` pair: the two registers have one power-on
+//! value, and the engine proves them equal in each cycle. A register that
 //! `firtool` removed has no pair. Each register of the source language has a
 //! reset, so a register with no reset is a fault until #696. A line of the
 //! file `map` of the pair replaces each generated pair of its registers, for
