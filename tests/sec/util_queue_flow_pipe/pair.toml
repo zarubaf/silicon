@@ -1,0 +1,16 @@
+# The `Queue` of the package `util` of depth 1 with `Flow` and `Pipe`, against a queue in
+# SystemVerilog with the rules of Chisel. Neither side resets its words.
+map = "map.txt"
+
+[reference]
+file = "../designs/util_queue.sv"
+top = "util_queue_flow_pipe"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/util.si"
+deps = "../../../lib/util.deps"
+top = "Fifo(1, true, true)"
+clock = "clock$0clk"
+reset = "clock$0rst"

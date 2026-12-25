@@ -1,0 +1,16 @@
+# `util_queue_pipe` against a mutant of the queue in SystemVerilog:
+# `PIPE` has no effect.
+map = "map.txt"
+
+[reference]
+file = "../designs/util_queue.sv"
+top = "util_queue_pipe_mutant"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/util.si"
+deps = "../../../lib/util.deps"
+top = "Fifo(1, false, true)"
+clock = "clock$0clk"
+reset = "clock$0rst"

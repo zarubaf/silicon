@@ -1,0 +1,51 @@
+// The queue and the arbiters of the package `util` with one port for each field, so that the
+// port names equal the names of `util_queue.sv` and `util_arbiter.sv`.
+import base as b;
+import util as u;
+module Fifo(comptime D: Nat, comptime Flow: Bool, comptime Pipe: Bool) {
+    input enq_valid: Bool;
+    input enq_data: UInt[8];
+    output enq_ready: Bool;
+    output deq_valid: Bool;
+    output deq_data: UInt[8];
+    input deq_ready: Bool;
+    output count: UInt[b::index_width(D + 1)];
+    instance q = u::Queue(UInt[8], D, Flow, Pipe);
+    q.enq := b::Valid[UInt[8]](enq_data, enq_valid);
+    q.deq_ready := deq_ready;
+    enq_ready := q.enq_ready;
+    deq_valid := q.deq.valid;
+    deq_data := q.deq.data;
+    count := q.count;
+}
+fn inputs(v0: Bool, d0: UInt[8], v1: Bool, d1: UInt[8], v2: Bool, d2: UInt[8]) -> [b::Valid[UInt[8]]; 3] {
+    return [b::Valid[UInt[8]](d0, v0), b::Valid[UInt[8]](d1, v1), b::Valid[UInt[8]](d2, v2)];
+}
+module Arbiter(comptime RoundRobin: Bool) {
+    input in0_valid: Bool;
+    input in0_data: UInt[8];
+    input in1_valid: Bool;
+    input in1_data: UInt[8];
+    input in2_valid: Bool;
+    input in2_data: UInt[8];
+    input out_ready: Bool;
+    output in0_ready: Bool;
+    output in1_ready: Bool;
+    output in2_ready: Bool;
+    output out_valid: Bool;
+    output out_data: UInt[8];
+    output chosen: UInt[2];
+    let all = inputs(in0_valid, in0_data, in1_valid, in1_data, in2_valid, in2_data);
+    wire a: u::Arbitration[UInt[8], 3];
+    comptime if (RoundRobin) {
+        a := u::round_robin_arbiter(all, out_ready);
+    } else {
+        a := u::priority_arbiter(all, out_ready);
+    }
+    in0_ready := a.ready[0];
+    in1_ready := a.ready[1];
+    in2_ready := a.ready[2];
+    out_valid := a.out.valid;
+    out_data := a.out.data;
+    chosen := a.chosen;
+}

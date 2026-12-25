@@ -1,0 +1,15 @@
+# The `priority_arbiter` of the package `util` against the `Arbiter` of
+# Chisel in SystemVerilog, with three inputs.
+
+[reference]
+file = "../designs/util_arbiter.sv"
+top = "util_priority_arbiter"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/util.si"
+deps = "../../../lib/util.deps"
+top = "Arbiter(false)"
+clock = "clock$0clk"
+reset = "clock$0rst"

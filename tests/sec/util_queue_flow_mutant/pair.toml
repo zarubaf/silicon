@@ -1,0 +1,16 @@
+# `util_queue_flow` against a mutant of the queue in SystemVerilog:
+# an entry that flows through also enters.
+map = "map.txt"
+
+[reference]
+file = "../designs/util_queue.sv"
+top = "util_queue_flow_mutant"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/util.si"
+deps = "../../../lib/util.deps"
+top = "Fifo(2, true, false)"
+clock = "clock$0clk"
+reset = "clock$0rst"

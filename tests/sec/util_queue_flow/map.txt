@@ -1,0 +1,5 @@
+shared u.in_at q.reg$$counter$2c$value
+shared u.out_at q.reg$$counter$3c$value
+shared u.up q.reg$$grew
+shared u.many.word[0] q.reg$$slots$0e
+shared u.many.word[1] q.reg$$slots$1e

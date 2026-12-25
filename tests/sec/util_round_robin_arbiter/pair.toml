@@ -1,0 +1,17 @@
+# The `round_robin_arbiter` of the package `util` against the `RRArbiter`
+# of Chisel in SystemVerilog, with three inputs. Neither side resets the
+# register of the last transfer.
+map = "map.txt"
+
+[reference]
+file = "../designs/util_arbiter.sv"
+top = "util_round_robin_arbiter"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/util.si"
+deps = "../../../lib/util.deps"
+top = "Arbiter(true)"
+clock = "clock$0clk"
+reset = "clock$0rst"

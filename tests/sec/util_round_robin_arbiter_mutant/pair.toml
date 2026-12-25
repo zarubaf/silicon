@@ -1,0 +1,16 @@
+# `util_round_robin_arbiter` against a mutant: the reset sets the register
+# of the last transfer to 0.
+map = "map.txt"
+
+[reference]
+file = "../designs/util_arbiter.sv"
+top = "util_round_robin_arbiter_mutant"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/util.si"
+deps = "../../../lib/util.deps"
+top = "Arbiter(true)"
+clock = "clock$0clk"
+reset = "clock$0rst"
