@@ -1,0 +1,147 @@
+// The package `soc`: the example top of section 5.7 of the diplomacy design, built with the library. Fragments give the number of tiles and a list of devices, each with its range and a builder. The top makes the graph, negotiates one table, gives each tile the parameters of its edge, and builds each device from the list. A `Get` from the host reads the boot ROM, and a `PutFullData` to the UART gets its acknowledge. Each device link has the fixed parameters `WIDE`, because the type of a builder cannot depend on the negotiated parameters of its edge.
+// TOP Soc()
+// DEPS ../../../../lib/soc.deps
+import base as b;
+import tilelink as tl;
+import soc as soc;
+
+const WIDE: tl::Params = tl::Params(32, 64, 4, 1, 3, false);
+struct Reply {
+    a_ready: Bool,
+    d: b::Valid[tl::D[WIDE]],
+}
+type Builder = fn (b::Valid[tl::A[WIDE]], Bool) -> Reply;
+struct Device {
+    name: String,
+    base: Nat,
+    size: Nat,
+    build: Builder,
+}
+
+// A manager that answers each request at once: `AccessAckData` with `word` for a `Get`, and
+// `AccessAck` for each other request.
+module Manager(comptime word: Nat) {
+    input in_a: b::Valid[tl::A[WIDE]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[WIDE]];
+    input in_d_ready: Bool;
+    let get = match (in_a.data.opcode) {
+        tl::OpA::Get => true,
+        _ => false,
+    };
+    let opcode = if (get) { tl::OpD::AccessAckData } else { tl::OpD::AccessAck };
+    in_a_ready := in_d_ready;
+    in_d := b::Valid[tl::D[WIDE]](tl::D[WIDE](opcode, 0, in_a.data.size, in_a.data.source, 0, false, if (get) { UInt[WIDE.data](word) } else { 0 }, false), in_a.valid);
+}
+fn rom(a: b::Valid[tl::A[WIDE]], d_ready: Bool) -> Reply {
+    instance device = Manager(0x1234);
+    device.in_a := a;
+    device.in_d_ready := d_ready;
+    return Reply(device.in_a_ready, device.in_d);
+}
+fn uart(a: b::Valid[tl::A[WIDE]], d_ready: Bool) -> Reply {
+    instance device = Manager(0);
+    device.in_a := a;
+    device.in_d_ready := d_ready;
+    return Reply(device.in_a_ready, device.in_d);
+}
+
+struct Keys {
+    tiles: soc::Key[Nat],
+    devices: soc::Key[List[Device]],
+}
+const NONE: Keys = Keys(soc::Key[Nat](false, 0), soc::Key[List[Device]](false, list(Device)));
+type Fragment = fn (Keys, Keys) -> Keys;
+comptime fn appended(up: Keys, d: Device) -> Keys {
+    let mut c = up;
+    let mut devices = up.devices.v;
+    devices.push(d);
+    c.devices = soc::from(List[Device], List[Device], up.devices, devices);
+    return c;
+}
+comptime fn base(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.tiles = soc::some(Nat, 1);
+    c.devices = soc::some(List[Device], list(Device));
+    return c;
+}
+comptime fn with_bootrom(site: Keys, up: Keys) -> Keys {
+    return appended(up, Device("bootrom", 0x10000, 0x10000, rom));
+}
+comptime fn with_uart(site: Keys, up: Keys) -> Keys {
+    return appended(up, Device("uart", 0x10020000, 0x1000, uart));
+}
+comptime fn two_tiles(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.tiles = soc::some(Nat, 2);
+    return c;
+}
+comptime fn tiny() -> Keys {
+    let mut F = list(Fragment);
+    F.push(two_tiles);
+    F.push(with_uart);
+    F.push(with_bootrom);
+    F.push(base);
+    return soc::resolve(Keys, F, NONE);
+}
+
+// The tiles are clients of the bus, and each device is a manager on an output of the bus.
+comptime fn graph(C: Keys) -> soc::Graph {
+    let mut g = soc::graph();
+    let bus = soc::add(g, soc::xbar("bus"));
+    comptime for t in 0..C.tiles.v {
+        let tile = soc::add(g, soc::source("tile_" + str(t), 2, soc::accesses(8)));
+        soc::link(g, tile, bus);
+    }
+    comptime for i in 0..C.devices.v.len() {
+        let d = C.devices.v[i];
+        let device = soc::add(g, soc::device(d.name, d.base, d.size, 8, soc::accesses(8)));
+        soc::link(g, bus, device);
+    }
+    return g;
+}
+// A link fits the fixed parameters of a builder.
+comptime fn fits(P: tl::Params) -> Bool {
+    return P.address <= WIDE.address && P.data == WIDE.data && P.source <= WIDE.source && P.size <= WIDE.size;
+}
+
+// A tile that shows the first address of its link.
+module Tile(comptime P: tl::Params) {
+    output address: UInt[P.address];
+    address := 0x10000;
+}
+
+module Soc() {
+    let C = tiny();
+    let G = graph(C);
+    let T = soc::negotiate(G);
+    input in_a: b::Valid[tl::A[WIDE]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[WIDE]];
+    input in_d_ready: Bool;
+    comptime for t in 0..C.tiles.v {
+        let P = soc::params(T[t]);
+        instance tile = Tile(P);
+        output tile_address[t]: UInt[P.address];
+        tile_address[t] := tile.address;
+    }
+    let bus = soc::find(G, "bus");
+    instance xbar = tl::Xbar(WIDE, soc::xbar_ranges(G, T, bus));
+    xbar.in_a := in_a;
+    in_a_ready := xbar.in_a_ready;
+    in_d := xbar.in_d;
+    xbar.in_d_ready := in_d_ready;
+    let outs = soc::outward(G, bus);
+    comptime for i in 0..C.devices.v.len() {
+        let Q = soc::params(T[outs[i]]);
+        diagnostic(C.devices.v[i].name, Q);
+        static_assert(fits(Q), "a device link is wider than WIDE");
+        let r = (C.devices.v[i].build)(xbar.out_a[i], xbar.out_d_ready[i]);
+        xbar.out_a_ready[i] := r.a_ready;
+        xbar.out_d[i] := r.d;
+    }
+}
+// STEP in=(clock$0rst true in_a.data.opcode.tag 4 in_a.data.param 0 in_a.data.size 3 in_a.data.source 0 in_a.data.address 0 in_a.data.mask 0 in_a.data.data 0 in_a.data.corrupt false in_a.valid false in_d_ready true) out=(in_a_ready true in_d.data.opcode.tag 0 in_d.data.param 0 in_d.data.size 0 in_d.data.source 0 in_d.data.sink 0 in_d.data.denied true in_d.data.data 0 in_d.data.corrupt false in_d.valid false tile_address[0] 65536 tile_address[1] 65536)
+// STEP in=(clock$0rst false in_a.data.opcode.tag 4 in_a.data.param 0 in_a.data.size 3 in_a.data.source 1 in_a.data.address 65536 in_a.data.mask 255 in_a.data.data 0 in_a.data.corrupt false in_a.valid true in_d_ready true) out=(in_a_ready true in_d.data.opcode.tag 1 in_d.data.param 0 in_d.data.size 3 in_d.data.source 1 in_d.data.sink 0 in_d.data.denied false in_d.data.data 4660 in_d.data.corrupt false in_d.valid true tile_address[0] 65536 tile_address[1] 65536)
+// STEP in=(clock$0rst false in_a.data.opcode.tag 0 in_a.data.param 0 in_a.data.size 2 in_a.data.source 2 in_a.data.address 268566528 in_a.data.mask 15 in_a.data.data 5 in_a.data.corrupt false in_a.valid true in_d_ready true) out=(in_a_ready true in_d.data.opcode.tag 0 in_d.data.param 0 in_d.data.size 2 in_d.data.source 2 in_d.data.sink 0 in_d.data.denied false in_d.data.data 0 in_d.data.corrupt false in_d.valid true tile_address[0] 65536 tile_address[1] 65536)
+// STEP in=(clock$0rst false in_a.data.opcode.tag 4 in_a.data.param 0 in_a.data.size 3 in_a.data.source 0 in_a.data.address 0 in_a.data.mask 0 in_a.data.data 0 in_a.data.corrupt false in_a.valid false in_d_ready true) out=(in_a_ready true in_d.data.opcode.tag 0 in_d.data.param 0 in_d.data.size 0 in_d.data.source 0 in_d.data.sink 0 in_d.data.denied true in_d.data.data 0 in_d.data.corrupt false in_d.valid false tile_address[0] 65536 tile_address[1] 65536)

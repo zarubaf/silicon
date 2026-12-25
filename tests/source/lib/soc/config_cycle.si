@@ -1,0 +1,23 @@
+// The package `soc`: `resolve` rejects a cycle of `site` reads. `p` reads `q`, and `q` reads `p`, so neither key gets a value.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:548
+// expected-message: static assertion failed: key p waits on a cycle of site reads
+import soc as soc;
+struct Keys {
+    p: soc::Key[Nat],
+    q: soc::Key[Nat],
+}
+const NONE: Keys = Keys(soc::Key[Nat](false, 0), soc::Key[Nat](false, 0));
+comptime fn cycle(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.p = soc::from(Nat, Nat, site.q, site.q.v + 1);
+    c.q = soc::from(Nat, Nat, site.p, site.p.v + 1);
+    return c;
+}
+module M() domains() {
+    output p: UInt[8];
+    let mut F = list(fn (Keys, Keys) -> Keys);
+    F.push(cycle);
+    p := soc::resolve(Keys, F, NONE).p.v;
+}
