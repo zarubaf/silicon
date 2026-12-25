@@ -90,7 +90,7 @@ More facts of `TinyRocketConfig`:
 
 ### 4.1 One unit
 
-Take a unit `R` of the reference and its port `S`. A port map gives each port of `R` its partner in `S`. A state map gives a part of a register of `R` its partner in `S`. The obligation has this form:
+Take a unit `R` of the reference and its port `S`. A port map gives each port of `R` its partner in `S`. A state map gives a register of `R` its partner in `S`. The obligation has this form:
 
 1. Take each start state of `R` and each start state of `S`. Each bit that the state map pairs equals its partner. Each other bit is independent on the two sides.
 2. In cycle 0, the reset is 1 on both sides.
@@ -115,13 +115,13 @@ A unit can need more reset cycles. Then the reset is 1 in the first N cycles, an
 
 Each register bit has a free value at power-on, before the update of cycle 0. A design with free start states has a set of behaviors. The equivalence of C1 then needs a witness. For each start state of one side, the witness gives a start state of the other side with the same behavior (section 13.1).
 
-A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on. Each other register bit has its own free value. An `invariant` line implies the `power-on` line of its two registers (section 4.4). The miter states the lines as an assumption on the start state in cycle 0.
+A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on. Each other register bit has its own free value. An `invariant` line implies the `power-on` line of its two registers (section 4.4). The miter states the lines as an assumption on the start state in cycle 0.
 
 An earlier form of this document gave each pair one fresh shared value in cycle 1, in place of the update of cycle 0. That update can read the free start value of another register. Thus the miter trace of a side was not always a real trace of that side (#762). The form before it assumed that each pair is equal in cycle 1. Let `R` have a register `r` with the next value `d`, and let `S` have the next value `~d`. No trace has equal values in cycle 1, so that assumption removes each trace, and the proof passes. A `power-on` line has neither fault: both registers start with one value, they differ in cycle 1, and the proof fails (`vacuous`).
 
 The tool checks two conditions with no engine:
 
-1. The lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width. The pairs that `invariant` lines imply count as lines in this check.
+1. The lines pair the bits one to one. A line names whole registers, so no register is in two lines, and the two registers of a line have the same width. The pairs that `invariant` lines imply count as lines in this check.
 2. No paired bit has a start value on its side, from an `initial` block or from the init of a declaration. A start value has one value only, so a line would force its partner to that value. The tool gives each start value of a register a fault.
 
 A map that breaks a condition gives `FAIL`, or the unit is `EXEMPT` with a reason. Thus a broken condition never gives `PASS`. Section 13.2 gives the statement of a `PASS` and its argument. A wrong line can make a correct pair of designs fail, but it cannot make two different designs pass.
@@ -148,7 +148,7 @@ This document selects one miter that covers the three forms, and the tool has a 
 
 - **Power-on only.** The pair only chooses the witness. The engine proves the outputs.
 - **A shared value.** In each cycle, both sides read the register from one free value. The engine proves that the two next values are equal. The power-on pair is the base case. This is form 2 for that pair. It holds for each state, not only for each state that the design can reach, so it can fail on a correct pair.
-- **An invariant.** The engine proves that the pair is equal in each cycle from cycle 0 on, together with the outputs. This use is for a pair that fails as a shared value, and for a part of a register.
+- **An invariant.** The engine proves that the pair is equal in each cycle from cycle 0 on, together with the outputs. This use is for a pair that fails as a shared value.
 
 The tool does not build the shared value yet. Its map has two kinds of line. A `power-on` line pairs the power-on values only. An `invariant` line pairs them too, and it is an assertion in each cycle, which makes the induction step stronger. Thus the times of section 11 for shared values do not carry over to the tool, for example 2.6 s for `Rocket` against itself.
 
@@ -186,7 +186,7 @@ No reading of `x` as zero is a default. A unit with a visible `x` at its border 
 
 ### 4.6 A unit with no reset
 
-33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register, and it has a reset only when a reset writes it (section 6.4). The obligation of section 4.1 then has no reset in cycle 0. The tool accepts a side with no reset only when the other side has none too.
+33 modules of `TinyRocketConfig` have state and no reset input (#766). Examples are `ClockCrossingReg_w15` and a synchronizer with no reset. The memory modules have no reset either. Each word of a memory is a register, and it has a reset only when a reset writes it (section 6.4). The obligation of section 4.1 then has no reset in cycle 0. The tool accepts a side with no reset only when the other side has none too. A reset port on one side only is a fault with no engine (`reset_none_one_side`). A register with a reset on one side only is no fault: the engine finds its reset value in cycle 1 (`line_reset_one_side`).
 
 Cycle 0 is then a usual cycle. Each register bit has its free power-on value, and the `power-on` lines pair the bits of the two sides.
 
@@ -525,9 +525,9 @@ The start relation of an earlier form of section 4.2 tried to give this witness 
 
 #### The rule
 
-> A `power-on` line of the map pairs a part of a register of `R` with a part of a register of `S`. The two parts have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks two conditions with no engine. First, the lines pair the bits one to one. No bit is in two lines, and the two parts of a line have the same width. The pairs that `shared` and `invariant` lines imply count as lines in this check. Second, no paired bit has a start value on its side, from an `initial` block or from the init of a declaration. The tool has this check today as the fault "a register has a start value", and the rule keeps it.
+> A `power-on` line of the map pairs a register of `R` with a register of `S`. The two registers have one free value at power-on, before cycle 0. Each other register bit has its own free value at power-on. The inputs are equal on the two sides in each cycle from cycle 0 on. The reset is 1 in cycle 0. The engine proves each output equal from cycle 0 on. The tool checks two conditions with no engine. First, the lines pair the bits one to one. No bit is in two lines, and the two registers of a line have the same width. The pairs that `invariant` lines imply count as lines in this check. Second, no paired bit has a start value on its side, from an `initial` block or from the init of a declaration. The tool has this check today as the fault "a register has a start value", and the rule keeps it.
 
-The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays.
+The `power-on` line replaces the `start` line of the earlier form. The class `CONDITIONAL`, the fresh values of cycle 1, and the four rules of the start relation go away. The miter states the line as an assumption on the start state in cycle 0. The cover of section 4.1 stays. A line names whole registers. The `shared` line of rule C (section 13.4) comes with slice 2, and its pairs then count in the check too.
 
 #### Soundness
 
@@ -562,7 +562,7 @@ An earlier form of section 4.1 gave the two sides independent inputs in cycle 0.
 
 Each pair must not pass. The experiments of section 13.6 ran each one.
 
-- **The power-on value through a register with a reset** (`start_power_on`, #762). `R` computes `st` from `y` in cycle 0, and the reset then clears `y`. `S` has no `y`. With the line `power-on st st`, both engines give `FAIL` (`a1`). The witness copies `st` at power-on, and the update of cycle 0 then differs.
+- **The power-on value through a register with a reset** (`power_on_read_in_reset`, #762). `R` computes `st` from `y` in cycle 0, and the reset then clears `y`. `S` has no `y`. With the line `power-on st st`, both engines give `FAIL` (`a1`). The witness copies `st` at power-on, and the update of cycle 0 then differs.
 - **The next values `d` and `~d`** (`vacuous`). Both engines give `FAIL` (`a6`).
 - **A line that is not one to one.** `R` shows `a ^ b` of two registers until a write, and `S` always gives 0. The lines `power-on a c` and `power-on b c` make `a` and `b` equal at power-on. Both engines then give `PASS` (`a7`). Thus the check with no engine is necessary.
 - **A start value on one side.** `R` has `reg a = 1'b0; always @(posedge clock) a <= a; assign q = a;`. `S` has the same text with no start value, and the map has the line `power-on a a`. Without the start value check, both engines give `PASS`, but `S` can show 1 (the review of #775). The check stops the pair before the engine.
@@ -706,7 +706,7 @@ Each slice is one pull request. The tool changes in `xtask/`, and the test pairs
 
 | Slice | Content | Done when |
 | -- | -- | -- |
-| 1 | `power-on` lines replace `start` lines. The miter compares from cycle 0. The one-to-one check replaces rules 1 to 4. | `start_power_on`, `vacuous`, and a new pair with a line that is not one to one give `FAIL`. `reset_none_self` and `memory_self` give `PASS`. The inventory has no `CONDITIONAL` line. |
+| 1 | `power-on` lines replace `start` lines. The miter compares from cycle 0. The one-to-one check replaces rules 1 to 4. | `power_on_read_in_reset`, `vacuous`, and a new pair with a line that is not one to one give `FAIL`. `reset_none_self` and `memory_self` give `PASS`. The inventory has no `CONDITIONAL` line. |
 | 2 | The kind `shared` | `multiply_self` gives `PASS` with `shared` pairs. Each mutant pair gives `FAIL`. A new correct pair that needs a reachable state fails as `shared` and passes as `invariant`. |
 | 3 | The map from `PREFIX.svnames` and the reference netlist, with the rename rules of section 6.3 | A Silicon queue against a reference queue in `tests/sec/` passes with no map file. |
 | 4 | Child stand-ins with inputs compared from cycle 0, and a record with the child results | A pair with a child mutant fails in the child obligation. A pair with a parent that drives a child input in another way fails in the parent obligation. |
