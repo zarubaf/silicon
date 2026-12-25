@@ -162,18 +162,28 @@ pub fn justfile_violations(text: &str) -> Vec<(usize, String, String)> {
     out
 }
 
-/// The comment marker of the SPDX line of a file, or `None` for a file with no SPDX rule.
+/// The license expressions of a file below `lib/`. A port of an upstream file keeps the license of
+/// that file, and the Rocket Chip sources carry both of these licenses (#673).
+const LIB_LICENSES: &[&str] = &["Apache-2.0", "BSD-3-Clause", "Apache-2.0 AND BSD-3-Clause"];
+
+/// The comment marker of the SPDX line of a file, or `None` for a file with no SPDX rule. A Silicon
+/// file has the rule only below `lib/`.
 fn spdx_comment(path: &Path) -> Option<&'static str> {
     match path.extension().and_then(|e| e.to_str()) {
         Some("rs") => Some("//"),
         Some("lean") => Some("--"),
+        Some("si") if path.starts_with("lib") => Some("//"),
         _ => None,
     }
 }
 
 /// The license expressions that the SPDX line of `path` may name.
-fn spdx_licenses(_path: &Path) -> &'static [&'static str] {
-    &["Apache-2.0"]
+fn spdx_licenses(path: &Path) -> &'static [&'static str] {
+    if path.starts_with("lib") {
+        LIB_LICENSES
+    } else {
+        &["Apache-2.0"]
+    }
 }
 
 /// True when `text` starts with an SPDX line that its file permits.
@@ -243,7 +253,10 @@ pub fn check(repo: &Repo) -> Result<Vec<Violation>> {
                 line: Some(1),
                 rule: "tree-spdx",
                 severity: Severity::Error,
-                message: "first line must be the Apache-2.0 SPDX identifier".into(),
+                message: format!(
+                    "first line must be the SPDX identifier of one of: {}",
+                    spdx_licenses(&file.path).join(", ")
+                ),
             });
         }
         if file.path == Path::new("justfile") {
@@ -353,6 +366,26 @@ mod tests {
                 .as_str()
         ));
         assert!(spdx_ok(Path::new("a.md"), "text"));
+    }
+
+    #[test]
+    fn lib_permits_the_licenses_of_its_upstream_ports() {
+        let si = Path::new("lib/rocket/lib.si");
+        for license in ["Apache-2.0", "BSD-3-Clause", "Apache-2.0 AND BSD-3-Clause"] {
+            let text = format!("// SPDX-License-Identifier: {license}\nmodule M() {{}}\n");
+            assert!(spdx_ok(si, &text), "{license}");
+        }
+        assert!(!spdx_ok(si, "// SPDX-License-Identifier: MIT\n"));
+        assert!(!spdx_ok(si, "module M() {}\n"));
+        assert!(spdx_ok(
+            Path::new("lib/x.rs"),
+            "// SPDX-License-Identifier: BSD-3-Clause\n"
+        ));
+        assert!(!spdx_ok(
+            Path::new("xtask/src/a.rs"),
+            "// SPDX-License-Identifier: BSD-3-Clause\n"
+        ));
+        assert!(spdx_ok(Path::new("tests/source/a.si"), "module M() {}\n"));
     }
 
     #[test]
