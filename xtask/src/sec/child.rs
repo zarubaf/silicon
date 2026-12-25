@@ -276,9 +276,15 @@ fn root<'a>(
 
 /// The text `block` of a module without its name, without each source
 /// position, and with each private name `$...` replaced by its number of
-/// first use. The kind of a cell stays.
+/// first use. The kind of a cell stays. A string that holds a private name,
+/// such as the parameter `MEMID` of a memory port, gets the same number in
+/// its quotes, so the port and the line `memory` keep one name.
 fn normal(block: &str) -> String {
-    let mut names: BTreeMap<&str, String> = BTreeMap::new();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let mut number = |name: String| {
+        let next = format!("${}", names.len());
+        names.entry(name).or_insert(next).clone()
+    };
     let mut out = String::new();
     for line in block.lines().skip(1) {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -289,9 +295,15 @@ fn normal(block: &str) -> String {
         }
         for (at, word) in words.iter().enumerate() {
             let kind = at == 1 && words[0] == "cell";
-            if word.starts_with('$') && !kind {
-                let next = format!("${}", names.len());
-                out.push_str(names.entry(word).or_insert(next));
+            let quoted = word.strip_prefix("\"$").and_then(|w| w.strip_suffix('"'));
+            if let Some(rest) = quoted {
+                // RTLIL writes a `\` of a string as `\\`.
+                let name = format!("${}", rest.replace("\\\\", "\\"));
+                out.push('"');
+                out.push_str(&number(name));
+                out.push('"');
+            } else if word.starts_with('$') && !kind {
+                out.push_str(&number((*word).to_owned()));
             } else {
                 out.push_str(word);
             }
@@ -717,6 +729,31 @@ mod tests {
         );
         let wider = KEPT.replace("memory width 1 size 4", "memory width 1 size 8");
         assert!(same([&kept_of(KEPT), &kept_of(&wider)]).is_some());
+    }
+
+    #[test]
+    fn a_private_memory_name_gets_one_number_in_its_line_and_its_ports() {
+        // Two memories of two sizes with private names, as an unnamed block
+        // gives them, and a port that writes the first one.
+        let text = |first: &str, second: &str| {
+            let memid = first.replace('\\', "\\\\");
+            format!(
+                "attribute \\keep_hierarchy 1\nmodule \\leaf\n  wire input 1 \\clk\n  \
+                 memory width 1 size 4 {first}\n  memory width 1 size 8 {second}\n  \
+                 cell $memwr_v2 $w\n    parameter \\MEMID \"{memid}\"\n    \
+                 parameter \\CLK_ENABLE 1'1\n    parameter \\CLK_POLARITY 1'1\n    \
+                 connect \\ADDR 2'00\n    connect \\DATA 1'0\n    connect \\EN 1'1\n    \
+                 connect \\CLK \\clk\n  end\nend\n"
+            )
+        };
+        let one = kept_of(&text("$b$1.m", "$b$2.m"));
+        let renamed = kept_of(&text("$flatten\\u.$b$7.m", "$b$3.m"));
+        assert_eq!(same([&one, &renamed]), None);
+        // The port of the other side writes the memory of 8 words.
+        let swapped = text("$b$1.m", "$b$2.m")
+            .replace("size 4 $b$1.m", "size 4 $b$2.m")
+            .replace("size 8 $b$2.m", "size 8 $b$1.m");
+        assert!(same([&one, &kept_of(&swapped)]).is_some());
     }
 
     #[test]
