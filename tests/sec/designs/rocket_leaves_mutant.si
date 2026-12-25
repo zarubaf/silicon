@@ -1,6 +1,7 @@
 // `rocket_leaves.si` with mutants that cannot drift from the library: each top instances the
 // library module and changes one output for one input value. `Alu` flips the low bit of `io_out`
-// of SRA by 31, and `Breakpoint` clears `io_debug_st` at the address 0x80000000.
+// of SRA by 31, `Breakpoint` clears `io_debug_st` at the address 0x80000000, and `Expander`
+// gives C.EBREAK the field `rs2` 1.
 import rocket as r;
 module Alu() {
     input io_fn: UInt[5];
@@ -49,4 +50,19 @@ module Breakpoint() {
     io_debug_if := u.io_debug_if;
     io_debug_ld := u.io_debug_ld;
     io_debug_st := u.io_debug_st && io_bp_0_address != 0x80000000;
+}
+module Expander() {
+    input io_in: UInt[32];
+    output io_out_bits: UInt[32];
+    output io_out_rd: UInt[5];
+    output io_out_rs1: UInt[5];
+    output io_out_rs2: UInt[5];
+    output io_rvc: Bool;
+    instance e = r::RVCExpander();
+    e.io_in := io_in;
+    io_out_bits := e.io_out_bits;
+    io_out_rd := e.io_out_rd;
+    io_out_rs1 := e.io_out_rs1;
+    io_out_rs2 := if (io_in == 0x9002) { 1 } else { e.io_out_rs2 };
+    io_rvc := e.io_rvc;
 }

@@ -132,6 +132,7 @@ FAIL reset_wrong_level: a counterexample of `smtbmc yices`: the output `q` diffe
 FAIL retime_invariant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL retime_power_on: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL retime_shared: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
+FAIL rvc_mutant: a counterexample of `smtbmc yices`: the output `io_out_rs2` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 FAIL shared_bit_twice: no engine: `st` of the subject is in two lines
 FAIL shared_constant_next: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL shared_next: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
@@ -147,6 +148,7 @@ FAIL shared_wide: a counterexample of `smtbmc yices`: the output `q` differs in 
 FAIL shared_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
 PASS alu_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS breakpoint_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
+PASS rvc_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS silicon_reset_storage: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`reg$$st`, `cnt`/`reg$$cnt`]
 FAIL stages_mutant: a counterexample of `smtbmc yices`: the shared pair `d2`/`d2` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`v1`/`v1`, `v2`/`v2`, `v3`/`v3`, `d1`/`d1`, `d2`/`d2`, `d3`/`d3`]
 FAIL table_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]

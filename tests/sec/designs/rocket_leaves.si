@@ -49,3 +49,18 @@ module Breakpoint() {
     io_debug_ld := u.io_debug_ld;
     io_debug_st := u.io_debug_st;
 }
+module Expander() {
+    input io_in: UInt[32];
+    output io_out_bits: UInt[32];
+    output io_out_rd: UInt[5];
+    output io_out_rs1: UInt[5];
+    output io_out_rs2: UInt[5];
+    output io_rvc: Bool;
+    instance e = r::RVCExpander();
+    e.io_in := io_in;
+    io_out_bits := e.io_out_bits;
+    io_out_rd := e.io_out_rd;
+    io_out_rs1 := e.io_out_rs1;
+    io_out_rs2 := e.io_out_rs2;
+    io_rvc := e.io_rvc;
+}
