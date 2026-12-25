@@ -17,6 +17,10 @@ pub type Port = (String, usize, bool);
 pub struct Register {
     pub name: String,
     pub width: usize,
+    /// The declared index of the bit 0 of the wire, or `None` for a wire
+    /// with an ascending range (`upto`). A range of a map line counts in
+    /// these indices (the design, section 4.13).
+    pub offset: Option<i64>,
     /// Whether the asynchronous reset of the register acts on 1, or `None`
     /// for a register with no asynchronous reset.
     pub asynchronous: Option<bool>,
@@ -127,6 +131,9 @@ pub struct Module {
     pub wires: Vec<(String, usize, Option<String>)>,
     /// The width of each wire by its name, from the first wire of the name.
     widths: BTreeMap<String, usize>,
+    /// The declared index of the bit 0 of each wire, or `None` for a wire
+    /// with an ascending range, by its name.
+    offsets: BTreeMap<String, Option<i64>>,
     pub cells: Vec<Cell>,
     /// The connections of the module, each as its words: a signal, and then
     /// the signal that drives it.
@@ -163,6 +170,10 @@ pub fn parse(text: &str) -> Module {
                 let port = port.find(|d| attributes.contains(d)).map(str::to_owned);
                 let wire = ((*name).to_owned(), width.unwrap_or(1), port);
                 module.widths.entry(wire.0.clone()).or_insert(wire.1);
+                let offset = attributes.iter().position(|w| *w == "offset");
+                let offset = offset.and_then(|at| attributes.get(at + 1)?.parse().ok());
+                let offset = (!attributes.contains(&"upto")).then_some(offset.unwrap_or(0));
+                module.offsets.entry(wire.0.clone()).or_insert(offset);
                 module.wires.push(wire);
             }
             (["cell", kind, name], None) => {
@@ -492,6 +503,7 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
         registers.push(Register {
             name: name.to_owned(),
             width,
+            offset: module.offsets.get(q).copied().unwrap_or(Some(0)),
             asynchronous: asynchronous.then(|| cell.is_one("\\ARST_POLARITY")),
         });
     }
@@ -649,6 +661,7 @@ mod tests {
         let register = Register {
             name: "a".to_owned(),
             width: 2,
+            offset: Some(0),
             asynchronous: None,
         };
         assert_eq!(found.registers, [register]);
