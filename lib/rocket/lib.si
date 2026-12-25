@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint}.scala of Rocket Chip
+// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC}.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
 // public Chisel source. Each section names its upstream file and the license of that file.
@@ -332,4 +332,196 @@ pub module BreakpointUnit() domains() {
     io_debug_if := x && debug;
     io_debug_ld := r && debug;
     io_debug_st := w && debug;
+}
+
+// `RVCExpander`: a port of src/main/scala/rocket/RVC.scala (Apache-2.0).
+
+// One instruction of 32 bits and its register fields. The Chisel bundle has the field `rs3` too.
+// In this configuration the reference has no port for it.
+struct Expanded {
+    bits: UInt[32],
+    rd: UInt[5],
+    rs1: UInt[5],
+    rs2: UInt[5],
+}
+
+const X0: UInt[5] = 0;
+const RA: UInt[5] = 1;
+const SP: UInt[5] = 2;
+
+// The formats of the RISC-V base set. A tuple puts its first element in the low bits, so each
+// field list starts at the opcode.
+fn r_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], funct7: UInt[7]) -> UInt[32] {
+    return reinterpret(UInt[32], (opcode, rd, funct3, rs1, rs2, funct7));
+}
+fn i_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt[12]) -> UInt[32] {
+    return reinterpret(UInt[32], (opcode, rd, funct3, rs1, imm));
+}
+fn s_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[12]) -> UInt[32] {
+    return reinterpret(UInt[32], (opcode, b::bits(0, 5, imm), funct3, rs1, rs2, b::bits(5, 7, imm)));
+}
+fn b_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[13]) -> UInt[32] {
+    return reinterpret(UInt[32], (opcode, b::bits(11, 1, imm), b::bits(1, 4, imm), funct3, rs1, rs2, b::bits(5, 6, imm), b::bits(12, 1, imm)));
+}
+fn u_type(opcode: UInt[7], rd: UInt[5], imm: UInt[20]) -> UInt[32] {
+    return reinterpret(UInt[32], (opcode, rd, imm));
+}
+fn j_type(opcode: UInt[7], rd: UInt[5], imm: UInt[21]) -> UInt[32] {
+    return reinterpret(UInt[32], (opcode, rd, b::bits(12, 8, imm), b::bits(11, 1, imm), b::bits(1, 10, imm), b::bits(20, 1, imm)));
+}
+
+// The sign extension of `x` to `W` bits.
+fn sign_extend(comptime N: Nat, comptime W: Nat, x: UInt[N]) -> UInt[W] {
+    return reinterpret(UInt[W], resize(SInt[W], reinterpret(SInt[N], x)));
+}
+
+// A register `x8` to `x15` from its 3-bit field.
+fn prime(field: UInt[3]) -> UInt[5] {
+    return reinterpret(UInt[5], (field, UInt[2](1)));
+}
+
+// The quadrant 0 by funct3: C.ADDI4SPN, C.FLD, C.LW, C.FLW, a reserved code, C.FSD, C.SW, and
+// C.FSW. The registers are `x8` to `x15`. The reserved code and C.ADDI4SPN with a zero immediate
+// expand to a 32-bit code with no instruction (the opcodes 0x3F and 0x1F).
+fn quadrant_0(c: UInt[16]) -> [Expanded; 8] {
+    let rs1 = prime(b::bits(7, 3, c));
+    let rs2 = prime(b::bits(2, 3, c));
+    let spn_imm = resize(UInt[12], reinterpret(UInt[10], (UInt[2](0), b::bit(6, c), b::bit(5, c), b::bits(11, 2, c), b::bits(7, 4, c))));
+    let spn_opcode = if (b::bits(5, 8, c) != 0) { UInt[7](0x13) } else { UInt[7](0x1F) };
+    let word_imm = resize(UInt[12], reinterpret(UInt[7], (UInt[2](0), b::bit(6, c), b::bits(10, 3, c), b::bit(5, c))));
+    let double_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[3](0), b::bits(10, 3, c), b::bits(5, 2, c))));
+    return [
+        Expanded(i_type(spn_opcode, rs2, 0, SP, spn_imm), rs2, SP, rs2),
+        Expanded(i_type(0x07, rs2, 3, rs1, double_imm), rs2, rs1, rs2),
+        Expanded(i_type(0x03, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
+        Expanded(i_type(0x07, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
+        Expanded(s_type(0x3F, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
+        Expanded(s_type(0x27, 3, rs1, rs2, double_imm), rs2, rs1, rs2),
+        Expanded(s_type(0x23, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
+        Expanded(s_type(0x27, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
+    ];
+}
+
+// The quadrant 1 by funct3: C.ADDI, C.JAL, C.LI, C.ADDI16SP or C.LUI, the arithmetic group, C.J,
+// C.BEQZ, and C.BNEZ. A zero immediate of C.ADDI16SP or C.LUI is reserved: the expansion has the
+// opcode 0x1F or 0x3F. C.LUI with `rd` 0 expands as C.ADDI16SP, an ADDI to `x0`.
+fn quadrant_1(c: UInt[16]) -> [Expanded; 8] {
+    let rd = b::bits(7, 5, c);
+    let rs1 = prime(b::bits(7, 3, c));
+    let rs2 = prime(b::bits(2, 3, c));
+    let imm = reinterpret(UInt[6], (b::bits(2, 5, c), b::bit(12, c)));
+    let imm_12 = sign_extend(12, imm);
+    let jump_imm = reinterpret(UInt[12], (UInt[1](0), b::bits(3, 3, c), b::bit(11, c), b::bit(2, c), b::bit(7, c), b::bit(6, c), b::bits(9, 2, c), b::bit(8, c), b::bit(12, c)));
+    let branch_imm = reinterpret(UInt[9], (UInt[1](0), b::bits(3, 2, c), b::bits(10, 2, c), b::bit(2, c), b::bits(5, 2, c), b::bit(12, c)));
+    let jump = sign_extend(21, jump_imm);
+    let branch = sign_extend(13, branch_imm);
+
+    let sp_imm = reinterpret(UInt[10], (UInt[4](0), b::bit(6, c), b::bit(2, c), b::bit(5, c), b::bits(3, 2, c), b::bit(12, c)));
+    let sp_opcode = if (imm != 0) { UInt[7](0x13) } else { UInt[7](0x1F) };
+    let lui_opcode = if (imm != 0) { UInt[7](0x37) } else { UInt[7](0x3F) };
+    let upper = if (rd == X0 || rd == SP) {
+        i_type(sp_opcode, rd, 0, rd, sign_extend(12, sp_imm))
+    } else {
+        u_type(lui_opcode, rd, sign_extend(20, imm))
+    };
+
+    // The arithmetic group by `c[11:10]`: C.SRLI, C.SRAI, C.ANDI, and the register operations by
+    // `c[12]` and `c[6:5]`. The codes with `c[12]` set are the RV64 word operations and two
+    // reserved codes, and this port expands them as the Chisel source does.
+    let shift = resize(UInt[12], imm);
+    let op_code = reinterpret(UInt[3], (b::bits(5, 2, c), b::bit(12, c)));
+    let op_funct3 = match (op_code) {
+        1 => UInt[3](4),
+        2 => UInt[3](6),
+        3 => UInt[3](7),
+        6 => UInt[3](2),
+        7 => UInt[3](3),
+        _ => UInt[3](0),
+    };
+    let op_funct7 = if (b::bits(5, 2, c) == 0) { UInt[7](0x20) } else { UInt[7](0) };
+    let op_opcode = if (b::bit(12, c)) { UInt[7](0x3B) } else { UInt[7](0x33) };
+    let arith = match (b::bits(10, 2, c)) {
+        0 => i_type(0x13, rs1, 5, rs1, shift),
+        1 => i_type(0x13, rs1, 5, rs1, shift | 0x400),
+        2 => i_type(0x13, rs1, 7, rs1, imm_12),
+        _ => r_type(op_opcode, rs1, op_funct3, rs1, rs2, op_funct7),
+    };
+    return [
+        Expanded(i_type(0x13, rd, 0, rd, imm_12), rd, rd, rs2),
+        Expanded(j_type(0x6F, RA, jump), RA, rd, rs2),
+        Expanded(i_type(0x13, rd, 0, X0, imm_12), rd, X0, rs2),
+        Expanded(upper, rd, rd, rs2),
+        Expanded(arith, rs1, rs1, rs2),
+        Expanded(j_type(0x6F, X0, jump), X0, rs1, rs2),
+        Expanded(b_type(0x63, 0, rs1, X0, branch), rs1, rs1, X0),
+        Expanded(b_type(0x63, 1, rs1, X0, branch), X0, rs1, X0),
+    ];
+}
+
+// The quadrant 2 by funct3: C.SLLI, C.FLDSP, C.LWSP, C.FLWSP, the jump and move group, C.FSDSP,
+// C.SWSP, and C.FSWSP. C.LWSP to `x0` is reserved and expands with the opcode 0x1F.
+fn quadrant_2(c: UInt[16]) -> [Expanded; 8] {
+    let rd = b::bits(7, 5, c);
+    let rs2 = b::bits(2, 5, c);
+    let shift = resize(UInt[12], reinterpret(UInt[6], (rs2, b::bit(12, c))));
+    let word_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[2](0), b::bits(4, 3, c), b::bit(12, c), b::bits(2, 2, c))));
+    let double_imm = resize(UInt[12], reinterpret(UInt[9], (UInt[3](0), b::bits(5, 2, c), b::bit(12, c), b::bits(2, 3, c))));
+    let store_word_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[2](0), b::bits(9, 4, c), b::bits(7, 2, c))));
+    let store_double_imm = resize(UInt[12], reinterpret(UInt[9], (UInt[3](0), b::bits(10, 3, c), b::bits(7, 3, c))));
+    let load_opcode = if (rd != X0) { UInt[7](0x03) } else { UInt[7](0x1F) };
+
+    // `c[12]` clear: C.MV with `rs2` set, else C.JR, which is reserved with `rd` 0. `c[12]` set:
+    // C.ADD with `rs2` set, else C.JALR, which is C.EBREAK with `rd` 0.
+    let jump = if (rd != X0) { i_type(0x67, X0, 0, rd, 0) } else { UInt[32](0x1F) };
+    let link = if (rd != X0) { i_type(0x67, RA, 0, rd, 0) } else { UInt[32](0x00100073) };
+    let moved = if (rs2 != X0) {
+        Expanded(r_type(0x33, rd, 0, X0, rs2, 0), rd, X0, rs2)
+    } else {
+        Expanded(jump, X0, rd, rs2)
+    };
+    let added = if (rs2 != X0) {
+        Expanded(r_type(0x33, rd, 0, rd, rs2, 0), rd, rd, rs2)
+    } else {
+        Expanded(link, RA, rd, rs2)
+    };
+    let jump_group = if (b::bit(12, c)) { added } else { moved };
+    return [
+        Expanded(i_type(0x13, rd, 1, rd, shift), rd, rd, rs2),
+        Expanded(i_type(0x07, rd, 3, SP, double_imm), rd, SP, rs2),
+        Expanded(i_type(load_opcode, rd, 2, SP, word_imm), rd, SP, rs2),
+        Expanded(i_type(0x07, rd, 2, SP, word_imm), rd, SP, rs2),
+        jump_group,
+        Expanded(s_type(0x27, 3, SP, rs2, store_double_imm), rd, SP, rs2),
+        Expanded(s_type(0x23, 2, SP, rs2, store_word_imm), rd, SP, rs2),
+        Expanded(s_type(0x27, 2, SP, rs2, store_word_imm), rd, SP, rs2),
+    ];
+}
+
+// The expander of compressed instructions of the Rocket core as `TinyRocketConfig` configures it:
+// RV32 with the C extension. A compressed instruction in the low 16 bits of `io_in` expands to its
+// 32-bit form with its register fields. The quadrant 3 is a 32-bit instruction, and it passes
+// through. The reference of this configuration has no port for the illegal flag. Each reserved code
+// expands to a 32-bit code that is no instruction of RV32IMAC.
+pub module RVCExpander() domains() {
+    input io_in: UInt[32];
+    output io_out_bits: UInt[32];
+    output io_out_rd: UInt[5];
+    output io_out_rs1: UInt[5];
+    output io_out_rs2: UInt[5];
+    output io_rvc: Bool;
+
+    let c = b::bits(0, 16, io_in);
+    let funct3 = b::bits(13, 3, io_in);
+    let quadrant = b::bits(0, 2, io_in);
+    let expanded = match (quadrant) {
+        0 => b::select(quadrant_0(c), funct3),
+        1 => b::select(quadrant_1(c), funct3),
+        2 => b::select(quadrant_2(c), funct3),
+        _ => Expanded(io_in, b::bits(7, 5, io_in), b::bits(15, 5, io_in), b::bits(20, 5, io_in)),
+    };
+    io_out_bits := expanded.bits;
+    io_out_rd := expanded.rd;
+    io_out_rs1 := expanded.rs1;
+    io_out_rs2 := expanded.rs2;
+    io_rvc := quadrant != 3;
 }
