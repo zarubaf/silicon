@@ -7,6 +7,7 @@
 - `BreakpointUnit`, its hardware breakpoints
 - `RVCExpander`, the expander of its compressed instructions
 - `PMPChecker`, its check of the physical memory protection (PMP)
+- `IBuf`, its instruction buffer
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -17,6 +18,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `BreakpointUnit` | `src/main/scala/rocket/Breakpoint.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `RVCExpander` | `src/main/scala/rocket/RVC.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `PMPChecker` | `src/main/scala/rocket/PMP.scala` | `LICENSE.SiFive` | `Apache-2.0` |
+| `IBuf` | `src/main/scala/rocket/IBuf.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -26,11 +28,12 @@ The version is 0.1.0. The contract of a module can change until the version 1.0.
 
 ## Rules of a port
 
-A port keeps three things of its Rocket module (the Chipyard equivalence design, section 13, decision 5):
+A port keeps four things of its Rocket module (the Chipyard equivalence design, section 13, decision 5):
 
 - The module border: the same inputs and outputs, with the same widths.
 - The port names, for example `io_req_bits_in1`. Thus `cargo xtask sec` can pair each port by its name.
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
+- The instance names of the children, for example `exp` in `IBuf`.
 
 A register of the Rocket module without a reset has no reset value in the port (`= _`).
 
@@ -211,6 +214,39 @@ The Chisel source departs from the RISC-V privileged specification in two places
 
 The checker gives the permission bits as they come, also the reserved value of W without R.
 
+## `IBuf`
+
+`IBuf` has the configuration of `TinyRocketConfig`. A fetch word of 32 bits has two parcels of 16 bits. The core takes one instruction in each cycle, and the front end has no branch target buffer. The child `exp` is the `RVCExpander` of this package. The reference has no port for the BTB fields of the fetch response and the output `io_btb_resp`. It has no port for `io_imem_bits_mask` and `io_inst_0_bits_inst_rs3` either. Thus the port has none of them. The register of the BTB response is not in the reference either.
+
+| Port | Direction | Width | Meaning |
+| -- | -- | -- | -- |
+| `io_imem_valid`, `io_imem_ready` | In, out | 1, 1 | The fetch response channel. The buffer takes a word only when at most one parcel of it is left after this cycle |
+| `io_imem_bits_pc`, `io_imem_bits_data` | In | 32, 32 | The address of the first parcel and the fetch word. With the bit 1 of the address set, only the upper parcel is valid |
+| `io_imem_bits_xcpt_pf_inst`, `io_imem_bits_xcpt_gf_inst`, `io_imem_bits_xcpt_ae_inst` | In | 1 each | A page fault, a guest page fault, or an access fault of the fetch |
+| `io_imem_bits_replay` | In | 1 | The front end must fetch the word again |
+| `io_kill` | In | 1 | Empties the buffer |
+| `io_pc` | Out | 32 | The address of the instruction |
+| `io_inst_0_valid`, `io_inst_0_ready` | Out, in | 1, 1 | The instruction channel to the core |
+| `io_inst_0_bits_xcpt0_*`, `io_inst_0_bits_xcpt1_*` | Out | 1 each | The fetch exceptions of the first parcel, and of the second parcel of an instruction of 32 bits |
+| `io_inst_0_bits_replay` | Out | 1 | A parcel of the instruction needs a replay |
+| `io_inst_0_bits_rvc` | Out | 1 | 1 for a compressed instruction |
+| `io_inst_0_bits_inst_bits`, `io_inst_0_bits_inst_rd`, `io_inst_0_bits_inst_rs1`, `io_inst_0_bits_inst_rs2` | Out | 32, 5, 5, 5 | The 32-bit form and the register fields, from `exp` |
+| `io_inst_0_bits_raw` | Out | 32 | The instruction before the expansion |
+
+The buffer keeps at most one parcel. It keeps the upper parcel of a fetch word when the core takes all other parcels of the word in this cycle. Thus an instruction of 32 bits that starts at the upper parcel waits for the next word. A compressed instruction in the upper parcel goes to the core in the next cycle. The registers:
+
+| Register | Width | Reset | Meaning |
+| -- | -- | -- | -- |
+| `nBufValid` | 1 | 0 | The number of kept parcels |
+| `buf_pc` | 32 | None | The address of the kept parcel |
+| `buf_data` | 32 | None | The kept parcel in the bits 15 to 0. The bits 31 to 16 are 0 after the first write |
+| `buf_xcpt_pf_inst`, `buf_xcpt_gf_inst`, `buf_xcpt_ae_inst` | 1 each | None | The fetch exceptions of the kept parcel |
+| `buf_replay` | 1 | None | The replay flag of the kept parcel |
+
+The Chisel source is general in the number of parcels of a fetch word. The port has the logic of two parcels only. The shift of the parcels is a choice of two halves, and the kept parcel is always the upper one.
+
+A replayed kept parcel goes to the core as an instruction. This is also true for the first half of an instruction of 32 bits with no second half. The replay flag then tells the core to fetch again. The buffer has no rule of the RISC-V specification, so it has no departure from it.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -230,9 +266,11 @@ The checker gives the permission bits as they come, also the reserved value of W
 | `PMPChecker` is equal to the module `PMPChecker_s2` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The four modes, the borders of a region, the priority, the lock bit, the permissions, and the defaults | The vectors of [`pmp.si`](../../tests/source/lib/rocket/pmp.si) in both front ends and in Verilator | CI |
 | The pair of the module finds a change of behavior | `pmp_self` passes, and `pmp_mutant` fails | CI, `tests/sec/` |
+| `IBuf` with its child `exp` is equal to the module `IBuf` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.6 s, with one step in each cycle and with steps. A `shared` line pairs each of the 7 registers (69 bits). The child is flat on both sides. 14 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | Each kind of instruction, back-pressure, a kill, the exceptions, and the replays | The vectors of [`ibuf.si`](../../tests/source/lib/rocket/ibuf.si) in both front ends and in Verilator | CI |
+| The register map of the port finds a change of behavior | `ibuf_self` passes, and `ibuf_mutant` fails | CI, `tests/sec/` |
 | The priority, the tags, the signals of stages 1 and 2, and the responses | The vectors of [`arbiter.si`](../../tests/source/lib/rocket/arbiter.si) in both front ends and in Verilator | CI |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. A change of `lib.si` needs the new digest in `rocket.deps`.
+The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` come from a model of the buffer as a stream of parcels. A change of `lib.si` needs the new digest in `rocket.deps`.
