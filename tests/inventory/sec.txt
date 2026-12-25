@@ -133,6 +133,7 @@ FAIL retime_invariant: a counterexample of `smtbmc yices`: the output `q` differ
 FAIL retime_power_on: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL retime_shared: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL rvc_mutant: a counterexample of `smtbmc yices`: the output `io_out_rs2` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
+FAIL pmp_mutant: a counterexample of `smtbmc yices`: the output `io_x` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
 FAIL shared_bit_twice: no engine: `st` of the subject is in two lines
 FAIL shared_constant_next: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL shared_next: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
@@ -256,6 +257,7 @@ PASS reset_none_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one 
 PASS reset_none_unread: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 4/4
 PASS reset_wide: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 PASS rvc_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
+PASS pmp_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0
 PASS self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`st`, `cnt`/`cnt`]; the bits with no line: 0/0
 PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`reg$$cnt`/`reg$$cnt`, `reg$$st`/`reg$$st`]; the bits with no line: 0/0
 PASS shared_unreachable_invariant: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`a`/`a`, `b`/`b`]; the bits with no line: 0/0
