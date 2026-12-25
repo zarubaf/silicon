@@ -1091,7 +1091,9 @@ impl<'a> Walker<'a> {
                 self.placement(owner, *pos, "register", "reg");
                 self.type_expr(ty);
                 self.domain(domain.as_ref());
-                self.expr(true, init);
+                if let Some(init) = init {
+                    self.expr(true, init);
+                }
             }
             Stmt::Wire {
                 pos, ty, domain, ..

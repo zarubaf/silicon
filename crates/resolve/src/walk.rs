@@ -877,7 +877,9 @@ impl Walker {
             } => {
                 self.ty(ty);
                 self.domain(domain.as_ref());
-                self.expr(init);
+                if let Some(init) = init {
+                    self.expr(init);
+                }
                 self.declare(name, Kind::Reg);
             }
             Stmt::Wire {

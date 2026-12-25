@@ -1248,7 +1248,8 @@ impl<'d> Lower<'d> {
     }
 
     /// The registers of `inst`, one for each leaf, each with the reset of its domain. The
-    /// reset constant is the leaf of the initial value.
+    /// reset constant is the leaf of the initial value. A register without a reset value has
+    /// no reset node and no reset constant (section 7.5).
     fn regs(&mut self, inst: &Inst, stmts: &mut Vec<Stmt>) -> R<()> {
         // A register and a memory use the clock and the reset of their declared domain.
         for reg in &inst.body.regs {
@@ -1257,11 +1258,22 @@ impl<'d> Lower<'d> {
             };
             let at = span(reg.pos);
             let base = self.path(reg.path);
-            let mut cursor = self.leaves(&reg.ty, Src::Val(&reg.init))?;
+            let origin = reg.init.as_ref().map_or(Src::Missing, Src::Val);
+            let mut cursor = self.leaves(&reg.ty, origin)?;
             while let Some((t, src)) = self.next_leaf(&mut cursor, parts)? {
                 self.charge(reg.pos, 2)?;
                 let name = self.name(reg.pos, &with_fields(&base, cursor.fields()))?;
                 let clk = self.name(reg.pos, &self.role(domain, Role::Clk))?;
+                if reg.init.is_none() {
+                    stmts.push(Stmt::Reg {
+                        name,
+                        width: num(width(t), at),
+                        clk,
+                        reset: None,
+                        span: at,
+                    });
+                    continue;
+                }
                 let signal = self.domain_ref(reg.pos, &self.role(domain, Role::Rst))?;
                 self.charge(reg.pos, 1)?;
                 let value = match src {

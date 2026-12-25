@@ -26,11 +26,12 @@ pub(crate) struct PortDecl {
     pub domain: Option<usize>,
 }
 
-/// A register. Its declared domain is an index of the domain table (section 5.6).
+/// A register. Its declared domain is an index of the domain table (section 5.6). A register
+/// without a reset value has no `init`.
 pub(crate) struct RegDecl {
     pub path: PathId,
     pub ty: Ty,
-    pub init: Value,
+    pub init: Option<Value>,
     pub pos: Pos,
     pub domain: usize,
 }

@@ -371,7 +371,7 @@ impl Evaluator<'_> {
                 ty,
                 domain,
                 init,
-            } => self.reg_stmt(*pos, name, ty, domain.as_ref(), init)?,
+            } => self.reg_stmt(*pos, name, ty, domain.as_ref(), init.as_ref())?,
             Stmt::Mem {
                 pos,
                 name,
@@ -468,7 +468,7 @@ impl Evaluator<'_> {
         name: &Ident,
         ty: &TypeExpr,
         domain: Option<&Ident>,
-        init: &Expr,
+        init: Option<&Expr>,
     ) -> Res<()> {
         if !self.elab.work.clocked() {
             return fail(
@@ -490,11 +490,17 @@ impl Evaluator<'_> {
         let domain = self
             .decl_domain(pos, ann, (self.sym(id), None))?
             .unwrap_or(0);
-        let out = self.eval(init)?;
-        let out = need(init, out)?;
-        self.copy(pos, &out)?;
-        let out = self.settle(pos, tid, out)?;
-        let init = self.conform(pos, tid, out)?;
+        // A register without a reset value skips the steps of the value (section 5.6).
+        let init = match init {
+            None => None,
+            Some(init) => {
+                let out = self.eval(init)?;
+                let out = need(init, out)?;
+                self.copy(pos, &out)?;
+                let out = self.settle(pos, tid, out)?;
+                Some(self.conform(pos, tid, out)?)
+            }
+        };
         let path = self.fresh(id);
         self.elab.work.add_reg(RegDecl {
             path,
