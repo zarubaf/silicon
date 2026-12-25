@@ -14,19 +14,21 @@ FAIL child_swap: a counterexample of `smtbmc yices`: the output `y1` differs in 
 FAIL child_swap_names_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u2`/`u1` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
 FAIL child_twice: no engine: `u1` of the reference is in two lines
 FAIL child_two_texts: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
-FAIL clocks_child_other: a counterexample of `smtbmc yices`: the input `clock` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; the power-on pairs: [`a`/`a`]; the child stand-ins: [`u`/`u`]
+FAIL clocks_child_other: a counterexample of `smtbmc yices`: the input `clock` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`]; the child stand-ins: [`u`/`u`]
 FAIL clocks_count: no engine: the reference has 2 clocks, and the subject has 1; subject: the register `b` is not on the rising edge of `clock`
 FAIL clocks_data: no engine: subject: the clock `clock_b` is read as data
 FAIL clocks_fall: no engine: subject: the register `b` is not on the rising edge of `clock` or `clock_b`
+FAIL clocks_first_other: a counterexample of `smtbmc yices`: the output `q` differs in step 3; the cover reaches cycle 2; the reset clock: `clock_b`/`clock_b`; the power-on pairs: [`ar`/`ar`, `qb`/`qb`]
 FAIL clocks_gated: no engine: subject: the register `b` is not on the rising edge of `clock` or `clock_b`
-FAIL clocks_mutant: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
-FAIL clocks_order: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
-FAIL clocks_renamed_mutant: a counterexample of `smtbmc yices`: the shared pair `b`/`y` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`x`, `b`/`y`]
-FAIL clocks_reset_b: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
-FAIL clocks_shared_other: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
-FAIL clocks_swap: a counterexample of `smtbmc yices`: the output `p` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
-FAIL clocks_together: a counterexample of `smtbmc yices`: the output `p` differs in step 1; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
-FAIL clocks_unpaired: a counterexample of `smtbmc yices`: the output `p` differs in step 0; the cover reaches cycle 2; the power-on pairs: [`a`/`a`]
+FAIL clocks_mutant: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL clocks_order: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock_b`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL clocks_output: no engine: subject: the clock `clock_b` is read as data
+FAIL clocks_renamed_mutant: a counterexample of `smtbmc yices`: the shared pair `b`/`y` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`x`, `b`/`y`]
+FAIL clocks_reset_b: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL clocks_shared_other: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL clocks_swap: a counterexample of `smtbmc yices`: the output `p` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL clocks_together: a counterexample of `smtbmc yices`: the output `p` differs in step 1; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL clocks_unpaired: a counterexample of `smtbmc yices`: the output `p` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`]
 FAIL count_shared: a counterexample of `smtbmc yices`: the shared pair `c`/`c` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`c`/`c`]
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the power-on pairs: [`cnt`/`cnt`, `st`/`st`]
 FAIL divider_mutant: a counterexample of `smtbmc yices`: the shared pair `state`/`state` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`state`/`state`, `count`/`count`, `quot`/`quot`, `rem`/`rem`, `divisor`/`divisor`]
@@ -146,9 +148,10 @@ PASS child_other: a proof by `smtbmc yices`; the cover reaches cycle 2; the powe
 PASS child_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
 PASS child_swap_names: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
 PASS child_tied: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u`/`u`]
-PASS clocks_child_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`a`/`a`]; the child stand-ins: [`u`/`u`]
-PASS clocks_renamed: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`a`/`x`, `b`/`y`]
-PASS clocks_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`a`/`a`, `b`/`b`]
+PASS clocks_child_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`]; the child stand-ins: [`u`/`u`]
+PASS clocks_first: a proof by `abc pdr`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`ar`/`ar`, `qb`/`qb`]
+PASS clocks_renamed: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`x`, `b`/`y`]
+PASS clocks_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
 PASS count_invariant: a proof by `abc pdr`; the cover reaches cycle 2; the power-on pairs: [`c`/`c`]
 PASS counter_silicon: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`cnt_q`/`reg$$count`]
 PASS divider_other: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`state`/`state`, `count`/`count`, `quot`/`quot`, `rem`/`rem`, `divisor`/`divisor`]
