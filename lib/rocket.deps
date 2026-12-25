@@ -1,0 +1,4 @@
+(deps
+  (root (aliases (base 0) (rocket 1)))
+  (package 0 "base" "0.1.0" "path+base" a470e0d44381dce89f2b3bcbfbcefe6af8dcba1d3aa1b579b6b3dabf28841357 "base/lib.si" (aliases))
+  (package 1 "rocket" "0.1.0" "path+rocket" f81b901de5d01e585a17162aaaa499c9eb1058b3e2edfc4689e0dfaf5c1cdfe9 "rocket/lib.si" (aliases (base 0))))
