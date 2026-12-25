@@ -1,0 +1,30 @@
+// The package `tilelink`: the opcodes with data, and `last_beat`. On a link of 16 data bits, a message of 1 or 2 bytes is one beat, 4 bytes are two beats, and 8 bytes are four beats. A message without data is one beat at each size.
+// TOP Helpers()
+// DEPS ../../../../lib/tilelink.deps
+import tilelink as tl;
+const P: tl::Params = tl::Params(8, 16, 2, 1, 2, false);
+module Helpers() domains() {
+    input op_a: tl::OpA;
+    input op_b: tl::OpB;
+    input op_c: tl::OpC;
+    input op_d: tl::OpD;
+    input size: UInt[2];
+    output data_a: Bool;
+    output data_b: Bool;
+    output data_c: Bool;
+    output data_d: Bool;
+    output last: UInt[tl::beat_width(P)];
+    data_a := tl::has_data_a(op_a);
+    data_b := tl::has_data_b(op_b);
+    data_c := tl::has_data_c(op_c);
+    data_d := tl::has_data_d(op_d);
+    last := tl::last_beat(P, size, data_a);
+}
+// STEP in=(op_a.tag 0 op_b.tag 6 op_c.tag 1 op_d.tag 1 size 3) out=(data_a true data_b false data_c true data_d true last 3)
+// STEP in=(op_a.tag 4 op_b.tag 0 op_c.tag 0 op_d.tag 0 size 3) out=(data_a false data_b true data_c false data_d false last 0)
+// STEP in=(op_a.tag 1 op_b.tag 4 op_c.tag 5 op_d.tag 5 size 2) out=(data_a true data_b false data_c true data_d true last 1)
+// STEP in=(op_a.tag 2 op_b.tag 7 op_c.tag 3 op_d.tag 3 size 1) out=(data_a true data_b false data_c false data_d false last 0)
+// STEP in=(op_a.tag 3 op_b.tag 1 op_c.tag 7 op_d.tag 7 size 0) out=(data_a true data_b true data_c true data_d false last 0)
+// STEP in=(op_a.tag 6 op_b.tag 2 op_c.tag 4 op_d.tag 4 size 2) out=(data_a false data_b true data_c false data_d false last 0)
+// STEP in=(op_a.tag 5 op_b.tag 5 op_c.tag 2 op_d.tag 2 size 1) out=(data_a false data_b false data_c false data_d false last 0)
+// STEP in=(op_a.tag 7 op_b.tag 3 op_c.tag 6 op_d.tag 6 size 3) out=(data_a false data_b true data_c false data_d false last 0)
