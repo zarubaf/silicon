@@ -16,6 +16,10 @@
 //!   two registers are equal. The line implies its `power-on` line, which is
 //!   the base case of the induction over the cycles ([`super::miter`]).
 //!
+//! - `child`: the two words name an instance of each side, by its path
+//!   below the top: the two instances get one stand-in ([`super::child`]).
+//!   The line pairs the power-on state of the two instances bit for bit.
+//!
 //! The lines of each kind must pair the bits one to one. A register of a
 //! line holds whole bits, so a register is in at most one line, and the two
 //! registers of a line have the same width. No paired bit has a start value: the reading of
@@ -32,6 +36,7 @@ pub enum Kind {
     PowerOn,
     Invariant,
     Shared,
+    Child,
 }
 
 /// One line of the map.
@@ -53,12 +58,13 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
             ["power-on", reference, subject] => (Kind::PowerOn, reference, subject),
             ["invariant", reference, subject] => (Kind::Invariant, reference, subject),
             ["shared", reference, subject] => (Kind::Shared, reference, subject),
+            ["child", reference, subject] => (Kind::Child, reference, subject),
             ["start", ..] => bail!(
                 "line {}: the kind `start` is gone: a `power-on` line pairs the power-on values",
                 index + 1
             ),
             _ => bail!(
-                "line {}: expected `power-on`, `invariant`, or `shared` and two registers: `{line}`",
+                "line {}: expected `power-on`, `invariant`, `shared`, or `child` and two names: `{line}`",
                 index + 1
             ),
         };
@@ -84,18 +90,24 @@ fn by_name(side: &Side) -> BTreeMap<&str, &Register> {
 /// The faults of `pairs` on the two sides. Each line names a register of
 /// each side, and the two registers have the same width. Each line of each
 /// kind pairs power-on values, so a register in a second line is a fault,
-/// also with the same partner: the pairs of bits must be one to one.
+/// also with the same partner: the pairs of bits must be one to one. An
+/// instance of a `child` line is in no other `child` line, and the reading
+/// of a side gives an instance that it does not find a fault.
 pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
     let mut faults = Vec::new();
     let (names_r, names_s) = (by_name(reference), by_name(subject));
-    let (mut earlier_r, mut earlier_s) = (BTreeSet::new(), BTreeSet::new());
+    let mut earlier: [BTreeSet<(bool, &String)>; 2] = Default::default();
     for pair in pairs {
         let (r, s) = (&pair.reference, &pair.subject);
-        if !earlier_r.insert(r) {
+        let child = pair.kind == Kind::Child;
+        if !earlier[0].insert((child, r)) {
             faults.push(format!("`{r}` of the reference is in two lines"));
         }
-        if !earlier_s.insert(s) {
+        if !earlier[1].insert((child, s)) {
             faults.push(format!("`{s}` of the subject is in two lines"));
+        }
+        if child {
+            continue;
         }
         let (Some(first), Some(second)) = (names_r.get(r.as_str()), names_s.get(s.as_str())) else {
             let (name, side) = if names_r.contains_key(r.as_str()) {
@@ -203,6 +215,10 @@ mod tests {
             ("invariant a z", "the pair `a`/`z` has the widths 2 and 1"),
             ("invariant q x", "`q` is no register of the reference"),
             ("power-on a q", "`q` is no register of the subject"),
+            (
+                "child u v\nchild u w",
+                "`u` of the reference is in two lines",
+            ),
         ] {
             assert_eq!(faults_of(map).last().unwrap(), fault, "{map}");
         }

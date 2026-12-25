@@ -3,12 +3,14 @@
 //! builds the miter, and `sby` runs an engine on it. Each warning of Yosys
 //! is an error, as in `cargo xtask svsim`.
 
+use std::fmt::Write as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use super::child::{self, Kept};
 use super::miter::{FREE, Miter, SIDES, TOP};
 use super::pattern::concatenations;
 use super::rtlil;
@@ -57,14 +59,24 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 }
 
 /// Reads the module `top` of the Verilog `file` as the side `side` (0 or 1)
-/// into `dir`. Each constant table of `firtool` becomes a concatenation
-/// ([`concatenations`]). Yosys reads the text with the macro `SYNTHESIS`
-/// and makes each process a cell. It writes this hierarchy, and a second
-/// run reads it and flattens it. Returns the RTLIL of the side.
+/// into `dir`, with a stand-in for each instance of `paths`. Each constant
+/// table of `firtool` becomes a concatenation ([`concatenations`]). Yosys
+/// reads the text with the macro `SYNTHESIS` and makes each process a cell.
+/// It writes this hierarchy, and a second run reads it and flattens it.
+/// Returns the RTLIL of the side and the module of each stand-in, or the
+/// fault of a path that names no instance.
 ///
-/// Each memory becomes registers (`memory_map`): the word `i` of the memory
-/// `m` is the register `m[i]`. It has a reset exactly when the reset writes
-/// it, as each other register. A read decodes the address
+/// The module of a stand-in keeps its hierarchy ([`child::keep`]), so
+/// `flatten` does not put it into the side. `flatten` puts each level below
+/// it into it, and `opt_clean` removes its cells that nothing reads.
+/// `expose -evert` then removes each instance of a stand-in: each input pin
+/// becomes an output of the side `<path>.<pin>`, and each output pin an
+/// input. The other instances of such a module then go into the side. Thus
+/// a memory of a stand-in never becomes registers.
+///
+/// Each other memory becomes registers (`memory_map`): the word `i` of the
+/// memory `m` is the register `m[i]`. It has a reset exactly when the reset
+/// writes it, as each other register. A read decodes the address
 /// with multiplexers, and a write sets each word whose index equals the
 /// address. Thus a write outside the range sets no word. A read outside the
 /// range has no driver. `check -assert` runs before the map, so each wire
@@ -78,7 +90,13 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 /// Each `x` constant and each wire with no driver then gets its own value
 /// of `$anyseq` (`setundef -anyseq`), in each cycle and on each side. This
 /// is the reading of an `x` of the design (section 4.5).
-pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<String> {
+pub fn read_side(
+    dir: &Path,
+    file: &Path,
+    top: &str,
+    side: usize,
+    paths: &[&str],
+) -> Result<Result<(String, Vec<Kept>), String>> {
     let module = SIDES[side].0;
     let text = std::fs::read_to_string(file).with_context(|| format!("{}", file.display()))?;
     std::fs::write(dir.join(format!("{module}.sv")), concatenations(&text))?;
@@ -89,15 +107,41 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
          write_rtlil {module}.hier.il"
     );
     yosys(dir, &[hierarchy]).with_context(context)?;
+    let hier = std::fs::read_to_string(dir.join(format!("{module}.hier.il")))?;
+    let (hier, kinds) = match child::keep(&hier, top, paths) {
+        Ok(kept) => kept,
+        Err(fault) => return Ok(Err(fault)),
+    };
+    std::fs::write(dir.join(format!("{module}.hier.il")), hier)?;
     // The second `hierarchy` removes each module that `flatten` made unused.
-    let script = format!(
-        "read_rtlil {module}.hier.il; flatten; hierarchy -top \\{top}; check -assert; \
-         memory_collect; memory_map; setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; \
-         opt_clean; setundef -undriven -anyseq; rename -top {module}; \
-         write_rtlil {module}.il"
+    let mut script = format!(
+        "read_rtlil {module}.hier.il; flatten; hierarchy -top \\{top}; rename -top {module}; \
+         check -assert"
+    );
+    if !paths.is_empty() {
+        let instances: Vec<String> = paths.iter().map(|p| format!("{module}/{p}")).collect();
+        let _ = write!(
+            script,
+            "; opt_clean A:keep_hierarchy; write_rtlil {module}.kept.il; expose -evert {}; \
+             setattr -mod -unset keep_hierarchy A:keep_hierarchy; flatten; hierarchy -top {module}",
+            instances.join(" ")
+        );
+    }
+    let _ = write!(
+        script,
+        "; memory_collect; memory_map; setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; \
+         opt_clean; setundef -undriven -anyseq; write_rtlil {module}.il"
     );
     yosys(dir, &[script]).with_context(context)?;
-    Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
+    let mut kept = Vec::new();
+    if !paths.is_empty() {
+        let text = std::fs::read_to_string(dir.join(format!("{module}.kept.il")))?;
+        for kind in &kinds {
+            kept.push(child::kept(&text, kind)?);
+        }
+    }
+    let plain = std::fs::read_to_string(dir.join(format!("{module}.il")))?;
+    Ok(Ok((plain, kept)))
 }
 
 /// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two

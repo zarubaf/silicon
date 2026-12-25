@@ -25,10 +25,12 @@ pub struct Side {
     pub registers: Vec<Register>,
 }
 
-/// A cell: its kind, and its parameters and its connections by name.
+/// A cell: its kind, its name, and its parameters and its connections by
+/// name.
 #[derive(Default)]
 pub struct Cell {
     pub kind: String,
+    pub name: String,
     pub params: BTreeMap<String, String>,
     pub connects: BTreeMap<String, String>,
 }
@@ -85,9 +87,10 @@ pub fn parse(text: &str) -> Module {
                 module.widths.entry(wire.0.clone()).or_insert(wire.1);
                 module.wires.push(wire);
             }
-            (["cell", kind, _], None) => {
+            (["cell", kind, name], None) => {
                 cell = Some(Cell {
                     kind: (*kind).to_owned(),
+                    name: (*name).to_owned(),
                     ..Cell::default()
                 });
             }

@@ -18,6 +18,9 @@
 //!   themselves must be equal in each cycle. In cycle 0 the line makes them
 //!   equal, and in a later cycle each holds the next value of the cycle
 //!   before. Thus the assertion compares the next values of each cycle.
+//! - Each output pin of a child stand-in is one free value in each cycle,
+//!   on both sides, and each input pin must be equal on the two sides in
+//!   each cycle from cycle 0 on ([`super::child`]).
 //! - A cover reaches cycle 2, so the assumptions remove no trace.
 //!
 //! Each register of a side is cut in the flat netlist: its cell drives the
@@ -145,13 +148,70 @@ pub fn port_fault(reference: &[Port], subject: &[Port]) -> Option<String> {
     })
 }
 
-/// The miter of the two sides with the pairs `pairs`. `controls` names the
-/// clock and the reset of each side, and whether the reset acts on 0. The
-/// ports and the pairs must have no fault.
+/// A child stand-in: the path of its instance on each side, and its pins.
+pub type Child<'a> = ([&'a str; 2], &'a [Port]);
+
+/// The free value `pin_<k>_<j>` of each output pin `j` of the stand-in of
+/// the line `k` of `children`, in `text`.
+fn child_free(text: &mut String, children: &[Child]) {
+    for (k, (_, pins)) in children.iter().enumerate() {
+        for (j, (_, width, input)) in pins.iter().enumerate() {
+            if !input {
+                let _ = writeln!(text, "  wire [{}:0] pin_{k}_{j} = $anyseq;", width - 1);
+            }
+        }
+    }
+}
+
+/// The assertions in `text` that each input pin of the stand-ins `children`
+/// is equal on the two sides, with their labels.
+fn child_asserts(text: &mut String, children: &[Child]) -> Vec<(String, String)> {
+    let mut labels = Vec::new();
+    for (k, (paths, child)) in children.iter().enumerate() {
+        for (j, (name, _, _)) in child.iter().enumerate().filter(|(_, p)| p.2) {
+            let _ = writeln!(
+                text,
+                "    child_{k}_{j}: assert (pin_{k}_r_{j} == pin_{k}_s_{j});"
+            );
+            let what = format!(
+                "the input `{name}` of the child `{}`/`{}`",
+                paths[0], paths[1]
+            );
+            labels.push((format!("child_{k}_{j}"), what));
+        }
+    }
+    labels
+}
+
+/// The connections of the pins of the stand-ins `children` on the side
+/// `side`, which declares the wire of each input pin of a child in `text`.
+/// An output pin of a child reads the free value `pin_<k>_<j>` of its line.
+fn child_pins(text: &mut String, children: &[Child], side: usize) -> Vec<String> {
+    let mut pins = Vec::new();
+    for (k, (paths, child)) in children.iter().enumerate() {
+        for (j, (name, width, input)) in child.iter().enumerate() {
+            let pin = escaped(&format!("{}.{name}", paths[side]));
+            if *input {
+                let wire = format!("pin_{k}_{}_{j}", ["r", "s"][side]);
+                let _ = writeln!(text, "  wire [{}:0] {wire};", width - 1);
+                pins.push(format!(".{pin}({wire})"));
+            } else {
+                pins.push(format!(".{pin}(pin_{k}_{j})"));
+            }
+        }
+    }
+    pins
+}
+
+/// The miter of the two sides with the pairs `pairs` and the stand-ins
+/// `children`. `controls` names the clock and the reset of each side, and
+/// whether the reset acts on 0. The ports, the pairs, and the stand-ins must
+/// have no fault, and the ports of a side hold no pin of a stand-in.
 pub fn miter(
     sides: [&Side; 2],
     controls: [(&str, Option<&str>, bool); 2],
     pairs: &[Pair],
+    children: &[Child],
 ) -> Miter {
     let wire =
         |prefix: &str, side: usize, index: usize| format!("{prefix}_{}_{index}", ["r", "s"][side]);
@@ -172,7 +232,11 @@ pub fn miter(
         }
     }
     let index = |side: usize, name: &str| registers[side].get(name).copied();
-    let found = |pair: &Pair| (index(0, &pair.reference), index(1, &pair.subject));
+    let found = |pair: &Pair| match pair.kind {
+        Kind::Child => (None, None),
+        _ => (index(0, &pair.reference), index(1, &pair.subject)),
+    };
+    child_free(&mut text, children);
     // The free value of each `shared` pair, by the register of each side. The
     // name of a value is the index of its line, so two lines never share one.
     let mut shared: [BTreeMap<usize, usize>; 2] = Default::default();
@@ -195,6 +259,7 @@ pub fn miter(
             let _ = writeln!(text, "  wire {} {out};", range(*width));
             pins.push(format!(".{}({out})", escaped(name)));
         }
+        pins.extend(child_pins(&mut text, children, side));
         let _ = writeln!(text, "  {module} {instance} ({});", pins.join(", "));
         for (i, register) in sides[side].registers.iter().enumerate() {
             let (own, view) = (wire("own", side, i), wire("view", side, i));
@@ -236,6 +301,7 @@ pub fn miter(
             _ => {}
         }
     }
+    labels.extend(child_asserts(&mut text, children));
     let _ = writeln!(
         text,
         "    {COVER}: cover (cycle == 2'd2);\n  end\nendmodule"
@@ -282,7 +348,7 @@ mod tests {
             ("clk", Some("rst"), false),
             ("c$0clk", Some("c$0rst"), false),
         ];
-        let miter = miter([&reference, &subject], controls, &pairs);
+        let miter = miter([&reference, &subject], controls, &pairs, &[]);
         for line in [
             "  sec_subject S (.\\c$0clk (clock), .\\c$0rst (reset), .\\d (in_0), .\\q (out_s_0));",
             "  (* keep *) wire [1:0] own_s_0;",
@@ -339,11 +405,11 @@ mod tests {
             ("clock", Some("rst_n"), true),
             ("clock", Some("rst"), false),
         ];
-        let text = miter([&side, &side], controls, &[]).verilog;
+        let text = miter([&side, &side], controls, &[], &[]).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\rst_n (~reset), "));
         assert!(text.contains("sec_subject S (.\\clock (clock), .\\rst (reset), "));
         // A side with no reset has no reset pin.
-        let text = miter([&side, &side], [("clock", None, false); 2], &[]).verilog;
+        let text = miter([&side, &side], [("clock", None, false); 2], &[], &[]).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\d (in_0), "));
     }
 
