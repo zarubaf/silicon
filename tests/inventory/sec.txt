@@ -1,6 +1,26 @@
+FAIL async_child_cycle: no engine: a combinational cycle through the pin `q` of the child `u`/`u`
+FAIL async_child_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []; the child stand-ins: [`u`/`u`]
+FAIL async_child_reset: a counterexample of `smtbmc yices`: the input `reset` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []; the child stand-ins: [`u`/`u`]
+FAIL async_clock_data: no engine: subject: the clock `clock` is read as data
+FAIL async_clocks_mutant: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 2; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL async_clocks_sync: a counterexample of `smtbmc yices`: the shared pair `b`/`b` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+FAIL async_input: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]
+FAIL async_load_value: no engine: subject: Yosys rejects the text
+FAIL async_low: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []
+FAIL async_mutant: a counterexample of `smtbmc yices`: the output `q` differs in step 3; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []
+FAIL async_none: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]
+FAIL async_power_on_value: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]
+FAIL async_renamed_mutant: a counterexample of `smtbmc yices`: the shared pair `r`/`x` differs in step 3; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`x`]
+FAIL async_set_reset: no engine: subject: Yosys rejects the text
+FAIL async_shared_sync: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]
+FAIL async_sync: a counterexample of `smtbmc yices`: the output `q` differs in step 4; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []
+FAIL async_synchronized: no engine: subject: the asynchronous reset of the register `r` reads `late`, a register or a free value
+FAIL async_synchronizer_mutant: a counterexample of `smtbmc yices`: the shared pair `s1`/`s1` differs in step 3; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`s0`/`s0`, `s1`/`s1`]
+FAIL async_unknown: no engine: subject: the reset value of the register `r` has an `x`
+FAIL async_value: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []
 FAIL child_after: a counterexample of `smtbmc yices`: the shared pair `acc`/`acc` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
 FAIL child_box: no engine: the child `u`/`u`: the attribute `blackbox`: the module is a box
-FAIL child_clock: no engine: reference: the pin `clock` of the child `u` is not the clock `clock`; subject: the pin `clock` of the child `u` is not the clock `clock`
+FAIL child_clock: no engine: reference: the clock `clock` is read as data; subject: the clock `clock` is read as data
 FAIL child_cross: no engine: a combinational cycle through the pin `i` of the child `c1`/`c1`
 FAIL child_cycle: no engine: a combinational cycle through the pin `i` of the child `u`/`u`
 FAIL child_deep_mutant: a counterexample of `smtbmc yices`: the shared pair `seen`/`seen` differs in cycle 2; the cover reaches cycle 2; the power-on pairs: [`seen`/`seen`, `m.last`/`m.last`]; the child stand-ins: [`m.u`/`m.u`]
@@ -14,6 +34,7 @@ FAIL child_swap: a counterexample of `smtbmc yices`: the output `y1` differs in 
 FAIL child_swap_names_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u2`/`u1` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
 FAIL child_twice: no engine: `u1` of the reference is in two lines
 FAIL child_two_texts: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
+FAIL clock_data_one: no engine: subject: the clock `clock` is read as data
 FAIL clocks_child_other: a counterexample of `smtbmc yices`: the input `clock` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`]; the child stand-ins: [`u`/`u`]
 FAIL clocks_count: no engine: the reference has 2 clocks, and the subject has 1; subject: the register `b` is not on the rising edge of `clock`
 FAIL clocks_data: no engine: subject: the clock `clock_b` is read as data
@@ -142,6 +163,12 @@ FAIL x_index: a counterexample of `smtbmc yices`: the output `q` differs in cycl
 FAIL x_index_pdr: a counterexample of `abc pdr`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
 FAIL x_index_self: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
 FAIL x_index_signed: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; the power-on pairs: []
+PASS async_child_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []; the child stand-ins: [`u`/`u`]
+PASS async_clocks_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`a`, `b`/`b`]
+PASS async_low_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []
+PASS async_renamed: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`x`]
+PASS async_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: []
+PASS async_synchronizer_self: a proof by `smtbmc yices`; the cover reaches cycle 2; the reset clock: `clock`/`clock`; the power-on pairs: [`s0`/`s0`, `s1`/`s1`]
 PASS child_cross_flat: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: []
 PASS child_deep: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`seen`/`seen`, `m.last`/`m.last`]; the child stand-ins: [`m.u`/`m.u`]
 PASS child_other: a proof by `smtbmc yices`; the cover reaches cycle 2; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
