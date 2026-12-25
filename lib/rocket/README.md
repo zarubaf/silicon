@@ -2,7 +2,9 @@
 
 `rocket` holds modules of the Rocket core of Chipyard, ported to Silicon. The first module is `MulDiv`, the multiplier and divider of the core.
 
-The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). The port comes from the behavior of the public Chisel source and from the RISC-V specification. No text of the generated Verilog is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). `MulDiv` is a port of the algorithm of the public Chisel source `src/main/scala/rocket/Multiplier.scala` of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. The port keeps the registers, their names, the state encoding, the steps, and the rules of that file. Thus it is a derived work, and `lib.si` keeps the licenses of the upstream file: `Apache-2.0 AND BSD-3-Clause`. [`../NOTICE`](../NOTICE) holds the two license texts.
+
+No text of the Verilog that Chipyard generates is in this repository ([issue #673](https://github.com/zarubaf/silicon/issues/673)).
 
 The version is 0.1.0. The contract of a module can change until the version 1.0.
 

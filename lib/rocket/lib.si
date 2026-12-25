@@ -1,6 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-// The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the behavior of their
-// Chisel source. `README.md` in this directory states what each port keeps and what is proven.
+// SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
+// A port of src/main/scala/rocket/Multiplier.scala of Rocket Chip
+// (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
+// The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
+// public Chisel source. `../NOTICE` holds the upstream licenses. `README.md` states what each port
+// keeps and what is proven.
 import base as b;
 
 // The states of `MulDiv`. The tags are the encoding of the Chisel source, so a register map can
