@@ -19,7 +19,11 @@
 //!
 //! - `child`: the two fields name an instance of each side, by its path
 //!   below the top: the two instances get one stand-in ([`super::child`]).
-//!   The line pairs the power-on state of the two instances bit for bit.
+//!   With two fields, the line pairs the power-on state of the two instances
+//!   bit for bit. A third field names a pair of the directory of the pair:
+//!   the proof of the child (the design, section 4.15).
+//! - `port`: the two fields name a port of each side, which are partners.
+//!   Each other port has the port of its name as its partner.
 //!
 //! A side of a line of the first three kinds is a part or a list of parts
 //! in braces, for example `{a, b[3:0]}` (the design, section 4.13). A part is
@@ -68,13 +72,29 @@ impl fmt::Display for Part {
 
 /// One line of the map. `reference` and `subject` are the text of the two
 /// sides. `parts` holds the parts of each side, the high bits first. A
-/// `child` line has no parts: its sides are paths of instances.
+/// `child` line has no parts: its sides are paths of instances, and `proof`
+/// can name the pair of its proof.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Pair {
     pub kind: Kind,
     pub reference: String,
     pub subject: String,
     pub parts: [Vec<Part>; 2],
+    pub proof: Option<String>,
+}
+
+/// A map file: its lines of registers and children, and its `port` lines,
+/// each with the port of the reference and its partner in the subject.
+#[derive(Debug, Default)]
+pub struct Map {
+    pub pairs: Vec<Pair>,
+    pub ports: Vec<[String; 2]>,
+}
+
+/// Whether `name` is the name of a pair: letters, digits, `_`, and `-`.
+fn pair_name(name: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    !name.is_empty() && name.chars().all(word)
 }
 
 /// The parts of the side `text` of a line: one part, or a list of parts in
@@ -138,29 +158,42 @@ fn fields(code: &str) -> Option<Vec<&str>> {
     Some(fields)
 }
 
-/// The pairs of the map `text`.
-pub fn parse(text: &str) -> Result<Vec<Pair>> {
-    let mut pairs = Vec::new();
+/// The lines of the map `text`.
+pub fn parse(text: &str) -> Result<Map> {
+    let mut map = Map::default();
+    let pairs = &mut map.pairs;
     for (index, line) in text.lines().enumerate() {
         let code = line.split_once('#').map_or(line, |(code, _)| code);
         let expected = || {
             format!(
-                "line {}: expected `power-on`, `invariant`, `shared`, or `child` and two names: `{line}`",
+                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names: `{line}`",
                 index + 1
             )
         };
         let Some(words) = fields(code) else {
             bail!(expected());
         };
+        let plain = |names: &[&&str]| !names.iter().any(|n| n.starts_with('{'));
         let (kind, reference, subject) = match words.as_slice() {
             [] => continue,
             ["power-on", reference, subject] => (Kind::PowerOn, reference, subject),
             ["invariant", reference, subject] => (Kind::Invariant, reference, subject),
             ["shared", reference, subject] => (Kind::Shared, reference, subject),
-            ["child", reference, subject]
-                if !(reference.starts_with('{') || subject.starts_with('{')) =>
-            {
+            ["child", reference, subject] if plain(&[reference, subject]) => {
                 (Kind::Child, reference, subject)
+            }
+            ["child", reference, subject, proof]
+                if plain(&[reference, subject]) && pair_name(proof) =>
+            {
+                let mut pair = Pair::new(Kind::Child, reference, subject);
+                pair.proof = Some((*proof).to_owned());
+                pairs.push(pair);
+                continue;
+            }
+            ["port", reference, subject] if plain(&[reference, subject]) => {
+                map.ports
+                    .push([(*reference).to_owned(), (*subject).to_owned()]);
+                continue;
             }
             ["start", ..] => bail!(
                 "line {}: the kind `start` is gone: a `power-on` line pairs the power-on values",
@@ -188,9 +221,10 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
             reference: shown(&r),
             subject: shown(&s),
             parts: [r, s],
+            proof: None,
         });
     }
-    Ok(pairs)
+    Ok(map)
 }
 
 impl Pair {
@@ -210,6 +244,7 @@ impl Pair {
             reference: reference.to_owned(),
             subject: subject.to_owned(),
             parts: [whole(reference), whole(subject)],
+            proof: None,
         }
     }
 }
@@ -365,28 +400,32 @@ mod tests {
             ports: Vec::new(),
             registers: registers.iter().map(register).collect(),
             clocked: Vec::new(),
+            names: BTreeMap::new(),
         }
     }
 
     fn faults_of(map: &str) -> Vec<String> {
         let reference = side(&[("a", 2), ("b", 2), ("c", 1)]);
         let subject = side(&[("x", 2), ("y", 2), ("z", 1)]);
-        faults(&parse(map).unwrap(), &reference, &subject)
+        faults(&parse(map).unwrap().pairs, &reference, &subject)
     }
 
     #[test]
     fn a_map_that_pairs_bits_one_to_one_has_no_fault() {
         let map = "# kind reference subject\npower-on a x # the storage\n\ninvariant b y\n";
         assert_eq!(faults_of(map), [""; 0]);
-        let shared = parse("shared c z\n").unwrap();
+        let shared = parse("shared c z\n").unwrap().pairs;
         assert_eq!(shared[0].kind, Kind::Shared);
         assert_eq!(
             faults(&shared, &side(&[("c", 1)]), &side(&[("z", 1)])),
             [""; 0]
         );
-        assert_eq!(parse(map).unwrap()[0], Pair::new(Kind::PowerOn, "a", "x"));
+        assert_eq!(
+            parse(map).unwrap().pairs[0],
+            Pair::new(Kind::PowerOn, "a", "x")
+        );
         // A `child` line names instances, not registers.
-        let child = parse("child a x\npower-on a x\n").unwrap();
+        let child = parse("child a x\npower-on a x\n").unwrap().pairs;
         assert_eq!(child[0].kind, Kind::Child);
         assert_eq!(
             faults(&child, &side(&[("a", 2)]), &side(&[("x", 2)])),
@@ -394,6 +433,21 @@ mod tests {
         );
         assert!(parse("power-on a\n").is_err());
         assert!(parse("same a x\n").is_err());
+    }
+
+    #[test]
+    fn a_child_line_can_name_its_proof_and_a_port_line_pairs_two_ports() {
+        let map = parse("child u m.v proof_u # a proof\nport io_a a$x\nshared c z\n").unwrap();
+        assert_eq!(map.pairs[0].proof.as_deref(), Some("proof_u"));
+        assert_eq!(
+            (&*map.pairs[0].reference, &*map.pairs[0].subject),
+            ("u", "m.v")
+        );
+        assert_eq!(map.pairs[1].proof, None);
+        assert_eq!(map.ports, [["io_a".to_owned(), "a$x".to_owned()]]);
+        for line in ["child u v ../p", "child u v p q", "port a", "port {a} b"] {
+            assert!(parse(line).is_err(), "{line}");
+        }
     }
 
     #[test]
@@ -450,7 +504,9 @@ mod tests {
 
     #[test]
     fn a_side_is_a_register_a_range_or_a_list() {
-        let pairs = parse("shared {a, b[1:0]} m[3][7:0]\npower-on  m[3]   {x}\n").unwrap();
+        let pairs = parse("shared {a, b[1:0]} m[3][7:0]\npower-on  m[3]   {x}\n")
+            .unwrap()
+            .pairs;
         let part = |register: &str, bits| Part {
             register: register.to_owned(),
             bits,
@@ -496,7 +552,7 @@ mod tests {
         ] {
             let reference = side(&[("a", 2), ("b", 2), ("c", 1)]);
             let subject = side(&[("x", 2), ("y", 2), ("z", 1), ("c", 1)]);
-            let found = faults(&parse(map).unwrap(), &reference, &subject);
+            let found = faults(&parse(map).unwrap().pairs, &reference, &subject);
             assert_eq!(found, [""; 0], "{map}");
         }
         for (map, fault) in [
@@ -533,7 +589,7 @@ mod tests {
     fn a_bit_with_no_line_keeps_its_own_power_on_value() {
         let reference = side(&[("a", 2), ("b", 2), ("c", 1)]);
         let subject = side(&[("x", 4), ("z", 1)]);
-        let count = |map: &str| unpaired(&parse(map).unwrap(), [&reference, &subject]);
+        let count = |map: &str| unpaired(&parse(map).unwrap().pairs, [&reference, &subject]);
         assert_eq!(count(""), [5, 5]);
         assert_eq!(count("shared a[1:1] z"), [4, 4]);
         assert_eq!(count("power-on {a, b} x\nchild u v"), [1, 1]);
@@ -547,7 +603,7 @@ mod tests {
         reference.registers[2].offset = None;
         let index = index(&reference);
         let bits = |map: &str| {
-            let pairs = parse(map).unwrap();
+            let pairs = parse(map).unwrap().pairs;
             resolve(&pairs[0].parts[0], &reference, &index, "reference")
         };
         assert_eq!(bits("shared w[8:5] x"), Ok(vec![(0, 7, 4)]));

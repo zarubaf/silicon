@@ -31,13 +31,16 @@ pub struct Register {
 pub const REGISTERS: [&str; 3] = ["$dff", "$adff", "$adffe"];
 
 /// The ports without the clock and the reset, and the registers.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Side {
     pub ports: Vec<Port>,
     pub registers: Vec<Register>,
     /// Each output port that a clock reaches, and whether it is that clock
     /// with no cell between. A pin of a child stand-in is such a port.
     pub clocked: Vec<(String, bool)>,
+    /// The own name of each port that a `port` line gives the name of its
+    /// partner in the reference, by that name ([`super::miter::rename`]).
+    pub names: BTreeMap<String, String>,
 }
 
 /// The kinds of end of a clock in the netlist of a side after `proc` and
@@ -490,6 +493,11 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
         let (Some(name), Some(width)) = (public(q), width) else {
             return Ok(Err(format!("the register `{q}` is not one whole wire")));
         };
+        if clocks.is_empty() {
+            return Ok(Err(format!(
+                "the register `{name}` has no clock: the side names none"
+            )));
+        }
         if !clock_wires.contains(clk) || !cell.is_one("\\CLK_POLARITY") {
             let clocks = clocks.join("` or `");
             let text = format!("the register `{name}` is not on the rising edge of `{clocks}`");
@@ -518,6 +526,7 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
         ports,
         registers,
         clocked,
+        names: BTreeMap::new(),
     }))
 }
 

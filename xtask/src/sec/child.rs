@@ -89,6 +89,13 @@ pub fn keep(hier: &str, top: &str, paths: &[&str]) -> Result<(String, Vec<String
         }
         kinds.push(kind);
     }
+    Ok((mark(hier, &kinds), kinds))
+}
+
+/// The hierarchy `hier` with the attribute `keep_hierarchy` on each module
+/// of `kinds`. `flatten` then puts each level below such a module into it,
+/// and it does not put the module into its parent.
+pub fn mark(hier: &str, kinds: &[String]) -> String {
     let mut text = String::new();
     for line in hier.lines() {
         if line
@@ -100,7 +107,7 @@ pub fn keep(hier: &str, top: &str, paths: &[&str]) -> Result<(String, Vec<String
         text.push_str(line);
         text.push('\n');
     }
-    Ok((text, kinds))
+    text
 }
 
 /// The module of a stand-in, as the side keeps it after `proc` and after
@@ -166,6 +173,14 @@ pub fn kept(text: &str, kind: &str) -> Result<Kept> {
         free,
         asynchronous: module.cells.iter().any(Cell::is_asynchronous),
     })
+}
+
+impl Kept {
+    /// The text of the module in the normal form of [`normal`]. Two equal
+    /// texts are one netlist.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 /// The attribute `blackbox` or `whitebox` of the module `kind` of the RTLIL
@@ -562,11 +577,11 @@ pub fn parent(
     (faults, edges)
 }
 
-/// The faults of the two modules `kept` of one `child` line: two texts, or
-/// a module that cannot be a stand-in.
+/// The faults of the two modules `kept` of one `child` line with no proof:
+/// two texts, or a module that cannot be a stand-in of one text.
 pub fn same(kept: [&Kept; 2]) -> Option<String> {
     if kept[0].text != kept[1].text {
-        return Some("two texts: a child with its own proof is not in this version".to_owned());
+        return Some("two texts, and the line names no proof of the child".to_owned());
     }
     kept[0].fault.clone().or_else(|| kept[0].free.clone())
 }

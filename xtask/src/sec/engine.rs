@@ -150,6 +150,25 @@ pub fn read_side(
     Ok(Ok((plain, kept)))
 }
 
+/// The top `top` of the side `side` (0 or 1), which [`read_side`] read in
+/// `dir`, as a stand-in reads the module of a child: after `proc`, with
+/// each level below it flattened into it, and after `opt_clean`. The text
+/// of an instance of the same module in a parent is then the same text.
+pub fn top_kept(dir: &Path, side: usize, top: &str) -> Result<Kept> {
+    let module = SIDES[side].0;
+    let hier = std::fs::read_to_string(dir.join(format!("{module}.hier.il")))?;
+    let kind = format!("\\{top}");
+    let marked = child::mark(&hier, std::slice::from_ref(&kind));
+    std::fs::write(dir.join(format!("{module}.top.il")), marked)?;
+    let script = format!(
+        "read_rtlil {module}.top.il; flatten; hierarchy -top {kind}; \
+         opt_clean A:keep_hierarchy; write_rtlil {module}.top.kept.il"
+    );
+    yosys(dir, &[script]).context("the top of a proof")?;
+    let text = std::fs::read_to_string(dir.join(format!("{module}.top.kept.il")))?;
+    child::kept(&text, &kind)
+}
+
 /// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two
 /// sides that [`read_side`] wrote there. The map [`FREE`] then gives each
 /// `x` of a cell a free value. One iteration of `techmap` maps each such
