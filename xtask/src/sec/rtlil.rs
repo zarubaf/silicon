@@ -774,21 +774,19 @@ mod tests {
         let fault = "the register `a` is not on the rising edge of `clock` or `clock_b`";
         let other = on_b.replace("\\CLK \\clock_b", "\\CLK \\rst");
         assert_eq!(read(&other).err().unwrap(), fault);
-        // A clock may reach an output with no cell between.
+        // A clock that reaches an output is an end of the side.
         let output = two.replace("wire width 2 output 4 \\q", "wire output 4 \\q");
         let shown = output.replace("connect \\q \\a", "connect \\q \\clock_b");
-        assert!(read(&shown).is_ok());
-        for (from, to) in [
-            ("connect \\D \\d", "connect \\D { \\clock_b \\clock_b }"),
-            ("connect $n \\rst", "connect $n { \\clock_b }"),
-        ] {
-            let data = two.replace(from, to);
-            let fault = "the clock `clock_b` is read as data";
-            assert_eq!(read(&data).err().unwrap(), fault);
-            // One clock is no free value of the engines either.
-            let one = super::read(&on_b.replace(from, to), &["clock_b"], Some("rst")).unwrap();
-            assert_eq!(one.err().unwrap(), fault, "{to}");
-        }
+        assert_eq!(read(&shown).unwrap().clocked, [("q".to_owned(), true)]);
+        // A register that reads a clock is a fault, also with one clock.
+        let (from, to) = ("connect \\D \\d", "connect \\D { \\clock_b \\clock_b }");
+        let fault = "the clock `clock_b` is read as data";
+        assert_eq!(read(&two.replace(from, to)).err().unwrap(), fault);
+        let one = super::read(&on_b.replace(from, to), &["clock_b"], Some("rst")).unwrap();
+        assert_eq!(one.err().unwrap(), fault);
+        // A wire that nothing reads is no end.
+        let unread = two.replace("connect $n \\rst", "connect $n { \\clock_b }");
+        assert!(read(&unread).unwrap().clocked.is_empty());
     }
 
     #[test]
