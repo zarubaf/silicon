@@ -39,7 +39,18 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 
 A register of the Rocket module without a reset has no reset value in the port (`= _`).
 
-A module of `TinyRocketConfig` can have fewer ports than its Chisel class, because `firtool` removes some ports. A port keeps the border of the reference, not the border of the Chisel class. The section of each module lists the ports that it does not have.
+A library module has the full interface of its Chisel module for the parameters of this configuration. `firtool` removes the ports that no module reads and the inputs that the parent drives with a constant. A proof wrapper ties each such input as the parent of the reference does. The section of each module lists these ties.
+
+The modules before `HellaCacheArbiter` do not meet this rule yet. Each keeps the border of the reference, and [issue #813](https://github.com/zarubaf/silicon/issues/813) lists what each lacks:
+
+| Module | Missing ports |
+| -- | -- |
+| `MulDiv` | `io_req_bits_dw` |
+| `RocketALU` | `io_dw` |
+| `BreakpointUnit` | The privilege and the other `io_status` fields, the bits `chain`, `m`, `h`, `s`, `u`, `textra`, the contexts, `io_bpwatch_*` |
+| `RVCExpander` | `io_ill`, `io_out_rs3` |
+| `PMPChecker` | `io_size` |
+| `IBuf` | `io_imem_bits_btb_*`, `io_imem_bits_mask`, `io_btb_resp_*`, `io_inst_0_bits_inst_rs3` |
 
 ## Use
 
@@ -209,10 +220,9 @@ The entry with the lowest number that matches the address gives the permissions:
 
 Machine mode may do each access that an entry without the lock bit L matches. A locked entry also binds machine mode. When no entry matches, machine mode may do each access, and the other modes may do none.
 
-The Chisel source departs from the RISC-V privileged specification in two places:
+The Chisel source departs from the RISC-V privileged specification in one place. The specification reserves the privilege 2. The checker takes it as machine mode, because it compares the privilege with the supervisor mode.
 
-- The specification reserves the privilege 2. The checker takes it as machine mode, because it compares the privilege with the supervisor mode.
-- The checker sees the address, not the size. An aligned access of at most 4 bytes is in one region of 4 bytes or in none. Thus its result is that of the specification. For a misaligned access, the result is that of the region of its first byte. The specification asks that each byte of the access matches.
+The checker has no input for the size of the access. The proof covers the function from the privilege, the 8 entries with their masks, and the address to `io_r`, `io_w`, and `io_x`. An aligned access of at most 4 bytes is in one region of 4 bytes or in none. For such an access, this function gives the result of the specification.
 
 The checker gives the permission bits as they come, also the reserved value of W without R.
 
@@ -304,3 +314,8 @@ The wrapper ties each other input that the reference does not have to 0. Such an
 ## Tests
 
 The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` and `arbiter.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. A change of `lib.si` needs the new digest in `rocket.deps`.
+
+## Open
+
+- The modules before `HellaCacheArbiter` keep the border of the reference, not the full interface ([issue #813](https://github.com/zarubaf/silicon/issues/813)).
+- CI repeats no proof against the reference, because its text is not in the repository (#673).
