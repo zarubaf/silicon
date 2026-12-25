@@ -393,7 +393,10 @@ fn after_reset_faults(pair: &Pair, ports: &[rtlil::Port]) -> Vec<String> {
     if !pair.after_reset.is_empty() && pair.sides[0].reset.is_none() {
         faults.push("the key `after_reset` needs a reset".to_owned());
     }
-    for name in &pair.after_reset {
+    for (at, name) in pair.after_reset.iter().enumerate() {
+        if pair.after_reset[..at].contains(name) {
+            faults.push(format!("`{name}` is twice in `after_reset`"));
+        }
         if !ports.iter().any(|(port, _, input)| port == name && !input) {
             faults.push(format!("`{name}` of `after_reset` is no output"));
         }
@@ -811,6 +814,11 @@ mod tests {
         assert_eq!(
             after_reset_faults(&bare, &ports)[0],
             "the key `after_reset` needs a reset"
+        );
+        let twice = super::pair(Path::new("p"), &text.replace("\"p\"]", "\"q\"]")).unwrap();
+        assert_eq!(
+            after_reset_faults(&twice, &ports),
+            ["`q` is twice in `after_reset`"]
         );
         let error = |text: &str| super::pair(Path::new("p"), text).err().unwrap().to_string();
         assert_eq!(
