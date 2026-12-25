@@ -1,0 +1,17 @@
+# `ibuf_self` against a top that changes `io_pc` when a kill comes with one
+# fetch address. The register map comes from the names.
+names = true
+
+[reference]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/ibuf_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
