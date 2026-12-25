@@ -1,0 +1,28 @@
+// The `MulDiv` of the package `rocket`, with the port names of the Rocket `MulDiv`.
+import rocket as r;
+module Unit() {
+    output io_req_ready: Bool;
+    input io_req_valid: Bool;
+    input io_req_bits_fn: UInt[5];
+    input io_req_bits_in1: UInt[32];
+    input io_req_bits_in2: UInt[32];
+    input io_req_bits_tag: UInt[5];
+    input io_kill: Bool;
+    input io_resp_ready: Bool;
+    output io_resp_valid: Bool;
+    output io_resp_bits_data: UInt[32];
+    output io_resp_bits_tag: UInt[5];
+    instance m = r::MulDiv();
+    m.io_req_valid := io_req_valid;
+    m.io_req_bits_fn := io_req_bits_fn;
+    m.io_req_bits_in1 := io_req_bits_in1;
+    m.io_req_bits_in2 := io_req_bits_in2;
+    m.io_req_bits_tag := io_req_bits_tag;
+    m.io_kill := io_kill;
+    m.io_resp_ready := io_resp_ready;
+    io_req_ready := m.io_req_ready;
+    io_resp_valid := m.io_resp_valid;
+    io_resp_bits_data := m.io_resp_bits_data;
+    io_resp_bits_tag := m.io_resp_bits_tag;
+}
+// STEP in=(clock$0rst true io_kill false io_req_bits_fn 0 io_req_bits_in1 0 io_req_bits_in2 0 io_req_bits_tag 0 io_req_valid false io_resp_ready true) out=()
