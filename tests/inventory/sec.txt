@@ -1,4 +1,5 @@
 FAIL deep_mutant: a counterexample of `abc pdr`: the output `q` differs in cycle 11; the cover reaches cycle 2; the power-on pairs: [`cnt`/`cnt`, `st`/`st`]
+FAIL invariant_refuted: a counterexample of `smtbmc yices`: the pair `r`/`r` differs in cycle 1; the cover reaches cycle 2; the power-on pairs: [`r`/`r`]
 FAIL line_one_bit_twice: no engine: `c` of the subject is in two lines
 FAIL line_reset_one_side: a counterexample of `smtbmc yices`: the output `s` differs in cycle 1; the cover reaches cycle 2; the power-on pairs: [`st`/`st`, `cnt`/`cnt`]
 FAIL line_shared_partner: no engine: `st` of the subject is in two lines
