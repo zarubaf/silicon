@@ -12,8 +12,9 @@
 //! (section 4.11). A side with no key `reset` has no reset, and then the
 //! other side has none too. The key `reset_low = true` marks a reset that
 //! acts on 0. A side is a Verilog file, or a Silicon file that `silicon build` turns
-//! into one. Each other port needs a partner of the same name, width, and
-//! direction on the other side. The key `map` names the register map
+//! into one. The key `deps` of a Silicon side names its dependency map, so the
+//! side can import a package. Each other port needs a partner of the same
+//! name, width, and direction on the other side. The key `map` names the register map
 //! ([`map`]). With the key `names = true`, the register map comes from the
 //! Verilog name maps of two Silicon sides ([`names`]), and the lines of `map`
 //! replace generated pairs.
@@ -71,6 +72,8 @@ struct Source {
     reset: Option<String>,
     /// Whether the reset acts on 0.
     low: bool,
+    /// The dependency map of a `.si` file that imports a package.
+    deps: Option<PathBuf>,
 }
 
 impl Source {
@@ -116,12 +119,17 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
             Some(_) => Some(string(table, "reset")?),
         };
         let low = table.get("reset_low").and_then(toml::Value::as_bool);
+        let deps = match table.get("deps") {
+            None => None,
+            Some(_) => Some(dir.join(string(table, "deps")?)),
+        };
         anyhow::Ok(Source {
             file,
             top,
             clocks,
             reset,
             low: low.unwrap_or(false),
+            deps,
         })
     };
     let engines = match table.get("engines").and_then(toml::Value::as_array) {
@@ -157,6 +165,9 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
         .arg("build")
         .arg(&source.file)
         .args(["--top", &source.top]);
+    if let Some(deps) = &source.deps {
+        build.arg("--deps").arg(deps);
+    }
     let out = build
         .arg("--no-validate")
         .arg("--out")
@@ -663,6 +674,16 @@ mod tests {
         assert!(low.sides[0].low && !low.sides[1].low);
         let bare = super::pair(Path::new("p"), &text.replace("reset = \"rst\"\n", "")).unwrap();
         assert_eq!(bare.sides.map(|s| s.reset), [None, None]);
+        assert_eq!(subject.deps, None);
+        let deps = text.replace("[subject]\n", "[subject]\ndeps = \"../../lib/util.deps\"\n");
+        let deps = super::pair(Path::new("tests/sec/name"), &deps).unwrap();
+        assert_eq!(
+            deps.sides.map(|s| s.deps),
+            [
+                None,
+                Some(PathBuf::from("tests/sec/name/../../lib/util.deps"))
+            ]
+        );
         assert_eq!(
             (pair.engines, pair.exempt),
             (ENGINES.map(str::to_owned).to_vec(), None)
