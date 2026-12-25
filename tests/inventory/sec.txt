@@ -20,6 +20,7 @@ FAIL async_synchronized: no engine: subject: the asynchronous reset of the regis
 FAIL async_synchronizer_mutant: a counterexample of `smtbmc yices`: the shared pair `s1`/`s1` differs in step 3; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`s0`/`s0`, `s1`/`s1`]
 FAIL async_unknown: no engine: subject: the reset value of the register `r` has an `x`
 FAIL async_value: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: []
+FAIL breakpoint_mutant: a counterexample of `smtbmc yices`: the output `io_debug_st` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 FAIL child_after: a counterexample of `smtbmc yices`: the shared pair `acc`/`acc` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`acc`/`acc`]; the child stand-ins: [`u`/`u`]
 FAIL child_box: no engine: the child `u`/`u`: the attribute `blackbox`: the module is a box
 FAIL child_clock: no engine: reference: the pin `clock` of the child `u` is not the clock `clock`; subject: the pin `clock` of the child `u` is not the clock `clock`
@@ -145,6 +146,7 @@ FAIL shared_vacuous: a counterexample of `smtbmc yices`: the shared pair `r`/`r`
 FAIL shared_wide: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL shared_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
 PASS alu_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
+PASS breakpoint_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS silicon_reset_storage: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`st`/`reg$$st`, `cnt`/`reg$$cnt`]
 FAIL stages_mutant: a counterexample of `smtbmc yices`: the shared pair `d2`/`d2` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`v1`/`v1`, `v2`/`v2`, `v3`/`v3`, `d1`/`d1`, `d2`/`d2`, `d3`/`d3`]
 FAIL table_mutant: a counterexample of `smtbmc yices`: the output `q` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
