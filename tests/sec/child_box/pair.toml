@@ -1,0 +1,14 @@
+# A black-box child with two bodies. The text keeps only the pins, so the box is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/box.sv"
+top = "boxed"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/box_not.sv"
+top = "boxed"
+clock = "clock"
+reset = "reset"

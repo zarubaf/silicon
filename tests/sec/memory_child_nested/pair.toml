@@ -1,0 +1,14 @@
+# A memory child with a write under two nested conditions, against itself. The pair is correct, but the check of an `x` refuses the form: a false FAIL.
+map = "map.txt"
+
+[reference]
+file = "../designs/nested.sv"
+top = "nested"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/nested.sv"
+top = "nested"
+clock = "clock"
+reset = "reset"

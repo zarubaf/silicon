@@ -1,0 +1,14 @@
+# A child with no body, against itself. Yosys makes it a black box, so the stand-in is a fault.
+map = "map.txt"
+
+[reference]
+file = "../designs/box_empty.sv"
+top = "boxed"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/box_empty.sv"
+top = "boxed"
+clock = "clock"
+reset = "reset"

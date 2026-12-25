@@ -1,0 +1,14 @@
+# A child with two outputs that show one register, against itself. The pair is correct: this records its result.
+map = "map.txt"
+
+[reference]
+file = "../designs/tied.sv"
+top = "tied"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/tied.sv"
+top = "tied"
+clock = "clock"
+reset = "reset"
