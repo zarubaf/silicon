@@ -208,6 +208,11 @@ pub fn reset_sets(
 /// sides that [`read_side`] wrote there. The map [`FREE`] then gives each
 /// `x` of a cell a free value. One iteration of `techmap` maps each such
 /// cell once, so the cell inside its map stays.
+///
+/// `prep` runs once on the netlist after the cut, and each run of [`sby`]
+/// reads its result. Thus the cover and each engine share one `prep`, and
+/// the time limit of an engine run does not count it. On a large miter
+/// `prep` takes minutes.
 pub fn build(dir: &Path, miter: &Miter) -> Result<()> {
     std::fs::write(dir.join("miter.sv"), &miter.verilog)?;
     std::fs::write(dir.join("free.v"), FREE)?;
@@ -219,7 +224,9 @@ pub fn build(dir: &Path, miter: &Miter) -> Result<()> {
     );
     yosys(dir, &[script]).context("the miter")?;
     let flat = std::fs::read_to_string(dir.join("flat.il"))?;
-    std::fs::write(dir.join("miter.il"), rtlil::cut(&flat, &miter.cuts)?)?;
+    std::fs::write(dir.join("cut.il"), rtlil::cut(&flat, &miter.cuts)?)?;
+    let prep = format!("read_rtlil cut.il; prep -top {TOP}; write_rtlil miter.il");
+    yosys(dir, &[prep]).context("`prep` of the miter")?;
     Ok(())
 }
 
@@ -258,14 +265,15 @@ fn parse_log(log: &str) -> Result<(Status, Vec<(String, usize)>)> {
 }
 
 /// Fails the script of `sby` when a cell that can make an `x` has no module
-/// of the map [`FREE`] around it. `prep` runs after the map, so this checks
-/// that no pass of `prep` makes such a cell. The cells inside the map carry
+/// of the map [`FREE`] around it. `prep` runs after the map ([`build`]), so
+/// this checks that no pass of `prep` makes such a cell. The cells inside the map carry
 /// the attribute `sec_free`.
 const UNMODELED: &str = "select -assert-none t:$shiftx t:$div t:$mod t:$pmux t:$divfloor \
      t:$modfloor t:$pow %u %u %u %u %u %u a:sec_free %d";
 
 /// Runs the engine `engine` of `sby` in the mode `mode` (`prove` or `cover`)
-/// on `miter.il` of `dir`. `name` names the files of the run.
+/// on `miter.il` of `dir`, after `prep` ([`build`]). `name` names the files
+/// of the run.
 pub fn sby(
     dir: &Path,
     name: &str,
@@ -274,7 +282,7 @@ pub fn sby(
 ) -> Result<(Status, Vec<(String, usize)>)> {
     let config = format!(
         "[options]\nmode {mode}\ndepth {DEPTH}\ntimeout {TIMEOUT}\n[engines]\n{engine}\n\
-         [script]\nread_rtlil miter.il\nprep -top {TOP}\n{UNMODELED}\ncheck -assert\n\
+         [script]\nread_rtlil miter.il\nhierarchy -top {TOP}\n{UNMODELED}\ncheck -assert\n\
          [files]\nmiter.il\n"
     );
     std::fs::write(dir.join(format!("{name}.sby")), config)?;
