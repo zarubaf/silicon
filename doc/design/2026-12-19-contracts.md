@@ -705,7 +705,9 @@ The fields are the obligations 2 to 5 of v0.1 section 7:
 Obligation 1 of v0.1, `R` between the designated starts, is not an obligation (F57).
 The initial state of a source design is free (front-end spec, section 11.2).
 Thus a certificate gives the after-reset guarantee only.
-Each native register has a synchronous reset, so a clocked top always has a reset step.
+Each clocked domain has a reset input (front-end spec, section 7.5), so a clocked top always has a reset step.
+A reset does not set each register.
+A register without a reset value keeps its free start value through a reset (front-end spec, section 5.6).
 A combinational top has the reset predicate `True` (section 4.2), so a state relation such as `fun _ _ => True` meets the obligations 4 and 5.
 
 The library defines the runs of a machine and of a specification, and the condition that a run of the specification allows its inputs:
@@ -737,6 +739,14 @@ theorem Cycle.trace {S : Spec σ} {A : Machine σ} (c : Cycle S A)
 Take any actual state `a` and a reset input `r`.
 After the reset step, the actual outputs equal the specification outputs on each list of inputs that the specification allows.
 Equality starts at the next observation after the reset, as v0.1 section 7 requires.
+
+The theorem holds for each actual state `a`, so on the inputs that the specification allows, the outputs after the reset step cannot depend on `a`.
+Take two actual states, a reset input, and a list of inputs that the specification allows from its start.
+When the two runs after the reset step give different outputs, the design has no certificate for that specification.
+Take a design whose outputs can show the value of a register without a reset value after a reset.
+It has no certificate for a specification that allows the inputs that show that value.
+A design whose outputs never show such a value can still get a certificate.
+Its relation `R` must then leave the value of that register free.
 `silicon-check` does not import the module, so the rule `lean-exe-imports` holds.
 Phase 5 of the history of the front end, section H14.6, proves it.
 
