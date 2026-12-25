@@ -29,6 +29,7 @@
 //!
 //! The lines must equal the inventory `tests/inventory/sec.txt`.
 
+mod child;
 mod engine;
 mod map;
 mod miter;
@@ -36,6 +37,8 @@ mod names;
 mod pattern;
 mod rtlil;
 
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -184,6 +187,83 @@ fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>>
     names::pairs(reference, subject, hand)
 }
 
+/// The faults of the stand-ins `children` on the two read sides `sides`:
+/// each side with its RTLIL and the module of each stand-in. Takes the pins
+/// of the stand-ins out of the ports of each side.
+fn stand_in_faults(children: &[[&str; 2]], sides: [&mut Read; 2], pair: &Pair) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut edges = Vec::new();
+    for (line, paths) in children.iter().enumerate() {
+        if let Some(fault) = child::same([&sides[0].2[line], &sides[1].2[line]]) {
+            faults.push(format!("the child `{}`/`{}`: {fault}", paths[0], paths[1]));
+        }
+        edges.extend(child::inside(line, &sides[0].2[line]));
+    }
+    for (index, side) in sides.into_iter().enumerate() {
+        let (read, plain, kept) = side;
+        let instances: Vec<(&str, &child::Kept)> =
+            children.iter().map(|c| c[index]).zip(kept.iter()).collect();
+        let (found, paths) = child::parent(plain, &pair.sides[index].clock, &instances);
+        let side = ["reference", "subject"][index];
+        faults.extend(found.into_iter().map(|fault| format!("{side}: {fault}")));
+        edges.extend(paths);
+        let pins: BTreeSet<String> = instances
+            .iter()
+            .flat_map(|(path, kept)| kept.pins.iter().map(move |p| format!("{path}.{}", p.0)))
+            .collect();
+        read.ports.retain(|port| !pins.contains(&port.0));
+    }
+    if let Some((line, pin)) = child::cycle(&edges) {
+        let [r, s] = children[line];
+        faults.push(format!(
+            "a combinational cycle through the pin `{pin}` of the child `{r}`/`{s}`"
+        ));
+    }
+    faults
+}
+
+/// One side as the checks read it: the ports and the registers, the RTLIL,
+/// and the module of each stand-in.
+type Read = (rtlil::Side, String, Vec<child::Kept>);
+
+/// Reads the two sides of `pair` with the stand-ins `children` into `dir`.
+/// Returns each side that has no fault, and the faults.
+fn read_sides(
+    pair: &Pair,
+    children: &[[&str; 2]],
+    silicon: &Path,
+    dir: &Path,
+) -> Result<(Vec<Read>, Vec<String>)> {
+    let mut sides = Vec::new();
+    let mut faults = Vec::new();
+    if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
+        faults.push("one side has a reset, and the other has none".to_owned());
+    }
+    for (index, source) in pair.sides.iter().enumerate() {
+        let (file, top) = emitted(source, silicon, dir)?;
+        let side = ["reference", "subject"][index];
+        let paths: Vec<&str> = children.iter().map(|c| c[index]).collect();
+        let (plain, kept) = match engine::read_side(dir, &file, &top, index, &paths) {
+            Ok(Ok(read)) => read,
+            Ok(Err(fault)) => {
+                faults.push(format!("{side}: {fault}"));
+                continue;
+            }
+            Err(error) => {
+                // The output of Yosys has paths, so it is not a part of the result line.
+                println!("{error:#}");
+                faults.push(format!("{side}: Yosys rejects the text"));
+                continue;
+            }
+        };
+        match rtlil::read(&plain, &source.clock, source.reset.as_deref())? {
+            Ok(read) => sides.push((read, plain, kept)),
+            Err(fault) => faults.push(format!("{side}: {fault}")),
+        }
+    }
+    Ok((sides, faults))
+}
+
 /// The result line of the pair `pair` with the name `name`. The files of
 /// the tools go to `dir`.
 fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String> {
@@ -193,31 +273,16 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
         None => Vec::new(),
     };
-    let mut sides = Vec::new();
-    let mut faults = Vec::new();
-    if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
-        faults.push("one side has a reset, and the other has none".to_owned());
-    }
-    for (index, source) in pair.sides.iter().enumerate() {
-        let (file, top) = emitted(source, silicon, dir)?;
-        let side = ["reference", "subject"][index];
-        let plain = match engine::read_side(dir, &file, &top, index) {
-            Ok(plain) => plain,
-            Err(error) => {
-                // The output of Yosys has paths, so it is not a part of the result line.
-                println!("{error:#}");
-                faults.push(format!("{side}: Yosys rejects the text"));
-                continue;
-            }
-        };
-        match rtlil::read(&plain, &source.clock, source.reset.as_deref())? {
-            Ok(read) => sides.push(read),
-            Err(fault) => faults.push(format!("{side}: {fault}")),
-        }
-    }
-    if let [reference, subject] = sides.as_slice() {
-        faults.extend(miter::port_fault(&reference.ports, &subject.ports));
-        faults.extend(map::faults(&pairs, reference, subject));
+    let children: Vec<[&str; 2]> = pairs
+        .iter()
+        .filter(|p| p.kind == map::Kind::Child)
+        .map(|p| [p.reference.as_str(), p.subject.as_str()])
+        .collect();
+    let (mut sides, mut faults) = read_sides(pair, &children, silicon, dir)?;
+    if let [reference, subject] = sides.as_mut_slice() {
+        faults.extend(stand_in_faults(&children, [reference, subject], pair));
+        faults.extend(miter::port_fault(&reference.0.ports, &subject.0.ports));
+        faults.extend(map::faults(&pairs, &reference.0, &subject.0));
     }
     let ([reference, subject], true) = (sides.as_slice(), faults.is_empty()) else {
         let faults = faults.join("; ");
@@ -234,16 +299,29 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         .sides
         .each_ref()
         .map(|s| (s.clock.as_str(), s.reset.as_deref(), s.low));
-    let miter = miter::miter([reference, subject], controls, &pairs);
-    engine::build(dir, &miter)?;
-    let shown: Vec<String> = pairs
+    let stand_ins: Vec<miter::Child> = children
         .iter()
-        .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
+        .zip(&reference.2)
+        .map(|(paths, kept)| (*paths, kept.pins.as_slice()))
         .collect();
-    let record = format!(
+    let miter = miter::miter([&reference.0, &subject.0], controls, &pairs, &stand_ins);
+    engine::build(dir, &miter)?;
+    let shown = |child: bool| {
+        let lines = pairs
+            .iter()
+            .filter(|p| (p.kind == map::Kind::Child) == child);
+        let lines: Vec<String> = lines
+            .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
+            .collect();
+        lines.join(", ")
+    };
+    let mut record = format!(
         "the cover reaches cycle 2; the power-on pairs: [{}]",
-        shown.join(", ")
+        shown(false)
     );
+    if !children.is_empty() {
+        let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
+    }
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0])?;
     if status == Status::Unknown {
         return Ok(format!(
@@ -350,8 +428,6 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
-
     use super::*;
 
     /// The name of the register `index` of a chain: a long path, as in a
@@ -427,7 +503,7 @@ mod tests {
             .collect();
         assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
         let controls = [("clock", Some("reset"), false); 2];
-        let miter = miter::miter([&side, &side], controls, &pairs);
+        let miter = miter::miter([&side, &side], controls, &pairs, &[]);
         assert_eq!(miter.labels.len(), 1 + COUNT / 2);
         assert_eq!(miter.verilog.matches("assume (own_").count(), COUNT);
         let flat = format!(
