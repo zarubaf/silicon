@@ -33,8 +33,10 @@ pub comptime fn accesses(n: Nat) -> Sizes {
 pub comptime fn atomic(n: Nat) -> Sizes {
     return Sizes(n, n, n, n, n, 0, 0);
 }
+// The largest transfer of the operations that set the size width. As in rocket-chip, `Intent`
+// does not count.
 pub comptime fn largest(s: Sizes) -> Nat {
-    return max(max(max(s.get, s.put_full), max(s.put_partial, s.arithmetic)), max(max(s.logical, s.intent), s.block));
+    return max(max(max(s.get, s.put_full), max(s.put_partial, s.arithmetic)), max(s.logical, s.block));
 }
 comptime fn wider(x: Sizes, y: Sizes) -> Sizes {
     return Sizes(max(x.get, y.get), max(x.put_full, y.put_full), max(x.put_partial, y.put_partial), max(x.arithmetic, y.arithmetic), max(x.logical, y.logical), max(x.intent, y.intent), max(x.block, y.block));
@@ -97,10 +99,12 @@ pub comptime fn source(name: String, count: Nat, emits: Sizes) -> Node {
     ids.push(Ids(0, count));
     return client(name, ids, emits, NO_SIZES);
 }
-pub comptime fn manager(name: String, ranges: List[tl::Range], beat: Nat, supports: Sizes) -> Node {
+// A manager with the sink identifiers `0` to `sinks - 1`, for example a cache that grants blocks.
+pub comptime fn manager(name: String, ranges: List[tl::Range], beat: Nat, sinks: Nat, supports: Sizes) -> Node {
     let mut n = node(name, MANAGER);
     n.ranges = ranges;
     n.beat = beat;
+    n.sinks = sinks;
     n.supports = supports;
     return n;
 }
@@ -108,7 +112,7 @@ pub comptime fn manager(name: String, ranges: List[tl::Range], beat: Nat, suppor
 pub comptime fn device(name: String, base: Nat, size: Nat, beat: Nat, supports: Sizes) -> Node {
     let mut ranges = list(tl::Range);
     ranges.push(tl::Range(base, size));
-    return manager(name, ranges, beat, supports);
+    return manager(name, ranges, beat, 0, supports);
 }
 pub comptime fn xbar(name: String) -> Node {
     return node(name, XBAR);
@@ -148,8 +152,12 @@ pub struct Graph {
 pub comptime fn graph() -> Graph {
     return Graph(list(Node), list(Edge));
 }
-// Adds the node `n` and gives its index.
+// Adds the node `n` and gives its index. Each name is unique, so `find` and the messages name one
+// node. The call copies the graph, so a graph of N nodes costs fuel in N * N.
 pub comptime fn add(mut g: Graph, n: Node) -> Nat {
+    comptime for i in 0..g.nodes.len() {
+        static_assert(g.nodes[i].name != n.name, "a second node " + n.name);
+    }
     g.nodes.push(n);
     return g.nodes.len() - 1;
 }
@@ -157,15 +165,18 @@ pub comptime fn link(mut g: Graph, from: Nat, to: Nat) -> () {
     g.edges.push(Edge(from, to));
     return ();
 }
-// The index of the node with the name `name`.
+// The index of the node with the name `name`. A graph that a design builds with `push` can hold a
+// name twice, and `find` rejects it.
 pub comptime fn find(G: Graph, name: String) -> Nat {
     let mut found = G.nodes.len();
+    let mut count = 0;
     comptime for i in 0..G.nodes.len() {
         comptime if (G.nodes[i].name == name) {
             found = i;
+            count = count + 1;
         }
     }
-    static_assert(found < G.nodes.len(), "no node " + name);
+    static_assert(count == 1, "not one node " + name);
     return found;
 }
 // The edges into and out of the node `i`, in the order of the list of edges.
@@ -333,6 +344,10 @@ comptime fn up_of(n: Node, outs: List[Up]) -> Up {
             supports = wider(supports, outs[i].supports);
         }
         static_assert(disjoint(ranges), "xbar " + n.name + ": two address ranges overlap");
+        // A crossbar does not convert widths, so each output has the same beat.
+        comptime for i in 0..outs.len() {
+            static_assert(outs[i].beat == beat, "xbar " + n.name + ": outputs differ in their beat");
+        }
         return Up(ranges, beat, block_end(sinks), supports);
     }
     let mut u = outs[0];
@@ -527,9 +542,13 @@ pub comptime fn apply(C: Type, F: List[fn (C, C) -> C], none: C, site: C) -> C {
 }
 // The final configuration of the fragments `F`. `none` holds each key unset. Each round reads the
 // result of the round before as `site`. A chain of `site` reads ends after one round for each key,
-// so a key that is unset after the keys + 1 rounds has no value or waits on a cycle.
+// so a key that is unset after the keys + 1 rounds has no value or waits on a cycle. A key holds
+// no function, so `==` can compare two rounds.
 pub comptime fn resolve(C: Type, F: List[fn (C, C) -> C], none: C) -> C {
     let keys = @typeInfo(C).fields;
+    comptime for i in 0..keys.len() {
+        static_assert(comparable(keys[i].ty), "key " + keys[i].name + " holds a function or an enum");
+    }
     let mut site = none;
     comptime for r in 0..keys.len() + 1 {
         site = apply(C, F, none, site);
@@ -547,7 +566,28 @@ pub comptime fn resolve(C: Type, F: List[fn (C, C) -> C], none: C) -> C {
     comptime for i in 0..keys.len() {
         static_assert(@field(site, keys[i].name).set, "key " + keys[i].name + " waits on a cycle of site reads");
     }
+    // A value that reads `site` around `from` can still change, so one more round must give the
+    // same value for each key.
+    let next = apply(C, F, none, site);
+    comptime for i in 0..keys.len() {
+        static_assert(@field(next, keys[i].name) == @field(site, keys[i].name), "key " + keys[i].name + " has no fixed point");
+    }
     return site;
+}
+// `==` takes the type `T`: it holds no function and no enum.
+comptime fn comparable(T: Type) -> Bool {
+    let info = @typeInfo(T);
+    comptime if (info.kind == "function" || info.kind == "enum") {
+        return false;
+    }
+    comptime if (info.kind == "list" || info.kind == "array") {
+        return comparable(info.element);
+    }
+    let mut ok = true;
+    comptime for i in 0..info.fields.len() {
+        ok = ok && comparable(info.fields[i].ty);
+    }
+    return ok;
 }
 // The view at one place: the fragment `here` goes in front of `F`, so it wins, and each `site`
 // read of `F` sees its values.
