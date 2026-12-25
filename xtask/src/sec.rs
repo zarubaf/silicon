@@ -123,6 +123,9 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
             None => None,
             Some(_) => Some(dir.join(string(table, "deps")?)),
         };
+        if deps.is_some() && file.extension().is_none_or(|e| e != "si") {
+            bail!("`deps` names the dependency map of a `.si` side, and `{key}` is no `.si` file");
+        }
         anyhow::Ok(Source {
             file,
             top,
@@ -707,6 +710,10 @@ mod tests {
         );
         let error = |text: &str| super::pair(Path::new("p"), text).err().unwrap().to_string();
         assert_eq!(error("[reference]\n"), "no text `file`");
+        assert_eq!(
+            error(&text.replace("[subject]\n", "[subject]\ndeps = \"u.deps\"\n")),
+            "`deps` names the dependency map of a `.si` side, and `subject` is no `.si` file"
+        );
         assert_eq!(
             error(&format!("engines = [\"smtbmc\"]\n{text}")),
             "`smtbmc` is no engine"
