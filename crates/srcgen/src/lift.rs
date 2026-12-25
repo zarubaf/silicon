@@ -1159,6 +1159,27 @@ mod tests {
         assert!(text.contains("    l0 := (~l1);\n"), "{text}");
     }
 
+    /// A core register without a reset lifts to a register without a reset value (ADR 0047),
+    /// alone and in a group of registers. A group holds no register of the other kind.
+    #[test]
+    fn a_register_without_a_reset_lifts_to_no_reset_value() {
+        let bare = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
+                    (reg r0 (bits 4) clk) (next r0 r0)))";
+        let text = lifted(bare).unwrap();
+        assert!(text.contains("    reg r0: UInt[4] = _;\n"), "{text}");
+        let core = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
+            (reg r0 (bits 4) clk) (reg r1 (bits 2) clk) \
+            (reg r2 (bits 2) clk (reset sync rst (const 2 1))) \
+            (next r0 r0) (next r1 r1) (next r2 r2)))";
+        let design = parse(core).unwrap();
+        let Item::Module(m) = &design.items[0] else {
+            panic!("a module");
+        };
+        let state = state_names(m, &modules_of(&design).unwrap());
+        let homes: Vec<Home> = state.iter().map(|(_, home, _)| *home).collect();
+        assert_eq!(homes, [Home::RegNoReset, Home::RegNoReset, Home::Reg]);
+    }
+
     #[test]
     fn unsupported_forms_are_errors() {
         let mem = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
@@ -1167,9 +1188,10 @@ mod tests {
         let ext = "(design m0 (module m0 (input i0 (bits 1))) \
                    (extern e0 (input i0 (bits 1))))";
         assert!(matches!(lifted(ext), Err(Unsupported::Extern(_))));
-        let bare = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
-                    (reg r0 (bits 4) clk) (next r0 r0)))";
-        assert_eq!(lifted(bare), Err(Unsupported::Reset("r0".into())));
+        let other = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
+                    (input i0 (bits 1)) (reg r0 (bits 4) clk (reset sync i0 (const 4 0))) \
+                    (next r0 r0)))";
+        assert_eq!(lifted(other), Err(Unsupported::Reset("r0".into())));
         let read = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
                     (output o0 (bits 1)) (assign o0 rst)))";
         assert_eq!(lifted(read), Err(Unsupported::Reset("rst".into())));
