@@ -116,6 +116,7 @@ A unit can need more reset cycles. Then the reset is 1 in the first N cycles, an
 A unit with more than one clock counts steps in place of cycles.
 Section 4.10 gives the meaning of cycle 0 and of each item above for such a unit.
 A unit with an asynchronous reset counts steps too, also with one clock (section 4.11).
+So does a unit in which a clock reaches an output or a data pin of a child stand-in (section 4.12).
 
 ### 4.2 The power-on pairs
 
@@ -365,17 +366,17 @@ A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig
 > The engine proves each assertion of section 4.1 in each step from step 0 on.
 > The tool checks three conditions with no engine, or it refuses the pair.
 > First, each register is on the rising edge of a clock of its side, with no cell between the clock input and the register.
-> Second, a clock drives only the clock pins of registers and the outputs of its side, with no cell between.
+> Second, no register reads a clock at a pin other than its clock pin, also through cells.
 > The check reads the netlist after `proc` and `flatten` of Yosys.
 > The pins of a child stand-in count as outputs of the side.
 > Third, each clock pin of a child stand-in is a clock of its side, with no cell between.
-> Check 2 applies also to a pair with one clock.
+> Section 4.12 gives each end of a clock in the netlist and the mode in which the tool permits it.
 
 The tool runs SymbiYosys in its mode `multiclock on`, and `sby` then runs `clk2fflogic` of Yosys.
 This pass gives the steps above.
 A scratch run on 2026-12-25 checked them with both engines.
 No register changed in step 0, and a register took the value of its input in the step before its edge.
-A pair with one clock and no asynchronous reset keeps the rule of section 4.1, in which a step is a cycle.
+A pair with one clock, no asynchronous reset, and no clock at an output keeps the rule of section 4.1, in which a step is a cycle.
 A pair with an asynchronous reset counts steps also with one clock (section 4.11).
 
 #### The words of section 4.1 with more than one clock
@@ -441,15 +442,14 @@ Then each output of the two sides is equal in each step.
   A register reads its inputs in the step before its edge, and its own clock is 0 there.
   A simulator reads 1 there, because the clock is 1 when the register reads it.
   Thus a register that reads its clock as data has another value in the steps than in the text.
-  Check 2 refuses each such read by a cell, also a cell before an output (`clocks_output`).
+  Check 2 refuses each such read, also through cells.
+  A cell before an output shows the clock of its own step, as a simulator does, so the tool permits it in steps (`clocks_output`).
   The check reads the netlist of Yosys after `proc` and `flatten`, so it sees only the cells that stay there.
   The reader of Yosys folds a cell with a constant operand, such as `clock_b & 1'b1`, into a connection.
   The check then sees a connection, and it permits it.
   An earlier form of this rule said that the engine reads the one clock of a pair as a free value in each cycle.
-  That is false.
-  `yosys-smtbmc` proved a design whose output is 0 where its clock is 1 equal to the same design with no such gate (`clock_data_one`).
-  The two designs differ in each cycle in which the clock is 1 and the register is not 0.
-  Thus check 2 applies also to a pair with one clock, and the tool refuses that pair.
+  That is false: in cycles, the engines read the clock as 0 (section 4.12).
+  Thus a pair with one clock runs in steps where a clock reaches an output or a data pin of a child (`clock_data_one`).
 - **The first clock.**
   The first clock is a part of the claim, because the reset rule names it.
   The rule removes each trace in which the reset falls before the first rising edge of the first clock.
@@ -476,7 +476,7 @@ None of them can make two different designs pass.
 - **A gated clock or a falling edge.**
   Check 1 refuses them, also when the other side has the same function with a register enable.
 - **A clock as data.**
-  Check 2 refuses each read of a clock by a cell, also when only an output reads the cell.
+  Check 2 refuses each read of a clock by a register, also where the read cannot change the value of the register.
 - **A weaker induction of `smtbmc`.**
   Its depth of 5 steps holds fewer cycles of each clock.
   `abc pdr` has no depth.
@@ -495,8 +495,8 @@ The pairs are in `tests/sec/`, and the inventory holds their results.
 | `clocks_shared_other` | The two registers of a `shared` pair are on two clocks. | `FAIL` in step 1, on the pair |
 | `clocks_child_other` | A child gets the second clock on one side and the first clock on the other side. | `FAIL` in step 0, on the clock pin |
 | `clocks_data` | A register reads its own clock as data. | Refused by check 2 |
-| `clocks_output` | A cell between the second clock and an output | Refused by check 2 |
-| `clock_data_one` | A cell between the one clock of a pair and an output | Refused by check 2 |
+| `clocks_output` | A cell between the second clock and an output | `FAIL`, on the output |
+| `clock_data_one` | A cell between the one clock of a pair and an output | `FAIL` in steps, on the output |
 | `clocks_first_other` | The pair `clocks_first` with the second clock as the first clock | `FAIL` in step 3, on an output |
 | `clocks_gated` | A gated clock of the second clock and an enable, against a register enable | Refused by check 1 |
 | `clocks_order` | The pair file of the subject gives its two clocks in the other order. | `FAIL` in step 1, on a `shared` pair |
@@ -548,6 +548,7 @@ Each time is the time of the result line.
 > A register with an asynchronous reset is a cell `$adff` or `$adffe` of Yosys, after `proc` and `flatten`.
 > Its reset value is a constant with no `x`.
 > Its asynchronous reset is a function of the inputs of its side, with no register and no free value between.
+> An output pin of a child stand-in counts as an input here, as the soundness below says.
 > Thus the reset input, another input, or an expression of inputs such as `reset | ~x` can be such a reset.
 > A signal from a register cannot be such a reset, for example the output of a reset synchronizer.
 > In a child stand-in, the reset of such a register is a function of the input pins of the child in the same way.
@@ -618,8 +619,7 @@ With the rule, the pair `async_power_on_value` has a line between two registers 
   Thus the check of a cycle in section 4.8 follows a path from the reset of such a register to its output.
   Without this path, the check does not see the cycle of `async_child_cycle`.
 - **A clock as data.**
-  A register reads its inputs in the step before its edge, as section 4.10 says.
-  Thus check 2 of section 4.10 refuses a clock that a cell reads, also with one clock (`async_clock_data`).
+  Section 4.12 applies to each pair, also to a pair with an asynchronous reset (`async_clock_data`).
 
 #### Soundness
 
@@ -636,6 +636,14 @@ The reset acted in its own step, and the register held the reset value after the
   A `shared` pair cuts that read, and a cycle of such reads has no meaning.
   Thus the tool refuses such a reset (`async_synchronized`).
   The tool permits a reset synchronizer whose registers the reset input clears (`async_synchronizer_self`).
+- **A reset from a child stand-in.**
+  An output pin of a child stand-in is an input of its side, so an asynchronous reset can read it.
+  In the miter, the pin is one free value in each step, and the two sides share it.
+  Thus the two resets are equal by construction where their other inputs are equal.
+  The induction of section 4.8 gives the free value the real output of the child, which is equal on the two sides.
+  The pin is a value of the same step, so the order of section 4.8 must put the pin before the reset.
+  The check of a cycle in section 4.8 follows the path from a reset to its register, so it finds each other order.
+  The pair `async_child_output` passes, and `async_child_output_mutant` fails.
 - **The reset rule.**
   The reset in cycle 0 stays the only assumption on an input.
   After cycle 0, the reset is free in each step, so it can rise and fall between two edges.
@@ -684,7 +692,7 @@ The pairs are in `tests/sec/`, and the inventory holds their results.
 | `async_clocks_sync` | The register of the second clock has an asynchronous reset on one side only. | `FAIL` in step 0, on a `shared` pair |
 | `async_power_on_value` | A `power-on` line between the reset values 0 and 1 | `FAIL` in step 0, on an output |
 | `async_child_cycle` | A cycle through the reset pin of a child and its output | Refused |
-| `async_clock_data` | A cell reads the one clock of a pair with an asynchronous reset. | Refused |
+| `async_clock_data` | A cell reads the one clock of a pair with an asynchronous reset. | `FAIL`, on the output |
 | `async_unknown` | A reset value with an `x` | Refused |
 | `async_load_value` | A reset that loads a value that is not a constant | Refused by Yosys |
 | `async_set_reset` | An asynchronous set and an asynchronous reset | Refused by Yosys |
@@ -731,6 +739,84 @@ Each time is the time of the result line.
   With its macros as stand-ins, both engines give no proof in 658 s.
   With its macros as registers, the cover run reaches its limit after 482 s, and the job used 8 GB.
   Each other job used 1 GB or less.
+
+### 4.12 The clocks of the one-step miter
+
+#### The model
+
+A pair with one clock and no asynchronous reset runs in cycles, with one step in each cycle.
+SymbiYosys then runs no `clk2fflogic`, and each register takes its next value in each step.
+The clock input stays in the netlist, but the engines read it as 0 in each step.
+A scratch run showed it.
+A design whose output is its clock passed against the same design with the output 0, with both engines (`clock_output_one`).
+Thus in cycles the clock is no signal, and a value that reads the clock is not a value of the real design.
+Only a pin that the engine reads as a clock is a faithful use of a clock there.
+
+#### The rule
+
+> In cycles, a clock can reach only a clock pin of a register or a clock pin of a child stand-in, with no cell between.
+> A clock that reaches an output of the side or a data pin of a child stand-in makes the pair run in steps.
+> This holds with or without cells between.
+> In steps, each clock is a free input in each step, as section 4.10 says.
+> A clock that reaches another pin of a register is refused in both modes, also through cells (check 2 of section 4.10).
+> So is a clock that reaches a cell outside the registers and the tables `PLAIN` and `FREE`.
+> The result line names the mode: one step in each cycle, or steps with their causes.
+
+#### The ends of a clock
+
+The tool follows each clock forward in the netlist after `proc` and `flatten`.
+A connection and a cell of `PLAIN` or `FREE` pass the clock on, so they are no end.
+The pins of a child stand-in are ports of the side, so the tool sees them as ends.
+Each end has one of these kinds:
+
+| Kind | The end | In cycles | In steps |
+| -- | -- | -- | -- |
+| `register clock pin` | The pin `CLK` of a register, with no cell between | Permitted | Permitted |
+| `child clock pin` | A pin that clocks a register or a memory port of a child stand-in, with no cell between | Permitted | Permitted |
+| `output` | An output of the side | Steps | Permitted |
+| `child data pin` | Another pin of a child stand-in, or a clock pin through a cell | Steps | Permitted, and check 3 refuses a clock pin through a cell |
+| `register input` | Another pin of a register, or its pin `CLK` through a cell | Refused | Refused |
+| `other cell` | A pin of each other cell | Refused | Refused |
+
+After `memory_map`, a side holds no memory port, so only a child stand-in has one.
+A unit test of `xtask` fails when a kind of the code has no row in this table.
+The tool sorts each end that it does not know as an `other cell`, so it refuses it.
+
+#### Soundness
+
+- **An output in steps.**
+  In each step, the output shows the clock of that step, as a simulator does.
+  Both sides read one free clock, so a difference shows in some step.
+- **A child data pin in steps.**
+  The engine compares the pin in each step.
+  The two copies of the child have one text, so equal pins in each step give equal outputs (section 4.8).
+  This holds also where the child reads the pin into a register.
+- **A child clock pin.**
+  Check 3 of section 4.10 makes the pin a clock of its side, with no cell between, on both sides.
+  Thus both copies of the child get one clock, and the miter reads no value of the pin.
+  The child can also read its clock pin as data, or show it at an output.
+  The two copies have one text and one waveform on each pin, so they still agree.
+  An output pin of the child is one free value of the miter in each step, on both sides.
+- **A register input.**
+  A register reads its inputs in the step before its edge, as section 4.10 says.
+  In cycles, it reads the clock as 0.
+  Neither is the value of a simulator, so the tool refuses such a read in both modes.
+- **Cycles.**
+  With the rule, no compared value reads a clock in cycles.
+  Each such value is a function of the state, the inputs, and the free values of the cycle.
+  Each of these has the same meaning in the miter as in the real design, so the argument of section 4.1 holds.
+
+#### Attack pairs
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `clock_output_one` | An output shows the clock, against an output at 0. | `FAIL` in steps, on the output |
+| `clock_output_through` | The same through a module that passes the clock on | `FAIL` in steps, on the output |
+| `clock_child_data` | A data pin of a child gets the clock, against 0. | `FAIL` in steps, on the pin |
+
+Their twins compare each design with the clock with itself, and each passes.
+These are `clock_output_self`, `clock_output_through_self`, and `clock_child_data_self`.
+The code of the branch before this rule ran the three attack pairs in cycles, and each passed.
 
 ## 5. The engine
 
