@@ -1,0 +1,219 @@
+# The package `tilelink`
+
+`tilelink` is the third package of the Silicon library. It holds the messages and the first widgets of the TileLink bus:
+
+- A struct for the message of each of the five channels A to E, with a static parameter for the widths.
+- An enum for the opcodes of each channel, and a function that tells if an opcode has data.
+- Helpers for the beats of a message.
+- A buffer with a queue on each channel.
+- A crossbar of TL-UL from one client to more than one manager.
+- A helper that binds the manager side of one widget to the client side of the next.
+
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`util`](../util/README.md). This file states the contract of each item from the public TileLink specification, so you do not need the Rocket Chip sources.
+
+The version is 0.1.0. The contract of an item can change until the version 1.0.
+
+## Use
+
+The compiler does not ship the package. Name it, `base`, and `util` in the dependency map of your design. [`../tilelink.deps`](../tilelink.deps) is the map that the tests of the package use:
+
+```text
+(deps
+  (root (aliases (base 0) (util 1) (tilelink 2)))
+  (package 0 "base" "0.1.0" "path+base" DIGEST "base/lib.si" (aliases))
+  (package 1 "util" "0.1.0" "path+util" DIGEST "util/lib.si" (aliases (base 0)))
+  (package 2 "tilelink" "0.1.0" "path+tilelink" DIGEST "tilelink/lib.si" (aliases (base 0) (util 1))))
+```
+
+Each `DIGEST` is the SHA-256 of its file, as `sha256sum` prints it. The root imports `base` too, because a channel uses the struct `Valid` of `base`.
+
+```text
+import base as b;
+import tilelink as tl;
+const P: tl::Params = tl::Params(32, 64, 4, 1, 3, false);
+module Edge() {
+    input in_a: b::Valid[tl::A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[P]];
+    input in_d_ready: Bool;
+    output out_a: b::Valid[tl::A[P]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[tl::D[P]];
+    output out_d_ready: Bool;
+    instance buffer = tl::Buffer(P, tl::uniform(tl::DEFAULT));
+    buffer.in_a := in_a;
+    in_a_ready := buffer.in_a_ready;
+    in_d := buffer.in_d;
+    buffer.in_d_ready := in_d_ready;
+    out_a := buffer.out_a;
+    buffer.out_a_ready := out_a_ready;
+    buffer.out_d := out_d;
+    out_d_ready := buffer.out_d_ready;
+}
+```
+
+## Channels
+
+A TileLink link connects a client and a manager. Each channel is a ready and valid channel, as [the README of `util`](../util/README.md#ready-and-valid-channels) tells. A port of this package has two parts for each channel: the forward half `b::Valid[M]` with the message `M`, and a `Bool` with the name `ready`. The language has no type that holds both directions ([issue #785](https://github.com/zarubaf/silicon/issues/785)).
+
+| Channel | Direction | Message | Use |
+| -- | -- | -- | -- |
+| A | From the client to the manager | `A[P]` | A request |
+| B | From the manager to the client | `B[P]` | A probe, or a request to a client (TL-C) |
+| C | From the client to the manager | `C[P]` | A response to B, or a release (TL-C) |
+| D | From the manager to the client | `D[P]` | A response to A or C, or a grant |
+| E | From the client to the manager | `E[P]` | The acknowledge of a grant (TL-C) |
+
+A link of TL-UL or TL-UH has only A and D. A link of TL-C has the five channels.
+
+## `Params`
+
+```text
+pub struct Params { address: Nat, data: Nat, source: Nat, sink: Nat, size: Nat, cached: Bool }
+pub comptime fn valid_params(P: Params) -> Bool
+```
+
+A value of `Params` gives the widths of the fields of one link, in bits:
+
+- `address` is the width of an address.
+- `data` is the width of the data of one beat. It is a power of two times 8, so a mask has one bit for each byte.
+- `source` and `sink` are the widths of the identifiers of a client and of a manager.
+- `size` is the width of the field `size`. That field holds the base-2 logarithm of the number of bytes of a message. Thus a message has at most `2^(2^size - 1)` bytes.
+- `cached` is true for a link of TL-C, with the channels B, C, and E.
+
+`valid_params(P)` is true when each width is at least 1 and `data` has whole bytes in a power of two. Each widget of the package rejects other values with a `static_assert`.
+
+## Messages
+
+```text
+pub struct A(comptime P: Params) { opcode: OpA, param: UInt[3], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], mask: UInt[P.data / 8], data: UInt[P.data], corrupt: Bool }
+pub struct B(comptime P: Params) { opcode: OpB, param: UInt[2], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], mask: UInt[P.data / 8], data: UInt[P.data], corrupt: Bool }
+pub struct C(comptime P: Params) { opcode: OpC, param: UInt[3], size: UInt[P.size], source: UInt[P.source], address: UInt[P.address], data: UInt[P.data], corrupt: Bool }
+pub struct D(comptime P: Params) { opcode: OpD, param: UInt[2], size: UInt[P.size], source: UInt[P.source], sink: UInt[P.sink], denied: Bool, data: UInt[P.data], corrupt: Bool }
+pub struct E(comptime P: Params) { sink: UInt[P.sink] }
+```
+
+The fields have the meaning of the TileLink specification. `source` names the client of a request, and `sink` names the manager of a grant. `mask` has one bit for each byte of `data`. `corrupt` tells that the data of the beat has an error. `denied` tells that the manager did not do the operation.
+
+The order of the fields is the order of the specification. The emitted ports of a field have the name of the port, the field, and a `$` between them, for example `in_a$data$size`.
+
+## Opcodes
+
+Each channel has an enum of its opcodes, with the tag type `UInt[3]` and the encoding of the specification:
+
+| Enum | Variants and tags |
+| -- | -- |
+| `OpA` | `PutFullData` 0, `PutPartialData` 1, `ArithmeticData` 2, `LogicalData` 3, `Get` 4, `Intent` 5, `AcquireBlock` 6, `AcquirePerm` 7 |
+| `OpB` | `PutFullData` 0, `PutPartialData` 1, `ArithmeticData` 2, `LogicalData` 3, `Get` 4, `Intent` 5, `ProbeBlock` 6, `ProbePerm` 7 |
+| `OpC` | `AccessAck` 0, `AccessAckData` 1, `HintAck` 2, `ProbeAck` 4, `ProbeAckData` 5, `Release` 6, `ReleaseData` 7 |
+| `OpD` | `AccessAck` 0, `AccessAckData` 1, `HintAck` 2, `Grant` 4, `GrantData` 5, `ReleaseAck` 6 |
+
+An enum has no `==`, so compare an opcode with `match`. A port can bring a tag with no variant, for example the tag 3 on D. A `match` on `OpC` or `OpD` thus needs the arm `_`.
+
+```text
+pub fn has_data_a(op: OpA) -> Bool
+pub fn has_data_b(op: OpB) -> Bool
+pub fn has_data_c(op: OpC) -> Bool
+pub fn has_data_d(op: OpD) -> Bool
+```
+
+Each function is true for the opcodes whose message has a data payload. On A and B, these are the four opcodes with a tag below 4. On C, they are `AccessAckData`, `ProbeAckData`, and `ReleaseData`. On D, they are `AccessAckData` and `GrantData`. A tag with no variant gives false. The language has no overloading, so each channel has its own function.
+
+## Beats
+
+A message with data and more bytes than one beat holds goes over the channel in more than one beat. Each beat of a message has the same `opcode`, `size`, `source`, and `address`.
+
+```text
+pub comptime fn beat_width(P: Params) -> Nat
+pub fn last_beat(comptime P: Params, size: UInt[P.size], data: Bool) -> UInt[beat_width(P)]
+pub struct Beat(comptime W: Nat) { first: Bool, last: Bool, index: UInt[W] }
+pub fn beat(comptime P: Params, fire: Bool, size: UInt[P.size], data: Bool) -> Beat[beat_width(P)]
+```
+
+- `beat_width(P)` is the width of the index of a beat. A width is at least 1.
+- `last_beat(P, size, data)` is the number of beats minus 1. With `data` false, it is 0. With `data` true, it is `2^size` bytes divided by the bytes of a beat, minus 1, and 0 for a message that fits one beat.
+- `beat` declares a register in the module that calls it. The register holds the index of the current beat. `fire` is a transfer on the channel. `size` and `data` describe the message of the current beat.
+
+The rules of `beat`:
+
+- `index` is the index of the current beat, from 0 to `last_beat(P, size, data)`.
+- `first` is true when `index` is 0.
+- `last` is true when `index` is `last_beat(P, size, data)`. A message of one beat is first and last.
+- A cycle with `fire` true goes to the next beat. After the last beat, the index goes back to 0.
+- The reset sets the index to 0.
+
+This is the `firstlast` helper of the TileLink edge of Rocket Chip, with an index that counts up.
+
+## `Buffer`
+
+```text
+pub struct Stage { depth: Nat, flow: Bool, pipe: Bool }
+pub const NONE: Stage = Stage(0, false, false);
+pub const DEFAULT: Stage = Stage(2, false, false);
+pub const FLOW: Stage = Stage(1, true, false);
+pub const PIPE: Stage = Stage(1, false, true);
+pub struct Stages { a: Stage, b: Stage, c: Stage, d: Stage, e: Stage }
+pub comptime fn uniform(s: Stage) -> Stages
+pub module Buffer(comptime P: Params, comptime S: Stages)
+```
+
+`Buffer` puts a stage on each channel between a client side `in` and a manager side `out`. A stage of depth 1 or more is a `u::Queue` with the depth and the two options of the stage. A stage of depth 0 is a wire, and it has no option. `uniform(s)` gives the stage `s` to each channel. The constants are the four usual stages, with the names of `BufferParams` of Rocket Chip.
+
+Each channel has two ports on each side:
+
+| Channel | Ports at `in` | Ports at `out` |
+| -- | -- | -- |
+| A | `input in_a`, `output in_a_ready` | `output out_a`, `input out_a_ready` |
+| B | `output in_b`, `input in_b_ready` | `input out_b`, `output out_b_ready` |
+| C | `input in_c`, `output in_c_ready` | `output out_c`, `input out_c_ready` |
+| D | `output in_d`, `input in_d_ready` | `input out_d`, `output out_d_ready` |
+| E | `input in_e`, `output in_e_ready` | `output out_e`, `input out_e_ready` |
+
+The ports of B, C, and E exist only when `P.cached` is true. Thus one module serves TL-UL and TL-C, and an instance of TL-UL binds 4 inputs. Each channel behaves as its stage: a queue gives the rules of `Queue` in [the README of `util`](../util/README.md#queue). The queue keeps its entries in registers with a reset value. A queue of Chisel keeps them in a memory with no reset. Thus a data output of an empty queue can differ from Chisel, also when `valid` is false ([issue #696](https://github.com/zarubaf/silicon/issues/696)).
+
+```text
+pub struct Hop(comptime T: Type) { deq: b::Valid[T], enq_ready: Bool }
+pub fn stage(comptime T: Type, comptime S: Stage, enq: b::Valid[T], deq_ready: Bool) -> Hop[T]
+```
+
+`stage` is the stage of one channel, for any message type `T`. It takes the forward half at the input and the ready at the output. It gives the forward half at the output and the ready at the input. A stage with a queue declares an instance of `u::Queue` in the module that calls it.
+
+## `connect`
+
+```text
+pub fn connect(comptime U: Type, comptime V: Type, up: U, down: V) -> ()
+```
+
+`connect` binds the manager side of the instance `up` to the client side of the instance `down`. It reads each port `in_x` of `down`, with `x` from `a` to `e_ready`. It binds that port and the port `out_x` of `up`. The direction of `in_x` gives the direction of the binding. Thus one call binds each channel of a link of TL-UL or TL-C.
+
+`U` and `V` are the types of the two handles. This example binds two buffers:
+
+```text
+instance first = tl::Buffer(P, tl::uniform(tl::DEFAULT));
+instance second = tl::Buffer(P, tl::uniform(tl::PIPE));
+tl::connect(@TypeOf(first), @TypeOf(second), first, second);
+```
+
+The helper reads the ports of `down` with `@ports`, and it selects the ports by their names with `@field`. A port `in_x` of `down` without a port `out_x` of `up` is an error of `@field`. The ports of a family, for example `out_a[i]` of `Xbar`, have other names, so `connect` does not bind them.
+
+## `Xbar`
+
+```text
+pub struct Range { base: Nat, size: Nat }
+pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N])
+```
+
+`Xbar` connects one client of TL-UL to `N` managers. The manager `i` has the addresses from `R[i].base` to `R[i].base + R[i].size - 1`. Each `size` is a power of two, each `base` is a multiple of its `size`, and two ranges do not overlap. A `static_assert` rejects other ranges and a link of TL-C.
+
+The ports are `in_a`, `in_a_ready`, `in_d`, and `in_d_ready` at the client, and four port families at the managers: `out_a[i]`, `out_a_ready[i]`, `out_d[i]`, and `out_d_ready[i]`. A parent selects the entry `i` with `x.out_a[i]`.
+
+- **A.** A request goes to the manager whose range holds its address. `in_a_ready` is the ready of that manager. A request outside each range has no manager, so it is never ready. A client must not send it.
+- **D.** A round-robin arbiter of `util` selects between the responses. A response of more than one beat keeps D until its last beat, and the other managers wait. `beat` counts the beats at the output of the arbiter.
+
+The crossbar has one client, so it does not change the field `source`. It has no queue. Put a `Buffer` before or after it for a register stage.
+
+## Tests
+
+The tests of the package are the files of [`tests/source/lib/tilelink/`](../../tests/source/lib/tilelink). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins the error of a parameter that a widget rejects.
+
+Each file names the map `lib/tilelink.deps` in its `DEPS` line. A change of `lib.si` needs the new digest in that map.

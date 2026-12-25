@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: Apache-2.0
+// The package `tilelink`, version 0.1.0: the messages of the five TileLink channels, their
+// opcodes, helpers for the beats of a message, a buffer, a crossbar of TL-UL, and a helper that
+// binds two widgets. `README.md` in this directory gives the contract of each item.
+import base as b;
+import util as u;
+
+// The widths of the fields of one link, in bits. `size` is the width of the field `size`, which
+// holds the base-2 logarithm of the number of bytes of a message. `cached` tells that the link has
+// the channels B, C, and E of TL-C.
+pub struct Params {
+    address: Nat,
+    data: Nat,
+    source: Nat,
+    sink: Nat,
+    size: Nat,
+    cached: Bool,
+}
+// A data field has whole bytes, and a mask has one bit for each byte.
+pub comptime fn valid_params(P: Params) -> Bool {
+    return P.address >= 1 && P.data >= 8 && P.data % 8 == 0 && b::is_power_of_two(P.data / 8) && P.source >= 1 && P.sink >= 1 && P.size >= 1;
+}
+
+pub enum OpA: UInt[3] {
+    PutFullData = 0,
+    PutPartialData = 1,
+    ArithmeticData = 2,
+    LogicalData = 3,
+    Get = 4,
+    Intent = 5,
+    AcquireBlock = 6,
+    AcquirePerm = 7,
+}
+pub enum OpB: UInt[3] {
+    PutFullData = 0,
+    PutPartialData = 1,
+    ArithmeticData = 2,
+    LogicalData = 3,
+    Get = 4,
+    Intent = 5,
+    ProbeBlock = 6,
+    ProbePerm = 7,
+}
+pub enum OpC: UInt[3] {
+    AccessAck = 0,
+    AccessAckData = 1,
+    HintAck = 2,
+    ProbeAck = 4,
+    ProbeAckData = 5,
+    Release = 6,
+    ReleaseData = 7,
+}
+pub enum OpD: UInt[3] {
+    AccessAck = 0,
+    AccessAckData = 1,
+    HintAck = 2,
+    Grant = 4,
+    GrantData = 5,
+    ReleaseAck = 6,
+}
+
+// A request from the client to the manager.
+pub struct A(comptime P: Params) {
+    opcode: OpA,
+    param: UInt[3],
+    size: UInt[P.size],
+    source: UInt[P.source],
+    address: UInt[P.address],
+    mask: UInt[P.data / 8],
+    data: UInt[P.data],
+    corrupt: Bool,
+}
+// A request from the manager to a client that caches a block (TL-C).
+pub struct B(comptime P: Params) {
+    opcode: OpB,
+    param: UInt[2],
+    size: UInt[P.size],
+    source: UInt[P.source],
+    address: UInt[P.address],
+    mask: UInt[P.data / 8],
+    data: UInt[P.data],
+    corrupt: Bool,
+}
+// A response or a release from a client to the manager (TL-C).
+pub struct C(comptime P: Params) {
+    opcode: OpC,
+    param: UInt[3],
+    size: UInt[P.size],
+    source: UInt[P.source],
+    address: UInt[P.address],
+    data: UInt[P.data],
+    corrupt: Bool,
+}
+// A response from the manager to the client.
+pub struct D(comptime P: Params) {
+    opcode: OpD,
+    param: UInt[2],
+    size: UInt[P.size],
+    source: UInt[P.source],
+    sink: UInt[P.sink],
+    denied: Bool,
+    data: UInt[P.data],
+    corrupt: Bool,
+}
+// The acknowledge of a grant, from the client to the manager (TL-C).
+pub struct E(comptime P: Params) {
+    sink: UInt[P.sink],
+}
+
+// The opcodes with a data payload.
+pub fn has_data_a(op: OpA) -> Bool {
+    return match (op) {
+        OpA::PutFullData => true,
+        OpA::PutPartialData => true,
+        OpA::ArithmeticData => true,
+        OpA::LogicalData => true,
+        OpA::Get => false,
+        OpA::Intent => false,
+        OpA::AcquireBlock => false,
+        OpA::AcquirePerm => false,
+    };
+}
+pub fn has_data_b(op: OpB) -> Bool {
+    return match (op) {
+        OpB::PutFullData => true,
+        OpB::PutPartialData => true,
+        OpB::ArithmeticData => true,
+        OpB::LogicalData => true,
+        OpB::Get => false,
+        OpB::Intent => false,
+        OpB::ProbeBlock => false,
+        OpB::ProbePerm => false,
+    };
+}
+pub fn has_data_c(op: OpC) -> Bool {
+    return match (op) {
+        OpC::AccessAckData => true,
+        OpC::ProbeAckData => true,
+        OpC::ReleaseData => true,
+        _ => false,
+    };
+}
+pub fn has_data_d(op: OpD) -> Bool {
+    return match (op) {
+        OpD::AccessAckData => true,
+        OpD::GrantData => true,
+        _ => false,
+    };
+}
+
+// The base-2 logarithm of the bytes of one beat, and of the largest message that `size` can name.
+comptime fn beat_log(P: Params) -> Nat {
+    return b::log2_ceil(P.data / 8);
+}
+comptime fn max_log(P: Params) -> Nat {
+    return (1 << P.size) - 1;
+}
+// The width of the index of a beat in a message. A width is at least 1.
+pub comptime fn beat_width(P: Params) -> Nat {
+    return if (max_log(P) > beat_log(P) + 1) { max_log(P) - beat_log(P) } else { 1 };
+}
+// The index of the last beat of a message: the number of beats minus 1. A message without data
+// has one beat. The bit `i` of `bytes` is 1 when the message has more than `2^i` bytes, so `bytes`
+// is the number of bytes minus 1, and its high part above `beat_log(P)` is the last index.
+pub fn last_beat(comptime P: Params, size: UInt[P.size], data: Bool) -> UInt[beat_width(P)] {
+    static_assert(valid_params(P), "last_beat needs valid Params");
+    let W = beat_width(P);
+    let M = max_log(P);
+    let L = beat_log(P);
+    comptime if (M <= L) {
+        return 0;
+    }
+    let mut bytes = UInt[M](0);
+    comptime for i in 0..M {
+        bytes = bytes | (if (size > i) { UInt[M](1 << i) } else { UInt[M](0) });
+    }
+    let index = resize(UInt[W], bytes >> L);
+    return if (data) { index } else { 0 };
+}
+// The place of the current beat in its message.
+pub struct Beat(comptime W: Nat) {
+    first: Bool,
+    last: Bool,
+    index: UInt[W],
+}
+// A counter of the beats of the messages of one channel. `fire` is a transfer on the channel, and
+// `size` and `data` describe the message of the current beat. A register keeps the index of the
+// current beat. The reset sets it to 0.
+pub fn beat(comptime P: Params, fire: Bool, size: UInt[P.size], data: Bool) -> Beat[beat_width(P)] {
+    let W = beat_width(P);
+    let total = last_beat(P, size, data);
+    reg index: UInt[W] = 0;
+    let last = index == total;
+    index := if (fire) {
+        if (last) { 0 } else { index +% 1 }
+    } else { index };
+    return Beat[W](index == 0, last, index);
+}
+
+// The queue of one channel of a buffer: its depth and the two options of `u::Queue`. A stage of
+// depth 0 is a wire.
+pub struct Stage {
+    depth: Nat,
+    flow: Bool,
+    pipe: Bool,
+}
+pub const NONE: Stage = Stage(0, false, false);
+pub const DEFAULT: Stage = Stage(2, false, false);
+pub const FLOW: Stage = Stage(1, true, false);
+pub const PIPE: Stage = Stage(1, false, true);
+// The stages of the five channels of a buffer.
+pub struct Stages {
+    a: Stage,
+    b: Stage,
+    c: Stage,
+    d: Stage,
+    e: Stage,
+}
+pub comptime fn uniform(s: Stage) -> Stages {
+    return Stages(s, s, s, s, s);
+}
+
+// The two halves of a channel at the output of a stage: the forward half after the stage, and the
+// ready that goes back to the input.
+pub struct Hop(comptime T: Type) {
+    deq: b::Valid[T],
+    enq_ready: Bool,
+}
+// A stage on one channel: `enq` is the forward half at the input, and `deq_ready` is the ready at
+// the output.
+pub fn stage(comptime T: Type, comptime S: Stage, enq: b::Valid[T], deq_ready: Bool) -> Hop[T] {
+    comptime if (S.depth == 0) {
+        static_assert(!S.flow && !S.pipe, "a stage of depth 0 has no option");
+        return Hop[T](enq, deq_ready);
+    }
+    instance q = u::Queue(T, S.depth, S.flow, S.pipe);
+    q.enq := enq;
+    q.deq_ready := deq_ready;
+    return Hop[T](q.deq, q.enq_ready);
+}
+
+// A buffer between a client side `in` and a manager side `out`. The channels A, C, and E go from
+// `in` to `out`, and B and D go from `out` to `in`. Each channel has a forward port and a ready
+// port. A link without `cached` has only A and D.
+pub module Buffer(comptime P: Params, comptime S: Stages) {
+    static_assert(valid_params(P), "Buffer needs valid Params");
+    input in_a: b::Valid[A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[D[P]];
+    input in_d_ready: Bool;
+    output out_a: b::Valid[A[P]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[D[P]];
+    output out_d_ready: Bool;
+    let ha = stage(A[P], S.a, in_a, out_a_ready);
+    out_a := ha.deq;
+    in_a_ready := ha.enq_ready;
+    let hd = stage(D[P], S.d, out_d, in_d_ready);
+    in_d := hd.deq;
+    out_d_ready := hd.enq_ready;
+    comptime if (P.cached) {
+        output in_b: b::Valid[B[P]];
+        input in_b_ready: Bool;
+        input in_c: b::Valid[C[P]];
+        output in_c_ready: Bool;
+        input in_e: b::Valid[E[P]];
+        output in_e_ready: Bool;
+        input out_b: b::Valid[B[P]];
+        output out_b_ready: Bool;
+        output out_c: b::Valid[C[P]];
+        input out_c_ready: Bool;
+        output out_e: b::Valid[E[P]];
+        input out_e_ready: Bool;
+        let hb = stage(B[P], S.b, out_b, in_b_ready);
+        in_b := hb.deq;
+        out_b_ready := hb.enq_ready;
+        let hc = stage(C[P], S.c, in_c, out_c_ready);
+        out_c := hc.deq;
+        in_c_ready := hc.enq_ready;
+        let he = stage(E[P], S.e, in_e, out_e_ready);
+        out_e := he.deq;
+        in_e_ready := he.enq_ready;
+    }
+}
+
+// Binds the manager side of the instance `up` to the client side of the instance `down`: each port
+// `in_x` of `down` to the port `out_x` of `up`. The direction that `down` declares for `in_x` gives
+// the direction of the binding, so one helper serves each channel and each widget with these names.
+pub fn connect(comptime U: Type, comptime V: Type, up: U, down: V) -> () {
+    let names = ["a", "a_ready", "b", "b_ready", "c", "c_ready", "d", "d_ready", "e", "e_ready"];
+    let ports = @ports(down);
+    comptime for k in 0..10 {
+        let inner = "in_" + names[k];
+        let outer = "out_" + names[k];
+        comptime for i in 0..ports.len() {
+            comptime if (ports[i].key.name == inner) {
+                comptime if (ports[i].is_input) {
+                    @field(down, inner) := @field(up, outer);
+                } else {
+                    @field(up, outer) := @field(down, inner);
+                }
+            }
+        }
+    }
+    return ();
+}
+
+// The addresses of one manager of a crossbar: `size` bytes from `base`. `size` is a power of two,
+// and `base` is a multiple of `size`.
+pub struct Range {
+    base: Nat,
+    size: Nat,
+}
+comptime fn aligned(r: Range) -> Bool {
+    return b::is_power_of_two(r.size) && r.base % r.size == 0;
+}
+// Two aligned ranges overlap when the larger one holds the base of the smaller one.
+comptime fn overlap(x: Range, y: Range) -> Bool {
+    return if (x.size >= y.size) { y.base / x.size == x.base / x.size } else { x.base / y.size == y.base / y.size };
+}
+comptime fn disjoint(N: Nat, R: [Range; N]) -> Bool {
+    let mut ok = true;
+    comptime for i in 0..N {
+        comptime for j in i + 1..N {
+            ok = ok && !overlap(R[i], R[j]);
+        }
+    }
+    return ok;
+}
+// `address` is in the range `r`: the bits above the offset in the range are equal.
+fn decode(comptime W: Nat, comptime r: Range, address: UInt[W]) -> Bool {
+    let k = b::log2_ceil(r.size);
+    return (address >> k) == ((r.base >> k) % (1 << W));
+}
+
+// A crossbar of TL-UL from one client to the managers of the ranges `R`. A request on A goes to
+// the manager whose range holds its address. The responses on D share the channel to the client.
+// A round-robin arbiter selects between them, and a message of more than one beat keeps the
+// channel until its last beat.
+pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N]) {
+    static_assert(valid_params(P) && !P.cached, "Xbar needs valid Params of TL-UL");
+    static_assert(N >= 1, "Xbar needs at least one range");
+    comptime for i in 0..N {
+        static_assert(aligned(R[i]) && R[i].base + R[i].size <= (1 << P.address), "each range is aligned and fits the address");
+    }
+    static_assert(disjoint(N, R), "Xbar needs ranges that do not overlap");
+    input in_a: b::Valid[A[P]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[D[P]];
+    input in_d_ready: Bool;
+    // A: the request goes to the manager of its address. An address outside each range has no
+    // manager, and its request is never ready.
+    let mut a_ready = false;
+    comptime for i in 0..N {
+        output out_a[i]: b::Valid[A[P]];
+        input out_a_ready[i]: Bool;
+        let hit = decode(P.address, R[i], in_a.data.address);
+        out_a[i] := b::Valid[A[P]](in_a.data, in_a.valid && hit);
+        a_ready = a_ready || (hit && out_a_ready[i]);
+    }
+    in_a_ready := a_ready;
+    // D: after the first beat of a message, only the manager of that message can go on.
+    // The beat counter reads the message at the output of the arbiter, so two wires carry it back.
+    wire d_fire: Bool;
+    wire d_message: D[P];
+    let d_beat = beat(P, d_fire, d_message.size, has_data_d(d_message.opcode));
+    reg owner: UInt[b::index_width(N)] = 0;
+    let mut responses = [b::Valid[D[P]]; N]();
+    let mut allowed = [Bool; N]();
+    comptime for i in 0..N {
+        input out_d[i]: b::Valid[D[P]];
+        output out_d_ready[i]: Bool;
+        allowed[i] = d_beat.first || owner == i;
+        responses[i] = b::Valid[D[P]](out_d[i].data, out_d[i].valid && allowed[i]);
+    }
+    let arbitration = u::round_robin_arbiter(responses, in_d_ready);
+    comptime for i in 0..N {
+        out_d_ready[i] := arbitration.ready[i] && allowed[i];
+    }
+    in_d := arbitration.out;
+    d_fire := arbitration.out.valid && in_d_ready;
+    d_message := arbitration.out.data;
+    owner := if (d_fire && d_beat.first) { arbitration.chosen } else { owner };
+}
