@@ -50,6 +50,19 @@ def elabUsed (src t : String) : Nat :=
   "    (assign full (icmp eq count (const 4 15)))",
   "    (assign value count)))"]
 
+/-!
+A register without a reset value lowers to a core `reg` without a `reset` form (ADR 0047). A
+register of a struct type gives no leaf a reset.
+-/
+def hold : String :=
+  "struct P {\n  a: UInt[4],\n  b: Bool,\n}\nmodule Hold() {\n  input en: Bool;\n" ++
+  "  input d: UInt[4];\n  output s: UInt[4];\n  reg st: UInt[4] = _;\n  reg p: P = _;\n" ++
+  "  st := if (en) { d } else { st };\n  p := P(d, en);\n  s := st;\n}\n"
+#guard ((sil hold "Hold()").splitOn "\n").contains "    (reg st (bits 4) clock$0clk)"
+#guard ((sil hold "Hold()").splitOn "\n").contains "    (reg p$a (bits 4) clock$0clk)"
+#guard ((sil hold "Hold()").splitOn "\n").contains "    (reg p$b (bits 1) clock$0clk)"
+#guard !(sil hold "Hold()").contains "(reset"
+
 /-! A hierarchy with two instantiations of one module with different arguments. -/
 def twoCounters : String :=
   (Test.Elab.counter.splitOn "module Main").head! ++

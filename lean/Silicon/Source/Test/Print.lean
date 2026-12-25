@@ -109,7 +109,8 @@ def mat : Expr := .match p (v "x") [arm (.int p false 0) (n 1), arm (.int p true
 #guard stmtDump (.assign p (v "x") (n 1)) == "(assign (name \"x\") (num 1))"
 #guard stmtDump (.connect p (v "o") (v "x")) == "(connect (name \"o\") (name \"x\"))"
 #guard stmtDump (.reg p (nm "r") (t "Bool") none (some (.bool p false))) ==
-  "(reg \"r\" (name \"Bool\") none (bool false))"
+  "(reg \"r\" (name \"Bool\") none (some (bool false)))"
+#guard stmtDump (.reg p (nm "r") (t "Bool") none none) == "(reg \"r\" (name \"Bool\") none none)"
 #guard stmtDump (.wire p (nm "w") (t "Bool") none) == "(wire \"w\" (name \"Bool\") none)"
 #guard stmtDump (.mem p (nm "m") u8 (n 4) none) ==
   "(mem \"m\" (index (name \"UInt\") ((num 8))) (num 4) none)"
@@ -413,6 +414,29 @@ def helper : Item :=
   "}\n"
 #guard (Parse.parseSource Lex.defaultSyntaxDepth (Print.print [helper])).toOption.map Print.dump ==
   some (Print.dump [helper])
+
+/-!
+A register without a reset value prints as `= _` (ADR 0047). A reset value that is the name `_`
+prints as `= (_)`, because `= _` parses back as no value. Both texts parse to the same dump.
+-/
+def wild : Item :=
+  .fn p false (nm "mk") [] (t "Bool")
+    [.reg p (nm "r") (t "Bool") none none, .reg p (nm "s") (t "Bool") (some (nm "d")) none,
+     .reg p (nm "q") (t "Bool") none (some (v "_")),
+     .reg p (nm "x") (t "Bool") none (some (.binary p .addw (v "_") (n 1))),
+     .reg p (nm "y") (t "Bool") none (some (v "_x")), .ret p (some (v "r"))]
+
+#guard Print.print [wild] ==
+  "fn mk() -> Bool {\n" ++
+  "    reg r: Bool = _;\n" ++
+  "    reg s: Bool in d = _;\n" ++
+  "    reg q: Bool = (_);\n" ++
+  "    reg x: Bool = _ +% 1;\n" ++
+  "    reg y: Bool = _x;\n" ++
+  "    return r;\n" ++
+  "}\n"
+#guard (Parse.parseSource Lex.defaultSyntaxDepth (Print.print [wild])).toOption.map Print.dump ==
+  some (Print.dump [wild])
 
 /-! A family entry prints its key in `[ ]` after the name, and the text parses again. -/
 def family : Item :=
