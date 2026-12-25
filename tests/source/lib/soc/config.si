@@ -1,0 +1,74 @@
+// The package `soc`: configuration fragments. The fragment 0 is the leftmost one, and it wins. `site` is the final configuration, so the fragment `base` reads the `xlen` of `rv32` on its left and gives a beat of 4 bytes. One fragment reads `site` in a chain of three steps, and the chain resolves. `alter` gives each tile its own view: the key `hart` differs, and the key `vector` reads it through `site`.
+// TOP Config()
+// DEPS ../../../../lib/soc.deps
+import soc as soc;
+
+struct Keys {
+    xlen: soc::Key[Nat],
+    beat: soc::Key[Nat],
+    a: soc::Key[Nat],
+    b: soc::Key[Nat],
+    c: soc::Key[Nat],
+    d: soc::Key[Nat],
+    hart: soc::Key[Nat],
+    vector: soc::Key[Nat],
+}
+const NONE: Keys = Keys(soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0), soc::Key[Nat](false, 0));
+type Fragment = fn (Keys, Keys) -> Keys;
+
+// A core of 64 bits, a beat of `xlen / 8` bytes, the hart 0, and a reset vector for each hart.
+comptime fn base(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.xlen = soc::some(Nat, 64);
+    c.beat = soc::from(Nat, Nat, site.xlen, site.xlen.v / 8);
+    c.hart = soc::some(Nat, 0);
+    c.vector = soc::from(Nat, Nat, site.hart, 0x10000 + site.hart.v * 0x1000);
+    return c;
+}
+comptime fn rv32(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.xlen = soc::some(Nat, 32);
+    return c;
+}
+// `d` reads `c`, `c` reads `b`, and `b` reads `a`: three `site` reads in a chain.
+comptime fn chain(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.d = soc::from(Nat, Nat, site.c, site.c.v + 1);
+    c.c = soc::from(Nat, Nat, site.b, site.b.v + 1);
+    c.b = soc::from(Nat, Nat, site.a, site.a.v + 1);
+    c.a = soc::some(Nat, 1);
+    return c;
+}
+comptime fn hart_1(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.hart = soc::some(Nat, 1);
+    return c;
+}
+comptime fn fragments() -> List[Fragment] {
+    let mut F = list(Fragment);
+    F.push(rv32);
+    F.push(chain);
+    F.push(base);
+    return F;
+}
+
+module Config() domains() {
+    output xlen: UInt[8];
+    output beat: UInt[8];
+    output d: UInt[8];
+    output vectors: [UInt[32]; 2];
+    let F = fragments();
+    let C = soc::resolve(Keys, F, NONE);
+    // Without `rv32`, the beat follows the core of 64 bits.
+    let mut G = list(Fragment);
+    G.push(chain);
+    G.push(base);
+    static_assert(soc::resolve(Keys, G, NONE).beat.v == 8, "the beat without rv32");
+    // Two tiles: the tile 1 sees its own hart, and its vector follows.
+    let T1 = soc::alter(Keys, G, hart_1, NONE);
+    xlen := C.xlen.v;
+    beat := C.beat.v;
+    d := C.d.v;
+    vectors := [C.vector.v, T1.vector.v];
+}
+// STEP in=() out=(beat 4 d 4 vectors.0 65536 vectors.1 69632 xlen 32)
