@@ -1,0 +1,26 @@
+// The package `soc`: `resolve` rejects a key that holds a function, because `==` cannot compare two rounds of it. Keep the builders outside the configuration, as `top.si` does.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:550
+// expected-message: static assertion failed: key op holds a function or an enum
+import soc as soc;
+fn twice(x: UInt[8]) -> UInt[8] {
+    return x +% x;
+}
+struct Keys {
+    op: soc::Key[fn (UInt[8]) -> UInt[8]],
+}
+const NONE: Keys = Keys(soc::Key[fn (UInt[8]) -> UInt[8]](false, twice));
+comptime fn with_twice(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.op = soc::some(fn (UInt[8]) -> UInt[8], twice);
+    return c;
+}
+module M() domains() {
+    input x: UInt[8];
+    output y: UInt[8];
+    let mut F = list(fn (Keys, Keys) -> Keys);
+    F.push(with_twice);
+    let op = soc::resolve(Keys, F, NONE).op.v;
+    y := op(x);
+}

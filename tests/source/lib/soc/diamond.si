@@ -1,4 +1,4 @@
-// The package `soc`: a diamond. Two clients with 5 and 3 source identifiers share a crossbar with two managers, and one manager has a beat of 4 bytes behind a width adapter. The crossbar gives the clients the blocks 0 to 7 and 8 to 11, so its outputs need 4 source bits where a sum of the identifiers needs 3. Each edge gets the address bits of the managers that it reaches and the size bits of their largest transfer.
+// The package `soc`: a diamond. Two clients with 5 and 3 source identifiers share a crossbar with two managers, and one manager has a beat of 4 bytes behind a width adapter. The crossbar gives the clients the blocks 0 to 7 and 8 to 11, so its outputs need 4 source bits where a sum of the identifiers needs 3. Each edge gets the address bits of the managers that it reaches and the size bits of their largest transfer. Of two equal blocks, the later input gets the lower block. Two crossbars of the reference show this rule: the master crossbar of the tile of `TinyRocketConfig` gives its input 0 the source 1 and its input 1 the source 0, and the system bus of `DualRocketConfig` gives its inputs 0, 1, and 2 the starts 0, 36, and 32.
 // TOP Diamond()
 // DEPS ../../../../lib/soc.deps
 import tilelink as tl;
@@ -31,6 +31,7 @@ module Diamond() domains() {
     output first: [UInt[8]; 2];
     output equal: [UInt[8]; 2];
     output mixed: [UInt[8]; 3];
+    output dual: [UInt[8]; 3];
     output source: UInt[8];
     let T = soc::negotiate(described());
     static_assert(soc::params(T[0]) == tl::Params(14, 64, 3, 1, 2, false), "edge from wide");
@@ -42,9 +43,15 @@ module Diamond() domains() {
     let B = soc::blocks(sizes(2, [5, 3]));
     let E = soc::blocks(sizes(2, [1, 1]));
     let M = soc::blocks(sizes(3, [3, 16, 3]));
+    // The two crossbars of the reference: the data and the instruction cache with one identifier
+    // each, and the front bus with 17 identifiers before two tiles with 3 each.
+    static_assert(E[0] == 1 && E[1] == 0, "the tile crossbar");
+    let D = soc::blocks(sizes(3, [17, 3, 3]));
+    static_assert(D[0] == 0 && D[1] == 36 && D[2] == 32, "the system bus of two tiles");
     first := [B[0], B[1]];
     equal := [E[0], E[1]];
     mixed := [M[0], M[1], M[2]];
+    dual := [D[0], D[1], D[2]];
     source := soc::params(T[2]).source;
 }
-// STEP in=() out=(equal.0 1 equal.1 0 first.0 0 first.1 8 mixed.0 20 mixed.1 0 mixed.2 16 source 4)
+// STEP in=() out=(dual.0 0 dual.1 36 dual.2 32 equal.0 1 equal.1 0 first.0 0 first.1 8 mixed.0 20 mixed.1 0 mixed.2 16 source 4)

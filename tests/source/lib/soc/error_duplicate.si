@@ -1,0 +1,17 @@
+// The package `soc`: `add` rejects a second node with a name that the graph has, so `find` and each message name one node.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:159
+// expected-message: static assertion failed: a second node cpu
+import soc as soc;
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let cpu = soc::add(g, soc::source("cpu", 1, soc::reads(8)));
+    let memory = soc::add(g, soc::device("cpu", 0, 0x1000, 8, soc::accesses(8)));
+    soc::link(g, cpu, memory);
+    return g;
+}
+module M() domains() {
+    output n: UInt[8];
+    n := soc::negotiate(described()).len();
+}

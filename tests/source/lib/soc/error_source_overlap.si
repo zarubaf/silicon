@@ -1,7 +1,7 @@
 // The package `soc`: `negotiate` rejects a client whose two source ranges overlap. The identifiers 2 and 3 are in both ranges.
 // TOP M()
 // DEPS ../../../../lib/soc.deps
-// expected-error S014 @soc/lib.si:285
+// expected-error S014 @soc/lib.si:296
 // expected-message: static assertion failed: client dma: two source ranges overlap
 import soc as soc;
 comptime fn described() -> soc::Graph {

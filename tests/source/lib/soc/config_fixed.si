@@ -1,0 +1,23 @@
+// The package `soc`: `resolve` rejects a value with no fixed point. The flag of `n` reads `a` through `from`, but its value reads `site.n` directly, so each round adds 1. The flags are set after the rounds, and one more round changes the value.
+// TOP M()
+// DEPS ../../../../lib/soc.deps
+// expected-error S014 @soc/lib.si:573
+// expected-message: static assertion failed: key n has no fixed point
+import soc as soc;
+struct Keys {
+    a: soc::Key[Nat],
+    n: soc::Key[Nat],
+}
+const NONE: Keys = Keys(soc::Key[Nat](false, 0), soc::Key[Nat](false, 0));
+comptime fn counter(site: Keys, up: Keys) -> Keys {
+    let mut c = up;
+    c.a = soc::some(Nat, 1);
+    c.n = soc::from(Nat, Nat, site.a, site.n.v + 1);
+    return c;
+}
+module M() domains() {
+    output n: UInt[8];
+    let mut F = list(fn (Keys, Keys) -> Keys);
+    F.push(counter);
+    n := soc::resolve(Keys, F, NONE).n.v;
+}
