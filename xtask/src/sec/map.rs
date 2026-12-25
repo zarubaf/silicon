@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Result, bail};
 
-use super::rtlil::{Register, Side};
+use super::rtlil::Side;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -68,21 +68,29 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
                 index + 1
             ),
         };
-        let (reference, subject) = ((*reference).to_owned(), (*subject).to_owned());
-        pairs.push(Pair {
-            kind,
-            reference,
-            subject,
-        });
+        pairs.push(Pair::new(kind, reference, subject));
     }
     Ok(pairs)
 }
 
-/// The first register of each name of `side`.
-fn by_name(side: &Side) -> BTreeMap<&str, &Register> {
+impl Pair {
+    /// A line of the kind `kind` that pairs the register `reference` with the
+    /// register `subject`, or two instances for a `child` line.
+    pub fn new(kind: Kind, reference: &str, subject: &str) -> Pair {
+        Pair {
+            kind,
+            reference: reference.to_owned(),
+            subject: subject.to_owned(),
+        }
+    }
+}
+
+/// The index of the first register of each name of `side`. The checks and
+/// the miter look up the registers of a line by this index only.
+pub fn index(side: &Side) -> BTreeMap<&str, usize> {
     let mut found = BTreeMap::new();
-    for register in &side.registers {
-        found.entry(register.name.as_str()).or_insert(register);
+    for (at, register) in side.registers.iter().enumerate() {
+        found.entry(register.name.as_str()).or_insert(at);
     }
     found
 }
@@ -95,7 +103,7 @@ fn by_name(side: &Side) -> BTreeMap<&str, &Register> {
 /// of a side gives an instance that it does not find a fault.
 pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
     let mut faults = Vec::new();
-    let (names_r, names_s) = (by_name(reference), by_name(subject));
+    let (names_r, names_s) = (index(reference), index(subject));
     let mut earlier: [BTreeSet<(bool, &String)>; 2] = Default::default();
     for pair in pairs {
         let (r, s) = (&pair.reference, &pair.subject);
@@ -109,7 +117,8 @@ pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
         if child {
             continue;
         }
-        let (Some(first), Some(second)) = (names_r.get(r.as_str()), names_s.get(s.as_str())) else {
+        let (Some(&first), Some(&second)) = (names_r.get(r.as_str()), names_s.get(s.as_str()))
+        else {
             let (name, side) = if names_r.contains_key(r.as_str()) {
                 (s, "subject")
             } else {
@@ -118,10 +127,14 @@ pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
             faults.push(format!("`{name}` is no register of the {side}"));
             continue;
         };
-        if first.width != second.width {
+        let widths = (
+            reference.registers[first].width,
+            subject.registers[second].width,
+        );
+        if widths.0 != widths.1 {
             faults.push(format!(
                 "the pair `{r}`/`{s}` has the widths {} and {}",
-                first.width, second.width
+                widths.0, widths.1
             ));
         }
     }
@@ -162,14 +175,7 @@ mod tests {
             faults(&shared, &side(&[("c", 1)]), &side(&[("z", 1)])),
             [""; 0]
         );
-        assert_eq!(
-            parse(map).unwrap()[0],
-            Pair {
-                kind: Kind::PowerOn,
-                reference: "a".to_owned(),
-                subject: "x".to_owned()
-            }
-        );
+        assert_eq!(parse(map).unwrap()[0], Pair::new(Kind::PowerOn, "a", "x"));
         // A `child` line names instances, not registers.
         let child = parse("child a x\npower-on a x\n").unwrap();
         assert_eq!(child[0].kind, Kind::Child);
