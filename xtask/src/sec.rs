@@ -342,10 +342,17 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
             .collect();
         lines.join(", ")
     };
-    let mut record = format!(
-        "the cover reaches cycle 2; the power-on pairs: [{}]",
-        shown(false)
-    );
+    let mut record = "the cover reaches cycle 2".to_owned();
+    // The reset holds until the first edge of the first clock, so that clock
+    // is a part of the claim (the design, section 4.10).
+    if multiclock {
+        let _ = write!(
+            record,
+            "; the reset clock: `{}`/`{}`",
+            clocks[0][0], clocks[1][0]
+        );
+    }
+    let _ = write!(record, "; the power-on pairs: [{}]", shown(false));
     if !children.is_empty() {
         let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
     }
