@@ -253,9 +253,9 @@ fn read_sides(
     children: &[[&str; 2]],
     silicon: &Path,
     dir: &Path,
-) -> Result<(Vec<Read>, Vec<String>, Vec<&'static str>)> {
+) -> Result<(Vec<Read>, Vec<String>, Vec<String>)> {
     let mut sides = Vec::new();
-    let mut clocked = false;
+    let mut clocked = BTreeSet::new();
     let mut faults = Vec::new();
     if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
         faults.push("one side has a reset, and the other has none".to_owned());
@@ -285,7 +285,7 @@ fn read_sides(
         };
         match rtlil::read(&plain, &source.clock_names(), source.reset.as_deref())? {
             Ok(read) => {
-                clocked |= clock_at_output(&read, &paths, &kept);
+                clocked.extend(clock_causes(&read.clocked, &child_pins(&paths, &kept)));
                 sides.push((read, plain, kept));
             }
             Err(fault) => faults.push(format!("{side}: {fault}")),
@@ -299,36 +299,53 @@ fn read_sides(
     let causes = [
         (pair.sides[0].clocks.len() > 1, "more clocks"),
         (asynchronous, "an asynchronous reset"),
-        (clocked, "a clock at an output"),
     ];
-    let causes = causes.into_iter().filter(|c| c.0).map(|c| c.1).collect();
-    Ok((sides, faults, causes))
+    let causes = causes.into_iter().filter(|c| c.0).map(|c| c.1.to_owned());
+    Ok((sides, faults, causes.chain(clocked).collect()))
 }
 
-/// Whether a clock of the side `read` reaches an end that needs steps: an
-/// output, or a data pin of a stand-in of `paths` with the modules `kept`
-/// (the design, section 4.12).
-fn clock_at_output(read: &rtlil::Side, paths: &[&str], kept: &[child::Kept]) -> bool {
+/// A pin of a child stand-in, by its port name on the side: the path of
+/// the instance, the name of the pin, and whether the pin is a clock pin.
+type ChildPin<'a> = (&'a str, &'a str, bool);
+
+/// The pins of the stand-ins of `paths` with the modules `kept`.
+fn child_pins<'a>(paths: &[&'a str], kept: &'a [child::Kept]) -> BTreeMap<String, ChildPin<'a>> {
     let mut pins = BTreeMap::new();
     for (path, kept) in paths.iter().zip(kept) {
         for (pin, _, _) in &kept.pins {
-            pins.insert(format!("{path}.{pin}"), kept.clocks.contains(pin));
+            let clock = kept.clocks.contains(pin);
+            pins.insert(format!("{path}.{pin}"), (*path, pin.as_str(), clock));
         }
     }
-    read.clocked.iter().any(|(port, direct)| {
-        let end = match pins.get(port) {
-            Some(true) if *direct => End::ChildClock,
-            Some(_) => End::ChildData,
-            None => End::Output,
+    pins
+}
+
+/// The causes of the steps of the ends `clocked` of a side, each an output
+/// port that a clock reaches, with whether it is the clock with no cell
+/// between. `pins` gives the pins of the stand-ins. An output and each data
+/// pin of a child need steps (the design, section 4.12).
+fn clock_causes(clocked: &[(String, bool)], pins: &BTreeMap<String, ChildPin>) -> Vec<String> {
+    let mut causes = Vec::new();
+    for (port, direct) in clocked {
+        let (end, cause) = match pins.get(port) {
+            Some((_, _, true)) if *direct => (End::ChildClock, String::new()),
+            Some((path, pin, _)) => (
+                End::ChildData,
+                format!("a clock at the pin `{pin}` of the child `{path}`"),
+            ),
+            None => (End::Output, "a clock at an output".to_owned()),
         };
-        end.rule(false) == Use::Steps
-    })
+        if end.rule(false) == Use::Steps && !causes.contains(&cause) {
+            causes.push(cause);
+        }
+    }
+    causes
 }
 
 /// The record of a result: the cover, the mode with the `causes` of its
 /// steps, the reset clock `clocks` of each side in steps, the power-on pairs
 /// of `pairs`, and the stand-ins.
-fn record(pairs: &[map::Pair], clocks: [&str; 2], causes: &[&str]) -> String {
+fn record(pairs: &[map::Pair], clocks: [&str; 2], causes: &[String]) -> String {
     let shown = |child: bool| {
         let lines = pairs
             .iter()
@@ -599,6 +616,32 @@ mod tests {
         );
         let cut = rtlil::cut(&flat, &miter.cuts).unwrap();
         assert_eq!(cut.matches(" \\view_").count(), 2 * COUNT);
+    }
+
+    #[test]
+    fn a_data_pin_of_a_child_and_an_output_are_two_causes_of_the_steps() {
+        let pins = BTreeMap::from([
+            ("u.clk".to_owned(), ("u", "clk", true)),
+            ("u.d".to_owned(), ("u", "d", false)),
+            ("m.v.clk".to_owned(), ("m.v", "clk", true)),
+        ]);
+        let end = |port: &str, direct| (port.to_owned(), direct);
+        assert!(clock_causes(&[end("u.clk", true)], &pins).is_empty());
+        let causes = clock_causes(
+            &[
+                end("q", true),
+                end("u.d", true),
+                end("m.v.clk", false),
+                end("p", false),
+            ],
+            &pins,
+        );
+        let expected = [
+            "a clock at an output",
+            "a clock at the pin `d` of the child `u`",
+            "a clock at the pin `clk` of the child `m.v`",
+        ];
+        assert_eq!(causes, expected);
     }
 
     #[test]
