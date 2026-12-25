@@ -58,9 +58,9 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 
 /// Reads the module `top` of the Verilog `file` as the side `side` (0 or 1)
 /// into `dir`. Each constant table of `firtool` becomes a concatenation
-/// ([`concatenations`]). Yosys reads the text with the macro `SYNTHESIS`,
-/// makes each process a cell, and flattens the hierarchy. Returns the RTLIL
-/// of the side.
+/// ([`concatenations`]). Yosys reads the text with the macro `SYNTHESIS`
+/// and makes each process a cell. It writes this hierarchy, and a second
+/// run reads it and flattens it. Returns the RTLIL of the side.
 ///
 /// Each memory becomes registers (`memory_map`): the word `i` of the memory
 /// `m` is the register `m[i]`. It has a reset exactly when the reset writes
@@ -82,16 +82,21 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     let module = SIDES[side].0;
     let text = std::fs::read_to_string(file).with_context(|| format!("{}", file.display()))?;
     std::fs::write(dir.join(format!("{module}.sv")), concatenations(&text))?;
+    let context = || format!("the module `{top}` of {}", file.display());
     // A name with `\` is a public name of Yosys, exactly as the text has it.
+    let hierarchy = format!(
+        "read_verilog -sv -DSYNTHESIS {module}.sv; hierarchy -check -top \\{top}; proc; \
+         write_rtlil {module}.hier.il"
+    );
+    yosys(dir, &[hierarchy]).with_context(context)?;
     // The second `hierarchy` removes each module that `flatten` made unused.
     let script = format!(
-        "read_verilog -sv -DSYNTHESIS {module}.sv; hierarchy -check -top \\{top}; proc; \
-         flatten; hierarchy -top \\{top}; check -assert; \
+        "read_rtlil {module}.hier.il; flatten; hierarchy -top \\{top}; check -assert; \
          memory_collect; memory_map; setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; \
          opt_clean; setundef -undriven -anyseq; rename -top {module}; \
          write_rtlil {module}.il"
     );
-    yosys(dir, &[script]).with_context(|| format!("the module `{top}` of {}", file.display()))?;
+    yosys(dir, &[script]).with_context(context)?;
     Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
 }
 
