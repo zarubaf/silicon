@@ -70,9 +70,10 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
 /// range has no driver. `check -assert` runs before the map, so each wire
 /// with no driver after it comes from the map. `opt_clean` removes the
 /// registers of the write ports of `proc`, which nothing reads after the map.
-/// These registers have private names. Each register with a public name keeps
-/// its cell (`keep`), also when nothing reads it, so a line of the map still
-/// names it.
+/// These registers have private names. Each register with a public name,
+/// also each word of a memory, keeps its cell (`keep`), also when nothing
+/// reads it. Thus a line of the map still names it, and no later pass of
+/// Yosys merges it or replaces it with a constant.
 ///
 /// Each `x` constant and each wire with no driver then gets its own value
 /// of `$anyseq` (`setundef -anyseq`), in each cycle and on each side. This
@@ -86,7 +87,7 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     let script = format!(
         "read_verilog -sv -DSYNTHESIS {module}.sv; hierarchy -check -top \\{top}; proc; \
          flatten; hierarchy -top \\{top}; check -assert; \
-         setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; memory_collect; memory_map; \
+         memory_collect; memory_map; setattr -set keep 1 w:\\* %ci1:+$dff[Q] t:$dff %i; \
          opt_clean; setundef -undriven -anyseq; rename -top {module}; \
          write_rtlil {module}.il"
     );
