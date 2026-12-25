@@ -142,6 +142,12 @@ mod tests {
     fn a_map_that_pairs_bits_one_to_one_has_no_fault() {
         let map = "# kind reference subject\npower-on a x # the storage\n\ninvariant b y\n";
         assert_eq!(faults_of(map), [""; 0]);
+        let shared = parse("shared c z\n").unwrap();
+        assert_eq!(shared[0].kind, Kind::Shared);
+        assert_eq!(
+            faults(&shared, &side(&[("c", 1)]), &side(&[("z", 1)])),
+            [""; 0]
+        );
         assert_eq!(
             parse(map).unwrap()[0],
             Pair {
@@ -151,7 +157,7 @@ mod tests {
             }
         );
         assert!(parse("power-on a\n").is_err());
-        assert!(parse("shared a x\n").is_err());
+        assert!(parse("same a x\n").is_err());
     }
 
     #[test]
@@ -183,6 +189,16 @@ mod tests {
                 "power-on a x\ninvariant a x",
                 "`x` of the subject is in two lines",
             ),
+            // A `shared` line pairs the power-on values too.
+            (
+                "shared a x\npower-on b x",
+                "`x` of the subject is in two lines",
+            ),
+            (
+                "shared a x\nshared a y",
+                "`a` of the reference is in two lines",
+            ),
+            ("shared a z", "the pair `a`/`z` has the widths 2 and 1"),
             ("power-on a z", "the pair `a`/`z` has the widths 2 and 1"),
             ("invariant a z", "the pair `a`/`z` has the widths 2 and 1"),
             ("invariant q x", "`q` is no register of the reference"),

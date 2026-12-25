@@ -171,7 +171,7 @@ mod tests {
         assert_eq!((&*side.clock, &*side.reset), ("clock$0clk", "clock$0rst"));
         assert_eq!(names(&side), ["begin.reg$$q", "reg$$cnt"]);
         let pairs = pairs(&side, &side, Vec::new()).unwrap();
-        assert!(pairs.iter().all(|p| p.kind == Kind::Invariant));
+        assert!(pairs.iter().all(|p| p.kind == Kind::Shared));
         assert_eq!(pairs[1].subject, "reg$$cnt");
         let wrapper = super::side(WRAPPER).unwrap();
         assert_eq!(names(&wrapper), ["m.a.reg$$q", "m.b.reg$$q"]);
