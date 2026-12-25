@@ -26,11 +26,23 @@ pub fn counter(comptime N: Nat, enable: Bool) -> Count[b::index_width(N)] {
 }
 
 // `x` after `N` cycles with `enable` true. Each stage is a register that takes the stage before it
-// when `enable` is true, so the line moves only in such a cycle.
+// when `enable` is true, so the line moves only in such a cycle. A stage has no reset value, as in
+// the `ShiftRegister` of Chisel without a reset value.
 pub fn delay(comptime T: Type, comptime N: Nat, x: T, enable: Bool) -> T {
     let mut value = x;
     comptime for i in 0..N {
-        reg stage: T = T();
+        reg stage: T = _;
+        stage := if (enable) { value } else { stage };
+        value = stage;
+    }
+    return value;
+}
+// `delay` with the reset value `Init` in each stage. A static flag cannot select `= _`, because
+// `_` is no value, so this form is a function of its own.
+pub fn delay_init(comptime T: Type, comptime N: Nat, comptime Init: T, x: T, enable: Bool) -> T {
+    let mut value = x;
+    comptime for i in 0..N {
+        reg stage: T = Init;
         stage := if (enable) { value } else { stage };
         value = stage;
     }
@@ -84,12 +96,13 @@ pub fn priority_arbiter(comptime T: Type, comptime N: Nat, inputs: [b::Valid[T];
     return Arbitration[T, N](out, ready, b::priority_encode(flags).data);
 }
 // The search for a valid input starts after the input of the last transfer, and it goes round to
-// the input 0. A register keeps the index of the last transfer. The input `i` is ready when the
-// output is ready and no valid input comes before `i` in the order of this search.
+// the input 0. A register keeps the index of the last transfer. It has no reset value, as the
+// register of the last grant of the `RRArbiter` of Chisel. The input `i` is ready when the output
+// is ready and no valid input comes before `i` in the order of this search.
 pub fn round_robin_arbiter(comptime T: Type, comptime N: Nat, inputs: [b::Valid[T]; N], out_ready: Bool) -> Arbitration[T, N] {
     static_assert(N >= 1, "round_robin_arbiter needs N of at least 1");
     let W = b::index_width(N);
-    reg last: UInt[W] = 0;
+    reg last: UInt[W] = _;
     let valid = valid_of(T, N, inputs);
     let mut after = [Bool; N]();
     comptime for i in 0..N {
@@ -141,7 +154,9 @@ pub module Queue(comptime T: Type, comptime Depth: Nat, comptime Flow: Bool, com
     let ready = if (Pipe) { !full || deq_ready } else { !full };
     push := enq.valid && ready && !(passes && deq_ready);
     pop := deq_ready && !empty;
-    reg slots: [T; Depth] = [T; Depth]();
+    // The slots have no reset value, as the memory of the `Queue` of Chisel. A reset empties the
+    // queue through the indices and `grew`, and it does not clear a slot.
+    reg slots: [T; Depth] = _;
     slots := b::update(slots, tail, enq.data, push);
     grew := if (push != pop) { push } else { grew };
     let stored = b::Valid[T](b::select_or(slots, head, slots[0]), !empty);
