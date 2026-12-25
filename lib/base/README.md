@@ -5,7 +5,7 @@
 - The selection of an array element by a signal.
 - The update of one element of a register array.
 - Priority helpers and one-hot helpers.
-- Bit fields and concatenation of `UInt` values.
+- Bit fields, concatenation, and the reverse of `UInt` values.
 - Static helpers for widths.
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It adds nothing to the language. Each function is a helper that builds its hardware in the module that calls it.
@@ -153,13 +153,14 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 
 `priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. A loop builds the tree in a `let mut` array, so the fuel grows almost linearly with `N`. At 1024 flags, a module with one `priority_encode` uses 1,085,593 units of fuel. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
 
-## Bit fields and concatenation
+## Bit fields, concatenation, and reverse
 
 ```text
 fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> UInt[N]
 fn bit(comptime W: Nat, comptime I: Nat, x: UInt[W]) -> Bool
 fn cat(comptime A: Nat, comptime B: Nat, high: UInt[A], low: UInt[B]) -> UInt[A + B]
 fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[W * N]
+fn reverse(comptime W: Nat, x: UInt[W]) -> UInt[W]
 ```
 
 | Function | Result | SystemVerilog |
@@ -168,8 +169,9 @@ fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[W * 
 | `bit(31, insn)` | The bit 31 of `insn` | `insn[31]` |
 | `cat(high, low)` | `high` in the high bits, `low` in the low bits | `{high, low}` |
 | `cat_array(parts)` | The element 0 in the high bits | `{parts[0], parts[1], parts[2]}` |
+| `reverse(x)` | The bits of `x` in the opposite order: the bit 0 goes to the bit `W - 1` | `{<<{x}}` |
 
-The bounds of a field are the low bit `LO` and the width `N`. The width is the result type. The bounds are static. A port from Chisel: `x(hi, lo)` is `bits(lo, hi - lo + 1, x)`.
+The bounds of a field are the low bit `LO` and the width `N`. The width is the result type. The bounds are static. A port from Chisel: `x(hi, lo)` is `bits(lo, hi - lo + 1, x)`, and `Reverse(x)` is `reverse(x)`.
 
 These bounds hold. A call outside them is an error:
 
@@ -212,6 +214,7 @@ let fields = reinterpret(IType, insn);
 | `bit` | `bit(I, x)` | `W` |
 | `cat` | `cat(high, low)` | `A`, `B` |
 | `cat_array` | `cat_array(parts)` | `W`, `N` |
+| `reverse` | `reverse(x)` | `W` |
 
 A call gives all of the parameters in the last column or none of them. The other static parameters stay:
 

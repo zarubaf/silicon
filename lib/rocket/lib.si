@@ -191,16 +191,6 @@ pub module MulDiv() {
 
 // `RocketALU`: a port of src/main/scala/rocket/ALU.scala (Apache-2.0 AND BSD-3-Clause).
 
-// The bits of `x` in the reverse order: the bit 0 goes to the bit `W - 1`.
-fn reverse(comptime W: Nat, x: UInt[W]) -> UInt[W] {
-    let bits = reinterpret([Bool; W], x);
-    let mut flipped = bits;
-    comptime for i in 0..W {
-        flipped[i] = bits[W - 1 - i];
-    }
-    return reinterpret(UInt[W], flipped);
-}
-
 // 1 for true and 0 for false, in 32 bits.
 fn word_of(x: Bool) -> UInt[32] {
     return resize(UInt[32], reinterpret(UInt[1], x));
@@ -245,7 +235,7 @@ pub module RocketALU() domains() {
         19 => true,
         _ => false,
     };
-    let shin = if (shin_right) { io_in1 } else { reverse(io_in1) };
+    let shin = if (shin_right) { io_in1 } else { b::reverse(io_in1) };
     let extended = reinterpret(SInt[33], b::cat(reinterpret(UInt[1], sub && b::bit(31, shin)), shin));
     let shout_r = b::bits(0, 32, reinterpret(UInt[33], extended >> shamt));
     let shout_right = match (io_fn) {
@@ -254,7 +244,7 @@ pub module RocketALU() domains() {
         19 => true,
         _ => false,
     };
-    let shout = (if (shout_right) { shout_r } else { 0 }) | (if (io_fn == 1) { reverse(shout_r) } else { 0 });
+    let shout = (if (shout_right) { shout_r } else { 0 }) | (if (io_fn == 1) { b::reverse(shout_r) } else { 0 });
 
     // OR is the OR of the XOR and the AND. The codes 24, 25, and 26 read the inverted operand.
     let use_xor = match (io_fn) {

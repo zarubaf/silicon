@@ -189,3 +189,13 @@ pub fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[
     }
     return reinterpret(UInt[W * N], low_first);
 }
+// The bits of `x` in the opposite order: the bit 0 goes to the bit `W - 1`, as the Chisel
+// `Reverse(x)` gives it.
+pub fn reverse(comptime W: Nat, x: UInt[W]) -> UInt[W] {
+    let bits = reinterpret([Bool; W], x);
+    let mut flipped = bits;
+    comptime for i in 0..W {
+        flipped[i] = bits[W - 1 - i];
+    }
+    return reinterpret(UInt[W], flipped);
+}
