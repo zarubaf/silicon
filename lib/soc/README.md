@@ -233,6 +233,7 @@ These are the fuel units of `cost` in both front ends. The graph alone is the co
 | A chain of 20 crossbars | 44,911 | 132,585 |
 | A chain of 40 crossbars | 147,291 | 299,485 |
 | 5 clients and 20 managers on one crossbar | 70,835 | 206,718 |
+| `TinyRocketConfig`, 51 nodes and 49 edges | 318,141 | 495,041 |
 
 The table grows with the edges: 88 thousand units for 20 levels and 152 thousand for 40 levels. A negotiation that reads each input two times doubles its work for each level. The default fuel of 100 million units then ends at 18 levels.
 
@@ -250,5 +251,7 @@ The table grows with the edges: 88 thousand units for 20 levels and 152 thousand
 ## Tests
 
 The tests of the package are the files of [`tests/source/lib/soc/`](../../tests/source/lib/soc). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins a message of `negotiate` or of `resolve`.
+
+[`tiny_rocket.si`](../../tests/source/lib/soc/tiny_rocket.si) describes the TileLink graph of the Chipyard configuration `TinyRocketConfig`. It compares the table with three kinds of facts of the reference. These are the bundles of the 59 module names that carry one, the size fields of 27 crossbar ports, and the ports of 9 devices.
 
 Each file names the map `lib/soc.deps` in its `DEPS` line. A change of `lib.si` needs the new digest in that map.
