@@ -369,6 +369,7 @@ A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig
 > The check reads the netlist after `proc` and `flatten` of Yosys.
 > The pins of a child stand-in count as outputs of the side.
 > Third, each clock pin of a child stand-in is a clock of its side, with no cell between.
+> Check 2 applies also to a pair with one clock.
 
 The tool runs SymbiYosys in its mode `multiclock on`, and `sby` then runs `clk2fflogic` of Yosys.
 This pass gives the steps above.
@@ -444,8 +445,11 @@ Then each output of the two sides is equal in each step.
   The check reads the netlist of Yosys after `proc` and `flatten`, so it sees only the cells that stay there.
   The reader of Yosys folds a cell with a constant operand, such as `clock_b & 1'b1`, into a connection.
   The check then sees a connection, and it permits it.
-  With one clock, the engine reads the clock as a free value in each cycle, which covers each value of a reader.
-  Thus the rule of section 4.1 needs no check 2.
+  An earlier form of this rule said that the engine reads the one clock of a pair as a free value in each cycle.
+  That is false.
+  `yosys-smtbmc` proved a design whose output is 0 where its clock is 1 equal to the same design with no such gate (`clock_data_one`).
+  The two designs differ in each cycle in which the clock is 1 and the register is not 0.
+  Thus check 2 applies also to a pair with one clock, and the tool refuses that pair.
 - **The first clock.**
   The first clock is a part of the claim, because the reset rule names it.
   The rule removes each trace in which the reset falls before the first rising edge of the first clock.
@@ -492,6 +496,7 @@ The pairs are in `tests/sec/`, and the inventory holds their results.
 | `clocks_child_other` | A child gets the second clock on one side and the first clock on the other side. | `FAIL` in step 0, on the clock pin |
 | `clocks_data` | A register reads its own clock as data. | Refused by check 2 |
 | `clocks_output` | A cell between the second clock and an output | Refused by check 2 |
+| `clock_data_one` | A cell between the one clock of a pair and an output | Refused by check 2 |
 | `clocks_first_other` | The pair `clocks_first` with the second clock as the first clock | `FAIL` in step 3, on an output |
 | `clocks_gated` | A gated clock of the second clock and an enable, against a register enable | Refused by check 1 |
 | `clocks_order` | The pair file of the subject gives its two clocks in the other order. | `FAIL` in step 1, on a `shared` pair |
@@ -553,7 +558,6 @@ Each time is the time of the result line.
 > Thus after a step with an active reset, the register holds its reset value until the next rising edge of its clock.
 > A `power-on` line pairs the power-on values of its two registers, as section 4.2 says.
 > The miter states the line in step 0: the two registers are equal there, or the reset of one of them is active there.
-> Check 2 of section 4.10 applies to each pair in steps, also with one clock.
 > The tool refuses each other state cell with no engine, for example `$aldff`, `$dffsr`, and `$dlatch`.
 
 #### Why the steps
