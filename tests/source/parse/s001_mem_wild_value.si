@@ -1,0 +1,5 @@
+// S001: a memory has no value, also with `= _`. Only a register has the form `= _` (ADR 0047).
+module M() {
+    // expected-error S001 @+1
+    mem m: [UInt[8]; 4] = _;
+}

@@ -1,0 +1,22 @@
+// A register without a reset value (ADR 0047) keeps its word until the first edge with `en`, and a reset does not
+// clear it: the module `Hold` of the front-end spec, section 5.6. The design depends on the zero start of `run`
+// (section 11.2): the first step reads the start value, which is 0 by the test convention, and the semantics leaves
+// that output free.
+// TOP Hold()
+module Hold() {
+    input en: Bool;
+    input d: UInt[4];
+    output s: UInt[4];
+    reg st: UInt[4] = _;
+    st := if (en) { d } else { st };
+    s := st;
+}
+// the read before the first edge gives the start value 0 of the test convention
+// STEP in=(clock$0rst true d 9 en false) out=(s 0)
+// a write during the reset: the reset does not cancel the next value
+// STEP in=(clock$0rst true d 5 en true) out=(s 0)
+// STEP in=(clock$0rst false d 7 en false) out=(s 5)
+// a second reset keeps the word
+// STEP in=(clock$0rst true d 3 en false) out=(s 5)
+// STEP in=(clock$0rst false d 3 en true) out=(s 5)
+// STEP in=(clock$0rst false d 0 en false) out=(s 3)

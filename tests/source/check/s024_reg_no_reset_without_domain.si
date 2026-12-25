@@ -1,0 +1,9 @@
+// S024: a register without a reset value needs a domain in a module with two domains (ADR 0047), as each register
+// does.
+// TOP M()
+module M() domains(a, b) {
+    input x: UInt[8] in a;
+    // expected-error S024 @+1
+    reg r: UInt[8] = _;
+    r := x;
+}

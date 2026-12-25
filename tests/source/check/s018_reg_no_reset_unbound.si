@@ -1,0 +1,8 @@
+// S018: a register without a reset value needs exactly one `:=` (ADR 0047), as each register does.
+// TOP M()
+module M() {
+    output y: UInt[8];
+    // expected-error S018 @+1
+    reg r: UInt[8] = _;
+    y := r;
+}

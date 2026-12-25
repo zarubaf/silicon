@@ -1,0 +1,14 @@
+// A register without a reset value (ADR 0047): `= _;` gives no value, also with spaces and comments between `=`,
+// `_`, and `;`, and with a domain annotation. In each other place, `_` is a name: `(_)`, `_ +% 1`, and `_x` are
+// values. After `let _ = 0;`, `= _;` still gives no value.
+module M() domains(a, b) {
+    reg r: UInt[8] in a = _;
+    reg s: UInt[8] in b=_;
+    reg c: UInt[8] in a = /* before */ _ // after
+        ;
+    reg p: UInt[8] in a = (_);
+    reg q: UInt[8] in a = _ +% 1;
+    reg x: UInt[8] in a = _x;
+    let _ = 0;
+    reg y: UInt[8] in b = _;
+}

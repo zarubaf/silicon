@@ -1,6 +1,6 @@
 // S001: the reset value of a register comes after its domain too.
 module M() domains(fast) {
     // expected-error S001 @+2
-    // expected-message: a register has a reset value; write `= VALUE` here, where `VALUE` is the value of the register after reset
+    // expected-message: a register needs `= VALUE` here, where `VALUE` is the value of the register after reset; write `= _` for a register without a reset value
     reg total: UInt[8] in fast;
 }

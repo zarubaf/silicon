@@ -1,5 +1,5 @@
 // S001: a `reg` that ends at the end of the file has no reset value.
 // expected-error S001 @+4
-// expected-message: a register has a reset value; write `= VALUE` here, where `VALUE` is the value of the register after reset
+// expected-message: a register needs `= VALUE` here, where `VALUE` is the value of the register after reset; write `= _` for a register without a reset value
 module M() {
     reg total: UInt[8]

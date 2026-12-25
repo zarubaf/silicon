@@ -1,0 +1,84 @@
+// Registers without a reset value (ADR 0047, front-end spec, sections 5.6 and 7.5): no leaf has a `reset` form, so
+// each `reg` line ends after its clock. The forms are a scalar, a struct, an array, an enum, a `Bool`, and an empty
+// type, a register with `in d`, a register in a helper and in a `comptime` loop, and a register of a generic
+// module. After `let _ = 0;`, `= _` still declares a register without a reset value, and `= (_)` reads the
+// binding, so the register `m` resets to 0. The empty type lowers to no core node.
+// TOP Top()
+// CHECK-DAG: (reg g (bits 8) clock$0clk)
+// CHECK-DAG: (reg q (bits 1) d$0clk)
+// CHECK-DAG: (reg s (bits 8) clock$0clk)
+// CHECK-DAG: (reg p$x (bits 4) clock$0clk)
+// CHECK-DAG: (reg p$f (bits 1) clock$0clk)
+// CHECK-DAG: (reg op$tag (bits 2) clock$0clk)
+// CHECK-DAG: (reg op$payload (bits 8) clock$0clk)
+// CHECK-DAG: (reg b (bits 1) clock$0clk)
+// CHECK-DAG: (reg n (bits 8) clock$0clk)
+// CHECK-DAG: (reg m (bits 8) clock$0clk (reset sync clock$0rst (const 8 0)))
+// CHECK-DAG: (reg cell$5c$h (bits 8) clock$0clk)
+// CHECK-DAG: (reg arr$0e (bits 4) clock$0clk)
+// CHECK-DAG: (reg arr$1e (bits 4) clock$0clk)
+// CHECK-DAG: (reg j$0$t (bits 8) clock$0clk)
+// CHECK-DAG: (reg j$1$t (bits 8) clock$0clk)
+struct P {
+    x: UInt[4],
+    f: Bool,
+}
+enum Op: UInt[2] { Add = 0, Load(UInt[8]) = 1 }
+fn cell(v: UInt[8]) -> UInt[8] {
+    reg h: UInt[8] = _;
+    h := v;
+    return h;
+}
+module G(comptime W: Nat) {
+    input i: UInt[W];
+    output o: UInt[W];
+    reg g: UInt[W] = _;
+    g := i;
+    o := g;
+}
+module D() domains(d) {
+    input i: Bool in d;
+    output o: Bool in d;
+    reg q: Bool in d = _;
+    q := i;
+    o := q;
+}
+module Top() {
+    input a: UInt[8];
+    input c: Bool;
+    output y: UInt[8];
+    output z: Bool;
+    output w: UInt[4];
+    output k: Op;
+    reg s: UInt[8] = _;
+    reg p: P = _;
+    reg arr: [UInt[4]; 2] = _;
+    reg op: Op = _;
+    reg b: Bool = _;
+    reg e: () = _;
+    let mut v = a;
+    comptime for j in 0..2 {
+        reg t: UInt[8] = _;
+        t := v;
+        v = read(t);
+    }
+    let _ = 0;
+    reg n: UInt[8] = _;
+    reg m: UInt[8] = (_);
+    instance g = G(8);
+    instance u = D() with { d = clock };
+    s := a;
+    p := P(resize(UInt[4], a), c);
+    arr := [resize(UInt[4], a), p.x];
+    op := Op::Load(a);
+    b := c;
+    e := ();
+    n := a;
+    m := a;
+    g.i := a;
+    u.i := c;
+    y := s +% n +% m +% g.o +% cell(a) +% v;
+    z := b && p.f && u.o;
+    w := arr[0] ^ arr[1];
+    k := op;
+}

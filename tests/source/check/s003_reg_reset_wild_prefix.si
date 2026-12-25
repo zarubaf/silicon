@@ -1,0 +1,8 @@
+// S003: `_x` is a name, not the form `= _` of a register without a reset value (ADR 0047).
+// TOP M()
+module M() {
+    input x: UInt[8];
+    // expected-error S003 @+1
+    reg r: UInt[8] = _x;
+    r := x;
+}

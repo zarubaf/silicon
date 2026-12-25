@@ -1,0 +1,8 @@
+// S003: `_` as the value of a `let` is a name (ADR 0047). Only a register has the form `= _`.
+// TOP M()
+module M() {
+    output y: UInt[8];
+    // expected-error S003 @+1
+    let x = _;
+    y := x;
+}
