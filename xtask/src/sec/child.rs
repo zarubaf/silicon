@@ -539,11 +539,11 @@ fn gated(module: &Module) -> BTreeSet<(usize, String)> {
 
 /// The faults of the pins of the stand-ins of one side, and the edges of
 /// its combinational paths from an output pin of a child to an input pin
-/// of a child. `plain` is the RTLIL of the side, and `clock` its clock.
+/// of a child. `plain` is the RTLIL of the side, and `clocks` its clocks.
 /// `children` gives the path of each instance of the side and its module.
 pub fn parent(
     plain: &str,
-    clock: &str,
+    clocks: &[&str],
     children: &[(&str, &Kept)],
 ) -> (Vec<String>, Vec<(Pin, Pin)>) {
     let module = parse(plain);
@@ -558,7 +558,8 @@ pub fn parent(
             ))
         })
         .collect();
-    let clocks = module.group(&format!("\\{clock}"));
+    let wires = module.clock_wires(clocks);
+    let clocks = clocks.join("` or `");
     let mut faults = Vec::new();
     let mut outputs = BTreeMap::new();
     for (line, (path, kept)) in children.iter().enumerate() {
@@ -574,9 +575,9 @@ pub fn parent(
             }
         }
         for pin in &kept.clocks {
-            if !clocks.contains(&format!("\\{path}.{pin}")) {
+            if !wires.contains(&format!("\\{path}.{pin}")) {
                 faults.push(format!(
-                    "the pin `{pin}` of the child `{path}` is not the clock `{clock}`"
+                    "the pin `{pin}` of the child `{path}` is not the clock `{clocks}`"
                 ));
             }
         }
@@ -871,7 +872,7 @@ mod tests {
         let side = "module \\s\n  wire input 1 \\clock\n  wire output 2 \\u.clk\n  \
             wire width 2 output 3 \\u.d\n  wire width 2 input 4 \\u.q\n  \
             wire width 2 input 5 \\u.c\n  connect \\u.clk \\clock\n  connect \\u.d \\u.c\nend\n";
-        let (faults, edges) = parent(side, "clock", &[("u", &kept)]);
+        let (faults, edges) = parent(side, &["clock"], &[("u", &kept)]);
         assert_eq!(faults, [""; 0]);
         assert_eq!(edges, [((0, "c".to_owned()), (0, "d".to_owned()))]);
         let mut all = edges;
@@ -879,7 +880,7 @@ mod tests {
         assert_eq!(cycle(&all), Some((0, "c".to_owned())));
         let other = side.replace("connect \\u.clk \\clock", "connect \\u.clk \\u.q [0]");
         let other = other.replace("wire width 2 output 3 \\u.d", "wire output 3 \\u.d");
-        let (faults, _) = parent(&other, "clock", &[("u", &kept)]);
+        let (faults, _) = parent(&other, &["clock"], &[("u", &kept)]);
         assert_eq!(
             faults,
             [

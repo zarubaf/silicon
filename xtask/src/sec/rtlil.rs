@@ -136,6 +136,13 @@ impl Module {
         group
     }
 
+    /// The wires that the connections of the module make equal to one of
+    /// the ports `clocks`.
+    pub fn clock_wires(&self, clocks: &[&str]) -> BTreeSet<String> {
+        let groups = clocks.iter().map(|c| self.group(&format!("\\{c}")));
+        groups.flatten().collect()
+    }
+
     fn width(&self, name: &str) -> Option<usize> {
         self.widths.get(name).copied()
     }
@@ -212,13 +219,13 @@ fn public(name: &str) -> Option<&str> {
     name.strip_prefix('\\')
 }
 
-/// Reads one side: `plain` is its RTLIL after `proc` and `flatten`. `clock`
+/// Reads one side: `plain` is its RTLIL after `proc` and `flatten`. `clocks`
 /// and `reset` name the control ports of the unit. Returns the side, or the
 /// fault that stops the comparison before an engine runs. A start value of
 /// a register is a fault: a `power-on` line would force the value of its
 /// partner, and a value on one side would then remove behaviors of the
 /// other side.
-pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side, String>> {
+pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<Side, String>> {
     let module = parse(plain);
     let mut ports = Vec::new();
     for (name, width, direction) in &module.wires {
@@ -230,7 +237,7 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
             _ => {}
         }
     }
-    for control in [Some(clock), reset].into_iter().flatten() {
+    for control in clocks.iter().copied().chain(reset) {
         let wanted = (control.to_owned(), 1, true);
         let Some(at) = ports.iter().position(|p| *p == wanted) else {
             return Ok(Err(format!("`{control}` is no input of one bit")));
@@ -243,7 +250,7 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
     if let Some(constant) = &module.unknown {
         return Ok(Err(format!("the constant `{constant}` has an `x`")));
     }
-    let clocks = module.group(&format!("\\{clock}"));
+    let wires = module.clock_wires(clocks);
     let mut registers = Vec::new();
     for cell in &module.cells {
         let (kind, fields) = (&cell.kind, &cell.connects);
@@ -261,8 +268,9 @@ pub fn read(plain: &str, clock: &str, reset: Option<&str>) -> Result<Result<Side
         let (Some(name), Some(width)) = (public(q), width) else {
             return Ok(Err(format!("the register `{q}` is not one whole wire")));
         };
-        if !clocks.contains(clk) || !cell.is_one("\\CLK_POLARITY") {
-            let text = format!("the register `{name}` is not on the rising edge of `{clock}`");
+        if !wires.contains(clk) || !cell.is_one("\\CLK_POLARITY") {
+            let clocks = clocks.join("` or `");
+            let text = format!("the register `{name}` is not on the rising edge of `{clocks}`");
             return Ok(Err(text));
         }
         registers.push(Register {
@@ -329,7 +337,7 @@ mod tests {
 
     /// The side of `plain`.
     fn side(plain: &str) -> Result<Side, String> {
-        read(plain, "clock", Some("rst")).unwrap()
+        read(plain, &["clock"], Some("rst")).unwrap()
     }
 
     #[test]

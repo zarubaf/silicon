@@ -61,11 +61,19 @@ struct Source {
     file: PathBuf,
     /// The module of a `.sv` file, or the top selection of a `.si` file.
     top: String,
-    clock: String,
+    /// The clock inputs. The first one is the clock of the reset.
+    clocks: Vec<String>,
     /// The reset input, if the side has one.
     reset: Option<String>,
     /// Whether the reset acts on 0.
     low: bool,
+}
+
+impl Source {
+    /// The names of the clock inputs.
+    fn clock_names(&self) -> Vec<&str> {
+        self.clocks.iter().map(String::as_str).collect()
+    }
 }
 
 /// The file `pair.toml` of one pair.
@@ -101,7 +109,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
         anyhow::Ok(Source {
             file,
             top,
-            clock,
+            clocks: vec![clock],
             reset,
             low: low.unwrap_or(false),
         })
@@ -170,7 +178,8 @@ fn name_pairs(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>>
         let map = std::fs::read_to_string(file.with_extension("svnames"));
         let side = names::side(&map.context("the key `names` needs two Silicon sides")?)?;
         ensure!(
-            (&side.clock, Some(&side.reset)) == (&source.clock, source.reset.as_ref()),
+            (Some(&side.clock), Some(&side.reset))
+                == (source.clocks.first(), source.reset.as_ref()),
             "the name map gives the clock `{}` and the reset `{}`",
             side.clock,
             side.reset
@@ -203,7 +212,7 @@ fn stand_in_faults(children: &[[&str; 2]], sides: [&mut Read; 2], pair: &Pair) -
         let (read, plain, kept) = side;
         let instances: Vec<(&str, &child::Kept)> =
             children.iter().map(|c| c[index]).zip(kept.iter()).collect();
-        let (found, paths) = child::parent(plain, &pair.sides[index].clock, &instances);
+        let (found, paths) = child::parent(plain, &pair.sides[index].clock_names(), &instances);
         let side = ["reference", "subject"][index];
         faults.extend(found.into_iter().map(|fault| format!("{side}: {fault}")));
         edges.extend(paths);
@@ -256,7 +265,7 @@ fn read_sides(
                 continue;
             }
         };
-        match rtlil::read(&plain, &source.clock, source.reset.as_deref())? {
+        match rtlil::read(&plain, &source.clock_names(), source.reset.as_deref())? {
             Ok(read) => sides.push((read, plain, kept)),
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
@@ -295,10 +304,11 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         pair.exempt.is_none(),
         "the pair is exempt, and no check with no engine fails"
     );
-    let controls = pair
-        .sides
-        .each_ref()
-        .map(|s| (s.clock.as_str(), s.reset.as_deref(), s.low));
+    let clocks = pair.sides.each_ref().map(Source::clock_names);
+    let controls = [0, 1].map(|i| {
+        let side = &pair.sides[i];
+        (clocks[i].as_slice(), side.reset.as_deref(), side.low)
+    });
     let stand_ins: Vec<miter::Child> = children
         .iter()
         .zip(&reference.2)
@@ -489,7 +499,7 @@ mod tests {
     fn the_steps_with_no_yosys_grow_with_the_registers_not_their_square() {
         const COUNT: usize = 50_000;
         let plain = chain_side(COUNT);
-        let side = rtlil::read(&plain, "clock", Some("reset"))
+        let side = rtlil::read(&plain, &["clock"], Some("reset"))
             .unwrap()
             .unwrap();
         assert_eq!(side.registers.len(), COUNT);
@@ -502,7 +512,7 @@ mod tests {
             .map(|i| pair([map::Kind::Invariant, map::Kind::PowerOn][i % 2], i))
             .collect();
         assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
-        let controls = [("clock", Some("reset"), false); 2];
+        let controls = [(&["clock"][..], Some("reset"), false); 2];
         let miter = miter::miter([&side, &side], controls, &pairs, &[]);
         assert_eq!(miter.labels.len(), 1 + COUNT / 2);
         assert_eq!(miter.verilog.matches("assume (own_").count(), COUNT);
@@ -524,7 +534,7 @@ mod tests {
         let subject = &pair.sides[1];
         assert_eq!(subject.file, Path::new("tests/sec/name/a.sv"));
         assert_eq!(
-            (&*subject.top, &*subject.clock, subject.reset.as_deref()),
+            (&*subject.top, &*subject.clocks[0], subject.reset.as_deref()),
             ("B()", "clock$0clk", Some("rst"))
         );
         assert_eq!(pair.map, Some(PathBuf::from("tests/sec/name/map.txt")));

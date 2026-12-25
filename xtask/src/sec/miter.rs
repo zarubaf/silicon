@@ -203,13 +203,43 @@ fn child_pins(text: &mut String, children: &[Child], side: usize) -> Vec<String>
     pins
 }
 
+/// The clock inputs, the reset input, and whether the reset acts on 0, of
+/// one side. The first clock is the clock of the reset.
+pub type Controls<'a> = (&'a [&'a str], Option<&'a str>, bool);
+
+/// The input of the miter that drives the clock `index` of each side.
+fn clock(index: usize) -> String {
+    match index {
+        0 => "clock".to_owned(),
+        _ => format!("clock_{index}"),
+    }
+}
+
+/// The head of the module [`TOP`]: an input for each of the `clocks`
+/// clocks, the reset, and an input of each width of `widths`. The counter
+/// `cycle` counts the rising edges of the first clock up to 2.
+fn head(clocks: usize, widths: &[usize]) -> String {
+    let mut text = format!("module {TOP}(\n");
+    for index in 0..clocks {
+        let _ = writeln!(text, "  input {},", clock(index));
+    }
+    text.push_str("  input reset");
+    for (i, width) in widths.iter().enumerate() {
+        let _ = write!(text, ",\n  input [{}:0] in_{i}", width - 1);
+    }
+    text.push_str("\n);\n  reg [1:0] cycle = 2'd0;\n");
+    text.push_str("  always @(posedge clock) if (!cycle[1]) cycle <= cycle + 2'd1;\n");
+    text
+}
+
 /// The miter of the two sides with the pairs `pairs` and the stand-ins
-/// `children`. `controls` names the clock and the reset of each side, and
-/// whether the reset acts on 0. The ports, the pairs, and the stand-ins must
-/// have no fault, and the ports of a side hold no pin of a stand-in.
+/// `children`. `controls` names the clocks and the reset of each side, and
+/// whether the reset acts on 0. The two sides have one number of clocks.
+/// The ports, the pairs, and the stand-ins must have no fault, and the
+/// ports of a side hold no pin of a stand-in.
 pub fn miter(
     sides: [&Side; 2],
-    controls: [(&str, Option<&str>, bool); 2],
+    controls: [Controls; 2],
     pairs: &[Pair],
     children: &[Child],
 ) -> Miter {
@@ -218,12 +248,8 @@ pub fn miter(
     let range = |width: usize| format!("[{}:0]", width - 1);
     let inputs = || sides[0].ports.iter().filter(|p| p.2).enumerate();
     let outputs = || sides[0].ports.iter().filter(|p| !p.2).enumerate();
-    let mut text = format!("module {TOP}(\n  input clock,\n  input reset");
-    for (i, (_, width, _)) in inputs() {
-        let _ = write!(text, ",\n  input {} in_{i}", range(*width));
-    }
-    text.push_str("\n);\n  reg [1:0] cycle = 2'd0;\n");
-    text.push_str("  always @(posedge clock) if (!cycle[1]) cycle <= cycle + 2'd1;\n");
+    let widths: Vec<usize> = inputs().map(|(_, port)| port.1).collect();
+    let mut text = head(controls[0].0.len(), &widths);
     let mut cuts = Vec::new();
     let mut registers: [BTreeMap<&str, usize>; 2] = Default::default();
     for (side, found) in registers.iter_mut().enumerate() {
@@ -249,9 +275,13 @@ pub fn miter(
         }
     }
     for (side, (module, instance)) in SIDES.iter().enumerate() {
-        let (clock, reset, low) = controls[side];
+        let (clocks, reset, low) = controls[side];
         let level = if low { "~reset" } else { "reset" };
-        let mut pins = vec![format!(".{}(clock)", escaped(clock))];
+        let mut pins: Vec<String> = clocks
+            .iter()
+            .enumerate()
+            .map(|(i, name)| format!(".{}({})", escaped(name), clock(i)))
+            .collect();
         pins.extend(reset.map(|reset| format!(".{}({level})", escaped(reset))));
         pins.extend(inputs().map(|(i, p)| format!(".{}(in_{i})", escaped(&p.0))));
         for (i, (name, width, _)) in outputs() {
@@ -345,8 +375,8 @@ mod tests {
             pair(Kind::Shared, "sh", "sh"),
         ];
         let controls = [
-            ("clk", Some("rst"), false),
-            ("c$0clk", Some("c$0rst"), false),
+            (&["clk"][..], Some("rst"), false),
+            (&["c$0clk"][..], Some("c$0rst"), false),
         ];
         let miter = miter([&reference, &subject], controls, &pairs, &[]);
         for line in [
@@ -403,7 +433,12 @@ mod tests {
         let side = side(&[]);
         let pins = [("i", 2, true), ("o", 3, false)].map(|(n, w, i)| (n.to_owned(), w, i));
         let children = [(["u", "m.v"], &pins[..])];
-        let miter = miter([&side, &side], [("clock", None, false); 2], &[], &children);
+        let miter = miter(
+            [&side, &side],
+            [(&["clock"][..], None, false); 2],
+            &[],
+            &children,
+        );
         for line in [
             "  wire [2:0] pin_0_1 = $anyseq;",
             "  wire [1:0] pin_0_r_0;",
@@ -428,14 +463,14 @@ mod tests {
     fn a_reset_that_acts_on_0_gets_the_inverted_reset() {
         let side = side(&[]);
         let controls = [
-            ("clock", Some("rst_n"), true),
-            ("clock", Some("rst"), false),
+            (&["clock"][..], Some("rst_n"), true),
+            (&["clock"][..], Some("rst"), false),
         ];
         let text = miter([&side, &side], controls, &[], &[]).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\rst_n (~reset), "));
         assert!(text.contains("sec_subject S (.\\clock (clock), .\\rst (reset), "));
         // A side with no reset has no reset pin.
-        let text = miter([&side, &side], [("clock", None, false); 2], &[], &[]).verilog;
+        let text = miter([&side, &side], [(&["clock"][..], None, false); 2], &[], &[]).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\d (in_0), "));
     }
 
