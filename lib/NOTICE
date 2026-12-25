@@ -14,6 +14,7 @@ Chipyard commit a7946ede9bd625204435715dc40c750e2f8a251f).
 Ported files:
   lib/rocket/lib.si  <-  src/main/scala/rocket/Multiplier.scala
   lib/rocket/lib.si  <-  src/main/scala/rocket/ALU.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/Breakpoint.scala
 
 The upstream files Multiplier.scala and ALU.scala have the header lines
   // See LICENSE.Berkeley for license details.
@@ -22,6 +23,10 @@ The upstream files Multiplier.scala and ALU.scala have the header lines
 expression "Apache-2.0 AND BSD-3-Clause". The text of LICENSE.Berkeley is a
 BSD license with three clauses. BSD-3-Clause is the nearest SPDX identifier;
 its disclaimer has other words.
+Breakpoint.scala has only the line
+  // See LICENSE.SiFive for license details.
+Thus its port is "Apache-2.0". The file lib/rocket/lib.si holds all the
+ports, so its SPDX line has the expression "Apache-2.0 AND BSD-3-Clause".
 
 --------------------------------------------------------------------------------
 LICENSE.Berkeley
