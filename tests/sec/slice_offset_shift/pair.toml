@@ -1,0 +1,15 @@
+# `slice_offset` with ranges that count from 0 and stay inside the declared bits: each
+# half pairs with bits that are one place off.
+map = "map.txt"
+
+[reference]
+file = "../designs/slice_index.sv"
+top = "slice_offset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slice_index.sv"
+top = "slice_halves"
+clock = "clock"
+reset = "reset"

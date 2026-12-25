@@ -149,7 +149,10 @@ FAIL shared_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
 FAIL slice_async_value: a counterexample of `smtbmc yices`: the output `out` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`{u.h, u.l}`]; the bits with no line: 0/0
 FAIL slice_child: no engine: `u.h` is no register of the reference
 FAIL slice_dropped_shown: a counterexample of `smtbmc yices`: the output `out_d` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`w`/`{u.c, u.d, u.e}`]; the bits with no line: 0/3
-FAIL slice_outside: no engine: `w[10:1]` is outside the register of 10 bits of the reference
+FAIL slice_negative_swapped: a counterexample of `smtbmc yices`: the output `out` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`s[3:0]`/`lo`, `s[-1:-4]`/`hi`]; the bits with no line: 0/0
+FAIL slice_offset_shift: a counterexample of `smtbmc yices`: the output `out` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`w[7:4]`/`hi`, `{w[8:8], w[3:1]}`/`lo`]; the bits with no line: 0/0
+FAIL slice_offset_zero: no engine: `w[7:0]` is outside the declared bits [8:1] of the register of the reference
+FAIL slice_outside: no engine: `w[10:1]` is outside the declared bits [9:0] of the register of the reference
 FAIL slice_overlap: no engine: `w` of the reference is in two lines; `u.d` of the subject is in two lines
 FAIL slice_pack_mutant: a counterexample of `smtbmc yices`: the shared pair `w`/`{u.c, u.d, u.e}` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`w`/`{u.c, u.d, u.e}`]; the bits with no line: 0/3
 FAIL slice_queue_mutant: a counterexample of `smtbmc yices`: the shared pair `u.word[1][0:0]`/`q.reg$$slots$1e$flag` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`u.in_at`/`q.reg$$counter$2c$value`, `u.out_at`/`q.reg$$counter$3c$value`, `u.up`/`q.reg$$grew`, `u.word[0]`/`{q.reg$$slots$0e$last, q.reg$$slots$0e$data, q.reg$$slots$0e$flag}`, `u.word[1][9:9]`/`q.reg$$slots$1e$last`, `u.word[1][8:1]`/`q.reg$$slots$1e$data`, `u.word[1][0:0]`/`q.reg$$slots$1e$flag`]; the bits with no line: 0/0
@@ -181,7 +184,9 @@ FAIL window_late: a counterexample of `smtbmc yices`: the output `out` differs i
 FAIL window_no_reset: no engine: the key `after_reset` needs a reset
 FAIL window_not_output: no engine: `d` of `after_reset` is no output
 FAIL window_other: a counterexample of `smtbmc yices`: the output `dup` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`p`/`p`, `m[0]`/`s0`, `m[1]`/`s1`, `m[2]`/`s2`, `h`/`h`]; the bits with no line: 0/0; compared after the reset only: [`out`]
+FAIL window_reset_held: a counterexample of `smtbmc yices`: the output `o` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0; compared after the reset only: [`o`]
 FAIL window_state: a counterexample of `smtbmc yices`: the shared pair `u.h`/`u.h` differs in cycle 1; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`u.p`/`u.p`, `u.m[0]`/`u.s0`, `u.m[1]`/`u.s1`, `u.m[2]`/`u.s2`, `u.h`/`u.h`]; the bits with no line: 0/0; compared after the reset only: [`out`, `dup`]
+FAIL window_twice: no engine: `o` is twice in `after_reset`
 FAIL window_unlisted: a counterexample of `smtbmc yices`: the output `out` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`p`/`p`, `m[0]`/`s0`, `m[1]`/`s1`, `m[2]`/`s2`, `h`/`h`]; the bits with no line: 0/0
 FAIL wrap_mutant: a counterexample of `smtbmc yices`: the shared pair `u.reg$$cnt`/`u.reg$$cnt` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`u.reg$$cnt`/`u.reg$$cnt`]; the bits with no line: 0/0
 FAIL wrap_two_mutant: a counterexample of `smtbmc yices`: the shared pair `v.reg$$cnt`/`v.reg$$cnt` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`v.reg$$cnt`/`v.reg$$cnt`, `w.u.reg$$cnt`/`w.u.reg$$cnt`]; the bits with no line: 0/0
@@ -256,6 +261,9 @@ PASS self_names: a proof by `smtbmc yices`; the cover reaches cycle 2; one step 
 PASS shared_unreachable_invariant: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`a`/`a`, `b`/`b`]; the bits with no line: 0/0
 PASS slice_async_self: a proof by `smtbmc yices`; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`a`/`{u.h, u.l}`]; the bits with no line: 0/0
 PASS slice_dropped_differs: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`w`/`{u.c, u.d, u.e}`]; the bits with no line: 0/3
+PASS slice_memory_offset: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`m[4]`/`r4`, `m[5]`/`r5`]; the bits with no line: 0/0
+PASS slice_negative: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`s[3:0]`/`hi`, `s[-1:-4]`/`lo`]; the bits with no line: 0/0
+PASS slice_offset: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`w[8:5]`/`hi`, `w[4:1]`/`lo`]; the bits with no line: 0/0
 PASS slice_pack: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`w`/`{u.c, u.d, u.e}`]; the bits with no line: 0/3
 PASS slice_queue: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`in_at`/`q.reg$$counter$2c$value`, `out_at`/`q.reg$$counter$3c$value`, `up`/`q.reg$$grew`, `word[0]`/`{q.reg$$slots$0e$last, q.reg$$slots$0e$data, q.reg$$slots$0e$flag}`, `word[1][9:9]`/`q.reg$$slots$1e$last`, `word[1][8:1]`/`q.reg$$slots$1e$data`, `word[1][0:0]`/`q.reg$$slots$1e$flag`]; the bits with no line: 0/0
 PASS stages_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`v1`/`v1`, `v2`/`v2`, `v3`/`v3`, `d1`/`d1`, `d2`/`d2`, `d3`/`d3`]; the bits with no line: 0/0

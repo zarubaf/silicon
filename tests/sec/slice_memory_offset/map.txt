@@ -1,0 +1,2 @@
+shared m[4] r4
+shared m[5] r5

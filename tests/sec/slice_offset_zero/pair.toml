@@ -1,0 +1,14 @@
+# `slice_offset` with a range that counts from 0: the bit 0 is not a declared bit.
+map = "map.txt"
+
+[reference]
+file = "../designs/slice_index.sv"
+top = "slice_offset"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slice_index.sv"
+top = "slice_halves"
+clock = "clock"
+reset = "reset"

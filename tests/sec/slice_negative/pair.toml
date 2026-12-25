@@ -1,0 +1,14 @@
+# A word declared as `signed [3:-4]` against its two halves.
+map = "map.txt"
+
+[reference]
+file = "../designs/slice_index.sv"
+top = "slice_negative"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slice_index.sv"
+top = "slice_halves"
+clock = "clock"
+reset = "reset"

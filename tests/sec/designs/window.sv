@@ -56,3 +56,11 @@ endmodule
 module window_clocks_mutant (input clock, input clock_b, input reset, input [3:0] d, output [3:0] o);
   window_clocks #(.MUTANT(1)) u (.*);
 endmodule
+// An output that differs whenever the reset is 1. The reset is free after cycle 0, so the
+// difference shows after the window too.
+module window_pass (input clock, input reset, input [3:0] d, output [3:0] o);
+  assign o = d;
+endmodule
+module window_reset_held (input clock, input reset, input [3:0] d, output [3:0] o);
+  assign o = reset ? ~d : d;
+endmodule
