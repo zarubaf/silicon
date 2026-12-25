@@ -1,4 +1,4 @@
-// The package `rocket`: `HellaCacheArbiter` gives the data cache the request of the core, else the request of the scratchpad port, and sends each response, kill, store data, and nack to its requestor. A model of the arbiter gives the expected values, not the reference. The vectors cover each requestor alone, both at once with and without a ready cache, a nack in stage 2 for each requestor, a response for each value of the low tag bit, the top bit of the core tag, and random inputs. The registers `s1_id` and `s2_id` have no reset, so the vectors depend on the zero start of `run` in the first two steps. 32 steps.
+// The package `rocket`: `HellaCacheArbiter` gives the data cache the request of the core, else the request of the scratchpad port, and sends each response, kill, store data, and nack to its requestor. The top ties the inputs of the library module as the `TinyRocketConfig` parent does. A model of the arbiter gives the expected values, not the reference. The vectors cover each requestor alone, both at once with and without a ready cache, a nack in stage 2 for each requestor, a response for each value of the low tag bit, the top bit of the core tag, and random inputs. The registers `s1_id` and `s2_id` have no reset, so the vectors depend on the zero start of `run` in the first two steps. 32 steps.
 // TOP Arbiter()
 // DEPS ../../../../lib/rocket.deps
 import rocket as r;
@@ -105,6 +105,56 @@ module Arbiter() {
     a.io_mem_s2_xcpt_ae_st := io_mem_s2_xcpt_ae_st;
     a.io_mem_ordered := io_mem_ordered;
     a.io_mem_perf_grant := io_mem_perf_grant;
+    // The constants of the TinyRocketConfig parent that reach an output of the reference.
+    a.io_requestor_0_req_bits_dprv := 3;
+    a.io_requestor_0_req_bits_no_xcpt := false;
+    a.io_requestor_0_s1_data_mask := 0;
+    a.io_requestor_1_req_bits_tag := 0;
+    a.io_requestor_1_req_bits_signed := false;
+    a.io_requestor_1_req_bits_dprv := 0;
+    a.io_requestor_1_req_bits_dv := false;
+    a.io_requestor_1_req_bits_no_xcpt := true;
+    // Inputs that reach no output of the reference: any value gives the same outputs.
+    a.io_requestor_0_req_bits_phys := false;
+    a.io_requestor_0_req_bits_no_resp := false;
+    a.io_requestor_0_req_bits_no_alloc := false;
+    a.io_requestor_0_req_bits_data := 0;
+    a.io_requestor_0_req_bits_mask := 0;
+    a.io_requestor_0_s2_kill := false;
+    a.io_requestor_0_keep_clock_enabled := false;
+    a.io_requestor_1_req_bits_phys := false;
+    a.io_requestor_1_req_bits_no_resp := false;
+    a.io_requestor_1_req_bits_no_alloc := false;
+    a.io_requestor_1_req_bits_data := 0;
+    a.io_requestor_1_req_bits_mask := 0;
+    a.io_requestor_1_s2_kill := false;
+    a.io_requestor_1_keep_clock_enabled := false;
+    a.io_mem_s2_nack_cause_raw := false;
+    a.io_mem_s2_uncached := false;
+    a.io_mem_s2_paddr := 0;
+    a.io_mem_resp_bits_addr := 0;
+    a.io_mem_resp_bits_cmd := 0;
+    a.io_mem_resp_bits_size := 0;
+    a.io_mem_resp_bits_signed := false;
+    a.io_mem_resp_bits_dprv := 0;
+    a.io_mem_resp_bits_dv := false;
+    a.io_mem_resp_bits_mask := 0;
+    a.io_mem_resp_bits_store_data := 0;
+    a.io_mem_s2_xcpt_gf_ld := false;
+    a.io_mem_s2_xcpt_gf_st := false;
+    a.io_mem_s2_gpa := 0;
+    a.io_mem_s2_gpa_is_pte := false;
+    a.io_mem_store_pending := false;
+    a.io_mem_perf_acquire := false;
+    a.io_mem_perf_release := false;
+    a.io_mem_perf_tlbMiss := false;
+    a.io_mem_perf_blocked := false;
+    a.io_mem_perf_canAcceptStoreThenLoad := false;
+    a.io_mem_perf_canAcceptStoreThenRMW := false;
+    a.io_mem_perf_canAcceptLoadThenLoad := false;
+    a.io_mem_perf_storeBufferEmptyAfterLoad := false;
+    a.io_mem_perf_storeBufferEmptyAfterStore := false;
+    a.io_mem_clock_enabled := false;
     io_requestor_0_req_ready := a.io_requestor_0_req_ready;
     io_requestor_0_s2_nack := a.io_requestor_0_s2_nack;
     io_requestor_0_resp_valid := a.io_requestor_0_resp_valid;
