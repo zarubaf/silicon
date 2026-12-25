@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf}.scala of Rocket Chip
+// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf,HellaCacheArbiter}.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
 // public Chisel source. Each section names its upstream file and the license of that file.
@@ -717,4 +717,151 @@ pub module IBuf() {
     io_inst_0_bits_inst_rs1 := exp.io_out_rs1;
     io_inst_0_bits_inst_rs2 := exp.io_out_rs2;
     io_inst_0_bits_raw := inst;
+}
+
+// `HellaCacheArbiter`: a port of src/main/scala/rocket/HellaCacheArbiter.scala (Apache-2.0 AND
+// BSD-3-Clause).
+
+// A request to the data cache, with the fields that the reference keeps.
+struct CacheRequest {
+    addr: UInt[32],
+    tag: UInt[7],
+    cmd: UInt[5],
+    size: UInt[2],
+    signed: Bool,
+    dprv: UInt[2],
+    dv: Bool,
+    no_xcpt: Bool,
+}
+
+// The arbiter of the data cache of the Rocket tile as `TinyRocketConfig` configures it: two
+// requestors, the core (0) and the scratchpad port (1). The requestor 0 wins. The low bit of a
+// cache tag names the requestor, so a response goes back to the requestor of its tag. `s1_id` and
+// `s2_id` name the requestor of the request one and two cycles ago, so the kill and the store data
+// of stage 1 and the nack of stage 2 come from and go to that requestor.
+//
+// The reference has no port for the fields that the parent drives with a constant. Thus the
+// constants of the parent are part of this module: the core requests with the privilege 3, with
+// exceptions, and with no data mask; the scratchpad port requests with the tag 0, no sign, the
+// privilege 0, no virtual address, and no exceptions.
+pub module HellaCacheArbiter() {
+    output io_requestor_0_req_ready: Bool;
+    input io_requestor_0_req_valid: Bool;
+    input io_requestor_0_req_bits_addr: UInt[32];
+    input io_requestor_0_req_bits_tag: UInt[7];
+    input io_requestor_0_req_bits_cmd: UInt[5];
+    input io_requestor_0_req_bits_size: UInt[2];
+    input io_requestor_0_req_bits_signed: Bool;
+    input io_requestor_0_req_bits_dv: Bool;
+    input io_requestor_0_s1_kill: Bool;
+    input io_requestor_0_s1_data_data: UInt[32];
+    output io_requestor_0_s2_nack: Bool;
+    output io_requestor_0_resp_valid: Bool;
+    output io_requestor_0_resp_bits_tag: UInt[7];
+    output io_requestor_0_resp_bits_data: UInt[32];
+    output io_requestor_0_resp_bits_replay: Bool;
+    output io_requestor_0_resp_bits_has_data: Bool;
+    output io_requestor_0_resp_bits_data_word_bypass: UInt[32];
+    output io_requestor_0_replay_next: Bool;
+    output io_requestor_0_s2_xcpt_ma_ld: Bool;
+    output io_requestor_0_s2_xcpt_ma_st: Bool;
+    output io_requestor_0_s2_xcpt_pf_ld: Bool;
+    output io_requestor_0_s2_xcpt_pf_st: Bool;
+    output io_requestor_0_s2_xcpt_ae_ld: Bool;
+    output io_requestor_0_s2_xcpt_ae_st: Bool;
+    output io_requestor_0_ordered: Bool;
+    output io_requestor_0_perf_grant: Bool;
+    output io_requestor_1_req_ready: Bool;
+    input io_requestor_1_req_valid: Bool;
+    input io_requestor_1_req_bits_addr: UInt[32];
+    input io_requestor_1_req_bits_cmd: UInt[5];
+    input io_requestor_1_req_bits_size: UInt[2];
+    input io_requestor_1_s1_kill: Bool;
+    input io_requestor_1_s1_data_data: UInt[32];
+    input io_requestor_1_s1_data_mask: UInt[4];
+    output io_requestor_1_s2_nack: Bool;
+    output io_requestor_1_resp_valid: Bool;
+    output io_requestor_1_resp_bits_data_raw: UInt[32];
+    input io_mem_req_ready: Bool;
+    output io_mem_req_valid: Bool;
+    output io_mem_req_bits_addr: UInt[32];
+    output io_mem_req_bits_tag: UInt[7];
+    output io_mem_req_bits_cmd: UInt[5];
+    output io_mem_req_bits_size: UInt[2];
+    output io_mem_req_bits_signed: Bool;
+    output io_mem_req_bits_dprv: UInt[2];
+    output io_mem_req_bits_dv: Bool;
+    output io_mem_req_bits_no_xcpt: Bool;
+    output io_mem_s1_kill: Bool;
+    output io_mem_s1_data_data: UInt[32];
+    output io_mem_s1_data_mask: UInt[4];
+    input io_mem_s2_nack: Bool;
+    input io_mem_resp_valid: Bool;
+    input io_mem_resp_bits_tag: UInt[7];
+    input io_mem_resp_bits_data: UInt[32];
+    input io_mem_resp_bits_replay: Bool;
+    input io_mem_resp_bits_has_data: Bool;
+    input io_mem_resp_bits_data_word_bypass: UInt[32];
+    input io_mem_resp_bits_data_raw: UInt[32];
+    input io_mem_replay_next: Bool;
+    input io_mem_s2_xcpt_ma_ld: Bool;
+    input io_mem_s2_xcpt_ma_st: Bool;
+    input io_mem_s2_xcpt_pf_ld: Bool;
+    input io_mem_s2_xcpt_pf_st: Bool;
+    input io_mem_s2_xcpt_ae_ld: Bool;
+    input io_mem_s2_xcpt_ae_st: Bool;
+    input io_mem_ordered: Bool;
+    input io_mem_perf_grant: Bool;
+
+    reg s1_id: UInt[1] = _;
+    reg s2_id: UInt[1] = _;
+
+    // A cache tag is the tag of the requestor with the number of the requestor in the low bit.
+    let core = CacheRequest(io_requestor_0_req_bits_addr, b::cat(b::bits(0, 6, io_requestor_0_req_bits_tag), UInt[1](0)),
+        io_requestor_0_req_bits_cmd, io_requestor_0_req_bits_size, io_requestor_0_req_bits_signed, 3,
+        io_requestor_0_req_bits_dv, false);
+    let scratchpad = CacheRequest(io_requestor_1_req_bits_addr, 1, io_requestor_1_req_bits_cmd,
+        io_requestor_1_req_bits_size, false, 0, false, true);
+    let first = io_requestor_0_req_valid;
+    let request = if (first) { core } else { scratchpad };
+    s1_id := if (first) { UInt[1](0) } else { UInt[1](1) };
+    s2_id := s1_id;
+
+    io_requestor_0_req_ready := io_mem_req_ready;
+    io_requestor_1_req_ready := io_mem_req_ready && !first;
+    io_mem_req_valid := first || io_requestor_1_req_valid;
+    io_mem_req_bits_addr := request.addr;
+    io_mem_req_bits_tag := request.tag;
+    io_mem_req_bits_cmd := request.cmd;
+    io_mem_req_bits_size := request.size;
+    io_mem_req_bits_signed := request.signed;
+    io_mem_req_bits_dprv := request.dprv;
+    io_mem_req_bits_dv := request.dv;
+    io_mem_req_bits_no_xcpt := request.no_xcpt;
+
+    let stage_1_core = s1_id == 0;
+    io_mem_s1_kill := if (stage_1_core) { io_requestor_0_s1_kill } else { io_requestor_1_s1_kill };
+    io_mem_s1_data_data := if (stage_1_core) { io_requestor_0_s1_data_data } else { io_requestor_1_s1_data_data };
+    io_mem_s1_data_mask := if (stage_1_core) { 0 } else { io_requestor_1_s1_data_mask };
+    io_requestor_0_s2_nack := io_mem_s2_nack && s2_id == 0;
+    io_requestor_1_s2_nack := io_mem_s2_nack && s2_id == 1;
+
+    let to_scratchpad = b::bit(0, io_mem_resp_bits_tag);
+    io_requestor_0_resp_valid := io_mem_resp_valid && !to_scratchpad;
+    io_requestor_1_resp_valid := io_mem_resp_valid && to_scratchpad;
+    io_requestor_0_resp_bits_tag := io_mem_resp_bits_tag >> 1;
+    io_requestor_0_resp_bits_data := io_mem_resp_bits_data;
+    io_requestor_0_resp_bits_replay := io_mem_resp_bits_replay;
+    io_requestor_0_resp_bits_has_data := io_mem_resp_bits_has_data;
+    io_requestor_0_resp_bits_data_word_bypass := io_mem_resp_bits_data_word_bypass;
+    io_requestor_1_resp_bits_data_raw := io_mem_resp_bits_data_raw;
+    io_requestor_0_replay_next := io_mem_replay_next;
+    io_requestor_0_s2_xcpt_ma_ld := io_mem_s2_xcpt_ma_ld;
+    io_requestor_0_s2_xcpt_ma_st := io_mem_s2_xcpt_ma_st;
+    io_requestor_0_s2_xcpt_pf_ld := io_mem_s2_xcpt_pf_ld;
+    io_requestor_0_s2_xcpt_pf_st := io_mem_s2_xcpt_pf_st;
+    io_requestor_0_s2_xcpt_ae_ld := io_mem_s2_xcpt_ae_ld;
+    io_requestor_0_s2_xcpt_ae_st := io_mem_s2_xcpt_ae_st;
+    io_requestor_0_ordered := io_mem_ordered;
+    io_requestor_0_perf_grant := io_mem_perf_grant;
 }

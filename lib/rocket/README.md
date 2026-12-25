@@ -8,6 +8,7 @@
 - `RVCExpander`, the expander of its compressed instructions
 - `PMPChecker`, its check of the physical memory protection (PMP)
 - `IBuf`, its instruction buffer
+- `HellaCacheArbiter`, the arbiter of its data cache
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -19,6 +20,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `RVCExpander` | `src/main/scala/rocket/RVC.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `PMPChecker` | `src/main/scala/rocket/PMP.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `IBuf` | `src/main/scala/rocket/IBuf.scala` | `LICENSE.SiFive` | `Apache-2.0` |
+| `HellaCacheArbiter` | `src/main/scala/rocket/HellaCacheArbiter.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -247,6 +249,28 @@ The Chisel source is general in the number of parcels of a fetch word. The port 
 
 A replayed kept parcel goes to the core as an instruction. This is also true for the first half of an instruction of 32 bits with no second half. The replay flag then tells the core to fetch again. The buffer has no rule of the RISC-V specification, so it has no departure from it.
 
+## `HellaCacheArbiter`
+
+`HellaCacheArbiter` has the configuration of `TinyRocketConfig`: two requestors of the data cache. The requestor 0 is the core, and the requestor 1 is the scratchpad port of the tile. The reference has fewer ports than the Chisel class. `firtool` removed each field that no module reads and each field that the parent drives with a constant. Thus the port has the border of the reference, and these constants of the parent are part of the module:
+
+| Field of the cache request | From the core | From the scratchpad port |
+| -- | -- | -- |
+| `tag` | The input | 0 |
+| `signed`, `dv` | The inputs | 0 |
+| `dprv` | 3 | 0 |
+| `no_xcpt` | 0 | 1 |
+| The data mask of stage 1 | 0 | The input |
+
+The rules:
+
+- The core wins. The scratchpad port is ready only when the cache is ready and the core does not request.
+- The cache tag is the tag of the requestor with the number of the requestor in the low bit. The 7-bit tag of the core loses its top bit.
+- The registers `s1_id` and `s2_id` hold the requestor of the request of one and two cycles ago. The kill and the data of stage 1 come from the requestor of `s1_id`. The nack of stage 2 goes to the requestor of `s2_id`.
+- A response goes to the requestor of the low bit of its tag. The core gets the tag without that bit.
+- The core gets the other response fields of the cache, and the scratchpad port gets the raw data.
+
+The two registers have no reset, as in the reference. The module reads no reset, and the reference has no reset input.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -269,8 +293,10 @@ A replayed kept parcel goes to the core as an instruction. This is also true for
 | `IBuf` with its child `exp` is equal to the module `IBuf` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.6 s, with one step in each cycle and with steps. A `shared` line pairs each of the 7 registers (69 bits). The child is flat on both sides. 14 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | Each kind of instruction, back-pressure, a kill, the exceptions, and the replays | The vectors of [`ibuf.si`](../../tests/source/lib/rocket/ibuf.si) in both front ends and in Verilator | CI |
 | The register map of the port finds a change of behavior | `ibuf_self` passes, and `ibuf_mutant` fails | CI, `tests/sec/` |
+| `HellaCacheArbiter` is equal to the module `HellaCacheArbiter` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.9 s, with one step in each cycle and with steps. A `shared` line pairs each of the 2 registers (2 bits). The tool needs a reset input on both sides, so the reference is in a wrapper with a reset that it does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The priority, the tags, the signals of stages 1 and 2, and the responses | The vectors of [`arbiter.si`](../../tests/source/lib/rocket/arbiter.si) in both front ends and in Verilator | CI |
+| The register map of the port finds a change of behavior | `arbiter_self` passes, and `arbiter_mutant` fails | CI, `tests/sec/` |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` come from a model of the buffer as a stream of parcels. A change of `lib.si` needs the new digest in `rocket.deps`.
+The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` and `arbiter.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. A change of `lib.si` needs the new digest in `rocket.deps`.
