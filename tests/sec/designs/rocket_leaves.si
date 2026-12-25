@@ -1,0 +1,18 @@
+// The combinational modules of the package `rocket`, each with the port names of its Rocket
+// module. Each top has the default domain only because `cargo xtask sec` needs a clock input.
+import rocket as r;
+module Alu() {
+    input io_fn: UInt[5];
+    input io_in2: UInt[32];
+    input io_in1: UInt[32];
+    output io_out: UInt[32];
+    output io_adder_out: UInt[32];
+    output io_cmp_out: Bool;
+    instance a = r::RocketALU();
+    a.io_fn := io_fn;
+    a.io_in2 := io_in2;
+    a.io_in1 := io_in1;
+    io_out := a.io_out;
+    io_adder_out := a.io_adder_out;
+    io_cmp_out := a.io_cmp_out;
+}
