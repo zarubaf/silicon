@@ -5,6 +5,7 @@
 - `MulDiv`, the multiplier and divider of the core
 - `RocketALU`, its integer ALU
 - `BreakpointUnit`, its hardware breakpoints
+- `RVCExpander`, the expander of its compressed instructions
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -13,6 +14,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `MulDiv` | `src/main/scala/rocket/Multiplier.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 | `RocketALU` | `src/main/scala/rocket/ALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | `BreakpointUnit` | `src/main/scala/rocket/Breakpoint.scala` | `LICENSE.SiFive` | `Apache-2.0` |
+| `RVCExpander` | `src/main/scala/rocket/RVC.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -134,6 +136,40 @@ The function codes are those of the Chisel object `ALU`. The shift count is the 
 
 A breakpoint fires when the hart is not in debug mode, the bit of the access kind is set, and the address matches. A fetch compares `io_pc`, and a load or a store compares `io_ea`. The action selects the output: `io_xcpt_*` for 0, `io_debug_*` for 1.
 
+## `RVCExpander`
+
+`RVCExpander` has the configuration of `TinyRocketConfig`: RV32 with the extension `C`. It has no register. C.MV expands to an ADD, as the Chisel parameter `useAddiForMv` is false. The reference has no port for the illegal flag `io_ill` and the field `io_out_rs3`. Thus the port has none of them.
+
+| Port | Direction | Width | Meaning |
+| -- | -- | -- | -- |
+| `io_in` | In | 32 | An instruction. A compressed instruction is in the low 16 bits |
+| `io_out_bits` | Out | 32 | The 32-bit instruction |
+| `io_out_rd`, `io_out_rs1`, `io_out_rs2` | Out | 5 each | The register fields, see below |
+| `io_rvc` | Out | 1 | 1 for a compressed instruction: the bits 1 and 0 of `io_in` are not both 1 |
+
+A 32-bit instruction passes through, with the fields of its bits 11 to 7, 19 to 15, and 24 to 20. A compressed instruction expands to its 32-bit form, and the high 16 bits of `io_in` have no effect. A reserved code expands to a 32-bit code that is no instruction of RV32IMAC:
+
+| Compressed code | Expansion |
+| -- | -- |
+| C.ADDI4SPN with a zero immediate, also the halfword 0 | ADDI with the opcode `0x1F` |
+| The quadrant 0 with `funct3` 4 | The form of C.SW with the opcode `0x3F` |
+| C.ADDI16SP with a zero immediate | ADDI with the opcode `0x1F` |
+| C.LUI with a zero immediate | LUI with the opcode `0x3F` |
+| C.LWSP with `rd` 0 | LW with the opcode `0x1F` |
+| C.JR with `rs1` 0 | The word `0x0000001F` |
+| C.SRLI, C.SRAI, and C.SLLI with the bit 5 of the shift count | The shift with the bit 25 set |
+| C.SUBW, C.ADDW, and the two codes after them | An operation with the opcode `0x3B` |
+
+C.LUI with `rd` 0 and an immediate that is not zero writes no register. It expands as C.ADDI16SP of the same bits, an ADDI to `x0`.
+
+`io_out_rd`, `io_out_rs1`, and `io_out_rs2` give the registers that the instruction uses. A field that the instruction does not use shows a field of the compressed code, as in the Chisel source. Here `rs1'` and `rs2'` are the registers `x8` to `x15` of the bits 9 to 7 and 4 to 2:
+
+| Quadrant | `io_out_rd` | `io_out_rs1` | `io_out_rs2` |
+| -- | -- | -- | -- |
+| 0 | `rs2'` | `rs1'`, and `x2` for C.ADDI4SPN | `rs2'` |
+| 1 | The bits 11 to 7. `x1` for C.JAL, `rs1'` for the arithmetic group and C.BEQZ, `x0` for C.J and C.BNEZ | The bits 11 to 7. `x0` for C.LI, `rs1'` for the arithmetic group, C.J, C.BEQZ, and C.BNEZ | `rs2'`, and `x0` for C.BEQZ and C.BNEZ |
+| 2 | The bits 11 to 7. `x0` for C.JR, `x1` for C.JALR and C.EBREAK | `x2` for the loads and stores of the stack, `x0` for C.MV, else the bits 11 to 7 | The bits 6 to 2 |
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -147,6 +183,9 @@ A breakpoint fires when the hart is not in debug mode, the bit of the access kin
 | `BreakpointUnit` is equal to the module `BreakpointUnit` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 10 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The results of each match mode, each kind bit, each action, and debug mode | The vectors of [`breakpoint.si`](../../tests/source/lib/rocket/breakpoint.si) in both front ends and in Verilator | CI |
 | The pair of the module finds a change of behavior | `breakpoint_self` passes, and `breakpoint_mutant` fails | CI, `tests/sec/` |
+| `RVCExpander` is equal to the module `RVCExpander` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.2 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 13 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| The results of each instruction of RV32C, each reserved code, and the 32-bit instructions | The vectors of [`rvc.si`](../../tests/source/lib/rocket/rvc.si) in both front ends and in Verilator | CI |
+| The pair of the module finds a change of behavior | `rvc_self` passes, and `rvc_mutant` fails | CI, `tests/sec/` |
 
 ## Tests
 
