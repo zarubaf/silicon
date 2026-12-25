@@ -112,7 +112,7 @@ The rules:
 
 Thus the register keeps its start value until the first edge of its clock. A hold form such as `st := if (en) { d } else { st };` keeps it until the first edge with `en`. This is the "first write" of the owner decision.
 
-A reset sets only the registers with a reset value, which include the response registers of a memory. A reset does not set a register without a reset value or a memory word. Such a register takes its next value also during a reset, so its value after a reset can depend on the start state and on the inputs of the reset steps. The domain keeps its reset input, because each domain has a clock and a reset (front-end spec, section 7.5). The other registers of the domain use it.
+A reset sets only the registers with a reset value, which include the response registers of a memory. A reset does not set a register without a reset value or a memory word. Such a register takes its next value also during a reset. Thus its value after a reset can depend on the start state and on the inputs of the reset steps. The domain keeps its reset input, because each domain has a clock and a reset (front-end spec, section 7.5). The other registers of the domain use it.
 
 **An aggregate register.** The rule is all or none for each declaration. `reg r: T = v;` gives each leaf the reset constant of its part of `v`, as today. `reg r: T = _;` gives no leaf a reset. The source has no form for a partial value, and it gets none. `_` is no value, so `(0, _)` is no reset value either. A design that needs a reset on some fields declares two registers.
 
