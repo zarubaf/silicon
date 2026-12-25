@@ -251,25 +251,29 @@ A replayed kept parcel goes to the core as an instruction. This is also true for
 
 ## `HellaCacheArbiter`
 
-`HellaCacheArbiter` has the configuration of `TinyRocketConfig`: two requestors of the data cache. The requestor 0 is the core, and the requestor 1 is the scratchpad port of the tile. The reference has fewer ports than the Chisel class. `firtool` removed each field that no module reads and each field that the parent drives with a constant. Thus the port has the border of the reference, and these constants of the parent are part of the module:
-
-| Field of the cache request | From the core | From the scratchpad port |
-| -- | -- | -- |
-| `tag` | The input | 0 |
-| `signed`, `dv` | The inputs | 0 |
-| `dprv` | 3 | 0 |
-| `no_xcpt` | 0 | 1 |
-| The data mask of stage 1 | 0 | The input |
+`HellaCacheArbiter` has the configuration of `TinyRocketConfig`: two requestors of the data cache and words of 32 bits. Cache tags have 7 bits, and there is no virtual memory and no separate uncached response. The requestor 0 is the core, and the requestor 1 is the scratchpad port of the tile. The module has the full interface of the Chisel class: the ports `io_requestor_0_*`, `io_requestor_1_*`, and `io_mem_*` with each field of `HellaCacheIO`.
 
 The rules:
 
 - The core wins. The scratchpad port is ready only when the cache is ready and the core does not request.
-- The cache tag is the tag of the requestor with the number of the requestor in the low bit. The 7-bit tag of the core loses its top bit.
-- The registers `s1_id` and `s2_id` hold the requestor of the request of one and two cycles ago. The kill and the data of stage 1 come from the requestor of `s1_id`. The nack of stage 2 goes to the requestor of `s2_id`.
-- A response goes to the requestor of the low bit of its tag. The core gets the tag without that bit.
-- The core gets the other response fields of the cache, and the scratchpad port gets the raw data.
+- The cache tag is the tag of the requestor with the number of the requestor in the low bit. The 7-bit tag of the requestor loses its top bit.
+- The registers `s1_id` and `s2_id` hold the requestor of the request of one and two cycles ago. The kill and the data of stage 1 come from the requestor of `s1_id`. The kill of stage 2 comes from the requestor of `s2_id`, and the nack of stage 2 goes to it.
+- A response goes to the requestor of the low bit of its tag. Each requestor gets the tag without that bit.
+- Each requestor gets the other signals of the cache.
 
 The two registers have no reset, as in the reference. The module reads no reset, and the reference has no reset input.
+
+The reference has fewer ports. The proof wrapper ties these inputs as the parent of the reference does:
+
+| Input | Core (requestor 0) | Scratchpad port (requestor 1) |
+| -- | -- | -- |
+| `req_bits_tag` | The input | 0 |
+| `req_bits_signed`, `req_bits_dv` | The inputs | 0 |
+| `req_bits_dprv` | 3 | 0 |
+| `req_bits_no_xcpt` | 0 | 1 |
+| `s1_data_mask` | 0 | The input |
+
+The wrapper ties each other input that the reference does not have to 0. Such an input reaches no output of the reference, and the proof confirms this.
 
 ## What is proven, and where
 
@@ -293,7 +297,7 @@ The two registers have no reset, as in the reference. The module reads no reset,
 | `IBuf` with its child `exp` is equal to the module `IBuf` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.6 s, with one step in each cycle and with steps. A `shared` line pairs each of the 7 registers (69 bits). The child is flat on both sides. 14 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | Each kind of instruction, back-pressure, a kill, the exceptions, and the replays | The vectors of [`ibuf.si`](../../tests/source/lib/rocket/ibuf.si) in both front ends and in Verilator | CI |
 | The register map of the port finds a change of behavior | `ibuf_self` passes, and `ibuf_mutant` fails | CI, `tests/sec/` |
-| `HellaCacheArbiter` is equal to the module `HellaCacheArbiter` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.9 s, with one step in each cycle and with steps. A `shared` line pairs each of the 2 registers (2 bits). The tool needs a reset input on both sides, so the reference is in a wrapper with a reset that it does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| `HellaCacheArbiter` is equal to the module `HellaCacheArbiter` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.9 s, with one step in each cycle and with steps. A `shared` line pairs each of the 2 registers (2 bits). The Silicon side is the wrapper with the ties above. The tool needs a reset input on both sides, so the reference is in a wrapper with a reset that it does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The priority, the tags, the signals of stages 1 and 2, and the responses | The vectors of [`arbiter.si`](../../tests/source/lib/rocket/arbiter.si) in both front ends and in Verilator | CI |
 | The register map of the port finds a change of behavior | `arbiter_self` passes, and `arbiter_mutant` fails | CI, `tests/sec/` |
 

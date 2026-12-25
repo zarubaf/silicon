@@ -722,7 +722,10 @@ pub module IBuf() {
 // `HellaCacheArbiter`: a port of src/main/scala/rocket/HellaCacheArbiter.scala (Apache-2.0 AND
 // BSD-3-Clause).
 
-// A request to the data cache, with the fields that the reference keeps.
+// The fields of `HellaCacheIO` of the Chisel source for `TinyRocketConfig`: words of 32 bits, cache
+// tags of 7 bits, no virtual memory (no field `idx`), and no separate uncached response.
+
+// A request to the data cache.
 struct CacheRequest {
     addr: UInt[32],
     tag: UInt[7],
@@ -731,137 +734,342 @@ struct CacheRequest {
     signed: Bool,
     dprv: UInt[2],
     dv: Bool,
+    phys: Bool,
+    no_resp: Bool,
+    no_alloc: Bool,
     no_xcpt: Bool,
+    data: UInt[32],
+    mask: UInt[4],
 }
 
-// The arbiter of the data cache of the Rocket tile as `TinyRocketConfig` configures it: two
-// requestors, the core (0) and the scratchpad port (1). The requestor 0 wins. The low bit of a
-// cache tag names the requestor, so a response goes back to the requestor of its tag. `s1_id` and
-// `s2_id` name the requestor of the request one and two cycles ago, so the kill and the store data
-// of stage 1 and the nack of stage 2 come from and go to that requestor.
-//
-// The reference has no port for the fields that the parent drives with a constant. Thus the
-// constants of the parent are part of this module: the core requests with the privilege 3, with
-// exceptions, and with no data mask; the scratchpad port requests with the tag 0, no sign, the
-// privilege 0, no virtual address, and no exceptions.
-pub module HellaCacheArbiter() {
-    output io_requestor_0_req_ready: Bool;
-    input io_requestor_0_req_valid: Bool;
-    input io_requestor_0_req_bits_addr: UInt[32];
-    input io_requestor_0_req_bits_tag: UInt[7];
-    input io_requestor_0_req_bits_cmd: UInt[5];
-    input io_requestor_0_req_bits_size: UInt[2];
-    input io_requestor_0_req_bits_signed: Bool;
-    input io_requestor_0_req_bits_dv: Bool;
-    input io_requestor_0_s1_kill: Bool;
-    input io_requestor_0_s1_data_data: UInt[32];
-    output io_requestor_0_s2_nack: Bool;
-    output io_requestor_0_resp_valid: Bool;
-    output io_requestor_0_resp_bits_tag: UInt[7];
-    output io_requestor_0_resp_bits_data: UInt[32];
-    output io_requestor_0_resp_bits_replay: Bool;
-    output io_requestor_0_resp_bits_has_data: Bool;
-    output io_requestor_0_resp_bits_data_word_bypass: UInt[32];
-    output io_requestor_0_replay_next: Bool;
-    output io_requestor_0_s2_xcpt_ma_ld: Bool;
-    output io_requestor_0_s2_xcpt_ma_st: Bool;
-    output io_requestor_0_s2_xcpt_pf_ld: Bool;
-    output io_requestor_0_s2_xcpt_pf_st: Bool;
-    output io_requestor_0_s2_xcpt_ae_ld: Bool;
-    output io_requestor_0_s2_xcpt_ae_st: Bool;
-    output io_requestor_0_ordered: Bool;
-    output io_requestor_0_perf_grant: Bool;
-    output io_requestor_1_req_ready: Bool;
-    input io_requestor_1_req_valid: Bool;
-    input io_requestor_1_req_bits_addr: UInt[32];
-    input io_requestor_1_req_bits_cmd: UInt[5];
-    input io_requestor_1_req_bits_size: UInt[2];
-    input io_requestor_1_s1_kill: Bool;
-    input io_requestor_1_s1_data_data: UInt[32];
-    input io_requestor_1_s1_data_mask: UInt[4];
-    output io_requestor_1_s2_nack: Bool;
-    output io_requestor_1_resp_valid: Bool;
-    output io_requestor_1_resp_bits_data_raw: UInt[32];
-    input io_mem_req_ready: Bool;
-    output io_mem_req_valid: Bool;
-    output io_mem_req_bits_addr: UInt[32];
-    output io_mem_req_bits_tag: UInt[7];
-    output io_mem_req_bits_cmd: UInt[5];
-    output io_mem_req_bits_size: UInt[2];
-    output io_mem_req_bits_signed: Bool;
-    output io_mem_req_bits_dprv: UInt[2];
-    output io_mem_req_bits_dv: Bool;
-    output io_mem_req_bits_no_xcpt: Bool;
-    output io_mem_s1_kill: Bool;
-    output io_mem_s1_data_data: UInt[32];
-    output io_mem_s1_data_mask: UInt[4];
-    input io_mem_s2_nack: Bool;
-    input io_mem_resp_valid: Bool;
-    input io_mem_resp_bits_tag: UInt[7];
-    input io_mem_resp_bits_data: UInt[32];
-    input io_mem_resp_bits_replay: Bool;
-    input io_mem_resp_bits_has_data: Bool;
-    input io_mem_resp_bits_data_word_bypass: UInt[32];
-    input io_mem_resp_bits_data_raw: UInt[32];
-    input io_mem_replay_next: Bool;
-    input io_mem_s2_xcpt_ma_ld: Bool;
-    input io_mem_s2_xcpt_ma_st: Bool;
-    input io_mem_s2_xcpt_pf_ld: Bool;
-    input io_mem_s2_xcpt_pf_st: Bool;
-    input io_mem_s2_xcpt_ae_ld: Bool;
-    input io_mem_s2_xcpt_ae_st: Bool;
-    input io_mem_ordered: Bool;
-    input io_mem_perf_grant: Bool;
+// The signals that a requestor drives: the request, the kill and the data of stage 1, the kill of
+// stage 2, and the clock hint.
+struct CacheFront {
+    valid: Bool,
+    bits: CacheRequest,
+    s1_kill: Bool,
+    s1_data: UInt[32],
+    s1_mask: UInt[4],
+    s2_kill: Bool,
+    keep_clock_enabled: Bool,
+}
 
+// A response of the data cache.
+struct CacheResponse {
+    addr: UInt[32],
+    tag: UInt[7],
+    cmd: UInt[5],
+    size: UInt[2],
+    signed: Bool,
+    dprv: UInt[2],
+    dv: Bool,
+    data: UInt[32],
+    mask: UInt[4],
+    replay: Bool,
+    has_data: Bool,
+    data_word_bypass: UInt[32],
+    data_raw: UInt[32],
+    store_data: UInt[32],
+}
+
+// The exceptions of stage 2: misaligned, page fault, guest page fault, and access fault.
+struct CacheExceptions {
+    ma_ld: Bool,
+    ma_st: Bool,
+    pf_ld: Bool,
+    pf_st: Bool,
+    gf_ld: Bool,
+    gf_st: Bool,
+    ae_ld: Bool,
+    ae_st: Bool,
+}
+
+// The performance events of the data cache.
+struct CachePerf {
+    acquire: Bool,
+    release: Bool,
+    grant: Bool,
+    tlbMiss: Bool,
+    blocked: Bool,
+    canAcceptStoreThenLoad: Bool,
+    canAcceptStoreThenRMW: Bool,
+    canAcceptLoadThenLoad: Bool,
+    storeBufferEmptyAfterLoad: Bool,
+    storeBufferEmptyAfterStore: Bool,
+}
+
+// The signals that the data cache drives.
+struct CacheBack {
+    req_ready: Bool,
+    s2_nack: Bool,
+    s2_nack_cause_raw: Bool,
+    s2_uncached: Bool,
+    s2_paddr: UInt[32],
+    resp_valid: Bool,
+    resp: CacheResponse,
+    replay_next: Bool,
+    s2_xcpt: CacheExceptions,
+    s2_gpa: UInt[32],
+    s2_gpa_is_pte: Bool,
+    ordered: Bool,
+    store_pending: Bool,
+    perf: CachePerf,
+    clock_enabled: Bool,
+}
+
+// The ports of the signals that a requestor drives, as inputs with the prefix `P`.
+fn front_in(comptime P: String) -> CacheFront {
+    input valid: Bool as P + "_req_valid";
+    input addr: UInt[32] as P + "_req_bits_addr";
+    input tag: UInt[7] as P + "_req_bits_tag";
+    input cmd: UInt[5] as P + "_req_bits_cmd";
+    input size: UInt[2] as P + "_req_bits_size";
+    input signed: Bool as P + "_req_bits_signed";
+    input dprv: UInt[2] as P + "_req_bits_dprv";
+    input dv: Bool as P + "_req_bits_dv";
+    input phys: Bool as P + "_req_bits_phys";
+    input no_resp: Bool as P + "_req_bits_no_resp";
+    input no_alloc: Bool as P + "_req_bits_no_alloc";
+    input no_xcpt: Bool as P + "_req_bits_no_xcpt";
+    input data: UInt[32] as P + "_req_bits_data";
+    input mask: UInt[4] as P + "_req_bits_mask";
+    input s1_kill: Bool as P + "_s1_kill";
+    input s1_data: UInt[32] as P + "_s1_data_data";
+    input s1_mask: UInt[4] as P + "_s1_data_mask";
+    input s2_kill: Bool as P + "_s2_kill";
+    input keep: Bool as P + "_keep_clock_enabled";
+    let bits = CacheRequest(addr, tag, cmd, size, signed, dprv, dv, phys, no_resp, no_alloc, no_xcpt, data, mask);
+    return CacheFront(valid, bits, s1_kill, s1_data, s1_mask, s2_kill, keep);
+}
+
+// The same signals as outputs with the prefix `P`, bound to `f`.
+fn front_out(comptime P: String, f: CacheFront) -> () {
+    output valid: Bool as P + "_req_valid";
+    output addr: UInt[32] as P + "_req_bits_addr";
+    output tag: UInt[7] as P + "_req_bits_tag";
+    output cmd: UInt[5] as P + "_req_bits_cmd";
+    output size: UInt[2] as P + "_req_bits_size";
+    output signed: Bool as P + "_req_bits_signed";
+    output dprv: UInt[2] as P + "_req_bits_dprv";
+    output dv: Bool as P + "_req_bits_dv";
+    output phys: Bool as P + "_req_bits_phys";
+    output no_resp: Bool as P + "_req_bits_no_resp";
+    output no_alloc: Bool as P + "_req_bits_no_alloc";
+    output no_xcpt: Bool as P + "_req_bits_no_xcpt";
+    output data: UInt[32] as P + "_req_bits_data";
+    output mask: UInt[4] as P + "_req_bits_mask";
+    output s1_kill: Bool as P + "_s1_kill";
+    output s1_data: UInt[32] as P + "_s1_data_data";
+    output s1_mask: UInt[4] as P + "_s1_data_mask";
+    output s2_kill: Bool as P + "_s2_kill";
+    output keep: Bool as P + "_keep_clock_enabled";
+    valid := f.valid;
+    addr := f.bits.addr;
+    tag := f.bits.tag;
+    cmd := f.bits.cmd;
+    size := f.bits.size;
+    signed := f.bits.signed;
+    dprv := f.bits.dprv;
+    dv := f.bits.dv;
+    phys := f.bits.phys;
+    no_resp := f.bits.no_resp;
+    no_alloc := f.bits.no_alloc;
+    no_xcpt := f.bits.no_xcpt;
+    data := f.bits.data;
+    mask := f.bits.mask;
+    s1_kill := f.s1_kill;
+    s1_data := f.s1_data;
+    s1_mask := f.s1_mask;
+    s2_kill := f.s2_kill;
+    keep := f.keep_clock_enabled;
+    return ();
+}
+
+// The ports of the signals that the data cache drives, as inputs with the prefix `P`.
+fn back_in(comptime P: String) -> CacheBack {
+    input req_ready: Bool as P + "_req_ready";
+    input s2_nack: Bool as P + "_s2_nack";
+    input s2_nack_cause_raw: Bool as P + "_s2_nack_cause_raw";
+    input s2_uncached: Bool as P + "_s2_uncached";
+    input s2_paddr: UInt[32] as P + "_s2_paddr";
+    input resp_valid: Bool as P + "_resp_valid";
+    input addr: UInt[32] as P + "_resp_bits_addr";
+    input tag: UInt[7] as P + "_resp_bits_tag";
+    input cmd: UInt[5] as P + "_resp_bits_cmd";
+    input size: UInt[2] as P + "_resp_bits_size";
+    input signed: Bool as P + "_resp_bits_signed";
+    input dprv: UInt[2] as P + "_resp_bits_dprv";
+    input dv: Bool as P + "_resp_bits_dv";
+    input data: UInt[32] as P + "_resp_bits_data";
+    input mask: UInt[4] as P + "_resp_bits_mask";
+    input replay: Bool as P + "_resp_bits_replay";
+    input has_data: Bool as P + "_resp_bits_has_data";
+    input data_word_bypass: UInt[32] as P + "_resp_bits_data_word_bypass";
+    input data_raw: UInt[32] as P + "_resp_bits_data_raw";
+    input store_data: UInt[32] as P + "_resp_bits_store_data";
+    input replay_next: Bool as P + "_replay_next";
+    input ma_ld: Bool as P + "_s2_xcpt_ma_ld";
+    input ma_st: Bool as P + "_s2_xcpt_ma_st";
+    input pf_ld: Bool as P + "_s2_xcpt_pf_ld";
+    input pf_st: Bool as P + "_s2_xcpt_pf_st";
+    input gf_ld: Bool as P + "_s2_xcpt_gf_ld";
+    input gf_st: Bool as P + "_s2_xcpt_gf_st";
+    input ae_ld: Bool as P + "_s2_xcpt_ae_ld";
+    input ae_st: Bool as P + "_s2_xcpt_ae_st";
+    input s2_gpa: UInt[32] as P + "_s2_gpa";
+    input s2_gpa_is_pte: Bool as P + "_s2_gpa_is_pte";
+    input ordered: Bool as P + "_ordered";
+    input store_pending: Bool as P + "_store_pending";
+    input acquire: Bool as P + "_perf_acquire";
+    input release: Bool as P + "_perf_release";
+    input grant: Bool as P + "_perf_grant";
+    input tlb_miss: Bool as P + "_perf_tlbMiss";
+    input blocked: Bool as P + "_perf_blocked";
+    input store_then_load: Bool as P + "_perf_canAcceptStoreThenLoad";
+    input store_then_rmw: Bool as P + "_perf_canAcceptStoreThenRMW";
+    input load_then_load: Bool as P + "_perf_canAcceptLoadThenLoad";
+    input empty_after_load: Bool as P + "_perf_storeBufferEmptyAfterLoad";
+    input empty_after_store: Bool as P + "_perf_storeBufferEmptyAfterStore";
+    input clock_enabled: Bool as P + "_clock_enabled";
+    let resp = CacheResponse(addr, tag, cmd, size, signed, dprv, dv, data, mask, replay, has_data, data_word_bypass, data_raw, store_data);
+    let xcpt = CacheExceptions(ma_ld, ma_st, pf_ld, pf_st, gf_ld, gf_st, ae_ld, ae_st);
+    let perf = CachePerf(acquire, release, grant, tlb_miss, blocked, store_then_load, store_then_rmw, load_then_load, empty_after_load, empty_after_store);
+    return CacheBack(req_ready, s2_nack, s2_nack_cause_raw, s2_uncached, s2_paddr, resp_valid, resp, replay_next, xcpt, s2_gpa,
+        s2_gpa_is_pte, ordered, store_pending, perf, clock_enabled);
+}
+
+// The same signals as outputs with the prefix `P`, bound to `c`.
+fn back_out(comptime P: String, c: CacheBack) -> () {
+    output req_ready: Bool as P + "_req_ready";
+    output s2_nack: Bool as P + "_s2_nack";
+    output s2_nack_cause_raw: Bool as P + "_s2_nack_cause_raw";
+    output s2_uncached: Bool as P + "_s2_uncached";
+    output s2_paddr: UInt[32] as P + "_s2_paddr";
+    output resp_valid: Bool as P + "_resp_valid";
+    output addr: UInt[32] as P + "_resp_bits_addr";
+    output tag: UInt[7] as P + "_resp_bits_tag";
+    output cmd: UInt[5] as P + "_resp_bits_cmd";
+    output size: UInt[2] as P + "_resp_bits_size";
+    output signed: Bool as P + "_resp_bits_signed";
+    output dprv: UInt[2] as P + "_resp_bits_dprv";
+    output dv: Bool as P + "_resp_bits_dv";
+    output data: UInt[32] as P + "_resp_bits_data";
+    output mask: UInt[4] as P + "_resp_bits_mask";
+    output replay: Bool as P + "_resp_bits_replay";
+    output has_data: Bool as P + "_resp_bits_has_data";
+    output data_word_bypass: UInt[32] as P + "_resp_bits_data_word_bypass";
+    output data_raw: UInt[32] as P + "_resp_bits_data_raw";
+    output store_data: UInt[32] as P + "_resp_bits_store_data";
+    output replay_next: Bool as P + "_replay_next";
+    output ma_ld: Bool as P + "_s2_xcpt_ma_ld";
+    output ma_st: Bool as P + "_s2_xcpt_ma_st";
+    output pf_ld: Bool as P + "_s2_xcpt_pf_ld";
+    output pf_st: Bool as P + "_s2_xcpt_pf_st";
+    output gf_ld: Bool as P + "_s2_xcpt_gf_ld";
+    output gf_st: Bool as P + "_s2_xcpt_gf_st";
+    output ae_ld: Bool as P + "_s2_xcpt_ae_ld";
+    output ae_st: Bool as P + "_s2_xcpt_ae_st";
+    output s2_gpa: UInt[32] as P + "_s2_gpa";
+    output s2_gpa_is_pte: Bool as P + "_s2_gpa_is_pte";
+    output ordered: Bool as P + "_ordered";
+    output store_pending: Bool as P + "_store_pending";
+    output acquire: Bool as P + "_perf_acquire";
+    output release: Bool as P + "_perf_release";
+    output grant: Bool as P + "_perf_grant";
+    output tlb_miss: Bool as P + "_perf_tlbMiss";
+    output blocked: Bool as P + "_perf_blocked";
+    output store_then_load: Bool as P + "_perf_canAcceptStoreThenLoad";
+    output store_then_rmw: Bool as P + "_perf_canAcceptStoreThenRMW";
+    output load_then_load: Bool as P + "_perf_canAcceptLoadThenLoad";
+    output empty_after_load: Bool as P + "_perf_storeBufferEmptyAfterLoad";
+    output empty_after_store: Bool as P + "_perf_storeBufferEmptyAfterStore";
+    output clock_enabled: Bool as P + "_clock_enabled";
+    req_ready := c.req_ready;
+    s2_nack := c.s2_nack;
+    s2_nack_cause_raw := c.s2_nack_cause_raw;
+    s2_uncached := c.s2_uncached;
+    s2_paddr := c.s2_paddr;
+    resp_valid := c.resp_valid;
+    addr := c.resp.addr;
+    tag := c.resp.tag;
+    cmd := c.resp.cmd;
+    size := c.resp.size;
+    signed := c.resp.signed;
+    dprv := c.resp.dprv;
+    dv := c.resp.dv;
+    data := c.resp.data;
+    mask := c.resp.mask;
+    replay := c.resp.replay;
+    has_data := c.resp.has_data;
+    data_word_bypass := c.resp.data_word_bypass;
+    data_raw := c.resp.data_raw;
+    store_data := c.resp.store_data;
+    replay_next := c.replay_next;
+    ma_ld := c.s2_xcpt.ma_ld;
+    ma_st := c.s2_xcpt.ma_st;
+    pf_ld := c.s2_xcpt.pf_ld;
+    pf_st := c.s2_xcpt.pf_st;
+    gf_ld := c.s2_xcpt.gf_ld;
+    gf_st := c.s2_xcpt.gf_st;
+    ae_ld := c.s2_xcpt.ae_ld;
+    ae_st := c.s2_xcpt.ae_st;
+    s2_gpa := c.s2_gpa;
+    s2_gpa_is_pte := c.s2_gpa_is_pte;
+    ordered := c.ordered;
+    store_pending := c.store_pending;
+    acquire := c.perf.acquire;
+    release := c.perf.release;
+    grant := c.perf.grant;
+    tlb_miss := c.perf.tlbMiss;
+    blocked := c.perf.blocked;
+    store_then_load := c.perf.canAcceptStoreThenLoad;
+    store_then_rmw := c.perf.canAcceptStoreThenRMW;
+    load_then_load := c.perf.canAcceptLoadThenLoad;
+    empty_after_load := c.perf.storeBufferEmptyAfterLoad;
+    empty_after_store := c.perf.storeBufferEmptyAfterStore;
+    clock_enabled := c.clock_enabled;
+    return ();
+}
+
+// The arbiter of the data cache of the Rocket tile with two requestors, as `TinyRocketConfig` has
+// it: the core (0) and the scratchpad port (1). The requestor 0 wins. The low bit of a cache tag
+// names the requestor, so a response goes back to the requestor of its tag. `s1_id` and `s2_id`
+// name the requestor of the request one and two cycles ago, so the signals of stage 1 and 2 come
+// from and go to that requestor. The ports are those of the Chisel class: `io_requestor_N_*` and
+// `io_mem_*`, each with the fields of `HellaCacheIO`.
+pub module HellaCacheArbiter() {
     reg s1_id: UInt[1] = _;
     reg s2_id: UInt[1] = _;
 
+    let core = front_in("io_requestor_0");
+    let scratchpad = front_in("io_requestor_1");
+    let cache = back_in("io_mem");
+
     // A cache tag is the tag of the requestor with the number of the requestor in the low bit.
-    let core = CacheRequest(io_requestor_0_req_bits_addr, b::cat(b::bits(0, 6, io_requestor_0_req_bits_tag), UInt[1](0)),
-        io_requestor_0_req_bits_cmd, io_requestor_0_req_bits_size, io_requestor_0_req_bits_signed, 3,
-        io_requestor_0_req_bits_dv, false);
-    let scratchpad = CacheRequest(io_requestor_1_req_bits_addr, 1, io_requestor_1_req_bits_cmd,
-        io_requestor_1_req_bits_size, false, 0, false, true);
-    let first = io_requestor_0_req_valid;
-    let request = if (first) { core } else { scratchpad };
-    s1_id := if (first) { UInt[1](0) } else { UInt[1](1) };
+    let first = core.valid;
+    let c = if (first) { core.bits } else { scratchpad.bits };
+    let id = if (first) { UInt[1](0) } else { UInt[1](1) };
+    let tag = b::cat(b::bits(0, 6, c.tag), id);
+    let request = CacheRequest(c.addr, tag, c.cmd, c.size, c.signed, c.dprv, c.dv, c.phys, c.no_resp, c.no_alloc, c.no_xcpt, c.data, c.mask);
+    s1_id := id;
     s2_id := s1_id;
 
-    io_requestor_0_req_ready := io_mem_req_ready;
-    io_requestor_1_req_ready := io_mem_req_ready && !first;
-    io_mem_req_valid := first || io_requestor_1_req_valid;
-    io_mem_req_bits_addr := request.addr;
-    io_mem_req_bits_tag := request.tag;
-    io_mem_req_bits_cmd := request.cmd;
-    io_mem_req_bits_size := request.size;
-    io_mem_req_bits_signed := request.signed;
-    io_mem_req_bits_dprv := request.dprv;
-    io_mem_req_bits_dv := request.dv;
-    io_mem_req_bits_no_xcpt := request.no_xcpt;
+    let stage_1 = if (s1_id == 0) { core } else { scratchpad };
+    let stage_2 = if (s2_id == 0) { core } else { scratchpad };
+    front_out("io_mem", CacheFront(first || scratchpad.valid, request, stage_1.s1_kill, stage_1.s1_data, stage_1.s1_mask,
+        stage_2.s2_kill, core.keep_clock_enabled || scratchpad.keep_clock_enabled));
 
-    let stage_1_core = s1_id == 0;
-    io_mem_s1_kill := if (stage_1_core) { io_requestor_0_s1_kill } else { io_requestor_1_s1_kill };
-    io_mem_s1_data_data := if (stage_1_core) { io_requestor_0_s1_data_data } else { io_requestor_1_s1_data_data };
-    io_mem_s1_data_mask := if (stage_1_core) { 0 } else { io_requestor_1_s1_data_mask };
-    io_requestor_0_s2_nack := io_mem_s2_nack && s2_id == 0;
-    io_requestor_1_s2_nack := io_mem_s2_nack && s2_id == 1;
-
-    let to_scratchpad = b::bit(0, io_mem_resp_bits_tag);
-    io_requestor_0_resp_valid := io_mem_resp_valid && !to_scratchpad;
-    io_requestor_1_resp_valid := io_mem_resp_valid && to_scratchpad;
-    io_requestor_0_resp_bits_tag := io_mem_resp_bits_tag >> 1;
-    io_requestor_0_resp_bits_data := io_mem_resp_bits_data;
-    io_requestor_0_resp_bits_replay := io_mem_resp_bits_replay;
-    io_requestor_0_resp_bits_has_data := io_mem_resp_bits_has_data;
-    io_requestor_0_resp_bits_data_word_bypass := io_mem_resp_bits_data_word_bypass;
-    io_requestor_1_resp_bits_data_raw := io_mem_resp_bits_data_raw;
-    io_requestor_0_replay_next := io_mem_replay_next;
-    io_requestor_0_s2_xcpt_ma_ld := io_mem_s2_xcpt_ma_ld;
-    io_requestor_0_s2_xcpt_ma_st := io_mem_s2_xcpt_ma_st;
-    io_requestor_0_s2_xcpt_pf_ld := io_mem_s2_xcpt_pf_ld;
-    io_requestor_0_s2_xcpt_pf_st := io_mem_s2_xcpt_pf_st;
-    io_requestor_0_s2_xcpt_ae_ld := io_mem_s2_xcpt_ae_ld;
-    io_requestor_0_s2_xcpt_ae_st := io_mem_s2_xcpt_ae_st;
-    io_requestor_0_ordered := io_mem_ordered;
-    io_requestor_0_perf_grant := io_mem_perf_grant;
+    // Each requestor sees the signals of the cache, with its own nack and response, and the tag
+    // without the bit of the requestor.
+    let r = cache.resp;
+    let resp = CacheResponse(r.addr, r.tag >> 1, r.cmd, r.size, r.signed, r.dprv, r.dv, r.data, r.mask, r.replay, r.has_data,
+        r.data_word_bypass, r.data_raw, r.store_data);
+    let to_scratchpad = b::bit(0, r.tag);
+    let k = cache;
+    back_out("io_requestor_0", CacheBack(k.req_ready, k.s2_nack && s2_id == 0, k.s2_nack_cause_raw, k.s2_uncached, k.s2_paddr,
+        k.resp_valid && !to_scratchpad, resp, k.replay_next, k.s2_xcpt, k.s2_gpa, k.s2_gpa_is_pte, k.ordered, k.store_pending,
+        k.perf, k.clock_enabled));
+    back_out("io_requestor_1", CacheBack(k.req_ready && !first, k.s2_nack && s2_id == 1, k.s2_nack_cause_raw, k.s2_uncached,
+        k.s2_paddr, k.resp_valid && to_scratchpad, resp, k.replay_next, k.s2_xcpt, k.s2_gpa, k.s2_gpa_is_pte, k.ordered,
+        k.store_pending, k.perf, k.clock_enabled));
 }
