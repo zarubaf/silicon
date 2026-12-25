@@ -54,7 +54,7 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub register: String,
-    pub bits: Option<(usize, usize)>,
+    pub bits: Option<(i64, i64)>,
 }
 
 impl fmt::Display for Part {
@@ -97,7 +97,7 @@ fn parts(text: &str) -> Option<Vec<Part>> {
                 bits: None,
             },
             Some((name, (high, low))) => {
-                let (high, low): (usize, usize) = (high.parse().ok()?, low.parse().ok()?);
+                let (high, low): (i64, i64) = (high.parse().ok()?, low.parse().ok()?);
                 if name.is_empty() || high < low {
                     return None;
                 }
@@ -229,8 +229,10 @@ pub fn index(side: &Side) -> BTreeMap<&str, usize> {
 pub type Bits = (usize, usize, usize);
 
 /// The bits of each part of `parts` on `side`, which has the index `index`
-/// and the name `name`. A part of a register that the side lacks, and a
-/// range outside its register, are faults.
+/// and the name `name`. A range counts in the declared indices of its
+/// register. A part of a register that the side lacks, a range outside the
+/// declared bits, and a range of a register with an ascending declared range
+/// are faults.
 pub fn resolve(
     parts: &[Part],
     side: &Side,
@@ -241,12 +243,24 @@ pub fn resolve(
         let Some(&at) = index.get(part.register.as_str()) else {
             return Err(format!("`{}` is no register of the {name}", part.register));
         };
-        let width = side.registers[at].width;
-        match part.bits {
-            None => Ok((at, width - 1, 0)),
-            Some((high, low)) if high < width => Ok((at, high, low)),
-            Some(_) => Err(format!(
-                "`{part}` is outside the register of {width} bits of the {name}"
+        let register = &side.registers[at];
+        let width = register.width;
+        let Some((high, low)) = part.bits else {
+            return Ok((at, width - 1, 0));
+        };
+        let Some(offset) = register.offset else {
+            return Err(format!(
+                "`{part}` is a range of a register with an ascending range of the {name}"
+            ));
+        };
+        let top = offset + i64::try_from(width).unwrap_or(i64::MAX) - 1;
+        match (
+            usize::try_from(high - offset),
+            usize::try_from(low - offset),
+        ) {
+            (Ok(high), Ok(low)) if high < width => Ok((at, high, low)),
+            _ => Err(format!(
+                "`{part}` is outside the declared bits [{top}:{offset}] of the register of the {name}"
             )),
         }
     };
@@ -344,6 +358,7 @@ mod tests {
         let register = |(name, width): &(&str, usize)| Register {
             name: (*name).to_owned(),
             width: *width,
+            offset: Some(0),
             asynchronous: None,
         };
         Side {
@@ -522,5 +537,38 @@ mod tests {
         assert_eq!(count(""), [5, 5]);
         assert_eq!(count("shared a[1:1] z"), [4, 4]);
         assert_eq!(count("power-on {a, b} x\nchild u v"), [1, 1]);
+    }
+
+    #[test]
+    fn a_range_counts_in_the_declared_indices() {
+        let mut reference = side(&[("w", 8), ("s", 8), ("u", 4)]);
+        reference.registers[0].offset = Some(1);
+        reference.registers[1].offset = Some(-4);
+        reference.registers[2].offset = None;
+        let index = index(&reference);
+        let bits = |map: &str| {
+            let pairs = parse(map).unwrap();
+            resolve(&pairs[0].parts[0], &reference, &index, "reference")
+        };
+        assert_eq!(bits("shared w[8:5] x"), Ok(vec![(0, 7, 4)]));
+        assert_eq!(
+            bits("shared {s[3:0], s[-1:-4]} x"),
+            Ok(vec![(1, 7, 4), (1, 3, 0)])
+        );
+        assert_eq!(bits("shared u x"), Ok(vec![(2, 3, 0)]));
+        assert_eq!(
+            bits("shared w[8:0] x"),
+            Err(
+                "`w[8:0]` is outside the declared bits [8:1] of the register of the reference"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            bits("shared u[1:0] x"),
+            Err(
+                "`u[1:0]` is a range of a register with an ascending range of the reference"
+                    .to_owned()
+            )
+        );
     }
 }

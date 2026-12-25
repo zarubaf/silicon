@@ -573,6 +573,7 @@ mod tests {
         let register = |(name, width): &(&str, usize)| Register {
             name: (*name).to_owned(),
             width: *width,
+            offset: Some(0),
             asynchronous: None,
         };
         let ports = vec![("d".to_owned(), 2, true), ("q".to_owned(), 2, false)];
