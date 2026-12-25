@@ -1,0 +1,23 @@
+// The package `base`: `reverse` at the widths 1, 8, and 32, in the full form, the short form, and a receiver call.
+// TOP Reverse()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Reverse() domains() {
+    input narrow: UInt[8];
+    input one: UInt[1];
+    input wide: UInt[32];
+    output narrow_r: UInt[8];
+    output one_r: UInt[1];
+    output wide_r: UInt[32];
+    static_assert(b::reverse(UInt[4](1)) == 8, "reverse of a static value");
+    narrow_r := b::reverse(8, narrow);
+    one_r := b::reverse(one);
+    wide_r := wide.b::reverse();
+}
+// STEP in=(narrow 0 one 0 wide 0) out=(narrow_r 0 one_r 0 wide_r 0)
+// STEP in=(narrow 1 one 1 wide 1) out=(narrow_r 128 one_r 1 wide_r 2147483648)
+// STEP in=(narrow 128 one 0 wide 2147483648) out=(narrow_r 1 one_r 0 wide_r 1)
+// STEP in=(narrow 165 one 1 wide 305419896) out=(narrow_r 165 one_r 1 wide_r 510274632)
+// STEP in=(narrow 240 one 0 wide 4294901760) out=(narrow_r 15 one_r 0 wide_r 65535)
+// STEP in=(narrow 255 one 1 wide 4294967295) out=(narrow_r 255 one_r 1 wide_r 4294967295)
+// STEP in=(narrow 108 one 0 wide 3735928559) out=(narrow_r 54 one_r 0 wide_r 4152210811)
