@@ -1,4 +1,4 @@
-// The package `util`: `delay` gives its input after `N` cycles with `enable` true. A cycle with `enable` false keeps each stage. The lengths are 2 and 0, and an element is a number or a struct.
+// The package `util`: `delay` gives its input after `N` cycles with `enable` true. A cycle with `enable` false keeps each stage. The lengths are 2, 1, and 0, and an element is a number or a struct. A stage of `delay` has no reset value, so a second reset keeps it, and the stages of `delay_init` take their reset value 5.
 // TOP Line()
 // DEPS ../../../../lib/util.deps
 import util as u;
@@ -13,15 +13,19 @@ module Line() {
     output late: UInt[8];
     output late_color: Pixel;
     output now: UInt[8];
+    output one: UInt[8];
+    output kept: UInt[8];
     late := u::delay(2, x, enable);
     late_color := u::delay(2, color, true);
     now := u::delay(0, x, enable);
+    one := u::delay(1, x, enable);
+    kept := u::delay_init(UInt[8], 2, 5, x, enable);
 }
-// STEP in=(clock$0rst true color.red 0 color.green 0 enable false x 0) out=(late 0 late_color.red 0 late_color.green 0 now 0)
-// STEP in=(clock$0rst false color.red 1 color.green 2 enable true x 10) out=(late 0 late_color.red 0 late_color.green 0 now 10)
-// STEP in=(clock$0rst false color.red 3 color.green 4 enable false x 20) out=(late 0 late_color.red 0 late_color.green 0 now 20)
-// STEP in=(clock$0rst false color.red 5 color.green 6 enable true x 30) out=(late 0 late_color.red 1 late_color.green 2 now 30)
-// STEP in=(clock$0rst false color.red 7 color.green 8 enable true x 40) out=(late 10 late_color.red 3 late_color.green 4 now 40)
-// STEP in=(clock$0rst false color.red 9 color.green 10 enable true x 50) out=(late 30 late_color.red 5 late_color.green 6 now 50)
-// STEP in=(clock$0rst true color.red 0 color.green 0 enable true x 60) out=(late 40 late_color.red 7 late_color.green 8 now 60)
-// STEP in=(clock$0rst false color.red 0 color.green 0 enable false x 70) out=(late 0 late_color.red 0 late_color.green 0 now 70)
+// STEP in=(clock$0rst true color.red 0 color.green 0 enable false x 0) out=(kept 0 late 0 late_color.red 0 late_color.green 0 now 0 one 0)
+// STEP in=(clock$0rst false color.red 1 color.green 2 enable true x 10) out=(kept 5 late 0 late_color.red 0 late_color.green 0 now 10 one 0)
+// STEP in=(clock$0rst false color.red 3 color.green 4 enable false x 20) out=(kept 5 late 0 late_color.red 0 late_color.green 0 now 20 one 10)
+// STEP in=(clock$0rst false color.red 5 color.green 6 enable true x 30) out=(kept 5 late 0 late_color.red 1 late_color.green 2 now 30 one 10)
+// STEP in=(clock$0rst false color.red 7 color.green 8 enable true x 40) out=(kept 10 late 10 late_color.red 3 late_color.green 4 now 40 one 30)
+// STEP in=(clock$0rst false color.red 9 color.green 10 enable true x 50) out=(kept 30 late 30 late_color.red 5 late_color.green 6 now 50 one 40)
+// STEP in=(clock$0rst true color.red 0 color.green 0 enable true x 60) out=(kept 40 late 40 late_color.red 7 late_color.green 8 now 60 one 50)
+// STEP in=(clock$0rst false color.red 0 color.green 0 enable false x 70) out=(kept 5 late 50 late_color.red 9 late_color.green 10 now 70 one 60)
