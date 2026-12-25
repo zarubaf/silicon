@@ -1,0 +1,17 @@
+# A register on the second clock that an output shows, compared after the reset only.
+after_reset = ["o"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_clocks"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

@@ -1,0 +1,16 @@
+# `window_listed` with a register `h` that keeps `out` also in the reset. The value of
+# cycle 0 then differs in `h`, a `shared` pair.
+after_reset = ["out", "dup"]
+map = "map.txt"
+
+[reference]
+file = "../designs/window.sv"
+top = "window_memory_open"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/window.sv"
+top = "window_slots_open"
+clock = "clock"
+reset = "reset"
