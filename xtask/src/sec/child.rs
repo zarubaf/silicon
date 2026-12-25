@@ -303,6 +303,12 @@ fn cone<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>, start: &str) -> BTreeSet<&'
     seen
 }
 
+/// Whether the port `port` of `cell` is an output of the cell, for each cell
+/// that a stand-in can hold.
+fn drives(cell: &Cell, port: &str) -> bool {
+    port == "\\Y" || port == "\\Q" || (port == "\\DATA" && cell.kind.starts_with("$memrd"))
+}
+
 /// Each `x` constant of `module` that only a memory write with its enable
 /// at 0 reads, by its cell and its port. `proc` gives the address and the
 /// data of a write such a constant where the condition of the write is 0,
@@ -327,13 +333,10 @@ fn gated(module: &Module) -> BTreeSet<(usize, String)> {
     let mut muxes = BTreeMap::new();
     for (index, cell) in module.cells.iter().enumerate() {
         for (port, value) in &cell.connects {
-            let output = port == "\\Y"
-                || port == "\\Q"
-                || (port == "\\DATA" && cell.kind.starts_with("$memrd"));
             if port == "\\Y" && cell.kind == "$mux" {
                 muxes.insert(canon(value), index);
             }
-            if !output {
+            if !drives(cell, port) {
                 for wire in wires(value.split_whitespace()) {
                     *readers.entry(canon(wire)).or_default() += 1;
                 }
