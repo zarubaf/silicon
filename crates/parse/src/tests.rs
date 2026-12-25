@@ -361,6 +361,30 @@ fn statements() {
     );
 }
 
+/// `= _;` declares a register without a reset value (ADR 0047). Another token after the `_`
+/// makes it a name, and a `reg` without `=` is `S001` at its `;` or at the end of the file.
+#[test]
+fn a_register_without_a_reset_value() {
+    let stmts = body("reg a: T = _; reg b: T = (_); reg c: T = _ + 1;");
+    let inits: Vec<bool> = stmts
+        .iter()
+        .map(|s| matches!(s, Stmt::Reg { init: Some(_), .. }))
+        .collect();
+    assert_eq!(inits, [false, true, true]);
+    assert_eq!(
+        first_error("module M() { reg r: T = _"),
+        Some((Code::S001, 1, 26))
+    );
+    let parsed = parse("module M() { reg r: T; }");
+    let error = parsed.errors.first().unwrap();
+    assert_eq!((error.code, error.pos.col), (Code::S001, 22));
+    assert_eq!(
+        error.message,
+        "a register needs `= VALUE` here, where `VALUE` is the value of the register after \
+         reset; write `= _` for a register without a reset value"
+    );
+}
+
 #[test]
 fn assignment_targets() {
     let stmts = body("a.b.c = 3; x := y;");
