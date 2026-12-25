@@ -328,4 +328,23 @@ mod tests {
             assert!(lift(&design, &tape).is_ok(), "seed {seed}");
         }
     }
+
+    /// The CI seeds are 1 to 100. This floor keeps the registers without a reset value of ADR
+    /// 0047 in the lifted programs, alone and as a group.
+    #[test]
+    fn the_seeds_draw_registers_without_a_reset_value() {
+        let (mut alone, mut grouped) = (0, 0);
+        for seed in 1..=100 {
+            let ((design, _, tape), _) = case(seed);
+            let text = lift(&design, &tape).unwrap().text;
+            for line in text.lines().filter(|l| l.ends_with("= _;")) {
+                if line.contains(": UInt[") {
+                    alone += 1;
+                } else {
+                    grouped += 1;
+                }
+            }
+        }
+        assert!(alone >= 20 && grouped >= 5, "{alone} {grouped}");
+    }
 }

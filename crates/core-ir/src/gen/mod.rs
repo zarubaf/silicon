@@ -67,7 +67,8 @@ pub const RESET: &str = "rst";
 pub enum Resets {
     /// Any 1-bit expression resets, to any expression, or no reset.
     Random,
-    /// Each register resets on the reset input of its module to a constant.
+    /// Each register resets on the reset input of its module to a constant, or has no reset.
+    /// One register in four has no reset, as a source register with `= _` (ADR 0047).
     Module,
 }
 
@@ -121,7 +122,8 @@ pub struct Config {
 
 impl Config {
     /// The forms that source can express: registered-read memories, no `$`
-    /// in a name, and each register resets on the reset of its module.
+    /// in a name, and each register resets on the reset of its module or
+    /// has no reset.
     #[must_use]
     pub fn source() -> Config {
         Config {
@@ -869,7 +871,7 @@ impl Tape {
                 value: self.expr(scope, width, NESTING),
                 span: Span::default(),
             }),
-            Resets::Module => Some(Reset {
+            Resets::Module => (self.below(4) < 3).then(|| Reset {
                 signal: reference(RESET),
                 value: Expr::Const {
                     width: num(width),
