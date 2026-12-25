@@ -40,7 +40,7 @@ mod names;
 mod pattern;
 mod rtlil;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -53,6 +53,7 @@ use core_ir::text::parse;
 use crate::repo::Repo;
 use crate::{paths, silicon};
 use engine::Status;
+use rtlil::{End, Use};
 
 /// The engines of `sby` in the order of their runs. Each one gives a proof
 /// for all time or no proof. The first result ends the runs.
@@ -245,15 +246,16 @@ fn stand_in_faults(children: &[[&str; 2]], sides: [&mut Read; 2], pair: &Pair) -
 type Read = (rtlil::Side, String, Vec<child::Kept>);
 
 /// Reads the two sides of `pair` with the stand-ins `children` into `dir`.
-/// Returns each side that has no fault, the faults, and whether the engine
-/// counts steps.
+/// Returns each side that has no fault, the faults, and the causes of the
+/// steps. With no cause, the engine has one step in each cycle.
 fn read_sides(
     pair: &Pair,
     children: &[[&str; 2]],
     silicon: &Path,
     dir: &Path,
-) -> Result<(Vec<Read>, Vec<String>, bool)> {
+) -> Result<(Vec<Read>, Vec<String>, Vec<&'static str>)> {
     let mut sides = Vec::new();
+    let mut clocked = false;
     let mut faults = Vec::new();
     if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
         faults.push("one side has a reset, and the other has none".to_owned());
@@ -282,23 +284,51 @@ fn read_sides(
             }
         };
         match rtlil::read(&plain, &source.clock_names(), source.reset.as_deref())? {
-            Ok(read) => sides.push((read, plain, kept)),
+            Ok(read) => {
+                clocked |= clock_at_output(&read, &paths, &kept);
+                sides.push((read, plain, kept));
+            }
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
-    // With more clocks or an asynchronous reset, the engine counts steps (the
-    // design, sections 4.10 and 4.11).
+    // The causes of the steps (the design, sections 4.10, 4.11, and 4.12).
     let asynchronous = sides.iter().any(|(read, _, kept)| {
         let registers = &read.registers;
         registers.iter().any(|r| r.asynchronous.is_some()) || kept.iter().any(|k| k.asynchronous)
     });
-    let steps = pair.sides[0].clocks.len() > 1 || asynchronous;
-    Ok((sides, faults, steps))
+    let causes = [
+        (pair.sides[0].clocks.len() > 1, "more clocks"),
+        (asynchronous, "an asynchronous reset"),
+        (clocked, "a clock at an output"),
+    ];
+    let causes = causes.into_iter().filter(|c| c.0).map(|c| c.1).collect();
+    Ok((sides, faults, causes))
 }
 
-/// The record of a result: the cover, the reset clock `clocks` of each side
-/// in steps, the power-on pairs of `pairs`, and the stand-ins.
-fn record(pairs: &[map::Pair], clocks: [&str; 2], steps: bool) -> String {
+/// Whether a clock of the side `read` reaches an end that needs steps: an
+/// output, or a data pin of a stand-in of `paths` with the modules `kept`
+/// (the design, section 4.12).
+fn clock_at_output(read: &rtlil::Side, paths: &[&str], kept: &[child::Kept]) -> bool {
+    let mut pins = BTreeMap::new();
+    for (path, kept) in paths.iter().zip(kept) {
+        for (pin, _, _) in &kept.pins {
+            pins.insert(format!("{path}.{pin}"), kept.clocks.contains(pin));
+        }
+    }
+    read.clocked.iter().any(|(port, direct)| {
+        let end = match pins.get(port) {
+            Some(true) if *direct => End::ChildClock,
+            Some(_) => End::ChildData,
+            None => End::Output,
+        };
+        end.rule(false) == Use::Steps
+    })
+}
+
+/// The record of a result: the cover, the mode with the `causes` of its
+/// steps, the reset clock `clocks` of each side in steps, the power-on pairs
+/// of `pairs`, and the stand-ins.
+fn record(pairs: &[map::Pair], clocks: [&str; 2], causes: &[&str]) -> String {
     let shown = |child: bool| {
         let lines = pairs
             .iter()
@@ -311,8 +341,15 @@ fn record(pairs: &[map::Pair], clocks: [&str; 2], steps: bool) -> String {
     let mut record = "the cover reaches cycle 2".to_owned();
     // The reset holds until the first edge of the first clock, so that clock
     // is a part of the claim (the design, section 4.10).
-    if steps {
-        let _ = write!(record, "; the reset clock: `{}`/`{}`", clocks[0], clocks[1]);
+    if causes.is_empty() {
+        record.push_str("; one step in each cycle");
+    } else {
+        let causes = causes.join(" and ");
+        let _ = write!(
+            record,
+            "; steps for {causes}; the reset clock: `{}`/`{}`",
+            clocks[0], clocks[1]
+        );
     }
     let _ = write!(record, "; the power-on pairs: [{}]", shown(false));
     if pairs.iter().any(|p| p.kind == map::Kind::Child) {
@@ -335,7 +372,8 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         .filter(|p| p.kind == map::Kind::Child)
         .map(|p| [p.reference.as_str(), p.subject.as_str()])
         .collect();
-    let (mut sides, mut faults, steps) = read_sides(pair, &children, silicon, dir)?;
+    let (mut sides, mut faults, causes) = read_sides(pair, &children, silicon, dir)?;
+    let steps = !causes.is_empty();
     if let [reference, subject] = sides.as_mut_slice() {
         faults.extend(stand_in_faults(&children, [reference, subject], pair));
         faults.extend(miter::port_fault(&reference.0.ports, &subject.0.ports));
@@ -366,7 +404,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let sides = [&reference.0, &subject.0];
     let miter = miter::miter(sides, controls, &pairs, &stand_ins, steps);
     engine::build(dir, &miter)?;
-    let record = record(&pairs, clocks.each_ref().map(|c| c[0]), steps);
+    let record = record(&pairs, clocks.each_ref().map(|c| c[0]), &causes);
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], steps)?;
     if status == Status::Unknown {
         return Ok(format!(
