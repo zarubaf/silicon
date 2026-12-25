@@ -1,7 +1,7 @@
 // The package `tilelink`: a stage of depth 0 is a wire, so it rejects the options `flow` and `pipe`.
 // TOP M()
 // DEPS ../../../../lib/tilelink.deps
-// expected-error S014 @tilelink/lib.si:233
+// expected-error S014 @tilelink/lib.si:234
 // expected-message: static assertion failed: a stage of depth 0 has no option
 import base as b;
 import tilelink as tl;

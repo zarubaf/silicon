@@ -1,8 +1,8 @@
 // The package `tilelink`: `Xbar` rejects a range whose base is not a multiple of its size, because the decode compares only the high bits of the address.
 // TOP M()
 // DEPS ../../../../lib/tilelink.deps
-// expected-error S014 @tilelink/lib.si:344
-// expected-message: static assertion failed: each range is aligned and fits the address
+// expected-error S014 @tilelink/lib.si:403
+// expected-message: static assertion failed: range 0 (16, 64) is unaligned or too large
 import base as b;
 import tilelink as tl;
 const P: tl::Params = tl::Params(8, 16, 2, 1, 2, false);

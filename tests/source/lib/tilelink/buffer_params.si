@@ -1,7 +1,7 @@
 // The package `tilelink`: `Buffer` rejects a data width of 12 bits, because a mask has one bit for each whole byte.
 // TOP M()
 // DEPS ../../../../lib/tilelink.deps
-// expected-error S014 @tilelink/lib.si:246
+// expected-error S014 @tilelink/lib.si:247
 // expected-message: static assertion failed: Buffer needs valid Params
 import base as b;
 import tilelink as tl;
