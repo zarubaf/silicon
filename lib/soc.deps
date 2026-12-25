@@ -3,4 +3,4 @@
   (package 0 "base" "0.1.0" "path+base" a470e0d44381dce89f2b3bcbfbcefe6af8dcba1d3aa1b579b6b3dabf28841357 "base/lib.si" (aliases))
   (package 1 "util" "0.1.0" "path+util" d5947c5c9f11b7c697ec20742552643ebc15a933f11f97242ca90ee2bf2779dd "util/lib.si" (aliases (base 0)))
   (package 2 "tilelink" "0.1.0" "path+tilelink" 3bf8c555ea165905bc4a2cad9f579d962e3a8357d6b4e56715dc58b996a7dc5a "tilelink/lib.si" (aliases (base 0) (util 1)))
-  (package 3 "soc" "0.1.0" "path+soc" 857afe664d39a9030c9737e494c065177de7467fde67d78e5b8431b45abb24a6 "soc/lib.si" (aliases (base 0) (tilelink 2))))
+  (package 3 "soc" "0.1.0" "path+soc" bc06143c5b8be6f514d64c59337eaf6904d569116938f735a9b9bd7f1fc7a87c "soc/lib.si" (aliases (base 0) (tilelink 2))))
