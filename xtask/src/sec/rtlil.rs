@@ -413,21 +413,40 @@ pub fn read_by(plain: &str, input: &str) -> Result<BTreeSet<String>> {
 pub type Cut = (String, String, String);
 
 /// The RTLIL `miter` of one flat module with each cut of `cuts` applied.
-/// A register that is not the output of exactly one cell is an error.
+/// A register that is not the output of exactly one cell is an error. One
+/// pass over the lines finds the cell of each register, so the cost grows
+/// with the text and the cuts, not with their product.
 pub fn cut(miter: &str, cuts: &[Cut]) -> Result<String> {
-    let mut lines: Vec<String> = miter.lines().map(str::to_owned).collect();
-    for (register, own, view) in cuts {
-        let old = format!("    connect \\Q \\{register}");
-        let mut cells = lines.iter_mut().filter(|l| **l == old);
-        match (cells.next(), cells.next()) {
-            (Some(line), None) => *line = format!("    connect \\Q \\{own}"),
-            _ => bail!("the register `{register}` is not the output of exactly one cell"),
+    const OUTPUT: &str = "    connect \\Q \\";
+    let mut lines: Vec<&str> = miter.lines().collect();
+    let mut cells: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (at, line) in lines.iter().enumerate() {
+        if let Some(register) = line.strip_prefix(OUTPUT) {
+            cells.entry(register).or_default().push(at);
         }
-        let close = lines.iter().rposition(|l| l == "end");
-        let close = close.context("the RTLIL has no module")?;
-        lines.insert(close, format!("  connect \\{register} \\{view}"));
     }
-    Ok(lines.join("\n") + "\n")
+    let close = lines.iter().rposition(|l| *l == "end");
+    let mut outputs = Vec::new();
+    let mut views = Vec::new();
+    for (register, own, view) in cuts {
+        // A second cut of one register finds no cell, as its line has changed.
+        let found = cells.remove(register.as_str());
+        let Some([line]) = found.as_deref() else {
+            bail!("the register `{register}` is not the output of exactly one cell");
+        };
+        close.context("the RTLIL has no module")?;
+        outputs.push((*line, format!("{OUTPUT}{own}")));
+        views.push(format!("  connect \\{register} \\{view}"));
+    }
+    for (line, text) in &outputs {
+        lines[*line] = text.as_str();
+    }
+    if let Some(close) = close {
+        lines.splice(close..close, views.iter().map(String::as_str));
+    }
+    let mut text = lines.join("\n");
+    text.push('\n');
+    Ok(text)
 }
 
 #[cfg(test)]
