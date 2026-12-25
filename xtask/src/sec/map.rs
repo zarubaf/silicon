@@ -11,10 +11,14 @@
 //!   fail, but it cannot make two different designs pass.
 //! - `invariant`: the engine proves that the two registers are equal in each
 //!   cycle. The line implies its `power-on` line.
+//! - `shared`: in each cycle, the readers of the two registers on both sides
+//!   read one free value, and the engine proves that the next values of the
+//!   two registers are equal. The line implies its `power-on` line, which is
+//!   the base case of the induction over the cycles ([`super::miter`]).
 //!
-//! The lines must pair the bits one to one. A register of a line holds whole
-//! bits, so a register is in at most one line, and the two registers of a
-//! line have the same width. No paired bit has a start value: the reading of
+//! The lines of each kind must pair the bits one to one. A register of a
+//! line holds whole bits, so a register is in at most one line, and the two
+//! registers of a line have the same width. No paired bit has a start value: the reading of
 //! a side gives each start value a fault ([`super::rtlil::read`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +31,7 @@ use super::rtlil::{Register, Side};
 pub enum Kind {
     PowerOn,
     Invariant,
+    Shared,
 }
 
 /// One line of the map.
@@ -47,12 +52,13 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
             [] => continue,
             ["power-on", reference, subject] => (Kind::PowerOn, reference, subject),
             ["invariant", reference, subject] => (Kind::Invariant, reference, subject),
+            ["shared", reference, subject] => (Kind::Shared, reference, subject),
             ["start", ..] => bail!(
                 "line {}: the kind `start` is gone: a `power-on` line pairs the power-on values",
                 index + 1
             ),
             _ => bail!(
-                "line {}: expected `power-on` or `invariant` and two registers: `{line}`",
+                "line {}: expected `power-on`, `invariant`, or `shared` and two registers: `{line}`",
                 index + 1
             ),
         };
