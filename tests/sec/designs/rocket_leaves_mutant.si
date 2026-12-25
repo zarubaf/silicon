@@ -1,6 +1,6 @@
-// `rocket_leaves.si` with a mutant that cannot drift from the library: the top instances the
+// `rocket_leaves.si` with mutants that cannot drift from the library: each top instances the
 // library module and changes one output for one input value. `Alu` flips the low bit of `io_out`
-// of SRA by 31.
+// of SRA by 31, and `Breakpoint` clears `io_debug_st` at the address 0x80000000.
 import rocket as r;
 module Alu() {
     input io_fn: UInt[5];
@@ -16,4 +16,37 @@ module Alu() {
     io_out := if (io_fn == 11 && io_in2 == 31) { a.io_out ^ 1 } else { a.io_out };
     io_adder_out := a.io_adder_out;
     io_cmp_out := a.io_cmp_out;
+}
+module Breakpoint() {
+    input io_status_debug: Bool;
+    input io_bp_0_control_action: Bool;
+    input io_bp_0_control_tmatch: UInt[2];
+    input io_bp_0_control_x: Bool;
+    input io_bp_0_control_w: Bool;
+    input io_bp_0_control_r: Bool;
+    input io_bp_0_address: UInt[32];
+    input io_pc: UInt[32];
+    input io_ea: UInt[32];
+    output io_xcpt_if: Bool;
+    output io_xcpt_ld: Bool;
+    output io_xcpt_st: Bool;
+    output io_debug_if: Bool;
+    output io_debug_ld: Bool;
+    output io_debug_st: Bool;
+    instance u = r::BreakpointUnit();
+    u.io_status_debug := io_status_debug;
+    u.io_bp_0_control_action := io_bp_0_control_action;
+    u.io_bp_0_control_tmatch := io_bp_0_control_tmatch;
+    u.io_bp_0_control_x := io_bp_0_control_x;
+    u.io_bp_0_control_w := io_bp_0_control_w;
+    u.io_bp_0_control_r := io_bp_0_control_r;
+    u.io_bp_0_address := io_bp_0_address;
+    u.io_pc := io_pc;
+    u.io_ea := io_ea;
+    io_xcpt_if := u.io_xcpt_if;
+    io_xcpt_ld := u.io_xcpt_ld;
+    io_xcpt_st := u.io_xcpt_st;
+    io_debug_if := u.io_debug_if;
+    io_debug_ld := u.io_debug_ld;
+    io_debug_st := u.io_debug_st && io_bp_0_address != 0x80000000;
 }

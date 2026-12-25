@@ -1,0 +1,16 @@
+# `breakpoint_self` against a top that changes one output of `BreakpointUnit` for one
+# input value.
+
+[reference]
+file = "../designs/rocket_leaves.si"
+deps = "../../../lib/rocket.deps"
+top = "Breakpoint()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/rocket_leaves_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Breakpoint()"
+clock = "clock$0clk"
+reset = "clock$0rst"
