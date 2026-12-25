@@ -1,0 +1,17 @@
+# `muldiv_self` against a mutant that clears the sign of a remainder on a
+# divide by zero. The register map comes from the names.
+names = true
+
+[reference]
+file = "../designs/muldiv.si"
+deps = "../../../lib/rocket.deps"
+top = "Unit()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/muldiv_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Unit()"
+clock = "clock$0clk"
+reset = "clock$0rst"
