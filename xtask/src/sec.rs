@@ -23,7 +23,8 @@
 //!
 //! - `PASS`: an engine proves the obligation for all time, by an induction
 //!   step or by `abc pdr`, and the cover holds. The line lists the pairs of
-//!   power-on values, because the claim holds for this witness.
+//!   power-on values, because the claim holds for this witness, and the
+//!   number of bits with no line on each side.
 //! - `FAIL`: a check with no engine finds a fault, or an engine gives a
 //!   counterexample.
 //! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
@@ -370,8 +371,14 @@ fn clock_causes(clocked: &[(String, bool)], pins: &BTreeMap<String, ChildPin>) -
 
 /// The record of a result: the cover, the mode with the `causes` of its
 /// steps, the reset clock `clocks` of each side in steps, the power-on pairs
-/// of `pairs`, and the stand-ins.
-fn record(pairs: &[map::Pair], clocks: [&str; 2], causes: &[String]) -> String {
+/// of `pairs`, the number of the bits `unpaired` of each side with no line,
+/// and the stand-ins.
+fn record(
+    pairs: &[map::Pair],
+    clocks: [&str; 2],
+    causes: &[String],
+    unpaired: [usize; 2],
+) -> String {
     let shown = |child: bool| {
         let lines = pairs
             .iter()
@@ -395,6 +402,12 @@ fn record(pairs: &[map::Pair], clocks: [&str; 2], causes: &[String]) -> String {
         );
     }
     let _ = write!(record, "; the power-on pairs: [{}]", shown(false));
+    // Each such bit has its own power-on value on its side (the design, section 4.13).
+    let _ = write!(
+        record,
+        "; the bits with no line: {}/{}",
+        unpaired[0], unpaired[1]
+    );
     if pairs.iter().any(|p| p.kind == map::Kind::Child) {
         let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
     }
@@ -447,7 +460,8 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     let sides = [&reference.0, &subject.0];
     let miter = miter::miter(sides, controls, &pairs, &stand_ins, steps);
     engine::build(dir, &miter)?;
-    let record = record(&pairs, clocks.each_ref().map(|c| c[0]), &causes);
+    let unpaired = map::unpaired(&pairs, sides);
+    let record = record(&pairs, clocks.each_ref().map(|c| c[0]), &causes, unpaired);
     let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], steps)?;
     if status == Status::Unknown {
         return Ok(format!(
