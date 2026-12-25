@@ -465,6 +465,61 @@ None of them can make two different designs pass.
   Its depth of 5 steps holds fewer cycles of each clock.
   `abc pdr` has no depth.
 
+#### Attack pairs
+
+Each pair below must fail, or the tool must refuse it.
+The pairs are in `tests/sec/`, and the inventory holds their results.
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `clocks_swap` | Each register of the subject is on the other clock. | `FAIL` in step 1, on an output |
+| `clocks_together` | The subject is correct only when the two clocks rise together. | `FAIL` in step 1, on an output |
+| `clocks_reset_b` | The subject is correct only when the second clock does not rise while the reset is 1. | `FAIL` in step 1, on a `shared` pair |
+| `clocks_fall` | A register is on the falling edge of the second clock. | Refused by check 1 |
+| `clocks_shared_other` | The two registers of a `shared` pair are on two clocks. | `FAIL` in step 1, on the pair |
+| `clocks_child_other` | A child gets the second clock on one side and the first clock on the other side. | `FAIL` in step 0, on the clock pin |
+| `clocks_data` | A register reads its own clock as data. | Refused by check 2 |
+| `clocks_gated` | A gated clock of the second clock and an enable, against a register enable | Refused by check 1 |
+| `clocks_order` | The pair file of the subject gives its two clocks in the other order. | `FAIL` in step 1, on a `shared` pair |
+| `clocks_count` | Only one side names the second clock. | Refused |
+| `clocks_unpaired` | The register on the second clock has no line, and an output shows it. | `FAIL` in step 0, on an output |
+
+Three pairs are correct, and each passes: `clocks_self`, `clocks_renamed`, and `clocks_child_self`.
+The mutants `clocks_mutant` and `clocks_renamed_mutant` fail in step 1.
+`clocks_child_other` is the mutant of `clocks_child_self`.
+
+Two scratch runs show that the rule needs its parts.
+Without the mode `multiclock on`, `clocks_swap`, `clocks_together`, `clocks_shared_other`, and `clocks_order` pass.
+Without check 2, `clocks_data` passes.
+
+#### Evidence
+
+A scratch run on 2026-12-25 compared units of the reference of `TinyRocketConfig` with themselves and with mutants.
+The text of the reference is not in the repository (#673).
+The map has a `shared` line for each register, and the stand-ins of section 4.9.
+Each time is the time of the result line.
+
+| Unit | Clocks | Registers | Against itself | Logic | Clock | Register |
+| -- | -- | -- | -- | -- | -- | -- |
+| `CSRFile` alone | 2 | 84 | `PASS`, 4.9 s | `FAIL`, 2.7 s | `FAIL`, 2.6 s | `FAIL`, 3.0 s |
+| `Rocket` with its 6 stand-ins | 1 | 144 | `PASS`, 24 s | Not run | Not run | Not run |
+| `RocketTile` with its 5 macros as stand-ins | 1 | 423 | `PASS`, 129 s | Not run | Not run | Not run |
+
+- The logic mutant changes an output, and it fails on that output in step 0.
+  The clock mutant moves the registers of the second clock to the first clock, and it fails on a `shared` pair in step 1.
+  The register mutant inverts the next value of a register, and it fails on its pair in step 1.
+- `Rocket` and `RocketTile` keep their result of section 4.9, in about the same time.
+- The largest process of a `CSRFile` run used 56 MB, of a `Rocket` run 68 MB, and of a `RocketTile` run 127 MB.
+- 26 modules have two or more inputs with `clock` in their names.
+  In 11 of them, the registers below the module use two or more clocks.
+  Of these 11, only `CSRFile` reaches an engine, and it passes.
+  Each of the other 10 has a register with an asynchronous reset, which the tool refuses (section 6.5).
+- The reader of section 5 rejects the text of `ChipTop`.
+- Of the other 14 modules, 9 pass against themselves.
+  Their registers use one clock, or they only pass clocks through.
+  Four have a register with an asynchronous reset.
+  `TilePRCIDomain` holds `RocketTile` with its macros as registers, and its cover run reaches its limit, as in section 4.7.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
