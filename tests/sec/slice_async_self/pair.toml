@@ -1,0 +1,14 @@
+# A register with an asynchronous reset against its two halves in two registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_async_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_async_self"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,15 @@
+# A `shared` line for the bits 8 to 0 of `w`, and the subject inverts `c`, the rest of
+# `w`. The bit 9 has a `power-on` line only, so the difference shows on `out_c`.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_2"
+clock = "clock"
+reset = "reset"

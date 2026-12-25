@@ -1,0 +1,14 @@
+# `slice_pack` with a subject that shows the field `f`, which has no line.
+map = "map.txt"
+
+[reference]
+file = "../designs/slices.sv"
+top = "slice_word"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/slices.sv"
+top = "slice_fields_3"
+clock = "clock"
+reset = "reset"
