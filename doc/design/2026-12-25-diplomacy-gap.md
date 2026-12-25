@@ -318,7 +318,7 @@ These features exist, and the book and `lib/tilelink` use them:
 | A `comptime fn` that computes a value | `b::log2_ceil`, `tl::beat_width` | The negotiation functions |
 | A generic module over a type | `u::Queue(T, depth, flow, pipe)` | A widget over any message |
 | A port family | `out_a[i]` of `tl::Xbar` | A nexus with N managers |
-| A static array of ranges | `tl::Xbar(P, N, R)` | An address map |
+| A list of ranges | `tl::Xbar(P, R)` | An address map |
 | `@ports`, `@field`, `@TypeOf` | `tl::connect` | A link of two widgets by their port names |
 | A function that builds hardware | `tl::stage`, `tl::beat` | A part of a widget |
 | A function value | Front-end spec, section 5.1 | A node kind with its own map |
@@ -609,7 +609,7 @@ module Soc() {
         tile_address[t] := tile.address;
     }
     let R = [tl::Range(C.devices[0].base, C.devices[0].size), tl::Range(C.devices[1].base, C.devices[1].size)];
-    instance xbar = tl::Xbar(WIDE, 2, R);
+    instance xbar = tl::Xbar(WIDE, tl::ranges(2, R));
     ...
     comptime for i in 0..C.devices.len() {
         diagnostic(C.devices[i].name, T[C.tiles + i]);
@@ -945,6 +945,7 @@ Small.
 
 **Recommendation.**
 Library: give `tl::Xbar` a `List[Range]`, as `list_param.si` shows for a module parameter.
+Issue #809 made this change, so the listings of this document call `tl::Xbar(P, R)`, with `tl::ranges` for an array literal.
 
 ### Outside the scope of this document
 
@@ -1218,7 +1219,7 @@ module Soc() {
     output got: Bool;
     instance client = Client(P);
     static_assert(same_ranges(2, MANAGERS, RANGES), "the ranges differ");
-    instance xbar = tl::Xbar(P, 2, RANGES);
+    instance xbar = tl::Xbar(P, tl::ranges(2, RANGES));
     client.go := go;
     client.address := address;
     got := client.got;

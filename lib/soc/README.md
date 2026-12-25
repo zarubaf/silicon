@@ -7,7 +7,7 @@
 - Two functions that take the parameters of `tl::Buffer` and `tl::Xbar` from the table.
 - Configuration fragments with a final view, a check for a cycle, and a check for a missing key.
 
-The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`tilelink`](../tilelink/README.md). [The design of the gaps of diplomacy](../../doc/design/2026-12-25-diplomacy-gap.md) is its source, sections 3, 5, and 6. The package states its model from the public TileLink specification and from the public sources of rocket-chip and Chipyard. It is no port of an upstream file.
+The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packages [`base`](../base/README.md) and [`tilelink`](../tilelink/README.md). [The design of the gaps of diplomacy](../../doc/design/2026-12-25-diplomacy-gap.md) is its source, sections 3, 5, and 6. The package states its model from the public TileLink specification and from the public sources of rocket-chip and Chipyard. Its rules come from the diplomacy of Rocket Chip: the size formula, the block rule, and the source bits of a fragmenter. The code is a new implementation of that behavior, and it is no port of an upstream file.
 
 The version is 0.1.0. The contract of an item can change until the version 1.0.
 
@@ -72,7 +72,12 @@ The bundle of an edge follows from its two sets, as in rocket-chip:
 | `size` | The bits of the base-2 logarithm of the largest transfer: a `Probe` that the clients take, or an operation that the managers take |
 | `cached` | True when the clients take a `Probe` and the managers take an `Acquire` |
 
-Each width is at least 1. The size field does not read what the clients send. A request on A never has more bytes than the manager side takes, so the manager side bounds it.
+Each width is at least 1. The size field does not read what the clients send. A request on A never has more bytes than the manager side takes, so the manager side bounds it. `Intent` does not count on either side.
+
+Two rules come from the public sources of rocket-chip, and no reference configuration of the tests can tell them from their alternatives:
+
+- The size field reads what the clients take on B, and not what they send on A. In each reference configuration, the manager side sets the width.
+- The largest transfer leaves out `Intent`. In the test graphs, each manager that takes `Intent` takes a `Get` of the same size.
 
 ## Descriptions
 
@@ -91,7 +96,7 @@ A value of `Sizes` gives the largest transfer in bytes of each operation, and 0 
 ```text
 pub comptime fn client(name: String, ids: List[Ids], emits: Sizes, supports: Sizes) -> Node
 pub comptime fn source(name: String, count: Nat, emits: Sizes) -> Node
-pub comptime fn manager(name: String, ranges: List[tl::Range], beat: Nat, supports: Sizes) -> Node
+pub comptime fn manager(name: String, ranges: List[tl::Range], beat: Nat, sinks: Nat, supports: Sizes) -> Node
 pub comptime fn device(name: String, base: Nat, size: Nat, beat: Nat, supports: Sizes) -> Node
 pub comptime fn xbar(name: String) -> Node
 pub comptime fn identity(name: String) -> Node
@@ -106,8 +111,8 @@ Each function gives the record `Node` of one kind. The name of a node is for the
 | -- | -- | -- | -- |
 | `client` | Out only | Its own: the end of its identifiers, `emits`, and `supports` | None |
 | `source` | Out only | A client with the identifiers 0 to `count - 1` that takes nothing on B | None |
-| `manager` | In only | None | Its own: `ranges`, `beat`, no sink identifier, and `supports` |
-| `device` | In only | None | A manager of one range |
+| `manager` | In only | None | Its own: `ranges`, `beat`, the end `sinks` of its sink identifiers, and `supports` |
+| `device` | In only | None | A manager of one range and no sink identifier |
 | `xbar` | In and out | Each input gets a block of identifiers, and each output gets the union of the inputs | Each input gets the union of the outputs |
 | `identity` | One in, one out | No change | No change |
 | `width` | One in, one out | No change | The beat becomes `beat` |
@@ -116,9 +121,9 @@ Each function gives the record `Node` of one kind. The name of a node is for the
 
 A buffer, a crossing, and a coupler are an `identity` node. They change no parameter.
 
-**The blocks of a crossbar.** A crossbar does not add the identifiers of its inputs. It gives each input a block of a power of two, and the larger blocks come first. Inputs with 5 and 3 identifiers get the blocks from 0 and from 8. The outputs thus need 4 source bits, where a sum needs 3. Of two equal blocks, the later input gets the lower block.
+**The blocks of a crossbar.** A crossbar does not add the identifiers of its inputs. It gives each input a block of a power of two, and the larger blocks come first. Inputs with 5 and 3 identifiers get the blocks from 0 and from 8. The outputs thus need 4 source bits, where a sum needs 3. Of two equal blocks, the later input gets the lower block. Two crossbars of the reference show this rule. The master crossbar of the tile of `TinyRocketConfig` gives its input 0 the source 1 and its input 1 the source 0. The system bus of `DualRocketConfig` gives its inputs 0, 1, and 2 the starts 0, 36, and 32. `diamond.si` and `rocket.si` test both.
 
-**The union of a crossbar.** On the down side, an output gets the largest transfer of each operation of the inputs. On the up side, an input gets each address range of the outputs, the largest beat, and the largest transfer of each operation. The sink identifiers of the outputs get blocks as the source identifiers do.
+**The union of a crossbar.** On the down side, an output gets the largest transfer of each operation of the inputs. On the up side, an input gets each address range of the outputs, their beat, and the largest transfer of each operation. A crossbar converts no width, so each output must have the same beat, as rocket-chip requires. The sink identifiers of the outputs get blocks as the source identifiers do.
 
 **The fragmenter.** A fragmenter splits a request into fragments of `min` bytes, up to requests of `max` bytes. Its client side adds the bits of `max / min`, one bit for a toggle, and one more bit when `early` is true. `early` is the early acknowledge of a `PutFullData` in rocket-chip. A manager behind the fragmenter must take at least `min` bytes for each operation that grows.
 
@@ -135,9 +140,9 @@ pub comptime fn inward(G: Graph, i: Nat) -> List[Nat]
 pub comptime fn outward(G: Graph, i: Nat) -> List[Nat]
 ```
 
-`add` puts a node into the graph and gives its index. `link` adds an edge between two indices. The nodes can come in any order. The edges into a crossbar are its inputs, in the order of the list of edges. The edges out of it are its outputs, in the same order. `find` gives the index of the node with a name. `inward` and `outward` give the indices of the edges of a node, in the order of the list of edges.
+`add` puts a node into the graph and gives its index. Each name of a graph is unique. `add` rejects a second node with a name that the graph has. `find` rejects a name that is not on exactly one node. `link` adds an edge between two indices. The nodes can come in any order. The edges into a crossbar are its inputs, in the order of the list of edges. The edges out of it are its outputs, in the same order. `find` gives the index of the node with a name. `inward` and `outward` give the indices of the edges of a node, in the order of the list of edges.
 
-`add` and `link` copy the graph in and out, as each `mut` parameter does. For a graph with some hundred nodes, push to `g.nodes` and `g.edges` directly.
+`add` and `link` copy the graph in and out, as each `mut` parameter does, and `add` compares the new name with each name. A graph of N nodes thus costs fuel in N * N. A chain of 800 nodes costs 68 million units, and the default fuel of 100 million units ends near 950 nodes. The language has no other way to grow a value in a function, so the package cannot make `add` linear. For a large graph, push to `g.nodes` and `g.edges` directly: the same chain of 800 nodes then costs 197 thousand units. `find` still rejects a name that such a graph holds twice.
 
 ## `negotiate`
 
@@ -159,6 +164,8 @@ pub comptime fn blocks(sizes: List[Nat]) -> List[Nat]
 | An edge names an index that is not a node | `edge K names no node` |
 | A client has an edge in, or a manager has an edge out | `client N has an edge in`, `manager N has an edge out` |
 | A crossbar has no edge in or no edge out | `xbar N needs an edge in and out` |
+| The outputs of a crossbar differ in their beat | `xbar N: outputs differ in their beat` |
+| `add` gets a second node with a name of the graph | `a second node N` |
 | An adapter has not exactly one edge in and one edge out | `adapter N needs one edge in and out` |
 | The edges make a cycle | `the graph has a cycle through N` |
 | Two source ranges of a client overlap | `client N: two source ranges overlap` |
@@ -185,6 +192,8 @@ instance xbar = tl::Xbar(soc::params(T[k]), soc::xbar_ranges(G, T, soc::find(G, 
 
 `xbar_ranges` gives one range for each output of a crossbar, in the order of its outputs. An output that reaches more than one range stops elaboration, because `tl::Xbar` decodes one range for each output.
 
+`lib/tilelink` has no fragmenter, no width adapter, and no atomics widget yet. Thus a design cannot build each adapter that the table negotiates, and a builder can only declare a buffer and a crossbar.
+
 `tl::Xbar` takes one parameter set for each of its ports. An output edge of the table can have fewer address bits or fewer size bits than the input edge. Thus a parent converts the messages between the crossbar and a manager with a narrower edge, as the worked example of the design does.
 
 ## Configuration
@@ -199,7 +208,7 @@ pub comptime fn resolve(C: Type, F: List[fn (C, C) -> C], none: C) -> C
 pub comptime fn alter(C: Type, F: List[fn (C, C) -> C], here: fn (C, C) -> C, none: C) -> C
 ```
 
-A configuration is a struct `C` of your design, and each field of `C` is a `Key`. The keys are thus a closed set. `none` holds each key with `set` false. A fragment is a function `fn (site: C, up: C) -> C`:
+A configuration is a struct `C` of your design, and each field of `C` is a `Key`. The keys are thus a closed set. A key holds no function and no enum, because `resolve` compares its values with `==`. Keep a builder outside the configuration, and let a key name it by an index, as `top.si` does. `none` holds each key with `set` false. A fragment is a function `fn (site: C, up: C) -> C`:
 
 - `up` is the answer of the fragments to its right. A fragment returns `up` with its own keys changed.
 - `site` is the final configuration. A fragment reads it for a value that a fragment to its left can change.
@@ -219,23 +228,27 @@ comptime fn base(site: Keys, up: Keys) -> Keys {
 
 - `key K has no value`: no fragment writes `K`, also when each key of `site` has a value.
 - `key K waits on a cycle of site reads`: a fragment writes `K`, but the chain of its reads comes back to itself.
+- `key K has no fixed point`: one more round changes the value of `K`. A fragment that reads the field `v` of `site` around `from` can do this.
+
+Before the rounds, `resolve` stops with `key K holds a function or an enum` for a key that `==` cannot compare.
 
 `alter` gives the view at one place, for example of one tile. It puts the fragment `here` in front of `F`, so `here` wins, and each `site` read of `F` sees its values. Two tiles thus see two values of one key, and each key that reads it follows.
 
-A direct read of the field `v` of `site` hides an unset key, and the checks then cannot find a cycle. A key with no value has the value of `none`, so a division by it needs a guard.
+A direct read of the field `v` of `site` hides an unset key from the flags. Only the compare of the last round finds such a value. A key with no value has the value of `none`, so a division by it needs a guard.
 
 ## Cost
 
-These are the fuel units of `cost` in both front ends. The graph alone is the cost of `add` and `link`.
+These are the fuel units of `cost` in both front ends. The graph alone is the cost of `add` and `link`, and of the configuration where the test has one.
 
 | Graph | Graph alone | Graph and table |
 | -- | -- | -- |
-| A chain of 20 crossbars | 44,911 | 132,585 |
-| A chain of 40 crossbars | 147,291 | 299,485 |
-| 5 clients and 20 managers on one crossbar | 70,835 | 206,718 |
-| `TinyRocketConfig`, 51 nodes and 49 edges | 318,141 | 495,041 |
+| A chain of 20 crossbars | 67,259 | 139,726 |
+| A chain of 40 crossbars | 231,199 | 371,166 |
+| 5 clients and 20 managers on one crossbar | 104,726 | 239,261 |
+| `TinyRocketConfig`, 51 nodes and 49 edges | 471,255 | 651,488 |
+| `RocketConfig`, 61 nodes | 624,426 | 848,165 |
 
-The table grows with the edges: 88 thousand units for 20 levels and 152 thousand for 40 levels. A negotiation that reads each input two times doubles its work for each level. The default fuel of 100 million units then ends at 18 levels.
+The table grows with the edges: 72 thousand units for 20 levels and 140 thousand for 40 levels. A negotiation that reads each input two times doubles its work for each level. The default fuel of 100 million units then ends at 18 levels.
 
 ## What the package does not model
 
@@ -252,6 +265,8 @@ The table grows with the edges: 88 thousand units for 20 levels and 152 thousand
 
 The tests of the package are the files of [`tests/source/lib/soc/`](../../tests/source/lib/soc). The suite `lib` runs each file in both front ends, and `cargo xtask svsim` simulates the emitted SystemVerilog of each file with a `STEP` line. A file with `expected-error` pins a message of `negotiate` or of `resolve`.
 
-[`tiny_rocket.si`](../../tests/source/lib/soc/tiny_rocket.si) describes the TileLink graph of the Chipyard configuration `TinyRocketConfig`. It compares the table with three kinds of facts of the reference. These are the bundles of the 59 module names that carry one, the size fields of 27 crossbar ports, and the ports of 9 devices.
+[`tiny_rocket.si`](../../tests/source/lib/soc/tiny_rocket.si) describes the TileLink graph of the Chipyard configuration `TinyRocketConfig`. It compares the table with facts of the reference. These are the bundles of 51 module names, the size fields of 27 crossbar ports, and the ports of 9 devices. 8 more module names of the serial link carry a constant bundle of the configuration, and no test counts them.
+
+[`rocket.si`](../../tests/source/lib/soc/rocket.si) is a held-out test of `RocketConfig` and `DualRocketConfig`. Its graph changes only what these configurations change. These are a data cache of TL-C, an L2 cache with 8 sink identifiers, the control device of the L2, and a memory bus. It compares 56 negotiated module names and 28 crossbar ports. The outer side of the L2 and the memory bus sit behind a cut with counts that the test chose. Their 10 names and 3 ports thus count apart.
 
 Each file names the map `lib/soc.deps` in its `DEPS` line. A change of `lib.si` needs the new digest in that map.
