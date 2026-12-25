@@ -1,0 +1,16 @@
+# The reset clock is `clock`. The two sides differ only where the reset falls before the first rising edge of `clock`.
+map = "map.txt"
+
+[reference]
+file = "../designs/clocks.sv"
+top = "clocks_first_hold"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/clocks.sv"
+top = "clocks_first_zero"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
