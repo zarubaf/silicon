@@ -423,7 +423,111 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
+
+    /// The name of the register `index` of a chain: a long path, as in a
+    /// flat hierarchy, so a comparison of two names reads many bytes.
+    fn link(prefix: &str, index: usize) -> String {
+        format!("{prefix}{}r{index:06}", "unit.stage.".repeat(8))
+    }
+
+    /// The cells and the wires of a chain of `count` registers of 8 bits,
+    /// in the RTLIL that Yosys writes. Each register reads the one before it.
+    /// Each even register has a reset through a `$mux`, and with `probe` its
+    /// `D` input is 0, as after the reset probe.
+    fn chain(prefix: &str, count: usize, probe: bool) -> String {
+        let mut text = String::new();
+        for index in 0..count {
+            let name = link(prefix, index);
+            let before = match index {
+                0 => "\\d".to_owned(),
+                _ => format!("\\{}", link(prefix, index - 1)),
+            };
+            let _ = writeln!(
+                text,
+                "  wire width 8 \\{name}\n  wire width 8 ${prefix}d{index}"
+            );
+            let d = match (index % 2, probe) {
+                (0, true) => "8'00000000".to_owned(),
+                (0, false) => format!("${prefix}d{index}"),
+                _ => before.clone(),
+            };
+            let _ = write!(
+                text,
+                "  cell $dff ${prefix}f{index}\n    parameter \\WIDTH 8\n    \
+                 parameter \\CLK_POLARITY 1'1\n    connect \\D {d}\n    \
+                 connect \\Q \\{name}\n    connect \\CLK \\clock\n  end\n  \
+                 cell $mux ${prefix}m{index}\n    parameter \\WIDTH 8\n    \
+                 connect \\A {before}\n    connect \\B 8'00000000\n    \
+                 connect \\S \\reset\n    connect \\Y ${prefix}d{index}\n  end\n"
+            );
+        }
+        text
+    }
+
+    /// A side with a chain of `count` registers.
+    fn chain_side(count: usize, probe: bool) -> String {
+        let ports = "module \\m\n  wire input 1 \\clock\n  wire input 2 \\reset\n  \
+                     wire width 8 input 3 \\d\n  wire width 8 output 4 \\q\n";
+        let last = link("", count - 1);
+        format!(
+            "{ports}{}  connect \\q \\{last}\nend\n",
+            chain("", count, probe)
+        )
+    }
+
+    /// A guard against a step of the tool whose work grows with the square of
+    /// the registers, such as a search of the text for each register. The
+    /// steps with no Yosys run on 50,000 registers of long names: the reading
+    /// of a side, the reset bits, the cone of rule 4, the map rules, the
+    /// miter, and the cut. They take about 6 s in a debug build. A search of
+    /// the miter text for each register made the cut alone take 28 minutes on
+    /// one host, so the time limit of the test runner (5 minutes) stops the
+    /// test, and it fails. The test asserts no time of its own. A search of
+    /// the registers for each register costs less, and one such step alone
+    /// can stay below the limit.
+    #[test]
+    fn the_steps_with_no_yosys_grow_with_the_registers_not_their_square() {
+        const COUNT: usize = 50_000;
+        let plain = chain_side(COUNT, false);
+        let mut side = rtlil::read(&plain, "clock", Some("reset"))
+            .unwrap()
+            .unwrap();
+        rtlil::resets(&chain_side(COUNT, true), &mut side).unwrap();
+        let pair = |kind, index| map::Pair {
+            kind,
+            reference: link("", index),
+            subject: link("", index),
+        };
+        // Each odd register has no reset in its cone, so rule 4 needs no Yosys.
+        let pairs: Vec<map::Pair> = (0..COUNT)
+            .map(|i| pair([map::Kind::Invariant, map::Kind::Start][i % 2], i))
+            .collect();
+        let source = Source {
+            file: PathBuf::new(),
+            top: "m".to_owned(),
+            clock: "clock".to_owned(),
+            reset: Some("reset".to_owned()),
+            low: false,
+        };
+        prove_starts(Path::new("."), (0, &source, &plain), &pairs, &mut side).unwrap();
+        let reset = side.registers.iter().filter(|r| !r.reset.contains(&false));
+        assert_eq!(reset.count(), COUNT / 2);
+        assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
+        let controls = [("clock", Some("reset"), false); 2];
+        let miter = miter::miter([&side, &side], controls, &pairs);
+        assert_eq!(miter.labels.len(), 1 + COUNT / 2);
+        let flat = format!(
+            "module \\{}\n{}{}end\n",
+            miter::TOP,
+            chain("R.", COUNT, false),
+            chain("S.", COUNT, false)
+        );
+        let cut = rtlil::cut(&flat, &miter.cuts).unwrap();
+        assert_eq!(cut.matches(" \\view_").count(), 2 * COUNT);
+    }
 
     #[test]
     fn a_pair_file_gives_the_sides_and_the_engines() {
