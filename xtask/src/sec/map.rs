@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The register map of a pair, and its rules that need no engine (the
+//! The register map of a pair, and its checks that need no engine (the
 //! design of the Chipyard equivalence, section 4.2).
 //!
 //! The map is a text file. Each line has three words: a kind, a register of
 //! the reference, and a register of the subject. A `#` starts a comment.
 //!
-//! - `start`: a pair of the start relation. In cycle 1, both registers take
-//!   one fresh shared value. The pair is a part of the claim, so the four
-//!   rules guard it.
-//! - `invariant`: the engine proves that the two registers are equal from
-//!   cycle 1 on. A wrong pair makes the proof fail.
+//! - `power-on`: the two registers have one free value at power-on, before
+//!   cycle 0. Each other register bit has its own free value. The lines only
+//!   choose the witness of the claim, so a wrong line can make a correct pair
+//!   fail, but it cannot make two different designs pass.
+//! - `invariant`: the engine proves that the two registers are equal in each
+//!   cycle. The line implies its `power-on` line.
+//!
+//! The lines must pair the bits one to one. A register of a line holds whole
+//! bits, so a register is in at most one line, and the two registers of a
+//! line have the same width. No paired bit has a start value: the reading of
+//! a side gives each start value a fault ([`super::rtlil::read`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +25,7 @@ use super::rtlil::{Register, Side};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Start,
+    PowerOn,
     Invariant,
 }
 
@@ -39,10 +45,14 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
         let words: Vec<&str> = code.split_whitespace().collect();
         let (kind, reference, subject) = match words.as_slice() {
             [] => continue,
-            ["start", reference, subject] => (Kind::Start, reference, subject),
+            ["power-on", reference, subject] => (Kind::PowerOn, reference, subject),
             ["invariant", reference, subject] => (Kind::Invariant, reference, subject),
+            ["start", ..] => bail!(
+                "line {}: the kind `start` is gone: a `power-on` line pairs the power-on values",
+                index + 1
+            ),
             _ => bail!(
-                "line {}: expected `start` or `invariant` and two registers: `{line}`",
+                "line {}: expected `power-on` or `invariant` and two registers: `{line}`",
                 index + 1
             ),
         };
@@ -65,23 +75,21 @@ fn by_name(side: &Side) -> BTreeMap<&str, &Register> {
     found
 }
 
-/// The faults of `pairs` on the two sides. Each pair needs two registers of
-/// equal width. The start relation must be a function (rule 1) and injective
-/// (rule 2), with equal widths (rule 3), and the reset must not set either
-/// register (rule 4). Rule 4 needs a proof for each register of the pair:
-/// the next value of cycle 0 does not depend on the reset
-/// ([`super::engine::reset_sets`]).
+/// The faults of `pairs` on the two sides. Each line names a register of
+/// each side, and the two registers have the same width. Each line of each
+/// kind pairs power-on values, so a register in a second line is a fault,
+/// also with the same partner: the pairs of bits must be one to one.
 pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
     let mut faults = Vec::new();
     let (names_r, names_s) = (by_name(reference), by_name(subject));
-    // The registers of the start pairs before the pair of the loop.
     let (mut earlier_r, mut earlier_s) = (BTreeSet::new(), BTreeSet::new());
     for pair in pairs {
         let (r, s) = (&pair.reference, &pair.subject);
-        let earlier = (earlier_r.contains(r), earlier_s.contains(s));
-        if pair.kind == Kind::Start {
-            earlier_r.insert(r);
-            earlier_s.insert(s);
+        if !earlier_r.insert(r) {
+            faults.push(format!("`{r}` of the reference is in two lines"));
+        }
+        if !earlier_s.insert(s) {
+            faults.push(format!("`{s}` of the subject is in two lines"));
         }
         let (Some(first), Some(second)) = (names_r.get(r.as_str()), names_s.get(s.as_str())) else {
             let (name, side) = if names_r.contains_key(r.as_str()) {
@@ -92,30 +100,11 @@ pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
             faults.push(format!("`{name}` is no register of the {side}"));
             continue;
         };
-        let (wide, narrow) = (first.reset.len(), second.reset.len());
-        if wide != narrow {
+        if first.width != second.width {
             faults.push(format!(
-                "rule 3: the pair `{r}`/`{s}` has the widths {wide} and {narrow}"
+                "the pair `{r}`/`{s}` has the widths {} and {}",
+                first.width, second.width
             ));
-        }
-        if pair.kind != Kind::Start {
-            continue;
-        }
-        if earlier.0 {
-            faults.push(format!("rule 1: `{r}` of the reference has two partners"));
-        }
-        if earlier.1 {
-            faults.push(format!(
-                "rule 2: `{s}` of the subject is the partner of two registers"
-            ));
-        }
-        for (register, name, side) in [(first, r, "reference"), (second, s, "subject")] {
-            if !register.unset {
-                faults.push(format!(
-                    "rule 4: no proof that the reset does not set `{name}` of the {side}; \
-                     remove the line `start {r} {s}`"
-                ));
-            }
         }
     }
     faults

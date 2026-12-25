@@ -2,29 +2,22 @@
 //! The miter of one unit: the proof obligation of the design of the Chipyard
 //! equivalence, section 4.1, as one Verilog module for `sby`.
 //!
-//! - The start state of each register is free, and the two sides are
-//!   independent in it. The module gives no register of a side a start value.
-//! - Cycle 0 is the reset cycle. The only assumption is that the reset is 1
-//!   in it.
-//! - In cycle 1, each register bit with no reset reads as a fresh value in
-//!   place of its update of cycle 0. A pair of the start relation gets one
-//!   value for both sides, and each other register gets its own value. A bit
-//!   with a reset keeps its real value, which is the reset value. Thus no
-//!   value of cycle 0 reaches cycle 1, and the equal inputs of the two sides
-//!   in cycle 0 lose no behavior.
-//! - From cycle 1 on, the inputs are equal, and the reset is a free input.
-//!   Each output must be equal on the two sides, and so must each pair of
-//!   the kind `invariant`.
-//! - A cover reaches cycle 2, so the assumption removes no trace.
-//!
-//! The fresh value is not an assumption. An assumption "the two registers
-//! are equal in cycle 1" is wrong: for `r <= d` against `r <= ~d` with no
-//! reset, no trace has equal values in cycle 1, each trace is removed, and
-//! the proof passes. Here both registers read as one value in cycle 1, they
-//! hold `d` and `~d` in cycle 2, and the output differs (`tests/sec/vacuous`).
+//! - Each register bit has a free value at power-on, before cycle 0, and the
+//!   two sides are independent in it. The module gives no register of a side
+//!   a start value.
+//! - The two registers of a line of the map have one power-on value: an
+//!   assumption on the start state in cycle 0. The lines pair bits one to
+//!   one, and no paired bit has a start value, so the assumption only
+//!   chooses the witness of the claim ([`super::map`]).
+//! - The inputs are equal in each cycle from cycle 0 on. The reset is 1 in
+//!   cycle 0 and a free input after it.
+//! - Each output must be equal on the two sides in each cycle from cycle 0
+//!   on, and so must each pair of the kind `invariant`.
+//! - A cover reaches cycle 2, so the assumptions remove no trace.
 //!
 //! Each register of a side is cut in the flat netlist: its cell drives the
 //! wire `own`, and the miter drives the readers of the register with `view`.
+//! The miter reads the register through these wires.
 //!
 //! An `x` that a cell makes is a free value in each cycle, as the design says
 //! for an `x` (section 4.5). Each cell has its own value, so the two sides
@@ -165,20 +158,7 @@ pub fn miter(
     }
     text.push_str("\n);\n  reg [1:0] cycle = 2'd0;\n");
     text.push_str("  always @(posedge clock) if (!cycle[1]) cycle <= cycle + 2'd1;\n");
-    text.push_str("  wire first = cycle == 2'd1;\n");
     let mut cuts = Vec::new();
-    // The first start pair of each register, and the first register of each
-    // name, on each side.
-    let mut starts: [BTreeMap<&str, usize>; 2] = Default::default();
-    for (at, pair) in pairs
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.kind == Kind::Start)
-    {
-        for (side, name) in [&pair.reference, &pair.subject].into_iter().enumerate() {
-            starts[side].entry(name.as_str()).or_insert(at);
-        }
-    }
     let mut registers: [BTreeMap<&str, usize>; 2] = Default::default();
     for (side, found) in registers.iter_mut().enumerate() {
         for (at, register) in sides[side].registers.iter().enumerate() {
@@ -199,52 +179,36 @@ pub fn miter(
         let _ = writeln!(text, "  {module} {instance} ({});", pins.join(", "));
         for (i, register) in sides[side].registers.iter().enumerate() {
             let (own, view) = (wire("own", side, i), wire("view", side, i));
-            let width = register.reset.len();
-            let start = starts[side].get(register.name.as_str()).copied();
-            let fresh = start.map_or_else(|| wire("fresh", side, i), |p| format!("start_{p}"));
-            let mask = |keep: bool| {
-                let bits = register
-                    .reset
-                    .iter()
-                    .rev()
-                    .map(|bit| if *bit == keep { '1' } else { '0' });
-                format!("{width}'b{}", bits.collect::<String>())
-            };
-            let (kept, free, span) = (mask(true), mask(false), range(width));
-            // The reference side declares the one value of a start pair.
-            if register.reset.contains(&false) && (start.is_none() || side == 0) {
-                let _ = writeln!(text, "  wire {span} {fresh} = $anyseq;");
-            }
+            let span = range(register.width);
             let _ = writeln!(text, "  (* keep *) wire {span} {own};");
-            // In cycle 1, a bit with no reset reads as the fresh value.
-            let value = if register.reset.contains(&false) {
-                format!("first ? ({own} & {kept}) | ({fresh} & {free}) : {own}")
-            } else {
-                own.clone()
-            };
-            let _ = writeln!(text, "  wire {span} {view} = {value};");
+            let _ = writeln!(text, "  wire {span} {view} = {own};");
             cuts.push((format!("{instance}.{}", register.name), own, view));
         }
     }
     let mut labels = Vec::new();
-    text.push_str("  always @* begin\n    if (cycle == 2'd0) assume (reset);\n");
-    text.push_str("    if (cycle != 2'd0) begin\n");
+    let index = |side: usize, name: &str| registers[side].get(name).copied();
+    let found = |pair: &Pair| (index(0, &pair.reference), index(1, &pair.subject));
+    text.push_str("  always @* begin\n    if (cycle == 2'd0) begin\n      assume (reset);\n");
+    for pair in pairs {
+        if let (Some(r), Some(s)) = found(pair) {
+            let _ = writeln!(text, "      assume (own_r_{r} == own_s_{s});");
+        }
+    }
+    text.push_str("    end\n");
     for (i, (name, _, _)) in outputs() {
-        let _ = writeln!(text, "      out_{i}: assert (out_r_{i} == out_s_{i});");
+        let _ = writeln!(text, "    out_{i}: assert (out_r_{i} == out_s_{i});");
         labels.push((format!("out_{i}"), format!("the output `{name}`")));
     }
-    let index = |side: usize, name: &str| registers[side].get(name).copied();
     for (i, pair) in pairs.iter().enumerate() {
-        let found = (index(0, &pair.reference), index(1, &pair.subject));
-        if let (Kind::Invariant, (Some(r), Some(s))) = (pair.kind, found) {
-            let _ = writeln!(text, "      inv_{i}: assert (view_r_{r} == view_s_{s});");
+        if let (Kind::Invariant, (Some(r), Some(s))) = (pair.kind, found(pair)) {
+            let _ = writeln!(text, "    inv_{i}: assert (view_r_{r} == view_s_{s});");
             let shown = format!("the pair `{}`/`{}`", pair.reference, pair.subject);
             labels.push((format!("inv_{i}"), shown));
         }
     }
     let _ = writeln!(
         text,
-        "    end\n    {COVER}: cover (cycle == 2'd2);\n  end\nendmodule"
+        "    {COVER}: cover (cycle == 2'd2);\n  end\nendmodule"
     );
     Miter {
         verilog: text,

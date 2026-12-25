@@ -3,7 +3,6 @@
 //! builds the miter, and `sby` runs an engine on it. Each warning of Yosys
 //! is an error, as in `cargo xtask svsim`.
 
-use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -12,7 +11,6 @@ use anyhow::{Context, Result, bail};
 use super::miter::{FREE, Miter, SIDES, TOP};
 use super::pattern::concatenations;
 use super::rtlil;
-use crate::lec::sv::escaped;
 
 /// The tools that the check runs. The development shell has each of them.
 /// The engine `abc pdr` uses the `yosys-abc` of Yosys.
@@ -39,8 +37,7 @@ pub fn require() -> Result<()> {
 }
 
 /// Runs Yosys with `commands` in the directory `dir`. The commands go to a
-/// script file: a query for each register of a large side is longer than
-/// the limit of one argument of a process.
+/// script file, so their length has no limit of a process argument.
 fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
     std::fs::write(dir.join("run.ys"), commands.join("\n") + "\n")?;
     let mut command = Command::new("yosys");
@@ -96,114 +93,6 @@ pub fn read_side(dir: &Path, file: &Path, top: &str, side: usize) -> Result<Stri
     Ok(std::fs::read_to_string(dir.join(format!("{module}.il")))?)
 }
 
-/// The RTLIL of the side `side` that [`read_side`] wrote, with the input
-/// `reset` at the bit `active`, after the constant propagation of Yosys. The
-/// propagation keeps each `x` (`-keepdc`), so a constant there is a constant
-/// for each value of the state and of the other inputs. `-nounset` keeps the
-/// connections that read the input. Each register cell is kept: with the
-/// reset active, a register that only other registers read has no reader,
-/// and `opt_clean` would remove it and its reset with it. The attribute
-/// changes no value, so the probe still finds a reset only where the `D`
-/// input of the register is a constant.
-pub fn reset_probe(dir: &Path, side: usize, reset: &str, active: bool) -> Result<String> {
-    let module = SIDES[side].0;
-    let script = format!(
-        "read_rtlil {module}.il; setattr -set keep 1 t:$dff; \
-         connect -nounset -set \\{reset} 1'{}; opt_expr -keepdc -fine; opt_clean; \
-         write_rtlil {module}.reset.il",
-        u8::from(active)
-    );
-    yosys(dir, &[script]).context("the reset probe")?;
-    Ok(std::fs::read_to_string(
-        dir.join(format!("{module}.reset.il")),
-    )?)
-}
-
-/// The limit of one SAT query of Yosys, in seconds.
-const SAT_TIMEOUT: usize = 60;
-
-/// Asks Yosys for each register of `starts` of the side `side` that
-/// [`read_side`] wrote: does a proof show that the reset does not set it?
-/// Two copies `a` and `b` of the side share each input other than the
-/// reset, which is active in `a` and not in `b`. `sat -seq 2` gives both
-/// copies one free state in step 1, so step 2 holds the two next values of
-/// cycle 0. A register has a proof when the two next values are equal for
-/// each state and each input. `controls` names the clock and the reset, and
-/// whether the reset acts on 0; `inputs` are the other inputs, and
-/// `registers` each register of the side. A model, a time-out, and no answer
-/// give no proof.
-pub fn reset_sets(
-    dir: &Path,
-    side: usize,
-    controls: (&str, &str, bool),
-    inputs: &[(&str, usize)],
-    registers: &[&str],
-    starts: &[&str],
-) -> Result<Vec<bool>> {
-    let module = SIDES[side].0;
-    let (clock, reset, low) = controls;
-    let mut text = format!("module sec_probe(input {}", escaped(clock));
-    for (name, width) in inputs {
-        let _ = write!(text, ", input [{}:0] {}", width - 1, escaped(name));
-    }
-    text.push_str(
-        ");
-",
-    );
-    for (copy, active) in [("a", true), ("b", false)] {
-        let level = u8::from(active != low);
-        let mut pins = vec![format!(".{}({})", escaped(clock), escaped(clock))];
-        pins.push(format!(".{}(1'b{level})", escaped(reset)));
-        pins.extend(
-            inputs
-                .iter()
-                .map(|(n, _)| format!(".{}({})", escaped(n), escaped(n))),
-        );
-        let _ = writeln!(text, "  {module} {copy} ({});", pins.join(", "));
-    }
-    text.push_str("endmodule\n");
-    std::fs::write(dir.join(format!("{module}.probe.sv")), text)?;
-    let both = |option: &str, names: &[&str]| {
-        names.iter().fold(String::new(), |mut text, r| {
-            let _ = write!(text, " {option} \\a.{r} \\b.{r}");
-            text
-        })
-    };
-    let same = both("-set-at 1", registers);
-    let query = |name: &str, proves: &[&str]| {
-        let proves = both("-prove", proves);
-        format!(
-            "tee -q -o {module}.{name}.log sat -seq 2{same} -prove-skip 1{proves} \
-             -timeout {SAT_TIMEOUT}"
-        )
-    };
-    let proved = |name: &str| {
-        let log = std::fs::read_to_string(dir.join(format!("{module}.{name}.log")));
-        log.map(|log| log.contains("SAT proof finished - no model found: SUCCESS!"))
-    };
-    let read = format!(
-        "read_rtlil {module}.il; read_verilog -sv {module}.probe.sv; \
-         hierarchy -top sec_probe; proc; flatten"
-    );
-    // One query for all registers first: it is the usual case, and it is one
-    // run of the solver.
-    let all = format!("{read}; {}", query("all", starts));
-    yosys(dir, &[all]).context("the reset query of the start relation")?;
-    if proved("all")? {
-        return Ok(vec![true; starts.len()]);
-    }
-    let mut each = read;
-    for (index, start) in starts.iter().enumerate() {
-        let _ = write!(each, "; {}", query(&format!("start{index}"), &[start]));
-    }
-    yosys(dir, &[each]).context("the reset query of the start relation")?;
-    let mut found = Vec::new();
-    for index in 0..starts.len() {
-        found.push(proved(&format!("start{index}"))?);
-    }
-    Ok(found)
-}
-
 /// Builds the flat netlist `miter.il` of `miter` in `dir`, from the two
 /// sides that [`read_side`] wrote there. The map [`FREE`] then gives each
 /// `x` of a cell a free value. One iteration of `techmap` maps each such
@@ -239,7 +128,10 @@ pub enum Status {
 }
 
 /// Reads the log of `sby`: the status, and each failed assertion and each
-/// reached cover of a trace from the start, by label and cycle.
+/// reached cover of a trace from the start, by label and cycle. `sby` gives
+/// no step for an event of step 0. An event of a failed induction step has
+/// no step either, and its trace does not start at cycle 0, so it does not
+/// count.
 fn parse_log(log: &str) -> Result<(Status, Vec<(String, usize)>)> {
     let done = log
         .lines()
@@ -253,12 +145,21 @@ fn parse_log(log: &str) -> Result<(Status, Vec<(String, usize)>)> {
     };
     let prefix = format!("{TOP}.");
     let mut events = Vec::new();
+    let mut induction = false;
     for line in log.lines().filter(|l| l.contains(" summary: ")) {
+        if line.contains(" counterexample trace") {
+            induction = line.contains("[induction]");
+        } else if line.contains(" returned ") {
+            induction = line.ends_with(" for induction");
+        }
         let words: Vec<&str> = line.split_whitespace().collect();
-        let label = words.iter().find_map(|w| w.strip_prefix(&prefix));
-        // The trace of a failed induction step has no cycle: it does not start at cycle 0.
-        if let (Some(label), [.., "step", step]) = (label, words.as_slice()) {
-            events.push((label.to_owned(), step.parse()?));
+        let Some(label) = words.iter().find_map(|w| w.strip_prefix(&prefix)) else {
+            continue;
+        };
+        match words.as_slice() {
+            [.., "step", step] => events.push((label.to_owned(), step.parse()?)),
+            _ if !induction => events.push((label.to_owned(), 0)),
+            _ => {}
         }
     }
     Ok((status, events))
@@ -324,6 +225,25 @@ mod tests {
             "DONE (FAIL, rc=2)",
         ]);
         assert_eq!(run.unwrap(), (Status::Fail, vec![("out_0".to_owned(), 2)]));
+    }
+
+    #[test]
+    fn an_event_of_step_0_has_no_step_in_the_log() {
+        let run = parse(&[
+            "summary: counterexample trace [basecase]: p/engine_0/trace.vcd",
+            "summary:   failed assertion sec_miter.out_1 at miter.sv:17.5-17.39",
+            "summary: counterexample trace [induction]: p/engine_0/trace_induct.vcd",
+            "summary:   failed assertion sec_miter.out_0 at miter.sv:16.5-16.39",
+            "DONE (FAIL, rc=2)",
+        ]);
+        assert_eq!(run.unwrap(), (Status::Fail, vec![("out_1".to_owned(), 0)]));
+        // `abc pdr` names its trace with no kind.
+        let run = parse(&[
+            "summary: counterexample trace: p/engine_0/trace.vcd",
+            "summary:   failed assertion sec_miter.out_0 at miter.sv:16.5-16.39",
+            "DONE (FAIL, rc=2)",
+        ]);
+        assert_eq!(run.unwrap(), (Status::Fail, vec![("out_0".to_owned(), 0)]));
     }
 
     #[test]
