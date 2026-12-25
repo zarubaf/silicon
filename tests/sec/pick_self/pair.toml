@@ -1,4 +1,6 @@
 # A dynamic bit select and a `case` statement against themselves.
+# With outputs in the reset cycle, the design fails against itself in cycle 0:
+# a power-on index of 3 reads an `x`. Thus its outputs are 0 in a reset cycle.
 map = "map.txt"
 
 [reference]
