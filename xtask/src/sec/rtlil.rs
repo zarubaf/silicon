@@ -537,13 +537,11 @@ mod tests {
             ("connect $n \\rst", "connect $n { \\clock_b }"),
         ] {
             let data = two.replace(from, to);
-            assert_eq!(
-                read(&data).err().unwrap(),
-                "the clock `clock_b` is read as data"
-            );
-            // One clock is a free input in each cycle, so it can be data.
-            let one = super::read(&data, &["clock_b"], Some("rst")).unwrap();
-            assert!(!one.is_err_and(|f| f.contains("data")), "{to}");
+            let fault = "the clock `clock_b` is read as data";
+            assert_eq!(read(&data).err().unwrap(), fault);
+            // One clock is no free value of the engines either.
+            let one = super::read(&on_b.replace(from, to), &["clock_b"], Some("rst")).unwrap();
+            assert_eq!(one.err().unwrap(), fault, "{to}");
         }
     }
 
