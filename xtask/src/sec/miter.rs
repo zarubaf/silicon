@@ -410,6 +410,7 @@ mod tests {
         Side {
             ports,
             registers: registers.iter().map(register).collect(),
+            clocked: Vec::new(),
         }
     }
 

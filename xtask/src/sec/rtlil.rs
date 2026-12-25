@@ -31,6 +31,71 @@ pub const REGISTERS: [&str; 3] = ["$dff", "$adff", "$adffe"];
 pub struct Side {
     pub ports: Vec<Port>,
     pub registers: Vec<Register>,
+    /// Each output port that a clock reaches, and whether it is that clock
+    /// with no cell between. A pin of a child stand-in is such a port.
+    pub clocked: Vec<(String, bool)>,
+}
+
+/// The kinds of end of a clock in the netlist of a side after `proc` and
+/// `flatten` (the design, section 4.12). A connection and a cell of
+/// [`PLAIN`] or [`FREE`] pass a clock on, so they are no end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    RegisterClock,
+    ChildClock,
+    Output,
+    ChildData,
+    RegisterInput,
+    Other,
+}
+
+/// What the tool does with an end of a clock in one mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    Permit,
+    Steps,
+    Refuse,
+}
+
+impl End {
+    /// The name of the kind in the table of the design.
+    pub fn name(self) -> &'static str {
+        match self {
+            End::RegisterClock => "register clock pin",
+            End::ChildClock => "child clock pin",
+            End::Output => "output",
+            End::ChildData => "child data pin",
+            End::RegisterInput => "register input",
+            End::Other => "other cell",
+        }
+    }
+
+    /// What the tool does with the end in cycles, or in steps with `steps`.
+    /// In cycles, the engines read a clock as 0, so only a clock pin is a
+    /// faithful use of it there.
+    pub fn rule(self, steps: bool) -> Use {
+        match self {
+            End::RegisterClock | End::ChildClock => Use::Permit,
+            End::Output | End::ChildData if steps => Use::Permit,
+            End::Output | End::ChildData => Use::Steps,
+            End::RegisterInput | End::Other => Use::Refuse,
+        }
+    }
+
+    /// The end at the pin `port` of a cell of the kind `kind`, or `None` for
+    /// a cell that passes a clock on. `direct` tells whether the pin is the
+    /// clock with no cell between. Each cell of no known kind is an end of
+    /// the kind `Other`.
+    pub fn of_cell(kind: &str, port: &str, direct: bool) -> Option<End> {
+        match kind {
+            kind if REGISTERS.contains(&kind) && port == "\\CLK" && direct => {
+                Some(End::RegisterClock)
+            }
+            kind if REGISTERS.contains(&kind) => Some(End::RegisterInput),
+            kind if PLAIN.contains(&kind) || FREE.contains(&kind) => None,
+            _ => Some(End::Other),
+        }
+    }
 }
 
 /// A cell: its kind, its name, and its parameters and its connections by
@@ -391,10 +456,11 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
         return Ok(Err(format!("the constant `{constant}` has an `x`")));
     }
     let clock_wires = module.clock_wires(clocks);
-    let (graph, held) = if module.cells.iter().any(Cell::is_asynchronous) {
-        (graph(&module), held(&module))
+    let graph = graph(&module);
+    let held = if module.cells.iter().any(Cell::is_asynchronous) {
+        held(&module)
     } else {
-        Default::default()
+        BTreeSet::new()
     };
     let mut registers = Vec::new();
     for cell in &module.cells {
@@ -429,30 +495,71 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
             asynchronous: asynchronous.then(|| cell.is_one("\\ARST_POLARITY")),
         });
     }
-    if let Some(clock) = clocks.iter().find(|c| read_as_data(&module, c)) {
-        return Ok(Err(format!("the clock `{clock}` is read as data")));
+    let mut clocked = Vec::new();
+    for clock in clocks {
+        match clock_ends(&module, &graph, clock) {
+            Ok(found) => clocked.extend(found),
+            Err(fault) => return Ok(Err(fault)),
+        }
     }
-    Ok(Ok(Side { ports, registers }))
+    Ok(Ok(Side {
+        ports,
+        registers,
+        clocked,
+    }))
 }
 
-/// Whether a signal other than the clock pin of a register reads the clock
-/// `clock` of `module`. In steps, a register reads its inputs in the step
-/// before the edge of its clock (`clk2fflogic`). A register that reads its
-/// own clock then reads 0, and a simulator reads 1 (the design, section
-/// 4.10). In cycles, the engines do not give the clock a free value either
-/// (`clock_data_one`). Thus a clock can drive only clock pins and outputs of
-/// the side, with no cell between.
-fn read_as_data(module: &Module, clock: &str) -> bool {
+/// The output ports that the clock `clock` of `module` reaches through
+/// `graph`, the paths of the module, each with whether it is the clock with
+/// no cell between. A cell end that [`End::rule`] refuses in both modes is a
+/// fault (the design, section 4.12).
+fn clock_ends(
+    module: &Module,
+    graph: &BTreeMap<&str, Vec<&str>>,
+    clock: &str,
+) -> Result<Vec<(String, bool)>, String> {
     let group = module.group(&format!("\\{clock}"));
-    let read = |value: &str| value.split_whitespace().any(|w| group.contains(w));
-    let cells = module.cells.iter().flat_map(|cell| {
-        let clock = REGISTERS.contains(&cell.kind.as_str());
-        let data = move |(port, _): &(&String, &String)| !clock || *port != "\\CLK";
-        cell.connects.iter().filter(data)
-    });
-    let links = module.links.iter().filter(|link| link.len() != 2);
-    cells.map(|(_, value)| value.as_str()).any(read)
-        || links.flatten().any(|word| group.contains(word))
+    let mut forward: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (wire, read) in graph {
+        for source in read {
+            forward.entry(source).or_default().push(wire);
+        }
+    }
+    let mut reached: BTreeSet<&str> = BTreeSet::new();
+    let mut work: Vec<&str> = group.iter().map(String::as_str).collect();
+    while let Some(wire) = work.pop() {
+        if reached.insert(wire) {
+            work.extend(forward.get(wire).into_iter().flatten());
+        }
+    }
+    for cell in &module.cells {
+        for (port, value) in &cell.connects {
+            let read = wires(value.split_whitespace()).any(|w| reached.contains(w));
+            if drives(cell, port) || !read {
+                continue;
+            }
+            let end = End::of_cell(&cell.kind, port, group.contains(value));
+            match end.map(|end| (end, end.rule(true))) {
+                Some((End::RegisterInput, Use::Refuse)) => {
+                    return Err(format!("the clock `{clock}` is read as data"));
+                }
+                Some((end, Use::Refuse)) => {
+                    let (kind, name) = (&cell.kind, end.name());
+                    return Err(format!(
+                        "the clock `{clock}` reaches a cell `{kind}`, an end of the kind `{name}`"
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    let outputs = module
+        .wires
+        .iter()
+        .filter(|w| w.2.as_deref() == Some("output"));
+    let outputs = outputs.filter(|w| reached.contains(w.0.as_str()));
+    let found = outputs.filter_map(|w| Some((public(&w.0)?.to_owned(), group.contains(&w.0))));
+    Ok(found.collect())
 }
 
 /// One cut of a register of the flat miter: the wire of the register, the
@@ -682,6 +789,74 @@ mod tests {
             let one = super::read(&on_b.replace(from, to), &["clock_b"], Some("rst")).unwrap();
             assert_eq!(one.err().unwrap(), fault, "{to}");
         }
+    }
+
+    #[test]
+    fn each_end_of_a_clock_has_a_row_in_the_table_of_the_design() {
+        // Each kind, in the order of the table of the design. The match fails
+        // to compile when a kind is missing here.
+        let all = [
+            End::RegisterClock,
+            End::ChildClock,
+            End::Output,
+            End::ChildData,
+            End::RegisterInput,
+            End::Other,
+        ];
+        let index = |end: End| match end {
+            End::RegisterClock => 0,
+            End::ChildClock => 1,
+            End::Output => 2,
+            End::ChildData => 3,
+            End::RegisterInput => 4,
+            End::Other => 5,
+        };
+        for end in all {
+            assert_eq!(all[index(end)], end);
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../doc/design/2026-12-22-chipyard-equivalence.md"
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        let table = text.split("#### The ends of a clock").nth(1).unwrap();
+        let table = table.split("####").next().unwrap();
+        let rows: Vec<&str> = table
+            .lines()
+            .filter_map(|l| l.strip_prefix("| `")?.split('`').next())
+            .collect();
+        let names: Vec<&str> = all.iter().map(|e| e.name()).collect();
+        assert_eq!(rows, names);
+    }
+
+    #[test]
+    fn a_clock_pin_is_permitted_and_an_unknown_end_is_refused() {
+        let at = |kind, port, direct| End::of_cell(kind, port, direct);
+        assert_eq!(at("$adff", "\\CLK", true), Some(End::RegisterClock));
+        assert_eq!(at("$dff", "\\CLK", false), Some(End::RegisterInput));
+        assert_eq!(at("$dff", "\\D", true), Some(End::RegisterInput));
+        assert_eq!(at("$adff", "\\ARST", true), Some(End::RegisterInput));
+        assert_eq!(at("$and", "\\A", true), None);
+        assert_eq!(at("$shiftx", "\\B", false), None);
+        assert_eq!(at("$tribuf", "\\A", true), Some(End::Other));
+        for steps in [false, true] {
+            assert_eq!(End::Other.rule(steps), Use::Refuse);
+            assert_eq!(End::RegisterInput.rule(steps), Use::Refuse);
+            assert_eq!(End::ChildClock.rule(steps), Use::Permit);
+        }
+        assert_eq!(End::Output.rule(false), Use::Steps);
+        assert_eq!(End::ChildData.rule(true), Use::Permit);
+    }
+
+    #[test]
+    fn a_clock_at_an_output_is_an_end_of_the_side() {
+        let output = PLAIN.replace("  wire $n\n", "  wire output 5 \\o\n  wire $n\n");
+        let direct = output.replace("  connect $n \\rst\n", "  connect \\o \\u.clock\n");
+        assert_eq!(side(&direct).unwrap().clocked, [("o".to_owned(), true)]);
+        let not = "  cell $not $c\n    connect \\A \\clock\n    connect \\Y \\o\n  end\n";
+        let through = output.replace("  connect $n \\rst\n", not);
+        assert_eq!(side(&through).unwrap().clocked, [("o".to_owned(), false)]);
+        assert!(side(PLAIN).unwrap().clocked.is_empty());
     }
 
     #[test]
