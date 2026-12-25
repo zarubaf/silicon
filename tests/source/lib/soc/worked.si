@@ -1,0 +1,95 @@
+// The package `soc`: the worked example of appendix A of the diplomacy design, with the table of the library. A client with 4 source identifiers sends a `Get` through a crossbar to two managers of 4,096 bytes, each behind a fragmenter as in the PRCI bus of the reference. The crossbar link gets 21 address bits, 64 data bits, 2 source bits, 1 sink bit, and 3 size bits. A request to an address of no manager goes to the `Error` manager of the crossbar.
+// TOP Soc()
+// DEPS ../../../../lib/soc.deps
+import base as b;
+import tilelink as tl;
+import soc as soc;
+
+comptime fn described() -> soc::Graph {
+    let mut g = soc::graph();
+    let client = soc::add(g, soc::source("client", 4, soc::reads(8)));
+    let xbar = soc::add(g, soc::xbar("xbar"));
+    soc::link(g, client, xbar);
+    let bases = [0x100000, 0x110000];
+    comptime for i in 0..2 {
+        let fragmenter = soc::add(g, soc::fragmenter("fragmenter_" + str(i), 8, 64, false));
+        let device = soc::add(g, soc::device("device_" + str(i), bases[i], 0x1000, 8, soc::accesses(8)));
+        soc::link(g, xbar, fragmenter);
+        soc::link(g, fragmenter, device);
+    }
+    return g;
+}
+// A client and one manager of 4,096 bytes at the address 0 that takes transfers of 4,096 bytes.
+comptime fn wide() -> soc::Graph {
+    let mut g = soc::graph();
+    let client = soc::add(g, soc::source("client", 4, soc::reads(8)));
+    let device = soc::add(g, soc::device("device", 0, 0x1000, 8, soc::accesses(4096)));
+    soc::link(g, client, device);
+    return g;
+}
+const G: soc::Graph = described();
+const T: List[soc::Link] = soc::negotiate(G);
+
+// A client that sends a `Get` of one beat to `address` while `go` is true.
+module Client(comptime P: tl::Params) {
+    input go: Bool;
+    input address: UInt[P.address];
+    output out_a: b::Valid[tl::A[P]];
+    input out_a_ready: Bool;
+    input out_d: b::Valid[tl::D[P]];
+    output out_d_ready: Bool;
+    output got: Bool;
+    out_a := b::Valid[tl::A[P]](tl::A[P](tl::OpA::Get, 0, 3, 0, address, 255, 0, false), go);
+    out_d_ready := true;
+    got := out_d.valid;
+}
+// A manager that answers each request at once with `AccessAckData` and the data 0.
+module Manager(comptime Q: tl::Params) {
+    input in_a: b::Valid[tl::A[Q]];
+    output in_a_ready: Bool;
+    output in_d: b::Valid[tl::D[Q]];
+    input in_d_ready: Bool;
+    in_a_ready := in_d_ready;
+    in_d := b::Valid[tl::D[Q]](tl::D[Q](tl::OpD::AccessAckData, 0, in_a.data.size, in_a.data.source, 0, false, 0, false), in_a.valid);
+}
+
+module Soc() {
+    let client = soc::find(G, "client");
+    let xbar = soc::find(G, "xbar");
+    let P = soc::params(T[soc::outward(G, client)[0]]);
+    diagnostic("crossbar link", P);
+    static_assert(P == tl::Params(21, 64, 2, 1, 3, false), "the crossbar link");
+    let W = soc::negotiate(wide());
+    static_assert(soc::params(W[0]) == tl::Params(12, 64, 2, 1, 4, false), "the link to a wide manager");
+    input go: Bool;
+    input address: UInt[P.address];
+    output got: Bool;
+    instance c = Client(P);
+    let R = soc::xbar_ranges(G, T, xbar);
+    instance x = tl::Xbar(P, R);
+    c.go := go;
+    c.address := address;
+    got := c.got;
+    x.in_a := c.out_a;
+    c.out_a_ready := x.in_a_ready;
+    c.out_d := x.in_d;
+    x.in_d_ready := c.out_d_ready;
+    let outs = soc::outward(G, xbar);
+    comptime for i in 0..2 {
+        // The library has no fragmenter widget yet, so each manager takes the link of the crossbar output.
+        let Q = soc::params(T[outs[i]]);
+        diagnostic("manager link", Q);
+        static_assert(Q == P, "a manager link");
+        instance manager = Manager(Q);
+        manager.in_a := x.out_a[i];
+        x.out_a_ready[i] := manager.in_a_ready;
+        x.out_d[i] := manager.in_d;
+        manager.in_d_ready := x.out_d_ready[i];
+    }
+}
+// STEP in=(clock$0rst true address 0 go false) out=(got false)
+// STEP in=(clock$0rst false address 1048576 go true) out=(got true)
+// STEP in=(clock$0rst false address 1114120 go true) out=(got true)
+// STEP in=(clock$0rst false address 1179648 go true) out=(got false)
+// STEP in=(clock$0rst false address 0 go false) out=(got true)
+// STEP in=(clock$0rst false address 0 go false) out=(got false)
