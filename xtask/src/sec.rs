@@ -244,13 +244,14 @@ fn stand_in_faults(children: &[[&str; 2]], sides: [&mut Read; 2], pair: &Pair) -
 type Read = (rtlil::Side, String, Vec<child::Kept>);
 
 /// Reads the two sides of `pair` with the stand-ins `children` into `dir`.
-/// Returns each side that has no fault, and the faults.
+/// Returns each side that has no fault, the faults, and whether the engine
+/// counts steps.
 fn read_sides(
     pair: &Pair,
     children: &[[&str; 2]],
     silicon: &Path,
     dir: &Path,
-) -> Result<(Vec<Read>, Vec<String>)> {
+) -> Result<(Vec<Read>, Vec<String>, bool)> {
     let mut sides = Vec::new();
     let mut faults = Vec::new();
     if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
@@ -284,7 +285,34 @@ fn read_sides(
             Err(fault) => faults.push(format!("{side}: {fault}")),
         }
     }
-    Ok((sides, faults))
+    // With more clocks, the engine counts steps (the design, section 4.10).
+    let steps = pair.sides[0].clocks.len() > 1;
+    Ok((sides, faults, steps))
+}
+
+/// The record of a result: the cover, the reset clock `clocks` of each side
+/// in steps, the power-on pairs of `pairs`, and the stand-ins.
+fn record(pairs: &[map::Pair], clocks: [&str; 2], steps: bool) -> String {
+    let shown = |child: bool| {
+        let lines = pairs
+            .iter()
+            .filter(|p| (p.kind == map::Kind::Child) == child);
+        let lines: Vec<String> = lines
+            .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
+            .collect();
+        lines.join(", ")
+    };
+    let mut record = "the cover reaches cycle 2".to_owned();
+    // The reset holds until the first edge of the first clock, so that clock
+    // is a part of the claim (the design, section 4.10).
+    if steps {
+        let _ = write!(record, "; the reset clock: `{}`/`{}`", clocks[0], clocks[1]);
+    }
+    let _ = write!(record, "; the power-on pairs: [{}]", shown(false));
+    if pairs.iter().any(|p| p.kind == map::Kind::Child) {
+        let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
+    }
+    record
 }
 
 /// The result line of the pair `pair` with the name `name`. The files of
@@ -301,7 +329,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         .filter(|p| p.kind == map::Kind::Child)
         .map(|p| [p.reference.as_str(), p.subject.as_str()])
         .collect();
-    let (mut sides, mut faults) = read_sides(pair, &children, silicon, dir)?;
+    let (mut sides, mut faults, steps) = read_sides(pair, &children, silicon, dir)?;
     if let [reference, subject] = sides.as_mut_slice() {
         faults.extend(stand_in_faults(&children, [reference, subject], pair));
         faults.extend(miter::port_fault(&reference.0.ports, &subject.0.ports));
@@ -319,9 +347,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         "the pair is exempt, and no check with no engine fails"
     );
     let clocks = pair.sides.each_ref().map(Source::clock_names);
-    // With more clocks, a cycle of the engine is a step (the design, section 4.10).
-    let multiclock = clocks[0].len() > 1;
-    let step = if multiclock { "step" } else { "cycle" };
+    let step = if steps { "step" } else { "cycle" };
     let controls = [0, 1].map(|i| {
         let side = &pair.sides[i];
         (clocks[i].as_slice(), side.reset.as_deref(), side.low)
@@ -331,32 +357,11 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
         .zip(&reference.2)
         .map(|(paths, kept)| (*paths, kept.pins.as_slice()))
         .collect();
-    let miter = miter::miter([&reference.0, &subject.0], controls, &pairs, &stand_ins);
+    let sides = [&reference.0, &subject.0];
+    let miter = miter::miter(sides, controls, &pairs, &stand_ins, steps);
     engine::build(dir, &miter)?;
-    let shown = |child: bool| {
-        let lines = pairs
-            .iter()
-            .filter(|p| (p.kind == map::Kind::Child) == child);
-        let lines: Vec<String> = lines
-            .map(|p| format!("`{}`/`{}`", p.reference, p.subject))
-            .collect();
-        lines.join(", ")
-    };
-    let mut record = "the cover reaches cycle 2".to_owned();
-    // The reset holds until the first edge of the first clock, so that clock
-    // is a part of the claim (the design, section 4.10).
-    if multiclock {
-        let _ = write!(
-            record,
-            "; the reset clock: `{}`/`{}`",
-            clocks[0][0], clocks[1][0]
-        );
-    }
-    let _ = write!(record, "; the power-on pairs: [{}]", shown(false));
-    if !children.is_empty() {
-        let _ = write!(record, "; the child stand-ins: [{}]", shown(true));
-    }
-    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], multiclock)?;
+    let record = record(&pairs, clocks.each_ref().map(|c| c[0]), steps);
+    let (status, reached) = engine::sby(dir, "cover", "cover", ENGINES[0], steps)?;
     if status == Status::Unknown {
         return Ok(format!(
             "UNKNOWN {name}: the cover run reached its time limit"
@@ -370,7 +375,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     }
     for (index, solver) in pair.engines.iter().enumerate() {
         let run = format!("prove{index}");
-        let (status, mut failed) = engine::sby(dir, &run, "prove", solver, multiclock)?;
+        let (status, mut failed) = engine::sby(dir, &run, "prove", solver, steps)?;
         // The first cycle with a difference, and an output before a pair.
         failed.sort_by_key(|(label, cycle)| (*cycle, !label.starts_with("out_")));
         match (status, failed.first()) {
@@ -539,7 +544,7 @@ mod tests {
             .collect();
         assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
         let controls = [(&["clock"][..], Some("reset"), false); 2];
-        let miter = miter::miter([&side, &side], controls, &pairs, &[]);
+        let miter = miter::miter([&side, &side], controls, &pairs, &[], false);
         assert_eq!(miter.labels.len(), 1 + COUNT / 2);
         assert_eq!(miter.verilog.matches("assume (own_").count(), COUNT);
         let flat = format!(
