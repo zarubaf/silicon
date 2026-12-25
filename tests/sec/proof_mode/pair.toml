@@ -1,0 +1,14 @@
+# A child whose proof runs in steps, in a parent with one step in each cycle.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_mode"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_mode"
+clock = "clock"
+reset = "reset"

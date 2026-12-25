@@ -1,0 +1,2 @@
+child u u proven_acc_bad
+shared g g

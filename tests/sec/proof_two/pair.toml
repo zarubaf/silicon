@@ -1,0 +1,16 @@
+# A child on the first clock, and a register of the parent on the second clock, in steps.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_two"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

@@ -1,0 +1,9 @@
+# The proof of the output 0: one text reads its input, and the other does not.
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "zero"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "zero"

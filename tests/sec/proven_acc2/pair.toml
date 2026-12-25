@@ -1,0 +1,16 @@
+# The proof of a child with two clocks, in steps.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "acc2"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "acc2"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

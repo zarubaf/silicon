@@ -1,0 +1,14 @@
+# A mutant of the input of the child of `proof_mode`.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_mode"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_mode_mutant"
+clock = "clock"
+reset = "reset"

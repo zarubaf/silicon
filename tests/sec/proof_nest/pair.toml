@@ -1,0 +1,14 @@
+# The proof of the child names a proof of its own child.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "g_one"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "g_one"
+clock = "clock"
+reset = "reset"

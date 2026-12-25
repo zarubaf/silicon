@@ -1,0 +1,16 @@
+# The child is on the second clock, and its proof assumes the reset until the first edge of its clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_other"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_other"
+clock = "clock"
+clocks = ["clock_b"]
+reset = "reset"

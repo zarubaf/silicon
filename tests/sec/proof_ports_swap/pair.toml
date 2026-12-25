@@ -1,0 +1,14 @@
+# The subject connects the ports of the child as their names say, and not as the proof pairs them.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_sub"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_sub_swap"
+clock = "clock"
+reset = "reset"

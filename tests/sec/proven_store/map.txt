@@ -1,0 +1,5 @@
+shared m[0] w0
+shared m[1] w1
+shared m[2] w2
+shared m[3] w3
+shared ra_q ra_q

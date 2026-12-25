@@ -1,0 +1,14 @@
+# A mutant of the register in the loop.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "p_loop"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "p_loop_mutant"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,13 @@
+# The child of the review: the proof holds only with the reset in cycle 0.
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "guard"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "guard"
+clock = "clock"
+reset = "reset"
