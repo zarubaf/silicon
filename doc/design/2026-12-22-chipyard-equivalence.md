@@ -853,10 +853,16 @@ The text of the reference is not in the repository (#673).
 > A part is a whole register, or the bits `h` down to `l` of a register with the range `[h:l]` after its name.
 > The first part of a list holds the high bits, as in a concatenation of Verilog.
 > Bit `k` of the reference side pairs with bit `k` of the subject side.
-> A word of a memory is the register `m[i]` (section 6.4), so `m[i][7:0]` names bits of a word, and `m[i]` names the whole word.
+> A range counts in the declared indices of its register, not from bit 0 of the wire of Yosys.
+> Thus for `reg [8:1] w`, `w[8:5]` names the four high bits, and `w[7:0]` is outside the register.
+> For `reg signed [3:-4] s`, `s[-1:-4]` names the four low bits.
+> A range of a register with an ascending declared range, such as `[0:7]`, is a fault, and a whole such register is no fault.
+> A word of a memory is the register `m[i]` (section 6.4), with its declared address `i`.
+> Thus a memory `m [4:5]` has the words `m[4]` and `m[5]`.
+> `m[i][7:0]` names bits of a word, and `m[i]` names the whole word.
 > A `child` line keeps the paths of two instances.
 > The tool checks four conditions with no engine, or the pair fails.
-> First, each part names a register of its side, and its range is inside that register.
+> First, each part names a register of its side, and its range is inside the declared bits of that register.
 > Second, the two sides of a line have the same number of bits.
 > Third, on each side, a bit is in at most one line of the three kinds, and at most once in that line.
 > Fourth, no paired bit has a start value (section 4.2).
@@ -961,8 +967,11 @@ Each pair below must fail, or the tool must refuse it.
 | `slice_pack_mutant` | The subject loads a field from the input of another field. | `FAIL` in cycle 1, on the pair |
 | `slice_queue_mutant` | The reference writes a wrong field into its memory. | `FAIL` in cycle 1, on a pair |
 | `slice_queue_swapped` | Lines that pair each word with the other slot | `FAIL` in cycle 0, on an output |
+| `slice_offset_zero` | A range from bit 0 of a word declared as `[8:1]` | Refused |
+| `slice_offset_shift` | Ranges of a word declared as `[8:1]` that count from bit 0 and stay inside the declared bits | `FAIL` in cycle 0, on an output |
+| `slice_negative_swapped` | The two halves of a word declared as `signed [3:-4]` in the other order | `FAIL` in cycle 0, on an output |
 
-These pairs are correct, and each passes: `slice_pack`, `slice_queue`, and `slice_async_self`.
+These pairs are correct, and each passes: `slice_pack`, `slice_queue`, `slice_async_self`, `slice_offset`, `slice_negative`, and `slice_memory_offset`.
 `slice_dropped_differs` passes too.
 Its subject inverts a field that no line names and no output reads, so its outputs are equal to those of the reference.
 
@@ -997,11 +1006,13 @@ Another `shared` line pairs each word of the memory with the fields of its slot.
 > The key `after_reset` of a pair file lists outputs of the pair.
 > The miter does not compare a listed output in the steps in which the reset rule of section 4.1 holds the reset at 1.
 > These steps are cycle 0, or the steps before the first rising edge of the first clock (section 4.10).
+> This window is not each step with the reset at 1.
+> After the window, the environment can hold the reset at 1, and the miter compares each listed output there (`window_reset_held`).
 > From the next step on, the miter compares each listed output as each other output.
 > Each other assertion stays from step 0 on.
 > These are the other outputs, the `invariant` and `shared` pairs, and the input pins of the child stand-ins.
 > The result line lists the outputs of the key, so a `PASS` names its weaker claim.
-> The tool refuses the key for a pair with no reset, and each name of the key must be an output.
+> The tool refuses the key for a pair with no reset, a name that is no output, and a name that the key lists twice.
 
 A queue of `firtool` with a depth that is no power of two has an index with more values than words (#766).
 The power-on value of the index can be outside the memory.
@@ -1035,7 +1046,9 @@ The key gives up the behavior of the listed outputs in the reset of cycle 0.
 A reader of such an output while the reset is 1 can see two different values.
 The composition of section 6.1 needs the outputs of a child equal from cycle 0 on.
 Thus such a unit can be a child with its own proof only where its parent does not read these outputs in cycle 0.
-The tool has no child with its own proof yet, so this point stays open.
+The tool cannot make this composition today, so it needs no check now.
+A `child` line accepts only a child with one text on both sides, which has no proof of its own (section 4.8).
+The slice that adds a child with its own proof must refuse a child whose proof has the key.
 The claim for the top must list each such output.
 
 A `shared` line of an index is not sufficient here.
@@ -1055,6 +1068,8 @@ Each pair below must fail, or the tool must refuse it.
 | `window_clocks_mutant` | A listed output that differs in each step, with two clocks | `FAIL` in step 1, on that output |
 | `window_no_reset` | The key on a pair with no reset | Refused |
 | `window_not_output` | The key names an input. | Refused |
+| `window_twice` | The key lists one output twice. | Refused |
+| `window_reset_held` | A listed output that differs in each step with the reset at 1 | `FAIL` in cycle 1, on that output |
 
 These pairs are correct, and each passes: `window_listed` and `window_clocks`.
 In `window_listed`, the index of a memory of three words can be 3 in cycle 0.
