@@ -266,8 +266,8 @@ mod tests {
 
     #[test]
     fn the_miter_states_the_obligation() {
-        let reference = side(&[("st", 2), ("mix", 2), ("free", 1)]);
-        let subject = side(&[("u.st", 2), ("mix", 2)]);
+        let reference = side(&[("st", 2), ("mix", 2), ("free", 1), ("sh", 2)]);
+        let subject = side(&[("u.st", 2), ("mix", 2), ("sh", 2)]);
         let pair = |kind, r: &str, s: &str| Pair {
             kind,
             reference: r.to_owned(),
@@ -276,6 +276,7 @@ mod tests {
         let pairs = [
             pair(Kind::PowerOn, "st", "u.st"),
             pair(Kind::Invariant, "mix", "mix"),
+            pair(Kind::Shared, "sh", "sh"),
         ];
         let controls = [
             ("clk", Some("rst"), false),
@@ -287,15 +288,22 @@ mod tests {
             "  (* keep *) wire [1:0] own_s_0;",
             "  wire [1:0] view_s_0 = own_s_0;",
             "  wire [0:0] view_r_2 = own_r_2;",
+            // The readers of a `shared` pair read one free value on both sides.
+            "  wire [1:0] shared_2 = $anyseq;",
+            "  wire [1:0] view_r_3 = shared_2;",
+            "  wire [1:0] view_s_2 = shared_2;",
             // Each line pairs the power-on values, and only in cycle 0.
             "    if (cycle == 2'd0) begin",
             "      assume (reset);",
             "      assume (own_r_0 == own_s_0);",
             "      assume (own_r_1 == own_s_1);",
+            "      assume (own_r_3 == own_s_2);",
             "    end",
             // The comparison starts in cycle 0.
             "    out_0: assert (out_r_0 == out_s_0);",
             "    inv_1: assert (view_r_1 == view_s_1);",
+            // The registers of a `shared` pair hold the next values of the cycle before.
+            "    next_2: assert (own_r_3 == own_s_2);",
             "    reach: cover (cycle == 2'd2);",
         ] {
             assert!(
@@ -306,16 +314,17 @@ mod tests {
         }
         // The assumptions are the reset and the lines, in cycle 0. A register
         // with no line keeps its own power-on value.
-        assert_eq!(miter.verilog.matches("assume").count(), 3);
+        assert_eq!(miter.verilog.matches("assume").count(), 4);
         assert!(!miter.verilog.contains("own_r_2 =="));
         let cut = ("S.u.st", "own_s_0", "view_s_0");
         assert_eq!(
-            miter.cuts[3],
+            miter.cuts[4],
             (cut.0.to_owned(), cut.1.to_owned(), cut.2.to_owned())
         );
         let labels = [
             ("out_0", "the output `q`"),
             ("inv_1", "the pair `mix`/`mix`"),
+            ("next_2", "the shared pair `sh`/`sh`"),
         ];
         assert_eq!(
             miter.labels,
