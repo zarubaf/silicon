@@ -319,10 +319,10 @@ comptime fn aligned(r: Range) -> Bool {
 comptime fn overlap(x: Range, y: Range) -> Bool {
     return if (x.size >= y.size) { y.base / x.size == x.base / x.size } else { x.base / y.size == y.base / y.size };
 }
-comptime fn disjoint(N: Nat, R: [Range; N]) -> Bool {
+comptime fn disjoint(R: List[Range]) -> Bool {
     let mut ok = true;
-    comptime for i in 0..N {
-        comptime for j in i + 1..N {
+    comptime for i in 0..R.len() {
+        comptime for j in i + 1..R.len() {
             ok = ok && !overlap(R[i], R[j]);
         }
     }
@@ -382,12 +382,21 @@ pub module Error(comptime P: Params) {
 }
 
 // The ranges cover each address: they do not overlap, so their sizes add up to the address space.
-comptime fn covers(P: Params, N: Nat, R: [Range; N]) -> Bool {
+comptime fn covers(P: Params, R: List[Range]) -> Bool {
     let mut total = 0;
-    comptime for i in 0..N {
+    comptime for i in 0..R.len() {
         total = total + R[i].size;
     }
     return total == (1 << P.address);
+}
+
+// The `N` ranges of an array literal as a list, for `Xbar`. The language has no list literal.
+pub comptime fn ranges(N: Nat, R: [Range; N]) -> List[Range] {
+    let mut out = list(Range);
+    comptime for i in 0..N {
+        out.push(R[i]);
+    }
+    return out;
 }
 
 // A crossbar of TL-UH from one client to the managers of the ranges `R`. A request on A goes to
@@ -395,15 +404,16 @@ comptime fn covers(P: Params, N: Nat, R: [Range; N]) -> Bool {
 // manager, which exists only when the ranges leave a gap. The responses on D share the channel to
 // the client. A round-robin arbiter selects between them, and a message of more than one beat keeps
 // the channel until its last beat. The `Error` manager has the index `N` in the arbiter.
-pub module Xbar(comptime P: Params, comptime N: Nat, comptime R: [Range; N]) {
+pub module Xbar(comptime P: Params, comptime R: List[Range]) {
     static_assert(valid_params(P) && !P.cached, "Xbar needs valid Params without TL-C");
+    let N = R.len();
     static_assert(N >= 1, "Xbar needs at least one range");
     comptime for i in 0..N {
         let fits = aligned(R[i]) && R[i].base + R[i].size <= (1 << P.address);
         static_assert(fits, "range " + str(i) + " (" + str(R[i].base) + ", " + str(R[i].size) + ") is unaligned or too large");
     }
-    static_assert(disjoint(N, R), "Xbar needs ranges that do not overlap");
-    let gap = !covers(P, N, R);
+    static_assert(disjoint(R), "Xbar needs ranges that do not overlap");
+    let gap = !covers(P, R);
     let M = if (gap) { N + 1 } else { N };
     input in_a: b::Valid[A[P]];
     output in_a_ready: Bool;
