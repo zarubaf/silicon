@@ -496,7 +496,10 @@ impl<'a> Lower<'a> {
                 name: self.ident(node)?,
                 ty: ty()?,
                 domain: self.domain(node),
-                init: nth_expr(0)?,
+                init: match exprs.first() {
+                    Some(init) => Some(self.expr(init)?),
+                    None => None,
+                },
             }),
             WireStmt => Some(Stmt::Wire {
                 pos,

@@ -560,13 +560,14 @@ pub enum Stmt {
         value: Expr,
     },
     /// The `domain` of a register, a wire, a memory, or a port is the name of its annotation
-    /// `in d`, or `None` (slice 6b).
+    /// `in d`, or `None` (slice 6b). The `init` of a register is its reset value, or `None` for
+    /// a register without a reset value (`= _`, F81).
     Reg {
         pos: Pos,
         name: Ident,
         ty: TypeExpr,
         domain: Option<Ident>,
-        init: Expr,
+        init: Option<Expr>,
     },
     Wire {
         pos: Pos,

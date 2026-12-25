@@ -338,7 +338,9 @@ impl Walk<'_> {
             }
             Stmt::Reg { name, ty, init, .. } => {
                 self.ty(ty, d);
-                self.expr(init, d);
+                if let Some(init) = init {
+                    self.expr(init, d);
+                }
                 self.binder(name);
             }
             Stmt::Mem {

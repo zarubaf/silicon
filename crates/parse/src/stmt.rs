@@ -136,12 +136,17 @@ impl<'a> Parser<'a> {
         }
         if !call && matches!(self.cur(), Some(Semi) | None) {
             self.syntax_error(
-                "a register has a reset value; write `= VALUE` here, where `VALUE` is the value \
-                 of the register after reset",
+                "a register needs `= VALUE` here, where `VALUE` is the value of the register \
+                 after reset; write `= _` for a register without a reset value",
             );
             return None;
         }
         self.expect(Eq, "`=`")?;
+        // `= _;` declares a register without a reset value. The `_` is then no expression.
+        if self.is(Ident) && self.cur_text() == "_" && self.next() == Some(Semi) {
+            self.bump();
+            return self.expect(Semi, "`;`");
+        }
         self.expr()?;
         self.end_value()
     }

@@ -464,7 +464,7 @@ fn stmt(s: &Stmt, out: &mut String) {
             ..
         } => node("reg", out, |out| {
             fields!(out; ident(name, out), type_expr(ty, out),
-                option(domain.as_ref(), out, ident), expr(init, out));
+                option(domain.as_ref(), out, ident), option(init.as_ref(), out, expr));
         }),
         Stmt::Wire {
             name, ty, domain, ..
