@@ -4,12 +4,16 @@
 //! emitted names (#699). The pair key `names = true` selects it.
 //!
 //! A register of the reference pairs with the register of the same path in
-//! the subject, as an `invariant` pair: the two registers have one power-on
-//! value, and the engine proves them equal in each cycle. A register that
-//! `firtool` removed has no pair. Each register of the source language has a
-//! reset, so a register with no reset is a fault until #696. A line of the
-//! file `map` of the pair replaces each generated pair of its registers, for
-//! two registers that swap their meanings.
+//! the subject, as a `shared` pair: the two registers have one power-on
+//! value, their readers read one free value in each cycle, and the engine
+//! proves their next values equal. This is the default kind of the design
+//! of the Chipyard equivalence, section 4.7. A pair that needs a fact of the
+//! reachable states fails as `shared`. A register that `firtool` removed has
+//! no pair. Each register of the source language has a reset, so a register
+//! with no reset is a fault until #696. A line of the file `map` of the pair
+//! replaces each generated pair of its registers: an `invariant` line for a
+//! pair that needs a fact of the reachable states, or lines for two
+//! registers that swap their meanings.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -131,7 +135,7 @@ pub fn pairs(reference: &Side, subject: &Side, hand: Vec<Pair>) -> Result<Vec<Pa
         let partner = partner.with_context(|| format!("`{name}` has no partner"))?;
         ensure!(partner == width, "`{name}` has two widths");
         pairs.push(Pair {
-            kind: Kind::Invariant,
+            kind: Kind::Shared,
             reference: name.clone(),
             subject: name.clone(),
         });

@@ -258,7 +258,7 @@ fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String
     for (index, solver) in pair.engines.iter().enumerate() {
         let (status, mut failed) = engine::sby(dir, &format!("prove{index}"), "prove", solver)?;
         // The first cycle with a difference, and an output before a pair.
-        failed.sort_by_key(|(label, cycle)| (*cycle, label.starts_with("inv_")));
+        failed.sort_by_key(|(label, cycle)| (*cycle, !label.starts_with("out_")));
         match (status, failed.first()) {
             (Status::Pass, _) => {
                 return Ok(format!("PASS {name}: a proof by `{solver}`; {record}"));

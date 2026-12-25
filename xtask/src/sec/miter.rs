@@ -13,11 +13,17 @@
 //!   cycle 0 and a free input after it.
 //! - Each output must be equal on the two sides in each cycle from cycle 0
 //!   on, and so must each pair of the kind `invariant`.
+//! - The readers of the two registers of a pair of the kind `shared` read one
+//!   free value `shared` in each cycle, on both sides. The two registers
+//!   themselves must be equal in each cycle. In cycle 0 the line makes them
+//!   equal, and in a later cycle each holds the next value of the cycle
+//!   before. Thus the assertion compares the next values of each cycle.
 //! - A cover reaches cycle 2, so the assumptions remove no trace.
 //!
 //! Each register of a side is cut in the flat netlist: its cell drives the
 //! wire `own`, and the miter drives the readers of the register with `view`.
-//! The miter reads the register through these wires.
+//! The miter reads the register through these wires. `view` is `own`, or
+//! the free value of the pair for a register of a `shared` pair.
 //!
 //! An `x` that a cell makes is a free value in each cycle, as the design says
 //! for an `x` (section 4.5). Each cell has its own value, so the two sides
@@ -165,6 +171,19 @@ pub fn miter(
             found.entry(register.name.as_str()).or_insert(at);
         }
     }
+    let index = |side: usize, name: &str| registers[side].get(name).copied();
+    let found = |pair: &Pair| (index(0, &pair.reference), index(1, &pair.subject));
+    // The free value of each `shared` pair, by the register of each side. The
+    // name of a value is the index of its line, so two lines never share one.
+    let mut shared: [BTreeMap<usize, usize>; 2] = Default::default();
+    for (i, pair) in pairs.iter().enumerate() {
+        if let (Kind::Shared, (Some(r), Some(s))) = (pair.kind, found(pair)) {
+            let width = sides[0].registers[r].width;
+            let _ = writeln!(text, "  wire {} shared_{i} = $anyseq;", range(width));
+            shared[0].insert(r, i);
+            shared[1].insert(s, i);
+        }
+    }
     for (side, (module, instance)) in SIDES.iter().enumerate() {
         let (clock, reset, low) = controls[side];
         let level = if low { "~reset" } else { "reset" };
@@ -181,13 +200,15 @@ pub fn miter(
             let (own, view) = (wire("own", side, i), wire("view", side, i));
             let span = range(register.width);
             let _ = writeln!(text, "  (* keep *) wire {span} {own};");
-            let _ = writeln!(text, "  wire {span} {view} = {own};");
+            let source = match shared[side].get(&i) {
+                Some(k) => format!("shared_{k}"),
+                None => own.clone(),
+            };
+            let _ = writeln!(text, "  wire {span} {view} = {source};");
             cuts.push((format!("{instance}.{}", register.name), own, view));
         }
     }
     let mut labels = Vec::new();
-    let index = |side: usize, name: &str| registers[side].get(name).copied();
-    let found = |pair: &Pair| (index(0, &pair.reference), index(1, &pair.subject));
     text.push_str("  always @* begin\n    if (cycle == 2'd0) begin\n      assume (reset);\n");
     for pair in pairs {
         if let (Some(r), Some(s)) = found(pair) {
@@ -200,10 +221,19 @@ pub fn miter(
         labels.push((format!("out_{i}"), format!("the output `{name}`")));
     }
     for (i, pair) in pairs.iter().enumerate() {
-        if let (Kind::Invariant, (Some(r), Some(s))) = (pair.kind, found(pair)) {
-            let _ = writeln!(text, "    inv_{i}: assert (view_r_{r} == view_s_{s});");
-            let shown = format!("the pair `{}`/`{}`", pair.reference, pair.subject);
-            labels.push((format!("inv_{i}"), shown));
+        let (r, s) = (pair.reference.as_str(), pair.subject.as_str());
+        match (pair.kind, found(pair)) {
+            (Kind::Invariant, (Some(ri), Some(si))) => {
+                let _ = writeln!(text, "    inv_{i}: assert (view_r_{ri} == view_s_{si});");
+                labels.push((format!("inv_{i}"), format!("the pair `{r}`/`{s}`")));
+            }
+            // The registers themselves, not their views: in cycle `t + 1` each
+            // holds its next value of cycle `t`.
+            (Kind::Shared, (Some(ri), Some(si))) => {
+                let _ = writeln!(text, "    next_{i}: assert (own_r_{ri} == own_s_{si});");
+                labels.push((format!("next_{i}"), format!("the shared pair `{r}`/`{s}`")));
+            }
+            _ => {}
         }
     }
     let _ = writeln!(
