@@ -11,6 +11,10 @@
 //!   chooses the witness of the claim ([`super::map`]).
 //! - The inputs are equal in each cycle from cycle 0 on. The reset is 1 in
 //!   cycle 0 and a free input after it.
+//! - With more than one clock, a cycle of the engine is a step, and each
+//!   clock is a free input in each step. Cycle 0 is the steps before the
+//!   first rising edge of the first clock, and the lines pair the power-on
+//!   values in step 0 (the design, section 4.10).
 //! - Each output must be equal on the two sides in each cycle from cycle 0
 //!   on, and so must each pair of the kind `invariant`.
 //! - The readers of the two registers of a pair of the kind `shared` read one
@@ -305,6 +309,12 @@ pub fn miter(
     }
     let mut labels = Vec::new();
     text.push_str("  always @* begin\n    if (cycle == 2'd0) begin\n      assume (reset);\n");
+    // With more clocks, `cycle` counts the rising edges of the first clock,
+    // so the reset is 1 in each step before its first edge. Another clock can
+    // rise in those steps, so the lines pair the power-on values in step 0.
+    if controls[0].0.len() > 1 {
+        text.push_str("    end\n    if ($initstate) begin\n");
+    }
     for pair in pairs {
         if let (Some(r), Some(s)) = found(pair) {
             let _ = writeln!(text, "      assume (own_r_{r} == own_s_{s});");
@@ -472,6 +482,30 @@ mod tests {
         // A side with no reset has no reset pin.
         let text = miter([&side, &side], [(&["clock"][..], None, false); 2], &[], &[]).verilog;
         assert!(text.contains("sec_reference R (.\\clock (clock), .\\d (in_0), "));
+    }
+
+    #[test]
+    fn each_clock_is_an_input_and_the_lines_pair_step_0() {
+        let side = side(&[("b", 2)]);
+        let pairs = [Pair {
+            kind: Kind::Shared,
+            reference: "b".to_owned(),
+            subject: "b".to_owned(),
+        }];
+        let controls = [
+            (&["clock", "clock_b"][..], Some("reset"), false),
+            (&["c$0clk", "b$0clk"][..], Some("reset"), false),
+        ];
+        let text = miter([&side, &side], controls, &pairs, &[]).verilog;
+        for line in [
+            "module sec_miter(\n  input clock,\n  input clock_1,\n  input reset,\n",
+            "  sec_reference R (.\\clock (clock), .\\clock_b (clock_1), .\\reset (reset), ",
+            "  sec_subject S (.\\c$0clk (clock), .\\b$0clk (clock_1), .\\reset (reset), ",
+            // The reset holds until the first edge of `clock`, and the line pairs step 0.
+            "    if (cycle == 2'd0) begin\n      assume (reset);\n    end\n    if ($initstate) begin\n      assume (own_r_0 == own_s_0);\n    end\n",
+        ] {
+            assert!(text.contains(line), "{line}\n{text}");
+        }
     }
 
     #[test]

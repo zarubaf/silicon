@@ -278,7 +278,31 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
             width,
         });
     }
+    if let [_, _, ..] = clocks
+        && let Some(clock) = clocks.iter().find(|c| read_as_data(&module, c))
+    {
+        return Ok(Err(format!("the clock `{clock}` is read as data")));
+    }
     Ok(Ok(Side { ports, registers }))
+}
+
+/// Whether a signal other than the clock pin of a register reads the clock
+/// `clock` of `module`. With one clock, the engine gives the clock a free
+/// value in each cycle, which covers each value that a reader can see. With
+/// more clocks, a register reads its inputs in the step before the edge of
+/// its clock (`clk2fflogic`). A register that reads its own clock then
+/// reads 0, and a simulator reads 1 (the design, section 4.10). Thus a clock
+/// can drive only clock pins and outputs of the side, with no cell between.
+fn read_as_data(module: &Module, clock: &str) -> bool {
+    let group = module.group(&format!("\\{clock}"));
+    let read = |value: &str| value.split_whitespace().any(|w| group.contains(w));
+    let cells = module.cells.iter().flat_map(|cell| {
+        let data = |(port, _): &(&String, &String)| cell.kind != "$dff" || *port != "\\CLK";
+        cell.connects.iter().filter(data)
+    });
+    let links = module.links.iter().filter(|link| link.len() != 2);
+    cells.map(|(_, value)| value.as_str()).any(read)
+        || links.flatten().any(|word| group.contains(word))
 }
 
 /// One cut of a register of the flat miter: the wire of the register, the
@@ -418,6 +442,37 @@ mod tests {
         ] {
             assert!(PLAIN.contains(from), "{from}");
             assert_eq!(side(&PLAIN.replace(from, to)).err().unwrap(), fault);
+        }
+    }
+
+    #[test]
+    fn a_register_can_be_on_each_clock_and_a_clock_is_no_data() {
+        let two = PLAIN.replace(
+            "wire input 2 \\rst",
+            "wire input 2 \\rst\n  wire input 5 \\clock_b",
+        );
+        let on_b = two.replace("\\CLK \\u.clock", "\\CLK \\clock_b");
+        let read = |plain: &str| read(plain, &["clock", "clock_b"], Some("rst")).unwrap();
+        assert_eq!(read(&on_b).unwrap().registers.len(), 1);
+        let fault = "the register `a` is not on the rising edge of `clock` or `clock_b`";
+        let other = on_b.replace("\\CLK \\clock_b", "\\CLK \\rst");
+        assert_eq!(read(&other).err().unwrap(), fault);
+        // A clock may reach an output with no cell between.
+        let output = two.replace("wire width 2 output 4 \\q", "wire output 4 \\q");
+        let shown = output.replace("connect \\q \\a", "connect \\q \\clock_b");
+        assert!(read(&shown).is_ok());
+        for (from, to) in [
+            ("connect \\D \\d", "connect \\D { \\clock_b \\clock_b }"),
+            ("connect $n \\rst", "connect $n { \\clock_b }"),
+        ] {
+            let data = two.replace(from, to);
+            assert_eq!(
+                read(&data).err().unwrap(),
+                "the clock `clock_b` is read as data"
+            );
+            // One clock is a free input in each cycle, so it can be data.
+            let one = super::read(&data, &["clock_b"], Some("rst")).unwrap();
+            assert!(!one.is_err_and(|f| f.contains("data")), "{to}");
         }
     }
 
