@@ -10,7 +10,7 @@
 //! file `map` of the pair replaces each generated pair of its registers, for
 //! two registers that swap their meanings.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -118,11 +118,12 @@ pub fn side(map: &str) -> Result<Side> {
 /// of `hand` in place of each generated pair of their registers.
 pub fn pairs(reference: &Side, subject: &Side, hand: Vec<Pair>) -> Result<Vec<Pair>> {
     let mut pairs = Vec::new();
+    let named = hand
+        .iter()
+        .flat_map(|h| [h.reference.as_str(), h.subject.as_str()]);
+    let named: BTreeSet<&str> = named.collect();
     for (name, width) in &reference.registers {
-        if hand
-            .iter()
-            .any(|h| h.reference == *name || h.subject == *name)
-        {
+        if named.contains(name.as_str()) {
             continue;
         }
         let partner = subject.registers.get(name);

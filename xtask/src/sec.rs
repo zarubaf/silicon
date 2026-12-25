@@ -41,6 +41,7 @@ mod names;
 mod pattern;
 mod rtlil;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -175,9 +176,10 @@ fn prove_starts(
     read: &mut rtlil::Side,
 ) -> Result<()> {
     let names: Vec<&str> = read.registers.iter().map(|r| r.name.as_str()).collect();
+    let known: BTreeSet<&str> = names.iter().copied().collect();
     let starts = pairs.iter().filter(|p| p.kind == map::Kind::Start);
     let starts = starts.map(|p| [p.reference.as_str(), p.subject.as_str()][index]);
-    let starts: Vec<&str> = starts.filter(|s| names.contains(s)).collect();
+    let starts: Vec<&str> = starts.filter(|s| known.contains(s)).collect();
     if starts.is_empty() {
         return Ok(());
     }
@@ -186,9 +188,10 @@ fn prove_starts(
         let readers = rtlil::read_by(plain, reset)?;
         queried.extend(starts.iter().filter(|s| readers.contains(**s)).copied());
     }
-    let mut proved: Vec<&str> = starts
+    let asked: BTreeSet<&str> = queried.iter().copied().collect();
+    let mut proved: BTreeSet<&str> = starts
         .iter()
-        .filter(|s| !queried.contains(s))
+        .filter(|s| !asked.contains(*s))
         .copied()
         .collect();
     if let (Some(reset), false) = (&source.reset, queried.is_empty()) {

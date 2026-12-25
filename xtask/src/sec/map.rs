@@ -11,9 +11,11 @@
 //! - `invariant`: the engine proves that the two registers are equal from
 //!   cycle 1 on. A wrong pair makes the proof fail.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use anyhow::{Result, bail};
 
-use super::rtlil::Side;
+use super::rtlil::{Register, Side};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -54,6 +56,15 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
     Ok(pairs)
 }
 
+/// The first register of each name of `side`.
+fn by_name(side: &Side) -> BTreeMap<&str, &Register> {
+    let mut found = BTreeMap::new();
+    for register in &side.registers {
+        found.entry(register.name.as_str()).or_insert(register);
+    }
+    found
+}
+
 /// The faults of `pairs` on the two sides. Each pair needs two registers of
 /// equal width. The start relation must be a function (rule 1) and injective
 /// (rule 2), with equal widths (rule 3), and the reset must not set either
@@ -62,16 +73,21 @@ pub fn parse(text: &str) -> Result<Vec<Pair>> {
 /// ([`super::engine::reset_sets`]).
 pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
     let mut faults = Vec::new();
-    for (at, pair) in pairs.iter().enumerate() {
+    let (names_r, names_s) = (by_name(reference), by_name(subject));
+    // The registers of the start pairs before the pair of the loop.
+    let (mut earlier_r, mut earlier_s) = (BTreeSet::new(), BTreeSet::new());
+    for pair in pairs {
         let (r, s) = (&pair.reference, &pair.subject);
-        let earlier = || pairs.iter().take(at).filter(|p| p.kind == Kind::Start);
-        let found =
-            |side: &Side, name: &str| side.registers.iter().find(|r| r.name == name).cloned();
-        let (Some(first), Some(second)) = (found(reference, r), found(subject, s)) else {
-            let (name, side) = if found(reference, r).is_none() {
-                (r, "reference")
-            } else {
+        let earlier = (earlier_r.contains(r), earlier_s.contains(s));
+        if pair.kind == Kind::Start {
+            earlier_r.insert(r);
+            earlier_s.insert(s);
+        }
+        let (Some(first), Some(second)) = (names_r.get(r.as_str()), names_s.get(s.as_str())) else {
+            let (name, side) = if names_r.contains_key(r.as_str()) {
                 (s, "subject")
+            } else {
+                (r, "reference")
             };
             faults.push(format!("`{name}` is no register of the {side}"));
             continue;
@@ -85,10 +101,10 @@ pub fn faults(pairs: &[Pair], reference: &Side, subject: &Side) -> Vec<String> {
         if pair.kind != Kind::Start {
             continue;
         }
-        if earlier().any(|p| p.reference == *r) {
+        if earlier.0 {
             faults.push(format!("rule 1: `{r}` of the reference has two partners"));
         }
-        if earlier().any(|p| p.subject == *s) {
+        if earlier.1 {
             faults.push(format!(
                 "rule 2: `{s}` of the subject is the partner of two registers"
             ));
