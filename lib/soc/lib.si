@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: Apache-2.0
+// The package `soc`, version 0.1.0: the parameters of a TileLink graph as static values and one
+// table of negotiated edge parameters, computed once in topological order. `README.md` in this
+// directory gives the contract of each item.
+import base as b;
+import tilelink as tl;
+
+comptime fn max(x: Nat, y: Nat) -> Nat {
+    return if (x > y) { x } else { y };
+}
+
+// The largest transfer in bytes of each operation, and 0 for an operation that a side does not do.
+// `block` is an `Acquire` that a client sends or a manager takes, or a `Probe` that a client takes.
+pub struct Sizes {
+    get: Nat,
+    put_full: Nat,
+    put_partial: Nat,
+    arithmetic: Nat,
+    logical: Nat,
+    intent: Nat,
+    block: Nat,
+}
+pub const NO_SIZES: Sizes = Sizes(0, 0, 0, 0, 0, 0, 0);
+// `Get` only.
+pub comptime fn reads(n: Nat) -> Sizes {
+    return Sizes(n, 0, 0, 0, 0, 0, 0);
+}
+// `Get`, `PutFullData`, and `PutPartialData`.
+pub comptime fn accesses(n: Nat) -> Sizes {
+    return Sizes(n, n, n, 0, 0, 0, 0);
+}
+// The accesses and the two kinds of atomic operations.
+pub comptime fn atomic(n: Nat) -> Sizes {
+    return Sizes(n, n, n, n, n, 0, 0);
+}
+pub comptime fn largest(s: Sizes) -> Nat {
+    return max(max(max(s.get, s.put_full), max(s.put_partial, s.arithmetic)), max(max(s.logical, s.intent), s.block));
+}
+comptime fn wider(x: Sizes, y: Sizes) -> Sizes {
+    return Sizes(max(x.get, y.get), max(x.put_full, y.put_full), max(x.put_partial, y.put_partial), max(x.arithmetic, y.arithmetic), max(x.logical, y.logical), max(x.intent, y.intent), max(x.block, y.block));
+}
+// An operation that the client sends and the manager takes.
+comptime fn common(c: Sizes, m: Sizes) -> Bool {
+    let both = (c.get > 0 && m.get > 0) || (c.put_full > 0 && m.put_full > 0) || (c.put_partial > 0 && m.put_partial > 0);
+    return both || (c.arithmetic > 0 && m.arithmetic > 0) || (c.logical > 0 && m.logical > 0) || (c.intent > 0 && m.intent > 0) || (c.block > 0 && m.block > 0);
+}
+
+// The source identifiers `start` to `end - 1` of a client.
+pub struct Ids {
+    start: Nat,
+    end: Nat,
+}
+
+// The kinds of a node. A client starts the down flow, a manager starts the up flow, a crossbar is
+// a nexus, and each other kind is an adapter with one edge in and one edge out.
+pub const CLIENT: Nat = 0;
+pub const MANAGER: Nat = 1;
+pub const XBAR: Nat = 2;
+pub const IDENTITY: Nat = 3;
+pub const WIDTH: Nat = 4;
+pub const FRAGMENTER: Nat = 5;
+pub const ATOMICS: Nat = 6;
+
+// The description of one node. The constructors below set the fields that the kind reads, and the
+// other fields keep their zero.
+pub struct Node {
+    name: String,
+    kind: Nat,
+    // A client: its source identifiers and the operations that it sends on A.
+    ids: List[Ids],
+    emits: Sizes,
+    // A client: what it takes on B. A manager: what it takes on A.
+    supports: Sizes,
+    // A manager: its addresses, the bytes of a beat, and the end of its sink identifiers.
+    ranges: List[tl::Range],
+    beat: Nat,
+    sinks: Nat,
+    // A fragmenter: the smallest and the largest fragment in bytes, and a flag that it acknowledges
+    // a `PutFullData` early. A width adapter: `beat` above.
+    min: Nat,
+    max: Nat,
+    early: Bool,
+}
+comptime fn node(name: String, kind: Nat) -> Node {
+    return Node(name, kind, list(Ids), NO_SIZES, NO_SIZES, list(tl::Range), 0, 0, 0, 0, false);
+}
+pub comptime fn client(name: String, ids: List[Ids], emits: Sizes, supports: Sizes) -> Node {
+    let mut n = node(name, CLIENT);
+    n.ids = ids;
+    n.emits = emits;
+    n.supports = supports;
+    return n;
+}
+// A client with the identifiers `0` to `count - 1` that takes nothing on B.
+pub comptime fn source(name: String, count: Nat, emits: Sizes) -> Node {
+    let mut ids = list(Ids);
+    ids.push(Ids(0, count));
+    return client(name, ids, emits, NO_SIZES);
+}
+pub comptime fn manager(name: String, ranges: List[tl::Range], beat: Nat, supports: Sizes) -> Node {
+    let mut n = node(name, MANAGER);
+    n.ranges = ranges;
+    n.beat = beat;
+    n.supports = supports;
+    return n;
+}
+// A manager of one range and no sink identifiers.
+pub comptime fn device(name: String, base: Nat, size: Nat, beat: Nat, supports: Sizes) -> Node {
+    let mut ranges = list(tl::Range);
+    ranges.push(tl::Range(base, size));
+    return manager(name, ranges, beat, supports);
+}
+pub comptime fn xbar(name: String) -> Node {
+    return node(name, XBAR);
+}
+// A buffer, a crossing, or a coupler: an adapter that changes no parameter.
+pub comptime fn identity(name: String) -> Node {
+    return node(name, IDENTITY);
+}
+// A width adapter: `beat` is the bytes of a beat at its client side.
+pub comptime fn width(name: String, beat: Nat) -> Node {
+    let mut n = node(name, WIDTH);
+    n.beat = beat;
+    return n;
+}
+pub comptime fn fragmenter(name: String, min: Nat, max: Nat, early: Bool) -> Node {
+    static_assert(b::is_power_of_two(min) && b::is_power_of_two(max) && min <= max, "a fragmenter needs min <= max, two powers of two");
+    let mut n = node(name, FRAGMENTER);
+    n.min = min;
+    n.max = max;
+    n.early = early;
+    return n;
+}
+pub comptime fn atomics(name: String) -> Node {
+    return node(name, ATOMICS);
+}
+
+// An edge from the node `from` to the node `to`, as indices of the list of nodes. A crossbar
+// numbers its inputs and its outputs in the order of the list of edges.
+pub struct Edge {
+    from: Nat,
+    to: Nat,
+}
+pub struct Graph {
+    nodes: List[Node],
+    edges: List[Edge],
+}
+pub comptime fn graph() -> Graph {
+    return Graph(list(Node), list(Edge));
+}
+// Adds the node `n` and gives its index.
+pub comptime fn add(mut g: Graph, n: Node) -> Nat {
+    g.nodes.push(n);
+    return g.nodes.len() - 1;
+}
+pub comptime fn link(mut g: Graph, from: Nat, to: Nat) -> () {
+    g.edges.push(Edge(from, to));
+    return ();
+}
+// The index of the node with the name `name`.
+pub comptime fn find(G: Graph, name: String) -> Nat {
+    let mut found = G.nodes.len();
+    comptime for i in 0..G.nodes.len() {
+        comptime if (G.nodes[i].name == name) {
+            found = i;
+        }
+    }
+    static_assert(found < G.nodes.len(), "no node " + name);
+    return found;
+}
+// The edges into and out of the node `i`, in the order of the list of edges.
+pub comptime fn inward(G: Graph, i: Nat) -> List[Nat] {
+    let mut out = list(Nat);
+    comptime for k in 0..G.edges.len() {
+        comptime if (G.edges[k].to == i) {
+            out.push(k);
+        }
+    }
+    return out;
+}
+pub comptime fn outward(G: Graph, i: Nat) -> List[Nat] {
+    let mut out = list(Nat);
+    comptime for k in 0..G.edges.len() {
+        comptime if (G.edges[k].from == i) {
+            out.push(k);
+        }
+    }
+    return out;
+}
+
+// The client side of an edge: the end of the source identifiers, what the clients send on A, and
+// what they take on B.
+pub struct Down {
+    end: Nat,
+    emits: Sizes,
+    supports: Sizes,
+}
+// The manager side of an edge: the address ranges of the managers, the bytes of a beat, the end of
+// the sink identifiers, and what the managers take on A.
+pub struct Up {
+    ranges: List[tl::Range],
+    beat: Nat,
+    sinks: Nat,
+    supports: Sizes,
+}
+// One entry of the table: both sides of one edge.
+pub struct Link {
+    down: Down,
+    up: Up,
+}
+
+// The bundle of an edge, as rocket-chip computes it. A width is at least 1. The size field holds
+// the base-2 logarithm of the bytes of a message, up to that of the largest transfer of either side.
+pub comptime fn params(l: Link) -> tl::Params {
+    let mut top = 0;
+    comptime for i in 0..l.up.ranges.len() {
+        top = max(top, l.up.ranges[i].base + l.up.ranges[i].size);
+    }
+    let transfer = max(1, max(largest(l.down.supports), largest(l.up.supports)));
+    let cached = l.down.supports.block > 0 && l.up.supports.block > 0;
+    return tl::Params(b::index_width(top), l.up.beat * 8, b::index_width(l.down.end), b::index_width(l.up.sinks), b::index_width(b::log2_ceil(transfer) + 1), cached);
+}
+
+// The first identifier of each of the `sizes`. Each size gets a block of a power of two, and the
+// larger blocks come first. Of two equal blocks, the later index comes first, as in rocket-chip.
+// A size of 0 starts at 0 and takes no block.
+pub comptime fn blocks(sizes: List[Nat]) -> List[Nat] {
+    let n = sizes.len();
+    let mut starts = list(Nat);
+    let mut placed = list(Bool);
+    comptime for i in 0..n {
+        starts.push(0);
+        placed.push(false);
+    }
+    let mut next = 0;
+    comptime for k in 0..n {
+        let mut pick = n;
+        let mut best = 0;
+        comptime for i in 0..n {
+            let p = if (sizes[i] == 0) { 0 } else { 1 << b::log2_ceil(sizes[i]) };
+            comptime if (!placed[i] && (pick == n || p >= best)) {
+                pick = i;
+                best = p;
+            }
+        }
+        starts[pick] = if (best == 0) { 0 } else { next };
+        placed[pick] = true;
+        next = next + best;
+    }
+    return starts;
+}
+// The end of the identifiers after `blocks`.
+comptime fn block_end(sizes: List[Nat]) -> Nat {
+    let starts = blocks(sizes);
+    let mut end = 0;
+    comptime for i in 0..sizes.len() {
+        end = max(end, starts[i] + sizes[i]);
+    }
+    return end;
+}
+
+// Two aligned ranges overlap when the larger one holds the base of the smaller one.
+comptime fn overlap(x: tl::Range, y: tl::Range) -> Bool {
+    return if (x.size >= y.size) { y.base / x.size == x.base / x.size } else { x.base / y.size == y.base / y.size };
+}
+comptime fn disjoint(R: List[tl::Range]) -> Bool {
+    let mut ok = true;
+    comptime for i in 0..R.len() {
+        comptime for j in i + 1..R.len() {
+            ok = ok && !overlap(R[i], R[j]);
+        }
+    }
+    return ok;
+}
+
+// The client side of the edges out of the node `n`, from the client sides of its edges in.
+comptime fn down_of(n: Node, ins: List[Down]) -> Down {
+    comptime if (n.kind == CLIENT) {
+        let mut end = 0;
+        comptime for i in 0..n.ids.len() {
+            end = max(end, n.ids[i].end);
+            comptime for j in i + 1..n.ids.len() {
+                let x = n.ids[i];
+                let y = n.ids[j];
+                static_assert(x.end <= y.start || y.end <= x.start, "client " + n.name + ": two source ranges overlap");
+            }
+        }
+        return Down(end, n.emits, n.supports);
+    }
+    comptime if (n.kind == XBAR) {
+        let mut ends = list(Nat);
+        let mut emits = NO_SIZES;
+        let mut supports = NO_SIZES;
+        comptime for i in 0..ins.len() {
+            ends.push(ins[i].end);
+            emits = wider(emits, ins[i].emits);
+            supports = wider(supports, ins[i].supports);
+        }
+        return Down(block_end(ends), emits, supports);
+    }
+    let d = ins[0];
+    comptime if (n.kind == FRAGMENTER && n.min < n.max) {
+        // Each fragment of a request gets its own identifier, one more bit tells the halves of a
+        // toggle apart, and an early acknowledge needs one more. The fragmenter takes nothing on B.
+        let added = b::log2_ceil(n.max / n.min) + 1 + (if (n.early) { 1 } else { 0 });
+        return Down(d.end << added, d.emits, NO_SIZES);
+    }
+    return d;
+}
+
+// The manager side of the edges into the node `n`, from the manager sides of its edges out.
+comptime fn up_of(n: Node, outs: List[Up]) -> Up {
+    comptime if (n.kind == MANAGER) {
+        comptime for i in 0..n.ranges.len() {
+            let r = n.ranges[i];
+            static_assert(b::is_power_of_two(r.size) && r.base % r.size == 0, "manager " + n.name + ": a range is not aligned");
+        }
+        static_assert(disjoint(n.ranges), "manager " + n.name + ": two address ranges overlap");
+        static_assert(b::is_power_of_two(n.beat), "manager " + n.name + ": a beat is a power of two");
+        return Up(n.ranges, n.beat, n.sinks, n.supports);
+    }
+    comptime if (n.kind == XBAR) {
+        let mut ranges = list(tl::Range);
+        let mut beat = 0;
+        let mut sinks = list(Nat);
+        let mut supports = NO_SIZES;
+        comptime for i in 0..outs.len() {
+            comptime for j in 0..outs[i].ranges.len() {
+                ranges.push(outs[i].ranges[j]);
+            }
+            beat = max(beat, outs[i].beat);
+            sinks.push(outs[i].sinks);
+            supports = wider(supports, outs[i].supports);
+        }
+        static_assert(disjoint(ranges), "xbar " + n.name + ": two address ranges overlap");
+        return Up(ranges, beat, block_end(sinks), supports);
+    }
+    let mut u = outs[0];
+    comptime if (n.kind == WIDTH) {
+        u.beat = n.beat;
+    }
+    comptime if (n.kind == FRAGMENTER && n.min < n.max) {
+        let s = u.supports;
+        let low = (s.get > 0 && s.get < n.min) || (s.put_full > 0 && s.put_full < n.min) || (s.put_partial > 0 && s.put_partial < n.min) || (s.intent > 0 && s.intent < n.min);
+        static_assert(!low, "fragmenter " + n.name + ": a manager takes less than min");
+        u.supports = Sizes(expand(s.get, n.max), expand(s.put_full, n.max), expand(s.put_partial, n.max), s.arithmetic, s.logical, expand(s.intent, n.max), s.block);
+    }
+    comptime if (n.kind == ATOMICS && u.supports.get > 0 && u.supports.put_full > 0) {
+        // The adapter makes the atomic operations of one beat from a `Get` and a `PutFullData`.
+        u.supports.arithmetic = max(u.supports.arithmetic, u.beat);
+        u.supports.logical = max(u.supports.logical, u.beat);
+    }
+    return u;
+}
+comptime fn expand(x: Nat, top: Nat) -> Nat {
+    return if (x == 0) { 0 } else { top };
+}
+
+// Each edge names two nodes, and each node has the edges of its kind.
+comptime fn check_edges(G: Graph, ins: List[List[Nat]], outs: List[List[Nat]]) -> () {
+    comptime for i in 0..G.nodes.len() {
+        let n = G.nodes[i];
+        let k = n.kind;
+        comptime if (k == CLIENT) {
+            static_assert(ins[i].len() == 0, "client " + n.name + " has an edge in");
+        }
+        comptime if (k == MANAGER) {
+            static_assert(outs[i].len() == 0, "manager " + n.name + " has an edge out");
+        }
+        comptime if (k == XBAR) {
+            static_assert(ins[i].len() >= 1 && outs[i].len() >= 1, "xbar " + n.name + " needs an edge in and out");
+        }
+        comptime if (k >= IDENTITY) {
+            static_assert(ins[i].len() == 1 && outs[i].len() == 1, "adapter " + n.name + " needs one edge in and out");
+        }
+    }
+    return ();
+}
+
+// The nodes in an order in which each edge goes forward. A node goes into the order when each of
+// its edges in comes from a node of the order. A node that never goes in waits on a cycle.
+comptime fn sort(G: Graph, ins: List[List[Nat]], outs: List[List[Nat]]) -> List[Nat] {
+    let N = G.nodes.len();
+    let mut wait = list(Nat);
+    let mut ready = list(Nat);
+    comptime for i in 0..N {
+        wait.push(ins[i].len());
+        comptime if (ins[i].len() == 0) {
+            ready.push(i);
+        }
+    }
+    let mut order = list(Nat);
+    comptime for step in 0..N {
+        comptime if (ready.len() > 0) {
+            let i = ready.pop();
+            order.push(i);
+            comptime for x in 0..outs[i].len() {
+                let t = G.edges[outs[i][x]].to;
+                wait[t] = wait[t] - 1;
+                comptime if (wait[t] == 0) {
+                    ready.push(t);
+                }
+            }
+        }
+    }
+    comptime if (order.len() < N) {
+        // Walk back N times along edges between waiting nodes: the walk then stands on a cycle.
+        let mut at = N;
+        comptime for i in 0..N {
+            comptime if (at == N && wait[i] > 0) {
+                at = i;
+            }
+        }
+        comptime for step in 0..N {
+            let mut back = N;
+            comptime for x in 0..ins[at].len() {
+                let s = G.edges[ins[at][x]].from;
+                comptime if (back == N && wait[s] > 0) {
+                    back = s;
+                }
+            }
+            at = back;
+        }
+        error("the graph has a cycle through " + G.nodes[at].name);
+    }
+    return order;
+}
+
+// The table of the graph `G`: one `Link` for each edge, in the order of the list of edges. The
+// down flow goes once through the nodes in topological order, and the up flow once in the reverse
+// order. Each node reads the entries of its own edges, so the work grows with the edges.
+pub comptime fn negotiate(G: Graph) -> List[Link] {
+    let N = G.nodes.len();
+    let E = G.edges.len();
+    let mut ins = list(List[Nat]);
+    let mut outs = list(List[Nat]);
+    comptime for i in 0..N {
+        ins.push(list(Nat));
+        outs.push(list(Nat));
+    }
+    comptime for k in 0..E {
+        let e = G.edges[k];
+        static_assert(e.from < N && e.to < N, "edge " + str(k) + " names no node");
+        outs[e.from].push(k);
+        ins[e.to].push(k);
+    }
+    check_edges(G, ins, outs);
+    let order = sort(G, ins, outs);
+    let mut down = list(Down);
+    let mut up = list(Up);
+    comptime for k in 0..E {
+        down.push(Down(0, NO_SIZES, NO_SIZES));
+        up.push(Up(list(tl::Range), 0, 0, NO_SIZES));
+    }
+    comptime for j in 0..N {
+        let i = order[j];
+        comptime if (G.nodes[i].kind != MANAGER) {
+            let mut seen = list(Down);
+            comptime for x in 0..ins[i].len() {
+                seen.push(down[ins[i][x]]);
+            }
+            let d = down_of(G.nodes[i], seen);
+            comptime for x in 0..outs[i].len() {
+                down[outs[i][x]] = d;
+            }
+        }
+    }
+    comptime for j in 0..N {
+        let i = order[N - 1 - j];
+        comptime if (G.nodes[i].kind != CLIENT) {
+            let mut seen = list(Up);
+            comptime for x in 0..outs[i].len() {
+                seen.push(up[outs[i][x]]);
+            }
+            let u = up_of(G.nodes[i], seen);
+            comptime for x in 0..ins[i].len() {
+                up[ins[i][x]] = u;
+            }
+        }
+    }
+    let mut table = list(Link);
+    comptime for k in 0..E {
+        let into = G.nodes[G.edges[k].to].name;
+        static_assert(common(down[k].emits, up[k].supports), "no operation in common on the edge into " + into);
+        table.push(Link(down[k], up[k]));
+    }
+    return table;
+}
+
+// The ranges of the outputs of the crossbar `node`, one for each output, for `tl::Xbar`.
+pub comptime fn xbar_ranges(G: Graph, T: List[Link], node: Nat) -> List[tl::Range] {
+    let outs = outward(G, node);
+    let mut out = list(tl::Range);
+    comptime for x in 0..outs.len() {
+        let r = T[outs[x]].up.ranges;
+        static_assert(r.len() == 1, "xbar " + G.nodes[node].name + ": an output has not one range");
+        out.push(r[0]);
+    }
+    return out;
+}
