@@ -1,0 +1,6 @@
+shared v1 v1
+shared v2 v2
+shared v3 v3
+shared d1 d1
+shared d2 d2
+shared d3 d3

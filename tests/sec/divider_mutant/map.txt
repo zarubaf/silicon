@@ -1,0 +1,5 @@
+shared state state
+shared count count
+shared quot quot
+shared rem rem
+shared divisor divisor

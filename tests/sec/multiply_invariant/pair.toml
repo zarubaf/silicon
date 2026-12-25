@@ -1,0 +1,15 @@
+# A multiplier against itself with `invariant` lines: the engine proves each
+# pair equal in each cycle.
+map = "map.txt"
+
+[reference]
+file = "../designs/multiply.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/multiply.sv"
+top = "multiply"
+clock = "clock"
+reset = "reset"

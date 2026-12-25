@@ -1,0 +1,16 @@
+# A divider against a copy in another structure with the same registers.
+# Each register has the same next value in each state, also in a state
+# that the design never reaches, so the `shared` lines hold.
+map = "map.txt"
+
+[reference]
+file = "../designs/divider.sv"
+top = "divider"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divider_other.sv"
+top = "divider"
+clock = "clock"
+reset = "reset"

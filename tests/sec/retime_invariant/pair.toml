@@ -1,0 +1,12 @@
+# `retime_shared` with an `invariant` line: it fails too.
+map = "map.txt"
+
+[reference]
+file = "../designs/retime.sv"
+top = "retime_before"
+clock = "clock"
+
+[subject]
+file = "../designs/retime.sv"
+top = "retime_after"
+clock = "clock"

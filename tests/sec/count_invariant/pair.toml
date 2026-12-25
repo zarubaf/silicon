@@ -1,0 +1,16 @@
+# `count_shared` with an `invariant` line. The induction step of
+# `smtbmc` fails in the state 10, which an enable at 0 holds. `abc pdr`
+# finds the invariant.
+map = "map.txt"
+
+[reference]
+file = "../designs/count10.sv"
+top = "count10"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/count10.sv"
+top = "count10_ge"
+clock = "clock"
+reset = "reset"

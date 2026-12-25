@@ -1,0 +1,17 @@
+# A FALSE FAIL. The two designs are equal: they differ only when `a` and
+# `b` are both 1, which no reachable state has after cycle 0. The free
+# values of the `shared` lines can both be 1, so the pair fails. With
+# `invariant` lines it passes (`shared_unreachable_invariant`).
+map = "map.txt"
+
+[reference]
+file = "../designs/ring.sv"
+top = "ring_both"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/ring.sv"
+top = "ring_zero"
+clock = "clock"
+reset = "reset"

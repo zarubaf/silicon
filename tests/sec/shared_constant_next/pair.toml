@@ -1,0 +1,13 @@
+# The two designs DIFFER: the next value is the constant 0 against the
+# constant 1. No pass of Yosys may make the register a constant.
+map = "map.txt"
+
+[reference]
+file = "../designs/fixed.sv"
+top = "fixed_zero"
+clock = "clock"
+
+[subject]
+file = "../designs/fixed.sv"
+top = "fixed_one"
+clock = "clock"

@@ -1,0 +1,2 @@
+invariant a a
+invariant b b

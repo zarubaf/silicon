@@ -1,0 +1,14 @@
+# A divider against a mutant that leaves the busy state one cycle early.
+map = "map.txt"
+
+[reference]
+file = "../designs/divider.sv"
+top = "divider"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/divider_mutant.sv"
+top = "divider"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,15 @@
+# A memory against a memory whose write enable acts on 0, with a `shared`
+# line for each word: the next value of a word differs.
+map = "map.txt"
+
+[reference]
+file = "../designs/bank.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/bank_low.sv"
+top = "bank"
+clock = "clock"
+reset = "reset"

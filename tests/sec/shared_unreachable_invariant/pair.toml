@@ -1,0 +1,15 @@
+# `shared_unreachable` with `invariant` lines: the engine proves the
+# outputs from the reachable states, so the pair passes.
+map = "map.txt"
+
+[reference]
+file = "../designs/ring.sv"
+top = "ring_both"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/ring.sv"
+top = "ring_zero"
+clock = "clock"
+reset = "reset"

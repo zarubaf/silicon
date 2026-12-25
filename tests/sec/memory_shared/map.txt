@@ -1,0 +1,4 @@
+shared slot[0] slot[0]
+shared slot[1] slot[1]
+shared slot[2] slot[2]
+shared slot[3] slot[3]

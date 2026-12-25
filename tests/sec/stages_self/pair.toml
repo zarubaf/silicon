@@ -1,0 +1,15 @@
+# A pipeline of three stages against itself, with a `shared` line for each
+# register.
+map = "map.txt"
+
+[reference]
+file = "../designs/stages.sv"
+top = "stages"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/stages.sv"
+top = "stages"
+clock = "clock"
+reset = "reset"
