@@ -1,4 +1,5 @@
 FAIL alu_mutant: a counterexample of `smtbmc yices`: the output `io_out` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
+FAIL arbiter_mutant: a counterexample of `smtbmc yices`: the output `io_requestor_1_s2_nack` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`a.reg$$s1_id`/`a.reg$$s1_id`, `a.reg$$s2_id`/`a.reg$$s2_id`]
 FAIL async_child_cycle: no engine: a combinational cycle through the pin `q` of the child `u`/`u`
 FAIL async_child_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: []; the child stand-ins: [`u`/`u`]
 FAIL async_child_output_mutant: a counterexample of `smtbmc yices`: the shared pair `r`/`r` differs in step 0; the cover reaches cycle 2; steps for an asynchronous reset; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]; the child stand-ins: [`u`/`u`]
@@ -149,6 +150,7 @@ FAIL shared_vacuous: a counterexample of `smtbmc yices`: the shared pair `r`/`r`
 FAIL shared_wide: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`r`/`r`]
 FAIL shared_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
 PASS alu_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
+PASS arbiter_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`a.reg$$s1_id`/`a.reg$$s1_id`, `a.reg$$s2_id`/`a.reg$$s2_id`]
 PASS breakpoint_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS rvc_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
 PASS pmp_self: a proof by `smtbmc yices`; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []
