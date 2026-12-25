@@ -206,6 +206,15 @@ mod tests {
             found,
             [("m.a.reg$$q", "m.b.reg$$q"), ("m.b.reg$$q", "m.a.reg$$q")]
         );
+        // A `child` line removes the pairs of the registers below its instance.
+        let child = vec![Pair {
+            kind: Kind::Child,
+            reference: "m.a".to_owned(),
+            subject: "m.a".to_owned(),
+        }];
+        let pairs = super::pairs(&side, &side, child).unwrap();
+        let names: Vec<&str> = pairs.iter().map(|p| p.reference.as_str()).collect();
+        assert_eq!(names, ["m.b.reg$$q", "m.a"]);
     }
 
     #[test]
