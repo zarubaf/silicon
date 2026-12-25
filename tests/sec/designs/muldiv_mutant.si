@@ -1,183 +1,6 @@
-// `muldiv.si` with a mutant of `MulDiv`: a divide by zero also clears the sign of a remainder,
-// so `REM` of a negative dividend by zero gives a wrong value.
-import base as b;
-enum Phase: UInt[3] {
-    Ready = 0,
-    NegateInputs = 1,
-    Multiply = 2,
-    Divide = 3,
-    NegateOutput = 5,
-    DoneMultiply = 6,
-    DoneDivide = 7,
-}
-
-// One operation of `MulDiv`: a product or a quotient, which half of the result, and which operand
-// has a sign.
-struct Operation {
-    multiply: Bool,
-    high: Bool,
-    signed_a: Bool,
-    signed_b: Bool,
-}
-
-// The operations by the low three bits of `fn`, in the numbers of the Rocket ALU: MUL, MULH,
-// MULHSU, MULHU, DIV, DIVU, REM, REMU. The Chisel table leaves the signs of MUL open, and its
-// decoder makes them signed. The low half of a product does not depend on them, but the state of
-// the unit does, so the port keeps them.
-fn operation(code: UInt[3]) -> Operation {
-    let table = [
-        Operation(true, false, true, true),
-        Operation(true, true, true, true),
-        Operation(true, true, true, false),
-        Operation(true, true, false, false),
-        Operation(false, false, true, true),
-        Operation(false, false, false, false),
-        Operation(false, true, true, true),
-        Operation(false, true, false, false),
-    ];
-    return b::select(table, code);
-}
-
-// The `MulDiv` of the Rocket core as `TinyRocketConfig` configures it: operands of 32 bits, a
-// multiply that takes 8 bits of the multiplier in each cycle, a divide that takes 1 bit in each
-// cycle, and no early end. A request starts when the unit is ready. The response stays valid until
-// it is taken. `io_kill` drops the operation in progress.
-//
-// `remainder` holds the work of both operations. A multiply keeps the low product bits and the rest
-// of the multiplier in its low half, and the running sum in its high half. A divide shifts the
-// dividend left through it and puts each quotient bit in at the bottom.
-module MulDiv() {
-    output io_req_ready: Bool;
-    input io_req_valid: Bool;
-    input io_req_bits_fn: UInt[5];
-    input io_req_bits_in1: UInt[32];
-    input io_req_bits_in2: UInt[32];
-    input io_req_bits_tag: UInt[5];
-    input io_kill: Bool;
-    input io_resp_ready: Bool;
-    output io_resp_valid: Bool;
-    output io_resp_bits_data: UInt[32];
-    output io_resp_bits_tag: UInt[5];
-
-    reg state: Phase = Phase::Ready;
-    reg req_tag: UInt[5] = _;
-    reg count: UInt[6] = _;
-    reg neg_out: Bool = _;
-    reg is_hi: Bool = _;
-    reg res_hi: Bool = _;
-    reg divisor: UInt[33] = _;
-    reg remainder: UInt[66] = _;
-
-    let ready = match (state) {
-        Phase::Ready => true,
-        _ => false,
-    };
-    let done = match (state) {
-        Phase::DoneMultiply => true,
-        Phase::DoneDivide => true,
-        _ => false,
-    };
-    let start = ready && io_req_valid;
-    let op = operation(b::bits(5, 0, 3, io_req_bits_fn));
-    let sign_a = op.signed_a && b::bit(32, 31, io_req_bits_in1);
-    let sign_b = op.signed_b && b::bit(32, 31, io_req_bits_in2);
-
-    // The result is the low word, or the 32 bits above the bit 32.
-    let result = if (res_hi) { b::bits(66, 33, 32, remainder) } else { b::bits(66, 0, 32, remainder) };
-    let negated = resize(UInt[66], 0 -% result);
-    // The upper part minus the divisor. Its top bit is set when the divisor does not fit.
-    let difference = b::bits(66, 32, 33, remainder) -% divisor;
-    let fits = !b::bit(33, 32, difference);
-
-    // A multiply step: 8 multiplier bits with their sign bit, times the multiplicand, plus the sum.
-    let digit = reinterpret(SInt[9], b::cat(1, 8, b::bits(66, 32, 1, remainder), b::bits(66, 0, 8, remainder)));
-    let sum = reinterpret(SInt[33], b::bits(66, 33, 33, remainder));
-    let step = resize(SInt[41], digit) *% resize(SInt[41], reinterpret(SInt[33], divisor)) +% resize(SInt[41], sum);
-    let product = reinterpret(UInt[41], step);
-    // The last digit of a signed multiplier carries its sign into the next step.
-    let carry = count == 2 && neg_out;
-    let low = b::cat(8, 24, b::bits(41, 0, 8, product), b::bits(66, 8, 24, remainder));
-    let multiplied = b::cat(33, 33, b::bits(41, 8, 33, product), b::cat(1, 32, reinterpret(UInt[1], carry), low));
-
-    // A divide step: shift left by one, subtract when the divisor fits, and put in the quotient bit.
-    let upper = if (fits) { b::bits(33, 0, 32, difference) } else { b::bits(66, 32, 32, remainder) };
-    let divided = resize(UInt[66], b::cat(32, 33, upper, b::cat(32, 1, b::bits(66, 0, 32, remainder), reinterpret(UInt[1], fits))));
-
-    let multiply_end = count == 3;
-    let divide_end = count == 32;
-
-    // A new request wins over the end of a response or a kill, and both win over a step.
-    let first = if (op.multiply) {
-        Phase::Multiply
-    } else {
-        if (sign_a || sign_b) { Phase::NegateInputs } else { Phase::Divide }
-    };
-    let stop = (io_resp_ready && done) || io_kill;
-    let after = match (state) {
-        Phase::NegateInputs => Phase::Divide,
-        Phase::Multiply => if (multiply_end) { Phase::DoneMultiply } else { state },
-        Phase::Divide => if (divide_end) { if (neg_out) { Phase::NegateOutput } else { Phase::DoneDivide } } else { state },
-        Phase::NegateOutput => Phase::DoneDivide,
-        _ => state,
-    };
-    state := if (start) { first } else { if (stop) { Phase::Ready } else { after } };
-    req_tag := if (start) { io_req_bits_tag } else { req_tag };
-    is_hi := if (start) { op.high } else { is_hi };
-    count := if (start) {
-        0
-    } else {
-        match (state) {
-            Phase::Multiply => count +% 1,
-            Phase::Divide => count +% 1,
-            _ => count,
-        }
-    };
-    remainder := if (start) {
-        resize(UInt[66], io_req_bits_in1)
-    } else {
-        match (state) {
-            Phase::NegateInputs => if (b::bit(66, 31, remainder)) { negated } else { remainder },
-            Phase::Multiply => multiplied,
-            Phase::Divide => divided,
-            Phase::NegateOutput => negated,
-            _ => remainder,
-        }
-    };
-    let negate_divisor = match (state) {
-        Phase::NegateInputs => b::bit(33, 31, divisor),
-        _ => false,
-    };
-    divisor := if (start) {
-        b::cat(1, 32, reinterpret(UInt[1], sign_b), io_req_bits_in2)
-    } else {
-        if (negate_divisor) { difference } else { divisor }
-    };
-    // A divide by zero leaves the quotient positive: all ones, as RISC-V asks.
-    let by_zero = match (state) {
-        Phase::Divide => count == 0 && fits,
-        _ => false,
-    };
-    neg_out := if (start) {
-        if (op.high) { sign_a } else { sign_a != sign_b }
-    } else {
-        neg_out && !by_zero
-    };
-    res_hi := if (start) {
-        false
-    } else {
-        match (state) {
-            Phase::Multiply => if (multiply_end) { is_hi } else { res_hi },
-            Phase::Divide => if (divide_end) { is_hi } else { res_hi },
-            Phase::NegateOutput => false,
-            _ => res_hi,
-        }
-    };
-
-    io_req_ready := ready;
-    io_resp_valid := done;
-    io_resp_bits_data := result;
-    io_resp_bits_tag := req_tag;
-}
+// `muldiv.si` with a mutant that cannot drift from the library: the top instances the library
+// `MulDiv` and adds 1 to the result of a response with the tag 21.
+import rocket as r;
 module Unit() {
     output io_req_ready: Bool;
     input io_req_valid: Bool;
@@ -190,7 +13,7 @@ module Unit() {
     output io_resp_valid: Bool;
     output io_resp_bits_data: UInt[32];
     output io_resp_bits_tag: UInt[5];
-    instance m = MulDiv();
+    instance m = r::MulDiv();
     m.io_req_valid := io_req_valid;
     m.io_req_bits_fn := io_req_bits_fn;
     m.io_req_bits_in1 := io_req_bits_in1;
@@ -200,7 +23,7 @@ module Unit() {
     m.io_resp_ready := io_resp_ready;
     io_req_ready := m.io_req_ready;
     io_resp_valid := m.io_resp_valid;
-    io_resp_bits_data := m.io_resp_bits_data;
+    let data = m.io_resp_bits_data;
+    io_resp_bits_data := if (m.io_resp_valid && m.io_resp_bits_tag == 21) { data +% 1 } else { data };
     io_resp_bits_tag := m.io_resp_bits_tag;
 }
-// STEP in=(clock$0rst true io_kill false io_req_bits_fn 0 io_req_bits_in1 0 io_req_bits_in2 0 io_req_bits_tag 0 io_req_valid false io_resp_ready true) out=()
