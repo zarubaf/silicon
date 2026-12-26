@@ -29,6 +29,7 @@ The core suites are in `tests/core/`. The inventories of LEC and the differentia
 | Emitted files of `build` | Verilator simulates the emitted files of each `run`, `book`, and `lib` design alone, against its `STEP` vectors. Yosys reads the files, and Verilator simulates that reading too | `just svsim`, in `just ci` |
 | The Verilog name map of `build` | The map against a scan of the declarations of `PREFIX.sv`, in both directions, for each design of the suites `corpus`, `run`, `book`, and `lib` | `just svnames`, in `just ci` |
 | Two modules, sequentially | SymbiYosys proves each pair of `tests/sec/` equivalent or gives a counterexample, against the inventory `tests/inventory/sec.txt` | `just sec`, in `just ci` |
+| Two modules, at random | Verilator simulates the two sides of each pair of `tests/sec/` with random inputs and a random start state, against the inventory `tests/inventory/cosim.txt`. No mismatch is no proof | `just cosim`, in `just ci` |
 | Actual modules | The Lean kernel checks `checkK` of each source corpus design without an extern, and `checkK_sound` gives `accepts` | `just actual`, in `just ci` |
 
 ## Suites
@@ -328,6 +329,29 @@ The check does not have these parts of the design:
 - A gated clock, a falling edge, an asynchronous load, and an asynchronous reset from a register.
 - The reference text of Chipyard.
 - The composition of results. No Lean proof of the composition rule exists.
+
+## Random simulation of the sec pairs
+
+`cargo xtask cosim` simulates the two sides of each pair of `tests/sec/` in Verilator with random inputs (#814). It is a check beside `cargo xtask sec`, and it is no proof. A `PASS` of `sec` depends on the rules of the tool. Two false `PASS` results came from a wrong rule of the clock. A simulation of the two texts has no such rule. The module is `xtask/src/cosim.rs`.
+
+- **Independence.** The command reads the pair file and the map with the parsers of `sec`, and it builds a Silicon side as `sec` does. It does not use the netlist of Yosys, the miter, the cut, or the clock rules of `sec`. Verilator reads each text with the macro `SYNTHESIS`.
+- **Two testbenches.** Each side gets its own Verilator build and its own testbench, so two sides with one module name need no rename. One stimulus file drives the two testbenches.
+- **The start state.** Verilator gives each variable a random start value (`--x-initial unique`), with another seed on each side. The testbench then gives the bits of each `power-on`, `shared`, and `invariant` line one random value on both sides. A line can name a range, a list in braces, or a word of a memory. The names are the names of the map as paths of the text. With `names = true`, they come from the name maps `PREFIX.svnames`, as in `sec`. A `child` line gives each variable that Verilator keeps below its two instances one random value on both sides. Thus a design that needs a start value of 0 shows a mismatch. The testbench writes the complement of each value first, and then the value. Thus an asynchronous reset from a register acts where its start value is active, on both sides.
+- **The reset.** The reset is active in each step before the first rising edge of the first clock. After that edge, the reset is active in a step with a chance of 5 percent (the option `--reset-percent`).
+- **Inputs.** Each input gets a new random value in each step. For each seed, each input gets one of four chances to keep its value in a step. The chances are 0, 1/2, 7/8, and 63/64, so some inputs hold for many steps.
+- **Clocks.** With one clock, a step is a half of a cycle, so an output that shows its clock differs. With more clocks, each clock changes with a chance of 1/2 in each step, as in the steps of `sec`. A step sets the clocks first, so a rising edge takes the inputs of the step before.
+- **Outputs.** Each output compares in each step, and a port on one side only is a fault. An output of `after_reset` does not compare in cycle 0. An `x` gets a random value in each evaluation (`--x-assign unique`).
+- **A mismatch.** The line gives the cycle or the step, the output, the seed, and the two values. Verilator writes a waveform of each side up to the mismatch into a directory below `target/cosim/`, and the command prints it. The same seed gives the same run.
+- **Results.** Each line has a tag. `AGREE`: `sec` gives `PASS`, and the simulation finds no mismatch. `FOUND`: an engine of `sec` gives a counterexample, and the simulation finds a mismatch. `MISSED`: an engine gives a counterexample, and the simulation finds no mismatch. `INFO`: `sec` has no result of an engine. `ERROR`: `sec` gives `PASS`, and the simulation finds a mismatch or cannot run. An `ERROR` line fails the run, also when the inventory lists it. The lines must equal `tests/inventory/cosim.txt`.
+- **Evidence.** The first runs had four `ERROR` lines, and each one was a defect of the check, not of `sec`. Verilator rejects the names `cell` and `cross`, which are keywords. Verilator merged two equal registers of `memory_child_two`. A start value made a rising edge of a reset on one side only (`async_child_output`). With the fixes, each `PASS` of `sec` has no mismatch. The run finds `clock_data_one` and `clock_output_one`, the two old false `PASS` results. It finds 143 of the 159 counterexamples of an engine, and 46 of the 51 mutants. The five missed mutants change an output for one input value or in one rare state. Four misses are false `FAIL` results of `sec`, for example `count_shared`. The others need an `x`, a rare order of two clocks, or a difference that no output showed.
+- **Cost.** Each side gets a Verilator build, and the builds run on each processor. On one compute host, the run of 297 pairs took 63 s.
+
+The check has these limits:
+
+- No mismatch is no proof. Random inputs miss rare values and deep states, and an engine finds them.
+- It trusts Verilator, the testbench, and the names of the map as paths of the text. A wrong path is an error of Verilator, and the pair does not run.
+- It compares the outputs only. A difference of a `shared` pair or of an input of a child shows only when an output shows it.
+- It reads an `x` as one value of Verilator, so it misses a difference that only another value of the `x` shows.
 
 ## Differential tests
 
