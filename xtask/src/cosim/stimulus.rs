@@ -184,7 +184,6 @@ mod tests {
     fn one_clock_rises_in_each_odd_step_and_the_reset_holds_in_cycle_0() {
         let plan = Plan {
             clocks: 1,
-            reset: true,
             inputs: &[4, 1],
             steps: 6,
             reset_percent: 0,
@@ -209,7 +208,6 @@ mod tests {
     fn more_clocks_keep_the_reset_until_the_first_clock_rises() {
         let plan = Plan {
             clocks: 2,
-            reset: true,
             inputs: &[],
             steps: 200,
             reset_percent: 0,

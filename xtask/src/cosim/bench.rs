@@ -329,15 +329,10 @@ mod tests {
         let header = "    VL_IN8(&clock__0240clk,0,0);\n    VL_OUT16(&q,15,0);\n    \
                       VL_INW(&wide,99,0,4);\n    VL_OUT8(&reg__024__024x,0,0);\n";
         let found = ports(header).unwrap();
-        assert_eq!(
-            found,
-            [
-                port("clock$0clk", 1, true),
-                port("q", 16, false),
-                port("wide", 100, true),
-                port("reg$$x", 1, false)
-            ]
-        );
+        let found = found.iter();
+        let found = found.map(|p| format!("{} {} {}", p.name, p.width, p.input));
+        let expected = "clock$0clk 1 true, q 16 false, wide 100 true, reg$$x 1 false";
+        assert_eq!(found.collect::<Vec<_>>().join(", "), expected);
         assert!(ports("VL_INOUT8(&b,0,0);").is_err());
     }
 
@@ -351,19 +346,10 @@ mod tests {
             VL_SCOPED_RAND_RESET_W(100, vlSelf->outer__DOT__g__BRA__1__KET____DOT__w__024q, __VscopeHash, 3ull);\n    \
             vlSelf->__Vtrigprevexpr___TOP__clock__0 = VL_SCOPED_RAND_RESET_I(1, __VscopeHash, 4ull);\n";
         let found = variables(code).unwrap();
-        let variable = |path: &str, width, words: &[usize]| Variable {
-            path: path.to_owned(),
-            width,
-            words: words.to_vec(),
-        };
-        assert_eq!(
-            found,
-            [
-                variable("acc", 4, &[]),
-                variable("u.mm", 8, &[4]),
-                variable("g[1].w$q", 100, &[])
-            ]
-        );
+        let found = found.iter();
+        let found = found.map(|v| format!("{} {} {:?}", v.path, v.width, v.words));
+        let expected = "acc 4 [], u.mm 8 [4], g[1].w$q 100 []";
+        assert_eq!(found.collect::<Vec<_>>().join(", "), expected);
     }
 
     #[test]
@@ -390,19 +376,14 @@ mod tests {
         assert_eq!(found, Ok(vec![port("a", 4, true), port("q", 4, false)]));
         let mut subject = reference.to_vec();
         subject[3].width = 5;
-        let found = data_ports([&reference, &subject], [&controls, &controls]);
-        assert_eq!(
-            found,
-            Err("the port `q` differs: a width or a direction".to_owned())
-        );
+        let error = |sides: [&[Port]; 2]| data_ports(sides, [&controls, &controls]).unwrap_err();
+        let text = error([&reference, &subject]);
+        assert_eq!(text, "the port `q` differs: a width or a direction");
         subject.pop();
-        let found = data_ports([&reference, &subject], [&controls, &controls]);
-        assert_eq!(
-            found,
-            Err("the port `q` is on the reference only".to_owned())
-        );
-        let found = data_ports([&reference[2..], &reference[2..]], [&controls, &controls]);
-        assert_eq!(found, Err("`clock` is no port".to_owned()));
+        let text = error([&reference, &subject]);
+        assert_eq!(text, "the port `q` is on the reference only");
+        let text = error([&reference[2..], &reference[2..]]);
+        assert_eq!(text, "`clock` is no port");
     }
 
     #[test]
