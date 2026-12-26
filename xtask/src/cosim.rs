@@ -3,16 +3,9 @@
 //! `cargo xtask sec`, as a check beside its proofs (#814). It is no proof, so
 //! a result says "no mismatch", never "equal".
 //!
-//! A `PASS` of `sec` depends on the rules of the tool, such as its model of a
-//! clock. The simulation reads the two texts as Verilator reads them. It does
-//! not use the netlist of Yosys, the miter, the cut, or the clock rules of
-//! `sec`. It shares with `sec` only the reading of the pair file and of the
-//! register map, and the build of a Silicon side.
-//!
-//! Verilator builds each side with its own testbench ([`bench`]), and one
-//! random stimulus drives the two testbenches ([`stimulus`]). The guide of
-//! the tests (`doc/guide/testing.md`) gives the start state, the reset, the
-//! clocks, the comparison, and the limits.
+//! It reads the two texts as Verilator reads them, and it shares with `sec`
+//! only the reading of the pair file and the map, and the build of a Silicon
+//! side. The guide of the tests (`doc/guide/testing.md`) gives its rules.
 
 mod bench;
 mod stimulus;
@@ -90,6 +83,8 @@ struct Run<'a> {
     budget: Budget,
     /// The directory of the waveforms.
     waves: &'a Path,
+    /// The directory `tests/sec/`.
+    sec: &'a Path,
 }
 
 /// One side, built: its directory, its simulation, and the active value of
@@ -149,14 +144,16 @@ fn line_targets(pairs: &[map::Pair], side: usize) -> Vec<Vec<String>> {
 /// The variables of each `child` line of `pairs` on the two sides. The
 /// variables of the two instances of a line pair by their paths below the
 /// instances. A variable that Verilator keeps on one side only has no
-/// partner, because the other side does not read it. `Err` names a variable
-/// of two shapes.
+/// partner, because the other side does not read it. A line that names the
+/// proof of its child pairs no state: the two children have two texts, and
+/// the proof has its own witness. `Err` names a variable of two shapes.
 fn child_variables(
     pairs: &[map::Pair],
     variables: [&[Variable]; 2],
 ) -> Result<[Vec<Variable>; 2], String> {
     let mut found: [Vec<Variable>; 2] = Default::default();
-    for line in pairs.iter().filter(|p| p.kind == map::Kind::Child) {
+    let one_text = |p: &&map::Pair| p.kind == map::Kind::Child && p.proof.is_none();
+    for line in pairs.iter().filter(one_text) {
         let below = |side: usize, path: &str| -> BTreeMap<String, &Variable> {
             let prefix = format!("{path}.");
             let inside = variables[side].iter();
@@ -196,12 +193,9 @@ fn starts(deposits: &[Deposit], widths: &[usize], random: &mut Random) -> Vec<St
         };
         values.extend((0..count).map(|_| random.hex(*width)));
     }
-    let complements = values.iter().map(|v| stimulus::complement(v));
-    complements
-        .collect::<Vec<_>>()
-        .into_iter()
-        .chain(values)
-        .collect()
+    let mut all: Vec<String> = values.iter().map(|v| stimulus::complement(v)).collect();
+    all.extend(values);
+    all
 }
 
 /// The two sides of a pair, built, with their data ports and the shape of
@@ -210,15 +204,39 @@ type Sides = ([Built; 2], Vec<Port>, Vec<Deposit>);
 
 /// Builds the two sides of `pair` in `dir`. `Err` gives the reason why the
 /// pair does not run.
-fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
+fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, String> {
     if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
         return Err("one side has a reset, and the other has none".to_owned());
     }
     if pair.sides[0].clocks.len() != pair.sides[1].clocks.len() {
         return Err("the two sides have two numbers of clocks".to_owned());
     }
-    let pairs = sec::register_map(pair, run.silicon, &dir.join("names"));
-    let pairs = pairs.map_err(|e| format!("the map: {e:#}"))?.pairs;
+    let map = sec::register_map(pair, run.silicon, &dir.join("names"));
+    let map = map.map_err(|e| format!("the map: {e:#}"))?;
+    let mut pairs = map.pairs;
+    // The map of the proof of a child pairs the start state of the two children.
+    let mut inner = Vec::new();
+    for (line, name) in pairs.iter().filter_map(|p| Some((p, p.proof.as_ref()?))) {
+        let proof = home.with_file_name(name);
+        let text = std::fs::read_to_string(proof.join("pair.toml"));
+        let found = text.map_err(anyhow::Error::from);
+        let found = found.and_then(|t| sec::pair(&proof, &t));
+        let found = found.and_then(|p| sec::register_map(&p, run.silicon, &dir.join(name)));
+        let found = found.map_err(|e| format!("the proof `{name}`: {e:#}"))?;
+        let paths = [&line.reference, &line.subject];
+        let lines = found.pairs.into_iter();
+        for proof in lines.filter(|p| p.kind != map::Kind::Child) {
+            let parts = [0, 1].map(|i| {
+                let parts = proof.parts[i].iter().map(|part| map::Part {
+                    register: format!("{}.{}", paths[i], part.register),
+                    bits: part.bits,
+                });
+                parts.collect()
+            });
+            inner.push(map::Pair { parts, ..proof });
+        }
+    }
+    pairs.extend(inner);
     let mut models = Vec::new();
     for (index, source) in pair.sides.iter().enumerate() {
         let side = dir.join(SIDES[index]);
@@ -226,7 +244,13 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
         let emitted = sec::emitted(source, run.silicon, &side);
         let (file, top) = printed(emitted, format!("the {} does not build", SIDES[index]))?;
         let read = model(&file, &top, &side.join("model"));
-        let (ports, variables) = printed(read, format!("Verilator rejects the {}", SIDES[index]))?;
+        let (mut ports, variables) =
+            printed(read, format!("Verilator rejects the {}", SIDES[index]))?;
+        // A `port` line names the partner of a port of the reference.
+        for port in &mut ports {
+            let line = map.ports.iter().find(|line| line[index] == port.name);
+            port.name = line.map_or(port.name.clone(), |line| line[0].clone());
+        }
         models.push((file, top, ports, variables, side));
     }
     let controls = pair.sides.each_ref().map(|s| Controls {
@@ -246,14 +270,18 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
     let mut built = Vec::new();
     let mut deposits = Vec::new();
     for (index, (file, top, _, _, dir)) in models.into_iter().enumerate() {
-        deposits = children[index]
-            .iter()
-            .cloned()
-            .map(Deposit::Variable)
-            .collect();
+        let variables = children[index].iter().cloned();
+        deposits = variables.map(Deposit::Variable).collect();
         deposits.extend(line_targets(&pairs, index).into_iter().map(Deposit::Line));
         let testbench = dir.join("bench.sv");
-        let text = bench::testbench(&top, &controls[index], &data, &deposits);
+        let own = data.iter().map(|port| {
+            let mut own = port.clone();
+            let line = map.ports.iter().find(|line| line[0] == port.name);
+            own.name = line.map_or(own.name.clone(), |line| line[index].clone());
+            own
+        });
+        let own: Vec<Port> = own.collect();
+        let text = bench::testbench(&top, &controls[index], &own, &deposits);
         std::fs::write(&testbench, text).map_err(|e| e.to_string())?;
         let sim = svsim::build(
             &[file, testbench],
@@ -335,27 +363,25 @@ fn place(step: usize, schedule: &Schedule, clocks: usize) -> String {
     }
 }
 
-/// Simulates the pair `pair` with the name `name` in `dir`. A mismatch writes
-/// the waveforms of the two sides up to it into a directory of `run`.
-fn compare(name: &str, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcome> {
+/// Simulates the pair `pair` with the path `name` below `tests/sec/` in `dir`.
+/// A mismatch writes the waveforms of the two sides up to it into a
+/// directory of `run`.
+fn compare(name: &Path, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcome> {
     let waves = run.waves.join(name);
     let _ = std::fs::remove_dir_all(&waves);
-    let built = build(pair, run, dir).and_then(|built| Ok((widths(&built.0)?, built)));
+    let home = run.sec.join(name);
+    let built = build(pair, run, dir, &home).and_then(|built| Ok((widths(&built.0)?, built)));
     let (widths, (sides, data, deposits)) = match built {
         Ok(built) => built,
         Err(reason) => return Ok(Outcome::NotRun(reason)),
     };
     let inputs: Vec<usize> = data.iter().filter(|p| p.input).map(|p| p.width).collect();
-    let outputs: Vec<&str> = data
-        .iter()
-        .filter(|p| !p.input)
-        .map(|p| p.name.as_str())
-        .collect();
+    let outputs = data.iter().filter(|p| !p.input);
+    let outputs: Vec<&str> = outputs.map(|p| p.name.as_str()).collect();
     let budget = run.budget;
     let clocks = pair.sides[0].clocks.len();
     let plan = Plan {
         clocks,
-        reset: pair.sides[0].reset.is_some(),
         inputs: &inputs,
         steps: 2 * budget.cycles,
         reset_percent: budget.reset_percent,
@@ -479,24 +505,26 @@ pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
     };
     let classes = sec_classes(&repo.read(&paths::sec_inventory())?);
     let waves = repo.root.join("target/cosim");
+    let sec_dir = repo.root.join(paths::sec_dir());
     let context = Run {
         silicon: &silicon,
         runtime: &runtime,
         budget,
         waves: &waves,
+        sec: &sec_dir,
     };
     let lines = svsim::each(&dirs, |index, dir| {
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let class = classes
-            .get(&*name)
-            .map_or("not in the inventory", String::as_str);
+        let below = dir.strip_prefix(paths::sec_dir()).unwrap_or(dir);
+        let class = classes.get(&*name);
+        let class = class.map_or("not in the inventory", String::as_str);
         let place = work.path().join(index.to_string());
         let found = std::fs::read_to_string(repo.root.join(dir).join("pair.toml"))
             .map_err(anyhow::Error::from)
             .and_then(|text| sec::pair(&repo.root.join(dir), &text))
             .and_then(|pair| {
                 Ok((
-                    compare(&name, &pair, &context, &place)?,
+                    compare(below, &pair, &context, &place)?,
                     pair.sides[0].clocks.len(),
                 ))
             });
@@ -513,10 +541,8 @@ pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
     }
     let mut counts = String::new();
     for tag in ["AGREE", "FOUND", "MISSED", "INFO", "ERROR"] {
-        let count = shown
-            .iter()
-            .filter(|l| l.starts_with(&format!("{tag} ")))
-            .count();
+        let tagged = |l: &&String| l.starts_with(&format!("{tag} "));
+        let count = shown.iter().filter(tagged).count();
         let _ = write!(counts, ", {count} {tag}");
     }
     println!(

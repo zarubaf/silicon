@@ -63,8 +63,6 @@ const HOLDS: [u64; 4] = [0, 32, 56, 63];
 pub struct Plan<'a> {
     /// The number of clocks.
     pub clocks: usize,
-    /// Whether the pair has a reset.
-    pub reset: bool,
     /// The width of each data input, in the order of the stimulus.
     pub inputs: &'a [usize],
     pub steps: usize,
@@ -116,7 +114,7 @@ pub fn schedule(plan: &Plan, random: &mut Random) -> Schedule {
             }
         }
         cycle += usize::from(!before && clocks.first().copied().unwrap_or(false));
-        let reset = plan.reset && (cycle == 0 || random.chance(plan.reset_percent, 100));
+        let reset = cycle == 0 || random.chance(plan.reset_percent, 100);
         inputs = plan
             .inputs
             .iter()
