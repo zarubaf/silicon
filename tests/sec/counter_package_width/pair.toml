@@ -1,0 +1,15 @@
+# `counter_package` with another static argument: the ports have another width.
+map = "map.txt"
+
+[reference]
+file = "../designs/counter.sv"
+top = "counter"
+clock = "clk"
+reset = "rst"
+
+[subject]
+file = "../designs/count/lib.si"
+deps = "../designs/count.deps"
+top = "Counter(7)"
+clock = "clock$0clk"
+reset = "clock$0rst"
