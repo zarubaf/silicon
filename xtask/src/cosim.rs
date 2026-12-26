@@ -67,12 +67,19 @@ pub struct Budget {
     /// The number of seeds of each pair.
     #[arg(long, default_value_t = 8, value_parser = clap::value_parser!(u64).range(1..))]
     seeds: u64,
-    /// The cycles of each seed. With more clocks, a run has two steps for each cycle.
+    /// The cycles of an odd seed. An even seed has five times more. With more clocks, a run has two steps for each cycle.
     #[arg(long, default_value_t = 500)]
     cycles: usize,
     /// The chance in percent of an active reset in a step after cycle 0.
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(0..=100))]
     reset_percent: u64,
+}
+
+impl Budget {
+    /// The cycles of the seed `seed`: five times more for an even seed.
+    fn cycles(self, seed: u64) -> usize {
+        self.cycles * if seed.is_multiple_of(2) { 5 } else { 1 }
+    }
 }
 
 /// The result of the simulation of one pair: no mismatch, the text of the
@@ -361,6 +368,14 @@ fn compare(name: &str, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcom
         reset_percent: budget.reset_percent,
     };
     for seed in budget.seed..budget.seed + budget.seeds {
+        // An even seed has one reset only, in cycle 0, and five times the cycles,
+        // so it reaches deep states.
+        let deep = seed.is_multiple_of(2);
+        let plan = Plan {
+            reset_percent: if deep { 0 } else { plan.reset_percent },
+            steps: 2 * budget.cycles(seed),
+            ..plan
+        };
         let mut random = Random::new(seed);
         let values = starts(&deposits, &widths, &mut random);
         let schedule = stimulus::schedule(&plan, &mut random);
@@ -432,9 +447,11 @@ fn sec_classes(text: &str) -> BTreeMap<String, String> {
 fn line(name: &str, class: &str, outcome: &Outcome, clocks: usize, budget: Budget) -> String {
     let result = match outcome {
         Outcome::NoMismatch => {
+            let seeds = budget.seed..budget.seed + budget.seeds;
+            let cycles: usize = seeds.map(|seed| budget.cycles(seed)).sum();
             let (count, unit) = match clocks {
-                1 => (budget.cycles, "cycles"),
-                _ => (2 * budget.cycles, "steps"),
+                1 => (cycles, "cycles"),
+                _ => (2 * cycles, "steps"),
             };
             format!("no mismatch in {count} {unit} over {} seeds", budget.seeds)
         }
@@ -520,7 +537,7 @@ pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
         let _ = write!(counts, ", {count} {tag}");
     }
     println!(
-        "cosim: {} pairs, {} seeds of {} cycles from the seed {}, in {:.1} s{counts}; no mismatch is no proof",
+        "cosim: {} pairs, {} seeds of {} cycles (five times more for an even seed) from the seed {}, in {:.1} s{counts}; no mismatch is no proof",
         shown.len(),
         budget.seeds,
         budget.cycles,
