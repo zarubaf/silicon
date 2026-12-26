@@ -1,0 +1,276 @@
+// The package `rocket`: `CSRFile` reads and writes its CSRs. A model of the RISC-V privileged specification (machine level) and of the debug specification gives the expected values, not the reference. The vectors cover the reset values and the constant CSRs, a write of all ones and of zeros to each writable CSR with the masks of its legal bits, the vectored mode of `mtvec`, the rules of `misa`, set and clear, writes to read-only CSRs, addresses that read 0, the PMP registers with the lock bit and the lock of a TOR entry on its lower bound, the NAPOT masks, the counters `cycle` and `instret` with the carry of the low bits, a write in the cycle of an increment, the bits of `mcountinhibit`, and the one-hot of a write of a counter. Some registers have no reset, so the vectors depend on the zero start of `run`. 219 steps.
+// TOP Regs()
+// DEPS ../../../../lib/rocket.deps
+import rocket as r;
+module Regs() {
+    input cmd: UInt[3];
+    input addr: UInt[12];
+    input wdata: UInt[32];
+    input pc: UInt[32];
+    input retire: Bool;
+    output rdata: UInt[32];
+    output time: UInt[32];
+    output counter: UInt[32];
+    output inhibit: Bool;
+    output mask0: UInt[32];
+    output mask5: UInt[32];
+    instance c = r::CSRFile();
+    c.io_interrupts_debug := false;
+    c.io_interrupts_mtip := false;
+    c.io_interrupts_msip := false;
+    c.io_interrupts_meip := false;
+    c.io_hartid := 1;
+    c.io_rw_addr := addr;
+    c.io_rw_cmd := cmd;
+    c.io_rw_wdata := wdata;
+    c.io_decode_0_inst := 0;
+    c.io_exception := false;
+    c.io_retire := retire;
+    c.io_cause := 0;
+    c.io_pc := pc;
+    c.io_tval := 0;
+    c.io_htval := 0;
+    c.io_mhtinst_read_pseudo := false;
+    c.io_gva := false;
+    c.io_fcsr_flags_valid := false;
+    c.io_fcsr_flags_bits := 0;
+    c.io_rocc_interrupt := false;
+    c.io_inst_0 := 0;
+    c.io_customCSRs_0_stall := false;
+    c.io_customCSRs_0_set := false;
+    c.io_customCSRs_0_sdata := 0;
+    c.io_customCSRs_1_stall := false;
+    c.io_customCSRs_1_set := false;
+    c.io_customCSRs_1_sdata := 0;
+    c.io_customCSRs_2_stall := false;
+    c.io_customCSRs_2_set := false;
+    c.io_customCSRs_2_sdata := 0;
+    c.io_customCSRs_3_stall := false;
+    c.io_customCSRs_3_set := false;
+    c.io_customCSRs_3_sdata := 0;
+    rdata := c.io_rw_rdata;
+    time := c.io_time;
+    counter := c.io_csrw_counter;
+    inhibit := c.io_inhibit_cycle;
+    mask0 := c.io_pmp_0_mask;
+    mask5 := c.io_pmp_5_mask;
+}
+// STEP in=(clock$0rst true addr 0 cmd 0 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 0)
+// STEP in=(clock$0rst false addr 769 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 0)
+// STEP in=(clock$0rst false addr 768 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6144 time 1)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 2)
+// STEP in=(clock$0rst false addr 834 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 3)
+// STEP in=(clock$0rst false addr 800 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 4)
+// STEP in=(clock$0rst false addr 1968 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1073741827 time 5)
+// STEP in=(clock$0rst false addr 1952 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 6)
+// STEP in=(clock$0rst false addr 1953 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 545259584 time 7)
+// STEP in=(clock$0rst false addr 1955 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 8)
+// STEP in=(clock$0rst false addr 1985 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 8 time 9)
+// STEP in=(clock$0rst false addr 3857 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 10)
+// STEP in=(clock$0rst false addr 3858 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1 time 11)
+// STEP in=(clock$0rst false addr 3859 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 538447876 time 12)
+// STEP in=(clock$0rst false addr 3860 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1 time 13)
+// STEP in=(clock$0rst false addr 3861 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 14)
+// STEP in=(clock$0rst false addr 928 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 15)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 16)
+// STEP in=(clock$0rst false addr 930 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 17)
+// STEP in=(clock$0rst false addr 931 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 18)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 19 time 19)
+// STEP in=(clock$0rst false addr 2944 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 20)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 21)
+// STEP in=(clock$0rst false addr 2946 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 22)
+// STEP in=(clock$0rst false addr 836 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 23)
+// STEP in=(clock$0rst false addr 768 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6144 time 24)
+// STEP in=(clock$0rst false addr 768 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6280 time 25)
+// STEP in=(clock$0rst false addr 768 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6280 time 26)
+// STEP in=(clock$0rst false addr 768 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6144 time 27)
+// STEP in=(clock$0rst false addr 772 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 28)
+// STEP in=(clock$0rst false addr 772 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2184 time 29)
+// STEP in=(clock$0rst false addr 772 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2184 time 30)
+// STEP in=(clock$0rst false addr 772 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 31)
+// STEP in=(clock$0rst false addr 773 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 32)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967169 time 33)
+// STEP in=(clock$0rst false addr 773 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967169 time 34)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 35)
+// STEP in=(clock$0rst false addr 832 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 36)
+// STEP in=(clock$0rst false addr 832 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 37)
+// STEP in=(clock$0rst false addr 832 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 38)
+// STEP in=(clock$0rst false addr 832 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 39)
+// STEP in=(clock$0rst false addr 833 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 40)
+// STEP in=(clock$0rst false addr 833 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967294 time 41)
+// STEP in=(clock$0rst false addr 833 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967294 time 42)
+// STEP in=(clock$0rst false addr 833 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 43)
+// STEP in=(clock$0rst false addr 834 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 44)
+// STEP in=(clock$0rst false addr 834 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483663 time 45)
+// STEP in=(clock$0rst false addr 834 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483663 time 46)
+// STEP in=(clock$0rst false addr 834 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 47)
+// STEP in=(clock$0rst false addr 835 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 48)
+// STEP in=(clock$0rst false addr 835 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 49)
+// STEP in=(clock$0rst false addr 835 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 50)
+// STEP in=(clock$0rst false addr 835 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 51)
+// STEP in=(clock$0rst false addr 800 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 52)
+// STEP in=(clock$0rst false addr 800 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit true mask0 3 mask5 3 rdata 5 time 53)
+// STEP in=(clock$0rst false addr 800 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit true mask0 3 mask5 3 rdata 5 time 53)
+// STEP in=(clock$0rst false addr 800 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 53)
+// STEP in=(clock$0rst false addr 1968 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1073741827 time 54)
+// STEP in=(clock$0rst false addr 1968 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1073774599 time 55)
+// STEP in=(clock$0rst false addr 1968 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1073774599 time 56)
+// STEP in=(clock$0rst false addr 1968 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1073741827 time 57)
+// STEP in=(clock$0rst false addr 1969 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 58)
+// STEP in=(clock$0rst false addr 1969 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967294 time 59)
+// STEP in=(clock$0rst false addr 1969 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967294 time 60)
+// STEP in=(clock$0rst false addr 1969 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 61)
+// STEP in=(clock$0rst false addr 1970 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 62)
+// STEP in=(clock$0rst false addr 1970 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 63)
+// STEP in=(clock$0rst false addr 1970 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 64)
+// STEP in=(clock$0rst false addr 1970 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 65)
+// STEP in=(clock$0rst false addr 1985 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 8 time 66)
+// STEP in=(clock$0rst false addr 1985 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 8 time 67)
+// STEP in=(clock$0rst false addr 1985 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 8 time 68)
+// STEP in=(clock$0rst false addr 1985 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 69)
+// STEP in=(clock$0rst false addr 1953 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 545259584 time 70)
+// STEP in=(clock$0rst false addr 1953 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 545259975 time 71)
+// STEP in=(clock$0rst false addr 1953 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 545259975 time 72)
+// STEP in=(clock$0rst false addr 1953 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 545259584 time 73)
+// STEP in=(clock$0rst false addr 1954 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 74)
+// STEP in=(clock$0rst false addr 1954 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 75)
+// STEP in=(clock$0rst false addr 1954 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4294967295 time 76)
+// STEP in=(clock$0rst false addr 1954 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 77)
+// STEP in=(clock$0rst false addr 773 cmd 5 pc 2147483648 retire false wdata 2147483905) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 78)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483905 time 79)
+// STEP in=(clock$0rst false addr 773 cmd 5 pc 2147483648 retire false wdata 2147483907) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483905 time 80)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483905 time 81)
+// STEP in=(clock$0rst false addr 773 cmd 5 pc 2147483648 retire false wdata 2147483906) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483905 time 82)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483904 time 83)
+// STEP in=(clock$0rst false addr 773 cmd 5 pc 2147483648 retire false wdata 305419897) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483904 time 84)
+// STEP in=(clock$0rst false addr 773 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 305419777 time 85)
+// STEP in=(clock$0rst false addr 769 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 86)
+// STEP in=(clock$0rst false addr 769 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082130688 time 87)
+// STEP in=(clock$0rst false addr 769 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082130688 time 88)
+// STEP in=(clock$0rst false addr 769 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 89)
+// STEP in=(clock$0rst false addr 769 cmd 5 pc 2147483650 retire false wdata 4097) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 90)
+// STEP in=(clock$0rst false addr 769 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 91)
+// STEP in=(clock$0rst false addr 769 cmd 5 pc 2147483648 retire false wdata 4097) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134789 time 92)
+// STEP in=(clock$0rst false addr 769 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134785 time 93)
+// STEP in=(clock$0rst false addr 833 cmd 5 pc 2147483648 retire false wdata 2147483654) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 94)
+// STEP in=(clock$0rst false addr 833 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483652 time 95)
+// STEP in=(clock$0rst false addr 769 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1082134785 time 96)
+// STEP in=(clock$0rst false addr 833 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2147483654 time 97)
+// STEP in=(clock$0rst false addr 832 cmd 5 pc 2147483648 retire false wdata 252645135) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 98)
+// STEP in=(clock$0rst false addr 832 cmd 6 pc 2147483648 retire false wdata 4026531841) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 252645135 time 99)
+// STEP in=(clock$0rst false addr 832 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4279176975 time 100)
+// STEP in=(clock$0rst false addr 832 cmd 7 pc 2147483648 retire false wdata 251658243) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4279176975 time 101)
+// STEP in=(clock$0rst false addr 832 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 4027518732 time 102)
+// STEP in=(clock$0rst false addr 772 cmd 6 pc 2147483648 retire false wdata 2184) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 103)
+// STEP in=(clock$0rst false addr 772 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2184 time 104)
+// STEP in=(clock$0rst false addr 772 cmd 7 pc 2147483648 retire false wdata 8) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2184 time 105)
+// STEP in=(clock$0rst false addr 772 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 2176 time 106)
+// STEP in=(clock$0rst false addr 768 cmd 6 pc 2147483648 retire false wdata 136) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6144 time 107)
+// STEP in=(clock$0rst false addr 768 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6280 time 108)
+// STEP in=(clock$0rst false addr 768 cmd 7 pc 2147483648 retire false wdata 8) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6280 time 109)
+// STEP in=(clock$0rst false addr 768 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 6272 time 110)
+// STEP in=(clock$0rst false addr 3860 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1 time 111)
+// STEP in=(clock$0rst false addr 3860 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1 time 112)
+// STEP in=(clock$0rst false addr 3858 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1 time 113)
+// STEP in=(clock$0rst false addr 3858 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 1 time 114)
+// STEP in=(clock$0rst false addr 3859 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 538447876 time 115)
+// STEP in=(clock$0rst false addr 3859 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 538447876 time 116)
+// STEP in=(clock$0rst false addr 3072 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 117 time 117)
+// STEP in=(clock$0rst false addr 3072 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 118 time 118)
+// STEP in=(clock$0rst false addr 3200 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 119)
+// STEP in=(clock$0rst false addr 3200 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 120)
+// STEP in=(clock$0rst false addr 3074 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 121)
+// STEP in=(clock$0rst false addr 3074 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 122)
+// STEP in=(clock$0rst false addr 291 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 123)
+// STEP in=(clock$0rst false addr 930 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 124)
+// STEP in=(clock$0rst false addr 959 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 125)
+// STEP in=(clock$0rst false addr 2821 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 126)
+// STEP in=(clock$0rst false addr 831 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 127)
+// STEP in=(clock$0rst false addr 3231 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 128)
+// STEP in=(clock$0rst false addr 1955 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 129)
+// STEP in=(clock$0rst false addr 944 cmd 5 pc 2147483648 retire false wdata 286331153) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 130)
+// STEP in=(clock$0rst false addr 944 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 286331153 time 131)
+// STEP in=(clock$0rst false addr 945 cmd 5 pc 2147483648 retire false wdata 572662306) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 132)
+// STEP in=(clock$0rst false addr 945 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 572662306 time 133)
+// STEP in=(clock$0rst false addr 946 cmd 5 pc 2147483648 retire false wdata 858993459) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 134)
+// STEP in=(clock$0rst false addr 946 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 858993459 time 135)
+// STEP in=(clock$0rst false addr 947 cmd 5 pc 2147483648 retire false wdata 1145324612) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 136)
+// STEP in=(clock$0rst false addr 947 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 71582788 time 137)
+// STEP in=(clock$0rst false addr 948 cmd 5 pc 2147483648 retire false wdata 1431655765) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 138)
+// STEP in=(clock$0rst false addr 948 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 357913941 time 139)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 1717986918) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 140)
+// STEP in=(clock$0rst false addr 949 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 644245094 time 141)
+// STEP in=(clock$0rst false addr 950 cmd 5 pc 2147483648 retire false wdata 2004318071) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 142)
+// STEP in=(clock$0rst false addr 950 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 930576247 time 143)
+// STEP in=(clock$0rst false addr 951 cmd 5 pc 2147483648 retire false wdata 2290649224) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 144)
+// STEP in=(clock$0rst false addr 951 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 143165576 time 145)
+// STEP in=(clock$0rst false addr 928 cmd 5 pc 2147483648 retire false wdata 521116162) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 0 time 146)
+// STEP in=(clock$0rst false addr 928 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 521115648 time 147)
+// STEP in=(clock$0rst false addr 944 cmd 5 pc 2147483648 retire false wdata 43690) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 286331153 time 148)
+// STEP in=(clock$0rst false addr 944 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 43690 time 149)
+// STEP in=(clock$0rst false addr 945 cmd 5 pc 2147483648 retire false wdata 48059) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 572662306 time 150)
+// STEP in=(clock$0rst false addr 945 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 572662306 time 151)
+// STEP in=(clock$0rst false addr 946 cmd 5 pc 2147483648 retire false wdata 52428) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 858993459 time 152)
+// STEP in=(clock$0rst false addr 946 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 52428 time 153)
+// STEP in=(clock$0rst false addr 928 cmd 5 pc 2147483648 retire false wdata 4294967295) out=(counter 0 inhibit false mask0 3 mask5 3 rdata 521115648 time 154)
+// STEP in=(clock$0rst false addr 928 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 2678036639 time 155)
+// STEP in=(clock$0rst false addr 944 cmd 5 pc 2147483648 retire false wdata 1073741823) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 43690 time 156)
+// STEP in=(clock$0rst false addr 944 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 43690 time 157)
+// STEP in=(clock$0rst false addr 929 cmd 5 pc 2147483648 retire false wdata 1572864) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 158)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 644245094 time 159)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1572864 time 160)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 1) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 161)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1572864 time 162)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 7) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1 time 163)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1572864 time 164)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 536936447) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 7 time 165)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1572864 time 166)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 1073741823) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 536936447 time 167)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1572864 time 168)
+// STEP in=(clock$0rst false addr 929 cmd 5 pc 2147483648 retire false wdata 2155872256) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1572864 time 169)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 2155872256 time 170)
+// STEP in=(clock$0rst false addr 949 cmd 5 pc 2147483648 retire false wdata 4660) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1073741823 time 171)
+// STEP in=(clock$0rst false addr 949 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 4660 time 172)
+// STEP in=(clock$0rst false addr 951 cmd 5 pc 2147483648 retire false wdata 4660) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 143165576 time 173)
+// STEP in=(clock$0rst false addr 951 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 143165576 time 174)
+// STEP in=(clock$0rst false addr 948 cmd 5 pc 2147483648 retire false wdata 85) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 357913941 time 175)
+// STEP in=(clock$0rst false addr 948 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 85 time 176)
+// STEP in=(clock$0rst false addr 929 cmd 5 pc 2147483648 retire false wdata 134217728) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 2155872256 time 177)
+// STEP in=(clock$0rst false addr 929 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 2155872256 time 178)
+// STEP in=(clock$0rst false addr 2816 cmd 5 pc 2147483648 retire false wdata 4294967294) out=(counter 1 inhibit false mask0 7 mask5 3 rdata 179 time 179)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 4294967294 time 4294967294)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 4294967295 time 4294967295)
+// STEP in=(clock$0rst false addr 2944 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1 time 0)
+// STEP in=(clock$0rst false addr 3072 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1 time 1)
+// STEP in=(clock$0rst false addr 2944 cmd 5 pc 2147483648 retire false wdata 305419896) out=(counter 1 inhibit false mask0 7 mask5 3 rdata 1 time 2)
+// STEP in=(clock$0rst false addr 3200 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 305419896 time 2)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 3)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1 time 4)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 2 time 5)
+// STEP in=(clock$0rst false addr 2818 cmd 5 pc 2147483648 retire true wdata 4294967295) out=(counter 4 inhibit false mask0 7 mask5 3 rdata 2 time 6)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 4294967295 time 7)
+// STEP in=(clock$0rst false addr 2946 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 1 time 8)
+// STEP in=(clock$0rst false addr 2946 cmd 5 pc 2147483648 retire true wdata 7) out=(counter 4 inhibit false mask0 7 mask5 3 rdata 1 time 9)
+// STEP in=(clock$0rst false addr 2946 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 7 time 10)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 11)
+// STEP in=(clock$0rst false addr 2816 cmd 5 pc 2147483648 retire false wdata 63) out=(counter 1 inhibit false mask0 7 mask5 3 rdata 12 time 12)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 63 time 63)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 64 time 64)
+// STEP in=(clock$0rst false addr 800 cmd 5 pc 2147483648 retire false wdata 7) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 65)
+// STEP in=(clock$0rst false addr 800 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 5 time 66)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 66 time 66)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 0 time 66)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 66 time 66)
+// STEP in=(clock$0rst false addr 800 cmd 5 pc 2147483648 retire false wdata 4) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 5 time 66)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 66 time 66)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 67)
+// STEP in=(clock$0rst false addr 800 cmd 5 pc 2147483648 retire false wdata 1) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 4 time 68)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 69 time 69)
+// STEP in=(clock$0rst false addr 2818 cmd 2 pc 2147483648 retire true wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 1 time 69)
+// STEP in=(clock$0rst false addr 800 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit true mask0 7 mask5 3 rdata 1 time 69)
+// STEP in=(clock$0rst false addr 2816 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 69 time 69)
+// STEP in=(clock$0rst false addr 2847 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 2147483648 inhibit false mask0 7 mask5 3 rdata 0 time 70)
+// STEP in=(clock$0rst false addr 2947 cmd 6 pc 2147483648 retire false wdata 0) out=(counter 8 inhibit false mask0 7 mask5 3 rdata 0 time 71)
+// STEP in=(clock$0rst false addr 2975 cmd 7 pc 2147483648 retire false wdata 0) out=(counter 2147483648 inhibit false mask0 7 mask5 3 rdata 0 time 72)
+// STEP in=(clock$0rst false addr 2819 cmd 2 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 0 time 73)
+// STEP in=(clock$0rst false addr 3072 cmd 5 pc 2147483648 retire false wdata 0) out=(counter 0 inhibit false mask0 7 mask5 3 rdata 74 time 74)
