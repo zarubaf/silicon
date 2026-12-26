@@ -1547,6 +1547,15 @@ The pairs `proof_pkg` and `proof_pkg_ibuf` use them as stand-ins in a wrapper wi
 Thus the text of the instance equals the text of the module as a top.
 Without the change of the normal form, the tool refuses `proof_pkg_ibuf`.
 A module with an argument that is no literal, such as the type of an element of `Queue`, still needs a wrapper.
+A module with literal arguments can be the top, as `Counter(8)` of the test package `count` in the pair `counter_package`.
+The pair `counter_package_width` selects `Counter(7)`, and the tool refuses it on the widths, so the argument reaches the module.
+
+A module of the root file and a module of a package can have one name.
+The command `silicon build` gives the module of the package the prefix of its package and its arguments, so the two modules get two names.
+The key `top` selects only the module of the root file.
+A scratch run on 2026-12-26 built a root module `Counter` with an instance of `Counter(8)` of the package `count`.
+The output held two modules: `Counter`, and the module of the package with its prefix.
+The text compare leaves out the names, so two such modules are one text exactly where their netlists are equal.
 
 #### Evidence
 
@@ -1572,6 +1581,17 @@ The proof of `CSRFile` uses the rule of the ports of one side (section 4.16).
 - The command `cargo xtask cosim` agrees with the two pairs with `PASS`, and it finds the first two mutants.
   It misses the mutant of the input pin and the mutant of `CSRFile`, because an output shows them only after a read of a CSR.
 - The run of the twelve pairs took 82 s, and the largest process used 1.0 GB.
+- A review run of the same claim took 331 s.
+  There, the base case of `smtbmc` reached its limit of 300 s, and `abc pdr` then proved the pair in 15 s.
+- A second scratch run on 2026-12-26 measured the time of `Rocket` with other maps and engines.
+  The map of the table ran on four hosts, and each other map ran once.
+  With the 133 `shared` lines, `smtbmc` proved the pair in 22 s on each host, and `abc pdr` alone in 22 s.
+  With 6 of these lines as `power-on` lines, the induction of `smtbmc` failed, and `abc pdr` proved the pair in 37 s.
+  With the register file as `power-on` lines, it took 53 s, and with each line as a `power-on` line, 100 s.
+  With each line as an `invariant` line, `smtbmc` proved the pair in 39 s.
+- Thus the time depends on the map: a `shared` line for each register makes the induction of `smtbmc` succeed in one step.
+  The run did not reproduce the 331 s, so its cause stays open.
+  A pair file can set the key `engines` to `["abc pdr"]`, and then the engine of the run does not wait for `smtbmc`.
 
 ## 5. The engine
 
