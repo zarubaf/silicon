@@ -1,6 +1,6 @@
 # 42. `reinterpret` gives the bits of each hardware data type, and the bit operations are library functions
 
-- Status: accepted
+- Status: accepted, partly superseded by ADR 0049
 - Date: 2026-12-23
 
 ## Context
