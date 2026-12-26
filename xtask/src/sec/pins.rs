@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The ports of one side of a pair (the design of the Chipyard equivalence,
-//! section 4.16). A port whose name the other side does not have, after the
+//! The pairing of the ports of the two sides of a pair. A `port` line of the
+//! map gives a port of the reference a partner of another name in the
+//! subject, and each other port has the port of its name as its partner (the
+//! design of the Chipyard equivalence, section 4.15).
+//!
+//! The ports of one side of a pair follow section 4.16. A port whose name the other side does not have, after the
 //! `port` lines, is a port of one side. Each such input needs a `tie` line, which gives it a
 //! constant, or a `same-clock` line, which puts it on the net of a clock of
 //! its side. The miter does not compare such an output. A `constant` line
@@ -13,6 +17,75 @@ use sha2::{Digest as _, Sha256};
 
 use super::map::{Lone as Kind, LoneLine};
 use super::rtlil::{Port, Side};
+
+/// A port of a side with no partner of its name, width, and direction on
+/// the other side. A pair with no output compares nothing, so it is a fault
+/// too.
+pub fn port_fault(reference: &[Port], subject: &[Port]) -> Option<String> {
+    if reference.iter().all(|port| port.2) {
+        return Some("the reference has no output".to_owned());
+    }
+    let sides = [
+        (reference, subject, "reference"),
+        (subject, reference, "subject"),
+    ];
+    sides.into_iter().find_map(|(ours, theirs, side)| {
+        let (name, _, _) = ours.iter().find(|port| !theirs.contains(port))?;
+        Some(format!(
+            "the port `{name}` of the {side} has no partner of its name, width, and direction"
+        ))
+    })
+}
+
+/// Gives each port of `subject` that a `port` line of `ports` names the name
+/// of its partner in `reference`, the ports of the reference. The side keeps
+/// the own name of the port for the miter. Each line names a port of each
+/// side, and each port is in at most one line. A port of the subject in no
+/// line with the name of a port of the reference in a line has no partner.
+/// Returns the first fault.
+pub fn rename(reference: &[Port], subject: &mut Side, ports: &[[String; 2]]) -> Option<String> {
+    let mut seen: [BTreeSet<&str>; 2] = Default::default();
+    for line in ports {
+        for (side, name) in line.iter().enumerate() {
+            let (which, list) = [("reference", reference), ("subject", &subject.ports)][side];
+            if !list.iter().any(|port| port.0 == *name) {
+                return Some(format!(
+                    "the `port` line names `{name}`, no port of the {which}"
+                ));
+            }
+            if !seen[side].insert(name) {
+                return Some(format!(
+                    "the port `{name}` of the {which} is in two `port` lines"
+                ));
+            }
+        }
+    }
+    for port in &mut subject.ports {
+        if let Some([partner, _]) = ports.iter().find(|line| line[1] == port.0) {
+            subject.names.insert(partner.clone(), port.0.clone());
+            port.0.clone_from(partner);
+        } else if seen[0].contains(port.0.as_str()) {
+            return Some(format!(
+                "the port `{}` of the subject has no partner of its name, width, and direction",
+                port.0
+            ));
+        }
+    }
+    None
+}
+
+/// Takes the control inputs `names` out of `ports`: the clocks and the reset
+/// of a side. Each must be an input of one bit, or the side has a fault.
+pub fn take_controls(ports: &mut Vec<Port>, names: &[&str]) -> Result<(), String> {
+    for control in names {
+        let wanted = ((*control).to_owned(), 1, true);
+        let Some(at) = ports.iter().position(|p| *p == wanted) else {
+            return Err(format!("`{control}` is no input of one bit"));
+        };
+        ports.remove(at);
+    }
+    Ok(())
+}
 
 /// A constant of a port: the text of its map line, and its bits, the high
 /// bit first, one for each bit of the port.
@@ -287,7 +360,71 @@ pub fn digest(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
+
+    /// A side with an input `d` and an output `q`, as the tests of the
+    /// miter make it, with no register.
+    fn side(_registers: &[(&str, usize)]) -> Side {
+        ports(&[("d", 2, true), ("q", 2, false)])
+    }
+
+    #[test]
+    fn a_port_needs_a_partner_of_the_same_width_and_direction() {
+        let (reference, mut subject) = (side(&[]), side(&[]));
+        assert_eq!(port_fault(&reference.ports, &subject.ports), None);
+        subject.ports[1].1 = 3;
+        let fault = port_fault(&reference.ports, &subject.ports).unwrap();
+        assert_eq!(
+            fault,
+            "the port `q` of the reference has no partner of its name, width, and direction"
+        );
+        let fault = port_fault(&reference.ports[1..], &reference.ports).unwrap();
+        assert_eq!(
+            fault,
+            "the port `d` of the subject has no partner of its name, width, and direction"
+        );
+        let fault = port_fault(&reference.ports[..1], &subject.ports).unwrap();
+        assert_eq!(fault, "the reference has no output");
+        // A `port` line pairs `q` with `p`.
+        let line = |r: &str, s: &str| [r.to_owned(), s.to_owned()];
+        let renamed = |ports: &[(&str, usize, bool)], lines: &[[String; 2]]| {
+            let mut subject = side(&[]);
+            subject.ports = ports
+                .iter()
+                .map(|(n, w, i)| ((*n).to_owned(), *w, *i))
+                .collect();
+            let fault = rename(&reference.ports, &mut subject, lines);
+            (fault, subject)
+        };
+        let (fault, subject) = renamed(&[("d", 2, true), ("p", 2, false)], &[line("q", "p")]);
+        assert_eq!(fault, None);
+        assert_eq!(port_fault(&reference.ports, &subject.ports), None);
+        assert_eq!(
+            subject.names,
+            BTreeMap::from([("q".to_owned(), "p".to_owned())])
+        );
+        for (ports, lines, fault) in [
+            (
+                &[("q", 2, false), ("p", 2, false)][..],
+                vec![line("q", "p")],
+                "the port `q` of the subject has no partner of its name, width, and direction",
+            ),
+            (
+                &[("p", 2, false)][..],
+                vec![line("q", "z")],
+                "the `port` line names `z`, no port of the subject",
+            ),
+            (
+                &[("p", 2, false)][..],
+                vec![line("q", "p"), line("d", "p")],
+                "the port `p` of the subject is in two `port` lines",
+            ),
+        ] {
+            assert_eq!(renamed(ports, &lines).0.as_deref(), Some(fault));
+        }
+    }
 
     #[test]
     fn a_value_is_a_number_that_fits_its_port() {
@@ -324,7 +461,7 @@ mod tests {
                 .collect(),
             registers: Vec::new(),
             clocked: Vec::new(),
-            names: std::collections::BTreeMap::new(),
+            names: BTreeMap::new(),
         }
     }
 

@@ -456,12 +456,9 @@ pub fn read(plain: &str, clocks: &[&str], reset: Option<&str>) -> Result<Result<
             _ => {}
         }
     }
-    for control in clocks.iter().copied().chain(reset) {
-        let wanted = (control.to_owned(), 1, true);
-        let Some(at) = ports.iter().position(|p| *p == wanted) else {
-            return Ok(Err(format!("`{control}` is no input of one bit")));
-        };
-        ports.remove(at);
+    let controls: Vec<&str> = clocks.iter().copied().chain(reset).collect();
+    if let Err(fault) = super::pins::take_controls(&mut ports, &controls) {
+        return Ok(Err(fault));
     }
     if module.init {
         return Ok(Err("a register has a start value".to_owned()));
