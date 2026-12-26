@@ -1,15 +1,15 @@
-// The `InstructionBuffer` of the package `rocket` with its record ports. A top cannot be a module
-// of a package (#801), so this top only forwards each port.
+// The `IBuf` of the package `rocket` with its record ports. A top cannot be a module of a package
+// (#801), so this top only forwards each port.
 import base as b;
 import rocket as r;
 module Buffer() {
-    input imem: b::Valid[r::FetchResponse];
+    input imem: b::Valid[r::FrontendResp];
     output imem_ready: Bool;
     input kill: Bool;
     output pc: UInt[32];
     output inst: b::Valid[r::Instruction];
     input inst_ready: Bool;
-    instance m = r::InstructionBuffer();
+    instance m = r::IBuf();
     m.imem := imem;
     m.kill := kill;
     m.inst_ready := inst_ready;

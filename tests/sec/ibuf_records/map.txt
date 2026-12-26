@@ -1,4 +1,4 @@
-# The flat `IBuf` before the records against the `InstructionBuffer` with its records.
+# The flat `IBuf` before the records against the `IBuf` with its records.
 # Each flat port pairs with the leaf of a record port.
 port io_imem_valid imem$valid
 port io_imem_bits_pc imem$data$pc
@@ -25,12 +25,12 @@ port io_inst_0_bits_inst_rd inst$data$inst$rd
 port io_inst_0_bits_inst_rs1 inst$data$inst$rs1
 port io_inst_0_bits_inst_rs2 inst$data$inst$rs2
 port io_inst_0_bits_raw inst$data$raw
-# The count of kept parcels is the flag `held`. The kept parcel is one record. The flat buffer
+# The count `nBufValid` is the flag `buf_valid`. The buffer `buf` is one record. The flat buffer
 # keeps the parcel in the low half of a word, and nothing reads the high half.
-shared reg$$nBufValid m.reg$$held
-shared reg$$buf_pc m.reg$$kept$pc
-shared reg$$buf_data[15:0] m.reg$$kept$bits
-shared reg$$buf_xcpt_pf_inst m.reg$$kept$xcpt$pf
-shared reg$$buf_xcpt_gf_inst m.reg$$kept$xcpt$gf
-shared reg$$buf_xcpt_ae_inst m.reg$$kept$xcpt$ae
-shared reg$$buf_replay m.reg$$kept$replay
+shared reg$$nBufValid m.reg$$buf_valid
+shared reg$$buf_pc m.reg$$buf$pc
+shared reg$$buf_data[15:0] m.reg$$buf$data
+shared reg$$buf_xcpt_pf_inst m.reg$$buf$xcpt$pf
+shared reg$$buf_xcpt_gf_inst m.reg$$buf$xcpt$gf
+shared reg$$buf_xcpt_ae_inst m.reg$$buf$xcpt$ae
+shared reg$$buf_replay m.reg$$buf$replay

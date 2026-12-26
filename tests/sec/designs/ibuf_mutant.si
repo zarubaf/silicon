@@ -1,16 +1,15 @@
 // `ibuf.si` with a mutant that cannot drift from the library: the top instances the library
-// `InstructionBuffer` and flips the bit 2 of `pc` when a kill comes with the fetch address
-// 0x80000046.
+// `IBuf` and flips the bit 2 of `pc` when a kill comes with the fetch address 0x80000046.
 import base as b;
 import rocket as r;
 module Buffer() {
-    input imem: b::Valid[r::FetchResponse];
+    input imem: b::Valid[r::FrontendResp];
     output imem_ready: Bool;
     input kill: Bool;
     output pc: UInt[32];
     output inst: b::Valid[r::Instruction];
     input inst_ready: Bool;
-    instance m = r::InstructionBuffer();
+    instance m = r::IBuf();
     m.imem := imem;
     m.kill := kill;
     m.inst_ready := inst_ready;
