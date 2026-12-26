@@ -572,12 +572,92 @@ pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
     );
     if all {
         let inventory = repo.read(&paths::cosim_inventory()).unwrap_or_default();
-        return Ok(sec::audit(&inventory, &shown));
+        let mut problems = sec::audit(&inventory, &shown);
+        problems.extend(teeth(repo, &context, &work.path().join("teeth"))?);
+        return Ok(problems);
     }
     let errors = shown.iter().filter(|l| l.starts_with("ERROR "));
     Ok(errors
         .map(|l| format!("a pair has the tag ERROR: {l}"))
         .collect())
+}
+
+/// The seeded defects of the teeth test: a pair of `tests/sec/` with a
+/// `PASS` of `sec`, a text and its replacement at its first place, and
+/// whether the simulation must find a mismatch. The text is in the pair file
+/// or in the file of the subject. Each defect needs one kind of pair: two
+/// clocks, an asynchronous reset, a memory, a child, a slice, and a Silicon
+/// side. The two sides of `window_listed` differ in cycle 0 only, and only at
+/// its outputs of `after_reset`.
+const DEFECTS: [(&str, &str, &str, bool); 8] = [
+    ("clocks_self", "b <= a;", "b <= ~a;", true),
+    (
+        "async_self",
+        "if (reset) r <= 2'd0;",
+        "if (reset) r <= 2'd1;",
+        true,
+    ),
+    ("memory_reset", "word[1] <= 4'd5;", "word[1] <= 4'd4;", true),
+    ("child_self", "if (en) h <= d;", "if (en) h <= ~d;", true),
+    ("slice_offset", "{hi, lo} <= in;", "{lo, hi} <= in;", true),
+    ("self_names", "cnt +% 1", "cnt +% 2", true),
+    ("window_listed", "", "", false),
+    (
+        "window_listed",
+        "after_reset = [\"out\", \"dup\"]",
+        "",
+        true,
+    ),
+];
+
+/// Runs each seeded defect of [`DEFECTS`] in `dir`, prints one line for each,
+/// and returns the problems: each defect with another result.
+fn teeth(repo: &Repo, run: &Run, dir: &Path) -> Result<Vec<String>> {
+    let found = svsim::each(&DEFECTS, |index, (name, from, to, expected)| {
+        let place = dir.join(index.to_string());
+        let pair_dir = repo.root.join(paths::sec_dir()).join(name);
+        let mut text = std::fs::read_to_string(pair_dir.join("pair.toml"))?;
+        if text.contains(from) {
+            text = text.replacen(from, to, 1);
+        } else {
+            let file = &sec::pair(&pair_dir, &text)?.sides[1].file;
+            let source = std::fs::read_to_string(file)?;
+            anyhow::ensure!(source.contains(from), "`{from}` is not in `{name}`");
+            let extension = file.extension().unwrap_or_default().to_string_lossy();
+            let copy = place.join(format!("defect.{extension}"));
+            std::fs::create_dir_all(&place)?;
+            std::fs::write(&copy, source.replacen(from, to, 1))?;
+            let (head, tail) = text.split_once("[subject]").context("no `[subject]`")?;
+            let tail = tail.replacen(
+                &format!(
+                    "file = \"{}",
+                    file.strip_prefix(&pair_dir).unwrap_or(file).display()
+                ),
+                &format!("file = \"{}", copy.display()),
+                1,
+            );
+            text = format!("{head}[subject]{tail}");
+        }
+        let pair = sec::pair(&pair_dir, &text)?;
+        let outcome = compare(Path::new(name), &pair, run, &place)?;
+        let mismatch = matches!(outcome, Outcome::Mismatch(_));
+        let result = if mismatch {
+            "a mismatch"
+        } else {
+            "no mismatch"
+        };
+        let line = format!("TEETH {name} with `{to}` for `{from}`: {result}");
+        anyhow::Ok((line, mismatch == *expected))
+    })?;
+    let mut problems = Vec::new();
+    for result in found {
+        let (line, good) = result?;
+        println!("{line}");
+        if !good {
+            problems.push(format!("the teeth test fails: {line}"));
+        }
+    }
+    Ok(problems)
 }
 
 #[cfg(test)]
