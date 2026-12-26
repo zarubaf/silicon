@@ -5,7 +5,7 @@
 
 ## Context
 
-The owner read ported hardware code and judged it by how it reads (#841). On 2026-12-26, the owner decided to start an ADR for two gaps of the style pilot (#837). The standing direction of the owner applies: orthogonal concepts, merge the concepts that overlap, few keywords, no silent mistake, and a language that serves more than one design.
+The owner read ported hardware code and judged it by how it reads (#841). On 2026-12-26, the owner decided to start an ADR for two gaps of the style pilot (#837). The owner gave a standing direction. It asks for orthogonal concepts, a merge of the concepts that overlap, and few keywords. It also asks for no silent mistake, and for a language that serves more than one design.
 
 The two gaps:
 
@@ -390,7 +390,7 @@ No code is new, and no code goes away. The rule `arch-codes` sees no change. The
 
 Each row names its fix. The rule `spec-texts` reads the rows and the literals of both front ends in both directions.
 
-The changed row keeps its case name, so the inventory of `spec-texts` keeps its key. Section 6.1 changes the rule text of `S017`: "Slice 2: a `:=` target is a whole resource, never a part such as `r.a`" becomes "a `:=` target is a resource or a part of one". The rule text of `S018` gets "each leaf of each wire, register, output, and child input has exactly one binding".
+The changed row keeps its case name, so the inventory of `spec-texts` keeps its key. Section 6.1 changes the rule text of `S017`. Its sentence "Slice 2: a `:=` target is a whole resource, never a part such as `r.a`" goes away. The new sentence is "a `:=` target is a resource or a part of one". The rule text of `S018` gets "each leaf of each wire, register, output, and child input has exactly one binding".
 
 The pins of today change in this way:
 
@@ -538,7 +538,7 @@ Four `Nat` zeros in a row become four named zeros. The builder of a client becom
 
 Each slice is below 1,500 changed lines outside test data. No commit touches `lean/` and `crates/` together. A changed test value goes in its own commit after its code commit (`doc/guide/commits.md`). The two features are independent: the record literal changes the syntax, and the part binding changes only the evaluator. Thus each gets its own pull request.
 
-1. **The spec.** One pull request with prose only. It changes these sections of the front-end spec: 5.2 for the target walk, 5.6 for the record literal, and 6.1 for the rules of `S017` and `S018`. It also changes 7.5 for the lowering of a part and 11.1 for the dump. It adds a departure line in section 1 and a decision row of the history. The rows of section 6.2 come with the code. `cargo xtask check` reports a row without its literals as a warning only, and `just ci` runs it strict. Done: `just ci` passes, and no file below `lean/`, `crates/`, or `tests/` changes. Estimate: 150 to 250 lines.
+1. **The spec.** One pull request with prose only. It changes five sections of the front-end spec. Section 5.2 gets the target walk, and section 5.6 gets the record literal. Section 6.1 gets the rules of `S017` and `S018`. Section 7.5 gets the lowering of a part, and section 11.1 gets the dump. It adds a departure line in section 1 and a decision row of the history. The rows of section 6.2 come with the code. `cargo xtask check` reports a row without its literals as a warning only, and `just ci` runs it strict. Done: `just ci` passes, and no file below `lean/`, `crates/`, or `tests/` changes. Estimate: 150 to 250 lines.
 
 2. **Acceptance.** The owner sets this ADR to `accepted`. Done: only the status line changes.
 
