@@ -662,17 +662,16 @@ struct Parcel {
 // A number of parcels, from 0 to 2.
 type Parcels = UInt[2];
 
-// The bit of a fetch address that selects the upper parcel of a word.
-const UPPER_PARCEL: UInt[32] = 2;
-
 // The instruction buffer of the Rocket core as `TinyRocketConfig` configures it. A fetch word of
-// 32 bits holds two parcels of 16 bits. In each cycle the buffer gives the decode stage one
-// instruction, which starts at the kept parcel, else at the first parcel of the word. A
-// compressed instruction takes one parcel, and each other instruction takes two.
+// 32 bits holds two parcels of 16 bits. A fetch to the upper parcel of a word brings only that
+// parcel. In each cycle the buffer gives the decode stage one instruction, which starts at the
+// kept parcel, else at the first parcel of the word. A compressed instruction takes one parcel,
+// and each other instruction takes two.
 //
-// The buffer keeps at most one parcel: the upper parcel of a word whose other parcel the core
-// takes. Thus a 32-bit instruction that starts in the upper parcel waits for the next word. A kill
-// empties the buffer.
+// The buffer keeps at most one parcel: the upper parcel of a word, when the decode stage is ready
+// and takes each other parcel of that word. Thus it also keeps the only parcel of a fetch to the
+// upper parcel when the core takes nothing. A 32-bit instruction that starts in the upper parcel
+// waits for the next word. A kill empties the buffer.
 pub module InstructionBuffer() {
     input imem: b::Valid[FetchResponse];
     output imem_ready: Bool;
@@ -684,48 +683,47 @@ pub module InstructionBuffer() {
     reg held: Bool = false;
     reg kept: Parcel = _;
 
-    let word = imem.data;
-    let halves = reinterpret([UInt[16]; 2], word.data);
-    // A fetch to the upper parcel brings only that parcel.
-    let from_upper = (word.pc & UPPER_PARCEL) != 0;
+    let resp = imem.data;
+    let halves = reinterpret([UInt[16]; 2], resp.data);
+    let from_upper = resp.pc.b::bit(1);
     let first = if (from_upper) { halves[1] } else { halves[0] };
     let raw = if (held) { b::cat(first, kept.bits) } else { b::cat(halves[1], first) };
     let rvc = is_compressed(raw);
 
     // The parcels of this cycle are the kept parcel, then the parcels of the word.
-    let in_word = if (from_upper) { Parcels(1) } else { Parcels(2) };
-    let in_buffer = if (held) { Parcels(1) } else { Parcels(0) };
-    let available = (if (imem.valid) { in_word } else { Parcels(0) }) +% in_buffer;
+    let n_ic = if (from_upper) { Parcels(1) } else { 2 };
+    let n_buf = if (held) { Parcels(1) } else { 0 };
+    let n_valid = (if (imem.valid) { n_ic } else { 0 }) +% n_buf;
     // A kept parcel with a replay goes to the core alone, so that the core fetches it again.
-    let kept_replay = held && kept.replay;
-    let complete = rvc || available >= 2 || kept_replay;
-    let size = if (rvc) { Parcels(1) } else { Parcels(2) };
-    let taken = if (complete) { size } else { Parcels(0) };
+    let buf_replay = held && kept.replay;
+    let full_insn = rvc || n_valid >= 2 || buf_replay;
+    let size = if (rvc) { Parcels(1) } else { 2 };
+    let n_ready = if (full_insn) { size } else { 0 };
 
     // The core takes the kept parcel first. The front end may send the next word when at most one
     // parcel of this word is left, and the buffer keeps that parcel. Nothing moves while the
     // decode stage is not ready.
-    let takes_kept = taken >= in_buffer;
-    let from_word = taken -% in_buffer;
-    let left = in_word -% from_word;
-    let load = inst_ready && imem.valid && takes_kept && from_word < in_word && left <= 1;
-    let stays = held && !(inst_ready && takes_kept);
-    imem_ready := inst_ready && takes_kept && (from_word >= in_word || left <= 1);
-    held := !kill && (load || stays);
-    let upper = Parcel(word.pc | UPPER_PARCEL, halves[1], word.xcpt, word.replay);
-    kept := if (load) { upper } else { kept };
+    let buf_drained = n_ready >= n_buf;
+    let n_ic_ready = n_ready -% n_buf;
+    let n_ic_left = n_ic -% n_ic_ready;
+    let load = inst_ready && imem.valid && buf_drained && n_ic_ready < n_ic && n_ic_left <= 1;
+    // The address of the upper parcel has the bit 1 set.
+    let upper = Parcel(resp.pc | 2, halves[1], resp.xcpt, resp.replay);
 
-    pc := if (held) { kept.pc } else { word.pc };
-    let replay_first = kept_replay || (word.replay && available >= 1 && !held);
-    let replay_second = word.replay && available >= 2;
-    let mut out = Instruction();
-    out.xcpt0 = if (held) { kept.xcpt } else { word.xcpt };
-    out.xcpt1 = if (rvc) { FetchExceptions() } else { word.xcpt };
-    out.replay = replay_first || (!rvc && replay_second);
-    out.rvc = rvc;
-    out.inst = expand(raw);
-    out.raw = raw;
-    inst := b::Valid[Instruction](out, available >= 1 && complete);
+    let ic_replay0 = buf_replay || (resp.replay && n_valid >= 1 && !held);
+    let ic_replay1 = resp.replay && n_valid >= 2;
+    let xcpt0 = if (held) { kept.xcpt } else { resp.xcpt };
+    let xcpt1 = if (rvc) { FetchExceptions() } else { resp.xcpt };
+    let replay = ic_replay0 || (!rvc && ic_replay1);
+    // The port `inst` has the name of the field `inst`, so the call `expand` stands for a local.
+    let data = Instruction(xcpt0, xcpt1, replay, rvc, expand(raw), raw);
+    let valid = n_valid >= 1 && full_insn;
+
+    held := !kill && (load || (held && !(inst_ready && buf_drained)));
+    kept := if (load) { upper } else { kept };
+    imem_ready := inst_ready && buf_drained && (n_ic_ready >= n_ic || n_ic_left <= 1);
+    pc := if (held) { kept.pc } else { resp.pc };
+    inst := b::Valid[Instruction](data, valid);
 }
 
 // `HellaCacheArbiter`: a port of src/main/scala/rocket/HellaCacheArbiter.scala (Apache-2.0 AND
