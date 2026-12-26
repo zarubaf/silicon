@@ -42,7 +42,7 @@
 
 mod child;
 mod engine;
-mod map;
+pub(crate) mod map;
 mod miter;
 mod names;
 mod pattern;
@@ -69,17 +69,17 @@ use rtlil::{End, Use};
 const ENGINES: [&str; 2] = ["smtbmc yices", "abc pdr"];
 
 /// One side of a pair.
-struct Source {
+pub(crate) struct Source {
     /// A `.sv` file, or a `.si` file for `silicon build`.
-    file: PathBuf,
+    pub(crate) file: PathBuf,
     /// The module of a `.sv` file, or the top selection of a `.si` file.
     top: String,
     /// The clock inputs. The first one is the clock of the reset.
-    clocks: Vec<String>,
+    pub(crate) clocks: Vec<String>,
     /// The reset input, if the side has one.
-    reset: Option<String>,
+    pub(crate) reset: Option<String>,
     /// Whether the reset acts on 0.
-    low: bool,
+    pub(crate) low: bool,
     /// The dependency map of a `.si` file that imports a package.
     deps: Option<PathBuf>,
 }
@@ -92,10 +92,10 @@ impl Source {
 }
 
 /// The file `pair.toml` of one pair.
-struct Pair {
+pub(crate) struct Pair {
     /// The directory of the pair.
     home: PathBuf,
-    sides: [Source; 2],
+    pub(crate) sides: [Source; 2],
     map: Option<PathBuf>,
     /// Whether the register map comes from the Verilog name maps.
     names: bool,
@@ -104,11 +104,11 @@ struct Pair {
     exempt: Option<String>,
     /// The outputs that the miter compares only after the reset of cycle 0
     /// (the design, section 4.14).
-    after_reset: Vec<String>,
+    pub(crate) after_reset: Vec<String>,
 }
 
 /// Reads the text `text` of the file `pair.toml` in the directory `dir`.
-fn pair(dir: &Path, text: &str) -> Result<Pair> {
+pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
     let table: toml::Table = text.parse()?;
     let string = |table: &toml::Table, key: &str| {
         let value = table.get(key).and_then(toml::Value::as_str);
@@ -192,7 +192,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
 
 /// The Verilog file and the top module of `source`. `silicon build` writes
 /// the file of a Silicon source into `dir`.
-fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
+pub(crate) fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
     if source.file.extension().is_none_or(|e| e != "si") {
         return Ok((source.file.clone(), source.top.clone()));
     }
@@ -613,6 +613,24 @@ fn record(
     record
 }
 
+/// The register map of `pair` and its `port` lines: the lines of its file
+/// `map`, and with the key `names`, the pairs from the name maps of its two
+/// Silicon sides, which `silicon build` writes into `dir`.
+pub(crate) fn register_map(pair: &Pair, silicon: &Path, dir: &Path) -> Result<map::Map> {
+    let map = match &pair.map {
+        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
+        None => map::Map::default(),
+    };
+    let pairs = match map.pairs {
+        hand if pair.names => name_pairs(pair, silicon, dir, hand)?,
+        hand => hand,
+    };
+    Ok(map::Map {
+        pairs,
+        ports: map.ports,
+    })
+}
+
 /// The proof that the pair `pair` with the name `name` gives as a child, from
 /// its result line `line`, its two read sides `sides`, and its claim `claim`:
 /// the mode, the number of the lines that pair power-on values, and the bits
@@ -677,14 +695,7 @@ fn compare(
 ) -> Result<(String, Result<proof::Proof, String>)> {
     std::fs::create_dir_all(dir)?;
     let silicon = runs.silicon;
-    let map = match &pair.map {
-        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
-        None => map::Map::default(),
-    };
-    let pairs = match map.pairs {
-        hand if pair.names => name_pairs(pair, silicon, dir, hand)?,
-        hand => hand,
-    };
+    let map::Map { pairs, ports } = register_map(pair, silicon, dir)?;
     let mut faults = Vec::new();
     let lines = child_lines(&pairs, pair, runs, &mut faults);
     let paths: Vec<[&str; 2]> = lines.iter().map(|l| l.paths).collect();
@@ -694,7 +705,7 @@ fn compare(
     if let [reference, subject] = sides.as_mut_slice() {
         let (found, more) = stand_ins(&lines, [reference, subject], pair);
         (children, faults) = (found, [faults, more].concat());
-        let renamed = miter::rename(&reference.side.ports, &mut subject.side, &map.ports);
+        let renamed = miter::rename(&reference.side.ports, &mut subject.side, &ports);
         let ports = [&reference.side.ports, &subject.side.ports];
         faults.extend(renamed.or_else(|| miter::port_fault(ports[0], ports[1])));
         faults.extend(map::faults(&pairs, &reference.side, &subject.side));
@@ -907,7 +918,7 @@ fn summary(lines: &[String]) -> String {
 
 /// The problems of the result lines `lines` against the inventory `text`.
 /// An error is a problem also when the inventory lists it.
-fn audit(text: &str, lines: &[String]) -> Vec<String> {
+pub(crate) fn audit(text: &str, lines: &[String]) -> Vec<String> {
     let listed: Vec<&str> = text.lines().collect();
     let unlisted = |l: &&String| !listed.contains(&l.as_str()) || l.starts_with("ERROR ");
     let absent = listed
