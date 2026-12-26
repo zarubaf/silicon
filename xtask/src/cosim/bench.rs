@@ -158,6 +158,29 @@ pub enum Deposit {
     Variable(Variable),
 }
 
+/// What the testbench does with a port of one side (the design of the
+/// Chipyard equivalence, section 4.16). An output of one side with no claim
+/// stays open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bound {
+    /// An input with this Verilog constant.
+    Tie(String),
+    /// An input on the clock of this index.
+    Clock(usize),
+    /// An output that the testbench shows after the data outputs, so the
+    /// run can check its constant.
+    Constant,
+}
+
+/// A port of one side: its name, its width, and what the testbench does
+/// with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lone {
+    pub name: String,
+    pub width: usize,
+    pub bound: Bound,
+}
+
 /// The controls of a side: the clock inputs, and the reset input with its
 /// active value.
 pub struct Controls<'a> {
@@ -166,9 +189,16 @@ pub struct Controls<'a> {
 }
 
 /// The testbench of the top `top` with the controls `controls`, the data
-/// ports `data` in the order of the stimulus, and the start values
-/// `deposits`.
-pub fn testbench(top: &str, controls: &Controls, data: &[Port], deposits: &[Deposit]) -> String {
+/// ports `data` in the order of the stimulus, the ports of one side `solos`,
+/// and the start values `deposits`. Each line of the output shows the data
+/// outputs, and then the outputs of `solos` with a constant.
+pub fn testbench(
+    top: &str,
+    controls: &Controls,
+    data: &[Port],
+    solos: &[Lone],
+    deposits: &[Deposit],
+) -> String {
     let mut text =
         format!("// The testbench of one side of `cargo xtask cosim`.\nmodule {NAME};\n");
     let mut pins = Vec::new();
@@ -188,6 +218,19 @@ pub fn testbench(top: &str, controls: &Controls, data: &[Port], deposits: &[Depo
         };
         let _ = writeln!(text, "  {kind} [{}:0] p{index}{init};", port.width - 1);
         pins.push(format!(".{}(p{index})", escaped(&port.name)));
+    }
+    let mut constants = Vec::new();
+    for (index, solo) in solos.iter().enumerate() {
+        let name = escaped(&solo.name);
+        match &solo.bound {
+            Bound::Tie(value) => pins.push(format!(".{name}({value})")),
+            Bound::Clock(clock) => pins.push(format!(".{name}(c{clock})")),
+            Bound::Constant => {
+                let _ = writeln!(text, "  wire [{}:0] k{index};", solo.width - 1);
+                pins.push(format!(".{name}(k{index})"));
+                constants.push(format!("k{index}"));
+            }
+        }
     }
     let _ = writeln!(text, "  {} dut ({});", escaped(top), pins.join(", "));
     let mut widths = String::new();
@@ -237,6 +280,7 @@ pub fn testbench(top: &str, controls: &Controls, data: &[Port], deposits: &[Depo
             shown.push(format!("p{index}"));
         }
     }
+    shown.extend(constants);
     let format = vec!["%h"; shown.len()].join(" ");
     let _ = write!(text, "      #1;\n      $display(\"= {format}\"");
     for name in shown {
@@ -403,7 +447,7 @@ mod tests {
             variable("u.h", 4, Vec::new()),
             variable("u.m", 8, vec![4]),
         ];
-        let text = testbench("top", &controls, &data, &deposits);
+        let text = testbench("top", &controls, &data, &[], &deposits);
         for part in [
             "  logic c0 = 1'b0;\n  logic r = 1'b0;\n  logic [3:0] p0 = '0;\n  wire [3:0] p1;\n",
             "  \\top  dut (.\\clock (c0), .\\reset (r), .\\a (p0), .\\q (p1));\n",
@@ -416,6 +460,34 @@ mod tests {
             "    // The values.\n    code = $fscanf(fd, \"%h\", d0);\n",
             "      code = $fscanf(fd, \"%h\", c0);\n      #1;\n      code = $fscanf(fd, \"%h\", r);\n      \
              code = $fscanf(fd, \"%h\", p0);\n      #1;\n      $display(\"= %h\", p1);\n",
+        ] {
+            assert!(text.contains(part), "{part}\n{text}");
+        }
+    }
+
+    #[test]
+    fn a_port_of_one_side_has_its_tie_its_clock_or_a_shown_constant() {
+        let clocks = ["clock".to_owned()];
+        let controls = Controls {
+            clocks: &clocks,
+            reset: None,
+        };
+        let data = [port("q", 4, false)];
+        let solo = |name: &str, width, bound| Lone {
+            name: name.to_owned(),
+            width,
+            bound,
+        };
+        let solos = [
+            solo("t", 2, Bound::Tie("2'b01".to_owned())),
+            solo("g", 1, Bound::Clock(0)),
+            solo("k", 3, Bound::Constant),
+        ];
+        let text = testbench("top", &controls, &data, &solos, &[]);
+        for part in [
+            "  wire [2:0] k2;\n",
+            "  \\top  dut (.\\clock (c0), .\\q (p0), .\\t (2'b01), .\\g (c0), .\\k (k2));\n",
+            "      $display(\"= %h %h\", p0, k2);\n",
         ] {
             assert!(text.contains(part), "{part}\n{text}");
         }

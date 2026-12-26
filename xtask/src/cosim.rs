@@ -18,7 +18,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use crate::repo::Repo;
-use crate::sec::{self, map};
+use crate::sec::{self, map, pins};
 use crate::svsim::{self, LIMIT, TIME_LIMIT, limited, output};
 use crate::{paths, silicon};
 use bench::{Controls, Deposit, Port, Variable};
@@ -205,9 +205,75 @@ fn starts(deposits: &[Deposit], widths: &[usize], random: &mut Random) -> Vec<St
     all
 }
 
-/// The two sides of a pair, built, with their data ports and the shape of
-/// their start values.
-type Sides = ([Built; 2], Vec<Port>, Vec<Deposit>);
+/// The two sides of a pair, built, with their data ports, the shape of
+/// their start values, and the claims of the `constant` lines of each side.
+type Sides = ([Built; 2], Vec<Port>, Vec<Deposit>, Constants);
+
+/// The claims of the `constant` lines of each side: the port and its value,
+/// in the order of the outputs of the testbench after the data outputs.
+type Constants = [Vec<(String, pins::Value)>; 2];
+
+/// Takes the ports of one side out of `ports`, the ports of each side after
+/// the `port` lines, as `sec` does (the design of the Chipyard equivalence,
+/// section 4.16). `controls` names the clocks and the reset of each side,
+/// and `lines` are the lines of one side of the map. Returns the ports of
+/// one side of each side for the testbench, and the constants. An output of
+/// one side with no `constant` line stays open. `Err` gives why the pair
+/// does not run: an input of one side with no `tie` or `same-clock` line, or
+/// a fault of a line.
+fn solo_ports(
+    ports: [&mut Vec<Port>; 2],
+    controls: [&Controls; 2],
+    lines: &[map::LoneLine],
+) -> Result<([Vec<bench::Lone>; 2], Constants), String> {
+    let control = |side: usize, name: &str| {
+        let c = controls[side];
+        c.clocks.iter().any(|k| k == name) || c.reset.is_some_and(|r| r.0 == name)
+    };
+    let names: [Vec<String>; 2] = [0, 1].map(|i| ports[i].iter().map(|p| p.name.clone()).collect());
+    let mut solos: [Vec<bench::Lone>; 2] = Default::default();
+    let mut constants: Constants = Default::default();
+    for (side, ports) in ports.into_iter().enumerate() {
+        let mut kept = Vec::new();
+        for port in std::mem::take(ports) {
+            if names[1 - side].contains(&port.name) || control(side, &port.name) {
+                kept.push(port);
+                continue;
+            }
+            let line = lines.iter().find(|l| l.side == side && l.port == port.name);
+            let value = |text: &str| {
+                pins::value(text, port.width).map_err(|e| format!("`{}`: {e}", port.name))
+            };
+            let bound = match line.map(|l| (l.kind, l)) {
+                Some((map::Lone::Tie, l)) if port.input => {
+                    bench::Bound::Tie(value(&l.value)?.verilog())
+                }
+                Some((map::Lone::SameClock, l)) if port.input => {
+                    let at = controls[side].clocks.iter().position(|c| *c == l.value);
+                    bench::Bound::Clock(at.ok_or_else(|| format!("`{}` is no clock", l.value))?)
+                }
+                Some((map::Lone::Constant, l)) if !port.input => {
+                    constants[side].push((port.name.clone(), value(&l.value)?));
+                    bench::Bound::Constant
+                }
+                None if !port.input => continue,
+                _ => {
+                    return Err(format!(
+                        "the port `{}` of the {} has no partner and no line of one side for it",
+                        port.name, SIDES[side]
+                    ));
+                }
+            };
+            solos[side].push(bench::Lone {
+                name: port.name,
+                width: port.width,
+                bound,
+            });
+        }
+        *ports = kept;
+    }
+    Ok((solos, constants))
+}
 
 /// Builds the two sides of `pair` in `dir`. `Err` gives the reason why the
 /// pair does not run.
@@ -264,6 +330,14 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, 
         clocks: &s.clocks,
         reset: s.reset.as_deref().map(|r| (r, !s.low)),
     });
+    let (solos, constants) = match models.as_mut_slice() {
+        [r, s] => solo_ports(
+            [&mut r.2, &mut s.2],
+            [&controls[0], &controls[1]],
+            &map.solos,
+        )?,
+        _ => return Err("a pair has two sides".to_owned()),
+    };
     let data = bench::data_ports([&models[0].2, &models[1].2], [&controls[0], &controls[1]])?;
     let outputs = data.iter().filter(|p| !p.input);
     if let Some(name) = pair
@@ -288,7 +362,7 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, 
             own
         });
         let own: Vec<Port> = own.collect();
-        let text = bench::testbench(&top, &controls[index], &own, &deposits);
+        let text = bench::testbench(&top, &controls[index], &own, &solos[index], &deposits);
         std::fs::write(&testbench, text).map_err(|e| e.to_string())?;
         let sim = svsim::build(
             &[file, testbench],
@@ -303,7 +377,7 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path, home: &Path) -> Result<Sides, 
         built.push(Built { dir, sim, active });
     }
     let built = <[Built; 2]>::try_from(built).map_err(|_| "a pair has two sides".to_owned())?;
-    Ok((built, data, deposits))
+    Ok((built, data, deposits, constants))
 }
 
 /// The output lines of the simulation `sim` with the stimulus `input` and
@@ -361,6 +435,37 @@ fn first_mismatch(
     None
 }
 
+/// The first step in which an output of a `constant` line of `constants`
+/// does not hold its value, and the text of the mismatch. In the lines of
+/// each side `shown`, these outputs follow the `count` data outputs.
+fn constant_mismatch(
+    shown: &[Vec<Vec<String>>; 2],
+    count: usize,
+    constants: &Constants,
+) -> Option<(usize, String)> {
+    let mut found: Option<(usize, String)> = None;
+    for (side, claims) in constants.iter().enumerate() {
+        for (index, (name, value)) in claims.iter().enumerate() {
+            let wanted = value.hex();
+            let step = shown[side]
+                .iter()
+                .position(|line| line.get(count + index) != Some(&wanted));
+            if let Some(step) = step.filter(|s| found.as_ref().is_none_or(|f| *s < f.0)) {
+                let got = shown[side][step]
+                    .get(count + index)
+                    .cloned()
+                    .unwrap_or_default();
+                let text = format!(
+                    "on the output `{name}` of the {}: 'h{got}, not its constant 'h{wanted}",
+                    SIDES[side]
+                );
+                found = Some((step, text));
+            }
+        }
+    }
+    found
+}
+
 /// The place of the step `step` in the text of a mismatch.
 fn place(step: usize, schedule: &Schedule, clocks: usize) -> String {
     let cycle = schedule.cycle[step];
@@ -378,7 +483,7 @@ fn compare(name: &Path, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outco
     let _ = std::fs::remove_dir_all(&waves);
     let home = run.sec.join(name);
     let built = build(pair, run, dir, &home).and_then(|built| Ok((widths(&built.0)?, built)));
-    let (widths, (sides, data, deposits)) = match built {
+    let (widths, (sides, data, deposits, constants)) = match built {
         Ok(built) => built,
         Err(reason) => return Ok(Outcome::NotRun(reason)),
     };
@@ -425,19 +530,30 @@ fn compare(name: &Path, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outco
                 Err(reason) => return Ok(Outcome::NotRun(reason)),
             }
         }
-        let Some((step, output)) = first_mismatch(&shown, &outputs, &pair.after_reset, &schedule)
-        else {
+        let pair_mismatch = first_mismatch(&shown, &outputs, &pair.after_reset, &schedule);
+        let constant = constant_mismatch(&shown, outputs.len(), &constants);
+        let steps = [pair_mismatch.map(|m| m.0), constant.as_ref().map(|c| c.0)];
+        let Some(step) = steps.into_iter().flatten().min() else {
             continue;
         };
         std::fs::create_dir_all(&waves)?;
         for (index, side) in SIDES.iter().enumerate() {
             let _ = side_run(index, step + 2, Some(&waves.join(format!("{side}.vcd"))));
         }
-        let [a, b] = shown.each_ref().map(|s| &s[step][output]);
+        let what = match (pair_mismatch, constant) {
+            (Some((at, output)), _) if at == step => {
+                let [a, b] = shown.each_ref().map(|s| &s[step][output]);
+                format!(
+                    "on the output `{}`, seed {seed}: 'h{a} against 'h{b}",
+                    outputs[output]
+                )
+            }
+            (_, Some((_, text))) => format!("{text}, seed {seed}"),
+            _ => String::new(),
+        };
         let text = format!(
-            "a mismatch {} on the output `{}`, seed {seed}: 'h{a} against 'h{b}\n  the waveforms: {}",
+            "a mismatch {} {what}\n  the waveforms: {}",
             place(step, &schedule, clocks),
-            outputs[output],
             waves.display()
         );
         return Ok(Outcome::Mismatch(text));
@@ -762,6 +878,70 @@ mod tests {
         assert_eq!(
             targets,
             [vec!["dut.\\a ".to_owned(), "dut.\\b [3:2]".to_owned()]]
+        );
+    }
+
+    #[test]
+    fn a_port_of_one_side_needs_its_line_and_a_constant_must_hold() {
+        // Each port: its name, its width, and an `i` for an input.
+        let ports = |text: &str| -> Vec<Port> {
+            let port = |word: &str| {
+                let (name, rest) = word.split_once(':').unwrap();
+                let width = rest.trim_end_matches('i').parse().unwrap();
+                let input = rest.ends_with('i');
+                Port {
+                    name: name.to_owned(),
+                    width,
+                    input,
+                }
+            };
+            text.split_whitespace().map(port).collect()
+        };
+        let clocks = ["clock".to_owned()];
+        let controls = Controls {
+            clocks: &clocks,
+            reset: None,
+        };
+        let text = "tie subject t 1\nconstant subject k 0x2\nsame-clock reference g clock\n";
+        let lines = map::parse(text).unwrap().solos;
+        let mut reference = ports("clock:1i g:1i q:2");
+        let mut subject = ports("clock:1i t:1i q:2 k:2 o:3");
+        let (solos, constants) = solo_ports(
+            [&mut reference, &mut subject],
+            [&controls, &controls],
+            &lines,
+        )
+        .unwrap();
+        assert_eq!(reference.len(), 2);
+        assert_eq!(subject.len(), 2);
+        let bounds: Vec<&bench::Bound> = solos[1].iter().map(|l| &l.bound).collect();
+        assert_eq!(
+            bounds,
+            [
+                &bench::Bound::Tie("1'b1".to_owned()),
+                &bench::Bound::Constant
+            ]
+        );
+        assert_eq!(solos[0][0].bound, bench::Bound::Clock(0));
+        assert_eq!(constants[1][0].0, "k");
+        let line = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let shown = [
+            vec![line(&["1"]), line(&["1"])],
+            vec![line(&["1", "2"]), line(&["1", "3"])],
+        ];
+        let found = constant_mismatch(&shown, 1, &constants);
+        assert_eq!(
+            found,
+            Some((
+                1,
+                "on the output `k` of the subject: 'h3, not its constant 'h2".to_owned()
+            ))
+        );
+        let (mut untied, mut other) = (ports("clock:1i u:1i q:2"), ports("clock:1i q:2"));
+        let error = solo_ports([&mut untied, &mut other], [&controls, &controls], &[]).unwrap_err();
+        assert_eq!(
+            error,
+            "the port `u` of the reference has no partner and no line of one side for it"
         );
     }
 }

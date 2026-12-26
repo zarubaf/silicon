@@ -24,6 +24,9 @@
 //!   the proof of the child (the design, section 4.15).
 //! - `port`: the two fields name a port of each side, which are partners.
 //!   Each other port has the port of its name as its partner.
+//! - `tie`, `same-clock`, and `constant`: a side (`reference` or `subject`),
+//!   a port of that side with no partner, and a value or a clock (the
+//!   design, section 4.16, and [`super::pins`]).
 //!
 //! A side of a line of the first three kinds is a part or a list of parts
 //! in braces, for example `{a, b[3:0]}` (the design, section 4.13). A part is
@@ -83,12 +86,37 @@ pub struct Pair {
     pub proof: Option<String>,
 }
 
-/// A map file: its lines of registers and children, and its `port` lines,
-/// each with the port of the reference and its partner in the subject.
+/// The kinds of the lines that name a port of one side (the design, section
+/// 4.16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lone {
+    /// `tie`: an input with a constant.
+    Tie,
+    /// `same-clock`: an input on the net of a clock of its side.
+    SameClock,
+    /// `constant`: the claim that an output holds a constant.
+    Constant,
+}
+
+/// A line that names a port of one side: its kind, the side (0 or 1), the
+/// port, and the text of the value or the name of the clock. The checks of
+/// [`super::pins`] read the value, so a wrong value is a fault of the pair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoneLine {
+    pub kind: Lone,
+    pub side: usize,
+    pub port: String,
+    pub value: String,
+}
+
+/// A map file: its lines of registers and children, its `port` lines, each
+/// with the port of the reference and its partner in the subject, and its
+/// lines of the ports of one side.
 #[derive(Debug, Default)]
 pub struct Map {
     pub pairs: Vec<Pair>,
     pub ports: Vec<[String; 2]>,
+    pub solos: Vec<LoneLine>,
 }
 
 /// Whether `name` is the name of a pair: letters, digits, `_`, and `-`.
@@ -166,7 +194,7 @@ pub fn parse(text: &str) -> Result<Map> {
         let code = line.split_once('#').map_or(line, |(code, _)| code);
         let expected = || {
             format!(
-                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names: `{line}`",
+                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names, or `tie`, `same-clock`, or `constant` and three: `{line}`",
                 index + 1
             )
         };
@@ -193,6 +221,33 @@ pub fn parse(text: &str) -> Result<Map> {
             ["port", reference, subject] if plain(&[reference, subject]) => {
                 map.ports
                     .push([(*reference).to_owned(), (*subject).to_owned()]);
+                continue;
+            }
+            [
+                kind @ ("tie" | "same-clock" | "constant"),
+                side,
+                port,
+                value,
+            ] if plain(&[port, value]) => {
+                let side = match *side {
+                    "reference" => 0,
+                    "subject" => 1,
+                    _ => bail!(
+                        "line {}: the side `{side}` is not `reference` or `subject`",
+                        index + 1
+                    ),
+                };
+                let kind = match *kind {
+                    "tie" => Lone::Tie,
+                    "same-clock" => Lone::SameClock,
+                    _ => Lone::Constant,
+                };
+                map.solos.push(LoneLine {
+                    kind,
+                    side,
+                    port: (*port).to_owned(),
+                    value: (*value).to_owned(),
+                });
                 continue;
             }
             ["start", ..] => bail!(
@@ -447,6 +502,39 @@ mod tests {
         assert_eq!(map.ports, [["io_a".to_owned(), "a$x".to_owned()]]);
         for line in ["child u v ../p", "child u v p q", "port a", "port {a} b"] {
             assert!(parse(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_line_can_name_a_port_of_one_side() {
+        let map =
+            parse("tie subject io_a 0x1f\nsame-clock reference g clock\nconstant subject o 0\n");
+        let solos = map.unwrap().solos;
+        let line = |kind, side, port: &str, value: &str| LoneLine {
+            kind,
+            side,
+            port: port.to_owned(),
+            value: value.to_owned(),
+        };
+        assert_eq!(
+            solos,
+            [
+                line(Lone::Tie, 1, "io_a", "0x1f"),
+                line(Lone::SameClock, 0, "g", "clock"),
+                line(Lone::Constant, 1, "o", "0"),
+            ]
+        );
+        let error = |map: &str| parse(map).err().unwrap().to_string();
+        assert_eq!(
+            error("tie both a 0"),
+            "line 1: the side `both` is not `reference` or `subject`"
+        );
+        for map in [
+            "tie subject a",
+            "constant subject {a} 0",
+            "tie subject a 0 1",
+        ] {
+            assert!(error(map).starts_with("line 1: expected"), "{map}");
         }
     }
 
