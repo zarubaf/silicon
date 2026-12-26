@@ -17,7 +17,7 @@ The owner decided on 2026-12-26 in #840: "Start ADR, look at good languages how 
 The first draft of this ADR recommended one flat namespace for each package. The review measured the items of `lib/rocket` and found that a flat namespace moves the problem of flat names from ports to items. The owner then decided on 2026-12-26:
 
 - **H. A namespace for each file.** The owner rejects the flat namespace. This ADR decides design N of section "Candidates". Design A, the flat namespace, stays as the rejected alternative, with its evidence.
-- **I and J.** The owner said "Yes on all three recommendations". The orchestrator reads this as a yes to H, I, and J. I asks for items local to a module body. J keeps module names unique in a package. I and J are "accepted by the owner as read by the orchestrator", and the owner confirms them at the acceptance of this ADR.
+- **I and J.** The owner said "Yes on all three recommendations". This ADR reads it as a yes to I and J too. I asks for items local to a module body. J keeps module names unique in a package. The owner confirms I and J in one sentence each at the acceptance (section "Decisions that the owner must confirm").
 
 This ADR surveys how other languages structure source, states the requirements of Silicon, and measures the items of `lib/rocket`. It then compares the candidates on one split of `lib/rocket`, and it gives the rules, three examples, and the slices.
 
@@ -234,17 +234,19 @@ import base as b;
 import util as u;
 pub module Rocket() {
     instance csr = csr::CSRFile();
-    let id_ctrl = decode::completed(id_inst);
+    let id_ctrl = decode::decode_completed(id_inst);
     let ex_cannot_bypass = ex_ctrl_csr != decode::CSR_N || ex_ctrl_jalr || ...;
 ```
 
 Three uses across files:
 
-| Use in `core.si`             | A                           | N with L1                    | N with L2                    |
-| ---------------------------- | --------------------------- | ---------------------------- | ---------------------------- |
-| The CSR command "none"       | `CSR_N`                     | `decode::CSR_N`              | `csr::N`                     |
-| The decode of an instruction | `decode_completed(id_inst)` | `decode::completed(id_inst)` | `decode::completed(id_inst)` |
-| The CSR file                 | `CSRFile()`                 | `csr::CSRFile()`             | `csr::CSRFile()`             |
+| Use in `core.si`             | A                           | N with L1                           | N with L2                           |
+| ---------------------------- | --------------------------- | ----------------------------------- | ----------------------------------- |
+| The CSR command "none"       | `CSR_N`                     | `decode::CSR_N`                     | `csr::N`                            |
+| The decode of an instruction | `decode_completed(id_inst)` | `decode::decode_completed(id_inst)` | `decode::decode_completed(id_inst)` |
+| The CSR file                 | `CSRFile()`                 | `csr::CSRFile()`                    | `csr::CSRFile()`                    |
+
+`decode_completed` keeps its name, because it is `pub`. The package exports a `pub` item flat, as `r::decode_completed`, so it keeps a name that is clear alone. `tests/source/lib/rocket/decode_completed.si` calls it so on line 35.
 
 The instance `csr` of `Rocket` has the name of the namespace `csr`. Chisel names the instance so, and the `sec` pairs read that name. Section 3.6 lets both stay: the head of a path never names a local.
 
@@ -261,7 +263,16 @@ These are the ten most frequent names with L1. `r_type` 4 (in `decode.si`, from 
 
 The review counted 71 uses on 53 lines for 45 names, with 43 uses of `decode` in `core`. The count of this ADR agrees on the 43 uses. The other numbers differ by the method, which skips fields, locals, and parameters.
 
-**The prefixes that N removes.** A prefix goes away when it repeats the stem. With L1, 7 of the 125 go: `PMP_ENTRIES`, `pmp_entry`, `pmp_hit`, `csr_exists`, `DECODE_ROWS`, `decode_table`, and `decode_completed` become `pmp::ENTRIES`, `pmp::entry`, `pmp::hit`, `csr::exists`, `decode::ROWS`, `decode::table`, and `decode::completed`. With L2, the 7 `CSR_*` constants go too, 14 in all. The group prefixes `FN_`, `M_`, `OP_`, `IMM_`, `A1_`, and `A2_` stay in both designs, as `ALU.FN_ADD` stays in Chisel. Items local to a body (question I) and finer files remove more.
+**The prefixes that N can remove.** A prefix can go when it repeats the stem and the item is not `pub`. With L1, 6 of the 125 can go: `PMP_ENTRIES`, `pmp_entry`, `pmp_hit`, `csr_exists`, `DECODE_ROWS`, and `decode_table` can become `pmp::ENTRIES`, `pmp::entry`, `pmp::hit`, `csr::exists`, `decode::ROWS`, and `decode::table`. With L2, the 7 `CSR_*` constants can go too, 13 in all. Each such rename is a later commit, not a part of the split (slice 7).
+
+**The group prefixes.** `FN_`, `M_`, `OP_`, `IMM_`, `A1_`, and `A2_` stay in both designs, as `ALU.FN_ADD` stays in Chisel. Items local to a body do not remove them, because several modules use each group. Two forms of today can remove them:
+
+```text
+a small member for each group:  memcmd.si: const XRD: UInt[5] = 0;  ...  core.si: memcmd::XSC
+an enum with a tag type:        enum MemCmd: UInt[5] { XRD = 0, XWR = 1, ... }   core.si: MemCmd::XSC
+```
+
+The stems `mem` and `fn` are keywords, so the members need other names. An enum gives each variant its own tag (`S021`), but `M_X` and `M_XRD` are both 0, and `FN_X`, `FN_ADD`, and `FN_MUL` are all 0. An enum also gives a new type, so each field such as `mem_cmd: UInt[5]` changes. The recommendation is the open point (h).
 
 **What N gives that A does not.** The count of removed prefixes is small. The value of N is elsewhere:
 
@@ -272,8 +283,18 @@ The review counted 71 uses on 53 lines for 45 names, with 43 uses of `decode` in
 ### The middle designs
 
 - **M1. One namespace by default, and a namespace for each file by choice.** Two modes give one file two meanings. A reader must check the mode first. Rejected.
-- **M2. A local alias for a hot path, as `use` in Rust.** `core` names `decode` 43 times with L1. A form such as `import decode as d;` inside the package shortens this. The import of a dependency and of a file then share one form, and a name of the alias table can clash with a stem. Recommendation: not now. A later ADR can add it when a measured hot path asks for it.
-- **M3. A `pub` item also through its file path, as `r::csr::CSRFile`.** Two paths then name one item. A move of the item to another file breaks each user of the long path. Recommendation: no. A user writes `r::CSRFile`, and the files stay a detail of the package.
+
+- **M2. A short name for a hot path.** `core` names `decode` 43 times with L1. Other languages select names: `use decode::{CSR_N, CSR_R}` in Rust, `open X (y)` in Lean, and a local open in OCaml. The later form for Silicon is a selective import of named items, with no glob form. Recommendation: not now. A later ADR can add it when a measured hot path asks for it.
+
+- **M3. The outside view.** No surveyed system mixes a namespace for each file inside with a flat `pub` surface outside. Rust, OCaml `dune`, Zig, and Python let one file own the public surface. Three forms:
+
+  ```text
+  flat pub surface (this ADR):   import rocket as r;  instance c = r::CSRFile();
+  path through the member:       import rocket as r;  instance c = r::csr::CSRFile();
+  a root file owns the surface:  rocket/lib.si: pub import csr::CSRFile;   user: r::CSRFile()
+  ```
+
+  The flat surface needs no new form, and a move of an item between members changes no user. The path through the member makes the files a part of the contract. A root file needs a re-export form, which `S001` rejects today. Recommendation: the flat surface now. Section 3.2 reserves the stem `lib`. A later ADR can thus give `lib.si` the role of the root file, and no package of today changes. This is the open point (i).
 
 ### Other candidates
 
@@ -318,16 +339,16 @@ The case is not stronger, because N costs qualified names. `core` names `decode`
 
 ### 2. What this ADR does not build
 
-| Feature                                     | Why not now                                                               | The room that stays                                                                   |
-| ------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Nested namespaces                           | `lib/rocket` needs none.                                                  | Section 3.12 rejects a subdirectory with `.si` files, and it outlines the later rule. |
-| Items local to a module body (I)            | They change the scopes of a body, not the files.                          | The next ADR holds them (section 3.13).                                               |
-| A local alias (M2)                          | One hot path of 43 uses.                                                  | A later ADR can add it.                                                               |
-| Re-exports and file paths from outside (M3) | Each `pub` item is already at the top of its package.                     | `pub import` stays `S001`.                                                            |
-| A file-private level                        | Swift shows the cost of two file levels.                                  | A later mark can narrow an item.                                                      |
-| Conditional files                           | Build tags of Go make the file set depend on the target.                  | Each member counts, with no exception.                                                |
-| A registry and version ranges               | Lattice owns them ([ADR 0006](0006-lattice-resolves-silicon-defines.md)). | Lattice computes the digest of a directory.                                           |
-| Test members                                | Section 3.14 and the open point (e) give the design.                      | A test sees `pub` items now.                                                          |
+| Feature                                        | Why not now                                                               | The room that stays                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Nested namespaces                              | `lib/rocket` needs none.                                                  | Section 3.12 rejects a subdirectory with `.si` files, and it outlines the later rule. |
+| Items local to a module body (I)               | They change the scopes of a body, not the files.                          | The next ADR holds them (section 3.13).                                               |
+| Selective imports (M2)                         | One hot path of 43 uses.                                                  | A later ADR can add them, with no glob form.                                          |
+| Re-exports and a root file of the surface (M3) | Each `pub` item is already at the top of its package.                     | `pub import` stays `S001`, and section 3.2 reserves the stem `lib`.                   |
+| A file-private level                           | Swift shows the cost of two file levels.                                  | A later mark can narrow an item.                                                      |
+| Conditional files                              | Build tags of Go make the file set depend on the target.                  | Each member counts, with no exception.                                                |
+| A registry and version ranges                  | Lattice owns them ([ADR 0006](0006-lattice-resolves-silicon-defines.md)). | Lattice computes the digest of a directory.                                           |
+| Test members                                   | The open point (e) gives the design.                                      | A test sees `pub` items now.                                                          |
 
 ### 3. The rules
 
@@ -344,11 +365,11 @@ These rules complete sections 5.6, 7.1, 9.7, and 11.6 of the front-end spec.
 
 01. An entry whose name starts with `.` or `_` does not count, as in Go. Examples are `.#csr.si` of Emacs and `._csr.si` of macOS.
 02. Each other entry whose name ends with `.si`, in any case, is a **member**. Thus `alu.SI` is a member.
-03. The name of each member matches `[a-z][a-z0-9_]*\.si`. Its stem is not a keyword, not `std`, and at most 64 bytes. Thus no two names differ only in case.
+03. The name of each member matches `[a-z][a-z0-9_]*\.si`. Its stem is not a keyword, not `std`, not `lib`, and at most 64 bytes. Thus no two names differ only in case. The stem `lib` stays free for a later root file of the surface (M3).
 04. Each member is a regular file. The front end reads its type without following a link.
 05. Each other entry does not count, for example `README.md`.
-06. An entry that is a link is an error, except under rule 1.
-07. A subdirectory that holds a `.si` entry, at any depth, is an error, except under rule 1. This keeps room for nested namespaces (section 3.12).
+06. An entry that is a link is an error, except under rule 1. The front end never follows a link inside the directory.
+07. The front end walks each subdirectory that rule 1 does not ignore, at each depth. At each level it applies rules 1 and 6. A subdirectory that holds a `.si` entry that rule 1 does not ignore, at any depth, is an error. This keeps room for nested namespaces (section 3.12). Examples: a link `rocket/x -> ..` is an error by rule 6, and `docs/_old/a.si` does not count by rule 1.
 08. The directory has at least one member.
 09. The members sort by the bytes of their names. This order is the **member order**. The term "file order" keeps its meaning of today: the order of the entries in the map.
 10. Each member is valid UTF-8, as each source file is today.
@@ -369,12 +390,13 @@ A violation of rules 3, 4, 6, 7, 8, or 10 is a usage error with exit code 2, as 
 - An item without `pub` is visible in each member of its package, through its path.
 - An item with `pub` is also visible to each importer of the package, as `a::x`. The importer does not name the member.
 - Each `pub` name is unique in the package. Each module name is unique in the package, with or without `pub` (J).
-- `pub` in the root package still has no effect. The top selection names a module by its name, because module names are unique.
+- The package exports `pub` items flat, so a `pub` item keeps a name that is clear alone, such as `decode_completed`.
+- `pub` in the root package still has no effect. Thus the rule of unique `pub` names does not apply in a root directory. The rule of unique module names applies there too. The top selection names a module by its name.
 
 **3.5 Imports.**
 
 - Each member has its own import aliases. `import x as y;` names a dependency of the alias table of the package, as today.
-- One alias name means one dependency in the whole package. Another member can use the alias for the same dependency, or not use it.
+- Two members can use one alias name for two dependencies. A move of an item between members changes its path, and each member shows its imports at its top. The open point (k) gives the other choice.
 - An import with a path of more parts stays `S004` "Import path".
 - A path `a::x` to a dependency names its `pub` items only, in any member.
 
@@ -389,7 +411,11 @@ Further rules:
 
 - The head never names a local, a parameter, a port, or an instance. These have no items, so a path cannot mean them.
 - Thus `instance csr = csr::CSRFile();` and a later `csr::gate(c, x)` stay valid next to the instance `csr`.
-- This changes one rule of today: `let b = 1; rd := insn.b::bits(7, 5);` becomes valid, and the pin "Path without an enum" of that line changes.
+- This rule changes three meanings of today. Each was an error, and each becomes valid. No valid source of today changes its meaning.
+  - `let b = 1; rd := insn.b::bits(7, 5);` names the import alias `b`. Today it is "Path without an enum" at `b`, and that pin changes.
+  - `let Phase = 1; s := Phase::Ready;` names the enum `Phase`. Today the local hides the enum.
+  - `let std = 0; y := std::prelude::f(x);` names the built-in package. Today the local hides it.
+- A receiver call `x.f()` with a bare name finds a function of the own member or of the prelude. A function of another member needs the path form of ADR 0046: `x.csr::gate(c)`. `lib/rocket` has no receiver call of its own functions today, so the split pays nothing here.
 - An import alias or an enum with the name of a stem of the package is `S002` "Namespace name taken".
 
 **3.7 Cycles.** Items can name each other across members in any order, also in a cycle of function calls. `S019` still rejects a module, a type, or a constant that depends on itself. A cycle between packages stays `S023` "Dependency cycle".
@@ -400,7 +426,7 @@ Further rules:
 - A struct, an enum, and a function of a package directory serialize with the path of their member: `(struct <pkg> csr::Operand (...))`. An item of a package file or of a one-file root keeps the empty path, so each form of today stays.
 - `::` cannot appear in an identifier, so the serialization stays injective.
 - A call frame of a core name keeps the bare function name and its counter `k`, so no core name changes.
-- A message names an item of a package directory by its member: `rocket::csr::Operand`, or `csr::Operand` in the root.
+- A message prints the name that its reader writes. In a member, an item of another member prints as `csr::Operand`. A `pub` item of a dependency prints as `rocket::Operand`. A private item of a dependency prints as `rocket::Operand` too. When two items of one message then print one text, the message adds the member to each of them: `rocket::csr::Operand`.
 - The table from file index to package replaces each use of the file index as a package.
 
 **3.9 The digest.**
@@ -452,8 +478,9 @@ After the split of `rocket`, with `<r>` for the digest of its listing:
 - `pub` names and module names stay unique in the whole package, so emitted names still need no field.
 - The serialization path grows to `csr::bank::Operand`.
 - Rule 7 of section 3.2 rejects each such subdirectory today, so no package of today changes its meaning.
+- A later root file `lib.si` can own the surface with re-exports (M3). Section 3.2 reserves the stem `lib` for it today.
 
-**3.13 Items local to a module body (I).** The owner wants them, as read by the orchestrator. This ADR recommends a next ADR, before the next unit of the port. That ADR decides an `enum`, a `const`, a `struct`, and a `fn` inside a module body. Two sources of `lib/rocket` show the need:
+**3.13 Items local to a module body (I).** The owner wants them. This ADR recommends a next ADR, before the next unit of the port. That ADR decides an `enum`, a `const`, a `struct`, and a `fn` inside a module body. Two sources of `lib/rocket` show the need:
 
 ```text
 // muldiv.si today: `Phase` serves only `MulDiv` (lines 17 and 75 to 184).
@@ -465,25 +492,34 @@ fn gate(c: Bool, x: UInt[32]) -> UInt[32] { ... }
 pub module CSRFile() { ... gate(...) ... }
 ```
 
-With local items, `Phase` and `gate` move into their modules, and no other item of the package sees them. The reasons for a next ADR: local items change the scopes of a body and the order of evaluation, not the files. The split of `rocket` does not need them, because N already gives each file its own names.
+With local items, `Phase` and `gate` move into their modules, and no other item of the package sees them. The code after the change:
+
+```text
+pub module MulDiv() {
+    enum Phase: UInt[3] { Ready = 0, NegateInputs = 1, ... }
+    reg state: Phase = Phase::Ready;
+    ...
+}
+```
+
+Local items do not remove the group prefixes such as `FN_` and `M_`, because several modules use each group (section "The cost of N, counted"). The reasons for a next ADR: local items change the scopes of a body and the order of evaluation, not the files. The split of `rocket` does not need them, because N already gives each file its own names.
 
 **3.14 Diagnostics.** No new code. These rows join section 6.2 of the front-end spec:
 
 <!-- vale off -->
 
-| Code   | Case                      | Message                                                                                                                                |
-| ------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `S002` | Exported name twice       | `{x}` is `pub` here and in `{f}` at {b}; a package exports each name once, so rename one of the two items                              |
-| `S002` | Module name twice         | the module `{x}` is declared here and in `{f}` at {b}; a package has one module of each name, so rename one module                     |
-| `S002` | Namespace name taken      | `{x}` is the name of the file `{f}` of this package; rename the import alias or the enum                                               |
-| `S002` | Alias of two dependencies | the import alias `{z}` names `{a}` here and `{w}` in `{f}`; give each dependency one alias in the whole package                        |
-| `S003` | No item in the file       | the file `{f}` has no item `{x}`; use an item that `{f}` declares                                                                      |
-| `S003` | Path without an enum      | `{x}` is not an enum, an import, or a file of this package, so `{x}::{y}` names nothing; use the name of an enum, an import, or a file |
-| `S023` | Digest of a directory     | the files of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, or restore the files                           |
+| Code   | Case                  | Message                                                                                                                                |
+| ------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `S002` | Exported name twice   | `{x}` is `pub` here and in `{f}` at {b}; a package exports each name once, so rename one of the two items                              |
+| `S002` | Module name twice     | the module `{x}` is declared here and in `{f}` at {b}; a package has one module of each name, so rename one module                     |
+| `S002` | Namespace name taken  | `{x}` is the name of the file `{f}` of this package; rename the import alias or the enum                                               |
+| `S003` | No item in the file   | the file `{f}` has no item `{x}`; use an item that `{f}` declares                                                                      |
+| `S003` | Path without an enum  | `{x}` is not an enum, an import, or a file of this package, so `{x}::{y}` names nothing; use the name of an enum, an import, or a file |
+| `S023` | Digest of a directory | the files of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, or restore the files                           |
 
 <!-- vale on -->
 
-The row "Path without an enum" replaces the text of today, and each of its pins changes. In the `S002` and `S003` rows, `{f}` is the path of the other file, as an error line prints it. `{b}` is `line:column` in that file. `{w}` is a dependency of the alias table. In the `S023` row, `{f}` is the path of the map entry, as today. The usage errors of section 3.2 have no row.
+The row "Path without an enum" replaces the text of today, and each of its pins changes. In the `S002` and `S003` rows, `{f}` is the path of the other file, as an error line prints it. `{b}` is `line:column` in that file. In the `S023` row, `{f}` is the path of the map entry, as today. The usage errors of section 3.2 have no row.
 
 ### 4. Three examples
 
@@ -594,7 +630,9 @@ A file `timer/Clock.si` is a usage error. A file `timer/.#clock.si` does not cou
 
 ### 5. The slices
 
-Each slice stays below 1,500 changed lines outside test data, or it names #840 in a `Size-Exempt:` trailer. No commit touches `lean/` and `crates/` together. A changed test value goes in its own commit after its code commit (`doc/guide/commits.md`). The implementation of [ADR 0047](0047-a-register-can-have-no-reset-value.md) gives the order: the spec (`869423b6`), a spec fix after the review (`2b41d982`), Lean with its pins (`bb453251`, `7f1e89c8`), then Rust with its pins (`9e5d5368`, `90cc8201`).
+Each slice stays below 1,500 changed lines outside test data, or it names #840 in a `Size-Exempt:` trailer. No commit touches `lean/` and `crates/` together. A changed test value goes in its own commit after its code commit (`doc/guide/commits.md`). The implementation of [ADR 0047](0047-a-register-can-have-no-reset-value.md) gives the order. The spec came first (`869423b6`), then a spec fix after the review (`2b41d982`). Lean followed with its pins (`bb453251`, `7f1e89c8`), and then Rust with its pins (`9e5d5368`, `90cc8201`).
+
+Each pull request of slice 4 changes both front ends, because the shared tests must agree on `main` after each merge. Inside a pull request, the Lean commits and the Rust commits stay apart. Between the code commits and the last `test` commit, the shared tests fail. This is the rule of `doc/guide/commits.md` for a changed value, and the pull request merges only after its last commit.
 
 1. **The spec.** One pull request with prose only:
 
@@ -608,58 +646,54 @@ Each slice stays below 1,500 changed lines outside test data, or it names #840 i
 
 3. **The refactor of identity.** `refactor(lean)`, then `refactor(elab)`: a table from file index to package, used at each caller of `Token.ofFile`, `Package.mark`, `PackageToken::of_file`, `InstantiationId::of_file`, and `item_text`. The table is the identity today, so no expectation changes. This pull request can merge alone, because it changes no behavior.
 
-4. **The implementation.** One pull request for both front ends, because the shared tests must agree on `main` after each merge. The commits, in order:
+4. **The implementation, in two pull requests by feature.**
 
-   1. `feat(lean)`, with these parts:
+   - **4a. Directories with one member.** This holds the path form with `/`, the discovery of section 3.2, and the digest of section 3.9. It also holds the root directory, the error paths, and the name map. A directory with a second member is a usage error, "a package directory has one member in this version". Commits: `feat(lean)` (`Package`, `Cli`, `Elab`), `test(lean)`, `feat(package)`, `feat(driver)`, `test(package)`, `test(driver)`, then `test`. The pin of `a/` in `lean/Silicon/Source/Test/Package.lean` changes, because `a/` is now a directory path. The three other path pins keep their text. The shared test `tests/source/check/s023_path_no_file_dir.si` and its map change in the last `test` commit.
+   - **4b. Member namespaces.** This holds the second member, the namespaces of section 3.3, and the visibility of 3.4. It also holds the head rule of 3.6, the serialization of 3.8, and the texts of 3.14. Commits: `feat(lean)` (`Resolve`, `Source.Value`), `test(lean)`, `feat(resolve)`, `feat(elab)`, `test(resolve)`, `test(elab)`, then `test`. The last commit changes the pins of "Path without an enum" and of the hidden alias. New directories in `tests/source/packages/` pin each row of 3.14, a cycle across members, the head rule, and the member order.
 
-      - `Package`: the path form, the listing, the digest, and the workspace with members.
-      - `Cli`: `readDir`, the sort, the rules of 3.2, and the root directory.
-      - `Resolve`: a table for each member, the head rule of 3.6, and the texts of 3.14.
-      - `Source.Value`: the path in the serialization. `Elab`: the file field of the name map.
-
-   2. `test(lean)`: the pins of `Source/Test/`. The pin of `a/` in `lean/Silicon/Source/Test/Package.lean` changes, because `a/` is now a directory path. The three other path pins keep their text.
-
-   3. `feat(package)`, `feat(driver)`, `feat(resolve)`, `feat(elab)`: the Rust front end, one commit for each crate. `crates/package/api.txt` follows.
-
-   4. `test(package)`, `test(resolve)`, and `test(driver)`: the Rust expectations. The driver tests cover a root directory and each usage error of 3.2.
-
-   5. `test`: the shared files. `tests/source/check/s023_path_no_file_dir.si` and its map change, because `a/` now names a directory. The pins of "Path without an enum" change. New directories in `tests/source/packages/` pin each row of 3.14, a cycle across members, the head rule, and the member order.
-
-   Between commits 1 and 5, the shared tests fail. This is the rule of `doc/guide/commits.md` for a changed value. The pull request merges only at commit 5, so `main` never has two front ends that disagree. A split into a Lean pull request and a Rust pull request is not allowed, because the shared test `s023_path_no_file_dir.si` would then fail on `main`. If the size needs a split, slice 3 takes more of the work, not Lean alone.
+   A split into a Lean pull request and a Rust pull request is not allowed: the shared tests would then fail on `main`.
 
 5. **The tools.** `feat(xtask)`: a `sec` and `cosim` side can name a directory (`xtask/src/sec.rs`). `feat(srcgen)`: the generator writes some packages as two members, so `diff-si` covers the member order and the paths across members. The rule `srcgen-size` must pass.
 
 6. **The book.** Chapter 10 gets a section "A package with more than one file" with Example 1 and one error. The list of departures loses "A package with more than one file".
 
-7. **The library.** One pull request:
+7. **The library.** `commit-check` counts a move only when `git -M` finds 50% similarity (`xtask/src/commit.rs`). `core.si` keeps about 25% of `lib.si`, so one split would count about 6,000 changed lines. The split thus comes in small pull requests. Each moves text and qualifies the names that cross the new boundary. No pull request renames an item. A rename such as `pmp_entry` to `pmp::entry` is a later commit of its own.
 
-   1. `refactor(lib)`: `lib/rocket/lib.si` becomes `core.si` with `git mv`, and the other nine members get their parts. Each member gets the SPDX line of its upstream files. About 2,250 lines move out of `lib.si`; this gives about 4,500 changed lines (each moved line is one deletion and one addition). The 57 qualified uses of L1 change 39 lines. The commit names #840 in a `Size-Exempt:` trailer.
-   2. The README loses "A package is one file". `lib/rocket.deps` gets `"rocket/"` and the new digest.
+   | Pull request | Contents                                                                                               | Changed lines         |
+   | ------------ | ------------------------------------------------------------------------------------------------------ | --------------------- |
+   | 7a           | `git mv lib/rocket/lib.si lib/rocket/core.si`, the map path `"rocket/"` and its digest, and the README | a pure rename, near 0 |
+   | 7b           | `muldiv.si`, `alu.si`, `breakpoint.si`, and `rvc.si`                                                   | about 1,016           |
+   | 7c           | `pmp.si`, `ibuf.si`, and `arbiter.si`                                                                  | about 1,130           |
+   | 7d           | `decode.si`                                                                                            | about 704             |
+   | 7e           | the CSR constants, records, and helpers (lines 1,090 to 1,481) into `csr.si`                           | about 784             |
+   | 7f           | `CSRFile` (lines 1,482 to 1,893) into `csr.si`                                                         | about 824             |
 
-   Done: each line of `tests/inventory/sec.txt` stays, and the lib suite and `cosim` pass. The core IR stays equal: for each `pub` module `M` of `rocket`, `silicon elab lib/rocket/lib.si --top 'M()' --deps lib/rocket.deps` before and `silicon elab lib/rocket/ --top 'M()' --deps lib/rocket.deps` after give equal bytes. As the root, `rocket` has bare names, `base` and `util` keep their prefixes, and the modules of `rocket` take no struct argument.
+   `csr` alone counts about 1,608 lines, so it moves in two pull requests. Slice 7a also changes `tests/sec/proven_pkg/pair.toml` and `tests/sec/proven_pkg_ibuf/pair.toml` in a `test` commit: they name `lib/rocket/lib.si`, and they then name `lib/rocket/`.
 
-**The size.** The `lean` entries of slice 6a are the nearest earlier change: `2c27d2f5` changed 170 lines of Lean, and `e4aca3e5` changed 258 lines of Rust. [ADR 0046](0046-a-receiver-call-can-name-its-function-by-a-path.md) changed 423 lines in 14 Lean files. The estimate, outside test data:
+   Done for each pull request: each line of `tests/inventory/sec.txt` stays, and the lib suite and `cosim` pass. The core IR stays equal: for each `pub` module `M` of `rocket`, `silicon elab` with the package as the root gives equal bytes before and after. As the root, `rocket` has bare names, `base` and `util` keep their prefixes, and the modules of `rocket` take no struct argument. Each pull request is a `refactor`, because no test expectation changes, except the two pair files of 7a.
 
-| Slice                   | Lines                                                                  |
-| ----------------------- | ---------------------------------------------------------------------- |
-| 1. Spec                 | 250 to 350                                                             |
-| 3. Refactor of identity | 100 to 200                                                             |
-| 4. Lean code            | 450 to 700                                                             |
-| 4. Rust code            | 450 to 700                                                             |
-| 5. `xtask` and `srcgen` | 100 to 200                                                             |
-| 6. Book                 | 100 to 150                                                             |
-| 7. Library              | about 4,500 changed lines: about 2,250 moved lines and 39 edited lines |
+**The size.** The `lean` entries of slice 6a are the nearest earlier change. `2c27d2f5` changed 170 lines of Lean, and `e4aca3e5` changed 258 lines of Rust. [ADR 0046](0046-a-receiver-call-can-name-its-function-by-a-path.md) changed 423 lines in 14 Lean files. The estimate, outside test data:
 
-Slice 4 can pass 1,500 lines, so it names #840 in a `Size-Exempt:` trailer. Nobody measured these numbers on a draft.
+| Slice                   | Lines                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| 1. Spec                 | 250 to 350                                                                                |
+| 3. Refactor of identity | 100 to 200                                                                                |
+| 4a. Lean and Rust       | 400 to 650                                                                                |
+| 4b. Lean and Rust       | 500 to 800                                                                                |
+| 5. `xtask` and `srcgen` | 100 to 200                                                                                |
+| 6. Book                 | 100 to 150                                                                                |
+| 7. Library              | six pull requests of 0 to 1,130 lines; about 2,250 moved lines and 39 edited lines in all |
+
+Nobody measured these numbers on a draft.
 
 ## Consequences
 
 - `lib/rocket` and the next units of the port can have one member for each ported module, with the license of its own upstream file.
 - Two members can each have a helper `gate`. A reader finds `csr::gate` in `csr.si`.
-- A user of a package sees no change: `import rocket as r;` and `r::Rocket()` stay.
+- A user of a package sees no change: `import rocket as r;` and `r::Rocket()` stay. A `pub` item keeps a name that is clear alone.
 - Each package of the book and of the tests keeps its file, its map, and its digest. Only a map that names a directory changes.
-- `core` writes `decode::` 43 times. A later local alias (M2) can shorten this.
-- A local no longer hides an import alias at the head of a path.
+- `core` writes `decode::` 43 times. A later selective import (M2) can shorten this.
+- A local no longer hides an import alias, an enum, or `std` at the head of a path.
 - A test outside a package sees only its `pub` items until test members come (open point e).
 
 ## Alternatives considered
@@ -671,6 +705,8 @@ Slice 4 can pass 1,500 lines, so it names #840 in a `Size-Exempt:` trailer. Nobo
 - **Imports in the package scope.** A deleted `import` in one member then breaks another member, far from the cause.
 - **A digest of the joined bytes.** Two splits of one text then give one digest. But the names of members are namespaces, and they show in messages and in the name map.
 - **Ignore a subdirectory.** A later nested namespace would then change the meaning of an existing package.
+- **Reject each subdirectory.** A directory `docs/` with notes would then stop the build. Rule 7 rejects only a subdirectory with `.si` files.
+- **One split of `rocket` with a `Size-Exempt:` trailer.** It counts about 6,000 lines in one review.
 
 ## Open
 
@@ -678,13 +714,18 @@ The owner questions, each with the recommendation and two sources or forms:
 
 - **(H) Flat or per file.** Decided by the owner: a namespace for each file. Section "The two designs on `csr.si` and `core.si`" shows both forms.
 
-- **(I) Items local to a module body.** Accepted by the owner as read by the orchestrator, to confirm at the acceptance. Recommendation: a next ADR, before the next unit of the port. Section 3.13 gives the two sources, `Phase` in `MulDiv` and `gate` in `CSRFile`.
-
-- **(J) Module names unique in a package.** Accepted by the owner as read by the orchestrator, to confirm at the acceptance. Recommendation: yes, now. It keeps the emitted names without a new field, and it keeps room for nested namespaces.
+- **(I) Items local to a module body.** Recommendation: a next ADR, before the next unit of the port. Section 3.13 gives the two sources and the code after the change:
 
   ```text
-  unique:     core.si: module LLWBArbiter   arbiter.si: module HellaCacheArbiter      -> valid
-  not unique: core.si: module LLWBArbiter   arbiter.si: module LLWBArbiter            -> S002 "Module name twice"
+  now:   enum Phase: UInt[3] { ... }   pub module MulDiv() { reg state: Phase = Phase::Ready; ... }
+  later: pub module MulDiv() { enum Phase: UInt[3] { ... }  reg state: Phase = Phase::Ready; ... }
+  ```
+
+- **(J) Module names unique in a package.** Recommendation: yes, now. The cost: two private modules `Queue` in two members are `S002`, and one must take another name. The other form puts the member into each emitted name and into the name map:
+
+  ```text
+  unique (this ADR): fifo.si: module Queue   core.si: module Queue   -> S002 "Module name twice"
+  not unique:        rocket$0_1_0r$0h...$fifo$Queue and rocket$0_1_0r$0h...$core$Queue, a new field of ADR 0035
   ```
 
 - **(a) The placement of the constants.** Recommendation: L1, the constants of `Consts.scala` in `decode.si`.
@@ -694,11 +735,11 @@ The owner questions, each with the recommendation and two sources or forms:
   L2: csr.si:    const N: UInt[3] = 0;         core.si: csr::N          (210 qualified uses)
   ```
 
-- **(b) A local alias for a hot path (M2).** Recommendation: not now.
+- **(b) Selective imports for a hot path (M2).** Recommendation: not now, and no glob form later.
 
   ```text
-  now:   let id_ctrl = decode::completed(id_inst);
-  later: import decode as d; ... let id_ctrl = d::completed(id_inst);
+  now:   let id_ctrl = decode::decode_completed(id_inst);
+  later: a selective import of `decode_completed` from the member `decode`, in a form that a later ADR fixes
   ```
 
 - **(c) The one-file form.** Recommendation: keep it, so the book and 176 maps stay.
@@ -715,24 +756,46 @@ The owner questions, each with the recommendation and two sources or forms:
   dependency top: silicon build --deps lib/rocket.deps --top 'rocket::Rocket()'
   ```
 
-- **(e) Tests that see the items of a package.** Recommendation: a later ADR adds test members. A command takes a root directory and extra root files: the extra files join the root package for that run. A test then names `csr::gate`, and the digest does not change, because the root has none.
+- **(e) Tests that see the items of a package.** Recommendation: a later ADR adds test members. A command takes a root directory and extra root files, which join the root package for that run. A test then names `csr::gate`, and no digest changes, because the root has none.
 
   ```text
   now:   tests/source/lib/rocket/alu.si: import rocket as r; instance a = r::RocketALU();
   later: silicon run lib/rocket/ tests/source/lib/rocket/gate_test.si --top 'GateTest()'
   ```
 
-- **(f) The form of a file name.** Recommendation: `[a-z][a-z0-9_]*\.si`, with `.` and `_` names that do not count.
+- **(f) The form of a file name.** Recommendation: `[a-z][a-z0-9_]*\.si`, with `.` and `_` names that do not count, and the stem `lib` reserved.
 
   ```text
-  members: alu.si, csr_file.si          errors: Alu.si, alu.SI, csr-file.si          ignored: .#alu.si, _draft.si
+  members: alu.si, csr_file.si          errors: Alu.si, alu.SI, csr-file.si, lib.si          ignored: .#alu.si, _draft.si
   ```
 
-- **(g) The split of `rocket`.** Recommendation: one pull request with `Size-Exempt:`, because the split moves text and changes 39 lines.
+- **(g) The split of `rocket`.** Recommendation: the six pull requests of slice 7.
 
   ```text
-  one pull request:      ten members at once, about 4,500 changed lines
-  several pull requests: muldiv, alu, breakpoint, and rvc first, below 1,500 lines each
+  six pull requests: 7a rename, then 7b to 7f below 1,500 lines each
+  one pull request:  about 6,000 changed lines and a Size-Exempt: trailer
+  ```
+
+- **(h) The group prefixes.** Recommendation: keep them in the split. Later, a small member for a group of codes that share values (`FN_`, `M_`). Use an enum only for codes with distinct values that form a state, such as `Phase`.
+
+  ```text
+  member: memcmd.si: const XSC: UInt[5] = 7;               core.si: memcmd::XSC
+  enum:   enum MemCmd: UInt[5] { XRD = 0, XWR = 1, ... }   core.si: MemCmd::XSC, and `mem_cmd: MemCmd`
+  ```
+
+- **(i) The outside view (M3).** Recommendation: the flat `pub` surface now, with the stem `lib` reserved for a later root file.
+
+  ```text
+  flat surface:   r::CSRFile()
+  member path:    r::csr::CSRFile()
+  root file:      rocket/lib.si: pub import csr::CSRFile;   user: r::CSRFile()
+  ```
+
+- **(k) One alias for one dependency in the whole package.** Recommendation: no. The rule puts an `S002` in another member, far from the cause:
+
+  ```text
+  aaa.si:  import util as b;     core.si: import base as b;   -> valid (this ADR)
+  with the rule: S002 at the later alias in member order, in core.si, for a change in aaa.si
   ```
 
 Claims that this ADR did not verify:
@@ -741,18 +804,18 @@ Claims that this ADR did not verify:
 - **The counts of qualified uses.** A script found them. It skips fields, locals, and parameters by patterns, not by a parse.
 - **Lean and names that are not UTF-8.** This ADR expects `readDir` to give such a name in a form that fails rule 3. Nobody tested it.
 - **No struct, enum, or function name in the core IR of `rocket`.** The equality of slice 7 depends on it. The check of slice 7 shows it.
-- **The sizes.** The estimates come from the commits of slice 6a and ADR 0046.
+- **The sizes.** The estimates come from the commits of slice 6a and ADR 0046, and from the line ranges of `lib.si`.
 
 ## Decisions that the owner must confirm
 
 - A package is a file or a directory, and a map path that ends with `/` names a directory. (Recommended.)
-- Each `.si` file of a directory is a member: a lowercase ASCII name, a regular file, sorted by bytes. Names that start with `.` or `_` do not count. A violation is a usage error. (Recommended.)
+- Each `.si` file of a directory is a member: a lowercase ASCII name, a regular file, sorted by bytes. Names that start with `.` or `_` do not count, and the rules reserve the stem `lib`. A violation is a usage error. (Recommended.)
 - A subdirectory with `.si` files and a link inside a package are errors. (Recommended.)
 - Each member is a namespace with the name of its stem. A sibling item needs `stem::x` and no import. (Decided by the owner, H.)
-- Two visibility levels. `pub` exports at the top of the package, and `pub` names are unique in it. (Recommended.)
-- Module names are unique in a package. (J, accepted by the owner as read by the orchestrator.)
-- Items local to a module body come in a next ADR. (I, accepted by the owner as read by the orchestrator; the ADR placement is a recommendation.)
-- One alias names one dependency in the whole package. The head of a path never names a local. (Recommended.)
+- Two visibility levels. `pub` exports flat at the top of the package, and `pub` names are unique in it. (Recommended.)
+- I: "Items local to a module body come in the next ADR." The owner confirms this sentence.
+- J: "Module names are unique in a package, with or without `pub`." The owner confirms this sentence.
+- The head of a path never names a local. Two members can use one alias name for two dependencies. (Recommended.)
 - The digest of a directory is the SHA-256 of the `sha256sum` listing of its members, sorted by bytes. (Recommended.)
 - No new keyword, no new error code, and no new field in an emitted name. (Recommended.)
-- The slices are the spec, the acceptance, the refactor, the implementation, the tools, the book, and the library. Both front ends change in one pull request. (Recommended.)
+- The slices are the spec, the acceptance, the refactor, the implementation, the tools, the book, and the library. The implementation takes two pull requests, and the library six. (Recommended.)
