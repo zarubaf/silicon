@@ -430,11 +430,13 @@ mod tests {
         for part in [
             "  logic c0 = 1'b0;\n  logic r = 1'b0;\n  logic [3:0] p0 = '0;\n  wire [3:0] p1;\n",
             "  \\top  dut (.\\clock (c0), .\\reset (r), .\\a (p0), .\\q (p1));\n",
-            "    {dut.\\r , dut.\\s [1:0]} = v;\n",
-            "    force dut.\\u .\\h  = v;\n    release dut.\\u .\\h ;\n",
-            "    foreach (dut.\\u .\\m [i0]) begin\n      code = $fscanf(fd, \"%h\", v);\n      \
-             dut.\\u .\\m [i0] = v;\n    end\n",
-            "    // The values.\n    code = $fscanf(fd, \"%h\", v);\n",
+            "  logic [$bits({dut.\\r , dut.\\s [1:0]})-1:0] d0;\n  logic [4-1:0] d1;\n",
+            "      $display(\"w %0d\", $bits(d2));\n      $finish;\n",
+            "    {dut.\\r , dut.\\s [1:0]} = d0;\n",
+            "    force dut.\\u .\\h  = d1;\n    release dut.\\u .\\h ;\n",
+            "    foreach (dut.\\u .\\m [i0]) begin\n      code = $fscanf(fd, \"%h\", d2);\n      \
+             dut.\\u .\\m [i0] = d2;\n    end\n",
+            "    // The values.\n    code = $fscanf(fd, \"%h\", d0);\n",
             "      code = $fscanf(fd, \"%h\", c0);\n      #1;\n      code = $fscanf(fd, \"%h\", r);\n      \
              code = $fscanf(fd, \"%h\", p0);\n      #1;\n      $display(\"= %h\", p1);\n",
         ] {

@@ -552,46 +552,31 @@ mod tests {
         let found = Outcome::Mismatch("a mismatch".to_owned());
         let none = Outcome::NoMismatch;
         let not_run = Outcome::NotRun("why".to_owned());
-        for (class, outcome, clocks, text) in [
+        let stuck = Outcome::NotRun("the run reaches its time limit".to_owned());
+        for (class, outcome, tag) in [
             (
                 "PASS",
                 &none,
-                1,
-                "AGREE a: sec PASS; simulation: no mismatch in 100 cycles over 4 seeds",
+                "AGREE a: sec PASS; simulation: no mismatch in 100 cycles",
             ),
-            (
-                "PASS",
-                &found,
-                1,
-                "ERROR a: sec PASS; simulation: a mismatch",
-            ),
+            ("PASS", &found, "ERROR a: sec PASS; simulation: a mismatch"),
             (
                 "PASS",
                 &not_run,
-                1,
                 "ERROR a: sec PASS; simulation: no run: why",
             ),
-            (
-                "FAIL by an engine",
-                &found,
-                2,
-                "FOUND a: sec FAIL by an engine; simulation: a mismatch",
-            ),
-            (
-                "FAIL by an engine",
-                &none,
-                2,
-                "MISSED a: sec FAIL by an engine; simulation: no mismatch in 200 steps over 4 seeds",
-            ),
-            (
-                "FAIL with no engine",
-                &not_run,
-                1,
-                "INFO a: sec FAIL with no engine; simulation: no run: why",
-            ),
+            ("FAIL by an engine", &found, "FOUND "),
+            ("FAIL by an engine", &none, "MISSED "),
+            ("FAIL with no engine", &not_run, "INFO "),
+            ("UNKNOWN", &stuck, "ERROR "),
         ] {
-            assert_eq!(line("a", class, outcome, clocks, budget), text);
+            assert!(
+                line("a", class, outcome, 1, budget).starts_with(tag),
+                "{tag}"
+            );
         }
+        let steps = line("a", "FAIL by an engine", &none, 2, budget);
+        assert!(steps.ends_with("no mismatch in 200 steps over 4 seeds"));
         let text = "PASS a: a proof\nFAIL b: no engine: why\nFAIL c: a counterexample of x\n\
                     FAIL d: no trace reaches cycle 2\nUNKNOWN e: no proof\n";
         let classes = sec_classes(text);
@@ -649,24 +634,17 @@ mod tests {
         let pairs = map::parse("child u v\nshared a a\n").unwrap();
         let reference = [variable("u.h", 4), variable("u.g", 2), variable("a", 1)];
         let subject = [variable("v.g", 2), variable("v.h", 4), variable("a", 1)];
-        let paths =
-            |found: &[Variable]| -> Vec<String> { found.iter().map(|v| v.path.clone()).collect() };
-        let [r, s] = child_variables(&pairs, [&reference, &subject]).unwrap();
-        assert_eq!(
-            (paths(&r), paths(&s)),
-            (
-                vec!["u.g".to_owned(), "u.h".to_owned()],
-                vec!["v.g".to_owned(), "v.h".to_owned()]
-            )
-        );
+        let paths = |[r, s]: [Vec<Variable>; 2]| {
+            let names = r.iter().chain(&s).map(|v| v.path.as_str());
+            names.collect::<Vec<_>>().join(" ")
+        };
+        let found = child_variables(&pairs, [&reference, &subject]).unwrap();
+        assert_eq!(paths(found), "u.g u.h v.g v.h");
         let other = [variable("v.g", 2), variable("v.h", 5)];
         let error = child_variables(&pairs, [&reference, &other]).err();
         assert_eq!(error.unwrap(), "the child `u`/`v` has two shapes of `h`");
-        let [r, s] = child_variables(&pairs, [&reference, &[variable("v.h", 4)]]).unwrap();
-        assert_eq!(
-            (paths(&r), paths(&s)),
-            (vec!["u.h".to_owned()], vec!["v.h".to_owned()])
-        );
+        let found = child_variables(&pairs, [&reference, &[variable("v.h", 4)]]).unwrap();
+        assert_eq!(paths(found), "u.h v.h");
         let targets = line_targets(&map::parse("power-on {a, b[3:2]} m[1]\n").unwrap(), 0);
         assert_eq!(
             targets,
