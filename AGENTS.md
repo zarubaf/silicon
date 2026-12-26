@@ -83,6 +83,7 @@ Each rule is one list line. It ends with `Check:` and the check. A rule without 
 | How do I orchestrate agents? Which model? | `doc/guide/agents.md` |
 | How do I write commits and branches? | `doc/guide/commits.md` |
 | How do I write prose and format files? | `doc/guide/style.md` |
+| How do I write good Silicon hardware? | `doc/guide/hardware-style.md` |
 | How do I learn the language? | `doc/book/README.md` |
 | What is the test oracle for a layer? | `doc/guide/testing.md` |
 | What does a term mean? | `CONTEXT.md` |
