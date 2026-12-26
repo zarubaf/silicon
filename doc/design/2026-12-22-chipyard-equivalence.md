@@ -272,7 +272,7 @@ The tool removes each such instance before `flatten` and before `memory_map` of 
 
 A fault of a check gives `FAIL` with no engine, as in section 4.2.
 
-1. **One text.** The two modules have one text. The tool compares them after `proc` of Yosys, with each level below them flattened into them. It ignores the source positions and the names that Yosys makes. The parameters are a part of a module, so two depths of a memory are two texts. A child with two texts needs its own proof (section 4.15). Without a proof, two texts are a fault (`child_two_texts`). The text of a box is not its function. Yosys drops the body of a module with the attribute `blackbox`, and `flatten` does not go into a module with the attribute `whitebox`. Thus a box is a fault, also with one text (`child_box`).
+1. **One text.** The two modules have one text. The tool compares them after `proc` of Yosys, with each level below them flattened into them. It ignores the source positions, the names that Yosys makes, and the attribute `module` of each instance that `flatten` puts into it (section 4.17). The parameters are a part of a module, so two depths of a memory are two texts. A child with two texts needs its own proof (section 4.15). Without a proof, two texts are a fault (`child_two_texts`). The text of a box is not its function. Yosys drops the body of a module with the attribute `blackbox`, and `flatten` does not go into a module with the attribute `whitebox`. Thus a box is a fault, also with one text (`child_box`).
 2. **No free value inside.** Each `x` is a free value of its side (section 4.5), so two copies of a text with an `x` are not one function. The module has no `x` constant, no cell of the table `FREE`, and no memory read that can be outside the range. The tool permits one `x`: `proc` gives the address and the data of a memory write an `x` where the enable of the write is 0. Such a write writes no bit, and the tool checks that nothing else reads the `x`. Each state cell other than a register and a memory port is a fault too, for example a latch. An output bit of the child that nothing drives is a free value of each side too, so it is a fault. This check is a safety net: `check -assert` of Yosys already rejects such a text, and Yosys makes a module with no body a black box (`child_empty`).
 3. **The clocks.**
    Each register and each memory port with a clock is on the rising edge of a pin of the child.
@@ -1521,6 +1521,57 @@ The pair `proven_lone` is at the top level.
 It has two ties, a constant, and two outputs of one side with no claim.
 The pair `lone_free_dead` is correct.
 In it, an output of one side with no claim reaches only a register that nothing reads.
+
+### 4.17 A module of a package as a top
+
+> A Silicon side can name the file of a package as its file, with a dependency map that has the packages of its imports.
+> The command `silicon build` then reads the package file as the root.
+> The key `top` selects a module of the package with literal arguments.
+> The normal form of a text (check 1 of section 4.8) leaves out the attribute `module`.
+> The pass `flatten` of Yosys gives this attribute the name of the module of each instance that it puts into the text.
+
+The compiler selects only a module of the root file as the top.
+A package file can be the root, so the proof of a library module needs no wrapper file.
+The command `silicon build` gives each module of a package a prefix with the name, the version, and the digest of the package.
+A module of the root file has no prefix.
+Thus the module of a package as a top has a name of its own, and so does each module that it holds.
+The tool compares a text without the name of its module, so the top itself needs no change.
+An instance inside the module, such as the expander of `IBuf`, keeps the name of its module in the attribute `module`.
+This attribute has no function, so the normal form leaves it out, as it leaves out the source positions.
+The cells, their kinds, their parameters, and their connections stay in the text, so two texts with one netlist stay one text.
+
+A scratch run on 2026-12-26 compared the text of `CSRFile` as a package top with its text in `Rocket`, and the two were equal.
+The text of `IBuf` differed in one line only, the attribute `module` of its expander.
+The pairs `proven_pkg` and `proven_pkg_ibuf` compare `RVCExpander` and `IBuf` with themselves in this way.
+The pairs `proof_pkg` and `proof_pkg_ibuf` use them as stand-ins in a wrapper with an instance of the module, and each passes.
+Thus the text of the instance equals the text of the module as a top.
+Without the change of the normal form, the tool refuses `proof_pkg_ibuf`.
+A module with an argument that is no literal, such as the type of an element of `Queue`, still needs a wrapper.
+
+#### Evidence
+
+A scratch run on 2026-12-26 compared the `Rocket` of `lib/rocket` with the reference `Rocket` of `TinyRocketConfig`, with six stand-ins.
+The text of the reference is not in the repository (#673).
+The subject side of each proof of a child is the library module as a package top, with no wrapper.
+The proof of `CSRFile` uses the rule of the ports of one side (section 4.16).
+
+| Pair | Ports of one side | Result | Time |
+| -- | -- | -- | -- |
+| `CSRFile` | One `same-clock` line, 17 ties to 0, a `constant` of `io_rw_stall`, and 143 outputs with no claim | `PASS` with 84 `shared` lines | 11.8 s |
+| `RocketALU`, `BreakpointUnit`, `MulDiv`, `IBuf`, and `LLWBArbiter` | None | `PASS` | 3.1 s to 5.6 s each |
+| `Rocket` with the six stand-ins | None | `PASS` with 133 `shared` lines | 22.4 s |
+| A mutant of an output of `Rocket` | None | `FAIL` in cycle 0, on the output | 6.2 s |
+| A mutant of the next value of a register of `Rocket` | None | `FAIL` in cycle 1, on its pair | 6.7 s |
+| A mutant of an input pin of `csr` in `Rocket` | None | `FAIL` in cycle 0, on the input pin | 6.2 s |
+| A mutant of a register of the reference `CSRFile` | As above | `FAIL` in cycle 1, on its pair, and the parent refuses the stand-in | 4.7 s |
+
+- The flat proof of `Rocket` took 267 s.
+  With five stand-ins and `csr` flat, it took 352 s.
+- Without the rule of section 4.16, the tool refused the proof of `CSRFile` with no engine.
+  The reason was a register on `io_ungated_clock`, or with that input in the key `clocks`, the count of the clocks.
+- The command `cargo xtask cosim` agrees with the two pairs with `PASS`, and it finds the first two mutants.
+  It misses the mutant of the input pin and the mutant of `CSRFile`, because an output shows them only after a read of a CSR.
+- The run of the twelve pairs took 82 s, and the largest process used 1.0 GB.
 
 ## 5. The engine
 
