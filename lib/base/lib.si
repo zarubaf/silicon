@@ -136,9 +136,9 @@ pub fn priority_encode(comptime N: Nat, flags: [Bool; N]) -> Valid[UInt[index_wi
 pub fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], flags: [Bool; N]) -> T {
     static_assert(N >= 1, "onehot_select needs N of at least 1");
     let B = data_bits(T);
-    let mut bits = UInt[B](0);
+    let mut bits: UInt[B] = 0;
     comptime for i in 0..N {
-        bits = bits | (if (flags[i]) { reinterpret(UInt[B], items[i]) } else { UInt[B](0) });
+        bits = bits | (if (flags[i]) { reinterpret(UInt[B], items[i]) } else { 0 });
     }
     return reinterpret(T, bits);
 }
@@ -148,9 +148,9 @@ pub fn onehot_select(comptime T: Type, comptime N: Nat, items: [T; N], flags: [B
 pub fn onehot_to_index(comptime N: Nat, onehot: [Bool; N]) -> UInt[index_width(N)] {
     static_assert(N >= 1, "onehot_to_index needs N of at least 1");
     let W = index_width(N);
-    let mut result = UInt[W](0);
+    let mut result: UInt[W] = 0;
     comptime for i in 1..N {
-        result = result | (if (onehot[i]) { UInt[W](i) } else { UInt[W](0) });
+        result = result | (if (onehot[i]) { UInt[W](i) } else { 0 });
     }
     return result;
 }

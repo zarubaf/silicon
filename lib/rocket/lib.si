@@ -91,30 +91,30 @@ pub module MulDiv() {
         _ => false,
     };
     let start = ready && io_req_valid;
-    let op = operation(b::bits(5, 0, 3, io_req_bits_fn));
-    let sign_a = op.signed_a && b::bit(32, 31, io_req_bits_in1);
-    let sign_b = op.signed_b && b::bit(32, 31, io_req_bits_in2);
+    let op = operation(io_req_bits_fn.b::bits(0, 3));
+    let sign_a = op.signed_a && io_req_bits_in1.b::bit(31);
+    let sign_b = op.signed_b && io_req_bits_in2.b::bit(31);
 
     // The result is the low word, or the 32 bits above the bit 32.
-    let result = if (res_hi) { b::bits(66, 33, 32, remainder) } else { b::bits(66, 0, 32, remainder) };
+    let result = if (res_hi) { remainder.b::bits(33, 32) } else { remainder.b::bits(0, 32) };
     let negated = resize(UInt[66], 0 -% result);
     // The upper part minus the divisor. Its top bit is set when the divisor does not fit.
-    let difference = b::bits(66, 32, 33, remainder) -% divisor;
-    let fits = !b::bit(33, 32, difference);
+    let difference = remainder.b::bits(32, 33) -% divisor;
+    let fits = !difference.b::bit(32);
 
     // A multiply step: 8 multiplier bits with their sign bit, times the multiplicand, plus the sum.
-    let digit = reinterpret(SInt[9], b::cat(1, 8, b::bits(66, 32, 1, remainder), b::bits(66, 0, 8, remainder)));
-    let sum = reinterpret(SInt[33], b::bits(66, 33, 33, remainder));
+    let digit = reinterpret(SInt[9], b::cat(1, 8, remainder.b::bits(32, 1), remainder.b::bits(0, 8)));
+    let sum = reinterpret(SInt[33], remainder.b::bits(33, 33));
     let step = resize(SInt[41], digit) *% resize(SInt[41], reinterpret(SInt[33], divisor)) +% resize(SInt[41], sum);
     let product = reinterpret(UInt[41], step);
     // The last digit of a signed multiplier carries its sign into the next step.
     let carry = count == 2 && neg_out;
-    let low = b::cat(8, 24, b::bits(41, 0, 8, product), b::bits(66, 8, 24, remainder));
-    let multiplied = b::cat(33, 33, b::bits(41, 8, 33, product), b::cat(1, 32, reinterpret(UInt[1], carry), low));
+    let low = b::cat(8, 24, product.b::bits(0, 8), remainder.b::bits(8, 24));
+    let multiplied = b::cat(33, 33, product.b::bits(8, 33), b::cat(1, 32, reinterpret(UInt[1], carry), low));
 
     // A divide step: shift left by one, subtract when the divisor fits, and put in the quotient bit.
-    let upper = if (fits) { b::bits(33, 0, 32, difference) } else { b::bits(66, 32, 32, remainder) };
-    let divided = resize(UInt[66], b::cat(32, 33, upper, b::cat(32, 1, b::bits(66, 0, 32, remainder), reinterpret(UInt[1], fits))));
+    let upper = if (fits) { difference.b::bits(0, 32) } else { remainder.b::bits(32, 32) };
+    let divided = resize(UInt[66], b::cat(32, 33, upper, b::cat(32, 1, remainder.b::bits(0, 32), reinterpret(UInt[1], fits))));
 
     let multiply_end = count == 3;
     let divide_end = count == 32;
@@ -149,7 +149,7 @@ pub module MulDiv() {
         resize(UInt[66], io_req_bits_in1)
     } else {
         match (state) {
-            Phase::NegateInputs => if (b::bit(66, 31, remainder)) { negated } else { remainder },
+            Phase::NegateInputs => if (remainder.b::bit(31)) { negated } else { remainder },
             Phase::Multiply => multiplied,
             Phase::Divide => divided,
             Phase::NegateOutput => negated,
@@ -157,7 +157,7 @@ pub module MulDiv() {
         }
     };
     let negate_divisor = match (state) {
-        Phase::NegateInputs => b::bit(33, 31, divisor),
+        Phase::NegateInputs => divisor.b::bit(31),
         _ => false,
     };
     divisor := if (start) {
@@ -214,7 +214,7 @@ pub module RocketALU() domains() {
     output io_cmp_out: Bool;
 
     // The bit 3 of a code marks a subtract: SUB, SRA, the compares, and the codes from 24 up.
-    let sub = b::bit(3, io_fn);
+    let sub = io_fn.b::bit(3);
     let in2_inv = if (sub) { ~io_in2 } else { io_in2 };
     let in1_xor_in2 = io_in1 ^ in2_inv;
     let in1_and_in2 = io_in1 & in2_inv;
@@ -222,15 +222,15 @@ pub module RocketALU() domains() {
 
     // The less-than comes from the sign of the difference. When the signs differ, the operand
     // with the sign bit is the smaller one if signed, and the larger one if unsigned (the bit 1).
-    let sign1 = b::bit(31, io_in1);
-    let sign2 = b::bit(31, io_in2);
-    let slt = if (sign1 == sign2) { b::bit(31, adder_out) } else { if (b::bit(1, io_fn)) { sign2 } else { sign1 } };
+    let sign1 = io_in1.b::bit(31);
+    let sign2 = io_in2.b::bit(31);
+    let slt = if (sign1 == sign2) { adder_out.b::bit(31) } else { if (io_fn.b::bit(1)) { sign2 } else { sign1 } };
     // The bit 3 selects the less-than or the equality, and the bit 0 inverts the result.
     let compare = if (sub) { slt } else { in1_xor_in2 == 0 };
-    io_cmp_out := b::bit(0, io_fn) != compare;
+    io_cmp_out := io_fn.b::bit(0) != compare;
 
     // One right shift serves each shift. A left shift reverses the operand and the result.
-    let shamt = b::bits(0, 5, io_in2);
+    let shamt = io_in2.b::bits(0, 5);
     let shin_right = match (io_fn) {
         5 => true,
         11 => true,
@@ -239,8 +239,8 @@ pub module RocketALU() domains() {
         _ => false,
     };
     let shin = if (shin_right) { io_in1 } else { b::reverse(io_in1) };
-    let extended = reinterpret(SInt[33], b::cat(reinterpret(UInt[1], sub && b::bit(31, shin)), shin));
-    let shout_r = b::bits(0, 32, reinterpret(UInt[33], extended >> shamt));
+    let extended = reinterpret(SInt[33], b::cat(reinterpret(UInt[1], sub && shin.b::bit(31)), shin));
+    let shout_r = reinterpret(UInt[33], extended >> shamt).b::bits(0, 32);
     let shout_right = match (io_fn) {
         5 => true,
         11 => true,
@@ -279,14 +279,14 @@ pub module RocketALU() domains() {
 // address, 1 is a naturally aligned power of two (NAPOT), 2 is `x >= address`, and 3 is
 // `x < address`. A NAPOT match ignores the low bits of `address` up to its first 0, at most 4 bits.
 fn address_match(tmatch: UInt[2], address: UInt[32], x: UInt[32]) -> Bool {
-    let low = b::bit(0, tmatch);
+    let low = tmatch.b::bit(0);
     let range = (x >= address) != low;
-    let ones_1 = low && b::bit(0, address);
-    let ones_2 = ones_1 && b::bit(1, address);
-    let ones_3 = ones_2 && b::bit(2, address);
+    let ones_1 = low && address.b::bit(0);
+    let ones_2 = ones_1 && address.b::bit(1);
+    let ones_3 = ones_2 && address.b::bit(2);
     let mask = resize(UInt[32], reinterpret(UInt[4], [low, ones_1, ones_2, ones_3]));
     let aligned = (~x | mask) == (~address | mask);
-    return if (b::bit(1, tmatch)) { range } else { aligned };
+    return if (tmatch.b::bit(1)) { range } else { aligned };
 }
 
 // The breakpoint unit of the Rocket core as `TinyRocketConfig` configures it: one breakpoint, one
@@ -351,16 +351,16 @@ fn i_type(opcode: UInt[7], rd: UInt[5], funct3: UInt[3], rs1: UInt[5], imm: UInt
     return reinterpret(UInt[32], (opcode, rd, funct3, rs1, imm));
 }
 fn s_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[12]) -> UInt[32] {
-    return reinterpret(UInt[32], (opcode, b::bits(0, 5, imm), funct3, rs1, rs2, b::bits(5, 7, imm)));
+    return reinterpret(UInt[32], (opcode, imm.b::bits(0, 5), funct3, rs1, rs2, imm.b::bits(5, 7)));
 }
 fn b_type(opcode: UInt[7], funct3: UInt[3], rs1: UInt[5], rs2: UInt[5], imm: UInt[13]) -> UInt[32] {
-    return reinterpret(UInt[32], (opcode, b::bits(11, 1, imm), b::bits(1, 4, imm), funct3, rs1, rs2, b::bits(5, 6, imm), b::bits(12, 1, imm)));
+    return reinterpret(UInt[32], (opcode, imm.b::bits(11, 1), imm.b::bits(1, 4), funct3, rs1, rs2, imm.b::bits(5, 6), imm.b::bits(12, 1)));
 }
 fn u_type(opcode: UInt[7], rd: UInt[5], imm: UInt[20]) -> UInt[32] {
     return reinterpret(UInt[32], (opcode, rd, imm));
 }
 fn j_type(opcode: UInt[7], rd: UInt[5], imm: UInt[21]) -> UInt[32] {
-    return reinterpret(UInt[32], (opcode, rd, b::bits(12, 8, imm), b::bits(11, 1, imm), b::bits(1, 10, imm), b::bits(20, 1, imm)));
+    return reinterpret(UInt[32], (opcode, rd, imm.b::bits(12, 8), imm.b::bits(11, 1), imm.b::bits(1, 10), imm.b::bits(20, 1)));
 }
 
 // The sign extension of `x` to `W` bits.
@@ -377,12 +377,12 @@ fn prime(field: UInt[3]) -> UInt[5] {
 // C.FSW. The registers are `x8` to `x15`. The reserved code and C.ADDI4SPN with a zero immediate
 // expand to a 32-bit code with no instruction (the opcodes 0x3F and 0x1F).
 fn quadrant_0(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rs1 = prime(b::bits(7, 3, c));
-    let rs2 = prime(b::bits(2, 3, c));
-    let spn_imm = resize(UInt[12], reinterpret(UInt[10], (UInt[2](0), b::bit(6, c), b::bit(5, c), b::bits(11, 2, c), b::bits(7, 4, c))));
-    let spn_opcode = if (b::bits(5, 8, c) != 0) { UInt[7](0x13) } else { UInt[7](0x1F) };
-    let word_imm = resize(UInt[12], reinterpret(UInt[7], (UInt[2](0), b::bit(6, c), b::bits(10, 3, c), b::bit(5, c))));
-    let double_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[3](0), b::bits(10, 3, c), b::bits(5, 2, c))));
+    let rs1 = prime(c.b::bits(7, 3));
+    let rs2 = prime(c.b::bits(2, 3));
+    let spn_imm = resize(UInt[12], reinterpret(UInt[10], (UInt[2](0), c.b::bit(6), c.b::bit(5), c.b::bits(11, 2), c.b::bits(7, 4))));
+    let spn_opcode = if (c.b::bits(5, 8) != 0) { UInt[7](0x13) } else { UInt[7](0x1F) };
+    let word_imm = resize(UInt[12], reinterpret(UInt[7], (UInt[2](0), c.b::bit(6), c.b::bits(10, 3), c.b::bit(5))));
+    let double_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[3](0), c.b::bits(10, 3), c.b::bits(5, 2))));
     return [
         ExpandedInstruction(i_type(spn_opcode, rs2, 0, SP, spn_imm), rs2, SP, rs2),
         ExpandedInstruction(i_type(0x07, rs2, 3, rs1, double_imm), rs2, rs1, rs2),
@@ -399,17 +399,17 @@ fn quadrant_0(c: UInt[16]) -> [ExpandedInstruction; 8] {
 // C.BEQZ, and C.BNEZ. A zero immediate of C.ADDI16SP or C.LUI is reserved: the expansion has the
 // opcode 0x1F or 0x3F. C.LUI with `rd` 0 expands as C.ADDI16SP, an ADDI to `x0`.
 fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rd = b::bits(7, 5, c);
-    let rs1 = prime(b::bits(7, 3, c));
-    let rs2 = prime(b::bits(2, 3, c));
-    let imm = reinterpret(UInt[6], (b::bits(2, 5, c), b::bit(12, c)));
+    let rd = c.b::bits(7, 5);
+    let rs1 = prime(c.b::bits(7, 3));
+    let rs2 = prime(c.b::bits(2, 3));
+    let imm = reinterpret(UInt[6], (c.b::bits(2, 5), c.b::bit(12)));
     let imm_12 = sign_extend(12, imm);
-    let jump_imm = reinterpret(UInt[12], (UInt[1](0), b::bits(3, 3, c), b::bit(11, c), b::bit(2, c), b::bit(7, c), b::bit(6, c), b::bits(9, 2, c), b::bit(8, c), b::bit(12, c)));
-    let branch_imm = reinterpret(UInt[9], (UInt[1](0), b::bits(3, 2, c), b::bits(10, 2, c), b::bit(2, c), b::bits(5, 2, c), b::bit(12, c)));
+    let jump_imm = reinterpret(UInt[12], (UInt[1](0), c.b::bits(3, 3), c.b::bit(11), c.b::bit(2), c.b::bit(7), c.b::bit(6), c.b::bits(9, 2), c.b::bit(8), c.b::bit(12)));
+    let branch_imm = reinterpret(UInt[9], (UInt[1](0), c.b::bits(3, 2), c.b::bits(10, 2), c.b::bit(2), c.b::bits(5, 2), c.b::bit(12)));
     let jump = sign_extend(21, jump_imm);
     let branch = sign_extend(13, branch_imm);
 
-    let sp_imm = reinterpret(UInt[10], (UInt[4](0), b::bit(6, c), b::bit(2, c), b::bit(5, c), b::bits(3, 2, c), b::bit(12, c)));
+    let sp_imm = reinterpret(UInt[10], (UInt[4](0), c.b::bit(6), c.b::bit(2), c.b::bit(5), c.b::bits(3, 2), c.b::bit(12)));
     let sp_opcode = if (imm != 0) { UInt[7](0x13) } else { UInt[7](0x1F) };
     let lui_opcode = if (imm != 0) { UInt[7](0x37) } else { UInt[7](0x3F) };
     let upper = if (rd == X0 || rd == SP) {
@@ -422,7 +422,7 @@ fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
     // `c[12]` and `c[6:5]`. The codes with `c[12]` set are the RV64 word operations and two
     // reserved codes, and this port expands them as the Chisel source does.
     let shift = resize(UInt[12], imm);
-    let op_code = reinterpret(UInt[3], (b::bits(5, 2, c), b::bit(12, c)));
+    let op_code = reinterpret(UInt[3], (c.b::bits(5, 2), c.b::bit(12)));
     let op_funct3 = match (op_code) {
         1 => UInt[3](4),
         2 => UInt[3](6),
@@ -431,9 +431,9 @@ fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
         7 => UInt[3](3),
         _ => UInt[3](0),
     };
-    let op_funct7 = if (b::bits(5, 2, c) == 0) { UInt[7](0x20) } else { UInt[7](0) };
-    let op_opcode = if (b::bit(12, c)) { UInt[7](0x3B) } else { UInt[7](0x33) };
-    let arith = match (b::bits(10, 2, c)) {
+    let op_funct7 = if (c.b::bits(5, 2) == 0) { UInt[7](0x20) } else { UInt[7](0) };
+    let op_opcode = if (c.b::bit(12)) { UInt[7](0x3B) } else { UInt[7](0x33) };
+    let arith = match (c.b::bits(10, 2)) {
         0 => i_type(0x13, rs1, 5, rs1, shift),
         1 => i_type(0x13, rs1, 5, rs1, shift | 0x400),
         2 => i_type(0x13, rs1, 7, rs1, imm_12),
@@ -454,19 +454,19 @@ fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
 // The quadrant 2 by funct3: C.SLLI, C.FLDSP, C.LWSP, C.FLWSP, the jump and move group, C.FSDSP,
 // C.SWSP, and C.FSWSP. C.LWSP to `x0` is reserved and expands with the opcode 0x1F.
 fn quadrant_2(c: UInt[16]) -> [ExpandedInstruction; 8] {
-    let rd = b::bits(7, 5, c);
-    let rs2 = b::bits(2, 5, c);
-    let shift = resize(UInt[12], reinterpret(UInt[6], (rs2, b::bit(12, c))));
-    let word_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[2](0), b::bits(4, 3, c), b::bit(12, c), b::bits(2, 2, c))));
-    let double_imm = resize(UInt[12], reinterpret(UInt[9], (UInt[3](0), b::bits(5, 2, c), b::bit(12, c), b::bits(2, 3, c))));
-    let store_word_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[2](0), b::bits(9, 4, c), b::bits(7, 2, c))));
-    let store_double_imm = resize(UInt[12], reinterpret(UInt[9], (UInt[3](0), b::bits(10, 3, c), b::bits(7, 3, c))));
+    let rd = c.b::bits(7, 5);
+    let rs2 = c.b::bits(2, 5);
+    let shift = resize(UInt[12], reinterpret(UInt[6], (rs2, c.b::bit(12))));
+    let word_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[2](0), c.b::bits(4, 3), c.b::bit(12), c.b::bits(2, 2))));
+    let double_imm = resize(UInt[12], reinterpret(UInt[9], (UInt[3](0), c.b::bits(5, 2), c.b::bit(12), c.b::bits(2, 3))));
+    let store_word_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[2](0), c.b::bits(9, 4), c.b::bits(7, 2))));
+    let store_double_imm = resize(UInt[12], reinterpret(UInt[9], (UInt[3](0), c.b::bits(10, 3), c.b::bits(7, 3))));
     let load_opcode = if (rd != X0) { UInt[7](0x03) } else { UInt[7](0x1F) };
 
     // `c[12]` clear: C.MV with `rs2` set, else C.JR, which is reserved with `rd` 0. `c[12]` set:
     // C.ADD with `rs2` set, else C.JALR, which is C.EBREAK with `rd` 0.
-    let jump = if (rd != X0) { i_type(0x67, X0, 0, rd, 0) } else { UInt[32](0x1F) };
-    let link = if (rd != X0) { i_type(0x67, RA, 0, rd, 0) } else { UInt[32](0x00100073) };
+    let jump = if (rd != X0) { i_type(0x67, X0, 0, rd, 0) } else { 0x1F };
+    let link = if (rd != X0) { i_type(0x67, RA, 0, rd, 0) } else { 0x00100073 };
     let moved = if (rs2 != X0) {
         ExpandedInstruction(r_type(0x33, rd, 0, X0, rs2, 0), rd, X0, rs2)
     } else {
@@ -477,7 +477,7 @@ fn quadrant_2(c: UInt[16]) -> [ExpandedInstruction; 8] {
     } else {
         ExpandedInstruction(link, RA, rd, rs2)
     };
-    let jump_group = if (b::bit(12, c)) { added } else { moved };
+    let jump_group = if (c.b::bit(12)) { added } else { moved };
     return [
         ExpandedInstruction(i_type(0x13, rd, 1, rd, shift), rd, rd, rs2),
         ExpandedInstruction(i_type(0x07, rd, 3, SP, double_imm), rd, SP, rs2),
@@ -575,8 +575,8 @@ fn pmp_entry(comptime i: Nat) -> PmpEntry {
 fn pmp_hit(entry: PmpEntry, lower: UInt[32], address: UInt[32]) -> Bool {
     let upper = b::cat(entry.addr, UInt[2](0));
     let napot = ((address ^ upper) & ~entry.mask) == 0;
-    let tor = b::bit(0, entry.a) && address >= lower && address < upper;
-    return if (b::bit(1, entry.a)) { napot } else { tor };
+    let tor = entry.a.b::bit(0) && address >= lower && address < upper;
+    return if (entry.a.b::bit(1)) { napot } else { tor };
 }
 
 // The PMP checker of the Rocket core as `TinyRocketConfig` configures it: 8 entries, a granularity
@@ -594,7 +594,7 @@ pub module PMPChecker() domains() {
 
     // The Chisel source compares the privilege with `PRV.S`: the reserved privilege 2 acts as
     // machine mode.
-    let machine = b::bit(1, io_prv);
+    let machine = io_prv.b::bit(1);
     let mut entries = [PmpEntry; PMP_ENTRIES]();
     comptime for i in 0..PMP_ENTRIES {
         entries[i] = pmp_entry(i);
@@ -605,7 +605,7 @@ pub module PMPChecker() domains() {
         let i = PMP_ENTRIES - 1 - k;
         let entry = entries[i];
         // TOR of the entry 0 matches from the address 0.
-        let mut lower = UInt[32](0);
+        let mut lower: UInt[32] = 0;
         comptime if (i > 0) {
             lower = b::cat(entries[i - 1].addr, UInt[2](0));
         }
@@ -1059,7 +1059,7 @@ pub module HellaCacheArbiter() {
     let first = core.valid;
     let c = if (first) { core.bits } else { scratchpad.bits };
     let id = if (first) { UInt[1](0) } else { UInt[1](1) };
-    let tag = b::cat(b::bits(0, 6, c.tag), id);
+    let tag = b::cat(c.tag.b::bits(0, 6), id);
     let request = CacheRequest(c.addr, tag, c.cmd, c.size, c.signed, c.dprv, c.dv, c.phys, c.no_resp, c.no_alloc, c.no_xcpt, c.data, c.mask);
     s1_id := id;
     s2_id := s1_id;
@@ -1074,7 +1074,7 @@ pub module HellaCacheArbiter() {
     let r = cache.resp;
     let resp = CacheResponse(r.addr, r.tag >> 1, r.cmd, r.size, r.signed, r.dprv, r.dv, r.data, r.mask, r.replay, r.has_data,
         r.data_word_bypass, r.data_raw, r.store_data);
-    let to_scratchpad = b::bit(0, r.tag);
+    let to_scratchpad = r.tag.b::bit(0);
     let k = cache;
     back_out("io_requestor_0", CacheBack(k.req_ready, k.s2_nack && s2_id == 0, k.s2_nack_cause_raw, k.s2_uncached, k.s2_paddr,
         k.resp_valid && !to_scratchpad, resp, k.replay_next, k.s2_xcpt, k.s2_gpa, k.s2_gpa_is_pte, k.ordered, k.store_pending,
@@ -1129,8 +1129,8 @@ fn near(comptime LOW: Nat, addr: UInt[12], value: UInt[12]) -> Bool {
 // The new value of a CSR for a write, a set, or a clear: the command reads the old value for a set
 // and a clear, and the clear removes the bits of the data.
 fn modify(cmd: UInt[3], old: UInt[32], data: UInt[32]) -> UInt[32] {
-    let read = b::bit(1, cmd);
-    let clear = b::bits(0, 2, cmd) == 3;
+    let read = cmd.b::bit(1);
+    let clear = cmd.b::bits(0, 2) == 3;
     return ((if (read) { old } else { 0 }) | data) & ~(if (clear) { data } else { 0 });
 }
 
@@ -1141,13 +1141,13 @@ fn form_epc(x: UInt[32]) -> UInt[32] {
 
 // The value that a read of `mepc` or `dpc` gives. Without C in `misa`, the bit 1 reads 0 too.
 fn read_epc(misa: UInt[32], x: UInt[32]) -> UInt[32] {
-    return x & ~(if (b::bit(2, misa)) { UInt[32](1) } else { UInt[32](3) });
+    return x & ~(if (misa.b::bit(2)) { UInt[32](1) } else { UInt[32](3) });
 }
 
 // The value of `mtvec` that a read and a trap use: the vectored mode (bit 0) aligns the base to 128
 // bytes, and the bit 1 reads 0 in each mode.
 fn form_tvec(x: UInt[32]) -> UInt[32] {
-    return x & ~(if (b::bit(0, x)) { UInt[32](0x7E) } else { UInt[32](2) });
+    return x & ~(if (x.b::bit(0)) { UInt[32](0x7E) } else { UInt[32](2) });
 }
 
 // The registers of `mstatus` that the configuration keeps. The other fields are constants: the
@@ -1187,10 +1187,10 @@ fn counter_value(c: WideCounter) -> UInt[64] {
 // (`low`) or of the high word (`high`) of a CSR wins over the count.
 fn counter_next(c: WideCounter, inc: Bool, inhibit: Bool, low: Bool, high: Bool, wdata: UInt[32]) -> WideCounter {
     let next_small = resize(UInt[7], c.small) +% resize(UInt[7], reinterpret(UInt[1], inc));
-    let carry = b::bit(6, next_small) && !inhibit;
-    let counted = WideCounter(if (inhibit) { c.small } else { b::bits(0, 6, next_small) }, if (carry) { c.large +% 1 } else { c.large });
-    let written_low = WideCounter(b::bits(0, 6, wdata), b::cat(b::bits(26, 32, c.large), b::bits(6, 26, wdata)));
-    let written_high = WideCounter(c.small, b::cat(wdata, b::bits(0, 26, c.large)));
+    let carry = next_small.b::bit(6) && !inhibit;
+    let counted = WideCounter(if (inhibit) { c.small } else { next_small.b::bits(0, 6) }, if (carry) { c.large +% 1 } else { c.large });
+    let written_low = WideCounter(wdata.b::bits(0, 6), b::cat(c.large.b::bits(26, 32), wdata.b::bits(6, 26)));
+    let written_high = WideCounter(c.small, b::cat(wdata, c.large.b::bits(0, 26)));
     return if (high) { written_high } else { if (low) { written_low } else { counted } };
 }
 
@@ -1366,7 +1366,7 @@ fn pmp_out(comptime i: Nat, l: Bool, a: UInt[2], x: Bool, w: Bool, r: Bool, addr
     output o_addr: UInt[30] as name + "_addr";
     output o_mask: UInt[32] as name + "_mask";
     // The address with the bit 0 of `a` below it: for NAPOT, the trailing 1 bits give the size.
-    let base = b::cat(b::bits(0, 29, addr), reinterpret(UInt[1], b::bit(0, a)));
+    let base = b::cat(addr.b::bits(0, 29), reinterpret(UInt[1], a.b::bit(0)));
     o_l := l;
     o_res := 0;
     o_a := a;
@@ -1465,8 +1465,8 @@ struct SystemOp {
 }
 
 fn system_op(f: UInt[12]) -> SystemOp {
-    let ret = near(2, f, 0x300) || b::bits(10, 2, f) == 1;
-    return SystemOp(f == 0, f == 1, ret, near(2, f, 0x304), b::bits(8, 4, f) == 1);
+    let ret = near(2, f, 0x300) || f.b::bits(10, 2) == 1;
+    return SystemOp(f == 0, f == 1, ret, near(2, f, 0x304), f.b::bits(8, 4) == 1);
 }
 
 // The CSR file of the Rocket core as `TinyRocketConfig` configures it: RV32IMAC with X, machine
@@ -1583,20 +1583,20 @@ pub module CSRFile() {
     // The interrupts: the pending bits of `mip` that `mie` enables, and those that `mstatus.MIE`
     // lets through. A halt request of the debugger is the interrupt 14 and wins over each other.
     let read_mip = reinterpret(UInt[16], (UInt[3](0), io_interrupts_msip, UInt[3](0), io_interrupts_mtip, UInt[3](0), io_interrupts_meip, UInt[4](0)));
-    let pending = read_mip & b::bits(0, 16, reg_mie);
-    let m_interrupts = if (st.mie) { pending } else { UInt[16](0) };
+    let pending = read_mip & reg_mie.b::bits(0, 16);
+    let m_interrupts = if (st.mie) { pending } else { 0 };
     // The order of priority of the Chisel source: the custom interrupts 15 to 12, then MEI, MSI,
     // MTI, SEI, SSI, STI, VSEI, VSSI, VSTI, UEI, USI, and UTI.
     let order = [15, 14, 13, 12, 11, 3, 7, 9, 1, 5, 10, 2, 6, 8, 0, 4];
-    let mut which = UInt[4](4);
+    let mut which: UInt[4] = 4;
     let mut any = false;
     comptime for k in 0..16 {
         let i = order[15 - k];
-        let set = b::bit(i, m_interrupts);
-        which = if (set) { UInt[4](i) } else { which };
+        let set = m_interrupts.b::bit(i);
+        which = if (set) { i } else { which };
         any = any || set;
     }
-    which = if (io_interrupts_debug) { UInt[4](14) } else { which };
+    which = if (io_interrupts_debug) { 14 } else { which };
     any = any || io_interrupts_debug;
 
     // The system instruction of a command, and the cause of a trap.
@@ -1610,9 +1610,9 @@ pub module CSRFile() {
     // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
     // gives 10, the cause of an ECALL from the virtual supervisor mode.
     let call_cause = if (st.v) { UInt[32](10) } else { UInt[32](11) };
-    let cause = if (insn_call) { call_cause } else { if (insn_break) { UInt[32](3) } else { io_cause } };
-    let cause_is_interrupt = b::bit(31, cause);
-    let cause_lsbs = b::bits(0, 8, cause);
+    let cause = if (insn_call) { call_cause } else { if (insn_break) { 3 } else { io_cause } };
+    let cause_is_interrupt = cause.b::bit(31);
+    let cause_lsbs = cause.b::bits(0, 8);
     let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
     let cause_debug_break = !cause_is_interrupt && insn_break && reg_dcsr.ebreakm;
@@ -1623,7 +1623,7 @@ pub module CSRFile() {
     let debug_entry = exception && trap_to_debug && !reg_debug;
     let machine_trap = exception && !trap_to_debug;
     // DRET is a return with the bits 10 and 7 of `funct12`, and each other return is MRET.
-    let dret = insn_ret && b::bit(10, addr) && b::bit(7, addr);
+    let dret = insn_ret && addr.b::bit(10) && addr.b::bit(7);
     let mret = insn_ret && !dret;
 
     // The target of a trap or a return. In debug mode, a trap goes to the exception vector of the
@@ -1631,9 +1631,9 @@ pub module CSRFile() {
     // 4 times its cause.
     let epc = form_epc(io_pc);
     let tvec = form_tvec(reg_mtvec);
-    let vectored = b::bit(0, tvec) && cause_is_interrupt && b::bits(5, 3, cause_lsbs) == 0;
+    let vectored = tvec.b::bit(0) && cause_is_interrupt && cause_lsbs.b::bits(5, 3) == 0;
     let machine_vector = if (vectored) {
-        b::cat(b::bits(7, 25, tvec), b::cat(b::bits(0, 5, cause), UInt[2](0)))
+        b::cat(tvec.b::bits(7, 25), b::cat(cause.b::bits(0, 5), UInt[2](0)))
     } else {
         tvec & ~UInt[32](3)
     };
@@ -1684,8 +1684,8 @@ pub module CSRFile() {
     rdata = rdata | gate(d_dcsr, dcsr_value) | gate(d_dpc, read_epc(reg_misa, reg_dpc)) | gate(d_dscratch0, reg_dscratch0);
     rdata = rdata | gate(d_custom, reg_custom_0) | gate(d_marchid, MARCHID) | gate(d_mimpid, MIMPID);
     rdata = rdata | gate(d_mhartid, resize(UInt[32], io_hartid));
-    rdata = rdata | gate(d_mcycle || d_cycle, b::bits(0, 32, cycle)) | gate(d_mcycleh || d_cycleh, b::bits(32, 32, cycle));
-    rdata = rdata | gate(d_minstret || d_instret, b::bits(0, 32, instret)) | gate(d_minstreth || d_instreth, b::bits(32, 32, instret));
+    rdata = rdata | gate(d_mcycle || d_cycle, cycle.b::bits(0, 32)) | gate(d_mcycleh || d_cycleh, cycle.b::bits(32, 32));
+    rdata = rdata | gate(d_minstret || d_instret, instret.b::bits(0, 32)) | gate(d_minstreth || d_instreth, instret.b::bits(32, 32));
     // `pmpcfg0` holds the entries 0 to 3 and `pmpcfg1` the entries 4 to 7, one byte each. A byte is
     // `l`, two bits 0, `a`, `x`, `w`, and `r`.
     let mut cfg_bytes = [UInt[8]; 8]();
@@ -1707,7 +1707,7 @@ pub module CSRFile() {
     // of the reference shows its decode. Each cover of the reference widens its CSR from the bit 0
     // up to the first bit that reaches another CSR, and that rule gives 0xF10 and 0xF11.
     let ids = [0x7C1, 0xF12, 0xF11, 0xF13];
-    let values = [read(reg_custom_0), MARCHID, UInt[32](0), MIMPID];
+    let values = [read(reg_custom_0), MARCHID, 0, MIMPID];
     let decoded = [d_custom, d_marchid, near(1, addr, 0xF11), d_mimpid];
     let mut requests = [CustomRequest; 4]();
     let mut reads = [Bool; 4]();
@@ -1732,12 +1732,12 @@ pub module CSRFile() {
     let w_mstatus = csr_wen && d_mstatus;
     let mstatus_mie = if (mret) { st.mpie } else { if (machine_trap) { false } else { st.mie } };
     let mstatus_mpie = if (mret) { true } else { if (machine_trap) { st.mie } else { st.mpie } };
-    let mstatus_mpp = if (mret || machine_trap) { UInt[2](3) } else { st.mpp };
+    let mstatus_mpp = if (mret || machine_trap) { 3 } else { st.mpp };
     let mstatus_mpv = if (mret) { false } else { if (machine_trap) { st.v } else { st.mpv } };
     let mstatus_gva = if (machine_trap) { io_gva } else { st.gva };
     let mstatus_v = !insn_ret && !(exception && !(trap_to_debug && reg_debug)) && st.v;
-    reg_mstatus := MachineStatus(mstatus_v, mstatus_mpv, mstatus_gva, mstatus_mpp, if (w_mstatus) { b::bit(7, wdata) } else { mstatus_mpie },
-        if (w_mstatus) { b::bit(3, wdata) } else { mstatus_mie });
+    reg_mstatus := MachineStatus(mstatus_v, mstatus_mpv, mstatus_gva, mstatus_mpp, if (w_mstatus) { wdata.b::bit(7) } else { mstatus_mpie },
+        if (w_mstatus) { wdata.b::bit(3) } else { mstatus_mie });
 
     // The trap registers of machine mode. A write wins over a trap in the same cycle.
     let tval = if (insn_break) { epc } else { io_tval };
@@ -1746,10 +1746,10 @@ pub module CSRFile() {
     reg_mtval := if (csr_wen && d_mtval) { wdata } else { if (machine_trap) { tval } else { reg_mtval } };
     reg_mscratch := if (csr_wen && d_mscratch) { wdata } else { reg_mscratch };
     reg_mtvec := if (csr_wen && d_mtvec) { wdata } else { reg_mtvec };
-    reg_mie := if (csr_wen && d_mie) { resize(UInt[32], b::bits(0, 16, wdata) & SUPPORTED_INTERRUPTS) } else { reg_mie };
+    reg_mie := if (csr_wen && d_mie) { resize(UInt[32], wdata.b::bits(0, 16) & SUPPORTED_INTERRUPTS) } else { reg_mie };
     // A write of `misa` changes only A, C, and M. It cannot clear C while the next instruction
     // starts at an address with the bit 1 set.
-    let misa_ok = csr_wen && d_misa && (!b::bit(1, io_pc) || b::bit(2, wdata));
+    let misa_ok = csr_wen && d_misa && (!io_pc.b::bit(1) || wdata.b::bit(2));
     reg_misa := if (misa_ok) { (wdata & MISA_WRITABLE) | (reg_misa & ~MISA_WRITABLE) } else { reg_misa };
 
     // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`: 4 for
@@ -1761,8 +1761,8 @@ pub module CSRFile() {
     };
     let w_dcsr = csr_wen && d_dcsr;
     let dcsr = read(reg_dcsr);
-    reg_dcsr := DebugStatus(if (w_dcsr) { b::bit(15, wdata) } else { dcsr.ebreakm }, if (debug_entry) { debug_cause } else { dcsr.cause },
-        if (debug_entry) { st.v } else { dcsr.v }, if (w_dcsr) { b::bit(2, wdata) } else { dcsr.step });
+    reg_dcsr := DebugStatus(if (w_dcsr) { wdata.b::bit(15) } else { dcsr.ebreakm }, if (debug_entry) { debug_cause } else { dcsr.cause },
+        if (debug_entry) { st.v } else { dcsr.v }, if (w_dcsr) { wdata.b::bit(2) } else { dcsr.step });
     reg_debug := !dret && (debug_entry || reg_debug);
     reg_dpc := if (csr_wen && d_dpc) { form_epc(wdata) } else { if (debug_entry) { epc } else { reg_dpc } };
     reg_dscratch0 := if (csr_wen && d_dscratch0) { wdata } else { reg_dscratch0 };
@@ -1780,13 +1780,13 @@ pub module CSRFile() {
     let w_trigger = csr_wen && (!reg_bp_0_control_dmode || reg_debug);
     let w_tdata1 = w_trigger && d_tdata1;
     let new_control = modify(cmd, tdata1, io_rw_wdata);
-    let dmode = b::bit(27, new_control) && reg_debug;
+    let dmode = new_control.b::bit(27) && reg_debug;
     reg_bp_0_control_dmode := if (w_tdata1) { dmode } else { reg_bp_0_control_dmode };
-    reg_bp_0_control_action := if (w_tdata1) { dmode && b::bit(12, new_control) } else { reg_bp_0_control_action };
-    reg_bp_0_control_tmatch := if (w_tdata1) { b::bits(7, 2, wdata) } else { reg_bp_0_control_tmatch };
-    reg_bp_0_control_x := if (w_tdata1) { b::bit(2, wdata) } else { reg_bp_0_control_x };
-    reg_bp_0_control_w := if (w_tdata1) { b::bit(1, wdata) } else { reg_bp_0_control_w };
-    reg_bp_0_control_r := if (w_tdata1) { b::bit(0, wdata) } else { reg_bp_0_control_r };
+    reg_bp_0_control_action := if (w_tdata1) { dmode && new_control.b::bit(12) } else { reg_bp_0_control_action };
+    reg_bp_0_control_tmatch := if (w_tdata1) { wdata.b::bits(7, 2) } else { reg_bp_0_control_tmatch };
+    reg_bp_0_control_x := if (w_tdata1) { wdata.b::bit(2) } else { reg_bp_0_control_x };
+    reg_bp_0_control_w := if (w_tdata1) { wdata.b::bit(1) } else { reg_bp_0_control_w };
+    reg_bp_0_control_r := if (w_tdata1) { wdata.b::bit(0) } else { reg_bp_0_control_r };
     reg_bp_0_address := if (w_trigger && d_tdata2) { wdata } else { reg_bp_0_address };
 
     // The PMP entries. A locked entry keeps its configuration and its address. A locked TOR entry
@@ -1801,13 +1801,13 @@ pub module CSRFile() {
     let d_pmpcfg = [d_pmpcfg0, d_pmpcfg1];
     comptime for i in 0..8 {
         let locked = reg_pmp_cfg_l[i];
-        let byte = b::bits(8 * (i % 4), 8, wdata);
+        let byte = wdata.b::bits(8 * (i % 4), 8);
         let w_cfg = csr_wen && d_pmpcfg[i / 4] && !locked;
-        cfg_l[i] = if (w_cfg) { b::bit(7, byte) } else { locked };
-        cfg_a[i] = if (w_cfg) { b::bits(3, 2, byte) } else { reg_pmp_cfg_a[i] };
-        cfg_x[i] = if (w_cfg) { b::bit(2, byte) } else { reg_pmp_cfg_x[i] };
-        cfg_w[i] = if (w_cfg) { b::bit(1, byte) && b::bit(0, byte) } else { reg_pmp_cfg_w[i] };
-        cfg_r[i] = if (w_cfg) { b::bit(0, byte) } else { reg_pmp_cfg_r[i] };
+        cfg_l[i] = if (w_cfg) { byte.b::bit(7) } else { locked };
+        cfg_a[i] = if (w_cfg) { byte.b::bits(3, 2) } else { reg_pmp_cfg_a[i] };
+        cfg_x[i] = if (w_cfg) { byte.b::bit(2) } else { reg_pmp_cfg_x[i] };
+        cfg_w[i] = if (w_cfg) { byte.b::bit(1) && byte.b::bit(0) } else { reg_pmp_cfg_w[i] };
+        cfg_r[i] = if (w_cfg) { byte.b::bit(0) } else { reg_pmp_cfg_r[i] };
         // The entry after the last is the last itself, as in the Chisel source.
         let mut next = 7;
         comptime if (i < 7) {
@@ -1815,7 +1815,7 @@ pub module CSRFile() {
         }
         let next_tor = reg_pmp_cfg_l[next] && reg_pmp_cfg_a[next] == 1;
         let w_addr = csr_wen && addr == 0x3B0 + i && !(locked || next_tor);
-        pmp_addr[i] = if (w_addr) { b::bits(0, 30, wdata) } else { reg_pmp_addr[i] };
+        pmp_addr[i] = if (w_addr) { wdata.b::bits(0, 30) } else { reg_pmp_addr[i] };
         pmp_out(i, locked, reg_pmp_cfg_a[i], reg_pmp_cfg_x[i], reg_pmp_cfg_w[i], reg_pmp_cfg_r[i], reg_pmp_addr[i]);
     }
     reg_pmp_cfg_l := cfg_l;
@@ -1828,31 +1828,31 @@ pub module CSRFile() {
     // The counters. `mcountinhibit` stops `cycle` with the bit 0 and `instret` with the bit 2. Its
     // bit 1 is 0. `cycle` counts each cycle without a stall of WFI or CEASE. A write of a counter
     // wins over its count in the same cycle.
-    reg_mcountinhibit := if (csr_wen && d_mcountinhibit) { b::bits(0, 3, wdata) & 5 } else { reg_mcountinhibit };
+    reg_mcountinhibit := if (csr_wen && d_mcountinhibit) { wdata.b::bits(0, 3) & 5 } else { reg_mcountinhibit };
     let stall = reg_wfi || cease;
-    reg_cycle := counter_next(reg_cycle, !stall, b::bit(0, reg_mcountinhibit), csr_wen && d_mcycle, csr_wen && d_mcycleh, wdata);
-    reg_instret := counter_next(reg_instret, io_retire, b::bit(2, reg_mcountinhibit), csr_wen && d_minstret, csr_wen && d_minstreth, wdata);
-    io_time := b::bits(0, 32, cycle);
-    io_inhibit_cycle := b::bit(0, reg_mcountinhibit);
+    reg_cycle := counter_next(reg_cycle, !stall, reg_mcountinhibit.b::bit(0), csr_wen && d_mcycle, csr_wen && d_mcycleh, wdata);
+    reg_instret := counter_next(reg_instret, io_retire, reg_mcountinhibit.b::bit(2), csr_wen && d_minstret, csr_wen && d_minstreth, wdata);
+    io_time := cycle.b::bits(0, 32);
+    io_inhibit_cycle := reg_mcountinhibit.b::bit(0);
     // A write of a counter CSR in the ranges of `mcycle` and `mcycleh`: a one-hot of the counter.
     let counter_csr = (addr >= 0xB00 && addr < 0xB20) || (addr >= 0xB80 && addr < 0xBA0);
-    let onehot = reinterpret(UInt[32], b::index_to_onehot(32, b::bits(0, 5, addr)));
+    let onehot = reinterpret(UInt[32], b::index_to_onehot(32, addr.b::bits(0, 5)));
     io_csrw_counter := if (csr_wen && counter_csr) { onehot } else { 0 };
 
     // The decode of the CSR instruction in the decode stage. Machine mode may access each CSR, so
     // only a CSR that does not exist, a debug CSR outside debug mode, a write of a read-only CSR,
     // and DRET outside debug mode are illegal. `write_flush` asks for a flush of the pipeline after
     // each write, except a write of `mscratch`, `mepc`, `mcause`, or `mtval`.
-    let inst_csr = b::bits(20, 12, io_decode_0_inst);
+    let inst_csr = io_decode_0_inst.b::bits(20, 12);
     let exists = csr_exists(inst_csr);
-    let debug_csr = b::bits(4, 8, inst_csr) == 0x7B;
+    let debug_csr = inst_csr.b::bits(4, 8) == 0x7B;
     io_decode_0_read_illegal := !exists || (debug_csr && !reg_debug);
-    io_decode_0_write_illegal := b::bits(10, 2, inst_csr) == 3;
+    io_decode_0_write_illegal := inst_csr.b::bits(10, 2) == 3;
     let machine_csr = inst_csr | 0x300;
     io_decode_0_write_flush := !(machine_csr >= 0x340 && machine_csr <= 0x343);
     let inst_ret = system_op(inst_csr).ret;
-    io_decode_0_system_illegal := inst_ret && b::bit(10, inst_csr) && b::bit(7, inst_csr) && !reg_debug;
-    io_decode_0_virtual_access_illegal := st.v && exists && b::bits(8, 2, inst_csr) == 2;
+    io_decode_0_system_illegal := inst_ret && inst_csr.b::bit(10) && inst_csr.b::bit(7) && !reg_debug;
+    io_decode_0_virtual_access_illegal := st.v && exists && inst_csr.b::bits(8, 2) == 2;
     io_decode_0_virtual_system_illegal := false;
     // Without F, V, and RoCC, each instruction of them is illegal, and no CSR is theirs.
     io_decode_0_fp_illegal := true;
@@ -2257,18 +2257,18 @@ fn imm_gen(sel: UInt[3], inst: UInt[32]) -> UInt[32] {
     let is_uj = sel == IMM_UJ;
     let is_i = sel == IMM_I;
     let is_z = sel == IMM_Z;
-    let sign = !is_z && b::bit(31, inst);
+    let sign = !is_z && inst.b::bit(31);
     let sign_bits = if (sign) { UInt[11](0x7FF) } else { UInt[11](0) };
-    let b30_20 = if (is_u) { b::bits(20, 11, inst) } else { sign_bits };
-    let b19_12 = if (!is_u && !is_uj) { b::bits(0, 8, sign_bits) } else { b::bits(12, 8, inst) };
-    let b11 = if (is_u || is_z) { false } else { if (is_uj) { b::bit(20, inst) } else { if (is_sb) { b::bit(7, inst) } else { sign } } };
-    let b10_5 = if (is_u || is_z) { UInt[6](0) } else { b::bits(25, 6, inst) };
+    let b30_20 = if (is_u) { inst.b::bits(20, 11) } else { sign_bits };
+    let b19_12 = if (!is_u && !is_uj) { sign_bits.b::bits(0, 8) } else { inst.b::bits(12, 8) };
+    let b11 = if (is_u || is_z) { false } else { if (is_uj) { inst.b::bit(20) } else { if (is_sb) { inst.b::bit(7) } else { sign } } };
+    let b10_5 = if (is_u || is_z) { 0 } else { inst.b::bits(25, 6) };
     let b4_1 = if (is_u) {
-        UInt[4](0)
+        0
     } else {
-        if (is_s || is_sb) { b::bits(8, 4, inst) } else { if (is_z) { b::bits(16, 4, inst) } else { b::bits(21, 4, inst) } }
+        if (is_s || is_sb) { inst.b::bits(8, 4) } else { if (is_z) { inst.b::bits(16, 4) } else { inst.b::bits(21, 4) } }
     };
-    let b0 = if (is_s) { b::bit(7, inst) } else { if (is_i) { b::bit(20, inst) } else { is_z && b::bit(15, inst) } };
+    let b0 = if (is_s) { inst.b::bit(7) } else { if (is_i) { inst.b::bit(20) } else { is_z && inst.b::bit(15) } };
     return reinterpret(UInt[32], (b0, b4_1, b10_5, b11, b19_12, b30_20, sign));
 }
 
@@ -2286,8 +2286,8 @@ fn is_write(cmd: UInt[5]) -> Bool {
 
 // The data of a store in each byte lane: the Chisel `StoreGen(size, 0, data, 4).data`.
 fn store_data(size: UInt[2], x: UInt[32]) -> UInt[32] {
-    let byte = b::bits(0, 8, x);
-    let half = b::bits(0, 16, x);
+    let byte = x.b::bits(0, 8);
+    let half = x.b::bits(0, 16);
     return match (size) {
         0 => reinterpret(UInt[32], (byte, byte, byte, byte)),
         1 => reinterpret(UInt[32], (half, half)),
@@ -2310,7 +2310,7 @@ fn hits(t1: Bool, a1: UInt[5], t2: Bool, a2: UInt[5], t3: Bool, a3: UInt[5], w: 
 // Whether the scoreboard `sboard` has a late write of `rd` pending, and the late write of this
 // cycle does not clear it.
 fn pending(sboard: UInt[32], ll_wen: Bool, ll_waddr: UInt[5], rd: UInt[5]) -> Bool {
-    return b::bit(0, sboard >> rd) && !(ll_wen && ll_waddr == rd);
+    return (sboard >> rd).b::bit(0) && !(ll_wen && ll_waddr == rd);
 }
 
 // One operand of the execute stage: a bypass and its source, or the read of the register file.
@@ -2331,8 +2331,8 @@ fn operand(raddr: UInt[5], ren: Bool, rs: UInt[32], valid: [Bool; 4], addr: [UIn
     let bypass = f0 || f1 || f2 || f3;
     let src = if (f0) { UInt[2](0) } else { if (f1) { UInt[2](1) } else { if (f2) { UInt[2](2) } else { UInt[2](3) } } };
     let from_rf = ren && !bypass;
-    let lsb = if (from_rf) { b::bits(0, 2, rs) } else { src };
-    return Operand(bypass, lsb, b::bits(2, 30, rs), from_rf);
+    let lsb = if (from_rf) { rs.b::bits(0, 2) } else { src };
+    return Operand(bypass, lsb, rs.b::bits(2, 30), from_rf);
 }
 
 // The PMP entry `i` of the CSR file as the outputs `io_ptw_pmp_i_*`.
@@ -2373,8 +2373,8 @@ module LLWBArbiter() domains() {
     let a = u::priority_arbiter(UInt[37], 3, inputs, io_out_ready);
     io_in_0_ready := a.ready[0];
     io_out_valid := a.out.valid;
-    io_out_bits_data := b::bits(5, 32, a.out.data);
-    io_out_bits_tag := b::bits(0, 5, a.out.data);
+    io_out_bits_data := a.out.data.b::bits(5, 32);
+    io_out_bits_tag := a.out.data.b::bits(0, 5);
 }
 
 // The core of `TinyRocketConfig`: a pipeline of five stages (fetch in the front end, decode,
@@ -2582,14 +2582,14 @@ pub module Rocket() {
     let id_csr = if (id_system_insn && id_ctrl.mem_val) { CSR_N } else { if (id_csr_ren) { CSR_R } else { id_ctrl.csr } };
     let id_csr_flush = id_system_insn || (id_csr_en && !id_csr_ren && csr.io_decode_0_write_flush);
     let write_illegal = !id_csr_ren && csr.io_decode_0_write_illegal;
-    let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !b::bit(12, isa)) || (id_ctrl.amo && !b::bit(0, isa))
-        || (id_rvc && !b::bit(2, isa)) || (id_csr_en && (csr.io_decode_0_read_illegal || write_illegal))
+    let id_illegal_insn = !id_ctrl.legal || ((id_ctrl.mul || id_ctrl.div) && !isa.b::bit(12)) || (id_ctrl.amo && !isa.b::bit(0))
+        || (id_rvc && !isa.b::bit(2)) || (id_csr_en && (csr.io_decode_0_read_illegal || write_illegal))
         || (!id_rvc && id_system_insn && csr.io_decode_0_system_illegal);
     let id_virtual_insn = id_ctrl.legal && ((id_csr_en && !write_illegal && csr.io_decode_0_virtual_access_illegal)
         || (!id_rvc && id_system_insn && csr.io_decode_0_virtual_system_illegal));
-    let id_amo_aq = b::bit(26, id_inst);
-    let id_amo_rl = b::bit(25, id_inst);
-    let id_fence_succ = b::bits(20, 4, id_inst);
+    let id_amo_aq = id_inst.b::bit(26);
+    let id_amo_rl = id_inst.b::bit(25);
+    let id_fence_succ = id_inst.b::bits(20, 4);
     let id_fence_next = id_ctrl.fence || (id_ctrl.amo && id_amo_aq);
     let id_mem_busy = !io_dmem_ordered || io_dmem_req_valid;
     let id_do_fence = id_mem_busy && ((id_ctrl.amo && id_amo_rl) || id_ctrl.fence_i || (id_reg_fence && (id_ctrl.mem_val || id_ctrl.rocc)));
@@ -2608,19 +2608,19 @@ pub module Rocket() {
     let xcpt0 = id.xcpt0.pf || id.xcpt0.gf || id.xcpt0.ae;
     let xcpt1 = id.xcpt1.pf || id.xcpt1.gf || id.xcpt1.ae;
     let id_xcpt = csr.io_interrupt || bpu.io_debug_if || bpu.io_xcpt_if || xcpt0 || xcpt1 || id_virtual_insn || id_illegal_insn;
-    let id_cause = b::priority_select(UInt[32], 11, [csr.io_interrupt_cause, UInt[32](14), UInt[32](3), UInt[32](12), UInt[32](20), UInt[32](1),
-        UInt[32](12), UInt[32](20), UInt[32](1), UInt[32](22), UInt[32](2)], [csr.io_interrupt,
+    let id_cause = b::priority_select(UInt[32], 11, [csr.io_interrupt_cause, 14, 3, 12, 20, 1,
+        12, 20, 1, 22, 2], [csr.io_interrupt,
         bpu.io_debug_if, bpu.io_xcpt_if, id.xcpt0.pf, id.xcpt0.gf, id.xcpt0.ae, id.xcpt1.pf, id.xcpt1.gf, id.xcpt1.ae,
         id_virtual_insn, true]);
 
     // The sources of a bypass: x0, the execute stage, the memory stage, and the load data of the
     // memory stage (`fastLoadWord`).
-    let ex_waddr = b::bits(7, 5, ex_reg_inst);
-    let mem_waddr = b::bits(7, 5, mem_reg_inst);
-    let wb_waddr = b::bits(7, 5, wb_reg_inst);
+    let ex_waddr = ex_reg_inst.b::bits(7, 5);
+    let mem_waddr = mem_reg_inst.b::bits(7, 5);
+    let wb_waddr = wb_reg_inst.b::bits(7, 5);
     let bypass_valid = [true, ex_reg_valid && ex_ctrl_wxd, mem_reg_valid && mem_ctrl_wxd && !mem_ctrl_mem, mem_reg_valid && mem_ctrl_wxd];
-    let bypass_addr = [UInt[5](0), ex_waddr, mem_waddr, mem_waddr];
-    let bypass_mux = [UInt[32](0), read(mem_reg_wdata), read(wb_reg_wdata), io_dmem_resp_bits_data_word_bypass];
+    let bypass_addr = [0, ex_waddr, mem_waddr, mem_waddr];
+    let bypass_mux = [0, read(mem_reg_wdata), read(wb_reg_wdata), io_dmem_resp_bits_data_word_bypass];
 
     // The execute stage.
     let ex_rs = [
@@ -2631,13 +2631,13 @@ pub module Rocket() {
     let ex_op1 = match (ex_ctrl_sel_alu1) {
         1 => ex_rs[0],
         2 => ex_reg_pc,
-        _ => UInt[32](0),
+        _ => 0,
     };
     let ex_op2 = match (ex_ctrl_sel_alu2) {
         1 => if (ex_reg_rvc) { UInt[32](2) } else { UInt[32](4) },
         2 => ex_rs[1],
         3 => ex_imm,
-        _ => UInt[32](0),
+        _ => 0,
     };
     alu.io_fn := ex_ctrl_alu_fn;
     alu.io_in1 := ex_op1;
@@ -2673,7 +2673,7 @@ pub module Rocket() {
     } else {
         if (ibuf.inst.valid || io_imem_resp_valid) { mem_npc != ibuf.pc } else { true }
     };
-    let mem_npc_misaligned = !b::bit(2, isa) && b::bit(1, mem_npc);
+    let mem_npc_misaligned = !isa.b::bit(2) && mem_npc.b::bit(1);
     let mem_int_wdata = if (!mem_reg_xcpt && (mem_ctrl_jalr != mem_npc_misaligned)) { mem_br_target } else { mem_reg_wdata };
     let mem_cfi = mem_ctrl_branch || mem_ctrl_jalr || mem_ctrl_jal;
     let mem_cfi_taken = (mem_ctrl_branch && mem_br_taken) || mem_ctrl_jalr || mem_ctrl_jal;
@@ -2688,7 +2688,7 @@ pub module Rocket() {
     let mem_cause = if (mem_reg_xcpt_interrupt || mem_reg_xcpt) {
         mem_reg_cause
     } else {
-        if (mem_reg_valid && mem_npc_misaligned) { UInt[32](0) } else { mem_ldst_cause }
+        if (mem_reg_valid && mem_npc_misaligned) { 0 } else { mem_ldst_cause }
     };
     let dcache_kill_mem = mem_reg_valid && mem_ctrl_wxd && io_dmem_replay_next;
     let replay_mem = dcache_kill_mem || mem_reg_replay;
@@ -2697,8 +2697,8 @@ pub module Rocket() {
     let wb_mem = wb_reg_valid && wb_ctrl_mem;
     let wb_xcpt = wb_reg_xcpt || (wb_mem && (io_dmem_s2_xcpt_pf_st || io_dmem_s2_xcpt_pf_ld || dmem_s2_xcpt_gf_st
         || dmem_s2_xcpt_gf_ld || io_dmem_s2_xcpt_ae_st || io_dmem_s2_xcpt_ae_ld || io_dmem_s2_xcpt_ma_st || io_dmem_s2_xcpt_ma_ld));
-    let wb_cause = b::priority_select(UInt[32], 9, [read(wb_reg_cause), UInt[32](15), UInt[32](13), UInt[32](23), UInt[32](21), UInt[32](7), UInt[32](5),
-        UInt[32](6), UInt[32](4)], [read(wb_reg_xcpt), wb_mem && io_dmem_s2_xcpt_pf_st,
+    let wb_cause = b::priority_select(UInt[32], 9, [read(wb_reg_cause), 15, 13, 23, 21, 7, 5,
+        6, 4], [read(wb_reg_xcpt), wb_mem && io_dmem_s2_xcpt_pf_st,
         wb_mem && io_dmem_s2_xcpt_pf_ld, wb_mem && dmem_s2_xcpt_gf_st, wb_mem && dmem_s2_xcpt_gf_ld,
         wb_mem && io_dmem_s2_xcpt_ae_st, wb_mem && io_dmem_s2_xcpt_ae_ld, wb_mem && io_dmem_s2_xcpt_ma_st, true]);
     let wb_wxd = wb_reg_valid && wb_ctrl_wxd;
@@ -2717,8 +2717,8 @@ pub module Rocket() {
 
     // The writes of the register file: the late writes of the arbiter and of a replayed load, and
     // the write of the write-back stage.
-    let dmem_resp_xpu = !b::bit(0, io_dmem_resp_bits_tag);
-    let dmem_resp_waddr = b::bits(1, 5, io_dmem_resp_bits_tag);
+    let dmem_resp_xpu = !io_dmem_resp_bits_tag.b::bit(0);
+    let dmem_resp_waddr = io_dmem_resp_bits_tag.b::bits(1, 5);
     let dmem_resp_valid = io_dmem_resp_valid && io_dmem_resp_bits_has_data;
     let dmem_resp_replay = dmem_resp_valid && io_dmem_resp_bits_replay;
     let ll_replay = dmem_resp_replay && dmem_resp_xpu;
@@ -2787,10 +2787,10 @@ pub module Rocket() {
 
     // The registers of the decode stage. A release of the data cache, a take of the PC, and each
     // 32nd cycle end a pause.
-    let unpause = b::bits(0, 5, csr.io_time) == 0 || csr.io_inhibit_cycle || dmem_perf_release || take_pc;
+    let unpause = csr.io_time.b::bits(0, 5) == 0 || csr.io_inhibit_cycle || dmem_perf_release || take_pc;
     id_reg_pause := !unpause && ((!ctrl_killd && id_ctrl.fence && id_fence_succ == 0) || id_reg_pause);
     id_reg_fence := (!ctrl_killd && id_fence_next) || (id_mem_busy && id_reg_fence);
-    imem_might_request_reg := ex_pc_valid || mem_pc_valid || b::bit(1, csr.io_customCSRs_0_value);
+    imem_might_request_reg := ex_pc_valid || mem_pc_valid || csr.io_customCSRs_0_value.b::bit(1);
 
     // The execute stage takes the instruction of the decode stage. An exception gives the ALU the
     // inputs of the value of `mtval`: the instruction, the PC, or the PC of its second half.
@@ -2824,20 +2824,20 @@ pub module Rocket() {
     ex_reg_rvc := if (id_take) { id_rvc || (id_xcpt && xcpt1) } else { ex_reg_rvc };
     ex_reg_flush_pipe := if (id_take) { id_ctrl.fence_i || id_csr_flush } else { ex_reg_flush_pipe };
     ex_reg_load_use := if (id_take) { id_load_use } else { ex_reg_load_use };
-    let id_mem_size = if (fence_cmd) { reinterpret(UInt[2], (id_raddr1 != 0, id_raddr2 != 0)) } else { b::bits(12, 2, id_inst) };
+    let id_mem_size = if (fence_cmd) { reinterpret(UInt[2], (id_raddr1 != 0, id_raddr2 != 0)) } else { id_inst.b::bits(12, 2) };
     ex_reg_mem_size := if (id_take) { id_mem_size } else { ex_reg_mem_size };
 
     // The operands of the execute stage: a bypass source, or the read of the register file. An
     // illegal instruction puts its bits into the first operand, for `mtval`.
-    let bad_inst = if (id_rvc) { resize(UInt[32], b::bits(0, 16, id_raw_inst)) } else { id_raw_inst };
+    let bad_inst = if (id_rvc) { resize(UInt[32], id_raw_inst.b::bits(0, 16)) } else { id_raw_inst };
     let id_bad = id_illegal_insn || id_virtual_insn;
     let op0 = operand(id_raddr1, id_ctrl.rxs1, id_rs[0], bypass_valid, bypass_addr);
     let op1 = operand(id_raddr2, id_ctrl.rxs2, id_rs[1], bypass_valid, bypass_addr);
     ex_reg_rs_bypass := if (id_take) { [op0.bypass && !id_bad, op1.bypass] } else { ex_reg_rs_bypass };
-    let lsb0 = if (id_bad) { b::bits(0, 2, bad_inst) } else { op0.lsb };
+    let lsb0 = if (id_bad) { bad_inst.b::bits(0, 2) } else { op0.lsb };
     ex_reg_rs_lsb := if (id_take) { [lsb0, op1.lsb] } else { ex_reg_rs_lsb };
     let msb0 = if (id_take && id_bad) {
-        b::bits(2, 30, bad_inst)
+        bad_inst.b::bits(2, 30)
     } else {
         if (id_take && op0.from_rf) { op0.msb } else { ex_reg_rs_msb[0] }
     };
@@ -2892,7 +2892,7 @@ pub module Rocket() {
     mem_reg_pc := if (mem_take) { ex_reg_pc } else { mem_reg_pc };
     mem_reg_wdata := if (mem_take) { alu.io_out } else { mem_reg_wdata };
     mem_br_taken := if (mem_take) { alu.io_cmp_out } else { mem_br_taken };
-    let store_size = if (ex_ctrl_rocc) { UInt[2](2) } else { ex_reg_mem_size };
+    let store_size = if (ex_ctrl_rocc) { 2 } else { ex_reg_mem_size };
     mem_reg_rs2 := if (mem_take && ex_ctrl_rxs2 && (ex_ctrl_mem || ex_ctrl_rocc)) { store_data(store_size, ex_rs[1]) } else { mem_reg_rs2 };
     div_io_kill_REG := div.io_req_ready && div_req_valid;
 
@@ -2923,9 +2923,9 @@ pub module Rocket() {
 
     // The scoreboard of the late writes: a write-back that the divider or a missed load finishes
     // later sets the bit of its register, and the late write clears it.
-    let clear_mask = if (ll_wen) { UInt[32](1) << ll_waddr } else { UInt[32](0) };
+    let clear_mask = if (ll_wen) { UInt[32](1) << ll_waddr } else { 0 };
     let set_en = wb_set_sboard && wb_wen;
-    let set_mask = if (set_en) { UInt[32](1) << wb_waddr } else { UInt[32](0) };
+    let set_mask = if (set_en) { UInt[32](1) << wb_waddr } else { 0 };
     _r := if (ll_wen || set_en) { (sboard & ~clear_mask) | set_mask } else { _r };
 
     // The CSR file.
@@ -2938,7 +2938,7 @@ pub module Rocket() {
     csr.io_interrupts_msip := io_interrupts_msip;
     csr.io_interrupts_meip := io_interrupts_meip;
     csr.io_hartid := io_hartid;
-    csr.io_rw_addr := b::bits(20, 12, wb_reg_inst);
+    csr.io_rw_addr := wb_reg_inst.b::bits(20, 12);
     csr.io_rw_cmd := wb_ctrl_csr & (if (wb_reg_valid) { UInt[3](7) } else { UInt[3](3) });
     csr.io_rw_wdata := wb_reg_wdata;
     csr.io_decode_0_inst := id_inst;
@@ -2946,10 +2946,10 @@ pub module Rocket() {
     csr.io_retire := wb_valid;
     csr.io_cause := wb_cause;
     csr.io_pc := wb_reg_pc;
-    csr.io_tval := if (tval_valid) { wb_reg_wdata } else { UInt[32](0) };
+    csr.io_tval := if (tval_valid) { wb_reg_wdata } else { 0 };
     csr.io_gva := wb_xcpt && ((tval_any_addr && csr.io_status_v) || (tval_dmem_addr && wb_reg_hls_or_dv));
-    let full_inst = b::bits(0, 2, wb_reg_raw_inst) == 3;
-    csr.io_inst_0 := b::cat(16, 16, if (full_inst) { b::bits(16, 16, wb_reg_inst) } else { UInt[16](0) }, b::bits(0, 16, wb_reg_raw_inst));
+    let full_inst = wb_reg_raw_inst.b::bits(0, 2) == 3;
+    csr.io_inst_0 := b::cat(16, 16, if (full_inst) { wb_reg_inst.b::bits(16, 16) } else { 0 }, wb_reg_raw_inst.b::bits(0, 16));
     // Without a hypervisor, an FPU, a vector unit, and RoCC, these inputs of the CSR file are 0. The
     // page table walker drives the custom CSRs with no stall and no write from outside.
     csr.io_htval := 0;
@@ -2984,7 +2984,7 @@ pub module Rocket() {
     io_dmem_req_bits_tag := resize(UInt[7], reinterpret(UInt[6], (ex_ctrl_fp, ex_waddr)));
     io_dmem_req_bits_cmd := ex_ctrl_mem_cmd;
     io_dmem_req_bits_size := ex_reg_mem_size;
-    io_dmem_req_bits_signed := !b::bit(14, ex_reg_inst);
+    io_dmem_req_bits_signed := !ex_reg_inst.b::bit(14);
     io_dmem_req_bits_dv := csr.io_status_dv;
     io_dmem_s1_kill := killm_common || mem_ldst_xcpt;
     io_dmem_s1_data_data := mem_reg_rs2;
