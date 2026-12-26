@@ -490,11 +490,30 @@ fn quadrant_2(c: UInt[16]) -> [Expanded; 8] {
     ];
 }
 
+// The quadrant of an instruction of 32 bits: its bits 1 and 0 are both 1.
+const FULL_QUADRANT: UInt[2] = 3;
+
+// Whether `x` is a compressed instruction.
+fn is_compressed(x: UInt[32]) -> Bool {
+    return x.b::bits(0, 2) != FULL_QUADRANT;
+}
+
+// The 32-bit form of `x` with its register fields. A compressed instruction in the low 16 bits
+// expands, and its high 16 bits have no effect. An instruction of 32 bits passes through.
+fn expand(x: UInt[32]) -> Expanded {
+    let c = x.b::bits(0, 16);
+    let funct3 = x.b::bits(13, 3);
+    return match (x.b::bits(0, 2)) {
+        0 => b::select(quadrant_0(c), funct3),
+        1 => b::select(quadrant_1(c), funct3),
+        2 => b::select(quadrant_2(c), funct3),
+        _ => Expanded(x, x.b::bits(7, 5), x.b::bits(15, 5), x.b::bits(20, 5)),
+    };
+}
+
 // The expander of compressed instructions of the Rocket core as `TinyRocketConfig` configures it:
-// RV32 with the C extension. A compressed instruction in the low 16 bits of `io_in` expands to its
-// 32-bit form with its register fields. The quadrant 3 is a 32-bit instruction, and it passes
-// through. The reference of this configuration has no port for the illegal flag. Each reserved code
-// expands to a 32-bit code that is no instruction of RV32IMAC.
+// RV32 with the C extension. The reference of this configuration has no port for the illegal flag.
+// Each reserved code expands to a 32-bit code that is no instruction of RV32IMAC.
 pub module RVCExpander() domains() {
     input io_in: UInt[32];
     output io_out_bits: UInt[32];
@@ -503,20 +522,12 @@ pub module RVCExpander() domains() {
     output io_out_rs2: UInt[5];
     output io_rvc: Bool;
 
-    let c = b::bits(0, 16, io_in);
-    let funct3 = b::bits(13, 3, io_in);
-    let quadrant = b::bits(0, 2, io_in);
-    let expanded = match (quadrant) {
-        0 => b::select(quadrant_0(c), funct3),
-        1 => b::select(quadrant_1(c), funct3),
-        2 => b::select(quadrant_2(c), funct3),
-        _ => Expanded(io_in, b::bits(7, 5, io_in), b::bits(15, 5, io_in), b::bits(20, 5, io_in)),
-    };
+    let expanded = expand(io_in);
     io_out_bits := expanded.bits;
     io_out_rd := expanded.rd;
     io_out_rs1 := expanded.rs1;
     io_out_rs2 := expanded.rs2;
-    io_rvc := quadrant != 3;
+    io_rvc := is_compressed(io_in);
 }
 
 // `PMPChecker`: a port of src/main/scala/rocket/PMP.scala (Apache-2.0).
