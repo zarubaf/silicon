@@ -410,7 +410,11 @@ The columns of the rows are the columns of the Chisel table. A row matches an in
 
 The Chisel table marks some columns as free (`X`), for example `rxs1` of ECALL. Each signal of an encoding that no row names is free too, except `legal`, which is 0. The minimizer of the Chisel source chooses each free value. The port has no free value. A free column is 0, and each signal of an illegal encoding is 0.
 
-A check in scratch compares the decode with the decode logic of the reference `Rocket`. Yosys proves with `sat` that the two are equal on each encoding for `legal`, and on each legal encoding for each signal. This includes the free columns of the legal rows. On illegal encodings, the reference gives other values for `rxs1`, `rxs2`, `wxd`, `sel_alu1`, `mem_cmd`, `csr`, and `amo`. Most of these encodings have the opcode of the AMOs. The core reads some of these signals also for an illegal instruction, for example for the stalls of a hazard. Thus the proof of the core must check these values. [Issue #678](https://github.com/zarubaf/silicon/issues/678) tracks this.
+A check in scratch compares the decode with the decode logic of the reference `Rocket`. Yosys proves with `sat` that the two are equal on each encoding for `legal`, and on each legal encoding for each signal. This includes the free columns of the legal rows. On illegal encodings, the reference gives other values for `rxs1`, `rxs2`, `wxd`, `sel_alu1`, `mem_cmd`, `csr`, and `amo`. The core reads some of these signals also for an illegal instruction, for example for the stalls of a hazard and for `io_dmem_req_bits_cmd`.
+
+`decode_completed(inst)` adds these values. It is the don't-care completion that the Chisel minimizer chose for `TinyRocketConfig`. The completion is a fact about the reference function, read from the reference netlist. It changes no signal of a legal instruction. Another configuration or another version of the generator has another completion. `decode` stays the specified function, and the core uses `decode_completed`.
+
+The completion is a table of 17 cubes: a mask, a value, and the signals that the cube sets. The first three cubes are LR.W with a `funct3` other than 2, which the minimizer decodes as LR.W. The other cubes are ECALL, EBREAK, MRET, DRET, WFI, and CEASE with other values in the low four bits of the opcode. The minimizer gives them the CSR command of a system instruction. A tool in scratch made the cubes from the reference function, not from its text. It removed the legal encodings from each term of each signal, and it merged the cubes that remained.
 
 ## What is proven, and where
 
@@ -443,6 +447,8 @@ A check in scratch compares the decode with the decode logic of the reference `R
 | The pair of the module finds a change of behavior | `csr_self` passes, and `csr_mutant` fails | CI, `tests/sec/` |
 | The decode of `Rocket` is equal to the decode logic of the reference `Rocket` of `TinyRocketConfig` on each legal encoding, and its `legal` is equal on each encoding | Yosys `sat` on a miter of the two in scratch. The decode logic of the reference is inside the module `Rocket`, so the check reads it out of that text into a module of its own | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The signals of each row of the decode table, and 0 for illegal encodings | The vectors of [`decode.si`](../../tests/source/lib/rocket/decode.si) in both front ends and in Verilator | CI |
+| `decode_completed` is equal to the decode logic of the reference on each encoding, for `legal` and each of the 18 signals of the reference. It is equal to `decode` on each legal encoding | Yosys `sat -prove` on two miters in scratch | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678) |
+| The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
 
 ## Tests
 
@@ -453,5 +459,4 @@ The tests of the package are the files of [`tests/source/lib/rocket/`](../../tes
 - The modules before `HellaCacheArbiter` keep the border of the reference, not the full interface ([issue #813](https://github.com/zarubaf/silicon/issues/813)).
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
-- The decode of `Rocket` gives 0 for each signal of an illegal encoding. The reference gives other values for 7 signals, and the core reads some of them (#678).
 - The pipeline of `Rocket` is not in the package yet (#678).
