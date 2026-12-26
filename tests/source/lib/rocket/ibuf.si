@@ -1,7 +1,9 @@
-// The package `rocket`: `IBuf` gives the core one instruction in each cycle from a fetch word of two 16-bit parcels and from the parcel that it keeps. A model of the buffer as a stream of parcels gives the expected values, not the reference. The vectors cover a 32-bit instruction in one word, two compressed instructions in one word, a 32-bit instruction that straddles two words, a branch target at the upper parcel of a word (also at a straddling instruction), back-pressure from the core (also with a kept parcel), a kill, a reset, each fetch exception bit on the first and the second parcel, and a replay of a word, of a kept parcel, and of the second word of a straddling instruction. The instructions are ADDI, LUI, C.ADDI, C.LI, C.MV, and C.NOP. 68 steps.
+// The package `rocket`: `InstructionBuffer` gives the core one instruction in each cycle from a fetch word of two 16-bit parcels and from the parcel that it keeps. A model of the buffer as a stream of parcels gives the expected values, not the reference. The vectors cover a 32-bit instruction in one word, two compressed instructions in one word, a 32-bit instruction that straddles two words, a branch target at the upper parcel of a word (also at a straddling instruction), back-pressure from the core (also with a kept parcel), a kill, a reset, each fetch exception bit on the first and the second parcel, and a replay of a word, of a kept parcel, and of the second word of a straddling instruction. The instructions are ADDI, LUI, C.ADDI, C.LI, C.MV, and C.NOP. 68 steps.
 // TOP Buffer()
 // DEPS ../../../../lib/rocket.deps
+import base as b;
 import rocket as r;
+// The ports keep the flat names of the vectors, so each vector of the flat port still applies.
 module Buffer() {
     output io_imem_ready: Bool;
     input io_imem_valid: Bool;
@@ -28,32 +30,29 @@ module Buffer() {
     output io_inst_0_bits_inst_rs1: UInt[5];
     output io_inst_0_bits_inst_rs2: UInt[5];
     output io_inst_0_bits_raw: UInt[32];
-    instance m = r::IBuf();
-    m.io_imem_valid := io_imem_valid;
-    m.io_imem_bits_pc := io_imem_bits_pc;
-    m.io_imem_bits_data := io_imem_bits_data;
-    m.io_imem_bits_xcpt_pf_inst := io_imem_bits_xcpt_pf_inst;
-    m.io_imem_bits_xcpt_gf_inst := io_imem_bits_xcpt_gf_inst;
-    m.io_imem_bits_xcpt_ae_inst := io_imem_bits_xcpt_ae_inst;
-    m.io_imem_bits_replay := io_imem_bits_replay;
-    m.io_kill := io_kill;
-    m.io_inst_0_ready := io_inst_0_ready;
-    io_imem_ready := m.io_imem_ready;
-    io_pc := m.io_pc;
-    io_inst_0_valid := m.io_inst_0_valid;
-    io_inst_0_bits_xcpt0_pf_inst := m.io_inst_0_bits_xcpt0_pf_inst;
-    io_inst_0_bits_xcpt0_gf_inst := m.io_inst_0_bits_xcpt0_gf_inst;
-    io_inst_0_bits_xcpt0_ae_inst := m.io_inst_0_bits_xcpt0_ae_inst;
-    io_inst_0_bits_xcpt1_pf_inst := m.io_inst_0_bits_xcpt1_pf_inst;
-    io_inst_0_bits_xcpt1_gf_inst := m.io_inst_0_bits_xcpt1_gf_inst;
-    io_inst_0_bits_xcpt1_ae_inst := m.io_inst_0_bits_xcpt1_ae_inst;
-    io_inst_0_bits_replay := m.io_inst_0_bits_replay;
-    io_inst_0_bits_rvc := m.io_inst_0_bits_rvc;
-    io_inst_0_bits_inst_bits := m.io_inst_0_bits_inst_bits;
-    io_inst_0_bits_inst_rd := m.io_inst_0_bits_inst_rd;
-    io_inst_0_bits_inst_rs1 := m.io_inst_0_bits_inst_rs1;
-    io_inst_0_bits_inst_rs2 := m.io_inst_0_bits_inst_rs2;
-    io_inst_0_bits_raw := m.io_inst_0_bits_raw;
+    instance m = r::InstructionBuffer();
+    let exceptions = r::FetchExceptions(io_imem_bits_xcpt_pf_inst, io_imem_bits_xcpt_gf_inst, io_imem_bits_xcpt_ae_inst);
+    let word = r::FetchResponse(io_imem_bits_pc, io_imem_bits_data, exceptions, io_imem_bits_replay);
+    m.imem := b::Valid[r::FetchResponse](word, io_imem_valid);
+    m.kill := io_kill;
+    m.inst_ready := io_inst_0_ready;
+    io_imem_ready := m.imem_ready;
+    io_pc := m.pc;
+    io_inst_0_valid := m.inst.valid;
+    let inst = m.inst.data;
+    io_inst_0_bits_xcpt0_pf_inst := inst.xcpt0.pf;
+    io_inst_0_bits_xcpt0_gf_inst := inst.xcpt0.gf;
+    io_inst_0_bits_xcpt0_ae_inst := inst.xcpt0.ae;
+    io_inst_0_bits_xcpt1_pf_inst := inst.xcpt1.pf;
+    io_inst_0_bits_xcpt1_gf_inst := inst.xcpt1.gf;
+    io_inst_0_bits_xcpt1_ae_inst := inst.xcpt1.ae;
+    io_inst_0_bits_replay := inst.replay;
+    io_inst_0_bits_rvc := inst.rvc;
+    io_inst_0_bits_inst_bits := inst.inst.bits;
+    io_inst_0_bits_inst_rd := inst.inst.rd;
+    io_inst_0_bits_inst_rs1 := inst.inst.rs1;
+    io_inst_0_bits_inst_rs2 := inst.inst.rs2;
+    io_inst_0_bits_raw := inst.raw;
 }
 // STEP in=(clock$0rst true io_imem_bits_data 65537 io_imem_bits_pc 0 io_imem_bits_replay false io_imem_bits_xcpt_ae_inst false io_imem_bits_xcpt_gf_inst false io_imem_bits_xcpt_pf_inst false io_imem_valid false io_inst_0_ready true io_kill false) out=(io_imem_ready true io_inst_0_bits_inst_bits 19 io_inst_0_bits_inst_rd 0 io_inst_0_bits_inst_rs1 0 io_inst_0_bits_inst_rs2 8 io_inst_0_bits_raw 65537 io_inst_0_bits_replay false io_inst_0_bits_rvc true io_inst_0_bits_xcpt0_ae_inst false io_inst_0_bits_xcpt0_gf_inst false io_inst_0_bits_xcpt0_pf_inst false io_inst_0_bits_xcpt1_ae_inst false io_inst_0_bits_xcpt1_gf_inst false io_inst_0_bits_xcpt1_pf_inst false io_inst_0_valid false io_pc 0)
 // STEP in=(clock$0rst false io_imem_bits_data 65537 io_imem_bits_pc 0 io_imem_bits_replay false io_imem_bits_xcpt_ae_inst false io_imem_bits_xcpt_gf_inst false io_imem_bits_xcpt_pf_inst false io_imem_valid false io_inst_0_ready true io_kill false) out=(io_imem_ready true io_inst_0_bits_inst_bits 19 io_inst_0_bits_inst_rd 0 io_inst_0_bits_inst_rs1 0 io_inst_0_bits_inst_rs2 8 io_inst_0_bits_raw 65537 io_inst_0_bits_replay false io_inst_0_bits_rvc true io_inst_0_bits_xcpt0_ae_inst false io_inst_0_bits_xcpt0_gf_inst false io_inst_0_bits_xcpt0_pf_inst false io_inst_0_bits_xcpt1_ae_inst false io_inst_0_bits_xcpt1_gf_inst false io_inst_0_bits_xcpt1_pf_inst false io_inst_0_valid false io_pc 0)

@@ -1,0 +1,18 @@
+# The flat `IBuf` of version 0.1.0 against the `InstructionBuffer` with its records. The `port`
+# lines of the map pair each flat port with the leaf of a record port, and the `shared` lines pair
+# the registers.
+map = "map.txt"
+
+[reference]
+file = "../designs/ibuf_flat.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"

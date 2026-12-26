@@ -91,6 +91,8 @@ FOUND divider_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 112
 AGREE divider_other: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE divider_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED ibuf_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE ibuf_records: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED ibuf_records_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE ibuf_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED invariant_refuted: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO line_one_bit_twice: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h6 against 'h0
