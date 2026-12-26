@@ -28,15 +28,15 @@ FAIL child_cross: no engine: a combinational cycle through the pin `i` of the ch
 FAIL child_cycle: no engine: a combinational cycle through the pin `i` of the child `u`/`u`
 FAIL child_deep_mutant: a counterexample of `smtbmc yices`: the shared pair `seen`/`seen` differs in cycle 2; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`seen`/`seen`, `m.last`/`m.last`]; the bits with no line: 0/0; the child stand-ins: [`m.u`/`m.u`]
 FAIL child_empty: no engine: the child `u`/`u`: the attribute `blackbox`: the module is a box
-FAIL child_macro: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
+FAIL child_macro: no engine: the child `u`/`u`: two texts, and the line names no proof of the child
 FAIL child_rare: a counterexample of `smtbmc yices`: the input `d` of the child `u`/`u` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`acc`/`acc`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 FAIL child_reset_flat: a counterexample of `smtbmc yices`: the output `y` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`rq`/`rq`]; the bits with no line: 1/0
-FAIL child_reset_late: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
+FAIL child_reset_late: no engine: the child `u`/`u`: two texts, and the line names no proof of the child
 FAIL child_reset_shift: a counterexample of `smtbmc yices`: the input `reset` of the child `u`/`u` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`rq`/`rq`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 FAIL child_swap: a counterexample of `smtbmc yices`: the output `y1` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
 FAIL child_swap_names_mutant: a counterexample of `smtbmc yices`: the input `d` of the child `u2`/`u1` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0; the child stand-ins: [`u1`/`u2`, `u2`/`u1`]
 FAIL child_twice: no engine: `u1` of the reference is in two lines
-FAIL child_two_texts: no engine: the child `u`/`u`: two texts: a child with its own proof is not in this version
+FAIL child_two_texts: no engine: the child `u`/`u`: two texts, and the line names no proof of the child
 FAIL clock_child_data: a counterexample of `smtbmc yices`: the input `d` of the child `u`/`u` differs in step 0; the cover reaches cycle 2; steps for a clock at the pin `d` of the child `u`; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0; the child stand-ins: [`u`/`u`]
 FAIL clock_data_one: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; steps for a clock at an output; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
 FAIL clock_output_one: a counterexample of `smtbmc yices`: the output `q` differs in step 0; the cover reaches cycle 2; steps for a clock at an output; the reset clock: `clock`/`clock`; the power-on pairs: [`r`/`r`]; the bits with no line: 0/0
@@ -66,7 +66,7 @@ FAIL line_shared_partner: no engine: `st` of the subject is in two lines
 FAIL line_two_partners: no engine: `st` of the reference is in two lines
 FAIL line_widths: no engine: the pair `st`/`u.valid_q` has the widths 4 and 1
 FAIL memory: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 16/16
-FAIL memory_child_depth: no engine: the child `mem`/`mem`: two texts: a child with its own proof is not in this version
+FAIL memory_child_depth: no engine: the child `mem`/`mem`: two texts, and the line names no proof of the child
 FAIL memory_child_masked: a counterexample of `smtbmc yices`: the input `ra` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`rv`/`rv`]; the bits with no line: 0/0; the child stand-ins: [`mem`/`mem`]
 FAIL memory_child_nested: no engine: the child `mem`/`mem`: an `x` constant, which is a free value of each side
 FAIL memory_child_queue_mutant: a counterexample of `smtbmc yices`: the input `ra` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`wp`/`wp`, `rp`/`rp`, `n`/`n`]; the bits with no line: 0/0; the child stand-ins: [`mem`/`mem`]
@@ -74,7 +74,7 @@ FAIL memory_child_range: no engine: the child `mem`/`mem`: a memory read that ca
 FAIL memory_child_review: a counterexample of `smtbmc yices`: the input `ra` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0; the child stand-ins: [`mem`/`mem`]
 FAIL memory_child_two_mutant: a counterexample of `smtbmc yices`: the input `wd` of the child `b1`/`b1` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`s_q`/`s_q`]; the bits with no line: 0/0; the child stand-ins: [`b0`/`b0`, `b1`/`b1`]
 FAIL memory_child_unwritten: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 0/0; the child stand-ins: [`mem`/`mem`]
-FAIL memory_child_width: no engine: the child `mem`/`mem`: two texts: a child with its own proof is not in this version
+FAIL memory_child_width: no engine: the child `mem`/`mem`: two texts, and the line names no proof of the child
 FAIL memory_child_write: a counterexample of `smtbmc yices`: the input `we` of the child `mem`/`mem` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`wp`/`wp`, `rp`/`rp`, `n`/`n`]; the bits with no line: 0/0; the child stand-ins: [`mem`/`mem`]
 FAIL memory_child_x: no engine: the child `mem`/`mem`: an `x` constant, which is a free value of each side
 FAIL memory_child_x_write: no engine: the child `mem`/`mem`: an `x` constant, which is a free value of each side
