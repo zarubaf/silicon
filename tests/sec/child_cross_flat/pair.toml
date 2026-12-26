@@ -2,12 +2,12 @@
 
 [reference]
 file = "../designs/cross.sv"
-top = "cross"
+top = "crossing"
 clock = "clock"
 reset = "reset"
 
 [subject]
 file = "../designs/cross_back.sv"
-top = "cross"
+top = "crossing"
 clock = "clock"
 reset = "reset"
