@@ -135,6 +135,8 @@ Name a number that occurs two or more times. Name a number that a reader cannot 
 
 Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;`. After: `resp.pc.b::bit(1)`.
 
+Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`, when it lands. Do not write the plain call `u(0x13, 7)`.
+
 ## File and section structure of a package
 
 A package is one file today. That file grows only until packages with more than one file land (issue #840). Give each module a section, in this order:
