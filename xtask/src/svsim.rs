@@ -98,9 +98,9 @@ pub(crate) const LIMIT: u64 = 600;
 /// The error of a process at its time limit.
 pub(crate) const TIME_LIMIT: &str = "the process reaches its time limit";
 
-/// The command `program` under `timeout` with the limit `seconds`. At the
-/// limit, `timeout` stops its process group, which holds each process of the
-/// run, and 5 s later it kills the group.
+/// The command `program` under `timeout` with the limit `seconds`. `timeout`
+/// makes a new process group for itself and the one run, and at the limit it
+/// stops only that group, and 5 s later it kills it.
 pub(crate) fn limited(program: impl AsRef<OsStr>, seconds: u64) -> Command {
     let mut command = Command::new("timeout");
     command.args(["-k", "5", &seconds.to_string()]).arg(program);
@@ -373,7 +373,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_run_at_its_time_limit_ends_with_each_process_of_its_group() {
+    fn a_run_at_its_time_limit_ends_its_own_group_and_no_sibling() {
+        // A sibling in the process group and the session of the test runner.
+        let mut sibling = Command::new("sleep").arg("600").spawn().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("pid");
         let script = format!("sleep 600 & echo $! > {}; wait", file.display());
@@ -386,7 +388,9 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
             !std::fs::read_to_string(&stat).is_ok_and(|s| !s.contains(") Z "))
         });
-        assert!(gone);
+        let alive = sibling.try_wait().unwrap().is_none();
+        sibling.kill().unwrap();
+        assert!(gone && alive);
     }
 
     #[test]
