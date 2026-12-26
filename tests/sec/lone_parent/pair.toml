@@ -1,0 +1,15 @@
+# A parent with the child `lr` as a stand-in by `proven_lone`. The subject parent ties
+# the two inputs of one side, and it reads the constant output.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"

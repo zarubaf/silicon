@@ -1,0 +1,14 @@
+# `proven_lone` with the mutant child `lsm`.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "lr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "lsm"
+clock = "clock"
+reset = "reset"

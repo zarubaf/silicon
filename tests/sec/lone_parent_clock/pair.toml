@@ -1,0 +1,15 @@
+# A parent with the child `lrc` as a stand-in by `proven_lone_clock`. The reference
+# parent drives the two clock pins of the child with its clock.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pc"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"

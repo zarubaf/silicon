@@ -1,0 +1,14 @@
+# `proven_lone` with a reference child whose register `w` is on a second clock pin.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "lrc"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "ls"
+clock = "clock"
+reset = "reset"

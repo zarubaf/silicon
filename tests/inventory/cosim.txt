@@ -98,6 +98,24 @@ FOUND line_reset_one_side: sec FAIL by an engine; simulation: a mismatch in cycl
 INFO line_shared_partner: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'ha
 INFO line_two_partners: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h4 against 'he
 INFO line_widths: sec FAIL with no engine; simulation: no run: a line of the map has two widths
+INFO lone_clock_gate: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `y`, seed 1: 'h1 against 'h0
+INFO lone_clock_net: sec FAIL with no engine; simulation: a mismatch in step 1 (cycle 0) on the output `y`, seed 1: 'h1 against 'h0
+INFO lone_cycle: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND lone_drive_mux: sec FAIL by an engine; simulation: a mismatch in cycle 45 with the clock at 1 on the output `y`, seed 1: 'h9 against 'h0
+FOUND lone_drive_one: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `y`, seed 1: 'ha against 'h0
+FOUND lone_drive_register: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 2: 'he against 'h0
+FOUND lone_drive_reset: sec FAIL by an engine; simulation: a mismatch in cycle 14 with the clock at 0 on the output `y`, seed 1: 'hb against 'h0
+AGREE lone_free_dead: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND lone_free_output: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h0 against 'h1
+FOUND lone_free_shared: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `y`, seed 1: 'h7 against 'h0
+FOUND lone_need: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `y`, seed 1: 'ha against 'h0
+AGREE lone_parent: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO lone_parent_child: sec FAIL with no engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `y`, seed 1: 'h0 against 'h1
+AGREE lone_parent_clock: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO lone_parent_clock_child: sec FAIL with no engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `y`, seed 1: 'h0 against 'h1
+FOUND lone_parent_clock_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h0 against 'h1
+FOUND lone_parent_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h0 against 'h1
+MISSED lone_two_proofs: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h6 against 'h4
 INFO memory_child_depth: sec FAIL with no engine; simulation: no run: the child `mem`/`mem` has two shapes of `m`
 MISSED memory_child_masked: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
@@ -223,6 +241,18 @@ AGREE proven_early: sec PASS; simulation: no mismatch in 12000 cycles over 8 see
 INFO proven_exempt: sec EXEMPT; simulation: no run: Verilator rejects the testbench of the reference
 AGREE proven_guard: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_keep: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE proven_lone: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO proven_lone_both: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE proven_lone_clock: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND proven_lone_clock_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
+INFO proven_lone_clock_none: sec FAIL with no engine; simulation: no run: the port `clock_u` of the reference has no partner and no line of one side for it
+INFO proven_lone_clock_tie: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
+AGREE proven_lone_e1: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO proven_lone_expr: sec FAIL with no engine; simulation: no run: `e0`: `d` is no constant
+FOUND proven_lone_false: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `x0` of the subject: 'h1, not its constant 'h0, seed 1
+FOUND proven_lone_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
+INFO proven_lone_side: sec FAIL with no engine; simulation: no run: the port `e0` of the subject has no partner and no line of one side for it
+INFO proven_lone_untied: sec FAIL with no engine; simulation: no run: the port `e1` of the subject has no partner and no line of one side for it
 INFO proven_slow: sec UNKNOWN; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_store: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_sub: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds

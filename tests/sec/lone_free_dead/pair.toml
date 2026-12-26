@@ -1,0 +1,15 @@
+# A register of the subject parent reads `x0`, and nothing reads the register. The pair
+# is correct.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_dead"
+clock = "clock"
+reset = "reset"

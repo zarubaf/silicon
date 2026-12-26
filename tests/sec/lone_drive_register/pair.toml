@@ -1,0 +1,14 @@
+# The subject parent drives the tied input `e0` with a register that is 0 after the reset.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_reg"
+clock = "clock"
+reset = "reset"

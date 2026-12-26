@@ -1,0 +1,14 @@
+# The subject parent shows `x0`, an output of one side with no claim, at its output.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_out"
+clock = "clock"
+reset = "reset"

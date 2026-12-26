@@ -1,0 +1,14 @@
+# The subject parent ties `e0` to 0 on one path of a multiplexer only.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_mux"
+clock = "clock"
+reset = "reset"
