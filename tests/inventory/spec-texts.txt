@@ -388,3 +388,18 @@ pin | S013 Empty bit range | 835
 unlisted | S013 the bit range [{}] has its high bound below its | 835
 unlisted | S013 the bit range [{}] has no bits; a range has at l | 835
 unlisted | S013 the bit range [{}] is out of range for {}; use b | 835
+# The texts of a select of integers and of a width call (#836, ADR 0050): the spec slice adds four
+# rows. The slices of inference and of the width form bring them into Lean and Rust and pin them,
+# and they remove these lines.
+lean | S011 Select of integers without a type | 836
+rust | S011 Select of integers without a type | 836
+pin | S011 Select of integers without a type | 836
+lean | S011 Select of integers without a type in a `match` | 836
+rust | S011 Select of integers without a type in a `match` | 836
+pin | S011 Select of integers without a type in a `match` | 836
+lean | S001 Minus before a width call | 836
+rust | S001 Minus before a width call | 836
+pin | S001 Minus before a width call | 836
+lean | S010 Width of a value that is no integer | 836
+rust | S010 Width of a value that is no integer | 836
+pin | S010 Width of a value that is no integer | 836
