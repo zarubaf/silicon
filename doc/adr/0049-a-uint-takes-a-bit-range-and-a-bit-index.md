@@ -203,11 +203,11 @@ A chain reads from left to right:
 
 ### 5. The left side of `:=` and of `=`
 
-A bit range and a bit index are no target. The rule is the rule of today for a part of an array or a struct:
+A bit range and a bit index of a `UInt` are no target. A `UInt` is one leaf, so neither is a part for the part binding of [ADR 0052](0052-a-record-literal-names-its-fields-and-a-binding-can-name-a-part.md). That ADR lets a `:=` bind a field, a selector, or an index of an aggregate, never the bits of one leaf:
 
-- **`:=`.** `r[3:0] := v;` is `S017` "Bit range as a target". The text of today shows a struct, so the row gets a text that names the fix: drive the whole value. A wire, a register, an output, and a child input keep one whole binding. `S018` does not change.
-- **`=`.** `v[3:0] = p;` on a `let mut` local is `S010` "Bit range as a place". The text names the whole value with a concatenation.
-- **A `mut` actual.** A range as the argument of a `mut` parameter is `S010` "Bit range as a place" too.
+- **`:=`.** `r[3:0] := v;` and `r[3] := b;` on a `UInt` are `S017` "Bit range as a target". The row gets a text that names the fix: drive the whole value. By ADR 0052, each leaf of a resource keeps exactly one binding, and a bit is no leaf.
+- **`=`.** `v[3:0] = p;` and `v[3] = p;` on a `let mut` local of a `UInt` are `S010` "Bit range as a place". The text names the whole value with a concatenation.
+- **A `mut` actual.** A range or a bit index of a `UInt` as the argument of a `mut` parameter is `S010` "Bit range as a place" too.
 
 The parser accepts the range as a place step, so each case gets a typed text at the evaluation, not `S001` "expected `;`".
 
@@ -297,7 +297,7 @@ The width check finds most errors of the first two rows, because the two parses 
 
 **Operands.** Each operand is a `UInt[W]` or a `Bool`, static or hardware. A `Bool` has 1 bit, so `upper ## remainder[31:0] ## fits` needs no `reinterpret`. Two `Bool` operands give a `UInt[2]`. Each other operand is `S010` (section 8): `SInt`, a struct, an enum, an array, a tuple, `Int`, `Nat`, and each other static value. A hardware data type gets a `reinterpret` fix, and a static value gets a width fix.
 
-**No type from the other operand.** The width of each operand is the information, so `##` gives no type to an integer operand. The operand rule of the other binary operators thus does not apply. `x ## 0` is `S010`, because `0` has no width. `x ## UInt[2](0)` and, with ADR 0050, `x ## 0.u(2)` are valid.
+**No type from the other operand.** The width of each operand is the information, so `##` gives no type to an integer operand. The operand rule of the other binary operators thus does not apply. `x ## 0` is `S010`, because `0` has no width. A select of integers of ADR 0050 gets no type either: `x ## (if (c) { 1 } else { 2 })` is `S011` "Select of integers without a type" at the `if`. `x ## UInt[2](0)` and, with ADR 0050, `x ## 0.u(2)` are valid.
 
 **Width.** `UInt[A] ## UInt[B]` has the type `UInt[A + B]`. A sum above 65536 is `S012`, as each width is.
 
@@ -337,23 +337,23 @@ The emitted SystemVerilog is `x[7:4]` and `x[3]`, as `firtool` writes for the li
 
 No code is new, and no code goes away. The rule `arch-codes` thus sees no change. The rows of section 6.2 of the front-end spec, with `{v}` the text of the operand value as today:
 
-| Code   | Case                                  | Message                                                                                                    |
-| ------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `S010` | Index of a value (changed)            | an index needs an array, a list, a tuple, or a UInt, not {v}; remove the index                             |
-| `S010` | Bit index of other data (new)         | an index of {v} needs a UInt; write `reinterpret(UInt[{n}], x)[i]`                                         |
-| `S010` | Bit range of a container (new)        | a bit range `[hi:lo]` needs a UInt, not {v}; select each element with a static index                       |
-| `S010` | Bit range of other data (new)         | a bit range `[hi:lo]` needs a UInt, not {v}; write `reinterpret(UInt[{n}], x)[hi:lo]`                      |
-| `S010` | Bit range of a static value (new)     | a bit range `[hi:lo]` needs a UInt, not {v}; give the value a width first, for example `UInt[8](n)[3:0]`   |
-| `S010` | Bit range of a type (new)             | a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`                                       |
-| `S010` | Bit range as a place (new)            | a bit range is not a place; assign the whole value, for example `v = v[7:4] ## x;`                         |
-| `S017` | Bit range as a target (new)           | a bit range is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`                   |
-| `S010` | Concatenation of other data (new)     | an operand of `##` needs a UInt or a Bool, not {v}; write `reinterpret(UInt[{n}], x)`                      |
-| `S010` | Concatenation of a static value (new) | an operand of `##` needs a UInt or a Bool, not {v}; give the value a width first, for example `UInt[8](n)` |
-| `S013` | Bit out of range (new)                | the bit {i} is out of range for {t}; use a bit from {m} down to 0                                          |
-| `S013` | Bit range out of range (new)          | the bit range [{hi}:{lo}] is out of range for {t}; use bounds from {m} down to 0                           |
-| `S013` | Reversed bit range (new)              | the bit range [{hi}:{lo}] has its high bound below its low bound; write [{lo}:{hi}]                        |
+| Code   | Case                                  | Message                                                                                                 |
+| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `S010` | Index of a value (changed)            | an index needs an array, a list, a tuple, or a UInt, not {v}; remove the index                          |
+| `S010` | Bit index of other data (new)         | an index of {v} needs a UInt; write `reinterpret(UInt[{n}], x)[i]`                                      |
+| `S010` | Bit range of a container (new)        | a bit range `[hi:lo]` needs a UInt, not {v}; select each element with a static index                    |
+| `S010` | Bit range of other data (new)         | a bit range `[hi:lo]` needs a UInt, not {v}; write `reinterpret(UInt[{n}], x)[hi:lo]`                   |
+| `S010` | Bit range of a static value (new)     | a bit range `[hi:lo]` needs a UInt, not {v}; give the value a width first, for example `n.u(8)[3:0]`    |
+| `S010` | Bit range of a type (new)             | a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`                                    |
+| `S010` | Bit range as a place (new)            | a bit range or a bit index is not a place; assign the whole value, for example `v = v[7:4] ## x;`       |
+| `S017` | Bit range as a target (new)           | a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;` |
+| `S010` | Concatenation of other data (new)     | an operand of `##` needs a UInt or a Bool, not {v}; write `reinterpret(UInt[{n}], x)`                   |
+| `S010` | Concatenation of a static value (new) | an operand of `##` needs a UInt or a Bool, not {v}; give the value a width first, for example `n.u(8)`  |
+| `S013` | Bit out of range (new)                | the bit {i} is out of range for {t}; use a bit from {m} down to 0                                       |
+| `S013` | Bit range out of range (new)          | the bit range [{hi}:{lo}] is out of range for {t}; use bounds from {m} down to 0                        |
+| `S013` | Reversed bit range (new)              | the bit range [{hi}:{lo}] has its high bound below its low bound; write [{lo}:{hi}]                     |
 
-The placeholders: `{n}` is `data_bits` of the type of the operand, `{t}` is the type, and `{m}` is `W - 1`. "Bit index of other data" and "Bit range of other data" apply to an operand of a hardware data type that is not a `UInt`. "Bit range of a static value" applies to each other value that is not a container, for example `Int` or `String`. "Concatenation of other data" applies to an operand of a hardware data type that is not a `UInt` or a `Bool`. "Concatenation of a static value" applies to each other operand, for example `Int`, `Nat`, or a container. Each `##` row stands at the position of its operand.
+The placeholders: `{n}` is `data_bits` of the type of the operand, `{t}` is the type, and `{m}` is `W - 1`. "Bit index of other data" and "Bit range of other data" apply to an operand of a hardware data type that is not a `UInt`. "Bit range of a static value" applies to each other value that is not a container, for example `Int` or `String`. "Concatenation of other data" applies to an operand of a hardware data type that is not a `UInt` or a `Bool`. "Concatenation of a static value" applies to each other operand, for example `Int`, `Nat`, or a container. Each `##` row stands at the position of its operand. The rows "Bit range as a place" and "Bit range as a target" also cover a bit index of a `UInt`. The width fix `n.u(8)` is the form of ADR 0050.
 
 The row "Index of a value" is new in the table, and its text changes. Its site is `unlisted` in `tests/inventory/spec-texts.txt` today (#354), so the inventory line goes away. One pin changes: `tests/source/check/s010_typeof_memory_step.si` gets "an index needs an array, a list, a tuple, or a UInt, not a memory".
 
@@ -583,7 +583,7 @@ The core IR keeps its rule `E005`. A value of width 0 lowers to no node, as an e
 - The core IR of a selection gets smaller: one `extract` and no shift.
 - A `UInt[W]` and a `[Bool; W]` have one index rule: static, in range, and `S013` outside.
 - A signed value, a `Bool`, and an aggregate need one visible `reinterpret` before a selection. A mistake in the sign is not silent.
-- A partial drive stays impossible. A write of a field joins the whole value with `##`.
+- A partial drive of the bits of a `UInt` stays impossible. A write of a bit field joins the whole value with `##`.
 - `base` loses `bits` and `bit`, and each call in `lib/` changes.
 - A concatenation is `a ## b`, first operand high, with `UInt` and `Bool` operands. `{` keeps its meanings of today. The library moves to `##` with the ranges, so each line of Rocket changes once.
 
