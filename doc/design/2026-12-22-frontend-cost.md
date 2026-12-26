@@ -96,6 +96,7 @@ The cost model:
   An `if` or a name that selects an existing value passes the reference on, so a later binding of it is a copy.
 - A call of a builtin or of a constructor `T(x)` charges the sizes of its arguments as copies, before the type check and the conversion.
   The builtins are `resize`, `reinterpret`, `static_assert`, and `error`, and from slice 2 on `str` and `list`.
+  From ADR 0050 on, `u` and `s` are builtins too (F84).
   `len` only refers to its argument, so it charges no copy.
 - An explicit block `{ ... }` is one statement and charges once.
   The body of a call, each `comptime if` branch, and each loop iteration charge once each.
@@ -626,6 +627,22 @@ An **unpack** converts a value of `UInt[n]` to `D`.
 
 `Source.Eval` and `Source.Flatten` give the exact charges of these rules, as for each rule of this section.
 `Proof/Fuel` covers them for `eval_cost`.
+
+ADR 0050 adds these charges ([the front-end spec](2026-10-09-frontend.md), sections 5.1, 5.4, and 5.6):
+
+- **Select of integers.**
+  The `if` or the `match` of a select of integers charges at its evaluation, as a hardware `if` or `match` with static arms does.
+  Each compare of two static integer arms charges as a static equality.
+  The select then waits for its type with no charge.
+  At its typed use at `UInt[W]` or `SInt[W]`, each arm charges its conversion in arm order, as a static integer at that type does.
+  Then an `if` charges 1 plus 3 for its `mux` node, as each hardware `if` on scalars does.
+  A `match` with `m` arms charges `1 + 2m` for its `onehot` node.
+  The arms of a nested select charge before the node of their own select.
+- **Width calls.**
+  A call of `u` or `s` charges as a call of a builtin: its node, its function name, its arguments, and their copies.
+  Then the conversion charges the size of the receiver plus the size of the result, as `T(x)` of a scalar type does.
+  The charge comes before the fit check.
+  The conversion is an operation that gives a finite value, so the size limit below has no check for it.
 
 ADR 0043 adds this charge ([the front-end spec](2026-10-09-frontend.md), section 5.6):
 
