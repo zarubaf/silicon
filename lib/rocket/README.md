@@ -10,7 +10,7 @@
 - `IBuf`, its instruction buffer
 - `HellaCacheArbiter`, the arbiter of its data cache
 - `CSRFile`, its control and status registers
-- The decode of `Rocket`, the core itself. The pipeline of `Rocket` comes in later pull requests ([issue #678](https://github.com/zarubaf/silicon/issues/678))
+- `Rocket`, the core itself, with its pipeline and its decode
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -377,7 +377,7 @@ The outputs of the port fall in three groups:
 | The reference has no such output, and the output has logic | `io_status_mie`, `_mpie`, `_mpp`, `_cease`, `_prv`, `_dprv`, `_mpv`, `_gva`, `io_bp_0_control_dmode`, `io_trace_0_priv`, `_cause`, `_tval`, `_interrupt`, `io_trap_return`, `io_rw_stall`, `io_csrw_counter`, and each `io_customCSRs_N_ren`, `_wen`, `_wdata`, `_value` other than `io_customCSRs_0_value` | A vector only: `csr_ports.si`, and `csr.si` for `io_csrw_counter` |
 | Constant in this configuration | The other fields of `io_status`. Each field of `io_gstatus`, `io_hstatus`, `io_ptbr`, `io_hgatp`, and `io_vsatp`. `io_fcsr_rm`, `io_fiom`, and the decode outputs of F, V, and RoCC. The constant fields of `io_bp_0_control` and `io_bp_0_textra`, and each `io_pmp_N_cfg_res` | A vector only: `csr_constants.si` |
 
-## The decode of `Rocket`
+## `Rocket`
 
 `Rocket` is the core of the tile. It has the configuration of `TinyRocketConfig`:
 
@@ -392,8 +392,6 @@ The outputs of the port fall in three groups:
 | Branch prediction | No branch target buffer |
 | Clock gate | None. The gated clock of the Chisel source is the clock |
 | Trace and checks of the Chisel source | The commit log, the `coreMonitorBundle`, the covers, and the assertions are not in the port |
-
-This version has the decode of the core only: the function `decode` and its table. The pipeline comes in later pull requests.
 
 `decode(inst)` gives the control signals of a 32-bit instruction, the Chisel bundle `IntCtrlSigs`. The table has the rows of the Chisel tables of this configuration:
 
@@ -415,6 +413,42 @@ A check in scratch compares the decode with the decode logic of the reference `R
 `decode_completed(inst)` adds these values. It is the don't-care completion that the Chisel minimizer chose for `TinyRocketConfig`. The completion is a fact about the reference function, read from the reference netlist. It changes no signal of a legal instruction. Another configuration or another version of the generator has another completion. `decode` stays the specified function, and the core uses `decode_completed`.
 
 The completion is a table of 17 cubes: a mask, a value, and the signals that the cube sets. The first three cubes are LR.W with a `funct3` other than 2, which the minimizer decodes as LR.W. The other cubes are ECALL, EBREAK, MRET, DRET, WFI, and CEASE with other values in the low four bits of the opcode. The minimizer gives them the CSR command of a system instruction. A tool in scratch made the cubes from the reference function, not from its text. It removed the legal encodings from each term of each signal, and it merged the cubes that remained.
+
+### The pipeline of `Rocket`
+
+`Rocket` is a pipeline of five stages: fetch in the front end, decode, execute, memory, and write-back. The port follows the Chisel class line by line for this configuration. The children have the instance names of the reference:
+
+| Instance | Module | Note |
+| -- | -- | -- |
+| `ibuf` | `IBuf` | The instruction buffer with its expander |
+| `csr` | `CSRFile` | Its one clock is the clock of the core. The reference drives both of its clocks with that clock |
+| `bpu` | `BreakpointUnit` |  |
+| `alu` | `RocketALU` |  |
+| `div` | `MulDiv` | It computes each multiply and each divide |
+| `ll_arb` | `LLWBArbiter` | The arbiter of the late writes, with `priority_arbiter` of the package `util`. The inputs 1 and 2 (RoCC and the vector unit) are off |
+| `PlusArgTimeout` | None | The reference has this instance. With `SYNTHESIS`, it has only a reader of a plus argument, and nothing reads its output. The port does not have it |
+
+The register file is a register array `rf` of 31 words, because a Silicon memory has no read in the same cycle ([issue #698](https://github.com/zarubaf/silicon/issues/698)). The register `xN` is the word `rf[~N]`, as the Chisel `RegFile` indexes its memory. Thus the word `i` pairs with the word `i` of the reference memory `rf_ext`. Nothing writes `x0`, and a read of `x0` takes the bypass source 0.
+
+The registers have the names of the reference. A Chisel bundle register is one register for each field, for example `ex_ctrl_jalr`. Two kinds of Chisel registers are not in the port, and the reference does not have them either:
+
+- A register that nothing reads in this configuration, for example `wb_reg_rs2`, `mem_ctrl_sel_alu1`, `ex_reg_btb_resp`, and the registers of the trace.
+- A register with no reset that only takes a constant, for example `ex_ctrl_vec`, `ex_reg_hls`, and `mem_reg_sfence`. `firtool` gives such a register its constant.
+
+`mem_reg_slow_bypass` is `mem_mem_cmd_bh` in the reference, because `firtool` names it after the value that reads it.
+
+This version has the ports of the reference module `Rocket`. The Chisel class has more ports: the other fields of `io_imem`, `io_dmem`, and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector`. A later version adds them ([issue #813](https://github.com/zarubaf/silicon/issues/813)). The core reads some inputs of these groups. The port gives them the value that the tile gives them in this configuration:
+
+| Chisel input | Value |
+| -- | -- |
+| `io_dmem_s2_xcpt_gf_ld`, `io_dmem_s2_xcpt_gf_st` | 0: no hypervisor |
+| `io_dmem_clock_enabled` | 1 |
+| `io_dmem_perf_release` | 0: the data cache is a scratchpad |
+| `io_rocc_cmd_ready` | 0: no RoCC |
+| `io_fpu_toint_data` | 0: no FPU |
+| `io_traceStall` | 0 |
+
+The core uses `decode_completed`. It ties the inputs of `csr` that the reference ties. The custom CSRs get no stall and no write from outside. The inputs of the hypervisor, the FPU, and RoCC are 0.
 
 ## What is proven, and where
 
@@ -448,15 +482,18 @@ The completion is a table of 17 cubes: a mask, a value, and the signals that the
 | The decode of `Rocket` is equal to the decode logic of the reference `Rocket` of `TinyRocketConfig` on each legal encoding, and its `legal` is equal on each encoding | Yosys `sat` on a miter of the two in scratch. The decode logic of the reference is inside the module `Rocket`, so the check reads it out of that text into a module of its own | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The signals of each row of the decode table, and 0 for illegal encodings | The vectors of [`decode.si`](../../tests/source/lib/rocket/decode.si) in both front ends and in Verilator | CI |
 | `decode_completed` is equal to the decode logic of the reference on each encoding, for `legal` and each of the 18 signals of the reference. It is equal to `decode` on each legal encoding | Yosys `sat -prove` on two miters in scratch | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678) |
+| `Rocket` runs a program to the end stores of an ISA model. The program has each class of instruction of RV32IMC, the bypasses, and a use after a load. It also has the multiplies and divides, the branches, the CSR instructions, and three traps | The vectors of [`core.si`](../../tests/source/lib/rocket/core.si) in both front ends and in Verilator. They do not check the cycle of an instruction | CI |
+| `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
 | The completion on its cubes, and `decode` elsewhere | The vectors of [`decode_completed.si`](../../tests/source/lib/rocket/decode_completed.si) in both front ends and in Verilator | CI |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si`, `arbiter.si`, and the four files `csr*.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. The vectors of the four files `csr*.si` come from a model of the RISC-V privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model that reads the Chisel tables and the encodings of Rocket Chip, with 0 for each free column. A change of `lib.si` needs the new digest in `rocket.deps`.
+The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si`, `arbiter.si`, and the four files `csr*.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. The vectors of the four files `csr*.si` come from a model of the RISC-V privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model that reads the Chisel tables and the encodings of Rocket Chip, with 0 for each free column. The vectors of `core.si` and `core_trap.si` come from an ISA model of RV32IMC in machine mode and debug mode. A change of `lib.si` needs the new digest in `rocket.deps`.
 
 ## Open
 
 - The modules before `HellaCacheArbiter` keep the border of the reference, not the full interface ([issue #813](https://github.com/zarubaf/silicon/issues/813)).
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
-- The pipeline of `Rocket` is not in the package yet (#678).
+- `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
+- No proof of `Rocket` against the reference yet (#678). The vectors of the core check the end state of a program, not the cycle of each instruction.
