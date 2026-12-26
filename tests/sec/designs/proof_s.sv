@@ -261,3 +261,41 @@ module p_two_child(input clock, input clock_b, input reset, input [3:0] x, outpu
   assign y = q;
   assign z = g;
 endmodule
+
+// The counter with its next value as a wire.
+module slow(input clock, input reset, output o);
+  reg [3:0] b;
+  wire [3:0] n = b + 4'd1;
+  always @(posedge clock) if (reset) b <= 4'd0; else b <= n;
+  assign o = b[3];
+endmodule
+
+// The wrapper with the bit as a concatenation.
+module wrap(input clock, input reset, input [3:0] d, output [3:0] q);
+  wire [3:0] t;
+  inc i (.d(d), .o(t));
+  assign q = {t[3:1], ~t[0]};
+endmodule
+
+// A child with a pin of the direction `inout`.
+module pad(input clock, input reset, input [3:0] d, inout [3:0] io, output [3:0] q);
+  assign q = d;
+endmodule
+
+module p_pad(input clock, input reset, input [3:0] x, output [3:0] y);
+  wire [3:0] w;
+  pad u (.clock(clock), .reset(reset), .d(x), .io(w), .q(y));
+endmodule
+
+module p_slow(input clock, input reset, output y);
+  slow u (.clock(clock), .reset(reset), .o(y));
+endmodule
+
+// A child of one text inside a child with a proof.
+module inc(input [3:0] d, output [3:0] o);
+  assign o = d + 4'd1;
+endmodule
+
+module p_wrap(input clock, input reset, input [3:0] x, output [3:0] y);
+  wrap u (.clock(clock), .reset(reset), .d(x), .q(y));
+endmodule

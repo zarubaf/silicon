@@ -179,3 +179,40 @@ endmodule
 module g_one(input clock, input reset, input [3:0] x, input e, output [3:0] y);
   p_one p (.clock(clock), .reset(reset), .x(x), .e(e), .y(y));
 endmodule
+
+// A counter whose output shows only its high bit: smtbmc gives no proof at its depth.
+module slow(input clock, input reset, output o);
+  reg [3:0] a;
+  always @(posedge clock) a <= reset ? 4'd0 : a + 4'd1;
+  assign o = a[3];
+endmodule
+
+// A wrapper of `inc` with its output inverted in one bit.
+module wrap(input clock, input reset, input [3:0] d, output [3:0] q);
+  wire [3:0] t;
+  inc i (.d(d), .o(t));
+  assign q = t ^ 4'h1;
+endmodule
+
+// A child with a pin of the direction `inout`.
+module pad(input clock, input reset, input [3:0] d, inout [3:0] io, output [3:0] q);
+  assign q = d;
+endmodule
+
+module p_pad(input clock, input reset, input [3:0] x, output [3:0] y);
+  wire [3:0] w;
+  pad u (.clock(clock), .reset(reset), .d(x), .io(w), .q(y));
+endmodule
+
+module p_slow(input clock, input reset, output y);
+  slow u (.clock(clock), .reset(reset), .o(y));
+endmodule
+
+// A child of one text inside a child with a proof.
+module inc(input [3:0] d, output [3:0] o);
+  assign o = d + 4'd1;
+endmodule
+
+module p_wrap(input clock, input reset, input [3:0] x, output [3:0] y);
+  wrap u (.clock(clock), .reset(reset), .d(x), .q(y));
+endmodule

@@ -1,0 +1,9 @@
+# A pair that passes, with the name of the pair below it.
+
+[reference]
+file = "../../designs/dup_xor.sv"
+top = "cx"
+
+[subject]
+file = "../../designs/dup_xnor.sv"
+top = "cx"

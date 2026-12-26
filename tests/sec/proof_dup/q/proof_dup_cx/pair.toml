@@ -1,0 +1,9 @@
+# A pair that fails, with the name of the pair above it.
+
+[reference]
+file = "../../../designs/dup_id.sv"
+top = "cx"
+
+[subject]
+file = "../../../designs/dup_not.sv"
+top = "cx"

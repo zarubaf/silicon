@@ -1,0 +1,15 @@
+# A proof that `smtbmc` cannot end at its depth: `UNKNOWN`.
+map = "map.txt"
+engines = ["smtbmc yices"]
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "slow"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "slow"
+clock = "clock"
+reset = "reset"
