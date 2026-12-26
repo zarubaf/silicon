@@ -38,7 +38,7 @@
 
 mod child;
 mod engine;
-mod map;
+pub(crate) mod map;
 mod miter;
 mod names;
 mod pattern;
@@ -64,17 +64,17 @@ use rtlil::{End, Use};
 const ENGINES: [&str; 2] = ["smtbmc yices", "abc pdr"];
 
 /// One side of a pair.
-struct Source {
+pub(crate) struct Source {
     /// A `.sv` file, or a `.si` file for `silicon build`.
-    file: PathBuf,
+    pub(crate) file: PathBuf,
     /// The module of a `.sv` file, or the top selection of a `.si` file.
     top: String,
     /// The clock inputs. The first one is the clock of the reset.
-    clocks: Vec<String>,
+    pub(crate) clocks: Vec<String>,
     /// The reset input, if the side has one.
-    reset: Option<String>,
+    pub(crate) reset: Option<String>,
     /// Whether the reset acts on 0.
-    low: bool,
+    pub(crate) low: bool,
     /// The dependency map of a `.si` file that imports a package.
     deps: Option<PathBuf>,
 }
@@ -87,8 +87,8 @@ impl Source {
 }
 
 /// The file `pair.toml` of one pair.
-struct Pair {
-    sides: [Source; 2],
+pub(crate) struct Pair {
+    pub(crate) sides: [Source; 2],
     map: Option<PathBuf>,
     /// Whether the register map comes from the Verilog name maps.
     names: bool,
@@ -97,11 +97,11 @@ struct Pair {
     exempt: Option<String>,
     /// The outputs that the miter compares only after the reset of cycle 0
     /// (the design, section 4.14).
-    after_reset: Vec<String>,
+    pub(crate) after_reset: Vec<String>,
 }
 
 /// Reads the text `text` of the file `pair.toml` in the directory `dir`.
-fn pair(dir: &Path, text: &str) -> Result<Pair> {
+pub(crate) fn pair(dir: &Path, text: &str) -> Result<Pair> {
     let table: toml::Table = text.parse()?;
     let string = |table: &toml::Table, key: &str| {
         let value = table.get(key).and_then(toml::Value::as_str);
@@ -175,7 +175,7 @@ fn pair(dir: &Path, text: &str) -> Result<Pair> {
 
 /// The Verilog file and the top module of `source`. `silicon build` writes
 /// the file of a Silicon source into `dir`.
-fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
+pub(crate) fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, String)> {
     if source.file.extension().is_none_or(|e| e != "si") {
         return Ok((source.file.clone(), source.top.clone()));
     }
@@ -459,15 +459,22 @@ fn record(
     record
 }
 
+/// The lines of the register map of `pair`: from the name maps of its two
+/// Silicon sides, which `silicon build` writes into `dir`, or from its file
+/// `map`.
+pub(crate) fn register_map(pair: &Pair, silicon: &Path, dir: &Path) -> Result<Vec<map::Pair>> {
+    Ok(match &pair.map {
+        _ if pair.names => name_pairs(pair, silicon, dir)?,
+        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
+        None => Vec::new(),
+    })
+}
+
 /// The result line of the pair `pair` with the name `name`. The files of
 /// the tools go to `dir`.
 fn compare(name: &str, pair: &Pair, silicon: &Path, dir: &Path) -> Result<String> {
     std::fs::create_dir_all(dir)?;
-    let pairs = match &pair.map {
-        _ if pair.names => name_pairs(pair, silicon, dir)?,
-        Some(file) => map::parse(&std::fs::read_to_string(file)?)?,
-        None => Vec::new(),
-    };
+    let pairs = register_map(pair, silicon, dir)?;
     let children: Vec<[&str; 2]> = pairs
         .iter()
         .filter(|p| p.kind == map::Kind::Child)
@@ -577,7 +584,7 @@ fn summary(lines: &[String]) -> String {
 
 /// The problems of the result lines `lines` against the inventory `text`.
 /// An error is a problem also when the inventory lists it.
-fn audit(text: &str, lines: &[String]) -> Vec<String> {
+pub(crate) fn audit(text: &str, lines: &[String]) -> Vec<String> {
     let listed: Vec<&str> = text.lines().collect();
     let unlisted = |l: &&String| !listed.contains(&l.as_str()) || l.starts_with("ERROR ");
     let absent = listed
