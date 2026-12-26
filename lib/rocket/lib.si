@@ -1693,10 +1693,13 @@ pub module CSRFile() {
 
     // A write, a set, or a clear. The custom CSRs are 0x7C1 (the chicken bits), `marchid`,
     // `mvendorid`, and `mimpid`, in the order of the Chisel source. A read of a custom CSR that
-    // stalls blocks each write.
+    // stalls blocks each write. A read (`ren`) compares the address exactly, and a write (`wen`)
+    // uses the decode of the read mux, as in the Chisel source. `mvendorid` reads 0, so no output
+    // of the reference shows its decode. Each cover of the reference widens its CSR from the bit 0
+    // up to the first bit that reaches another CSR, and that rule gives 0xF10 and 0xF11.
     let ids = [0x7C1, 0xF12, 0xF11, 0xF13];
     let values = [read(reg_custom_0), MARCHID, UInt[32](0), MIMPID];
-    let decoded = [d_custom, d_marchid, addr == 0xF11, d_mimpid];
+    let decoded = [d_custom, d_marchid, near(1, addr, 0xF11), d_mimpid];
     let mut requests = [CustomRequest; 4]();
     let mut reads = [Bool; 4]();
     let mut rw_stall = false;
