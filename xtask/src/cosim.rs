@@ -680,7 +680,7 @@ mod tests {
             (
                 "PASS",
                 &none,
-                "AGREE a: sec PASS; simulation: no mismatch in 100 cycles",
+                "AGREE a: sec PASS; simulation: no mismatch in 1200 cycles",
             ),
             ("PASS", &found, "ERROR a: sec PASS; simulation: a mismatch"),
             (
@@ -699,7 +699,7 @@ mod tests {
             );
         }
         let steps = line("a", "FAIL by an engine", &none, 2, budget);
-        assert!(steps.ends_with("no mismatch in 200 steps over 4 seeds"));
+        assert!(steps.ends_with("no mismatch in 2400 steps over 4 seeds"));
         let text = "PASS a: a proof\nFAIL b: no engine: why\nFAIL c: a counterexample of x\n\
                     FAIL d: no trace reaches cycle 2\nUNKNOWN e: no proof\n";
         let classes = sec_classes(text);
