@@ -22,7 +22,16 @@ This ADR decides the forms, the types, the bounds, the left side of `:=`, the co
 
 A call names the low bit and the width, `b::bits(LO, N, x)`. The data sheet and the Chisel source name the high bit and the low bit. Thus each call needs the sum `LO + N - 1` in the head of the reader. The issue text of #835 shows the risk. It reads `b::bits(66, 33, 32, remainder)` as `remainder[65:33]`, but the call gives the bits 64 to 33. The Chisel source of `MulDiv` has `remainder(2*w, w+1)` with `w = 32`, which is also 64 to 33.
 
-Of the 216 calls, 214 have literal bounds. Two calls compute a bound in a `comptime for`: `b::bit(i, m_interrupts)` and `b::bits(8 * (i % 4), 8, wdata)`. Eighteen calls use the long form with the width of the operand first, for example `b::bits(66, 0, 32, remainder)`.
+The review of this ADR sorted the 216 calls into four classes:
+
+| Class                                | Calls | Example                          | New form                             |
+| ------------------------------------ | ----- | -------------------------------- | ------------------------------------ |
+| A static range of a name             | 121   | `b::bits(7, 5, c)`               | `c[11:7]`                            |
+| A static bit of a name               | 91    | `b::bit(31, io_in1)`             | `io_in1[31]`                         |
+| An expression as the operand         | 2     | `b::bit(0, sboard >> rd)`        | `(sboard >> rd)[0]`                  |
+| A bound computed in a `comptime for` | 2     | `b::bits(8 * (i % 4), 8, wdata)` | `wdata[8 * (i % 4) + 7:8 * (i % 4)]` |
+
+Eighteen calls use the long form with the width of the operand first, for example `b::bits(66, 0, 32, remainder)`. Each class has a form in section 1, so no call stays in the library.
 
 ### What exists today
 
@@ -91,7 +100,7 @@ The options:
 | Option                                                 | For                                                                                                                                                     | Against                                                                                                                                              |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A. `x[hi:lo]` and `x[i]` (recommended)                 | The form of each HDL and of the data sheet. The bounds are the numbers of the data sheet, so no sum is necessary. The emitted Verilog has the same text | A second meaning of `:` next to the type of a declaration. A user from Rust reads it as foreign                                                      |
-| B. `x[lo +: n]` of SystemVerilog, also or alone        | Generic code gives the low bit and the width, as `b::bits` does. The width is visible in the source                                                     | Two forms of one selection break "one way". One of the 216 calls of Rocket has this shape. `+:` is a new token                                       |
+| B. `x[lo +: n]` of SystemVerilog, also or alone        | Generic code gives the low bit and the width, as `b::bits` does. The width is visible in the source                                                     | Two forms of one selection break "one way". Two sites of `lib/` have this shape. `+:` is a new token                                                 |
 | C. `x[lo..hi]`, the range of `comptime for`            | The language already has `..` in `comptime for i in 0..N`. A reuse of the form keeps one concept of a range                                             | `..` excludes its upper end, so `x[7:0]` becomes `x[0..8]`. The low bound comes first, against each data sheet. The range of a loop is no expression |
 | D. `x[lo..=hi]`                                        | It includes both ends, as the data sheet does                                                                                                           | A new token `..=` and a second range form. The low bound still comes first                                                                           |
 | E. Keep `b::bits(lo, n, x)`                            | No change of the grammar                                                                                                                                | The owner rejected it on the evidence of Rocket                                                                                                      |
@@ -99,7 +108,7 @@ The options:
 
 Option C has a fair case: the language already has a range, and one concept is better than two. But the range of a loop counts up and excludes its end. A bit range of an HDL counts down and includes its ends. A reuse of `..` with the bit order thus gives `x[7..0]`, a range that `comptime for` reads as empty. A reuse with the loop order gives `x[0..8]`, which nobody reads as the low byte at a glance. The two concepts differ, so they keep two forms.
 
-Option B has a fair case for generic code. In Rocket, one call of 216 has its low bit and its width as computed values: `b::bits(8 * (i % 4), 8, wdata)`. Option A writes it as `wdata[8 * (i % 4) + 7:8 * (i % 4)]`. A `let lo = 8 * (i % 4);` first gives `wdata[lo + 7:lo]`. This cost is small, so B does not pay for a second form.
+Option B has a fair case for generic code. Two sites of `lib/` would use it: `b::bits(8 * (i % 4), 8, wdata)` in Rocket near the line 1797, and `last_beat` in `lib/tilelink`. Option A writes it as `wdata[8 * (i % 4) + 7:8 * (i % 4)]`. A `let lo = 8 * (i % 4);` first gives `wdata[lo + 7:lo]`. This cost is small, so B does not pay for a second form.
 
 **The grammar.** The v0.1 grammar changes in two rules:
 
@@ -167,6 +176,21 @@ A later ADR can permit a hardware index for both forms together, with one rule.
 
 `a[i]` on an array selects an element, and `x[i]` on a `UInt[W]` selects a bit. One rule gives both meanings: a `UInt[W]` is a vector of `W` bits, and its index selects in the view `[Bool; W]`. Thus `x[i]` equals `reinterpret([Bool; W], x)[i]`, which is valid today. The new form does not add a concept. It removes the `reinterpret` from a view that each HDL reader already has. The bit 0 is the element 0, as in the packing order of [ADR 0042](0042-reinterpret-gives-the-bits-of-each-hardware-data-type.md).
 
+**The view applies to reads only.** A write through the view is valid today in three explicit steps:
+
+```text
+let mut b = reinterpret([Bool; 8], v);
+b[3] = p;
+v = reinterpret(UInt[8], b);
+```
+
+This ADR does not make `v[3] = p` valid. The reasons:
+
+- No site of `lib/` writes one bit of a local. The two writes of a field in Rocket write a struct field with `b::cat`.
+- [ADR 0044](0044-place-update-binds-only-the-new-part.md) binds the leaves of the new part. A bit is a part of one leaf, so the update needs a new rule below a leaf.
+- A write of a range belongs with a range on the left of `:=`. Section 5 and question (d) of "Open" keep both for one later ADR.
+- A later ADR can permit the write with no break. Each such source is `S010` now.
+
 The postfix `[` already has more than one meaning by its operand. It gives a type with `UInt[8]`, a struct specialization with `P[8]`, a port of a family with `req[k]`, and a character of a string with `s[i]`. A bit index is one more case of this kind.
 
 A chain reads from left to right:
@@ -181,8 +205,8 @@ A chain reads from left to right:
 
 A bit range and a bit index are no target. The rule is the rule of today for a part of an array or a struct:
 
-- **`:=`.** `x[7:0] := v;` is `S017` with the text of today: "a `:=` target is a whole resource, not a part of a value". A wire, a register, an output, and a child input keep one whole binding. `S018` does not change.
-- **`=`.** `v[3:0] = p;` on a `let mut` local is `S010` "Bit range as a place". The text names `b::cat` with the whole value.
+- **`:=`.** `r[3:0] := v;` is `S017` "Bit range as a target". The text of today shows a struct, so the row gets a text that names the fix: drive the whole value. A wire, a register, an output, and a child input keep one whole binding. `S018` does not change.
+- **`=`.** `v[3:0] = p;` on a `let mut` local is `S010` "Bit range as a place". The text names the whole value with a concatenation.
 - **A `mut` actual.** A range as the argument of a `mut` parameter is `S010` "Bit range as a place" too.
 
 The parser accepts the range as a place step, so each case gets a typed text at the evaluation, not `S001` "expected `;`".
@@ -191,17 +215,75 @@ Real code needs no partial write. Chisel has no assignment to a part of a `UInt`
 
 A local place update of a range has one clear meaning by [ADR 0044](0044-place-update-binds-only-the-new-part.md): the root gets a new leaf of `concat` and `extract` nodes. It can come later with no break. The register update keeps its one `:=`.
 
-### 6. Concatenation stays in the library
+### 6. Concatenation: the main finding, and the choice of the owner
 
-Concatenation is out of scope. The form for two parts stays `b::cat(high, low)`, with the widths inferred by [ADR 0043](0043-a-call-can-leave-out-the-static-arguments-that-argument-types-fix.md). `b::cat_array(parts)` joins parts of one width. Both give one `concat` node and `{a, b}` in the Verilog.
+The ranges remove the sums from Rocket. The concatenation is then the main cost of reading that remains. This section gives the owner the candidates in code. The recommendation is option (i).
 
-The reasons:
+**The problem.** Rocket joins values in 58 places: 35 tuples with `reinterpret` and 23 calls of `b::cat`. Two orders meet in each tuple:
 
-- **A different concept.** A range selects from one value. A join builds one value from many. The owner decision names the range and the bit.
-- **The grammar of `{a, b}`.** A `{` at the start of a statement opens a block. The probe shows that `{` is free at the start of an expression. But `if (c) { {a, b} } else { ... }` and a block statement `{a, b};` then read alike. The rule needs its own ADR.
-- **A form exists.** `reinterpret(UInt[N], (low, high))` and `b::cat` give the best output already.
+- A tuple lists its parts from the low end. `reinterpret(UInt[5], (c, a))` gives `(concat a c)`: the first element takes the low bits (front-end spec, section 5.1, **Bits of a value**).
+- Each range inside the tuple reads from the high end, `c[10:9]`.
 
-The cost stays visible. A tuple lists its parts from the low end, against the order of the data sheet. The RVC immediates of Rocket show it in the examples below. An ADR on a concatenation form can follow this one with that evidence (Open).
+Thus the order flips at two levels. The text reads backwards against Chisel `Cat`, against SystemVerilog `{}`, and against the immediate tables of the RISC-V specification. These list the high part first.
+
+`b::cat(high, low)` has the high-first order, but it has two other limits:
+
+- It takes exactly two parts, so three parts nest: `b::cat(a, b::cat(b, c))`. The language has no variadic function.
+- It takes `UInt` only. A `Bool` part, such as `fits` or `c[12]`, needs `reinterpret(UInt[1], x)` or the range `x[i:i]`.
+
+**The candidates.**
+
+- **(i) An infix operator `a ## b`, as in Chisel.** The left operand takes the high bits. `#` is no token today: neither `shortSymbols` and `longSymbols` of `Source/Lex.lean` nor the table of `crates/syntax/src/lexer.rs` has it. Thus `#` is `S001` "invalid character", and no valid source changes its meaning. The draft ADR 0050 on sized literals uses only `'` after a number, so `8'h5A ## x` reads one way.
+- **(ii) A form with any count of parts, most significant first.** A built-in `cat(a, b, c)` of the prelude, or a bracket form `[| a, b, c |]`. The first needs a function with no fixed arity, which the prelude does not have (`S007`). The second needs two new tokens and a new primary.
+- **(iii) The library.** `b::cat` keeps its order. It could take `Bool` parts through a generic parameter with `data_bits`, but that parameter also takes a struct with no visible step. Three parts still nest, because no function takes any count of parameters.
+
+The three real excerpts in each form. The RVC jump immediate, from the line 407:
+
+```text
+today: reinterpret(UInt[12], (UInt[1](0), c[5:3], c[11], c[2], c[7], c[6], c[10:9], c[8], c[12]))
+(i):   c[12] ## c[8] ## c[10:9] ## c[6] ## c[7] ## c[2] ## c[11] ## c[5:3] ## UInt[1](0)
+(ii):  cat(c[12], c[8], c[10:9], c[6], c[7], c[2], c[11], c[5:3], UInt[1](0))
+(iii): b::cat(c[12:12], b::cat(c[8:8], b::cat(c[10:9], b::cat(c[6:6], b::cat(c[7:7],
+           b::cat(c[2:2], b::cat(c[11:11], b::cat(c[5:3], UInt[1](0)))))))))
+```
+
+The counter write of the CSR file, from the line 1185:
+
+```text
+today: b::cat(c.large[57:26], wdata[31:6])
+(i):   c.large[57:26] ## wdata[31:6]
+(ii):  cat(c.large[57:26], wdata[31:6])
+(iii): b::cat(c.large[57:26], wdata[31:6])
+```
+
+Three parts with a `Bool`, the divide step of `MulDiv`, from the line 117:
+
+```text
+today: b::cat(upper, b::cat(remainder[31:0], reinterpret(UInt[1], fits)))
+(i):   upper ## remainder[31:0] ## fits
+(ii):  cat(upper, remainder[31:0], fits)
+(iii): b::cat(upper, b::cat(remainder[31:0], reinterpret(UInt[1], fits)))
+```
+
+Forms (i) and (ii) list the parts in the order of the data sheet. The RVC line of (i) is the table `offset[11|4|9:8|10|6|7|3:1|5]` of the RISC-V specification, part by part.
+
+**The rules of option (i):**
+
+- **Grammar.** A new level between `comparison` and `shift`: `concat = shift, { "##", shift } ;`. It binds weaker than each arithmetic operator and each shift, and stronger than each comparison. Thus `a +% 1 ## b` is `(a +% 1) ## b`, and `a ## b == c` is `(a ## b) == c`. Chisel binds `##` stronger than `+`, so a port from Chisel keeps its parentheses.
+- **Associativity.** Left. A join is associative, so the order of the nodes does not change the bits.
+- **Operands.** A `UInt[W]` or a `Bool`, static or hardware. A `Bool` has 1 bit. `SInt`, an aggregate, `Int`, and `Nat` are `S010` with a `reinterpret` fix or a width fix, as for a range. `x ## 0` is thus `S010`, because `0` has no width. `x ## UInt[2](0)` and, with ADR 0050, `x ## 2'd0` are valid.
+- **Width.** `UInt[A] ## UInt[B]` has the type `UInt[A + B]`. A sum above 65536 is `S012`, as each width is.
+- **Lowering.** `(concat a b)` with `a` high, the core node that `b::cat` makes today. A chain gives nested `concat` nodes. A static pair gives a static `UInt`, so `static_op_agrees` gets a row.
+- **Printer.** `a ## b ## c`, with parentheses only where the precedence needs them. The dump has `(binary concat A B)`.
+- **SystemVerilog.** `{a, b}`. The probe of `b::cat` showed `assign c = {x, y};`. This ADR expects that the canonicalizer of `firtool` flattens a nested chain into one `{a, b, c}`. Slice 4 checks this.
+
+**The cost of option (i).** One token in two lexers, one binary operator, its texts, one lowering row, one row of `static_op_agrees`, the `parse_print` case, and a lift of `concat` in `srcgen`. The estimate is 300 to 500 lines outside test data, slice 4 of section 11.
+
+**The recommendation is option (i).** It gives one order, the order of the data sheet, with any count of parts. It accepts `Bool`, so a bit index needs no `[i:i]`. It adds one operator and no keyword. Option (ii) gives the same text with a comma, but it needs a callee with no fixed arity or two new tokens. Option (iii) keeps the two orders of today.
+
+`{a, b}` is not a candidate. A `{` at the start of a statement opens a block, so `{a, b};` and a block read alike. `if (c) { {a, b} } else { d }` also reads badly. The probe shows that `{` is free only at the start of an expression.
+
+**One migration.** The 58 sites change in slice 5 with the 216 ranges, in one pull request. A second pass over the same lines costs a second review of Rocket. Thus the owner decides this section before slice 5. With option (iii), slice 5 keeps the 35 tuples and the 23 calls as they are.
 
 ### 7. Semantics and lowering
 
@@ -217,7 +299,7 @@ The lowering makes one `extract` node and no shift. `b::bits` makes `(extract (s
 
 The Lean proofs that change:
 
-- **`parse_print`** (`Source/Proof/ParsePrint/`). `Tokens.lean`, `Erase.lean`, `Parse/Expr.lean`, `Statement.lean`, and `Run.lean` get the case of the range node. The statement and the precondition do not change.
+- **`parse_print`** (`Source/Proof/ParsePrint/`). `Tokens.lean`, `Erase.lean`, `Parse/Expr.lean`, `Parse/Stmt.lean`, `Statement.lean`, and `Run.lean` get the case of the range node. `Parse/Stmt.lean` has its own case `| index =>` for a place. The statement and the precondition do not change.
 - **The fuel proofs** (`Source/Proof/Fuel/`). They follow the new branch of `Eval`. The statement of `eval_cost` does not change.
 - **`static_op_agrees`** (`Source/Proof/StaticOps/`). It gets the row of a static range. The function is the one of the core `extract`.
 
@@ -235,7 +317,8 @@ No code is new, and no code goes away. The rule `arch-codes` thus sees no change
 | `S010` | Bit range of other data (new)     | a bit range `[hi:lo]` needs a UInt, not {v}; write `reinterpret(UInt[{n}], x)[hi:lo]`                    |
 | `S010` | Bit range of a static value (new) | a bit range `[hi:lo]` needs a UInt, not {v}; give the value a width first, for example `UInt[8](n)[3:0]` |
 | `S010` | Bit range of a type (new)         | a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`                                     |
-| `S010` | Bit range as a place (new)        | a bit range is not a place; assign the whole value, for example `v = b::cat(v[7:4], x);`                 |
+| `S010` | Bit range as a place (new)        | a bit range is not a place; assign the whole value, for example `v = v[7:4] ## x;`                       |
+| `S017` | Bit range as a target (new)       | a bit range is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`                 |
 | `S013` | Bit out of range (new)            | the bit {i} is out of range for {t}; use a bit from {m} down to 0                                        |
 | `S013` | Bit range out of range (new)      | the bit range [{hi}:{lo}] is out of range for {t}; use bounds from {m} down to 0                         |
 | `S013` | Reversed bit range (new)          | the bit range [{hi}:{lo}] has its high bound below its low bound; write [{lo}:{hi}]                      |
@@ -249,14 +332,17 @@ The texts of these cases stay:
 - `S005` and `S011` of a bound that is not static;
 - `S010` "an index is a static integer, not {t}" of each bound;
 - `S010` "an index of a value has one argument" of `x[0, 1]`;
-- `S017` "a `:=` target is a whole resource, not a part of a value" of a range on the left of `:=`;
 - `S001` "expected `,` or `]`" of a range in a type position and of `x[a:b, c]`.
 
 The rule `spec-texts` reads each row and the literals of both front ends in both directions. Each new row gets a pin in `tests/source/check/`.
 
+The two place rows show the concatenation of section 6 in the form that the owner chooses. With option (iii) of section 6, the examples become `v = b::cat(v[7:4], x);` and `r := b::cat(r[7:4], x);`. The same holds when slice 3 merges before slice 4. Slice 4 then changes the two texts to `##`.
+
 ### 9. Migration
 
-`bits` and `bit` go away from `base`. One form for one selection is the rule of the owner. A static argument as a value has a form in the syntax: `x[lo + n - 1:lo]`. `cat`, `cat_array`, and `reverse` stay. The README of `base` changes its table of bit functions. The version of `base` is 0.1.0, and its contract can change until 1.0.
+`bits` and `bit` go away from `base`. One form for one selection is the rule of the owner. A static argument as a value has a form in the syntax: `x[lo + n - 1:lo]`. `cat`, `cat_array`, and `reverse` stay until the owner decides section 6. The README of `base` changes its table of bit functions. The version of `base` is 0.1.0, and its contract can change until 1.0.
+
+[ADR 0042](0042-reinterpret-gives-the-bits-of-each-hardware-data-type.md) also named a function `bit_at` for a bit at a hardware index. `base` never got it, and it does not come now. A hardware bit read is `(x >> i)[0]`, and Rocket has one such site.
 
 The rewrite of `lib/rocket/lib.si` is mechanical:
 
@@ -269,7 +355,13 @@ The rewrite of `lib/rocket/lib.si` is mechanical:
 | A computed bound in a `comptime for` (two sites)                                      | `m_interrupts[i]`, and `wdata[lo + 7:lo]` after `let lo = 8 * (i % 4);` |
 | An operand that is not a name, for example `b::bits(0, 32, reinterpret(UInt[33], e))` | `reinterpret(UInt[33], e)[31:0]`                                        |
 
-The `.deps` maps of `lib/` hold the SHA-256 of `base/lib.si` and `rocket/lib.si`, so their digests change in the same commit. The tests of `base` and Rocket follow: `tests/source/lib/base/bits.si`, `bits_range.si`, and `receiver_path.si`, and `tests/source/lib/rocket/`. The lines `rocket_self` (`PASS`) and `rocket_mutant` (`FAIL`) of `tests/inventory/sec.txt` must keep their results.
+The `.deps` maps of `lib/` hold the SHA-256 of `base/lib.si` and `rocket/lib.si`, so their digests change in the same commit. These files outside `lib/rocket` name `bits` or `bit` and change too:
+
+- `lib/base/README.md`: the table of bit functions and the Chisel note `x(hi, lo)`;
+- `tests/source/lib/base/bits.si`, `bits_range.si`, and `receiver_path.si`, and `tests/source/lib/rocket/`;
+- `tests/source/check/s007_receiver_path_short_arity.si`: it calls `insn.b::bits` with too many arguments, so it moves to another function with an inferable parameter, for example `b::update`, and keeps `S007`;
+- `tests/source/book/ch10/fields.si` and its block in chapter 10;
+- `doc/book/05-aggregates.md`, near the line 748: the example `insn.b::bits(7, 5)` of a receiver call with a path. The lines `rocket_self` (`PASS`) and `rocket_mutant` (`FAIL`) of `tests/inventory/sec.txt` must keep their results.
 
 The book changes in four places:
 
@@ -351,7 +443,7 @@ after:
     let written_high = WideCounter(c.small, b::cat(wdata, c.large[25:0]));
 ```
 
-Each bound of the new form is a number of the data sheet or of the Chisel source. The tuples of the RVC immediates still list their parts from the low end. Section 6 keeps that cost.
+Each bound of the new form is a number of the data sheet or of the Chisel source. The tuples of the RVC immediates still list their parts from the low end. Section 6 gives the forms that remove that cost.
 
 ### 11. The slices
 
@@ -374,14 +466,24 @@ Each slice stays below 1,500 changed lines outside test data, or it names #835 i
    2. `test(lean)`: the `#guard` pins of `Source/Test/` for the parse, the print, the dump, and the evaluation. The `lean` gap lines of #835 go away.
    3. `feat(parse)`, `feat(resolve)`, `feat(typeck)`, `feat(elab)`: the Rust front end, one commit for each crate, in the order of the pipeline. `typeck` marks the two bounds as static positions.
    4. `test(parse)` and `test(elab)`: the Rust unit test expectations of the dump and of the texts, in commits of their own. The `rust` gap lines of #835 go away.
-   5. `feat(srcgen)`: the lift writes `(extract x lo w)` as `x[lo + w - 1:lo]` for one choice of the generator, and keeps the `resize` form for the other. Then `diff-si` covers the form. The rule `srcgen-size` must pass. A `test(srcgen)` commit then changes the expected lifts in `lift.rs`.
+   5. `feat(srcgen)`: the lift writes `(extract x lo w)` as `x[lo + w - 1:lo]` for one choice of the generator, and keeps the `resize` form for the other. Then `diff-si` covers the form. The rule `srcgen-size` must pass. The review measured 24,799 lines of `srcgen` and 32,634 lines of `elab`: 76.0% against 83%, about 2,280 lines of room. A `test(srcgen)` commit then changes the expected lifts in `lift.rs`.
    6. `test`: the source files of `tests/source/run/`, `tests/source/check/`, and `tests/source/parse/`, and the changed pin. The inventory loses the `pin` lines of #835 and the `unlisted` line of the old index text.
 
    Done: `just ci` passes. Both front ends give equal core IR and equal vectors for each new file. `silicon build` of `x[7:4]` gives `(extract x 4 4)` and `assign o = x[7:4];`.
 
-4. **The library.** `lib/base` loses `bits` and `bit`, and `lib/rocket` moves to the syntax by the table of section 9. Done: no call of `b::bits` or `b::bit` is left in `lib/` and `tests/`. `cargo xtask sec` keeps each line of `tests/inventory/sec.txt`.
+4. **The concatenation (with option i of section 6).** One pull request in the commit order of slice 3. It holds the spec rows, the grammar departure, and `##` in the lexers. It also holds one binary operator, its texts, its lowering to `concat`, and the lift of `concat` in `srcgen`. Done: `just ci` passes, and `silicon build` of `a ## b` gives `(concat a b)` and `{a, b}`. With option iii, this slice changes `lib/base` instead.
 
-5. **The book.** Chapters 2, 5, and 10, and appendix A, with examples under `tests/source/book/`. Done: `just ci` passes, with `book-examples`.
+5. **The library.** One pull request with three commits, in order:
+
+   1. `refactor(lib)`: `lib/rocket` moves to the syntax by the table of section 9, and to the concatenation form of section 6. The `.deps` digests follow. No test expectation changes.
+   2. `test`: the tests of `base`, the arity test, and the book example `fields.si` with its block move off `bits` and `bit`.
+   3. `refactor(lib)!`: `lib/base` loses `bits` and `bit`, with its README and its digests.
+
+   The 58 concatenations change in the same pull request as the ranges, so each line of Rocket changes once. Thus the owner decides section 6 before slice 5.
+
+   Done: no call of `b::bits` or `b::bit` is left in `lib/`, `tests/`, and `doc/book/`. `cargo xtask sec` keeps each line of `tests/inventory/sec.txt`.
+
+6. **The book.** Chapters 2, 5, and 10, and appendix A get the ranges and the concatenation. The examples live under `tests/source/book/`. Done: `just ci` passes, with `book-examples`.
 
 **The size.** The commit `5aa56b76` of [ADR 0046](0046-a-receiver-call-can-name-its-function-by-a-path.md) changed 423 lines in 14 Lean files: a parse, a print, and a resolve rule. This change adds an evaluation rule, a static operation, and the fuel cases too. The estimate for slice 3, outside test data:
 
@@ -392,7 +494,7 @@ Each slice stays below 1,500 changed lines outside test data, or it names #835 i
 | `srcgen`             | 30 to 60       |
 | Total                | 1,130 to 1,610 |
 
-The upper end is above 1,500. Thus the pull request can need a `Size-Exempt:` trailer with #835, or a split into a Lean pull request and a Rust pull request. A split leaves `main` with the two front ends out of agreement for one merge, so the trailer is the better choice. Slice 4 changes about 320 lines of `lib/`. Slice 1 and slice 5 change about 150 lines each.
+The upper end is above 1,500. Thus the pull request can need a split. The split point is after the commit `test(lean)`. The first pull request holds the Lean commits only. The second holds the Rust commits, `srcgen`, and the shared files of `tests/source/`. No shared file uses the form before the second pull request, so `main` stays green between the two. A `Size-Exempt:` trailer with #835 is the other choice. Slice 4 changes 300 to 500 lines. Slice 5 changes about 350 lines of `lib/`. Slice 1 and slice 6 change about 150 lines each.
 
 ## Consequences
 
@@ -402,7 +504,7 @@ The upper end is above 1,500. Thus the pull request can need a `Size-Exempt:` tr
 - A signed value, a `Bool`, and an aggregate need one visible `reinterpret` before a selection. A mistake in the sign is not silent.
 - A partial drive stays impossible. A write of a field joins the whole value with `b::cat`.
 - `base` loses `bits` and `bit`, and each call in `lib/` changes.
-- The concatenation keeps its tuple form, with the low part first.
+- The owner decides the concatenation before the library moves (section 6). Each line of Rocket then changes once.
 
 ## Alternatives considered
 
@@ -411,17 +513,51 @@ The upper end is above 1,500. Thus the pull request can need a `Size-Exempt:` tr
 - **An unsigned range of an `SInt`, as in SystemVerilog.** The result loses the sign with no message.
 - **A hardware bit index.** It makes one postfix form a multiplexer, and the array index stays static. The two forms then disagree.
 - **A partial drive with `S018` for each bit.** Two sites in `lib/` do not pay for a binding rule for each bit.
-- **`{a, b}` in this ADR.** Section 6 gives the reasons.
+- **`{a, b}` for a concatenation.** Section 6 gives the reasons.
 - **`bits` and `bit` kept as thin functions.** Two forms of one selection remain, and the receiver form `x.b::bits(lo, n)` keeps the sum.
 
 ## Open
 
-- **The concatenation form.** The tuple form lists the low part first, and 35 sites of Rocket use it. Recommendation: a separate issue for `{a, b}` or a variadic `cat`, after slice 4 shows the remaining cost.
-- **A local place update of a range.** Recommendation: refuse now, and add it by ADR 0044 when a use shows up.
-- **A sub-array `a[hi:lo]`.** Recommendation: refuse now with the text of section 8.
-- **`SInt` as an operand.** Recommendation: refuse. The owner can choose the rule of SystemVerilog before the acceptance. Then the rows "of other data" exclude `SInt`, and the result is a `UInt`.
-- **The margin of `srcgen-size`.** This ADR did not measure the line counts of `srcgen` and `elab` today. The lift adds about 30 lines.
-- **The size of slice 3.** The estimate comes from ADR 0046. It was not measured on a draft.
+The owner questions, each with the two code forms and the recommendation:
+
+- **(a) `[hi:lo]` only, or `+:` too.** Two sites of `lib/` have a computed low bit and a width.
+
+  ```text
+  [hi:lo] only: wdata[8 * (i % 4) + 7:8 * (i % 4)]
+  with +:      wdata[8 * (i % 4) +: 8]
+  ```
+
+  Recommendation: `[hi:lo]` only. Two sites do not pay for a second form, a new token, and a second set of texts.
+
+- **(b) A hardware index.** Rocket has one hardware bit read and one dynamic bit write, both as masks today. It also has 12 element selects on arrays by a signal.
+
+  ```text
+  static only:    (sboard >> rd)[0]
+  hardware index: sboard[rd]
+  ```
+
+  Recommendation: no, for now. The book states the rule "The index is static" in chapter 5, and the array index keeps it. A later ADR can permit a hardware `x[i]` and `a[i]` together. It can require that `2^width(i)` equals the length, so no index is out of range and no default is necessary.
+
+- **(c) The concatenation.** Section 6 gives the candidates in code. Recommendation: option (i), `a ## b`.
+
+- **(d) A range on the left side.** Rocket has two static writes of a field.
+
+  ```text
+  whole value:  r := r[63:32] ## wdata;
+  range target: r[31:0] := wdata;
+  ```
+
+  Recommendation: later. A partial drive needs a binding rule for each bit and a new kind of `S018`. The local write of section 4 joins it in one later ADR.
+
+These points stay as section 2 and section 1 decide them, and the review confirmed them on the code:
+
+- **`x[i]` stays `Bool`.** Each of the 93 uses of `bit` in Rocket is a `Bool`. A `UInt[1]` as a condition, `if (u1)`, is `S010`.
+- **`SInt` stays refused.** Two sites need a `reinterpret` first.
+
+Claims that this ADR did not measure:
+
+- **The size of slices 3 and 4.** The estimate comes from ADR 0046. Nobody measured it on a draft.
+- **The output of a chain of `##`.** This ADR expects one `{a, b, c}` from `firtool`, but did not measure it.
 - **The dump name `range`.** It is a name of the AST only. A name such as `bits` is also possible.
 
 ## Decisions that the owner must confirm
@@ -432,7 +568,7 @@ The upper end is above 1,500. Thus the pull request can need a `Size-Exempt:` tr
 - The bounds are static. A bound out of range or a reversed range is `S013`. Reason: the rule of an array index, and no width 0.
 - A range on an array is out of scope, with an `S010` text.
 - A range is no target of `:=` (`S017` of today) or of `=` (`S010`). Reason: no partial drive exists, and two sites in `lib/` need none.
-- Concatenation stays `b::cat` and the tuple form, and a later issue decides a syntax.
+- Concatenation gets the operator `a ## b`, left operand high, with `Bool` parts (section 6, option i). Reason: one order, the order of the data sheet, and any count of parts.
 - A range lowers to one core `extract`, and the core IR does not change.
 - `bits` and `bit` go away from `base`, and `lib/rocket` moves to the syntax.
-- The slices are the spec, the acceptance, the implementation in one pull request, the library, and the book.
+- The slices are the spec, the acceptance, the implementation, the concatenation, the library, and the book.
