@@ -1,0 +1,14 @@
+# A line of more than 4,096 bits. The high bit of the register shows on one side only, so the pair must fail.
+map = "map.txt"
+
+[reference]
+file = "../designs/power_on_wide.sv"
+top = "power_on_wide_high"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/power_on_wide.sv"
+top = "power_on_wide_zero"
+clock = "clock"
+reset = "reset"
