@@ -92,7 +92,7 @@ fn kinds(design: &Design, models: &str) -> [bool; KINDS.len()] {
 }
 
 /// Runs `command` and returns its standard output.
-fn output(command: &mut Command) -> Result<String> {
+pub(crate) fn output(command: &mut Command) -> Result<String> {
     let shown = command.get_program().to_string_lossy().into_owned();
     let out = command
         .output()
@@ -110,7 +110,7 @@ fn output(command: &mut Command) -> Result<String> {
 
 /// The object files of the Verilator runtime in the build directory
 /// `objects` of a design. They do not depend on the design.
-fn runtime(objects: &Path) -> Vec<PathBuf> {
+pub(crate) fn runtime(objects: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(objects) else {
         return Vec::new();
     };
@@ -124,10 +124,27 @@ fn runtime(objects: &Path) -> Vec<PathBuf> {
 }
 
 /// Builds the simulation of the files `sources` with Verilator in the
-/// directory `objects`, and runs it. Returns its output. A copy of each
-/// object of `runtime` goes to `objects`, and `make` does not build it
-/// again. The compile of the runtime is most of the cost of a small design.
+/// directory `objects`, and runs it. Returns its output.
 fn verilate(sources: &[PathBuf], objects: &Path, runtime: &[PathBuf]) -> Result<String> {
+    // Each warning is an error. A warning of the class `PINMISSING` or of a class
+    // `WIDTH*` shows a port that differs from the core port.
+    let flags = ["--x-initial", "0", "--x-assign", "0", "--prefix", "Vsvsim"];
+    let sim = build(sources, objects, runtime, bench::NAME, &flags)?;
+    output(&mut Command::new(sim))
+}
+
+/// Builds the simulation `sim` of the files `sources` with the top module
+/// `top` and the options `flags` of Verilator in the directory `objects`, and
+/// returns its path. A copy of each object of `runtime` goes to `objects`,
+/// and `make` does not build it again. The compile of the runtime is most of
+/// the cost of a small design.
+pub(crate) fn build(
+    sources: &[PathBuf],
+    objects: &Path,
+    runtime: &[PathBuf],
+    top: &str,
+    flags: &[&str],
+) -> Result<PathBuf> {
     std::fs::create_dir_all(objects)?;
     let mut kept = Vec::new();
     for object in runtime {
@@ -137,19 +154,16 @@ fn verilate(sources: &[PathBuf], objects: &Path, runtime: &[PathBuf]) -> Result<
     }
     let mut build = Command::new("verilator");
     build
-        // Each warning is an error. A warning of the class `PINMISSING` or of a class
-        // `WIDTH*` shows a port that differs from the core port.
-        .args(["--binary", "--timing", "-j", "1"])
-        .args(["--x-initial", "0", "--x-assign", "0", "-CFLAGS", "-O0"])
-        .args(["--prefix", "Vsvsim", "-o", "sim"])
-        .args(["--top-module", bench::NAME, "--Mdir"])
+        .args(["--binary", "--timing", "-j", "1", "-CFLAGS", "-O0"])
+        .args(flags)
+        .args(["-o", "sim", "--top-module", top, "--Mdir"])
         .arg(objects)
         .args(sources);
     if !kept.is_empty() {
         build.arg("-MAKEFLAGS").arg(kept.join(" "));
     }
     output(&mut build)?;
-    output(&mut Command::new(objects.join("sim")))
+    Ok(objects.join("sim"))
 }
 
 /// Builds the design of the file `name` with `silicon` in the directory
