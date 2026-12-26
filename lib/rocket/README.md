@@ -261,7 +261,7 @@ The records of the interface have the names of the Chisel bundles:
 | `pc` | Out | `UInt[32]` | The address of the instruction |
 | `inst`, `inst_ready` | Out, in | `b::Valid[Instruction]`, `Bool` | The instruction channel to the decode stage |
 
-The buffer keeps at most one parcel: the upper parcel of a fetch word, when the decode stage is ready and takes each other parcel of the word. Thus it also keeps the only parcel of a fetch to the upper parcel when the core takes nothing. An instruction of 32 bits that starts at the upper parcel waits for the next word. The registers have the Chisel names:
+The buffer keeps at most one parcel, the upper parcel of a fetch word. It keeps that parcel when the decode stage is ready and takes each other parcel of the word. Thus it also keeps the only parcel of a fetch to the upper parcel when the core takes nothing. An instruction of 32 bits that starts at the upper parcel waits for the next word. The registers have the Chisel names:
 
 | Register | Type | Reset | Meaning |
 | -- | -- | -- | -- |
