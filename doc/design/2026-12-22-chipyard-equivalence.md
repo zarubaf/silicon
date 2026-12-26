@@ -1096,6 +1096,7 @@ The map pairs each word of the memory with its slot and the flag of a full queue
 
 > A `child` line with a third field names the proof of the child, for example `child exp m.exp proven_exp`.
 > The field names a pair of the directory of the parent pair.
+> Two pairs with one name fail with no engine, so the field names exactly one pair.
 > The reference of that pair is the module of the reference instance, and its subject is the module of the subject instance.
 > The run of the parent runs the pair of the proof itself, and one run of the tool runs each pair once.
 > The pair must give `PASS`, or the tool refuses the stand-in.
@@ -1114,7 +1115,8 @@ The map pairs each word of the memory with its slot and the flag of a full queue
 > The tool refuses a proof whose map names a proof of a child.
 > It also refuses a proof with a reset that acts on 0 on one side only.
 > The result line names each stand-in of a proof with the pair of the proof and a short digest of its record.
-> It also names each part of the claim of the proof that is weaker than the claim of a unit (section 4.1).
+> It also gives the claim of the proof: its mode, its number of power-on pairs, its bits with no line, and its key `after_reset`.
+> The reading of a side refuses an `inout` pin of a child, because the miter gives each pin that is no input a free value (`proof_inout`).
 
 A port of the Chipyard reference proves leaf modules one by one.
 A parent such as `IBuf` with its expander, or `Rocket` with `MulDiv` and `CSRFile`, has children with two texts.
@@ -1135,6 +1137,8 @@ A wrapper would make the top of the proof another text than the instance in the 
 #### The record
 
 The record of a proof holds the result line of its pair, the text of each top, the pins, the reset, and the first clocks.
+The run of the pair reads the two tops once, and the record keeps them, so a later pair cannot change them.
+The work directory of a pair is its path below `tests/sec/`, so two pairs never share one.
 The result line gives the mode, the lines of the map, the bits with no line, and the key `after_reset`.
 The result line of the parent gives the first 8 hexadecimal digits of a SHA-256 digest of the record.
 The tool compares the texts themselves, not the digests.
@@ -1165,6 +1169,9 @@ They start from power-on states that the lines of the parent and the lines of ea
 Each line of a proof names registers of the child only.
 Each line of the parent names no register of a stand-in (section 4.13).
 Thus the union of the lines is one to one, and the witness of section 13.2 exists.
+A parent `PASS` thus claims this of the power-on state of a child.
+For each power-on state of the reference parent, some power-on state of the subject parent gives equal outputs.
+In it, each child register bit that a line of the proof names copies its partner, and each other child bit is free.
 The induction over the cycles shows three facts for each cycle `t`:
 
 1. The two registers of each `shared` pair of the parent are equal in cycle `t`.
