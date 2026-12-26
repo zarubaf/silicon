@@ -1,96 +1,96 @@
-MISSED alu_mutant: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE alu_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-FOUND arbiter_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 292 with the clock at 1 on the output `io_requestor_1_s2_nack`, seed 4: 'h1 against 'h0
-AGREE arbiter_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-INFO async_child_cycle: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
+MISSED alu_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE alu_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+FOUND arbiter_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 2003 with the clock at 0 on the output `io_requestor_1_s2_nack`, seed 2: 'h1 against 'h0
+AGREE arbiter_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO async_child_cycle: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND async_child_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 15 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h2
-AGREE async_child_output: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE async_child_output: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND async_child_output_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 82 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h2
 FOUND async_child_reset: sec FAIL by an engine; simulation: a mismatch in cycle 59 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-AGREE async_child_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE async_child_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND async_clock_data: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h0
 FOUND async_clocks_mutant: sec FAIL by an engine; simulation: a mismatch in step 5 (cycle 1) on the output `p`, seed 1: 'h0 against 'h3
-AGREE async_clocks_self: sec PASS; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE async_clocks_self: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND async_clocks_sync: sec FAIL by an engine; simulation: a mismatch in step 0 (cycle 0) on the output `p`, seed 1: 'h0 against 'h3
 FOUND async_input: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
 INFO async_load_value: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h2
 FOUND async_low: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h0
-AGREE async_low_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE async_low_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND async_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h1
 FOUND async_none: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
 FOUND async_power_on_value: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
-AGREE async_renamed: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE async_renamed: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND async_renamed_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 60 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-AGREE async_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE async_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO async_set_reset: sec FAIL with no engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h3
 FOUND async_shared_sync: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
 FOUND async_sync: sec FAIL by an engine; simulation: a mismatch in cycle 53 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h3
 INFO async_synchronized: sec FAIL with no engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h0
 FOUND async_synchronizer_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
-AGREE async_synchronizer_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE async_synchronizer_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO async_unknown: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h2
 FOUND async_value: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
-INFO bounded_only: sec UNKNOWN; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED breakpoint_mutant: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE breakpoint_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+INFO bounded_only: sec UNKNOWN; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED breakpoint_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE breakpoint_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND child_after: sec FAIL by an engine; simulation: a mismatch in cycle 125 with the clock at 1 on the output `y`, seed 1: 'hd against 'h4
 INFO child_box: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h1 against 'h0
-INFO child_clock: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
-INFO child_cross: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE child_cross_flat: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-INFO child_cycle: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE child_deep: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+INFO child_clock: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO child_cross: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE child_cross_flat: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO child_cycle: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE child_deep: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND child_deep_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 160 with the clock at 1 on the output `y`, seed 1: 'h6 against 'h7
 INFO child_empty: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h1 against 'h0
 INFO child_macro: sec FAIL with no engine; simulation: a mismatch in cycle 86 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h2
-AGREE child_other: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE child_other: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND child_rare: sec FAIL by an engine; simulation: a mismatch in cycle 88 with the clock at 1 on the output `y`, seed 1: 'h9 against 'h4
 FOUND child_reset_flat: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 2: 'h0 against 'hf
 INFO child_reset_late: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 2: 'h0 against 'hf
 FOUND child_reset_shift: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 2: 'h4 against 'hb
-AGREE child_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE child_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND child_swap: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y1`, seed 1: 'h1 against 'h7
-AGREE child_swap_names: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE child_swap_names: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND child_swap_names_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 71 with the clock at 1 on the output `y2`, seed 1: 'h2 against 'h3
-AGREE child_tied: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE child_tied: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO child_twice: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y1`, seed 1: 'h7 against 'h1
 INFO child_two_texts: sec FAIL with no engine; simulation: a mismatch in cycle 72 with the clock at 1 on the output `y`, seed 1: 'he against 'hf
 FOUND clock_child_data: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
-AGREE clock_child_data_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE clock_child_data_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND clock_data_one: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h3 against 'h0
 FOUND clock_output_one: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
-AGREE clock_output_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE clock_output_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND clock_output_through: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
-AGREE clock_output_through_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE clock_output_through_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND clocks_child_other: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h3 against 'h1
-AGREE clocks_child_self: sec PASS; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE clocks_child_self: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
 INFO clocks_count: sec FAIL with no engine; simulation: no run: the two sides have two numbers of clocks
 INFO clocks_data: sec FAIL with no engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h2
 INFO clocks_fall: sec FAIL with no engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h3
-AGREE clocks_first: sec PASS; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE clocks_first: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND clocks_first_other: sec FAIL by an engine; simulation: a mismatch in step 3 (cycle 2) on the output `q`, seed 1: 'h1 against 'h0
 INFO clocks_gated: sec FAIL with no engine; simulation: a mismatch in step 334 (cycle 76) on the output `p`, seed 1: 'h1 against 'h2
 FOUND clocks_mutant: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h2
 FOUND clocks_order: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h3
 FOUND clocks_output: sec FAIL by an engine; simulation: a mismatch in step 67 (cycle 19) on the output `p`, seed 1: 'h3 against 'h0
-AGREE clocks_renamed: sec PASS; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE clocks_renamed: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND clocks_renamed_mutant: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h2
 FOUND clocks_reset_b: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h0
-AGREE clocks_self: sec PASS; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE clocks_self: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND clocks_shared_other: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h3
 FOUND clocks_swap: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h3
 FOUND clocks_together: sec FAIL by an engine; simulation: a mismatch in step 2 (cycle 0) on the output `p`, seed 1: 'h1 against 'h3
 FOUND clocks_unpaired: sec FAIL by an engine; simulation: a mismatch in step 0 (cycle 0) on the output `p`, seed 2: 'h0 against 'h1
-AGREE count_invariant: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED count_shared: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE counter_silicon: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE count_invariant: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED count_shared: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE counter_silicon: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND deep_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 80 with the clock at 1 on the output `q`, seed 1: 'ha against 'hb
 FOUND divider_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 112 with the clock at 1 on the output `resp_quot`, seed 1: 'h00000000 against 'h80000000
-AGREE divider_other: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE divider_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED ibuf_mutant: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE ibuf_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED invariant_refuted: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE divider_other: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE divider_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED ibuf_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE ibuf_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED invariant_refuted: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO line_one_bit_twice: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h6 against 'h0
 FOUND line_reset_one_side: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `s`, seed 1: 'h1 against 'h0
 INFO line_shared_partner: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'ha
@@ -98,65 +98,65 @@ INFO line_two_partners: sec FAIL with no engine; simulation: a mismatch in cycle
 INFO line_widths: sec FAIL with no engine; simulation: no run: a line of the map has two widths
 FOUND memory: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h6 against 'h4
 INFO memory_child_depth: sec FAIL with no engine; simulation: no run: the child `mem`/`mem` has two shapes of `m`
-MISSED memory_child_masked: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE memory_child_masked_flat: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-INFO memory_child_nested: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE memory_child_peek: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE memory_child_queue: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+MISSED memory_child_masked: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE memory_child_masked_flat: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO memory_child_nested: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE memory_child_peek: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE memory_child_queue: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_child_queue_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `dout`, seed 1: 'h1e against 'h3f
 INFO memory_child_range: sec FAIL with no engine; simulation: a mismatch in cycle 15 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h3
 FOUND memory_child_review: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `rdata`, seed 1: 'h1 against 'h7
-AGREE memory_child_two: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE memory_child_two: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_child_two_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 4 with the clock at 1 on the output `q`, seed 1: 'h3a against 'h05
 FOUND memory_child_unwritten: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h8 against 'h0
 INFO memory_child_width: sec FAIL with no engine; simulation: no run: the child `mem`/`mem` has two shapes of `m`
-MISSED memory_child_write: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+FOUND memory_child_write: sec FAIL by an engine; simulation: a mismatch in cycle 1416 with the clock at 1 on the output `dout`, seed 2: 'h6f against 'h25
 INFO memory_child_x: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h3
 INFO memory_child_x_write: sec FAIL with no engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h2 against 'h3
 FOUND memory_depth: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h0 against 'ha
 FOUND memory_enable_low: sec FAIL by an engine; simulation: a mismatch in cycle 4 with the clock at 1 on the output `q`, seed 1: 'hb against 'h8
-AGREE memory_late_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE memory_late_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_latency: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'he against 'h2
 FOUND memory_mask: sec FAIL by an engine; simulation: a mismatch in cycle 5 with the clock at 1 on the output `q`, seed 1: 'hb against 'h9
 FOUND memory_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 5 with the clock at 1 on the output `q`, seed 1: 'he against 'h9
 FOUND memory_ports: sec FAIL by an engine; simulation: a mismatch in cycle 45 with the clock at 0 on the output `q`, seed 1: 'h3 against 'h5
 FOUND memory_range: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h3 against 'ha
-AGREE memory_range_guard: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE memory_range_guard: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_read_new: sec FAIL by an engine; simulation: a mismatch in cycle 4 with the clock at 1 on the output `q`, seed 1: 'h1 against 'hc
-AGREE memory_registers: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE memory_reset: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE memory_registers: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE memory_reset: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_reset_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h5 against 'h6
-AGREE memory_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE memory_shared: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE memory_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE memory_shared: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_shared_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 4 with the clock at 1 on the output `q`, seed 1: 'hb against 'h8
-INFO memory_start_value: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
+INFO memory_start_value: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND memory_unwritten: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 2: 'h9 against 'h0
 INFO memory_width: sec FAIL with no engine; simulation: no run: a line of the map has two widths
 FOUND memory_write_range: sec FAIL by an engine; simulation: a mismatch in cycle 55 with the clock at 1 on the output `q`, seed 1: 'hc against 'h5
-MISSED muldiv_mutant: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE muldiv_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED multiply_enable: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+FOUND muldiv_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1186 with the clock at 1 on the output `io_resp_bits_data`, seed 4: 'hf7fd144d against 'hf7fd144e
+AGREE muldiv_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED multiply_enable: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND multiply_flush: sec FAIL by an engine; simulation: a mismatch in cycle 10 with the clock at 1 on the output `resp_data`, seed 1: 'h45ec against 'h45eb
-AGREE multiply_invariant: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE multiply_invariant: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND multiply_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 10 with the clock at 1 on the output `resp_data`, seed 1: 'h45ec against 'h386c
-AGREE multiply_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED multiply_sets: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE multiply_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED multiply_sets: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND multiply_shared_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 10 with the clock at 1 on the output `resp_data`, seed 1: 'h45ec against 'h386c
 FOUND mutant: sec FAIL by an engine; simulation: a mismatch in cycle 71 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h2
-AGREE pdr_proof: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE pdr_proof: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND pick_mutant_case: sec FAIL by an engine; simulation: a mismatch in cycle 26 with the clock at 0 on the output `r`, seed 1: 'h2 against 'h0
 FOUND pick_mutant_index: sec FAIL by an engine; simulation: a mismatch in cycle 120 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
-AGREE pick_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE pipe_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED pmp_mutant: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE pmp_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE pick_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE pipe_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED pmp_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE pmp_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND power_on_constant_bits: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 2: 'he against 'h2
 FOUND power_on_constant_next: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
 FOUND power_on_constant_next_pdr: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
-AGREE power_on_logic: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE power_on_logic: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND power_on_none: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `s`, seed 1: 'h3 against 'ha
-AGREE power_on_pair: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE power_on_plain: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE power_on_pair: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE power_on_plain: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND power_on_read_in_reset: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 2: 'h0 against 'h1
 FOUND power_on_read_in_reset_swapped: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
 FOUND power_on_reset_case: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'hb against 'h5
@@ -166,66 +166,66 @@ FOUND power_on_reset_joint: sec FAIL by an engine; simulation: a mismatch in cyc
 FOUND power_on_reset_joint_swapped: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
 FOUND power_on_reset_late: sec FAIL by an engine; simulation: a mismatch in cycle 75 with the clock at 1 on the output `q`, seed 1: 'h5 against 'h1
 FOUND power_on_reset_load_two: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h6
-AGREE power_on_reset_same: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE power_on_reset_same: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND power_on_reset_shown: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h3 against 'h2
 FOUND power_on_reset_sub: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'hb against 'h5
 FOUND power_on_reset_through: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 FOUND power_on_reset_update: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-INFO power_on_start_value: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
+INFO power_on_start_value: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND power_on_twin: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'hc against 'h0
 FOUND power_on_twin_pdr: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'hc against 'h0
 FOUND power_on_wide: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 2: 'h1 against 'h0
-AGREE reset_active_low: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE reset_active_low: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND reset_active_low_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-AGREE reset_in_logic: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE reset_in_logic: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND reset_in_logic_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 8 with the clock at 1 on the output `bad`, seed 2: 'h1 against 'h0
 FOUND reset_none_free: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h3 against 'h2
 FOUND reset_none_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'hb against 'h4
 INFO reset_none_one_side: sec FAIL with no engine; simulation: no run: one side has a reset, and the other has none
 FOUND reset_none_power_on: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 5: 'ha against 'h0
-AGREE reset_none_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE reset_none_unread: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE reset_wide: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE reset_none_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE reset_none_unread: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE reset_wide: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND reset_wide_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h00000000 against 'h00000001
 FOUND reset_wrong_level: sec FAIL by an engine; simulation: a mismatch in cycle 86 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
 FOUND retime_invariant: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h2
 FOUND retime_power_on: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h2
 FOUND retime_shared: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h2
-MISSED rvc_mutant: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE rvc_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE self_names: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+MISSED rvc_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE rvc_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE self_names: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO shared_bit_twice: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h7 against 'ha
 FOUND shared_constant_next: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 FOUND shared_next: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'he against 'h2
 FOUND shared_reachable: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
 FOUND shared_reset: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 FOUND shared_reset_cycle: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
-INFO shared_start_value: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
+INFO shared_start_value: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND shared_two_pairs: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'ha against 'h6
 FOUND shared_unpaired: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 2: 'h0 against 'h1
-MISSED shared_unreachable: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE shared_unreachable_invariant: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+MISSED shared_unreachable: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE shared_unreachable_invariant: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND shared_vacuous: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 FOUND shared_wide: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 2: 'h1 against 'h0
 INFO shared_widths: sec FAIL with no engine; simulation: no run: a line of the map has two widths
-AGREE silicon_reset_storage: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE slice_async_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE silicon_reset_storage: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE slice_async_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND slice_async_value: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out`, seed 1: 'h6 against 'he
-INFO slice_child: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE slice_dropped_differs: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+INFO slice_child: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE slice_dropped_differs: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND slice_dropped_shown: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out_d`, seed 1: 'he6 against 'he0
-AGREE slice_memory_offset: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE slice_negative: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE slice_memory_offset: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE slice_negative: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND slice_negative_swapped: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out`, seed 1: 'h17 against 'h71
-AGREE slice_offset: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE slice_offset: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND slice_offset_shift: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out`, seed 1: 'h0f against 'h17
 INFO slice_offset_zero: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out`, seed 1: 'h08 against 'h1c
 INFO slice_outside: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out_c`, seed 1: 'h1 against 'h0
-INFO slice_overlap: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE slice_pack: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+INFO slice_overlap: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE slice_pack: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND slice_pack_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 154 with the clock at 1 on the output `out_c`, seed 1: 'h1 against 'h0
-AGREE slice_queue: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE slice_queue: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND slice_queue_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `deq_flag`, seed 1: 'h0 against 'h1
 FOUND slice_queue_swapped: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `deq_data`, seed 1: 'hda against 'h84
 FOUND slice_remainder: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `out_c`, seed 1: 'h1 against 'h0
@@ -234,65 +234,65 @@ INFO slice_twice: sec FAIL with no engine; simulation: a mismatch in cycle 0 wit
 FOUND slice_unpaired_shown: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `out_c`, seed 4: 'h0 against 'h1
 INFO slice_widths: sec FAIL with no engine; simulation: no run: a line of the map has two widths
 FOUND stages_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 4 with the clock at 1 on the output `out_data`, seed 1: 'h48 against 'h6a
-AGREE stages_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE stages_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND table_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 86 with the clock at 1 on the output `q`, seed 1: 'h5 against 'h4
-AGREE table_order: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE table_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE table_unpacked: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE table_order: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE table_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE table_unpacked: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND table_unpacked_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 86 with the clock at 1 on the output `q`, seed 1: 'h4 against 'h5
-INFO table_width: sec FAIL with no engine; simulation: no mismatch in 500 cycles over 8 seeds
+INFO table_width: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO two_clocks: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 4: 'h1 against 'h0
 INFO unread_latch: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 2: 'h1 against 'h0
 INFO unread_undriven: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h0 against 'h1
-AGREE util_priority_arbiter: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_priority_arbiter: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_priority_arbiter_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 193 with the clock at 1 on the output `in1_ready`, seed 1: 'h0 against 'h1
-AGREE util_queue_1: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_queue_1: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_queue_1_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `deq_data`, seed 2: 'h24 against 'h68
-AGREE util_queue_2: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_queue_2: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_queue_2_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `deq_data`, seed 1: 'h9b against 'h69
-AGREE util_queue_8: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_queue_8: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_queue_8_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 38 with the clock at 1 on the output `deq_data`, seed 1: 'hd3 against 'h89
-AGREE util_queue_flow: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_queue_flow: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_queue_flow_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 9 with the clock at 1 on the output `count`, seed 1: 'h1 against 'h0
-AGREE util_queue_flow_pipe: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_queue_flow_pipe: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_queue_flow_pipe_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 7 with the clock at 0 on the output `enq_ready`, seed 1: 'h0 against 'h1
-AGREE util_queue_pipe: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_queue_pipe: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_queue_pipe_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 7 with the clock at 0 on the output `enq_ready`, seed 1: 'h0 against 'h1
-AGREE util_round_robin_arbiter: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE util_round_robin_arbiter: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND util_round_robin_arbiter_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `in1_ready`, seed 1: 'h1 against 'h0
 FOUND vacuous: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-AGREE window_clocks: sec PASS; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE window_clocks: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND window_clocks_mutant: sec FAIL by an engine; simulation: a mismatch in step 3 (cycle 1) on the output `o`, seed 1: 'h1 against 'he
 FOUND window_late: sec FAIL by an engine; simulation: a mismatch in cycle 3 with the clock at 1 on the output `dup`, seed 1: 'hb0 against 'h64
-AGREE window_listed: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-INFO window_no_reset: sec FAIL with no engine; simulation: no mismatch in 1000 steps over 8 seeds
+AGREE window_listed: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO window_no_reset: sec FAIL with no engine; simulation: no mismatch in 24000 steps over 8 seeds
 INFO window_not_output: sec FAIL with no engine; simulation: no run: `d` of `after_reset` is no output
 FOUND window_other: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `dup`, seed 7: 'h93 against 'hc1
 FOUND window_reset_held: sec FAIL by an engine; simulation: a mismatch in cycle 12 with the clock at 1 on the output `o`, seed 1: 'hc against 'h3
 FOUND window_state: sec FAIL by an engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `held`, seed 7: 'h4f against 'hc1
-INFO window_twice: sec FAIL with no engine; simulation: no mismatch in 1000 steps over 8 seeds
+INFO window_twice: sec FAIL with no engine; simulation: no mismatch in 24000 steps over 8 seeds
 FOUND window_unlisted: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `dup`, seed 7: 'h93 against 'hc1
 FOUND wrap_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'hb against 'hc
-AGREE wrap_self: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE wrap_two: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE wrap_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE wrap_two: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND wrap_two_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 71 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 INFO wrong_pair: sec FAIL with no engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h7 against 'he
-AGREE x_case: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-MISSED x_case_overlap: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE x_case: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED x_case_overlap: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND x_constant: sec FAIL by an engine; simulation: a mismatch in cycle 9 with the clock at 1 on the output `q`, seed 1: 'h3 against 'h0
 FOUND x_constant_case: sec FAIL by an engine; simulation: a mismatch in cycle 5 with the clock at 1 on the output `y`, seed 1: 'h3 against 'h0
-AGREE x_constant_masked: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE x_constant_masked: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND x_constant_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 9 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 FOUND x_constant_self: sec FAIL by an engine; simulation: a mismatch in cycle 9 with the clock at 1 on the output `q`, seed 1: 'h3 against 'ha
 FOUND x_constant_state: sec FAIL by an engine; simulation: a mismatch in cycle 2 with the clock at 1 on the output `q`, seed 1: 'h3 against 'h6
 FOUND x_divide: sec FAIL by an engine; simulation: a mismatch in cycle 105 with the clock at 0 on the output `m`, seed 1: 'h0 against 'h2
-AGREE x_divide_constant: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
-AGREE x_divide_guard: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE x_divide_constant: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE x_divide_guard: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND x_divide_guard_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `m`, seed 1: 'h3 against 'h1
-MISSED x_divide_register: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+MISSED x_divide_register: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND x_index: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
-AGREE x_index_inside: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE x_index_inside: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND x_index_pdr: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `q`, seed 1: 'h1 against 'h0
-MISSED x_index_self: sec FAIL by an engine; simulation: no mismatch in 500 cycles over 8 seeds
+MISSED x_index_self: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND x_index_signed: sec FAIL by an engine; simulation: a mismatch in cycle 9 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
-AGREE x_index_signed_guard: sec PASS; simulation: no mismatch in 500 cycles over 8 seeds
+AGREE x_index_signed_guard: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
