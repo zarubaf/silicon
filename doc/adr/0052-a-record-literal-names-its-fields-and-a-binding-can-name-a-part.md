@@ -108,7 +108,7 @@ This ADR compares four candidates on five real excerpts.
 
 - **(a) A record literal, `P { f: e }`, as in Rust.** The braces mark a value with names. The field form `f: e` repeats the declaration form `f: T`.
 - **(b) Named arguments in the plain call, `P(f: e)` or `P(f = e)`.** No bracket gets a new meaning. The form suggests named arguments for each call.
-- **(b') A named call with its own opener, `P$(f: e)`, as in Spade.** This is the call form at its best. The opener `$(` tells a named list from a positional list. Thus a bare name `f` can mean `f: f`, as in (a). Spade takes `$(` for each call: a function, an entity, and a struct.
+- **(b') A named call with its own opener, `P$(f: e)`, as in Spade.** This is the call form at its best. The opener `$(` tells a named list from a positional list. Thus a bare name `f` can mean `f: f`, as in (a). Spade takes `$(` for each call: a function, a hardware unit, and a struct.
 - **(c) A builder on the zero.** This is the `let mut` form of today: `let mut p = P(); p.f = e;`. A chain such as `P().with_f(e)` needs a generated function for each field. `T()` needs a hardware data type, so `tl::Params()` and the zero of `Node` are `S010`.
 
 The five excerpts. The candidate (c) needs one statement for each field, so the table shows its first line only.
@@ -152,14 +152,14 @@ The last line shows a gain of the names that no type check gives. The local `dat
 
 **The comparison.** A local with the name of its field is common: `sigs` has 27 of 28, `pmp_entry` has 7 of 7, and `D[P]` has 3 of 8.
 
-| Point                         | (a) `P { f: e }`                | (b) `P(f: e)`                         | (b') `P$(f: e)`                              |
-| ----------------------------- | ------------------------------- | ------------------------------------- | -------------------------------------------- |
-| Short form for `f: f`         | `P { f }`                       | None: `P(f)` is a positional value    | `P$(f)`                                      |
-| New token                     | None                            | None                                  | `$`, which is `S001` "invalid character" today |
-| Reads as                      | A value with names              | A call                                | A call with names                            |
-| Suggests names for a function | No                              | Yes                                   | Yes, and Spade gives them                    |
-| Clash in the grammar          | A `comptime for` bound          | None                                  | None                                         |
-| Clash with a brace concatenation | One name tells them apart    | None                                  | None                                         |
+| Point                            | (a) `P { f: e }`          | (b) `P(f: e)`                      | (b') `P$(f: e)`                                |
+| -------------------------------- | ------------------------- | ---------------------------------- | ---------------------------------------------- |
+| Short form for `f: f`            | `P { f }`                 | None: `P(f)` is a positional value | `P$(f)`                                        |
+| New token                        | None                      | None                               | `$`, which is `S001` "invalid character" today |
+| Reads as                         | A value with names        | A call                             | A call with names                              |
+| Suggests names for a function    | No                        | Yes                                | Yes, and Spade gives them                      |
+| Clash in the grammar             | A `comptime for` bound    | None                               | None                                           |
+| Clash with a brace concatenation | One name tells them apart | None                               | None                                           |
 
 **The recommendation is (a), with strong confidence.** The reasons:
 
@@ -201,12 +201,12 @@ D. record call form, concatenation ##:
 
 The parse rule and the confusion of each combination:
 
-| Combination | Parse rule                                                                                         | What a reader can confuse                                                                    |
-| ----------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A           | A `{` after a head is a record suffix. A `{` at the start of an expression is a concatenation.     | `Parcel { pc, bits }` and `{pc, bits}`. Also `if (c) {a, b}`, which is `S001` (ADR 0049).    |
-| B           | A `{` after a head is a record suffix. `##` is a binary operator with its own level.               | The precedence of `##` next to `+%` and `<<`, as ADR 0049 shows.                             |
-| C           | `$(` after a head is a named call. A `{` at the start of an expression is a concatenation.         | `P(a, b)` and `P$(a, b)`: one character tells position from name.                           |
-| D           | `$(` after a head is a named call. `##` is a binary operator.                                      | `P(a, b)` and `P$(a, b)`, and the precedence of `##`.                                        |
+| Combination | Parse rule                                                                                     | What a reader can confuse                                                                 |
+| ----------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A           | A `{` after a head is a record suffix. A `{` at the start of an expression is a concatenation. | `Parcel { pc, bits }` and `{pc, bits}`. Also `if (c) {a, b}`, which is `S001` (ADR 0049). |
+| B           | A `{` after a head is a record suffix. `##` is a binary operator with its own level.           | The precedence of `##` next to `+%` and `<<`, as ADR 0049 shows.                          |
+| C           | `$(` after a head is a named call. A `{` at the start of an expression is a concatenation.     | `P(a, b)` and `P$(a, b)`: one character tells position from name.                         |
+| D           | `$(` after a head is a named call. `##` is a binary operator.                                  | `P(a, b)` and `P$(a, b)`, and the precedence of `##`.                                     |
 
 What a mistake does in A. A dropped head turns `Parcel { pc, bits }` into a concatenation. Its type is a `UInt`, so a `Parcel` target gives `S010`. A `UInt` target of the same width takes it with no message. That case needs a record of two `UInt` fields and a target of their summed width, so it is rare, but it is silent.
 
@@ -224,7 +224,7 @@ record_field = IDENT, [ ":", expr ] ;
 head         = name | path | head, "[", args, "]" ;
 ```
 
-- **A suffix, not a primary.** Both parsers read `P[T]` as a name with an `index` suffix: `Parse.suffixes` in Lean, `postfix_expr` in Rust. Thus the record literal is one more suffix. The parser takes a `{` as a record suffix only when the node so far is a head: a name, a path, or an index of a head.
+- **A suffix, not a primary.** Both parsers read `P[T]` as a name with an `index` suffix: `Parse.suffixes` in Lean, `postfix_expr` in Rust. Thus the record literal is one more suffix. The parser reads a `{` as a record suffix only after a head: a name, a path, or an index of a head.
 - **The head.** Examples: `Parcel`, `b::Valid[Instruction]`, `D[P]`, and a local `T` that holds a type. A call result or another expression is no head. A source binds it to a local first: `let T = mk(8); T { a: x }`.
 - **The order.** The fields can come in any order. The printer keeps the written order.
 - **No mixed form.** An entry is `f: e` or a name `f`. A value with no name, for example `P { x + 1 }`, is `S001`.
@@ -438,15 +438,15 @@ The emitted SystemVerilog has one `assign` for each leaf of an output, as today.
 
 No code is new, and no code goes away. The rule `arch-codes` sees no change. An unknown field of a literal reuses the row `S010` "No field" of today. The new and changed rows of section 6.2, in its form:
 
-| Code   | Case                                    | Message                                                                                                        |
-| ------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `S001` | Entry of a record literal (new)         | an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of the field before its value |
-| `S007` | Field twice in a record literal (new)   | the field `{f}` has a value here and at {b}; give each field one value                                         |
-| `S007` | Field without a value (new)             | the record literal of `{T}` has no value for `{f}`; give it a value, or take the rest from a value with `..v`  |
-| `S010` | Record literal of no struct (new)       | `{x}` is not a struct type; a record literal needs a struct before `{`                                         |
-| `S017` | Part as a `:=` target (changed)         | a `:=` target is a resource or a part of one, not a part of a local value; assign the local with `=`           |
-| `S018` | Overlapping binding (new)               | `{p}` overlaps the binding of `{q}` at {b}, and the declaration is at {d}; bind each part of `{r}` once        |
-| `S018` | Part without a binding (new) | `{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once |
+| Code   | Case                                  | Message                                                                                                                            |
+| ------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `S001` | Entry of a record literal (new)       | an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of the field before its value                     |
+| `S007` | Field twice in a record literal (new) | the field `{f}` has a value here and at {b}; give each field one value                                                             |
+| `S007` | Field without a value (new)           | the record literal of `{T}` has no value for `{f}`; give it a value, or take the rest from a value with `..v`                      |
+| `S010` | Record literal of no struct (new)     | `{x}` is not a struct type; a record literal needs a struct before `{`                                                             |
+| `S017` | Part as a `:=` target (changed)       | a `:=` target is a resource or a part of one, not a part of a local value; assign the local with `=`                               |
+| `S018` | Overlapping binding (new)             | `{p}` overlaps the binding of `{q}` at {b}, and the declaration is at {d}; bind each part of `{r}` once                            |
+| `S018` | Part without a binding (new)          | `{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once                                                     |
 | `S018` | Register part without a binding (new) | the register part `{p}` has no binding and does not hold; bind it, keep it with `{p} := {p};`, or write `..{r}` in a whole binding |
 
 Each row names its fix. The rule `spec-texts` reads the rows and the literals of both front ends in both directions.
@@ -455,16 +455,16 @@ The changed row keeps its case name, so the inventory of `spec-texts` keeps its 
 
 The pins of today change in this way:
 
-| File                                                                                                 | After                                                                      |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `book/ch05/array_part.si`, `book/ch09/group_part.si`                                                 | Valid. The book shows them as the form of a part binding.                  |
-| `check/s017_helper_part_target.si` | Valid. It moves to `tests/source/elab/`. |
+| File                                                                                                       | After                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `book/ch05/array_part.si`, `book/ch09/group_part.si`                                                       | Valid. The book shows them as the form of a part binding.                                                      |
+| `check/s017_helper_part_target.si`                                                                         | Valid. It moves to `tests/source/elab/`.                                                                       |
 | `check/s017_part_assign_output.si`, `check/s017_part_assign_register.si`, `check/s017_part_assign_wire.si` | Valid: each binds both parts. They pin the code only, with no message line. They move to `tests/source/elab/`. |
-| `check/s017_family_part_target.si`, `check/s017_scalar_part_target.si`                               | `S018` "Part without a binding" for `gnt[0].1` and `gnt.1`                 |
-| `check/s017_target_below_handle.si`                                                                  | `S018` "Overlapping binding": `r.a` overlaps `r`                           |
-| `check/s017_indexed_connect.si`, `check/s017_selected_connect.si`, `check/s017_target_data_index.si` | The new `S017` text of a local value                                       |
-| `check/s017_field_part_target.si`                                                                    | `@field(r, "a")` on a `UInt[4]` register: the text of `@field` on a `UInt` |
-| `lean/Silicon/Source/Test/Elab.lean`, `partAt`                                                       | The new `S017` text                                                        |
+| `check/s017_family_part_target.si`, `check/s017_scalar_part_target.si`                                     | `S018` "Part without a binding" for `gnt[0].1` and `gnt.1`                                                     |
+| `check/s017_target_below_handle.si`                                                                        | `S018` "Overlapping binding": `r.a` overlaps `r`                                                               |
+| `check/s017_indexed_connect.si`, `check/s017_selected_connect.si`, `check/s017_target_data_index.si`       | The new `S017` text of a local value                                                                           |
+| `check/s017_field_part_target.si`                                                                          | `@field(r, "a")` on a `UInt[4]` register: the text of `@field` on a `UInt`                                     |
+| `lean/Silicon/Source/Test/Elab.lean`, `partAt`                                                             | The new `S017` text                                                                                            |
 
 ### 7. The section on structs in the book
 
@@ -618,12 +618,17 @@ Each slice is below 1,500 changed lines outside test data. No commit touches `le
 4. **The record literal.** One pull request in the commit order of slice 3:
 
    1. `feat(lean)`: `Expr.record` in `Source/Syntax.lean`, then `Parse`, `Print`, `Resolve`, `Check` (pass 4), `Eval/Scan`, `Eval` and `recordOf` (pass 5), and the proofs of `Source/Proof/ParsePrint/` and `Source/Proof/Fuel/`. The same commit adds the rows of the record literal.
+
    2. `test(lean)`: the dump pins and new cases.
+
    3. `feat(parse)`: `crates/parse` (`ast.rs`, `expr.rs`, `lower.rs`, `dump.rs`, and `item.rs`), `crates/resolve/src/walk.rs`, `crates/typeck/src/walk.rs`, and `crates/elab/src/eval/record.rs`. A new public AST item, for example a `RecordExpr` node, goes into `crates/parse/api.txt` in this commit (rule `api-allowlist`).
 
       The error recovery `skip_item` of `crates/parse/src/item.rs` counts braces, and it ends an item after the first `}` at depth 0. A record literal in a `const` item, `const P: tl::Params = tl::Params { address: 8 };`, has such a `}`. After a syntax error inside the literal, the skip thus stops at its `}` and leaves the `;`. The next item then starts at the `;`, and the parser can report a second error there. The first error stays the reported error of the file, so no suite result changes. The commit still makes `skip_item` stop only at a `;` in a `const` item, so that a later message of the recovery stays clean.
+
    4. `test(parse)`: the dump pins, and a round trip of each form against the text of the Lean `Print`.
+
    5. `feat(srcgen)`: the printer of the generator writes some records as literals, with a shuffled order and the short form.
+
    6. `test`: the source suites and the inventory lines.
 
    Done: `just ci` passes. A record literal gives the core IR of the positional constructor with the same values in the same order. Estimate: 900 to 1,400 lines outside test data, most of it in the proofs of `parse_print`. Above 1,500 lines, the update form `..base` moves to its own pull request.
@@ -645,7 +650,7 @@ The total is about 2,000 to 3,000 lines in four or five pull requests. No estima
 - The draft ADR 0048 (pull request #789) says that a step into a channel member is `S017`. With this ADR, such a step is a part binding. That draft must follow this rule, or state an exception.
 - ADR 0044 named "a `:=` to a part of a wire or of a register" as its alternative (D), for the cost of a fill. ADR 0044 made the fill linear, so cost is no reason here. This ADR adds the part binding for reading, and #719 row 2 does not change.
 - ADR 0049 keeps a bit range out of each target. A later ADR can refine the leaf rule to bits, if a use shows up.
-- The review of the pilot opened three related issues: #845 for the inference of the arguments of a generic struct (open point h), #846 for `else if`, and #847 for a short conversion from a `Bool` to a count.
+- The review of the pilot opened three related issues. #845 asks for the inference of the arguments of a generic struct (open point h). #846 asks for `else if`, and #847 for a short conversion from a `Bool` to a count.
 
 ## Alternatives considered
 
@@ -768,13 +773,19 @@ The owner questions, each with two code forms from the corpus and the recommenda
 Claims that this ADR did not verify:
 
 - **The recovery of the parsers.** Section 9 says that a second error after `skip_item` changes no suite result, because the first error decides. This ADR did not run such a source.
+
 - **The form of Spade.** The named call `f$(a: x, b)` and its short form come from the documentation of Spade, not from a run.
 
 - **The measurement is a text scan.** It misses a constructor through a local that holds a type. It also takes the struct `P` of one test file for each other file with a struct `P`.
+
 - **The size of slices 3 and 4.** No draft exists. The proofs of `parse_print` for an entry list and an optional base are the largest unknown.
+
 - **The margin of `srcgen-size`.** This ADR did not measure it.
+
 - **The SystemVerilog of the migrated modules.** This ADR expects an equal text or a short LEC, but did not measure it.
+
 - **The text of `s017_field_part_target.si`.** The new text is the text of `@field` on a `UInt`. This ADR did not run it.
+
 - **The cover check in O(1).** It needs the leaf count of the type of each resource. The type metadata holds it (section 5.4), but this ADR did not check the Rust state for it.
 
 ## Decisions that the owner must confirm
