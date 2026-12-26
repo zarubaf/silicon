@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
-// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf,HellaCacheArbiter}.scala of Rocket Chip
+// Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf,HellaCacheArbiter,CSR}.scala
+// and src/main/scala/util/Counters.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
 // public Chisel source. Each section names its upstream file and the license of that file.
@@ -1072,4 +1073,808 @@ pub module HellaCacheArbiter() {
     back_out("io_requestor_1", CacheBack(k.req_ready && !first, k.s2_nack && s2_id == 1, k.s2_nack_cause_raw, k.s2_uncached,
         k.s2_paddr, k.resp_valid && to_scratchpad, resp, k.replay_next, k.s2_xcpt, k.s2_gpa, k.s2_gpa_is_pte, k.ordered,
         k.store_pending, k.perf, k.clock_enabled));
+}
+
+// `CSRFile`: a port of src/main/scala/rocket/CSR.scala, with the wide counter of
+// src/main/scala/util/Counters.scala (both Apache-2.0 AND BSD-3-Clause).
+
+// The configuration of `TinyRocketConfig` for the CSR file: RV32IMAC with the custom extension X,
+// machine mode only, debug mode, one breakpoint, 8 PMP entries of 4 bytes, the counters `cycle` and
+// `instret` with no other counter, and the custom CSRs of the Rocket core. No supervisor or user
+// mode, no hypervisor, no F, no V, no NMI, and no RoCC.
+
+// The commands of `io_rw_cmd`. A command below `CMD_SYSTEM` does nothing. `CMD_SYSTEM` is a
+// system instruction with its function code in `io_rw_addr`.
+const CMD_SYSTEM: UInt[3] = 4;
+const CMD_WRITE: UInt[3] = 5;
+const CMD_SET: UInt[3] = 6;
+const CMD_CLEAR: UInt[3] = 7;
+
+// The value of `misa` at reset: MXL 1 (32 bits) and the extensions A, C, I, M, and X.
+const MISA_RESET: UInt[32] = 0x40801105;
+// The bits of `misa` that a write can change: A, C, and M.
+const MISA_WRITABLE: UInt[32] = 0x1005;
+// The interrupts of machine mode that `mie` and `mip` have: MSI 3, MTI 7, and MEI 11.
+const SUPPORTED_INTERRUPTS: UInt[16] = 0x888;
+// The custom CSR 0x7C1 of the Rocket core holds chicken bits. In this configuration only the bit 3
+// is writable, and it resets to 1. `marchid` and `mimpid` are constants.
+const CHICKEN_MASK: UInt[32] = 8;
+const MARCHID: UInt[32] = 1;
+const MIMPID: UInt[32] = 0x20181004;
+// The vectors of the debug ROM: the entry, and the target of an exception in debug mode.
+const DEBUG_ENTRY: UInt[32] = 0x800;
+const DEBUG_EXCEPTION: UInt[32] = 0x808;
+
+// `x` where `c` holds, else 0: one term of a multiplexer with one-hot selects.
+fn gate(c: Bool, x: UInt[32]) -> UInt[32] {
+    return if (c) { x } else { 0 };
+}
+
+// Whether `addr` equals `value` in each bit from the bit `LOW` up. The Chisel source decodes the
+// address with a table in which each address that names no CSR is free, and the minimizer of the
+// generator merges some CSRs with such neighbors. `LOW` gives the low bits that a CSR thus ignores.
+fn near(comptime LOW: Nat, addr: UInt[12], value: UInt[12]) -> Bool {
+    return (addr >> LOW) == (value >> LOW);
+}
+
+// The new value of a CSR for a write, a set, or a clear: the command reads the old value for a set
+// and a clear, and the clear removes the bits of the data.
+fn modify(cmd: UInt[3], old: UInt[32], data: UInt[32]) -> UInt[32] {
+    let read = b::bit(1, cmd);
+    let clear = b::bits(0, 2, cmd) == 3;
+    return ((if (read) { old } else { 0 }) | data) & ~(if (clear) { data } else { 0 });
+}
+
+// An exception PC without its bit 0: with C, each instruction starts at an even address.
+fn form_epc(x: UInt[32]) -> UInt[32] {
+    return x & ~UInt[32](1);
+}
+
+// The value that a read of `mepc` or `dpc` gives. Without C in `misa`, the bit 1 reads 0 too.
+fn read_epc(misa: UInt[32], x: UInt[32]) -> UInt[32] {
+    return x & ~(if (b::bit(2, misa)) { UInt[32](1) } else { UInt[32](3) });
+}
+
+// The value of `mtvec` that a read and a trap use: the vectored mode (bit 0) aligns the base to 128
+// bytes, and the bit 1 reads 0 in each mode.
+fn form_tvec(x: UInt[32]) -> UInt[32] {
+    return x & ~(if (b::bit(0, x)) { UInt[32](0x7E) } else { UInt[32](2) });
+}
+
+// The registers of `mstatus` that the configuration keeps. The other fields are constants: the
+// privilege stays machine mode, and nothing writes the fields of the supervisor and the user.
+// `v`, `mpv`, and `gva` are fields of the hypervisor. Nothing sets `v`, and a trap or a return
+// clears it, so it reads 0 after the reset.
+struct MachineStatus {
+    v: Bool,
+    mpv: Bool,
+    gva: Bool,
+    mpp: UInt[2],
+    mpie: Bool,
+    mie: Bool,
+}
+
+// The registers of `dcsr` that the configuration keeps. The bits 31 and 30 read 1, so the field
+// `xdebugver` of the debug specification reads 4. `prv` reads 3, and the other fields read 0.
+struct DebugStatus {
+    ebreakm: Bool,
+    cause: UInt[3],
+    v: Bool,
+    step: Bool,
+}
+
+// A counter of 64 bits as the Chisel `WideCounter` keeps it: the low 6 bits count, and the high 58
+// bits count the carry out of the low bits.
+struct WideCounter {
+    small: UInt[6],
+    large: UInt[58],
+}
+
+fn counter_value(c: WideCounter) -> UInt[64] {
+    return b::cat(c.large, c.small);
+}
+
+// The next value of the counter `c`: it adds `inc` unless `inhibit` holds. A write of the low word
+// (`low`) or of the high word (`high`) of a CSR wins over the count.
+fn counter_next(c: WideCounter, inc: Bool, inhibit: Bool, low: Bool, high: Bool, wdata: UInt[32]) -> WideCounter {
+    let next_small = resize(UInt[7], c.small) +% resize(UInt[7], reinterpret(UInt[1], inc));
+    let carry = b::bit(6, next_small) && !inhibit;
+    let counted = WideCounter(if (inhibit) { c.small } else { b::bits(0, 6, next_small) }, if (carry) { c.large +% 1 } else { c.large });
+    let written_low = WideCounter(b::bits(0, 6, wdata), b::cat(b::bits(26, 32, c.large), b::bits(6, 26, wdata)));
+    let written_high = WideCounter(c.small, b::cat(wdata, b::bits(0, 26, c.large)));
+    return if (high) { written_high } else { if (low) { written_low } else { counted } };
+}
+
+// The fields of the Chisel bundle `MStatus` as outputs with the prefix `P`. The fields that the
+// configuration keeps come from `s`, `debug`, `cease`, `wfi`, and `isa`. `prv` and `dprv` are
+// `prv`, because the privilege of a data access is the privilege of the hart. Each other field is 0.
+fn status_out(comptime P: String, s: MachineStatus, debug: Bool, cease: Bool, wfi: Bool, isa: UInt[32], prv: UInt[2]) -> () {
+    output o_debug: Bool as P + "_debug";
+    output o_cease: Bool as P + "_cease";
+    output o_wfi: Bool as P + "_wfi";
+    output o_isa: UInt[32] as P + "_isa";
+    output o_dprv: UInt[2] as P + "_dprv";
+    output o_dv: Bool as P + "_dv";
+    output o_prv: UInt[2] as P + "_prv";
+    output o_v: Bool as P + "_v";
+    output o_sd: Bool as P + "_sd";
+    output o_zero2: UInt[23] as P + "_zero2";
+    output o_mpv: Bool as P + "_mpv";
+    output o_gva: Bool as P + "_gva";
+    output o_mbe: Bool as P + "_mbe";
+    output o_sbe: Bool as P + "_sbe";
+    output o_sxl: UInt[2] as P + "_sxl";
+    output o_uxl: UInt[2] as P + "_uxl";
+    output o_sd_rv32: Bool as P + "_sd_rv32";
+    output o_zero1: UInt[8] as P + "_zero1";
+    output o_tsr: Bool as P + "_tsr";
+    output o_tw: Bool as P + "_tw";
+    output o_tvm: Bool as P + "_tvm";
+    output o_mxr: Bool as P + "_mxr";
+    output o_sum: Bool as P + "_sum";
+    output o_mprv: Bool as P + "_mprv";
+    output o_xs: UInt[2] as P + "_xs";
+    output o_fs: UInt[2] as P + "_fs";
+    output o_mpp: UInt[2] as P + "_mpp";
+    output o_vs: UInt[2] as P + "_vs";
+    output o_spp: UInt[1] as P + "_spp";
+    output o_mpie: Bool as P + "_mpie";
+    output o_ube: Bool as P + "_ube";
+    output o_spie: Bool as P + "_spie";
+    output o_upie: Bool as P + "_upie";
+    output o_mie: Bool as P + "_mie";
+    output o_hie: Bool as P + "_hie";
+    output o_sie: Bool as P + "_sie";
+    output o_uie: Bool as P + "_uie";
+    o_debug := debug;
+    o_cease := cease;
+    o_wfi := wfi;
+    o_isa := isa;
+    o_dprv := prv;
+    o_dv := s.v;
+    o_prv := prv;
+    o_v := s.v;
+    o_sd := false;
+    o_zero2 := 0;
+    o_mpv := s.mpv;
+    o_gva := s.gva;
+    o_mbe := false;
+    o_sbe := false;
+    o_sxl := 0;
+    o_uxl := 0;
+    o_sd_rv32 := false;
+    o_zero1 := 0;
+    o_tsr := false;
+    o_tw := false;
+    o_tvm := false;
+    o_mxr := false;
+    o_sum := false;
+    o_mprv := false;
+    o_xs := 0;
+    o_fs := 0;
+    o_mpp := s.mpp;
+    o_vs := 0;
+    o_spp := 0;
+    o_mpie := s.mpie;
+    o_ube := false;
+    o_spie := false;
+    o_upie := false;
+    o_mie := s.mie;
+    o_hie := false;
+    o_sie := false;
+    o_uie := false;
+    return ();
+}
+
+// The fields of the Chisel bundle `HStatus` of the hypervisor as outputs with the prefix `P`. Each
+// field is 0 in this configuration.
+fn hstatus_out(comptime P: String) -> () {
+    output zero6: UInt[30] as P + "_zero6";
+    output vsxl: UInt[2] as P + "_vsxl";
+    output zero5: UInt[9] as P + "_zero5";
+    output vtsr: Bool as P + "_vtsr";
+    output vtw: Bool as P + "_vtw";
+    output vtvm: Bool as P + "_vtvm";
+    output zero3: UInt[2] as P + "_zero3";
+    output vgein: UInt[6] as P + "_vgein";
+    output zero2: UInt[2] as P + "_zero2";
+    output hu: Bool as P + "_hu";
+    output spvp: Bool as P + "_spvp";
+    output spv: Bool as P + "_spv";
+    output gva: Bool as P + "_gva";
+    output vsbe: Bool as P + "_vsbe";
+    output zero1: UInt[5] as P + "_zero1";
+    zero6 := 0;
+    vsxl := 0;
+    zero5 := 0;
+    vtsr := false;
+    vtw := false;
+    vtvm := false;
+    zero3 := 0;
+    vgein := 0;
+    zero2 := 0;
+    hu := false;
+    spvp := false;
+    spv := false;
+    gva := false;
+    vsbe := false;
+    zero1 := 0;
+    return ();
+}
+
+// The fields of the Chisel bundle `PTBR` (a page table base of Sv32) as outputs with the prefix
+// `P`. Without virtual memory, each field is 0.
+fn ptbr_out(comptime P: String) -> () {
+    output mode: UInt[1] as P + "_mode";
+    output asid: UInt[9] as P + "_asid";
+    output ppn: UInt[22] as P + "_ppn";
+    mode := 0;
+    asid := 0;
+    ppn := 0;
+    return ();
+}
+
+// The inputs of the custom CSR `i`: a read of it stalls (`stall`), and a write from outside the
+// core (`set` with `sdata`).
+struct CustomRequest {
+    stall: Bool,
+    set: Bool,
+    sdata: UInt[32],
+}
+
+fn custom_in(comptime i: Nat) -> CustomRequest {
+    let name = "io_customCSRs_" + str(i);
+    input stall: Bool as name + "_stall";
+    input set: Bool as name + "_set";
+    input sdata: UInt[32] as name + "_sdata";
+    return CustomRequest(stall, set, sdata);
+}
+
+// The outputs of the custom CSR `i`: a read (`ren`), a write (`wen`) with its data, and the value.
+fn custom_out(comptime i: Nat, ren: Bool, wen: Bool, wdata: UInt[32], value: UInt[32]) -> () {
+    let name = "io_customCSRs_" + str(i);
+    output o_ren: Bool as name + "_ren";
+    output o_wen: Bool as name + "_wen";
+    output o_wdata: UInt[32] as name + "_wdata";
+    output o_value: UInt[32] as name + "_value";
+    o_ren := ren;
+    o_wen := wen;
+    o_wdata := wdata;
+    o_value := value;
+    return ();
+}
+
+// The ports of the PMP entry `i` with the names of the reference. The mask covers the region of a
+// NA4 or NAPOT entry: a 1 for each low address bit inside the region.
+fn pmp_out(comptime i: Nat, l: Bool, a: UInt[2], x: Bool, w: Bool, r: Bool, addr: UInt[30]) -> () {
+    let name = "io_pmp_" + str(i);
+    output o_l: Bool as name + "_cfg_l";
+    output o_res: UInt[2] as name + "_cfg_res";
+    output o_a: UInt[2] as name + "_cfg_a";
+    output o_x: Bool as name + "_cfg_x";
+    output o_w: Bool as name + "_cfg_w";
+    output o_r: Bool as name + "_cfg_r";
+    output o_addr: UInt[30] as name + "_addr";
+    output o_mask: UInt[32] as name + "_mask";
+    // The address with the bit 0 of `a` below it: for NAPOT, the trailing 1 bits give the size.
+    let base = b::cat(b::bits(0, 29, addr), reinterpret(UInt[1], b::bit(0, a)));
+    o_l := l;
+    o_res := 0;
+    o_a := a;
+    o_x := x;
+    o_w := w;
+    o_r := r;
+    o_addr := addr;
+    o_mask := b::cat(base & ~(base +% 1), UInt[2](3));
+    return ();
+}
+
+// The control register `tdata1` of the one breakpoint as it reads: the type 2 (an address match),
+// `dmode`, the largest NAPOT size 4, `action`, `tmatch`, the bit `m` (the one privilege is machine
+// mode), and `x`, `w`, and `r`. Each other field is 0.
+fn tdata1_value(dmode: Bool, action: Bool, tmatch: UInt[2], x: Bool, w: Bool, r: Bool) -> UInt[32] {
+    return reinterpret(UInt[32], (r, w, x, UInt[4](8), tmatch, UInt[3](0), action, UInt[14](0x400), dmode, UInt[4](2)));
+}
+
+// The ports of the breakpoint 0 with the names of the reference. The constant fields come from the
+// configuration, as in `tdata1_value`. The context fields have no bits in this configuration.
+fn bp_out(dmode: Bool, action: Bool, tmatch: UInt[2], x: Bool, w: Bool, r: Bool, address: UInt[32]) -> () {
+    output ttype: UInt[4] as "io_bp_0_control_ttype";
+    output o_dmode: Bool as "io_bp_0_control_dmode";
+    output maskmax: UInt[6] as "io_bp_0_control_maskmax";
+    output reserved: UInt[8] as "io_bp_0_control_reserved";
+    output o_action: Bool as "io_bp_0_control_action";
+    output chain: Bool as "io_bp_0_control_chain";
+    output zero: UInt[2] as "io_bp_0_control_zero";
+    output o_tmatch: UInt[2] as "io_bp_0_control_tmatch";
+    output m: Bool as "io_bp_0_control_m";
+    output h: Bool as "io_bp_0_control_h";
+    output s: Bool as "io_bp_0_control_s";
+    output u: Bool as "io_bp_0_control_u";
+    output o_x: Bool as "io_bp_0_control_x";
+    output o_w: Bool as "io_bp_0_control_w";
+    output o_r: Bool as "io_bp_0_control_r";
+    output o_address: UInt[32] as "io_bp_0_address";
+    output mselect: Bool as "io_bp_0_textra_mselect";
+    output pad2: UInt[23] as "io_bp_0_textra_pad2";
+    output pad1: UInt[1] as "io_bp_0_textra_pad1";
+    output sselect: Bool as "io_bp_0_textra_sselect";
+    ttype := 2;
+    o_dmode := dmode;
+    maskmax := 4;
+    reserved := 0;
+    o_action := action;
+    chain := false;
+    zero := 0;
+    o_tmatch := tmatch;
+    m := true;
+    h := false;
+    s := false;
+    u := false;
+    o_x := x;
+    o_w := w;
+    o_r := r;
+    o_address := address;
+    mselect := false;
+    pad2 := 0;
+    pad1 := 0;
+    sselect := false;
+    return ();
+}
+
+// The CSR addresses of the configuration that hold no range, as the decode of an instruction sees
+// them: the trigger registers, the machine registers, the debug registers, the custom CSR, the
+// identity registers, `mcountinhibit`, and the counters `cycle` and `instret` with their high halves.
+const SINGLE_CSRS: [Nat; 31] = [0x7A0, 0x7A1, 0x7A2, 0x7A3, 0x300, 0x301, 0x304, 0x305, 0x340, 0x341, 0x342, 0x343, 0x344,
+    0x7B0, 0x7B1, 0x7B2, 0x7C1, 0xF11, 0xF12, 0xF13, 0xF14, 0xF15, 0x320, 0xB00, 0xB02, 0xB80, 0xB82, 0xC00, 0xC02, 0xC80,
+    0xC82];
+
+// Whether the address `addr` names a CSR. The CSRs of the performance counters 3 to 31 exist and
+// read 0, and so do the PMP registers of the entries 8 to 15.
+fn csr_exists(addr: UInt[12]) -> Bool {
+    let mut found = addr >= 0x323 && addr <= 0x33F;
+    found = found || (addr >= 0xB03 && addr <= 0xB1F) || (addr >= 0xC03 && addr <= 0xC1F);
+    found = found || (addr >= 0xB83 && addr <= 0xB9F) || (addr >= 0xC83 && addr <= 0xC9F);
+    found = found || (addr >= 0x3A0 && addr <= 0x3A3) || (addr >= 0x3B0 && addr <= 0x3BF);
+    comptime for i in 0..31 {
+        found = found || addr == SINGLE_CSRS[i];
+    }
+    return found;
+}
+
+// The system instructions by their field `funct12`: ECALL 0x000, EBREAK 0x001, MRET 0x302, WFI
+// 0x105, CEASE 0x305 (a custom instruction of Rocket), and DRET 0x7B2. The Chisel source decodes
+// them with a table in which each other value is free, so the minimizer makes some covers wider:
+// a return is each value from 0x300 to 0x303 and from 0x400 to 0x7FF, CEASE is each value from
+// 0x304 to 0x307, and WFI is each value from 0x100 to 0x1FF.
+struct SystemOp {
+    call: Bool,
+    ebreak: Bool,
+    ret: Bool,
+    cease: Bool,
+    wfi: Bool,
+}
+
+fn system_op(f: UInt[12]) -> SystemOp {
+    let ret = near(2, f, 0x300) || b::bits(10, 2, f) == 1;
+    return SystemOp(f == 0, f == 1, ret, near(2, f, 0x304), b::bits(8, 4, f) == 1);
+}
+
+// The CSR file of the Rocket core as `TinyRocketConfig` configures it: RV32IMAC with X, machine
+// mode only, debug mode, one breakpoint, 8 PMP entries, and the counters `cycle` and `instret`. The
+// ports are those of the Chisel class `CSRFile` for this configuration, with the names of the
+// reference.
+//
+// The Chisel module has a second clock, `io_ungated_clock`, for `wfi` and `cycle`, so that these
+// registers run while the core clock is gated. A Silicon module with two domains cannot read a
+// value of one domain in a register of the other, and these registers read values of the core
+// clock. Thus the port has one clock, and it equals the Chisel module where the two clocks are one
+// clock, as the `Rocket` of `TinyRocketConfig` connects them.
+//
+// A command of `io_rw_cmd` reads and writes the CSR of `io_rw_addr` in one cycle. The command
+// `CMD_SYSTEM` is a system instruction: ECALL, EBREAK, MRET, DRET, WFI, or CEASE. `io_exception`
+// is an exception of the core, with its cause, PC, and value in `io_cause`, `io_pc`, and
+// `io_tval`. A trap goes to machine mode, or to debug mode for a single step, a halt request, a
+// trigger, or an EBREAK with `dcsr.ebreakm`. `io_evec` is the target of the trap or of the return.
+// The decode outputs check the CSR instruction of `io_decode_0_inst` in the stage of the decoder.
+pub module CSRFile() {
+    input io_interrupts_debug: Bool;
+    input io_interrupts_mtip: Bool;
+    input io_interrupts_msip: Bool;
+    input io_interrupts_meip: Bool;
+    input io_hartid: UInt[1];
+    input io_rw_addr: UInt[12];
+    input io_rw_cmd: UInt[3];
+    output io_rw_rdata: UInt[32];
+    input io_rw_wdata: UInt[32];
+    input io_decode_0_inst: UInt[32];
+    output io_decode_0_fp_illegal: Bool;
+    output io_decode_0_vector_illegal: Bool;
+    output io_decode_0_fp_csr: Bool;
+    output io_decode_0_vector_csr: Bool;
+    output io_decode_0_rocc_illegal: Bool;
+    output io_decode_0_read_illegal: Bool;
+    output io_decode_0_write_illegal: Bool;
+    output io_decode_0_write_flush: Bool;
+    output io_decode_0_system_illegal: Bool;
+    output io_decode_0_virtual_access_illegal: Bool;
+    output io_decode_0_virtual_system_illegal: Bool;
+    output io_csr_stall: Bool;
+    output io_rw_stall: Bool;
+    output io_eret: Bool;
+    output io_trap_return: Bool;
+    output io_singleStep: Bool;
+    output io_evec: UInt[32];
+    input io_exception: Bool;
+    input io_retire: Bool;
+    input io_cause: UInt[32];
+    input io_pc: UInt[32];
+    input io_tval: UInt[32];
+    input io_htval: UInt[32];
+    input io_mhtinst_read_pseudo: Bool;
+    input io_gva: Bool;
+    output io_time: UInt[32];
+    output io_fcsr_rm: UInt[3];
+    input io_fcsr_flags_valid: Bool;
+    input io_fcsr_flags_bits: UInt[5];
+    input io_rocc_interrupt: Bool;
+    output io_interrupt: Bool;
+    output io_interrupt_cause: UInt[32];
+    output io_csrw_counter: UInt[32];
+    output io_inhibit_cycle: Bool;
+    input io_inst_0: UInt[32];
+    output io_trace_0_valid: Bool;
+    output io_trace_0_iaddr: UInt[32];
+    output io_trace_0_insn: UInt[32];
+    output io_trace_0_priv: UInt[3];
+    output io_trace_0_exception: Bool;
+    output io_trace_0_interrupt: Bool;
+    output io_trace_0_cause: UInt[32];
+    output io_trace_0_tval: UInt[32];
+    output io_fiom: Bool;
+
+    reg reg_mstatus: MachineStatus = MachineStatus(false, false, false, 3, false, false);
+    reg reg_dcsr: DebugStatus = DebugStatus();
+    reg reg_debug: Bool = false;
+    reg reg_dpc: UInt[32] = _;
+    reg reg_dscratch0: UInt[32] = _;
+    reg reg_singleStepped: Bool = _;
+    reg reg_bp_0_control_dmode: Bool = false;
+    reg reg_bp_0_control_action: Bool = false;
+    reg reg_bp_0_control_tmatch: UInt[2] = _;
+    reg reg_bp_0_control_x: Bool = false;
+    reg reg_bp_0_control_w: Bool = false;
+    reg reg_bp_0_control_r: Bool = false;
+    reg reg_bp_0_address: UInt[32] = _;
+    reg reg_pmp_cfg_l: [Bool; 8] = [Bool; 8]();
+    reg reg_pmp_cfg_a: [UInt[2]; 8] = [UInt[2]; 8]();
+    reg reg_pmp_cfg_x: [Bool; 8] = _;
+    reg reg_pmp_cfg_w: [Bool; 8] = _;
+    reg reg_pmp_cfg_r: [Bool; 8] = _;
+    reg reg_pmp_addr: [UInt[30]; 8] = _;
+    reg reg_mie: UInt[32] = _;
+    reg reg_mepc: UInt[32] = _;
+    reg reg_mcause: UInt[32] = 0;
+    reg reg_mtval: UInt[32] = _;
+    reg reg_mscratch: UInt[32] = _;
+    reg reg_mtvec: UInt[32] = 0;
+    reg reg_wfi: Bool = false;
+    reg reg_mcountinhibit: UInt[3] = 0;
+    reg reg_instret: WideCounter = WideCounter();
+    reg reg_cycle: WideCounter = WideCounter();
+    reg reg_misa: UInt[32] = MISA_RESET;
+    reg reg_custom_0: UInt[32] = CHICKEN_MASK;
+    reg io_status_cease_r: Bool = false;
+
+    let st = read(reg_mstatus);
+    let cmd = io_rw_cmd;
+    let addr = io_rw_addr;
+    let cease = read(io_status_cease_r);
+
+    // The interrupts: the pending bits of `mip` that `mie` enables, and those that `mstatus.MIE`
+    // lets through. A halt request of the debugger is the interrupt 14 and wins over each other.
+    let read_mip = reinterpret(UInt[16], (UInt[3](0), io_interrupts_msip, UInt[3](0), io_interrupts_mtip, UInt[3](0), io_interrupts_meip, UInt[4](0)));
+    let pending = read_mip & b::bits(0, 16, reg_mie);
+    let m_interrupts = if (st.mie) { pending } else { UInt[16](0) };
+    // The order of priority of the Chisel source: the custom interrupts 15 to 12, then MEI, MSI,
+    // MTI, SEI, SSI, STI, VSEI, VSSI, VSTI, UEI, USI, and UTI.
+    let order = [15, 14, 13, 12, 11, 3, 7, 9, 1, 5, 10, 2, 6, 8, 0, 4];
+    let mut which = UInt[4](4);
+    let mut any = false;
+    comptime for k in 0..16 {
+        let i = order[15 - k];
+        let set = b::bit(i, m_interrupts);
+        which = if (set) { UInt[4](i) } else { which };
+        any = any || set;
+    }
+    which = if (io_interrupts_debug) { UInt[4](14) } else { which };
+    any = any || io_interrupts_debug;
+
+    // The system instruction of a command, and the cause of a trap.
+    let system_insn = cmd == CMD_SYSTEM;
+    let op = system_op(addr);
+    let insn_call = system_insn && op.call;
+    let insn_break = system_insn && op.ebreak;
+    let insn_ret = system_insn && op.ret;
+    let insn_cease = system_insn && op.cease;
+    let insn_wfi = system_insn && op.wfi;
+    // An ECALL from machine mode has the cause 11. With the hypervisor bit `v`, the Chisel source
+    // gives 10, the cause of an ECALL from the virtual supervisor mode.
+    let call_cause = if (st.v) { UInt[32](10) } else { UInt[32](11) };
+    let cause = if (insn_call) { call_cause } else { if (insn_break) { UInt[32](3) } else { io_cause } };
+    let cause_is_interrupt = b::bit(31, cause);
+    let cause_lsbs = b::bits(0, 8, cause);
+    let cause_debug_int = cause_is_interrupt && cause_lsbs == 14;
+    let cause_debug_trigger = !cause_is_interrupt && cause_lsbs == 14;
+    let cause_debug_break = !cause_is_interrupt && insn_break && reg_dcsr.ebreakm;
+    let trap_to_debug = reg_singleStepped || cause_debug_int || cause_debug_trigger || cause_debug_break || reg_debug;
+    let exception = insn_call || insn_break || io_exception;
+    let single_step = reg_dcsr.step && !reg_debug;
+    // A trap that enters debug mode, and a trap to machine mode.
+    let debug_entry = exception && trap_to_debug && !reg_debug;
+    let machine_trap = exception && !trap_to_debug;
+    // DRET is a return with the bits 10 and 7 of `funct12`, and each other return is MRET.
+    let dret = insn_ret && b::bit(10, addr) && b::bit(7, addr);
+    let mret = insn_ret && !dret;
+
+    // The target of a trap or a return. In debug mode, a trap goes to the exception vector of the
+    // debug ROM, except an EBREAK. A vectored `mtvec` sends an interrupt below 32 to the base plus
+    // 4 times its cause.
+    let epc = form_epc(io_pc);
+    let tvec = form_tvec(reg_mtvec);
+    let vectored = b::bit(0, tvec) && cause_is_interrupt && b::bits(5, 3, cause_lsbs) == 0;
+    let machine_vector = if (vectored) {
+        b::cat(b::bits(7, 25, tvec), b::cat(b::bits(0, 5, cause), UInt[2](0)))
+    } else {
+        tvec & ~UInt[32](3)
+    };
+    let debug_vector = if (reg_debug && !insn_break) { DEBUG_EXCEPTION } else { DEBUG_ENTRY };
+    let trap_vector = if (trap_to_debug) { debug_vector } else { machine_vector };
+    let return_vector = read_epc(reg_misa, if (dret) { reg_dpc } else { reg_mepc });
+    io_evec := if (insn_ret) { return_vector } else { trap_vector };
+
+    // The read of a CSR. Each CSR decodes its address, and a few CSRs also answer at a neighbor
+    // address that names no CSR (`near`).
+    let d_mstatus = addr == 0x300;
+    let d_misa = addr == 0x301;
+    let d_mie = addr == 0x304;
+    let d_mtvec = addr == 0x305;
+    let d_mcountinhibit = near(1, addr, 0x320);
+    let d_mscratch = addr == 0x340;
+    let d_mepc = addr == 0x341;
+    let d_mcause = addr == 0x342;
+    let d_mtval = addr == 0x343;
+    let d_mip = near(2, addr, 0x344);
+    let d_tdata1 = addr == 0x7A1;
+    let d_tdata2 = addr == 0x7A2;
+    let d_dcsr = addr == 0x7B0;
+    let d_dpc = addr == 0x7B1;
+    let d_dscratch0 = near(1, addr, 0x7B2);
+    let d_custom = near(6, addr, 0x7C1);
+    let d_mcycle = near(1, addr, 0xB00);
+    let d_minstret = addr == 0xB02;
+    let d_mcycleh = near(1, addr, 0xB80);
+    let d_minstreth = addr == 0xB82;
+    let d_cycle = near(1, addr, 0xC00);
+    let d_instret = addr == 0xC02;
+    let d_cycleh = near(1, addr, 0xC80);
+    let d_instreth = addr == 0xC82;
+    let d_marchid = addr == 0xF12;
+    let d_mimpid = addr == 0xF13;
+    let d_mhartid = addr == 0xF14;
+
+    let mstatus_value = reinterpret(UInt[32], (UInt[3](0), st.mie, UInt[3](0), st.mpie, UInt[3](0), st.mpp, UInt[19](0)));
+    let dcsr_value = reinterpret(UInt[32], (UInt[2](3), reg_dcsr.step, UInt[2](0), reg_dcsr.v, reg_dcsr.cause, UInt[6](0), reg_dcsr.ebreakm, UInt[16](0x4000)));
+    let cycle = counter_value(reg_cycle);
+    let instret = counter_value(reg_instret);
+    let tdata1 = tdata1_value(reg_bp_0_control_dmode, reg_bp_0_control_action, reg_bp_0_control_tmatch, reg_bp_0_control_x, reg_bp_0_control_w, reg_bp_0_control_r);
+    let mut rdata = gate(d_mstatus, mstatus_value) | gate(d_misa, reg_misa) | gate(d_mie, reg_mie) | gate(d_mtvec, tvec);
+    rdata = rdata | gate(d_mcountinhibit, resize(UInt[32], reg_mcountinhibit)) | gate(d_mscratch, reg_mscratch);
+    rdata = rdata | gate(d_mepc, read_epc(reg_misa, reg_mepc)) | gate(d_mcause, reg_mcause) | gate(d_mtval, reg_mtval);
+    rdata = rdata | gate(d_mip, resize(UInt[32], read_mip)) | gate(d_tdata1, tdata1) | gate(d_tdata2, reg_bp_0_address);
+    rdata = rdata | gate(d_dcsr, dcsr_value) | gate(d_dpc, read_epc(reg_misa, reg_dpc)) | gate(d_dscratch0, reg_dscratch0);
+    rdata = rdata | gate(d_custom, reg_custom_0) | gate(d_marchid, MARCHID) | gate(d_mimpid, MIMPID);
+    rdata = rdata | gate(d_mhartid, resize(UInt[32], io_hartid));
+    rdata = rdata | gate(d_mcycle || d_cycle, b::bits(0, 32, cycle)) | gate(d_mcycleh || d_cycleh, b::bits(32, 32, cycle));
+    rdata = rdata | gate(d_minstret || d_instret, b::bits(0, 32, instret)) | gate(d_minstreth || d_instreth, b::bits(32, 32, instret));
+    // `pmpcfg0` holds the entries 0 to 3 and `pmpcfg1` the entries 4 to 7, one byte each. A byte is
+    // `l`, two bits 0, `a`, `x`, `w`, and `r`.
+    let mut cfg_bytes = [UInt[8]; 8]();
+    comptime for i in 0..8 {
+        cfg_bytes[i] = reinterpret(UInt[8], (reg_pmp_cfg_r[i], reg_pmp_cfg_w[i], reg_pmp_cfg_x[i], reg_pmp_cfg_a[i], UInt[2](0), reg_pmp_cfg_l[i]));
+        rdata = rdata | gate(addr == 0x3B0 + i, resize(UInt[32], reg_pmp_addr[i]));
+    }
+    let pmpcfg0 = reinterpret(UInt[32], (cfg_bytes[0], cfg_bytes[1], cfg_bytes[2], cfg_bytes[3]));
+    let pmpcfg1 = reinterpret(UInt[32], (cfg_bytes[4], cfg_bytes[5], cfg_bytes[6], cfg_bytes[7]));
+    let d_pmpcfg0 = addr == 0x3A0;
+    let d_pmpcfg1 = addr == 0x3A1;
+    rdata = rdata | gate(d_pmpcfg0, pmpcfg0) | gate(d_pmpcfg1, pmpcfg1);
+    io_rw_rdata := rdata;
+
+    // A write, a set, or a clear. The custom CSRs are 0x7C1 (the chicken bits), `marchid`,
+    // `mvendorid`, and `mimpid`, in the order of the Chisel source. A read of a custom CSR that
+    // stalls blocks each write.
+    let ids = [0x7C1, 0xF12, 0xF11, 0xF13];
+    let values = [read(reg_custom_0), MARCHID, UInt[32](0), MIMPID];
+    let decoded = [d_custom, d_marchid, addr == 0xF11, d_mimpid];
+    let mut requests = [CustomRequest; 4]();
+    let mut reads = [Bool; 4]();
+    let mut rw_stall = false;
+    comptime for i in 0..4 {
+        requests[i] = custom_in(i);
+        reads[i] = cmd != 0 && addr == ids[i];
+        rw_stall = rw_stall || (reads[i] && requests[i].stall);
+    }
+    io_rw_stall := rw_stall;
+    let wdata = modify(cmd, rdata, io_rw_wdata);
+    let csr_wen = (cmd == CMD_WRITE || cmd == CMD_SET || cmd == CMD_CLEAR) && !rw_stall;
+    comptime for i in 0..4 {
+        custom_out(i, reads[i], csr_wen && decoded[i], wdata, values[i]);
+    }
+    let custom_written = if (csr_wen && d_custom) { (wdata & CHICKEN_MASK) | (reg_custom_0 & ~CHICKEN_MASK) } else { reg_custom_0 };
+    let chicken = requests[0];
+    reg_custom_0 := if (chicken.set) { (chicken.sdata & CHICKEN_MASK) | (custom_written & ~CHICKEN_MASK) } else { custom_written };
+
+    // `mstatus`. A write sets MIE and MPIE. A trap to machine mode stacks MIE in MPIE, and MRET
+    // takes it back and sets MPIE. MPP stays machine mode, the one privilege.
+    let w_mstatus = csr_wen && d_mstatus;
+    let mstatus_mie = if (mret) { st.mpie } else { if (machine_trap) { false } else { st.mie } };
+    let mstatus_mpie = if (mret) { true } else { if (machine_trap) { st.mie } else { st.mpie } };
+    let mstatus_mpp = if (mret || machine_trap) { UInt[2](3) } else { st.mpp };
+    let mstatus_mpv = if (mret) { false } else { if (machine_trap) { st.v } else { st.mpv } };
+    let mstatus_gva = if (machine_trap) { io_gva } else { st.gva };
+    let mstatus_v = !insn_ret && !(exception && !(trap_to_debug && reg_debug)) && st.v;
+    reg_mstatus := MachineStatus(mstatus_v, mstatus_mpv, mstatus_gva, mstatus_mpp, if (w_mstatus) { b::bit(7, wdata) } else { mstatus_mpie },
+        if (w_mstatus) { b::bit(3, wdata) } else { mstatus_mie });
+
+    // The trap registers of machine mode. A write wins over a trap in the same cycle.
+    let tval = if (insn_break) { epc } else { io_tval };
+    reg_mepc := if (csr_wen && d_mepc) { form_epc(wdata) } else { if (machine_trap) { epc } else { reg_mepc } };
+    reg_mcause := if (csr_wen && d_mcause) { wdata & 0x8000000F } else { if (machine_trap) { cause } else { reg_mcause } };
+    reg_mtval := if (csr_wen && d_mtval) { wdata } else { if (machine_trap) { tval } else { reg_mtval } };
+    reg_mscratch := if (csr_wen && d_mscratch) { wdata } else { reg_mscratch };
+    reg_mtvec := if (csr_wen && d_mtvec) { wdata } else { reg_mtvec };
+    reg_mie := if (csr_wen && d_mie) { resize(UInt[32], b::bits(0, 16, wdata) & SUPPORTED_INTERRUPTS) } else { reg_mie };
+    // A write of `misa` changes only A, C, and M. It cannot clear C while the next instruction
+    // starts at an address with the bit 1 set.
+    let misa_ok = csr_wen && d_misa && (!b::bit(1, io_pc) || b::bit(2, wdata));
+    reg_misa := if (misa_ok) { (wdata & MISA_WRITABLE) | (reg_misa & ~MISA_WRITABLE) } else { reg_misa };
+
+    // Debug mode. A trap to debug mode keeps the PC in `dpc` and the reason in `dcsr.cause`: 4 for
+    // a single step, 3 for a halt request, 2 for a trigger, and 1 for EBREAK. DRET leaves debug mode.
+    let debug_cause = if (reg_singleStepped) {
+        UInt[3](4)
+    } else {
+        if (cause_debug_int) { UInt[3](3) } else { if (cause_debug_trigger) { UInt[3](2) } else { UInt[3](1) } }
+    };
+    let w_dcsr = csr_wen && d_dcsr;
+    let dcsr = read(reg_dcsr);
+    reg_dcsr := DebugStatus(if (w_dcsr) { b::bit(15, wdata) } else { dcsr.ebreakm }, if (debug_entry) { debug_cause } else { dcsr.cause },
+        if (debug_entry) { st.v } else { dcsr.v }, if (w_dcsr) { b::bit(2, wdata) } else { dcsr.step });
+    reg_debug := !dret && (debug_entry || reg_debug);
+    reg_dpc := if (csr_wen && d_dpc) { form_epc(wdata) } else { if (debug_entry) { epc } else { reg_dpc } };
+    reg_dscratch0 := if (csr_wen && d_dscratch0) { wdata } else { reg_dscratch0 };
+    // A single step: after one instruction retires or traps, the next cycle traps to debug mode.
+    reg_singleStepped := single_step && (io_retire || exception || reg_singleStepped);
+
+    // WFI waits until an interrupt is pending in `mie`, also with `mstatus.MIE` clear. A single step
+    // and debug mode ignore WFI. CEASE stops the core for good.
+    let wake = pending != 0 || io_interrupts_debug || exception;
+    reg_wfi := !wake && ((insn_wfi && !single_step && !reg_debug) || reg_wfi);
+    io_status_cease_r := insn_cease || cease;
+
+    // The breakpoint. A write of `tdata1` or `tdata2` needs debug mode when `dmode` is set. Only
+    // debug mode can set `dmode`, and only with `dmode` can `action` enter debug mode.
+    let w_trigger = csr_wen && (!reg_bp_0_control_dmode || reg_debug);
+    let w_tdata1 = w_trigger && d_tdata1;
+    let new_control = modify(cmd, tdata1, io_rw_wdata);
+    let dmode = b::bit(27, new_control) && reg_debug;
+    reg_bp_0_control_dmode := if (w_tdata1) { dmode } else { reg_bp_0_control_dmode };
+    reg_bp_0_control_action := if (w_tdata1) { dmode && b::bit(12, new_control) } else { reg_bp_0_control_action };
+    reg_bp_0_control_tmatch := if (w_tdata1) { b::bits(7, 2, wdata) } else { reg_bp_0_control_tmatch };
+    reg_bp_0_control_x := if (w_tdata1) { b::bit(2, wdata) } else { reg_bp_0_control_x };
+    reg_bp_0_control_w := if (w_tdata1) { b::bit(1, wdata) } else { reg_bp_0_control_w };
+    reg_bp_0_control_r := if (w_tdata1) { b::bit(0, wdata) } else { reg_bp_0_control_r };
+    reg_bp_0_address := if (w_trigger && d_tdata2) { wdata } else { reg_bp_0_address };
+
+    // The PMP entries. A locked entry keeps its configuration and its address. A locked TOR entry
+    // also keeps the address of the entry before it, its lower bound. A write cannot make an entry
+    // writable but not readable.
+    let mut cfg_l = read(reg_pmp_cfg_l);
+    let mut cfg_a = read(reg_pmp_cfg_a);
+    let mut cfg_x = read(reg_pmp_cfg_x);
+    let mut cfg_w = read(reg_pmp_cfg_w);
+    let mut cfg_r = read(reg_pmp_cfg_r);
+    let mut pmp_addr = read(reg_pmp_addr);
+    let d_pmpcfg = [d_pmpcfg0, d_pmpcfg1];
+    comptime for i in 0..8 {
+        let locked = reg_pmp_cfg_l[i];
+        let byte = b::bits(8 * (i % 4), 8, wdata);
+        let w_cfg = csr_wen && d_pmpcfg[i / 4] && !locked;
+        cfg_l[i] = if (w_cfg) { b::bit(7, byte) } else { locked };
+        cfg_a[i] = if (w_cfg) { b::bits(3, 2, byte) } else { reg_pmp_cfg_a[i] };
+        cfg_x[i] = if (w_cfg) { b::bit(2, byte) } else { reg_pmp_cfg_x[i] };
+        cfg_w[i] = if (w_cfg) { b::bit(1, byte) && b::bit(0, byte) } else { reg_pmp_cfg_w[i] };
+        cfg_r[i] = if (w_cfg) { b::bit(0, byte) } else { reg_pmp_cfg_r[i] };
+        // The entry after the last is the last itself, as in the Chisel source.
+        let mut next = 7;
+        comptime if (i < 7) {
+            next = i + 1;
+        }
+        let next_tor = reg_pmp_cfg_l[next] && reg_pmp_cfg_a[next] == 1;
+        let w_addr = csr_wen && addr == 0x3B0 + i && !(locked || next_tor);
+        pmp_addr[i] = if (w_addr) { b::bits(0, 30, wdata) } else { reg_pmp_addr[i] };
+        pmp_out(i, locked, reg_pmp_cfg_a[i], reg_pmp_cfg_x[i], reg_pmp_cfg_w[i], reg_pmp_cfg_r[i], reg_pmp_addr[i]);
+    }
+    reg_pmp_cfg_l := cfg_l;
+    reg_pmp_cfg_a := cfg_a;
+    reg_pmp_cfg_x := cfg_x;
+    reg_pmp_cfg_w := cfg_w;
+    reg_pmp_cfg_r := cfg_r;
+    reg_pmp_addr := pmp_addr;
+
+    // The counters. `mcountinhibit` stops `cycle` with the bit 0 and `instret` with the bit 2. Its
+    // bit 1 is 0. `cycle` counts each cycle without a stall of WFI or CEASE. A write of a counter
+    // wins over its count in the same cycle.
+    reg_mcountinhibit := if (csr_wen && d_mcountinhibit) { b::bits(0, 3, wdata) & 5 } else { reg_mcountinhibit };
+    let stall = reg_wfi || cease;
+    reg_cycle := counter_next(reg_cycle, !stall, b::bit(0, reg_mcountinhibit), csr_wen && d_mcycle, csr_wen && d_mcycleh, wdata);
+    reg_instret := counter_next(reg_instret, io_retire, b::bit(2, reg_mcountinhibit), csr_wen && d_minstret, csr_wen && d_minstreth, wdata);
+    io_time := b::bits(0, 32, cycle);
+    io_inhibit_cycle := b::bit(0, reg_mcountinhibit);
+    // A write of a counter CSR in the ranges of `mcycle` and `mcycleh`: a one-hot of the counter.
+    let counter_csr = (addr >= 0xB00 && addr < 0xB20) || (addr >= 0xB80 && addr < 0xBA0);
+    let onehot = reinterpret(UInt[32], b::index_to_onehot(32, b::bits(0, 5, addr)));
+    io_csrw_counter := if (csr_wen && counter_csr) { onehot } else { 0 };
+
+    // The decode of the CSR instruction in the decode stage. Machine mode may access each CSR, so
+    // only a CSR that does not exist, a debug CSR outside debug mode, a write of a read-only CSR,
+    // and DRET outside debug mode are illegal. `write_flush` asks for a flush of the pipeline after
+    // each write, except a write of `mscratch`, `mepc`, `mcause`, or `mtval`.
+    let inst_csr = b::bits(20, 12, io_decode_0_inst);
+    let exists = csr_exists(inst_csr);
+    let debug_csr = b::bits(4, 8, inst_csr) == 0x7B;
+    io_decode_0_read_illegal := !exists || (debug_csr && !reg_debug);
+    io_decode_0_write_illegal := b::bits(10, 2, inst_csr) == 3;
+    let machine_csr = inst_csr | 0x300;
+    io_decode_0_write_flush := !(machine_csr >= 0x340 && machine_csr <= 0x343);
+    let inst_ret = system_op(inst_csr).ret;
+    io_decode_0_system_illegal := inst_ret && b::bit(10, inst_csr) && b::bit(7, inst_csr) && !reg_debug;
+    io_decode_0_virtual_access_illegal := st.v && exists && b::bits(8, 2, inst_csr) == 2;
+    io_decode_0_virtual_system_illegal := false;
+    // Without F, V, and RoCC, each instruction of them is illegal, and no CSR is theirs.
+    io_decode_0_fp_illegal := true;
+    io_decode_0_vector_illegal := true;
+    io_decode_0_fp_csr := false;
+    io_decode_0_vector_csr := false;
+    io_decode_0_rocc_illegal := true;
+
+    // The other outputs.
+    io_csr_stall := stall;
+    io_eret := insn_call || insn_break || insn_ret;
+    io_trap_return := insn_ret;
+    io_singleStep := single_step;
+    io_interrupt := ((any && !single_step) || reg_singleStepped) && !(reg_debug || cease);
+    io_interrupt_cause := resize(UInt[32], which) | 0x80000000;
+    status_out("io_status", st, reg_debug, cease, reg_wfi, reg_misa, 3);
+    // The Chisel source keeps the status of the virtual supervisor in a register with no reset,
+    // which nothing writes in this configuration. The port gives 0 for each of its fields.
+    status_out("io_gstatus", MachineStatus(), false, false, false, 0, 0);
+    hstatus_out("io_hstatus");
+    ptbr_out("io_ptbr");
+    ptbr_out("io_hgatp");
+    ptbr_out("io_vsatp");
+    bp_out(reg_bp_0_control_dmode, reg_bp_0_control_action, reg_bp_0_control_tmatch, reg_bp_0_control_x, reg_bp_0_control_w,
+        reg_bp_0_control_r, reg_bp_0_address);
+    // The rounding mode of the FPU has no register without F, and it reads 0.
+    io_fcsr_rm := 0;
+    io_fiom := false;
+    io_trace_0_valid := io_retire || exception;
+    io_trace_0_iaddr := io_pc;
+    io_trace_0_insn := io_inst_0;
+    io_trace_0_priv := reinterpret(UInt[3], (UInt[2](3), reg_debug));
+    io_trace_0_exception := exception;
+    io_trace_0_interrupt := cause_is_interrupt;
+    io_trace_0_cause := cause;
+    io_trace_0_tval := io_tval;
 }
