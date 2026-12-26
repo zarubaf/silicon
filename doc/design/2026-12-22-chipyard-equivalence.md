@@ -1127,7 +1127,8 @@ Without this rule, the proof of each parent flattens each child.
 
 > A `port` line of a map pairs a port of the reference with a port of the subject of another name, for example `port io_in in$bits`.
 > Each other port pairs with the port of its name.
-> Each port has exactly one partner, with the same width and direction, or the tool refuses the pair.
+> Each port with a partner has the width and the direction of its partner, or the tool refuses the pair.
+> A port with no partner is a port of one side, and section 4.16 gives its rule.
 > A side with no key `clock` has no clock and no reset, and the other side then has none too.
 > Such a pair has one step in each cycle, and a register on such a side is a fault.
 
@@ -1321,6 +1322,206 @@ Each pair gave the same verdict in steps with a scratch switch.
 The tool runs the proof once in a run, so each parent with the stand-in then costs 1.1 s.
 The stand-in gives no gain on this small parent, and its use is a parent with large children, such as `Rocket`.
 
+### 4.16 Ports of one side
+
+#### The rule
+
+The rule of this section is normative for `cargo xtask sec` and `cargo xtask cosim`.
+
+> A port of one side has no partner on the other side, by a `port` line or by its name.
+> The tool refuses two ports of one name with two widths or two directions.
+> Three kinds of map line name a port of one side: `tie`, `same-clock`, and `constant`.
+> The second field of such a line is the side of the port: `reference` or `subject`.
+> The third field is the port.
+> The line `tie <side> <port> <value>` names an input.
+> The miter drives that input with the value in each step.
+> The line `same-clock <side> <port> <clock>` names an input of one bit.
+> Its fourth field is a clock of the same side, from the key `clock` or `clocks`.
+> The miter drives the input with the input of that clock.
+> The reading of the side takes the input as a clock.
+> The input is no clock of the pair, so it changes no count, no position, and no mode (section 4.10).
+> Each input of one side needs exactly one `tie` or `same-clock` line.
+> The miter does not compare an output of one side.
+> The line `constant <side> <port> <value>` names such an output.
+> The miter asserts that the output equals the value in each step from step 0 on.
+> A value is a decimal number, a hexadecimal number after `0x`, or a binary number after `0b`.
+> It must fit the width of its port.
+> The result line lists each tie, each `same-clock` line, and each constant.
+> It also gives the number of the other outputs of one side on each side.
+> A short SHA-256 digest of the ports of one side follows.
+> The tool checks six conditions with no engine, or it refuses the pair.
+> First, a `tie` line names an input of one side.
+> A `constant` line names an output of one side.
+> Second, a `same-clock` line names no data port of its side and no port of the other side.
+> Its clock is a clock of its side.
+> Third, a port is in at most one line of the three kinds.
+> Fourth, each value is a number that fits its port.
+> Fifth, each input of one side is in a line.
+> Sixth, the key `after_reset` names only outputs with a partner (section 4.14).
+
+A library module has the full interface of its Chisel module (`lib/rocket/README.md`).
+The tool `firtool` removes each port that no reader uses.
+It also removes each input that the parent drives with a constant.
+Thus the reference `CSRFile` lacks 17 inputs and 144 outputs of the library module.
+It has one input that the library module lacks: `io_ungated_clock`.
+The parent `Rocket` drives that input with its clock.
+The parent of the library module gives each of the 17 inputs the value 0 in each step.
+It reads one of the 144 outputs, `io_rw_stall`.
+Without this rule, such a child needs a wrapper with the border of the reference.
+That wrapper is another text than the instance in the parent (section 4.15).
+
+#### A child with ports of one side
+
+> The proof of a child (section 4.15) can have ports of one side.
+> In the parent, each such port is a pin of the instance on its side only.
+> The miter asserts that a tied pin equals the value of its tie in each step from step 0 on.
+> A pin of a `same-clock` line and the pin of its clock must be one net in the parent.
+> No cell can be between them.
+> The tool checks this net with no engine, or it refuses the stand-in.
+> An output pin of a `constant` line reads the value of the constant on its side.
+> Each other output pin of one side has its own free value on its side in each step.
+> The check of a cycle (section 4.8) has a node for each pin of one side.
+> The graph holds the paths of the text of the pin.
+> The record of the proof holds each port of one side with its line.
+> Thus the digest of section 4.15 covers them.
+
+#### Soundness
+
+The claim of a pair with lines of the three kinds has this form.
+Take each input sequence in which each tied input holds its value in each step.
+In it, each `same-clock` input equals its clock.
+Take each pair of power-on states that the lines of registers permit, and the reset of section 4.1 at the start.
+Then each output with a partner is equal on the two sides from step 0 on.
+Each `constant` output holds its value.
+
+- **A tie.**
+  The tied input is no free input of the miter.
+  Thus the miter has only the traces of the claim.
+  The result line names each tie, so a `PASS` names its weaker claim.
+  It says that the two sides are equal where these inputs hold these values.
+  A tie adds no assumption, and the cover still needs a trace to cycle 2 (section 4.1).
+- **A `same-clock` input.**
+  In each step, the input has the value of its clock, so it has the same edges.
+  Thus a register on the input changes in the steps of a register on its clock.
+  This holds in cycles and in steps.
+  The reading of the side takes the input as a clock.
+  Thus the checks of sections 4.10 and 4.12 apply to it.
+  The pair keeps its clocks of the keys `clock` and `clocks`, so the pairing by position stays.
+  A pair with one such clock and no other cause of steps stays in cycles.
+- **A constant.**
+  The engine proves the assertion in each trace of the miter.
+  Take a real trace of the side of the output with the ties and with the first reset.
+  Give the other side the same inputs, and a copy of each paired power-on bit.
+  This gives a real trace of the other side.
+  Each line of registers pairs bits one to one (section 4.13).
+  Thus the two traces are a trace of the miter.
+  The output then holds its value in each real trace of its side.
+  This holds also with a `shared` line (section 4.7).
+
+In a parent, the induction of section 4.15 holds with these changes.
+Fact 2 also says that each tied pin of a stand-in held its value in each cycle before `t`.
+
+- **A tied pin.**
+  The engine proves the pin equal to its value in each step.
+  It does the same for an input pin and its partner.
+  Thus each child gets an input sequence of the claim of its proof.
+  The assertion is the hypothesis of the proof, and no assumption takes its place.
+  A check of the net with no engine would refuse a parent that makes the value with logic.
+  The assertion has no such false `FAIL`.
+  A parent fails on the pin where it drives the pin with 1, with a register, or with the reset.
+  It also fails where it drives the value on one path of a multiplexer only.
+- **A `same-clock` pin.**
+  The check with no engine shows that the pin and the pin of its clock are one net.
+  Thus the two pins have one value in each step, which the proof assumes.
+  An assertion in the miter cannot show this in cycles.
+  There, the engines read each clock as 0 (section 4.12).
+- **A constant pin.**
+  The proof shows that the real output holds its value in each step.
+  This needs the ties and the reset of cycle 0, and the parent proves both.
+  Thus the real value of the pin is the value of the constant.
+  The check of a cycle has the paths of the pin.
+  Thus the input pins that it reads come first in the order of the cycle.
+- **A free pin of one side.**
+  The free value can take the real value in each step.
+  Thus each real trace stays a trace of the miter.
+  The other side has no partner of the pin, so no value of the other side can share it.
+  A parent fails where the pin reaches an output or a paired register.
+  There, the free value differs from the other side.
+  A fixed value in place of the free value removes real traces.
+  Then the engine could prove a parent that depends on the pin.
+  A pin can reach only a register that no output and no line reads.
+  Such a pair gives `PASS`, and the claim holds: the outputs do not depend on the pin.
+- **The check of a cycle.**
+  The graph has the paths of each pin of one side.
+  An edge more can only add a cycle.
+
+#### The parts of the rule
+
+- **A tie on a port with a partner.**
+  The tool refuses it.
+  Such a tie removes inputs that both sides read.
+  This is an assumption on the environment of the pair.
+  Section 6.2 lists such assumptions, and this rule adds none.
+- **A clock.**
+  A tie on a clock of the keys `clock` and `clocks` names no data port.
+  Thus the first check refuses it.
+  A register on a tied input is on no clock.
+  Thus check 1 of section 4.10 refuses the side (`proven_lone_clock_tie`).
+- **Other rules.**
+  The rule changes no line of registers, and a proof in a proof stays refused.
+- **`cargo xtask cosim`.**
+  The simulation drives each tied input with its value.
+  It drives each `same-clock` input with its clock.
+  It does not compare an output of one side.
+  It checks each `constant` in each step, and a difference is a mismatch.
+  Thus a pair with a `PASS` then gives an `ERROR`.
+
+#### False `FAIL` results
+
+These classes of correct pairs fail, or the tool refuses them.
+None of them can make two different designs pass.
+
+- A tie on a port with a partner, also where the two sides are equal with the tie.
+- A buffer cell between a `same-clock` pin and the pin of its clock.
+- A parent that reads an output of one side with no claim, also where its value is a constant.
+- A cycle of the graph through a pin of one side, where no real value flows (`lone_cycle`).
+
+#### Attack pairs
+
+Each pair below must fail, or the tool must refuse it.
+Each pair gave the same verdict in both modes.
+The modes are one step in each cycle, and steps with a scratch switch.
+
+| Pair | The attack | Result |
+| -- | -- | -- |
+| `lone_drive_one` | The parent drives a pin of a tie to 0 with the bit 1 in place of the tie. | `FAIL` in cycle 0, on the pin |
+| `lone_drive_register` | The parent drives the pin with a register that the reset clears. | `FAIL` in cycle 0, on the pin |
+| `lone_drive_reset` | The parent drives the pin with the reset, which is 0 after the reset. | `FAIL` in cycle 0, on the pin |
+| `lone_drive_mux` | The parent ties the pin to 0 on one path of a multiplexer only. | `FAIL` in cycle 0, on the pin |
+| `proven_lone_false` | A `constant` line of an output that shows a register | `FAIL` in cycle 0, on the output |
+| `lone_free_output` | An output of one side with no claim reaches an output of the parent. | `FAIL` in cycle 0, on the output |
+| `lone_free_shared` | An output of one side with no claim reaches a register of the parent with a `shared` line. | `FAIL` in cycle 1, on the pair |
+| `lone_need` | The parent is correct only where a `constant` output with the value 0 has another value. | `FAIL` in cycle 0, on the output |
+| `lone_clock_net` | The parent drives a `same-clock` pin with a second clock. | Refused |
+| `lone_clock_gate` | The parent drives a `same-clock` pin through a gate. | Refused |
+| `proven_lone_both` | A tie on a port with a partner | Refused |
+| `proven_lone_expr` | A tie to an input in place of a value | Refused |
+| `proven_lone_untied` | An input of one side with no line | Refused |
+| `proven_lone_side` | A tie on the side that does not have the port | Refused |
+| `proven_lone_clock_tie` | A tie on a pin of a clock | Refused |
+| `proven_lone_clock_none` | A second clock pin of one side with no line | Refused |
+| `lone_two_proofs` | Two proofs of one child with ties of two values, and the parent gives both pins the first value | `FAIL` in cycle 0, on the pin |
+| `lone_cycle` | An output of one side gives a path back to an input of its child. | Refused |
+| `lone_parent_mutant`, `lone_parent_clock_mutant` | A mutant of the parent | `FAIL` |
+| `proven_lone_mutant`, `proven_lone_clock_mutant`, `lone_parent_child`, `lone_parent_clock_child` | A mutant of the child, and the parents that name its proof | `FAIL`, or refused |
+
+These pairs are correct, and each passes.
+They are `proven_lone`, `proven_lone_e1`, `proven_lone_clock`, `lone_parent`, `lone_parent_clock`, and `lone_free_dead`.
+The pair `proven_lone` is at the top level.
+It has two ties, a constant, and two outputs of one side with no claim.
+The pair `lone_free_dead` is correct.
+In it, an output of one side with no claim reaches only a register that nothing reads.
+
 ## 5. The engine
 
 | Engine | In the pinned nixpkgs | What it proves | Result |
@@ -1395,7 +1596,7 @@ A library module of the port has the full interface. A free value for an input w
 - An output of a child of `S` with no partner is a free input of the parent obligation, on the Silicon side only. The proof of the parent then shows that nothing reads it.
 - If the constant is not known, the border moves up: the child goes into the unit of its parent.
 
-No experiment used these rules.
+Section 4.16 gives the rule of `cargo xtask sec` for these ports.
 
 ### 6.4 Memories
 
