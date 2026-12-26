@@ -112,6 +112,7 @@ pub fn mark(hier: &str, kinds: &[String]) -> String {
 
 /// The module of a stand-in, as the side keeps it after `proc` and after
 /// `flatten` below it.
+#[derive(Clone)]
 pub struct Kept {
     /// The pins, each an input or an output of the child.
     pub pins: Vec<Port>,
