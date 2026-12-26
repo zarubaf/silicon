@@ -1,4 +1,4 @@
-# 50. A select of literals takes the type of its use, and a literal can carry its width as `7'h13`
+# 50. A select of literals takes the type of its use, and a literal can carry its width
 
 - Status: proposed
 - Date: 2026-12-26
@@ -102,7 +102,7 @@ These positions give the type:
 
 A literal of an array or a tuple that holds a select of integers waits as a whole, as a literal with `[]` does.
 
-**What stays an error.** A select of integers that reaches no such position is `S011` at the `if` or the `match`, with the new text of section 7. These positions give no type:
+**What stays an error.** A select of integers that reaches no such position is `S011` at the `if` or the `match`, with the new text of section 8. These positions give no type:
 
 - A `let` without a type. A hardware `let` names one core value, and a value without a width has no core form. The fix writes the type once on the `let`.
 - A static position, for example an index or a `comptime` argument.
@@ -118,7 +118,7 @@ A literal of an array or a tuple that holds a select of integers waits as a whol
 | `matchHw` (`Eval/Match.lean`)                                         | `hw_match` (`eval/matching.rs`)                                   | The same rule for the arms. The selects and their marks build at once, as today. Only the constants and the select of each leaf wait.                             |
 | `build`, `settle` (`Eval/Container.lean`)                             | `build`, `settle` (`eval/container.rs`)                           | `build` at a finite scalar type converts each arm and makes the `mux` node, or the select of the `match`. At another type it gives `S010` with the text of today. |
 | `hwPair` (`Eval/HwOps.lean`)                                          | `hw_pair` (`eval/hwops.rs`)                                       | A pending select next to a hardware operand builds at its type.                                                                                                   |
-| `static`, `test`, `int` (`Eval/Store.lean`), the `let` without a type | The same uses of `Seen::Pending` in `eval.rs` and `eval/data.rs`  | A pending select gives the `S011` text of section 7 at its `if` or `match`, not the text of `[]`.                                                                 |
+| `static`, `test`, `int` (`Eval/Store.lean`), the `let` without a type | The same uses of `Seen::Pending` in `eval.rs` and `eval/data.rs`  | A pending select gives the `S011` text of section 8 at its `if` or `match`, not the text of `[]`.                                                                 |
 
 **Call arguments.** An argument of a call is a typed use at its parameter type. The type of the parameter comes after the deduction of [ADR 0043](0043-a-call-can-leave-out-the-static-arguments-that-argument-types-fix.md), as for a plain literal today. A select of integers fixes no static parameter, so another argument must fix it. The order of the arguments does not matter. With `fn h(comptime W: Nat, a: UInt[W], b: UInt[W])`, both `h(x, 3)` and `h(3, x)` are valid today. Thus `h(x, if (c) { 1 } else { 2 })` and `h(if (c) { 1 } else { 2 }, x)` are both valid under this rule.
 
@@ -134,9 +134,11 @@ The two front ends follow the same order, so they find the same place. The conve
 
 **Charges.** The `if` or `match` node and its arms charge at the evaluation, as today. At the typed use, each arm charges its conversion, and the `mux` node charges 1 plus 3, as `ifLeaf` does. The cost spec gets these sentences in section C2.
 
-**The core text.** The `mux` of the built select equals the `mux` of the typed arms of today, because the constants and the `mux` node get no name. The marks of a `match` build at the evaluation, so their numbers stay. The source loses the `T(n)` call of each arm, so the call numbers after it shift (section 7).
+**The core text.** The `mux` of the built select equals the `mux` of the typed arms of today, because the constants and the `mux` node get no name. The marks of a `match` build at the evaluation, so their numbers stay. The source loses the `T(n)` call of each arm, so the call numbers after it shift (section 9).
 
 ### 2. A sized literal: `7'h13`, `3'b101`, `32'd0`
+
+This section gives form A in full. Section 5 compares it with forms that also take a generic width, and it recommends form R, `0x13.u(7)`. The owner chooses between A and R.
 
 A number can carry its width in the form of SystemVerilog. The width is a decimal number from 1 to 65536. A `'` follows it, then the base `b`, `h`, or `d`, then at least one digit of that base.
 
@@ -152,9 +154,9 @@ sized  = DEC, "'", ( "b", BIN | "h", HEX | "d", DEC ) ;   (* one token, no space
 
 **No minus directly on a sized literal.** `-8'd1` equals `-UInt[8](1)` of today, which wraps to 255. A reader who writes `-8'd1` most likely means -1, and the value 255 then comes in silence. Thus a `-` directly before a sized literal is `S001` at the `-`, with a text that names the two fixes: `8'd255` or `SInt[8](-1)`. `-(8'd1)` and `-x` keep the `-` of today. The printer writes the parentheses, so `parse_print` holds.
 
-**Only lowercase bases.** `8'H1F` and `8'B1` are `S001` with the text of section 7. One base letter gives one form, and the printer needs one normal form. The digits of `h` can be uppercase, as in `0xFF` today.
+**Only lowercase bases.** `8'H1F` and `8'B1` are `S001` with the text of section 8. One base letter gives one form, and the printer needs one normal form. The digits of `h` can be uppercase, as in `0xFF` today.
 
-**A pattern.** A sized literal is a valid pattern. A SystemVerilog user writes `7'h13` in a `case`, and a hard `S001` would be a trap. Its width must equal the width of a `UInt` scrutinee. Another width or another scrutinee type is `S010` at the pattern, with the new row of section 7. Then the fit check of a pattern applies, as for a plain literal (F25).
+**A pattern.** A sized literal is a valid pattern. A SystemVerilog user writes `7'h13` in a `case`, and a hard `S001` would be a trap. Its width must equal the width of a `UInt` scrutinee. Another width or another scrutinee type is `S010` at the pattern, with the new row of section 8. Then the fit check of a pattern applies, as for a plain literal (F25).
 
 **Generic widths.** The width is a decimal number, so `N'd0` does not exist. Generic code keeps a typed use or `UInt[N](v)`. The 6 typed literals of `lib/` with a generic width all go through a typed position or a typed `let mut`. All ones is `(1 << W) - 1` at a typed use today, and `~0` is `S012`. Thus the language needs no `zero` or `ones` idiom.
 
@@ -187,7 +189,80 @@ The 42 literals that need a width (b1, b2, d1, d2) have 443 characters today. Fo
 
 **Don't-care digits are a separate ADR.** `7'b??1_0011` as a `match` pattern needs a new kind of pattern, and the coverage check then counts masks, not values. [ADR 0027](0027-match-patterns-are-literals-and-variants.md) allows only literals, variants, and `_`. The decode table of `lib/rocket` is a static array of mask and value pairs, not a `match`: 87 rows, of which 18 write a raw mask. A static value with don't-care digits would fit that table better than a pattern. `?` stays free for that ADR, and form A can take it inside a `'b` literal with no clash.
 
-### 5. Before and after
+### 5. A form that also takes a generic width
+
+The owner asked if a form better than that of SystemVerilog exists, one that also takes a generic width. Form A cannot: `N'd0` does not exist. This section compares the candidates on the same excerpts of the corpus:
+
+- a constant field of a concatenation, `UInt[2](0)` (line 565);
+- a mask, `~UInt[32](3)` (line 1631);
+- the zero of a generic width, `UInt[N](0)` (`lib/base`, line 151);
+- a mask of `N` ones;
+- a computed value at a generic width, `UInt[M](1 << i)` (`lib/tilelink`, line 176).
+
+**Probe.** LSF job 27533286 ran these sources in both front ends on `main` at `9a13ec15`. The two front ends gave the same output for each source.
+
+| Source                                                                                                     | Result                                                                                |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A user function `fn u(comptime W: Nat, x: Int) -> UInt[W]`, then `if (c) { 0x13.u(7) } else { 0x1F.u(7) }` | Valid: `(mux c (const 7 19) (const 7 31))`                                            |
+| `reinterpret(UInt[8], (0.u(2), x, 0b101.u(3)))`                                                            | Valid: `(concat (const 3 5) (concat x (const 2 0)))`                                  |
+| `((1 << N) - 1).u(N)` in a generic function, at `N = 5`                                                    | Valid: `(const 5 31)`                                                                 |
+| `0x1F.u(4)`                                                                                                | `S012` "31 does not fit UInt[4]", but at the line of the body of `u`, not at the call |
+| `type U = UInt;`                                                                                           | `S007` "`UInt` takes 1 argument(s), but it has 0"                                     |
+| `y := ~0;` at `UInt[8]`                                                                                    | `S012` "-1 does not fit UInt[8]"                                                      |
+| `y := (1 << N) - 1;` at `UInt[N]`                                                                          | Valid                                                                                 |
+
+Thus the receiver form works today as a function of a user. Only the position of its fit error is wrong.
+
+**The candidates on the excerpts.**
+
+| Candidate                                   | Field                  | Mask           | Generic zero | `N` ones                | `1 << i` at `M`   |
+| ------------------------------------------- | ---------------------- | -------------- | ------------ | ----------------------- | ----------------- |
+| A. Literal of SystemVerilog                 | `2'd0`                 | `~32'd3`       | `UInt[N](0)` | `UInt[N]((1 << N) - 1)` | `UInt[M](1 << i)` |
+| 1. A and the size cast `N'(v)`              | `2'd0`                 | `~32'd3`       | `N'(0)`      | `N'((1 << N) - 1)`      | `M'(1 << i)`      |
+| R. Receiver `v.u(W)` and `v.s(W)`           | `0.u(2)`               | `~3.u(32)`     | `0.u(N)`     | `((1 << N) - 1).u(N)`   | `(1 << i).u(M)`   |
+| 2b. Width operator `v @ W`                  | `0 @ 2`                | `~(3 @ 32)`    | `0 @ N`      | `((1 << N) - 1) @ N`    | `(1 << i) @ M`    |
+| 3. Function with the width first, `u(W, v)` | `u(2, 0)`              | `~u(32, 3)`    | `u(N, 0)`    | `u(N, (1 << N) - 1)`    | `u(M, 1 << i)`    |
+| 4. Inference only, with `UInt[N](v)`        | `0` with a typed total | `~UInt[32](3)` | `UInt[N](0)` | `UInt[N]((1 << N) - 1)` | `UInt[M](1 << i)` |
+
+A plain `0` or `(1 << N) - 1` at a typed use stays valid under each candidate.
+
+**Judgment.**
+
+| Candidate | In a concatenation    | One form for a constant and a generic width | A silent mistake                                                                                        | Lexer and grammar cost                           | Orthogonal                                                              |
+| --------- | --------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
+| A         | Best: `2'd0`          | No. Generic code keeps `UInt[N](v)`.        | None, with the rule against `-8'd1`                                                                     | One token after a number                         | No. A sized literal is a second kind of literal.                        |
+| 1         | Best for a constant   | Yes                                         | `N'(v)` cuts bits in SystemVerilog. A Silicon check of the fit gives the same spelling another meaning. | `'` after a number and after `)`                 | No. It adds a second spelling of the conversion `UInt[N](v)`.           |
+| R         | Fair: `0.u(2)`        | Yes                                         | None. The fit check is that of `UInt[W](v)`. `-1.u(8)` needs the rule against a minus.                  | None. A function of the prelude, as `resize` is. | Yes. The literal stays one kind, and `u` is an operation on an integer. |
+| 2b        | Fair                  | Yes                                         | None                                                                                                    | A new operator and a new level of precedence     | Yes, but a new operator for one use                                     |
+| 3         | Fair                  | Yes                                         | None                                                                                                    | None                                             | Yes. It reads as a constructor call, not as a chain.                    |
+| 4         | Good where it applies | Not a form                                  | Yes, see below                                                                                          | A rule in the operator of concatenation          | Yes                                                                     |
+
+**Candidate 4 in detail.** The rule reads: a concatenation with a known total width can have one part with no width. That part gets the total minus the other widths. The rule is sound and deterministic. Its errors are clear: two parts with no width, a rest below 1, a value too large for the rest, and no known total. But it makes one mistake silent. A forgotten field or a field of a wrong width changes the width of the padding, and the layout moves with no error. Today `reinterpret(UInt[32], (..))` refuses a tuple with another number of bits. It also removes little. 14 of the 30 fields of b1 are the only literal of their tuple, and 16 are in 4 tuples with several literals. Of the 4 `cat` operands of b2, at most 2 have a typed total (lines 599 and 1370). The 8 operands of `~` and `<<` keep a form. Thus candidate 4 removes at most 16 of 42, and this ADR rejects it.
+
+**Other languages.**
+
+- Chisel `0x13.U(7.W)` is candidate R.
+- Bluespec `7'h13`, Verilog-2005, and VHDL `7x"13"` are candidate A in other spellings.
+- Clash `(0x13 :: Unsigned 7)` is an annotation of an expression. Silicon has none, and `:` belongs to `let` and to ADR 0049.
+- Amaranth `Const(0x13, 7)` and SpinalHDL `U(0x13, 7 bits)` are candidate 3.
+- Rust `0x13u8` is candidate B of section 4, and Zig `@as(u7, 0x13)` is the form of today with a builtin.
+
+**Length.** Over the 42 literals that need a width, the form of today has 443 characters, R has 273, A has 185, and B has 149.
+
+**Recommendation: R, with medium strength.** R is the only candidate with one form for a constant and a generic width. It also adds no token and no second kind of literal. It works today as a function, so its risk is low. It is the form of Chisel, which most users of the reference designs know. Against it: R is 88 characters longer than A over the 42 literals, and `0.u(2)` reads less well than `2'd0` in a concatenation. If the owner values the look of SystemVerilog most, A stays sound. This ADR does not recommend A and R together, because two forms for one concept break the rule of orthogonal concepts.
+
+**What R changes in this ADR.**
+
+- Section 2: no new token, no node `Expr.sized`, and no rows "Sized literal without a width" and "Sized literal without a base".
+- The prelude gets two builtins, `u` and `s`, as `resize` is a builtin. `x.u(W)` is `UInt[W](x)`, and `x.s(W)` is `SInt[W](x)`. Thus R also gives a signed form: `(-5).s(8)`.
+- The fit error is `S012` at the call, with the text of today. A receiver that is not an integer is `S010`.
+- A `-` directly before a number with `.u` is `S001`, with the fix `(-1).s(8)` or the value.
+- A call is no pattern, so the pattern row of section 2 goes away. A pattern keeps the type of its scrutinee.
+- `srcgen` writes `v.u(w)`. Slice 4 shrinks to about 600 lines, with no change of the lexer and of `parse_print`.
+- The excerpts of sections 6 and 7 read `0.u(3)` for `3'd0`.
+- Not verified: that a local named `u` does not hide the prelude function in a receiver call.
+
+### 6. Before and after
 
 The excerpts use sections 1 to 3 and delete each type that the context already gives.
 
@@ -287,7 +362,7 @@ The excerpts use sections 1 to 3 and delete each type that the context already g
 
 Inference and the two rewrites remove 94 of 136. Of these 94, 49 need no change of the language. The sized literal shortens the other 42 from 443 to 185 characters. Inference alone thus leaves 42 long forms in the bit fields, so the language needs both parts.
 
-### 6. With ADR 0049
+### 7. With ADR 0049
 
 ADR 0049 (proposed) adds the bit range `x[hi:lo]`, and a later ADR can add a concatenation operator. The excerpts below write that operator as `##`, with the most significant part first. That form is pending and not a decision of this ADR. `c[6]` is the bit index of ADR 0049.
 
@@ -306,7 +381,7 @@ line 565:  b::cat(entry.addr, UInt[2](0))
 
 Exactly the concatenations need the sized literal. Each of the 34 literals of b1 and b2 is a constant part of a concatenation. A concatenation has no typed use for its parts, because the width of each part is the information.
 
-### 7. Error codes and texts
+### 8. Error codes and texts
 
 No code is new, and no code goes away. The rule `arch-codes` sees no change. The rows of section 6.2 of the front-end spec:
 
@@ -324,9 +399,9 @@ No code is new, and no code goes away. The rule `arch-codes` sees no change. The
 
 The new row names the `let` because a `let` without a type is the main position without a type in the measurement. At another position the fix "give one arm a width" still holds.
 
-The rule `spec-texts` reads each row and the literals of both front ends in both directions. These pins change: `s011_if_static_arms_differ.si` gets the new row, and `s011_if_static_arms_wide.si` and `s011_match_static_part.si` get the changed example. The book file `ch02/if_literals.si` becomes valid, because its `:=` gives the type (section 8). Each new row gets a pin in `tests/source/check/` or `tests/source/parse/`.
+The rule `spec-texts` reads each row and the literals of both front ends in both directions. These pins change: `s011_if_static_arms_differ.si` gets the new row, and `s011_if_static_arms_wide.si` and `s011_match_static_part.si` get the changed example. The book file `ch02/if_literals.si` becomes valid, because its `:=` gives the type (section 9). Each new row gets a pin in `tests/source/check/` or `tests/source/parse/`.
 
-### 8. Effect on the other parts
+### 9. Effect on the other parts
 
 - **The emitted SystemVerilog.** A sized literal and a built select give the core text of the typed form. Only names change, in two ways.
 - **Call numbers.** A call number is the rank in pre-order of the call node in its own function or module body (`next_site` in `crates/resolve/src/walk.rs`). A removed `T(n)` call shifts only the later calls of the same body, for example `bit$95c$x` to `bit$94c$x`.
@@ -338,9 +413,9 @@ The rule `spec-texts` reads each row and the literals of both front ends in both
 - **The source generator.** `srcgen` writes each core constant as `UInt[w](v)` today (`crates/srcgen/src/expr.rs`). It changes to `w'dv`, so `diff-si` covers the sized literal on each drawn program. The rule `srcgen-size` must still pass.
 - **The fuzzers.** The property tests of `crates/syntax` and `crates/parse` get a generator case for `'` and `_`.
 - **The book.** Chapter 2, section **Literals**, gets the sized literal, the separators, and the rule of section 1. The example `if_literals.si` changes: `step := if (fast) { 2 } else { 1 };` is valid now, so the `S011` example becomes a `let` without a type. `A-verilog.md` gets a row for `8'h1F`.
-- **The library.** A mechanical rewrite moves `lib/` to the forms of section 5. After it, no typed literal is left in `lib/*/lib.si`.
+- **The library.** A mechanical rewrite moves `lib/` to the forms of section 6. After it, no typed literal is left in `lib/*/lib.si`.
 
-### 9. The slices
+### 10. The slices
 
 Each slice stays below 1,500 changed lines. No commit touches `lean/` and `crates/` together. A changed test value goes in its own commit after its code commit ([ADR 0047](0047-a-register-can-have-no-reset-value.md), `doc/guide/commits.md`). The estimates compare with ADR 0046 (2,238 lines with tests in one pull request) and ADR 0047 (1,066 lines in slice 3).
 
@@ -371,7 +446,7 @@ Each slice stays below 1,500 changed lines. No commit touches `lean/` and `crate
 
 6. **The book.** `test(doc)` for the example files of the sized literal, then `docs(doc)` for chapter 2 and `A-verilog.md`, about 150 lines. Done: `just ci` passes, with `book-examples`.
 
-7. **The library.** `refactor(lib)` for the rest of the rewrite of section 5, the 87 literals of a1, a2, b1, b2, d1, and d2, about 200 lines. If a fuel pin or a `sec` name changes, the commit is `feat(lib)`, and a `test` commit after it changes the pin. Done: `just ci` passes. The STEP vectors of `tests/source/lib/` do not change. A search for `[US]Int\[[^]]+\]\(-?(0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\)` in `lib/*/lib.si` finds nothing.
+7. **The library.** `refactor(lib)` for the rest of the rewrite of section 6, the 87 literals of a1, a2, b1, b2, d1, and d2, about 200 lines. If a fuel pin or a `sec` name changes, the commit is `feat(lib)`, and a `test` commit after it changes the pin. Done: `just ci` passes. The STEP vectors of `tests/source/lib/` do not change. A search for `[US]Int\[[^]]+\]\(-?(0x[0-9A-Fa-f]+|0b[01]+|[0-9]+)\)` in `lib/*/lib.si` finds nothing.
 
 The rewrite of a0 and b3 (49 literals) needs no change of the language. It goes in now as a `refactor(lib)`, and it is not a slice of this ADR.
 
@@ -395,27 +470,27 @@ The rewrite of a0 and b3 (49 literals) needs no change of the language. It goes 
 
 ## Open
 
-- **(a) Form A against form B.** This ADR recommends A. B is 36 characters shorter over the 42 literals and reads as Rust.
+- **(a) Form R against form A against form B.** This ADR recommends R (section 5). A is the form of SystemVerilog, and B is 36 characters shorter than A.
 
   ```text
-  A: (3'd0, st.mie, 19'd0)    tvec & ~32'd3
-  B: (0u3, st.mie, 0u19)      tvec & ~3u32
+  R: (0.u(3), st.mie, 0.u(19))    tvec & ~3.u(32)    0.u(N)
+  A: (3'd0, st.mie, 19'd0)        tvec & ~32'd3      UInt[N](0)
+  B: (0u3, st.mie, 0u19)          tvec & ~3u32       UInt[N](0)
   ```
 
-- **(b) A `let` without a type.** This ADR keeps `S011` there (recommended). The other choice removes 15 more types, at the cost of a `let` with no core value.
+- **(b) A `let` without a type.** Decided by the owner on 2026-12-26: it is an error that asks for the type, as this ADR recommends.
 
   ```text
   error:  let id = if (first) { 0 } else { 1 };   // S011 asks for `: UInt[1]`
-  waits:  let id = if (first) { 0 } else { 1 };   // the use b::cat(.., id) must then give the width
   ```
 
-- **(c) Generic widths.** This ADR keeps a typed position and `UInt[N](v)` (recommended). The other choice is a literal with a parameter as its width, which needs a new token form.
+- **(c) Generic widths.** Under A, generic code keeps a typed position and `UInt[N](v)`. Under R, `0.u(N)` serves both. Section 5 gives the comparison.
 
   ```text
   now:    let mut bits: UInt[B] = 0;     UInt[M](1 << i)
   ```
 
-- **(d) Pattern literals.** This ADR leaves them to a next ADR (recommended), because the decode table is a static array, not a `match`. One of the 18 raw mask rows, LR.W, would read:
+- **(d) Pattern literals.** Decided by the owner on 2026-12-26: a next ADR decides them. The decode table is a static array, not a `match`. One of its 18 raw mask rows, LR.W, could then read:
 
   ```text
   now:    Encoding(0xF9F0307F, 0x1000002F)
@@ -440,12 +515,12 @@ The rewrite of a0 and b3 (49 literals) needs no change of the language. It goes 
 ## Decisions that the owner must confirm
 
 - A hardware `if` or `match` whose arms are integers that differ waits for its type, as `[]` does. Each typed use and each position of the operand rule gives it the type. Reason: the trap of `S011` with a typed target, and one concept that exists already.
-- A `let` without a type gives no type, so `S011` stays there with a text that names the fix.
-- The sized literal is `W'bV`, `W'hV`, or `W'dV` with a lowercase base and no sign. It is the value `UInt[W](V)`, and its fit is the rule `S012` of today. Reason: the notation that hardware engineers read, the width first, and one fit rule.
+- A `let` without a type gives no type, so `S011` stays there with a text that names the fix. The owner decided this on 2026-12-26.
+- The form of a width: R, `v.u(W)` and `v.s(W)` (recommended, section 5), or A of section 2. Under A, the sized literal is `W'bV`, `W'hV`, or `W'dV` with a lowercase base and no sign. It is the value `UInt[W](V)`, and its fit is the rule `S012` of today. Reason: the notation that hardware engineers read, the width first, and one fit rule.
 - `_` can stand between two digits of each number literal, in a slice of its own.
 - A sized literal is a valid pattern of its own width, and a `-` directly before it is `S001`.
 - An arm that does not fit is `S012` at the arm.
 - 49 literals of `lib/` move now with no change of the language, outside the slices of this ADR.
-- No width comes from leading zeros, and don't-care digits wait for their own ADR.
+- No width comes from leading zeros. Don't-care digits wait for their own ADR, as the owner decided on 2026-12-26.
 - No error code changes. Two `S011` texts change, and six rows are new.
 - The slices are the spec, the acceptance, inference, the sized literal, the book, and the library.
