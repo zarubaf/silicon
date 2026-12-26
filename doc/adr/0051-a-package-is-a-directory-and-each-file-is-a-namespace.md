@@ -1,6 +1,6 @@
 # 51. A package is a directory of `.si` files, and each file is a namespace
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-26
 
 ## Context
