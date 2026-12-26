@@ -108,6 +108,7 @@ A literal of an array or a tuple that holds a select of integers waits as a whol
 - A static position, for example an index or a `comptime` argument.
 - `~`, unary `-`, the left operand of `<<` and `>>`, and the operand of `resize` and `reinterpret`. Each of these takes its type from its operand, so the operand needs a type first. A static `~1` is -2 today, so a type from outside would change the meaning of a static operator. The form `v.u(W)` of section 2 covers these cases.
 - A second operand that is a static integer or a select of integers. Thus `(if (c) { 1 } else { 2 }) +% 3` stays an error.
+- An operand of the concatenation `##` of [ADR 0049](0049-a-uint-takes-a-bit-range-and-a-bit-index.md), which gives its operands no type. Thus `x ## (if (c) { 1 } else { 2 })` is `S011` "Select of integers without a type" at the `if`.
 - A static argument that the deduction of [ADR 0043](0043-a-call-can-leave-out-the-static-arguments-that-argument-types-fix.md) must fix. A select of integers fixes nothing, as a literal fixes nothing today.
 
 **Where it lives.** One new `Part` case holds the select: `Part.select` in `Eval/Basic.lean` and `Part::Select` in `crates/elab/src/hw.rs`. It holds the position, the condition or the selects of a `match`, and the arms as parts. These functions change:
@@ -138,7 +139,14 @@ The two front ends follow the same order, so they find the same place. The conve
 
 ### 2. A width on a value: `v.u(W)` and `v.s(W)`
 
-The owner decided form R of section 5 on 2026-12-26. The prelude gets two builtins, `u` and `s`, as `resize` is a builtin. `x.u(W)` is `UInt[W](x)`, and `x.s(W)` is `SInt[W](x)`. A source writes them as receiver calls:
+The owner decided form R of section 5 on 2026-12-26. The prelude gets two builtins, `u` and `s`, as `resize` is a builtin. `x.u(W)` is `UInt[W](x)`, and `x.s(W)` is `SInt[W](x)`. They are ordinary prelude functions with these signatures, so the receiver `x` is the first parameter:
+
+```text
+fn u(x: Int, comptime W: Nat) -> UInt[W]
+fn s(x: Int, comptime W: Nat) -> SInt[W]
+```
+
+Section 5.6 of the front-end spec makes the receiver call a sugar for each function. Thus the plain call `u(0x13, 7)` stays valid by the same rule, with no special ban. The house style writes the receiver form only. This rule was decided at the acceptance of this ADR, by the rule of orthogonal concepts. The table **Prelude signatures** of section 5.6 gets two rows. A source writes the receiver form:
 
 ```text
 0x13.u(7)    0b101.u(3)    0.u(32)    (-5).s(8)    0.u(N)    ((1 << N) - 1).u(N)    (1 << i).u(M)
@@ -150,15 +158,15 @@ The owner decided form R of section 5 on 2026-12-26. The prelude gets two builti
 
 **The fit rule.** A value that does not fit is `S012` in pass 5 at the call. The text is that of `UInt[W](v)` today: "255 does not fit UInt[4]". The probe of section 5 shows a user function `u` that reports this error at the line of its body. The builtin reports it at the call. SystemVerilog cuts the high bits of `4'hFF`, and Silicon refuses the value.
 
-**The receiver.** A receiver that is not an integer is `S010`, for example `true.u(8)`. Section 8 gives the row.
+**The receiver.** The receiver is a static integer only. Each other receiver is `S010`, for example `true.u(8)` or a hardware `UInt[4]` port. Section 8 gives the row. A later ADR can permit a hardware receiver with no break, because each such source is an error now.
 
-**No minus directly before a number with `.u` or `.s`.** A postfix call binds stronger than unary `-`. Thus `-1.u(8)` is `-(1.u(8))`, which wraps to 255, as `-UInt[8](1)` of today does. A reader who writes `-1.u(8)` most likely means -1, and the value 255 then comes in silence. Thus a unary `-` directly before a number literal whose postfix is `.u(` or `.s(` is `S001` at the `-`. The text names the two fixes: the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`. `-(1.u(8))` and `-x` keep the `-` of today. The printer writes the parentheses of `-(1.u(8))`, so the print of a valid tree parses again.
+**No minus directly before a number with `.u` or `.s`.** A postfix call binds stronger than unary `-`. Thus `-1.u(8)` is `-(1.u(8))`, which wraps to 255, as `-UInt[8](1)` of today does. A reader who writes `-1.u(8)` most likely means -1, and the value 255 then comes in silence. `-1.s(8)` gives -1, but it reads as a call on -1, and the order of the two steps hides in the text. One rule for both forms is simpler. Thus a unary `-` directly before a number literal whose postfix is `.u(` or `.s(` is `S001` at the `-`. The text names the two fixes: the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`. `-(1.u(8))` and `-x` keep the `-` of today. The printer writes the parentheses of `-(1.u(8))`, so the print of a valid tree parses again.
 
 **A call is no pattern.** A pattern keeps the rules of [ADR 0027](0027-match-patterns-are-literals-and-variants.md): a literal, a variant, or `_`. A pattern writes a plain number, and the type of the scrutinee gives its width, as today.
 
 **No new token and no new node.** `v.u(W)` is a receiver call of today. The lexer, the AST, the dump, and the printer of a call do not change. No node `Expr.sized` comes. The only change of the parser is the `S001` rule against a minus.
 
-**The names `u` and `s`.** They are names of the prelude, as `resize` is. Whether a local or an item named `u` hides the builtin in a receiver call is not verified (section "Open").
+**The names `u` and `s`.** They are names of the prelude, as `resize` is. Section 5.6 of the front-end spec, **Receiver calls** and **Shadowing in a receiver call**, already gives their lookup. A name after the dot resolves in the item namespace, then in the prelude namespace, and never to a local. A local `u` thus gives `S003` "Receiver call of a local" at `u`, and a function `u` of the file hides the prelude function. The slice of the implementation only pins these two cases with tests.
 
 **`?` stays free.** No form of this ADR takes `?`. A later ADR on pattern literals can take it.
 
@@ -370,15 +378,15 @@ Exactly the concatenations need the form `v.u(W)`. Each of the 34 literals of b1
 
 No code is new, and no code goes away. The rule `arch-codes` sees no change. The rows of section 6.2 of the front-end spec:
 
-| Code   | Case                                                             | Text                                                                                                                                                              |
-| ------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `S011` | Static integers in an `if` (changed: a part of a container only) | `` the arms of a hardware `if` differ in a static part: X and Y; give each number a width, for example `1.u(8)`, or move the part out of the `if` ``              |
-| `S011` | Static integers in a `match` (changed, the same rule)            | The text of the row above, with `match`                                                                                                                           |
-| `S011` | Select of integers without a type (new)                          | `` the arms of a hardware `if` are the integers X and Y, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)` ``    |
-| `S011` | Select of integers without a type in a `match` (new)             | The text of the row above, with `match`                                                                                                                           |
-| `S001` | Minus before a width call (new)                                  | `` a `-` before `1.u(8)` applies after the width, so the value would wrap; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)` `` |
-| `S010` | Width of a value that is no integer (new)                        | The spec slice writes the text. It names the type of the receiver and the builtin.                                                                                |
-| `S012` | Fit of a static integer                                          | No change of the text. A call of `u` or `s` uses it at the call, and a built select at the arm.                                                                   |
+| Code   | Case                                                             | Text                                                                                                                                                                   |
+| ------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `S011` | Static integers in an `if` (changed: a part of a container only) | `` the arms of a hardware `if` differ in a static part: X and Y; give each number a width, for example `1.u(8)`, or move the part out of the `if` ``                   |
+| `S011` | Static integers in a `match` (changed, the same rule)            | The text of the row above, with `match`                                                                                                                                |
+| `S011` | Select of integers without a type (new)                          | `` the arms of a hardware `if` are the integers X and Y, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)` ``         |
+| `S011` | Select of integers without a type in a `match` (new)             | The text of the row above, with `match`                                                                                                                                |
+| `S001` | Minus before a width call (new)                                  | `` a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)` `` |
+| `S010` | Width of a value that is no integer (new)                        | The spec slice writes the text. It names the type of the receiver and the builtin.                                                                                     |
+| `S012` | Fit of a static integer                                          | No change of the text. A call of `u` or `s` uses it at the call, and a built select at the arm.                                                                        |
 
 The new row names the `let` because a `let` without a type is the main position without a type in the measurement. At another position the fix "give one arm a width" still holds.
 
@@ -406,7 +414,7 @@ Each slice stays below 1,500 changed lines. No commit touches `lean/` and `crate
 
    - Front-end spec: a departure from the v0.1 grammar in section 1. Also the select that waits in section 5.1 and its charges in section 5.4.
    - Front-end spec: the rows of section 6.2, the builtins `u` and `s` of the prelude, and the `S001` rule against a minus.
-   - Front-end spec: the lookup of `u` and `s` in a receiver call, settled as section "Open" states.
+   - Front-end spec: the two rows of `u` and `s` in the table **Prelude signatures** of section 5.6.
    - The cost spec, section C2, and row F82 of the history document.
    - The changed rows keep their old text until slice 3 or 4.
    - Done: `just ci` passes, and no file below `lean/`, `crates/`, or `tests/` changes.
@@ -424,7 +432,7 @@ Each slice stays below 1,500 changed lines. No commit touches `lean/` and `crate
 
    Done: `just ci` passes. Each row of class a of the table of the context elaborates in both front ends, with equal core text. Each other row keeps its result.
 
-4. **The width form**, about 600 lines with tests. Commits in order: `feat(lean)`, `test(lean)`, `feat(parse)` and `feat(elab)`, `test(parse)` and `test(elab)`, `feat(srcgen)`, and `test` for the new pins. The Lean commit adds the builtins `u` and `s`, the fit check at the call, and the `S001` rule in `Parse` and `Print`. Done: `just ci` passes. `0x13.u(7)`, `0b101.u(3)`, `0.u(32)`, `(-5).s(8)`, and `0.u(N)` in a generic function elaborate in both front ends with equal core text. `0xFF.u(4)` is `S012` at the call with the text of `UInt[4](255)`. `-1.u(8)` is `S001`, and `true.u(8)` is `S010`.
+4. **The width form**, about 600 lines with tests. Commits in order: `feat(lean)`, `test(lean)`, `feat(parse)` and `feat(elab)`, `test(parse)` and `test(elab)`, `feat(srcgen)`, and `test` for the new pins. The Lean commit adds the builtins `u` and `s`, the fit check at the call, and the `S001` rule in `Parse` and `Print`. Done: `just ci` passes. `0x13.u(7)`, `0b101.u(3)`, `0.u(32)`, `(-5).s(8)`, and `0.u(N)` in a generic function elaborate in both front ends with equal core text. `0xFF.u(4)` is `S012` at the call with the text of `UInt[4](255)`. `-1.u(8)` is `S001`, and `true.u(8)` is `S010`. A local `u` before `3.u(8)` is `S003` "Receiver call of a local".
 
 5. **The separators**, about 300 lines with tests: the lexers, `parse_print`, and pins. Done: `0xFFFF_F000` and `0x0000_1000.u(32)` elaborate in both front ends, and `1__0` keeps its `S001` of today.
 
@@ -493,16 +501,8 @@ The owner decided each question on 2026-12-26:
 
 - **The texts of values.** A text prints a finite value as `UInt[8](3)` today. This ADR keeps that form, so no other pin changes. A later change can print `3.u(8)`.
 
-- **A local or an item named `u` or `s`.** Nobody verified that a local named `u` does not hide the prelude function in a receiver call. The spec slice settles it in three steps:
-
-  1. It runs both front ends on a receiver call `3.u(8)` next to a `let u = 1;`, and next to a function `u` of the package.
-  2. It writes the result into section 5.6 of the front-end spec as the rule of a receiver call with a bare name.
-  3. It pins each case in `tests/source/check/` or `tests/source/run/`. A difference between the two front ends is a fault, and its fix comes before slice 4.
-
 - **Details of R that this ADR did not analyse.** The spec slice fixes them:
 
-  - The parameter order of the builtins `u` and `s`, and whether the plain call `u(v, W)` is valid next to the receiver form.
-  - Whether a hardware or finite receiver, for example a `UInt[4]` port, is valid with the meaning of `UInt[W](x)`, or `S010`.
   - The text of the `S010` row "Width of a value that is no integer".
   - The charge of a call of `u` and `s`, and whether such a call takes a call number in the emitted names, as `T(n)` does.
 
@@ -519,7 +519,8 @@ The owner decided each question on 2026-12-26:
 - A hardware `if` or `match` whose arms are integers that differ waits for its type, as `[]` does. Each typed use and each position of the operand rule gives it the type. Reason: the trap of `S011` with a typed target, and one concept that exists already.
 - A `let` without a type gives no type, so `S011` stays there with a text that names the fix. The owner decided this on 2026-12-26.
 - The form of a width is R: `v.u(W)` and `v.s(W)`, two builtins of the prelude. `x.u(W)` is `UInt[W](x)`, and `x.s(W)` is `SInt[W](x)`. The owner decided this on 2026-12-26. The sized literal `7'h13` of SystemVerilog is not taken. Reason: one form for a constant width and a generic width, no new token, and no second kind of literal.
-- A value that does not fit is `S012` at the call. A receiver that is not an integer is `S010`. A unary `-` directly before a number with `.u` or `.s` is `S001`, with the fixes `255.u(8)` and `(-1).s(8)`.
+- `u` and `s` are ordinary prelude functions, `fn u(x: Int, comptime W: Nat) -> UInt[W]` and the same for `s`. The plain call stays valid, and the house style writes the receiver form. This rule was decided at the acceptance.
+- A value that does not fit is `S012` at the call. A receiver that is not a static integer is `S010`. A unary `-` directly before a number with `.u` or `.s` is `S001`, with the fixes `255.u(8)` and `(-1).s(8)`.
 - A call is no pattern. The lexer gets no new token, the AST gets no node `Expr.sized`, and `srcgen` writes `v.u(w)`.
 - `_` can stand between two digits of each number literal, in a slice of its own.
 - An arm that does not fit is `S012` at the arm.
