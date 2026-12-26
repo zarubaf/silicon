@@ -163,7 +163,7 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 | Issue | Gap | Form until then |
 | -- | -- | -- |
 | #835 | No bit range `x[7:0]` and no bit index `x[i]` | `x.b::bits(LO, N)`, `x.b::bit(I)` |
-| #836 | A sized literal needs its type in full | A typed literal in one arm only: `if (c) { Parcels(1) } else { 0 }` |
+| #836 | A value with a width needs its type in full, until `0x13.u(7)` of ADR 0050 | A typed literal in one arm only: `if (c) { Parcels(1) } else { 0 }` |
 | #841 | A constructor takes no field names, and a port drive cannot set one field | Locals with the names of the fields, in the order of the fields |
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
