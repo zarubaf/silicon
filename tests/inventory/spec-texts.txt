@@ -332,3 +332,44 @@ unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
 # The S010 text of a call through a value that is no function has no row of section 6.2.
 unlisted | S010 `{}` is not a function | 354
+# The texts of a bit range and a bit index (#835, ADR 0049): the spec slice adds the rows and
+# the new text of "Index of a value". The implementation slice removes the `lean`, `rust`, and
+# `pin` lines, and the `unlisted` line of the old index text. The text "Bit range of a type"
+# names no fix after a `; ` in ADR 0049.
+fix | S010 Bit range of a type | 835
+lean | S010 Index of a value | 835
+rust | S010 Index of a value | 835
+pin | S010 Index of a value | 835
+lean | S010 Bit index of other data | 835
+rust | S010 Bit index of other data | 835
+pin | S010 Bit index of other data | 835
+lean | S010 Bit range of a container | 835
+rust | S010 Bit range of a container | 835
+pin | S010 Bit range of a container | 835
+lean | S010 Bit range of other data | 835
+rust | S010 Bit range of other data | 835
+pin | S010 Bit range of other data | 835
+lean | S010 Bit range of a static value | 835
+rust | S010 Bit range of a static value | 835
+pin | S010 Bit range of a static value | 835
+lean | S010 Bit range of a type | 835
+rust | S010 Bit range of a type | 835
+pin | S010 Bit range of a type | 835
+lean | S010 Bit range as a place | 835
+rust | S010 Bit range as a place | 835
+pin | S010 Bit range as a place | 835
+lean | S017 Bit range as a target | 835
+rust | S017 Bit range as a target | 835
+pin | S017 Bit range as a target | 835
+lean | S013 Bit out of range | 835
+rust | S013 Bit out of range | 835
+pin | S013 Bit out of range | 835
+lean | S013 Bit range out of range | 835
+rust | S013 Bit range out of range | 835
+pin | S013 Bit range out of range | 835
+lean | S013 Reversed bit range | 835
+rust | S013 Reversed bit range | 835
+pin | S013 Reversed bit range | 835
+lean | S013 Empty bit range | 835
+rust | S013 Empty bit range | 835
+pin | S013 Empty bit range | 835
