@@ -21,13 +21,23 @@ Ported files:
   lib/rocket/lib.si  <-  src/main/scala/rocket/HellaCacheArbiter.scala
   lib/rocket/lib.si  <-  src/main/scala/rocket/CSR.scala
   lib/rocket/lib.si  <-  src/main/scala/util/Counters.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/RocketCore.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/IDecode.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/Consts.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/Instructions.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/Instructions32.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/CustomInstructions.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCacheArbiter.scala,
-CSR.scala, and Counters.scala have the header lines
+CSR.scala, Counters.scala, RocketCore.scala, IDecode.scala,
+Instructions.scala, Instructions32.scala, and CustomInstructions.scala have
+the header lines
   // See LICENSE.Berkeley for license details.
   // See LICENSE.SiFive for license details.
-(ALU.scala and CSR.scala have them in the other order). Thus their ports
-have the SPDX expression "Apache-2.0 AND BSD-3-Clause". The text of
+(ALU.scala, CSR.scala, IDecode.scala, and the three files of instructions
+have them in the other order). Thus their ports have the SPDX expression
+"Apache-2.0 AND BSD-3-Clause". Consts.scala has only the line that names
+LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
 nearest SPDX identifier; its disclaimer has other words.
 Breakpoint.scala, RVC.scala, PMP.scala, and IBuf.scala have only the line

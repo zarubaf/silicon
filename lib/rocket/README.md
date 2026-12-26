@@ -10,6 +10,7 @@
 - `IBuf`, its instruction buffer
 - `HellaCacheArbiter`, the arbiter of its data cache
 - `CSRFile`, its control and status registers
+- The decode of `Rocket`, the core itself. The pipeline of `Rocket` comes in later pull requests ([issue #678](https://github.com/zarubaf/silicon/issues/678))
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -23,6 +24,10 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `IBuf` | `src/main/scala/rocket/IBuf.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `HellaCacheArbiter` | `src/main/scala/rocket/HellaCacheArbiter.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 | `CSRFile` | `src/main/scala/rocket/CSR.scala`, with the counter of `src/main/scala/util/Counters.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
+| `Rocket` | `src/main/scala/rocket/RocketCore.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
+| The decode of `Rocket` | `src/main/scala/rocket/IDecode.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
+| The codes of the decode | `src/main/scala/rocket/Consts.scala` | `LICENSE.Berkeley` | `BSD-3-Clause` |
+| The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -372,6 +377,41 @@ The outputs of the port fall in three groups:
 | The reference has no such output, and the output has logic | `io_status_mie`, `_mpie`, `_mpp`, `_cease`, `_prv`, `_dprv`, `_mpv`, `_gva`, `io_bp_0_control_dmode`, `io_trace_0_priv`, `_cause`, `_tval`, `_interrupt`, `io_trap_return`, `io_rw_stall`, `io_csrw_counter`, and each `io_customCSRs_N_ren`, `_wen`, `_wdata`, `_value` other than `io_customCSRs_0_value` | A vector only: `csr_ports.si`, and `csr.si` for `io_csrw_counter` |
 | Constant in this configuration | The other fields of `io_status`. Each field of `io_gstatus`, `io_hstatus`, `io_ptbr`, `io_hgatp`, and `io_vsatp`. `io_fcsr_rm`, `io_fiom`, and the decode outputs of F, V, and RoCC. The constant fields of `io_bp_0_control` and `io_bp_0_textra`, and each `io_pmp_N_cfg_res` | A vector only: `csr_constants.si` |
 
+## The decode of `Rocket`
+
+`Rocket` is the core of the tile. It has the configuration of `TinyRocketConfig`:
+
+| Parameter | Value |
+| -- | -- |
+| Instruction set | RV32IMAC with the custom extension X (CEASE) |
+| Extensions F, D, V, RoCC, and the hypervisor | None |
+| Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no virtual memory |
+| Breakpoints and PMP entries | 1 and 8, as in `CSRFile` |
+| `fastLoadWord`, `fastLoadByte` | True, false: a load of a word goes to the bypass from the data cache in its stage 2 |
+| `mulDiv` | `MulDiv` with 8 multiplier bits in each step, 1 quotient bit in each step, and no early end |
+| Branch prediction | No branch target buffer |
+| Clock gate | None. The gated clock of the Chisel source is the clock |
+| Trace and checks of the Chisel source | The commit log, the `coreMonitorBundle`, the covers, and the assertions are not in the port |
+
+This version has the decode of the core only: the function `decode` and its table. The pipeline comes in later pull requests.
+
+`decode(inst)` gives the control signals of a 32-bit instruction, the Chisel bundle `IntCtrlSigs`. The table has the rows of the Chisel tables of this configuration:
+
+| Chisel table | Instructions |
+| -- | -- |
+| `IDecode` | The branches, JAL, JALR, AUIPC, LUI, the loads and the stores, the operations of RV32I, FENCE, ECALL, EBREAK, MRET, WFI, and the CSR instructions |
+| `I32Decode` | SLLI, SRLI, and SRAI with a shift count of 5 bits |
+| `MDecode` | The multiplies and the divides. The core has no pipelined multiplier, so `MulDiv` computes each of them (`div` is 1, `mul` is 0) |
+| `ADecode` | The AMOs, LR.W, and SC.W |
+| `DebugDecode`, `CeaseDecode` | DRET and CEASE |
+| `FenceIDecode` | FENCE.I. The data cache is a scratchpad, so FENCE.I does not flush it |
+
+The columns of the rows are the columns of the Chisel table. A row matches an instruction when the bits of its mask have its values. The encodings come from the RISC-V specification, and no two rows match one instruction. The field `mem` of the Chisel bundle is `mem_val`, the name of the column of the table, because `mem` is a keyword of Silicon.
+
+The Chisel table marks some columns as free (`X`), for example `rxs1` of ECALL. Each signal of an encoding that no row names is free too, except `legal`, which is 0. The minimizer of the Chisel source chooses each free value. The port has no free value. A free column is 0, and each signal of an illegal encoding is 0.
+
+A check in scratch compares the decode with the decode logic of the reference `Rocket`. Yosys proves with `sat` that the two are equal on each encoding for `legal`, and on each legal encoding for each signal. This includes the free columns of the legal rows. On illegal encodings, the reference gives other values for `rxs1`, `rxs2`, `wxd`, `sel_alu1`, `mem_cmd`, `csr`, and `amo`. Most of these encodings have the opcode of the AMOs. The core reads some of these signals also for an illegal instruction, for example for the stalls of a hazard. Thus the proof of the core must check these values. [Issue #678](https://github.com/zarubaf/silicon/issues/678) tracks this.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -401,13 +441,17 @@ The outputs of the port fall in three groups:
 | Each CSR with its legal bits, the PMP locks, the counters, traps, interrupts, WFI, debug mode, the breakpoint, the decode checks, and CEASE | The vectors of [`csr.si`](../../tests/source/lib/rocket/csr.si) and [`csr_trap.si`](../../tests/source/lib/rocket/csr_trap.si), in both front ends and Verilator | CI |
 | The outputs that the reference does not have: the fields with logic, the trace, the custom CSRs, and the constants | The vectors of [`csr_ports.si`](../../tests/source/lib/rocket/csr_ports.si) and [`csr_constants.si`](../../tests/source/lib/rocket/csr_constants.si), in both front ends and Verilator | CI |
 | The pair of the module finds a change of behavior | `csr_self` passes, and `csr_mutant` fails | CI, `tests/sec/` |
+| The decode of `Rocket` is equal to the decode logic of the reference `Rocket` of `TinyRocketConfig` on each legal encoding, and its `legal` is equal on each encoding | Yosys `sat` on a miter of the two in scratch. The decode logic of the reference is inside the module `Rocket`, so the check reads it out of that text into a module of its own | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| The signals of each row of the decode table, and 0 for illegal encodings | The vectors of [`decode.si`](../../tests/source/lib/rocket/decode.si) in both front ends and in Verilator | CI |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si`, `arbiter.si`, and the four files `csr*.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. The vectors of the four files `csr*.si` come from a model of the RISC-V privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. A change of `lib.si` needs the new digest in `rocket.deps`.
+The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si`, `arbiter.si`, and the four files `csr*.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. The vectors of the four files `csr*.si` come from a model of the RISC-V privileged specification, the debug specification, and the Chisel source. The model has the choices of this configuration. The vectors of `decode.si` come from a model that reads the Chisel tables and the encodings of Rocket Chip, with 0 for each free column. A change of `lib.si` needs the new digest in `rocket.deps`.
 
 ## Open
 
 - The modules before `HellaCacheArbiter` keep the border of the reference, not the full interface ([issue #813](https://github.com/zarubaf/silicon/issues/813)).
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
+- The decode of `Rocket` gives 0 for each signal of an illegal encoding. The reference gives other values for 7 signals, and the core reads some of them (#678).
+- The pipeline of `Rocket` is not in the package yet (#678).
