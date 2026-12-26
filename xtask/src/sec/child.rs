@@ -710,10 +710,7 @@ mod tests {
         assert_eq!(same([&kept_of(KEPT), &kept_of(&renamed)]), None);
         let other = KEPT.replace("cell $add", "cell $sub");
         let fault = same([&kept_of(KEPT), &kept_of(&other)]).unwrap();
-        assert_eq!(
-            fault,
-            "two texts: a child with its own proof is not in this version"
-        );
+        assert_eq!(fault, "two texts, and the line names no proof of the child");
         let wider = KEPT.replace("memory width 1 size 4", "memory width 1 size 8");
         assert!(same([&kept_of(KEPT), &kept_of(&wider)]).is_some());
     }
