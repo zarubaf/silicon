@@ -1,4 +1,4 @@
-power-on cell[0] cell[0]
-power-on cell[1] cell[1]
-power-on cell[2] cell[2]
-power-on cell[3] cell[3]
+power-on word[0] word[0]
+power-on word[1] word[1]
+power-on word[2] word[2]
+power-on word[3] word[3]

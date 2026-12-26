@@ -1,2 +1,2 @@
-power-on cell[0] cell[0]
-power-on cell[1] cell[1]
+power-on word[0] word[0]
+power-on word[1] word[1]
