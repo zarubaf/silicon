@@ -2,3 +2,5 @@ shared r r
 shared w w
 tie subject e0 0
 constant subject stall 0
+drop subject x0
+drop subject x1

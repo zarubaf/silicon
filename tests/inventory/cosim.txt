@@ -90,6 +90,12 @@ FOUND deep_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 80 wit
 FOUND divider_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 112 with the clock at 1 on the output `resp_quot`, seed 1: 'h00000000 against 'h80000000
 AGREE divider_other: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE divider_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO drop_reference: sec FAIL with no engine; simulation: no run: the port `z` is on the reference only
+AGREE drop_reference_line: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO drop_renamed: sec FAIL with no engine; simulation: no run: the port `z` is on the reference only
+AGREE drop_renamed_line: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO drop_subject: sec FAIL with no engine; simulation: no run: the port `z` is on the subject only
+AGREE drop_subject_line: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED ibuf_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE ibuf_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED invariant_refuted: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
@@ -242,17 +248,17 @@ INFO proven_exempt: sec EXEMPT; simulation: no run: Verilator rejects the testbe
 AGREE proven_guard: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_keep: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_lone: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
-INFO proven_lone_both: sec FAIL with no engine; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO proven_lone_both: sec FAIL with no engine; simulation: no run: the `tie` line names `d`, a port with a partner of the subject
 AGREE proven_lone_clock: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND proven_lone_clock_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-INFO proven_lone_clock_none: sec FAIL with no engine; simulation: no run: the port `clock_u` of the reference has no partner and no line of one side for it
+INFO proven_lone_clock_none: sec FAIL with no engine; simulation: no run: the input `clock_u` of the reference has no partner, and no `tie` or `same-clock` line names it
 INFO proven_lone_clock_tie: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `q`, seed 1: 'h1 against 'h0
 AGREE proven_lone_e1: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
-INFO proven_lone_expr: sec FAIL with no engine; simulation: no run: `e0`: `d` is no constant
+INFO proven_lone_expr: sec FAIL with no engine; simulation: no run: the `tie` line of `e0`: `d` is no constant; the input `e0` of the subject has no partner, and no `tie` or `same-clock` line names it
 FOUND proven_lone_false: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `x0` of the subject: 'h1, not its constant 'h0, seed 1
 FOUND proven_lone_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
-INFO proven_lone_side: sec FAIL with no engine; simulation: no run: the port `e0` of the subject has no partner and no line of one side for it
-INFO proven_lone_untied: sec FAIL with no engine; simulation: no run: the port `e1` of the subject has no partner and no line of one side for it
+INFO proven_lone_side: sec FAIL with no engine; simulation: no run: the `tie` line names `e0`, no data port of the reference; the input `e0` of the subject has no partner, and no `tie` or `same-clock` line names it
+INFO proven_lone_untied: sec FAIL with no engine; simulation: no run: the input `e1` of the subject has no partner, and no `tie` or `same-clock` line names it
 INFO proven_slow: sec UNKNOWN; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_store: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_sub: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds

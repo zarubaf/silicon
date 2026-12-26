@@ -4,3 +4,5 @@ tie subject e0 0
 tie subject e1 0
 constant subject stall 0
 tie subject d 0
+drop subject x0
+drop subject x1

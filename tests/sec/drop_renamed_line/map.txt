@@ -1,0 +1,3 @@
+shared r r
+drop reference z
+drop subject z2

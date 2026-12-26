@@ -1,0 +1,14 @@
+# `drop_renamed` with a `drop` line for each of the two outputs.
+map = "map.txt"
+
+[reference]
+file = "../designs/drop.sv"
+top = "d_two"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/drop.sv"
+top = "d_renamed"
+clock = "clock"
+reset = "reset"

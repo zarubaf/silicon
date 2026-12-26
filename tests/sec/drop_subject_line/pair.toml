@@ -1,0 +1,14 @@
+# `drop_subject` with its `drop` line.
+map = "map.txt"
+
+[reference]
+file = "../designs/drop.sv"
+top = "d_one"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/drop.sv"
+top = "d_two"
+clock = "clock"
+reset = "reset"
