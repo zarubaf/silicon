@@ -19,15 +19,17 @@ Ported files:
   lib/rocket/lib.si  <-  src/main/scala/rocket/PMP.scala
   lib/rocket/lib.si  <-  src/main/scala/rocket/IBuf.scala
   lib/rocket/lib.si  <-  src/main/scala/rocket/HellaCacheArbiter.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/CSR.scala
+  lib/rocket/lib.si  <-  src/main/scala/util/Counters.scala
 
-The upstream files Multiplier.scala, ALU.scala, and HellaCacheArbiter.scala
-have the header lines
+The upstream files Multiplier.scala, ALU.scala, HellaCacheArbiter.scala,
+CSR.scala, and Counters.scala have the header lines
   // See LICENSE.Berkeley for license details.
   // See LICENSE.SiFive for license details.
-(ALU.scala has them in the other order). Thus their ports have the SPDX
-expression "Apache-2.0 AND BSD-3-Clause". The text of LICENSE.Berkeley is a
-BSD license with three clauses. BSD-3-Clause is the nearest SPDX identifier;
-its disclaimer has other words.
+(ALU.scala and CSR.scala have them in the other order). Thus their ports
+have the SPDX expression "Apache-2.0 AND BSD-3-Clause". The text of
+LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
+nearest SPDX identifier; its disclaimer has other words.
 Breakpoint.scala, RVC.scala, PMP.scala, and IBuf.scala have only the line
   // See LICENSE.SiFive for license details.
 Thus the port of each is "Apache-2.0". The file lib/rocket/lib.si holds all

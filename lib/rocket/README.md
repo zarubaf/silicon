@@ -9,6 +9,7 @@
 - `PMPChecker`, its check of the physical memory protection (PMP)
 - `IBuf`, its instruction buffer
 - `HellaCacheArbiter`, the arbiter of its data cache
+- `CSRFile`, its control and status registers
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It uses the package [`base`](../base/README.md). Each module is a port of the algorithm of a public Chisel source of [Rocket Chip](https://github.com/chipsalliance/rocket-chip), at commit `ece7b9ad544b07df39cd13b6fd7236562a26355d`. Chipyard commit `a7946ede` pins that commit. A port keeps the registers, their names, the encodings, the steps, and the rules of its upstream file. Thus each port is a derived work, and it keeps the licenses of its upstream file:
 
@@ -21,6 +22,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `PMPChecker` | `src/main/scala/rocket/PMP.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `IBuf` | `src/main/scala/rocket/IBuf.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `HellaCacheArbiter` | `src/main/scala/rocket/HellaCacheArbiter.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
+| `CSRFile` | `src/main/scala/rocket/CSR.scala`, with the counter of `src/main/scala/util/Counters.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
 
@@ -285,6 +287,75 @@ The reference has fewer ports. The proof wrapper ties these inputs as the parent
 
 The wrapper ties each other input that the reference does not have to 0. Such an input reaches no output of the reference, and the proof confirms this.
 
+## `CSRFile`
+
+`CSRFile` has the configuration of `TinyRocketConfig`:
+
+| Parameter | Value |
+| -- | -- |
+| Word width | 32 bits: RV32IMAC with the custom extension X |
+| Privilege modes | Machine mode and debug mode. No supervisor mode, no user mode, and no hypervisor |
+| Extensions F, V, and RoCC | None |
+| Breakpoints | 1 |
+| PMP entries | 8, with a granularity of 4 bytes |
+| Performance counters | None. The counters `cycle` and `instret` have 64 bits |
+| Custom CSRs | 0x7C1 (chicken bits, only the bit 3 is writable), `marchid` (1), `mvendorid` (0), and `mimpid` (0x20181004) |
+| Hart ID | 1 bit |
+| Debug ROM | The entry at 0x800, and the exception vector at 0x808 |
+
+The module has the full interface of the Chisel class for these parameters. The groups of ports:
+
+| Ports | Meaning |
+| -- | -- |
+| `io_rw_*` | A command, an address, write data, and read data. The command 5 writes, 6 sets bits, and 7 clears bits. The command 4 is a system instruction with its code in the address |
+| `io_decode_0_*` | The checks of a CSR instruction in the decode stage |
+| `io_exception`, `io_cause`, `io_pc`, `io_tval`, `io_gva` | An exception of the core, its cause, its PC, and its value |
+| `io_evec`, `io_eret` | The target of a trap or a return, and the flag of a trap or a return of a system instruction |
+| `io_interrupts_*`, `io_interrupt`, `io_interrupt_cause` | The interrupt lines, and the interrupt that the core takes next |
+| `io_retire`, `io_time`, `io_inhibit_cycle`, `io_csrw_counter` | The counters |
+| `io_singleStep`, `io_status_*` | The step of debug mode, and the bundle of `mstatus` with the debug, WFI, and CEASE flags |
+| `io_csr_stall` | WFI or CEASE stops the core |
+| `io_bp_0_*`, `io_pmp_N_*` | The breakpoint and the PMP entries for the checkers |
+| `io_customCSRs_N_*` | The custom CSRs, their reads and writes, and a write from outside |
+| `io_trace_0_*` | The trace of the instruction that retires or traps |
+| `io_gstatus_*`, `io_hstatus_*`, `io_ptbr_*`, `io_hgatp_*`, `io_vsatp_*`, `io_fcsr_*`, `io_fiom`, `io_htval`, `io_mhtinst_read_pseudo`, `io_rocc_interrupt`, `io_rw_stall`, `io_trap_return` | The other ports of the Chisel class. Most of them are constants in this configuration |
+
+The rules of the CSRs:
+
+- **`mstatus`.** A write changes MIE and MPIE. A trap to machine mode puts MIE into MPIE and clears MIE. MRET puts MPIE into MIE and sets MPIE. MPP is always 3.
+- **`misa`.** A write changes only A, C, and M. A write that clears C has no effect while the bit 1 of `io_pc` is set.
+- **`mie` and `mip`.** Only MSI, MTI, and MEI exist. `mip` shows the three lines.
+- **`mtvec`.** The bit 0 sets the vectored mode. The base then has 128-byte alignment. An interrupt with a cause below 32 goes to the base plus 4 times its cause.
+- **`mepc` and `dpc`.** The bit 0 is 0. Without C in `misa`, a read gives 0 in the bit 1 too.
+- **`mcause`.** A write keeps the bits 31 and 3 to 0.
+- **Interrupts.** The priority is the debug halt request, MEI, MSI, and MTI. `mie` enables each line, and `mstatus.MIE` enables them together. A halt request ignores both.
+- **Debug mode.** A single step, a halt request, a trigger (the cause 14 of an exception), and EBREAK with `dcsr.ebreakm` enter debug mode. `dcsr.cause` is then 4, 3, 2, or 1. In debug mode, a trap goes to 0x808, except EBREAK, which goes to 0x800. DRET leaves debug mode. The debug CSRs are illegal outside debug mode.
+- **The breakpoint.** Only debug mode can set `dmode`. With `dmode`, only debug mode can write the breakpoint, and only then can `action` enter debug mode.
+- **PMP.** A locked entry keeps its configuration and its address. A locked TOR entry also keeps the address of the entry before it. A write cannot make an entry writable but not readable.
+- **Counters.** `cycle` counts each cycle without a stall of WFI or CEASE. `instret` counts each retired instruction. The bits 0 and 2 of `mcountinhibit` stop them. A write of a counter wins over its count in the same cycle.
+- **WFI.** WFI stops the core until an interrupt is pending in `mie`, also when `mstatus.MIE` is clear. A halt request and an exception also wake it.
+- **CEASE.** CEASE stops the core and each interrupt until the next reset.
+
+The reference has 84 registers with 795 bits. The port has the same registers. The registers of a struct are `reg_mstatus`, `reg_dcsr`, `reg_cycle`, and `reg_instret`, and the PMP registers are arrays. Each field and each element is one register of the reference:
+
+| Port register | Reference registers |
+| -- | -- |
+| `reg_mstatus` | `reg_mstatus_v`, `mpv`, `gva`, `mpp`, `mpie`, `mie` |
+| `reg_dcsr` | `reg_dcsr_ebreakm`, `cause`, `v`, `step` |
+| `reg_pmp_cfg_l`, `_a`, `_x`, `_w`, `_r`, `reg_pmp_addr`, element `N` | `reg_pmp_N_cfg_l`, `_a`, `_x`, `_w`, `_r`, `reg_pmp_N_addr` |
+| `reg_instret`, `reg_cycle` | `small_0` and `large_0`, `small_1` and `large_1` |
+| Each other register | The register with the same name |
+
+Some registers have no reset, as in the reference. These are `reg_dpc`, `reg_dscratch0`, `reg_singleStepped`, `reg_bp_0_control_tmatch`, and `reg_bp_0_address`. So are `reg_mie`, `reg_mepc`, `reg_mtval`, `reg_mscratch`, and the PMP registers other than `l` and `a`.
+
+The port departs from the Chisel module in these points:
+
+- **One clock.** The Chisel module has a second clock, `io_ungated_clock`, for `reg_wfi` and `cycle`. A register of one domain of a Silicon module cannot read a value of another domain. These two registers read values of the core clock. Thus the port has one clock and no input `io_ungated_clock`. It is equal to the Chisel module when the two clocks are one clock. `Rocket` of `TinyRocketConfig` connects the two clocks to one clock.
+- **Free registers.** In this configuration, nothing writes some registers of the Chisel source. An example is the status of the virtual supervisor mode (`io_gstatus_*`). The port gives 0 for each such field, as the reference reads them. The registers that no output reads are not in the port, for example the FPU flags.
+- **The decode of an address.** The Chisel source decodes a CSR address with a table in which each address that names no CSR is free. Its minimizer merges some CSRs with such neighbors, and the port has the same merges. For example, the custom CSR 0x7C1 answers each address from 0x7C0 to 0x7FF. The return MRET is each code from 0x300 to 0x303 and from 0x400 to 0x7FF. The check `io_decode_0_system_illegal` of DRET reads only the bits 31 to 20 of the instruction. Thus it also holds for a CSR instruction of the address 0x7B0. The core reads only legal addresses, and it reads that check only for a system instruction. Thus the merges have no effect on a legal program.
+
+The proof wrapper `tests/sec/designs/csr.si` has the ports of the reference. It ties these inputs as the parent of the reference does: each `io_customCSRs_N_stall`, `io_customCSRs_N_set`, and `io_customCSRs_N_sdata` to 0. It ties `io_htval`, `io_mhtinst_read_pseudo`, `io_fcsr_flags_valid`, `io_fcsr_flags_bits`, and `io_rocc_interrupt` to 0, because they reach no output of the port. The reference side is the reference with its two clocks tied to one clock, as `Rocket` connects them.
+
 ## What is proven, and where
 
 | Claim | Evidence | Where |
@@ -310,12 +381,16 @@ The wrapper ties each other input that the reference does not have to 0. Such an
 | `HellaCacheArbiter` is equal to the module `HellaCacheArbiter` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.9 s, with one step in each cycle and with steps. A `shared` line pairs each of the 2 registers (2 bits). The Silicon side is the wrapper with the ties above. The tool needs a reset input on both sides, so the reference is in a wrapper with a reset that it does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The priority, the tags, the signals of stages 1 and 2, and the responses | The vectors of [`arbiter.si`](../../tests/source/lib/rocket/arbiter.si) in both front ends and in Verilator | CI |
 | The register map of the port finds a change of behavior | `arbiter_self` passes, and `arbiter_mutant` fails | CI, `tests/sec/` |
+| `CSRFile` is equal to the module `CSRFile` of the Chipyard reference of `TinyRocketConfig` with its two clocks tied, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 9.8 s, with one step in each cycle. A `shared` line pairs each of the 84 registers (795 bits on each side), and no bit has no line. 38 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| Each CSR with its legal bits, the PMP locks, the counters, traps, interrupts, WFI, debug mode, the breakpoint, the decode checks, and CEASE | The vectors of [`csr.si`](../../tests/source/lib/rocket/csr.si) and [`csr_trap.si`](../../tests/source/lib/rocket/csr_trap.si), in both front ends and Verilator | CI |
+| The pair of the module finds a change of behavior | `csr_self` passes, and `csr_mutant` fails | CI, `tests/sec/` |
 
 ## Tests
 
-The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si` and `arbiter.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. A change of `lib.si` needs the new digest in `rocket.deps`.
+The tests of the package are the files of [`tests/source/lib/rocket/`](../../tests/source/lib/rocket). The vectors of `muldiv.si`, `arbiter.si`, `csr.si`, and `csr_trap.si` depend on the zero start of `run` (ADR 0047). The vectors of the modules with no register come from a model of the RISC-V specification, not from the reference. The vectors of `ibuf.si` and `arbiter.si` come from models of the behavior of the two modules. The vectors of `csr.si` and `csr_trap.si` come from a model of the RISC-V privileged specification and the debug specification. The model has the choices of this configuration. A change of `lib.si` needs the new digest in `rocket.deps`.
 
 ## Open
 
 - The modules before `HellaCacheArbiter` keep the border of the reference, not the full interface ([issue #813](https://github.com/zarubaf/silicon/issues/813)).
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
+- `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
