@@ -1,0 +1,16 @@
+# `proof_pkg_ibuf` with the mutant wrapper: it changes `io_pc` outside its child.
+map = "map.txt"
+
+[reference]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/ibuf_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"

@@ -1,0 +1,7 @@
+shared reg$$buf_data reg$$buf_data
+shared reg$$buf_pc reg$$buf_pc
+shared reg$$buf_replay reg$$buf_replay
+shared reg$$buf_xcpt_ae_inst reg$$buf_xcpt_ae_inst
+shared reg$$buf_xcpt_gf_inst reg$$buf_xcpt_gf_inst
+shared reg$$buf_xcpt_pf_inst reg$$buf_xcpt_pf_inst
+shared reg$$nBufValid reg$$nBufValid

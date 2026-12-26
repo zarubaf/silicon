@@ -1,0 +1,16 @@
+# `proof_pkg` with the mutant wrapper: it changes `io_out_rs2` of C.EBREAK outside its child.
+map = "map.txt"
+
+[reference]
+file = "../designs/rocket_leaves.si"
+deps = "../../../lib/rocket.deps"
+top = "Expander()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/rocket_leaves_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Expander()"
+clock = "clock$0clk"
+reset = "clock$0rst"

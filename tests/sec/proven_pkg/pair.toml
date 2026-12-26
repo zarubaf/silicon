@@ -1,0 +1,12 @@
+# The `RVCExpander` of the package `rocket` against itself, each side with the package file as the
+# root and the module as the top: no wrapper names the ports again. The module has no clock.
+
+[reference]
+file = "../../../lib/rocket/lib.si"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
+
+[subject]
+file = "../../../lib/rocket/lib.si"
+deps = "../../../lib/rocket.deps"
+top = "RVCExpander()"
