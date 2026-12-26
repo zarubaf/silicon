@@ -284,12 +284,8 @@ pub fn data_ports(ports: [&[Port]; 2], controls: [&Controls; 2]) -> Result<Vec<P
     let mut found: [BTreeMap<&str, &Port>; 2] = Default::default();
     for side in 0..2 {
         let control = controls[side];
-        let names: Vec<&str> = control
-            .clocks
-            .iter()
-            .map(String::as_str)
-            .chain(control.reset.map(|r| r.0))
-            .collect();
+        let clocks = control.clocks.iter().map(String::as_str);
+        let names: Vec<&str> = clocks.chain(control.reset.map(|r| r.0)).collect();
         for name in &names {
             match ports[side].iter().find(|p| p.name == *name) {
                 Some(port) if port.input && port.width == 1 => {}
