@@ -1,4 +1,4 @@
-// The package `rocket`: `InstructionBuffer` gives the core one instruction in each cycle from a fetch word of two 16-bit parcels and from the parcel that it keeps. A model of the buffer as a stream of parcels gives the expected values, not the reference. The vectors cover a 32-bit instruction in one word, two compressed instructions in one word, a 32-bit instruction that straddles two words, a branch target at the upper parcel of a word (also at a straddling instruction), back-pressure from the core (also with a kept parcel), a kill, a reset, each fetch exception bit on the first and the second parcel, and a replay of a word, of a kept parcel, and of the second word of a straddling instruction. The instructions are ADDI, LUI, C.ADDI, C.LI, C.MV, and C.NOP. 68 steps.
+// The package `rocket`: `IBuf` gives the core one instruction in each cycle from a fetch word of two 16-bit parcels and from the parcel that it keeps. A model of the buffer as a stream of parcels gives the expected values, not the reference. The vectors cover a 32-bit instruction in one word, two compressed instructions in one word, a 32-bit instruction that straddles two words, a branch target at the upper parcel of a word (also at a straddling instruction), back-pressure from the core (also with a kept parcel), a kill, a reset, each fetch exception bit on the first and the second parcel, and a replay of a word, of a kept parcel, and of the second word of a straddling instruction. The instructions are ADDI, LUI, C.ADDI, C.LI, C.MV, and C.NOP. 68 steps.
 // TOP Buffer()
 // DEPS ../../../../lib/rocket.deps
 import base as b;
@@ -30,10 +30,10 @@ module Buffer() {
     output io_inst_0_bits_inst_rs1: UInt[5];
     output io_inst_0_bits_inst_rs2: UInt[5];
     output io_inst_0_bits_raw: UInt[32];
-    instance m = r::InstructionBuffer();
-    let exceptions = r::FetchExceptions(io_imem_bits_xcpt_pf_inst, io_imem_bits_xcpt_gf_inst, io_imem_bits_xcpt_ae_inst);
-    let word = r::FetchResponse(io_imem_bits_pc, io_imem_bits_data, exceptions, io_imem_bits_replay);
-    m.imem := b::Valid[r::FetchResponse](word, io_imem_valid);
+    instance m = r::IBuf();
+    let exceptions = r::FrontendExceptions(io_imem_bits_xcpt_pf_inst, io_imem_bits_xcpt_gf_inst, io_imem_bits_xcpt_ae_inst);
+    let word = r::FrontendResp(io_imem_bits_pc, io_imem_bits_data, exceptions, io_imem_bits_replay);
+    m.imem := b::Valid[r::FrontendResp](word, io_imem_valid);
     m.kill := io_kill;
     m.inst_ready := io_inst_0_ready;
     io_imem_ready := m.imem_ready;

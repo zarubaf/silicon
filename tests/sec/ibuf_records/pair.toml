@@ -1,6 +1,6 @@
-# The flat `IBuf` of version 0.1.0 against the `InstructionBuffer` with its records. The `port`
-# lines of the map pair each flat port with the leaf of a record port, and the `shared` lines pair
-# the registers.
+# The flat `IBuf` of version 0.1.0 against the `IBuf` with its records. The `port` lines of the
+# map pair each flat port with the leaf of a record port, and the `shared` lines pair the
+# registers.
 map = "map.txt"
 
 [reference]
