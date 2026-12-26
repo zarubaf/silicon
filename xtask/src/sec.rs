@@ -771,12 +771,12 @@ fn compare(
     if let [reference, subject] = sides.as_mut_slice() {
         let (found, more) = stand_ins(&lines, [reference, subject], clocks);
         (children, faults) = (found, [faults, more].concat());
-        let renamed = miter::rename(&reference.side.ports, &mut subject.side, &ports);
+        let renamed = pins::rename(&reference.side.ports, &mut subject.side, &ports);
         let named = [named[0].as_slice(), named[1].as_slice()];
         let (found, more) = pins::one_side([&mut reference.side, &mut subject.side], &solos, named);
         (one_side, faults) = (found, [faults, more].concat());
         let ports = [&reference.side.ports, &subject.side.ports];
-        faults.extend(renamed.or_else(|| miter::port_fault(ports[0], ports[1])));
+        faults.extend(renamed.or_else(|| pins::port_fault(ports[0], ports[1])));
         faults.extend(map::faults(&pairs, &reference.side, &subject.side));
         faults.extend(after_reset_faults(pair, &reference.side.ports));
     }
