@@ -12,14 +12,19 @@
 //! 0, so the parent proves that reset. The proof compares the outputs of
 //! its key `after_reset` only after cycle 0, so in cycle 0 each such pin
 //! has its own free value on each side ([`super::miter`]).
+//!
+//! A proof can have ports of one side (section 4.16). In the parent, the
+//! miter asserts each tied pin equal to its constant, a pin of a
+//! `same-clock` line must share the net of its clock pin, a constant pin
+//! reads its constant, and each other output pin of one side has its own
+//! free value on its side.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use sha2::{Digest as _, Sha256};
-
 use super::child::Kept;
 use super::miter;
+use super::pins::{self, Lone};
 
 /// A pin of a child of a proof: its name on each side, its width, and
 /// whether it is an input pin.
@@ -51,6 +56,9 @@ pub struct Proof {
     pub late: Vec<String>,
     /// The number of the register bits of each side with no line.
     pub unpaired: [usize; 2],
+    /// The ports of one side of each side, with their lines (the design,
+    /// section 4.16).
+    pub solos: [Vec<Lone>; 2],
 }
 
 /// The names of the two sides in a fault.
@@ -79,7 +87,13 @@ impl Proof {
                 ));
             }
             let found = pin_set(kept[side].pins.iter().cloned());
-            let wanted = pin_set(self.pins.iter().map(|(n, w, i)| (n[side].clone(), *w, *i)));
+            let solos = self.solos[side].iter();
+            let wanted = pin_set(
+                self.pins
+                    .iter()
+                    .map(|(n, w, i)| (n[side].clone(), *w, *i))
+                    .chain(solos.map(|l| (l.name.clone(), l.width, l.input))),
+            );
             if found != wanted {
                 let which = SIDES[side];
                 return Err(format!(
@@ -102,8 +116,30 @@ impl Proof {
             input: *input,
             late: !input && self.late.contains(&names[0]),
             reset: reset.filter(|(name, _)| *name == names[0]).map(|r| r.1),
+            only: None,
         };
-        Ok(self.pins.iter().map(pin).collect())
+        let mut found: Vec<miter::Pin> = self.pins.iter().map(pin).collect();
+        // A pin of one side has no partner. Its name on the other side marks
+        // the side, so the check of a cycle never takes it for a pin of the
+        // other side.
+        for (side, solos) in self.solos.iter().enumerate() {
+            for solo in solos {
+                let mut names = [
+                    format!("{}:{}", SIDES[side], solo.name),
+                    format!("{}:{}", SIDES[side], solo.name),
+                ];
+                names[side].clone_from(&solo.name);
+                found.push(miter::Pin {
+                    names,
+                    width: solo.width,
+                    input: solo.input,
+                    late: false,
+                    reset: None,
+                    only: Some((side, solo.bound.clone())),
+                });
+            }
+        }
+        Ok(found)
     }
 
     /// The short digest of the record of the proof: the result line, the
@@ -122,11 +158,8 @@ impl Proof {
             "{:?} {:?} {:?} {:?}",
             self.reset, self.first, self.late, self.unpaired
         );
-        let hash = Sha256::digest(record.as_bytes());
-        hash[..4].iter().fold(String::new(), |mut text, b| {
-            let _ = write!(text, "{b:02x}");
-            text
-        })
+        record.push_str(&pins::record([&self.solos[0], &self.solos[1]]));
+        pins::digest(&record)
     }
 
     /// The name of the proof in a result line, with the digest of its record
@@ -144,6 +177,29 @@ impl Proof {
             self.mode,
             self.pairs
         );
+        let count = |pick: fn(&Lone) -> bool| {
+            let [r, s] = self
+                .solos
+                .each_ref()
+                .map(|l| l.iter().filter(|l| pick(l)).count());
+            r + s
+        };
+        let [ties, clocks, constants] = [
+            count(|l| matches!(l.bound, pins::Bound::Tie(_))),
+            count(|l| matches!(l.bound, pins::Bound::Clock(_))),
+            count(|l| matches!(l.bound, pins::Bound::Constant(_))),
+        ];
+        let free = self
+            .solos
+            .each_ref()
+            .map(|l| l.iter().filter(|l| l.bound == pins::Bound::Free).count());
+        if ties + clocks + constants > 0 || free != [0, 0] {
+            let _ = write!(
+                text,
+                ", the ports of one side: {ties} ties, {clocks} on a clock net, {constants} constant outputs, {}/{} outputs with no claim",
+                free[0], free[1]
+            );
+        }
         if !self.late.is_empty() {
             let late: Vec<String> = self.late.iter().map(|n| format!("`{n}`")).collect();
             let _ = write!(
@@ -196,6 +252,7 @@ mod tests {
             first: Some(both("clk")),
             late: vec!["o".to_owned()],
             unpaired: [1, 0],
+            solos: Default::default(),
         }
     }
 
@@ -271,6 +328,48 @@ mod tests {
         assert!(
             shown.ends_with(", power-on pairs: 2, the bits with no line: 0/0)"),
             "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_pin_of_one_side_is_a_pin_of_its_side_only() {
+        let tied = pins::value("0", 1).unwrap();
+        let solo = |name: &str, input, bound| Lone {
+            name: name.to_owned(),
+            width: 1,
+            input,
+            bound,
+        };
+        let mut proof = proof();
+        let digest = proof.digest();
+        proof.solos[1] = vec![
+            solo("t", true, pins::Bound::Tie(tied)),
+            solo("x", false, pins::Bound::Free),
+        ];
+        assert_ne!(proof.digest(), digest);
+        let a = leaf("", "  connect \\o \\d\n");
+        assert_eq!(
+            proof.pins([&a, &a]).err().as_deref(),
+            Some("the subject pins are not the pins of the proof `p`")
+        );
+        let wide = "attribute \\keep_hierarchy 1\nmodule \\leaf\n  wire input 1 \\clk\n  \
+             wire input 2 \\rst\n  wire input 3 \\d\n  wire output 4 \\o\n  wire input 5 \\t\n  \
+             wire output 6 \\x\n  connect \\o \\d\n  connect \\x \\t\nend\n";
+        let b = kept(wide, "\\leaf").unwrap();
+        proof.tops[1] = b.clone();
+        let found = proof.pins([&a, &b]).unwrap();
+        let names: Vec<[&str; 2]> = found[4..]
+            .iter()
+            .map(|p| [p.names[0].as_str(), p.names[1].as_str()])
+            .collect();
+        assert_eq!(names, [["subject:t", "t"], ["subject:x", "x"]]);
+        assert!(matches!(found[4].only, Some((1, pins::Bound::Tie(_)))));
+        assert!(
+            proof.shown(["u", "v"]).contains(
+                ", the ports of one side: 1 ties, 0 on a clock net, 0 constant outputs, 0/1 outputs with no claim"
+            ),
+            "{}",
+            proof.shown(["u", "v"])
         );
     }
 }

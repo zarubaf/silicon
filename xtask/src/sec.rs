@@ -21,7 +21,10 @@
 //! the register map comes from the Verilog name maps of two Silicon sides
 //! ([`names`]), and the lines of `map` replace generated pairs. A `child`
 //! line of the map can name another pair as the proof of the child
-//! ([`proof`]), and one run of the tool runs each pair once.
+//! ([`proof`]), and one run of the tool runs each pair once. A port with no
+//! partner is a port of one side: a `tie` or a `same-clock` line binds such
+//! an input, and a `constant` line claims a value of such an output
+//! ([`pins`]).
 //!
 //! The command prints one line for each pair, with one of four classes:
 //!
@@ -30,7 +33,9 @@
 //!   power-on values, because the claim holds for this witness, and the
 //!   number of bits with no line on each side. It lists the outputs of the
 //!   key `after_reset`, which the miter compares only after the reset of
-//!   cycle 0 (the design, section 4.14).
+//!   cycle 0 (the design, section 4.14). It lists each tie, each input on
+//!   the net of a clock, each constant output, and the number of the other
+//!   outputs of one side (section 4.16).
 //! - `FAIL`: a check with no engine finds a fault, or an engine gives a
 //!   counterexample.
 //! - `EXEMPT`: a check with no engine finds a fault, and the pair states a
@@ -46,6 +51,7 @@ pub(crate) mod map;
 mod miter;
 mod names;
 mod pattern;
+pub(crate) mod pins;
 mod process;
 mod proof;
 mod rtlil;
@@ -329,7 +335,7 @@ fn child_lines<'a>(
 fn stand_ins<'a>(
     lines: &[Line<'a>],
     sides: [&mut Read; 2],
-    pair: &Pair,
+    clocks: [&[&str]; 2],
 ) -> (Vec<miter::Child<'a>>, Vec<String>) {
     let mut faults = Vec::new();
     // The paths of the reference, and the paths of the subject by its names.
@@ -360,11 +366,11 @@ fn stand_ins<'a>(
             .map(|l| l.paths[index])
             .zip(side.kept.iter())
             .collect();
-        let clocks = pair.sides[index].clock_names();
-        let (found, paths) = child::parent(&side.plain, &clocks, &instances);
+        let (found, paths) = child::parent(&side.plain, clocks[index], &instances);
         let which = ["reference", "subject"][index];
         faults.extend(found.into_iter().map(|fault| format!("{which}: {fault}")));
-        faults.extend(first_clock_faults(lines, index, &side.plain, &clocks));
+        faults.extend(first_clock_faults(lines, index, &side.plain, clocks[index]));
+        faults.extend(clock_net_faults(lines, index, &side.plain));
         [&mut edges, &mut subject][index].extend(paths);
         let pins: BTreeSet<String> = instances
             .iter()
@@ -415,6 +421,36 @@ fn first_clock_faults(lines: &[Line], index: usize, plain: &str, clocks: &[&str]
     faults
 }
 
+/// The faults of the side `index` of `lines`, a side with the RTLIL `plain`.
+/// The proof of a child assumes each input of its `same-clock` lines on the
+/// net of its clock. The parent must give the two pins of the instance one
+/// net, with no cell between. The miter cannot check this in cycles, where
+/// the engines read each clock as 0 (the design, section 4.16).
+fn clock_net_faults(lines: &[Line], index: usize, plain: &str) -> Vec<String> {
+    let module = rtlil::parse(plain);
+    let mut faults = Vec::new();
+    for line in lines {
+        let Stand::Proof(proof) = &line.kind else {
+            continue;
+        };
+        let path = line.paths[index];
+        for solo in &proof.solos[index] {
+            let pins::Bound::Clock(clock) = &solo.bound else {
+                continue;
+            };
+            let net = module.group(&format!("\\{path}.{}", solo.name));
+            if !net.contains(&format!("\\{path}.{clock}")) {
+                let which = ["reference", "subject"][index];
+                faults.push(format!(
+                    "{which}: the pins `{}` and `{clock}` of the child `{path}` are not one net, and the proof `{}` needs it",
+                    solo.name, proof.name
+                ));
+            }
+        }
+    }
+    faults
+}
+
 /// The stand-in of the instances `paths` of a child with one text, the
 /// module `kept`: each pin has one name on both sides.
 fn one_text<'a>(paths: [&'a str; 2], kept: &child::Kept) -> miter::Child<'a> {
@@ -424,6 +460,7 @@ fn one_text<'a>(paths: [&'a str; 2], kept: &child::Kept) -> miter::Child<'a> {
         input: *input,
         late: false,
         reset: None,
+        only: None,
     };
     miter::Child {
         paths,
@@ -441,11 +478,14 @@ struct Read {
 }
 
 /// Reads the two sides of `pair` with the stand-ins `children` into `dir`.
-/// Returns each side that has no fault, the faults, and the causes of the
-/// steps. With no cause, the engine has one step in each cycle.
+/// `clocks` names the clocks of each side: the clocks of the pair file, and
+/// then the inputs of the `same-clock` lines. Returns each side that has no
+/// fault, the faults, and the causes of the steps. With no cause, the engine
+/// has one step in each cycle.
 fn read_sides(
     pair: &Pair,
     children: &[[&str; 2]],
+    clocks: [&[&str]; 2],
     silicon: &Path,
     dir: &Path,
 ) -> Result<(Vec<Read>, Vec<String>, Vec<String>)> {
@@ -478,7 +518,7 @@ fn read_sides(
                 continue;
             }
         };
-        match rtlil::read(&plain, &source.clock_names(), source.reset.as_deref())? {
+        match rtlil::read(&plain, clocks[index], source.reset.as_deref())? {
             Ok(side) => {
                 clocked.extend(clock_causes(&side.clocked, &child_pins(&paths, &kept)));
                 sides.push(Read {
@@ -565,13 +605,14 @@ fn after_reset_faults(pair: &Pair, ports: &[rtlil::Port]) -> Vec<String> {
 /// The record of a result: the cover, the mode with the `causes` of its
 /// steps, the reset clock `clocks` of each side in steps, the power-on pairs
 /// of `pairs`, the number of the bits `unpaired` of each side with no line,
-/// the stand-ins of one text, and the stand-ins with a proof `proofs`.
+/// the ports of one side `solos`, the stand-ins of one text, and the
+/// stand-ins with a proof `proofs`.
 fn record(
     pair: &Pair,
     pairs: &[map::Pair],
     clocks: [&str; 2],
     causes: &[String],
-    unpaired: [usize; 2],
+    (unpaired, solos): ([usize; 2], [&[pins::Lone]; 2]),
     proofs: &[String],
 ) -> String {
     let shown = |child: bool| {
@@ -611,6 +652,9 @@ fn record(
     if !proofs.is_empty() {
         let _ = write!(record, "; the child proofs: [{}]", proofs.join(", "));
     }
+    // A `PASS` holds with these ties, and it covers no output of one side
+    // with no claim (the design, section 4.16).
+    record.push_str(&pins::shown(solos));
     // A `PASS` does not cover these outputs in the reset of cycle 0.
     if !pair.after_reset.is_empty() {
         let names: Vec<String> = pair.after_reset.iter().map(|n| format!("`{n}`")).collect();
@@ -638,13 +682,14 @@ pub(crate) fn register_map(pair: &Pair, silicon: &Path, dir: &Path) -> Result<ma
     Ok(map::Map {
         pairs,
         ports: map.ports,
+        solos: map.solos,
     })
 }
 
 /// The proof that the pair `pair` with the name `name` gives as a child, from
 /// its result line `line`, its two read sides `sides`, and its claim `claim`:
 /// the mode, the number of the lines that pair power-on values, and the bits
-/// with no line. The tops of the two sides are read from `dir` now, once, so
+/// with no line. `solos` holds the ports of one side of each side. The tops of the two sides are read from `dir` now, once, so
 /// no later pair can change them.
 fn proof_of(
     name: &str,
@@ -653,6 +698,7 @@ fn proof_of(
     sides: [&Read; 2],
     dir: &Path,
     (mode, count, unpaired): (String, usize, [usize; 2]),
+    solos: [Vec<pins::Lone>; 2],
 ) -> Result<proof::Proof, String> {
     let read = [0, 1].map(|i| engine::top_kept(dir, i, &sides[i].top));
     let [Ok(top_r), Ok(top_s)] = read else {
@@ -691,6 +737,7 @@ fn proof_of(
             .map(|(a, b)| both(a, b)),
         late: pair.after_reset.clone(),
         unpaired,
+        solos,
     })
 }
 
@@ -705,17 +752,29 @@ fn compare(
 ) -> Result<(String, Result<proof::Proof, String>)> {
     std::fs::create_dir_all(dir)?;
     let silicon = runs.silicon;
-    let map::Map { pairs, ports } = register_map(pair, silicon, dir)?;
+    let map::Map {
+        pairs,
+        ports,
+        solos,
+    } = register_map(pair, silicon, dir)?;
     let mut faults = Vec::new();
     let lines = child_lines(&pairs, pair, runs, &mut faults);
     let paths: Vec<[&str; 2]> = lines.iter().map(|l| l.paths).collect();
-    let (mut sides, found, causes) = read_sides(pair, &paths, silicon, dir)?;
+    // The inputs of the `same-clock` lines are clocks of their side (the design, section 4.16).
+    let named = pair.sides.each_ref().map(Source::clock_names);
+    let clocks = [0, 1].map(|i| [named[i].clone(), pins::clock_inputs(&solos, i)].concat());
+    let clocks = [clocks[0].as_slice(), clocks[1].as_slice()];
+    let (mut sides, found, causes) = read_sides(pair, &paths, clocks, silicon, dir)?;
     faults.extend(found);
     let mut children = Vec::new();
+    let mut one_side: [Vec<pins::Lone>; 2] = Default::default();
     if let [reference, subject] = sides.as_mut_slice() {
-        let (found, more) = stand_ins(&lines, [reference, subject], pair);
+        let (found, more) = stand_ins(&lines, [reference, subject], clocks);
         (children, faults) = (found, [faults, more].concat());
         let renamed = miter::rename(&reference.side.ports, &mut subject.side, &ports);
+        let named = [named[0].as_slice(), named[1].as_slice()];
+        let (found, more) = pins::one_side([&mut reference.side, &mut subject.side], &solos, named);
+        (one_side, faults) = (found, [faults, more].concat());
         let ports = [&reference.side.ports, &subject.side.ports];
         faults.extend(renamed.or_else(|| miter::port_fault(ports[0], ports[1])));
         faults.extend(map::faults(&pairs, &reference.side, &subject.side));
@@ -735,14 +794,23 @@ fn compare(
         pair.exempt.is_none(),
         "the pair is exempt, and no check with no engine fails"
     );
-    let clocks = pair.sides.each_ref().map(Source::clock_names);
+    let clocks = named;
     let controls = [0, 1].map(|i| {
         let side = &pair.sides[i];
         (clocks[i].as_slice(), side.reset.as_deref(), side.low)
     });
     let read = [&reference.side, &subject.side];
     let steps = !causes.is_empty();
-    let miter = miter::miter(read, controls, &pairs, &children, &pair.after_reset, steps);
+    let solos = [one_side[0].as_slice(), one_side[1].as_slice()];
+    let miter = miter::miter(
+        read,
+        controls,
+        solos,
+        &pairs,
+        &children,
+        &pair.after_reset,
+        steps,
+    );
     engine::build(dir, &miter)?;
     let unpaired = map::unpaired(&pairs, read);
     let proofs: Vec<String> = lines
@@ -755,7 +823,7 @@ fn compare(
     let first = clocks
         .each_ref()
         .map(|c| c.first().copied().unwrap_or_default());
-    let record = record(pair, &pairs, first, &causes, unpaired, &proofs);
+    let record = record(pair, &pairs, first, &causes, (unpaired, solos), &proofs);
     let line = prove(name, pair, dir, &miter, steps, &record)?;
     let mode = if steps {
         format!("steps, the reset clock: `{}`/`{}`", first[0], first[1])
@@ -771,6 +839,7 @@ fn compare(
             [reference, subject],
             dir,
             (mode, count, unpaired),
+            one_side.clone(),
         )
     } else {
         Err(String::new())
@@ -815,11 +884,13 @@ fn prove(
             (Status::Fail, Some((label, cycle))) => {
                 let what = miter.labels.iter().find(|(known, _)| known == label);
                 let (_, what) = what.with_context(|| format!("`{label}` is no assertion"))?;
-                // The reset of a proof must be active, not equal on the two sides.
-                let verb = if label.starts_with("reset_") {
-                    "is not active"
-                } else {
-                    "differs"
+                // The reset of a proof must be active, not equal on the two sides,
+                // and a port of one side must hold its constant.
+                let verb = match label.split('_').next() {
+                    Some("reset") => "is not active",
+                    Some("tie") => "is not its tie",
+                    Some("const") => "is not its constant",
+                    _ => "differs",
                 };
                 let found =
                     format!("a counterexample of `{solver}`: {what} {verb} in {step} {cycle}");
@@ -1078,7 +1149,15 @@ mod tests {
             .collect();
         assert_eq!(map::faults(&pairs, &side, &side), [""; 0]);
         let controls = [(&["clock"][..], Some("reset"), false); 2];
-        let miter = miter::miter([&side, &side], controls, &pairs, &[], &[], false);
+        let miter = miter::miter(
+            [&side, &side],
+            controls,
+            [&[], &[]],
+            &pairs,
+            &[],
+            &[],
+            false,
+        );
         assert_eq!(miter.labels.len(), 1 + COUNT / 2);
         assert_eq!(miter.verilog.matches("assume (own_").count(), COUNT);
         let flat = format!(
@@ -1241,6 +1320,7 @@ mod tests {
             first: None,
             late: Vec::new(),
             unpaired: [0, 0],
+            solos: Default::default(),
         };
         let mut runs = Runs {
             silicon: Path::new("silicon"),
