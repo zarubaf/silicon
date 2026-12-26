@@ -45,6 +45,11 @@ pub fn sec_inventory() -> PathBuf {
     PathBuf::from("tests/inventory/sec.txt")
 }
 
+/// The inventory of the results of `cargo xtask cosim`.
+pub fn cosim_inventory() -> PathBuf {
+    PathBuf::from("tests/inventory/cosim.txt")
+}
+
 /// The repository that holds this source tree. Tests read the checked-in
 /// data through it at run time.
 #[cfg(test)]
