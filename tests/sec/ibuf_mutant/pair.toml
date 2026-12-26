@@ -1,4 +1,4 @@
-# `ibuf_self` against a top that changes `io_pc` when a kill comes with one
+# `ibuf_self` against a top that changes `pc` when a kill comes with one
 # fetch address. The register map comes from the names.
 names = true
 
