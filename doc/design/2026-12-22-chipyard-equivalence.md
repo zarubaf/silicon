@@ -1579,7 +1579,7 @@ The proof of `CSRFile` uses the rule of the ports of one side (section 4.16).
 
 | Pair | Ports of one side | Result | Time |
 | -- | -- | -- | -- |
-| `CSRFile` | One `same-clock` line, 17 ties to 0, a `constant` of `io_rw_stall`, and 143 outputs with no claim | `PASS` with 84 `shared` lines | 11.8 s |
+| `CSRFile` | One `same-clock` line, 17 ties to 0, a `constant` of `io_rw_stall`, and a `drop` line for each of the 143 other outputs of one side | `PASS` with 84 `shared` lines | 11.8 s |
 | `RocketALU`, `BreakpointUnit`, `MulDiv`, `IBuf`, and `LLWBArbiter` | None | `PASS` | 3.1 s to 5.6 s each |
 | `Rocket` with the six stand-ins | None | `PASS` with 133 `shared` lines | 22.4 s |
 | A mutant of an output of `Rocket` | None | `FAIL` in cycle 0, on the output | 6.2 s |
