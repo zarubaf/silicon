@@ -27,6 +27,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `Rocket` | `src/main/scala/rocket/RocketCore.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 | The decode of `Rocket` | `src/main/scala/rocket/IDecode.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | The codes of the decode | `src/main/scala/rocket/Consts.scala` | `LICENSE.Berkeley` | `BSD-3-Clause` |
+| The store data of `Rocket` (`StoreGen`) | `src/main/scala/rocket/AMOALU.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | The encodings of the decode | `src/main/scala/rocket/Instructions.scala`, `Instructions32.scala`, and `CustomInstructions.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 
 A package is one file, so `lib.si` has the union of the expressions: `Apache-2.0 AND BSD-3-Clause`. Each section of `lib.si` names its upstream file and the license of that file. [`../NOTICE`](../NOTICE) holds the two license texts.
@@ -48,7 +49,7 @@ A register of the Rocket module without a reset has no reset value in the port (
 
 A library module has the full interface of its Chisel module for the parameters of this configuration. `firtool` removes the ports that no module reads and the inputs that the parent drives with a constant. A proof wrapper ties each such input as the parent of the reference does. The section of each module lists these ties.
 
-The modules before `HellaCacheArbiter` do not meet this rule yet. Each keeps the border of the reference, and [issue #813](https://github.com/zarubaf/silicon/issues/813) lists what each lacks:
+The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. Each keeps the border of the reference, and [issue #813](https://github.com/zarubaf/silicon/issues/813) lists what each lacks:
 
 | Module | Missing ports |
 | -- | -- |
@@ -58,6 +59,9 @@ The modules before `HellaCacheArbiter` do not meet this rule yet. Each keeps the
 | `RVCExpander` | `io_ill`, `io_out_rs3` |
 | `PMPChecker` | `io_size` |
 | `IBuf` | `io_imem_bits_btb_*`, `io_imem_bits_mask`, `io_btb_resp_*`, `io_inst_0_bits_inst_rs3` |
+| `Rocket` | The other fields of `io_imem`, `io_dmem`, and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector` |
+
+For `Rocket`, the registers "that nothing reads" and the constant inputs, for example `io_dmem_clock_enabled`, are relative to this reduced border. They come back with [issue #813](https://github.com/zarubaf/silicon/issues/813).
 
 ## Use
 
@@ -430,9 +434,10 @@ The completion is a table of 17 cubes: a mask, a value, and the signals that the
 
 The register file is a register array `rf` of 31 words, because a Silicon memory has no read in the same cycle ([issue #698](https://github.com/zarubaf/silicon/issues/698)). The register `xN` is the word `rf[~N]`, as the Chisel `RegFile` indexes its memory. Thus the word `i` pairs with the word `i` of the reference memory `rf_ext`. Nothing writes `x0`, and a read of `x0` takes the bypass source 0.
 
-The registers have the names of the reference. A Chisel bundle register is one register for each field, for example `ex_ctrl_jalr`. Two kinds of Chisel registers are not in the port, and the reference does not have them either:
+The registers have the names of the reference. A Chisel bundle register is one register for each field, for example `ex_ctrl_jalr`. Two kinds of Chisel registers are not in the port:
 
-- A register that nothing reads in this configuration, for example `wb_reg_rs2`, `mem_ctrl_sel_alu1`, `ex_reg_btb_resp`, and the registers of the trace.
+- A register that nothing reads in this configuration, for example `wb_reg_rs2`, `mem_ctrl_sel_alu1`, and `ex_reg_btb_resp`. The reference does not have them either.
+- The four registers of the trace, `coreMonitorBundle_rd0val_REG` and the three others. The reference declares and updates them, but it reads them only outside `SYNTHESIS`. Thus a proof map has them as bits of the reference with no line.
 - A register with no reset that only takes a constant, for example `ex_ctrl_vec`, `ex_reg_hls`, and `mem_reg_sfence`. `firtool` gives such a register its constant.
 
 `mem_reg_slow_bypass` is `mem_mem_cmd_bh` in the reference, because `firtool` names it after the value that reads it.

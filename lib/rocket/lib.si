@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 // Ports of src/main/scala/rocket/{Multiplier,ALU,Breakpoint,RVC,PMP,IBuf,HellaCacheArbiter,CSR}.scala,
-// src/main/scala/rocket/{RocketCore,IDecode,Consts,Instructions,Instructions32,CustomInstructions}.scala,
+// src/main/scala/rocket/{RocketCore,IDecode,Consts,Instructions,Instructions32,CustomInstructions,AMOALU}.scala,
 // and src/main/scala/util/Counters.scala of Rocket Chip
 // (https://github.com/chipsalliance/rocket-chip, commit ece7b9ad544b07df39cd13b6fd7236562a26355d).
 // The package `rocket`, version 0.1.0: modules of the Rocket core, ported from the algorithm of their
@@ -1888,6 +1888,7 @@ pub module CSRFile() {
 // decode tables of src/main/scala/rocket/IDecode.scala (Apache-2.0 AND BSD-3-Clause), the codes of
 // src/main/scala/rocket/Consts.scala (BSD-3-Clause), and the instruction encodings of
 // src/main/scala/rocket/Instructions.scala, Instructions32.scala, and CustomInstructions.scala
+// (Apache-2.0 AND BSD-3-Clause), and `StoreGen` of src/main/scala/rocket/AMOALU.scala
 // (Apache-2.0 AND BSD-3-Clause).
 
 // The control signals of one instruction: the Chisel bundle `IntCtrlSigs`, with its fields in the

@@ -27,15 +27,16 @@ Ported files:
   lib/rocket/lib.si  <-  src/main/scala/rocket/Instructions.scala
   lib/rocket/lib.si  <-  src/main/scala/rocket/Instructions32.scala
   lib/rocket/lib.si  <-  src/main/scala/rocket/CustomInstructions.scala
+  lib/rocket/lib.si  <-  src/main/scala/rocket/AMOALU.scala
 
 The upstream files Multiplier.scala, ALU.scala, HellaCacheArbiter.scala,
 CSR.scala, Counters.scala, RocketCore.scala, IDecode.scala,
-Instructions.scala, Instructions32.scala, and CustomInstructions.scala have
-the header lines
+Instructions.scala, Instructions32.scala, CustomInstructions.scala, and
+AMOALU.scala have the header lines
   // See LICENSE.Berkeley for license details.
   // See LICENSE.SiFive for license details.
-(ALU.scala, CSR.scala, IDecode.scala, and the three files of instructions
-have them in the other order). Thus their ports have the SPDX expression
+(ALU.scala, CSR.scala, IDecode.scala, AMOALU.scala, and the three files of
+instructions have them in the other order). Thus their ports have the SPDX expression
 "Apache-2.0 AND BSD-3-Clause". Consts.scala has only the line that names
 LICENSE.Berkeley. Thus its port is "BSD-3-Clause". The text of
 LICENSE.Berkeley is a BSD license with three clauses. BSD-3-Clause is the
