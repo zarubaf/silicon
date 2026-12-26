@@ -7,7 +7,7 @@
 - `BreakpointUnit`, its hardware breakpoints
 - `RVCExpander`, the expander of its compressed instructions
 - `PMPChecker`, its check of the physical memory protection (PMP)
-- `IBuf`, its instruction buffer
+- `InstructionBuffer`, its instruction buffer (`IBuf` in Chisel)
 - `HellaCacheArbiter`, the arbiter of its data cache
 - `CSRFile`, its control and status registers
 - `Rocket`, the core itself, with its pipeline and its decode
@@ -21,7 +21,7 @@ The package is one file of Silicon source, [`lib.si`](lib.si). It uses the packa
 | `BreakpointUnit` | `src/main/scala/rocket/Breakpoint.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `RVCExpander` | `src/main/scala/rocket/RVC.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `PMPChecker` | `src/main/scala/rocket/PMP.scala` | `LICENSE.SiFive` | `Apache-2.0` |
-| `IBuf` | `src/main/scala/rocket/IBuf.scala` | `LICENSE.SiFive` | `Apache-2.0` |
+| `InstructionBuffer` | `src/main/scala/rocket/IBuf.scala` | `LICENSE.SiFive` | `Apache-2.0` |
 | `HellaCacheArbiter` | `src/main/scala/rocket/HellaCacheArbiter.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
 | `CSRFile` | `src/main/scala/rocket/CSR.scala`, with the counter of `src/main/scala/util/Counters.scala` | `LICENSE.SiFive`, `LICENSE.Berkeley` | `Apache-2.0 AND BSD-3-Clause` |
 | `Rocket` | `src/main/scala/rocket/RocketCore.scala` | `LICENSE.Berkeley`, `LICENSE.SiFive` | `Apache-2.0 AND BSD-3-Clause` |
@@ -43,7 +43,9 @@ A port keeps four things of its Rocket module (the Chipyard equivalence design, 
 - The module border: the same inputs and outputs, with the same widths.
 - The port names, for example `io_req_bits_in1`. Thus `cargo xtask sec` can pair each port by its name.
 - The registers: the same registers with the same widths and the same encoding. Thus a `shared` line of a register map can pair each register with its partner.
-- The instance names of the children, for example `exp` in `IBuf`.
+- The instance names of the children, for example `csr` in `Rocket`.
+
+`InstructionBuffer` is the first module in the style of [the hardware style guide](../../doc/guide/hardware-style.md). Its ports and its state are records, as the bundles of the Chisel source are. The map of its proof pairs each flat port and each register of the reference with a leaf of a record. The other modules follow in later changes.
 
 A register of the Rocket module without a reset has no reset value in the port (`= _`).
 
@@ -58,7 +60,7 @@ The modules before `HellaCacheArbiter` and `Rocket` do not meet this rule yet. E
 | `BreakpointUnit` | The privilege and the other `io_status` fields, the bits `chain`, `m`, `h`, `s`, `u`, `textra`, the contexts, `io_bpwatch_*` |
 | `RVCExpander` | `io_ill`, `io_out_rs3` |
 | `PMPChecker` | `io_size` |
-| `IBuf` | `io_imem_bits_btb_*`, `io_imem_bits_mask`, `io_btb_resp_*`, `io_inst_0_bits_inst_rs3` |
+| `InstructionBuffer` | The fields `btb` and `mask` of `FetchResponse`, the output `btb_resp`, the field `rs3` of `Expanded` |
 | `Rocket` | The other fields of `io_imem`, `io_dmem`, and `io_ptw`, and the groups `io_fpu`, `io_rocc`, `io_trace`, `io_bpwatch`, `io_cease`, `io_traceStall`, and `io_reset_vector` |
 
 For `Rocket`, the registers "that nothing reads" and the constant inputs, for example `io_dmem_clock_enabled`, are relative to this reduced border. They come back with [issue #813](https://github.com/zarubaf/silicon/issues/813).
@@ -237,36 +239,36 @@ The checker has no input for the size of the access. The proof covers the functi
 
 The checker gives the permission bits as they come, also the reserved value of W without R.
 
-## `IBuf`
+## `InstructionBuffer`
 
-`IBuf` has the configuration of `TinyRocketConfig`. A fetch word of 32 bits has two parcels of 16 bits. The core takes one instruction in each cycle, and the front end has no branch target buffer. The child `exp` is the `RVCExpander` of this package. The reference has no port for the BTB fields of the fetch response and the output `io_btb_resp`. It has no port for `io_imem_bits_mask` and `io_inst_0_bits_inst_rs3` either. Thus the port has none of them. The register of the BTB response is not in the reference either.
+`InstructionBuffer` is the `IBuf` of the Chisel source with the configuration of `TinyRocketConfig`. A fetch word of 32 bits has two parcels of 16 bits. The core takes one instruction in each cycle, and the front end has no branch target buffer. The expansion of a compressed instruction is the function `expand`, which `RVCExpander` also uses. The reference has no port for the BTB fields of the fetch response, the output `io_btb_resp`, the mask, and the field `rs3`. Thus the records have none of them.
 
-| Port | Direction | Width | Meaning |
+The records of the interface:
+
+| Record | Fields | Chisel bundle |
+| -- | -- | -- |
+| `FetchExceptions` | `pf`, `gf`, `ae`: a page fault, a guest page fault, and an access fault of the fetch | `FrontendExceptions` |
+| `FetchResponse` | `pc`, `data`, `xcpt`, `replay`: the address of the first parcel, the fetch word, its exceptions, and the flag that the front end must fetch the word again | `FrontendResp` |
+| `Expanded` | `bits`, `rd`, `rs1`, `rs2`: the 32-bit form and the register fields | `ExpandedInstruction` |
+| `Instruction` | `xcpt0`, `xcpt1`, `replay`, `rvc`, `inst`, `raw`: the exceptions of the first and the second parcel, the replay flag, the compressed flag, the expanded form, and the instruction before the expansion | `Instruction` |
+
+| Port | Direction | Type | Meaning |
 | -- | -- | -- | -- |
-| `io_imem_valid`, `io_imem_ready` | In, out | 1, 1 | The fetch response channel. The buffer takes a word only when at most one parcel of it is left after this cycle |
-| `io_imem_bits_pc`, `io_imem_bits_data` | In | 32, 32 | The address of the first parcel and the fetch word. With the bit 1 of the address set, only the upper parcel is valid |
-| `io_imem_bits_xcpt_pf_inst`, `io_imem_bits_xcpt_gf_inst`, `io_imem_bits_xcpt_ae_inst` | In | 1 each | A page fault, a guest page fault, or an access fault of the fetch |
-| `io_imem_bits_replay` | In | 1 | The front end must fetch the word again |
-| `io_kill` | In | 1 | Empties the buffer |
-| `io_pc` | Out | 32 | The address of the instruction |
-| `io_inst_0_valid`, `io_inst_0_ready` | Out, in | 1, 1 | The instruction channel to the core |
-| `io_inst_0_bits_xcpt0_*`, `io_inst_0_bits_xcpt1_*` | Out | 1 each | The fetch exceptions of the first parcel, and of the second parcel of an instruction of 32 bits |
-| `io_inst_0_bits_replay` | Out | 1 | A parcel of the instruction needs a replay |
-| `io_inst_0_bits_rvc` | Out | 1 | 1 for a compressed instruction |
-| `io_inst_0_bits_inst_bits`, `io_inst_0_bits_inst_rd`, `io_inst_0_bits_inst_rs1`, `io_inst_0_bits_inst_rs2` | Out | 32, 5, 5, 5 | The 32-bit form and the register fields, from `exp` |
-| `io_inst_0_bits_raw` | Out | 32 | The instruction before the expansion |
+| `imem`, `imem_ready` | In, out | `b::Valid[FetchResponse]`, `Bool` | The fetch response channel. The buffer takes a word only when at most one parcel of it is left after this cycle |
+| `kill` | In | `Bool` | Empties the buffer |
+| `pc` | Out | `UInt[32]` | The address of the instruction |
+| `inst`, `inst_ready` | Out, in | `b::Valid[Instruction]`, `Bool` | The instruction channel to the decode stage |
 
 The buffer keeps at most one parcel. It keeps the upper parcel of a fetch word when the core takes all other parcels of the word in this cycle. Thus an instruction of 32 bits that starts at the upper parcel waits for the next word. A compressed instruction in the upper parcel goes to the core in the next cycle. The registers:
 
-| Register | Width | Reset | Meaning |
+| Register | Type | Reset | Meaning |
 | -- | -- | -- | -- |
-| `nBufValid` | 1 | 0 | The number of kept parcels |
-| `buf_pc` | 32 | None | The address of the kept parcel |
-| `buf_data` | 32 | None | The kept parcel in the bits 15 to 0. The bits 31 to 16 are 0 after the first write |
-| `buf_xcpt_pf_inst`, `buf_xcpt_gf_inst`, `buf_xcpt_ae_inst` | 1 each | None | The fetch exceptions of the kept parcel |
-| `buf_replay` | 1 | None | The replay flag of the kept parcel |
+| `held` | `Bool` | `false` | The buffer keeps a parcel |
+| `kept` | `Parcel`: `pc`, `bits`, `xcpt`, `replay` | None | The kept parcel with its address, its 16 bits, its fetch exceptions, and its replay flag |
 
-The Chisel source is general in the number of parcels of a fetch word. The port has the logic of two parcels only. The shift of the parcels is a choice of two halves, and the kept parcel is always the upper one.
+The reference keeps the parcel in the low half of a register of 32 bits, and no logic reads the high half. The register `kept.bits` has 16 bits.
+
+The Chisel source is general in the number of parcels of a fetch word. The port has the logic of two parcels only. The kept parcel is always the upper one.
 
 A replayed kept parcel goes to the core as an instruction. This is also true for the first half of an instruction of 32 bits with no second half. The replay flag then tells the core to fetch again. The buffer has no rule of the RISC-V specification, so it has no departure from it.
 
@@ -424,7 +426,7 @@ The completion is a table of 17 cubes: a mask, a value, and the signals that the
 
 | Instance | Module | Note |
 | -- | -- | -- |
-| `ibuf` | `IBuf` | The instruction buffer with its expander |
+| `ibuf` | `InstructionBuffer` | The instruction buffer. The reference has the child `exp` in it, and the port calls the function `expand` |
 | `csr` | `CSRFile` | Its one clock is the clock of the core. The reference drives both of its clocks with that clock |
 | `bpu` | `BreakpointUnit` |  |
 | `alu` | `RocketALU` |  |
@@ -474,7 +476,8 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | `PMPChecker` is equal to the module `PMPChecker_s2` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.7 s, with one step in each cycle and with steps. The module has no register. The tool needs a clock input, so each side is in a wrapper with a clock and a reset that the module does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The four modes, the borders of a region, the priority, the lock bit, the permissions, and the defaults | The vectors of [`pmp.si`](../../tests/source/lib/rocket/pmp.si) in both front ends and in Verilator | CI |
 | The pair of the module finds a change of behavior | `pmp_self` passes, and `pmp_mutant` fails | CI, `tests/sec/` |
-| `IBuf` with its child `exp` is equal to the module `IBuf` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 1.6 s, with one step in each cycle and with steps. A `shared` line pairs each of the 7 registers (69 bits). The child is flat on both sides. 14 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
+| `InstructionBuffer` is equal to the module `IBuf` of the Chipyard reference of `TinyRocketConfig`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 2.3 s, with one step in each cycle. A `port` line pairs each flat port of the reference with a leaf of a record port. A `shared` line pairs each of the 7 registers, and `buf_data[15:0]` pairs with `kept.bits`. The bits with no line are 16/0: the high half of `buf_data`, which no logic reads. `cargo xtask cosim` finds no mismatch in 12,000 cycles. The flat port before the records passed in 1.6 s, and 14 mutants of it fail | A run in scratch. The reference text is not in the repository (#673), so CI does not repeat it |
+| `InstructionBuffer` is equal to the flat `IBuf` of this package before the records, in each cycle from the reset on | `ibuf_records` passes with `port` and `shared` lines, and `ibuf_records_mutant` fails. [`ibuf_flat.si`](../../tests/sec/designs/ibuf_flat.si) holds the flat form | CI, `tests/sec/` |
 | Each kind of instruction, back-pressure, a kill, the exceptions, and the replays | The vectors of [`ibuf.si`](../../tests/source/lib/rocket/ibuf.si) in both front ends and in Verilator | CI |
 | The register map of the port finds a change of behavior | `ibuf_self` passes, and `ibuf_mutant` fails | CI, `tests/sec/` |
 | `HellaCacheArbiter` is equal to the module `HellaCacheArbiter` of the Chipyard reference of `TinyRocketConfig`, in each cycle | `cargo xtask sec`: `PASS` by `smtbmc yices` in 0.9 s, with one step in each cycle and with steps. A `shared` line pairs each of the 2 registers (2 bits). The Silicon side is the wrapper with the ties above. The tool needs a reset input on both sides, so the reference is in a wrapper with a reset that it does not read. 12 mutants of the port fail | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
@@ -489,6 +492,7 @@ The core uses `decode_completed`. It ties the inputs of `csr` that the reference
 | `decode_completed` is equal to the decode logic of the reference on each encoding, for `legal` and each of the 18 signals of the reference. It is equal to `decode` on each legal encoding | Yosys `sat -prove` on two miters in scratch | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678) |
 | `Rocket` with each child flat equals the reference `Rocket` of `TinyRocketConfig` in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 268 s, with one step in each cycle. A `shared` line pairs each of the 232 registers, the 31 words of the register file included. The bits with no line are 128/0. The reference has 236 registers with 2,778 bits, and the port has 232 with 2,650 bits. The 128 bits with no line are the four trace registers of the reference. They stay in the netlist with free power-on values. Nothing reads them under `SYNTHESIS`, and the `PASS` shows that no output depends on them. A reference mutant that routes one such bit to an output fails in cycle 0. The six inputs that the port gives a constant are ports that the reference does not have, so they weaken nothing. In steps, the flat pair gives `UNKNOWN` at the engine limit, with no counterexample. The flat proof takes about 270 s, and the engine limit is 300 s, so a slower host can give `UNKNOWN`. 33 of 35 mutants of the port fail. The other 2 are equal to the port. A write of `x0` hits no word. Without a hypervisor, the CSR file gives no virtual instruction. `cargo xtask cosim` finds no mismatch in 12,000 cycles over 8 seeds | A run in scratch, reported on [issue #678](https://github.com/zarubaf/silicon/issues/678). The reference text is not in the repository (#673), so CI does not repeat it |
 | The same, with `alu`, `bpu`, `div`, `ibuf`, and `ll_arb` as stand-ins by their own proofs | `PASS` by `abc pdr` in 352 s. Each child proof passes in 2 s or less, and `csr` is flat. The subject of each child proof is the emitted SystemVerilog of the library module. A Silicon top cannot be a module of a package ([issue #801](https://github.com/zarubaf/silicon/issues/801)) | The same |
+| The two rows above ran on the flat `IBuf`. `Rocket` with `InstructionBuffer` is equal to `Rocket` with the flat `IBuf`, in each cycle from the reset on | `cargo xtask sec`: `PASS` by `smtbmc yices` in 8.7 s. The register map comes from the names, with 7 lines for the registers of `ibuf`. The bits with no line are 16/0, the high half of `buf_data` | A run in scratch on this change |
 | The register map of `Rocket` finds a change of behavior | `rocket_self` passes, and `rocket_mutant` fails | CI, `tests/sec/` |
 | `Rocket` runs a program to the end stores of an ISA model. The program has each class of instruction of RV32IMC, the bypasses, and a use after a load. It also has the multiplies and divides, the branches, the CSR instructions, and three traps | The vectors of [`core.si`](../../tests/source/lib/rocket/core.si) in both front ends and in Verilator. They do not check the cycle of an instruction | CI |
 | `Rocket` takes an external interrupt in WFI and returns with MRET. It replays a load and a store after a nack. It enters and leaves debug mode on a halt request | The vectors of [`core_trap.si`](../../tests/source/lib/rocket/core_trap.si), as above | CI |
@@ -506,5 +510,7 @@ Some vectors depend on the zero start of `run` (ADR 0047): those of `muldiv.si`,
 - CI repeats no proof against the reference, because its text is not in the repository (#673).
 - `CSRFile` has one clock. The proof ties the two clocks of the reference. With the two clocks free, the pair fails ([issue #719](https://github.com/zarubaf/silicon/issues/719)).
 - `Rocket` has the ports of the reference, not the full interface of the Chisel class (#813).
+- Only `InstructionBuffer` follows [the hardware style guide](../../doc/guide/hardware-style.md). The other modules keep the flat ports and registers of the reference. `RVCExpander` keeps them for its own proof.
+- The vectors of `ibuf.si` keep the flat names, and a wrapper maps them to the records.
 - `csr` cannot be a stand-in of `Rocket` yet. The reference `CSRFile` has two clocks, and the port has one. 17 inputs and 144 outputs of the port have no partner in the reference (#801).
 - CI repeats no proof of `Rocket` against the reference (#673). The vectors of the core check the end state of a program, not the cycle of each instruction.
