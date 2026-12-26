@@ -10,20 +10,9 @@
 //! register map, and the build of a Silicon side.
 //!
 //! Verilator builds each side with its own testbench ([`bench`]), and one
-//! stimulus drives the two testbenches ([`stimulus`]):
-//!
-//! - **The start state.** Verilator gives each variable a random start value
-//!   (`--x-initial unique`), with another seed on each side. The testbench then
-//!   gives the bits of each line of the map one random value on both sides. A
-//!   `child` line does the same for each variable that Verilator keeps below
-//!   its two instances. An `x` is a random value in each evaluation.
-//! - **The reset.** It is active in cycle 0, which is each step before the
-//!   first rising edge of the first clock. After that, it is active in a step
-//!   with a small chance.
-//! - **The clocks.** With one clock, a step is a half of a cycle. With more
-//!   clocks, each clock changes at random in each step, as in `sec`.
-//! - **The outputs.** Each output compares in each step. An output of the key
-//!   `after_reset` does not compare in cycle 0.
+//! random stimulus drives the two testbenches ([`stimulus`]). The guide of
+//! the tests (`doc/guide/testing.md`) gives the start state, the reset, the
+//! clocks, the comparison, and the limits.
 
 mod bench;
 mod stimulus;
@@ -31,14 +20,13 @@ mod stimulus;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 
 use crate::repo::Repo;
 use crate::sec::{self, map};
-use crate::svsim::{self, output};
+use crate::svsim::{self, LIMIT, TIME_LIMIT, limited, output};
 use crate::{paths, silicon};
 use bench::{Controls, Deposit, Port, Variable};
 use stimulus::{Plan, Random, Schedule};
@@ -112,16 +100,18 @@ struct Built {
     active: Option<bool>,
 }
 
-/// The text of the error `error` for a pair that does not run.
-fn why(error: impl std::fmt::Display) -> String {
-    format!("{error:#}")
-}
+/// The time limit in seconds of one run of a testbench.
+const RUN_LIMIT: u64 = 60;
 
 /// `result` with the reason `reason` in place of its error. The error goes
 /// to the output: the messages of the tools have paths, so they are not a
-/// part of the result line.
+/// part of the result line. A time limit is a part of the reason, and the
+/// line of the pair is then an `ERROR` ([`line`]).
 fn printed<T>(result: Result<T>, reason: String) -> Result<T, String> {
     result.map_err(|error| {
+        if error.to_string() == TIME_LIMIT {
+            return format!("{reason}: {TIME_LIMIT}");
+        }
         println!("{error:#}");
         reason
     })
@@ -130,16 +120,10 @@ fn printed<T>(result: Result<T>, reason: String) -> Result<T, String> {
 /// The ports of `file` with the top `top`, and the variables that its flat C++
 /// model keeps, from Verilator in `dir`.
 fn model(file: &Path, top: &str, dir: &Path) -> Result<(Vec<Port>, Vec<Variable>)> {
-    let mut command = Command::new("verilator");
+    let mut command = limited("verilator", LIMIT);
     command
-        .args([
-            "--cc",
-            "--flatten",
-            "--prefix",
-            "Vside",
-            "--top-module",
-            top,
-        ])
+        .args(["--cc", "--flatten", "--prefix", "Vside"])
+        .args(["--top-module", top])
         .args(READ.split_whitespace())
         .arg("--Mdir")
         .arg(dir)
@@ -199,18 +183,18 @@ fn child_variables(
     Ok(found)
 }
 
-/// The start values of a seed for the deposits `deposits`: the complements,
-/// and then the values ([`bench::testbench`]). The two sides have the same
-/// shape of deposits, so they get the same values.
-fn starts(deposits: &[Deposit], random: &mut Random) -> Vec<String> {
+/// The start values of a seed for the deposits `deposits` with the widths
+/// `widths`: the complements, and then the values ([`bench::testbench`]).
+/// The two sides have the same shape of deposits, so they get the same
+/// values.
+fn starts(deposits: &[Deposit], widths: &[usize], random: &mut Random) -> Vec<String> {
     let mut values = Vec::new();
-    for deposit in deposits {
-        match deposit {
-            Deposit::Line(_) => values.push(random.hex(bench::DEPOSIT_BITS)),
-            Deposit::Variable(variable) => {
-                values.extend((0..variable.count()).map(|_| random.hex(variable.width)));
-            }
-        }
+    for (deposit, width) in deposits.iter().zip(widths) {
+        let count = match deposit {
+            Deposit::Line(_) => 1,
+            Deposit::Variable(variable) => variable.count(),
+        };
+        values.extend((0..count).map(|_| random.hex(*width)));
     }
     let complements = values.iter().map(|v| stimulus::complement(v));
     complements
@@ -238,7 +222,7 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
     let mut models = Vec::new();
     for (index, source) in pair.sides.iter().enumerate() {
         let side = dir.join(SIDES[index]);
-        std::fs::create_dir_all(&side).map_err(why)?;
+        std::fs::create_dir_all(&side).map_err(|e| e.to_string())?;
         let emitted = sec::emitted(source, run.silicon, &side);
         let (file, top) = printed(emitted, format!("the {} does not build", SIDES[index]))?;
         let read = model(&file, &top, &side.join("model"));
@@ -270,7 +254,7 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
         deposits.extend(line_targets(&pairs, index).into_iter().map(Deposit::Line));
         let testbench = dir.join("bench.sv");
         let text = bench::testbench(&top, &controls[index], &data, &deposits);
-        std::fs::write(&testbench, text).map_err(why)?;
+        std::fs::write(&testbench, text).map_err(|e| e.to_string())?;
         let sim = svsim::build(
             &[file, testbench],
             &dir.join("obj"),
@@ -288,22 +272,39 @@ fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
 }
 
 /// The output lines of the simulation `sim` with the stimulus `input` and
-/// the seed `seed` of Verilator, each as its values, or `None` when the
-/// simulation fails. With `wave`, Verilator writes a waveform there.
-fn simulate(sim: &Path, input: &Path, seed: u64, wave: Option<&Path>) -> Option<Vec<Vec<String>>> {
-    let mut command = Command::new(sim);
+/// the seed `seed` of Verilator, each as its values. With `wave`, Verilator
+/// writes a waveform there.
+fn simulate(sim: &Path, input: &Path, seed: u64, wave: Option<&Path>) -> Result<Vec<Vec<String>>> {
+    let mut command = limited(sim, RUN_LIMIT);
     command
         .arg(format!("+stim={}", input.display()))
         .arg(format!("+verilator+seed+{seed}"))
         .arg("+verilator+rand+reset+2");
     command.args(wave.map(|w| format!("+wave={}", w.display())));
-    let text = printed(output(&mut command), String::new()).ok()?;
+    let text = output(&mut command)?;
     let lines = text.lines().filter_map(|l| l.strip_prefix("= "));
-    Some(
-        lines
-            .map(|l| l.split(' ').map(str::to_owned).collect())
-            .collect(),
-    )
+    Ok(lines
+        .map(|l| l.split(' ').map(str::to_owned).collect())
+        .collect())
+}
+
+/// The width of each deposit of the two sides `sides`, from the option
+/// `+widths` of each testbench. The widths of a line of the map must be
+/// equal on the two sides.
+fn widths(sides: &[Built; 2]) -> Result<Vec<usize>, String> {
+    let mut found = Vec::new();
+    for (side, name) in sides.iter().zip(SIDES) {
+        let text = output(limited(&side.sim, RUN_LIMIT).arg("+widths"));
+        let text = printed(text, format!("the testbench of the {name} stops"))?;
+        let words = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("w ")?.parse().ok());
+        found.push(words.collect::<Vec<usize>>());
+    }
+    match found.as_slice() {
+        [reference, subject] if reference == subject => Ok(found.swap_remove(0)),
+        _ => Err("a line of the map has two widths".to_owned()),
+    }
 }
 
 /// The first step and output in which the two sides `shown` differ. The
@@ -337,7 +338,10 @@ fn place(step: usize, schedule: &Schedule, clocks: usize) -> String {
 /// Simulates the pair `pair` with the name `name` in `dir`. A mismatch writes
 /// the waveforms of the two sides up to it into a directory of `run`.
 fn compare(name: &str, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcome> {
-    let (sides, data, deposits) = match build(pair, run, dir) {
+    let waves = run.waves.join(name);
+    let _ = std::fs::remove_dir_all(&waves);
+    let built = build(pair, run, dir).and_then(|built| Ok((widths(&built.0)?, built)));
+    let (widths, (sides, data, deposits)) = match built {
         Ok(built) => built,
         Err(reason) => return Ok(Outcome::NotRun(reason)),
     };
@@ -358,7 +362,7 @@ fn compare(name: &str, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcom
     };
     for seed in budget.seed..budget.seed + budget.seeds {
         let mut random = Random::new(seed);
-        let values = starts(&deposits, &mut random);
+        let values = starts(&deposits, &widths, &mut random);
         let schedule = stimulus::schedule(&plan, &mut random);
         // The two sides differ in the seed of Verilator, so a register with no
         // line has its own start value on each side.
@@ -368,31 +372,25 @@ fn compare(name: &str, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcom
             std::fs::write(
                 &input,
                 stimulus::text(&values, &schedule, steps, side.active),
-            )
-            .ok()?;
+            )?;
             simulate(&side.sim, &input, 2 * seed + 1 + index as u64, wave)
         };
         let mut shown: [Vec<Vec<String>>; 2] = Default::default();
         for (index, lines) in shown.iter_mut().enumerate() {
-            match side_run(index, plan.steps, None) {
-                Some(found) if found.len() == plan.steps => *lines = found,
-                _ => {
-                    return Ok(Outcome::NotRun(format!(
-                        "the simulation of the {} stops",
-                        SIDES[index]
-                    )));
-                }
+            let reason = format!("the simulation of the {} stops", SIDES[index]);
+            match printed(side_run(index, plan.steps, None), reason.clone()) {
+                Ok(found) if found.len() == plan.steps => *lines = found,
+                Ok(_) => return Ok(Outcome::NotRun(reason)),
+                Err(reason) => return Ok(Outcome::NotRun(reason)),
             }
         }
         let Some((step, output)) = first_mismatch(&shown, &outputs, &pair.after_reset, &schedule)
         else {
             continue;
         };
-        let waves = run.waves.join(name);
-        let _ = std::fs::remove_dir_all(&waves);
         std::fs::create_dir_all(&waves)?;
         for (index, side) in SIDES.iter().enumerate() {
-            side_run(index, step + 2, Some(&waves.join(format!("{side}.vcd"))));
+            let _ = side_run(index, step + 2, Some(&waves.join(format!("{side}.vcd"))));
         }
         let [a, b] = shown.each_ref().map(|s| &s[step][output]);
         let text = format!(
@@ -444,6 +442,7 @@ fn line(name: &str, class: &str, outcome: &Outcome, clocks: usize, budget: Budge
         Outcome::NotRun(reason) => format!("no run: {reason}"),
     };
     let tag = match (class, outcome) {
+        (_, Outcome::NotRun(reason)) if reason.contains("time limit") => "ERROR",
         ("PASS", Outcome::NoMismatch) => "AGREE",
         ("PASS", _) => "ERROR",
         ("FAIL by an engine", Outcome::Mismatch(_)) => "FOUND",
