@@ -46,6 +46,7 @@ pub(crate) mod map;
 mod miter;
 mod names;
 mod pattern;
+mod process;
 mod proof;
 mod rtlil;
 
