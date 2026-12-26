@@ -18,6 +18,7 @@
 mod bench;
 mod yosys;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -91,12 +92,31 @@ fn kinds(design: &Design, models: &str) -> [bool; KINDS.len()] {
     ]
 }
 
-/// Runs `command` and returns its standard output.
+/// The time limit in seconds of a build or a run of a simulation (#817).
+pub(crate) const LIMIT: u64 = 600;
+
+/// The error of a process at its time limit.
+pub(crate) const TIME_LIMIT: &str = "the process reaches its time limit";
+
+/// The command `program` under `timeout` with the limit `seconds`. At the
+/// limit, `timeout` stops its process group, which holds each process of the
+/// run, and 5 s later it kills the group.
+pub(crate) fn limited(program: impl AsRef<OsStr>, seconds: u64) -> Command {
+    let mut command = Command::new("timeout");
+    command.args(["-k", "5", &seconds.to_string()]).arg(program);
+    command
+}
+
+/// Runs `command` and returns its standard output. The exit codes 124 and
+/// 137 of `timeout` give the error [`TIME_LIMIT`].
 pub(crate) fn output(command: &mut Command) -> Result<String> {
     let shown = command.get_program().to_string_lossy().into_owned();
     let out = command
         .output()
         .with_context(|| format!("cannot run `{shown}`"))?;
+    if shown == "timeout" && matches!(out.status.code(), Some(124 | 137)) {
+        bail!(TIME_LIMIT);
+    }
     if !out.status.success() {
         bail!(
             "`{shown}` failed ({}):\n{}{}",
@@ -130,7 +150,7 @@ fn verilate(sources: &[PathBuf], objects: &Path, runtime: &[PathBuf]) -> Result<
     // `WIDTH*` shows a port that differs from the core port.
     let flags = ["--x-initial", "0", "--x-assign", "0", "--prefix", "Vsvsim"];
     let sim = build(sources, objects, runtime, bench::NAME, &flags)?;
-    output(&mut Command::new(sim))
+    output(&mut limited(sim, LIMIT))
 }
 
 /// Builds the simulation `sim` of the files `sources` with the top module
@@ -152,7 +172,7 @@ pub(crate) fn build(
         std::fs::copy(object, objects.join(name))?;
         kept.push(format!("-o {}", name.to_string_lossy()));
     }
-    let mut build = Command::new("verilator");
+    let mut build = limited("verilator", LIMIT);
     build
         .args(["--binary", "--timing", "-j", "1", "-CFLAGS", "-O0"])
         .args(flags)
@@ -184,7 +204,7 @@ fn simulate(
     let prefix = dir.join("design");
     // The suites compare the elaboration with Lean. This check starts after it.
     output(
-        Command::new(silicon)
+        limited(silicon, LIMIT)
             .arg("build")
             .arg(&file)
             .args(["--top", &top, "--no-validate", "--out"])
@@ -351,6 +371,23 @@ pub fn run(repo: &Repo) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_at_its_time_limit_ends_with_each_process_of_its_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let script = format!("sleep 600 & echo $! > {}; wait", file.display());
+        let error = output(limited("sh", 1).args(["-c", &script])).unwrap_err();
+        assert_eq!(error.to_string(), TIME_LIMIT);
+        let pid = std::fs::read_to_string(&file).unwrap();
+        let stat = format!("/proc/{}/stat", pid.trim());
+        // A killed process stays a zombie until its new parent reaps it.
+        let gone = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            !std::fs::read_to_string(&stat).is_ok_and(|s| !s.contains(") Z "))
+        });
+        assert!(gone);
+    }
 
     #[test]
     fn a_known_file_that_is_no_design_is_stale() {
