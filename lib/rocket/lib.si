@@ -331,7 +331,7 @@ pub module BreakpointUnit() domains() {
 
 // One instruction of 32 bits and its register fields. The Chisel bundle has the field `rs3` too.
 // In this configuration the reference has no port for it.
-struct Expanded {
+pub struct Expanded {
     bits: UInt[32],
     rd: UInt[5],
     rs1: UInt[5],
@@ -731,6 +731,116 @@ pub module IBuf() {
     io_inst_0_bits_inst_rs1 := exp.io_out_rs1;
     io_inst_0_bits_inst_rs2 := exp.io_out_rs2;
     io_inst_0_bits_raw := inst;
+}
+
+// `InstructionBuffer`: a port of src/main/scala/rocket/IBuf.scala (Apache-2.0) with the bundles of
+// the Chisel source as records.
+
+// The fetch exceptions of a parcel: a page fault, a guest page fault, and an access fault. The
+// Chisel bundle `FrontendExceptions` holds each flag in a field `inst`.
+pub struct FetchExceptions {
+    pf: Bool,
+    gf: Bool,
+    ae: Bool,
+}
+
+// A fetch word from the front end, the Chisel bundle `FrontendResp`. The configuration has no
+// branch target buffer, and no module reads the mask, so the record has neither.
+pub struct FetchResponse {
+    pc: UInt[32],
+    data: UInt[32],
+    xcpt: FetchExceptions,
+    replay: Bool,
+}
+
+// An instruction for the decode stage, the Chisel bundle `Instruction`. `xcpt0` holds the fetch
+// exceptions of its first parcel, and `xcpt1` those of its second parcel. `inst` is the 32-bit
+// form, and `raw` is the instruction before the expansion.
+pub struct Instruction {
+    xcpt0: FetchExceptions,
+    xcpt1: FetchExceptions,
+    replay: Bool,
+    rvc: Bool,
+    inst: Expanded,
+    raw: UInt[32],
+}
+
+// A parcel of 16 bits that the buffer keeps for the next cycle, with its address and the status
+// of its fetch.
+struct Parcel {
+    pc: UInt[32],
+    bits: UInt[16],
+    xcpt: FetchExceptions,
+    replay: Bool,
+}
+
+// A number of parcels, from 0 to 2.
+type Parcels = UInt[2];
+
+// The bit of a fetch address that selects the upper parcel of a word.
+const UPPER_PARCEL: UInt[32] = 2;
+
+// The instruction buffer of the Rocket core as `TinyRocketConfig` configures it. A fetch word of
+// 32 bits holds two parcels of 16 bits. In each cycle the buffer gives the decode stage one
+// instruction, which starts at the kept parcel, else at the first parcel of the word. A
+// compressed instruction takes one parcel, and each other instruction takes two.
+//
+// The buffer keeps at most one parcel: the upper parcel of a word whose other parcel the core
+// takes. Thus a 32-bit instruction that starts in the upper parcel waits for the next word. A kill
+// empties the buffer.
+pub module InstructionBuffer() {
+    input imem: b::Valid[FetchResponse];
+    output imem_ready: Bool;
+    input kill: Bool;
+    output pc: UInt[32];
+    output inst: b::Valid[Instruction];
+    input inst_ready: Bool;
+
+    reg held: Bool = false;
+    reg kept: Parcel = _;
+
+    let word = imem.data;
+    let halves = reinterpret([UInt[16]; 2], word.data);
+    // A fetch to the upper parcel brings only that parcel.
+    let from_upper = (word.pc & UPPER_PARCEL) != 0;
+    let first = if (from_upper) { halves[1] } else { halves[0] };
+    let raw = if (held) { b::cat(first, kept.bits) } else { b::cat(halves[1], first) };
+    let rvc = is_compressed(raw);
+
+    // The parcels of this cycle are the kept parcel, then the parcels of the word.
+    let in_word = if (from_upper) { Parcels(1) } else { Parcels(2) };
+    let in_buffer = if (held) { Parcels(1) } else { Parcels(0) };
+    let available = (if (imem.valid) { in_word } else { Parcels(0) }) +% in_buffer;
+    // A kept parcel with a replay goes to the core alone, so that the core fetches it again.
+    let kept_replay = held && kept.replay;
+    let complete = rvc || available >= 2 || kept_replay;
+    let size = if (rvc) { Parcels(1) } else { Parcels(2) };
+    let taken = if (complete) { size } else { Parcels(0) };
+
+    // The core takes the kept parcel first. The front end may send the next word when at most one
+    // parcel of this word is left, and the buffer keeps that parcel. Nothing moves while the
+    // decode stage is not ready.
+    let takes_kept = taken >= in_buffer;
+    let from_word = taken -% in_buffer;
+    let left = in_word -% from_word;
+    let load = inst_ready && imem.valid && takes_kept && from_word < in_word && left <= 1;
+    let stays = held && !(inst_ready && takes_kept);
+    imem_ready := inst_ready && takes_kept && (from_word >= in_word || left <= 1);
+    held := !kill && (load || stays);
+    let upper = Parcel(word.pc | UPPER_PARCEL, halves[1], word.xcpt, word.replay);
+    kept := if (load) { upper } else { kept };
+
+    pc := if (held) { kept.pc } else { word.pc };
+    let replay_first = kept_replay || (word.replay && available >= 1 && !held);
+    let replay_second = word.replay && available >= 2;
+    let mut out = Instruction();
+    out.xcpt0 = if (held) { kept.xcpt } else { word.xcpt };
+    out.xcpt1 = if (rvc) { FetchExceptions() } else { word.xcpt };
+    out.replay = replay_first || (!rvc && replay_second);
+    out.rvc = rvc;
+    out.inst = expand(raw);
+    out.raw = raw;
+    inst := b::Valid[Instruction](out, available >= 1 && complete);
 }
 
 // `HellaCacheArbiter`: a port of src/main/scala/rocket/HellaCacheArbiter.scala (Apache-2.0 AND
