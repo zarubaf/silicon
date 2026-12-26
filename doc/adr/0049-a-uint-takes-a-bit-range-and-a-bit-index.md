@@ -1,6 +1,6 @@
 # 49. A `UInt` takes a bit range `x[hi:lo]` and a bit index `x[i]`
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-26
 
 ## Context
