@@ -122,6 +122,7 @@ FAIL power_on_reset_update: a counterexample of `smtbmc yices`: the output `q` d
 FAIL power_on_start_value: no engine: reference: a register has a start value
 FAIL power_on_twin: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 8/0
 FAIL power_on_twin_pdr: a counterexample of `abc pdr`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: []; the bits with no line: 8/0
+FAIL power_on_wide: a counterexample of `smtbmc yices`: the output `q` differs in cycle 0; the cover reaches cycle 2; one step in each cycle; the power-on pairs: [`b`/`b`]; the bits with no line: 0/0
 FAIL proof_count: no engine: the child `u`/`u`: the proof `proven_count` gives `FAIL`, not `PASS`
 FAIL proof_cycle: no engine: a combinational cycle through the pin `i` of the child `u`/`u`
 FAIL proof_dup_cx: no engine: the pairs `proof_dup/proof_dup_cx`, `proof_dup/q/proof_dup_cx` have one name
