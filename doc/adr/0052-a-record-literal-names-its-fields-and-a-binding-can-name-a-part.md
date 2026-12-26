@@ -1,6 +1,6 @@
 # 52. A record literal names its fields, and a `:=` can bind one part of a resource
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-26
 
 ## Context
