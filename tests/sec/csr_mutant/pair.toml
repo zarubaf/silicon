@@ -1,0 +1,17 @@
+# `csr_self` against a top that flips a bit of the trap vector for one PC. The
+# register map comes from the names.
+names = true
+
+[reference]
+file = "../designs/csr.si"
+deps = "../../../lib/rocket.deps"
+top = "Csr()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/csr_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Csr()"
+clock = "clock$0clk"
+reset = "clock$0rst"
