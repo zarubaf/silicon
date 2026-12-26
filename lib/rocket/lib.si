@@ -2160,3 +2160,76 @@ pub fn decode(inst: UInt[32]) -> IntCtrlSigs {
     }
     return b::onehot_select(IntCtrlSigs, DECODE_ROWS, values, hits);
 }
+
+// The don't-care completion of the decode for `TinyRocketConfig`. The Chisel minimizer chose these
+// values for the free signals of the illegal encodings. They are a fact about the reference function,
+// which a tool read from the reference netlist. They change no signal of a legal instruction. Another
+// configuration or another version of the generator has another completion. The core reads some of
+// these signals also for an illegal instruction, for example for the stalls of a hazard.
+
+// The signals that the completion gives. Each other signal of an illegal encoding is 0.
+struct Completion {
+    rxs1: Bool,
+    rxs2: Bool,
+    wxd: Bool,
+    sel_alu1: UInt[2],
+    mem_cmd: UInt[5],
+    csr: UInt[3],
+    amo: Bool,
+}
+
+struct CompletionRow {
+    encoding: Encoding,
+    signals: Completion,
+}
+
+const COMPLETION_ROWS: Nat = 17;
+
+// The cubes of the completion. The first three rows are LR.W with a `funct3` other than 2: the
+// minimizer decodes them as LR.W. The other rows are the codes of ECALL, EBREAK, MRET, DRET, WFI, and
+// CEASE with other values in the low four bits of the opcode: the minimizer gives them the CSR command
+// of a system instruction. A scratch tool computed the cubes from the reference function: it removed the
+// legal encodings from each cube of each signal, then it merged the cubes. A row sets the OR of its
+// signals.
+fn completion_table() -> [CompletionRow; COMPLETION_ROWS] {
+    return [
+        CompletionRow(Encoding(0xF9F0307F, 0x1000002F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xF9F0107F, 0x1000102F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xF9F0707F, 0x1000602F), Completion(YES, YES, YES, A1_RS1, M_XLR, CSR_N, YES)),
+        CompletionRow(Encoding(0xFFFFFFF1, 0x30200070), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF1, 0x7B200070), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFF3, 0x00000071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFF3, 0x10500071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF3, 0x30200071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF3, 0x7B200071), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFF7, 0x00000077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFF7, 0x10500077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF7, 0x30200077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFF7, 0x7B200077), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFEFFFFF, 0x0000007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xDFFFFFFF, 0x1050007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFFF, 0x3020007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+        CompletionRow(Encoding(0xFFFFFFFF, 0x7B20007B), Completion(NO, NO, NO, A1_ZERO, M_X, CSR_I, NO)),
+    ];
+}
+
+// The decode of `inst` with the completion: `decode` for a legal encoding, and the values of the
+// reference for an illegal one. The core uses this function, so it equals the reference in each
+// cycle, also with an illegal instruction.
+pub fn decode_completed(inst: UInt[32]) -> IntCtrlSigs {
+    let rows = completion_table();
+    let mut hits = [Bool; COMPLETION_ROWS]();
+    let mut values = [Completion; COMPLETION_ROWS]();
+    comptime for i in 0..COMPLETION_ROWS {
+        hits[i] = (inst & rows[i].encoding.mask) == rows[i].encoding.value;
+        values[i] = rows[i].signals;
+    }
+    let c = b::onehot_select(Completion, COMPLETION_ROWS, values, hits);
+    let s = decode(inst);
+    let l = s.legal;
+    return IntCtrlSigs(l, s.fp, s.rocc, s.branch, s.jal, s.jalr, if (l) { s.rxs2 } else { c.rxs2 },
+        if (l) { s.rxs1 } else { c.rxs1 }, s.sel_alu2, if (l) { s.sel_alu1 } else { c.sel_alu1 }, s.sel_imm, s.alu_dw, s.alu_fn,
+        s.mem_val, if (l) { s.mem_cmd } else { c.mem_cmd }, s.rfs1, s.rfs2, s.rfs3, s.wfd, s.mul, s.div,
+        if (l) { s.wxd } else { c.wxd }, if (l) { s.csr } else { c.csr }, s.fence_i, s.fence, if (l) { s.amo } else { c.amo }, s.dp,
+        s.vec);
+}
