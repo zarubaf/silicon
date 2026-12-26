@@ -161,19 +161,19 @@ The last line shows a gain of the names that no type check gives. The local `dat
 | Clash in the grammar             | A `comptime for` bound    | None                               | None                                           |
 | Clash with a brace concatenation | One name tells them apart | None                               | None                                           |
 
-**The recommendation is (a), with strong confidence.** The reasons:
+**The decision is (a).** The owner decided it on 2026-12-26, together with the concatenation of ADR 0049 (section 1.1). The reasons:
 
 - **A value form, not a call.** (b) and (b') put names in a call, so a reader expects `f$(a: x)` for a function too. Section 2.7 gives the cost of names for each call. (a) is a value form of its own, as an array literal `[a, b]` is.
 - **The short form with no new token.** (a) and (b') both have it. (b') needs the new token `$` for it.
 - **No silent default.** (c) starts from the zero, so a forgotten field keeps 0 with no message. (a), (b), and (b') can refuse a missing field.
 
-(b') is the strong alternative. It is the right form if the owner wants names for each call later, because one opener then serves each kind of call. Open point (b) holds that choice.
+(b') is the strong alternative. It is the right form if names come to each call later, because one opener then serves each kind of call. Point (b) of section "Decided questions" keeps that path open for a later ADR.
 
 The brace form has one clash in the grammar of today. A `comptime for` header ends in an expression, and its block follows: `comptime for i in 0..N {`. With (a), `N {` can start a record literal. The rule of Rust applies: the bounds of a `comptime for` header take no record literal outside parentheses or brackets. A bound is an `Int`, so a whole record there is a type error, and a field of a literal there is rare. Each other `{` of the language follows a `)`, a keyword, or a type, not an expression. These are `if (c) {`, `match (e) {`, `else {`, `domains() {`, `-> T {`, and `with {`.
 
 ### 1.1 One joint decision with the concatenation of ADR 0049
 
-Pull request #843 revises [ADR 0049](0049-a-uint-takes-a-bit-range-and-a-bit-index.md) on the request of the owner. It now recommends the brace concatenation `{a, b, c}`, option (iv), with moderate strength. `a ## b` is its alternative. The two ADRs thus choose two uses of one bracket. `{` opens five constructs today: a block, the arms of an `if`, the arms of a `match`, a body, and a domain map. With both brace forms, it also opens a record literal and a concatenation. A record with short entries, `Parcel { pc, bits }`, then differs from the concatenation `{pc, bits}` by one name. The owner decides the two forms together.
+The review of [ADR 0049](0049-a-uint-takes-a-bit-range-and-a-bit-index.md) compared two forms of a concatenation: the brace form `{a, b, c}` and the operator `a ## b`. The record literal and the brace form would use one bracket. `{` opens five constructs today: a block, the arms of an `if`, the arms of a `match`, a body, and a domain map. With both brace forms, it also opens a record literal and a concatenation. A record with short entries, `Parcel { pc, bits }`, then differs from the concatenation `{pc, bits}` by one name. Thus the owner decided the two forms together.
 
 The excerpt is `InstructionBuffer` of the pilot. It joins two parcels and builds the kept parcel:
 
@@ -210,7 +210,7 @@ The parse rule and the confusion of each combination:
 
 What a mistake does in A. A dropped head turns `Parcel { pc, bits }` into a concatenation. Its type is a `UInt`, so a `Parcel` target gives `S010`. A `UInt` target of the same width takes it with no message. That case needs a record of two `UInt` fields and a target of their summed width, so it is rare, but it is silent.
 
-**The recommendation: B, record braces (strong) and `##` (weak).** The record braces win on their own, by section 1. With them, `##` keeps `{` at six constructs and removes the one silent confusion of A. The concatenation braces win on other points: the order of SystemVerilog, a trailing comma, and no precedence level. If the owner takes the brace concatenation, A is the choice. Then the house style can write a record in its long form where a concatenation stands near it. C and D keep `{` free, but they need `$` and give names to a call.
+**The decision: B.** The owner decided it on 2026-12-26. A record literal uses braces, `Parcel { pc: e, bits: e }`, with the short form `Parcel { pc, bits }` and the update form `..base`. A concatenation is the binary operator `a ## b` of ADR 0049, with the first operand in the high bits. The record braces win on their own, by section 1. With them, `##` keeps `{` at six constructs and removes the one silent confusion of A. The brace concatenation `{a, b, c}` is not taken, and ADR 0049 gives the reasons in its section "Alternatives considered". C and D keep `{` free, but they need `$` and give names to a call.
 
 ### 2. The rules of a record literal
 
@@ -279,7 +279,7 @@ The field checks run in pass 5 only, in the order of the entries. An unknown fie
 - A record of one or two fields reads well by position: `b::Valid[T](x, v)`, `tl::Range(base, size)`.
 - The positional form is the call of a type. `UInt[8](x)` and `E::V(x)` have the same form.
 
-Thus the language has two forms for one value. They differ in one point: the record literal names each field. Section 2.7 shows why a merge into the call form costs more. Open point (c) gives the rules that could limit the positional form.
+Thus the language has two forms for one value. They differ in one point: the record literal names each field. Section 2.7 shows why a merge into the call form costs more. Point (c) of section "Decided questions" gives the rules that could limit the positional form, and why the language takes none.
 
 #### 2.7 Named arguments for each call: not in this ADR
 
@@ -296,7 +296,7 @@ Form (a) keeps the call syntax free. A later ADR can add names to calls with evi
 
 #### 2.8 Generic structs
 
-The head carries the static arguments: `b::Valid[Instruction] { data: out, valid: v }`. A struct with parameters and no arguments is `S007` today, also before parentheses. The literal keeps that rule. An inference of the arguments from the field values is open point (h).
+The head carries the static arguments: `b::Valid[Instruction] { data: out, valid: v }`. A struct with parameters and no arguments is `S007` today, also before parentheses. The literal keeps that rule. An inference of the arguments from the field values waits for its own ADR (point h).
 
 #### 2.9 The printer and the dump
 
@@ -373,7 +373,7 @@ Hardware engineers expect a hold for a register. The reasons for the rule:
 - **No silent mistake.** A forgotten `r.count := ...;` would compile to a register that never changes. The language has no warning to show it.
 - **The hold has a short form.** `r := P { count: r.count +% 1, ..r };` keeps each other field. `r.flag := r.flag;` keeps one field. Each states the hold in the source.
 
-Open point (d) gives the other choice.
+The owner decided this rule on 2026-12-26. Point (d) of section "Decided questions" shows the cost of each choice.
 
 #### 3.6 When each form reads better
 
@@ -650,13 +650,14 @@ The total is about 2,000 to 3,000 lines in four or five pull requests. No estima
 - The draft ADR 0048 (pull request #789) says that a step into a channel member is `S017`. With this ADR, such a step is a part binding. That draft must follow this rule, or state an exception.
 - ADR 0044 named "a `:=` to a part of a wire or of a register" as its alternative (D), for the cost of a fill. ADR 0044 made the fill linear, so cost is no reason here. This ADR adds the part binding for reading, and #719 row 2 does not change.
 - ADR 0049 keeps a bit range out of each target. A later ADR can refine the leaf rule to bits, if a use shows up.
-- The review of the pilot opened three related issues. #845 asks for the inference of the arguments of a generic struct (open point h). #846 asks for `else if`, and #847 for a short conversion from a `Bool` to a count.
+- The review of the pilot opened three related issues. #845 asks for the inference of the arguments of a generic struct (point h). #846 asks for `else if`, and #847 for a short conversion from a `Bool` to a count.
 
 ## Alternatives considered
 
 - **(b) Named arguments in the plain call.** No short form, and it suggests names for each call. Section 2.7 gives the cost.
 - **(b') A named call `P$(f: e)`.** It has the short form, but it needs the token `$`, and it reads as a call with names. It is the form to take if names come to each call later.
 - **(c) A builder on the zero.** It keeps the silent zero of a forgotten field.
+- **The combinations A, C, and D.** Section 1.1 shows them. A puts a record literal and a brace concatenation on one bracket, so a dropped head can give a silent `UInt`. C and D need the token `$` and put names in a call.
 - **`P(f = e)`.** `=` is a statement today, and `P(valid == v)` with a typo would be a valid `Bool` argument.
 - **A partial literal with zero defaults.** A forgotten field becomes silent. `..P()` says it in the source.
 - **Default values in a struct declaration.** The same silent mistake at each literal.
@@ -665,9 +666,9 @@ The total is about 2,000 to 3,000 lines in four or five pull requests. No estima
 - **Fields only, with no index step in a part binding.** The place of ADR 0044 takes a static index. One concept of a place needs both.
 - **A part binding only for outputs.** A wire and a register have the same binding rule, and a child input has it too.
 
-## Open
+## Decided questions
 
-The owner questions, each with two code forms from the corpus and the recommendation:
+The owner decided (a) and (d) on 2026-12-26. The acceptance of this ADR takes the recommendation of the review for each other point. Each point shows two code forms from the corpus:
 
 - **(a) The record form, jointly with the concatenation of ADR 0049.** Section 1.1 shows the four combinations on one excerpt.
 
@@ -676,7 +677,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
   named call:    in_d := b::Valid[D[P]]$(data: D[P]$(opcode, param: 0, size, source, sink: 0, denied: true, data: 0, corrupt: data), valid: busy);
   ```
 
-  Recommendation: combination B, record braces with strong confidence and `##` with weak confidence. With the brace concatenation, combination A.
+  Decided by the owner on 2026-12-26: combination B, record braces and the concatenation `a ## b`. The brace concatenation is not taken.
 
 - **(b) Named arguments for each call.**
 
@@ -685,7 +686,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
   constructors only:   DecodeRow(by_funct7(OP_OP, 0, 1), sigs(YES, NO, NO, ...))
   ```
 
-  Recommendation: not now. The record literal covers each measured use, and a function value has no names. If the owner wants names for each call later, the opener `$(` of Spade (b') serves each kind of call.
+  Decision: not now. The record literal covers each measured use, and a function value has no names. If names come to each call later, the opener `$(` of Spade (b') serves each kind of call.
 
 - **(c) A limit on the positional form.**
 
@@ -698,12 +699,12 @@ The owner questions, each with two code forms from the corpus and the recommenda
 
   | Rule                                            | Calls of `lib/` that change | Calls of `tests/` that change |
   | ----------------------------------------------- | --------------------------- | ----------------------------- |
-  | None, the recommendation                        | 0                           | 0                             |
+  | None, the decision                              | 0                           | 0                             |
   | Positional only up to 3 fields                  | 85                          | 183                           |
   | Positional only up to 2 fields                  | 99                          | 293                           |
   | Positional only when no two fields share a type | 123                         | 305                           |
 
-  A rule on the types after a specialization depends on the instantiation. Then `b::Valid[T](x, v)` is valid for `T = UInt[8]` and an error for `T = Bool`. A rule on the declared types misses `D[P]`, whose widths can be equal. Recommendation: no rule in the language. The house style of the pilot names the literal for three fields or more, except in tables.
+  A rule on the types after a specialization depends on the instantiation. Then `b::Valid[T](x, v)` is valid for `T = UInt[8]` and an error for `T = Bool`. A rule on the declared types misses `D[P]`, whose widths can be equal. Decision: no rule in the language. The house style of the pilot names the literal for three fields or more, except in tables.
 
 - **(d) A register leaf without a binding.**
 
@@ -732,7 +733,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
 
   Under the first rule, part bindings cost one hold line for each other field: 5 here, and 27 for a record of the size of `IntCtrlSigs`. The update form costs one line, but it changes the form of the statement. Under both rules, the changed field writes its own `else { reg_mstatus.mpp }`, because an arm of a hardware `if` holds no `:=`. The hold rule thus saves only the lines of fields that the module never changes. In `CSRFile` of today, each field of `reg_mstatus` and `reg_dcsr` changes, so no hold line occurs.
 
-  Recommendation: each leaf bound, with moderate strength. The update form keeps the cost at one line. The hold rule would also need a rule for a register with no binding at all.
+  Decided by the owner on 2026-12-26: each leaf bound. A register leaf with no binding is `S018`, and no leaf holds by itself. The update form keeps the cost at one line. The hold rule would also need a rule for a register with no binding at all.
 
 - **(e) The partial reset in this ADR or the next.**
 
@@ -741,7 +742,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
   next ADR:  reg kept: b::Valid[Parcel] = b::Valid[Parcel] { data: _, valid: false };
   ```
 
-  Recommendation: the next ADR, with the form `P { data: _, valid: false }`.
+  Decision: the next ADR, with the form `P { data: _, valid: false }` as its starting point.
 
 - **(f) The update form `..base` in this ADR.**
 
@@ -750,7 +751,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
   without: let mut n = node(name, CLIENT); n.ids = ids; n.emits = emits; n.supports = supports; return n;
   ```
 
-  Recommendation: yes. It is the explicit form of a partial value, and it gives the hold of a register a short form.
+  Decision: yes. It is the explicit form of a partial value, and it gives the hold of a register a short form.
 
 - **(g) A static index in a part binding.**
 
@@ -759,7 +760,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
   fields only:     let mut t = [UInt[8]; N](); comptime for i in 0..N { t[i] = f(i); } taps := t;
   ```
 
-  Recommendation: yes, for one concept of a place.
+  Decision: yes, for one concept of a place.
 
 - **(h) The arguments of a generic struct from its fields.**
 
@@ -768,7 +769,9 @@ The owner questions, each with two code forms from the corpus and the recommenda
   inferred: b::Valid { data: out, valid: v }
   ```
 
-  Recommendation: not in this ADR. A struct use without its arguments is `S007` today. An inference would follow ADR 0043, in its own ADR. Issue #845 tracks it.
+  Decision: not in this ADR. A struct use without its arguments is `S007` today. An inference would follow ADR 0043, in its own ADR. Issue #845 tracks it.
+
+## Open
 
 Claims that this ADR did not verify:
 
@@ -791,12 +794,12 @@ Claims that this ADR did not verify:
 ## Decisions that the owner must confirm
 
 - A struct value with named fields is a record literal `P { f: e }`, with the short form `P { f }` and the update form `P { f: e, ..b }`. Reason: the short form with no new token, and no names in a call.
-- The record form and the concatenation of ADR 0049 are one decision. The recommendation is record braces (strong) with `a ## b` (weak). With the brace concatenation, both use braces (section 1.1).
+- The record form and the concatenation of ADR 0049 are one decision: combination B, record braces with the operator `a ## b`. The owner decided it on 2026-12-26. The brace concatenation `{a, b, c}` is not taken. Reason: no silent confusion of a short record literal with a concatenation (section 1.1).
 - A record literal names each field once. A missing field is `S007`, and the zero of the rest is `..P()`. Reason: no silent default.
 - The positional constructor stays, with no limit. Reason: the tables of `lib/rocket`, and records of one or two fields.
 - Named arguments for functions and instances are not part of this ADR. Reason: a function value has no names, and each kind of call needs a rule.
 - A `:=` target can name a part of a resource with static steps. Each leaf has exactly one binding, and a whole binding and a part binding conflict. Reason: one rule over leaves, with the rule of today as its special case.
-- A register leaf without a binding is `S018`, with no implicit hold. Reason: one rule for each resource, and the hold has the short form `..r`.
+- A register leaf without a binding is `S018`, with no implicit hold. The owner decided this on 2026-12-26. Reason: one rule for each resource, and the hold has the short form `..r`.
 - The core IR does not change, and no error code is new.
 - The partial reset of a record register belongs to the next ADR, with the form `P { data: _, valid: false }`.
 - The slices are the spec, the acceptance, the part binding, the record literal, the library, and the book.
