@@ -92,7 +92,7 @@ The structs of `lib/` with the most calls are tables: `DecodeRow` (70 calls, 2 f
 - `reg_dcsr` of `CSRFile`: four fields, each a hardware `if`, in one positional constructor of two lines.
 - `in_d` of `tl::Error`: a `b::Valid` of a `D[P]` with eight positional fields.
 
-**Pins of `S017` "Part as a `:=` target".** Ten source files pin the text: `array_part.si` (book, chapter 5), `group_part.si` (book, chapter 9), and eight files `s017_*_target.si` or `s017_*_connect.si` of `tests/source/check/`. `partAt` in `lean/Silicon/Source/Test/Elab.lean` holds it too.
+**Pins of `S017` on a part.** Ten source files pin the text "Part as a `:=` target": `array_part.si` (book, chapter 5), `group_part.si` (book, chapter 9), and eight files `s017_*_target.si` or `s017_*_connect.si` of `tests/source/check/`. `partAt` in `lean/Silicon/Source/Test/Elab.lean` holds it too. Three more files pin the code `S017` on a part with no message line: `s017_part_assign_output.si`, `s017_part_assign_register.si`, and `s017_part_assign_wire.si`. A search for the code with a part target in the next two lines found no other such file.
 
 ## Decision
 
@@ -104,10 +104,11 @@ A struct value with named fields is a record literal. It is a struct path, then 
 Parcel { pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay }
 ```
 
-This ADR compares three candidates on five real excerpts.
+This ADR compares four candidates on five real excerpts.
 
 - **(a) A record literal, `P { f: e }`, as in Rust.** The braces mark a value with names. The field form `f: e` repeats the declaration form `f: T`.
-- **(b) Named arguments in the call, `P(f: e)` or `P(f = e)`.** No bracket gets a new meaning. The form suggests named arguments for each call.
+- **(b) Named arguments in the plain call, `P(f: e)` or `P(f = e)`.** No bracket gets a new meaning. The form suggests named arguments for each call.
+- **(b') A named call with its own opener, `P$(f: e)`, as in Spade.** This is the call form at its best. The opener `$(` tells a named list from a positional list. Thus a bare name `f` can mean `f: f`, as in (a). Spade takes `$(` for each call: a function, an entity, and a struct.
 - **(c) A builder on the zero.** This is the `let mut` form of today: `let mut p = P(); p.f = e;`. A chain such as `P().with_f(e)` needs a generated function for each field. `T()` needs a hardware data type, so `tl::Params()` and the zero of `Node` are `S010`.
 
 The five excerpts. The candidate (c) needs one statement for each field, so the table shows its first line only.
@@ -123,53 +124,111 @@ The five excerpts. The candidate (c) needs one statement for each field, so the 
 ```text
 (a) Parcel { pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay }
 (b) Parcel(pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay)
+(b') Parcel$(pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay)
 (c) let mut upper = Parcel(); upper.pc = word.pc | UPPER_PARCEL; upper.bits = halves[1]; ...
 
 (a) tl::Params { address: 8, data: 16, source: 2, sink: 1, size: 2, cached: false }
 (b) tl::Params(address: 8, data: 16, source: 2, sink: 1, size: 2, cached: false)
+(b') tl::Params$(address: 8, data: 16, source: 2, sink: 1, size: 2, cached: false)
 (c) no form: tl::Params() is S010, because Params holds Nat fields
 
 (a) b::Valid[Instruction] { data: out, valid: available >= 1 && complete }
 (b) b::Valid[Instruction](data: out, valid: available >= 1 && complete)
+(b') b::Valid[Instruction]$(data: out, valid: available >= 1 && complete)
 (c) let mut v = b::Valid[Instruction](); v.data = out; v.valid = available >= 1 && complete;
 
 (a) IntCtrlSigs { legal, fp, rocc, branch, jal, jalr, rxs2, rxs1, sel_alu2, sel_alu1, ..., dp, vec: false }
 (b) IntCtrlSigs(legal: legal, fp: fp, rocc: rocc, branch: branch, jal: jal, ..., dp: dp, vec: false)
+(b') IntCtrlSigs$(legal, fp, rocc, branch, jal, jalr, rxs2, rxs1, sel_alu2, sel_alu1, ..., dp, vec: false)
 (c) let mut s = IntCtrlSigs(); s.legal = legal; s.fp = fp; ...   (28 statements)
 
 (a) D[P] { opcode, param: 0, size, source, sink: 0, denied: true, data: 0, corrupt: data }
 (b) D[P](opcode: opcode, param: 0, size: size, source: source, sink: 0, denied: true, data: 0, corrupt: data)
+(b') D[P]$(opcode, param: 0, size, source, sink: 0, denied: true, data: 0, corrupt: data)
 (c) let mut m = D[P](); m.opcode = opcode; m.size = size; ...
 ```
 
 The last line shows a gain of the names that no type check gives. The local `data` of `tl::Error` is a `Bool`: "the response has data". Form (a) puts `data: 0` and `corrupt: data` side by side, so a reader sees the odd name.
 
-**The recommendation is (a).** The reasons:
+**The comparison.** A local with the name of its field is common: `sigs` has 27 of 28, `pmp_entry` has 7 of 7, and `D[P]` has 3 of 8.
 
-- **The short form.** A local with the name of its field is common: `sigs` has 27 of 28, `pmp_entry` has 7 of 7, and `D[P]` has 3 of 8. Only (a) has a short form for it, `P { pc, bits }`. In (b), `P(pc, bits)` already means two values by position.
-- **No silent default.** (c) starts from the zero, so a forgotten field keeps 0 with no message. (a) and (b) can refuse a missing field.
-- **One meaning of a call.** (b) puts names in a call, so a reader expects `f(a: x)` for a function too. Section 2.7 gives the cost of named arguments for each call. (a) is a value form of its own, as an array literal `[a, b]` is.
+| Point                         | (a) `P { f: e }`                | (b) `P(f: e)`                         | (b') `P$(f: e)`                              |
+| ----------------------------- | ------------------------------- | ------------------------------------- | -------------------------------------------- |
+| Short form for `f: f`         | `P { f }`                       | None: `P(f)` is a positional value    | `P$(f)`                                      |
+| New token                     | None                            | None                                  | `$`, which is `S001` "invalid character" today |
+| Reads as                      | A value with names              | A call                                | A call with names                            |
+| Suggests names for a function | No                              | Yes                                   | Yes, and Spade gives them                    |
+| Clash in the grammar          | A `comptime for` bound          | None                                  | None                                         |
+| Clash with a brace concatenation | One name tells them apart    | None                                  | None                                         |
 
-The brace form has one clash in the grammar of today. A `comptime for` header ends in an expression, and its block follows: `comptime for i in 0..N {`. With (a), `N {` can start a record literal. The rule of Rust applies: the bounds of a `comptime for` header take no record literal outside parentheses or brackets. A bound is an `Int`, so a record there is a type error anyway. Each other `{` of the language follows a `)`, a keyword, or a type, not an expression. These are `if (c) {`, `match (e) {`, `else {`, `domains() {`, `-> T {`, and `with {`.
+**The recommendation is (a), with strong confidence.** The reasons:
 
-[ADR 0049](0049-a-uint-takes-a-bit-range-and-a-bit-index.md) recommends `a ## b` for a concatenation and rejects `{a, b}`. A record literal always starts with a path, so a later `{a, b}` would not clash in the grammar. It would clash for a reader: `Parcel { pc, bits }` and a brace concatenation `{pc, bits}` look alike. This ADR thus supports the recommendation of ADR 0049.
+- **A value form, not a call.** (b) and (b') put names in a call, so a reader expects `f$(a: x)` for a function too. Section 2.7 gives the cost of names for each call. (a) is a value form of its own, as an array literal `[a, b]` is.
+- **The short form with no new token.** (a) and (b') both have it. (b') needs the new token `$` for it.
+- **No silent default.** (c) starts from the zero, so a forgotten field keeps 0 with no message. (a), (b), and (b') can refuse a missing field.
+
+(b') is the strong alternative. It is the right form if the owner wants names for each call later, because one opener then serves each kind of call. Open point (b) holds that choice.
+
+The brace form has one clash in the grammar of today. A `comptime for` header ends in an expression, and its block follows: `comptime for i in 0..N {`. With (a), `N {` can start a record literal. The rule of Rust applies: the bounds of a `comptime for` header take no record literal outside parentheses or brackets. A bound is an `Int`, so a whole record there is a type error, and a field of a literal there is rare. Each other `{` of the language follows a `)`, a keyword, or a type, not an expression. These are `if (c) {`, `match (e) {`, `else {`, `domains() {`, `-> T {`, and `with {`.
+
+### 1.1 One joint decision with the concatenation of ADR 0049
+
+Pull request #843 revises [ADR 0049](0049-a-uint-takes-a-bit-range-and-a-bit-index.md) on the request of the owner. It now recommends the brace concatenation `{a, b, c}`, option (iv), with moderate strength. `a ## b` is its alternative. The two ADRs thus choose two uses of one bracket. `{` opens five constructs today: a block, the arms of an `if`, the arms of a `match`, a body, and a domain map. With both brace forms, it also opens a record literal and a concatenation. A record with short entries, `Parcel { pc, bits }`, then differs from the concatenation `{pc, bits}` by one name. The owner decides the two forms together.
+
+The excerpt is `InstructionBuffer` of the pilot. It joins two parcels and builds the kept parcel:
+
+```text
+today:
+    let raw = if (held) { b::cat(first, kept.bits) } else { b::cat(halves[1], first) };
+    let upper = Parcel(word.pc | UPPER_PARCEL, halves[1], word.xcpt, word.replay);
+
+A. record braces, concatenation braces:
+    let raw = if (held) { {first, kept.bits} } else { {halves[1], first} };
+    let upper = Parcel { pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay };
+
+B. record braces, concatenation ##:
+    let raw = if (held) { first ## kept.bits } else { halves[1] ## first };
+    let upper = Parcel { pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay };
+
+C. record call form, concatenation braces:
+    let raw = if (held) { {first, kept.bits} } else { {halves[1], first} };
+    let upper = Parcel$(pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay);
+
+D. record call form, concatenation ##:
+    let raw = if (held) { first ## kept.bits } else { halves[1] ## first };
+    let upper = Parcel$(pc: word.pc | UPPER_PARCEL, bits: halves[1], xcpt: word.xcpt, replay: word.replay);
+```
+
+The parse rule and the confusion of each combination:
+
+| Combination | Parse rule                                                                                         | What a reader can confuse                                                                    |
+| ----------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A           | A `{` after a head is a record suffix. A `{` at the start of an expression is a concatenation.     | `Parcel { pc, bits }` and `{pc, bits}`. Also `if (c) {a, b}`, which is `S001` (ADR 0049).    |
+| B           | A `{` after a head is a record suffix. `##` is a binary operator with its own level.               | The precedence of `##` next to `+%` and `<<`, as ADR 0049 shows.                             |
+| C           | `$(` after a head is a named call. A `{` at the start of an expression is a concatenation.         | `P(a, b)` and `P$(a, b)`: one character tells position from name.                           |
+| D           | `$(` after a head is a named call. `##` is a binary operator.                                      | `P(a, b)` and `P$(a, b)`, and the precedence of `##`.                                        |
+
+What a mistake does in A. A dropped head turns `Parcel { pc, bits }` into a concatenation. Its type is a `UInt`, so a `Parcel` target gives `S010`. A `UInt` target of the same width takes it with no message. That case needs a record of two `UInt` fields and a target of their summed width, so it is rare, but it is silent.
+
+**The recommendation: B, record braces (strong) and `##` (weak).** The record braces win on their own, by section 1. With them, `##` keeps `{` at six constructs and removes the one silent confusion of A. The concatenation braces win on other points: the order of SystemVerilog, a trailing comma, and no precedence level. If the owner takes the brace concatenation, A is the choice. Then the house style can write a record in its long form where a concatenation stands near it. C and D keep `{` free, but they need `$` and give names to a call.
 
 ### 2. The rules of a record literal
 
 #### 2.1 The grammar
 
 ```text
-primary      = ... | record_lit ;
-record_lit   = type_path, "{", [ record_field, { ",", record_field }, [ "," ] ], [ "..", expr ], "}" ;
+suffix       = ... | record_suffix ;   (* only after a head, see below *)
+record_suffix = "{", [ record_field, { ",", record_field }, [ "," ] ], [ "..", expr ], "}" ;
                (* the base "..", expr comes last; a "," separates it from the fields before it *)
 record_field = IDENT, [ ":", expr ] ;
-type_path    = [ IDENT, "::" ], IDENT, [ "[", args, "]" ] ;
+head         = name | path | head, "[", args, "]" ;
 ```
 
-- **The head.** A name or a package path, with optional static arguments in brackets. Examples: `Parcel`, `b::Valid[Instruction]`, `D[P]`, and a local `T` that holds a type. A call result or another expression is no head. A source binds it to a local first: `let T = mk(8); T { a: x }`.
+- **A suffix, not a primary.** Both parsers read `P[T]` as a name with an `index` suffix: `Parse.suffixes` in Lean, `postfix_expr` in Rust. Thus the record literal is one more suffix. The parser takes a `{` as a record suffix only when the node so far is a head: a name, a path, or an index of a head.
+- **The head.** Examples: `Parcel`, `b::Valid[Instruction]`, `D[P]`, and a local `T` that holds a type. A call result or another expression is no head. A source binds it to a local first: `let T = mk(8); T { a: x }`.
 - **The order.** The fields can come in any order. The printer keeps the written order.
 - **No mixed form.** An entry is `f: e` or a name `f`. A value with no name, for example `P { x + 1 }`, is `S001`.
-- **No literal in a `for` bound.** The two bounds of a `comptime for` header read no record literal, unless parentheses or brackets hold it.
+- **No literal in a `for` bound.** The two bounds of a `comptime for` header read no record literal, unless parentheses or brackets hold it. The printer must then write parentheses around a record literal in a bound. Else the print of `for i in 0..(P { n: 2 }.n)` parses again as another tree, and `parse_print` fails. Such a bound is rare, but the parser and the printer still need the rule.
 
 #### 2.2 The short form
 
@@ -210,7 +269,7 @@ The order is normative, as for each expression (section 5.2):
 
 The charge equals the charge of the positional constructor with the same values in the same order. The base pays its copy as an argument does. The name of a field costs nothing, because the resolver maps it to its index.
 
-The field checks run in pass 4 when the resolver knows the struct, as the arity of the positional constructor does. Else they run in pass 5. Their order is the order of the entries. An unknown field or a second entry for one field comes first, at the name of the entry. A missing field comes last, at the head of the literal.
+The field checks run in pass 5 only, in the order of the entries. An unknown field is `S010` with the text "No field" of today, the text of `o.c`. One fault then has one code, in a read and in a literal. `S010` is a code of pass 5, so the other checks of the literal wait for pass 5 too. Thus a misspelled name gives its `S010` before the `S007` of the field that it misses. A second entry for one field is `S007` at the name of the entry. A missing field is `S007` at the head of the literal, after each other check.
 
 #### 2.6 The positional form stays
 
@@ -241,7 +300,7 @@ The head carries the static arguments: `b::Valid[Instruction] { data: out, valid
 
 #### 2.9 The printer and the dump
 
-- **The printer.** It writes `P { f: e, g: e }` in the written order, on one line, with a space inside each brace. It writes the short form `f` when the value is the plain name `f`. It writes `..b` last. `P {}` has no space inside the braces. `parse_print` keeps its statement, because the AST holds the written order and no flag for the short form.
+- **The printer.** It writes `P { f: e, g: e }` in the written order, on one line, with a space inside each brace. It writes the short form `f` when the value is the plain name `f`. It writes `..b` last. `P {}` has no space inside the braces. It writes parentheses around a record literal in a bound of a `comptime for` header (section 2.1). `parse_print` keeps its statement, because the AST holds the written order and no flag for the short form.
 - **The dump.** `(record PATH ((f E) (g E)) BASE)`, where `BASE` is `none` or `(some E)`, as an `Option` of section 11.1. A short entry dumps as `(f (name f))`.
 
 ### 3. A binding of one part
@@ -285,12 +344,14 @@ The texts of today stay for whole bindings. Two new texts name a part with its p
 
 - **A second binding of a part.** The error is at the later `:=`. It names the new part and the earlier part that it overlaps. When the two paths are equal, the text of today applies.
 - **A part with no binding.** The error is at the declaration, as today. It names the first free part in declaration order. A free part is the largest part with no bound leaf. Thus a free `out.xcpt1` gives `out.xcpt1`, not its three `Bool` leaves. When no leaf of the resource has a binding, the text of today applies.
+- **A register part with no binding.** The text also names the two forms of a hold: `r.f := r.f;` for the part, or `..r` in a whole binding. A register is the one resource where a reader expects a hold, so the text says that the part does not hold.
 
 The positions compete by the rule of section 6.2: the first by position wins.
 
 ```text
 error[S018]: 12:5: `inst.data.raw` has no binding; bind it with `inst.data.raw := ...;`, or bind the whole `inst` once
 error[S018]: 19:5: `out.a` overlaps the binding of `out` at 14:5, and the declaration is at 4:5; bind each part of `out` once
+error[S018]: 7:5: the register part `reg_dcsr.v` has no binding and does not hold; bind it, keep it with `reg_dcsr.v := reg_dcsr.v;`, or write `..reg_dcsr` in a whole binding
 ```
 
 #### 3.4 The drive check in Lean and in Rust
@@ -375,18 +436,18 @@ The emitted SystemVerilog has one `assign` for each leaf of an output, as today.
 
 ### 6. Diagnostics
 
-No code is new, and no code goes away. The rule `arch-codes` sees no change. The rows of section 6.2, in its form:
+No code is new, and no code goes away. The rule `arch-codes` sees no change. An unknown field of a literal reuses the row `S010` "No field" of today. The new and changed rows of section 6.2, in its form:
 
 | Code   | Case                                    | Message                                                                                                        |
 | ------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `S001` | Entry of a record literal (new)         | an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of the field before its value |
-| `S007` | Unknown field of a record literal (new) | `{T}` has no field `{f}`; name a field that `{T}` declares                                                     |
 | `S007` | Field twice in a record literal (new)   | the field `{f}` has a value here and at {b}; give each field one value                                         |
 | `S007` | Field without a value (new)             | the record literal of `{T}` has no value for `{f}`; give it a value, or take the rest from a value with `..v`  |
 | `S010` | Record literal of no struct (new)       | `{x}` is not a struct type; a record literal needs a struct before `{`                                         |
 | `S017` | Part as a `:=` target (changed)         | a `:=` target is a resource or a part of one, not a part of a local value; assign the local with `=`           |
 | `S018` | Overlapping binding (new)               | `{p}` overlaps the binding of `{q}` at {b}, and the declaration is at {d}; bind each part of `{r}` once        |
-| `S018` | Part without a binding (new)            | `{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once                                 |
+| `S018` | Part without a binding (new) | `{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once |
+| `S018` | Register part without a binding (new) | the register part `{p}` has no binding and does not hold; bind it, keep it with `{p} := {p};`, or write `..{r}` in a whole binding |
 
 Each row names its fix. The rule `spec-texts` reads the rows and the literals of both front ends in both directions.
 
@@ -397,7 +458,8 @@ The pins of today change in this way:
 | File                                                                                                 | After                                                                      |
 | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `book/ch05/array_part.si`, `book/ch09/group_part.si`                                                 | Valid. The book shows them as the form of a part binding.                  |
-| `check/s017_helper_part_target.si`                                                                   | Valid. It moves to `tests/source/elab/`.                                   |
+| `check/s017_helper_part_target.si` | Valid. It moves to `tests/source/elab/`. |
+| `check/s017_part_assign_output.si`, `check/s017_part_assign_register.si`, `check/s017_part_assign_wire.si` | Valid: each binds both parts. They pin the code only, with no message line. They move to `tests/source/elab/`. |
 | `check/s017_family_part_target.si`, `check/s017_scalar_part_target.si`                               | `S018` "Part without a binding" for `gnt[0].1` and `gnt.1`                 |
 | `check/s017_target_below_handle.si`                                                                  | `S018` "Overlapping binding": `r.a` overlaps `r`                           |
 | `check/s017_indexed_connect.si`, `check/s017_selected_connect.si`, `check/s017_target_data_index.si` | The new `S017` text of a local value                                       |
@@ -499,7 +561,7 @@ After:
     reg_mstatus.mie := if (w_mstatus) { b::bit(3, wdata) } else { mie };
 ```
 
-The six `Bool` and `UInt[2]` values no longer depend on their position. The positional constructor of today has three `Bool` fields in a row, `v`, `mpv`, and `gva`. Each line now names the field that it writes, as the Chisel source does.
+The six `Bool` and `UInt[2]` values no longer depend on their position. The nested `else { if (...) }` chains stay: issue #846 asks for `else if`. The positional constructor of today has three `Bool` fields in a row, `v`, `mpv`, and `gva`. Each line now names the field that it writes, as the Chisel source does.
 
 #### 8.3 The node builders of `lib/soc`
 
@@ -549,7 +611,7 @@ Each slice is below 1,500 changed lines outside test data. No commit touches `le
    3. `feat(elab)`: `target.rs`, `inst/bind.rs`, the work state of the bindings, and `flatten.rs`.
    4. `test(elab)`: the Rust unit tests that hold the old text, alone.
    5. `feat(srcgen)`: a `Place` for a part of a resource, and a generator choice that splits a whole binding into part bindings. The generator stays within `srcgen-size`. Then `diff-si` meets the feature.
-   6. `test`: the pins of section 6, new files in `tests/source/check/`, `elab/`, and `run/`, and the lines of `tests/inventory/spec-texts.txt`. This commit makes `just ci` pass.
+   6. `test`: the pins of section 6, also the three files `s017_part_assign_output.si`, `s017_part_assign_register.si`, and `s017_part_assign_wire.si`, which pin the code `S017` only. Then new files in `tests/source/check/`, `elab/`, and `run/`, and the lines of `tests/inventory/spec-texts.txt`. This commit makes `just ci` pass.
 
    Done: `just ci` passes. The two front ends give equal core text for each new file. `y.a := x; y.b := !x;` gives the core IR of `y := P(x, !x);`. The fuel of each budget file of today stays. Estimate: 500 to 800 lines outside test data.
 
@@ -557,14 +619,16 @@ Each slice is below 1,500 changed lines outside test data. No commit touches `le
 
    1. `feat(lean)`: `Expr.record` in `Source/Syntax.lean`, then `Parse`, `Print`, `Resolve`, `Check` (pass 4), `Eval/Scan`, `Eval` and `recordOf` (pass 5), and the proofs of `Source/Proof/ParsePrint/` and `Source/Proof/Fuel/`. The same commit adds the rows of the record literal.
    2. `test(lean)`: the dump pins and new cases.
-   3. `feat(parse)`: `crates/parse` (`ast.rs`, `expr.rs`, `lower.rs`, `dump.rs`), `crates/resolve/src/walk.rs`, `crates/typeck/src/walk.rs`, and `crates/elab/src/eval/record.rs`.
+   3. `feat(parse)`: `crates/parse` (`ast.rs`, `expr.rs`, `lower.rs`, `dump.rs`, and `item.rs`), `crates/resolve/src/walk.rs`, `crates/typeck/src/walk.rs`, and `crates/elab/src/eval/record.rs`. A new public AST item, for example a `RecordExpr` node, goes into `crates/parse/api.txt` in this commit (rule `api-allowlist`).
+
+      The error recovery `skip_item` of `crates/parse/src/item.rs` counts braces, and it ends an item after the first `}` at depth 0. A record literal in a `const` item, `const P: tl::Params = tl::Params { address: 8 };`, has such a `}`. After a syntax error inside the literal, the skip thus stops at its `}` and leaves the `;`. The next item then starts at the `;`, and the parser can report a second error there. The first error stays the reported error of the file, so no suite result changes. The commit still makes `skip_item` stop only at a `;` in a `const` item, so that a later message of the recovery stays clean.
    4. `test(parse)`: the dump pins, and a round trip of each form against the text of the Lean `Print`.
    5. `feat(srcgen)`: the printer of the generator writes some records as literals, with a shuffled order and the short form.
    6. `test`: the source suites and the inventory lines.
 
    Done: `just ci` passes. A record literal gives the core IR of the positional constructor with the same values in the same order. Estimate: 900 to 1,400 lines outside test data, most of it in the proofs of `parse_print`. Above 1,500 lines, the update form `..base` moves to its own pull request.
 
-5. **The library.** `InstructionBuffer` (section 8.1), `CSRFile` (section 8.2), `tl::Error`, the builders of `lib/soc` (section 8.3), and the constants `tl::Params` of the tests. Done: `just ci` passes, the `sec` pairs of the inventory keep their results, and the SystemVerilog of each changed module is byte-equal or proven equal by LEC. Estimate: 150 to 300 lines.
+5. **The library.** `InstructionBuffer` (section 8.1), `CSRFile` (section 8.2), `tl::Error`, and the builders of `lib/soc` (section 8.3) change in a `refactor(lib)` commit. The constants `tl::Params` of the 11 test sources below `tests/source/lib/tilelink/` change in their own `test` commit, because these files are test expectations. Done: `just ci` passes, the `sec` pairs of the inventory keep their results, and the SystemVerilog of each changed module is byte-equal or proven equal by LEC. Estimate: 150 to 300 lines.
 
 6. **The book.** Section 7. Done: `just ci` passes with `book-examples`. Estimate: 150 to 250 lines.
 
@@ -581,10 +645,12 @@ The total is about 2,000 to 3,000 lines in four or five pull requests. No estima
 - The draft ADR 0048 (pull request #789) says that a step into a channel member is `S017`. With this ADR, such a step is a part binding. That draft must follow this rule, or state an exception.
 - ADR 0044 named "a `:=` to a part of a wire or of a register" as its alternative (D), for the cost of a fill. ADR 0044 made the fill linear, so cost is no reason here. This ADR adds the part binding for reading, and #719 row 2 does not change.
 - ADR 0049 keeps a bit range out of each target. A later ADR can refine the leaf rule to bits, if a use shows up.
+- The review of the pilot opened three related issues: #845 for the inference of the arguments of a generic struct (open point h), #846 for `else if`, and #847 for a short conversion from a `Bool` to a count.
 
 ## Alternatives considered
 
-- **(b) Named arguments in the call form.** No short form, and it suggests names for each call. Section 2.7 gives the cost.
+- **(b) Named arguments in the plain call.** No short form, and it suggests names for each call. Section 2.7 gives the cost.
+- **(b') A named call `P$(f: e)`.** It has the short form, but it needs the token `$`, and it reads as a call with names. It is the form to take if names come to each call later.
 - **(c) A builder on the zero.** It keeps the silent zero of a forgotten field.
 - **`P(f = e)`.** `=` is a statement today, and `P(valid == v)` with a typo would be a valid `Bool` argument.
 - **A partial literal with zero defaults.** A forgotten field becomes silent. `..P()` says it in the source.
@@ -598,14 +664,14 @@ The total is about 2,000 to 3,000 lines in four or five pull requests. No estima
 
 The owner questions, each with two code forms from the corpus and the recommendation:
 
-- **(a) The brace form or the call form.**
+- **(a) The record form, jointly with the concatenation of ADR 0049.** Section 1.1 shows the four combinations on one excerpt.
 
   ```text
-  brace: in_d := b::Valid[D[P]] { data: D[P] { opcode, param: 0, size, source, sink: 0, denied: true, data: 0, corrupt: data }, valid: busy };
-  call:  in_d := b::Valid[D[P]](data: D[P](opcode: opcode, param: 0, size: size, source: source, sink: 0, denied: true, data: 0, corrupt: data), valid: busy);
+  record braces: in_d := b::Valid[D[P]] { data: D[P] { opcode, param: 0, size, source, sink: 0, denied: true, data: 0, corrupt: data }, valid: busy };
+  named call:    in_d := b::Valid[D[P]]$(data: D[P]$(opcode, param: 0, size, source, sink: 0, denied: true, data: 0, corrupt: data), valid: busy);
   ```
 
-  Recommendation: the brace form. It has the short form, and it keeps the call free of names.
+  Recommendation: combination B, record braces with strong confidence and `##` with weak confidence. With the brace concatenation, combination A.
 
 - **(b) Named arguments for each call.**
 
@@ -614,7 +680,7 @@ The owner questions, each with two code forms from the corpus and the recommenda
   constructors only:   DecodeRow(by_funct7(OP_OP, 0, 1), sigs(YES, NO, NO, ...))
   ```
 
-  Recommendation: not now. The record literal covers each measured use, and a function value has no names.
+  Recommendation: not now. The record literal covers each measured use, and a function value has no names. If the owner wants names for each call later, the opener `$(` of Spade (b') serves each kind of call.
 
 - **(c) A limit on the positional form.**
 
@@ -636,12 +702,32 @@ The owner questions, each with two code forms from the corpus and the recommenda
 
 - **(d) A register leaf without a binding.**
 
+  The cost shows in a register record where a state machine changes one field in one state. Take `reg_mstatus` of `CSRFile` with six fields. Assume a module that changes only `mpp`, on a trap. Each leaf bound, with part bindings:
+
   ```text
-  each leaf bound: reg_dcsr := DebugStatus { ebreakm: if (w_dcsr) { b::bit(15, wdata) } else { dcsr.ebreakm }, ..dcsr };
-  implicit hold:   reg_dcsr.ebreakm := if (w_dcsr) { b::bit(15, wdata) } else { dcsr.ebreakm };
+  reg_mstatus.mpp := if (machine_trap) { UInt[2](3) } else { reg_mstatus.mpp };
+  reg_mstatus.v := reg_mstatus.v;
+  reg_mstatus.mpv := reg_mstatus.mpv;
+  reg_mstatus.gva := reg_mstatus.gva;
+  reg_mstatus.mpie := reg_mstatus.mpie;
+  reg_mstatus.mie := reg_mstatus.mie;
   ```
 
-  Recommendation: each leaf bound. The second form would also need a rule for a register with no binding at all.
+  Each leaf bound, with the update form:
+
+  ```text
+  reg_mstatus := MachineStatus { mpp: if (machine_trap) { UInt[2](3) } else { reg_mstatus.mpp }, ..reg_mstatus };
+  ```
+
+  Implicit hold:
+
+  ```text
+  reg_mstatus.mpp := if (machine_trap) { UInt[2](3) } else { reg_mstatus.mpp };
+  ```
+
+  Under the first rule, part bindings cost one hold line for each other field: 5 here, and 27 for a record of the size of `IntCtrlSigs`. The update form costs one line, but it changes the form of the statement. Under both rules, the changed field writes its own `else { reg_mstatus.mpp }`, because an arm of a hardware `if` holds no `:=`. The hold rule thus saves only the lines of fields that the module never changes. In `CSRFile` of today, each field of `reg_mstatus` and `reg_dcsr` changes, so no hold line occurs.
+
+  Recommendation: each leaf bound, with moderate strength. The update form keeps the cost at one line. The hold rule would also need a rule for a register with no binding at all.
 
 - **(e) The partial reset in this ADR or the next.**
 
@@ -677,9 +763,12 @@ The owner questions, each with two code forms from the corpus and the recommenda
   inferred: b::Valid { data: out, valid: v }
   ```
 
-  Recommendation: not in this ADR. A struct use without its arguments is `S007` today. An inference would follow ADR 0043, in its own ADR.
+  Recommendation: not in this ADR. A struct use without its arguments is `S007` today. An inference would follow ADR 0043, in its own ADR. Issue #845 tracks it.
 
 Claims that this ADR did not verify:
+
+- **The recovery of the parsers.** Section 9 says that a second error after `skip_item` changes no suite result, because the first error decides. This ADR did not run such a source.
+- **The form of Spade.** The named call `f$(a: x, b)` and its short form come from the documentation of Spade, not from a run.
 
 - **The measurement is a text scan.** It misses a constructor through a local that holds a type. It also takes the struct `P` of one test file for each other file with a struct `P`.
 - **The size of slices 3 and 4.** No draft exists. The proofs of `parse_print` for an entry list and an optional base are the largest unknown.
@@ -690,7 +779,8 @@ Claims that this ADR did not verify:
 
 ## Decisions that the owner must confirm
 
-- A struct value with named fields is a record literal `P { f: e }`, with the short form `P { f }` and the update form `P { f: e, ..b }`. Reason: the short form, and no names in a call.
+- A struct value with named fields is a record literal `P { f: e }`, with the short form `P { f }` and the update form `P { f: e, ..b }`. Reason: the short form with no new token, and no names in a call.
+- The record form and the concatenation of ADR 0049 are one decision. The recommendation is record braces (strong) with `a ## b` (weak). With the brace concatenation, both use braces (section 1.1).
 - A record literal names each field once. A missing field is `S007`, and the zero of the rest is `..P()`. Reason: no silent default.
 - The positional constructor stays, with no limit. Reason: the tables of `lib/rocket`, and records of one or two fields.
 - Named arguments for functions and instances are not part of this ADR. Reason: a function value has no names, and each kind of call needs a rule.
