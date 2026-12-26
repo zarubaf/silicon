@@ -1549,16 +1549,17 @@ The command `silicon build` gives each module of a package a prefix with the nam
 A module of the root file has no prefix.
 Thus the module of a package as a top has a name of its own, and so does each module that it holds.
 The tool compares a text without the name of its module, so the top itself needs no change.
-An instance inside the module, such as the expander of `IBuf`, keeps the name of its module in the attribute `module`.
+An instance inside the module, such as the child `ibuf` of `Rocket`, keeps the name of its module in the attribute `module`.
 This attribute has no function, so the normal form leaves it out, as it leaves out the source positions.
 The cells, their kinds, their parameters, and their connections stay in the text, so two texts with one netlist stay one text.
 
 A scratch run on 2026-12-26 compared the text of `CSRFile` as a package top with its text in `Rocket`, and the two were equal.
 The text of `IBuf` differed in one line only, the attribute `module` of its expander.
-The pairs `proven_pkg` and `proven_pkg_ibuf` compare `RVCExpander` and `IBuf` with themselves in this way.
-The pairs `proof_pkg` and `proof_pkg_ibuf` use them as stand-ins in a wrapper with an instance of the module, and each passes.
+The pairs `proven_pkg`, `proven_pkg_ibuf`, and `proven_pkg_rocket` compare `RVCExpander`, `IBuf`, and `Rocket` with themselves in this way.
+The pairs `proof_pkg`, `proof_pkg_ibuf`, and `proof_pkg_rocket` use them as stand-ins in a wrapper with an instance of the module, and each passes.
 Thus the text of the instance equals the text of the module as a top.
-Without the change of the normal form, the tool refuses `proof_pkg_ibuf`.
+Without the change of the normal form, the tool refused `proof_pkg_ibuf` while `IBuf` held its expander as an instance.
+`IBuf` now calls the function `expand` and holds no instance, so `proof_pkg_rocket` covers the instances inside a package top.
 A module with an argument that is no literal, such as the type of an element of `Queue`, still needs a wrapper.
 A module with literal arguments can be the top, as `Counter(8)` of the test package `count` in the pair `counter_package`.
 The pair `counter_package_width` selects `Counter(7)`, and the tool refuses it on the widths, so the argument reaches the module.
