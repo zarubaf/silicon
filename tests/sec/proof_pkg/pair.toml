@@ -1,0 +1,17 @@
+# The wrapper `Expander` with its instance `e` of `RVCExpander` as a stand-in by `proven_pkg`.
+# The text of the instance must equal the text of the module as the top of the package.
+map = "map.txt"
+
+[reference]
+file = "../designs/rocket_leaves.si"
+deps = "../../../lib/rocket.deps"
+top = "Expander()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/rocket_leaves.si"
+deps = "../../../lib/rocket.deps"
+top = "Expander()"
+clock = "clock$0clk"
+reset = "clock$0rst"

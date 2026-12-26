@@ -1,0 +1,16 @@
+# The wrapper `Buffer` with its instance `m` of `IBuf` as a stand-in by `proven_pkg_ibuf`.
+map = "map.txt"
+
+[reference]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/ibuf.si"
+deps = "../../../lib/rocket.deps"
+top = "Buffer()"
+clock = "clock$0clk"
+reset = "clock$0rst"
