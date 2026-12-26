@@ -7,8 +7,10 @@
 //! The ports of one side of a pair follow section 4.16. A port whose name the other side does not have, after the
 //! `port` lines, is a port of one side. Each such input needs a `tie` line, which gives it a
 //! constant, or a `same-clock` line, which puts it on the net of a clock of
-//! its side. The miter does not compare such an output. A `constant` line
-//! claims a value of it, and the miter asserts that value in each step.
+//! its side. Each such output needs a `drop` line, which leaves it out of
+//! the claim, or a `constant` line, which claims its value. The miter asserts
+//! that value in each step. An output with no line keeps the fault of a port
+//! with no partner.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -183,6 +185,7 @@ fn word(kind: Kind) -> &'static str {
         Kind::Tie => "tie",
         Kind::SameClock => "same-clock",
         Kind::Constant => "constant",
+        Kind::Drop => "drop",
     }
 }
 
@@ -202,18 +205,20 @@ pub fn clock_inputs(lines: &[LoneLine], side: usize) -> Vec<&str> {
 /// the ports of one side of each side, and the faults of the lines (the
 /// design, section 4.16).
 pub fn one_side(
-    sides: [&mut Side; 2],
+    ports: [&mut Vec<Port>; 2],
     lines: &[LoneLine],
     clocks: [&[&str]; 2],
 ) -> ([Vec<Lone>; 2], Vec<String>) {
     let names: [BTreeSet<String>; 2] =
-        [0, 1].map(|i| sides[i].ports.iter().map(|p| p.0.clone()).collect());
+        [0, 1].map(|i| ports[i].iter().map(|p| p.0.clone()).collect());
     let mut solos: [Vec<Lone>; 2] = Default::default();
-    for (index, side) in sides.into_iter().enumerate() {
-        let (solo, paired): (Vec<Port>, Vec<Port>) = std::mem::take(&mut side.ports)
+    let mut dropped: [BTreeSet<&str>; 2] = Default::default();
+    let [reference, subject] = ports;
+    for (index, side) in [&mut *reference, &mut *subject].into_iter().enumerate() {
+        let (solo, paired): (Vec<Port>, Vec<Port>) = std::mem::take(side)
             .into_iter()
             .partition(|port| !names[1 - index].contains(&port.0));
-        side.ports = paired;
+        *side = paired;
         solos[index] = solo
             .into_iter()
             .map(|(name, width, input)| Lone {
@@ -279,6 +284,10 @@ pub fn one_side(
             ));
             continue;
         }
+        if line.kind == Kind::Drop {
+            dropped[side].insert(port);
+            continue;
+        }
         match value(&line.value, solo.width) {
             Ok(value) if input => solo.bound = Bound::Tie(value),
             Ok(value) => solo.bound = Bound::Constant(value),
@@ -293,46 +302,53 @@ pub fn one_side(
             ));
         }
     }
+    for (side, ports) in [reference, subject].into_iter().enumerate() {
+        keep_unnamed(&mut solos[side], ports, &dropped[side]);
+    }
     (solos, faults)
 }
 
+/// Gives each output of `solos` with no line and outside `dropped` back to
+/// `ports`, the ports of its side. Such an output stays a port with no
+/// partner, so the pair keeps the fault of such a port: a renamed or a lost
+/// output never leaves the claim in silence.
+fn keep_unnamed(solos: &mut Vec<Lone>, ports: &mut Vec<Port>, dropped: &BTreeSet<&str>) {
+    let (kept, unnamed): (Vec<Lone>, Vec<Lone>) = std::mem::take(solos)
+        .into_iter()
+        .partition(|l| l.input || l.bound != Bound::Free || dropped.contains(l.name.as_str()));
+    *solos = kept;
+    ports.extend(unnamed.into_iter().map(|l| (l.name, l.width, l.input)));
+}
+
 /// The text of the ports of one side `solos` in a result line: each tie,
-/// each input on the net of a clock, each constant, and the number of the
-/// other outputs of one side on each side with a short digest of their
-/// names. Empty where no side has a port of one side.
+/// each input on the net of a clock, each constant, and each output that a
+/// `drop` line leaves out, by its side and its name. Empty where no side
+/// has a port of one side.
 pub fn shown(solos: [&[Lone]; 2]) -> String {
     let mut text = String::new();
     for (head, kind) in [
         ("the ties", 0),
         ("one clock net", 1),
         ("the constant outputs", 2),
+        ("the outputs left out", 3),
     ] {
         let mut found = Vec::new();
         for (side, solos) in solos.iter().enumerate() {
             for solo in *solos {
                 let shown = match (&solo.bound, kind) {
                     (Bound::Tie(value), 0) | (Bound::Constant(value), 2) => {
-                        format!("= {}", value.text)
+                        format!(" = {}", value.text)
                     }
-                    (Bound::Clock(clock), 1) => format!("with `{clock}`"),
+                    (Bound::Clock(clock), 1) => format!(" with `{clock}`"),
+                    (Bound::Free, 3) => String::new(),
                     _ => continue,
                 };
-                found.push(format!("{} `{}` {shown}", SIDES[side], solo.name));
+                found.push(format!("{} `{}`{shown}", SIDES[side], solo.name));
             }
         }
         if !found.is_empty() {
             let _ = write!(text, "; {head}: [{}]", found.join(", "));
         }
-    }
-    let free = solos.map(|l| l.iter().filter(|l| l.bound == Bound::Free).count());
-    if free != [0, 0] {
-        let _ = write!(
-            text,
-            "; the outputs of one side with no claim: {}/{} (`{}`)",
-            free[0],
-            free[1],
-            digest(&record(solos))
-        );
     }
     text
 }
@@ -481,7 +497,7 @@ mod tests {
             ("p", 4, false),
         ]);
         let clocks: [&[&str]; 2] = [&["clock"], &["clock$0clk"]];
-        let (solos, faults) = one_side([&mut reference, &mut subject], &lines, clocks);
+        let (solos, faults) = one_side([&mut reference.ports, &mut subject.ports], &lines, clocks);
         assert_eq!(faults, [""; 0]);
         assert_eq!(subject.ports, reference.ports);
         let bounds: Vec<(&str, &Bound)> = solos[1]
@@ -515,7 +531,7 @@ mod tests {
             let lines = super::super::map::parse(map).unwrap().solos;
             let mut reference = ports(&[("d", 2, true), ("q", 2, false), ("r", 1, true)]);
             let mut subject = ports(&[("d", 2, true), ("q", 2, false), ("o", 1, false)]);
-            one_side([&mut reference, &mut subject], &lines, clocks).1
+            one_side([&mut reference.ports, &mut subject.ports], &lines, clocks).1
         };
         let untied = "the input `r` of the reference has no partner, and no `tie` or `same-clock` line names it";
         assert_eq!(fault(""), [untied]);
@@ -537,5 +553,45 @@ mod tests {
             assert!(found.contains(&wanted.to_owned()), "{map}: {found:?}");
         }
         assert_eq!(fault("tie reference r 1\nconstant subject o 1"), [""; 0]);
+    }
+
+    #[test]
+    fn an_output_of_one_side_needs_a_drop_line_and_the_line_shows_its_name() {
+        let clocks: [&[&str]; 2] = [&["clock"], &["clock"]];
+        let run = |map: &str| {
+            let lines = super::super::map::parse(map).unwrap().solos;
+            let mut reference = ports(&[("y", 4, false), ("z", 4, false)]);
+            let mut subject = ports(&[("y", 4, false), ("z2", 4, false)]);
+            let (solos, faults) =
+                one_side([&mut reference.ports, &mut subject.ports], &lines, clocks);
+            let fault = port_fault(&reference.ports, &subject.ports);
+            (shown([&solos[0], &solos[1]]), faults, fault)
+        };
+        let (text, faults, fault) = run("");
+        assert_eq!((text.as_str(), faults.len()), ("", 0));
+        assert_eq!(
+            fault.as_deref(),
+            Some("the port `z` of the reference has no partner of its name, width, and direction")
+        );
+        let (text, _, fault) = run("drop reference z");
+        assert_eq!(text, "; the outputs left out: [reference `z`]");
+        assert_eq!(
+            fault.as_deref(),
+            Some("the port `z2` of the subject has no partner of its name, width, and direction")
+        );
+        let (text, faults, fault) = run("drop reference z\ndrop subject z2");
+        assert_eq!(
+            text,
+            "; the outputs left out: [reference `z`, subject `z2`]"
+        );
+        assert_eq!((faults.len(), fault), (0, None));
+        let (_, faults, _) = run("drop reference y\ndrop subject q");
+        assert_eq!(
+            faults,
+            [
+                "the `drop` line names `y`, a port with a partner of the reference",
+                "the `drop` line names `q`, no data port of the subject"
+            ]
+        );
     }
 }

@@ -214,63 +214,59 @@ type Sides = ([Built; 2], Vec<Port>, Vec<Deposit>, Constants);
 type Constants = [Vec<(String, pins::Value)>; 2];
 
 /// Takes the ports of one side out of `ports`, the ports of each side after
-/// the `port` lines, as `sec` does (the design of the Chipyard equivalence,
-/// section 4.16). `controls` names the clocks and the reset of each side,
-/// and `lines` are the lines of one side of the map. Returns the ports of
-/// one side of each side for the testbench, and the constants. An output of
-/// one side with no `constant` line stays open. `Err` gives why the pair
-/// does not run: an input of one side with no `tie` or `same-clock` line, or
-/// a fault of a line.
+/// the `port` lines, with the checks of `sec` (the design of the Chipyard
+/// equivalence, section 4.16). `controls` names the clocks and the reset of
+/// each side, and `lines` are the lines of one side of the map. Returns the
+/// ports of one side of each side for the testbench, and the constants. An
+/// output of a `drop` line stays open. `Err` gives why the pair does not
+/// run: each fault that `sec` gives the lines.
 fn solo_ports(
     ports: [&mut Vec<Port>; 2],
     controls: [&Controls; 2],
     lines: &[map::LoneLine],
 ) -> Result<([Vec<bench::Lone>; 2], Constants), String> {
-    let control = |side: usize, name: &str| {
+    let mut found: [Vec<(String, usize, bool)>; 2] = Default::default();
+    for side in 0..2 {
         let c = controls[side];
-        c.clocks.iter().any(|k| k == name) || c.reset.is_some_and(|r| r.0 == name)
-    };
-    let names: [Vec<String>; 2] = [0, 1].map(|i| ports[i].iter().map(|p| p.name.clone()).collect());
+        let mut names: Vec<&str> = c.clocks.iter().map(String::as_str).collect();
+        names.extend(c.reset.map(|r| r.0));
+        names.extend(pins::clock_inputs(lines, side));
+        found[side] = ports[side]
+            .iter()
+            .map(|p| (p.name.clone(), p.width, p.input))
+            .collect();
+        pins::take_controls(&mut found[side], &names)
+            .map_err(|f| format!("{}: {f}", SIDES[side]))?;
+    }
+    let clocks = controls.map(|c| c.clocks.iter().map(String::as_str).collect::<Vec<&str>>());
+    let [r, s] = &mut found;
+    let (bound, faults) = pins::one_side([r, s], lines, [&clocks[0], &clocks[1]]);
+    if !faults.is_empty() {
+        return Err(faults.join("; "));
+    }
     let mut solos: [Vec<bench::Lone>; 2] = Default::default();
     let mut constants: Constants = Default::default();
-    for (side, ports) in ports.into_iter().enumerate() {
-        let mut kept = Vec::new();
-        for port in std::mem::take(ports) {
-            if names[1 - side].contains(&port.name) || control(side, &port.name) {
-                kept.push(port);
-                continue;
-            }
-            let line = lines.iter().find(|l| l.side == side && l.port == port.name);
-            let value = |text: &str| {
-                pins::value(text, port.width).map_err(|e| format!("`{}`: {e}", port.name))
-            };
-            let bound = match line.map(|l| (l.kind, l)) {
-                Some((map::Lone::Tie, l)) if port.input => {
-                    bench::Bound::Tie(value(&l.value)?.verilog())
+    for (side, (list, ports)) in bound.into_iter().zip(ports).enumerate() {
+        ports.retain(|p| !list.iter().any(|l| l.name == p.name));
+        for item in list {
+            let bound = match item.bound {
+                pins::Bound::Tie(value) => bench::Bound::Tie(value.verilog()),
+                pins::Bound::Clock(clock) => {
+                    let at = clocks[side].iter().position(|c| *c == clock);
+                    bench::Bound::Clock(at.unwrap_or_default())
                 }
-                Some((map::Lone::SameClock, l)) if port.input => {
-                    let at = controls[side].clocks.iter().position(|c| *c == l.value);
-                    bench::Bound::Clock(at.ok_or_else(|| format!("`{}` is no clock", l.value))?)
-                }
-                Some((map::Lone::Constant, l)) if !port.input => {
-                    constants[side].push((port.name.clone(), value(&l.value)?));
+                pins::Bound::Constant(value) => {
+                    constants[side].push((item.name.clone(), value));
                     bench::Bound::Constant
                 }
-                None if !port.input => continue,
-                _ => {
-                    return Err(format!(
-                        "the port `{}` of the {} has no partner and no line of one side for it",
-                        port.name, SIDES[side]
-                    ));
-                }
+                pins::Bound::Free => continue,
             };
             solos[side].push(bench::Lone {
-                name: port.name,
-                width: port.width,
+                name: item.name,
+                width: item.width,
                 bound,
             });
         }
-        *ports = kept;
     }
     Ok((solos, constants))
 }
@@ -943,5 +939,71 @@ mod tests {
             error,
             "the port `u` of the reference has no partner and no line of one side for it"
         );
+    }
+
+    #[test]
+    fn each_line_that_sec_refuses_stops_cosim_with_the_fault_of_sec() {
+        let port = |name: &str, width, input| Port {
+            name: name.to_owned(),
+            width,
+            input,
+        };
+        let clocks = ["clock".to_owned()];
+        let controls = Controls {
+            clocks: &clocks,
+            reset: Some(("reset", true)),
+        };
+        let both = || {
+            vec![
+                port("clock", 1, true),
+                port("reset", 1, true),
+                port("d", 2, true),
+                port("q", 2, false),
+            ]
+        };
+        for (map, fault) in [
+            (
+                "tie reference reset 0",
+                "the `tie` line names `reset`, no data port of the reference",
+            ),
+            (
+                "tie subject clock 0",
+                "the `tie` line names `clock`, no data port of the subject",
+            ),
+            (
+                "constant reference q 0",
+                "the `constant` line names `q`, a port with a partner of the reference",
+            ),
+            (
+                "tie subject d 0\ntie subject d 1",
+                "the `tie` line names `d`, a port with a partner of the subject; `d` of the subject is in two lines of one side",
+            ),
+            (
+                "same-clock reference g clock",
+                "reference: `g` is no input of one bit",
+            ),
+        ] {
+            let lines = map::parse(map).unwrap().solos;
+            let (mut reference, mut subject) = (both(), both());
+            let found = solo_ports(
+                [&mut reference, &mut subject],
+                [&controls, &controls],
+                &lines,
+            );
+            assert_eq!(found.err().as_deref(), Some(fault), "{map}");
+        }
+        // An output of one side with no line stays a port with no partner.
+        let (mut reference, mut subject) = (both(), both());
+        reference.push(port("z", 1, false));
+        solo_ports([&mut reference, &mut subject], [&controls, &controls], &[]).unwrap();
+        assert_eq!(reference.len(), 5);
+        let drop = map::parse("drop reference z").unwrap().solos;
+        solo_ports(
+            [&mut reference, &mut subject],
+            [&controls, &controls],
+            &drop,
+        )
+        .unwrap();
+        assert_eq!(reference.len(), 4);
     }
 }

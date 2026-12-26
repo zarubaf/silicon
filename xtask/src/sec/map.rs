@@ -25,8 +25,9 @@
 //! - `port`: the two fields name a port of each side, which are partners.
 //!   Each other port has the port of its name as its partner.
 //! - `tie`, `same-clock`, and `constant`: a side (`reference` or `subject`),
-//!   a port of that side with no partner, and a value or a clock (the
-//!   design, section 4.16, and [`super::pins`]).
+//!   a port of that side with no partner, and a value or a clock. `drop`: a
+//!   side and an output of that side with no partner, which the claim leaves
+//!   out (the design, section 4.16, and [`super::pins`]).
 //!
 //! A side of a line of the first three kinds is a part or a list of parts
 //! in braces, for example `{a, b[3:0]}` (the design, section 4.13). A part is
@@ -96,6 +97,8 @@ pub enum Lone {
     SameClock,
     /// `constant`: the claim that an output holds a constant.
     Constant,
+    /// `drop`: an output that the claim leaves out.
+    Drop,
 }
 
 /// A line that names a port of one side: its kind, the side (0 or 1), the
@@ -194,7 +197,7 @@ pub fn parse(text: &str) -> Result<Map> {
         let code = line.split_once('#').map_or(line, |(code, _)| code);
         let expected = || {
             format!(
-                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names, or `tie`, `same-clock`, or `constant` and three: `{line}`",
+                "line {}: expected `power-on`, `invariant`, `shared`, `child`, or `port` and two names, or `tie`, `same-clock`, or `constant` and three, or `drop` and two: `{line}`",
                 index + 1
             )
         };
@@ -223,12 +226,11 @@ pub fn parse(text: &str) -> Result<Map> {
                     .push([(*reference).to_owned(), (*subject).to_owned()]);
                 continue;
             }
-            [
-                kind @ ("tie" | "same-clock" | "constant"),
-                side,
-                port,
-                value,
-            ] if plain(&[port, value]) => {
+            [kind @ "drop", side, port]
+            | [kind @ ("tie" | "same-clock" | "constant"), side, port, _]
+                if plain(&[port]) && words.get(3).is_none_or(|v| !v.starts_with('{')) =>
+            {
+                let value = words.get(3).copied().unwrap_or_default();
                 let side = match *side {
                     "reference" => 0,
                     "subject" => 1,
@@ -240,13 +242,14 @@ pub fn parse(text: &str) -> Result<Map> {
                 let kind = match *kind {
                     "tie" => Lone::Tie,
                     "same-clock" => Lone::SameClock,
+                    "drop" => Lone::Drop,
                     _ => Lone::Constant,
                 };
                 map.solos.push(LoneLine {
                     kind,
                     side,
                     port: (*port).to_owned(),
-                    value: (*value).to_owned(),
+                    value: value.to_owned(),
                 });
                 continue;
             }
@@ -524,7 +527,10 @@ mod tests {
                 line(Lone::Constant, 1, "o", "0"),
             ]
         );
+        let drop = parse("drop reference z\n").unwrap().solos;
+        assert_eq!(drop, [line(Lone::Drop, 0, "z", "")]);
         let error = |map: &str| parse(map).err().unwrap().to_string();
+        assert!(error("drop reference z 0").starts_with("line 1: expected"));
         assert_eq!(
             error("tie both a 0"),
             "line 1: the side `both` is not `reference` or `subject`"

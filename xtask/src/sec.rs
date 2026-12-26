@@ -773,7 +773,11 @@ fn compare(
         (children, faults) = (found, [faults, more].concat());
         let renamed = pins::rename(&reference.side.ports, &mut subject.side, &ports);
         let named = [named[0].as_slice(), named[1].as_slice()];
-        let (found, more) = pins::one_side([&mut reference.side, &mut subject.side], &solos, named);
+        let (found, more) = pins::one_side(
+            [&mut reference.side.ports, &mut subject.side.ports],
+            &solos,
+            named,
+        );
         (one_side, faults) = (found, [faults, more].concat());
         let ports = [&reference.side.ports, &subject.side.ports];
         faults.extend(renamed.or_else(|| pins::port_fault(ports[0], ports[1])));
