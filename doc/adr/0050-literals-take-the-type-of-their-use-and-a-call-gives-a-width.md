@@ -1,6 +1,6 @@
 # 50. A select of literals takes the type of its use, and a call `v.u(W)` gives a value its width
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-26
 
 ## Context
