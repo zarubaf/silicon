@@ -17,7 +17,8 @@ The owner decided on 2026-12-26 in #840: "Start ADR, look at good languages how 
 The first draft of this ADR recommended one flat namespace for each package. The review measured the items of `lib/rocket` and found that a flat namespace moves the problem of flat names from ports to items. The owner then decided on 2026-12-26:
 
 - **H. A namespace for each file.** The owner rejects the flat namespace. This ADR decides design N of section "Candidates". Design A, the flat namespace, stays as the rejected alternative, with its evidence.
-- **I and J.** The owner said "Yes on all three recommendations". This ADR reads it as a yes to I and J too. I asks for items local to a module body. J keeps module names unique in a package. The owner confirms I and J in one sentence each at the acceptance (section "Decisions that the owner must confirm").
+- **I and J.** The owner said "Yes on all three recommendations". I puts items local to a module body into the next ADR. J keeps module names unique in a package.
+- **The other points.** The owner then decided each other point of this ADR as it recommends (section "Decided questions").
 
 This ADR surveys how other languages structure source, states the requirements of Silicon, and measures the items of `lib/rocket`. It then compares the candidates on one split of `lib/rocket`, and it gives the rules, three examples, and the slices.
 
@@ -272,7 +273,7 @@ a small member for each group:  memcmd.si: const XRD: UInt[5] = 0;  ...  core.si
 an enum with a tag type:        enum MemCmd: UInt[5] { XRD = 0, XWR = 1, ... }   core.si: MemCmd::XSC
 ```
 
-The stems `mem` and `fn` are keywords, so the members need other names. An enum gives each variant its own tag (`S021`), but `M_X` and `M_XRD` are both 0, and `FN_X`, `FN_ADD`, and `FN_MUL` are all 0. An enum also gives a new type, so each field such as `mem_cmd: UInt[5]` changes. The recommendation is the open point (h).
+The stems `mem` and `fn` are keywords, so the members need other names. An enum gives each variant its own tag (`S021`), but `M_X` and `M_XRD` are both 0, and `FN_X`, `FN_ADD`, and `FN_MUL` are all 0. An enum also gives a new type, so each field such as `mem_cmd: UInt[5]` changes. The decision is point (h) of section "Decided questions": the split keeps the group prefixes.
 
 **What N gives that A does not.** The count of removed prefixes is small. The value of N is elsewhere:
 
@@ -284,7 +285,7 @@ The stems `mem` and `fn` are keywords, so the members need other names. An enum 
 
 - **M1. One namespace by default, and a namespace for each file by choice.** Two modes give one file two meanings. A reader must check the mode first. Rejected.
 
-- **M2. A short name for a hot path.** `core` names `decode` 43 times with L1. Other languages select names: `use decode::{CSR_N, CSR_R}` in Rust, `open X (y)` in Lean, and a local open in OCaml. The later form for Silicon is a selective import of named items, with no glob form. Recommendation: not now. A later ADR can add it when a measured hot path asks for it.
+- **M2. A short name for a hot path.** `core` names `decode` 43 times with L1. Other languages select names: `use decode::{CSR_N, CSR_R}` in Rust, `open X (y)` in Lean, and a local open in OCaml. The later form for Silicon is a selective import of named items, with no glob form. Decision: not now, and no glob form. A later ADR can add the selective import when a measured hot path asks for it.
 
 - **M3. The outside view.** No surveyed system mixes a namespace for each file inside with a flat `pub` surface outside. Rust, OCaml `dune`, Zig, and Python let one file own the public surface. Three forms:
 
@@ -294,7 +295,7 @@ The stems `mem` and `fn` are keywords, so the members need other names. An enum 
   a root file owns the surface:  rocket/lib.si: pub import csr::CSRFile;   user: r::CSRFile()
   ```
 
-  The flat surface needs no new form, and a move of an item between members changes no user. The path through the member makes the files a part of the contract. A root file needs a re-export form, which `S001` rejects today. Recommendation: the flat surface now. Section 3.2 reserves the stem `lib`. A later ADR can thus give `lib.si` the role of the root file, and no package of today changes. This is the open point (i).
+  The flat surface needs no new form, and a move of an item between members changes no user. The path through the member makes the files a part of the contract. A root file needs a re-export form, which `S001` rejects today. Decision: the flat surface now. Section 3.2 reserves the stem `lib`. A later ADR can thus give `lib.si` the role of the root file, and no package of today changes. This is point (i).
 
 ### Other candidates
 
@@ -348,7 +349,7 @@ The case is not stronger, because N costs qualified names. `core` names `decode`
 | A file-private level                           | Swift shows the cost of two file levels.                                  | A later mark can narrow an item.                                                      |
 | Conditional files                              | Build tags of Go make the file set depend on the target.                  | Each member counts, with no exception.                                                |
 | A registry and version ranges                  | Lattice owns them ([ADR 0006](0006-lattice-resolves-silicon-defines.md)). | Lattice computes the digest of a directory.                                           |
-| Test members                                   | The open point (e) gives the design.                                      | A test sees `pub` items now.                                                          |
+| Test members                                   | Point (e) gives them to a later ADR.                                      | A test sees `pub` items now.                                                          |
 
 ### 3. The rules
 
@@ -396,7 +397,7 @@ A violation of rules 3, 4, 6, 7, 8, or 10 is a usage error with exit code 2, as 
 **3.5 Imports.**
 
 - Each member has its own import aliases. `import x as y;` names a dependency of the alias table of the package, as today.
-- Two members can use one alias name for two dependencies. A move of an item between members changes its path, and each member shows its imports at its top. The open point (k) gives the other choice.
+- Two members can use one alias name for two dependencies. A move of an item between members changes its path, and each member shows its imports at its top. Point (k) gives the rejected choice.
 - An import with a path of more parts stays `S004` "Import path".
 - A path `a::x` to a dependency names its `pub` items only, in any member.
 
@@ -480,7 +481,7 @@ After the split of `rocket`, with `<r>` for the digest of its listing:
 - Rule 7 of section 3.2 rejects each such subdirectory today, so no package of today changes its meaning.
 - A later root file `lib.si` can own the surface with re-exports (M3). Section 3.2 reserves the stem `lib` for it today.
 
-**3.13 Items local to a module body (I).** The owner wants them. This ADR recommends a next ADR, before the next unit of the port. That ADR decides an `enum`, a `const`, a `struct`, and a `fn` inside a module body. Two sources of `lib/rocket` show the need:
+**3.13 Items local to a module body (I).** The owner wants them, and the owner decided that the next ADR holds them, before the next unit of the port. That ADR decides an `enum`, a `const`, a `struct`, and a `fn` inside a module body. Two sources of `lib/rocket` show the need:
 
 ```text
 // muldiv.si today: `Phase` serves only `MulDiv` (lines 17 and 75 to 184).
@@ -642,7 +643,7 @@ Each pull request of slice 4 changes both front ends, because the shared tests m
    - A `test` commit: the `lean`, `rust`, and `pin` lines of #840 in `tests/inventory/spec-texts.txt` for each new row.
    - Done: `just ci` passes, with `doc-sentence-lines` and `spec-texts --strict`.
 
-2. **Acceptance.** The owner sets this ADR to `accepted`, and confirms I and J. The status of ADR 0034 becomes "accepted, partly superseded by ADR 0037 and ADR 0051". Done: only the status lines change.
+2. **Acceptance.** The owner sets this ADR to `accepted`. The status of ADR 0034 becomes "accepted, partly superseded by ADR 0037 and ADR 0051". Done: only the status lines change.
 
 3. **The refactor of identity.** `refactor(lean)`, then `refactor(elab)`: a table from file index to package, used at each caller of `Token.ofFile`, `Package.mark`, `PackageToken::of_file`, `InstantiationId::of_file`, and `item_text`. The table is the identity today, so no expectation changes. This pull request can merge alone, because it changes no behavior.
 
@@ -694,7 +695,7 @@ Nobody measured these numbers on a draft.
 - Each package of the book and of the tests keeps its file, its map, and its digest. Only a map that names a directory changes.
 - `core` writes `decode::` 43 times. A later selective import (M2) can shorten this.
 - A local no longer hides an import alias, an enum, or `std` at the head of a path.
-- A test outside a package sees only its `pub` items until test members come (open point e).
+- A test outside a package sees only its `pub` items until test members come (point e).
 
 ## Alternatives considered
 
@@ -708,82 +709,82 @@ Nobody measured these numbers on a draft.
 - **Reject each subdirectory.** A directory `docs/` with notes would then stop the build. Rule 7 rejects only a subdirectory with `.si` files.
 - **One split of `rocket` with a `Size-Exempt:` trailer.** It counts about 6,000 lines in one review.
 
-## Open
+## Decided questions
 
-The owner questions, each with the recommendation and two sources or forms:
+The owner decided each question on 2026-12-26, as this ADR recommended. Each point shows two sources or forms:
 
-- **(H) Flat or per file.** Decided by the owner: a namespace for each file. Section "The two designs on `csr.si` and `core.si`" shows both forms.
+- **(H) Flat or per file.** Decided: a namespace for each file. Section "The two designs on `csr.si` and `core.si`" shows both forms.
 
-- **(I) Items local to a module body.** Recommendation: a next ADR, before the next unit of the port. Section 3.13 gives the two sources and the code after the change:
+- **(I) Items local to a module body.** Decided: a next ADR, before the next unit of the port. Section 3.13 gives the two sources and the code after the change:
 
   ```text
   now:   enum Phase: UInt[3] { ... }   pub module MulDiv() { reg state: Phase = Phase::Ready; ... }
   later: pub module MulDiv() { enum Phase: UInt[3] { ... }  reg state: Phase = Phase::Ready; ... }
   ```
 
-- **(J) Module names unique in a package.** Recommendation: yes, now. The cost: two private modules `Queue` in two members are `S002`, and one must take another name. The other form puts the member into each emitted name and into the name map:
+- **(J) Module names unique in a package.** Decided: yes, now. The cost: two private modules `Queue` in two members are `S002`, and one must take another name. The other form puts the member into each emitted name and into the name map:
 
   ```text
   unique (this ADR): fifo.si: module Queue   core.si: module Queue   -> S002 "Module name twice"
   not unique:        rocket$0_1_0r$0h...$fifo$Queue and rocket$0_1_0r$0h...$core$Queue, a new field of ADR 0035
   ```
 
-- **(a) The placement of the constants.** Recommendation: L1, the constants of `Consts.scala` in `decode.si`.
+- **(a) The placement of the constants.** Decided: L1, the constants of `Consts.scala` in `decode.si`.
 
   ```text
   L1: decode.si: const CSR_N: UInt[3] = 0;     core.si: decode::CSR_N   (57 qualified uses)
   L2: csr.si:    const N: UInt[3] = 0;         core.si: csr::N          (210 qualified uses)
   ```
 
-- **(b) Selective imports for a hot path (M2).** Recommendation: not now, and no glob form later.
+- **(b) Selective imports for a hot path (M2).** Decided: not now, and no glob form later.
 
   ```text
   now:   let id_ctrl = decode::decode_completed(id_inst);
   later: a selective import of `decode_completed` from the member `decode`, in a form that a later ADR fixes
   ```
 
-- **(c) The one-file form.** Recommendation: keep it, so the book and 176 maps stay.
+- **(c) The one-file form.** Decided: keep it, so the book and 176 maps stay.
 
   ```text
   both forms:       "counters/lib.si" and "rocket/"
   directories only: "counters/" and "rocket/", with a new digest for each map
   ```
 
-- **(d) The top of a package.** Recommendation: a root directory.
+- **(d) The top of a package.** Decided: a root directory.
 
   ```text
   root directory: silicon build lib/rocket/ --top 'Rocket()' --deps lib/rocket.deps
   dependency top: silicon build --deps lib/rocket.deps --top 'rocket::Rocket()'
   ```
 
-- **(e) Tests that see the items of a package.** Recommendation: a later ADR adds test members. A command takes a root directory and extra root files, which join the root package for that run. A test then names `csr::gate`, and no digest changes, because the root has none.
+- **(e) Tests that see the items of a package.** Decided: a later ADR adds test members. A command takes a root directory and extra root files, which join the root package for that run. A test then names `csr::gate`, and no digest changes, because the root has none.
 
   ```text
   now:   tests/source/lib/rocket/alu.si: import rocket as r; instance a = r::RocketALU();
   later: silicon run lib/rocket/ tests/source/lib/rocket/gate_test.si --top 'GateTest()'
   ```
 
-- **(f) The form of a file name.** Recommendation: `[a-z][a-z0-9_]*\.si`, with `.` and `_` names that do not count, and the stem `lib` reserved.
+- **(f) The form of a file name.** Decided: `[a-z][a-z0-9_]*\.si`, with `.` and `_` names that do not count, and the stem `lib` reserved.
 
   ```text
   members: alu.si, csr_file.si          errors: Alu.si, alu.SI, csr-file.si, lib.si          ignored: .#alu.si, _draft.si
   ```
 
-- **(g) The split of `rocket`.** Recommendation: the six pull requests of slice 7.
+- **(g) The split of `rocket`.** Decided: the six pull requests of slice 7, each a move with the qualified names.
 
   ```text
   six pull requests: 7a rename, then 7b to 7f below 1,500 lines each
   one pull request:  about 6,000 changed lines and a Size-Exempt: trailer
   ```
 
-- **(h) The group prefixes.** Recommendation: keep them in the split. Later, a small member for a group of codes that share values (`FN_`, `M_`). Use an enum only for codes with distinct values that form a state, such as `Phase`.
+- **(h) The group prefixes.** Decided: keep them in the split. Later, a small member for a group of codes that share values (`FN_`, `M_`). Use an enum only for codes with distinct values that form a state, such as `Phase`.
 
   ```text
   member: memcmd.si: const XSC: UInt[5] = 7;               core.si: memcmd::XSC
   enum:   enum MemCmd: UInt[5] { XRD = 0, XWR = 1, ... }   core.si: MemCmd::XSC, and `mem_cmd: MemCmd`
   ```
 
-- **(i) The outside view (M3).** Recommendation: the flat `pub` surface now, with the stem `lib` reserved for a later root file.
+- **(i) The outside view (M3).** Decided: the flat `pub` surface now, with the stem `lib` reserved for a later root file.
 
   ```text
   flat surface:   r::CSRFile()
@@ -791,12 +792,14 @@ The owner questions, each with the recommendation and two sources or forms:
   root file:      rocket/lib.si: pub import csr::CSRFile;   user: r::CSRFile()
   ```
 
-- **(k) One alias for one dependency in the whole package.** Recommendation: no. The rule puts an `S002` in another member, far from the cause:
+- **(k) One alias for one dependency in the whole package.** Decided: no. The rule puts an `S002` in another member, far from the cause:
 
   ```text
   aaa.si:  import util as b;     core.si: import base as b;   -> valid (this ADR)
   with the rule: S002 at the later alias in member order, in core.si, for a change in aaa.si
   ```
+
+## Open
 
 Claims that this ADR did not verify:
 
@@ -808,14 +811,17 @@ Claims that this ADR did not verify:
 
 ## Decisions that the owner must confirm
 
-- A package is a file or a directory, and a map path that ends with `/` names a directory. (Recommended.)
-- Each `.si` file of a directory is a member: a lowercase ASCII name, a regular file, sorted by bytes. Names that start with `.` or `_` do not count, and the rules reserve the stem `lib`. A violation is a usage error. (Recommended.)
-- A subdirectory with `.si` files and a link inside a package are errors. (Recommended.)
-- Each member is a namespace with the name of its stem. A sibling item needs `stem::x` and no import. (Decided by the owner, H.)
-- Two visibility levels. `pub` exports flat at the top of the package, and `pub` names are unique in it. (Recommended.)
-- I: "Items local to a module body come in the next ADR." The owner confirms this sentence.
-- J: "Module names are unique in a package, with or without `pub`." The owner confirms this sentence.
-- The head of a path never names a local. Two members can use one alias name for two dependencies. (Recommended.)
-- The digest of a directory is the SHA-256 of the `sha256sum` listing of its members, sorted by bytes. (Recommended.)
-- No new keyword, no new error code, and no new field in an emitted name. (Recommended.)
-- The slices are the spec, the acceptance, the refactor, the implementation, the tools, the book, and the library. The implementation takes two pull requests, and the library six. (Recommended.)
+- A package is a file or a directory, and a map path that ends with `/` names a directory.
+- Each `.si` file of a directory is a member: a lowercase ASCII name, a regular file, sorted by bytes. Names that start with `.` or `_` do not count, and the rules reserve the stem `lib`. A violation is a usage error.
+- A subdirectory with `.si` files and a link inside a package are errors.
+- Each member is a namespace with the name of its stem. A sibling item needs `stem::x` and no import (H).
+- Two visibility levels. `pub` exports flat at the top of the package, and `pub` names are unique in it. A user writes `r::CSRFile()`, and the stem `lib` stays reserved for a later root file (i).
+- Items local to a module body come in the next ADR (I).
+- Module names are unique in a package, with or without `pub` (J).
+- The constants of `Consts.scala` stay in `decode.si`, and the split keeps the group prefixes (a, h).
+- No selective import now, and no glob form later (b). The one-file form stays (c).
+- A test that reaches a private item waits for a later ADR (e). The top of a package is a root directory (d).
+- The head of a path never names a local. Two members can use one alias name for two dependencies, with no rule of one alias for the package (k).
+- The digest of a directory is the SHA-256 of the `sha256sum` listing of its members, sorted by bytes.
+- No new keyword, no new error code, and no new field in an emitted name.
+- The slices are the spec, the acceptance, the refactor, the implementation, the tools, the book, and the library. The implementation takes two pull requests, and the library six, each a move with no rename (g).
