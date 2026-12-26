@@ -898,7 +898,7 @@ mod tests {
             clocks: &clocks,
             reset: None,
         };
-        let text = "tie subject t 1\nconstant subject k 0x2\nsame-clock reference g clock\n";
+        let text = "tie subject t 1\nconstant subject k 0x2\nsame-clock reference g clock\ndrop subject o\n";
         let lines = map::parse(text).unwrap().solos;
         let mut reference = ports("clock:1i g:1i q:2");
         let mut subject = ports("clock:1i t:1i q:2 k:2 o:3");
@@ -937,7 +937,7 @@ mod tests {
         let error = solo_ports([&mut untied, &mut other], [&controls, &controls], &[]).unwrap_err();
         assert_eq!(
             error,
-            "the port `u` of the reference has no partner and no line of one side for it"
+            "the input `u` of the reference has no partner, and no `tie` or `same-clock` line names it"
         );
     }
 

@@ -484,7 +484,7 @@ mod tests {
     #[test]
     fn a_port_of_one_side_needs_its_line_and_an_output_is_free() {
         let lines = super::super::map::parse(
-            "tie subject a 1\nconstant subject o 0x3\nsame-clock reference g clock\n",
+            "tie subject a 1\nconstant subject o 0x3\nsame-clock reference g clock\ndrop subject p\n",
         )
         .unwrap()
         .solos;
@@ -515,11 +515,8 @@ mod tests {
         assert_eq!(solos[0][0].bound, Bound::Clock("clock".to_owned()));
         assert_eq!(
             shown([&solos[0], &solos[1]]),
-            format!(
-                "; the ties: [subject `a` = 1]; one clock net: [reference `g` with `clock`]; \
-                 the constant outputs: [subject `o` = 0x3]; the outputs of one side with no claim: 0/1 (`{}`)",
-                digest(&record([&solos[0], &solos[1]]))
-            )
+            "; the ties: [subject `a` = 1]; one clock net: [reference `g` with `clock`]; \
+             the constant outputs: [subject `o` = 0x3]; the outputs left out: [subject `p`]"
         );
         assert_eq!(shown([&[], &[]]), "");
     }
