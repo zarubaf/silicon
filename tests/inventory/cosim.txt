@@ -83,6 +83,8 @@ FOUND clocks_together: sec FAIL by an engine; simulation: a mismatch in step 2 (
 FOUND clocks_unpaired: sec FAIL by an engine; simulation: a mismatch in step 0 (cycle 0) on the output `p`, seed 2: 'h0 against 'h1
 AGREE count_invariant: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED count_shared: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE counter_package: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+INFO counter_package_width: sec FAIL with no engine; simulation: no run: the port `value` differs: a width or a direction
 AGREE counter_silicon: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 MISSED csr_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE csr_self: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds

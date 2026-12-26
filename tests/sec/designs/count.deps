@@ -1,0 +1,4 @@
+; The root names the package `count` of the pairs `counter_package*` with the alias `count`.
+(deps
+  (root (aliases (count 0)))
+  (package 0 "count" "1.0.0" "path+count" db47b489f98edcd29a71fa635325024769a3a6b57be725befa1f61c6fbf82970 "count/lib.si" (aliases)))
