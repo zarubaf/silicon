@@ -207,17 +207,7 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
         build.arg("--deps").arg(deps);
     }
     build.arg("--no-validate").arg("--out").arg(&prefix);
-    let out = process::run(&mut build, engine::LIMIT)?;
-    let limit = engine::LIMIT.as_secs();
-    ensure!(
-        out.end != process::End::Limit,
-        "`silicon build` does not end in its time limit of {limit} s"
-    );
-    ensure!(
-        out.end == process::End::Code(0),
-        "`silicon build` fails:\n{}",
-        build_error(out.stdout.as_bytes(), out.stderr.as_bytes())
-    );
+    built(&mut build, engine::LIMIT)?;
     let models = prefix.with_extension("models.sv");
     ensure!(
         !models.exists(),
@@ -229,6 +219,23 @@ fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(PathBuf, Stri
     let top = design.modules().get(design.top().index());
     let top = top.context("the core design of `build` has no top")?;
     Ok((prefix.with_extension("sv"), top.name().to_owned()))
+}
+
+/// Runs the `silicon build` of `build` with the time limit `limit`. A
+/// failed build or a build at the limit is an error.
+fn built(build: &mut Command, limit: std::time::Duration) -> Result<()> {
+    let out = process::run(build, limit)?;
+    let limit = limit.as_secs();
+    ensure!(
+        out.end != process::End::Limit,
+        "`silicon build` does not end in its time limit of {limit} s"
+    );
+    ensure!(
+        out.end == process::End::Code(0),
+        "`silicon build` fails:\n{}",
+        build_error(out.stdout.as_bytes(), out.stderr.as_bytes())
+    );
+    Ok(())
 }
 
 /// The message of a failed `silicon build`. `silicon` prints a diagnostic of
@@ -978,6 +985,18 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silicon_build_at_its_time_limit_is_an_error() {
+        let mut build = Command::new("python3");
+        build.args(["-c", "import time; time.sleep(60)"]);
+        let error = built(&mut build, std::time::Duration::from_secs(1)).unwrap_err();
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("`silicon build` does not end in its time limit of 1 s"),
+            "{error}"
+        );
+    }
 
     /// The name of the register `index` of a chain: a long path, as in a
     /// flat hierarchy, so a comparison of two names reads many bytes.

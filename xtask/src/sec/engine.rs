@@ -236,13 +236,19 @@ pub enum Status {
 /// a failed induction step has no step either, and its trace does not
 /// start at cycle 0, so it does not count.
 fn parse_log(log: &str, code: i32) -> Result<(Status, Vec<(String, usize)>)> {
-    let done = log.lines().rev().find_map(|l| {
-        l.split_once("DONE (")?
-            .1
-            .trim_end()
-            .strip_suffix(')')?
-            .split_once(", rc=")
-    });
+    // Only the last line `DONE` counts. A cut last line is no result, also
+    // after a whole line before it.
+    let done = log
+        .lines()
+        .rev()
+        .find(|l| l.contains("DONE ("))
+        .and_then(|l| {
+            l.split_once("DONE (")?
+                .1
+                .trim_end()
+                .strip_suffix(')')?
+                .split_once(", rc=")
+        });
     let status = match done {
         Some((_, rc)) if rc.parse() != Ok(code) => {
             bail!("`sby` exits with the code {code} after the line `DONE (.., rc={rc})`:\n{log}")
@@ -390,6 +396,25 @@ mod tests {
         assert_eq!(
             verdict(&mut stub(&code), limit).unwrap(),
             (Status::Pass, Vec::new())
+        );
+    }
+
+    #[test]
+    fn only_the_last_line_done_gives_the_status() {
+        let log = format!("{PASS}\n{}\n", &PASS[..PASS.len() - 1]);
+        assert!(parse_log(&log, 0).is_err());
+    }
+
+    #[test]
+    fn a_tool_at_its_time_limit_gives_an_error_that_names_it() {
+        let error = checked(
+            &mut stub("import time; time.sleep(60)"),
+            Duration::from_secs(1),
+        );
+        let error = format!("{:#}", error.unwrap_err());
+        assert!(
+            error.contains("`python3` does not end in its time limit of 1 s"),
+            "{error}"
         );
     }
 
