@@ -1,4 +1,5 @@
-# The wrapper `Buffer` with its instance `m` of `IBuf` as a stand-in by `proven_pkg_ibuf`.
+# The wrapper `Buffer` with its instance `m` of `IBuf` as a stand-in by `proven_pkg_ibuf`. The
+# ports of the wrapper and of `IBuf` are records.
 map = "map.txt"
 
 [reference]

@@ -1,0 +1,18 @@
+# The wrapper `Core` with its instance `c` of `Rocket` as a stand-in by `proven_pkg_rocket`.
+# The text of the instance, with the instances inside it, must equal the text of the module as
+# the top of the package.
+map = "map.txt"
+
+[reference]
+file = "../designs/rocket.si"
+deps = "../../../lib/rocket.deps"
+top = "Core()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/rocket.si"
+deps = "../../../lib/rocket.deps"
+top = "Core()"
+clock = "clock$0clk"
+reset = "clock$0rst"
