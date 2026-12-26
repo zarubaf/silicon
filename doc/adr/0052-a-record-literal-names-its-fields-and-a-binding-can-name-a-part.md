@@ -218,8 +218,10 @@ What a mistake does in A. A dropped head turns `Parcel { pc, bits }` into a conc
 
 ```text
 suffix       = ... | record_suffix ;   (* only after a head, see below *)
-record_suffix = "{", [ record_field, { ",", record_field }, [ "," ] ], [ "..", expr ], "}" ;
-               (* the base "..", expr comes last; a "," separates it from the fields before it *)
+record_suffix = "{", [ record_body ], "}" ;
+record_body  = record_field, { ",", record_field }, [ ",", [ "..", expr ] ]
+             | "..", expr ;
+               (* the base comes last; a "," must stand before it after a field; no "," follows it *)
 record_field = IDENT, [ ":", expr ] ;
 head         = name | path | head, "[", args, "]" ;
 ```
@@ -228,6 +230,7 @@ head         = name | path | head, "[", args, "]" ;
 - **The head.** Examples: `Parcel`, `b::Valid[Instruction]`, `D[P]`, and a local `T` that holds a type. A call result or another expression is no head. A source binds it to a local first: `let T = mk(8); T { a: x }`.
 - **The order.** The fields can come in any order. The printer keeps the written order.
 - **No mixed form.** An entry is `f: e` or a name `f`. A value with no name, for example `P { x + 1 }`, is `S001`.
+- **The base and the commas.** After a field, a `,` stands before `..`: `P { a: x, ..b }`. No `,` follows the base. Thus `P { a: x ..b }` and `P { ..b, }` are `S001`.
 - **No literal in a `for` bound.** The two bounds of a `comptime for` header read no record literal, unless parentheses or brackets hold it. The printer must then write parentheses around a record literal in a bound. Else the print of `for i in 0..(P { n: 2 }.n)` parses again as another tree, and `parse_print` fails. Such a bound is rare, but the parser and the printer still need the rule.
 
 #### 2.2 The short form
@@ -318,7 +321,7 @@ The binding rule `S018` becomes a rule over the leaves:
 - **At least one binding.** A resource with no binding is `S018`, as today. Thus `output u: ();` keeps its error.
 - **A static index.** `line[0] := x; line[1] := line[0];` binds two elements. The index is static, as each index of a target is today (`S011`). A `comptime for` can bind each element: `comptime for i in 0..N { taps[i] := f(i); }`.
 - **Enums.** An enum value has no field (`S010` "Field of an enum"). Thus an enum resource is one part, and a step into it is the `S010` of a read.
-- **No bit range.** A range `r[7:4]` of ADR 0049 is no part. A `UInt` is one leaf. Its `S017` "Bit range as a target" stays.
+- **No bit range and no bit index (`r[7:4]`, `r[3]` on a `UInt`).** A range and a bit index of ADR 0049 are no part. A `UInt` is one leaf. Their `S017` "Bit range as a target" stays.
 - **No hardware condition.** An arm of a hardware `if` holds no `:=`. A `comptime if` selects its bindings in elaboration. Thus the parts of each resource are static, and the check needs no path condition.
 
 The rule has the rule of today as its special case. A design with whole bindings only keeps each result and each text.
@@ -668,7 +671,7 @@ The total is about 2,000 to 3,000 lines in four or five pull requests. No estima
 
 ## Decided questions
 
-The owner decided (a) and (d) on 2026-12-26. The acceptance of this ADR takes the recommendation of the review for each other point. Each point shows two code forms from the corpus:
+The owner decided (a), (d), and (f) on 2026-12-26: the update form `..base` is a part of decision (a). The acceptance of this ADR takes the recommendation of the review for each other point. Each point shows two code forms from the corpus:
 
 - **(a) The record form, jointly with the concatenation of ADR 0049.** Section 1.1 shows the four combinations on one excerpt.
 
@@ -751,7 +754,7 @@ The owner decided (a) and (d) on 2026-12-26. The acceptance of this ADR takes th
   without: let mut n = node(name, CLIENT); n.ids = ids; n.emits = emits; n.supports = supports; return n;
   ```
 
-  Decision: yes. It is the explicit form of a partial value, and it gives the hold of a register a short form.
+  Decided by the owner on 2026-12-26, as a part of (a): yes. It is the explicit form of a partial value, and it gives the hold of a register a short form.
 
 - **(g) A static index in a part binding.**
 
