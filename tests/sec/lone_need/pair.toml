@@ -1,0 +1,14 @@
+# The output of the subject parent is correct only where the constant output `stall` is 1.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_need"
+clock = "clock"
+reset = "reset"

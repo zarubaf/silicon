@@ -1,0 +1,14 @@
+# `lone_parent` with the mutant child and its proof, which gives `FAIL`.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_child"
+clock = "clock"
+reset = "reset"

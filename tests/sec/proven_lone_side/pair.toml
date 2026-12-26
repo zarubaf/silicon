@@ -1,0 +1,14 @@
+# `proven_lone` with the tie of `e0` on the reference, the wrong side.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "lr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "ls"
+clock = "clock"
+reset = "reset"

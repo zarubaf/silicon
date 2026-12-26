@@ -1,0 +1,15 @@
+# A register of the subject parent with a `shared` line reads `x0`, an output of one side
+# with no claim.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "ph"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "ph"
+clock = "clock"
+reset = "reset"

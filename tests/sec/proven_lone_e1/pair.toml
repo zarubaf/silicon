@@ -1,0 +1,14 @@
+# `proven_lone` with the input `e1` tied to 2, which reaches no output with a partner.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "lr"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "ls"
+clock = "clock"
+reset = "reset"

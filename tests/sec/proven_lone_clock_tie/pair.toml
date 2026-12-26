@@ -1,0 +1,14 @@
+# `proven_lone_clock` with a tie of the second clock pin in place of its `same-clock` line.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "lrc"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "ls"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# `lone_parent` with a mutant of the subject parent.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_mutant"
+clock = "clock"
+reset = "reset"

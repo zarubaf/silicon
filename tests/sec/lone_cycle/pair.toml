@@ -1,0 +1,14 @@
+# The subject parent gives `x1`, which reads the input `d` of the child, back to `d`.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pa"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pa_cycle"
+clock = "clock"
+reset = "reset"

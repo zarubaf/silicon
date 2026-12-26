@@ -1,0 +1,15 @@
+# Two children with two proofs: `e1` is 0 in one and 2 in the other, and the subject
+# parent drives both with 0.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pt"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pt"
+clock = "clock"
+reset = "reset"

@@ -1,0 +1,14 @@
+# The reference parent drives the second clock pin of the child through a gate.
+map = "map.txt"
+
+[reference]
+file = "../designs/lone_r.sv"
+top = "pc_gate"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/lone_s.sv"
+top = "pc_gate"
+clock = "clock"
+reset = "reset"
