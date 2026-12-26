@@ -313,7 +313,11 @@ fn root<'a>(
 /// position, and with each private name `$...` replaced by its number of
 /// first use. The kind of a cell stays. A string that holds a private name,
 /// such as the parameter `MEMID` of a memory port, gets the same number in
-/// its quotes, so the port and the line `memory` keep one name.
+/// its quotes, so the port and the line `memory` keep one name. The
+/// attribute `module` names the module of an instance that `flatten` put
+/// into the text, and it has no function. A package names its modules with
+/// its prefix, so a module of a package as a top and the same module in a
+/// parent differ only there (the design, section 4.17).
 fn normal(block: &str) -> String {
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     let mut number = |name: String| {
@@ -324,7 +328,7 @@ fn normal(block: &str) -> String {
     for line in block.lines().skip(1) {
         let words: Vec<&str> = line.split_whitespace().collect();
         if let ["attribute", key, ..] = words.as_slice()
-            && key.ends_with("src")
+            && (key.ends_with("src") || *key == "\\module")
         {
             continue;
         }
@@ -714,6 +718,22 @@ mod tests {
         assert_eq!(fault, "two texts, and the line names no proof of the child");
         let wider = KEPT.replace("memory width 1 size 4", "memory width 1 size 8");
         assert!(same([&kept_of(KEPT), &kept_of(&wider)]).is_some());
+    }
+
+    #[test]
+    fn the_module_of_a_flattened_instance_is_no_part_of_the_text() {
+        let scope = |name: &str| {
+            KEPT.replace(
+                "  cell $add $add$a.sv:5$2\n",
+                &format!(
+                    "  attribute \\module \"{name}\"\n  cell $scopeinfo $flatten\\e\n    \
+                     parameter \\TYPE \"module\"\n  end\n  cell $add $add$a.sv:5$2\n"
+                ),
+            )
+        };
+        let package = kept_of(&scope("rocket$0_1_0r$0h00$RVCExpander"));
+        assert_eq!(same([&package, &kept_of(&scope("RVCExpander"))]), None);
+        assert!(same([&package, &kept_of(KEPT)]).is_some());
     }
 
     #[test]
