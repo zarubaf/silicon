@@ -1,0 +1,15 @@
+# A proof with a fault and a reason: `EXEMPT`.
+map = "map.txt"
+exempt = "#801: a pair of a proof with no evidence"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "acc"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "acc"
+clock = "clock"
+reset = "reset"

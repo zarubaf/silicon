@@ -1,0 +1,14 @@
+# A parent that names a proof of a name that two pairs have: refused.
+map = "map.txt"
+
+[reference]
+file = "../../designs/dup_id.sv"
+top = "top"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../../designs/dup_not.sv"
+top = "top"
+clock = "clock"
+reset = "reset"

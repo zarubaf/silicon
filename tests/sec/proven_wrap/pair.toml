@@ -1,0 +1,14 @@
+# A proof with a stand-in of one text inside it.
+map = "map.txt"
+
+[reference]
+file = "../designs/proof_r.sv"
+top = "wrap"
+clock = "clock"
+reset = "reset"
+
+[subject]
+file = "../designs/proof_s.sv"
+top = "wrap"
+clock = "clock"
+reset = "reset"
