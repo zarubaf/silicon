@@ -1,6 +1,6 @@
 # 34. Packages reach the compiler as a dependency map
 
-- Status: accepted, partly superseded by ADR 0037
+- Status: accepted, partly superseded by ADR 0037 and ADR 0051
 - Date: 2026-12-17
 
 ## Context
