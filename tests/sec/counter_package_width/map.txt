@@ -1,0 +1,2 @@
+# The register of the reference, and the emitted name of the register `count`.
+invariant cnt_q reg$$count

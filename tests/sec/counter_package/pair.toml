@@ -1,0 +1,16 @@
+# `counter_silicon` with the counter as a module of a package with a static argument as the
+# top (the design, section 4.17).
+map = "map.txt"
+
+[reference]
+file = "../designs/counter.sv"
+top = "counter"
+clock = "clk"
+reset = "rst"
+
+[subject]
+file = "../designs/count/lib.si"
+deps = "../designs/count.deps"
+top = "Counter(8)"
+clock = "clock$0clk"
+reset = "clock$0rst"
