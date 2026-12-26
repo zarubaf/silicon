@@ -331,7 +331,7 @@ pub module BreakpointUnit() domains() {
 
 // One instruction of 32 bits and its register fields. The Chisel bundle has the field `rs3` too.
 // In this configuration the reference has no port for it.
-pub struct Expanded {
+pub struct ExpandedInstruction {
     bits: UInt[32],
     rd: UInt[5],
     rs1: UInt[5],
@@ -376,7 +376,7 @@ fn prime(field: UInt[3]) -> UInt[5] {
 // The quadrant 0 by funct3: C.ADDI4SPN, C.FLD, C.LW, C.FLW, a reserved code, C.FSD, C.SW, and
 // C.FSW. The registers are `x8` to `x15`. The reserved code and C.ADDI4SPN with a zero immediate
 // expand to a 32-bit code with no instruction (the opcodes 0x3F and 0x1F).
-fn quadrant_0(c: UInt[16]) -> [Expanded; 8] {
+fn quadrant_0(c: UInt[16]) -> [ExpandedInstruction; 8] {
     let rs1 = prime(b::bits(7, 3, c));
     let rs2 = prime(b::bits(2, 3, c));
     let spn_imm = resize(UInt[12], reinterpret(UInt[10], (UInt[2](0), b::bit(6, c), b::bit(5, c), b::bits(11, 2, c), b::bits(7, 4, c))));
@@ -384,21 +384,21 @@ fn quadrant_0(c: UInt[16]) -> [Expanded; 8] {
     let word_imm = resize(UInt[12], reinterpret(UInt[7], (UInt[2](0), b::bit(6, c), b::bits(10, 3, c), b::bit(5, c))));
     let double_imm = resize(UInt[12], reinterpret(UInt[8], (UInt[3](0), b::bits(10, 3, c), b::bits(5, 2, c))));
     return [
-        Expanded(i_type(spn_opcode, rs2, 0, SP, spn_imm), rs2, SP, rs2),
-        Expanded(i_type(0x07, rs2, 3, rs1, double_imm), rs2, rs1, rs2),
-        Expanded(i_type(0x03, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
-        Expanded(i_type(0x07, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
-        Expanded(s_type(0x3F, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-        Expanded(s_type(0x27, 3, rs1, rs2, double_imm), rs2, rs1, rs2),
-        Expanded(s_type(0x23, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
-        Expanded(s_type(0x27, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
+        ExpandedInstruction(i_type(spn_opcode, rs2, 0, SP, spn_imm), rs2, SP, rs2),
+        ExpandedInstruction(i_type(0x07, rs2, 3, rs1, double_imm), rs2, rs1, rs2),
+        ExpandedInstruction(i_type(0x03, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
+        ExpandedInstruction(i_type(0x07, rs2, 2, rs1, word_imm), rs2, rs1, rs2),
+        ExpandedInstruction(s_type(0x3F, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
+        ExpandedInstruction(s_type(0x27, 3, rs1, rs2, double_imm), rs2, rs1, rs2),
+        ExpandedInstruction(s_type(0x23, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
+        ExpandedInstruction(s_type(0x27, 2, rs1, rs2, word_imm), rs2, rs1, rs2),
     ];
 }
 
 // The quadrant 1 by funct3: C.ADDI, C.JAL, C.LI, C.ADDI16SP or C.LUI, the arithmetic group, C.J,
 // C.BEQZ, and C.BNEZ. A zero immediate of C.ADDI16SP or C.LUI is reserved: the expansion has the
 // opcode 0x1F or 0x3F. C.LUI with `rd` 0 expands as C.ADDI16SP, an ADDI to `x0`.
-fn quadrant_1(c: UInt[16]) -> [Expanded; 8] {
+fn quadrant_1(c: UInt[16]) -> [ExpandedInstruction; 8] {
     let rd = b::bits(7, 5, c);
     let rs1 = prime(b::bits(7, 3, c));
     let rs2 = prime(b::bits(2, 3, c));
@@ -440,20 +440,20 @@ fn quadrant_1(c: UInt[16]) -> [Expanded; 8] {
         _ => r_type(op_opcode, rs1, op_funct3, rs1, rs2, op_funct7),
     };
     return [
-        Expanded(i_type(0x13, rd, 0, rd, imm_12), rd, rd, rs2),
-        Expanded(j_type(0x6F, RA, jump), RA, rd, rs2),
-        Expanded(i_type(0x13, rd, 0, X0, imm_12), rd, X0, rs2),
-        Expanded(upper, rd, rd, rs2),
-        Expanded(arith, rs1, rs1, rs2),
-        Expanded(j_type(0x6F, X0, jump), X0, rs1, rs2),
-        Expanded(b_type(0x63, 0, rs1, X0, branch), rs1, rs1, X0),
-        Expanded(b_type(0x63, 1, rs1, X0, branch), X0, rs1, X0),
+        ExpandedInstruction(i_type(0x13, rd, 0, rd, imm_12), rd, rd, rs2),
+        ExpandedInstruction(j_type(0x6F, RA, jump), RA, rd, rs2),
+        ExpandedInstruction(i_type(0x13, rd, 0, X0, imm_12), rd, X0, rs2),
+        ExpandedInstruction(upper, rd, rd, rs2),
+        ExpandedInstruction(arith, rs1, rs1, rs2),
+        ExpandedInstruction(j_type(0x6F, X0, jump), X0, rs1, rs2),
+        ExpandedInstruction(b_type(0x63, 0, rs1, X0, branch), rs1, rs1, X0),
+        ExpandedInstruction(b_type(0x63, 1, rs1, X0, branch), X0, rs1, X0),
     ];
 }
 
 // The quadrant 2 by funct3: C.SLLI, C.FLDSP, C.LWSP, C.FLWSP, the jump and move group, C.FSDSP,
 // C.SWSP, and C.FSWSP. C.LWSP to `x0` is reserved and expands with the opcode 0x1F.
-fn quadrant_2(c: UInt[16]) -> [Expanded; 8] {
+fn quadrant_2(c: UInt[16]) -> [ExpandedInstruction; 8] {
     let rd = b::bits(7, 5, c);
     let rs2 = b::bits(2, 5, c);
     let shift = resize(UInt[12], reinterpret(UInt[6], (rs2, b::bit(12, c))));
@@ -468,25 +468,25 @@ fn quadrant_2(c: UInt[16]) -> [Expanded; 8] {
     let jump = if (rd != X0) { i_type(0x67, X0, 0, rd, 0) } else { UInt[32](0x1F) };
     let link = if (rd != X0) { i_type(0x67, RA, 0, rd, 0) } else { UInt[32](0x00100073) };
     let moved = if (rs2 != X0) {
-        Expanded(r_type(0x33, rd, 0, X0, rs2, 0), rd, X0, rs2)
+        ExpandedInstruction(r_type(0x33, rd, 0, X0, rs2, 0), rd, X0, rs2)
     } else {
-        Expanded(jump, X0, rd, rs2)
+        ExpandedInstruction(jump, X0, rd, rs2)
     };
     let added = if (rs2 != X0) {
-        Expanded(r_type(0x33, rd, 0, rd, rs2, 0), rd, rd, rs2)
+        ExpandedInstruction(r_type(0x33, rd, 0, rd, rs2, 0), rd, rd, rs2)
     } else {
-        Expanded(link, RA, rd, rs2)
+        ExpandedInstruction(link, RA, rd, rs2)
     };
     let jump_group = if (b::bit(12, c)) { added } else { moved };
     return [
-        Expanded(i_type(0x13, rd, 1, rd, shift), rd, rd, rs2),
-        Expanded(i_type(0x07, rd, 3, SP, double_imm), rd, SP, rs2),
-        Expanded(i_type(load_opcode, rd, 2, SP, word_imm), rd, SP, rs2),
-        Expanded(i_type(0x07, rd, 2, SP, word_imm), rd, SP, rs2),
+        ExpandedInstruction(i_type(0x13, rd, 1, rd, shift), rd, rd, rs2),
+        ExpandedInstruction(i_type(0x07, rd, 3, SP, double_imm), rd, SP, rs2),
+        ExpandedInstruction(i_type(load_opcode, rd, 2, SP, word_imm), rd, SP, rs2),
+        ExpandedInstruction(i_type(0x07, rd, 2, SP, word_imm), rd, SP, rs2),
         jump_group,
-        Expanded(s_type(0x27, 3, SP, rs2, store_double_imm), rd, SP, rs2),
-        Expanded(s_type(0x23, 2, SP, rs2, store_word_imm), rd, SP, rs2),
-        Expanded(s_type(0x27, 2, SP, rs2, store_word_imm), rd, SP, rs2),
+        ExpandedInstruction(s_type(0x27, 3, SP, rs2, store_double_imm), rd, SP, rs2),
+        ExpandedInstruction(s_type(0x23, 2, SP, rs2, store_word_imm), rd, SP, rs2),
+        ExpandedInstruction(s_type(0x27, 2, SP, rs2, store_word_imm), rd, SP, rs2),
     ];
 }
 
@@ -500,14 +500,14 @@ fn is_compressed(x: UInt[32]) -> Bool {
 
 // The 32-bit form of `x` with its register fields. A compressed instruction in the low 16 bits
 // expands, and its high 16 bits have no effect. An instruction of 32 bits passes through.
-fn expand(x: UInt[32]) -> Expanded {
+fn expand(x: UInt[32]) -> ExpandedInstruction {
     let c = x.b::bits(0, 16);
     let funct3 = x.b::bits(13, 3);
     return match (x.b::bits(0, 2)) {
         0 => b::select(quadrant_0(c), funct3),
         1 => b::select(quadrant_1(c), funct3),
         2 => b::select(quadrant_2(c), funct3),
-        _ => Expanded(x, x.b::bits(7, 5), x.b::bits(15, 5), x.b::bits(20, 5)),
+        _ => ExpandedInstruction(x, x.b::bits(7, 5), x.b::bits(15, 5), x.b::bits(20, 5)),
     };
 }
 
@@ -618,44 +618,45 @@ pub module PMPChecker() domains() {
     io_x := result.x;
 }
 
-// `InstructionBuffer`: a port of src/main/scala/rocket/IBuf.scala (Apache-2.0) with the bundles of
-// the Chisel source as records.
+// `IBuf`: a port of src/main/scala/rocket/IBuf.scala (Apache-2.0) with the bundles of the Chisel
+// source as records.
 
 // The fetch exceptions of a parcel: a page fault, a guest page fault, and an access fault. The
-// Chisel bundle `FrontendExceptions` holds each flag in a field `inst`.
-pub struct FetchExceptions {
+// Chisel bundle holds each flag in a field `inst`, as `pf.inst`.
+pub struct FrontendExceptions {
     pf: Bool,
     gf: Bool,
     ae: Bool,
 }
 
-// A fetch word from the front end, the Chisel bundle `FrontendResp`. The configuration has no
-// branch target buffer, and no module reads the mask, so the record has neither.
-pub struct FetchResponse {
+// A fetch word from the front end. The configuration has no branch target buffer, and no module
+// reads the mask, so the record has neither.
+pub struct FrontendResp {
     pc: UInt[32],
     data: UInt[32],
-    xcpt: FetchExceptions,
+    xcpt: FrontendExceptions,
     replay: Bool,
 }
 
-// An instruction for the decode stage, the Chisel bundle `Instruction`. `xcpt0` holds the fetch
-// exceptions of its first parcel, and `xcpt1` those of its second parcel. `inst` is the 32-bit
-// form, and `raw` is the instruction before the expansion.
+// An instruction for the decode stage. `xcpt0` holds the fetch exceptions of its first parcel,
+// and `xcpt1` those of its second parcel. `inst` is the 32-bit form, and `raw` is the instruction
+// before the expansion.
 pub struct Instruction {
-    xcpt0: FetchExceptions,
-    xcpt1: FetchExceptions,
+    xcpt0: FrontendExceptions,
+    xcpt1: FrontendExceptions,
     replay: Bool,
     rvc: Bool,
-    inst: Expanded,
+    inst: ExpandedInstruction,
     raw: UInt[32],
 }
 
-// A parcel of 16 bits that the buffer keeps for the next cycle, with its address and the status
-// of its fetch.
+// The parcel of 16 bits that the buffer keeps for the next cycle, with its address and the status
+// of its fetch. The Chisel register `buf` is a whole `FrontendResp`, but this configuration keeps
+// only the upper parcel of a word.
 struct Parcel {
     pc: UInt[32],
-    bits: UInt[16],
-    xcpt: FetchExceptions,
+    data: UInt[16],
+    xcpt: FrontendExceptions,
     replay: Bool,
 }
 
@@ -665,44 +666,46 @@ type Parcels = UInt[2];
 // The instruction buffer of the Rocket core as `TinyRocketConfig` configures it. A fetch word of
 // 32 bits holds two parcels of 16 bits. A fetch to the upper parcel of a word brings only that
 // parcel. In each cycle the buffer gives the decode stage one instruction, which starts at the
-// kept parcel, else at the first parcel of the word. A compressed instruction takes one parcel,
-// and each other instruction takes two.
+// parcel in the buffer, else at the first parcel of the word. A compressed instruction takes one
+// parcel, and each other instruction takes two.
 //
 // The buffer keeps at most one parcel: the upper parcel of a word, when the decode stage is ready
 // and takes each other parcel of that word. Thus it also keeps the only parcel of a fetch to the
 // upper parcel when the core takes nothing. A 32-bit instruction that starts in the upper parcel
 // waits for the next word. A kill empties the buffer.
-pub module InstructionBuffer() {
-    input imem: b::Valid[FetchResponse];
+pub module IBuf() {
+    input imem: b::Valid[FrontendResp];
     output imem_ready: Bool;
     input kill: Bool;
     output pc: UInt[32];
     output inst: b::Valid[Instruction];
     input inst_ready: Bool;
 
-    reg held: Bool = false;
-    reg kept: Parcel = _;
+    // `nBufValid` in Chisel: a count of 0 or 1 parcels, thus a flag here.
+    reg buf_valid: Bool = false;
+    reg buf: Parcel = _;
 
     let resp = imem.data;
     let halves = reinterpret([UInt[16]; 2], resp.data);
     let from_upper = resp.pc.b::bit(1);
     let first = if (from_upper) { halves[1] } else { halves[0] };
-    let raw = if (held) { b::cat(first, kept.bits) } else { b::cat(halves[1], first) };
+    let raw = if (buf_valid) { b::cat(first, buf.data) } else { b::cat(halves[1], first) };
     let rvc = is_compressed(raw);
 
-    // The parcels of this cycle are the kept parcel, then the parcels of the word.
+    // The parcels of this cycle are the parcel in the buffer, then the parcels of the word.
     let n_ic = if (from_upper) { Parcels(1) } else { 2 };
-    let n_buf = if (held) { Parcels(1) } else { 0 };
+    let n_buf = if (buf_valid) { Parcels(1) } else { 0 };
     let n_valid = (if (imem.valid) { n_ic } else { 0 }) +% n_buf;
-    // A kept parcel with a replay goes to the core alone, so that the core fetches it again.
-    let buf_replay = held && kept.replay;
+    // A parcel in the buffer with a replay goes to the core alone, so that the core fetches it
+    // again.
+    let buf_replay = buf_valid && buf.replay;
     let full_insn = rvc || n_valid >= 2 || buf_replay;
     let size = if (rvc) { Parcels(1) } else { 2 };
     let n_ready = if (full_insn) { size } else { 0 };
 
-    // The core takes the kept parcel first. The front end may send the next word when at most one
-    // parcel of this word is left, and the buffer keeps that parcel. Nothing moves while the
-    // decode stage is not ready.
+    // The core takes the parcel in the buffer first. The front end may send the next word when at
+    // most one parcel of this word is left, and the buffer keeps that parcel. Nothing moves while
+    // the decode stage is not ready.
     let buf_drained = n_ready >= n_buf;
     let n_ic_ready = n_ready -% n_buf;
     let n_ic_left = n_ic -% n_ic_ready;
@@ -710,19 +713,19 @@ pub module InstructionBuffer() {
     // The address of the upper parcel has the bit 1 set.
     let upper = Parcel(resp.pc | 2, halves[1], resp.xcpt, resp.replay);
 
-    let ic_replay0 = buf_replay || (resp.replay && n_valid >= 1 && !held);
+    let ic_replay0 = buf_replay || (resp.replay && n_valid >= 1 && !buf_valid);
     let ic_replay1 = resp.replay && n_valid >= 2;
-    let xcpt0 = if (held) { kept.xcpt } else { resp.xcpt };
-    let xcpt1 = if (rvc) { FetchExceptions() } else { resp.xcpt };
+    let xcpt0 = if (buf_valid) { buf.xcpt } else { resp.xcpt };
+    let xcpt1 = if (rvc) { FrontendExceptions() } else { resp.xcpt };
     let replay = ic_replay0 || (!rvc && ic_replay1);
     // The port `inst` has the name of the field `inst`, so the call `expand` stands for a local.
     let data = Instruction(xcpt0, xcpt1, replay, rvc, expand(raw), raw);
     let valid = n_valid >= 1 && full_insn;
 
-    held := !kill && (load || (held && !(inst_ready && buf_drained)));
-    kept := if (load) { upper } else { kept };
+    buf_valid := !kill && (load || (buf_valid && !(inst_ready && buf_drained)));
+    buf := if (load) { upper } else { buf };
     imem_ready := inst_ready && buf_drained && (n_ic_ready >= n_ic || n_ic_left <= 1);
-    pc := if (held) { kept.pc } else { resp.pc };
+    pc := if (buf_valid) { buf.pc } else { resp.pc };
     inst := b::Valid[Instruction](data, valid);
 }
 
@@ -2556,7 +2559,7 @@ pub module Rocket() {
     // index `~N` of the Chisel `RegFile`, so each word pairs with the word of the reference memory.
     reg rf: [UInt[32]; 31] = _;
 
-    instance ibuf = InstructionBuffer();
+    instance ibuf = IBuf();
     instance csr = CSRFile();
     instance bpu = BreakpointUnit();
     instance alu = RocketALU();
@@ -2776,9 +2779,9 @@ pub module Rocket() {
         || csr.io_csr_stall || id_reg_pause || trace_stall;
     let ctrl_killd = !ibuf.inst.valid || id.replay || take_pc || ctrl_stalld || csr.io_interrupt;
 
-    let fetch_xcpt = FetchExceptions(io_imem_resp_bits_xcpt_pf_inst, io_imem_resp_bits_xcpt_gf_inst, io_imem_resp_bits_xcpt_ae_inst);
-    let fetched = FetchResponse(io_imem_resp_bits_pc, io_imem_resp_bits_data, fetch_xcpt, io_imem_resp_bits_replay);
-    ibuf.imem := b::Valid[FetchResponse](fetched, io_imem_resp_valid);
+    let fetch_xcpt = FrontendExceptions(io_imem_resp_bits_xcpt_pf_inst, io_imem_resp_bits_xcpt_gf_inst, io_imem_resp_bits_xcpt_ae_inst);
+    let fetched = FrontendResp(io_imem_resp_bits_pc, io_imem_resp_bits_data, fetch_xcpt, io_imem_resp_bits_replay);
+    ibuf.imem := b::Valid[FrontendResp](fetched, io_imem_resp_valid);
     ibuf.kill := take_pc;
     ibuf.inst_ready := !ctrl_stalld;
 
