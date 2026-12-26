@@ -1,0 +1,16 @@
+# The `Rocket` of the package `rocket` against a thin mutant of its wrapper.
+names = true
+
+[reference]
+file = "../designs/rocket.si"
+deps = "../../../lib/rocket.deps"
+top = "Core()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/rocket_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Core()"
+clock = "clock$0clk"
+reset = "clock$0rst"
