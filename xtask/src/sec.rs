@@ -206,15 +206,17 @@ pub(crate) fn emitted(source: &Source, silicon: &Path, dir: &Path) -> Result<(Pa
     if let Some(deps) = &source.deps {
         build.arg("--deps").arg(deps);
     }
-    let out = build
-        .arg("--no-validate")
-        .arg("--out")
-        .arg(&prefix)
-        .output()?;
+    build.arg("--no-validate").arg("--out").arg(&prefix);
+    let out = process::run(&mut build, engine::LIMIT)?;
+    let limit = engine::LIMIT.as_secs();
     ensure!(
-        out.status.success(),
+        out.end != process::End::Limit,
+        "`silicon build` does not end in its time limit of {limit} s"
+    );
+    ensure!(
+        out.end == process::End::Code(0),
         "`silicon build` fails:\n{}",
-        build_error(&out.stdout, &out.stderr)
+        build_error(out.stdout.as_bytes(), out.stderr.as_bytes())
     );
     let models = prefix.with_extension("models.sv");
     ensure!(

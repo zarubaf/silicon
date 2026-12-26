@@ -6,13 +6,14 @@
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
 use super::child::{self, Kept};
 use super::miter::{FREE, Miter, SIDES, TOP};
 use super::pattern::concatenations;
-use super::process;
+use super::process::{self, End};
 use super::rtlil;
 
 /// The tools that the check runs. The development shell has each of them.
@@ -29,11 +30,42 @@ pub const DEPTH: usize = 5;
 /// The limit of one engine run, in seconds.
 const TIMEOUT: usize = 300;
 
+/// The limit of a run of `sby`. `sby` stops its engines at [`TIMEOUT`], so
+/// this limit stops only a `sby` that does not stop.
+const SBY_LIMIT: Duration = Duration::from_secs(TIMEOUT as u64 + 60);
+
+/// The limit of a run of Yosys or of a version query of a tool.
+pub const LIMIT: Duration = Duration::from_mins(30);
+
+/// Runs `command` with the time limit `limit`. A failed run is an error that
+/// names the program, its exit, or the limit.
+fn checked(command: &mut Command, limit: Duration) -> Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let out = process::run(command, limit)?;
+    match out.end {
+        End::Code(0) => Ok(()),
+        End::Code(code) => bail!(
+            "`{program}` fails (exit code {code}):\n{}{}",
+            out.stdout,
+            out.stderr
+        ),
+        End::Signal(signal) => bail!(
+            "the signal {signal} ends `{program}`:\n{}{}",
+            out.stdout,
+            out.stderr
+        ),
+        End::Limit => bail!(
+            "`{program}` does not end in its time limit of {} s",
+            limit.as_secs()
+        ),
+    }
+}
+
 /// Fails with a message that names the first tool that does not start.
 pub fn require() -> Result<()> {
     for (tool, flag) in TOOLS {
         let help = "run `cargo xtask sec` in the development shell (`nix develop`)";
-        let started = Command::new(tool).arg(flag).output();
+        let started = checked(Command::new(tool).arg(flag), LIMIT);
         started.with_context(|| format!("cannot run `{tool}`: {help}"))?;
     }
     Ok(())
@@ -47,15 +79,7 @@ fn yosys(dir: &Path, commands: &[String]) -> Result<()> {
     command
         .args(["-q", "-e", ".", "-s", "run.ys"])
         .current_dir(dir);
-    let out = command.output().context("cannot run `yosys`")?;
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
-    );
-    if !out.status.success() {
-        bail!("Yosys fails ({}):\n{stdout}{stderr}", out.status);
-    }
-    Ok(())
+    checked(&mut command, LIMIT)
 }
 
 /// The selection of each register cell of [`rtlil::REGISTERS`] that drives
@@ -203,17 +227,26 @@ pub enum Status {
     Unknown,
 }
 
-/// Reads the log of `sby`: the status, and each failed assertion and each
-/// reached cover of a trace from the start, by label and cycle. `sby` gives
-/// no step for an event of step 0. An event of a failed induction step has
-/// no step either, and its trace does not start at cycle 0, so it does not
-/// count.
-fn parse_log(log: &str) -> Result<(Status, Vec<(String, usize)>)> {
-    let done = log
-        .lines()
-        .rev()
-        .find_map(|l| l.split_once("DONE (")?.1.split_once(','));
+/// Reads the log of a `sby` that exited with the code `code`: the status,
+/// and each failed assertion and each reached cover of a trace from the
+/// start, by label and cycle. The last line `DONE (<status>, rc=<code>)`
+/// gives the status, and its code must equal the exit code. Thus a log
+/// that ends before this line, or a log of a `sby` that did not finish,
+/// gives no status. `sby` gives no step for an event of step 0. An event of
+/// a failed induction step has no step either, and its trace does not
+/// start at cycle 0, so it does not count.
+fn parse_log(log: &str, code: i32) -> Result<(Status, Vec<(String, usize)>)> {
+    let done = log.lines().rev().find_map(|l| {
+        l.split_once("DONE (")?
+            .1
+            .trim_end()
+            .strip_suffix(')')?
+            .split_once(", rc=")
+    });
     let status = match done {
+        Some((_, rc)) if rc.parse() != Ok(code) => {
+            bail!("`sby` exits with the code {code} after the line `DONE (.., rc={rc})`:\n{log}")
+        }
         Some(("PASS", _)) => Status::Pass,
         Some(("FAIL", _)) => Status::Fail,
         Some(("UNKNOWN" | "TIMEOUT", _)) => Status::Unknown,
@@ -271,14 +304,20 @@ pub fn sby(
     command
         .args(["-f", &format!("{name}.sby")])
         .current_dir(dir);
-    verdict(&mut command).with_context(|| format!("`{engine}` in the mode `{mode}`"))
+    verdict(&mut command, SBY_LIMIT).with_context(|| format!("`{engine}` in the mode `{mode}`"))
 }
 
-/// Runs the `sby` of `command` and reads its log ([`parse_log`]).
-fn verdict(command: &mut Command) -> Result<(Status, Vec<(String, usize)>)> {
-    let out = process::grouped(command).context("cannot run `sby`")?;
-    let log = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
-    parse_log(&log)
+/// Runs the `sby` of `command` with the time limit `limit` and reads its
+/// log ([`parse_log`]). A `sby` that the limit stops gives no result, also
+/// when its log holds one. A `sby` that a signal ends is an error.
+fn verdict(command: &mut Command, limit: Duration) -> Result<(Status, Vec<(String, usize)>)> {
+    let out = process::run(command, limit)?;
+    let log = out.stdout + &out.stderr;
+    match out.end {
+        End::Limit => Ok((Status::Unknown, Vec::new())),
+        End::Signal(signal) => bail!("the signal {signal} ends `sby`:\n{log}"),
+        End::Code(code) => parse_log(&log, code),
+    }
 }
 
 #[cfg(test)]
@@ -290,7 +329,83 @@ mod tests {
             .iter()
             .map(|l| format!("SBY 0:00:00 [p] {l}\n"))
             .collect();
-        parse_log(&lines.concat())
+        let log = lines.concat();
+        // The exit code of `sby` equals the code of its last line.
+        let code = log
+            .rsplit_once("rc=")
+            .and_then(|(_, c)| c.split(')').next()?.parse().ok());
+        parse_log(&log, code.unwrap_or_default())
+    }
+
+    /// The command `python3 -c code`.
+    fn stub(code: &str) -> Command {
+        let mut command = Command::new("python3");
+        command.args(["-c", code]);
+        command
+    }
+
+    /// A line of the log of `sby`, with no end of line.
+    const PASS: &str = "SBY 0:00:00 [p] DONE (PASS, rc=0)";
+
+    #[test]
+    fn an_engine_at_its_time_limit_gives_no_result() {
+        let hangs = verdict(
+            &mut stub("import time; time.sleep(600)"),
+            Duration::from_secs(1),
+        );
+        assert_eq!(hangs.unwrap(), (Status::Unknown, Vec::new()));
+        // A proof in the log of a `sby` that does not end is no proof.
+        let code = format!("import time; print('{PASS}', flush=True); time.sleep(600)");
+        let proof = verdict(&mut stub(&code), Duration::from_secs(1));
+        assert_eq!(proof.unwrap(), (Status::Unknown, Vec::new()));
+    }
+
+    #[test]
+    fn an_engine_that_fails_or_that_a_signal_ends_gives_an_error() {
+        let limit = Duration::from_secs(60);
+        let error = "import sys; print('Traceback'); sys.exit(16)";
+        assert!(verdict(&mut stub(error), limit).is_err());
+        // A log that a kill cuts in its last line, and a whole log of a killed `sby`.
+        for line in [&PASS[..PASS.len() - 1], PASS] {
+            let code = format!(
+                "import os, signal, sys; sys.stdout.write('{line}'); sys.stdout.flush(); \
+                 os.kill(os.getpid(), signal.SIGKILL)"
+            );
+            assert!(verdict(&mut stub(&code), limit).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_cut_log_or_an_exit_code_against_the_log_gives_an_error() {
+        let limit = Duration::from_secs(60);
+        for (line, exit) in [
+            (&PASS[..PASS.len() - 1], 0),
+            (&PASS[..PASS.len() - 3], 0),
+            (PASS, 2),
+        ] {
+            let code = format!("import sys; sys.stdout.write('{line}'); sys.exit({exit})");
+            assert!(verdict(&mut stub(&code), limit).is_err(), "{line}");
+        }
+        let code = format!("print('{PASS}')");
+        assert_eq!(
+            verdict(&mut stub(&code), limit).unwrap(),
+            (Status::Pass, Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_proof_stands_when_a_process_of_the_engine_stays_alive() {
+        // An engine of `sby` in a process group of its own holds the stdout of `sby` open.
+        let code = format!(
+            "import os, time\nif os.fork() == 0:\n    os.setpgrp()\n    time.sleep(600)\n\
+             print('{PASS}', flush=True)\n"
+        );
+        let mark = format!("SEC_TEST={}.engine", std::process::id());
+        let mut command = stub(&code);
+        command.env("SEC_TEST", mark.split_once('=').unwrap().1);
+        let run = verdict(&mut command, Duration::from_secs(60));
+        assert_eq!(run.unwrap(), (Status::Pass, Vec::new()));
+        assert_eq!(process::members(&mark), Vec::<u32>::new());
     }
 
     #[test]
