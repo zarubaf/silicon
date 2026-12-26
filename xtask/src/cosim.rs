@@ -621,31 +621,21 @@ mod tests {
     fn an_output_after_the_reset_does_not_compare_in_cycle_0() {
         let plan = Plan {
             clocks: 1,
-            reset: true,
             inputs: &[],
             steps: 3,
             reset_percent: 0,
         };
         let schedule = stimulus::schedule(&plan, &mut Random::new(1));
-        let shown = |values: [&str; 3]| -> Vec<Vec<String>> {
-            values
-                .iter()
-                .map(|v| vec![(*v).to_owned(), "0".to_owned()])
-                .collect()
+        let shown = |v: [&str; 3]| v.map(|v| vec![v.to_owned(), "0".to_owned()]).to_vec();
+        let first = |sides: &[Vec<Vec<String>>; 2], after: &[String]| {
+            first_mismatch(sides, &["p", "q"], after, &schedule)
         };
         let sides = [shown(["1", "2", "3"]), shown(["0", "2", "3"])];
-        let outputs = ["p", "q"];
-        assert_eq!(
-            first_mismatch(&sides, &outputs, &[], &schedule),
-            Some((0, 0))
-        );
+        assert_eq!(first(&sides, &[]), Some((0, 0)));
         let after = ["p".to_owned()];
-        assert_eq!(first_mismatch(&sides, &outputs, &after, &schedule), None);
+        assert_eq!(first(&sides, &after), None);
         let late = [shown(["1", "2", "3"]), shown(["1", "5", "3"])];
-        assert_eq!(
-            first_mismatch(&late, &outputs, &after, &schedule),
-            Some((1, 0))
-        );
+        assert_eq!(first(&late, &after), Some((1, 0)));
         assert_eq!(place(1, &schedule, 1), "in cycle 1 with the clock at 1");
         assert_eq!(place(2, &schedule, 2), "in step 2 (cycle 1)");
     }
@@ -657,7 +647,7 @@ mod tests {
             width,
             words: Vec::new(),
         };
-        let pairs = map::parse("child u v\nshared a a\n").unwrap();
+        let pairs = map::parse("child u v\nshared a a\n").unwrap().pairs;
         let reference = [variable("u.h", 4), variable("u.g", 2), variable("a", 1)];
         let subject = [variable("v.g", 2), variable("v.h", 4), variable("a", 1)];
         let paths = |[r, s]: [Vec<Variable>; 2]| {
@@ -671,7 +661,7 @@ mod tests {
         assert_eq!(error.unwrap(), "the child `u`/`v` has two shapes of `h`");
         let found = child_variables(&pairs, [&reference, &[variable("v.h", 4)]]).unwrap();
         assert_eq!(paths(found), "u.h v.h");
-        let targets = line_targets(&map::parse("power-on {a, b[3:2]} m[1]\n").unwrap(), 0);
+        let targets = line_targets(&map::parse("power-on {a, b[3:2]} m[1]\n").unwrap().pairs, 0);
         assert_eq!(
             targets,
             [vec!["dut.\\a ".to_owned(), "dut.\\b [3:2]".to_owned()]]
