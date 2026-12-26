@@ -1330,7 +1330,7 @@ The rule of this section is normative for `cargo xtask sec` and `cargo xtask cos
 
 > A port of one side has no partner on the other side, by a `port` line or by its name.
 > The tool refuses two ports of one name with two widths or two directions.
-> Three kinds of map line name a port of one side: `tie`, `same-clock`, and `constant`.
+> Four kinds of map line name a port of one side: `tie`, `same-clock`, `constant`, and `drop`.
 > The second field of such a line is the side of the port: `reference` or `subject`.
 > The third field is the port.
 > The line `tie <side> <port> <value>` names an input.
@@ -1341,22 +1341,23 @@ The rule of this section is normative for `cargo xtask sec` and `cargo xtask cos
 > The reading of the side takes the input as a clock.
 > The input is no clock of the pair, so it changes no count, no position, and no mode (section 4.10).
 > Each input of one side needs exactly one `tie` or `same-clock` line.
-> The miter does not compare an output of one side.
-> The line `constant <side> <port> <value>` names such an output.
+> Each output of one side needs exactly one `drop` or `constant` line.
+> An output with no such line keeps the fault of a port with no partner, so the tool refuses the pair.
+> The line `drop <side> <port>` leaves the output out of the claim, and the miter does not compare it.
+> The line `constant <side> <port> <value>` names such an output too.
 > The miter asserts that the output equals the value in each step from step 0 on.
 > A value is a decimal number, a hexadecimal number after `0x`, or a binary number after `0b`.
 > It must fit the width of its port.
 > The result line lists each tie, each `same-clock` line, and each constant.
-> It also gives the number of the other outputs of one side on each side.
-> A short SHA-256 digest of the ports of one side follows.
+> It also lists each output of a `drop` line by its side and its name.
 > The tool checks six conditions with no engine, or it refuses the pair.
 > First, a `tie` line names an input of one side.
-> A `constant` line names an output of one side.
+> A `constant` line and a `drop` line name an output of one side.
 > Second, a `same-clock` line names no data port of its side and no port of the other side.
 > Its clock is a clock of its side.
-> Third, a port is in at most one line of the three kinds.
+> Third, a port is in at most one line of the four kinds.
 > Fourth, each value is a number that fits its port.
-> Fifth, each input of one side is in a line.
+> Fifth, each input and each output of one side is in a line.
 > Sixth, the key `after_reset` names only outputs with a partner (section 4.14).
 
 A library module has the full interface of its Chisel module (`lib/rocket/README.md`).
@@ -1370,6 +1371,14 @@ It reads one of the 144 outputs, `io_rw_stall`.
 Without this rule, such a child needs a wrapper with the border of the reference.
 That wrapper is another text than the instance in the parent (section 4.15).
 
+An output with no partner leaves the claim only by a `drop` line that names it.
+Without the line, a renamed or a lost output could turn the refusal of a pair into a `PASS`.
+An output of the reference is the more dangerous case, because the reference is the truth.
+Thus the result line names each output of a `drop` line on both sides, not only their count.
+The form is one line for each port, with no pattern and no file of names.
+The map then holds each name, and the result line repeats it.
+The proof of `CSRFile` has 143 such lines, one for each output of the library module that the reference lacks.
+
 #### A child with ports of one side
 
 > The proof of a child (section 4.15) can have ports of one side.
@@ -1379,7 +1388,7 @@ That wrapper is another text than the instance in the parent (section 4.15).
 > No cell can be between them.
 > The tool checks this net with no engine, or it refuses the stand-in.
 > An output pin of a `constant` line reads the value of the constant on its side.
-> Each other output pin of one side has its own free value on its side in each step.
+> Each output pin of a `drop` line of the proof has its own free value on its side in each step.
 > The check of a cycle (section 4.8) has a node for each pin of one side.
 > The graph holds the paths of the text of the pin.
 > The record of the proof holds each port of one side with its line.
@@ -1387,12 +1396,13 @@ That wrapper is another text than the instance in the parent (section 4.15).
 
 #### Soundness
 
-The claim of a pair with lines of the three kinds has this form.
+The claim of a pair with lines of the four kinds has this form.
 Take each input sequence in which each tied input holds its value in each step.
 In it, each `same-clock` input equals its clock.
 Take each pair of power-on states that the lines of registers permit, and the reset of section 4.1 at the start.
 Then each output with a partner is equal on the two sides from step 0 on.
 Each `constant` output holds its value.
+The claim says nothing about an output of a `drop` line, and the result line names each such output.
 
 - **A tie.**
   The tied input is no free input of the miter.
@@ -1510,12 +1520,15 @@ The modes are one step in each cycle, and steps with a scratch switch.
 | `proven_lone_side` | A tie on the side that does not have the port | Refused |
 | `proven_lone_clock_tie` | A tie on a pin of a clock | Refused |
 | `proven_lone_clock_none` | A second clock pin of one side with no line | Refused |
+| `drop_renamed` | Each side has an output under another name and with another value, and the map has no `drop` line. | Refused |
+| `drop_reference`, `drop_subject` | An output of one side, and the map has no `drop` line | Refused |
 | `lone_two_proofs` | Two proofs of one child with ties of two values, and the parent gives both pins the first value | `FAIL` in cycle 0, on the pin |
 | `lone_cycle` | An output of one side gives a path back to an input of its child. | Refused |
 | `lone_parent_mutant`, `lone_parent_clock_mutant` | A mutant of the parent | `FAIL` |
 | `proven_lone_mutant`, `proven_lone_clock_mutant`, `lone_parent_child`, `lone_parent_clock_child` | A mutant of the child, and the parents that name its proof | `FAIL`, or refused |
 
 These pairs are correct, and each passes.
+The pairs `drop_renamed_line`, `drop_reference_line`, and `drop_subject_line` pass with a `drop` line, and their result lines name the outputs.
 They are `proven_lone`, `proven_lone_e1`, `proven_lone_clock`, `lone_parent`, `lone_parent_clock`, and `lone_free_dead`.
 The pair `proven_lone` is at the top level.
 It has two ties, a constant, and two outputs of one side with no claim.
