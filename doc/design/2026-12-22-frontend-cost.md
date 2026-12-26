@@ -645,13 +645,17 @@ ADR 0043 adds this charge ([the front-end spec](2026-10-09-frontend.md), section
   Take the call `b::select(table, index)` and the signature `select(comptime T, comptime W, items: [T; 1 << W], index: UInt[W])`.
   The walk visits `[T; 1 << W]`, `T`, and `1 << W` of `items`, then `UInt[W]` and `W` of `index`, so it charges 5.
 
-ADR 0049 adds this charge ([the front-end spec](2026-10-09-frontend.md), sections 5.1 and 7.4):
+ADR 0049 adds this charge ([the front-end spec](2026-10-09-frontend.md), sections 5.1, 5.2, and 7.4):
 
-- **Bit range.**
-  The node of a bit range `x[hi:lo]` charges 1.
-  Then its base, `hi`, and `lo` charge as expressions in source order, as the base and the index of an index do.
-  A bit index `x[i]` is an index node, so it keeps the charges of an index.
-  The lowering charges 1 for the one `extract` node of either form, as for each core node.
+- **Bit range and bit index.**
+  The node of a bit range `x[hi:lo]` or of a bit index `x[i]` of a `UInt` charges 1.
+  Then its base and its bounds charge as expressions in source order.
+  The other charges come after check 4 of section 5.2.
+  On a hardware `UInt`, the `extract` node charges 2, as a hardware operation with one operand.
+  This is the charge of each `extract` node of a binder (slice 3, **Binders**).
+  On a static `UInt`, either form makes a new value, so it charges the size of its result.
+  Thus neither form only refers to a value, as an index of a container does.
+  The lowering charges 1 for the one `extract` node, as for each core node.
 
 A static value has a **size limit** (issue #255).
 The fuel is a 64-bit number, so a large fuel can pay for a value that no machine can hold.
@@ -719,6 +723,7 @@ A number literal is below 2^65536 (`S001`).
 `s[i]` gives one scalar.
 Some operations give a finite value or a value that is not longer than an existing value.
 These are a conversion, `len`, an index, a selection, `data_bits`, and the loop value of a `comptime for`.
+From ADR 0049 on, a bit range and a bit index of a `UInt` are such operations too.
 A literal of an array, a tuple, or a record has one element for each element in the source.
 An array type has no limit of its own.
 A type `[T; N]` with a large `N` stays valid, and a reference of that type stays valid while it does not expand.
