@@ -15,7 +15,6 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::path::PathBuf;
 
 use sha2::{Digest as _, Sha256};
 
@@ -33,10 +32,14 @@ pub struct Proof {
     pub name: String,
     /// The result line of the pair.
     pub line: String,
-    /// The work directory of the pair, with the hierarchy of each side.
-    pub dir: PathBuf,
-    /// The top module of each side.
-    pub tops: [String; 2],
+    /// The top module of each side, as a stand-in reads the module of a
+    /// child. The run of the pair reads them once, so a later pair cannot
+    /// change them.
+    pub tops: [Kept; 2],
+    /// The mode of the pair, with its reset clock in steps.
+    pub mode: String,
+    /// The number of the lines of the map that pair power-on values.
+    pub pairs: usize,
     /// The pins: the clocks by their position, the reset, and each other
     /// port with its partner.
     pub pins: Vec<Pin>,
@@ -60,16 +63,16 @@ fn pin_set(pins: impl Iterator<Item = (String, usize, bool)>) -> BTreeSet<(Strin
 
 impl Proof {
     /// The stand-in pins of the child of the proof, whose instances have the
-    /// modules `kept` and whose proof has the tops `tops`, or the fault that
+    /// modules `kept`, or the fault that
     /// stops the stand-in. A box is a fault, and so is a text that is not the
     /// text of the proof on its side.
-    pub fn pins(&self, kept: [&Kept; 2], tops: [&Kept; 2]) -> Result<Vec<miter::Pin>, String> {
+    pub fn pins(&self, kept: [&Kept; 2]) -> Result<Vec<miter::Pin>, String> {
         let name = &self.name;
         for side in 0..2 {
             if let Some(fault) = &kept[side].fault {
                 return Err(fault.clone());
             }
-            if kept[side].text() != tops[side].text() {
+            if kept[side].text() != self.tops[side].text() {
                 let which = SIDES[side];
                 return Err(format!(
                     "the {which} text is not the text of the proof `{name}`"
@@ -104,12 +107,13 @@ impl Proof {
     }
 
     /// The short digest of the record of the proof: the result line, the
-    /// two texts `tops`, the pins, the reset, the first clocks, the outputs of
+    /// two texts of the tops, the pins, the reset, the first clocks, the outputs of
     /// the key `after_reset`, and the bits with no line. The parent compares
     /// the texts themselves, so the digest only names the record in a result
     /// line.
-    pub fn digest(&self, tops: [&Kept; 2]) -> String {
-        let mut record = format!("{}\n{}\n{}\n", self.line, tops[0].text(), tops[1].text());
+    pub fn digest(&self) -> String {
+        let [r, s] = &self.tops;
+        let mut record = format!("{}\n{}\n{}\n", self.line, r.text(), s.text());
         for (names, width, input) in &self.pins {
             let _ = writeln!(record, "{} {} {width} {input}", names[0], names[1]);
         }
@@ -125,12 +129,20 @@ impl Proof {
         })
     }
 
-    /// The name of the proof in a result line, with its digest `digest` and
-    /// each part of its claim that is weaker than the claim of section 4.1.
-    pub fn shown(&self, paths: [&str; 2], digest: &str) -> String {
+    /// The name of the proof in a result line, with the digest of its record
+    /// and its claim: the mode, the number of the lines that pair power-on
+    /// values, the bits with no line, and the outputs that it compares only
+    /// after the reset.
+    pub fn shown(&self, paths: [&str; 2]) -> String {
+        let [r, s] = self.unpaired;
         let mut text = format!(
-            "`{}`/`{}` by `{}` (`{digest}`",
-            paths[0], paths[1], self.name
+            "`{}`/`{}` by `{}` (`{}`, {}, power-on pairs: {}, the bits with no line: {r}/{s}",
+            paths[0],
+            paths[1],
+            self.name,
+            self.digest(),
+            self.mode,
+            self.pairs
         );
         if !self.late.is_empty() {
             let late: Vec<String> = self.late.iter().map(|n| format!("`{n}`")).collect();
@@ -139,10 +151,6 @@ impl Proof {
                 ", compared after the reset only: [{}]",
                 late.join(", ")
             );
-        }
-        if self.unpaired != [0, 0] {
-            let [r, s] = self.unpaired;
-            let _ = write!(text, ", the bits with no line: {r}/{s}");
         }
         text.push(')');
         text

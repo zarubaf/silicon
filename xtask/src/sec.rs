@@ -275,11 +275,11 @@ struct Line<'a> {
 }
 
 /// Why a stand-in is sound: one text on the two sides, or the proof of the
-/// child with the module of each top of its pair. A line whose proof the
+/// child. A line whose proof the
 /// tool refuses has a fault already.
 enum Stand {
     OneText,
-    Proof(Box<(proof::Proof, [child::Kept; 2])>),
+    Proof(Box<proof::Proof>),
     Refused,
 }
 
@@ -291,18 +291,15 @@ fn child_lines<'a>(
     pair: &Pair,
     runs: &mut Runs,
     faults: &mut Vec<String>,
-) -> Result<Vec<Line<'a>>> {
+) -> Vec<Line<'a>> {
     let mut lines = Vec::new();
     for line in pairs.iter().filter(|p| p.kind == map::Kind::Child) {
         let paths = [line.reference.as_str(), line.subject.as_str()];
         let kind = match &line.proof {
             None => Stand::OneText,
+            // The pair of a proof is in the directory of the parent pair.
             Some(name) => match runs.proof(&pair.home.with_file_name(name)) {
-                Ok(found) => {
-                    let tops = [0, 1].map(|i| engine::top_kept(&found.dir, i, &found.tops[i]));
-                    let [r, s] = tops;
-                    Stand::Proof(Box::new((found, [r?, s?])))
-                }
+                Ok(found) => Stand::Proof(Box::new(found)),
                 Err(fault) => {
                     faults.push(format!("the child `{}`/`{}`: {fault}", paths[0], paths[1]));
                     Stand::Refused
@@ -311,7 +308,7 @@ fn child_lines<'a>(
         };
         lines.push(Line { paths, kind });
     }
-    Ok(lines)
+    lines
 }
 
 /// The stand-ins of the `child` lines `lines` on the two read sides `sides`,
@@ -333,13 +330,10 @@ fn stand_ins<'a>(
         let kept = [&sides[0].kept[index], &sides[1].kept[index]];
         let found = match &line.kind {
             Stand::OneText => child::same(kept).map_or(Ok(one_text(line.paths, kept[0])), Err),
-            Stand::Proof(proof) => {
-                let pins = proof.0.pins(kept, [&proof.1[0], &proof.1[1]]);
-                pins.map(|pins| miter::Child {
-                    paths: line.paths,
-                    pins,
-                })
-            }
+            Stand::Proof(proof) => proof.pins(kept).map(|pins| miter::Child {
+                paths: line.paths,
+                pins,
+            }),
             Stand::Refused => Ok(one_text(line.paths, kept[0])),
         };
         let child = found.unwrap_or_else(|fault| {
@@ -396,7 +390,6 @@ fn first_clock_faults(lines: &[Line], index: usize, plain: &str, clocks: &[&str]
         let Stand::Proof(proof) = &line.kind else {
             continue;
         };
-        let (proof, _) = proof.as_ref();
         let (Some(_), Some(pins)) = (&proof.reset, &proof.first) else {
             continue;
         };
@@ -621,16 +614,22 @@ fn record(
 }
 
 /// The proof that the pair `pair` with the name `name` gives as a child, from
-/// its result line `line`, its two read sides `sides`, and its bits
-/// `unpaired` with no line. Its files are in `dir`.
+/// its result line `line`, its two read sides `sides`, and its claim `claim`:
+/// the mode, the number of the lines that pair power-on values, and the bits
+/// with no line. The tops of the two sides are read from `dir` now, once, so
+/// no later pair can change them.
 fn proof_of(
     name: &str,
     line: &str,
     pair: &Pair,
     sides: [&Read; 2],
-    unpaired: [usize; 2],
     dir: &Path,
-) -> proof::Proof {
+    (mode, count, unpaired): (String, usize, [usize; 2]),
+) -> Result<proof::Proof, String> {
+    let read = [0, 1].map(|i| engine::top_kept(dir, i, &sides[i].top));
+    let [Ok(top_r), Ok(top_s)] = read else {
+        return Err(format!("the tops of the proof `{name}` cannot be read"));
+    };
     let [r, s] = &pair.sides;
     let both = |a: &String, b: &String| [a.clone(), b.clone()];
     let mut pins: Vec<proof::Pin> = r
@@ -649,11 +648,12 @@ fn proof_of(
         let partner = sides[1].side.names.get(port).unwrap_or(port);
         pins.push((both(port, partner), *width, *input));
     }
-    proof::Proof {
+    Ok(proof::Proof {
         name: name.to_owned(),
         line: line.to_owned(),
-        dir: dir.to_owned(),
-        tops: [sides[0].top.clone(), sides[1].top.clone()],
+        tops: [top_r, top_s],
+        mode,
+        pairs: count,
         pins,
         reset: reset.map(|names| (names, [r.low, s.low])),
         first: r
@@ -663,7 +663,7 @@ fn proof_of(
             .map(|(a, b)| both(a, b)),
         late: pair.after_reset.clone(),
         unpaired,
-    }
+    })
 }
 
 /// The result line of the pair `pair` with the name `name`, and its proof
@@ -674,7 +674,7 @@ fn compare(
     pair: &Pair,
     runs: &mut Runs,
     dir: &Path,
-) -> Result<(String, Option<proof::Proof>)> {
+) -> Result<(String, Result<proof::Proof, String>)> {
     std::fs::create_dir_all(dir)?;
     let silicon = runs.silicon;
     let map = match &pair.map {
@@ -686,7 +686,7 @@ fn compare(
         hand => hand,
     };
     let mut faults = Vec::new();
-    let lines = child_lines(&pairs, pair, runs, &mut faults)?;
+    let lines = child_lines(&pairs, pair, runs, &mut faults);
     let paths: Vec<[&str; 2]> = lines.iter().map(|l| l.paths).collect();
     let (mut sides, found, causes) = read_sides(pair, &paths, silicon, dir)?;
     faults.extend(found);
@@ -707,7 +707,7 @@ fn compare(
                 Some(reason) => format!("EXEMPT {name}: no engine: {faults}; the reason: {reason}"),
                 None => format!("FAIL {name}: no engine: {faults}"),
             },
-            None,
+            Err(String::new()),
         ));
     };
     ensure!(
@@ -727,10 +727,7 @@ fn compare(
     let proofs: Vec<String> = lines
         .iter()
         .filter_map(|line| match &line.kind {
-            Stand::Proof(proof) => {
-                let (proof, tops) = proof.as_ref();
-                Some(proof.shown(line.paths, &proof.digest([&tops[0], &tops[1]])))
-            }
+            Stand::Proof(proof) => Some(proof.shown(line.paths)),
             Stand::OneText | Stand::Refused => None,
         })
         .collect();
@@ -739,10 +736,24 @@ fn compare(
         .map(|c| c.first().copied().unwrap_or_default());
     let record = record(pair, &pairs, first, &causes, unpaired, &proofs);
     let line = prove(name, pair, dir, &miter, steps, &record)?;
-    let proof = line.starts_with("PASS ").then(|| {
-        let sides = [reference, subject];
-        proof_of(name, &line, pair, sides, unpaired, dir)
-    });
+    let mode = if steps {
+        format!("steps, the reset clock: `{}`/`{}`", first[0], first[1])
+    } else {
+        "one step in each cycle".to_owned()
+    };
+    let count = pairs.iter().filter(|p| p.kind != map::Kind::Child).count();
+    let proof = if line.starts_with("PASS ") {
+        proof_of(
+            name,
+            &line,
+            pair,
+            [reference, subject],
+            dir,
+            (mode, count, unpaired),
+        )
+    } else {
+        Err(String::new())
+    };
     Ok((line, proof))
 }
 
@@ -802,28 +813,45 @@ fn prove(
 
 /// The results of the pairs of one run of the tool, by the directory of each
 /// pair. A pair runs once, also when it is the proof of a child (the design,
-/// section 4.15).
+/// section 4.15). The work directory of a pair is its path below `sec`, so
+/// two pairs never share one.
 struct Runs<'a> {
     silicon: &'a Path,
     work: &'a Path,
-    done: BTreeMap<PathBuf, (String, Option<proof::Proof>)>,
+    /// The directory of the pairs.
+    sec: PathBuf,
+    /// The directories of the pairs of each name.
+    names: BTreeMap<String, Vec<PathBuf>>,
+    /// The result line of each pair, and its proof or why it has none.
+    done: BTreeMap<PathBuf, (String, Result<proof::Proof, String>)>,
 }
 
 impl Runs<'_> {
-    /// The result line of the pair of the directory `dir`, and its proof for
-    /// a `PASS`.
-    fn result(&mut self, dir: &Path) -> (String, Option<proof::Proof>) {
+    /// The result line of the pair of the directory `dir`, and its proof or
+    /// why it has none. Two pairs with one name make the inventory ambiguous,
+    /// so each of them fails with no engine.
+    fn result(&mut self, dir: &Path) -> (String, Result<proof::Proof, String>) {
         if let Some(done) = self.done.get(dir) {
             return done.clone();
         }
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let text = std::fs::read_to_string(dir.join("pair.toml"));
-        let found = text.map_err(anyhow::Error::from).and_then(|text| {
-            let pair = pair(dir, &text)?;
-            let work = self.work.join(&*name);
-            compare(&name, &pair, self, &work)
-        });
-        let done = found.unwrap_or_else(|e| (format!("ERROR {name}: {e:#}"), None));
+        let same = self.names.get(&*name).map_or(&[][..], Vec::as_slice);
+        let done = if same.len() > 1 {
+            let shown: Vec<String> = same.iter().map(|d| format!("`{}`", d.display())).collect();
+            let line = format!(
+                "FAIL {name}: no engine: the pairs {} have one name",
+                shown.join(", ")
+            );
+            (line, Err(String::new()))
+        } else {
+            let found = dir.strip_prefix(&self.sec).map_err(anyhow::Error::from);
+            let found = found.and_then(|below| {
+                let pair = pair(dir, &std::fs::read_to_string(dir.join("pair.toml"))?)?;
+                let work = self.work.join(below);
+                compare(&name, &pair, self, &work)
+            });
+            found.unwrap_or_else(|e| (format!("ERROR {name}: {e:#}"), Err(String::new())))
+        };
         self.done.insert(dir.to_owned(), done.clone());
         done
     }
@@ -834,7 +862,9 @@ impl Runs<'_> {
     fn proof(&mut self, dir: &Path) -> Result<proof::Proof, String> {
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
         let Ok(text) = std::fs::read_to_string(dir.join("pair.toml")) else {
-            return Err(format!("`{name}` is no pair"));
+            return Err(format!(
+                "`{name}` is no pair of the directory of the parent"
+            ));
         };
         let found = pair(dir, &text).map_err(|e| format!("the proof `{name}`: {e:#}"))?;
         let map = found
@@ -850,9 +880,10 @@ impl Runs<'_> {
             ));
         }
         let (line, proof) = self.result(dir);
-        proof.ok_or_else(|| {
+        proof.map_err(|why| {
             let class = line.split_whitespace().next().unwrap_or_default();
-            format!("the proof `{name}` gives `{class}`, not `PASS`")
+            let gives = format!("the proof `{name}` gives `{class}`, not `PASS`");
+            if why.is_empty() { gives } else { why }
         })
     }
 }
@@ -895,19 +926,32 @@ pub fn run(repo: &Repo) -> Result<Vec<String>> {
     let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
     let work = tempfile::tempdir().context("cannot make a temporary directory")?;
     let start = Instant::now();
+    let mut dirs = Vec::new();
+    for file in repo.files.iter().map(|f| &f.path) {
+        if let (Some(dir), true) = (file.parent(), file.ends_with("pair.toml"))
+            && dir.starts_with(paths::sec_dir())
+        {
+            dirs.push(dir.to_owned());
+        }
+    }
     let mut runs = Runs {
         silicon: &silicon,
         work: work.path(),
+        sec: repo.root.join(paths::sec_dir()),
+        names: BTreeMap::new(),
         done: BTreeMap::new(),
     };
+    for dir in &dirs {
+        let name = dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let below = dir.strip_prefix(paths::sec_dir()).unwrap_or(dir);
+        runs.names.entry(name).or_default().push(below.to_owned());
+    }
     let mut lines = Vec::new();
-    for file in repo.files.iter().map(|f| &f.path) {
-        let (Some(dir), true) = (file.parent(), file.ends_with("pair.toml")) else {
-            continue;
-        };
-        if !dir.starts_with(paths::sec_dir()) {
-            continue;
-        }
+    for dir in &dirs {
         let clock = Instant::now();
         let (line, _) = runs.result(&repo.root.join(dir));
         println!("{line} ({:.1} s)", clock.elapsed().as_secs_f64());
@@ -1129,6 +1173,84 @@ mod tests {
         assert_eq!(
             error(&text.replace("\"p\"]", "1]")),
             "an output of `after_reset` is no text"
+        );
+    }
+
+    /// A tree with the directory `tests/sec/<path>` of a pair for each of
+    /// `paths`, and the runs of the tool on it.
+    fn tree(paths: &[&str]) -> (tempfile::TempDir, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let sec = root.path().join("tests/sec");
+        let side = "file = \"a.sv\"\ntop = \"m\"\n";
+        for path in paths {
+            std::fs::create_dir_all(sec.join(path)).unwrap();
+            let text = format!("[reference]\n{side}[subject]\n{side}");
+            std::fs::write(sec.join(path).join("pair.toml"), text).unwrap();
+        }
+        (root, sec)
+    }
+
+    #[test]
+    fn a_later_pair_cannot_change_a_cached_proof() {
+        let (root, sec) = tree(&["p"]);
+        let work = root.path().join("work");
+        let text = "attribute \\keep_hierarchy 1\nmodule \\m\n  wire input 1 \\d\n  \
+                    wire output 2 \\q\n  connect \\q \\d\nend\n";
+        let top = child::kept(text, "\\m").unwrap();
+        let proof = proof::Proof {
+            name: "p".to_owned(),
+            line: "PASS p: a proof".to_owned(),
+            tops: [top.clone(), top.clone()],
+            mode: "one step in each cycle".to_owned(),
+            pairs: 0,
+            pins: Vec::new(),
+            reset: None,
+            first: None,
+            late: Vec::new(),
+            unpaired: [0, 0],
+        };
+        let mut runs = Runs {
+            silicon: Path::new("silicon"),
+            work: &work,
+            sec: sec.clone(),
+            names: BTreeMap::new(),
+            done: BTreeMap::new(),
+        };
+        let digest = proof.digest();
+        runs.done
+            .insert(sec.join("p"), ("PASS p: a proof".to_owned(), Ok(proof)));
+        // Another pair writes another top where this pair read its top.
+        std::fs::create_dir_all(work.join("p")).unwrap();
+        let other = text.replace("connect \\q \\d", "connect \\q 1'0");
+        std::fs::write(work.join("p/sec_reference.hier.il"), other).unwrap();
+        let found = runs.proof(&sec.join("p")).unwrap();
+        assert_eq!(found.tops[0].text(), top.text());
+        assert_eq!(found.digest(), digest);
+    }
+
+    #[test]
+    fn two_pairs_with_one_name_fail_and_are_no_proof() {
+        let (root, sec) = tree(&["a/p", "b/p"]);
+        let work = root.path().join("work");
+        let mut runs = Runs {
+            silicon: Path::new("silicon"),
+            work: &work,
+            sec: sec.clone(),
+            names: BTreeMap::from([(
+                "p".to_owned(),
+                vec![PathBuf::from("a/p"), PathBuf::from("b/p")],
+            )]),
+            done: BTreeMap::new(),
+        };
+        let line = "FAIL p: no engine: the pairs `a/p`, `b/p` have one name";
+        assert_eq!(runs.result(&sec.join("b/p")).0, line);
+        assert_eq!(
+            runs.proof(&sec.join("a/p")).err().as_deref(),
+            Some("the proof `p` gives `FAIL`, not `PASS`")
+        );
+        assert_eq!(
+            runs.proof(&sec.join("a/q")).err().as_deref(),
+            Some("`q` is no pair of the directory of the parent")
         );
     }
 
