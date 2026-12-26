@@ -11,7 +11,6 @@
 //! it (#817).
 
 use std::os::unix::process::ExitStatusExt as _;
-use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -83,7 +82,12 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Ended> {
     };
     // The sweep also kills the program itself when it is alive after the grace time.
     let left = sweep(&format!("{MARK}={mark}"));
-    child.wait()?;
+    // The program is a child of this process, so its id stays its own until
+    // the wait. A program that already ended gets no signal.
+    let _ = child.kill();
+    if wait(&mut child, &mut pipes, Instant::now() + GRACE)?.is_none() {
+        bail!("`{program}` does not end after `SIGKILL`");
+    }
     if !left.is_empty() {
         bail!("the processes {left:?} of `{program}` do not end");
     }
@@ -186,28 +190,40 @@ fn stop(child: &Child, signal: Signal) {
     }
 }
 
-/// Kills each process of [`members`] of `mark`, until none is left. Returns
-/// the processes that are still alive after many rounds. Each kill reaches
-/// only a process that the program of the run started: a process inherits
-/// the mark of a run only from the program, and the value of the mark is
-/// new for each run.
+/// Kills each process of the run of `mark` ([`snapshot`]), round by round,
+/// until a snapshot has no member. Returns the processes that are still
+/// alive after many rounds. Each kill reaches only a process that the
+/// program of the run started: a process inherits the mark of a run only
+/// from the program, the value of the mark is new for each run, and a
+/// descendant counts only through a parent that is a member.
+///
+/// A round takes its snapshot before its first kill, and it kills the
+/// deepest members first, so no parent dies before its children get the
+/// signal. Just before each kill, the process must still have the start time
+/// of the snapshot, and so must the parent that made it a member, unless
+/// that parent ended. Thus an id that a new process took after the snapshot
+/// gets no signal. The window that stays is the few microseconds between the
+/// last read of `stat` and the kill. A child that clears its environment and
+/// whose parent ends by itself before the snapshot is no member.
 fn sweep(mark: &str) -> Vec<u32> {
     let mut left = Vec::new();
     for _ in 0..100 {
-        left = members(mark);
-        if left.is_empty() {
+        let mut members = snapshot(mark);
+        left = members.iter().map(|m| m.pid).collect();
+        if members.is_empty() {
             break;
         }
-        for &pid in &left {
-            // A check just before the kill: a process that ended in the meantime
-            // can give its id to a new process, which must stay alive.
-            let still =
-                entry(pid, mark).is_some_and(|(parent, marked)| marked || left.contains(&parent));
-            if let Some(pid) = i32::try_from(pid)
-                .ok()
-                .and_then(Pid::from_raw)
-                .filter(|_| still)
-            {
+        members.sort_by_key(|m| std::cmp::Reverse(m.depth));
+        for member in &members {
+            let same = |pid: u32, start: u64| stat(pid).is_some_and(|s| s.start == start);
+            // A zombie keeps its start time, so a parent that ended passes too.
+            let parent = member
+                .parent
+                .is_none_or(|(pid, start)| stat(pid).is_none_or(|s| s.start == start));
+            if !(same(member.pid, member.start) && parent) {
+                continue;
+            }
+            if let Some(pid) = i32::try_from(member.pid).ok().and_then(Pid::from_raw) {
                 let _ = kill_process(pid, Signal::KILL);
             }
         }
@@ -216,27 +232,72 @@ fn sweep(mark: &str) -> Vec<u32> {
     left
 }
 
-/// The processes that are alive and that carry `mark` (`NAME=value`) in
-/// their environment, or descend from such a process. A process that clears
-/// its environment thus stays a member while its parent lives. A zombie
-/// does not count: it is dead, and its parent or `init` reaps it.
+/// A member of a run in one snapshot of `/proc`.
+struct Member {
+    pid: u32,
+    /// The start time, which tells this process from a later one with its id.
+    start: u64,
+    /// The parent and its start time, for a member that has no mark itself.
+    parent: Option<(u32, u64)>,
+    /// The count of members above it.
+    depth: usize,
+}
+
+/// The ids of the processes of the run of `mark` in one snapshot.
+#[cfg(test)]
 pub fn members(mark: &str) -> Vec<u32> {
+    snapshot(mark).iter().map(|m| m.pid).collect()
+}
+
+/// The processes that are alive and that carry `mark` (`NAME=value`) in
+/// their environment, or descend from such a process, in one read of
+/// `/proc`. A process that clears its environment thus stays a member while
+/// its parent lives. A zombie does not count: it is dead, and its parent or
+/// `init` reaps it. A process whose environment this user cannot read is no
+/// member.
+fn snapshot(mark: &str) -> Vec<Member> {
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return Vec::new();
     };
-    // Each live process, with its parent and whether it carries the mark.
-    let live: Vec<(u32, u32, bool)> = entries
+    // Each live process, with its state and whether it carries the mark.
+    let mut live = Vec::new();
+    for pid in entries
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter_map(|pid| entry(pid, mark).map(|(parent, marked)| (pid, parent, marked)))
+    {
+        let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else {
+            continue;
+        };
+        let Some(stat) = stat(pid).filter(|s| !s.dead()) else {
+            continue;
+        };
+        let marked = environ.split(|b| *b == 0).any(|v| v == mark.as_bytes());
+        live.push((pid, stat, marked));
+    }
+    let mut found: Vec<Member> = live
+        .iter()
+        .filter(|p| p.2)
+        .map(|p| Member {
+            pid: p.0,
+            start: p.1.start,
+            parent: None,
+            depth: 0,
+        })
         .collect();
     // A descendant can come after its ancestor in the list, so repeat.
-    let mut found: Vec<u32> = live.iter().filter(|p| p.2).map(|p| p.0).collect();
     loop {
-        let more: Vec<u32> = live
+        let more: Vec<Member> = live
             .iter()
-            .filter(|p| !found.contains(&p.0) && found.contains(&p.1))
-            .map(|p| p.0)
+            .filter(|p| found.iter().all(|m| m.pid != p.0))
+            .filter_map(|p| {
+                let parent = found.iter().find(|m| m.pid == p.1.parent)?;
+                Some(Member {
+                    pid: p.0,
+                    start: p.1.start,
+                    parent: Some((parent.pid, parent.start)),
+                    depth: parent.depth + 1,
+                })
+            })
             .collect();
         if more.is_empty() {
             return found;
@@ -245,25 +306,35 @@ pub fn members(mark: &str) -> Vec<u32> {
     }
 }
 
-/// The parent of the live process `pid`, and whether its environment holds
-/// `mark`. `None` for a process that ended, a zombie, and a process whose
-/// environment this user cannot read: such a process cannot be a member.
-fn entry(pid: u32, mark: &str) -> Option<(u32, bool)> {
-    let dir = Path::new("/proc").join(pid.to_string());
-    let environ = std::fs::read(dir.join("environ")).ok()?;
-    let (state, parent) = stat(&dir)?;
-    let marked = environ.split(|b| *b == 0).any(|v| v == mark.as_bytes());
-    (state != 'Z' && state != 'X').then_some((parent, marked))
+/// The fields of `/proc/<pid>/stat` that the sweep reads.
+struct Stat {
+    state: char,
+    parent: u32,
+    /// The start time after the boot, in clock ticks (field 22).
+    start: u64,
 }
 
-/// The state and the parent of the process of the directory `dir` of
-/// `/proc`. The name of the program, in parentheses, can hold each byte, so
-/// the fields after it start at the last `)`.
-fn stat(dir: &Path) -> Option<(char, u32)> {
-    let text = std::fs::read_to_string(dir.join("stat")).ok()?;
-    let mut fields = text.get(text.rfind(')')? + 1..)?.split_whitespace();
-    let state = fields.next()?.chars().next()?;
-    Some((state, fields.next()?.parse().ok()?))
+impl Stat {
+    /// Whether the process ended: a zombie, or a process that its parent reaps.
+    fn dead(&self) -> bool {
+        self.state == 'Z' || self.state == 'X'
+    }
+}
+
+/// The state, the parent, and the start time of the process `pid`. The
+/// name of the program, in parentheses, can hold each byte, so the fields
+/// after it start at the last `)`: field 3 (the state) is the first one.
+fn stat(pid: u32) -> Option<Stat> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<&str> = text
+        .get(text.rfind(')')? + 1..)?
+        .split_whitespace()
+        .collect();
+    Some(Stat {
+        state: fields.first()?.chars().next()?,
+        parent: fields.get(1)?.parse().ok()?,
+        start: fields.get(22 - 3)?.parse().ok()?,
+    })
 }
 
 #[cfg(test)]
@@ -357,6 +428,24 @@ mod tests {
         assert_eq!(out.end, End::Limit);
         assert!(start.elapsed() < GRACE + Duration::from_secs(10));
         assert!(gone(&out.stdout), "the child is alive");
+        assert_eq!(members(&mark), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn each_child_with_a_cleared_environment_ends_with_its_parent() {
+        // The program ignores the stop signal, so it lives until the sweep.
+        let code = "import shutil, signal, subprocess, time\n\
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)\n\
+            sleep = shutil.which('sleep')\n\
+            children = [subprocess.Popen([sleep, '60'], env={}) for _ in range(200)]\n\
+            print(' '.join(str(c.pid) for c in children), flush=True)\ntime.sleep(60)\n";
+        let (mut command, mark) = stub(code, "children");
+        let out = run(&mut command, Duration::from_secs(10)).unwrap();
+        assert_eq!(out.end, End::Limit);
+        let children: Vec<&str> = out.stdout.split_whitespace().collect();
+        assert_eq!(children.len(), 200);
+        let escaped: Vec<&&str> = children.iter().filter(|c| !gone(c)).collect();
+        assert!(escaped.is_empty(), "{} children escaped", escaped.len());
         assert_eq!(members(&mark), Vec::<u32>::new());
     }
 
