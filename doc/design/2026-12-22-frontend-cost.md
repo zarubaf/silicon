@@ -645,6 +645,14 @@ ADR 0043 adds this charge ([the front-end spec](2026-10-09-frontend.md), section
   Take the call `b::select(table, index)` and the signature `select(comptime T, comptime W, items: [T; 1 << W], index: UInt[W])`.
   The walk visits `[T; 1 << W]`, `T`, and `1 << W` of `items`, then `UInt[W]` and `W` of `index`, so it charges 5.
 
+ADR 0049 adds this charge ([the front-end spec](2026-10-09-frontend.md), sections 5.1 and 7.4):
+
+- **Bit range.**
+  The node of a bit range `x[hi:lo]` charges 1.
+  Then its base, `hi`, and `lo` charge as expressions in source order, as the base and the index of an index do.
+  A bit index `x[i]` is an index node, so it keeps the charges of an index.
+  The lowering charges 1 for the one `extract` node of either form, as for each core node.
+
 A static value has a **size limit** (issue #255).
 The fuel is a 64-bit number, so a large fuel can pay for a value that no machine can hold.
 The limit stops such a value before its charge.
