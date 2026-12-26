@@ -1,0 +1,677 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `cargo xtask cosim`: a random simulation of the two sides of each pair of
+//! `cargo xtask sec`, as a check beside its proofs (#814). It is no proof, so
+//! a result says "no mismatch", never "equal".
+//!
+//! A `PASS` of `sec` depends on the rules of the tool, such as its model of a
+//! clock. The simulation reads the two texts as Verilator reads them. It does
+//! not use the netlist of Yosys, the miter, the cut, or the clock rules of
+//! `sec`. It shares with `sec` only the reading of the pair file and of the
+//! register map, and the build of a Silicon side.
+//!
+//! Verilator builds each side with its own testbench ([`bench`]), and one
+//! stimulus drives the two testbenches ([`stimulus`]):
+//!
+//! - **The start state.** Verilator gives each variable a random start value
+//!   (`--x-initial unique`), with another seed on each side. The testbench then
+//!   gives the bits of each line of the map one random value on both sides. A
+//!   `child` line does the same for each variable that Verilator keeps below
+//!   its two instances. An `x` is a random value in each evaluation.
+//! - **The reset.** It is active in cycle 0, which is each step before the
+//!   first rising edge of the first clock. After that, it is active in a step
+//!   with a small chance.
+//! - **The clocks.** With one clock, a step is a half of a cycle. With more
+//!   clocks, each clock changes at random in each step, as in `sec`.
+//! - **The outputs.** Each output compares in each step. An output of the key
+//!   `after_reset` does not compare in cycle 0.
+
+mod bench;
+mod stimulus;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+
+use crate::repo::Repo;
+use crate::sec::{self, map};
+use crate::svsim::{self, output};
+use crate::{paths, silicon};
+use bench::{Controls, Deposit, Port, Variable};
+use stimulus::{Plan, Random, Schedule};
+
+/// The options of Verilator for the reading of a side. A warning is no
+/// error, so a text that `sec` refuses can still run. `SYNTHESIS` gives the
+/// text that `sec` reads. The testbench writes the start state from a second
+/// process (`MULTIDRIVEN`). Without `-fno-dedup`, Verilator merges two
+/// registers with one next value, and they then have one start value.
+const READ: &str = "--timing -fno-dedup --x-initial unique --x-assign unique -Wno-fatal \
+                    -Wno-lint -Wno-style -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD \
+                    --timescale 1ns/1ns -DSYNTHESIS";
+
+/// The options of Verilator for a testbench.
+fn flags() -> Vec<&'static str> {
+    READ.split_whitespace()
+        .chain(["--trace", "--prefix", "Vcosim"])
+        .collect()
+}
+
+const SIDES: [&str; 2] = ["reference", "subject"];
+
+/// The options of the command.
+#[derive(Debug, clap::Args)]
+pub struct Args {
+    /// The pair directories to simulate. With none, each pair of `tests/sec/` runs, and the lines must equal `tests/inventory/cosim.txt`.
+    pairs: Vec<PathBuf>,
+    #[command(flatten)]
+    budget: Budget,
+}
+
+/// The size of a run.
+#[derive(Debug, Clone, Copy, clap::Args)]
+pub struct Budget {
+    /// The first seed. Seed `k` gives the stimulus and the start state of its run.
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// The number of seeds of each pair.
+    #[arg(long, default_value_t = 8, value_parser = clap::value_parser!(u64).range(1..))]
+    seeds: u64,
+    /// The cycles of each seed. With more clocks, a run has two steps for each cycle.
+    #[arg(long, default_value_t = 500)]
+    cycles: usize,
+    /// The chance in percent of an active reset in a step after cycle 0.
+    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(0..=100))]
+    reset_percent: u64,
+}
+
+/// The result of the simulation of one pair: no mismatch, the text of the
+/// first mismatch, or the reason why the pair does not run.
+enum Outcome {
+    NoMismatch,
+    Mismatch(String),
+    NotRun(String),
+}
+
+/// What the simulation of a pair needs from the run.
+struct Run<'a> {
+    silicon: &'a Path,
+    runtime: &'a [PathBuf],
+    budget: Budget,
+    /// The directory of the waveforms.
+    waves: &'a Path,
+}
+
+/// One side, built: its directory, its simulation, and the active value of
+/// its reset.
+struct Built {
+    dir: PathBuf,
+    sim: PathBuf,
+    active: Option<bool>,
+}
+
+/// The text of the error `error` for a pair that does not run.
+fn why(error: impl std::fmt::Display) -> String {
+    format!("{error:#}")
+}
+
+/// `result` with the reason `reason` in place of its error. The error goes
+/// to the output: the messages of the tools have paths, so they are not a
+/// part of the result line.
+fn printed<T>(result: Result<T>, reason: String) -> Result<T, String> {
+    result.map_err(|error| {
+        println!("{error:#}");
+        reason
+    })
+}
+
+/// The ports of `file` with the top `top`, and the variables that its flat C++
+/// model keeps, from Verilator in `dir`.
+fn model(file: &Path, top: &str, dir: &Path) -> Result<(Vec<Port>, Vec<Variable>)> {
+    let mut command = Command::new("verilator");
+    command
+        .args([
+            "--cc",
+            "--flatten",
+            "--prefix",
+            "Vside",
+            "--top-module",
+            top,
+        ])
+        .args(READ.split_whitespace())
+        .arg("--Mdir")
+        .arg(dir)
+        .arg(file);
+    output(&mut command)?;
+    let ports = bench::ports(&std::fs::read_to_string(dir.join("Vside.h"))?)?;
+    Ok((ports, bench::read_variables(dir)?))
+}
+
+/// The targets of each line of `pairs` that is no `child` line, on the side
+/// `side`, as the text of the testbench.
+fn line_targets(pairs: &[map::Pair], side: usize) -> Vec<Vec<String>> {
+    let lines = pairs.iter().filter(|p| p.kind != map::Kind::Child);
+    let target = |part: &map::Part| match part.bits {
+        None => bench::reference(&part.register),
+        Some((high, low)) => format!("{}[{high}:{low}]", bench::reference(&part.register)),
+    };
+    lines
+        .map(|line| line.parts[side].iter().map(target).collect())
+        .collect()
+}
+
+/// The variables of each `child` line of `pairs` on the two sides. The
+/// variables of the two instances of a line pair by their paths below the
+/// instances. A variable that Verilator keeps on one side only has no
+/// partner, because the other side does not read it. `Err` names a variable
+/// of two shapes.
+fn child_variables(
+    pairs: &[map::Pair],
+    variables: [&[Variable]; 2],
+) -> Result<[Vec<Variable>; 2], String> {
+    let mut found: [Vec<Variable>; 2] = Default::default();
+    for line in pairs.iter().filter(|p| p.kind == map::Kind::Child) {
+        let below = |side: usize, path: &str| -> BTreeMap<String, &Variable> {
+            let prefix = format!("{path}.");
+            let inside = variables[side].iter();
+            inside
+                .filter_map(|v| Some((v.path.strip_prefix(&prefix)?.to_owned(), v)))
+                .collect()
+        };
+        let subject = below(1, &line.subject);
+        for (rest, ours) in below(0, &line.reference) {
+            let Some(theirs) = subject.get(&rest) else {
+                continue;
+            };
+            if (ours.width, &ours.words) != (theirs.width, &theirs.words) {
+                let names = (&line.reference, &line.subject);
+                return Err(format!(
+                    "the child `{}`/`{}` has two shapes of `{rest}`",
+                    names.0, names.1
+                ));
+            }
+            found[0].push(ours.clone());
+            found[1].push((*theirs).clone());
+        }
+    }
+    Ok(found)
+}
+
+/// The start values of a seed for the deposits `deposits`: the complements,
+/// and then the values ([`bench::testbench`]). The two sides have the same
+/// shape of deposits, so they get the same values.
+fn starts(deposits: &[Deposit], random: &mut Random) -> Vec<String> {
+    let mut values = Vec::new();
+    for deposit in deposits {
+        match deposit {
+            Deposit::Line(_) => values.push(random.hex(bench::DEPOSIT_BITS)),
+            Deposit::Variable(variable) => {
+                values.extend((0..variable.count()).map(|_| random.hex(variable.width)));
+            }
+        }
+    }
+    let complements = values.iter().map(|v| stimulus::complement(v));
+    complements
+        .collect::<Vec<_>>()
+        .into_iter()
+        .chain(values)
+        .collect()
+}
+
+/// The two sides of a pair, built, with their data ports and the shape of
+/// their start values.
+type Sides = ([Built; 2], Vec<Port>, Vec<Deposit>);
+
+/// Builds the two sides of `pair` in `dir`. `Err` gives the reason why the
+/// pair does not run.
+fn build(pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Sides, String> {
+    if pair.sides[0].reset.is_some() != pair.sides[1].reset.is_some() {
+        return Err("one side has a reset, and the other has none".to_owned());
+    }
+    if pair.sides[0].clocks.len() != pair.sides[1].clocks.len() {
+        return Err("the two sides have two numbers of clocks".to_owned());
+    }
+    let pairs = sec::register_map(pair, run.silicon, &dir.join("names"));
+    let pairs = pairs.map_err(|e| format!("the map: {e:#}"))?;
+    let mut models = Vec::new();
+    for (index, source) in pair.sides.iter().enumerate() {
+        let side = dir.join(SIDES[index]);
+        std::fs::create_dir_all(&side).map_err(why)?;
+        let emitted = sec::emitted(source, run.silicon, &side);
+        let (file, top) = printed(emitted, format!("the {} does not build", SIDES[index]))?;
+        let read = model(&file, &top, &side.join("model"));
+        let (ports, variables) = printed(read, format!("Verilator rejects the {}", SIDES[index]))?;
+        models.push((file, top, ports, variables, side));
+    }
+    let controls = pair.sides.each_ref().map(|s| Controls {
+        clocks: &s.clocks,
+        reset: s.reset.as_deref().map(|r| (r, !s.low)),
+    });
+    let data = bench::data_ports([&models[0].2, &models[1].2], [&controls[0], &controls[1]])?;
+    let outputs = data.iter().filter(|p| !p.input);
+    if let Some(name) = pair
+        .after_reset
+        .iter()
+        .find(|n| !outputs.clone().any(|p| &p.name == *n))
+    {
+        return Err(format!("`{name}` of `after_reset` is no output"));
+    }
+    let children = child_variables(&pairs, [&models[0].3, &models[1].3])?;
+    let mut built = Vec::new();
+    let mut deposits = Vec::new();
+    for (index, (file, top, _, _, dir)) in models.into_iter().enumerate() {
+        deposits = children[index]
+            .iter()
+            .cloned()
+            .map(Deposit::Variable)
+            .collect();
+        deposits.extend(line_targets(&pairs, index).into_iter().map(Deposit::Line));
+        let testbench = dir.join("bench.sv");
+        let text = bench::testbench(&top, &controls[index], &data, &deposits);
+        std::fs::write(&testbench, text).map_err(why)?;
+        let sim = svsim::build(
+            &[file, testbench],
+            &dir.join("obj"),
+            run.runtime,
+            bench::NAME,
+            &flags(),
+        );
+        let reason = format!("Verilator rejects the testbench of the {}", SIDES[index]);
+        let sim = printed(sim, reason)?;
+        let active = controls[index].reset.map(|r| r.1);
+        built.push(Built { dir, sim, active });
+    }
+    let built = <[Built; 2]>::try_from(built).map_err(|_| "a pair has two sides".to_owned())?;
+    Ok((built, data, deposits))
+}
+
+/// The output lines of the simulation `sim` with the stimulus `input` and
+/// the seed `seed` of Verilator, each as its values, or `None` when the
+/// simulation fails. With `wave`, Verilator writes a waveform there.
+fn simulate(sim: &Path, input: &Path, seed: u64, wave: Option<&Path>) -> Option<Vec<Vec<String>>> {
+    let mut command = Command::new(sim);
+    command
+        .arg(format!("+stim={}", input.display()))
+        .arg(format!("+verilator+seed+{seed}"))
+        .arg("+verilator+rand+reset+2");
+    command.args(wave.map(|w| format!("+wave={}", w.display())));
+    let text = printed(output(&mut command), String::new()).ok()?;
+    let lines = text.lines().filter_map(|l| l.strip_prefix("= "));
+    Some(
+        lines
+            .map(|l| l.split(' ').map(str::to_owned).collect())
+            .collect(),
+    )
+}
+
+/// The first step and output in which the two sides `shown` differ. The
+/// outputs `outputs` of `after_reset` do not compare in cycle 0.
+fn first_mismatch(
+    shown: &[Vec<Vec<String>>; 2],
+    outputs: &[&str],
+    after_reset: &[String],
+    schedule: &Schedule,
+) -> Option<(usize, usize)> {
+    for (step, (a, b)) in shown[0].iter().zip(&shown[1]).enumerate() {
+        for (index, name) in outputs.iter().enumerate() {
+            let skipped = schedule.cycle[step] == 0 && after_reset.iter().any(|n| n == name);
+            if !skipped && a.get(index) != b.get(index) {
+                return Some((step, index));
+            }
+        }
+    }
+    None
+}
+
+/// The place of the step `step` in the text of a mismatch.
+fn place(step: usize, schedule: &Schedule, clocks: usize) -> String {
+    let cycle = schedule.cycle[step];
+    match clocks {
+        1 => format!("in cycle {cycle} with the clock at {}", step % 2),
+        _ => format!("in step {step} (cycle {cycle})"),
+    }
+}
+
+/// Simulates the pair `pair` with the name `name` in `dir`. A mismatch writes
+/// the waveforms of the two sides up to it into a directory of `run`.
+fn compare(name: &str, pair: &sec::Pair, run: &Run, dir: &Path) -> Result<Outcome> {
+    let (sides, data, deposits) = match build(pair, run, dir) {
+        Ok(built) => built,
+        Err(reason) => return Ok(Outcome::NotRun(reason)),
+    };
+    let inputs: Vec<usize> = data.iter().filter(|p| p.input).map(|p| p.width).collect();
+    let outputs: Vec<&str> = data
+        .iter()
+        .filter(|p| !p.input)
+        .map(|p| p.name.as_str())
+        .collect();
+    let budget = run.budget;
+    let clocks = pair.sides[0].clocks.len();
+    let plan = Plan {
+        clocks,
+        reset: pair.sides[0].reset.is_some(),
+        inputs: &inputs,
+        steps: 2 * budget.cycles,
+        reset_percent: budget.reset_percent,
+    };
+    for seed in budget.seed..budget.seed + budget.seeds {
+        let mut random = Random::new(seed);
+        let values = starts(&deposits, &mut random);
+        let schedule = stimulus::schedule(&plan, &mut random);
+        // The two sides differ in the seed of Verilator, so a register with no
+        // line has its own start value on each side.
+        let side_run = |index: usize, steps: usize, wave: Option<&Path>| {
+            let side: &Built = &sides[index];
+            let input = side.dir.join("stim.txt");
+            std::fs::write(
+                &input,
+                stimulus::text(&values, &schedule, steps, side.active),
+            )
+            .ok()?;
+            simulate(&side.sim, &input, 2 * seed + 1 + index as u64, wave)
+        };
+        let mut shown: [Vec<Vec<String>>; 2] = Default::default();
+        for (index, lines) in shown.iter_mut().enumerate() {
+            match side_run(index, plan.steps, None) {
+                Some(found) if found.len() == plan.steps => *lines = found,
+                _ => {
+                    return Ok(Outcome::NotRun(format!(
+                        "the simulation of the {} stops",
+                        SIDES[index]
+                    )));
+                }
+            }
+        }
+        let Some((step, output)) = first_mismatch(&shown, &outputs, &pair.after_reset, &schedule)
+        else {
+            continue;
+        };
+        let waves = run.waves.join(name);
+        let _ = std::fs::remove_dir_all(&waves);
+        std::fs::create_dir_all(&waves)?;
+        for (index, side) in SIDES.iter().enumerate() {
+            side_run(index, step + 2, Some(&waves.join(format!("{side}.vcd"))));
+        }
+        let [a, b] = shown.each_ref().map(|s| &s[step][output]);
+        let text = format!(
+            "a mismatch {} on the output `{}`, seed {seed}: 'h{a} against 'h{b}\n  the waveforms: {}",
+            place(step, &schedule, clocks),
+            outputs[output],
+            waves.display()
+        );
+        return Ok(Outcome::Mismatch(text));
+    }
+    Ok(Outcome::NoMismatch)
+}
+
+/// The class of the result of each pair in the inventory `text` of `sec`, by
+/// the name of the pair.
+fn sec_classes(text: &str) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    for line in text.lines() {
+        let Some((class, (name, rest))) = line
+            .split_once(' ')
+            .and_then(|(c, r)| Some((c, r.split_once(": ")?)))
+        else {
+            continue;
+        };
+        let class = match class {
+            "FAIL" if rest.starts_with("no engine") => "FAIL with no engine",
+            "FAIL" if rest.starts_with("a counterexample") => "FAIL by an engine",
+            "FAIL" => "FAIL by the cover",
+            other => other,
+        };
+        found.insert(name.to_owned(), class.to_owned());
+    }
+    found
+}
+
+/// The result line of the pair `name` with the class `class` of `sec`, the
+/// outcome `outcome`, and the number of clocks `clocks`. The tag tells what
+/// the two results mean together. A `PASS` of `sec` needs no mismatch.
+fn line(name: &str, class: &str, outcome: &Outcome, clocks: usize, budget: Budget) -> String {
+    let result = match outcome {
+        Outcome::NoMismatch => {
+            let (count, unit) = match clocks {
+                1 => (budget.cycles, "cycles"),
+                _ => (2 * budget.cycles, "steps"),
+            };
+            format!("no mismatch in {count} {unit} over {} seeds", budget.seeds)
+        }
+        Outcome::Mismatch(text) => text.clone(),
+        Outcome::NotRun(reason) => format!("no run: {reason}"),
+    };
+    let tag = match (class, outcome) {
+        ("PASS", Outcome::NoMismatch) => "AGREE",
+        ("PASS", _) => "ERROR",
+        ("FAIL by an engine", Outcome::Mismatch(_)) => "FOUND",
+        ("FAIL by an engine", Outcome::NoMismatch) => "MISSED",
+        _ => "INFO",
+    };
+    format!("{tag} {name}: sec {class}; simulation: {result}")
+}
+
+/// Simulates each pair of `args`, or each pair of `tests/sec/` against the
+/// inventory `tests/inventory/cosim.txt` for no pair. Prints one line for
+/// each pair. Returns the problems: each line of the tag `ERROR`, and with no
+/// pair, each difference from the inventory.
+pub fn run(repo: &Repo, args: &Args) -> Result<Vec<String>> {
+    let budget = args.budget;
+    let silicon = silicon::build(&repo.root)?.context("`silicon` does not build")?;
+    let work = tempfile::tempdir().context("cannot make a temporary directory")?;
+    let start = Instant::now();
+    // A first build compiles the runtime of Verilator for each testbench.
+    let empty = work.path().join("empty.sv");
+    std::fs::write(&empty, format!("module {};\nendmodule\n", bench::NAME))?;
+    let objects = work.path().join("runtime");
+    svsim::build(&[empty], &objects, &[], bench::NAME, &flags())?;
+    let runtime = svsim::runtime(&objects);
+    let all = args.pairs.is_empty();
+    let pairs = repo.files.iter().map(|f| &f.path);
+    let pairs = pairs.filter(|f| f.ends_with("pair.toml") && f.starts_with(paths::sec_dir()));
+    let dirs: Vec<PathBuf> = if all {
+        pairs
+            .filter_map(|f| f.parent().map(Path::to_path_buf))
+            .collect()
+    } else {
+        args.pairs.clone()
+    };
+    let classes = sec_classes(&repo.read(&paths::sec_inventory())?);
+    let waves = repo.root.join("target/cosim");
+    let context = Run {
+        silicon: &silicon,
+        runtime: &runtime,
+        budget,
+        waves: &waves,
+    };
+    let lines = svsim::each(&dirs, |index, dir| {
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let class = classes
+            .get(&*name)
+            .map_or("not in the inventory", String::as_str);
+        let place = work.path().join(index.to_string());
+        let found = std::fs::read_to_string(repo.root.join(dir).join("pair.toml"))
+            .map_err(anyhow::Error::from)
+            .and_then(|text| sec::pair(&repo.root.join(dir), &text))
+            .and_then(|pair| {
+                Ok((
+                    compare(&name, &pair, &context, &place)?,
+                    pair.sides[0].clocks.len(),
+                ))
+            });
+        let _ = std::fs::remove_dir_all(&place);
+        match found {
+            Ok((outcome, clocks)) => line(&name, class, &outcome, clocks, budget),
+            Err(error) => format!("ERROR {name}: {error:#}"),
+        }
+    })?;
+    let mut shown = Vec::new();
+    for text in &lines {
+        println!("{text}");
+        shown.extend(text.lines().next().map(str::to_owned));
+    }
+    let mut counts = String::new();
+    for tag in ["AGREE", "FOUND", "MISSED", "INFO", "ERROR"] {
+        let count = shown
+            .iter()
+            .filter(|l| l.starts_with(&format!("{tag} ")))
+            .count();
+        let _ = write!(counts, ", {count} {tag}");
+    }
+    println!(
+        "cosim: {} pairs, {} seeds of {} cycles from the seed {}, in {:.1} s{counts}; no mismatch is no proof",
+        shown.len(),
+        budget.seeds,
+        budget.cycles,
+        budget.seed,
+        start.elapsed().as_secs_f64(),
+    );
+    if all {
+        let inventory = repo.read(&paths::cosim_inventory()).unwrap_or_default();
+        return Ok(sec::audit(&inventory, &shown));
+    }
+    let errors = shown.iter().filter(|l| l.starts_with("ERROR "));
+    Ok(errors
+        .map(|l| format!("a pair has the tag ERROR: {l}"))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_class_of_sec_and_the_outcome_give_the_tag() {
+        let budget = Budget {
+            seed: 1,
+            seeds: 4,
+            cycles: 100,
+            reset_percent: 5,
+        };
+        let found = Outcome::Mismatch("a mismatch".to_owned());
+        let none = Outcome::NoMismatch;
+        let not_run = Outcome::NotRun("why".to_owned());
+        for (class, outcome, clocks, text) in [
+            (
+                "PASS",
+                &none,
+                1,
+                "AGREE a: sec PASS; simulation: no mismatch in 100 cycles over 4 seeds",
+            ),
+            (
+                "PASS",
+                &found,
+                1,
+                "ERROR a: sec PASS; simulation: a mismatch",
+            ),
+            (
+                "PASS",
+                &not_run,
+                1,
+                "ERROR a: sec PASS; simulation: no run: why",
+            ),
+            (
+                "FAIL by an engine",
+                &found,
+                2,
+                "FOUND a: sec FAIL by an engine; simulation: a mismatch",
+            ),
+            (
+                "FAIL by an engine",
+                &none,
+                2,
+                "MISSED a: sec FAIL by an engine; simulation: no mismatch in 200 steps over 4 seeds",
+            ),
+            (
+                "FAIL with no engine",
+                &not_run,
+                1,
+                "INFO a: sec FAIL with no engine; simulation: no run: why",
+            ),
+        ] {
+            assert_eq!(line("a", class, outcome, clocks, budget), text);
+        }
+        let text = "PASS a: a proof\nFAIL b: no engine: why\nFAIL c: a counterexample of x\n\
+                    FAIL d: no trace reaches cycle 2\nUNKNOWN e: no proof\n";
+        let classes = sec_classes(text);
+        let found: Vec<&str> = classes.values().map(String::as_str).collect();
+        let expected = [
+            "PASS",
+            "FAIL with no engine",
+            "FAIL by an engine",
+            "FAIL by the cover",
+            "UNKNOWN",
+        ];
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn an_output_after_the_reset_does_not_compare_in_cycle_0() {
+        let plan = Plan {
+            clocks: 1,
+            reset: true,
+            inputs: &[],
+            steps: 3,
+            reset_percent: 0,
+        };
+        let schedule = stimulus::schedule(&plan, &mut Random::new(1));
+        let shown = |values: [&str; 3]| -> Vec<Vec<String>> {
+            values
+                .iter()
+                .map(|v| vec![(*v).to_owned(), "0".to_owned()])
+                .collect()
+        };
+        let sides = [shown(["1", "2", "3"]), shown(["0", "2", "3"])];
+        let outputs = ["p", "q"];
+        assert_eq!(
+            first_mismatch(&sides, &outputs, &[], &schedule),
+            Some((0, 0))
+        );
+        let after = ["p".to_owned()];
+        assert_eq!(first_mismatch(&sides, &outputs, &after, &schedule), None);
+        let late = [shown(["1", "2", "3"]), shown(["1", "5", "3"])];
+        assert_eq!(
+            first_mismatch(&late, &outputs, &after, &schedule),
+            Some((1, 0))
+        );
+        assert_eq!(place(1, &schedule, 1), "in cycle 1 with the clock at 1");
+        assert_eq!(place(2, &schedule, 2), "in step 2 (cycle 1)");
+    }
+
+    #[test]
+    fn the_variables_of_two_instances_of_a_child_pair_by_their_paths() {
+        let variable = |path: &str, width| Variable {
+            path: path.to_owned(),
+            width,
+            words: Vec::new(),
+        };
+        let pairs = map::parse("child u v\nshared a a\n").unwrap();
+        let reference = [variable("u.h", 4), variable("u.g", 2), variable("a", 1)];
+        let subject = [variable("v.g", 2), variable("v.h", 4), variable("a", 1)];
+        let paths =
+            |found: &[Variable]| -> Vec<String> { found.iter().map(|v| v.path.clone()).collect() };
+        let [r, s] = child_variables(&pairs, [&reference, &subject]).unwrap();
+        assert_eq!(
+            (paths(&r), paths(&s)),
+            (
+                vec!["u.g".to_owned(), "u.h".to_owned()],
+                vec!["v.g".to_owned(), "v.h".to_owned()]
+            )
+        );
+        let other = [variable("v.g", 2), variable("v.h", 5)];
+        let error = child_variables(&pairs, [&reference, &other]).err();
+        assert_eq!(error.unwrap(), "the child `u`/`v` has two shapes of `h`");
+        let [r, s] = child_variables(&pairs, [&reference, &[variable("v.h", 4)]]).unwrap();
+        assert_eq!(
+            (paths(&r), paths(&s)),
+            (vec!["u.h".to_owned()], vec!["v.h".to_owned()])
+        );
+        let targets = line_targets(&map::parse("power-on {a, b[3:2]} m[1]\n").unwrap(), 0);
+        assert_eq!(
+            targets,
+            [vec!["dut.\\a ".to_owned(), "dut.\\b [3:2]".to_owned()]]
+        );
+    }
+}

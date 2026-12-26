@@ -11,6 +11,7 @@ mod book_site;
 mod certify;
 mod commit;
 mod corpus;
+mod cosim;
 mod diff;
 mod diff_si;
 mod fmt;
@@ -141,6 +142,8 @@ enum Command {
     Lec,
     /// Compare each pair of modules of `tests/sec/` for sequential equivalence with `sby`, against the inventory.
     Sec,
+    /// Simulate the two sides of each pair of `tests/sec/` at random in Verilator, beside the proofs of `sec`, against the inventory. No mismatch is no proof.
+    Cosim(cosim::Args),
     /// Simulate the emitted Verilog of each design with `STEP` lines of the suites `run`, `book`, and `lib` in Verilator, against its vectors.
     Svsim,
     /// Check the Verilog name map of `silicon build` against its Verilog, in both directions, for each design of the suites `corpus`, `run`, `book`, and `lib`.
@@ -218,6 +221,7 @@ fn main() -> Result<ExitCode> {
             ExitCode::FAILURE
         }),
         Command::Sec => Ok(report(&sec::run(&Repo::discover()?)?)),
+        Command::Cosim(args) => Ok(report(&cosim::run(&Repo::discover()?, &args)?)),
         Command::Svsim => Ok(if svsim::run(&Repo::discover()?)? {
             ExitCode::SUCCESS
         } else {
