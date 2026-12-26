@@ -180,8 +180,12 @@ mod tests {
         Proof {
             name: "p".to_owned(),
             line: "PASS p: a proof".to_owned(),
-            dir: PathBuf::new(),
-            tops: both("leaf"),
+            tops: [
+                leaf("", "  connect \\o \\d\n"),
+                leaf("", "  connect \\o \\d\n"),
+            ],
+            mode: "one step in each cycle".to_owned(),
+            pairs: 2,
             pins: vec![
                 pin("clk", true),
                 pin("rst", true),
@@ -198,7 +202,7 @@ mod tests {
     #[test]
     fn a_proof_gives_its_pins_with_the_reset_and_the_window() {
         let a = leaf("", "  connect \\o \\d\n");
-        let pins = proof().pins([&a, &a], [&a, &a]).unwrap();
+        let pins = proof().pins([&a, &a]).unwrap();
         let shown: Vec<(&str, bool, bool, Option<bool>)> = pins
             .iter()
             .map(|p| (p.names[0].as_str(), p.input, p.late, p.reset))
@@ -218,7 +222,7 @@ mod tests {
     fn another_text_other_pins_a_box_or_two_reset_levels_are_faults() {
         let a = leaf("", "  connect \\o \\d\n");
         let b = leaf("", "  connect \\o \\rst\n");
-        let fault = |proof: &Proof, kept: [&Kept; 2]| proof.pins(kept, [&a, &a]).err();
+        let fault = |proof: &Proof, kept: [&Kept; 2]| proof.pins(kept).err();
         assert_eq!(
             fault(&proof(), [&a, &b]).as_deref(),
             Some("the subject text is not the text of the proof `p`")
@@ -243,25 +247,30 @@ mod tests {
         // An `x` is no fault of a child with a proof.
         let free = leaf("", "  connect \\o 1'x\n");
         assert!(free.free.is_some());
-        assert!(proof().pins([&free, &free], [&free, &free]).is_ok());
+        let mut proof = proof();
+        proof.tops = [free.clone(), free.clone()];
+        assert!(proof.pins([&free, &free]).is_ok());
     }
 
     #[test]
-    fn the_digest_names_the_record_and_the_line_names_a_weaker_claim() {
-        let a = leaf("", "  connect \\o \\d\n");
-        let digest = proof().digest([&a, &a]);
+    fn the_digest_names_the_record_and_the_line_names_the_claim() {
+        let digest = proof().digest();
         assert_eq!(digest.len(), 8);
         let mut other = proof();
         other.unpaired = [0, 0];
-        assert_ne!(other.digest([&a, &a]), digest);
+        assert_ne!(other.digest(), digest);
         assert_eq!(
-            proof().shown(["u", "m.v"], "0123abcd"),
-            "`u`/`m.v` by `p` (`0123abcd`, compared after the reset only: [`o`], the bits with no line: 1/0)"
+            proof().shown(["u", "m.v"]),
+            format!(
+                "`u`/`m.v` by `p` (`{digest}`, one step in each cycle, power-on pairs: 2, \
+                 the bits with no line: 1/0, compared after the reset only: [`o`])"
+            )
         );
         other.late.clear();
-        assert_eq!(
-            other.shown(["u", "u"], "0123abcd"),
-            "`u`/`u` by `p` (`0123abcd`)"
+        let shown = other.shown(["u", "u"]);
+        assert!(
+            shown.ends_with(", power-on pairs: 2, the bits with no line: 0/0)"),
+            "{shown}"
         );
     }
 }
