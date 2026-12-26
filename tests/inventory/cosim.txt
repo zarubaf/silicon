@@ -219,6 +219,10 @@ AGREE proof_one: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO proof_one_child: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `y`, seed 1: 'h5 against 'h4
 FOUND proof_one_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h4 against 'h5
 INFO proof_one_stale: sec FAIL with no engine; simulation: a mismatch in cycle 1 with the clock at 1 on the output `y`, seed 1: 'h5 against 'h4
+AGREE proof_pkg: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+AGREE proof_pkg_ibuf: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED proof_pkg_ibuf_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
+MISSED proof_pkg_mutant: sec FAIL by an engine; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proof_ports: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 FOUND proof_ports_swap: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 1: 'h3 against 'hd
 FOUND proof_reset_late: sec FAIL by an engine; simulation: a mismatch in cycle 0 with the clock at 0 on the output `y`, seed 2: 'h0 against 'hf
@@ -259,6 +263,8 @@ FOUND proven_lone_false: sec FAIL by an engine; simulation: a mismatch in cycle 
 FOUND proven_lone_mutant: sec FAIL by an engine; simulation: a mismatch in cycle 20 with the clock at 1 on the output `q`, seed 1: 'h0 against 'h1
 INFO proven_lone_side: sec FAIL with no engine; simulation: no run: the `tie` line names `e0`, no data port of the reference; the input `e0` of the subject has no partner, and no `tie` or `same-clock` line names it
 INFO proven_lone_untied: sec FAIL with no engine; simulation: no run: the input `e1` of the subject has no partner, and no `tie` or `same-clock` line names it
+AGREE proven_pkg: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds
+AGREE proven_pkg_ibuf: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 INFO proven_slow: sec UNKNOWN; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_store: sec PASS; simulation: no mismatch in 12000 cycles over 8 seeds
 AGREE proven_sub: sec PASS; simulation: no mismatch in 24000 steps over 8 seeds

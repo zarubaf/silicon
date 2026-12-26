@@ -1,0 +1,18 @@
+# The `IBuf` of the package `rocket` against itself, each side with the package file as the root
+# and the module as the top. The module holds an instance of `RVCExpander`, so its text holds the
+# name of that module, which differs in a parent (the design, section 4.17).
+map = "map.txt"
+
+[reference]
+file = "../../../lib/rocket/lib.si"
+deps = "../../../lib/rocket.deps"
+top = "IBuf()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../../../lib/rocket/lib.si"
+deps = "../../../lib/rocket.deps"
+top = "IBuf()"
+clock = "clock$0clk"
+reset = "clock$0rst"
