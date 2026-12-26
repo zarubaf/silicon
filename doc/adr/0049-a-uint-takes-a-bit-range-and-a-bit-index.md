@@ -245,6 +245,7 @@ today: reinterpret(UInt[12], (UInt[1](0), c[5:3], c[11], c[2], c[7], c[6], c[10:
 (ii):  cat(c[12], c[8], c[10:9], c[6], c[7], c[2], c[11], c[5:3], UInt[1](0))
 (iii): b::cat(c[12:12], b::cat(c[8:8], b::cat(c[10:9], b::cat(c[6:6], b::cat(c[7:7],
            b::cat(c[2:2], b::cat(c[11:11], b::cat(c[5:3], UInt[1](0)))))))))
+(iv):  {c[12], c[8], c[10:9], c[6], c[7], c[2], c[11], c[5:3], UInt[1](0)}
 ```
 
 The counter write of the CSR file, from the line 1185:
@@ -254,6 +255,7 @@ today: b::cat(c.large[57:26], wdata[31:6])
 (i):   c.large[57:26] ## wdata[31:6]
 (ii):  cat(c.large[57:26], wdata[31:6])
 (iii): b::cat(c.large[57:26], wdata[31:6])
+(iv):  {c.large[57:26], wdata[31:6]}
 ```
 
 Three parts with a `Bool`, the divide step of `MulDiv`, from the line 117:
@@ -263,9 +265,10 @@ today: b::cat(upper, b::cat(remainder[31:0], reinterpret(UInt[1], fits)))
 (i):   upper ## remainder[31:0] ## fits
 (ii):  cat(upper, remainder[31:0], fits)
 (iii): b::cat(upper, b::cat(remainder[31:0], reinterpret(UInt[1], fits)))
+(iv):  {upper, remainder[31:0], fits}
 ```
 
-Forms (i) and (ii) list the parts in the order of the data sheet. The RVC line of (i) is the table `offset[11|4|9:8|10|6|7|3:1|5]` of the RISC-V specification, part by part.
+Forms (i), (ii), and (iv) list the parts in the order of the data sheet. The RVC line of (i) is the table `offset[11|4|9:8|10|6|7|3:1|5]` of the RISC-V specification, part by part.
 
 **The rules of option (i):**
 
@@ -279,11 +282,106 @@ Forms (i) and (ii) list the parts in the order of the data sheet. The RVC line o
 
 **The cost of option (i).** One token in two lexers, one binary operator, its texts, one lowering row, one row of `static_op_agrees`, the `parse_print` case, and a lift of `concat` in `srcgen`. The estimate is 300 to 500 lines outside test data, slice 4 of section 11.
 
-**The recommendation is option (i).** It gives one order, the order of the data sheet, with any count of parts. It accepts `Bool`, so a bit index needs no `[i:i]`. It adds one operator and no keyword. Option (ii) gives the same text with a comma, but it needs a callee with no fixed arity or two new tokens. Option (iii) keeps the two orders of today.
+Before the answer of the owner, this ADR recommended option (i). It gives one order, the order of the data sheet, with any count of parts. It accepts `Bool`, and it adds one operator and no keyword.
 
-`{a, b}` is not a candidate. A `{` at the start of a statement opens a block, so `{a, b};` and a block read alike. `if (c) { {a, b} } else { d }` also reads badly. The probe shows that `{` is free only at the start of an expression.
+**The owner answer of 2026-12-26.** The owner judged `##` acceptable and asked about the form of SystemVerilog, `{a, b, c}`, with a trailing comma. The candidate (iv) below works that form out in full, against `##`.
 
-**One migration.** The 58 sites change in slice 5 with the 216 ranges, in one pull request. A second pass over the same lines costs a second review of Rocket. Thus the owner decides this section before slice 5. With option (iii), slice 5 keeps the 35 tuples and the 23 calls as they are.
+- **(iv) The brace form `{a, b, c}`, as in SystemVerilog.** The first part takes the high bits. A trailing comma is valid: `{a, b,}`.
+
+**Can both parsers tell a concatenation from a block?** Yes, with one token of lookahead and no change of the statement rules. The facts of today, from both front ends on `main` at `9a13ec15`:
+
+| Source                                  | Result in both front ends                  |
+| --------------------------------------- | ------------------------------------------ |
+| `o := {x};` and `let v = {x};`          | `S001` "expected an expression" at the `{` |
+| `o := if (c) {x, y} else {x};`          | `S001` "expected `}`" at the `,`           |
+| `0 => {x},` as a `match` arm            | `S001` "expected an expression" at the `{` |
+| `if (c) { let a = x; a } else { x }`    | `S001` "expected an expression" at `let`   |
+| `fn f(x: UInt[8]) -> UInt[8] { x }`     | `S001` "expected `;`" after `x`            |
+| `{ let a = x; o := a; }` as a statement | Valid: a block statement                   |
+
+Thus Silicon has no block with a value. A block is a statement only, and a function returns with `return`. The arm of an `if` is `{`, one expression, `}`, as a part of the `if` form. A `{` at the start of an expression is free in both parsers.
+
+**The rule.** `primary` gets one case: a `{` starts a concatenation. The parts follow as the arguments of an array literal `[a, b]`, with a comma between them and an optional comma at the end. The parsers already have this list:
+
+- Lean: `Parse.primary` reads `[` with `args f "]"`. The new case reads `{` with `args f "}"` and makes `Expr.concat (pos) (parts : List Expr)`.
+- Rust: `primary` in `crates/parse/src/expr.rs` calls `array` at `[`. The new case calls the same list with `RBrace` and makes a `ConcatExpr` node.
+- `stmt` does not change. It reads a `{` at the start of a statement as a block, as today. A statement can start with an expression only at a name or an `@`.
+
+The proof `parse_print` gets the case of the new primary. It follows the case of the array literal in `Parse/Expr.lean`, which already reads a list up to a closing token. The printer writes `{a, b}` with no trailing comma, so the parse of the print gives the same AST.
+
+**The edge cases:**
+
+- **One part.** `{a}` is a concatenation of one part, so its value is `a`. `{a,}` is the same.
+- **No part.** `{}` is `S001`, because no `UInt[0]` exists (section 12). With a zero width later, `{}` can become the empty value.
+- **Replication.** `{4{x}}` is out of scope. The core node `replicate` exists, and a later ADR can add a form with a use.
+- **A trailing comma.** It is valid, as in an array literal. It also keeps a list across lines easy to change.
+
+**The traps, and what each parser does:**
+
+| Source                       | Meaning under (iv)                                              | What the user writes           |
+| ---------------------------- | --------------------------------------------------------------- | ------------------------------ |
+| `if (c) {a, b} else {d}`     | `S001` "expected `}`" at the `,`. The braces belong to the `if` | `if (c) { {a, b} } else { d }` |
+| `if (c) {a} else {d}`        | The arms `a` and `d`, as today                                  | Nothing new                    |
+| `0 => {a, b},` in a `match`  | A concatenation: an arm is an expression                        | Nothing new                    |
+| `fn f() -> UInt[8] { a, b }` | `S001` "expected `;`" at the `,`: the body is a block           | `return {a, b};`               |
+| `let x = {a, b};`            | A concatenation                                                 | Nothing new                    |
+
+The first row is the only real trap. A hardware engineer reads `if (c) {a, b}` as a concatenation in an arm. The parser reports it, so the mistake is not silent. The text of the `S001` can name the fix `{ {a, b} }`. A later rule can read the arm braces as a concatenation, because `{a}` and `a` have one value. This ADR does not take that rule.
+
+**Braces with more meanings.** `{` opens a block statement, the arms of an `if`, the arms of a `match`, a body, and a domain map today. Issue #841 plans a record with named fields, `Parcel { pc: a, bits: b }`. The record form follows a type name, and the concatenation starts an expression, so the token before the `{` decides. The two forms stay apart:
+
+- A record without its name, `{ pc: a, bits: b }`, is `S001` at the `:`.
+- A missing `;` in a block is `S001`, because `,` separates no statements.
+- A missing `,` in a concatenation, `{a b}`, is `S001`.
+- A swap of two parts is silent in each form, as in SystemVerilog and Chisel.
+
+No typo found changes a meaning silently. The cost is a fifth meaning of `{`, each in its own position. That cost is against "orthogonal concepts", but each meaning has its own syntax position.
+
+**Precedence.** `##` needs a level, and braces need none. Under the level of option (i):
+
+| Source        | Meaning under (i) | Chisel          |
+| ------------- | ----------------- | --------------- |
+| `a ## b +% c` | `a ## (b +% c)`   | `(a ## b) +% c` |
+| `a ## b == c` | `(a ## b) == c`   | the same        |
+| `!a ## b`     | `(!a) ## b`       | the same        |
+
+The first row differs from Chisel. The width check finds most such errors, because the two parses need different widths of `c`. A reader still needs the table. A rule that refuses `##` next to an arithmetic or a shift operator without parentheses removes the question. It is an `S001` rule, as for `a < b < c` today. With braces, `{a, b +% c}` has one reading.
+
+**Lines.** The 9 parts of the RVC jump immediate across three lines:
+
+```text
+braces:
+    let jump_imm = {
+        c[12], c[8], c[10:9], c[6],
+        c[7], c[2], c[11], c[5:3],
+        UInt[1](0),
+    };
+operator:
+    let jump_imm = c[12] ## c[8] ## c[10:9] ## c[6]
+        ## c[7] ## c[2] ## c[11] ## c[5:3]
+        ## UInt[1](0);
+```
+
+The list adds and removes a line with no change of the other lines. The operator chain needs `##` at each line start or end.
+
+**Diagnostics.** A part that is not a `UInt` or a `Bool` gets the rows of option (i) in both forms, at the part. A list gives the number of the part in the text: "the part 3 of the concatenation is SInt[4]; write `reinterpret(UInt[4], x)`". An operator gives the position of the operand only.
+
+**The output.** Both forms lower to one `concat` chain and give `{a, b, c}` in the emitted SystemVerilog.
+
+**A third spelling.** `@cat(a, b, c)` uses the `@` builtins of slice 4. It needs no new token and has no clash. But the five `@` builtins are queries of the elaboration, not operations on hardware. A sixth builtin with any number of operands mixes two kinds in one family. `[| a, b |]` needs two new tokens for the look of the braces. Neither is better than (iv).
+
+**The cost of option (iv).** One primary in two parsers, with the list of the array literal. The rest equals option (i): texts, lowering, `static_op_agrees`, `parse_print`, and `srcgen`. No lexer changes. The estimate is 250 to 450 lines outside test data.
+
+**The recommendation is option (iv), braces, with moderate strength.** Both (i) and (iv) work. Braces win on four points:
+
+- the look of SystemVerilog and of the data sheet;
+- a list across lines with a trailing comma;
+- no precedence level and no table for a reader;
+- no new token.
+
+`##` wins on one point: `{` keeps fewer meanings, and `if (c) {a, b}` cannot occur. That trap gives an error, not a silent change. The owner decides.
+
+**One migration.** The 58 sites change in slice 5 with the 216 ranges, in one pull request. A second pass over the same lines costs a second review of Rocket. Thus the owner decides this section before slice 5. With option (iii), slice 5 keeps the 35 tuples and the 23 calls as they are. The excerpts above have a line for option (iv) too.
 
 ### 7. Semantics and lowering
 
@@ -317,8 +415,8 @@ No code is new, and no code goes away. The rule `arch-codes` thus sees no change
 | `S010` | Bit range of other data (new)     | a bit range `[hi:lo]` needs a UInt, not {v}; write `reinterpret(UInt[{n}], x)[hi:lo]`                    |
 | `S010` | Bit range of a static value (new) | a bit range `[hi:lo]` needs a UInt, not {v}; give the value a width first, for example `UInt[8](n)[3:0]` |
 | `S010` | Bit range of a type (new)         | a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`                                     |
-| `S010` | Bit range as a place (new)        | a bit range is not a place; assign the whole value, for example `v = v[7:4] ## x;`                       |
-| `S017` | Bit range as a target (new)       | a bit range is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`                 |
+| `S010` | Bit range as a place (new)        | a bit range is not a place; assign the whole value, for example `v = {v[7:4], x};`                       |
+| `S017` | Bit range as a target (new)       | a bit range is not a `:=` target; drive the whole value, for example `r := {r[7:4], x};`                 |
 | `S013` | Bit out of range (new)            | the bit {i} is out of range for {t}; use a bit from {m} down to 0                                        |
 | `S013` | Bit range out of range (new)      | the bit range [{hi}:{lo}] is out of range for {t}; use bounds from {m} down to 0                         |
 | `S013` | Reversed bit range (new)          | the bit range [{hi}:{lo}] has its high bound below its low bound; write [{lo}:{hi}]                      |
@@ -336,7 +434,7 @@ The texts of these cases stay:
 
 The rule `spec-texts` reads each row and the literals of both front ends in both directions. Each new row gets a pin in `tests/source/check/`.
 
-The two place rows show the concatenation of section 6 in the form that the owner chooses. With option (iii) of section 6, the examples become `v = b::cat(v[7:4], x);` and `r := b::cat(r[7:4], x);`. The same holds when slice 3 merges before slice 4. Slice 4 then changes the two texts to `##`.
+The two place rows show the concatenation of section 6 in the form that the owner chooses. With option (iii) of section 6, the examples become `v = b::cat(v[7:4], x);` and `r := b::cat(r[7:4], x);`. The same holds when slice 3 merges before slice 4. Slice 4 then changes the two texts to the chosen form. Section 12 adds the row "Empty bit range".
 
 ### 9. Migration
 
@@ -471,7 +569,7 @@ Each slice stays below 1,500 changed lines outside test data, or it names #835 i
 
    Done: `just ci` passes. Both front ends give equal core IR and equal vectors for each new file. `silicon build` of `x[7:4]` gives `(extract x 4 4)` and `assign o = x[7:4];`.
 
-4. **The concatenation (with option i of section 6).** One pull request in the commit order of slice 3. It holds the spec rows, the grammar departure, and `##` in the lexers. It also holds one binary operator, its texts, its lowering to `concat`, and the lift of `concat` in `srcgen`. Done: `just ci` passes, and `silicon build` of `a ## b` gives `(concat a b)` and `{a, b}`. With option iii, this slice changes `lib/base` instead.
+4. **The concatenation (with option iv or i of section 6).** One pull request in the commit order of slice 3. It holds the spec rows, the grammar departure, and the new primary or `##` in the lexers. It also holds the operation, its texts, its lowering to `concat`, and the lift of `concat` in `srcgen`. Done: `just ci` passes, and `silicon build` of the form gives `(concat a b)` and `{a, b}`. With option iii, this slice changes `lib/base` instead.
 
 5. **The library.** One pull request with three commits, in order:
 
@@ -496,6 +594,57 @@ Each slice stays below 1,500 changed lines outside test data, or it names #835 i
 
 The upper end is above 1,500. Thus the pull request can need a split. The split point is after the commit `test(lean)`. The first pull request holds the Lean commits only. The second holds the Rust commits, `srcgen`, and the shared files of `tests/source/`. No shared file uses the form before the second pull request, so `main` stays green between the two. A `Size-Exempt:` trailer with #835 is the other choice. Slice 4 changes 300 to 500 lines. Slice 5 changes about 350 lines of `lib/`. Slice 1 and slice 6 change about 150 lines each.
 
+### 12. Zero width and negative bounds
+
+The owner named a fault of Verilog: `i[NrBuses-1:0]` with `NrBuses = 0` gives a negative bound and a zero size. This section states what Silicon does today and what this ADR adds.
+
+The facts, from both front ends on `main` at `9a13ec15`. Both gave the same bytes:
+
+| Case                                              | Result today                                                                               |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A type `UInt[0]`                                  | `S012` "the width 0 is not 1 to 65536". The row of `S012` says "A width is 1 to 65536"     |
+| `input x: UInt[N];` with the top `Top(0)`         | The same `S012` at the type, at the line of the port                                       |
+| `output o: UInt[N - 1];` with `N = 0`             | `N - 1` is the static `Int` -1, not an error. Then `S012` "the width -1 is not 1 to 65536" |
+| `n - 1` passed to a `Nat` parameter, with `n = 0` | `S012` "-1 is not a Nat; use an integer that is 0 or more"                                 |
+| `input a: [UInt[8]; 0];`                          | Valid. An empty type has no core port (front-end spec, section 7.5)                        |
+| `comptime for i in 0..0`                          | Valid, with no pass                                                                        |
+| `UInt[log2_ceil(1)]`                              | `S012` "the width 0 is not 1 to 65536". `b::index_width` gives at least 1 for this reason  |
+| A concatenation with a part of width 0            | No such part exists                                                                        |
+| The core IR                                       | `E005`: each declared number is at least 1 (core IR spec)                                  |
+
+Thus Silicon never gives a silent wrong width. Each zero or negative width is `S012` at the type, with the value in the text. The Verilog fault cannot occur.
+
+**`x[N-1:0]` at `N = 0` under this ADR.** The operand `x: UInt[N]` is already `S012` at its declaration. With an operand of another width, the bounds are -1 and 0. The range then has `hi - lo + 1 = 0` bits. This case gets its own row, so its text names the empty range, not a reversed range:
+
+| Code   | Case                  | Message                                                                                                   |
+| ------ | --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `S013` | Empty bit range (new) | the bit range [{hi}:{lo}] has no bits; a range has at least one bit, so guard the case with `comptime if` |
+
+"Reversed bit range" keeps the cases with `hi < lo - 1`. Both rows name the values of the bounds. The position is the bound `hi`, so the expression with the parameter is in the line of the text.
+
+**Should `UInt[0]` be a legal type?** Chisel has wires of width 0, and SystemVerilog has none. With a legal type of width 0, generic code becomes total. Then the type `UInt[N]` works at `N = 0` with no `comptime if`. Its only value is zero. The language already has empty types such as `()` and `[T; 0]` today. A port, a register, or a wire of an empty type has no core node, and it still needs one `:=`. Section 7.5 of the front-end spec gives the rule. Thus most of the machinery exists.
+
+A `UInt[0]` must then become total in these places:
+
+- ports, wires, and registers of `UInt[0]`, by the rules of an empty type;
+- arrays of length 0, as today;
+- the identity of a concatenation: `{}` or a part of width 0;
+- `==` of two `UInt[0]` values, which is always `true`;
+- the operators, `resize`, and `reinterpret` to and from `UInt[0]`, also of an empty aggregate;
+- the emitted SystemVerilog, which has no signal of width 0: such a port disappears from the text and from the name map;
+- the `S012` row, which becomes "0 to 65536";
+- `b::index_width`, which can then give `log2_ceil(n)`.
+
+The core IR keeps its rule `E005`. A value of width 0 lowers to no node, as an empty type does today.
+
+**The effect on this ADR.** An inclusive range `[hi:lo]` cannot write an empty range: `x[N-1:0]` at `N = 0` needs the bound -1. A start and a width, `x[lo +: n]` with `n = 0`, can write it. So can a half-open range. Thus generic code that must work at `N = 0` needs one of those forms, if `UInt[0]` becomes legal.
+
+**The recommendations:**
+
+- Now: a width stays 1 to 65536, and `x[N-1:0]` at `N = 0` gives the row "Empty bit range". No width is ever silent.
+- A separate ADR decides `UInt[0]`, with the list above. It needs a use first, for example a generic bus with no member in `lib/`.
+- That ADR also revisits the owner decision on `+:`. With `UInt[0]`, `x[lo +: n]` is the form of generic code, and `x[hi:lo]` stays the form of fixed fields. Adding `+:` then breaks nothing.
+
 ## Consequences
 
 - A field of a value reads as in the data sheet: `insn[11:7]`, `io_in1[31]`. No sum of a low bit and a width remains.
@@ -518,36 +667,36 @@ The upper end is above 1,500. Thus the pull request can need a split. The split 
 
 ## Open
 
-The owner questions, each with the two code forms and the recommendation:
+The owner answered the questions of the review on 2026-12-26:
 
-- **(a) `[hi:lo]` only, or `+:` too.** Two sites of `lib/` have a computed low bit and a width.
+- **(a) `[hi:lo]` only, or `+:` too.** Decided: `[hi:lo]` only, "yes for now". Two sites of `lib/` have a computed low bit and a width:
 
   ```text
   [hi:lo] only: wdata[8 * (i % 4) + 7:8 * (i % 4)]
   with +:      wdata[8 * (i % 4) +: 8]
   ```
 
-  Recommendation: `[hi:lo]` only. Two sites do not pay for a second form, a new token, and a second set of texts.
+  Section 12 names the case that can bring `+:` back: a legal `UInt[0]`.
 
-- **(b) A hardware index.** Rocket has one hardware bit read and one dynamic bit write, both as masks today. It also has 12 element selects on arrays by a signal.
+- **(b) A hardware index.** Not answered. The recommendation "not now" stays the default. Rocket has one hardware bit read and one dynamic bit write, both as masks today. It also has 12 element selects on arrays by a signal.
 
   ```text
   static only:    (sboard >> rd)[0]
   hardware index: sboard[rd]
   ```
 
-  Recommendation: no, for now. The book states the rule "The index is static" in chapter 5, and the array index keeps it. A later ADR can permit a hardware `x[i]` and `a[i]` together. It can require that `2^width(i)` equals the length, so no index is out of range and no default is necessary.
+  The book states the rule "The index is static" in chapter 5, and the array index keeps it. A later ADR can permit a hardware `x[i]` and `a[i]` together. It can require that `2^width(i)` equals the length, so no index is out of range.
 
-- **(c) The concatenation.** Section 6 gives the candidates in code. Recommendation: option (i), `a ## b`.
+- **(c) The concatenation.** Open. The owner judged `##` acceptable and asked about `{a, b, c}`. Section 6 works out both. Recommendation: the brace form, option (iv), with moderate strength.
 
-- **(d) A range on the left side.** Rocket has two static writes of a field.
+- **(d) A range on the left side.** Decided: later. Rocket has two static writes of a field:
 
   ```text
-  whole value:  r := r[63:32] ## wdata;
+  whole value:  r := {r[63:32], wdata};
   range target: r[31:0] := wdata;
   ```
 
-  Recommendation: later. A partial drive needs a binding rule for each bit and a new kind of `S018`. The local write of section 4 joins it in one later ADR.
+  A later ADR takes it with the local write of section 4.
 
 These points stay as section 2 and section 1 decide them, and the review confirmed them on the code:
 
@@ -557,18 +706,19 @@ These points stay as section 2 and section 1 decide them, and the review confirm
 Claims that this ADR did not measure:
 
 - **The size of slices 3 and 4.** The estimate comes from ADR 0046. Nobody measured it on a draft.
-- **The output of a chain of `##`.** This ADR expects one `{a, b, c}` from `firtool`, but did not measure it.
+- **The output of a chain of `concat` nodes.** This ADR expects one `{a, b, c}` from `firtool`, but did not measure it.
 - **The dump name `range`.** It is a name of the AST only. A name such as `bits` is also possible.
 
 ## Decisions that the owner must confirm
 
-- The forms are `x[hi:lo]` and `x[i]`, with no `+:` and no `..` form. Reason: the form of each HDL and of the data sheet, and one way to write it.
+- The forms are `x[hi:lo]` and `x[i]`, with no `+:` and no `..` form. The owner decided this on 2026-12-26, for now. Reason: the form of each HDL and of the data sheet, and one way to write it.
 - `x[i]` gives a `Bool`, and `x[i:i]` gives a `UInt[1]`. Reason: a `UInt[W]` reads as `[Bool; W]`, and `reinterpret([Bool; W], x)[i]` already gives this result.
 - Only a `UInt` takes the forms, static or hardware. `SInt`, `Bool`, aggregates, `Int`, and `Nat` are `S010`. Reason: one meaning, and a lost sign is not silent.
-- The bounds are static. A bound out of range or a reversed range is `S013`. Reason: the rule of an array index, and no width 0.
+- The bounds are static. A bound out of range, an empty range, and a reversed range are `S013`. Reason: the rule of an array index, and no width 0.
 - A range on an array is out of scope, with an `S010` text.
-- A range is no target of `:=` (`S017` of today) or of `=` (`S010`). Reason: no partial drive exists, and two sites in `lib/` need none.
-- Concatenation gets the operator `a ## b`, left operand high, with `Bool` parts (section 6, option i). Reason: one order, the order of the data sheet, and any count of parts.
+- A range is no target of `:=` (`S017`) or of `=` (`S010`). The owner decided on 2026-12-26 that a range on the left comes later. Reason: no partial drive exists, and two sites in `lib/` need none.
+- Concatenation gets the brace form `{a, b, c}`, first part high, with `Bool` parts and a trailing comma (section 6, option iv). The operator `a ## b` is the alternative. Reason: one order, the order of the data sheet, any count of parts, and no precedence level.
+- A width stays 1 to 65536 in this ADR. A separate ADR decides `UInt[0]` and revisits `+:` with it (section 12).
 - A range lowers to one core `extract`, and the core IR does not change.
 - `bits` and `bit` go away from `base`, and `lib/rocket` moves to the syntax.
 - The slices are the spec, the acceptance, the implementation, the concatenation, the library, and the book.
