@@ -1,0 +1,17 @@
+# `proof_pkg_rocket` with the mutant wrapper: it changes `io_dmem_s1_data_data` outside its
+# child.
+map = "map.txt"
+
+[reference]
+file = "../designs/rocket.si"
+deps = "../../../lib/rocket.deps"
+top = "Core()"
+clock = "clock$0clk"
+reset = "clock$0rst"
+
+[subject]
+file = "../designs/rocket_mutant.si"
+deps = "../../../lib/rocket.deps"
+top = "Core()"
+clock = "clock$0clk"
+reset = "clock$0rst"

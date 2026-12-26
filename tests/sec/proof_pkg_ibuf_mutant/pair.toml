@@ -1,4 +1,4 @@
-# `proof_pkg_ibuf` with the mutant wrapper: it changes `io_pc` outside its child.
+# `proof_pkg_ibuf` with the mutant wrapper: it changes `pc` outside its child.
 map = "map.txt"
 
 [reference]
