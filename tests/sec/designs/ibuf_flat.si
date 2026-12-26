@@ -1,7 +1,7 @@
 // The `IBuf` of the package `rocket` at commit 2c6075a8, before its interface became records: a
 // port and a register for each leaf, with the flat names of the Rocket `IBuf`. A run of `sec` in
 // scratch proved this copy equal to that library module. The pair `ibuf_records` proves the
-// `InstructionBuffer` equal to it.
+// `IBuf` with records equal to it.
 import base as b;
 import rocket as r;
 module Buffer() {
