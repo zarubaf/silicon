@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The testbench of one side of a pair, and what Verilator tells about the
-//! side: its ports and the state of an instance.
-//!
-//! A first run of Verilator turns the side alone into C++ (`--cc`). Its
-//! header gives the ports, and its reset of each variable gives the state
-//! that Verilator keeps. The testbench is Verilog. It reads one
-//! stimulus file: the start values, and then the clocks, the reset, and the
-//! inputs of each step. It prints the outputs of each step on one line.
+//! side: the ports from the header of its C++ model (`--cc`), and the state
+//! of an instance from the reset of each variable in that model.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -17,10 +12,6 @@ use regex::Regex;
 
 /// The name of the top module of the testbench.
 pub const NAME: &str = "cosim_bench";
-
-/// The width of a start value of a map line in the stimulus. A line of more
-/// bits gets zeros in its high bits on both sides.
-pub const DEPOSIT_BITS: usize = 4096;
 
 /// A port of a side: its name, its width, and whether it is an input.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,10 +148,10 @@ fn escaped(name: &str) -> String {
 
 /// One start value of the testbench: the text of the targets of a map line,
 /// or one variable of a child. The testbench reads each value twice: first
-/// its complement, and then the value.
+/// its complement, and then the value. The value `dK` of the deposit `K` has
+/// the width of its targets, and the option `+widths` prints these widths.
 pub enum Deposit {
-    /// The targets of a line, the high bits first. One value of
-    /// [`DEPOSIT_BITS`] bits fills them.
+    /// The targets of a line, the high bits first.
     Line(Vec<String>),
     /// A variable of a child with one value for each word. A force and a
     /// release set a variable with no words, so it can be a net.
@@ -198,24 +189,30 @@ pub fn testbench(top: &str, controls: &Controls, data: &[Port], deposits: &[Depo
         let _ = writeln!(text, "  {kind} [{}:0] p{index}{init};", port.width - 1);
         pins.push(format!(".{}(p{index})", escaped(&port.name)));
     }
+    let _ = writeln!(text, "  {} dut ({});", escaped(top), pins.join(", "));
+    let mut widths = String::new();
+    for (index, deposit) in deposits.iter().enumerate() {
+        let width = match deposit {
+            Deposit::Line(targets) => format!("$bits({{{}}})", targets.join(", ")),
+            Deposit::Variable(variable) => variable.width.to_string(),
+        };
+        let _ = writeln!(text, "  logic [{width}-1:0] d{index};");
+        let _ = writeln!(widths, "      $display(\"w %0d\", $bits(d{index}));");
+    }
     let _ = write!(
         text,
-        "  {} dut ({});\n  logic [{}:0] v;\n  integer fd, code, steps, step;\n  string stim, wave;\n",
-        escaped(top),
-        pins.join(", "),
-        DEPOSIT_BITS - 1
-    );
-    text.push_str(
-        "  initial begin\n    if (!$value$plusargs(\"stim=%s\", stim)) $fatal(1, \"no stimulus\");\n    \
-         fd = $fopen(stim, \"r\");\n",
+        "  integer fd, code, steps, step;\n  string stim, wave;\n  initial begin\n    \
+         if ($test$plusargs(\"widths\")) begin\n{widths}      $finish;\n    end\n    \
+         if (!$value$plusargs(\"stim=%s\", stim)) $fatal(1, \"no stimulus\");\n    \
+         fd = $fopen(stim, \"r\");\n"
     );
     // The first pass writes the complement of each value. Thus each start value
     // is a change at time 1, the same change on both sides: an asynchronous reset
     // from a register acts where its start value is active, as in the steps of `sec`.
     for pass in ["complements", "values"] {
         let _ = writeln!(text, "    // The {pass}.");
-        for deposit in deposits {
-            text.push_str(&deposit_text(deposit));
+        for (index, deposit) in deposits.iter().enumerate() {
+            text.push_str(&deposit_text(index, deposit));
         }
         text.push_str("    #1;\n");
     }
@@ -249,17 +246,19 @@ pub fn testbench(top: &str, controls: &Controls, data: &[Port], deposits: &[Depo
     text
 }
 
-/// The statements of the testbench for one start value.
-fn deposit_text(deposit: &Deposit) -> String {
+/// The statements of the testbench for the start value `deposit` with the
+/// number `index`.
+fn deposit_text(index: usize, deposit: &Deposit) -> String {
+    let v = format!("d{index}");
     match deposit {
         Deposit::Line(targets) => format!(
-            "    code = $fscanf(fd, \"%h\", v);\n    {{{}}} = v;\n",
+            "    code = $fscanf(fd, \"%h\", {v});\n    {{{}}} = {v};\n",
             targets.join(", ")
         ),
         Deposit::Variable(variable) if variable.words.is_empty() => {
             let target = reference(&variable.path);
             format!(
-                "    code = $fscanf(fd, \"%h\", v);\n    force {target} = v;\n    release {target};\n"
+                "    code = $fscanf(fd, \"%h\", {v});\n    force {target} = {v};\n    release {target};\n"
             )
         }
         Deposit::Variable(variable) => {
@@ -270,8 +269,8 @@ fn deposit_text(deposit: &Deposit) -> String {
                 index
             });
             format!(
-                "    foreach ({target}[{}]) begin\n      code = $fscanf(fd, \"%h\", v);\n      \
-                 {target}{index} = v;\n    end\n",
+                "    foreach ({target}[{}]) begin\n      code = $fscanf(fd, \"%h\", {v});\n      \
+                 {target}{index} = {v};\n    end\n",
                 names.join(", ")
             )
         }
