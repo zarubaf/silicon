@@ -160,6 +160,8 @@ impl Group {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Shape {
     pub groups: Vec<Group>,
+    /// The lift spells an `extract` as a bit range `x[hi:lo]`, else as a `resize`.
+    pub ranges: bool,
 }
 
 impl Shape {
@@ -252,5 +254,8 @@ pub(super) fn draw(
         });
         at += size;
     }
-    Shape { groups }
+    Shape {
+        groups,
+        ranges: false,
+    }
 }

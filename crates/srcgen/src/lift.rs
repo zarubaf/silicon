@@ -191,7 +191,9 @@ fn checked<T>(expected: usize, values: &[T]) -> Result<&[T], VectorLen> {
 /// Renders the design as source text: the struct items of the record ports,
 /// then one source module per core module, in item order. The numbers of
 /// `tape` choose which adjacent ports of a module become one tuple, array,
-/// or record port. An empty tape or zeros give scalar ports only.
+/// or record port. An empty tape or zeros give scalar ports only. The number
+/// after the groups chooses the spelling of an `extract`: an odd number gives
+/// the bit range `x[hi:lo]`, else the lift writes a `resize`.
 ///
 /// # Errors
 /// Returns the first core form that source cannot express.
@@ -222,6 +224,10 @@ pub fn lift(design: &Design, tape: &[u32]) -> Result<Lifted, Unsupported> {
                 .extend(shape::draw(&state, &mut numbers, &mut ids).groups);
             shapes.insert(m.name.text.as_str(), shape);
         }
+    }
+    let ranges = numbers.next().is_some_and(|n| n % 2 == 1);
+    for shape in shapes.values_mut() {
+        shape.ranges = ranges;
     }
     lift_shaped(design, &shapes)
 }
@@ -404,6 +410,7 @@ fn env_of<'a>(
         insts: HashMap::new(),
         alias: HashMap::new(),
         shapes,
+        ranges: shapes.get(m.name.text.as_str()).is_some_and(|s| s.ranges),
     };
     for p in &m.ports {
         // The reset of a clocked module is its domain, not a value.
@@ -1318,7 +1325,10 @@ mod tests {
 
     fn shapes(list: Vec<(&str, Vec<Group>)>) -> HashMap<&str, Shape> {
         list.into_iter()
-            .map(|(module, groups)| (module, Shape { groups }))
+            .map(|(module, groups)| {
+                let ranges = false;
+                (module, Shape { groups, ranges })
+            })
             .collect()
     }
 
@@ -1449,6 +1459,7 @@ mod tests {
     #[test]
     fn the_vector_map_follows_the_layout_not_the_byte_order() {
         let shape = Shape {
+            ranges: false,
             groups: vec![
                 group(
                     "b",
@@ -1487,6 +1498,7 @@ mod tests {
     #[test]
     fn a_record_leaf_has_a_field_entry_after_the_reset() {
         let shape = Shape {
+            ranges: false,
             groups: vec![group(
                 "p",
                 Home::Port(Dir::Input),
