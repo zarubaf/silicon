@@ -594,7 +594,7 @@ fn a_module_of_a_dependency_gets_the_prefix() {
     let pre = Prefix::of(sha16, &axi());
     let head = format!("axi$1_8_0r$0h{}", sha16(&axi().serialize()));
     let prefixed = |m: &str, args: Vec<Value>, serial: &str| {
-        let i = InstantiationId::of_file(1, m.to_owned(), args);
+        let i = InstantiationId::of_package(1, m.to_owned(), args);
         encode(&pre.before(module_name(sha16, &i, serial)))
     };
     let five = || vec![Value::Int(int("5"))];
@@ -630,14 +630,14 @@ fn each_prefixed_name_is_legal() {
     for p in &packages {
         let pre = Prefix::of(sha16, p);
         for i in [
-            InstantiationId::of_file(
+            InstantiationId::of_package(
                 1,
                 "Fifo".into(),
                 vec![Value::Int(int("16")), Value::Bool(true)],
             ),
-            InstantiationId::of_file(1, "add".into(), vec![]),
-            InstantiationId::of_file(1, "M".into(), vec![Value::Type(bool_ty)]),
-            InstantiationId::of_file(1, "a".repeat(70), vec![]),
+            InstantiationId::of_package(1, "add".into(), vec![]),
+            InstantiationId::of_package(1, "M".into(), vec![Value::Type(bool_ty)]),
+            InstantiationId::of_package(1, "a".repeat(70), vec![]),
         ] {
             let n = pre.before(module_name(sha16, &i, "S"));
             assert!(legal(&n) && round_trip(&n), "{n:?}");
