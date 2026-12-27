@@ -950,8 +950,9 @@ impl Evaluator<'_> {
     /// charge comes before the next key evaluates. A part of the type `after` that is a handle
     /// ends it, because the next step reads the handle before its index evaluates. A string
     /// container ends it at an index, because the scan of the string charges before a later
-    /// index evaluates. So does a `UInt`, whose bit index charges for its new value (F82). A step on a base of unknown type ends it too: that base is a new value,
-    /// and its part can be an instance, which the next step reads as a handle before it applies.
+    /// index evaluates. So does a `UInt`, whose bit index charges for its new value (F82). A step
+    /// on a base of unknown type ends it too: that base is a new value, and its part can be an
+    /// instance, which the next step reads as a handle before it applies.
     /// This one rule covers the index, the selector, and the field.
     fn ends_segment(
         &self,
