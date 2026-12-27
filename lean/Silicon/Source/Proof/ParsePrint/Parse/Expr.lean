@@ -112,6 +112,9 @@ theorem argToks_cons (x : Expr) (xs : List Expr) :
 theorem After.comma {c : Nat} : After c (.symbol ",") :=
   After.sym (fun op => by cases op <;> decide) (by decide)
 
+theorem After.colon {c : Nat} : After c (.symbol ":") :=
+  After.sym (fun op => by cases op <;> decide) (by decide)
+
 theorem After.close {c : Nat} {close : String} (hc : close = ")" ∨ close = "]") :
     After c (.symbol close) := by
   rcases hc with rfl | rfl
@@ -254,6 +257,76 @@ theorem Runs.args {close : String} (hc : close = ")" ∨ close = "]") {allowEmpt
 
 
 /-! ## Primary forms -/
+
+
+/-!
+The inside of the `[` of an index (F82): the first argument, no `:` after it, then the other
+arguments up to the `]`.
+-/
+theorem Runs.bracket_index {xs : List Expr} (hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true)
+    (hne : xs ≠ []) (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (hw : Win ctx.input i (argToks (xs.map (Expr.toks 0)) ++ .symbol "]" :: R))
+    (hf : 4 * (argToks (xs.map (Expr.toks 0))).length + 3 ≤ f) :
+    Runs (Parse.bracket f) ctx i (i + (argToks (xs.map (Expr.toks 0))).length + 1)
+      (fun r => ∃ ns, r = .inr ns ∧ ns.map (·.expr.erase) = xs.map Expr.erase ∧
+        ∀ n ∈ ns, n.height ≤ (argToks (xs.map (Expr.toks 0))).length) := by
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.bracket]
+  cases xs with
+  | nil => exact absurd rfl hne
+  | cons x xs =>
+    obtain ⟨hEx, hpx⟩ := hE x (by simp)
+    have hrest : ∀ y ∈ xs, EGoal y ∧ y.printable = true := fun y hy => hE y (by simp [hy])
+    rw [argToks_cons] at hw hf ⊢
+    rw [List.append_assoc] at hw
+    obtain ⟨t, R', hR, ht⟩ := commaToks_next xs "]" R
+    have hw2 := hw
+    rw [hR] at hw2
+    have hat : After 0 t := by
+      rcases ht with rfl | rfl
+      · exact After.comma
+      · exact After.close (Or.inr rfl)
+    simp only [List.length_append] at hf ⊢
+    refine Runs.bind (Runs.argument hEx hpx (R := R') (top := false) hw2 hat (by omega)
+      (fun h => by cases h)) fun n hn => ?_
+    refine Runs.bind (Runs.acceptSym_false (by
+      rw [hw2.drop.head]; rcases ht with rfl | rfl <;> simp)) fun b hb => ?_
+    subst hb
+    simp only [Bool.false_eq_true, ite_false]
+    refine Runs.bind (Runs.argsRest (Or.inr rfl) (top := false) hrest _ _ _ _ [n] hw.drop
+      (by omega) (fun h => by cases h)) fun ns hns => ?_
+    obtain ⟨ms, rfl, hm, hh⟩ := hns
+    refine Runs.idx (by omega) (Runs.pure ⟨_, rfl, by simp [hm, hn.1], ?_⟩)
+    intro n' hn'
+    simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+      List.mem_cons] at hn'
+    rcases hn' with rfl | hn'
+    · have := hn.2; omega
+    · have := hh n' hn'; omega
+
+/-! The inside of the `[` of a bit range (F82): `hi`, `:`, `lo`, and the `]`. -/
+theorem Runs.bracket_range {x y : Expr} (hx : EGoal x) (hpx : x.printable = true) (hy : EGoal y)
+    (hpy : y.printable = true) (ctx : Ctx) (i f : Nat) (R : List Kind)
+    (hw : Win ctx.input i (x.toks 0 ++ .symbol ":" :: (y.toks 0 ++ .symbol "]" :: R)))
+    (hf : 4 * ((x.toks 0).length + (y.toks 0).length + 1) + 3 ≤ f) :
+    Runs (Parse.bracket f) ctx i (i + ((x.toks 0).length + (y.toks 0).length + 1) + 1)
+      (fun r => ∃ a b, r = .inl (a, b) ∧ Res x (x.toks 0).length a ∧
+        Res y (y.toks 0).length b) := by
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.bracket]
+  refine Runs.bind (Runs.argument hx hpx (top := false) hw After.colon (by omega)
+    (fun h => by cases h)) fun a ha => ?_
+  have hw1 := hw.drop
+  refine Runs.bind (Runs.acceptSym_true hw1.head) fun b hb => ?_
+  subst hb
+  simp only [ite_true]
+  refine Runs.bind (Runs.argument hy hpy (top := false) hw1.tail (After.close (Or.inr rfl))
+    (by omega) (fun h => by cases h)) fun c hc => ?_
+  have hw2 := hw1.tail.drop
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw2.head, beq_self_eq_true, ite_true]
+  refine Runs.bump_bind ?_
+  exact Runs.idx (by omega) (Runs.pure ⟨a, c, rfl, ha, hc⟩)
 
 theorem Runs.ident {ctx : Ctx} {i : Nat} {n : String}
     (h : (tokenAt ctx.input i).kind = .ident n) :
@@ -452,9 +525,31 @@ theorem Runs.suffixes_index {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl
   simp only [isSym, hw.head, beq_iff_eq, Kind.symbol.injEq, beq_self_eq_true, ite_true]
   simp only [show ("[" : String) ≠ "(" by decide, ite_false]
   refine Runs.bump_bind ?_
-  refine Runs.bind (Runs.args (Or.inr rfl) (allowEmpty := false) (top := false) hE
-    (fun h => absurd h hne) ctx (i + 1) f R hw.tail hf (by simp)) fun ns hns => ?_
+  refine Runs.bind (Runs.bracket_index hE hne ctx (i + 1) f R hw.tail hf) fun r hr => ?_
+  obtain ⟨ns, rfl, hns⟩ := hr
   exact Runs.start (by omega) (hk ns hns.1 hns.2)
+
+/-! A bit range suffix `[hi:lo]` (F82). -/
+theorem Runs.suffixes_range {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
+    {x y : Expr} (hx : EGoal x) (hpx : x.printable = true) (hy : EGoal y)
+    (hpy : y.printable = true) {R : List Kind}
+    (hw : Win ctx.input i (.symbol "[" :: (x.toks 0 ++ .symbol ":" :: (y.toks 0 ++
+      .symbol "]" :: R))))
+    (hf : 4 * ((x.toks 0).length + (y.toks 0).length + 1) + 3 ≤ f) {l : Nat}
+    {Q : Node × Bool → Prop}
+    (hk : ∀ a b : Node, Res x (x.toks 0).length a → Res y (y.toks 0).length b →
+      Runs (suffixes f start ⟨.range start n.expr a.expr b.expr,
+        height [n.height, a.height, b.height]⟩ pl) ctx
+        (i + ((x.toks 0).length + (y.toks 0).length + 1) + 2) l Q) :
+    Runs (suffixes (f + 1) start n pl) ctx i l Q := by
+  rw [Parse.suffixes]
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw.head, beq_iff_eq, Kind.symbol.injEq, beq_self_eq_true, ite_true]
+  simp only [show ("[" : String) ≠ "(" by decide, ite_false]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.bracket_range hx hpx hy hpy ctx (i + 1) f R hw.tail hf) fun r hr => ?_
+  obtain ⟨a, b, rfl, ha, hb⟩ := hr
+  exact Runs.start (by omega) (hk a b ha hb)
 
 theorem Runs.suffixes_field {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
     {m : String} {t : Kind} {R : List Kind}
@@ -696,6 +791,11 @@ theorem Expr.toks11_call (p : Pos) (g : Expr) (xs : List Expr)
 theorem Expr.toks11_index (p : Pos) (b : Expr) (xs : List Expr) :
     (Expr.index p b xs).toks 11 =
       b.toks 11 ++ .symbol "[" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"]) := by
+  simp [Expr.toks, Expr.level, postfixLevel]
+
+theorem Expr.toks11_range (p : Pos) (b h l : Expr) :
+    (Expr.range p b h l).toks 11 =
+      b.toks 11 ++ .symbol "[" :: (h.toks 0 ++ .symbol ":" :: (l.toks 0 ++ [.symbol "]"])) := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
 theorem Expr.toks11_method (p : Pos) (r : Expr) (m : Callee) (xs : List Expr) :
@@ -2194,6 +2294,32 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     rcases hx with rfl | ⟨m', hm', rfl⟩
     · have := hn.2; omega
     · have := hh m' hm'; omega
+  | case21 p b x y ihb _ _ =>
+    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    unfold SufK at hk
+    simp only [Expr.printable, Bool.and_eq_true] at hp
+    obtain ⟨⟨hpb, hpx⟩, hpy⟩ := hp
+    rw [Expr.toks11_range] at hw hf hk hIH
+    simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
+    simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
+    refine ihb hpb (fun z hz => hIH z (by omega)) ctx i f (.symbol "[") _ hw (by decide)
+      (fun q b m _ => by decide) (by omega) l Q ?_
+    intro n f' hn hf'
+    obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
+    refine Runs.suffixes_range (hIH x (by omega)) hpx (hIH y (by omega)) hpy hw.drop (by omega) ?_
+    intro a c ha hc
+    have hres : (Expr.range (tokenAt ctx.input i).pos n.expr a.expr c.expr).erase =
+        (Expr.range p b x y).erase := by
+      simp only [Expr.erase, hn.1, ha.1, hc.1]
+    refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
+    refine Nat.le_trans (height_le (B := (Expr.toks 11 b).length + (x.toks 0).length +
+      (y.toks 0).length + 1) ?_) (by omega)
+    intro z hz
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+    rcases hz with rfl | rfl | rfl
+    · have := hn.2; omega
+    · have := ha.2; omega
+    · have := hc.2; omega
   | case10 p b m ihb =>
     intro hp hIH ctx i f t R hw ht hfield hf l Q hk
     unfold SufK at hk

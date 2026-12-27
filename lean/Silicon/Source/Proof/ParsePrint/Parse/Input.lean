@@ -248,7 +248,7 @@ private theorem trans_all (s : Sep) :
     have ha := Inner.flatten (s := s) (xss := arms.map Arm.toks) (by simpa using ih)
     intro d rest
     simp [Expr.toks, scan, OpenK, CloseK, ihs _ (d + 1), ha d]
-  case case26 =>
+  case case27 =>
     intro q v ih
     have := (Pattern.trans s q).inner.append ((Trans.single (k := .symbol "=>")
       (by decide)).inner.append ((ih 0).inner.append Inner.comma))
@@ -289,6 +289,11 @@ private theorem trans_all (s : Sep) :
     have ha := Inner.argToks (xss := xs.map (Expr.toks 0)) (by simpa using fun x hx => ih x hx 0)
     intro d rest
     simp [Expr.toks, scan, OpenK, CloseK, ihb _ d, ha d]
+  case case21 =>
+    intro p b hi lo ihb ihh ihl
+    refine Expr.trans_paren _ ?_
+    intro d rest
+    simp [Expr.toks, scan, OpenK, CloseK, ihb _ d, ihh 0 (d + 1), ihl 0 (d + 1)]
   case case10 =>
     intro p b f ih
     refine Expr.trans_paren _ ?_
@@ -326,11 +331,11 @@ private theorem trans_all (s : Sep) :
       (by simpa using fun x hx => ih x hx 0)
     intro d rest
     simp [Expr.toks, scan, OpenK, CloseK, ha d]
-  case case21 | case22 | case23 | case25 =>
+  case case22 | case23 | case24 | case26 =>
     intro x ih y hy
     simp only [BuiltinArgs.list, List.mem_singleton] at hy
     exact hy ▸ ih
-  case case24 =>
+  case case25 =>
     intro b k ihb ihk y hy
     simp only [BuiltinArgs.list, List.mem_cons, List.not_mem_nil, or_false] at hy
     rcases hy with rfl | rfl <;> assumption
@@ -347,43 +352,43 @@ private theorem trans_all (s : Sep) :
     have ha := Inner.argToks (s := s) (xss := ps.map FnParam.toks) (by simpa using ih)
     intro d rest
     simp [Expr.toks, scan, OpenK, CloseK, ihr d, ha d]
-  case case27 =>
+  case case28 =>
     intro m t iht d rest
     cases m <;> simp [FnParam.toks, scan, OpenK, CloseK, iht d]
-  case case29 | case36 =>
+  case case30 | case37 =>
     intro p b xs ihb ih
     have ha := Inner.argToks (s := s) (xss := xs.map (Expr.toks 0))
       (by simpa using fun x hx => ih x hx 0)
     intro d rest
     rw [TypeExpr.toks.eq_def]
     cases b <;> simp [scan, OpenK, CloseK, ihb d, ihb (d + 1), ha d]
-  case case31 =>
+  case case32 =>
     intro p ts ih
     have ha := Inner.argToks (xss := ts.map TypeExpr.toks) (by simpa using ih)
     rw [TypeExpr.toks]
     split
     · simpa using Trans.paren (ha.append Inner.comma)
     · simpa using Trans.paren ha
-  case case32 =>
+  case case33 =>
     intro p t n iht ihn
     intro d rest
     simp [TypeExpr.toks, scan, OpenK, CloseK, iht (d + 1), ihn 0 (d + 1)]
-  case case33 =>
+  case case34 =>
     intro p ps r ih ihr
     have ha := Inner.argToks (s := s) (xss := ps.map FnParam.toks) (by simpa using ih)
     intro d rest
     simp [TypeExpr.toks, scan, OpenK, CloseK, ihr d, ha d]
-  case case34 =>
+  case case35 =>
     intro p a ih
     have ha := Inner.argToks (xss := a.list.map (Expr.toks 0))
       (by simpa using fun x hx => ih x hx 0)
     intro d rest
     simp [TypeExpr.toks, scan, OpenK, CloseK, ha d]
-  case case28 | case30 =>
+  case case29 | case31 =>
     intros
     intro d rest
     simp [TypeExpr.toks, scan, OpenK, CloseK]
-  case case35 =>
+  case case36 =>
     intro p h q n d rest
     cases h <;> simp [TypeExpr.toks, Print.headToks, scan, OpenK, CloseK]
   case case18 =>

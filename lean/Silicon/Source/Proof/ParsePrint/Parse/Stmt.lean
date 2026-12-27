@@ -326,6 +326,7 @@ theorem Expr.isWild_of_toks {v : Expr} (h : v.toks 0 = [.ident "_"]) : v.isWild 
   | «match» => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
   | builtin => exact absurd (hm (.symbol "(") (by simp [Expr.toks])) (by simp)
   | index => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
+  | range => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
   | array => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
   | arrayType => exact absurd (hm (.symbol "[") (by simp [Expr.toks])) (by simp)
   | field => exact absurd (hm (.symbol ".") (by simp [Expr.toks])) (by simp)
@@ -1153,6 +1154,14 @@ theorem Expr.place_head (e : Expr) :
     refine ⟨k, ?_, hk⟩
     rw [← Expr.toks_place (e := .index p b xs) (by simpa [Expr.place] using h) 11
       (Nat.le_refl _), Expr.toks11_index, Expr.toks_place h 11 (Nat.le_refl _)]
+    exact head?_append_of hn
+  | case21 p b x y ihb _ _ =>
+    intro h
+    simp only [Expr.place] at h
+    obtain ⟨k, hn, hk⟩ := ihb h
+    refine ⟨k, ?_, hk⟩
+    rw [← Expr.toks_place (e := .range p b x y) (by simpa [Expr.place] using h) 11
+      (Nat.le_refl _), Expr.toks11_range, Expr.toks_place h 11 (Nat.le_refl _)]
     exact head?_append_of hn
   | case14 p b q k ihb =>
     intro h

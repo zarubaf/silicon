@@ -43,12 +43,14 @@ inductive Query where
 /-!
 A step of a query operand after its key evaluated. It is an index at `pos` with the static key
 `k` at `q`, or a selector `.i` with its literal at `q`. It can also be a field at `pos` with the
-symbol `y` and the name `name`. `shown` is the name in a message.
+symbol `y` and the name `name`. `shown` is the name in a message. A bit range at `pos` has its
+static bounds `hi` at `hp` and `lo` at `lp` (F82).
 -/
 inductive QueryStep where
   | index (pos q : Pos) (k : Value)
   | select (pos q : Pos) (i : Nat)
   | field (pos : Pos) (y : Option Nat) (name shown : String)
+  | range (pos hp lp : Pos) (hi lo : Value)
 
 /-!
 The data type of the value `v` when a step on it selects in the type only (section 9.3). These
@@ -80,6 +82,8 @@ The step `s` on a part of the data type `t` (section 9.3). A field selects the f
 struct, and a selector the element type of a tuple. An index selects the element type of an
 array or a tuple. The checks and their texts are those of a step on a reference of `t`
 (`fieldBy`, `selectKey`, `pickKey`). An index checks its range against the length of the type.
+A bit index of a `UInt[W]` gives `Bool` after the checks 2 to 4 of section 5.2 (F82). A bit range
+gives `UInt[hi - lo + 1]`. The walk makes no `extract` node.
 -/
 def tyStep (t : Ty) : QueryStep → M Ty
   | .field q y _ shown => do
@@ -100,7 +104,18 @@ def tyStep (t : Ty) : QueryStep → M Ty
       let _ ← within r n k
       return e
     | .tuple ts => return ts[← within r ts.size k]
-    | _ => fail .S010 q s!"an index needs an array, a list, or a tuple, not {partText t}"
+    | .uint w => do
+      let _ ← bitIndex r w k
+      return .bool
+    | _ =>
+      if otherData t then fail .S010 q (bitIndexText (partText t) t.info.width)
+      fail .S010 q s!"an index needs an array, a list, or a tuple, not {partText t}"
+  | .range q hp lp hi lo => do
+    match t with
+    | .uint w => return .uint (← rangeBounds hp lp w hi lo).2
+    | _ =>
+      let container := t matches .array .. | .tuple _ | .list _
+      rangeKind q (partText t) (some t) container (t matches .type)
 
 /-!
 The fix `{h}` of "String index in a query" for the query `g` (section 6.2).
@@ -137,6 +152,7 @@ def valueStep (g : QueryOp) (v : Val) (s : QueryStep) : M (Nat × Val × Option 
     | none => fail .S010 q s!"{v.text} has no field `{shown}`"
   | .index p _ _, .static (.str _) =>
     fail .S010 p s!"a query cannot index a string; {stringIndexHint g}"
+  | .range p .., v => rangeKind p v.text v.ty? v.container (v matches .static (.type _))
   | .index p q k, v => do
     let (j, w) ← pickKey p q v k
     return (j, w, none)
@@ -157,7 +173,9 @@ def queryStep (g : QueryOp) (q : Query) (s : QueryStep) : M Query := do
   match q with
   | .type t => return .type (← tyStep t s)
   | .value v decl =>
-    match v.typeOnly? with
+    -- A bit selection of a static `UInt` selects in its type too (F82).
+    let bits := s matches .index .. | .range ..
+    match v.typeOnly? <|> (if bits then v.uintWidth?.map .uint else none) with
     | some t => return .type (← tyStep t s)
     | none => do
       let (k, w, ft) ← valueStep g v s

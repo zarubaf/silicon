@@ -100,6 +100,8 @@ mutual
           ++ (arms.map Arm.toks).flatten ++ [.symbol "}"]
       | .builtin _ a =>
         [.symbol "@", .ident a.builtin.name, .symbol "("] ++ argToks a.toks ++ [.symbol ")"]
+      | .range _ b h l =>
+        b.toks postfixLevel ++ .symbol "[" :: h.toks 0 ++ .symbol ":" :: l.toks 0 ++ [.symbol "]"]
     if e.level < ctx then .symbol "(" :: body ++ [.symbol ")"] else body
 
   /-- The kinds of each operand of a builtin, in source order. -/

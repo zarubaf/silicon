@@ -41,13 +41,24 @@ def fieldTarget (s q : Pos) (v : Val) (b : Resolve.Expr) (kp : Pos) (k : Value) 
 /-!
 A step of a `:=` target after its key evaluated (`targetKeys`). It is an index at `pos` with the
 static key `k` at `kp`, a selector `.i` with its literal at `q`, or a field `.f` at `pos`. An
-`@field` step at `pos` holds its base `b` and its static key `k` at `kp`.
+`@field` step at `pos` holds its base `b` and its static key `k` at `kp`. A bit range at `pos`
+holds its static bounds (F82).
 -/
 inductive TargetStep where
   | index (pos kp : Pos) (k : Value)
   | select (pos q : Pos) (i : Nat)
   | field (pos : Pos) (f : Ident)
   | key (pos : Pos) (b : Resolve.Expr) (kp : Pos) (k : Value)
+  | range (pos : Pos)
+
+/-!
+A `UInt` as the base of a target step. It is a `UInt` value, or a handle of a `UInt` register,
+wire, own output, or child input. A bit range or a bit index of it is no target (F82).
+-/
+def Val.uintBase : Val → Bool
+  | .handle (.res _ _ t _) => (t matches .uint _)
+  | .handle (.input _ _ q) => (q.ty matches .uint _)
+  | v => v.uintWidth?.isSome
 
 /-!
 The step `step` of a `:=` target that starts at `s`, on the base `v` (sections 5.2 and 9.4).
@@ -55,7 +66,9 @@ The static type of the base decides. A field of an `Instance` handle selects the
 with no charge (`targetPort`). An `@field` step selects in `fieldTarget`. On a container of a
 type with the handle flag, a field and a selector charge 1, and an index step charged with its
 index. Then the step selects the part with its checks (`S010` and `S013`). Each other base, also
-another handle, is `S017` at `s`.
+another handle, is `S017` at `s`. A bit range or a bit index of a `UInt` handle is `S017` "Bit
+range as a target" at `s` (F82). A bit range of a container of a type with the handle flag
+fails check 2.
 -/
 def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
   let handles : Bool := match v with
@@ -69,8 +82,13 @@ def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
     | some port => targetPort s k path port
     | none => fail .S010 q (Elab.noPortText ty.text f.name)
   | v, .index q kp k => do
+    if v.uintBase then fail .S017 s bitTargetText
     container
     return (← pickKey q kp v k).2
+  | v, .range q => do
+    if v.uintBase then fail .S017 s bitTargetText
+    container
+    rangeKind q v.text v.ty? v.container false
   | v, .select q r i => do
     container
     charge q 1
@@ -125,7 +143,8 @@ def targetWalk (s : Pos) (v : Val) (fam : Option Ident) : List TargetStep → M 
 /-!
 The index of each step of `sels` of a `:=` target, in source order (section 5.2). An index step
 charges 1, then its index evaluates by `ev` in a structural context (section 9.4) and is static
-(`S011`). The key of an `@field` step is an index of the target too. A handle key gives the text
+(`S011`). The key of an `@field` step is an index of the target too. So is each bound of a bit
+range, `hi` then `lo` (F82). A handle key gives the text
 "Handle at a static position" of `S011`. The walk runs the kind checks of the key in
 `fieldTarget`, after all keys evaluate (section 6.2). Another step has no index here.
 -/
@@ -141,6 +160,13 @@ def targetKeys (ev : Resolve.Expr → M (Option Out)) (sels : List Sel) :
     | .index q _ =>
       charge q 1
       fail .S010 q "an index of a value has one argument"
+    | .range q h l =>
+      charge q 1
+      let o ← guardedBy .index do need h (← ev h)
+      let _ ← static h.pos o.value
+      let o ← guardedBy .index do need l (← ev l)
+      let _ ← static l.pos o.value
+      keys := keys.push (.range q)
     | .key q b i =>
       charge q 1
       let o ← guardedBy .index do need i (← ev i)

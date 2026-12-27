@@ -30,7 +30,7 @@ index after it charges as the **Selection order** of a value: the index node, th
 field that names a family of the child takes this index as its key. The key evaluates in a
 structural context of the kind `query`. It gets the checks of a selection key (`selectionKey`), and
 it selects the entry of the child (`childPort`). Another field selects its port, and the index then
-takes its key as a step.
+takes its key as a step. A bit range evaluates its bounds as keys, `hi` then `lo` (F82).
 -/
 def queryWalk (ev : Resolve.Expr → M (Option Out)) (q : QueryOp) : Query → List Sel → M Query
   | cur, [] => pure cur
@@ -56,6 +56,11 @@ def queryWalk (ev : Resolve.Expr → M (Option Out)) (q : QueryOp) : Query → L
   | _, .index p _ :: _ => do
     charge p 1
     fail .S010 p "an index of a value has one argument"
+  | cur, .range p h l :: rest => do
+    charge p 1
+    let hi ← queryKey ev q h
+    let lo ← queryKey ev q l
+    queryWalk ev q (← queryStep q cur (.range p h.pos l.pos hi lo)) rest
   | cur, .select p r i :: rest => do
     charge p 1
     queryWalk ev q (← queryStep q cur (.select p r i)) rest

@@ -282,6 +282,7 @@ mutual
         (called : Bool)
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (form : BuiltinForm)
+    | range (pos : Pos) (base hi lo : Expr)
 
   inductive BuiltinForm where
     | typeOf (pos : Pos) (place : Expr)
@@ -326,7 +327,7 @@ def Expr.pos : Expr → Pos
   | .num p _ | .bool p _ | .str p _ | .name p .. | .unary p .. | .binary p ..
   | .cond p .. | .call p .. | .index p .. | .field p .. | .unit p | .tuple p ..
   | .array p .. | .select p .. | .arrayType p .. | .method p .. | .fnType p .. | .variant p ..
-  | .«match» p .. => p
+  | .«match» p .. | .range p .. => p
   | .builtin f => f.pos
 
 /-! The parsed form of a resolved pattern: its binders without their local numbers. -/
@@ -363,6 +364,7 @@ mutual
       if called then .call p (.path p none t v) (xs.map Expr.source) else .path p none t v
     | .«match» p x as => .«match» p x.source (as.map Arm.source)
     | .builtin f => .builtin f.pos f.source
+    | .range p b h l => .range p b.source h.source l.source
 
   /-- The parsed operands of a builtin form. -/
   def BuiltinForm.source : BuiltinForm → Source.BuiltinArgs
@@ -519,6 +521,7 @@ mutual
     | .variant _ _ _ _ _ xs _ => Expr.anyLocal ps xs
     | .«match» _ x as => x.namesLocal ps || Arm.anyLocal ps as
     | .builtin f => f.namesLocal ps
+    | .range _ b h l => b.namesLocal ps || h.namesLocal ps || l.namesLocal ps
 
   def BuiltinForm.namesLocal (ps : Ids) : BuiltinForm → Bool
     | .typeOf _ x | .typeInfo _ x | .atStruct _ x | .ports _ x => x.namesLocal ps
@@ -1329,6 +1332,7 @@ mutual
       let x ← expr x
       return .«match» p x (← as.mapM arm)
     | .builtin p a => return .builtin (← builtinForm p a)
+    | .range p b h l => return .range p (← expr b) (← expr h) (← expr l)
 
   /-- The form of the builtin at `p` with the operands `a`. -/
   def builtinForm (p : Pos) : Source.BuiltinArgs → M BuiltinForm
