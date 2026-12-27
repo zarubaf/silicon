@@ -357,28 +357,20 @@ fix | S010 Bit range of a type | 835
 lean | S010 Index of a value | 835
 rust | S010 Index of a value | 835
 pin | S010 Index of a value | 835
-lean | S010 Bit index of other data | 835
 rust | S010 Bit index of other data | 835
 pin | S010 Bit index of other data | 835
-lean | S010 Bit range of a container | 835
 rust | S010 Bit range of a container | 835
 pin | S010 Bit range of a container | 835
-lean | S010 Bit range of other data | 835
 rust | S010 Bit range of other data | 835
 pin | S010 Bit range of other data | 835
-lean | S010 Bit range of a static value | 835
 rust | S010 Bit range of a static value | 835
 pin | S010 Bit range of a static value | 835
-lean | S010 Bit range of a type | 835
 rust | S010 Bit range of a type | 835
 pin | S010 Bit range of a type | 835
-lean | S010 Bit range as a place | 835
 rust | S010 Bit range as a place | 835
 pin | S010 Bit range as a place | 835
-lean | S017 Bit range as a target | 835
 rust | S017 Bit range as a target | 835
 pin | S017 Bit range as a target | 835
-lean | S013 Bit out of range | 835
 rust | S013 Bit out of range | 835
 pin | S013 Bit out of range | 835
 lean | S013 Bit range out of range | 835
@@ -390,3 +382,9 @@ pin | S013 Reversed bit range | 835
 lean | S013 Empty bit range | 835
 rust | S013 Empty bit range | 835
 pin | S013 Empty bit range | 835
+# The rule reads the holes `{hi}:{lo}` of a front-end literal as one hole, and a row keeps two
+# placeholders. Thus the three range texts of `S013` match in neither direction, and their `lean`
+# lines and these `unlisted` lines stay until the rule or the rows change (#835).
+unlisted | S013 the bit range [{}] has its high bound below its | 835
+unlisted | S013 the bit range [{}] has no bits; a range has at l | 835
+unlisted | S013 the bit range [{}] is out of range for {}; use b | 835

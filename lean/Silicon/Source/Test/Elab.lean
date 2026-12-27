@@ -2706,7 +2706,7 @@ index evaluated. A child output and a selected part of another kind are `S017` t
 def partAt : String :=
   "a `:=` target is a whole resource, not a part of a value; bind the whole resource, for " ++
     "example `r := P(a, b);`"
-#guard said (targets "  u.x := i;\n  r[5] := i;\n") == partAt
+#guard said (targets "  u.x := i;\n  r[5] := i;\n") == Eval.bitTargetText
 #guard cost (targets "  u.x := i;\n  r[5] := i;\n") "M" (fuel := 142) == "S017 20:3"
 #guard cost (targets "  u.x := i;\n  r[5] := i;\n") "M" (fuel := 141) == "S015 20:5"
 #guard said (targets "  u.x := i;\n  u[0] := i;\n") == partAt
