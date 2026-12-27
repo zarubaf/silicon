@@ -967,15 +967,16 @@ def Ctx.helper (c : Ctx) : Option Nat :=
 A resource in an `S018` text (section 6.2): an own resource by its source name, or the input `p`
 of the instance `u`, which renders as `u.p`. The key `k` of a family entry renders as `x[k]`.
 An own output (`port`) and a child input have their public name, with the limit of a string in
-a message (section 5.5).
+a message (section 5.5). `part` is the source form of a part after the resource, and it is
+empty for the whole resource.
 -/
 inductive Res where
-  | own (r : String) (k : Option Nat) (port : Bool)
-  | input (u p : String) (k : Option Nat)
+  | own (r : String) (k : Option Nat) (port : Bool) (part : String)
+  | input (u p : String) (k : Option Nat) (part : String)
 
 def Res.text : Res → String
-  | .own r k port => if port then strText (entryText r k) else entryText r k
-  | .input u p k => s!"{u}.{strText (entryText p k)}"
+  | .own r k port part => (if port then strText (entryText r k) else entryText r k) ++ part
+  | .input u p k part => s!"{u}.{strText (entryText p k)}{part}"
 
 /-!
 The data of an `S018` text of section 6.2. A binding or a port call records it with no walk.
@@ -1186,25 +1187,35 @@ inductive Public where
   | family (input : Bool)
 
 /-!
-A resource that needs one binding, by its number: its declaration, its bindings, and its first
-binding. The first binding holds its position and the number of its call frame (`Ctx.call`).
-An output entry of a family has its key. An own output (`port`) has its public name, and an
-output with an `as` key has its `binder` for the fix of its `S018` text (section 6.2).
+A binding of a part of a resource. `keys` holds the numbers of the path of the part from the
+resource, and a whole binding has the empty path. `site` holds the position of the `:=` and the
+number of its call frame (`Ctx.call`).
+-/
+structure Bound where
+  keys : List Nat
+  site : Pos × Nat
+
+/-!
+A resource that needs one binding, by its number: its kind, its declaration, and its bindings in
+evaluation order. `clash` is true after the first binding that overlaps an earlier one, which
+records the only `S018` of an overlap of the resource. An output entry of a family has its key.
+An own output has its public name, and an output with an `as` key has its `binder` for the fix
+of its `S018` text (section 6.2).
 -/
 structure Need where
   name : String
   key : Option Nat := none
-  port : Bool := false
+  kind : Kind
   binder : Option String := none
   pos : Pos
-  count : Nat
-  first : Option (Pos × Nat) := none
+  parts : Array Bound := #[]
+  clash : Bool := false
 
 /-!
-The work of the current instantiation. The resource number indexes `needs`, and the instance
-number indexes `bound`. The memories are in the names of the instantiation (`Naming.mems`).
-`inputs` counts the bindings of each child input, by the instance number and the port identity.
-It also holds the position and the call frame number of the first binding. `dup` holds the
+The work of the current instantiation. The resource number indexes `needs`. The memories are in
+the names of the instantiation (`Naming.mems`). `inputs` holds the bindings of each child input
+that has one, by the instance number and the port identity, and the `clash` flag of `Need`. `dup`
+holds the
 first `S018` of a second binding or a second port call by position. `spent` is the fuel of the
 new children. `entries` holds the declared family entries by the symbol of the public name and
 the key. It holds the value of each entry and the position of its declaration. A family binder
@@ -1217,8 +1228,7 @@ them: a look-up reads `publics`, then those families (`Elab.publicOf`).
 structure Work where
   body : Body
   needs : Array Need := #[]
-  bound : Array Nat := #[]
-  inputs : Std.HashMap (Nat × PortId) (Nat × Pos × Nat) := {}
+  inputs : Std.HashMap (Nat × PortId) (Array Bound × Bool) := {}
   entries : Std.HashMap (Nat × Nat) (Val × Pos) := {}
   publics : Std.HashMap Nat (Public × Pos × Nat) := {}
   owner : Nat := 0

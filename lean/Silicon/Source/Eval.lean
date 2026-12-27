@@ -947,9 +947,7 @@ mutual
     | .connect p tgt v => do
       let t ← target (eval n) tgt
       let o ← need v (← eval n v)
-      let ty := match t with
-        | .own _ _ ty _ => ty
-        | .child _ _ q => q.ty
+      let ty := t.piece.ty
       Elab.bindTarget p t (← sinkValue p ty (← typedUse p ty o.ref o.value .value))
     | .inst p u _ i xs map => do
       let tvs ← arguments (eval n) (typeExpr n) p i xs
@@ -964,7 +962,6 @@ mutual
       let k := (← get).inst.work.body.children.size
       Elab.modifyBody fun b =>
         { b with children := b.children.push ⟨path, c, p, u.name.name, js⟩ }
-      modify fun s => { s with inst.work.bound := s.inst.work.bound.push 0 }
       -- The converted arguments paid for their sizes, so the type adds no charge.
       let t := Ty.inst i (Package.mark m.pos.file m.name) (tvs.map (·.2)).toArray
       bindLocal u.id ⟨none, false, .handle (.inst k path c t), true⟩

@@ -21,17 +21,12 @@ def targetPort (s : Pos) (id : Nat) (path : Path) (q : Port) : M Val := do
 /-!
 An `@field` step at `q` of a `:=` target that starts at `s` (sections 5.2 and 6.2). The step is
 on the part `v`, with the base `b` and the static key `k` at `kp`. The node charged 1, and the
-key evaluated, in `targetKeys`. Check 1 of the walk comes first: a base that is no
-`Instance` handle and no container of a type with the handle flag is `S017` at `s`. Then the
-key gets its kind checks (`fieldKeyOf`), and the step selects as an index (`pickKey`), a field
-(`fieldKeyBy`), or a child port (`keyPort`, `targetPort`). The errors of the key are at `kp`.
+key evaluated, in `targetKeys`. The base is an `Instance` handle or a container of a type with
+the handle flag (`targetStep`). The key gets its kind checks (`fieldKeyOf`), and the step selects
+as an index (`pickKey`), a field (`fieldKeyBy`), or a child port (`keyPort`, `targetPort`). The
+errors of the key are at `kp`.
 -/
 def fieldTarget (s q : Pos) (v : Val) (b : Resolve.Expr) (kp : Pos) (k : Value) : M Val := do
-  let target : Bool := match v with
-    | .handle (.inst ..) => true
-    | .agg a => a.ty?.any (·.info.handles)
-    | _ => false
-  unless target do fail .S017 s Elab.partText
   let some base := v.fieldBase? | fail .S010 b.pos (fieldBaseText v.about)
   match ← fieldKeyOf kp base (fun _ => v.about) k with
   | .index j => return (← pickKey q kp v j).2
@@ -61,20 +56,29 @@ def Val.uintBase : Val → Bool
   | v => v.uintWidth?.isSome
 
 /-!
-The step `step` of a `:=` target that starts at `s`, on the base `v` (sections 5.2 and 9.4).
-The static type of the base decides. A field of an `Instance` handle selects the child port
-with no charge (`targetPort`). An `@field` step selects in `fieldTarget`. On a container of a
-type with the handle flag, a field and a selector charge 1, and an index step charged with its
-index. Then the step selects the part with its checks (`S010` and `S013`). Each other base, also
-another handle, is `S017` at `s`. A bit range or a bit index of a `UInt` handle is `S017` "Bit
-range as a target" at `s` (F82). A bit range of a container of a type with the handle flag
-fails check 2.
+The target of the whole resource behind the handle `v`: a register, a wire, an own output, or a
+child input. Another value has none.
 -/
-def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
-  let handles : Bool := match v with
-    | .agg a => a.ty?.any (·.info.handles)
-    | _ => false
-  let container : M Unit := do unless handles do fail .S017 s Elab.partText
+def Val.resource? : Val → Option Elab.Target
+  | .handle (.res r k t path) => some (.own r k t path { ty := t })
+  | .handle (.input k path q) => some (.child k path q { ty := q.ty })
+  | _ => none
+
+/-! A container of a type with the handle flag. -/
+def Val.handles : Val → Bool
+  | .agg a => a.ty?.any (·.info.handles)
+  | _ => false
+
+/-!
+The step `step` of a `:=` target that starts at `s`, on an `Instance` handle or a container of
+handles `v` (section 5.2). A field of an `Instance` handle selects the child port with no charge
+(`targetPort`). On a container of a type with the handle flag, a field and a selector charge 1,
+and an index step charged with its index. Then the step selects the part with its checks (`S010`
+and `S013`). An `@field` step selects in `fieldTarget`. A bit range of a container fails check
+2. Another step on an `Instance` handle is `S017` "Part as a `:=` target" at `s`.
+-/
+def handleStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
+  let container : M Unit := do unless v.handles do fail .S017 s Elab.partText
   match v, step with
   | v, .key q b kp k => fieldTarget s q v b kp k
   | .handle (.inst k path iface ty), .field q f =>
@@ -82,11 +86,9 @@ def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
     | some port => targetPort s k path port
     | none => fail .S010 q (Elab.noPortText ty.text f.name)
   | v, .index q kp k => do
-    if v.uintBase then fail .S017 s bitTargetText
     container
     return (← pickKey q kp v k).2
   | v, .range q => do
-    if v.uintBase then fail .S017 s bitTargetText
     container
     rangeKind q v.text v.ty? v.container false
   | v, .select q r i => do
@@ -97,6 +99,17 @@ def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
     container
     charge q 1
     return (← fieldKey q f v).2.1
+
+/-!
+The step `step` of a `:=` target that starts at `s`, on the base `v` (sections 5.2 and 9.4).
+A bit range or a bit index of a `UInt` is `S017` "Bit range as a target" at `s` (F82). An
+`Instance` handle and a container of handles select in `handleStep`. Each other base, also
+another handle, is `S017` "Part as a `:=` target" at `s`.
+-/
+def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
+  if (step matches .index .. | .range _) && v.uintBase then fail .S017 s bitTargetText
+  unless v.handles || v matches .handle (.inst ..) do fail .S017 s Elab.partText
+  handleStep s v step
 
 /-!
 The entry of the family `f` of the child behind the `Instance` handle `v`, with the static key
@@ -229,9 +242,9 @@ alias and the steps of `targetPart` can select it. Each other part is `S017` at 
 the target. `S018` counts the target by its resource.
 -/
 def target (ev : Resolve.Expr → M (Option Out)) (e : Resolve.Expr) : M Elab.Target := do
-  match ← targetPart ev e with
-  | .handle (.res r k t path) => return .own r k t path
-  | .handle (.input k path q) => return .child k path q
-  | v => fail .S017 e.pos (Elab.kindText v.about)
+  let v ← targetPart ev e
+  match v.resource? with
+  | some t => return t
+  | none => fail .S017 e.pos (Elab.kindText v.about)
 
 end Silicon.Source.Eval
