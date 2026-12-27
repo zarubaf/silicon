@@ -8,6 +8,7 @@ use parse::ast::{Expr, Ident, Item, NodeId, Param, ParamMode, Pos, StructField, 
 /// `list`, `push`, `pop`, and `str` of the strings and the lists, and `read_port` and
 /// `write_port` of the memories, `diagnostic` of the records, `Reg`, `Wire`, `Input`, `Mem`,
 /// `Instance`, and `read` of the handles, and `Domain` and `reset` of the domains (slice 6b).
+/// `u` and `s` give a static integer a width (F84).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prelude {
     Bool,
@@ -40,6 +41,8 @@ pub enum Prelude {
     Domain,
     Read,
     Reset,
+    U,
+    S,
 }
 
 impl Prelude {
@@ -75,6 +78,8 @@ impl Prelude {
             "Domain" => Prelude::Domain,
             "read" => Prelude::Read,
             "reset" => Prelude::Reset,
+            "u" => Prelude::U,
+            "s" => Prelude::S,
             _ => return None,
         })
     }
@@ -108,6 +113,7 @@ impl Prelude {
     pub fn modes(self) -> &'static [ParamMode] {
         match self {
             Prelude::Resize | Prelude::Reinterpret => &[ParamMode::Comptime, ParamMode::None],
+            Prelude::U | Prelude::S => &[ParamMode::None, ParamMode::Comptime],
             Prelude::ListFn => &[ParamMode::Comptime],
             Prelude::Push => &[ParamMode::Mut, ParamMode::None],
             Prelude::Pop => &[ParamMode::Mut],
@@ -145,6 +151,8 @@ impl Prelude {
                 | Prelude::Diagnostic
                 | Prelude::Read
                 | Prelude::Reset
+                | Prelude::U
+                | Prelude::S
         )
     }
 }
