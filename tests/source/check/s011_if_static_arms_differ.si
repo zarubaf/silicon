@@ -1,10 +1,11 @@
-// S011: the arms of a hardware `if` are static values, and they differ.
+// S011: the arms of a hardware `if` are static integers that differ, so they make a select of integers (ADR 0050).
+// A `let` without a type gives it no type.
 // TOP M()
 module M() {
     input c: Bool;
     output o: UInt[8];
     // expected-error S011 @+2
-    // expected-message: the arms of a hardware `if` differ in a static part: 1 and 2; give each number a hardware type, for example `UInt[8](1)`, or move the part out of the `if`
+    // expected-message: the arms of a hardware `if` are the integers 1 and 2, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
     let z = if (c) { 1 } else { 2 };
     o := 0;
 }

@@ -1,0 +1,12 @@
+// S011: a `match` of integers that differ, in a `let` without a type (ADR 0050).
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    y := x;
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `match` are the integers 4 and 6, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    let v = match (x) { 1 => 4, 2 => 6, _ => 0 };
+}

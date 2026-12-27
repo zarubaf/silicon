@@ -1,0 +1,10 @@
+// S005: pass 4 checks the argument of `T(n)` as a static position, so a select with a port condition fails there.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S005 @+1
+    y := UInt[4](if (c) { 1 } else { 2 });
+}
