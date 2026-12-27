@@ -52,6 +52,21 @@ fn level(e: &Expr) -> u8 {
     }
 }
 
+/// Whether the text of `e` at the postfix level starts with a number literal (Lean
+/// `Expr.numLead`). A `field` callee of a `call` prints in parentheses.
+fn num_lead(e: &Expr) -> bool {
+    match e {
+        Expr::Num { .. } => true,
+        Expr::Call { callee, .. } => !matches!(**callee, Expr::Field { .. }) && num_lead(callee),
+        Expr::Index { base, .. }
+        | Expr::Field { base, .. }
+        | Expr::Select { base, .. }
+        | Expr::Range { base, .. } => num_lead(base),
+        Expr::Method { recv, .. } => num_lead(recv),
+        _ => false,
+    }
+}
+
 /// The elements `xs` separated by a comma and a space.
 fn args<'a>(xs: impl IntoIterator<Item = &'a Expr>, out: &mut String) {
     for (i, x) in xs.into_iter().enumerate() {
@@ -79,7 +94,10 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
                 UnOp::Inv => "~",
                 UnOp::Neg => "-",
             });
-            expr(arg, UNARY, out);
+            // A `-` before a postfix form that starts with a number prints its operand in
+            // parentheses, so it never stands before a width call such as `1.u(8)` (F84).
+            let wraps = *op == UnOp::Neg && num_lead(arg) && !matches!(**arg, Expr::Num { .. });
+            expr(arg, if wraps { POSTFIX + 1 } else { UNARY }, out);
         }
         Expr::Binary { op, lhs, rhs, .. } => {
             let own = binary_level(*op);
