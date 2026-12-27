@@ -167,7 +167,7 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 
 | Issue | Gap | Form until then |
 | -- | -- | -- |
-| #841 | A constructor takes no field names, and a port drive cannot set one field | Locals with the names of the fields, in the order of the fields |
+| #841 | A constructor takes no field names | Locals with the names of the fields, in the order of the fields |
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
