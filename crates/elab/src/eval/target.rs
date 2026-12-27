@@ -8,10 +8,10 @@
 //! bit index of a `UInt` is "Bit range as a target" (F82). A field of an `Instance` handle selects
 //! a child input with no charge. A field and a selector `.N` of a container of a type with the
 //! handle flag charge 1, then the step gets the checks of a selection. A step on a register, a
-//! wire, or an own output, or on a part of one, selects a part in its type (ADR 0052); a child
-//! input waits for #841. An own input and a memory are "`:=` target kind", and each other base is
-//! "Part as a `:=` target", at the start of the target. The target is an identity, so it opens no
-//! window and charges no held root.
+//! wire, an own output, or a child input, or on a part of one, selects a part in its type (ADR
+//! 0052). An own input and a memory are "`:=` target kind", and each other base is "Part as a
+//! `:=` target", at the start of the target. The target is an identity, so it opens no window and
+//! charges no held root.
 
 use super::bits::{BIT_TARGET, Bounds};
 use super::field::{At, InstInfo, Pick};
@@ -26,8 +26,8 @@ use parse::ast::{Expr, Ident, Pos};
 use resolve::{DeclId, Target as Resolved};
 
 /// The `S017` text "Part as a `:=` target" of section 6.2.
-const PART_TEXT: &str = "a `:=` target is a whole resource, not a part of a value; bind the whole \
-                         resource, for example `r := P(a, b);`";
+const PART_TEXT: &str = "a `:=` target is a resource or a part of one, not a part of a local \
+                         value; assign the local with `=`";
 
 /// The part that a `:=` target selects so far (Lean `Aim`): a value, or a part of a resource
 /// (section 5.2, case 3).
@@ -326,8 +326,7 @@ impl Evaluator<'_> {
         if matches!(key, Key::Index(..) | Key::Range(_)) && self.uint_base(seen) {
             return fail(Code::S017, start, BIT_TARGET.to_owned());
         }
-        // A part of a child input is no target yet (#841), so it falls to the text of a part.
-        if let Some(mut t @ Target::Own { .. }) = Self::resource_target(seen) {
+        if let Some(mut t) = Self::resource_target(seen) {
             self.part_step(start, t.piece(), key)?;
             return Ok(Aim::Part(t));
         }
