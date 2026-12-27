@@ -58,6 +58,9 @@ def Token.render (ids : Array Id) : Token → String
   | .std => "std"
   | .package k => ids[k - 1]!.serialize
 
+/-! The string `s` without its last `n` characters. -/
+def dropEnd (s : String) (n : Nat) : String := String.ofList (s.toList.take (s.length - n))
+
 /-! The token of the package with the number `pkg`: the root for 0, else a package. -/
 def Token.ofPackage (pkg : Nat) : Token := if pkg == 0 then .root else .package pkg
 
@@ -157,19 +160,22 @@ structure Pkg (α : Type) where
 
 /-!
 The entry of a file in the file table of a workspace (section 9.7). It holds the number of its
-package (`Token.ofPackage`) and the path of its error line (section 6.2). The root file has no
-path.
+package (`Token.ofPackage`) and the path of its error line (section 6.2). A member of a directory
+also has its stem (section 11.6). A one-file root has no path.
 -/
 structure FileInfo where
   pkg : Nat
   path : Option String
+  stem : Option String := none
   deriving Repr, BEq, Inhabited
 
 /-!
 A workspace (section 9.7): the root file with its alias table, the packages in index order, and
 the extern entries. `namespaces` maps the index of each package with a `lean` entry to its Lean
-namespace (slice 6a). The root has the file index 0. `α` is the content of a file, for example its
-parsed items. A command without a dependency map has a workspace with the root only.
+namespace (slice 6a). `members` maps the file index of each member of a root directory or of a
+package directory to its name (section 11.6, F83). The root has the file index 0. `α` is the
+content of a file, for example its parsed items. A command without a dependency map has a
+workspace with the root only.
 -/
 structure Workspace (α : Type) where
   root : α
@@ -177,6 +183,7 @@ structure Workspace (α : Type) where
   packages : Array (Pkg α) := #[]
   externs : Externs := {}
   namespaces : Std.TreeMap Nat String compare := {}
+  members : Std.TreeMap Nat String compare := {}
 
 /-! A single file is the workspace of its root. -/
 instance : Coe α (Workspace α) := ⟨fun root => { root }⟩
@@ -188,12 +195,17 @@ def Workspace.files (w : Workspace α) : List α := w.root :: w.packages.toList.
 def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
 /-!
-The file table of `w` by file index (section 9.7): the package of each file and the path of its
-error line. The root file has the package 0, and the file of the package `i` has the package
-`i + 1` and its path in the map.
+The file table of `w` by file index (section 9.7): the package of each file, the path of its
+error line, and its stem. The root file has the package 0, and the file of the package `i` has the
+package `i + 1`. A package file has its path in the map. A member has the path of its directory
+in the map and then its name. A member of a root directory has its name (section 6.2, F83).
 -/
 def Workspace.table (w : Workspace α) : Array FileInfo :=
-  #[⟨0, none⟩] ++ w.packages.mapIdx fun i p => ⟨i + 1, some p.path⟩
+  let info (file pkg : Nat) (dir : Option String) : FileInfo :=
+    match w.members.get? file with
+    | some m => ⟨pkg, some ((dir.getD "") ++ m), some (dropEnd m 3)⟩
+    | none => ⟨pkg, dir, none⟩
+  #[info 0 0 none] ++ w.packages.mapIdx fun i p => info (i + 1) (i + 1) (some p.path)
 
 /-! The path of the error line of the file `file` in the file table `files`, if it has one. -/
 def pathOf (files : Array FileInfo) (file : Nat) : Option String :=
@@ -207,13 +219,23 @@ and the root has the package 0. Thus the value 0 for a missing entry names no ot
 def packageOf (files : Array FileInfo) (file : Nat) : Nat :=
   ((files[file]?).map (·.pkg)).getD 0
 
+/-!
+The name of the item `x` of the file `file` in a type or a value. It has the mark of its package.
+In a member, its stem and `::` come first (section 7.1, F83). A module keeps its bare name.
+-/
+def itemName (files : Array FileInfo) (file : Nat) (x : String) : String :=
+  let y := match (files[file]?).bind (·.stem) with
+    | some s => s ++ "::" ++ x
+    | none => x
+  mark (packageOf files file) y
+
 /-! The path of the error line of the file `file` of the workspace `w`. -/
 def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.table file
 
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
   { root := f w.root, aliases := w.aliases,
     packages := w.packages.map (fun p => (⟨p.id, p.path, p.aliases, f p.file⟩ : Pkg β)),
-    externs := w.externs, namespaces := w.namespaces }
+    externs := w.externs, namespaces := w.namespaces, members := w.members }
 
 /-!
 The prefix of the package with the number `pkg` at the level `level` (section 5.6, message form
@@ -257,7 +279,8 @@ def Workspace.mapM [Monad m] (f : Nat → α → m β) (w : Workspace α) : m (W
   for p in w.packages do
     let file ← f (packages.size + 1) p.file
     packages := packages.push ⟨p.id, p.path, p.aliases, file⟩
-  return { root, aliases := w.aliases, packages, externs := w.externs, namespaces := w.namespaces }
+  return { root, aliases := w.aliases, packages, externs := w.externs, namespaces := w.namespaces,
+           members := w.members }
 
 
 /-! The tokens of the map (section 11.6). A string without its end is `badString`. -/
@@ -698,6 +721,40 @@ def fileForm (f : String) : Bool :=
   | some p => p != "" && p != "."
   | none => false
 
+/-! A path `p/` of the map names a package directory when `p` names a file (section 11.6, F83). -/
+def dirForm (f : String) : Bool :=
+  f.endsWith "/" && fileForm (dropEnd f 1)
+
+/-!
+Rule 2 of the discovery (section 11.6): a name that does not start with `.` or `_` and ends with
+`.si`, in any case, is a member.
+-/
+def isMember (name : String) : Bool :=
+  let last := String.ofList ((name.toList.drop (name.length - 3)).map Char.toLower)
+  !name.startsWith "." && !name.startsWith "_" && last == ".si"
+
+/-!
+Rule 3 of the discovery (section 11.6). A member name matches `[a-z][a-z0-9_]*\.si`. Its stem is
+not a keyword, not `std`, and not `lib`, and it has at most 64 bytes.
+-/
+def memberForm (name : String) : Bool :=
+  let stem := dropEnd name 3
+  let lower (c : Char) := 'a' ≤ c && c ≤ 'z'
+  name.endsWith ".si" && stem.utf8ByteSize ≤ 64 && !Lex.keywords.contains stem &&
+    stem != "std" && stem != "lib" &&
+    match stem.toList with
+    | c :: cs => lower c && cs.all fun d => lower d || d.isDigit || d == '_'
+    | [] => false
+
+/-!
+The listing of a package directory (section 11.6, F83): one line for each member in member order.
+A line is the SHA-256 of the member in 64 lowercase hexadecimal digits, two spaces, the name, and
+LF. The digest of the directory is the SHA-256 of the listing.
+-/
+def listing (members : Array (String × ByteArray)) : ByteArray :=
+  members.foldl (init := .empty) fun b (n, bytes) =>
+    b ++ (Sha256.hex (Sha256.hash bytes) ++ "  " ++ n ++ "\n").toUTF8
+
 /-! The `S023` texts of the package entries (section 6.2). -/
 def indexOrderText (i j : Nat) : String :=
   s!"the entry has the index {i}, but the next index is {j}; number the entries 0, 1, 2, and " ++
@@ -737,6 +794,10 @@ def cycleText (p q : String) : String :=
 def digestText (f c l : String) : String :=
   s!"the bytes of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, " ++
     "or restore the file"
+
+def dirDigestText (f c l : String) : String :=
+  s!"the files of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, " ++
+    "or restore the files"
 
 /-! The `S023` texts of the extern entries in pass 0 (section 6.2). -/
 def externNameText (n k : String) : String :=
@@ -874,7 +935,7 @@ def checkEntries (m : Map) : Except Error Unit := do
     unless versionForm e.version do
       throw ⟨.S023, e.versionPos, versionFormText e.version e.name⟩
     unless pathForm e.path do throw ⟨.S023, e.pathPos, rootPathText e.path⟩
-    unless fileForm e.path do throw ⟨.S023, e.pathPos, noFileText e.path⟩
+    unless fileForm e.path || dirForm e.path do throw ⟨.S023, e.pathPos, noFileText e.path⟩
     if let some i := seen.get? (e.name, e.version, e.source) then
       throw ⟨.S023, e.indexPos, secondEntryText i k e.name e.version e.source⟩
     seen := seen.insert (e.name, e.version, e.source) k
@@ -980,15 +1041,19 @@ def check (text : String) : Except Error Map := do
 def Map.leanModules (m : Map) : Array LeanModule := m.leans.flatMap (·.modules)
 
 /-!
-Step 7 of pass 0: the digest of the bytes of each package file, in index order. Then the digest of
-each Lean module, in file order. `leanBytes` holds their bytes in the order of `Map.leanModules`.
+Step 7 of pass 0: the digest of each package, in index order. Then the digest of each Lean module,
+in file order. `bytes` holds the bytes of each package file and the listing of each package
+directory (`listing`). `leanBytes` holds the bytes of the Lean modules in the order of
+`Map.leanModules`.
 -/
 def checkDigests (m : Map) (bytes leanBytes : Array ByteArray) : Except Error Unit := do
   let files := m.entries.map (fun e => (e.path, e.digest, e.digestPos)) ++
     m.leanModules.map (fun u => (u.path, u.digest, u.digestPos))
   for ((f, l, p), b) in files.zip (bytes ++ leanBytes) do
     let c := Sha256.hex (Sha256.hash b)
-    unless c == l do throw ⟨.S023, p, digestText f c l⟩
+    unless c == l do
+      if f.endsWith "/" then throw ⟨.S023, p, dirDigestText f c l⟩
+      throw ⟨.S023, p, digestText f c l⟩
 
 /-! The ordered alias table of the aliases `as`. -/
 def aliasMap (as : Array Alias) : Aliases :=

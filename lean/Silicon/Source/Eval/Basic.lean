@@ -933,6 +933,9 @@ structure Ctx where
 /-! The package number of the file `file`, for the mark and the token of its items. -/
 def Ctx.package (c : Ctx) (file : Nat) : Nat := Package.packageOf c.files file
 
+/-! The name of a struct, an enum, or a function `x` of the file `file` (`Package.itemName`). -/
+def Ctx.itemText (c : Ctx) (file : Nat) (x : String) : String := Package.itemName c.files file x
+
 /-! The source name of the item `i`, for an error text. -/
 def Ctx.itemName (c : Ctx) (i : Nat) : String := (c.items[i]?.map Eval.itemName).getD ""
 
