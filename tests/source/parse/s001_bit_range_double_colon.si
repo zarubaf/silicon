@@ -1,0 +1,4 @@
+// S001: `::` is one token, so `x[7::0]` is no bit range.
+// expected-error S001 @+2
+// expected-message: expected `,` or `]`
+const X: T = x[7::0];

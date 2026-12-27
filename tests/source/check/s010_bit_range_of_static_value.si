@@ -1,0 +1,13 @@
+// S010: a static `Int` has no width, so it takes no bit range.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    let k = 5;
+    // expected-error S010 @+2
+    // expected-message: a bit range `[hi:lo]` needs a UInt, not Int; give the value a width first, for example `n.u(8)[3:0]`
+    o := x[3:0] +% UInt[4](k[1:0]);
+    b := x[3];
+}

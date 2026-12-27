@@ -1,0 +1,11 @@
+// S005: a bound of a bit range is a static position, so it names no port.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    // expected-error S005 @+1
+    o := x[x:0];
+    b := x[3];
+}

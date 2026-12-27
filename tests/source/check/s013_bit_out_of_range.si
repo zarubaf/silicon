@@ -1,0 +1,12 @@
+// S013: a bit index is in the bits of its operand.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    o := x[3:0];
+    // expected-error S013 @+2
+    // expected-message: the bit 8 is out of range for UInt[8]; use a bit from 7 down to 0
+    b := x[8];
+}

@@ -1,0 +1,13 @@
+// S017: a bit range of an output is no `:=` target; the target drives the whole output.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    o := x[7:4];
+    b := x[3];
+    // expected-error S017 @+2
+    // expected-message: a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := b::cat(r[7:4], x);`
+    o[3:2] := x[1:0];
+}

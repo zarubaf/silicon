@@ -1,0 +1,13 @@
+// S010: an array takes no bit range; a static index selects its element.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    let a = [x, x];
+    // expected-error S010 @+2
+    // expected-message: a bit range `[hi:lo]` needs a UInt, not hardware [UInt[8]; 2]; select each element with a static index
+    o := a[1:0];
+    b := x[3];
+}
