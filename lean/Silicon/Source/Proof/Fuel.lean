@@ -719,9 +719,12 @@ theorem field_f (p : Pos) (f : Ident) (v : Val) :
     Follows cap (field p f v) (field p f v) := by
   unfold field; follows [fieldKey_f]
 
-theorem tyStep_f (t : Ty) (s : QueryStep) : Follows cap (tyStep t s) (tyStep t s) := by
-  unfold tyStep
+theorem tyStepKey_f (t : Ty) (s : QueryStep) : Follows cap (tyStepKey t s) (tyStepKey t s) := by
+  unfold tyStepKey
   follows [noEnumField_f, fieldBy_f, within_f, bitIndex_f, rangeBounds_f, rangeKind_f]
+
+theorem tyStep_f (t : Ty) (s : QueryStep) : Follows cap (tyStep t s) (tyStep t s) := by
+  unfold tyStep; follows [tyStepKey_f]
 
 theorem valueStep_f (g : QueryOp) (v : Val) (s : QueryStep) :
     Follows cap (valueStep g v s) (valueStep g v s) := by
