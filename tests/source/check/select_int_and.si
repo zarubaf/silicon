@@ -1,0 +1,13 @@
+// S011: an operand of `&&` gives a select of integers no type.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    y := x;
+    output z: Bool;
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` are the integers 0 and 1, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    z := (if (c) { 0 } else { 1 }) && d;
+}

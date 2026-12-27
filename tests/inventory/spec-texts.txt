@@ -353,10 +353,6 @@ fix | S010 Bit range of a type | 835
 # The texts of a select of integers and of a width call (#836, ADR 0050): the spec slice adds four
 # rows. The slices of inference and of the width form bring them into Lean and Rust and pin them,
 # and they remove these lines.
-rust | S011 Select of integers without a type | 836
-pin | S011 Select of integers without a type | 836
-rust | S011 Select of integers without a type in a `match` | 836
-pin | S011 Select of integers without a type in a `match` | 836
 lean | S001 Minus before a width call | 836
 rust | S001 Minus before a width call | 836
 pin | S001 Minus before a width call | 836

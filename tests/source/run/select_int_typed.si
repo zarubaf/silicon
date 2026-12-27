@@ -1,0 +1,22 @@
+// A select of integers (ADR 0050, front-end spec section 5.1): a hardware `if` whose arms are static integers that
+// differ waits for its type. A `:=` target, a typed `let`, and a register give it. A select can be an arm of a select.
+// TOP M()
+module M() {
+    input c: Bool;
+    input d: Bool;
+    output y: UInt[8];
+    output z: UInt[8];
+    output w: SInt[4];
+    output q: UInt[8];
+    reg r: UInt[8] = 0;
+    let v: UInt[8] = if (c) { 0x13 } else { 0x1F };
+    y := v +% 1;
+    z := if (c) { if (d) { 1 } else { 2 } } else { if (d) { 3 } else { 4 } };
+    w := if (c) { -1 } else { 2 };
+    r := if (d) { 7 } else { 9 };
+    q := r;
+}
+// STEP in=(clock$0rst true c true d true) out=(q 0 w -1 y 20 z 1)
+// STEP in=(clock$0rst false c false d true) out=(q 0 w 2 y 32 z 3)
+// STEP in=(clock$0rst false c true d false) out=(q 7 w -1 y 20 z 2)
+// STEP in=(clock$0rst false c false d false) out=(q 9 w 2 y 32 z 4)

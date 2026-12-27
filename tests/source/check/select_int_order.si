@@ -1,0 +1,12 @@
+// S012: a select in a literal that waits builds in source order, before the type checks of later elements.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    y := x;
+    // expected-error S012 @+2
+    // expected-message: 4 does not fit UInt[2]; use a value in the range of UInt[2]
+    let t: (UInt[2], UInt[2]) = (if (c) { 1 } else { 4 }, true);
+}

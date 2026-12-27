@@ -1,0 +1,12 @@
+// S010: a typed use at `Bool` gives a select of integers the text of a static integer.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    y := x;
+    // expected-error S010 @+2
+    // expected-message: expected Bool, but the value is Int
+    let v: Bool = if (c) { 1 } else { 4 };
+}
