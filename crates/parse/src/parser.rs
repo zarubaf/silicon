@@ -28,6 +28,14 @@ pub(crate) enum TypeForm {
     Other,
 }
 
+/// The form in the AST of the last expression, which a group keeps (Lean `Expr.place`).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AstForm {
+    /// A place of the AST: a name, or a field, an index, a selector, or an `@field` selection of
+    /// a place. A group is transparent here, unlike in `Parser::place`.
+    pub place: bool,
+}
+
 pub(crate) struct Parser<'a> {
     input: &'a str,
     tokens: &'a [Token],
@@ -61,10 +69,8 @@ pub(crate) struct Parser<'a> {
     /// Whether the last postfix form is a place: a name, or a field, an index, or a selector
     /// of a place.
     pub place: bool,
-    /// Whether the last expression is a place of the AST (`Expr.place` in Lean): a name, or a
-    /// field, an index, a selector, or an `@field` selection of a place. A group is
-    /// transparent here, unlike in `place`.
-    pub ast_place: bool,
+    /// The form in the AST of the last expression.
+    pub ast: AstForm,
     /// The keyword of the last outermost expression when it is an `if` expression or a `match`
     /// expression with no parentheses, for the `S001` text of an operator after it.
     pub conditional: Option<&'static str>,
@@ -98,7 +104,7 @@ impl<'a> Parser<'a> {
             semi,
             height: 0,
             place: false,
-            ast_place: false,
+            ast: AstForm::default(),
             conditional: None,
             records: true,
             type_form: TypeForm::Other,
