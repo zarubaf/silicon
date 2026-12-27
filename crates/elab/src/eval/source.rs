@@ -326,3 +326,42 @@ fn builtin(xs: &BuiltinArgs, out: &mut String) {
     args(xs.operands(), out);
     out.push(')');
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{POSTFIX, print};
+
+    /// The text of the expression `e` after a parse, at the context 0.
+    fn printed(e: &str) -> String {
+        let parsed = parse::parse_expr(e, 64).unwrap().unwrap();
+        print(parsed.expr(), 0)
+    }
+
+    /// A `-` before a postfix form that starts with a number prints its operand in parentheses,
+    /// as Lean `UnOp.argLevel` does, so the text parses again (F84).
+    #[test]
+    fn a_minus_before_a_width_call_keeps_its_parentheses() {
+        for (e, want) in [
+            ("-(1.u(8))", "-(1.u(8))"),
+            ("-(1.s(8)[0])", "-(1.s(8)[0])"),
+            ("-(1.u(8)[3:0])", "-(1.u(8)[3:0])"),
+            ("-(-(1.u(8)))", "--(1.u(8))"),
+            ("-1", "-1"),
+            ("-x.u(8)", "-x.u(8)"),
+            ("~1.u(8)", "~1.u(8)"),
+            ("(-1).s(8)", "(-1).s(8)"),
+            ("-(1.x)", "-(1.x)"),
+        ] {
+            let text = printed(e);
+            assert_eq!(text, want, "{e}");
+            assert!(parse::parse_expr(&text, 64).unwrap().is_ok(), "{text}");
+        }
+        assert_eq!(
+            print(
+                parse::parse_expr("-(1.u(8))", 64).unwrap().unwrap().expr(),
+                POSTFIX
+            ),
+            "(-(1.u(8)))"
+        );
+    }
+}
