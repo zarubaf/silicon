@@ -728,7 +728,7 @@ fn the_serialization_of_a_container_charges_each_node() {
 }
 
 #[test]
-fn a_part_of_a_resource_is_not_a_target() {
+fn a_bad_step_of_a_target_fails_as_a_read_does() {
     assert_eq!(
         top_cost(
             "module M() domains() {\n  wire w: UInt[8];\n  w.0 := 1;\n}\n",
