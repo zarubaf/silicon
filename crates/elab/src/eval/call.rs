@@ -4,6 +4,7 @@
 //! new call frame.
 
 use super::place::Place;
+use super::select::untyped;
 use super::typed::Whole;
 use super::{Evaluator, Mode, Names, Opnd, Out, Res, Slot, at, fail, need};
 use crate::Code;
@@ -563,6 +564,9 @@ impl<'a> Evaluator<'a> {
         if matches!(builtin, Prelude::Resize | Prelude::Reinterpret) && vs.len() == 2 {
             return self.convert_call(pos, g, builtin, vs);
         }
+        if matches!(builtin, Prelude::U | Prelude::S) && vs.len() == 2 {
+            return self.width_call(pos, g, builtin, vs);
+        }
         if builtin == Prelude::ListFn && vs.len() == 1 {
             let Some(t) = vs.pop() else {
                 return fail(Code::S010, pos, format!("`{g}` needs one argument"));
@@ -617,6 +621,40 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// The call at `pos` of the width builtin `u` or `s` with the receiver and the width `W`,
+    /// after the copies of the arguments charged (design section 5.6, **Order of `u` and `s`**,
+    /// Lean `widthOf`). `W` is a static value (`S011`) and a `Nat` (`S010` or `S012`), then a
+    /// width of 1 to 65536 (`S012`). The receiver is a static integer. A literal that waits for
+    /// its type gives its own error there, and each other value is `S010`. The conversion then
+    /// charges and checks the fit (`S012`), as `UInt[W](x)` and `SInt[W](x)` do. The result is a
+    /// static finite value, with no core node.
+    fn width_call(
+        &mut self,
+        pos: Pos,
+        g: &str,
+        builtin: Prelude,
+        mut vs: Vec<Out>,
+    ) -> Res<Option<Out>> {
+        let (Some(width), Some(recv)) = (vs.pop(), vs.pop()) else {
+            return fail(Code::S010, pos, format!("`{g}` needs two arguments"));
+        };
+        let nat = self.tys.mk(Ty::Nat);
+        let width = self.conform(pos, nat, width)?;
+        let family = if builtin == Prelude::S {
+            Prelude::SInt
+        } else {
+            Prelude::UInt
+        };
+        let ty = ops::family(family, &[&width], &mut self.tys).map_err(at(pos))?;
+        let value = match self.store.seen(&recv) {
+            Seen::Static(Value::Int(value)) => value.clone(),
+            Seen::Pending(at_pos, part) => return untyped(at_pos, part),
+            seen => return fail(Code::S010, pos, width_text(builtin, &self.about(seen))),
+        };
+        let made = self.conform(pos, ty, Out::Made(Val::Static(Value::Int(value))))?;
+        Ok(Some(Out::Made(Val::Static(made))))
+    }
+
     /// `static_assert` and `error` at the call `pos`, and the arguments that no prelude
     /// function accepts. The arguments paid their copies.
     fn refuse(&mut self, pos: Pos, g: &str, builtin: Prelude, vs: &[Out]) -> Res<Option<Out>> {
@@ -663,4 +701,14 @@ impl<'a> Evaluator<'a> {
             }
         }
     }
+}
+
+/// The `S010` text "Width of a value that is no integer" of design section 6.2 for the builtin
+/// `u` or `s` and the value `a` of its receiver (Lean `widthText`).
+fn width_text(builtin: Prelude, a: &str) -> String {
+    let g = if builtin == Prelude::S { "s" } else { "u" };
+    format!(
+        "`{g}` gives a width only to a static integer, not to {a}; change the width of a finite \
+         value with `resize`"
+    )
 }
