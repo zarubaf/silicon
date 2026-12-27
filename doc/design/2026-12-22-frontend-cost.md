@@ -663,7 +663,7 @@ ADR 0043 adds this charge ([the front-end spec](2026-10-09-frontend.md), section
   Take the call `b::select(table, index)` and the signature `select(comptime T, comptime W, items: [T; 1 << W], index: UInt[W])`.
   The walk visits `[T; 1 << W]`, `T`, and `1 << W` of `items`, then `UInt[W]` and `W` of `index`, so it charges 5.
 
-ADR 0049 adds this charge ([the front-end spec](2026-10-09-frontend.md), sections 5.1, 5.2, and 7.4):
+ADR 0049 adds these charges ([the front-end spec](2026-10-09-frontend.md), sections 5.1, 5.2, and 7.4):
 
 - **Bit range and bit index.**
   The node of a bit range `x[hi:lo]` or of a bit index `x[i]` of a `UInt` charges 1.
@@ -674,6 +674,14 @@ ADR 0049 adds this charge ([the front-end spec](2026-10-09-frontend.md), section
   On a static `UInt`, either form makes a new value, so it charges the size of its result.
   Thus neither form only refers to a value, as an index of a container does.
   The lowering charges 1 for the one `extract` node, as for each core node.
+- **Concatenation.**
+  The node of `a ## b` charges 1.
+  Then `a` and `b` charge as expressions in source order.
+  The width check of section 5.2 comes before the other charges.
+  Two static operands make a new value, so the node charges the size of its result, a finite value of `A + B` bits.
+  With a hardware operand, the `concat` node charges 3, as a hardware operation with two operands.
+  A static operand there becomes a constant node with no charge of its own.
+  The lowering charges 1 for the `concat` node and 1 for each constant, as for each core node.
 
 ADR 0052 adds these charges ([the front-end spec](2026-10-09-frontend.md), sections 5.2 and 5.6):
 
@@ -760,7 +768,8 @@ A number literal is below 2^65536 (`S001`).
 `s[i]` gives one scalar.
 Some operations give a finite value or a value that is not longer than an existing value.
 These are a conversion, `len`, an index, a selection, `data_bits`, and the loop value of a `comptime for`.
-From ADR 0049 on, a bit range and a bit index of a `UInt` are such operations too.
+From ADR 0049 on, a bit range and a bit index of a `UInt` are such operations too, and so is a concatenation `##`.
+A concatenation gives a finite value of at most 65536 bits (`S012`).
 A literal of an array, a tuple, or a record has one element for each element in the source.
 An array type has no limit of its own.
 A type `[T; N]` with a large `N` stays valid, and a reference of that type stays valid while it does not expand.
@@ -875,7 +884,7 @@ For each path, it states the bound.
   The size limit of section C2 bounds each static integer, string, and list, also for a fuel near 2^64.
   Thus `1 << k` with `k` of 2^32 or more is `S015` before its charge, and no front end makes a value above the limit.
 - **Collections and strings.**
-  A copy, a concatenation, a comparison, and a serialization charge the recursive sizes.
+  A copy, a join of two strings, a comparison, and a serialization charge the recursive sizes.
   A `push` and a `pop` charge the recursive size of the element.
   `len` and an index of a string charge the size of the string, and `str(n)` charges as section C2 gives.
 - **Types.**
