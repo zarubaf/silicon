@@ -1930,7 +1930,7 @@ mod tests {
     fn each_memory_and_aggregate_kind_occurs_in_a_tenth_of_the_designs() {
         type Has = fn(&str) -> bool;
         let texts = lifted_sample();
-        let kinds: [(&str, Has); 7] = [
+        let kinds: [(&str, Has); 8] = [
             ("memory", |t| t.contains("    mem ")),
             ("tuple", |t| t.contains(": (UInt[")),
             ("array", |t| {
@@ -1945,6 +1945,12 @@ mod tests {
             ("record with width", |t| t.contains("(comptime W: Nat)")),
             ("aggregate register", |t| t.contains("    reg g_")),
             ("aggregate wire", |t| t.contains("    wire g_")),
+            ("part binding", |t| {
+                t.lines().any(|l| {
+                    let target = l.trim_start().split(" := ").next().unwrap_or("");
+                    l.contains(" := ") && target.starts_with("g_") && target.contains(['.', '['])
+                })
+            }),
         ];
         for (kind, has) in kinds {
             let count = texts.iter().filter(|t| has(t)).count();
