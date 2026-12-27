@@ -429,7 +429,8 @@ fn fix(text: &str) -> Option<&str> {
 }
 
 /// The text with each placeholder `{x}` as `{}`. `X and Y` in the `S011` texts are two
-/// placeholders too.
+/// placeholders too. Two holes `{}:{}` are one, as the scan of a literal reads them
+/// (`scan::runs`), so a row such as `[{hi}:{lo}]` and its literal agree.
 fn normalize(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -451,6 +452,7 @@ fn normalize(text: &str) -> String {
     }
     out.push_str(rest);
     out.replace(": X and Y;", ": {} and {};")
+        .replace("{}:{}", "{}")
 }
 
 /// The regex that matches a message of the spec text, with each placeholder as a wildcard.
@@ -992,6 +994,10 @@ mod tests {
     fn placeholders_normalize_and_literals_join() {
         assert_eq!(normalize("a `{T}` b {k}; X and Y"), "a `{}` b {}; X and Y");
         assert_eq!(normalize("differ: X and Y; fix"), "differ: {} and {}; fix");
+        assert_eq!(
+            normalize("the range [{hi}:{lo}] of {t}"),
+            "the range [{}] of {}"
+        );
         let lean = "def f := fail .S021 p (s!\"at {b.line}:{b.col} \\{ {if a then \"x\" else \"y\"} \" ++\n  \"tail\") -- \"no\"\n";
         assert_eq!(runs(lean, Lang::Lean), ["at {} { {} tail"]);
         let rust = "let m = format!(\"`{}` has {{ {text:?}; \\\n    next\"); // \"no\"\n";
