@@ -389,7 +389,7 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
         let arms = vec![arm(a), arm(b)];
         ev.fuel = crate::ops::Fuel::new(1000);
         let keys = [Some(Int::from_u64(1)), None];
-        match ev.match_join(at, sel, &keys, arms) {
+        match ev.match_join(at, sel, &keys, arms, vec![at, at]) {
             Ok(_) => format!("hardware {}", 1000 - ev.fuel.left()),
             Err(super::Stop::Error(error)) => {
                 let (code, p) = (error.code, error.pos);
@@ -405,6 +405,6 @@ fn the_walk_compares_the_static_parts_of_the_arms() {
     assert_eq!(
         parts(1, 2, 720_000_091),
         "S011 1:1 the arms of a hardware `match` differ in a static part: 1 and 2; give each number \
-         a hardware type, for example `UInt[8](1)`, or move the part out of the `match`"
+         a width, for example `1.u(8)`, or move the part out of the `match`"
     );
 }
