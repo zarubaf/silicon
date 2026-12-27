@@ -305,13 +305,28 @@ impl Clone for Ref {
 }
 
 /// A part of a literal that waits for its type. It is a value in its normal form as an
-/// aggregate part, the literal `[]` at the position, or an array or a tuple literal at the
-/// position. Such a literal has at least one part that waits.
+/// aggregate part, the literal `[]` at the position, an array or a tuple literal at the
+/// position, or a select of integers. Such a literal has at least one part that waits.
 pub(crate) enum Part {
     Value(Agg),
     Empty(Pos),
     Array(Pos, Vec<Part>),
     Tuple(Pos, Vec<Part>),
+    Select(Box<Select>),
+}
+
+/// A select of integers (section 5.1, F84, Lean `Part.select`): a hardware `if` or `match` whose
+/// arms are static integers that differ, at its keyword `pos`. `kw` is `if` or `match`. `sels`
+/// holds the condition of an `if`, or the select of each arm of a `match`, which built at the
+/// evaluation. Each arm is a static integer or a select of integers, and `spots` holds the
+/// position of each arm.
+#[derive(Clone)]
+pub(crate) struct Select {
+    pub(crate) pos: Pos,
+    pub(crate) kw: &'static str,
+    pub(crate) sels: Vec<HwId>,
+    pub(crate) arms: Vec<Part>,
+    pub(crate) spots: Vec<Pos>,
 }
 
 /// A copy of a part counts each of its nodes. The clone of an aggregate counts its own nodes.
@@ -324,13 +339,14 @@ impl Clone for Part {
             Part::Empty(p) => Part::Empty(*p),
             Part::Array(p, xs) => Part::Array(*p, xs.clone()),
             Part::Tuple(p, xs) => Part::Tuple(*p, xs.clone()),
+            Part::Select(x) => Part::Select(x.clone()),
         }
     }
 }
 
 /// A value of the evaluator: a static value, a hardware value, or a handle. `Pending` is a
-/// literal with `[]` before a typed use gives it its type. It holds the position of its first
-/// `[]`.
+/// literal with `[]` or a select of integers before a typed use gives it its type. It holds the
+/// position of its first part that waits.
 #[derive(Clone)]
 pub(crate) enum Val {
     Static(Value),

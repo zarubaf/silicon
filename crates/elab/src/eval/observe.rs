@@ -169,6 +169,7 @@ impl Evaluator<'_> {
         };
         let message = self.message(pos, g, message)?;
         if matches!(self.store.seen(&value), Seen::Pending(..)) {
+            self.wait_first(&value)?;
             return fail(
                 Code::S010,
                 pos,
@@ -197,6 +198,7 @@ impl Evaluator<'_> {
     fn message(&mut self, pos: Pos, g: &str, m: Out) -> Res<String> {
         match self.store.seen(&m) {
             Seen::Pending(..) => {
+                self.wait_first(&m)?;
                 return fail(
                     Code::S010,
                     pos,

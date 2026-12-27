@@ -4,7 +4,7 @@
 //! normal form. A container of a type with the handle flag charges its recursive size, and then
 //! each handle leaf reads in packing order. The walks keep their own stacks.
 
-use super::{Evaluator, Opnd, Out, Res, fail, no_type};
+use super::{Evaluator, Opnd, Out, Res, fail, untyped};
 use crate::Code;
 use crate::agg::{Agg, Base};
 use crate::hw::{Handle, Kind as Resource, Seen, Val};
@@ -68,7 +68,7 @@ impl Evaluator<'_> {
         match self.store.seen(&out) {
             Seen::Static(_) | Seen::Agg(_) => Ok(Opnd::Static(out)),
             Seen::Hw(h) => Ok(Opnd::Hw(h)),
-            Seen::Pending(q, _) => no_type(q),
+            Seen::Pending(q, p) => untyped(q, p),
             Seen::Handle(h) => {
                 let h = h.clone();
                 let a = self.read_handle(pos, 0, &h)?;

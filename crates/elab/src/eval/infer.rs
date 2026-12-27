@@ -335,6 +335,7 @@ impl<'a> Evaluator<'a> {
             Part::Empty(_) => Piece::WaitArray(0),
             Part::Array(_, es) => Piece::WaitArray(es.len()),
             Part::Tuple(_, es) => Piece::WaitTuple(es.iter().map(|e| self.part_piece(e)).collect()),
+            Part::Select(_) => Piece::Ty(self.tys.mk(crate::types::Ty::Int), false),
         }
     }
 

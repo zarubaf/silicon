@@ -192,14 +192,15 @@ fn side_text(v: &Value, tys: &Types) -> String {
 }
 
 /// The `S011` text of the static sides `x` and `y` that differ in the arms of a hardware `kw`
-/// (section 6.2, Lean `differText`). Two static integers have no hardware type yet, so their
-/// text names one.
+/// (section 6.2, Lean `differText`). Two static integers have no width yet, so their text names
+/// one. At the root of the arms they make a select of integers instead (section 5.1), so this
+/// text is for a part.
 fn differ_text(kw: &str, x: &Value, y: &Value, tys: &Types) -> String {
     let (a, b) = (side_text(x, tys), side_text(y, tys));
     match (x, y) {
         (Value::Int(_), Value::Int(_)) => format!(
             "the arms of a hardware `{kw}` differ in a static part: {a} and {b}; give each number \
-             a hardware type, for example `UInt[8](1)`, or move the part out of the `{kw}`"
+             a width, for example `1.u(8)`, or move the part out of the `{kw}`"
         ),
         _ => format!(
             "the arms of a hardware `{kw}` differ in a static part: {a} and {b}; give the part \
