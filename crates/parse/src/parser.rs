@@ -68,6 +68,9 @@ pub(crate) struct Parser<'a> {
     /// The keyword of the last outermost expression when it is an `if` expression or a `match`
     /// expression with no parentheses, for the `S001` text of an operator after it.
     pub conditional: Option<&'static str>,
+    /// Whether a `{` after a head starts a record literal (F85, Lean `Ctx.records`). A bound of
+    /// a `comptime for` reads none outside a pair of brackets, and `expr` reads one again.
+    pub records: bool,
     /// The form of the last type.
     pub type_form: TypeForm,
     /// The ports that the parser has read, in source order: the offset of the declaration, and
@@ -97,6 +100,7 @@ impl<'a> Parser<'a> {
             place: false,
             ast_place: false,
             conditional: None,
+            records: true,
             type_form: TypeForm::Other,
             ports: Vec::new(),
         }

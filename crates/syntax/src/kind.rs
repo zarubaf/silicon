@@ -202,6 +202,10 @@ kinds! {
     ArrayExpr,
     /// `@name(args)`: a builtin. The name is a token, and the operands are in an `ArgList`.
     BuiltinExpr,
+    /// `P { f: e, g }`: the head, then the `RecordEntry` children (ADR 0052, F85).
+    RecordExpr,
+    /// An entry of a record literal: the name of the field, then `:` and the value, if any.
+    RecordEntry,
     LetStmt,
     AssignStmt,
     ConnectStmt,

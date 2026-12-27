@@ -7,7 +7,7 @@
 
 use crate::ast::{
     Arm, Attachment, BuiltinArgs, Callee, DomainBinding, Expr, FnParam, Ident, Item, Param,
-    Pattern, PortForm, Stmt, StructField, TypeExpr, Variant,
+    Pattern, PortForm, RecordEntry, Stmt, StructField, TypeExpr, Variant,
 };
 use std::fmt::{Debug, Write};
 
@@ -204,6 +204,7 @@ fn expr(e: &Expr, out: &mut String) {
             head, ty, variant, ..
         } => path(head.as_ref(), ty, variant, out),
         Expr::Match { scrut, arms, .. } => match_expr(scrut, arms, out),
+        Expr::Record { head, fields, .. } => record(head, fields, out),
         Expr::Builtin { args, .. } => builtin(args, out),
         Expr::ArrayType { .. } | Expr::FnType { .. } => type_expr_in_expr(e, out),
     }
@@ -246,6 +247,23 @@ fn match_expr(scrut: &Expr, arms: &[Arm], out: &mut String) {
         expr(scrut, out);
         out.push(' ');
         list(arms, out, arm);
+    });
+}
+
+fn record(head: &Expr, fields: &[RecordEntry], out: &mut String) {
+    node("record", out, |out| {
+        out.push(' ');
+        expr(head, out);
+        out.push(' ');
+        list(fields, out, |f, out| {
+            out.push('(');
+            ident(&f.name, out);
+            out.push(' ');
+            expr(&f.value, out);
+            out.push(')');
+        });
+        // The base of the update form comes with #841.
+        out.push_str(" none");
     });
 }
 

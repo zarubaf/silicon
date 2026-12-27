@@ -284,9 +284,9 @@ impl<'a> Parser<'a> {
                 p.bump();
                 p.expect(Ident, "a name")?;
                 p.expect(InKw, "`in`")?;
-                p.expr()?;
+                p.bound()?;
                 p.expect(DotDot, "`..`")?;
-                p.expr()?;
+                p.bound()?;
                 p.block()
             }),
             _ => {
