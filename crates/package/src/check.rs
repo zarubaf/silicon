@@ -70,6 +70,12 @@ fn file_form(f: &str) -> bool {
         .is_some_and(|last| !last.is_empty() && last != ".")
 }
 
+/// A path `p/` of the map names a package directory when `p` names a file (section 11.6, F83),
+/// as Lean `Package.dirForm`.
+fn dir_form(f: &str) -> bool {
+    f.strip_suffix('/').is_some_and(file_form)
+}
+
 fn index_order_text(i: usize, j: usize) -> String {
     format!(
         "the entry has the index {i}, but the next index is {j}; number the entries 0, 1, 2, and \
@@ -135,6 +141,13 @@ fn digest_text(f: &str, c: &str, l: &str) -> String {
     )
 }
 
+fn dir_digest_text(f: &str, c: &str, l: &str) -> String {
+    format!(
+        "the files of `{f}` have the digest {c}, but the map gives {l}; lock the packages again, \
+         or restore the files"
+    )
+}
+
 /// Step 3 of pass 0: the entries in file order. Each entry checks "Index order", "Package
 /// name", "Version form", "Path out of the root", and "Path without a file", then "Second
 /// package entry".
@@ -161,7 +174,7 @@ fn check_entries(entries: &[Entry]) -> Result<(), crate::Error> {
         if !path_form(&e.path) {
             return Err(error(e.path_pos, root_path_text(&e.path)));
         }
-        if !file_form(&e.path) {
+        if !file_form(&e.path) && !dir_form(&e.path) {
             return Err(error(e.path_pos, no_file_text(&e.path)));
         }
         let key = (e.name.as_str(), e.version.as_str(), e.source.as_str());
@@ -541,12 +554,14 @@ impl Map {
             .map(|u| u.path.as_str())
     }
 
-    /// Step 7 of pass 0, as Lean `Package.checkDigests`: the digest of the bytes of each package
-    /// file, in index order, then of each Lean module, in file order. `bytes` holds the bytes of
-    /// each file in the order of `paths`, and `lean_bytes` in the order of `lean_paths`.
+    /// Step 7 of pass 0, as Lean `Package.checkDigests`: the digest of each package, in index
+    /// order, then of each Lean module, in file order. `bytes` holds the bytes of each package
+    /// file and the listing of each package directory (`listing`) in the order of `paths`, and
+    /// `lean_bytes` the bytes of the Lean modules in the order of `lean_paths`.
     ///
     /// # Errors
-    /// Returns "Digest of a file" for the first file whose digest differs from its entry.
+    /// Returns "Digest of a file" or "Digest of a directory" for the first package or Lean
+    /// module whose digest differs from its entry.
     pub fn check_digests(
         &self,
         bytes: &[Vec<u8>],
@@ -568,6 +583,9 @@ impl Map {
         for ((f, l, p), b) in packages.chain(modules) {
             let c = sha256::hex(&sha256::hash(b));
             if c != *l {
+                if f.ends_with('/') {
+                    return Err(error(p, dir_digest_text(f, &c, l)));
+                }
                 return Err(error(p, digest_text(f, &c, l)));
             }
         }
@@ -615,6 +633,7 @@ impl Map {
                 })
                 .collect::<Externs>(),
             namespaces: leans.into_iter().map(|l| (l.index, l.ns)).collect(),
+            members: BTreeMap::new(),
         }
     }
 }

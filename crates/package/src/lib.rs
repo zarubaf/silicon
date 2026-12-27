@@ -62,6 +62,52 @@ pub fn unmark(x: &str) -> (usize, &str) {
     }
 }
 
+/// Rule 2 of the discovery (section 11.6, F83), as Lean `Package.isMember`: a name that does not
+/// start with `.` or `_` and ends with `.si`, in any case, is a member. It reads bytes, so it also
+/// takes a name that is not UTF-8.
+#[must_use]
+pub fn is_member(name: &[u8]) -> bool {
+    let end = name.len().saturating_sub(3);
+    !name.starts_with(b".")
+        && !name.starts_with(b"_")
+        && name
+            .get(end..)
+            .is_some_and(|e| e.eq_ignore_ascii_case(b".si"))
+}
+
+/// Rule 3 of the discovery (section 11.6, F83), as Lean `Package.memberForm`: a member name
+/// matches `[a-z][a-z0-9_]*\.si`, and its stem is not a keyword, not `std`, not `lib`, and at most
+/// 64 bytes.
+#[must_use]
+pub fn member_form(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".si") else {
+        return false;
+    };
+    let mut chars = stem.bytes();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        && stem.len() <= 64
+        && syntax::SyntaxKind::keyword(stem).is_none()
+        && stem != "std"
+        && stem != "lib"
+}
+
+/// The listing of a package directory (section 11.6, F83), as Lean `Package.listing`: one line
+/// for each member in member order. A line is the SHA-256 of the member in 64 lowercase
+/// hexadecimal digits, two spaces, the name, and LF. The digest of the directory is the SHA-256
+/// of the listing.
+#[must_use]
+pub fn listing(members: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, bytes) in members {
+        out.extend_from_slice(sha256::hex(&sha256::hash(bytes)).as_bytes());
+        out.extend_from_slice(b"  ");
+        out.extend_from_slice(name.as_bytes());
+        out.push(b'\n');
+    }
+    out
+}
+
 /// The code of pass 0 (section 6.1 of the front-end spec).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code {
@@ -195,25 +241,29 @@ pub struct Pkg<T> {
 }
 
 /// The entry of a file in the file table of a workspace (section 9.7), as Lean
-/// `Package.FileInfo`. It holds the number of its package (`mark`) and the path of its error
-/// line (section 6.2). The root file has no path.
+/// `Package.FileInfo`. It holds the number of its package (`mark`), the path of its error line
+/// (section 6.2), and the stem of a member of a directory (section 11.6). A one-file root has no
+/// path, and a file that is no member has no stem.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileInfo {
     pub package: usize,
     pub path: Option<String>,
+    pub stem: Option<String>,
 }
 
 /// A workspace (section 9.7 of the front-end spec), as Lean `Package.Workspace`: the root file
 /// with its alias table, the packages in index order, and the extern entries. `namespaces` maps
-/// the index of each package with a `lean` entry to its Lean namespace (slice 6a). The root has
-/// the file index 0. `T` is the content of a file, for example its parse. A command without a
-/// dependency map has a workspace with the root only.
+/// the index of each package with a `lean` entry to its Lean namespace (slice 6a). `members`
+/// maps the file index of each member of a root directory or of a package directory to its name
+/// (section 11.6, F83). The root has the file index 0. `T` is the content of a file, for example
+/// its parse. A command without a dependency map has a workspace with the root only.
 pub struct Workspace<T> {
     pub root: T,
     pub aliases: Aliases,
     pub packages: Vec<Pkg<T>>,
     pub externs: Externs,
     pub namespaces: BTreeMap<usize, String>,
+    pub members: BTreeMap<usize, String>,
 }
 
 /// A single file is the workspace of its root, as the Lean coercion gives it.
@@ -225,6 +275,7 @@ impl<T> From<T> for Workspace<T> {
             packages: Vec::new(),
             externs: Externs::new(),
             namespaces: BTreeMap::new(),
+            members: BTreeMap::new(),
         }
     }
 }
@@ -236,20 +287,36 @@ impl<T> Workspace<T> {
     }
 
     /// The file table by file index (section 9.7), as Lean `Workspace.table`: the package of
-    /// each file and the path of its error line. The root file has the package 0, and the file
-    /// of the package `i` has the package `i + 1` and its path in the map.
+    /// each file, the path of its error line, and its stem. The root file has the package 0, and
+    /// the file of the package `i` has the package `i + 1`. A package file has its path in the
+    /// map. A member has the path of its directory in the map and then its name, and a member of
+    /// a root directory has its name (section 6.2, F83).
     #[must_use]
     pub fn table(&self) -> Vec<FileInfo> {
-        std::iter::once(FileInfo::default())
-            .chain(self.packages.iter().enumerate().map(|(i, p)| FileInfo {
-                package: i + 1,
-                path: Some(p.path.clone()),
-            }))
+        let info = |file: usize, package: usize, dir: Option<&str>| match self.members.get(&file) {
+            Some(m) => FileInfo {
+                package,
+                path: Some(format!("{}{m}", dir.unwrap_or_default())),
+                stem: Some(m.strip_suffix(".si").unwrap_or(m).to_owned()),
+            },
+            None => FileInfo {
+                package,
+                path: dir.map(str::to_owned),
+                stem: None,
+            },
+        };
+        std::iter::once(info(0, 0, None))
+            .chain(
+                self.packages
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| info(i + 1, i + 1, Some(&p.path))),
+            )
             .collect()
     }
 
     /// The path of the error line of the file with the index `file`, as Lean
-    /// `Workspace.path?`: its path in the file table. The root file has none.
+    /// `Workspace.path?`: its path in the file table. A one-file root has none.
     #[must_use]
     pub fn path(&self, file: usize) -> Option<String> {
         self.table().into_iter().nth(file)?.path
@@ -325,6 +392,7 @@ impl<T> Workspace<T> {
                 .collect(),
             externs: self.externs.clone(),
             namespaces: self.namespaces.clone(),
+            members: self.members.clone(),
         }
     }
 
@@ -354,6 +422,7 @@ impl<T> Workspace<T> {
             packages,
             externs: self.externs,
             namespaces: self.namespaces,
+            members: self.members,
         })
     }
 }
