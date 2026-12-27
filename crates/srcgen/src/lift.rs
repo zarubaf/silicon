@@ -1161,6 +1161,15 @@ mod tests {
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
         assert!(text.contains("    t := ("), "{text}");
         assert!(!text.contains("    t.0 := "), "{text}");
+        let design = parse(core).unwrap();
+        // `i0` is scalar (0), `o0` and `o1` a tuple (1, 0, 0), and `o2` and `o3` an array
+        // (1, 1, 0). Then come the ranges (0), the width calls (0), and the parts (1).
+        let tape = [0, 1, 0, 0, 1, 1, 0, 0, 0, 1];
+        let text = lift(&design, &tape).unwrap().text;
+        assert!(text.contains("    g_o0.0 := "), "{text}");
+        assert!(text.contains("    g_o2[1] := "), "{text}");
+        let text = lift(&design, &tape[..9]).unwrap().text;
+        assert!(text.contains("    g_o0 := ("), "{text}");
     }
 
     #[test]
