@@ -476,6 +476,16 @@ mod tests {
         assert_eq!(kinds("a.b"), [Ident, Dot, Ident]);
         assert_eq!(kinds("<<= "), [Shl, Eq]);
         assert_eq!(kinds("@TypeOf"), [At, Ident]);
+        assert_eq!(kinds("a##b"), [Ident, HashHash, Ident]);
+    }
+
+    #[test]
+    fn a_single_hash_is_an_error() {
+        let offsets =
+            |s: &str| -> Vec<usize> { lex(s, DEPTH).errors.iter().map(|e| e.offset).collect() };
+        assert_eq!(offsets("a ### b"), [4]);
+        assert_eq!(offsets("a # # b"), [2, 4]);
+        assert_eq!(offsets("a ## b"), Vec::<usize>::new());
     }
 
     #[test]
