@@ -1,0 +1,19 @@
+// S017: a bit range of a `UInt` part of a child input is no part, as for an own resource.
+// TOP M()
+struct W {
+    v: UInt[8],
+}
+module C() {
+    input w: W;
+    output q: UInt[8];
+    q := w.v;
+}
+module M() {
+    input x: UInt[8];
+    output o: UInt[8];
+    instance c = C();
+    // expected-error S017 @+2
+    // expected-message: a bit range or a bit index is not a `:=` target; drive the whole value, for example `r := r[7:4] ## x;`
+    c.w.v[3:0] := x[3:0];
+    o := c.q;
+}

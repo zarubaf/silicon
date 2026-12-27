@@ -1,0 +1,25 @@
+// S018: several faults of part bindings compete by position. The free part of the register at its declaration comes
+// before the overlap of the child input at its later `:=` and before the free input of the child.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    output q: Bool;
+    q := p.a && p.b;
+}
+module M() {
+    input x: Q;
+    output o: Bool;
+    // expected-error S018 @+2
+    // expected-message: the register part `r.b` has no binding and does not hold; bind it, keep it with `r.b := r.b;`, or write `..r` in a whole binding
+    reg r: Q = Q(false, false);
+    r.a := x.a;
+    instance c = C();
+    instance d = C();
+    c.p := x;
+    c.p.a := x.a;
+    o := c.q && d.q && r.b;
+}

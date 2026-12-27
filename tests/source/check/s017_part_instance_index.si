@@ -1,0 +1,13 @@
+// S017: an index step on an `Instance` handle is a part of a value.
+// TOP M()
+module C() {
+    input a: Bool;
+}
+module M() {
+    input x: Bool;
+    instance u = C();
+    u.a := x;
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a resource or a part of one, not a part of a local value; assign the local with `=`
+    u[0] := x;
+}

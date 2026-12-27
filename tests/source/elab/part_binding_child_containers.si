@@ -1,0 +1,38 @@
+// A part of a child input through an instance in an array, in a tuple, in a list, and through a local alias of the
+// instance. Each leaf of each input has one binding, and each gives one connection with the leaf name of the input.
+// TOP M()
+// CHECK: (inst u C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a x) (p$b x))
+// CHECK: (inst v C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a (xor x (const 1 1))) (p$b x))
+// CHECK: (inst w C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a x) (p$b x))
+// CHECK: (inst z C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a x) (p$b x))
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    output q: Bool;
+    q := p.a && p.b;
+}
+module M() {
+    input x: Bool;
+    output o: Bool;
+    instance u = C();
+    instance v = C();
+    instance w = C();
+    instance z = C();
+    let us = [u, v];
+    us[0].p.a := x;
+    us[1].p.a := !x;
+    let t = (w, 1);
+    t.0.p.a := x;
+    let mut l = list(Instance[C]);
+    push(l, z);
+    l[0].p.a := x;
+    let y = u;
+    y.p.b := x;
+    v.p.b := x;
+    w.p.b := x;
+    z.p.b := x;
+    o := u.q && v.q && w.q && z.q;
+}
