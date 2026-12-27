@@ -5,7 +5,7 @@
 - The selection of an array element by a signal.
 - The update of one element of a register array.
 - Priority helpers and one-hot helpers.
-- Bit fields, concatenation, and the reverse of `UInt` values.
+- The concatenation of an array and the reverse of `UInt` values.
 - Static helpers for widths.
 
 The package is one file of Silicon source, [`lib.si`](lib.si). It adds nothing to the language. Each function is a helper that builds its hardware in the module that calls it.
@@ -153,43 +153,27 @@ For an enum, the zero `T()` has the tag 0 and the payload 0. This holds also whe
 
 `priority_select` and `priority_encode` build a balanced tree with `log2_ceil(N)` levels. A loop builds the tree in a `let mut` array, so the fuel grows almost linearly with `N`. At 1024 flags, a module with one `priority_encode` uses 1,085,593 units of fuel. `onehot_to_index` is one OR for each bit of the index, so it is the cheap form for a value that is one-hot. Use `priority_encode` when more than one flag can be true.
 
-## Bit fields, concatenation, and reverse
+## Concatenation of an array, and reverse
+
+The language has the bit range `x[hi:lo]`, the bit index `x[i]`, and the concatenation `a ## b` ([ADR 0049](../../doc/adr/0049-a-uint-takes-a-bit-range-and-a-bit-index.md)). The package adds two functions on the bits of a value:
 
 ```text
-fn bits(comptime W: Nat, comptime LO: Nat, comptime N: Nat, x: UInt[W]) -> UInt[N]
-fn bit(comptime W: Nat, comptime I: Nat, x: UInt[W]) -> Bool
-fn cat(comptime A: Nat, comptime B: Nat, high: UInt[A], low: UInt[B]) -> UInt[A + B]
 fn cat_array(comptime W: Nat, comptime N: Nat, parts: [UInt[W]; N]) -> UInt[W * N]
 fn reverse(comptime W: Nat, x: UInt[W]) -> UInt[W]
 ```
 
 | Function | Result | SystemVerilog |
 | -- | -- | -- |
-| `bits(7, 5, insn)` | The 5 bits of `insn` from the bit 7 | `insn[11:7]` |
-| `bit(31, insn)` | The bit 31 of `insn` | `insn[31]` |
-| `cat(high, low)` | `high` in the high bits, `low` in the low bits | `{high, low}` |
 | `cat_array(parts)` | The element 0 in the high bits | `{parts[0], parts[1], parts[2]}` |
 | `reverse(x)` | The bits of `x` in the opposite order: the bit 0 goes to the bit `W - 1` | `{<<{x}}` |
 
-The bounds of a field are the low bit `LO` and the width `N`. The width is the result type. The bounds are static. A port from Chisel: `x(hi, lo)` is `bits(lo, hi - lo + 1, x)`, and `Reverse(x)` is `reverse(x)`.
+A port from Chisel: `x(hi, lo)` is `x[hi:lo]`, `Cat(a, b)` is `a ## b`, and `Reverse(x)` is `reverse(x)`.
 
-These bounds hold. A call outside them is an error:
+`cat_array` needs `N` of at least 1, and `W * N` of at most 65536. A call outside these bounds is `S012`: the width is not 1 to 65536. The error points at a line of `lib.si`, not at the call. [#719](https://github.com/zarubaf/silicon/issues/719) row 10 tracks this.
 
-| Function | Bounds | Error |
-| -- | -- | -- |
-| `bits` | `N` is at least 1 | `S012`: the width 0 is not 1 to 65536 |
-| `bits` | `LO + N` is at most `W` | `S014`: the static assertion of `bits` |
-| `bit` | `I` is less than `W` | `S014`: the static assertion of `bit` |
-| `cat` | `A + B` is at most 65536 | `S012`: the width is not 1 to 65536 |
-| `cat_array` | `N` is at least 1, and `W * N` is at most 65536 | `S012`: the width is not 1 to 65536 |
+For a bit at a hardware index `i`, write `(x >> i)[0]`.
 
-Each of these errors points at a line of `lib.si`, not at the call. [#719](https://github.com/zarubaf/silicon/issues/719) row 10 tracks this.
-
-For a bit at a hardware index `i`, write `reinterpret(Bool, resize(UInt[1], x >> i))`.
-
-The order rule: the first argument of `cat` and the element 0 of `cat_array` take the high bits, as in a SystemVerilog concatenation. `reinterpret` has the opposite order: the element 0 of an array and the first element of a tuple take the low bits. `reinterpret(UInt[12], parts)` thus gives `{parts[2], parts[1], parts[0]}`.
-
-`cat` joins two values. Join more values with nested calls, for example `b::cat(b::cat(a, c), d)`. The parts of `cat_array` have one width.
+The order rule: the first operand of `##` and the element 0 of `cat_array` take the high bits, as in a SystemVerilog concatenation. `reinterpret` has the opposite order: the element 0 of an array and the first element of a tuple take the low bits. `reinterpret(UInt[12], parts)` thus gives `{parts[2], parts[1], parts[0]}`.
 
 A struct gives a view of all the fields of a word at one time. The first field takes the low bits:
 
@@ -210,16 +194,12 @@ let fields = reinterpret(IType, insn);
 | `priority_encode` | `priority_encode(flags)` | `N` |
 | `onehot_to_index` | `onehot_to_index(onehot)` | `N` |
 | `index_to_onehot` | `index_to_onehot(N, index)` | `W` |
-| `bits` | `bits(LO, N, x)` | `W` |
-| `bit` | `bit(I, x)` | `W` |
-| `cat` | `cat(high, low)` | `A`, `B` |
 | `cat_array` | `cat_array(parts)` | `W`, `N` |
 | `reverse` | `reverse(x)` | `W` |
 
 A call gives all of the parameters in the last column or none of them. The other static parameters stay:
 
 - `N` of `index_to_onehot` is only in the result type, so no argument fixes it.
-- `LO` and `N` of `bits` and `I` of `bit` select the field. No type holds them.
 
 A static integer has no width, so it fixes no parameter. `b::select_or([1, 2, 3], index, 0)` is `S007`. Give the type of one element, as in `[UInt[8](1), 2, 3]`, or use the full form.
 
@@ -228,13 +208,12 @@ A static integer has no width, so it fixes no parameter. `b::select_or([1, 2, 3]
 A receiver call names a function of the package by a path. The receiver goes to the first parameter without `comptime`, and the short call leaves out the width:
 
 ```text
-let rd = insn.b::bits(7, 5);
-let funct3 = insn.b::bits(12, 3);
-let low = insn.b::bits(15, 5).b::bits(0, 2);
+let mirrored = insn.b::reverse();
+let rd_mirrored = insn[11:7].b::reverse();
 let word = words.b::select_or(index, 0);
 ```
 
-`insn.b::bits(7, 5)` is `b::bits(7, 5, insn)`. A port from Chisel: `x(hi, lo)` is `x.b::bits(lo, hi - lo + 1)`.
+`insn.b::reverse()` is `b::reverse(insn)`.
 
 ## Tests
 
