@@ -64,8 +64,8 @@ def Target.withPiece (t : Target) (p : Piece) : Target :=
 
 /-! The `S017` text "Part as a `:=` target" of section 6.2. -/
 def partText : String :=
-  "a `:=` target is a whole resource, not a part of a value; bind the whole resource, for " ++
-    "example `r := P(a, b);`"
+  "a `:=` target is a resource or a part of one, not a part of a local value; assign the local " ++
+    "with `=`"
 
 /-! The `S017` text "`:=` target kind" of section 6.2, with the selected value `a`. -/
 def kindText (a : String) : String :=
@@ -234,13 +234,13 @@ def bindings : Eval.M Unit := do
   for m in mems do
     if m.read.isNone then err := firstBreach err m.pos (.noPort m.name false)
     else if m.write.isNone then err := firstBreach err m.pos (.noPort m.name true)
-  -- Whether the input `q` of the child number `k` has a free leaf.
-  let free (k : Nat) (q : Port) : Bool :=
-    !covers q.ty ((w.inputs[(k, q.id)]?.map (·.1)).getD #[])
+  -- The free part of the input `q` of the child number `k`, if any.
+  let free (k : Nat) (q : Port) : Option (List Nat) :=
+    uncovered specs q.ty ((w.inputs[(k, q.id)]?.map (·.1)).getD #[])
   let covered : Array Nat := w.inputs.fold (init := Array.replicate w.body.children.size 0)
     fun acc (k, id) (ps, _) =>
       match (w.body.children[k]?).bind (·.iface.ports[id]?) with
-      | some q => if covers q.ty ps then acc.modify k (· + 1) else acc
+      | some q => if (uncovered specs q.ty ps).isNone then acc.modify k (· + 1) else acc
       | none => acc
   let mut first : Option (ChildDecl × Nat) := none
   for (c, k) in w.body.children.zipIdx do
@@ -250,9 +250,11 @@ def bindings : Eval.M Unit := do
     -- Entries of one declaration have one position, so the declaration order decides.
     let earlier (q f : Port) := before q.pos f.pos || (q.pos == f.pos && q.order < f.order)
     let found := c.iface.ports.fold (init := none) fun f _ q =>
-      if q.input && free k q && f.all (earlier q ·) then some q else f
+      if q.input && (free k q).isSome && f.all (earlier q ·) then some q else f
     err := firstBreach err c.pos <| match found with
-      | some q => .input c.name q.name q.key
+      | some q =>
+        let miss := Breach.input c.name q.name q.key
+        freeBreach specs (.input c.name q.name q.key) q.ty false miss ((free k q).getD [])
       | none => .input c.name "" none
   if let some (p, x) := err then fail .S018 p (x.text (← read).itemName)
 

@@ -68,12 +68,12 @@ These rules settle the open points of slice 1:
   its requests. A memory without a `read_port` or a `write_port` call is `S018` at its
   statement. A second call of one kind is `S018` at that call.
 - A `:=` target is a register, a wire, an own output, or a child input, also through a handle alias.
-  From ADR 0052 on, a part of one of the first three is a target too. As in a place, its indices
-  evaluate first, then one walk from the root selects (section 5.2). The static type of each base
-  decides. A field of an `Instance` handle selects a child input with no charge. A step on a
-  container of a type with the handle flag selects. A step on an own resource or on a part of one
-  selects too. Each other step is `S017` at the start of the target. So is a selected part of
-  another kind. The target is an identity, so it has no window.
+  From ADR 0052 on, a part of one is a target too. As in a place, its indices evaluate first, then
+  one walk from the root selects (section 5.2). The static type of each base decides. A field of an
+  `Instance` handle selects a child input with no charge. A step on a container of a type with the
+  handle flag selects. A step on a resource or on a part of one selects too. Each other step is
+  `S017` at the start of the target. So is a selected part of another kind. The target is an
+  identity, so it has no window.
 - The value of `:=` is a typed use. It copies a reference, as a `let` with a type does. A read
   of an aggregate handle charges the handle, then the zero size of its type (`typedUse`).
 - A `:=` binding holds its value as an aggregate part. A static scalar becomes a hardware
@@ -81,8 +81,8 @@ These rules settle the open points of slice 1:
   statements and charges each one before it makes it.
 - `S018` errors wait for the end of the body. The first binding of a resource that overlaps an
   earlier one gives one. A resource without a binding of each leaf gives one at its declaration. A
-  child input without a binding gives one at the `instance` statement. The error with the lowest
-  position wins. On a tie, the first recorded one wins (section 6.2).
+  child input without a binding of each leaf gives one at the `instance` statement. The error with
+  the lowest position wins. On a tie, the first recorded one wins (section 6.2).
 - `S016` comes from the guards of `Eval` (section 9.4). The word type and the depth of a `mem`
   statement are structural contexts. A helper declares and binds in the instantiation of its
   caller (section 9.5), so its handles stay in that owner.
