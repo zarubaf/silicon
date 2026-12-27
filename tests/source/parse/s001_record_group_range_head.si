@@ -1,0 +1,4 @@
+// S001: a group around a bit range is no head of a record literal, so the `{` ends the value.
+// expected-error S001 @+2
+// expected-message: expected `;`
+const X: T = (x[1:0]) { a: 1 };
