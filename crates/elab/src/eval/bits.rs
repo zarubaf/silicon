@@ -320,7 +320,8 @@ impl Evaluator<'_> {
 }
 
 /// The `S010` texts of a bit range of an operand `shown` that is no `UInt` (section 6.2, Lean
-/// `rangeKind`): a container, a type, other data of `other` bits, or another value.
+/// `rangeKind`): a container, a type, other data of `other` bits, or another value. The width is
+/// `data_bits` in full decimal, also above 256 bits, as Lean prints `t.info.width`.
 fn range_text(shown: &str, other: Option<Int>, (container, ty): (bool, bool)) -> String {
     if container {
         format!(
@@ -332,8 +333,7 @@ fn range_text(shown: &str, other: Option<Int>, (container, ty): (bool, bool)) ->
     } else if let Some(n) = other {
         format!(
             "a bit range `[hi:lo]` needs a UInt, not {shown}; write \
-             `reinterpret(UInt[{}], x)[hi:lo]`",
-            int_text(&n)
+             `reinterpret(UInt[{n}], x)[hi:lo]`"
         )
     } else {
         format!(
@@ -349,11 +349,9 @@ pub(super) fn index_text(shown: &str) -> String {
 }
 
 /// The `S010` text "Bit index of other data" of section 6.2 for the value `shown` of `n` bits.
+/// The width is `data_bits` in full decimal, also above 256 bits.
 pub(super) fn bit_index_text(shown: &str, n: &Int) -> String {
-    format!(
-        "an index of {shown} needs a UInt; write `reinterpret(UInt[{}], x)[i]`",
-        int_text(n)
-    )
+    format!("an index of {shown} needs a UInt; write `reinterpret(UInt[{n}], x)[i]`")
 }
 
 /// Checks 3 and 4 of the bit index `i` at `xp` of a `UInt[w]` (Lean `bitIndex`): the index is a
