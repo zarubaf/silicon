@@ -333,8 +333,9 @@ unlisted | Sxxx unscannable crates/typeck/src/walk.rs | 354 | 1
 lean | S003 Import alias as a value | 354
 # The S010 text of a call through a value that is no function has no row of section 6.2.
 unlisted | S010 `{}` is not a function | 354
-# The texts of a package directory (#840, ADR 0051): the spec slice adds five rows. Slice 4b
-# brings them into Lean and Rust and pins them, and it removes these lines.
+# The texts of a package directory (#840, ADR 0051): the spec slice adds five rows. Slice 4a
+# brings "Digest of a directory" with the digest of a directory. Slice 4b brings the other four
+# rows into Lean and Rust and pins them, and it removes these lines.
 lean | S002 Exported name twice | 840
 rust | S002 Exported name twice | 840
 pin | S002 Exported name twice | 840
@@ -347,8 +348,5 @@ pin | S002 Namespace name taken | 840
 lean | S003 No item in the file | 840
 rust | S003 No item in the file | 840
 pin | S003 No item in the file | 840
-lean | S023 Digest of a directory | 840
-rust | S023 Digest of a directory | 840
-pin | S023 Digest of a directory | 840
 # The text "Bit range of a type" names no fix after a `; ` in ADR 0049 (#835).
 fix | S010 Bit range of a type | 835

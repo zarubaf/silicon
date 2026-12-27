@@ -1,0 +1,7 @@
+// TOP M()
+// DEPS ../packages/s023_digest_of_a_directory.deps
+// expected-error S023 @-1
+// expected-message: the files of `one_member/` have the digest 39f1be147d89600a22da802efb15d9e97c6cd61d584d077122b6c45c3a1d73c5, but the map gives 0000000000000000000000000000000000000000000000000000000000000000; lock the packages again, or restore the files
+// S023 at 2:37 of the map: the digest of the map differs from the digest of the listing of the directory (F83). An S023 prints without a file, so the directive names line 2, the line of the map.
+module M() domains() {
+}

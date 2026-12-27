@@ -1,0 +1,2 @@
+(deps (root (aliases)) ; a wrong digest of a package directory
+(package 0 "one" "1.0.0" "path+one" 0000000000000000000000000000000000000000000000000000000000000000 "one_member/" (aliases)))

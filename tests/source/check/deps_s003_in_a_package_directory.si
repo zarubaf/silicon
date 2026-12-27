@@ -1,0 +1,6 @@
+// TOP M()
+// DEPS ../packages/member_error.deps
+// expected-error S003 @member_error/bad.si:3
+// An S003 in a member of a package directory: the report prints the path of the entry in the map, then the name of the member (F83).
+module M() domains() {
+}
