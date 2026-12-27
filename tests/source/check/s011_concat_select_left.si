@@ -1,0 +1,11 @@
+// S011: a select of integers as the left operand of `##` has no type, and it fails before the
+// right operand evaluates.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input x: UInt[4];
+    output o: UInt[8];
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` are the integers 3 and 4, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    o := (if (c) { 3 } else { 4 }) ## x;
+}
