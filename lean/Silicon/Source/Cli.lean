@@ -372,42 +372,125 @@ def underMap (map f : String) : String :=
   | some d => (d / f).toString
   | none => f
 
+/-! A usage error of the discovery (section 11.6): the path and the broken rule. -/
+def discoveryError (path : System.FilePath) (why : String) : IO α :=
+  throw (IO.userError s!"{path}: {why}")
+
 /-!
-The inputs that pass 0 reads: the map, its bytes, and the text of the root file. Also the bytes
-and the text of each package file and of each Lean file of the map.
+Rule 7 of the discovery (section 11.6): the subdirectory `dir` and each subdirectory under it hold
+no `.si` entry and no link. Entries whose names start with `.` or `_` do not count (rule 1).
+-/
+partial def checkSubdirectory (dir : System.FilePath) : IO Unit := do
+  for e in ← dir.readDir do
+    if e.fileName.startsWith "." || e.fileName.startsWith "_" then continue
+    if Package.isMember e.fileName then
+      discoveryError e.path "a subdirectory of a package directory holds a `.si` file (rule 7)"
+    match (← e.path.symlinkMetadata).type with
+    | .symlink => discoveryError e.path "a package directory holds a link (rule 6)"
+    | .dir => checkSubdirectory e.path
+    | _ => pure ()
+
+/-!
+The members of the directory `dir` in member order, each with its name, bytes, and text (section
+11.6, F83). The entries sort by their names in code, so the order of the listing of the file
+system has no effect. Lean reads a name that is not UTF-8 with U+FFFD. Then rule 3 or the read
+of its type fails. Each broken rule is a usage error. In this version a directory has one member
+(#840).
+-/
+def discover (dir : System.FilePath) : IO (Array (String × ByteArray × String)) := do
+  let entries := (← dir.readDir).qsort (·.fileName < ·.fileName)
+  let mut members : Array (String × System.FilePath) := #[]
+  for e in entries do
+    let n := e.fileName
+    if n.startsWith "." || n.startsWith "_" then continue
+    if Package.isMember n && !Package.memberForm n then
+      discoveryError e.path (s!"`{n}` is not a member name: use lowercase letters, digits, `_`, " ++
+        "and `.si`, and no keyword, `std`, or `lib` (rule 3)")
+    let notFile := "a member is not a regular file (rule 4)"
+    match (← e.path.symlinkMetadata).type with
+    | .symlink => discoveryError e.path "a package directory holds a link (rule 6)"
+    | .file => if Package.isMember n then members := members.push (n, e.path)
+    | .dir =>
+      if Package.isMember n then discoveryError e.path notFile
+      checkSubdirectory e.path
+    | _ => if Package.isMember n then discoveryError e.path notFile
+  if members.isEmpty then discoveryError dir "the directory has no member (rule 8)"
+  if 1 < members.size then
+    discoveryError dir "a package directory has one member in this version (#840)"
+  members.mapM fun (n, p) => do
+    let b ← IO.FS.readBinFile p
+    let some t := String.fromUTF8? b | discoveryError p "a member is not valid UTF-8 (rule 10)"
+    return (n, b, t)
+
+/-!
+A directory of a command (section 11.6, F83): the listing to hash, the text of its member, and the
+name of the member.
+-/
+def readDirectory (dir : System.FilePath) : IO (ByteArray × String × Option String) := do
+  match (← discover dir).toList with
+  | [(n, b, t)] => return (Package.listing #[(n, b)], t, some n)
+  | _ => discoveryError dir "the directory has no member (rule 8)"
+
+/-!
+The inputs that pass 0 reads: the map, its bytes, and the root with its text. Also the bytes of
+each package file, or the listing of each package directory, with the text of its file. Then the
+bytes and the text of each Lean file of the map. A member of a directory has its name in `names`
+by its file index (`Package.Workspace.members`).
 -/
 structure Inputs where
   map : Package.Map
   mapBytes : ByteArray
   root : String
+  rootBytes : ByteArray
   files : Array (ByteArray × String)
   leans : Array (ByteArray × String)
+  names : Std.TreeMap Nat String compare := {}
 
 /-! The workspace of the inputs of pass 0. -/
 def Inputs.workspace (i : Inputs) : Files :=
-  Package.workspace i.map i.root (i.files.map (·.2))
+  { Package.workspace i.map i.root (i.files.map (·.2)) with members := i.names }
 
 /-!
-Pass 0 (section 6.2) on the map at the host path `map` and the root file `file`. An IO error is a
-usage error with exit code 2: a missing file or a file that is not valid UTF-8. The map file comes
-first, then the checks of the map (`Package.check`) and the root file. Then come the package files
-in index order, the Lean files in file order (slice 6a), and the digests.
+The root of a command: a file, or a root directory (section 9.7, F83). The type of the path in
+the file system decides, and a link to a directory names a directory.
+-/
+def readRoot (file : String) : IO (ByteArray × String × Option String) := do
+  if ← System.FilePath.isDir file then readDirectory file
+  else
+    let t ← IO.FS.readFile file
+    return (t.toUTF8, t, none)
+
+/-!
+Pass 0 (section 6.2) on the map at the host path `map` and the root `file`. An IO error is a
+usage error with exit code 2. Examples are a missing file, a file that is not valid UTF-8, and a
+broken rule of the discovery. The map file comes first, then the checks of the map
+(`Package.check`) and the root. Then come the packages in index order, the Lean files in file
+order (slice 6a), and the digests.
 -/
 def loadInputs (file map : String) : IO (Except Error Inputs) := do
   let mapText ← IO.FS.readFile map
   match Package.check mapText with
   | .error e => return .error e
   | .ok m =>
-    let root ← IO.FS.readFile file
+    let (rootBytes, root, rootName) ← readRoot file
     let read (f : String) : IO (ByteArray × String) := do
       let b ← IO.FS.readBinFile (underMap map f)
       let some t := String.fromUTF8? b
         | throw (IO.userError s!"the file `{f}` of the map is not valid UTF-8")
       return (b, t)
-    let files ← m.entries.mapM (read ·.path)
+    let files ← m.entries.mapM fun e => do
+      if e.path.endsWith "/" then readDirectory (underMap map e.path)
+      else
+        let (b, t) ← read e.path
+        return (b, t, none)
     let leans ← m.leanModules.mapM (read ·.path)
+    let mut names : Std.TreeMap Nat String compare := {}
+    if let some n := rootName then names := names.insert 0 n
+    for ((_, _, n), i) in files.zipIdx do
+      if let some n := n then names := names.insert (i + 1) n
     return (Package.checkDigests m (files.map (·.1)) (leans.map (·.1))).map fun _ =>
-      { map := m, mapBytes := mapText.toUTF8, root, files, leans }
+      { map := m, mapBytes := mapText.toUTF8, root, rootBytes,
+        files := files.map fun (b, t, _) => (b, t), leans, names }
 
 /-!
 The inputs of the root file `file`: the root alone without a map, or pass 0 on the map at the host
@@ -416,8 +499,12 @@ path `deps`. Each command and `certify` read their inputs here.
 def readInputs (file : String) (deps : Option String) : IO (Except Error Inputs) := do
   match deps with
   | none =>
-    return .ok { map := default, mapBytes := .empty, root := ← IO.FS.readFile file, files := #[],
-                 leans := #[] }
+    let (rootBytes, root, rootName) ← readRoot file
+    let names := match rootName with
+      | some n => ({} : Std.TreeMap Nat String compare).insert 0 n
+      | none => {}
+    return .ok { map := default, mapBytes := .empty, root, rootBytes, files := #[], leans := #[],
+                 names }
   | some map => loadInputs file map
 
 /-!
