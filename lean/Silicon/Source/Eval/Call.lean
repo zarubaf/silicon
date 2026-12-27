@@ -202,12 +202,41 @@ def resetOf (p : Pos) (q : Option Pos) (vs : List Val) : M (Option Out) := do
       | ds => fail .S024 p (resetDefaultText ds.length)
   return some ⟨.hw (.mk p .bool (.ref ⟨d, [.role .rst]⟩) []), true, none⟩
 
+/-! The name of the width builtin `h` (section 5.6, F84): `u` or `s`. -/
+def widthName (h : PrimFn) : String := if h == .s then "s" else "u"
+
+/-!
+The `S010` text "Width of a value that is no integer" of section 6.2. The builtin is `g`, and
+`a` is the value of its receiver in the form of `Val.about`.
+-/
+def widthText (g a : String) : String :=
+  s!"`{g}` gives a width only to a static integer, not to {a}; change the width of a finite " ++
+    "value with `resize`"
+
+/-!
+The call at `p` of the width builtin `h`, which is `u` or `s`. It follows the order of section
+5.6, and the copies of its receiver `x` and its width `w` charged before. First the width is a
+static value (`S011`) and a `Nat` (`S010` or `S012`). Then it is 1 to 65536 (`S012`). Then the
+receiver is a static integer. A literal that waits for its type gives its own error there, and
+each other value is `S010`. Last the conversion charges and checks the fit (`S012`), as the
+conversions `UInt[W](x)` and `SInt[W](x)` do. Each other error is at the call `p`. The result is
+a static finite value, with no core node.
+-/
+def widthOf (p : Pos) (h : PrimFn) (x w : Val) : M (Option Out) := do
+  let k ← conform p .nat (← static p w)
+  let t ← lift p (family (if h == .s then .sint else .uint) [k])
+  let n ← match x with
+    | .static (.int n) => pure n
+    | .pending q pt => untyped q pt
+    | v => fail .S010 p (widthText (widthName h) v.about)
+  return some ⟨.static (← conform p t (.int n)), false, none⟩
+
 /-!
 A call at `p` of the prelude function `h` other than `push` and `pop`, with the values `vs` of
 its arguments in the order of the parameters. `g` is the name of the callee. `len` only refers
 to its argument, and `data_bits` reads the metadata of its type. `read` reads a handle
 (`readOf`). The others copy each argument.
-`reinterpret` converts by `recast`.
+`reinterpret` converts by `recast`, and `u` and `s` give a width (`widthOf`).
 -/
 def primCall (p : Pos) (g : String) (h : PrimFn) (vs : List Val) : M (Option Out) := do
   match h with
@@ -255,6 +284,7 @@ def primCall (p : Pos) (g : String) (h : PrimFn) (vs : List Val) : M (Option Out
         return some ⟨.static s, false, none⟩
       | v => fail .S010 p s!"`{g}` needs an Int, not {v.text}"
     | .diagnostic, [m, v] => diagnose p g m v
+    | .u, [x, w] | .s, [x, w] => widthOf p h x w
     | _, vs => fail .S010 p s!"`{g}` does not accept {vs.map Val.text}"
 
 end Silicon.Source.Eval

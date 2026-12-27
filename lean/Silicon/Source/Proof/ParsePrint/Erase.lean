@@ -563,6 +563,18 @@ theorem Pattern.print_erase (q : Pattern) : q.erase.print = q.print := by
   cases q <;> simp [Pattern.erase, Pattern.print, List.map_map, Function.comp_def,
     Pattern.binderText_erase]
 
+theorem Expr.numLead_erase (e : Expr) : e.erase.numLead = e.numLead := by
+  induction e using Expr.ind with
+  | case8 p f xs ihf _ => cases f <;> simp_all [Expr.erase, Expr.numLead]
+  | _ => simp_all [Expr.erase, Expr.numLead]
+
+/-! The erasure keeps the context of the operand of a unary operator. -/
+@[simp] theorem UnOp.argLevel_erase (op : UnOp) (a : Expr) :
+    op.argLevel a.erase = op.argLevel a := by
+  unfold UnOp.argLevel
+  rw [Expr.numLead_erase]
+  cases a <;> simp [Expr.erase]
+
 private theorem print_erase_all :
     (∀ e : Expr, ∀ c, e.erase.print c = e.print c) ∧
       (∀ a : BuiltinArgs, a.erase.print = a.print) ∧ (∀ a : Arm, a.erase.print = a.print) ∧
@@ -665,7 +677,7 @@ private theorem print_erase_all :
     simp only [Expr.erase]
     conv => lhs; rw [Expr.print.eq_def]
     conv => rhs; rw [Expr.print.eq_def]
-    simp_all [Expr.level] <;> rfl
+    simp_all [Expr.level, UnOp.argLevel_erase] <;> rfl
 
 theorem Expr.print_erase (e : Expr) : ∀ c, e.erase.print c = e.print c :=
   print_erase_all.1 e

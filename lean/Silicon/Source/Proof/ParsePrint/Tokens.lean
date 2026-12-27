@@ -66,7 +66,7 @@ mutual
       | .bool _ v => [.keyword (boolean v)]
       | .str _ v => [.string v]
       | .name _ n => [.ident n]
-      | .unary _ op a => .symbol op.text :: a.toks unaryLevel
+      | .unary _ op a => .symbol op.text :: a.toks (op.argLevel a)
       | .binary _ op l r =>
         let lhs := if op.associative then op.level else op.level + 1
         l.toks lhs ++ .symbol op.text :: r.toks (op.level + 1)

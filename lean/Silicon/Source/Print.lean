@@ -321,7 +321,8 @@ higher level. A `field` prints in parentheses also as the callee of a `call`.
 A `tuple` of one element prints as `(a,)`, so that it differs from `a` in parentheses. A
 `select` is a postfix form, and its selector prints in decimal. An array type `[T; N]` in an
 expression is a primary. A receiver call `x.m(a)` is a postfix form. A bit range `x[hi:lo]` is a
-postfix form too (F82).
+postfix form too (F82). A `-` prints its operand in parentheses when the operand is a postfix
+form that starts with a number literal (`UnOp.argLevel`, F84).
 
 A function type in an expression is a unary operand, because its result type takes each postfix
 after it. Thus it prints in parentheses as the base of a postfix form. A function type as the
@@ -368,6 +369,26 @@ def Expr.level : Expr → Nat
   | .unary .. | .fnType .. => unaryLevel
   | _ => postfixLevel
 
+/-!
+True when the text of `e` at the postfix level starts with a number literal. Thus `e` is a
+number, or a postfix form whose base starts with one. A `field` callee of a `call` prints in
+parentheses, so such a call starts with `(`.
+-/
+def Expr.numLead : Expr → Bool
+  | .num .. => true
+  | .call _ f _ => !(f matches .field ..) && f.numLead
+  | .index _ b _ | .field _ b _ | .select _ b _ _ | .method _ b _ _ | .range _ b _ _ => b.numLead
+  | _ => false
+
+/-!
+The context of the operand `a` of the unary operator `op`. A `-` before a postfix form that starts
+with a number literal prints its operand in parentheses. Thus a `-` never stands directly before
+a width call such as `1.u(8)`, which is `S001` (section 1, F84), and `-(1.u(8))` parses again.
+A number alone keeps no parentheses.
+-/
+def UnOp.argLevel (op : UnOp) (a : Expr) : Nat :=
+  if op == .neg && a.numLead && !(a matches .num ..) then postfixLevel + 1 else unaryLevel
+
 def Pattern.binderText : Option Ident → String
   | none => "_"
   | some i => i.name
@@ -401,7 +422,7 @@ mutual
       | .bool _ v => boolean v
       | .str _ v => quote v
       | .name _ n => n
-      | .unary _ op a => op.text ++ a.print unaryLevel
+      | .unary _ op a => op.text ++ a.print (op.argLevel a)
       | .binary _ op l r =>
         let lhs := if op.associative then op.level else op.level + 1
         l.print lhs ++ " " ++ op.text ++ " " ++ r.print (op.level + 1)

@@ -20,7 +20,9 @@ The proof is an induction on the number of kinds. These parts of the parser need
 
 - `climb` and `infixOps`: `spine` gives the operators on the left spine of an expression in the
   order of their levels. `Runs.levels` reads them one level after the other.
-- `unary`: the prefix operators, in `wrap`.
+- `unary`: the prefix operators, in `wrap`. The check of a `-` before a width call passes
+  (`widthAt_unary`): the operand starts with no number, or it is a number, or it is in
+  parentheses (`UnOp.argLevel`).
 - `postfixExpr` and `suffixes`: `Runs.postfix` takes a continuation for the next suffix.
 - `tupleAhead`: the window gives a false comma flag at each `(` of an expression in
   parentheses, and a true comma flag at the `(` of a tuple. At `()`, a `)` follows the `(`.
@@ -2361,6 +2363,134 @@ theorem Runs.postfix_end (u : Expr) (hp : u.printable = true)
 
 /-! ## Prefix operators -/
 
+theorem Expr.level_le (e : Expr) : e.level ≤ 12 := by
+  cases e with
+  | binary _ op => have := BinOp.level_lt op; simp [Expr.level]; omega
+  | _ => simp [Expr.level, unaryLevel, postfixLevel]
+
+/-!
+The kinds of a form at the context 12 start with a number only if the form starts with a number
+literal (`Expr.numLead`).
+-/
+theorem Expr.numLead_of_head (e : Expr) :
+    ∀ v, (e.toks 12).head? = some (.number v) → e.numLead = true := by
+  induction e using Expr.ind with
+  | case1 => intro _ _; rfl
+  | case8 p f xs ihf _ =>
+    intro v h
+    rw [Expr.toks.eq_def] at h
+    simp only [Expr.level, postfixLevel, Nat.lt_irrefl, ite_false] at h
+    split at h
+    · simp at h
+    · rename_i hf
+      obtain ⟨k, hk, -⟩ := Expr.toks_head11 f
+      simp [List.head?_append, hk] at h
+      subst h
+      simp [Expr.numLead, ihf v hk]
+  | case9 p b xs ihb _ =>
+    intro v h
+    obtain ⟨k, hk, -⟩ := Expr.toks_head11 b
+    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    subst h; simp [Expr.numLead, ihb v hk]
+  | case10 p b f ihb =>
+    intro v h
+    obtain ⟨k, hk, -⟩ := Expr.toks_head11 b
+    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    subst h; simp [Expr.numLead, ihb v hk]
+  | case14 p b q i ihb =>
+    intro v h
+    obtain ⟨k, hk, -⟩ := Expr.toks_head11 b
+    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    subst h; simp [Expr.numLead, ihb v hk]
+  | case16 p r m xs ihr _ =>
+    intro v h
+    obtain ⟨k, hk, -⟩ := Expr.toks_head11 r
+    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    subst h; simp [Expr.numLead, ihr v hk]
+  | case21 p b _ _ ihb _ _ =>
+    intro v h
+    obtain ⟨k, hk, -⟩ := Expr.toks_head11 b
+    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    subst h; simp [Expr.numLead, ihb v hk]
+  | case18 p h t v =>
+    intro w hw
+    cases h <;> simp [Expr.toks, Expr.level, postfixLevel, Print.headToks] at hw
+  | case6 p op =>
+    intro v h
+    have := BinOp.level_lt op
+    rw [Expr.toks_paren] at h
+    simp [Expr.level, (by omega : op.level < 12)] at h
+  | _ =>
+    intro v h
+    rw [Expr.toks_paren] at h
+    simp [Expr.toks, Expr.level, unaryLevel, postfixLevel] at h
+
+/-! A head number at the context 11 is a head number at the context 12. -/
+theorem Expr.head12_of_head11 (e : Expr) (v : Nat) (h : (e.toks 11).head? = some (.number v)) :
+    (e.toks 12).head? = some (.number v) := by
+  rw [Expr.toks_paren] at h ⊢
+  have hl := Expr.level_le e
+  by_cases h12 : e.level = 12
+  · simp [h12] at h ⊢; exact h
+  · exfalso
+    by_cases h11 : e.level < 11
+    · simp [h11] at h
+    · have : e.level = 11 := by omega
+      simp only [this, Nat.lt_irrefl, ite_false] at h
+      cases e <;> simp [Expr.level, unaryLevel, postfixLevel] at this
+      all_goals (try (have := BinOp.level_lt ‹BinOp›; omega))
+      all_goals simp [Expr.toks] at h
+
+/-! `widthAt` is false when the token after `k0` is no number, or the next one is no `.`. -/
+theorem widthAt_of {inp : Input} {i : Nat} {k0 k1 : Kind} {rest : List Kind}
+    (hw : Win inp i (k0 :: k1 :: rest))
+    (h : (∀ v, k1 ≠ .number v) ∨ (tokenAt inp (i + 2)).kind ≠ .symbol ".") :
+    widthAt inp i = false := by
+  have h1 : (tokenAt inp (i + 1)).kind = k1 := hw.kind 1 (by simp)
+  rcases h with h | h
+  · simp only [widthAt, h1]
+    cases k1 <;> simp_all
+  · simp [widthAt, h]
+
+/-!
+`widthAt` is false at a `-` whose operand prints in the context 11. Such an operand starts with
+no number, or it is a number, and a kind that starts no suffix follows it.
+-/
+theorem widthAt_unary {inp : Input} {i : Nat} {a : Expr} {t : Kind} {R : List Kind}
+    (hw : Win inp i (.symbol "-" :: (a.toks 11 ++ t :: R))) (ht : suffixStart t = false)
+    (hl : UnOp.argLevel .neg a = 11) : widthAt inp i = false := by
+  obtain ⟨k, hk, -⟩ := Expr.toks_head a 11
+  obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
+  rw [hks] at hw
+  by_cases hn : ∃ v, k = .number v
+  · obtain ⟨v, rfl⟩ := hn
+    have hnl := Expr.numLead_of_head a v (Expr.head12_of_head11 a v (by rw [hks]; rfl))
+    have hb : (UnOp.neg == UnOp.neg) = true := rfl
+    have ha : ∃ q w, a = .num q w := by
+      cases a with
+      | num q w => exact ⟨q, w, rfl⟩
+      | _ => simp [UnOp.argLevel, hb, hnl, postfixLevel] at hl
+    obtain ⟨q, w, rfl⟩ := ha
+    have hks' : ks = [] := by
+      simp [Expr.toks, Expr.level, postfixLevel] at hks; exact hks.2
+    subst hks'
+    refine widthAt_of hw (.inr ?_)
+    have h2 : (tokenAt inp (i + 2)).kind = t := hw.kind 2 (by simp)
+    rw [h2]; rintro rfl; simp [suffixStart] at ht
+  · refine widthAt_of hw (.inl fun v hv => hn ⟨v, hv⟩)
+
+/-! `minusCheck` passes when `widthAt` is false or the operator is no `-`. -/
+theorem Runs.minusCheck {ctx : Ctx} {i : Nat} {op : UnOp} {t : Token}
+    (h : (op == .neg && widthAt ctx.input i) = false) :
+    Runs (Parse.minusCheck op t) ctx i i (fun _ => True) := by
+  unfold Parse.minusCheck
+  refine Runs.bind (Q := fun s : St => s.next = i) (fun hh => ⟨⟨i, hh⟩, rfl, rfl⟩) fun s hs => ?_
+  refine Runs.bind (Q := (· = ctx)) (fun _ => ⟨ctx, rfl, rfl⟩) fun c hc => ?_
+  subst hc
+  simp only [hs, h, Bool.false_eq_true, ite_false]
+  exact Runs.pure trivial
+
+
 /-! The prefix operators `ops`, in reverse order, around `u`. -/
 def wrap (ops : List (Pos × UnOp)) (u : Expr) : Expr := ops.foldl (fun a x => .unary x.1 x.2 a) u
 
@@ -2427,23 +2557,75 @@ theorem Runs.unary (u : Expr) : UGoal u := by
   induction u using Expr.ind with
   | case5 p op a iha =>
     intro cu hcu hseed hp hIH ctx i f t R ops hw ht ht2 hf
-    have hT : (Expr.unary p op a).toks cu = .symbol op.text :: a.toks 11 := by
+    have hT : (Expr.unary p op a).toks cu = .symbol op.text :: a.toks (op.argLevel a) := by
       rw [Expr.toks_paren, ite_eq_right (by simp [Expr.level, unaryLevel]; omega)]
-      simp [Expr.toks, unaryLevel]
+      simp [Expr.toks]
     rw [hT] at hw hf hIH ⊢
     simp only [List.length_cons] at hf hIH ⊢
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    simp only [Expr.printable] at hp
     rw [Parse.unary]
     refine Runs.peek_bind ?_
     simp only [unOp_text hw.head]
-    refine Runs.bump_bind ?_
-    simp only [Expr.printable] at hp
-    refine Runs.mono (Runs.idx (by omega) (iha 11 (Nat.le_refl _) (by omega) hp
-      (fun x hx => hIH x (by omega)) ctx (i + 1) f t R _ hw.tail ht ht2 (by omega))) ?_
-    intro n hn
-    refine ⟨?_, by simp only [List.length_cons] at hn; omega⟩
-    rw [hn.1]
-    exact wrap_congr ops _ _ (by simp [Expr.erase])
+    have hal : op.argLevel a = 11 ∨ op.argLevel a = 13 := by
+      have key : ∀ c : Bool, (if c = true then postfixLevel + 1 else unaryLevel) = 11 ∨
+          (if c = true then postfixLevel + 1 else unaryLevel) = 13 := by
+        intro c; cases c <;> simp [postfixLevel, unaryLevel]
+      exact key _
+    rcases hal with hal | hal
+    · rw [hal] at hw hf hIH ⊢
+      refine Runs.bind (Runs.minusCheck ?_) fun _ _ => ?_
+      · by_cases hop : op = .neg
+        · subst hop
+          have := widthAt_unary (by simpa [UnOp.text] using hw) ht hal
+          simp [this]
+        · cases op <;> first | rfl | exact absurd rfl hop
+      refine Runs.bump_bind ?_
+      refine Runs.mono (Runs.idx (by omega) (iha 11 (Nat.le_refl _) (by omega) hp
+        (fun x hx => hIH x (by omega)) ctx (i + 1) f t R _ hw.tail ht ht2 (by omega))) ?_
+      intro n hn
+      refine ⟨?_, by simp only [List.length_cons] at hn; omega⟩
+      rw [hn.1]
+      exact wrap_congr ops _ _ (by simp [Expr.erase])
+    · have hpar : a.toks 13 = .symbol "(" :: (a.toks 0 ++ [.symbol ")"]) := by
+        rw [Expr.toks_paren]; have := Expr.level_le a; simp [(by omega : a.level < 13)]
+      rw [hal, hpar] at hw hf hIH ⊢
+      simp only [List.length_cons, List.length_append, List.length_nil] at hf hIH ⊢
+      have hw' : Win ctx.input i
+          (.symbol op.text :: .symbol "(" :: (a.toks 0 ++ .symbol ")" :: t :: R)) := by
+        simpa using hw
+      refine Runs.bind (Runs.minusCheck ?_) fun _ _ => ?_
+      · have : widthAt ctx.input i = false := widthAt_of hw' (.inl fun v h => by cases h)
+        simp [this]
+      refine Runs.bump_bind ?_
+      have hw1 := hw'.tail
+      have hps : PStart (tokenAt ctx.input (i + 1)).kind := by rw [hw1.head]; rfl
+      have hw3 := hw1.tail.drop.tail
+      obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+      rw [Parse.unary]
+      refine Runs.peek_bind ?_
+      simp only [unOp_pstart hps, isKw_pstart hps, Bool.false_eq_true, ite_false]
+      refine Runs.idx (j := i + 1 + ((a.toks 0).length + 2)) (by omega)
+        (Runs.bind (j := i + 1 + ((a.toks 0).length + 2))
+          (Q := fun r => Res a ((a.toks 0).length + 2) r.1) ?_ ?_)
+      · obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by omega⟩
+        refine Runs.postfix_base (T := (a.toks 0).length + 2) (pl := false)
+          (Runs.idx (by omega) (Runs.primary_paren (hIH a (by omega)) hp ctx (i + 1) f _ hw1
+            (by omega))) ?_
+        intro n f' hn hf'
+        subst hf'
+        refine Runs.mono (Runs.suffixes_stop ?_) fun r hr => by subst hr; exact hn
+        have : i + 1 + ((a.toks 0).length + 2) = i + 1 + 1 + (a.toks 0).length + 1 := by omega
+        rw [this, hw3.head]
+        exact ht
+      · rintro ⟨n, pl⟩ hn
+        try simp only [pure_bind]
+        refine Runs.pure ?_
+        have := wrap_erase (((tokenAt ctx.input i).pos, op) :: ops) n a hn.1
+        have h2 : n.height ≤ (a.toks 0).length + 2 := hn.2
+        refine ⟨?_, by rw [this.2]; simp only [List.length_cons]; omega⟩
+        rw [this.1]
+        exact wrap_congr ops _ _ (by simp [Expr.erase])
   | case6 p op => exact Runs.unary_post _ (by simp [Expr.level]; have := BinOp.level_lt op; omega)
   | case17 p ps r =>
     intro cu hcu _ hp hIH ctx i f t R ops hw ht ht2 hf
@@ -3427,11 +3609,6 @@ theorem Runs.typeTop (ty : TypeExpr) (hp : ty.printable = true) (ctx : Ctx) (i f
 
 
 /-! ## Expression statements -/
-
-theorem Expr.level_le (e : Expr) : e.level ≤ 12 := by
-  cases e with
-  | binary _ op => have := BinOp.level_lt op; simp [Expr.level]; omega
-  | _ => simp [Expr.level, unaryLevel, postfixLevel]
 
 /-! The first kind of a statement that starts with a postfix form: a name or `@`. -/
 def PostHead (k : Kind) : Prop := (∃ n, k = .ident n) ∨ k = .symbol "@"

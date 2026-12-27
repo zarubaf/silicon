@@ -260,7 +260,7 @@ private theorem trans_all (s : Sep) :
     intro d rest
     have h1 := UnOp.trans (s := s) op d
     simp only [List.singleton_append] at h1
-    simp [Expr.toks, h1, ih unaryLevel d]
+    simp [Expr.toks, h1, ih (op.argLevel a) d]
   case case6 =>
     intro p op l r ihl ihr
     refine Expr.trans_paren _ ?_
