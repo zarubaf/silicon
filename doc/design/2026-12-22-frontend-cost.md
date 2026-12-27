@@ -657,6 +657,25 @@ ADR 0049 adds this charge ([the front-end spec](2026-10-09-frontend.md), section
   Thus neither form only refers to a value, as an index of a container does.
   The lowering charges 1 for the one `extract` node, as for each core node.
 
+ADR 0052 adds these charges ([the front-end spec](2026-10-09-frontend.md), sections 5.2 and 5.6):
+
+- **Record literal.**
+  A record literal charges as the positional constructor with the same values in the written order.
+  Its node charges 1, and its head charges as the callee of a constructor.
+  The entry values and the base charge as expressions, in this order.
+  Then the copies of the entry values and of the base charge, as the arguments of a constructor do.
+  The construction charges the recursive size of the result, after the checks of the entries (**Construction**, above).
+  The name of a field costs nothing, because the struct type maps it to the index of its field.
+- **Part binding.**
+  A whole binding charges as before, so the fuel of each program without a part binding does not change.
+  Each step of a part binding charges as a step of a target does (front-end spec, section 5.2).
+  The binding then charges the leaf count of its part, for the marks of its leaves.
+  This charge comes after the value of the `:=` and before the overlap check.
+  The type metadata gives the leaf count, so no walk measures it.
+  The cover check at the end of the body has no charge.
+  It compares the count of the marked leaves of a resource with its leaf count.
+  Only the text of a free part walks the type, and the printing of an error message is outside the work bound (section C3).
+
 A static value has a **size limit** (issue #255).
 The fuel is a 64-bit number, so a large fuel can pay for a value that no machine can hold.
 The limit stops such a value before its charge.
@@ -805,6 +824,7 @@ For each path, it states the bound.
   Each value of a hardware data type `T` has the depth of `T()`, so its type alone gives its depth.
   Each of these nodes checks the depth of its value before the value exists and before its charge.
   The nodes are `T()`, a constructor, a container literal, a typed use that converts, a variant constructor, an unpack of `reinterpret`, and the response of `read_port`.
+  From ADR 0052 on, a record literal is such a node too.
   A read of a port, a register, a wire, or a child output makes a reference to its name.
   The read checks the depth of the reference before the charge of an empty part.
   A read of an input port reports `S015` at its name.
