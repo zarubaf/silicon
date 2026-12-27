@@ -1,0 +1,9 @@
+// S010: `[]` waits for its type, and `##` gives its operands none.
+// TOP M()
+module M() domains() {
+    input x: UInt[4];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `[]` needs the type [T; 0] from its context
+    o := x ## [];
+}

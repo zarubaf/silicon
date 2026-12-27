@@ -361,10 +361,3 @@ lean | S010 Width of a value that is no integer | 836
 rust | S010 Width of a value that is no integer | 836
 pin | S010 Width of a value that is no integer {g}=u | 836
 pin | S010 Width of a value that is no integer {g}=s | 836
-# The concatenation `##` of ADR 0049 (#835): two new texts of an operand. The two place texts of a
-# bit range now join the parts with `##`. Both front ends keep the old form with `b::cat` until the
-# Rust half of the slice changes both, so the old literals stay unlisted.
-rust | S010 Concatenation of other data | 835
-pin | S010 Concatenation of other data | 835
-rust | S010 Concatenation of a static value | 835
-pin | S010 Concatenation of a static value | 835

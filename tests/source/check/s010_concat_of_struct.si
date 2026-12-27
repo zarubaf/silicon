@@ -1,0 +1,14 @@
+// S010: a struct operand of `##` takes a `reinterpret` to its bits first.
+// TOP M()
+struct P {
+    a: UInt[3],
+    b: Bool,
+}
+module M() domains() {
+    input p: P;
+    input x: UInt[4];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not hardware P; write `reinterpret(UInt[4], x)`
+    o := x ## p;
+}

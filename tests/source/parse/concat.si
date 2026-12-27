@@ -1,0 +1,13 @@
+// The concatenation `a ## b` of ADR 0049 binds between the comparisons and the shifts, and it is
+// left-associative. A parenthesized operand keeps its group.
+const A: T = a ## b;
+const B: T = a ## b ## c;
+const C: T = a ## (b ## c);
+const D: T = a ## b +% c;
+const E: T = a << 1 ## b;
+const F: T = a ## b == c;
+const G: T = a ## b & c;
+const H: T = !a ## b;
+const I: T = c[12] ## c[10:9] ## UInt[1](0);
+const J: T = (a ## b)[3:0];
+const K: T = a ## b < c ## d;

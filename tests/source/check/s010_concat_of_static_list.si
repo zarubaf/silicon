@@ -1,0 +1,10 @@
+// S010: a static container of integers has no bits, so it gets the text of a value without a
+// width.
+// TOP M()
+module M() domains() {
+    input x: UInt[4];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not [Int; 2]; give the value a width first, for example `n.u(8)`
+    o := x ## [1, 2];
+}
