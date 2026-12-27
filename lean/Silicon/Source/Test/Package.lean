@@ -12,6 +12,10 @@ namespace Silicon.Source.Test.Package
 
 open Silicon.Source Package
 
+/-! The workspace of the map `m` with a one-file root `r` and a package file for each of `fs`. -/
+def oneFiles (m : Map) (r : String) (fs : Array String) : Workspace String :=
+  workspace m #[{ file := r }] (fs.map fun f => #[{ file := f }])
+
 def run (text : String) : String :=
   match check text with
   | .ok _ => "ok"
@@ -741,8 +745,7 @@ its stem.
 -/
 #guard match check (dirMap abc abc) with
   | .ok m =>
-    let w := { workspace m "r" #["f0", "f1"] with
-      members := (({} : Std.TreeMap Nat String compare).insert 0 "top.si").insert 1 "csr.si" }
+    let w := workspace m #[⟨some "top.si", "r"⟩] #[#[⟨some "csr.si", "f0"⟩], #[{ file := "f1" }]]
     w.table == #[⟨0, some "top.si", some "top"⟩, ⟨1, some "a/csr.si", some "csr"⟩,
       ⟨2, some "b.si", none⟩] &&
       itemName w.table 0 "S" == "top::S" && itemName w.table 1 "S" == mark 1 "csr::S" &&
@@ -765,7 +768,7 @@ def errAt (l c : Nat) (m : String) : String := s!"S023 0:{l}:{c} {m}"
   modLine "Demo.A.B" "d/Demo/A/B.lean" ++ ")\n(lean 1 Other)")) == "ok"
 #guard match check (lean2 ("(lean 1 Demo " ++ modLine "Demo.A" "d/A.lean" ++ ")")) with
   | .ok m => m.leanModules.map (·.path) == #["d/A.lean"] &&
-      (workspace m "r" #["f0", "f1"]).namespaces.toList == [(1, "Demo")]
+      (oneFiles m "r" #["f0", "f1"]).namespaces.toList == [(1, "Demo")]
   | .error _ => false
 /-! A `lean` entry after an extern entry, and a package entry after a `lean` entry. -/
 #guard run (ext "(extern \"k\" x (clock) (reset) (deps)) (lean 0 D)") == stx 63 "`extern`"
@@ -819,7 +822,7 @@ the alias tables.
 -/
 #guard match check (digestMap abc abc) with
   | .ok m =>
-    let w := workspace m "r" #["f0", "f1"]
+    let w := oneFiles m "r" #["f0", "f1"]
     w.files == ["r", "f0", "f1"] && w.path? 0 == none && w.path? 1 == some "a.si" &&
       w.path? 2 == some "b.si" && w.path? 3 == none &&
       w.packages.map (·.id.name) == #["a", "b"] && w.aliases.get? "a" == some 0 &&
@@ -838,9 +841,9 @@ the packages that it names differ. The levels add the name, `@` and the version,
 source. A cut mark prints nothing.
 -/
 def pkgAt (name version source : String) : Pkg String :=
-  ⟨⟨name, version, source, "0"⟩, name ++ ".si", {}, ""⟩
+  ⟨⟨name, version, source, "0"⟩, name ++ ".si", {}, #[{ file := "" }]⟩
 
-def two (a b : Pkg String) : Workspace String := { root := "", packages := #[a, b] }
+def two (a b : Pkg String) : Workspace String := { root := #[{ file := "" }], packages := #[a, b] }
 
 #guard mark 0 "S" == "S"
 #guard mark 2 "S" == "\x012\x02S"
