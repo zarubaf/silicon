@@ -272,10 +272,12 @@ impl Resolved {
     }
 
     /// The package number of the file with the index `file`, as Lean `Package.packageOf`: the
-    /// mark and the token of its items (`package::mark`).
+    /// mark and the token of its items (`package::mark`). The table of the workspace covers each
+    /// of its files, so no file is outside it, and the value 0 of the root for a missing entry
+    /// names no other package.
     #[must_use]
     pub fn package_of(&self, file: usize) -> usize {
-        self.table.get(file).map_or(file, |f| f.package)
+        self.table.get(file).map_or(0, |f| f.package)
     }
 
     /// The extern entry of the map for the extern module item `i` of [`Resolved::ast`]. It is
