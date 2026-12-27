@@ -409,15 +409,18 @@ impl Evaluator<'_> {
     fn type_info_arg(&self, pos: Pos, out: &Out) -> Res<TyId> {
         match self.store.seen(out) {
             Seen::Static(Value::Type(t)) => Ok(*t),
-            s => fail(
-                Code::S010,
-                pos,
-                format!(
-                    "`@typeInfo` takes a type, not {}; {}",
-                    self.about(s),
-                    Self::type_info_hint(s)
-                ),
-            ),
+            s => {
+                self.wait_first(out)?;
+                fail(
+                    Code::S010,
+                    pos,
+                    format!(
+                        "`@typeInfo` takes a type, not {}; {}",
+                        self.about(s),
+                        Self::type_info_hint(s)
+                    ),
+                )
+            }
         }
     }
 

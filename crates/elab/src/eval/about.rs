@@ -13,18 +13,21 @@ impl Evaluator<'_> {
             Part::Empty(_) => "`[]`".to_owned(),
             Part::Array(..) => "an array literal with `[]`".to_owned(),
             Part::Tuple(..) => "a tuple literal with `[]`".to_owned(),
+            Part::Select(_) => "Int".to_owned(),
         }
     }
 
     pub(super) fn text(&self, s: Seen<'_>) -> String {
         match s {
+            Seen::Pending(_, p @ Part::Select(_)) => self.part_text(p),
             Seen::Pending(_, p) => format!("{} without a type", self.part_text(p)),
             s => s.text(&self.graph, &self.tys).unwrap_or_default(),
         }
     }
 
     /// The value `{a}` of a message (section 6.2, Lean `Val.about`). A handle names its handle
-    /// type, an own output its source name, and a domain its name. A literal that waits is `[]`.
+    /// type, an own output its source name, and a domain its name. A literal that waits is `[]`,
+    /// and a select of integers is a value of `Int` (section 5.1).
     /// Another value names its type, so the text reads no value in full and each type text is
     /// bounded.
     pub(super) fn about(&self, s: Seen<'_>) -> String {
@@ -42,6 +45,7 @@ impl Evaluator<'_> {
                 Some(t) => format!("a handle of `{}`", self.tys.text_of(&t)),
                 None => self.text(s),
             },
+            Seen::Pending(_, Part::Select(_)) => "a value of `Int`".to_owned(),
             Seen::Pending(..) => "`[]`".to_owned(),
             Seen::Static(v) => format!("a value of `{}`", v.type_text(&self.tys)),
             Seen::Hw(h) => format!("a value of `{}`", self.tys.text_of(&self.graph.ty(h))),

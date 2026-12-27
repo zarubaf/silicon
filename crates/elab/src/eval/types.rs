@@ -617,15 +617,18 @@ impl Evaluator<'_> {
                     ),
                 ),
             },
-            s @ (Seen::Static(_) | Seen::Pending(..)) => fail(
-                Code::S010,
-                pos,
-                format!(
-                    "a memory depth is a static integer, not {}; write an integer, for example \
-                     `16`",
-                    self.about(s)
-                ),
-            ),
+            s @ (Seen::Static(_) | Seen::Pending(..)) => {
+                super::select::wait_first(s)?;
+                fail(
+                    Code::S010,
+                    pos,
+                    format!(
+                        "a memory depth is a static integer, not {}; write an integer, for \
+                         example `16`",
+                        self.about(s)
+                    ),
+                )
+            }
             s => fail(
                 Code::S011,
                 pos,
@@ -1052,6 +1055,7 @@ impl Evaluator<'_> {
         for (q, o) in params.iter().zip(args) {
             let t = self.type_expr(&q.ty)?;
             self.static_handle(pos, position, t)?;
+            self.wait_static(&o)?;
             let o = if matches!(self.store.seen(&o), Seen::Pending(..)) {
                 self.settle(pos, t, o)?
             } else {

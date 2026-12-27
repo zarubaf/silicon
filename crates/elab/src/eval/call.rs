@@ -457,6 +457,7 @@ impl<'a> Evaluator<'a> {
                     };
                     self.static_position(pos, position, &v)?;
                     self.static_handle(pos, position, t)?;
+                    self.wait_static(&v)?;
                     let v = self.settle(pos, t, v)?;
                     Val::Static(self.conform(pos, t, v)?)
                 } else {

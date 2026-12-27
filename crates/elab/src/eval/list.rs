@@ -164,6 +164,8 @@ impl Evaluator<'_> {
         if self.store.seen(&o).has_hw(&self.tys) {
             return hardware();
         }
+        // A `push` element is a static position: a select of integers there gets no type.
+        self.wait_static(&o)?;
         if self.tys.get(elem).is_handle() {
             return Ok(Typed::Converted(Agg::Handle(
                 self.handle_leaf(pos, elem, &o)?,

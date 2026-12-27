@@ -6,7 +6,7 @@
 
 use super::container::Piece;
 use super::list::Typed;
-use super::{ArgRec, Evaluator, Opnd, Out, Res, at, fail, no_type};
+use super::{ArgRec, Evaluator, Opnd, Out, Res, at, fail, untyped};
 use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{Seen, Val};
@@ -124,7 +124,7 @@ impl Evaluator<'_> {
     pub(super) fn check_static(&self, pos: Pos, out: &Out) -> Res<()> {
         match self.store.seen(out) {
             Seen::Static(_) => Ok(()),
-            Seen::Pending(q, _) => no_type(q),
+            Seen::Pending(q, p) => untyped(q, p),
             s => fail(Code::S011, pos, self.not_static(s)),
         }
     }
