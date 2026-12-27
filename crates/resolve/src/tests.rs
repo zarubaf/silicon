@@ -280,7 +280,9 @@ impl Ids {
                     self.expr(operand);
                 }
             }
-            Expr::Record { head, fields, .. } => {
+            Expr::Record {
+                head, fields, base, ..
+            } => {
                 self.expr(head);
                 for f in fields {
                     // The value of a short entry `f` is a name node at the position of `f`.
@@ -288,6 +290,9 @@ impl Ids {
                         self.ident(&f.name);
                     }
                     self.expr(&f.value);
+                }
+                if let Some(base) = base {
+                    self.expr(base);
                 }
             }
             Expr::Match { scrut, arms, .. } => {
