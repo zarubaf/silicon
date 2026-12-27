@@ -1,0 +1,12 @@
+// S010: an array literal of a select of integers and a `Bool` joins at once, and it has no join.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    y := x;
+    // expected-error S010 @+2
+    // expected-message: the elements of an array have no common type
+    let b = [true, if (c) { 1 } else { 2 }];
+}

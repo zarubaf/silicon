@@ -1,9 +1,10 @@
-// Chapter 2: two literal arms are static values, and a hardware `if` cannot select one of them.
+// Chapter 2: two literal arms wait for a type, and a `let` without a type gives them none.
 // TOP Step()
 module Step() domains() {
     input fast: Bool;
     output step: UInt[8];
     // expected-error S011 @+2
-    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give each number a hardware type, for example `UInt[8](1)`, or move the part out of the `if`
-    step := if (fast) { 2 } else { 1 };
+    // expected-message: the arms of a hardware `if` are the integers 2 and 1, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    let s = if (fast) { 2 } else { 1 };
+    step := s;
 }

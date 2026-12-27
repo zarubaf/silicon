@@ -1,0 +1,11 @@
+// S011: a shift gives its count no type, also next to a `UInt`.
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    // expected-error S011 @+2
+    // expected-message: the arms of a hardware `if` are the integers 1 and 2, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    y := x << (if (c) { 1 } else { 2 });
+}

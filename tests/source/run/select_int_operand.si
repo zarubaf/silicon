@@ -1,0 +1,43 @@
+// The operand rule gives a select of integers its type (ADR 0050): an operand next to a `UInt`, on either side, and an
+// element of an array literal next to one. An argument, a return, a field of a constructor, and a tuple at a typed
+// use give it too. In a short call, the other argument fixes `W`, in each order of the arguments.
+// TOP M()
+struct P { a: UInt[4], b: UInt[4] }
+fn f(a: UInt[4]) -> UInt[4] {
+    return a;
+}
+fn g(c: Bool) -> UInt[4] {
+    return if (c) { 5 } else { 6 };
+}
+fn h(comptime W: Nat, a: UInt[W], b: UInt[W]) -> UInt[W] {
+    return a +% b;
+}
+module M() domains() {
+    input c: Bool;
+    input x: UInt[4];
+    output sum: UInt[4];
+    output left: UInt[4];
+    output eq: Bool;
+    output arr: UInt[4];
+    output arg: UInt[4];
+    output ret: UInt[4];
+    output field: UInt[4];
+    output tup: UInt[4];
+    output hx: UInt[4];
+    output xh: UInt[4];
+    sum := x +% (if (c) { 1 } else { 2 });
+    left := (if (c) { 1 } else { 2 }) +% x;
+    eq := x == (if (c) { 1 } else { 2 });
+    let b = [x, if (c) { 1 } else { 2 }];
+    arr := b[1];
+    arg := f(if (c) { 1 } else { 2 });
+    ret := g(c);
+    let p = P(1, if (c) { 1 } else { 2 });
+    field := p.b;
+    let t: (UInt[4], Bool) = (if (c) { 1 } else { 2 }, c);
+    tup := t.0;
+    hx := h(x, if (c) { 1 } else { 2 });
+    xh := h(if (c) { 1 } else { 2 }, x);
+}
+// STEP in=(c true x 1) out=(arg 1 arr 1 eq true field 1 hx 2 left 2 ret 5 sum 2 tup 1 xh 2)
+// STEP in=(c false x 1) out=(arg 2 arr 2 eq false field 2 hx 3 left 3 ret 6 sum 3 tup 2 xh 3)
