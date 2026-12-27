@@ -1301,4 +1301,47 @@ def mutBits : String :=
 #guard Test.Elab.said (bitsOf "  static_assert(@TypeOf(s[1:0]) == Bool, \"a\");\n  o := x[3:0];") ==
   "a bit range `[hi:lo]` needs a UInt, not hardware SInt[8]; write `reinterpret(UInt[8], x)[hi:lo]`"
 
+/-!
+The concatenation `##` of ADR 0049 (F86): one `concat` node with the first operand high. A chain
+nests to the left. A static operand is a constant of its own width, and two static operands fold.
+-/
+def catsOf (body : String) : String :=
+  "module M() {\n  input a: UInt[4];\n  input b: Bool;\n  input c: UInt[3];\n" ++
+  "  input s: SInt[4];\n  output o: UInt[8];\n" ++ body ++ "\n}"
+def catLines (o : String) : String := text [
+  "(design M",
+  "  (module M",
+  "    (input clock$0clk clock)",
+  "    (input clock$0rst (bits 1))",
+  "    (input a (bits 4))",
+  "    (input b (bits 1))",
+  "    (input c (bits 3))",
+  "    (input s (bits 4))",
+  "    (output o (bits 8))",
+  s!"    (assign o {o})))"]
+#guard sil (catsOf "  o := a ## b ## c;") "M" == catLines "(concat (concat a b) c)"
+#guard sil (catsOf "  o := a ## (b ## c);") "M" == catLines "(concat a (concat b c))"
+#guard sil (catsOf "  o := a ## UInt[4](5);") "M" == catLines "(concat a (const 4 5))"
+#guard sil (catsOf "  o := UInt[4](1) ## true ## c;") "M" == catLines "(concat (const 5 3) c)"
+#guard sil (catsOf "  o := a ## b ## c +% c;") "M" ==
+  catLines "(concat (concat a b) (add c c))"
+#guard sil (catsOf "  o := b ## c ## a;") "M" == catLines "(concat (concat b c) a)"
+#guard sil (catsOf "  o := (a ## a) & (a ## a);") "M" ==
+  catLines "(and (concat a a) (concat a a))"
+/-! Each operand is a `UInt` or a `Bool`, the left one first, at that operand. -/
+#guard sil (catsOf "  o := a ## 0;") "M" == "S010 7:13"
+#guard Test.Elab.said (catsOf "  o := a ## 0;") == "an operand of `##` needs a UInt or a Bool, " ++
+  "not Int; give the value a width first, for example `n.u(8)`"
+#guard sil (catsOf "  o := s ## a;") "M" == "S010 7:8"
+#guard Test.Elab.said (catsOf "  o := s ## a;") == "an operand of `##` needs a UInt or a Bool, " ++
+  "not hardware SInt[4]; write `reinterpret(UInt[4], x)`"
+#guard sil (catsOf "  o := s ## 0;") "M" == "S010 7:8"
+#guard sil (catsOf "  o := (a ## s) ## b;") "M" == "S010 7:14"
+#guard Test.Elab.said (catsOf "  let t = [a, a];\n  o := t ## b;") ==
+  "an operand of `##` needs a UInt or a Bool, not hardware [UInt[4]; 2]; write " ++
+    "`reinterpret(UInt[8], x)`"
+/-! The width of the result is the sum of the widths, so a target of another width is `S010`. -/
+#guard Test.Elab.said (catsOf "  o := a ## c;") == "expected UInt[8], but the value is UInt[7]"
+#guard Test.Elab.cost (catsOf "  o := a ## b ## c;") "M" == "total 113\nM 85\n"
+
 end Silicon.Source.Test.Flatten

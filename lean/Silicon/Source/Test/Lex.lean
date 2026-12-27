@@ -137,4 +137,11 @@ above it is `S001`. A closing bracket at the depth 0 keeps the depth at 0.
 #guard failsAt ("".pushn '(' 4097) 1 4097
 #guard failsAt ("".pushn '{' 1000000) 1 4097
 
+/-! The concatenation `##` of ADR 0049 (F86) is one token. A single `#` is no token. -/
+#guard kinds "a##b" == [.ident "a", .symbol "##", .ident "b", .eof]
+#guard kinds "a ## b" == [.ident "a", .symbol "##", .ident "b", .eof]
+#guard kinds "a ### b" == [.ident "a", .symbol "##", .error invalidChar]
+#guard failsAt "a # b" 1 3
+#guard failsAt "a #" 1 3
+
 end Silicon.Source.Test

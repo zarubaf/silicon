@@ -134,6 +134,7 @@ unlisted | S010 `{}` needs one argument | 354
 unlisted | S010 `{}` needs two arguments | 354
 unlisted | S010 `{}` orders integers of one type, not {} and {} | 354
 unlisted | S010 `{}` selects; it has no step | 354
+unlisted | S010 `##` needs a UInt or a Bool, not {} and {} | 354
 unlisted | S010 `{}` takes a register or a wire, not {}; {} | 354
 unlisted | S010 `{}` takes no container | 354
 unlisted | S010 `{}` takes no function, here {} and {} | 354
@@ -369,10 +370,8 @@ pin | S010 Width of a value that is no integer {g}=s | 836
 # The concatenation `##` of ADR 0049 (#835): two new texts of an operand. The two place texts of a
 # bit range now join the parts with `##`. Both front ends keep the old form with `b::cat` until the
 # Rust half of the slice changes both, so the old literals stay unlisted.
-lean | S010 Concatenation of other data | 835
 rust | S010 Concatenation of other data | 835
 pin | S010 Concatenation of other data | 835
-lean | S010 Concatenation of a static value | 835
 rust | S010 Concatenation of a static value | 835
 pin | S010 Concatenation of a static value | 835
 lean | S010 Bit range as a place | 835

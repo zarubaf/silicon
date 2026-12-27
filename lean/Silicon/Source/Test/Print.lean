@@ -509,4 +509,18 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 #guard exprText (.range p (v "x") (.cond p (v "c") (n 1) (n 2)) (n 0)) ==
   "x[if (c) { 1 } else { 2 }:0]"
 
+/-! The concatenation `##` of ADR 0049 (F86): its dump name and its text with parentheses. -/
+#guard exprDump (bin .concat (v "a") (v "b")) == "(binary concat (name \"a\") (name \"b\"))"
+#guard exprText (bin .concat (bin .concat (v "a") (v "b")) (v "c")) == "a ## b ## c"
+#guard exprText (bin .concat (v "a") (bin .concat (v "b") (v "c"))) == "a ## (b ## c)"
+#guard exprText (bin .concat (v "a") (bin .addw (v "b") (v "c"))) == "a ## b +% c"
+#guard exprText (bin .addw (bin .concat (v "a") (v "b")) (v "c")) == "(a ## b) +% c"
+#guard exprText (bin .concat (bin .shl (v "a") (n 1)) (v "b")) == "a << 1 ## b"
+#guard exprText (bin .shl (v "a") (bin .concat (n 1) (v "b"))) == "a << (1 ## b)"
+#guard exprText (bin .eq (bin .concat (v "a") (v "b")) (v "c")) == "a ## b == c"
+#guard exprText (bin .concat (bin .eq (v "a") (v "b")) (v "c")) == "(a == b) ## c"
+#guard exprText (bin .and (bin .concat (v "a") (v "b")) (v "c")) == "a ## b & c"
+#guard exprText (bin .concat (.unary p .not (v "a")) (v "b")) == "!a ## b"
+#guard exprText (.range p (bin .concat (v "a") (v "b")) (n 3) (n 0)) == "(a ## b)[3:0]"
+
 end Silicon.Source.Test.Print
