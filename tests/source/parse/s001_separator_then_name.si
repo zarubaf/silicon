@@ -1,0 +1,4 @@
+// S001: `1_0x5` is the number 10 and the name `x5`, so the error is at the `x` (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 1_0x5;

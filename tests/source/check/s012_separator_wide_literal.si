@@ -1,0 +1,8 @@
+// S012: a literal with separators above 256 bits names its number of bits in the text, not its digits (F87).
+// TOP M()
+module M() {
+    output y: UInt[8];
+    // expected-error S012 @+2
+    // expected-message: an integer of 261 bits does not fit UInt[8]; use a value in the range of UInt[8]
+    y := 0x1_0_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000;
+}

@@ -1,0 +1,4 @@
+// S001: the rule against a minus before a width call applies to a number with separators too (F87, ADR 0050).
+// expected-error S001 @+2
+// expected-message: a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`
+const X: UInt[8] = -1_0.u(8);

@@ -1,0 +1,31 @@
+// Digit separators (F87, ADR 0050): a `_` between two digits does not change the value of the digits.
+// Decimal, hexadecimal with upper and lower case digits, binary, the receiver of a width call, the bounds of a bit range,
+// a bit index, a selector, a port index, a type argument, a leading zero, a literal above 256 bits, and the top selection.
+// TOP M(1_6)
+module M(comptime W: Nat) domains() {
+    input x: UInt[3_2];
+    input p[1_0]: UInt[8];
+    output a: UInt[32];
+    output b: UInt[32];
+    output c: UInt[8];
+    output d: UInt[W];
+    output e: UInt[8];
+    output f: UInt[8];
+    output g: UInt[2_0];
+    output h: Bool;
+    output k: UInt[8];
+    output z: UInt[8];
+    a := 0xFFFF_F000;
+    b := 0x0000_1000.u(32) +% 1_000_000.u(3_2);
+    c := 0b0110_0011;
+    d := 0xab_cd;
+    e := x[1_5:0_8];
+    f := p[1_0];
+    g := 0_1_000;
+    h := x[3_1];
+    let t = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xE_1);
+    k := t.1_0;
+    z := 0x1_0_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000_0000.u(2_61)[2_60:25_3];
+}
+// STEP in=(p[10] 7 x 305419896) out=(a 4294963200 b 1004096 c 99 d 43981 e 86 f 7 g 1000 h false k 225 z 128)
+// STEP in=(p[10] 255 x 2147483648) out=(a 4294963200 b 1004096 c 99 d 43981 e 0 f 255 g 1000 h true k 225 z 128)
