@@ -22,6 +22,7 @@
 mod about;
 mod agg;
 mod arms;
+mod bits;
 mod call;
 mod container;
 mod data;
@@ -1058,6 +1059,7 @@ impl Evaluator<'_> {
                 args,
             } => self.method(*pos, *id, recv, callee.name(), args),
             Expr::Index { pos, base, args } => self.index_expr(e, *pos, base, args, place),
+            Expr::Range { pos, base, hi, lo } => self.range_expr(*pos, (base, hi, lo), place),
             Expr::Unit { .. } | Expr::Tuple { .. } | Expr::Array { .. } => self.container(e),
             Expr::Select { .. } | Expr::Field { .. } => self.read(e, place),
             Expr::ArrayType { pos, elem, len } => {

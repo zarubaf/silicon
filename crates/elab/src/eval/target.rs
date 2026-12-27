@@ -8,8 +8,10 @@
 //! handle and has no handle flag is `S017` at the start of the target. A field of an `Instance`
 //! handle selects a child input with no charge. A field and a selector `.N` of a container of a
 //! type with the handle flag charge 1, then the step gets the checks of a selection. The target
-//! is an identity, so it opens no window and charges no held root.
+//! is an identity, so it opens no window and charges no held root. A bit range or a bit index of
+//! a `UInt` is "Bit range as a target" (F82).
 
+use super::bits::{BIT_TARGET, Bounds};
 use super::field::{At, InstInfo, Pick};
 use super::inst::{child_key, family_value, no_port};
 use super::place::{Key, Named, Sel, chain, key_pos};
@@ -67,11 +69,25 @@ impl Evaluator<'_> {
         let mut after_field = false;
         for step in steps {
             let named = std::mem::replace(&mut after_field, matches!(step, Sel::Field(..)));
-            if matches!(step, Sel::Index(..) | Sel::Key(..)) {
+            if matches!(step, Sel::Index(..) | Sel::Key(..) | Sel::Range(..)) {
                 self.charge(step.pos(), 1)?;
             }
             if let Sel::Key(q, base, key) = *step {
                 keys.push(self.named_key(q, base, key, Some(GuardKind::Index))?);
+                fams.push(None);
+                continue;
+            }
+            // Each bound of a bit range is an index of the target, `hi` then `lo` (F82).
+            if let Sel::Range(q, hi, lo) = *step {
+                let h = self.guarded(GuardKind::Index, |ev| ev.bound_at(hi))?;
+                let l = self.guarded(GuardKind::Index, |ev| ev.bound_at(lo))?;
+                keys.push(Key::Range(Box::new(Bounds {
+                    pos: q,
+                    hp: hi.pos(),
+                    lp: lo.pos(),
+                    hi: h,
+                    lo: l,
+                })));
                 fams.push(None);
                 continue;
             }
@@ -241,6 +257,10 @@ impl Evaluator<'_> {
         if let Key::Named(n) = key {
             return self.field_target(start, base, n);
         }
+        // A bit range or a bit index of a `UInt` is no target (F82).
+        if matches!(key, Key::Index(..) | Key::Range(_)) && self.uint_base(self.store.seen(&base)) {
+            return fail(Code::S017, start, BIT_TARGET.to_owned());
+        }
         let flagged = matches!(
             self.store.seen(&base),
             Seen::Agg(a) if a.stored_ty().is_some_and(TyId::holds_handles)
@@ -248,7 +268,7 @@ impl Evaluator<'_> {
         if !flagged {
             return fail(Code::S017, start, PART_TEXT.to_owned());
         }
-        if !matches!(key, Key::Index(..)) {
+        if !matches!(key, Key::Index(..) | Key::Range(_)) {
             self.charge(key_pos(key), 1)?;
         }
         self.agg_key(base, key)

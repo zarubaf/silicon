@@ -276,14 +276,7 @@ impl Evaluator<'_> {
             );
         };
         let Some(len) = self.index_len(agg) else {
-            return fail(
-                Code::S010,
-                pos,
-                format!(
-                    "an index needs an array, a list, or a tuple, not {}",
-                    self.text(Seen::Agg(agg))
-                ),
-            );
+            return self.no_index(pos, Seen::Agg(agg));
         };
         let num = Self::within(ipos, len, index)?;
         let part_ty = match agg {

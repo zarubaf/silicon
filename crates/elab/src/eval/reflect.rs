@@ -16,6 +16,7 @@
 //! hardware value, and a handle of a register, a wire, an own output, or a child input keep only
 //! their data type, and every later step selects in the type.
 
+use super::bits::{Bound, Bounds, bit_index, bit_index_text, index_text};
 use super::field::{At, InstInfo, Pick, base_error};
 use super::place::{Index, Key, Named, Sel, chain, selector_text};
 use super::record::FieldName;
@@ -81,6 +82,18 @@ enum Ending {
     Handle(Handle),
     /// A literal that waits for its type has none.
     Pending,
+}
+
+/// The type of a static `UInt` that the step `key` selects in, as a type (F82, Lean
+/// `queryStep`): a bit index or a bit range.
+fn bits_only(key: &Key<'_>, seen: Seen<'_>) -> Option<Only> {
+    match (key, seen) {
+        (
+            Key::Index(..) | Key::Range(_),
+            Seen::Static(Value::UInt(x)) | Seen::Agg(Agg::Static(Value::UInt(x))),
+        ) => Some(Only::Hw(Ty::UInt(x.width()))),
+        _ => None,
+    }
 }
 
 /// The defect of a query part without a type: each root of `@TypeOf` has a type (section 9.3),
@@ -356,6 +369,21 @@ impl Evaluator<'_> {
                 self.wait(walk, Key::Select(pos, lit, number));
                 *at += 1;
             }
+            // A bit range evaluates its bounds as keys, `hi` then `lo` (F82).
+            Sel::Range(pos, hi, lo) => {
+                self.charge(pos, 1)?;
+                let h = self.query_bound(q, hi)?;
+                let l = self.query_bound(q, lo)?;
+                let bounds = Bounds {
+                    pos,
+                    hp: hi.pos(),
+                    lp: lo.pos(),
+                    hi: h,
+                    lo: l,
+                };
+                self.wait(walk, Key::Range(Box::new(bounds)));
+                *at += 1;
+            }
             Sel::Key(pos, base, key) => {
                 self.charge(pos, 1)?;
                 let key = self.named_key(pos, base, key, Some(GuardKind::Query(q)))?;
@@ -490,13 +518,25 @@ impl Evaluator<'_> {
     /// (`S011`): a handle gives "Handle at a static position", and another hardware value gives
     /// "Value not static".
     fn query_key(&mut self, q: Builtin, key: &Expr) -> Res<Index> {
+        let out = self.query_key_out(q, key)?;
+        Ok(self.index_of(&out))
+    }
+
+    /// A bound of a bit range of an operand of the query `q`: a key, read as a bound.
+    fn query_bound(&mut self, q: Builtin, key: &Expr) -> Res<Bound> {
+        let out = self.query_key_out(q, key)?;
+        Ok(self.bound_of(&out))
+    }
+
+    /// The static result of the key `key` (`query_key`).
+    fn query_key_out(&mut self, q: Builtin, key: &Expr) -> Res<super::Out> {
         let out = self.guarded(GuardKind::Query(q), |ev| {
             let out = ev.eval(key)?;
             need(key, out)
         })?;
         self.static_position(key.pos(), key_position(q), &out)?;
         self.check_static(key.pos(), &out)?;
-        Ok(self.index_of(&out))
+        Ok(out)
     }
 
     /// Applies the pending steps of `walk` to its part, in one pass along the part. A part that
@@ -548,7 +588,7 @@ impl Evaluator<'_> {
                 let mut only = None;
                 let mut switch = None;
                 for key in keys {
-                    only = Self::only_of(&self.graph, seen);
+                    only = Self::only_of(&self.graph, seen).or_else(|| bits_only(key, seen));
                     if only.is_some() {
                         break;
                     }
@@ -693,7 +733,13 @@ impl Evaluator<'_> {
             Key::Field(pos, field) => self.field_ty(ty, *pos, field),
             Key::Select(pos, lit, number) => self.select_ty(ty, (*pos, *lit), number),
             Key::Named(n) => self.named_ty(n, ty),
+            // A bit index of a `UInt` gives a `Bool` (F82).
+            Key::Index(_, key_pos, index) if let Ty::UInt(w) = *self.tys.get(ty) => {
+                bit_index(*key_pos, w, index)?;
+                Ok(self.tys.mk(Ty::Bool))
+            }
             Key::Index(pos, key_pos, index) => self.index_ty(ty, (*pos, *key_pos), index),
+            Key::Range(b) => self.range_ty(ty, b),
         }
     }
 
@@ -711,16 +757,11 @@ impl Evaluator<'_> {
             }
             _ => None,
         };
+        let shown = self.query_part_text(ty);
         part.map_or_else(
-            || {
-                fail(
-                    Code::S010,
-                    pos,
-                    format!(
-                        "an index needs an array, a list, or a tuple, not {}",
-                        self.query_part_text(ty)
-                    ),
-                )
+            || match self.other_ty(ty) {
+                Some(n) => fail(Code::S010, pos, bit_index_text(&shown, &n)),
+                None => fail(Code::S010, pos, index_text(&shown)),
             },
             Ok,
         )

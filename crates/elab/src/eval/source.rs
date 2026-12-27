@@ -119,6 +119,14 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
             args(xs, out);
             out.push(']');
         }
+        Expr::Range { base, hi, lo, .. } => {
+            expr(base, POSTFIX, out);
+            out.push('[');
+            expr(hi, 0, out);
+            out.push(':');
+            expr(lo, 0, out);
+            out.push(']');
+        }
         Expr::Method {
             recv,
             callee,
