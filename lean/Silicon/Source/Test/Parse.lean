@@ -1456,4 +1456,95 @@ A unary `-` directly before a number literal whose postfix is a call of `u` or `
     .unary p .neg (.unary p .neg (.method p (n 1) (.name (nm "u")) [n 8])),
     .unary p .neg (.method p (v "x") (.name (nm "u")) [n 8])].all constRoundtrip
 
+/-!
+The record literal of ADR 0052 (F85): a head, then the entries in braces in written order. A
+short entry holds the name of its field. The update form comes with #841, so `..` is no entry yet.
+-/
+#guard ex "P { a: x, b }" ==
+  "(record (name \"P\") ((\"a\" (name \"x\")) (\"b\" (name \"b\"))) none)"
+#guard ex "P {}" == "(record (name \"P\") () none)"
+#guard ex "P { a: 1, }" == "(record (name \"P\") ((\"a\" (num 1))) none)"
+#guard fails "const X: T = P { a: x, ..b };" .S001 1 24
+#guard fails "const X: T = P { ..P() };" .S001 1 18
+#guard ex "b::Valid[T] { data: x, valid }" ==
+  "(record (index (path \"b\" \"Valid\") ((name \"T\"))) ((\"data\" (name \"x\")) " ++
+  "(\"valid\" (name \"valid\"))) none)"
+#guard ex "P { a: 1 }.a" == "(field (record (name \"P\") ((\"a\" (num 1))) none) \"a\")"
+#guard ex "P { a: Q { b: R { c } } }" ==
+  "(record (name \"P\") ((\"a\" (record (name \"Q\") ((\"b\" (record (name \"R\") " ++
+  "((\"c\" (name \"c\"))) none))) none))) none)"
+#guard ex "P { a: x[7:4], b: y ## z }" ==
+  "(record (name \"P\") ((\"a\" (range (name \"x\") (num 7) (num 4))) " ++
+  "(\"b\" (binary concat (name \"y\") (name \"z\")))) none)"
+#guard ex "if (P { a: x }.a) { y } else { z }" ==
+  "(cond (field (record (name \"P\") ((\"a\" (name \"x\"))) none) \"a\") (name \"y\") (name \"z\"))"
+/-! Only a head takes a record suffix: a call, a field, and a bit range do not. -/
+#guard fails "const X: T = f(x) { a: 1 };" .S001 1 19
+#guard fails "const X: T = x.f { a: 1 };" .S001 1 18
+#guard fails "const X: T = x[1:0] { a: 1 };" .S001 1 21
+/-! The entries: `S001` with the texts of section 6.2. -/
+#guard fails "const X: T = P { a: x ..b };" .S001 1 23
+#guard fails "const X: T = P { x + 1 };" .S001 1 20
+#guard fails "const X: T = P { 1 };" .S001 1 18
+#guard fails "const X: T = P { a: x b: y };" .S001 1 23
+#guard (match constValue "P { a: x ..b }" with
+  | .error e => e.msg
+  | .ok _ => "") == "expected `,` or `}`"
+#guard (match constValue "P { a: x, ..b }" with
+  | .error e => e.msg == entryText
+  | .ok _ => false)
+#guard (match constValue "P { x + 1 }" with
+  | .error e => e.msg == entryText
+  | .ok _ => false)
+#guard (match constValue "P { 1 }" with
+  | .error e => e.msg == entryText
+  | .ok _ => false)
+/-! No record literal in a type, a pattern, or a query operand. -/
+#guard fails "const X: P { a: 1 } = 0;" .S001 1 12
+#guard fails "const X: T = @TypeOf(P { a: x });" .S001 1 22
+#guard fails "const X: T = match (x) { P { a } => 1 };" .S001 1 28
+/-!
+The bounds of a `comptime for` read no record literal outside brackets, so the `{` after a head
+opens the body. Parentheses, brackets, and the braces of an arm hold a record literal.
+-/
+#guard st "comptime for i in 0..N { }" == "(ctfor \"i\" (num 0) (name \"N\") ())"
+#guard st "comptime for i in M..N {}" == "(ctfor \"i\" (name \"M\") (name \"N\") ())"
+#guard st "comptime for i in 0..(P { n: 2 }.n) { }" ==
+  "(ctfor \"i\" (num 0) (field (record (name \"P\") ((\"n\" (num 2))) none) \"n\") ())"
+#guard st "comptime for i in 0..[P { n: 2 }][0].n { }" ==
+  "(ctfor \"i\" (num 0) (field (index (array ((record (name \"P\") ((\"n\" (num 2))) none))) " ++
+  "((num 0))) \"n\") ())"
+#guard st "comptime for i in 0..f(P { n: 2 }) { }" ==
+  "(ctfor \"i\" (num 0) (call (name \"f\") ((record (name \"P\") ((\"n\" (num 2))) none))) ())"
+#guard st "comptime for i in 0..if (c) { P { n: 1 }.n } else { 2 } { }" ==
+  "(ctfor \"i\" (num 0) (cond (name \"c\") (field (record (name \"P\") ((\"n\" (num 1))) none) " ++
+  "\"n\") (num 2)) ())"
+#guard st "comptime for i in 0..(if (c) { P { n: 2 }.n } else { 3 }) { }" ==
+  "(ctfor \"i\" (num 0) (cond (name \"c\") (field (record (name \"P\") ((\"n\" (num 2))) none) " ++
+  "\"n\") (num 3)) ())"
+#guard st "comptime for i in (P { n: 0 }.n)..N { }" ==
+  "(ctfor \"i\" (field (record (name \"P\") ((\"n\" (num 0))) none) \"n\") (name \"N\") ())"
+#guard stFails "comptime for i in 0..P { n: 2 }.n { }" .S001 27
+#guard stFails "comptime for i in P { n: 0 }.n..N { }" .S001 21
+/-! A statement can start with a record literal, and a `:=` takes one. -/
+#guard st "P { a: x }.f(y);" ==
+  "(expr (method (record (name \"P\") ((\"a\" (name \"x\"))) none) \"f\" ((name \"y\"))))"
+#guard st "y := P { a: x, b };" ==
+  "(connect (name \"y\") (record (name \"P\") ((\"a\" (name \"x\")) (\"b\" (name \"b\"))) none))"
+/-! The printer writes each form back, and a bound with a record literal in parentheses. -/
+#guard [.record p (v "P") [.mk (nm "a") (v "x"), .mk (nm "b") (v "b")],
+    .record p (v "P") [], .record p (v "P") [.mk (nm "a") (.record p (v "Q") [])],
+    .record p (.index p (.path p none (nm "b") (nm "Valid")) [v "T"]) [.mk (nm "d") (n 1)],
+    .field p (.record p (v "P") [.mk (nm "a") (n 1)]) (nm "a"),
+    .unary p .neg (.field p (.record p (v "P") [.mk (nm "a") (n 1)]) (nm "a")),
+    bin .add (.record p (v "P") []) (n 1), bin .concat (v "a") (.record p (v "P") []),
+    .call p (.record p (v "P") []) [n 1]].all constRoundtrip
+#guard fnRoundtrip [.ctFor p (nm "i") (n 0)
+    (.field p (.record p (v "P") [.mk (nm "n") (n 2)]) (nm "n")) [],
+  .ctFor p (nm "i") (bin .add (.record p (v "P") []) (n 1)) (v "N") [],
+  .ctFor p (nm "i") (n 0) (bin .concat (v "a") (.record p (v "P") [])) [],
+  .ctFor p (nm "i") (n 0) (.index p (.record p (v "P") []) [n 0]) [],
+  .ctFor p (nm "i") (.cond p (v "c") (.record p (v "P") []) (n 2)) (v "N") [],
+  .connect p (v "y") (.record p (v "P") [.mk (nm "a") (v "x")])]
+
 end Silicon.Source.Test.Parse

@@ -4732,4 +4732,38 @@ The width calls `u` and `s` of the prelude (section 5.6, F84). `x.u(W)` is the s
 #guard coreOf ("fn z(comptime N: Nat) -> UInt[N] { return 0.u(N); }\n" ++
   selMod "  y := z(4);") == coreOf (selMod "  y := 0;")
 
+
+/-!
+A record literal (F85) gives the value and the charge of the positional constructor with the same
+values. The checks of the entries run in written order.
+-/
+def rec2 : String := "struct P { a: UInt[8], b: Bool }"
+#guard out rec2 "P { b: true, a: 3 }" == out rec2 "P(3, true)"
+#guard out rec2 "P { a: 3, b: true }" == out rec2 "P(3, true)"
+#guard cost rec2 "P { a: 3, b: true }" == cost rec2 "P(3, true)"
+#guard out rec2 "P { a: 3, a: 4, b: true }" == "S007 1:11"
+#guard msg rec2 "P { a: 3, a: 4, b: true }" ==
+  "the field `a` has a value here and at 1:5; give each field one value"
+#guard out rec2 "P { a: 3 }" == "S007 1:1"
+#guard msg rec2 "P { a: 3 }" == "the record literal of `P` has no value for `b`; give it a " ++
+  "value, or take the rest from a value with `..v`"
+#guard out rec2 "P { c: 3, a: 1 }" == "S010 1:5"
+#guard msg rec2 "P { c: 3, a: 1 }" == "`P` has no field `c`; select a field that `P` declares"
+#guard out rec2 "P { a: 300, c: 1 }" == "S012 1:1"
+#guard out rec2 "UInt[8] { a: 3 }" == "S010 1:1"
+#guard msg rec2 "UInt[8] { a: 3 }" ==
+  "`UInt[8]` is not a struct type; a record literal needs a struct before `{`"
+#guard out "struct E {}" "E {}" == out "struct E {}" "E()"
+#guard out "struct Q(comptime W: Nat) { a: UInt[W] }" "Q[4] { a: 3 }" ==
+  out "struct Q(comptime W: Nat) { a: UInt[W] }" "Q[4](3)"
+-- A head that is no value keeps the text of its name, and a long head has the limit of a string.
+#guard msg "fn g(comptime T: Type, x: T) -> T { return x; }" "g { a: 1 }" ==
+  "`g` is generic; a generic function is not a value"
+#guard msg "" "read { a: 1 }" == "`read` is a builtin; a builtin is not a value"
+def longHead : String := "".pushn 'A' 80
+def longText : String := "".pushn 'A' 64
+#guard msg s!"const {longHead}: Nat = 1;" s!"{longHead} \{ a: 1 }" ==
+  s!"`{longText}... (80 characters)` is not a struct type; a record literal needs a " ++
+    "struct before `{`"
+
 end Silicon.Source.Test.Eval
