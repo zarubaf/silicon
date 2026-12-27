@@ -1,0 +1,22 @@
+// S018: the first free input of a child by source position names its text. `p` has a bound leaf, and `i` has none, but
+// `i` comes first, so the text of a child input applies.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input i: Bool;
+    input p: Q;
+    output q: Q;
+    q := if (i) { p } else { Q(false, false) };
+}
+module M() {
+    input x: Bool;
+    output o: Q;
+    // expected-error S018 @+2
+    // expected-message: the input `i` of the instance `c` has no binding; bind it with `c.i := ...;`
+    instance c = C();
+    c.p.a := x;
+    o := c.q;
+}

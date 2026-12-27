@@ -1,0 +1,32 @@
+// Part bindings of child inputs: a field of a struct input, an element of an array input, and an entry of an input
+// family with a field. Each leaf gives one connection with the leaf name of the input.
+// TOP M()
+// CHECK: (inst u C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a x) (p$b (xor x (const 1 1))) (req$0f$a x) (req$0f$b (const 1 1)) (w$0e (add v (const 4 1))) (w$1e v))
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    input w: [UInt[4]; 2];
+    input req[0]: Q;
+    output q: Bool;
+    output s: UInt[4];
+    q := p.a && req[0].b;
+    s := w[0] +% w[1];
+}
+module M() {
+    input x: Bool;
+    input v: UInt[4];
+    output o: Bool;
+    output s: UInt[4];
+    instance u = C();
+    u.p.b := !x;
+    u.p.a := x;
+    u.w[1] := v;
+    u.w[0] := v +% 1;
+    u.req[0].a := x;
+    u.req[0].b := true;
+    o := u.q;
+    s := u.s;
+}

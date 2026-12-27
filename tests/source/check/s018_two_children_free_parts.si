@@ -1,0 +1,22 @@
+// S018: of two children with a free leaf of an input, the first child by source position names its free part.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    output q: Bool;
+    q := p.a && p.b;
+}
+module M() {
+    input x: Bool;
+    output o: Bool;
+    // expected-error S018 @+2
+    // expected-message: `c.p.a` has no binding; bind it with `c.p.a := ...;`, or bind the whole `c.p` once
+    instance c = C();
+    instance d = C();
+    d.p.a := x;
+    c.p.b := x;
+    o := c.q && d.q;
+}

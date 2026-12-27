@@ -1,0 +1,22 @@
+// A child input of an empty type needs one binding, and a field of type `()` of a child input needs none when the other
+// fields have their part bindings.
+// TOP M()
+// CHECK: (inst c C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a x))
+struct E {
+    a: Bool,
+    u: (),
+}
+module C() {
+    input e: ();
+    input p: E;
+    output q: Bool;
+    q := p.a;
+}
+module M() {
+    input x: Bool;
+    output o: Bool;
+    instance c = C();
+    c.e := ();
+    c.p.a := x;
+    o := c.q;
+}

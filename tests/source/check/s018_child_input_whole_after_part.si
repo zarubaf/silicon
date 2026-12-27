@@ -1,0 +1,21 @@
+// S018: a whole binding of a child input after a part binding of it overlaps the part.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    output q: Bool;
+    q := p.a && p.b;
+}
+module M() {
+    input x: Q;
+    output o: Bool;
+    instance c = C();
+    c.p.a := x.a;
+    // expected-error S018 @+2
+    // expected-message: `c.p` overlaps the binding of `c.p.a` at 16:5, and the declaration is at 15:5; bind each part of `c.p` once
+    c.p := x;
+    o := c.q;
+}
