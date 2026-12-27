@@ -13,7 +13,7 @@
 
 use super::bits::{BIT_TARGET, Bounds};
 use super::field::{At, InstInfo, Pick};
-use super::inst::{child_key, family_value, no_port};
+use super::inst::{Piece, Target, child_key, family_value, no_port};
 use super::place::{Key, Named, Sel, chain, key_pos};
 use super::{Evaluator, GuardKind, Out, Res, at, fail, need};
 use crate::Code;
@@ -237,6 +237,27 @@ impl Evaluator<'_> {
         Ok((Out::Ref(r), count, unfinished))
     }
 
+    /// The target of the whole resource behind the handle `seen`: a register, a wire, an own
+    /// output, or a child input. Another value has none.
+    pub(super) fn resource_target(seen: Seen<'_>) -> Option<Target> {
+        match seen {
+            Seen::Handle(Handle::Res { kind, id, ty, path }) => Some(Target::Own {
+                kind: *kind,
+                id: *id,
+                ty: *ty,
+                path: *path,
+                piece: Piece::whole(*ty),
+            }),
+            Seen::Handle(Handle::Input { inst, path, port }) => Some(Target::Child {
+                inst: *inst,
+                path: *path,
+                port: port.clone(),
+                piece: Piece::whole(port.ty),
+            }),
+            _ => None,
+        }
+    }
+
     /// The text "`:=` target kind" of section 6.2 for the selected value `a`.
     pub(super) fn kind_text(a: &str) -> String {
         format!(
@@ -248,23 +269,23 @@ impl Evaluator<'_> {
     /// The step `key` of a target that starts at `start`, on the base `base`. An index step
     /// charged with its index.
     fn target_step(&mut self, start: Pos, base: Out, key: &Key<'_>) -> Res<Out> {
-        if let (Seen::Handle(Handle::Inst { id, path, inst, ty }), Key::Field(q, f)) =
-            (self.store.seen(&base), key)
-        {
+        let seen = self.store.seen(&base);
+        // A bit range or a bit index of a `UInt` is no target (F82).
+        if matches!(key, Key::Index(..) | Key::Range(_)) && self.uint_base(seen) {
+            return fail(Code::S017, start, BIT_TARGET.to_owned());
+        }
+        let flagged =
+            matches!(seen, Seen::Agg(a) if a.stored_ty().is_some_and(TyId::holds_handles));
+        if !flagged && !matches!(seen, Seen::Handle(Handle::Inst { .. })) {
+            return fail(Code::S017, start, PART_TEXT.to_owned());
+        }
+        if let (Seen::Handle(Handle::Inst { id, path, inst, ty }), Key::Field(q, f)) = (seen, key) {
             let (id, path, inst, ty) = (*id, *path, *inst, *ty);
             return self.child_port(start, *q, f, InstInfo { id, path, inst, ty });
         }
         if let Key::Named(n) = key {
             return self.field_target(start, base, n);
         }
-        // A bit range or a bit index of a `UInt` is no target (F82).
-        if matches!(key, Key::Index(..) | Key::Range(_)) && self.uint_base(self.store.seen(&base)) {
-            return fail(Code::S017, start, BIT_TARGET.to_owned());
-        }
-        let flagged = matches!(
-            self.store.seen(&base),
-            Seen::Agg(a) if a.stored_ty().is_some_and(TyId::holds_handles)
-        );
         if !flagged {
             return fail(Code::S017, start, PART_TEXT.to_owned());
         }
@@ -275,19 +296,11 @@ impl Evaluator<'_> {
     }
 
     /// The `@field` step `n` of a target that starts at `start`, on the base `base` (Lean
-    /// `fieldTarget`). The node charged and the key evaluated in `target_keys`. A base that is no
-    /// `Instance` handle and no container of a type with the handle flag is `S017` at `start`. Then
-    /// the key gets its kind checks, and the step selects an index, a field, or a child port.
+    /// `fieldTarget`). The node charged and the key evaluated in `target_keys`. The base is an
+    /// `Instance` handle or a container of a type with the handle flag (`target_step`). The key
+    /// gets its kind checks, and the step selects an index, a field, or a child port.
     fn field_target(&mut self, start: Pos, base: Out, n: &Named<'_>) -> Res<Out> {
         let seen = self.store.seen(&base);
-        let target = match seen {
-            Seen::Handle(Handle::Inst { .. }) => true,
-            Seen::Agg(a) => a.stored_ty().is_some_and(TyId::holds_handles),
-            _ => false,
-        };
-        if !target {
-            return fail(Code::S017, start, PART_TEXT.to_owned());
-        }
         let plan = self.named_plan(n, At::Seen(seen), self.store.value(&n.key))?;
         Self::pay_unpaid(&mut self.fuel, n, &plan)?;
         match self.named_finish(n, seen, &plan)? {

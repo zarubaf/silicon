@@ -1,25 +1,65 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The work state of the current instantiation.
 
-use super::bind::{Breach, Subject};
-use super::design::{Bind, Body, ChildDecl, Here, Inst, Mem, PortDecl, RegDecl, WireDecl};
+use super::bind::Breach;
+use super::design::{Bind, Body, ChildDecl, Here, Mem, PortDecl, RegDecl, WireDecl};
 use super::public::{PubKey, Public};
-use crate::hw::{PortId, Val};
+use crate::hw::{Kind, PortId, Val};
 use crate::names::Sym;
 use parse::ast::Pos;
 use std::collections::BTreeMap;
 
-/// A resource that needs one binding: its name, its declaration, its bindings, and the position
-/// of the first one with its call frame number. An own output (`port`) has its public name. An
-/// output with an `as` key has its `binder` for the fix of its `S018` text.
-struct Need {
-    name: Sym,
-    key: Option<u32>,
-    port: bool,
-    binder: Option<Sym>,
-    pos: Pos,
-    count: u64,
-    first: Option<Here>,
+/// A binding of a part of a resource (Lean `Bound`): the numbers of the path of the part from the
+/// resource, and the position of the `:=` with its call frame number. A whole binding has the
+/// empty path.
+#[derive(Clone)]
+pub(super) struct Bound {
+    pub keys: Vec<usize>,
+    pub site: Here,
+}
+
+/// The bindings of one resource in evaluation order. `paths` gives the number of the binding of
+/// each bound path, so an overlap check reads only the prefixes of a path and the paths below
+/// it. `clash` is true after the first binding that overlaps an earlier one.
+#[derive(Default)]
+pub(super) struct Parts {
+    pub list: Vec<Bound>,
+    paths: BTreeMap<Vec<usize>, usize>,
+    pub clash: bool,
+}
+
+impl Parts {
+    /// The first binding in evaluation order whose part overlaps the part `keys`: one whose path
+    /// is a prefix of `keys`, or one whose path starts with `keys`. Each prefix is one look-up,
+    /// and the paths below `keys` are one range of the map.
+    pub(super) fn overlap(&self, keys: &[usize]) -> Option<&Bound> {
+        let above = (0..=keys.len()).filter_map(|n| keys.get(..n).and_then(|k| self.paths.get(k)));
+        let below = self
+            .paths
+            .range(keys.to_vec()..)
+            .take_while(|(k, _)| k.starts_with(keys))
+            .map(|(_, n)| n);
+        above.chain(below).min().and_then(|&n| self.list.get(n))
+    }
+
+    /// Records the binding `b`, after an overlap if `clash`.
+    pub(super) fn add(&mut self, b: Bound, clash: bool) {
+        self.clash |= clash;
+        self.paths.entry(b.keys.clone()).or_insert(self.list.len());
+        self.list.push(b);
+    }
+}
+
+/// A resource that needs one binding: its name, its kind, its declaration, and its bindings. An
+/// own output has its public name. An output with an `as` key has its `binder` for the fix of
+/// its `S018` text.
+pub(super) struct Need {
+    pub name: Sym,
+    pub key: Option<u32>,
+    pub kind: Kind,
+    pub binder: Option<Sym>,
+    pub pos: Pos,
+    pub parts: Parts,
 }
 
 /// Whether the position `a` is before `b`.
@@ -27,10 +67,9 @@ fn before(a: Pos, b: Pos) -> bool {
     a < b
 }
 
-/// The work of the current instantiation. The resource number indexes `needs`, and the instance
-/// number indexes `bound`. The memories are in the body, where `Handle::Mem` indexes them.
-/// `inputs` counts the bindings of each child input, with the position and the call frame
-/// number of the first one. `dup` holds the first `S018` of a second binding or a second port call by position. `spent` is the
+/// The work of the current instantiation. The resource number indexes `needs`. The memories are
+/// in the body, where `Handle::Mem` indexes them. `inputs` holds the bindings of each child input
+/// that has one. `dup` holds the first `S018` of a second binding or a second port call by position. `spent` is the
 /// fuel of the new children. `entries` holds the declared family entries by the symbol of the
 /// public name and the key: the value of each entry and the position of its declaration. A family
 /// binder has no frame slot. `publics` is the table of the public names of the owner. It holds the
@@ -40,8 +79,7 @@ fn before(a: Pos, b: Pos) -> bool {
 pub(super) struct Work {
     body: Body,
     needs: Vec<Need>,
-    bound: Vec<usize>,
-    inputs: BTreeMap<(usize, PortId), (u64, Here)>,
+    inputs: BTreeMap<(usize, PortId), Parts>,
     entries: BTreeMap<(Sym, u32), (Val, Pos)>,
     publics: BTreeMap<PubKey, (Public, Pos, usize)>,
     owner: usize,
@@ -58,7 +96,6 @@ impl Work {
             formals,
             body: Body::new(domains),
             needs: Vec::new(),
-            bound: Vec::new(),
             inputs: BTreeMap::new(),
             entries: BTreeMap::new(),
             publics: BTreeMap::new(),
@@ -135,7 +172,6 @@ impl Work {
     /// Declares a child instance, with no binding of its inputs. The result is its number.
     pub(super) fn add_child(&mut self, child: ChildDecl) -> usize {
         self.body.children.push(child);
-        self.bound.push(0);
         self.body.children.len() - 1
     }
 
@@ -148,104 +184,72 @@ impl Work {
     pub(super) fn add_need(
         &mut self,
         (name, key): (Sym, Option<u32>),
-        port: bool,
+        kind: Kind,
         binder: Option<Sym>,
         pos: Pos,
     ) -> usize {
         self.needs.push(Need {
             name,
             key,
-            port,
+            kind,
             binder,
             pos,
-            count: 0,
-            first: None,
+            parts: Parts::default(),
         });
         self.needs.len() - 1
     }
 
-    /// Counts a binding of the own resource number `id` at `here`. The result is its state before
-    /// the binding: the count, the first binding (`here` for the first one), the subject of its
-    /// `S018` text, and its declaration.
-    pub(super) fn bind_own(&mut self, id: usize, here: Here) -> Option<(u64, Here, Subject, Pos)> {
-        let n = self.needs.get_mut(id)?;
-        let seen = (
-            n.count,
-            n.first.unwrap_or(here),
-            Subject::Own(n.name, n.key, n.port),
-            n.pos,
-        );
-        n.count += 1;
-        n.first = n.first.or(Some(here));
-        Some(seen)
+    /// The own resource number `id`.
+    pub(super) fn need(&self, id: usize) -> Option<&Need> {
+        self.needs.get(id)
     }
 
-    /// Counts a binding of the input `port` of the child number `inst` at `here`. The result is
-    /// the count before the binding and the first binding (`here` for the first one).
-    pub(super) fn bind_input(&mut self, inst: usize, port: PortId, here: Here) -> (u64, Here) {
-        let key = (inst, port);
-        let (count, first) = self.inputs.get(&key).copied().unwrap_or((0, here));
-        if count == 0
-            && let Some(n) = self.bound.get_mut(inst)
-        {
-            *n += 1;
-        }
-        self.inputs.insert(key, (count + 1, first));
-        (count, first)
+    /// The resources that need a binding, in declaration order.
+    pub(super) fn needs(&self) -> &[Need] {
+        &self.needs
     }
 
-    /// Whether the input `port` of the child number `k` has a binding.
-    pub(super) fn has_input(&self, k: usize, port: PortId) -> bool {
-        self.inputs.contains_key(&(k, port))
+    /// The bindings of the own resource number `id`.
+    pub(super) fn need_parts(&mut self, id: usize) -> Option<&mut Parts> {
+        self.needs.get_mut(id).map(|n| &mut n.parts)
+    }
+
+    /// The bindings of the input `port` of the child number `inst`, made empty on the first use.
+    pub(super) fn input_parts(&mut self, inst: usize, port: PortId) -> &mut Parts {
+        self.inputs.entry((inst, port)).or_default()
+    }
+
+    /// The bindings of the input `port` of the child number `k`, if it has one.
+    pub(super) fn input(&self, k: usize, port: PortId) -> Option<&Parts> {
+        self.inputs.get(&(k, port))
+    }
+
+    /// The child inputs with a binding, by the child number and the port identity.
+    pub(super) fn inputs(&self) -> impl Iterator<Item = (&(usize, PortId), &Parts)> {
+        self.inputs.iter()
+    }
+
+    /// The memories of the instantiation.
+    pub(super) fn mems(&self) -> &[Mem] {
+        &self.body.mems
+    }
+
+    /// The child instances of the instantiation.
+    pub(super) fn children(&self) -> &[ChildDecl] {
+        &self.body.children
+    }
+
+    /// The first `S018` of a second binding or a second port call, if any.
+    pub(super) fn dup(&self) -> Option<&(Pos, Breach)> {
+        self.dup.as_ref()
     }
 
     /// Records the `S018` data `x` at `pos`. The first by position wins, and a tie keeps the
     /// first recorded one (section 6.2).
     pub(super) fn record_breach(&mut self, pos: Pos, x: Breach) {
-        self.dup = Some(match self.dup {
-            Some((q, y)) if !before(pos, q) => (q, y),
-            _ => (pos, x),
-        });
-    }
-
-    /// The first `S018` of the binding rule at the end of a body, if any. A missing binding of an
-    /// own resource is at its declaration, and one of a child input is at the `instance`
-    /// statement. The counts select the first child with a free input. The records compete by
-    /// position (section 6.2). `done` holds the interfaces of the done instantiations.
-    pub(super) fn first_breach(&self, done: &[Inst]) -> Option<(Pos, Breach)> {
-        let first_of = |old: Option<(Pos, Breach)>, at: Pos, x: Breach| match old {
-            Some(o) if !before(at, o.0) => Some(o),
-            _ => Some((at, x)),
-        };
-        let mut first = self.dup;
-        for need in &self.needs {
-            if need.count == 0 {
-                let r = Subject::Own(need.name, need.key, need.port);
-                first = first_of(first, need.pos, Breach::Unbound(r, need.binder));
-            }
+        if self.dup.as_ref().is_none_or(|(q, _)| before(pos, *q)) {
+            self.dup = Some((pos, x));
         }
-        for (k, mem) in self.body.mems.iter().enumerate() {
-            if mem.read.is_none() || mem.write.is_none() {
-                let x = Breach::NoPort {
-                    mem: k,
-                    write: mem.read.is_some(),
-                };
-                first = first_of(first, mem.pos, x);
-            }
-        }
-        let mut free: Option<(Pos, usize)> = None;
-        for (k, child) in self.body.children.iter().enumerate() {
-            let inputs = done.get(child.inst).map_or(0, |i| i.iface.inputs);
-            if self.bound.get(k).copied().unwrap_or(0) < inputs
-                && free.is_none_or(|(at, _)| before(child.pos, at))
-            {
-                free = Some((child.pos, k));
-            }
-        }
-        if let Some((at, k)) = free {
-            first = first_of(first, at, Breach::Input(k));
-        }
-        first
     }
 
     /// The value and the declaration position of the entry `key` of the family with the public

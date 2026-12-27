@@ -4,11 +4,12 @@
 //! records in constant work, and the winner renders its text once.
 
 use super::design::{Bind, Here, Sink};
+use super::work::Bound;
 use crate::Code;
 use crate::agg::Agg;
 use crate::eval::{Evaluator, Res, fail};
 use crate::hw::{Handle, Kind, Port, Val};
-use crate::names::{PathId, Sym, entry_text};
+use crate::names::{PathId, Step, Sym, entry_text};
 use crate::ops::str_text;
 use crate::types::TyId;
 use parse::ast::{Item, Pos};
@@ -29,22 +30,25 @@ pub(super) enum Subject {
 
 /// The data of an `S018` text of section 6.2. A binding or a port call records it with no walk.
 /// It holds symbols, indices, positions, and the item `h` of a helper. Its text renders once,
-/// for the error that wins. `write` is true for `write_port`.
-#[derive(Clone, Copy)]
+/// for the error that wins. `write` is true for `write_port`. `part` is the source form of a part
+/// after its resource, empty for the whole resource.
+#[derive(Clone)]
 pub(super) enum Breach {
     Second {
         r: Subject,
+        part: String,
         b: Pos,
         d: Pos,
     },
     SecondIn {
         r: Subject,
+        part: String,
         h: usize,
     },
     /// An own resource with no binding. An output with an `as` key also names its binder.
     Unbound(Subject, Option<Sym>),
-    /// The first child with a free input, by its number.
-    Input(usize),
+    /// The first child with a free input, by its number, with the free input.
+    Input(usize, Option<(Sym, Option<u32>)>),
     NoPort {
         mem: usize,
         write: bool,
@@ -61,20 +65,52 @@ pub(super) enum Breach {
     },
 }
 
-/// The target of a `:=` binding. It refers, so it charges nothing.
+/// A part of a resource that a `:=` target selects (Lean `Piece`): the numbers of its path and its
+/// leaf steps from the resource, and its type. The whole resource has empty lists.
 #[derive(Clone)]
-pub(super) enum Target {
+pub(in crate::eval) struct Piece {
+    pub keys: Vec<usize>,
+    pub steps: Vec<Step>,
+    pub ty: TyId,
+}
+
+impl Piece {
+    /// The whole resource of the type `ty`.
+    pub(in crate::eval) fn whole(ty: TyId) -> Piece {
+        Piece {
+            keys: Vec::new(),
+            steps: Vec::new(),
+            ty,
+        }
+    }
+}
+
+/// The target of a `:=` binding: a part of an own resource of the type `ty`, or of the input
+/// `port` of a child. It refers, so it charges nothing.
+#[derive(Clone)]
+pub(in crate::eval) enum Target {
     Own {
         kind: Kind,
         id: usize,
         ty: TyId,
         path: PathId,
+        piece: Piece,
     },
     Child {
         inst: usize,
         path: PathId,
         port: Port,
+        piece: Piece,
     },
+}
+
+impl Target {
+    /// The part of the resource that the target names.
+    pub(in crate::eval) fn piece(&self) -> &Piece {
+        match self {
+            Target::Own { piece, .. } | Target::Child { piece, .. } => piece,
+        }
+    }
 }
 
 impl Evaluator<'_> {
@@ -89,10 +125,7 @@ impl Evaluator<'_> {
         (name, key): (Sym, Option<u32>),
         binder: Option<Sym>,
     ) -> Val {
-        let id = self
-            .elab
-            .work
-            .add_need((name, key), kind == Kind::Output, binder, pos);
+        let id = self.elab.work.add_need((name, key), kind, binder, pos);
         Val::Handle(Handle::Res {
             kind,
             id,
@@ -142,50 +175,93 @@ impl Evaluator<'_> {
         true
     }
 
-    /// The `S018` data of the second binding at `pos` of the resource `subject`, whose first
-    /// binding is at `first` and whose declaration is at `decl`.
+    /// The `S018` data of the second binding at `pos` of the part `part` of the resource
+    /// `subject`, whose first binding is at `first` and whose declaration is at `decl`.
     pub(super) fn second_binding(
         &self,
         pos: Pos,
-        subject: Subject,
+        (subject, part): (Subject, String),
         first: Here,
         decl: Pos,
     ) -> Breach {
         match self.again(pos, first) {
-            Some(h) => Breach::SecondIn { r: subject, h },
+            Some(h) => Breach::SecondIn {
+                r: subject,
+                part,
+                h,
+            },
             None => Breach::Second {
                 r: subject,
+                part,
                 b: first.0,
                 d: decl,
             },
         }
     }
 
-    /// Records the binding of `t` to `value`. The second binding of one target is an `S018`,
-    /// and the first binding keeps its position for its text.
+    /// Records the binding of `t` to `value` at `pos`. A binding whose part overlaps an earlier
+    /// binding of its resource is an `S018`, the second binding of the part. Only the first such
+    /// binding of a resource records it, so a third binding of one resource records nothing.
     pub(super) fn bind_target(&mut self, pos: Pos, t: Target, value: Agg) {
-        let here = (pos, self.call);
+        let keys = t.piece().keys.clone();
+        let part = t.piece().steps.clone();
+        let bound = Bound {
+            keys: keys.clone(),
+            site: (pos, self.call),
+        };
         let sink = match t {
-            Target::Own { kind, id, ty, path } => {
-                if let Some((1, first, subject, decl)) = self.elab.work.bind_own(id, here) {
-                    let x = self.second_binding(pos, subject, first, decl);
-                    self.elab.work.record_breach(pos, x);
+            Target::Own {
+                kind, id, ty, path, ..
+            } => {
+                if let Some(n) = self.elab.work.need(id) {
+                    let subject = Subject::Own(n.name, n.key, n.kind == Kind::Output);
+                    let x = if n.parts.clash {
+                        None
+                    } else {
+                        n.parts.overlap(&keys).map(|e| {
+                            self.second_binding(pos, (subject, String::new()), e.site, n.pos)
+                        })
+                    };
+                    let clash = x.is_some();
+                    if let Some(x) = x {
+                        self.elab.work.record_breach(pos, x);
+                    }
+                    if let Some(parts) = self.elab.work.need_parts(id) {
+                        parts.add(bound, clash);
+                    }
                 }
                 let ty = self.tys.get(ty).clone();
-                Sink::Own { kind, ty, path }
+                Sink::Own {
+                    kind,
+                    ty,
+                    path,
+                    part,
+                }
             }
-            Target::Child { inst, path, port } => {
-                let (count, first) = self.elab.work.bind_input(inst, port.id(), here);
-                if count == 1 {
+            Target::Child {
+                inst, path, port, ..
+            } => {
+                let parts = self.elab.work.input_parts(inst, port.id());
+                let earlier = if parts.clash {
+                    None
+                } else {
+                    parts.overlap(&keys).cloned()
+                };
+                let clash = earlier.is_some();
+                if let Some(e) = earlier {
                     let decl = self.elab.work.child(inst).map_or(pos, |child| child.pos);
                     let subject = Subject::Input {
                         child: inst,
                         port: port.sym,
                         key: port.key,
                     };
-                    let x = self.second_binding(pos, subject, first, decl);
+                    let x = self.second_binding(pos, (subject, String::new()), e.site, decl);
                     self.elab.work.record_breach(pos, x);
                 }
+                self.elab
+                    .work
+                    .input_parts(inst, port.id())
+                    .add(bound, clash);
                 let ty = self.tys.get(port.ty).clone();
                 Sink::Child {
                     index: inst,
@@ -193,29 +269,69 @@ impl Evaluator<'_> {
                     port: port.sym,
                     key: port.key,
                     ty,
+                    part,
                 }
             }
         };
         self.elab.work.add_bind(Bind { sink, value, pos });
     }
 
-    /// The binding rule at the end of a body. A missing binding of an own resource is at its
-    /// declaration, and one of a child input is at the `instance` statement. The counts
-    /// select the first child with a free input, so only the interface of that child is
-    /// searched. The records compete by position, and the text of the winner renders once
-    /// (section 6.2).
+    /// The binding rule at the end of a body (Lean `bindings`). A missing binding of an own
+    /// resource is at its declaration, and one of a child input is at the `instance` statement.
+    /// The inputs with a binding of each child, counted at the end of the body, select the first
+    /// child with a free input, so the search reads only the interface of that child. The records
+    /// compete by position, and the text of the winner renders once (section 6.2).
     pub(super) fn bindings(&self) -> Res<()> {
-        let Some((pos, x)) = self.elab.work.first_breach(&self.elab.done) else {
+        let work = &self.elab.work;
+        let mut first = work.dup().cloned();
+        let mut first_of = |at: Pos, x: Breach| {
+            if first.as_ref().is_none_or(|(q, _)| at < *q) {
+                first = Some((at, x));
+            }
+        };
+        for need in work.needs() {
+            if need.parts.list.is_empty() {
+                let subject = Subject::Own(need.name, need.key, need.kind == Kind::Output);
+                first_of(need.pos, Breach::Unbound(subject, need.binder));
+            }
+        }
+        for (k, mem) in work.mems().iter().enumerate() {
+            if mem.read.is_none() || mem.write.is_none() {
+                let x = Breach::NoPort {
+                    mem: k,
+                    write: mem.read.is_some(),
+                };
+                first_of(mem.pos, x);
+            }
+        }
+        let mut covered = vec![0usize; work.children().len()];
+        for (&(k, _), _) in work.inputs() {
+            if let Some(n) = covered.get_mut(k) {
+                *n += 1;
+            }
+        }
+        let mut free: Option<(Pos, usize)> = None;
+        for (k, child) in work.children().iter().enumerate() {
+            let inputs = self.elab.done.get(child.inst).map_or(0, |i| i.iface.inputs);
+            if covered.get(k).copied().unwrap_or(0) < inputs
+                && free.is_none_or(|(at, _)| child.pos < at)
+            {
+                free = Some((child.pos, k));
+            }
+        }
+        if let Some((at, k)) = free {
+            first_of(at, self.free_input(k));
+        }
+        let Some((pos, x)) = first else {
             return Ok(());
         };
         fail(Code::S018, pos, self.breach_text(x))
     }
 
-    /// The text of the `S018` of the first child number `k` with a free input: the free input
-    /// with the first source position.
-    pub(super) fn free_input_text(&self, k: usize) -> String {
+    /// The `S018` data of the first child number `k` with a free input: its free input with the
+    /// first source position.
+    fn free_input(&self, k: usize) -> Breach {
         let work = &self.elab.work;
-        let text = |sym: Sym| self.syms.texts.get(sym).map_or("", String::as_str);
         let iface = work
             .child(k)
             .and_then(|child| self.elab.done.get(child.inst))
@@ -223,11 +339,33 @@ impl Evaluator<'_> {
         let port = iface.and_then(|i| {
             i.ports
                 .values()
-                .filter(|q| q.input && !work.has_input(k, q.id()))
+                .filter(|q| q.input && work.input(k, q.id()).is_none())
                 .min_by_key(|q| (q.pos.line, q.pos.col, q.order))
         });
-        let name = port.map_or_else(String::new, |q| str_text(&entry_text(text(q.sym), q.key)));
-        let inst = work.child(k).map_or("", |c| c.name.as_str());
+        Breach::Input(k, port.map(|q| (q.sym, q.key)))
+    }
+
+    /// The text of the resource `r` in an `S018` text: an own resource by its source name, or
+    /// `u.p` for a child input.
+    fn subject_name(&self, r: Subject) -> String {
+        let sym_text = |sym: Sym| self.syms.texts.get(sym).map_or("", String::as_str);
+        match r {
+            Subject::Own(sym, key, true) => str_text(&entry_text(sym_text(sym), key)),
+            Subject::Own(sym, key, false) => entry_text(sym_text(sym), key),
+            Subject::Input { child, port, key } => {
+                let u = self.elab.work.child(child).map_or("", |c| c.name.as_str());
+                format!("{u}.{}", str_text(&entry_text(sym_text(port), key)))
+            }
+        }
+    }
+
+    /// The `S018` text of the first free input `port` of the child number `k` (section 6.2).
+    fn free_input_text(&self, k: usize, port: Option<(Sym, Option<u32>)>) -> String {
+        let name = port.map_or_else(String::new, |(sym, key)| {
+            let text = self.syms.texts.get(sym).map_or("", String::as_str);
+            str_text(&entry_text(text, key))
+        });
+        let inst = self.elab.work.child(k).map_or("", |c| c.name.as_str());
         format!(
             "the input `{name}` of the instance `{inst}` has no binding; \
              bind it with `{inst}.{name} := ...;`"
@@ -239,28 +377,21 @@ impl Evaluator<'_> {
         let work = &self.elab.work;
         let sym_text = |sym: Sym| self.syms.texts.get(sym).map_or("", String::as_str);
         let at = |p: Pos| format!("{}:{}", p.line, p.col);
-        let subject = |r: Subject| match r {
-            Subject::Own(sym, key, true) => str_text(&entry_text(sym_text(sym), key)),
-            Subject::Own(sym, key, false) => entry_text(sym_text(sym), key),
-            Subject::Input { child, port, key } => {
-                let u = work.child(child).map_or("", |c| c.name.as_str());
-                format!("{u}.{}", str_text(&entry_text(sym_text(port), key)))
-            }
-        };
+        let subject = |r: Subject| self.subject_name(r);
         let mem_name = |k: usize| work.mem(k).map_or("", |m| sym_text(m.name));
         let item = |h: usize| self.item_name(h);
         let text = match x {
-            Breach::Second { r, b, d } => format!(
+            Breach::Second { r, part, b, d } => format!(
                 "`{}` has a second binding; the first binding is at {}, and the declaration is \
                  at {}; remove one of the two bindings",
-                subject(r),
+                subject(r) + &part,
                 at(b),
                 at(d)
             ),
-            Breach::SecondIn { r, h } => format!(
+            Breach::SecondIn { r, part, h } => format!(
                 "`{}` has a second binding, because the `:=` in `{}` runs again for it; run \
                  the `:=` once for each resource, for example with one call of `{}` for each",
-                subject(r),
+                subject(r) + &part,
                 item(h),
                 item(h)
             ),
@@ -276,7 +407,7 @@ impl Evaluator<'_> {
                     "`{r}` has no binding; bind it with `{r} := ...;`, or remove its declaration"
                 )
             }
-            Breach::Input(k) => self.free_input_text(k),
+            Breach::Input(k, port) => self.free_input_text(k, port),
             Breach::NoPort { mem, write: false } => format!(
                 "the memory `{}` has no `read_port`; call `read_port` on it once, or remove the \
                  memory",
