@@ -750,7 +750,7 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × 
   for bd in b.binds do
     let p := cpos bd.pos
     match bd.sink with
-    | .own k t path =>
+    | .own k t path root =>
       let start := body.size
       body ← Layout.foldLeaves fs (sub fs bd.pos) (fun body l x => do
         charge bd.pos 1
@@ -761,9 +761,9 @@ def lowerInst (fs : Layout.Fields) (i : Inst) : FM (Core.Module × Tags.Info × 
           | .wire => .let_ p y (width l.ty) e
           | .output => .assign p y e)
         noFields t.depth path t (some bd.value) body
-      -- A wire with a declared domain is a target of the tag check.
+      -- A wire with a declared domain is a target of the tag check, also by a part.
       if k == .wire then
-        if let some d := wires[path]? then
+        if let some d := wires[root]? then
           for s in body.extract start body.size do
             if let .let_ _ y .. := s then
               info := { info with wires := info.wires.push (y, d) }
