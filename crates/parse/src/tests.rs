@@ -1755,6 +1755,40 @@ fn a_number_is_below_2_pow_65536() {
 }
 
 #[test]
+fn a_separator_keeps_the_value_and_the_bound() {
+    let dump = |input: &str| parse(input).dump().unwrap().unwrap();
+    for (with, without) in [
+        ("1_000_000", "1000000"),
+        ("0xFFFF_F000", "4294963200"),
+        ("0b0110_0011", "99"),
+        ("0_8", "8"),
+        ("t.1_0", "t.10"),
+        ("x[1_5:0_8]", "x[15:8]"),
+        ("UInt[1_6](0x0000_1000.u(3_2))", "UInt[16](4096.u(32))"),
+        (
+            "match (x) { 1_0 => 1, -0x1_0 => 2, _ => 0 }",
+            "match (x) { 10 => 1, -16 => 2, _ => 0 }",
+        ),
+    ] {
+        assert_eq!(
+            dump(&format!("const X: T = {with};")),
+            dump(&format!("const X: T = {without};")),
+            "{with}"
+        );
+    }
+    let literal = |text: &str| first_error(&format!("const X: T = {text};"));
+    let hit = Some((Code::S001, 1, 14));
+    assert_eq!(literal(&format!("0x{}f", "f_".repeat(16383))), None);
+    assert_eq!(literal(&format!("0x1{}", "_0".repeat(16384))), hit);
+    assert_eq!(literal(&format!("{}7", "0_".repeat(100_000))), None);
+    // A misplaced `_` starts a name after the number.
+    assert_eq!(literal("1__0"), Some((Code::S001, 1, 15)));
+    assert_eq!(literal("0x_FF"), Some((Code::S001, 1, 15)));
+    assert_eq!(literal("1_0x5"), Some((Code::S001, 1, 17)));
+    assert_eq!(literal("-1_0.u(8)"), hit);
+}
+
+#[test]
 fn the_default_syntax_depth_is_4096() {
     let max = DEFAULT_SYNTAX_DEPTH;
     assert_eq!(max, 4096);
@@ -2896,7 +2930,7 @@ fn a_minus_before_a_width_call_is_s001_at_the_minus() {
 proptest! {
     #[test]
     fn a_minus_before_any_width_call_is_s001(
-        n in "(0|[1-9][0-9]{0,5}|0x[0-9a-fA-F]{1,6}|0b[01]{1,8})",
+        n in "(0|[1-9](_?[0-9]){0,5}|0x[0-9a-fA-F](_?[0-9a-fA-F]){0,5}|0b[01](_?[01]){0,7})",
         g in "(u|s|std::prelude::u|std::prelude::s|b::u|a::b::s)",
         space in "( ?)",
     ) {
