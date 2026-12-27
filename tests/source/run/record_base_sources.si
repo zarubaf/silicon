@@ -1,0 +1,54 @@
+// The base of a record literal can be each kind of value (ADR 0052, F85): an input, a wire, a
+// `const`, a function call, another record literal, the zero `P()`, a child output, a part of a
+// register, a group, a value of a generic struct, and a static local. A literal with an entry for
+// each field still evaluates its base. A field with an entry does not read the field of the base.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+struct V(comptime T: Type) { data: T, valid: Bool, }
+struct Box { p: P, n: UInt[4], }
+const K: P = P { a: true, b: 9 };
+fn flip(p: P) -> P {
+    return P { a: !p.a, ..p };
+}
+module Child() {
+    input i: P;
+    output c: P;
+    c := P { b: i.b +% 1, ..i };
+}
+module M() {
+    input x: P;
+    input y: UInt[4];
+    input v: V[UInt[4]];
+    output o1: P;
+    output o2: P;
+    output o3: P;
+    output o4: P;
+    output o5: P;
+    output o6: P;
+    output o7: P;
+    output o8: P;
+    output o9: V[UInt[4]];
+    output o10: P;
+    output o11: P;
+    wire w: P;
+    reg r: Box = Box { p: P(), n: 0 };
+    instance ch = Child();
+    ch.i := x;
+    w := P { b: y, ..x };
+    r := Box { n: r.n +% 1, p: P { b: y, ..x } };
+    let s = P { b: 3, ..K };
+    o1 := P { a: !x.a, ..x };
+    o2 := P { a: true, ..w };
+    o3 := P { b: y, ..K };
+    o4 := P { b: 1, ..flip(x) };
+    o5 := P { a: false, ..P { b: y, ..x } };
+    o6 := P { b: y, ..P() };
+    o7 := P { ..ch.c };
+    o8 := P { a: true, ..r.p };
+    o9 := V[UInt[4]] { data: y, ..v };
+    o10 := P { a: x.a, b: y, ..(w) };
+    o11 := P { ..s };
+}
+// STEP in=(clock$0rst true v.data 1 v.valid true x.a false x.b 3 y 4) out=(o1.a true o1.b 3 o10.a false o10.b 4 o11.a true o11.b 3 o2.a true o2.b 4 o3.a true o3.b 4 o4.a true o4.b 1 o5.a false o5.b 4 o6.a false o6.b 4 o7.a false o7.b 4 o8.a true o8.b 0 o9.data 4 o9.valid true)
+// STEP in=(clock$0rst false v.data 7 v.valid false x.a true x.b 15 y 0) out=(o1.a false o1.b 15 o10.a true o10.b 0 o11.a true o11.b 3 o2.a true o2.b 0 o3.a true o3.b 0 o4.a false o4.b 1 o5.a false o5.b 0 o6.a false o6.b 0 o7.a true o7.b 0 o8.a true o8.b 0 o9.data 0 o9.valid false)
+// STEP in=(clock$0rst false v.data 2 v.valid true x.a false x.b 8 y 11) out=(o1.a true o1.b 8 o10.a false o10.b 11 o11.a true o11.b 3 o2.a true o2.b 11 o3.a true o3.b 11 o4.a true o4.b 1 o5.a false o5.b 11 o6.a false o6.b 11 o7.a false o7.b 9 o8.a true o8.b 0 o9.data 11 o9.valid true)

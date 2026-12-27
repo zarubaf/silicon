@@ -1,0 +1,24 @@
+// A record literal with a base gives the core IR of the positional constructor with the entry
+// values and the fields of the base in field order (ADR 0052, F85). The base evaluates one time,
+// so a field of a base that reads a register is a part of that read. `y` and `z` get the same
+// lines, and the hold of `r` reads `r$on` and `r$tag` with no new node.
+// TOP M()
+// CHECK: (next r$count (add r$count (const 4 1)))
+// CHECK-NEXT: (next r$on r$on)
+// CHECK-NEXT: (next r$tag r$tag)
+// CHECK-NEXT: (assign y$count x)
+// CHECK-NEXT: (assign y$on r$on)
+// CHECK-NEXT: (assign y$tag r$tag)
+// CHECK-NEXT: (assign z$count x)
+// CHECK-NEXT: (assign z$on r$on)
+// CHECK-NEXT: (assign z$tag r$tag)
+struct C { count: UInt[4], tag: UInt[2], on: Bool, }
+module M() {
+    input x: UInt[4];
+    output y: C;
+    output z: C;
+    reg r: C = C { count: 0, tag: 1, on: true };
+    r := C { count: r.count +% 1, ..r };
+    y := C(x, r.tag, r.on);
+    z := C { count: x, ..r };
+}

@@ -1,0 +1,10 @@
+// S010: a static integer as the base of a record literal has no struct type.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: expected P, but the value is Int
+    o := P { a: x, ..5 };
+}

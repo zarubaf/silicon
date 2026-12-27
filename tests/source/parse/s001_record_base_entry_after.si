@@ -1,0 +1,4 @@
+// S001: the base of a record literal comes last, so no entry follows it.
+// expected-error S001 @+2
+// expected-message: expected `}`
+const X: T = P { ..b, a: x };

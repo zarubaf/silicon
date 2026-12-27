@@ -1,0 +1,11 @@
+// S010: a base that is no struct value is the error of a typed use at the type of the literal.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    input y: UInt[4];
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: expected P, but the value is UInt[4]
+    o := P { a: x, ..y };
+}

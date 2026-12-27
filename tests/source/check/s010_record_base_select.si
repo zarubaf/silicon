@@ -1,0 +1,11 @@
+// S010: a select of integers as the base of a record literal gets its type at the typed use of
+// the base, and a struct type is no integer type.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: expected P, but the value is Int
+    o := P { a: x, ..if (x) { 1 } else { 2 } };
+}

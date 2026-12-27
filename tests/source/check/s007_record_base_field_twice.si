@@ -1,0 +1,10 @@
+// S007: a second entry of a field is an error also with a base, before the typed use of the base.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S007 @+2
+    // expected-message: the field `a` has a value here and at 9:14; give each field one value
+    o := P { a: x, a: !x, ..5 };
+}

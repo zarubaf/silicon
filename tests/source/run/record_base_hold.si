@@ -1,0 +1,27 @@
+// The hold of a register with the update form (ADR 0052, F85): `r := C { count: r.count +% 1,
+// ..r };` keeps each other field of `r`. A second register takes a field from an input and keeps
+// the rest, and a third one keeps each field with a base and no entry.
+// TOP M()
+struct C { count: UInt[4], tag: UInt[2], on: Bool, }
+module M() {
+    input go: Bool;
+    input t: UInt[2];
+    output o: C;
+    output p: C;
+    output q: C;
+    reg r: C = C { count: 0, tag: 1, on: true };
+    reg s: C = C { count: 5, tag: 2, on: false };
+    reg u: C = C { count: 9, tag: 3, on: true };
+    r := C { count: r.count +% 1, ..r };
+    s := if (go) { C { tag: t, ..s } } else { C { on: !s.on, count: s.count -% 1, ..s } };
+    u := C { ..u };
+    o := r;
+    p := s;
+    q := u;
+}
+// STEP in=(clock$0rst true go false t 0) out=(o.count 0 o.tag 0 o.on false p.count 0 p.tag 0 p.on false q.count 0 q.tag 0 q.on false)
+// STEP in=(clock$0rst false go true t 2) out=(o.count 0 o.tag 1 o.on true p.count 5 p.tag 2 p.on false q.count 9 q.tag 3 q.on true)
+// STEP in=(clock$0rst false go false t 3) out=(o.count 1 o.tag 1 o.on true p.count 5 p.tag 2 p.on false q.count 9 q.tag 3 q.on true)
+// STEP in=(clock$0rst false go true t 0) out=(o.count 2 o.tag 1 o.on true p.count 4 p.tag 2 p.on true q.count 9 q.tag 3 q.on true)
+// STEP in=(clock$0rst false go false t 1) out=(o.count 3 o.tag 1 o.on true p.count 4 p.tag 0 p.on true q.count 9 q.tag 3 q.on true)
+// STEP in=(clock$0rst false go false t 1) out=(o.count 4 o.tag 1 o.on true p.count 3 p.tag 0 p.on false q.count 9 q.tag 3 q.on true)

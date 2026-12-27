@@ -1,0 +1,11 @@
+// S010: the checks of the entries come before the typed use of the base, so an unknown field is
+// the first error, also with a base of no struct.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: `P` has no field `c`; select a field that `P` declares
+    o := P { c: x, ..5 };
+}

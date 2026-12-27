@@ -1,0 +1,11 @@
+// S005: the base of a record literal is an argument of a constructor, so in a static position a
+// port there is an error of pass 4.
+// TOP M()
+struct S { n: Nat, m: Nat, }
+module M() domains() {
+    input x: S;
+    // expected-error S005 @+2
+    // expected-message: `x` is a port; write a static value at a static position, for example a literal, a `const`, or a `comptime` parameter
+    output o: UInt[S { n: 4, ..x }.n];
+    o := 0;
+}

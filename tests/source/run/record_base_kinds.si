@@ -1,0 +1,18 @@
+// The base of a record literal gives each kind of field (ADR 0052, F85): an array, a tuple, a
+// nested struct, a `Bool`, and an enum. The entries change some fields, and the base gives the
+// rest in field order.
+// TOP M()
+enum K: UInt[2] { A = 0, B = 1, C = 2, }
+struct P { a: Bool, b: UInt[4], }
+struct W { v: [UInt[2]; 2], t: (Bool, UInt[2]), p: P, on: Bool, k: K, }
+module M() {
+    input x: P;
+    input y: UInt[2];
+    output o: W;
+    output q: W;
+    let base = W { v: [1, 2], t: (false, 3), p: P { a: true, b: 7 }, on: true, k: K::B };
+    o := W { t: (x.a, y), ..base };
+    q := W { v: [y, y], p: x, k: K::C, ..W { on: x.a, ..base } };
+}
+// STEP in=(clock$0rst true x.a false x.b 3 y 0) out=(o.v.0 1 o.v.1 2 o.t.0 false o.t.1 0 o.p.a true o.p.b 7 o.on true o.k.tag 1 q.v.0 0 q.v.1 0 q.t.0 false q.t.1 3 q.p.a false q.p.b 3 q.on false q.k.tag 2)
+// STEP in=(clock$0rst false x.a true x.b 12 y 2) out=(o.v.0 1 o.v.1 2 o.t.0 true o.t.1 2 o.p.a true o.p.b 7 o.on true o.k.tag 1 q.v.0 2 q.v.1 2 q.t.0 false q.t.1 3 q.p.a true q.p.b 12 q.on true q.k.tag 2)
