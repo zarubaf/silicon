@@ -692,6 +692,15 @@ ADR 0052 adds these charges ([the front-end spec](2026-10-09-frontend.md), secti
   Then the copies of the entry values and of the base charge, as the arguments of a constructor do.
   The construction charges the recursive size of the result, after the checks of the entries (**Construction**, above).
   The name of a field costs nothing, because the struct type maps it to the index of its field.
+  The base charges its copy one time, at the step of the copies.
+  Each field without an entry is then the field of the base, as the selection `b.f` gives it.
+  A selection only refers to a value, so such a field has no charge of its own.
+  A field without a hardware leaf of a reference is different: it charges its zero size (section 5.1).
+  Thus the twin `P(x, b.b, b.c)` of `P { a: x, ..b }` has another charge.
+  The twin evaluates three more nodes: a second name `b` and a field node for `b.b` and for `b.c`.
+  It also copies the two fields, where the literal copies the base `b` one time.
+  For an input `b` of a struct of three `UInt[8]` fields, `cost` gives 128 for the literal and 129 for the twin.
+  The budget files `cost_record_base.si` and `cost_record_base_twin.si` pin the two totals.
 - **Part binding.**
   A whole binding charges as before, so the fuel of each program without a part binding does not change.
   Each step of a part binding charges as a step of a target does (front-end spec, section 5.2).
