@@ -31,6 +31,7 @@ method resolve::Resolved::implicit_domain
 method resolve::Resolved::is_prelude_item
 method resolve::Resolved::item
 method resolve::Resolved::map_path
+method resolve::Resolved::package_of
 method resolve::Resolved::port_info_struct
 method resolve::Resolved::prelude_struct
 method resolve::Resolved::receiver
