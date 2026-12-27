@@ -1,0 +1,4 @@
+// S001: a group around a call result is no head of a record literal, so the `{` ends the value.
+// expected-error S001 @+2
+// expected-message: expected `;`
+const X: T = (f()) { a: 1 };

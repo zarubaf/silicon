@@ -1,6 +1,6 @@
 // The record literal of ADR 0052 (F85): a head, then the entries in braces in written order. A
 // short entry `f` means `f: f`, a `,` can end the entries, and a head is a name, a path, or an
-// index of a head.
+// index of a head. Parentheses make no node, so a head in parentheses stays a head.
 const A: T = P { a: x, b: y };
 const B: T = P { b, a: !x, };
 const C: T = P {};
@@ -12,8 +12,13 @@ const H: T = P { a: 1 }.a + P { a: 2 }.a;
 const I: T = [P { a: 1 }, P { a: 2 }][0];
 const J: T = f(P { a: 1 }, Q {});
 const K: T = if (P { a: x }.a) { P { a: y } } else { P { a: z } };
+const L: T = (P) { a: 1 };
+const M: T = ((b::V)[T]) { x };
+const N: T = ((P)) {};
 fn f() -> Bool {
     comptime for i in 0..N { }
+    comptime for i in 0..(N) { }
+    comptime for i in 0..((b::N)[2]) { }
     comptime for i in 0..(P { n: 2 }.n) { }
     comptime for i in 0..[P { n: 2 }][0].n { }
     comptime for i in 0..f(P { n: 2 }) { }
