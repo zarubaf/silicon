@@ -1,0 +1,8 @@
+// S013: the selector `.1_0` is the selector 10, and the text names the value, not the source spelling (F87).
+// TOP M()
+module M() {
+    let t = (1, 2);
+    // expected-error S013 @+2
+    // expected-message: the selector 10 is out of range for (Int, Int)
+    let b = t.1_0;
+}
