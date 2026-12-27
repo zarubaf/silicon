@@ -2,4 +2,4 @@
   (root (aliases (base 0) (util 1) (rocket 2)))
   (package 0 "base" "0.1.0" "path+base" 9b003d494da147d53d2635f2345c58bcc6d3a3cf1d300a7e84a58eae14967a3a "base/lib.si" (aliases))
   (package 1 "util" "0.1.0" "path+util" d5947c5c9f11b7c697ec20742552643ebc15a933f11f97242ca90ee2bf2779dd "util/lib.si" (aliases (base 0)))
-  (package 2 "rocket" "0.1.0" "path+rocket" 47b956778c9772f802508ba91f2cc0c419389bdd512cdac86a8bfca357b153cd "rocket/lib.si" (aliases (base 0) (util 1))))
+  (package 2 "rocket" "0.1.0" "path+rocket" ddea4270ac7266ce02f96d256389400d742573fdbd84aa6464cd39684ec6845b "rocket/lib.si" (aliases (base 0) (util 1))))
