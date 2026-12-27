@@ -13,11 +13,13 @@ method package::Map::check_digests
 method package::Map::lean_paths
 method package::Map::paths
 method package::Map::workspace
+method package::Member::file
 method package::PackageId::serialize
 method package::Workspace::borrowed
 method package::Workspace::expand
 method package::Workspace::files
 method package::Workspace::path
+method package::Workspace::root_files
 method package::Workspace::table
 method package::Workspace::try_map
 mod package::sha256
@@ -28,6 +30,7 @@ struct package::Error
 struct package::Extern
 struct package::FileInfo
 struct package::Map
+struct package::Member
 struct package::PackageId
 struct package::Pkg
 struct package::Workspace
