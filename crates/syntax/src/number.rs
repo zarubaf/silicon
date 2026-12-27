@@ -3,9 +3,9 @@
 //! 2^65536 is an error token, as in the Lean lexer.
 
 /// Whether the text of a number literal, with its `0x` or `0b` prefix, has a value below
-/// 2^65536. No width is larger, so a larger literal has no use. The check reads each digit
-/// once, except at the boundary of a decimal literal, where it converts at most 19729
-/// digits.
+/// 2^65536. No width is larger, so a larger literal has no use. A separator `_` counts for no
+/// digit (F87). The check reads each digit once, except at the boundary of a decimal literal,
+/// where it converts at most 19729 digits.
 pub fn literal_in_bounds(text: &str) -> bool {
     // Digit counts for 2^65536 - 1: 16384 hex digits, 65536 binary digits, and in
     // decimal every count up to 19728 is below, and 19729 needs the exact check.
@@ -14,6 +14,7 @@ pub fn literal_in_bounds(text: &str) -> bool {
         (_, Some(d)) => (d, 0, 65536),
         _ => (text, 0, 0),
     };
+    let digits: String = digits.chars().filter(|c| *c != '_').collect();
     let digits = digits.trim_start_matches('0');
     match (hex, bin) {
         (16384, _) => digits.len() <= 16384,
