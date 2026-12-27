@@ -533,4 +533,25 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 #guard exprText (.unary p .inv (.method p (n 1) (fn "u") [n 8])) == "~1.u(8)"
 #guard exprText (.method p (.unary p .neg (n 1)) (fn "s") [n 8]) == "(-1).s(8)"
 
+
+-- The record literal (F85): one line and the short form.
+#guard exprText (.record p (v "P") [.mk (nm "a") (v "x"), .mk (nm "b") (v "b")]) == "P { a: x, b }"
+#guard exprText (.record p (v "P") []) == "P {}"
+#guard exprText (.field p (.record p (v "P") [.mk (nm "a") (n 1)]) (nm "a")) == "P { a: 1 }.a"
+#guard exprDump (.record p (v "P") [.mk (nm "a") (v "x")]) ==
+  "(record (name \"P\") ((\"a\" (name \"x\"))) none)"
+#guard exprDump (.record p (v "P") [.mk (nm "a") (v "a")]) ==
+  "(record (name \"P\") ((\"a\" (name \"a\"))) none)"
+#guard exprDump (.record p (v "P") []) == "(record (name \"P\") () none)"
+-- A bound of a `comptime for` with a record literal on its spine prints in parentheses.
+#guard (Stmt.ctFor p (nm "i") (n 0) (.field p (.record p (v "P") [.mk (nm "n") (n 2)])
+    (nm "n")) []).print 0 == "comptime for i in 0 .. (P { n: 2 }.n) {}\n"
+#guard (Stmt.ctFor p (nm "i") (n 0) (bin .concat (.record p (v "P") []) (v "b")) []).print 0 ==
+  "comptime for i in 0 .. (P {} ## b) {}\n"
+#guard (Stmt.ctFor p (nm "i") (n 0) (.cond p (v "c") (.field p (.record p (v "P")
+    [.mk (nm "n") (n 2)]) (nm "n")) (n 3)) []).print 0 ==
+  "comptime for i in 0 .. if (c) { P { n: 2 }.n } else { 3 } {}\n"
+#guard (Stmt.ctFor p (nm "i") (.call p (v "f") [.record p (v "P") []]) (v "N") []).print 0 ==
+  "comptime for i in f(P {}) .. N {}\n"
+
 end Silicon.Source.Test.Print

@@ -4755,4 +4755,11 @@ def pbKids (first second : String) : String :=
 #guard elabUnits (pbTypes ++ "module M() domains(clk) {\n  output o: N;\n  o.a.a := true;\n" ++
   "  o.a.b := true;\n  o.c := (true, true, true);\n}\n") "M" == 116
 
+-- The head of a record literal is a static position (F85), also inside an index of the head.
+def recHead (o head : String) : String :=
+  "struct S(comptime N: Nat) { a: UInt[N] }\nmodule M() {\n  input x: UInt[4];\n" ++
+    s!"  output o: {o};\n  o := {head} \{ a: 1 };\n}\n"
+#guard cost (recHead "S[4]" "x") "M" == "S005 5:8"
+#guard cost (recHead "S[4]" "S[x]") "M" == "S005 5:10"
+
 end Silicon.Source.Test.Elab
