@@ -1075,3 +1075,37 @@ fn an_operand_of_a_concatenation_is_a_uint_or_a_bool() {
         assert_eq!(sil(&cats_of(body), "M"), want, "{body}");
     }
 }
+
+#[test]
+fn a_width_call_lowers_as_its_typed_form() {
+    for (call, typed) in [
+        ("  y := 3.u(4);", "  y := UInt[4](3);"),
+        (
+            "  y := if (c) { 1.u(4) } else { 2.u(4) };",
+            "  y := if (c) { 1 } else { 2 };",
+        ),
+    ] {
+        let got = sil(&select_of(call), "M");
+        assert!(valid(&got), "{call}: {got}");
+        assert_eq!(got, sil(&select_of(typed), "M"), "{call}");
+    }
+    let generic = format!(
+        "fn z(comptime N: Nat) -> UInt[N] {{ return 0.u(N); }}\n{}",
+        select_of("  y := z(4);")
+    );
+    assert_eq!(sil(&generic, "M"), sil(&select_of("  y := 0;"), "M"));
+    let concat = select_of("  output z: UInt[6];\n  z := x ## 0.u(2);\n  y := x;");
+    assert!(
+        sil(&concat, "M").contains("(assign z (concat x (const 2 0)))"),
+        "{}",
+        sil(&concat, "M")
+    );
+    for (body, want) in [
+        ("  y := x.u(4);", "S010 7:8"),
+        ("  y := (if (c) { 1 } else { 2 }).u(4);", "S011 7:9"),
+        ("  let w = x;\n  y := 1.u(w);", "S011 8:8"),
+        ("  y := 1.u(8);", "S010 7:3"),
+    ] {
+        assert_eq!(sil(&select_of(body), "M"), want, "{body}");
+    }
+}
