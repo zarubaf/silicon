@@ -368,8 +368,20 @@ theorem staticValue_f (p : Pos) (s : String) (v : Val) :
 theorem memWord_f (p : Pos) (t : Ty) : Follows cap (memWord p t) (memWord p t) := by
   unfold memWord; follows [notHandle_f]
 
+theorem noType_f (x : Part) : Follows cap (noType x) (noType x) := by
+  unfold noType; follows
+
+theorem waitFirst_f (v : Val) : Follows cap (waitFirst v) (waitFirst v) := by
+  unfold waitFirst; follows [noType_f]
+
+theorem staticWait_f (v : Val) : Follows cap (staticWait v) (staticWait v) := by
+  unfold staticWait; follows [noType_f]
+
+theorem untyped_f (q : Pos) (x : Part) : Follows cap (untyped q x : M α) (untyped q x) := by
+  unfold untyped; follows [waitFirst_f]
+
 theorem memDepth_f (p : Pos) (v : Val) : Follows cap (memDepth p v) (memDepth p v) := by
-  unfold memDepth; follows
+  unfold memDepth; follows [waitFirst_f]
 
 theorem handleTy_f (p : Pos) (k : PrimType) (vs : List Val) :
     Follows cap (handleTy p k vs) (handleTy p k vs) := by
@@ -386,9 +398,6 @@ theorem readRef_f (p : Pos) (b : Base) (t : Ty) (k : Nat) :
 theorem readHandle_f (p : Pos) (k : Nat) (h : Handle) :
     Follows cap (readHandle p k h) (readHandle p k h) := by
   unfold readHandle; follows [readAgg_f]
-
-theorem untyped_f (q : Pos) : Follows cap (untyped q : M α) (untyped q) := by
-  unfold untyped; follows
 
 theorem baseData_f (p : Pos) (v : Val) : Follows cap (baseData p v) (baseData p v) := by
   unfold baseData; follows [readHandle_f, untyped_f]
@@ -411,6 +420,9 @@ end
 
 theorem data_f (p : Pos) (v : Val) : Follows cap (data p v) (data p v) := by
   unfold data; follows [readPart_f, baseData_f]
+
+theorem armData_f (p : Pos) (v : Val) : Follows cap (armData p v) (armData p v) := by
+  unfold armData; follows [data_f]
 
 theorem dataAt_f (p : Pos) (t : Ty) (v : Val) : Follows cap (dataAt p t v) (dataAt p t v) := by
   unfold dataAt; follows [data_f]
@@ -578,11 +590,6 @@ theorem shared_f (pos : Pos) (c : Hw) (n : Nat) :
     Follows cap (shared pos c n) (shared pos c n) := by
   unfold shared; follows
 
-theorem mux_f (p : Pos) (c : Hw) (a b : Val) :
-    Follows cap (mux p c a b) (mux p c a b) := by
-  unfold mux; follows [walked_f, armPart_f _ _ _ (ifLeaf_f _ _), shared_f,
-    armWalk_f _ _ _ _ (ifLeaf_f _ _)]
-
 theorem packHw_f (p : Pos) (w : Nat) (ps : List (Ty × Agg)) :
     Follows cap (packHw p w ps) (packHw p w ps) := by
   unfold packHw; follows
@@ -749,7 +756,7 @@ theorem infoOf_f (p : Pos) (t : Ty) : Follows cap (infoOf p t) (infoOf p t) := b
 
 theorem typeInfoArg_f (p : Pos) (v : Val) :
     Follows cap (typeInfoArg p v) (typeInfoArg p v) := by
-  unfold typeInfoArg; follows
+  unfold typeInfoArg; follows [waitFirst_f]
 
 theorem counts_f (p : Pos) (t : Ty) : Follows cap (counts p t) (counts p t) := by
   unfold counts; follows
@@ -789,9 +796,36 @@ theorem tupleOf_f (p : Pos) (xs : List Agg) :
     Follows cap (tupleOf p xs) (tupleOf p xs) := by
   unfold tupleOf; follows [made_f]
 
+theorem selectNode_f (q : Pos) (kw : String) (t : Ty) (cs vs : List Hw) :
+    Follows cap (selectNode q kw t cs vs) (selectNode q kw t cs vs) := by
+  unfold selectNode; follows
+
+theorem selectArms_f (q : Pos) (t : Ty) :
+    ∀ (ps : List Part) (as : List Pos), Follows cap (selectArms q t ps as) (selectArms q t ps as)
+  | .select r kw cs qs bs :: ps, a :: as => by
+    rw [selectArms.eq_def]; dsimp only
+    follows [selectArms_f r t qs bs, selectArms_f q t ps as, selectNode_f, conform_f]
+  | .value v :: ps, a :: as => by
+    rw [selectArms.eq_def]; dsimp only; follows [selectArms_f q t ps as, conform_f]
+    all_goals contradiction
+  | .empty _ :: ps, a :: as | .array .. :: ps, a :: as | .tuple .. :: ps, a :: as => by
+    rw [selectArms.eq_def]; dsimp only; follows [selectArms_f q t ps as]
+    all_goals contradiction
+  | [], _ => by rw [selectArms.eq_def]; dsimp only; follows
+  | _ :: _, [] => by rw [selectArms.eq_def]; dsimp only; follows
+
+theorem selectUse_f (p : Pos) (t : Ty) (q : Pos) (kw : String) (cs : List Hw) (ps : List Part)
+    (as : List Pos) :
+    Follows cap (selectUse p t q kw cs ps as) (selectUse p t q kw cs ps as) := by
+  unfold selectUse; follows [selectNode_f, selectArms_f, untyped_f]
+
+theorem arrayParts_f (p : Pos) (ps : List Part) :
+    Follows cap (arrayParts p ps) (arrayParts p ps) := by
+  unfold arrayParts; follows [walked_f, conformAgg_f, selectUse_f, untyped_f, made_f]
+
 theorem arrayOf_f (p : Pos) (xs : List Agg) :
     Follows cap (arrayOf p xs) (arrayOf p xs) := by
-  unfold arrayOf; follows [walked_f, conformAgg_f, made_f]
+  unfold arrayOf; follows [arrayParts_f]
 
 mutual
   theorem build_f (p : Pos) : ∀ (t : Ty) (x : Part), Follows cap (build p t x) (build p t x)
@@ -799,6 +833,7 @@ mutual
     | t, .empty q => by rw [build.eq_def]; dsimp only; follows [bounded_f]
     | t, .array q ps => by rw [build.eq_def]; dsimp only; follows [buildAll_f p, arrayOf_f]
     | t, .tuple q ps => by rw [build.eq_def]; dsimp only; follows [buildZip_f p, tupleOf_f]
+    | t, .select q kw cs ps as => by rw [build.eq_def]; dsimp only; follows [selectUse_f]
 
   theorem buildAll_f (p : Pos) (t : Ty) :
       ∀ xs : List Part, Follows cap (buildAll p t xs) (buildAll p t xs)
@@ -819,7 +854,20 @@ theorem settle_f (p : Pos) (t : Ty) (v : Val) :
 
 theorem staticAt_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (staticAt p t v) (staticAt p t v) := by
-  unfold staticAt; follows [conform_f, static_f, settle_f]
+  unfold staticAt; follows [staticWait_f, conform_f, static_f, settle_f]
+
+theorem selectCompares_f (p : Pos) (ps : List Part) :
+    Follows cap (selectCompares p ps) (selectCompares p ps) := by
+  unfold selectCompares; follows
+
+theorem mux_f (p : Pos) (c : Hw) (a b : Val) (spots : List Pos) :
+    Follows cap (mux p c a b spots) (mux p c a b spots) := by
+  unfold mux; follows [selectCompares_f, settle_f, walked_f, armPart_f _ _ _ (ifLeaf_f _ _),
+    shared_f, armWalk_f _ _ _ _ (ifLeaf_f _ _)]
+
+theorem selectPair_f (p : Pos) (op : BinOp) (a b : Val) :
+    Follows cap (selectPair p op a b) (selectPair p op a b) := by
+  unfold selectPair; follows [settle_f, untyped_f]
 
 theorem handleWrong_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (handleWrong (α := α) p t v) (handleWrong p t v) := by
@@ -846,7 +894,7 @@ theorem siteUse_f (p : Pos) (t : Ty) (c : Bool) (v : Val) (k : Site α) :
     Follows cap (siteUse p t c v k) (siteUse p t c v k) := by
   cases k <;> unfold siteUse <;>
     follows [handleUse_f, valueUse_f, conformAgg_f, typedAgg_f, item_f, dataAt_f, settle_f,
-      conform_f, handleWrong_f, argHw_f]
+      conform_f, handleWrong_f, argHw_f, staticWait_f]
 
 theorem typedUse_f (p : Pos) (t : Ty) (c : Bool) (v : Val) (k : Site α) :
     Follows cap (typedUse p t c v k) (typedUse p t c v k) := by
@@ -1026,11 +1074,11 @@ theorem dataBitsOf_f (p : Pos) (g : String) (vs : List Val) :
 
 theorem message_f (p : Pos) (g : String) (v : Val) :
     Follows cap (message p g v) (message p g v) := by
-  unfold message; follows [data_f]
+  unfold message; follows [data_f, waitFirst_f]
 
 theorem diagnose_f (p : Pos) (g : String) (m v : Val) :
     Follows cap (diagnose p g m v) (diagnose p g m v) := by
-  unfold diagnose; follows [message_f]
+  unfold diagnose; follows [message_f, waitFirst_f]
 
 theorem readOf_f (p : Pos) (g : String) (vs : List Val) :
     Follows cap (readOf p g vs) (readOf p g vs) := by
@@ -1127,11 +1175,12 @@ theorem onehotLeaf_f (p : Pos) (cs : List Hw) (t : Ty) (as : List Agg) :
     Follows cap (onehotLeaf p cs t as) (onehotLeaf p cs t as) := by
   unfold onehotLeaf; follows [litAt_f, armsType_f, hwNode_f]
 
-theorem matchHw_f (p : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val) :
-    Follows cap (matchHw p sel keys vs) (matchHw p sel keys vs) := by
+theorem matchHw_f (p : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val)
+    (spots : List Pos) :
+    Follows cap (matchHw p sel keys vs spots) (matchHw p sel keys vs spots) := by
   unfold matchHw
-  follows [item_f, walked_f, conformAgg_f, shared_f, hwNode_f,
-    armWalk_f _ _ _ _ (onehotLeaf_f _ _), armPart_f _ _ _ (onehotLeaf_f _ _)]
+  follows [item_f, walked_f, conformAgg_f, selectUse_f, untyped_f, shared_f, hwNode_f,
+    selectCompares_f, armWalk_f _ _ _ _ (onehotLeaf_f _ _), armPart_f _ _ _ (onehotLeaf_f _ _)]
 
 theorem requestPart_f (p : Pos) (t : Ty) (v : Val) :
     Follows cap (requestPart p t v) (requestPart p t v) := by
@@ -1266,6 +1315,10 @@ theorem operand_f (p : Pos) (x : Resolve.Expr) (v : Val) :
     Follows cap (operand p x v) (operand p x v) := by
   unfold operand; follows [data_f, argHw_f]
 
+theorem binOperand_f (p : Pos) (x : Resolve.Expr) (v : Val) :
+    Follows cap (binOperand p x v) (binOperand p x v) := by
+  unfold binOperand; follows [operand_f]
+
 end helpers
 
 /-!
@@ -1335,7 +1388,7 @@ theorem ctor_f (he : ∀ e, Follows m (eval k e) (eval m e)) (p : Pos) (o : Out)
     (b : Nat) (xs : List Resolve.Expr) : Follows m (ctor k p o b xs) (ctor m p o b xs) := by
   rw [ctor.eq_def k, ctor.eq_def m]
   follows [he, args_f he, need_f, static_f, conform_f, zero_f, recordOf_f, hold_f, release_f,
-    notHandle_f]
+    notHandle_f, selectUse_f]
 
 theorem actuals_f (he : ∀ e, Follows m (eval k e) (eval m e)) (xs : List Resolve.Expr)
     (muts : List Bool) : Follows m (actuals k xs muts) (actuals m xs muts) := by

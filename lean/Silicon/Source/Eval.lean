@@ -225,10 +225,11 @@ mutual
           return some ⟨← catOf p l.pos r.pos a b, false, none⟩
         | .binary p op l r => do
           let o ← need l (← eval n l)
-          let a ← operand p l o.value
+          let a ← binOperand p l o.value
           hold o
-          let b ← operand p r (← need r (← eval n r)).value
+          let b ← binOperand p r (← need r (← eval n r)).value
           release o
+          let (a, b) ← selectPair p op a b
           comparable p op a b
           match a, b with
           | .static a, .static b =>
@@ -246,12 +247,12 @@ mutual
             unless h.ty == .bool do fail .S010 p s!"a condition is a Bool, not {h.ty.text}"
             let (a, b) ← withReader (·.guarded .arm) do
               let o ← need y (← eval n y)
-              let a ← data p o.value
+              let a ← armData p o.value
               hold o
-              let b ← data p (← need no (← eval n no)).value
+              let b ← armData p (← need no (← eval n no)).value
               release o
               return (a, b)
-            return some ⟨← mux p h a b, false, none⟩
+            return some ⟨← mux p h a b [y.pos, no.pos], false, none⟩
           | v => if ← test p v then eval n y else eval n no
         | .call p f xs k => call n p f xs 0 k
         | .method p r m f b xs k => do
@@ -300,7 +301,9 @@ mutual
         | .array p xs => do
           let es ← operands n xs fun x o => argElement x.pos o.value
           match waiting es with
-          | some q => return some ⟨.pending q (.array p (es.map (·.1))), false, none⟩
+          | some q =>
+            if joinsNow es then return some ⟨(← arrayParts p (es.map (·.1))).val, false, none⟩
+            return some ⟨.pending q (.array p (es.map (·.1))), false, none⟩
           | none => return some ⟨(← arrayOf p (values es)).val, false, none⟩
         | .select p b q i => do
           let o ← need b (← onPlace place (eval n b))
@@ -389,13 +392,14 @@ mutual
               withReader (·.guarded .arm) do
                 bindArm y bs
                 let o ← need e (← eval n e)
-                let o := { o with value := ← data p o.value }
+                let o := { o with value := ← armData p o.value }
                 hold o
                 return o
             for o in os do release o
             -- One arm `_` gives its value with no node.
             if let [o] := os then return some o
-            return some ⟨← matchHw p sel keys (os.map (·.value)), false, none⟩
+            let spots := as.map fun (.mk _ e) => e.pos
+            return some ⟨← matchHw p sel keys (os.map (·.value)) spots, false, none⟩
   termination_by (b, 3)
 
   def typeExpr (b : Nat) (t : Resolve.TypeExpr) : M Ty :=
@@ -691,6 +695,9 @@ mutual
       let a ← need x (← eval n x)
       release o
       charge p a.value.size
+      -- `T(n)` is a typed use of a select of integers (section 5.1).
+      if let .pending _ (.select q kw cs ps as) := a.value then
+        return some ⟨(← selectUse p t q kw cs ps as).val, false, none⟩
       return some ⟨.static (← conform p t (← static p a.value)), false, none⟩
     | _, _ => fail .S007 p "a constructor takes 0 or 1 argument(s)"
   termination_by (n + 1, 1)

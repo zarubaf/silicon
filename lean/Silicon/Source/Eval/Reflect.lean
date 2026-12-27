@@ -353,7 +353,9 @@ order**, step 3). A value that is not a `Type` is `S010`, with no copy charge.
 -/
 def typeInfoArg (pos : Pos) : Val → M Ty
   | .static (.type t) => pure t
-  | v => fail .S010 pos s!"`@typeInfo` takes a type, not {v.about}; {typeInfoHint v}"
+  | v => do
+    waitFirst v
+    fail .S010 pos s!"`@typeInfo` takes a type, not {v.about}; {typeInfoHint v}"
 
 /-!
 The number of fields and the variants of the type `t` at the node `p`, as the type stores them
@@ -416,6 +418,7 @@ name and the type of each record. A value of a user `FieldInfo`, also as the ele
 type of `v` and the two parts of each record, and it charges nothing.
 -/
 def structArg (pos : Pos) (v : Val) : M (List (String × Ty)) := do
+  waitFirst v
   match v with
   | .static (.array t xs) | .static (.list t xs) =>
     if preludeFieldInfo t then

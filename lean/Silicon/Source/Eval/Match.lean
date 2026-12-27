@@ -347,10 +347,11 @@ def onehotLeaf (pos : Pos) (cs : List Hw) (t : Ty) (as : List Agg) : M Hw := do
 /-!
 Steps 3 to 6 of a hardware `match` at `pos` (section 5.4). `sel` is the selector leaf with its
 mark, `keys` the key of each arm in arm order (`Cover.arms`, none for `_`), and `vs` the arm
-values:
+values. `spots` holds the positions of the arms. The steps are these.
 
 3. The arm types join as the elements of an array literal, with the join charge (`S010`
-   without a join). Then each arm converts to the joined type.
+   without a join). A select of integers has the type `Int` in the join. Then each arm converts
+   to the joined type, and a select builds at it (`selectUse`).
 4. The selects `(icmp eq sel k)` build in arm order. Each select first charges the size of a
    finite value of the type of `sel`, for its key constant (`keyLit`), before the constant
    exists. A select has `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of
@@ -359,14 +360,26 @@ values:
    Then it gets a mark at `L >= 2`.
 6. The walk over the arms (`armWalk`), with one `onehot` node for each leaf (`onehotLeaf`). A
    root of a scalar type gets no walk charge.
+
+Arms that make a select of integers (`intsSelect`) join at `Int`, which converts no static
+integer. Their marks count `L = 1`, the leaf count of a scalar type. Step 6 is then the compares
+of the arms (`selectCompares`), and the `match` waits for its type as a select of integers
+(section 5.1).
 -/
-def matchHw (pos : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val) : M Val := do
-  let xs ← vs.mapM (item pos)
-  let some j ← walked pos (commonOf (xs.map Agg.ty?))
+def matchHw (pos : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val)
+    (spots : List Pos) : M Val := do
+  let ps ← vs.mapM fun
+    | .pending _ p@(.select ..) => pure p
+    | v => do return .value (← item pos v)
+  let some j ← walked pos (commonOf (ps.map Part.ty?))
     | fail .S010 pos ("the arms of a hardware `match` have no common type; convert each arm to " ++
       "one type")
-  let xs ← xs.mapM (conformAgg pos j)
-  let l := j.info.leaves
+  let ints := intsSelect ps
+  let xs ← if ints then pure [] else ps.mapM fun
+    | .value a => conformAgg pos j a
+    | .select q kw cs qs as => selectUse pos j q kw cs qs as
+    | p => untyped pos p
+  let l := if ints then 1 else j.info.leaves
   let wild := keys.any (·.isNone)
   let ss ← (keys.filterMap id).mapM fun k => do
     charge pos (widthSize sel.ty.info.width)
@@ -375,6 +388,9 @@ def matchHw (pos : Pos) (sel : Hw) (keys : List (Option Int)) (vs : List Val) : 
   let (cs, _) := keys.foldl (fun (cs, rs) k => match k, rs with
     | some _, s :: rs => (cs.push s, rs)
     | _, rs => (cs.push r, rs)) (#[], ss)
+  if ints then
+    selectCompares pos ps
+    return .pending pos (.select pos "match" cs.toList ps spots)
   let leaf := onehotLeaf pos cs.toList
   match j with
   | .array .. | .tuple _ | .struct .. | .enum .. =>
