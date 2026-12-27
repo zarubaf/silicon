@@ -30,6 +30,8 @@ pub(super) struct Env<'a> {
     /// An `extract` is a bit range `x[hi:lo]` and a `concat` is `a ## b`, else a `resize` and a
     /// shift with an `or` (`Shape::ranges`).
     pub ranges: bool,
+    /// A constant is a width call `v.u(w)`, else `UInt[w](v)` (`Shape::width_calls`).
+    pub width_calls: bool,
 }
 
 impl Env<'_> {
@@ -87,6 +89,9 @@ impl Env<'_> {
                 .and_then(|m| self.shapes.get(m.name.text.as_str()))
                 .and_then(|shape| shape.read(&port.text, Some(&inst.text)))
                 .unwrap_or_else(|| format!("{}.{}", inst.text, port.text)),
+            Expr::Const { width, value, .. } if self.width_calls => {
+                format!("{value}.u({})", width.value)
+            }
             Expr::Const { width, value, .. } => format!("UInt[{}]({value})", width.value),
             Expr::Unary {
                 op: UnOp::Not, arg, ..

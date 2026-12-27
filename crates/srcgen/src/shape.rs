@@ -163,6 +163,8 @@ pub(super) struct Shape {
     /// The lift spells an `extract` as a bit range `x[hi:lo]` and a `concat` as `a ## b` of ADR
     /// 0049, else as a `resize` and as a shift with an `or`.
     pub ranges: bool,
+    /// The lift spells a constant as a width call `v.u(w)` of ADR 0050, else as `UInt[w](v)`.
+    pub width_calls: bool,
 }
 
 impl Shape {
@@ -258,5 +260,6 @@ pub(super) fn draw(
     Shape {
         groups,
         ranges: false,
+        width_calls: false,
     }
 }
