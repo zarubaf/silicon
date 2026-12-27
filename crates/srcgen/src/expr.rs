@@ -27,6 +27,8 @@ pub(super) struct Env<'a> {
     pub alias: HashMap<&'a str, String>,
     /// The groups of each module, by module name.
     pub shapes: &'a HashMap<&'a str, Shape>,
+    /// An `extract` is a bit range `x[hi:lo]`, else a `resize` (`Shape::ranges`).
+    pub ranges: bool,
 }
 
 impl Env<'_> {
@@ -114,6 +116,11 @@ impl Env<'_> {
                 self.source(then)?,
                 self.source(els)?
             ),
+            // Each spelling is a postfix form or in parentheses, so it can be the base of a
+            // range.
+            Expr::Extract { arg, lo, width, .. } if self.ranges => {
+                format!("{}[{}:{lo}]", self.source(arg)?, lo + width.value - 1)
+            }
             Expr::Extract { arg, lo, width, .. } => {
                 let a = self.source(arg)?;
                 let shifted = if *lo == 0 {
