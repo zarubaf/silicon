@@ -218,6 +218,7 @@ impl Evaluator<'_> {
         if !input {
             return Ok(self.resource(Kind::Output, path, tid, pos, name, binder));
         }
+        self.elab.work.add_own_input(path);
         let r = Agg::Ref(Base::Name(path), tid);
         if self.tys.meta(tid).leaves.is_zero() {
             Ok(Val::Agg(Box::new(r)))

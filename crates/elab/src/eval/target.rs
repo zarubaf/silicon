@@ -4,12 +4,14 @@
 //! local evaluates first. Each index step charges 1, evaluates its index, and gets the static
 //! check. Each index evaluates in a structural context (section 9.4). A local root gives its
 //! live value after them. The walk then runs the steps from the root outward, and the static type
-//! of each base decides. A base that is not an `Instance`
-//! handle and has no handle flag is `S017` at the start of the target. A field of an `Instance`
-//! handle selects a child input with no charge. A field and a selector `.N` of a container of a
-//! type with the handle flag charge 1, then the step gets the checks of a selection. The target
-//! is an identity, so it opens no window and charges no held root. A bit range or a bit index of
-//! a `UInt` is "Bit range as a target" (F82).
+//! of each base decides (Lean `targetStep`, cases of **Base of a target step**). A bit range or a
+//! bit index of a `UInt` is "Bit range as a target" (F82). A field of an `Instance` handle selects
+//! a child input with no charge. A field and a selector `.N` of a container of a type with the
+//! handle flag charge 1, then the step gets the checks of a selection. A step on a register, a
+//! wire, or an own output, or on a part of one, selects a part in its type (ADR 0052); a child
+//! input waits for #841. An own input and a memory are "`:=` target kind", and each other base is
+//! "Part as a `:=` target", at the start of the target. The target is an identity, so it opens no
+//! window and charges no held root.
 
 use super::bits::{BIT_TARGET, Bounds};
 use super::field::{At, InstInfo, Pick};
@@ -27,10 +29,17 @@ use resolve::{DeclId, Target as Resolved};
 const PART_TEXT: &str = "a `:=` target is a whole resource, not a part of a value; bind the whole \
                          resource, for example `r := P(a, b);`";
 
+/// The part that a `:=` target selects so far (Lean `Aim`): a value, or a part of a resource
+/// (section 5.2, case 3).
+pub(in crate::eval) enum Aim {
+    Val(Out),
+    Part(Target),
+}
+
 impl Evaluator<'_> {
     /// The value that the `:=` target `e` selects. A local root is a reference to its slot. Another
     /// root has no slot, so it evaluates, and its value names it in the text of `S017`.
-    pub(super) fn target_part(&mut self, e: &Expr) -> Res<Out> {
+    pub(super) fn target_part(&mut self, e: &Expr) -> Res<Aim> {
         let (root, steps) = chain(e).unwrap_or((e, Vec::new()));
         if let Expr::Name { pos, id, name } = root
             && let Some(family) = self.family_of(*id)
@@ -58,7 +67,7 @@ impl Evaluator<'_> {
                 path: Vec::new(),
             }),
         };
-        self.target_walk(e.pos(), cur, (&keys, &fams))
+        self.target_walk(e.pos(), Aim::Val(cur), (&keys, &fams))
     }
 
     /// The index of each step of a target, in source order (Lean `targetKeys`). An index step
@@ -126,14 +135,14 @@ impl Evaluator<'_> {
         start: Pos,
         (rp, x, family): (Pos, &str, DeclId),
         steps: &[Sel<'_>],
-    ) -> Res<Out> {
+    ) -> Res<Aim> {
         if let Some(&Sel::Index(q, [i])) = steps.first() {
             self.charge(q, 1)?;
             let o = self.key_out(i)?;
             let k = self.selection_key(rp, i.pos(), x, &o)?;
             let (keys, fams) = self.target_keys(steps.get(1..).unwrap_or_default())?;
             let v = self.entry_val(i.pos(), x, family, k)?;
-            return self.target_walk(start, Out::Named(v), (&keys, &fams));
+            return self.target_walk(start, Aim::Val(Out::Named(v)), (&keys, &fams));
         }
         self.target_keys(steps)?;
         family_value(rp, x)
@@ -146,9 +155,13 @@ impl Evaluator<'_> {
     fn target_walk(
         &mut self,
         start: Pos,
-        mut cur: Out,
+        aim: Aim,
         (keys, fams): (&[Key<'_>], &[Option<Out>]),
-    ) -> Res<Out> {
+    ) -> Res<Aim> {
+        let mut cur = match aim {
+            Aim::Val(cur) => cur,
+            part @ Aim::Part(_) => return self.part_walk(start, part, keys),
+        };
         let mut at = 0;
         while let Some(key) = keys.get(at) {
             if let Key::Field(_, f) = key
@@ -173,11 +186,71 @@ impl Evaluator<'_> {
                 continue;
             }
             if taken == 0 {
-                cur = self.target_step(start, cur, key)?;
                 at += 1;
+                match self.target_step(start, cur, key)? {
+                    Aim::Val(out) => cur = out,
+                    part @ Aim::Part(_) => {
+                        return self.part_walk(start, part, keys.get(at..).unwrap_or_default());
+                    }
+                }
             }
         }
-        Ok(cur)
+        Ok(Aim::Val(cur))
+    }
+
+    /// The steps `keys` of a target that starts at `start`, on the part `aim` of a resource. Each
+    /// step selects a part in the type of the part before it (`part_step`).
+    fn part_walk(&mut self, start: Pos, mut aim: Aim, keys: &[Key<'_>]) -> Res<Aim> {
+        if let Aim::Part(t) = &mut aim {
+            for key in keys {
+                self.part_step(start, t.piece(), key)?;
+            }
+        }
+        Ok(aim)
+    }
+
+    /// The target of the whole resource behind the handle `seen`: a register, a wire, an own
+    /// output, or a child input. Another value has none.
+    pub(super) fn resource_target(seen: Seen<'_>) -> Option<Target> {
+        match seen {
+            Seen::Handle(Handle::Res { kind, id, ty, path }) => Some(Target::Own {
+                kind: *kind,
+                id: *id,
+                ty: *ty,
+                path: *path,
+                piece: Piece::whole(*ty),
+            }),
+            Seen::Handle(Handle::Input { inst, path, port }) => Some(Target::Child {
+                inst: *inst,
+                path: *path,
+                port: port.clone(),
+                piece: Piece::whole(port.ty),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The step `key` of a target that starts at `start`, on the part `piece` of a resource (Lean
+    /// `partStep`, section 5.2, case 3). A bit range and a bit index of a `UInt` part are "Bit
+    /// range as a target". A field and a selector charge 1, and an index step charged with its
+    /// index. Then the step selects in the type of the part, with the checks and the texts of a
+    /// read of the part (`ty_step_key`). The part adds the number of the selected part and its
+    /// leaf step.
+    fn part_step(&mut self, start: Pos, piece: &mut Piece, key: &Key<'_>) -> Res<()> {
+        if matches!(key, Key::Index(..) | Key::Range(_))
+            && matches!(self.tys.get(piece.ty), crate::types::Ty::UInt(_))
+        {
+            return fail(Code::S017, start, BIT_TARGET.to_owned());
+        }
+        if matches!(key, Key::Field(..) | Key::Select(..)) {
+            self.charge(key_pos(key), 1)?;
+        }
+        let (k, ty) = self.ty_step_key(piece.ty, key)?;
+        let (_, step, _) = self.child_of(key_pos(key), piece.ty, k as u64)?;
+        piece.keys.push(k);
+        piece.steps.push(step);
+        piece.ty = ty;
+        Ok(())
     }
 
     /// The longest run of steps of `keys` through containers of a type with the handle flag,
@@ -237,27 +310,6 @@ impl Evaluator<'_> {
         Ok((Out::Ref(r), count, unfinished))
     }
 
-    /// The target of the whole resource behind the handle `seen`: a register, a wire, an own
-    /// output, or a child input. Another value has none.
-    pub(super) fn resource_target(seen: Seen<'_>) -> Option<Target> {
-        match seen {
-            Seen::Handle(Handle::Res { kind, id, ty, path }) => Some(Target::Own {
-                kind: *kind,
-                id: *id,
-                ty: *ty,
-                path: *path,
-                piece: Piece::whole(*ty),
-            }),
-            Seen::Handle(Handle::Input { inst, path, port }) => Some(Target::Child {
-                inst: *inst,
-                path: *path,
-                port: port.clone(),
-                piece: Piece::whole(port.ty),
-            }),
-            _ => None,
-        }
-    }
-
     /// The text "`:=` target kind" of section 6.2 for the selected value `a`.
     pub(super) fn kind_text(a: &str) -> String {
         format!(
@@ -268,23 +320,36 @@ impl Evaluator<'_> {
 
     /// The step `key` of a target that starts at `start`, on the base `base`. An index step
     /// charged with its index.
-    fn target_step(&mut self, start: Pos, base: Out, key: &Key<'_>) -> Res<Out> {
+    fn target_step(&mut self, start: Pos, base: Out, key: &Key<'_>) -> Res<Aim> {
         let seen = self.store.seen(&base);
         // A bit range or a bit index of a `UInt` is no target (F82).
         if matches!(key, Key::Index(..) | Key::Range(_)) && self.uint_base(seen) {
             return fail(Code::S017, start, BIT_TARGET.to_owned());
         }
+        // A part of a child input is no target yet (#841), so it falls to the text of a part.
+        if let Some(mut t @ Target::Own { .. }) = Self::resource_target(seen) {
+            self.part_step(start, t.piece(), key)?;
+            return Ok(Aim::Part(t));
+        }
         let flagged =
             matches!(seen, Seen::Agg(a) if a.stored_ty().is_some_and(TyId::holds_handles));
         if !flagged && !matches!(seen, Seen::Handle(Handle::Inst { .. })) {
+            if matches!(seen, Seen::Handle(Handle::Mem(_))) || self.own_input(seen) {
+                return fail(Code::S017, start, Self::kind_text(&self.about(seen)));
+            }
             return fail(Code::S017, start, PART_TEXT.to_owned());
         }
         if let (Seen::Handle(Handle::Inst { id, path, inst, ty }), Key::Field(q, f)) = (seen, key) {
             let (id, path, inst, ty) = (*id, *path, *inst, *ty);
-            return self.child_port(start, *q, f, InstInfo { id, path, inst, ty });
+            return Ok(Aim::Val(self.child_port(
+                start,
+                *q,
+                f,
+                InstInfo { id, path, inst, ty },
+            )?));
         }
         if let Key::Named(n) = key {
-            return self.field_target(start, base, n);
+            return Ok(Aim::Val(self.field_target(start, base, n)?));
         }
         if !flagged {
             return fail(Code::S017, start, PART_TEXT.to_owned());
@@ -292,7 +357,7 @@ impl Evaluator<'_> {
         if !matches!(key, Key::Index(..) | Key::Range(_)) {
             self.charge(key_pos(key), 1)?;
         }
-        self.agg_key(base, key)
+        Ok(Aim::Val(self.agg_key(base, key)?))
     }
 
     /// The `@field` step `n` of a target that starts at `start`, on the base `base` (Lean

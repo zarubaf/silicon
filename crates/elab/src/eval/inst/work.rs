@@ -5,10 +5,10 @@ use super::bind::Breach;
 use super::design::{Bind, Body, ChildDecl, Here, Mem, PortDecl, RegDecl, WireDecl};
 use super::public::{PubKey, Public};
 use crate::hw::{Kind, PortId, Val};
-use crate::names::Sym;
+use crate::names::{PathId, Sym};
 use crate::types::TyId;
 use parse::ast::Pos;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A binding of a part of a resource (ADR 0052, Lean `Bound`): the numbers of the path of the
 /// part with the first step from the resource first, as in Lean, the position of the `:=` with
@@ -78,17 +78,19 @@ fn before(a: Pos, b: Pos) -> bool {
 
 /// The work of the current instantiation. The resource number indexes `needs`. The memories are
 /// in the body, where `Handle::Mem` indexes them. `inputs` holds the bindings of each child input
-/// that has one. `dup` holds the first `S018` of a second binding or a second port call by position. `spent` is the
-/// fuel of the new children. `entries` holds the declared family entries by the symbol of the
-/// public name and the key: the value of each entry and the position of its declaration. A family
-/// binder has no frame slot. `publics` is the table of the public names of the owner. It holds the
-/// form of each name by its symbol, with the position and the call frame number of its first
-/// declaration. `owner` is the module item of the instantiation, whose static families the table
-/// does not copy (`public_of`).
+/// that has one. `own_inputs` holds the path of each own input port and input entry (section 5.2,
+/// case 4). `dup` holds the first `S018` of a second binding or a second port call by position.
+/// `spent` is the fuel of the new children. `entries` holds the declared family entries by the
+/// symbol of the public name and the key: the value of each entry and the position of its
+/// declaration. A family binder has no frame slot. `publics` is the table of the public names of
+/// the owner. It holds the form of each name by its symbol, with the position and the call frame
+/// number of its first declaration. `owner` is the module item of the instantiation, whose static
+/// families the table does not copy (`public_of`).
 pub(super) struct Work {
     body: Body,
     needs: Vec<Need>,
     inputs: BTreeMap<(usize, PortId), Parts>,
+    own_inputs: BTreeSet<PathId>,
     entries: BTreeMap<(Sym, u32), (Val, Pos)>,
     publics: BTreeMap<PubKey, (Public, Pos, usize)>,
     owner: usize,
@@ -106,6 +108,7 @@ impl Work {
             body: Body::new(domains),
             needs: Vec::new(),
             inputs: BTreeMap::new(),
+            own_inputs: BTreeSet::new(),
             entries: BTreeMap::new(),
             publics: BTreeMap::new(),
             owner,
@@ -189,7 +192,7 @@ impl Work {
         self.body.children.get(k)
     }
 
-    /// Declares a resource that needs one binding. The result is its number.
+    /// Declares a resource that needs one binding of each leaf. The result is its number.
     pub(super) fn add_need(
         &mut self,
         (name, key): (Sym, Option<u32>),
@@ -237,6 +240,16 @@ impl Work {
     /// The child inputs with a binding, by the child number and the port identity.
     pub(super) fn inputs(&self) -> impl Iterator<Item = (&(usize, PortId), &Parts)> {
         self.inputs.iter()
+    }
+
+    /// Records the path of an own input port or input entry.
+    pub(super) fn add_own_input(&mut self, path: PathId) {
+        self.own_inputs.insert(path);
+    }
+
+    /// Whether `path` is the path of an own input port or input entry.
+    pub(super) fn own_input(&self, path: PathId) -> bool {
+        self.own_inputs.contains(&path)
     }
 
     /// The memories of the instantiation.

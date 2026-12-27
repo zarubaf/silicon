@@ -76,7 +76,7 @@ pub(crate) struct ChildDecl {
 
 /// The target of a `:=` binding: an own resource, or an input of the child number `index`. The
 /// input names its port by symbol, so a binding copies no name; the lowering renders it. `part`
-/// holds the leaf steps of a part from the resource, and `ty` is the type of the part.
+/// holds the leaf steps of a part from the resource, and `ty` is the type of the part (ADR 0052).
 pub(crate) enum Sink {
     Own {
         kind: Kind,
