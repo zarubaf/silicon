@@ -3,7 +3,7 @@
 #![allow(clippy::enum_glob_use)] // The grammar names token kinds on almost every line.
 
 use crate::ast::Builtin;
-use crate::parser::{Parser, Res, TypeForm};
+use crate::parser::{AstForm, Parser, Res, TypeForm};
 use crate::tree::Checkpoint;
 use syntax::SyntaxKind::{self, *};
 
@@ -240,11 +240,11 @@ impl Parser<'_> {
         self.outermost(start, |p| {
             if p.is(MatchKw) {
                 let res = p.match_form();
-                p.ast_place = false;
+                p.ast = AstForm::default();
                 res
             } else if p.is(IfKw) {
                 let res = p.cond_form();
-                p.ast_place = false;
+                p.ast = AstForm::default();
                 res
             } else {
                 p.binary(0)
@@ -428,7 +428,7 @@ impl Parser<'_> {
                 p.bump();
                 p.binary(power + 1)
             })?;
-            self.ast_place = false;
+            self.ast = AstForm::default();
             height = height.max(self.height) + 1;
             if power == COMPARISON && self.cur().and_then(binding_power) == Some(COMPARISON) {
                 self.syntax_error("a comparison does not chain; use parentheses");
@@ -475,13 +475,13 @@ impl Parser<'_> {
             // A function type is a unary operand: its result type takes the suffixes.
             self.place = false;
             let res = self.fn_chain(FnTypeExpr);
-            self.ast_place = false;
+            self.ast = AstForm::default();
             res
         } else {
             self.postfix_expr()
         };
         if ops > 0 {
-            self.ast_place = false;
+            self.ast = AstForm::default();
         }
         for _ in 0..ops {
             self.finish_node();
@@ -500,9 +500,9 @@ impl Parser<'_> {
         let mut head = self.is(Ident);
         self.primary()?;
         if at_builtin {
-            place = self.ast_place;
+            place = self.ast.place;
         }
-        let mut ast_place = self.ast_place;
+        let mut ast_place = self.ast.place;
         let mut height = self.height;
         loop {
             let suffix = self.cur();
@@ -577,7 +577,7 @@ impl Parser<'_> {
         }
         self.height = height;
         self.place = place;
-        self.ast_place = ast_place;
+        self.ast.place = ast_place;
         Some(())
     }
 
@@ -686,17 +686,17 @@ impl Parser<'_> {
         })
     }
 
-    /// A primary expression. It sets `ast_place`: a name is a place, a group has the place of
+    /// A primary expression. It sets `ast`: a name is a place, a group has the place of
     /// its expression, and a builtin sets its own.
     fn primary(&mut self) -> Res {
         let name = self.is(Ident) && self.next() != Some(ColonColon);
         let keeps = self.is(At) || (self.is(LParen) && !self.at_unit_or_tuple());
-        self.ast_place = false;
+        self.ast = AstForm::default();
         self.primary_form()?;
         if name {
-            self.ast_place = true;
+            self.ast.place = true;
         } else if !keeps {
-            self.ast_place = false;
+            self.ast = AstForm::default();
         }
         Some(())
     }
@@ -785,7 +785,7 @@ impl Parser<'_> {
         self.node(kind, |p| {
             p.bump();
             p.bump();
-            p.arg_list_with(RParen, true, |p, start| operands.push((start, p.ast_place)))
+            p.arg_list_with(RParen, true, |p, start| operands.push((start, p.ast.place)))
         })?;
         if operands.len() != builtin.arity() {
             self.syntax_error_at(
@@ -815,7 +815,7 @@ impl Parser<'_> {
         }
         self.height += 1;
         // The `@field` of a place is a place, so it can be a target.
-        self.ast_place = builtin == Builtin::Field && operands.first().is_some_and(|o| o.1);
+        self.ast.place = builtin == Builtin::Field && operands.first().is_some_and(|o| o.1);
         Some(())
     }
 
