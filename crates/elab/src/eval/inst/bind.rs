@@ -532,7 +532,7 @@ impl Evaluator<'_> {
         for (&(k, id), parts) in work.inputs() {
             let port = self.child_port_decl(k, id);
             if let Some(q) = port
-                && self.covers(q.ty, parts)
+                && self.uncovered(q.ty, parts).is_none()
                 && let Some(n) = covered.get_mut(k)
             {
                 *n += 1;
@@ -563,7 +563,8 @@ impl Evaluator<'_> {
     }
 
     /// The `S018` data of the first child number `k` with a free input: its free input with the
-    /// first source position.
+    /// first source position. An input without a bound leaf gives the text of a child input, and
+    /// another one gives "Part without a binding".
     fn free_input(&self, k: usize) -> Breach {
         let work = &self.elab.work;
         let empty = Parts::default();
@@ -575,10 +576,24 @@ impl Evaluator<'_> {
             i.ports
                 .values()
                 .filter(|q| q.input)
-                .filter(|q| !self.covers(q.ty, work.input(k, q.id()).unwrap_or(&empty)))
-                .min_by_key(|q| (q.pos.line, q.pos.col, q.order))
+                .filter_map(|q| {
+                    let keys = self.uncovered(q.ty, work.input(k, q.id()).unwrap_or(&empty))?;
+                    Some((q, keys))
+                })
+                .min_by_key(|(q, _)| (q.pos.line, q.pos.col, q.order))
         });
-        Breach::Input(k, found.map(|q| (q.sym, q.key)))
+        match found {
+            Some((q, keys)) => {
+                let subject = Subject::Input {
+                    child: k,
+                    port: q.sym,
+                    key: q.key,
+                };
+                let miss = Breach::Input(k, Some((q.sym, q.key)));
+                self.free_breach((subject, q.ty), false, miss, &keys)
+            }
+            None => Breach::Input(k, None),
+        }
     }
 
     /// Whether `seen` is an own input or an entry of an own input family (section 5.2, case 4):
