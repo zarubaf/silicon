@@ -1073,6 +1073,25 @@ mod tests {
     }
 
     #[test]
+    fn a_concat_is_a_join_when_the_tape_chooses_it() {
+        let core = "(design m0 (module m0 (input i0 (bits 8)) (input i1 (bits 4)) \
+                    (output o0 (bits 12)) (assign o0 (concat (concat i0 (extract i1 0 2)) \
+                    (extract i1 2 2)))))";
+        let shape = Shape {
+            groups: Vec::new(),
+            ranges: true,
+        };
+        let shapes = HashMap::from([("m0", shape)]);
+        let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
+        assert!(
+            text.contains("o0 := ((i0 ## i1[1:0]) ## i1[3:2]);"),
+            "{text}"
+        );
+        let design = parse(core).unwrap();
+        assert!(!lift(&design, &[]).unwrap().text.contains("##"));
+    }
+
+    #[test]
     fn nested_forms_take_the_width_of_their_operands() {
         let one = "UInt[1](1)";
         let zero = "UInt[1](0)";
