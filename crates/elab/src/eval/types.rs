@@ -722,7 +722,7 @@ impl Evaluator<'_> {
         let (parts, ret) = signature?;
         let sig = self.fn_ty(pos, parts, ret)?;
         self.tys
-            .name_fn(i, &self.item_text(i, name.pos.file, &name.name));
+            .name_fn(i, &self.member_text(i, name.pos.file, &name.name));
         Ok(Out::Made(Val::Static(Value::Function(i, sig))))
     }
 
@@ -939,8 +939,8 @@ impl Evaluator<'_> {
         (tag, variants): (&TypeExpr, &[VariantItem]),
     ) -> Res<TyId> {
         self.charge(pos, 1)?;
-        let pkg = self.file.package_of(name.pos.file);
-        self.tys.begin_enum(item, &package::mark(pkg, &name.name));
+        let text = self.member_name(name.pos.file, &name.name);
+        self.tys.begin_enum(item, &text);
         let tag_ty = self.type_expr(tag)?;
         let Ty::UInt(tag_width) = *self.tys.get(tag_ty) else {
             return fail(
@@ -1198,7 +1198,7 @@ impl Evaluator<'_> {
         let args: Vec<Value> = values.into_iter().cloned().collect();
         let prelude = self.file.is_prelude_item(i);
         let s = self.tys.begin_spec(
-            &self.item_text(i, name.pos.file, &name.name),
+            &self.member_text(i, name.pos.file, &name.name),
             i,
             args,
             prelude,
