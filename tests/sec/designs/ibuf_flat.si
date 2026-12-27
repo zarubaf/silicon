@@ -2,7 +2,6 @@
 // port and a register for each leaf, with the flat names of the Rocket `IBuf`. A run of `sec` in
 // scratch proved this copy equal to that library module. The pair `ibuf_records` proves the
 // `IBuf` with records equal to it.
-import base as b;
 import rocket as r;
 module Buffer() {
     output io_imem_ready: Bool;
@@ -43,9 +42,9 @@ module Buffer() {
     // for the core. Each count below is a number of parcels.
     let buffered = nBufValid == 1;
     let kept = resize(UInt[2], nBufValid);
-    let upper = b::bit(1, io_imem_bits_pc);
-    let low = b::bits(0, 16, io_imem_bits_data);
-    let high = b::bits(16, 16, io_imem_bits_data);
+    let upper = io_imem_bits_pc[1];
+    let low = io_imem_bits_data[15:0];
+    let high = io_imem_bits_data[31:16];
     let fetched = if (upper) { UInt[2](1) } else { UInt[2](2) };
     let available = (if (io_imem_valid) { fetched } else { UInt[2](0) }) +% kept;
     let valid_0 = available >= 1;
@@ -53,7 +52,7 @@ module Buffer() {
 
     // The instruction starts at the kept parcel, else at the first parcel of the fetch word.
     let first = if (upper) { high } else { low };
-    let inst = if (buffered) { b::cat(first, b::bits(0, 16, buf_data)) } else { b::cat(high, first) };
+    let inst = if (buffered) { first ## buf_data[15:0] } else { high ## first };
     instance exp = r::RVCExpander();
     exp.io_in := inst;
     let rvc = exp.io_rvc;
