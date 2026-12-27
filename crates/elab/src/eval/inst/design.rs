@@ -252,17 +252,17 @@ impl Design {
 
     /// The name map of section 7.1, as Lean `Elab.nameMap`: one line for each
     /// instantiation, sorted by the bytes of its emitted name, each with an LF. An extern has an
-    /// extern line, once for its key. `paths` holds the path in the map of each package in index
-    /// order. The work is the bytes of the lines, and the sort adds a factor of `log n` for `n`
-    /// instantiations.
+    /// extern line, once for its key. `table` is the file table of the workspace
+    /// (`package::Workspace::table`), which gives the path of each file. The work is the bytes of
+    /// the lines, and the sort adds a factor of `log n` for `n` instantiations.
     #[must_use]
-    pub fn name_map(&self, paths: &[&str]) -> String {
+    pub fn name_map(&self, table: &[package::FileInfo]) -> String {
         let mut lines: Vec<(String, String)> = self
             .insts
             .iter()
             .map(|i| {
                 let name = encode(&i.iface.name);
-                let line = self.name_line(&name, paths, i);
+                let line = self.name_line(&name, table, i);
                 (name, line)
             })
             .collect();
@@ -285,8 +285,8 @@ impl Design {
     /// with the emitted name `name`, as Lean `Elab.nameLine`. An extern has the line
     /// `(extern NAME TOKEN ITEM "KEY" FILE LINE COL)`. A position of the root has the file
     /// `root`, and a position of a dependency has the path of its entry as a string.
-    fn name_line(&self, name: &str, paths: &[&str], i: &Inst) -> String {
-        let file = match i.pos.file.checked_sub(1).and_then(|k| paths.get(k)) {
+    fn name_line(&self, name: &str, table: &[package::FileInfo], i: &Inst) -> String {
+        let file = match table.get(i.pos.file).and_then(|f| f.path.as_deref()) {
             Some(path) => {
                 let mut quoted = String::new();
                 parse::quote(path, &mut quoted);
