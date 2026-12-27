@@ -1009,3 +1009,69 @@ fn a_handle_next_to_a_select_of_integers_joins_at_once() {
         assert_eq!(sil(&with_reg(line), "M"), want, "{line}");
     }
 }
+
+/// A module with the operands of a concatenation (ADR 0049, F86).
+fn cats_of(body: &str) -> String {
+    format!(
+        "module M() {{\n  input a: UInt[4];\n  input b: Bool;\n  input c: UInt[3];\n  \
+         input s: SInt[4];\n  output o: UInt[8];\n{body}\n}}"
+    )
+}
+
+/// The lowered design of `cats_of` with the value `o` of the output.
+fn cat_lines(o: &str) -> String {
+    text(&[
+        "(design M",
+        "  (module M",
+        "    (input clock$0clk clock)",
+        "    (input clock$0rst (bits 1))",
+        "    (input a (bits 4))",
+        "    (input b (bits 1))",
+        "    (input c (bits 3))",
+        "    (input s (bits 4))",
+        "    (output o (bits 8))",
+        format!("    (assign o {o})))").as_str(),
+    ])
+}
+
+#[test]
+fn a_concatenation_lowers_to_one_concat_node_with_the_first_operand_high() {
+    for (body, want) in [
+        ("  o := a ## b ## c;", "(concat (concat a b) c)"),
+        ("  o := a ## (b ## c);", "(concat a (concat b c))"),
+        ("  o := a ## UInt[4](5);", "(concat a (const 4 5))"),
+        ("  o := UInt[4](1) ## true ## c;", "(concat (const 5 3) c)"),
+        (
+            "  o := a ## true ## c;",
+            "(concat (concat a (const 1 1)) c)",
+        ),
+        (
+            "  o := a ## b ## c +% c;",
+            "(concat (concat a b) (add c c))",
+        ),
+        ("  o := b ## c ## a;", "(concat (concat b c) a)"),
+        (
+            "  o := (a ## a) & (a ## a);",
+            "(and (concat a a) (concat a a))",
+        ),
+    ] {
+        assert_eq!(sil(&cats_of(body), "M"), cat_lines(want), "{body}");
+    }
+    assert_eq!(
+        lowered_cost(&cats_of("  o := a ## b ## c;"), "M"),
+        "total 113\nM 85\n"
+    );
+}
+
+#[test]
+fn an_operand_of_a_concatenation_is_a_uint_or_a_bool() {
+    for (body, want) in [
+        ("  o := a ## 0;", "S010 7:13"),
+        ("  o := s ## a;", "S010 7:8"),
+        ("  o := s ## 0;", "S010 7:8"),
+        ("  o := (a ## s) ## b;", "S010 7:14"),
+        ("  o := a ## c;", "S010 7:3"),
+    ] {
+        assert_eq!(sil(&cats_of(body), "M"), want, "{body}");
+    }
+}
