@@ -903,3 +903,109 @@ fn a_bit_selection_is_no_place_and_no_target_and_its_bounds_are_static() {
     );
     assert_eq!(sil(&mut_bits, "M"), "S010 8:13");
 }
+
+/// A module with the inputs of a select of integers (ADR 0050, F84), as the Lean pins have it.
+fn select_of(body: &str) -> String {
+    format!(
+        "module M() {{\n  input c: Bool;\n  input d: Bool;\n  input k: UInt[2];\n  \
+         input x: UInt[4];\n  output y: UInt[4];\n{body}\n}}"
+    )
+}
+
+#[test]
+fn a_select_of_integers_builds_as_the_typed_arms() {
+    for (select, typed) in [
+        (
+            "  y := if (c) { 3 } else { 5 };",
+            "  y := if (c) { UInt[4](3) } else { UInt[4](5) };",
+        ),
+        (
+            "  y := match (k) { 1 => 4, 2 => 6, _ => 0 };",
+            "  y := match (k) { 1 => UInt[4](4), 2 => UInt[4](6), _ => UInt[4](0) };",
+        ),
+        (
+            "  y := if (c) { if (d) { 1 } else { 2 } } else { x };",
+            "  y := if (c) { if (d) { UInt[4](1) } else { UInt[4](2) } } else { x };",
+        ),
+    ] {
+        let got = sil(&select_of(select), "M");
+        assert!(valid(&got), "{select}: {got}");
+        assert_eq!(got, sil(&select_of(typed), "M"), "{select}");
+    }
+}
+
+#[test]
+fn a_select_of_integers_without_a_type_is_an_error_at_its_keyword() {
+    let cases = [
+        ("  let v = if (c) { 3 } else { 5 };\n  y := x;", "S011 7:11"),
+        (
+            "  let v = match (k) { 1 => 4, 2 => 6, _ => 0 };\n  y := x;",
+            "S011 7:11",
+        ),
+        (
+            "  let v: Int = if (c) { 1 } else { 4 };\n  y := x;",
+            "S011 7:16",
+        ),
+        (
+            "  let b = [if (c) { 1 } else { 2 }, 3];\n  y := x;",
+            "S011 7:12",
+        ),
+        ("  y := (if (c) { 1 } else { 2 }) +% 3;", "S011 7:9"),
+        ("  y := ~(if (c) { 1 } else { 2 });", "S011 7:10"),
+        ("  y := x << (if (c) { 1 } else { 2 });", "S011 7:14"),
+        (
+            "  y := if (if (c) { 0 } else { 1 }) { x } else { x };",
+            "S011 7:12",
+        ),
+        ("  if (c) { 1 } else { 2 };\n  y := x;", "S011 7:3"),
+        (
+            "  let p = if (c) { (d, 1) } else { (d, 2) };\n  y := x;",
+            "S011 7:11",
+        ),
+        (
+            "  let v: UInt[2] = if (c) { 1 } else { 4 };\n  y := x;",
+            "S012 7:40",
+        ),
+        (
+            "  let v: Bool = if (c) { 1 } else { 4 };\n  y := x;",
+            "S010 7:3",
+        ),
+        (
+            "  let v = if (c) { if (d) { 1 } else { 2 } } else { true };\n  y := x;",
+            "S010 7:11",
+        ),
+        (
+            "  let b = [true, if (c) { 1 } else { 2 }];\n  y := x;",
+            "S010 7:11",
+        ),
+        (
+            "  let t: (UInt[2], UInt[2]) = (if (c) { 1 } else { 4 }, true);\n  y := x;",
+            "S012 7:52",
+        ),
+    ];
+    for (body, want) in cases {
+        assert_eq!(sil(&select_of(body), "M"), want, "{body}");
+    }
+}
+
+/// A handle element has its handle type in the join of an array literal that joins at once.
+#[test]
+fn a_handle_next_to_a_select_of_integers_joins_at_once() {
+    let with_reg = |line: &str| {
+        format!(
+            "module M() {{\n  input c: Bool;\n  input x: UInt[4];\n  output y: UInt[4];\n  \
+             reg r: UInt[4] = 0;\n  r := x;\n{line}\n  y := x;\n}}"
+        )
+    };
+    for (line, want) in [
+        ("  let b = [r, if (c) { 1 } else { 2 }];", "S010 7:11"),
+        ("  let b = [r, r, if (c) { 1 } else { 2 }];", "S010 7:11"),
+        (
+            "  let b: [UInt[4]; 2] = [r, if (c) { 1 } else { 2 }];",
+            "S010 7:25",
+        ),
+        ("  let t = (r, if (c) { 1 } else { 2 });", "S011 7:15"),
+    ] {
+        assert_eq!(sil(&with_reg(line), "M"), want, "{line}");
+    }
+}
