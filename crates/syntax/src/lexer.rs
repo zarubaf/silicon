@@ -434,6 +434,66 @@ mod tests {
         assert_eq!(kinds("0b2"), [SyntaxKind::Dec, SyntaxKind::Ident]);
     }
 
+    /// The kinds and texts of the tokens, without white space.
+    fn texts(input: &str) -> Vec<(SyntaxKind, &str)> {
+        lex(input, DEPTH)
+            .tokens
+            .iter()
+            .filter(|t| t.kind != SyntaxKind::Whitespace)
+            .map(|t| (t.kind, &input[t.range.clone()]))
+            .collect()
+    }
+
+    #[test]
+    fn a_separator_stands_between_two_digits() {
+        use SyntaxKind::*;
+        assert_eq!(
+            texts("1_000 0_8 0xFFFF_F000 0xE_1 0b0110_0011"),
+            [
+                (Dec, "1_000"),
+                (Dec, "0_8"),
+                (Hex, "0xFFFF_F000"),
+                (Hex, "0xE_1"),
+                (Bin, "0b0110_0011")
+            ]
+        );
+        assert_eq!(texts("t.1_0"), [(Ident, "t"), (Dot, "."), (Dec, "1_0")]);
+        // A `_` with no digit of the radix after it ends the number, and a name starts.
+        let cases: [(&str, &[(SyntaxKind, &str)]); 10] = [
+            ("1__0", &[(Dec, "1"), (Ident, "__0")]),
+            ("1_", &[(Dec, "1"), (Ident, "_")]),
+            ("_1", &[(Ident, "_1")]),
+            ("0x_FF", &[(Dec, "0"), (Ident, "x_FF")]),
+            ("0b_1", &[(Dec, "0"), (Ident, "b_1")]),
+            ("0xFF_", &[(Hex, "0xFF"), (Ident, "_")]),
+            ("0b1_2", &[(Bin, "0b1"), (Ident, "_2")]),
+            ("1_a", &[(Dec, "1"), (Ident, "_a")]),
+            ("0x13_u7", &[(Hex, "0x13"), (Ident, "_u7")]),
+            ("1_0x5", &[(Dec, "1_0"), (Ident, "x5")]),
+        ];
+        for (input, want) in cases {
+            assert_eq!(texts(input), want, "{input}");
+        }
+        assert_eq!(
+            texts("1_.u"),
+            [(Dec, "1"), (Ident, "_"), (Dot, "."), (Ident, "u")]
+        );
+    }
+
+    #[test]
+    fn a_separator_counts_for_no_digit_of_the_bound() {
+        let top = format!("0b{}1", "1_".repeat(65535));
+        assert_eq!(kinds(&top), [SyntaxKind::Bin]);
+        let over = format!("0b{}1", "1_".repeat(65536));
+        assert_eq!(kinds(&over), [SyntaxKind::Error]);
+        let hex = format!("0x{}f", "f_".repeat(16383));
+        assert_eq!(kinds(&hex), [SyntaxKind::Hex]);
+        assert_eq!(
+            kinds(&format!("0x0_0{hex}", hex = &hex[2..])),
+            [SyntaxKind::Hex]
+        );
+    }
+
     #[test]
     fn strings() {
         assert_eq!(kinds(r#""a\n\"\\b""#), [SyntaxKind::Str]);
@@ -572,10 +632,19 @@ mod tests {
         }
 
         #[test]
-        fn lossless_on_source_like_text(input in "[a-z0-9 \\n\"/*\\\\@:=<>+%.&|!{}()\\[\\]-]{0,80}") {
+        fn lossless_on_source_like_text(input in "[a-z0-9_ \\n\"/*\\\\@:=<>+%.&|!{}()\\[\\]-]{0,80}") {
             let lexed = lex(&input, DEPTH);
             let joined: String = lexed.tokens.iter().map(|t| &input[t.range.clone()]).collect();
             prop_assert_eq!(joined, input);
+        }
+
+        #[test]
+        fn digits_with_separators_are_one_number(
+            body in "(([0-9]_?)*[0-9])|(0x([0-9a-fA-F]_?)*[0-9a-fA-F])|(0b([01]_?)*[01])",
+        ) {
+            let lexed = lex(&body, DEPTH);
+            prop_assert_eq!(lexed.tokens.len(), 1);
+            prop_assert!(lexed.errors.is_empty());
         }
     }
 }
