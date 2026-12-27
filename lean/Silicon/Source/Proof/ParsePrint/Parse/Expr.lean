@@ -3449,9 +3449,15 @@ theorem Expr.toks_head_ne_kw (e : Expr) {w : String} (hw : w ∉ ["true", "false
 theorem Expr.toks_one (e : Expr) (h : 1 ≤ e.level) : e.toks 1 = e.toks 0 := by
   rw [Expr.toks_paren, ite_eq_right (by omega)]
 
-theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length → EGoal x)
-    (hO : 1 ≤ e.level → OGoal e 1) : EGoal e := by
-  intro hp ctx i t R f hw ht hf
+/-!
+`expr` reads a conditional, an `if` or a `match`. It ends at its `}`, so the lemma needs no
+condition on the kind after it.
+-/
+theorem Runs.expr_cond (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length → EGoal x)
+    (hl : e.level = 0) (hp : e.printable = true) (ctx : Ctx) (i : Nat) (t : Kind)
+    (R : List Kind) (f : Nat) (hw : Win ctx.input i (e.toks 0 ++ t :: R))
+    (hf : 4 * (e.toks 0).length + 1 ≤ f) :
+    Runs (expr f) ctx i (i + (e.toks 0).length) (Res e (e.toks 0).length) := by
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   rw [Parse.expr]
   refine Runs.peek_bind ?_
@@ -3528,22 +3534,34 @@ theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length
         (n.toks 0).length) ?_) (by omega)
       intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
       rcases hx with rfl | rfl | rfl <;> omega
-  · have hl : 1 ≤ e.level := by
-      cases e <;> simp_all [Expr.level, unaryLevel, postfixLevel, BinOp.level_pos]
-    have h1 := Expr.toks_one e hl
-    obtain ⟨k, hk, -⟩ := Expr.toks_head e 0
-    obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
-    have hk0 : (tokenAt ctx.input i).kind = k := by
-      have := hw; rw [hks] at this; exact this.head
-    have hne : ∀ w ∈ ["if", "match"], k ≠ .keyword w := by
-      intro w hw
-      have := Expr.toks_head_ne_kw e (w := w) (by simp at hw; rcases hw with rfl | rfl <;> decide)
-        1 (Nat.le_refl _)
-      rw [h1, hks] at this; simpa using this
-    simp only [isKw, hk0, beq_iff_eq, hne "if" (by simp), hne "match" (by simp), ite_false]
-    have := hO hl hp ctx i t R f (by rw [h1]; exact hw) (ht.mono (by omega)) (by rw [h1]; omega)
-    rw [h1] at this
-    exact this
+  · exfalso
+    cases e with
+    | binary _ op => simp [Expr.level] at hl; have := BinOp.level_pos op; omega
+    | _ => simp_all [Expr.level, unaryLevel, postfixLevel]
+
+theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length → EGoal x)
+    (hO : 1 ≤ e.level → OGoal e 1) : EGoal e := by
+  intro hp ctx i t R f hw ht hf
+  by_cases hl0 : e.level = 0
+  · exact Runs.expr_cond e hIH hl0 hp ctx i t R f hw hf
+  have hl : 1 ≤ e.level := by omega
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.expr]
+  refine Runs.peek_bind ?_
+  have h1 := Expr.toks_one e hl
+  obtain ⟨k, hk, -⟩ := Expr.toks_head e 0
+  obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
+  have hk0 : (tokenAt ctx.input i).kind = k := by
+    have := hw; rw [hks] at this; exact this.head
+  have hne : ∀ w ∈ ["if", "match"], k ≠ .keyword w := by
+    intro w hw
+    have := Expr.toks_head_ne_kw e (w := w) (by simp at hw; rcases hw with rfl | rfl <;> decide)
+      1 (Nat.le_refl _)
+    rw [h1, hks] at this; simpa using this
+  simp only [isKw, hk0, beq_iff_eq, hne "if" (by simp), hne "match" (by simp), ite_false]
+  have := hO hl hp ctx i t R f (by rw [h1]; exact hw) (ht.mono (by omega)) (by rw [h1]; omega)
+  rw [h1] at this
+  exact this
 
 /-! Each expression satisfies `EGoal` and `OGoal`, by induction on the number of its kinds. -/
 theorem goals (n : Nat) :

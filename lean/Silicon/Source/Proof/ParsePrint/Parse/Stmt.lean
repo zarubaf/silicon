@@ -368,28 +368,18 @@ theorem noReset_false {inp : Input} {j : Nat} {v : Expr} {R : List Kind}
     simpa using hk_
 
 /-!
-`value` reads an expression in parentheses: the text of `Print` for a reset value that is the
-name `_` (section 11.1).
+`operand` reads an expression in parentheses in the context 1. No suffix and no infix operator
+follow the `)`.
 -/
-theorem Runs.value_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f : Nat) (t : Kind)
+theorem Runs.operand_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f : Nat) (t : Kind)
     (R : List Kind) (hw : Win ctx.input i (.symbol "(" :: (x.toks 0 ++ .symbol ")" :: t :: R)))
-    (ht : After 0 t) (hf : 4 * (x.toks 0).length + 8 ≤ f)
-    (hd : (x.toks 0).length + 2 ≤ ctx.depth) :
-    Runs (Parse.value f) ctx i (i + ((x.toks 0).length + 2)) (fun v => v.erase = x.erase) := by
+    (ht : After 1 t) (hf : 4 * (x.toks 0).length + 7 ≤ f) :
+    Runs (Parse.operand f 1) ctx i (i + ((x.toks 0).length + 2))
+      (Res x ((x.toks 0).length + 2)) := by
   have h0 := hw.head
-  have hm : isKw "match" (tokenAt ctx.input i) = false := by unfold isKw; rw [h0]; decide
-  have hi : isKw "if" (tokenAt ctx.input i) = false := by unfold isKw; rw [h0]; decide
   have hps : PStart (tokenAt ctx.input i).kind := by rw [h0]; rfl
   have hw3 := hw.tail.drop.tail
   have ht3 : (tokenAt ctx.input (i + 1 + (x.toks 0).length + 1)).kind = t := hw3.head
-  unfold Parse.value
-  refine Runs.peek_bind ?_
-  refine Runs.bind (Q := Res x ((x.toks 0).length + 2)) ?_ fun n hn =>
-    Runs.bind (Runs.checkHeight (Nat.le_trans hn.2 hd)) fun _ _ => Runs.pure hn.1
-  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
-  rw [Parse.expr]
-  refine Runs.peek_bind ?_
-  simp only [hm, hi, Bool.false_eq_true, ite_false]
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   rw [Parse.operand]
   refine Runs.peek_bind ?_
@@ -423,11 +413,33 @@ theorem Runs.value_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f :
       simp only [pairToks, List.flatMap_nil, List.length_nil]
     refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 11 (by decide)
       (Nat.le_refl _) [] n x ctx _ f _ t R (by simp) List.Pairwise.nil (by simp) hn.1 hw4
-      (ht.mono (by decide)) (by omega)) ?_)
+      ht (by omega)) ?_)
     intro m hm
     have h1 := hn.2
     have h2 := hm.2
     exact ⟨hm.1, by omega⟩
+
+/-!
+`value` reads an expression in parentheses: the text of `Print` for a reset value that is the
+name `_` (section 11.1).
+-/
+theorem Runs.value_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f : Nat) (t : Kind)
+    (R : List Kind) (hw : Win ctx.input i (.symbol "(" :: (x.toks 0 ++ .symbol ")" :: t :: R)))
+    (ht : After 0 t) (hf : 4 * (x.toks 0).length + 8 ≤ f)
+    (hd : (x.toks 0).length + 2 ≤ ctx.depth) :
+    Runs (Parse.value f) ctx i (i + ((x.toks 0).length + 2)) (fun v => v.erase = x.erase) := by
+  have h0 := hw.head
+  have hm : isKw "match" (tokenAt ctx.input i) = false := by unfold isKw; rw [h0]; decide
+  have hi : isKw "if" (tokenAt ctx.input i) = false := by unfold isKw; rw [h0]; decide
+  unfold Parse.value
+  refine Runs.peek_bind ?_
+  refine Runs.bind (Q := Res x ((x.toks 0).length + 2)) ?_ fun n hn =>
+    Runs.bind (Runs.checkHeight (Nat.le_trans hn.2 hd)) fun _ _ => Runs.pure hn.1
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.expr]
+  refine Runs.peek_bind ?_
+  simp only [hm, hi, Bool.false_eq_true, ite_false]
+  exact Runs.operand_paren x hp ctx i f t R hw (ht.mono (by decide)) (by omega)
 
 theorem Runs.stmt_reg (p : Pos) (n : Ident) (ty : TypeExpr) (dm : Option Ident)
     (v : Option Expr) : SGoal (.reg p n ty dm v) := by
