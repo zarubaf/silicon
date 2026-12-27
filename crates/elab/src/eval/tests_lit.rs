@@ -122,6 +122,38 @@ fn a_literal_of_huge_references_fails_at_the_charge_before_it_expands() {
     assert!(c.nodes <= 4, "{c:?}");
 }
 
+/// A record literal with a base (F85, Lean `recordLit` and `basePart`). The base copies one time,
+/// and a field without an entry is the field of the base with no charge of its own. A field
+/// without a hardware leaf of a reference base charges its zero size, as `b.e` does. Thus the
+/// literal and its positional twin differ by one unit, as `silicon-check cost` gives them: 128
+/// and 129 for `P`, 106 and 105 for `E`.
+#[test]
+fn a_record_literal_takes_the_fields_without_an_entry_from_its_base() {
+    let total = |text: String| -> i64 {
+        let line = text.lines().next().unwrap_or_default();
+        line.strip_prefix("total ")
+            .unwrap_or_default()
+            .parse()
+            .unwrap_or(-1)
+    };
+    let module = |item: &str, ty: &str, e: &str| {
+        format!(
+            "{item}\nmodule M() domains() {{\n  input x: UInt[8];\n  input b: {ty};\n  \
+             output o: {ty};\n  o := {e};\n}}\n"
+        )
+    };
+    let p = "struct P { a: UInt[8], b: UInt[8], c: UInt[8], }";
+    let literal = total(cost(&module(p, "P", "P { a: x, ..b }"), "M()"));
+    let twin = total(cost(&module(p, "P", "P(x, b.b, b.c)"), "M()"));
+    assert!(literal > 0, "{literal}");
+    assert_eq!(twin - literal, 1);
+    let e = "struct E { a: UInt[8], e: [Unit; 3], }";
+    let literal = total(cost(&module(e, "E", "E { a: x, ..b }"), "M()"));
+    let twin = total(cost(&module(e, "E", "E(x, b.e)"), "M()"));
+    assert!(literal > 0, "{literal}");
+    assert_eq!(literal - twin, 1);
+}
+
 fn list_in(s: &str, run: u64) -> String {
     on_x(
         &format!("let mut l = list([UInt[8]; 1]);\n  {s}"),
