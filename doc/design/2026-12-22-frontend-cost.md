@@ -128,6 +128,7 @@ The recursive size of a value counts each node and each payload, over all nested
 - An integer has the size 1 for each 64-bit word of its magnitude, and at least 1.
   A finite value of type `UInt[w]` or `SInt[w]` has the size 1 for each 64-bit word of its width `w`, and at least 1.
   A Boolean, a handle, and a named function have the size 1.
+  From ADR 0050 on, a select of integers has the size 1 plus the sizes of its arms (F84).
 - A string has the size 1 plus its number of characters.
 - An array, a list, a tuple, and a record have the size 1 plus the recursive sizes of their elements.
 - A type has the number of nodes of its normalized term, plus the size of each integer in it: `UInt[8]` has the size 2.
