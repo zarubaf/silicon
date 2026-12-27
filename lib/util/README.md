@@ -26,13 +26,13 @@ Each `DIGEST` is the SHA-256 of its file, as `sha256sum` prints it. The root imp
 
 ```text
 import base as b;
-import util as u;
+import util as util;
 module Buffer() {
     input enq: b::Valid[UInt[8]];
     input deq_ready: Bool;
     output deq: b::Valid[UInt[8]];
     output enq_ready: Bool;
-    instance q = u::Queue(UInt[8], 4, false, false);
+    instance q = util::Queue(UInt[8], 4, false, false);
     q.enq := enq;
     q.deq_ready := deq_ready;
     deq := q.deq;
@@ -87,7 +87,7 @@ fn delay_init(comptime T: Type, comptime N: Nat, comptime Init: T, x: T, enable:
 
 `delay_init` is `delay` with the reset value `Init` in each register. A static flag cannot select `= _`, because `_` is no value. Thus each form is a function of its own.
 
-The short call is `u::delay(N, x, enable)`: the type of `x` gives `T`.
+The short call is `util::delay(N, x, enable)`: the type of `x` gives `T`.
 
 ## Arbiters
 
@@ -114,7 +114,7 @@ The two arbiters have the same rules for the output:
 - With no valid input, `chosen` is `N - 1`, and `out.data` is the data of the input `N - 1`.
 - The input `i` is ready when `out_ready` is true and no valid input comes before `i` in the order of the arbiter. The ready of an input does not read the `valid` of that input. Thus each input before the first valid input is ready too.
 
-`N` is at least 1. The short calls are `u::priority_arbiter(inputs, out_ready)` and `u::round_robin_arbiter(inputs, out_ready)`.
+`N` is at least 1. The short calls are `util::priority_arbiter(inputs, out_ready)` and `util::round_robin_arbiter(inputs, out_ready)`.
 
 ### `priority_arbiter`
 

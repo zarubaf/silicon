@@ -136,7 +136,9 @@ Name a number that occurs two or more times. Name a number that a reader cannot 
 
 Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;`. After: `resp.pc[1]`.
 
-Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`, when it lands. Do not write the plain call `u(0x13, 7)`.
+Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`. Do not write the plain call `u(0x13, 7)`. Where the use gives the type, write the plain number: `let size: Parcels = if (rvc) { 1 } else { 2 };`.
+
+Do not name an import alias `u` or `s` in a file that uses the width call. An import alias is an item of the file, and an item hides the prelude function after the dot. Thus `import util as u;` makes each `0.u(2)` of the file `S003`: "`u` names a package, not a function". Write `import util as util;`.
 
 ## File and section structure of a package
 
@@ -165,11 +167,10 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 
 | Issue | Gap | Form until then |
 | -- | -- | -- |
-| #836 | A value with a width needs its type in full, until `0x13.u(7)` of ADR 0050 | A typed literal in one arm only: `if (c) { Parcels(1) } else { 0 }` |
 | #841 | A constructor takes no field names, and a port drive cannot set one field | Locals with the names of the fields, in the order of the fields |
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
-| #847 | No direct conversion of a `Bool` to a count | `if (buf_valid) { Parcels(1) } else { 0 }` |
+| #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
 | #840 | A package is one file | One section for each module |
 
 ## What a reviewer rejects
