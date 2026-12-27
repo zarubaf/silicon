@@ -4,15 +4,16 @@
 //! records in constant work, and the winner renders its text once.
 
 use super::design::{Bind, Here, Sink};
-use super::work::Bound;
+use super::work::{Bound, Parts};
 use crate::Code;
 use crate::agg::Agg;
 use crate::eval::{Evaluator, Res, fail};
 use crate::hw::{Handle, Kind, Port, Val};
 use crate::names::{PathId, Step, Sym, entry_text};
 use crate::ops::str_text;
-use crate::types::TyId;
+use crate::types::{Ty, TyId};
 use parse::ast::{Item, Pos};
+use std::collections::BTreeSet;
 
 /// A resource in an `S018` text (section 6.2): an own resource by its source name, or the input
 /// `port` of the child number `child`, which renders as `u.p`. The key of a family entry renders
@@ -125,7 +126,10 @@ impl Evaluator<'_> {
         (name, key): (Sym, Option<u32>),
         binder: Option<Sym>,
     ) -> Val {
-        let id = self.elab.work.add_need((name, key), kind, binder, pos);
+        let id = self
+            .elab
+            .work
+            .add_need((name, key), (kind, tid), binder, pos);
         Val::Handle(Handle::Res {
             kind,
             id,
@@ -208,6 +212,12 @@ impl Evaluator<'_> {
         let bound = Bound {
             keys: keys.clone(),
             site: (pos, self.call),
+            leaves: self
+                .tys
+                .meta(t.piece().ty)
+                .leaves
+                .to_u64()
+                .unwrap_or(u64::MAX),
         };
         let sink = match t {
             Target::Own {
@@ -290,7 +300,7 @@ impl Evaluator<'_> {
             }
         };
         for need in work.needs() {
-            if need.parts.list.is_empty() {
+            if self.uncovered(need.ty, &need.parts).is_some() {
                 let subject = Subject::Own(need.name, need.key, need.kind == Kind::Output);
                 first_of(need.pos, Breach::Unbound(subject, need.binder));
             }
@@ -305,8 +315,12 @@ impl Evaluator<'_> {
             }
         }
         let mut covered = vec![0usize; work.children().len()];
-        for (&(k, _), _) in work.inputs() {
-            if let Some(n) = covered.get_mut(k) {
+        for (&(k, id), parts) in work.inputs() {
+            let port = self.child_port_decl(k, id);
+            if let Some(q) = port
+                && self.uncovered(q.ty, parts).is_none()
+                && let Some(n) = covered.get_mut(k)
+            {
                 *n += 1;
             }
         }
@@ -328,21 +342,117 @@ impl Evaluator<'_> {
         fail(Code::S018, pos, self.breach_text(x))
     }
 
+    /// The input port with the identity `id` of the child number `k`.
+    fn child_port_decl(&self, k: usize, id: crate::hw::PortId) -> Option<&Port> {
+        let child = self.elab.work.child(k)?;
+        self.elab.done.get(child.inst)?.iface.ports.get(&id)
+    }
+
     /// The `S018` data of the first child number `k` with a free input: its free input with the
     /// first source position.
     fn free_input(&self, k: usize) -> Breach {
         let work = &self.elab.work;
+        let empty = Parts::default();
         let iface = work
             .child(k)
             .and_then(|child| self.elab.done.get(child.inst))
             .map(|i| &i.iface);
-        let port = iface.and_then(|i| {
+        let found = iface.and_then(|i| {
             i.ports
                 .values()
-                .filter(|q| q.input && work.input(k, q.id()).is_none())
-                .min_by_key(|q| (q.pos.line, q.pos.col, q.order))
+                .filter_map(|q| {
+                    let parts = work.input(k, q.id()).unwrap_or(&empty);
+                    let keys = self.uncovered(q.ty, parts)?;
+                    q.input.then_some((q, keys))
+                })
+                .min_by_key(|(q, _)| (q.pos.line, q.pos.col, q.order))
         });
-        Breach::Input(k, port.map(|q| (q.sym, q.key)))
+        Breach::Input(k, found.map(|(q, _)| (q.sym, q.key)))
+    }
+
+    /// The number of the parts of the type `t` and the type of its part `k` (Lean `freePart`): the
+    /// elements of an array and of a tuple, and the fields of a struct.
+    fn nth_part(&self, t: TyId, k: u64) -> Option<(u64, TyId)> {
+        match self.tys.get(t) {
+            Ty::Array(e, n) => Some((n.to_u64().unwrap_or(u64::MAX), *e)),
+            Ty::Tuple(ts) => {
+                let u = ts.get(usize::try_from(k).ok()?).copied()?;
+                Some((ts.len() as u64, u))
+            }
+            _ => {
+                let types = self.tys.parts(t)?.types;
+                let u = types.get(usize::try_from(k).ok()?).copied()?;
+                Some((types.len() as u64, u))
+            }
+        }
+    }
+
+    /// The first free part of a resource of the type `ty` with the bindings `parts` (Lean
+    /// `uncovered`). A free part has a leaf, no bound leaf, and a bound leaf in its enclosing part,
+    /// first in the declaration order of the fields and the elements. A resource without a
+    /// binding, and one without a bound leaf, gives the empty path. Before an overlap the bound
+    /// parts are disjoint, so the marks tell a full cover in constant work. Else the walk runs
+    /// with its own stack, and it reads the parts of a container lazily: it runs only for an
+    /// error (cost spec, **Part binding**).
+    fn uncovered(&self, ty: TyId, parts: &Parts) -> Option<Vec<usize>> {
+        if parts.list.is_empty() {
+            return Some(Vec::new());
+        }
+        let total = self.tys.meta(ty).leaves.to_u64().unwrap_or(u64::MAX);
+        if !parts.clash && parts.marked == total {
+            return None;
+        }
+        // A set of the bound paths lets each visit read only the prefixes of its path and the
+        // first path at or after it, so the walk stays linear in the parts that it visits.
+        let bound: BTreeSet<&[usize]> = parts
+            .list
+            .iter()
+            .filter(|b| b.leaves > 0)
+            .map(|b| b.keys.as_slice())
+            .collect();
+        let visit = |here: &[usize], t: TyId| {
+            let covered =
+                (0..=here.len()).any(|i| here.get(..i).is_some_and(|p| bound.contains(p)));
+            let below = bound
+                .range(here..)
+                .next()
+                .is_some_and(|b| b.starts_with(here));
+            if self.tys.meta(t).leaves.is_zero() || covered {
+                Visit::Covered
+            } else if !below {
+                Visit::Free
+            } else {
+                Visit::Down
+            }
+        };
+        let mut here: Vec<usize> = Vec::new();
+        match visit(&here, ty) {
+            Visit::Covered => return None,
+            Visit::Free => return Some(here),
+            Visit::Down => {}
+        }
+        // Each frame holds a container type and the number of its next part.
+        let mut stack: Vec<(TyId, u64)> = vec![(ty, 0)];
+        while let Some(&(t, k)) = stack.last() {
+            let next = self.nth_part(t, k).filter(|(count, _)| k < *count);
+            let Some((_, u)) = next else {
+                stack.pop();
+                here.pop();
+                continue;
+            };
+            if let Some(frame) = stack.last_mut() {
+                frame.1 = k + 1;
+            }
+            here.push(usize::try_from(k).unwrap_or(usize::MAX));
+            match visit(&here, u) {
+                Visit::Covered => {
+                    here.pop();
+                }
+                Visit::Free => return Some(here),
+                Visit::Down => stack.push((u, 0)),
+            }
+        }
+        None
     }
 
     /// The text of the resource `r` in an `S018` text: an own resource by its source name, or
@@ -467,4 +577,12 @@ impl Evaluator<'_> {
         crate::counters::add(crate::counters::Count::TextBytes, text.len() as u64);
         text
     }
+}
+
+/// The state of a part in the walk of `uncovered`: covered by a binding or without a leaf, free,
+/// or with bound parts below it.
+enum Visit {
+    Covered,
+    Free,
+    Down,
 }
