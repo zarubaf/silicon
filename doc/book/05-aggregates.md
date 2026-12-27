@@ -745,7 +745,7 @@ module Widen() domains() {
 }
 ```
 
-`x.std::prelude::resize(UInt[16])` is the call `std::prelude::resize(UInt[16], x)`. A path also names a function of a package, as in `insn.b::bits(7, 5)` of [chapter 10](10-packages.md#the-package-base). A name after a dot with parentheses is always a function. This holds also when a struct has a field with that name.
+`x.std::prelude::resize(UInt[16])` is the call `std::prelude::resize(UInt[16], x)`. A path also names a function of a package, as in `insn.b::reverse()` of [chapter 10](10-packages.md#the-package-base). A name after a dot with parentheses is always a function. This holds also when a struct has a field with that name.
 
 ## `mut` parameters
 

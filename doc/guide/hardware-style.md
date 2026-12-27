@@ -119,21 +119,22 @@ Before: the expander is a child module, and the parent reads four flat outputs o
 
 ## Bit ranges
 
-The language has no range syntax `x[7:0]`. ADR 0049 replaces this section. Until then, use these forms:
+Write a field with the bounds of the data sheet (ADR 0049):
 
-- `x.b::bits(LO, N)` for the `N` bits from the bit `LO`.
-- `x.b::bit(I)` for the bit `I`.
+- `x[hi:lo]` for the bits `hi` down to `lo`.
+- `x[i]` for the bit `i`, as a `Bool`.
+- `a ## b` for a concatenation. The first operand takes the high bits, as in the tables of the specification.
 - A view of the word as an array only for equal parts of a word: `reinterpret([UInt[16]; 2], resp.data)` gives the two parcels.
 
-Before: `b::bits(66, 33, 32, remainder)`. After: `remainder.b::bits(33, 32)`.
+Before: `remainder.b::bits(33, 32)`. After: `remainder[64:33]`.
 
-Do not write the width of the operand. The type of the operand gives it.
+Before: `reinterpret(UInt[6], (c.b::bits(2, 5), c.b::bit(12)))`. After: `c[12] ## c[6:2]`.
 
 ## Constants and enums
 
 Name a number that occurs two or more times. Name a number that a reader cannot derive. A bit position of the data sheet stays a literal. Use an `enum` for a set of states or codes.
 
-Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;`. After: `resp.pc.b::bit(1)`.
+Before: `(word.pc & UPPER_PARCEL) != 0`, with `const UPPER_PARCEL: UInt[32] = 2;`. After: `resp.pc[1]`.
 
 Give a number its width with the receiver form of ADR 0050, `0x13.u(7)`, when it lands. Do not write the plain call `u(0x13, 7)`.
 
@@ -164,7 +165,6 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 
 | Issue | Gap | Form until then |
 | -- | -- | -- |
-| #835 | No bit range `x[7:0]` and no bit index `x[i]` | `x.b::bits(LO, N)`, `x.b::bit(I)` |
 | #836 | A value with a width needs its type in full, until `0x13.u(7)` of ADR 0050 | A typed literal in one arm only: `if (c) { Parcels(1) } else { 0 }` |
 | #841 | A constructor takes no field names, and a port drive cannot set one field | Locals with the names of the fields, in the order of the fields |
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
@@ -177,7 +177,7 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 - A group of ports or registers with a common prefix where a record fits.
 - Two or more statements that differ only in a field name.
 - A record that a `let mut` local builds field by field.
-- A static argument that the type of an argument gives, for example the width in `b::bits`.
+- A static argument that the type of an argument gives, for example the type in `b::select_or`.
 - A number that occurs two or more times, or that a reader cannot derive, with no name.
 - A name of a port that differs from the upstream name, with no comment that gives the upstream name.
 - A library module that a proof forced into a shape. Put the translation into the pair.
