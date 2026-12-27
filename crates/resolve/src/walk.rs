@@ -1127,10 +1127,16 @@ impl Walker {
                 self.expr(lo);
             }
             // The name of an entry stays a name: pass 5 finds its field (F85).
-            Expr::Record { head, fields, .. } => {
+            Expr::Record {
+                head, fields, base, ..
+            } => {
                 self.expr(head);
-                for field in fields {
-                    self.expr(&mut field.value);
+                for value in fields
+                    .iter_mut()
+                    .map(|f| &mut f.value)
+                    .chain(base.as_deref_mut())
+                {
+                    self.expr(value);
                 }
             }
             Expr::ArrayType { elem, len, .. } => {
