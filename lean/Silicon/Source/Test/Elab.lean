@@ -4497,10 +4497,10 @@ packages of one name and version from two sources each give `Leaf`, and so does 
 def hex64 (c : Char) : String := String.ofList (List.replicate 64 c)
 
 def dep (source text : String) : Package.Pkg String :=
-  ⟨⟨"dup", "1.0.0", source, hex64 'a'⟩, source ++ "/lib.si", {}, text⟩
+  ⟨⟨"dup", "1.0.0", source, hex64 'a'⟩, source ++ "/lib.si", {}, #[{ file := text }]⟩
 
 def pws (root : String) (ps : List (Package.Pkg String)) : Cli.Files :=
-  { root, aliases := (({} : Package.Aliases).insert "one" 0).insert "two" 1,
+  { root := #[{ file := root }], aliases := (({} : Package.Aliases).insert "one" 0).insert "two" 1,
     packages := ps.toArray }
 
 def leafLib : String := "pub module Leaf(comptime n: Nat) {\n}\n"

@@ -961,11 +961,13 @@ text and the packages. The root has the alias `axi` of the package 0, the file 1
 gives other aliases.
 -/
 def pkg (n s : String) (aliases : List (String × Nat) := []) : Package.Pkg String :=
-  ⟨⟨n, "1.0.0", "src", "0"⟩, n ++ ".si", aliases.foldl (fun m (k, v) => m.insert k v) {}, s⟩
+  ⟨⟨n, "1.0.0", "src", "0"⟩, n ++ ".si", aliases.foldl (fun m (k, v) => m.insert k v) {},
+    #[{ file := s }]⟩
 
 def ws (root : String) (pkgs : List (Package.Pkg String))
     (aliases : List (String × Nat) := [("axi", 0)]) : Package.Workspace String :=
-  { root, aliases := aliases.foldl (fun m (k, v) => m.insert k v) {}, packages := pkgs.toArray }
+  { root := #[{ file := root }], aliases := aliases.foldl (fun m (k, v) => m.insert k v) {},
+    packages := pkgs.toArray }
 
 def runW (w : Package.Workspace String) : Except Error (Array Resolve.Item) := do
   resolve (← w.mapM fun file s => Parse.parseSource defaultSyntaxDepth s file)
@@ -1192,7 +1194,7 @@ string. A file without a map has no extern entry.
 -/
 def sram : String := "extern module Sram() domains(clk) = \"v::sram\" {\ninput a: Bool;\n}"
 def withSram (root : String) : Package.Workspace String :=
-  { root, externs := ({} : Package.Externs).insert "v::sram"
+  { root := #[{ file := root }], externs := ({} : Package.Externs).insert "v::sram"
       { key := "v::sram", keyPos := default, name := "sram", namePos := default, clock := none,
         reset := none, deps := #[] } }
 #guard fails sram .S003 1 37
