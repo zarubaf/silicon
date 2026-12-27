@@ -22,11 +22,11 @@ const RANGE_TYPE: &str = "a type takes its arguments as `[a, b]`, not as a bit r
 
 /// The `S010` text "Bit range as a place" of section 6.2. It holds for a bit index too.
 const BIT_PLACE: &str = "a bit range or a bit index is not a place; assign the whole value, for \
-                         example `v = b::cat(v[7:4], x);`";
+                         example `v = v[7:4] ## x;`";
 
 /// The `S017` text "Bit range as a target" of section 6.2. It holds for a bit index too.
 pub(super) const BIT_TARGET: &str = "a bit range or a bit index is not a `:=` target; drive the \
-                                     whole value, for example `r := b::cat(r[7:4], x);`";
+                                     whole value, for example `r := r[7:4] ## x;`";
 
 /// A bound of a bit range, read once when it evaluates: a static integer, or the text of a
 /// value that is not one (Lean `indexOf`).
