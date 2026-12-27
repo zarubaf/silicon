@@ -1043,6 +1043,35 @@ mod tests {
     }
 
     #[test]
+    fn an_extract_is_a_bit_range_when_the_tape_chooses_it() {
+        let core = "(design m0 (module m0 (input i0 (bits 8)) (output o0 (bits 3)) \
+                    (output o1 (bits 1)) (assign o0 (extract i0 2 3)) \
+                    (assign o1 (extract (add i0 i0) 7 1))))";
+        let shape = Shape {
+            groups: Vec::new(),
+            ranges: true,
+        };
+        let shapes = HashMap::from([("m0", shape)]);
+        let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
+        assert!(text.contains("o0 := i0[4:2];"), "{text}");
+        assert!(text.contains("o1 := (i0 +% i0)[7:7];"), "{text}");
+        let design = parse(core).unwrap();
+        // Three scalar ports take one number each, and the fourth number chooses the spelling.
+        assert!(
+            lift(&design, &[0, 0, 0, 1])
+                .unwrap()
+                .text
+                .contains("i0[4:2]")
+        );
+        assert!(
+            lift(&design, &[])
+                .unwrap()
+                .text
+                .contains("resize(UInt[3], (i0 >> 2))")
+        );
+    }
+
+    #[test]
     fn nested_forms_take_the_width_of_their_operands() {
         let one = "UInt[1](1)";
         let zero = "UInt[1](0)";
