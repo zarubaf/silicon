@@ -1099,6 +1099,31 @@ mod tests {
     }
 
     #[test]
+    fn a_constant_is_a_width_call_when_the_tape_chooses_it() {
+        let core = "(design m0 (module m0 (input i0 (bits 8)) (output o0 (bits 8)) \
+                    (assign o0 (add i0 (const 8 5)))))";
+        let shape = Shape {
+            groups: Vec::new(),
+            ranges: false,
+            width_calls: true,
+        };
+        let shapes = HashMap::from([("m0", shape)]);
+        let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
+        assert!(text.contains("5.u(8)"), "{text}");
+        assert!(!text.contains("UInt[8](5)"), "{text}");
+        let design = parse(core).unwrap();
+        // Two scalar ports take one number each, the third number chooses the ranges, and the
+        // fourth number chooses the width calls.
+        assert!(
+            lift(&design, &[0, 0, 0, 1])
+                .unwrap()
+                .text
+                .contains("5.u(8)")
+        );
+        assert!(lift(&design, &[]).unwrap().text.contains("UInt[8](5)"));
+    }
+
+    #[test]
     fn nested_forms_take_the_width_of_their_operands() {
         let one = "UInt[1](1)";
         let zero = "UInt[1](0)";
