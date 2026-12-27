@@ -1,0 +1,10 @@
+// S012: the typed use of an entry comes before the typed use of the base.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S012 @+2
+    // expected-message: 300 does not fit UInt[4]; use a value in the range of UInt[4]
+    o := P { a: x, b: 300, ..5 };
+}

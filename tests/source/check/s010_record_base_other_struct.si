@@ -1,0 +1,12 @@
+// S010: the base of a record literal gets its typed use at the type of the literal, so a base of
+// another struct type is the error of a typed use at an argument of a constructor.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+struct Q { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: expected P, but the value is hardware Q
+    o := P { a: x, ..Q(x, 3) };
+}

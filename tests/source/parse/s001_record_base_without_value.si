@@ -1,0 +1,4 @@
+// S001: an expression follows the `..` of a record literal.
+// expected-error S001 @+2
+// expected-message: expected an expression
+const X: T = P { .. };

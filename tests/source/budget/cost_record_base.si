@@ -1,0 +1,12 @@
+// A record literal with a base charges the copy of its base one time, and each field without an
+// entry has no charge of its own (ADR 0052, F85). The twin `P(x, b.b, b.c)` reads the base for
+// each field. The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 128
+// TOP M()
+struct P { a: UInt[8], b: UInt[8], c: UInt[8], }
+module M() domains() {
+    input x: UInt[8];
+    input b: P;
+    output o: P;
+    o := P { a: x, ..b };
+}

@@ -1,0 +1,28 @@
+// The update form `..b` of a record literal (ADR 0052, F85): the base comes last, after a `,`
+// when an entry comes before it. The base is any expression: a name, a call, a record literal
+// with a base of its own, an `if`, a `match`, an operator, a field, a group, and an index. A
+// literal with a base in a bound of a `comptime for` stands inside a pair of brackets.
+const A: T = P { a: x, ..b };
+const B: T = P { ..b };
+const C: T = P { ..P() };
+const D: T = P { a, b: 1, ..Q { ..r } };
+const E: T = P { ..if (c) { x } else { y } };
+const F: T = P { ..a + b };
+const G: T = P { ..s.p };
+const H: T = P { ..(b) };
+const I: T = P { ..f(x)[0] };
+const J: T = P { ..match (s) { _ => x, } };
+const K: T = (P) { a: 1, ..b }.a;
+const L: T = b::V[T] { x, ..v };
+const M: T = P { ..-b };
+const N: T = P { a: x, b, ..b };
+fn f() -> Bool {
+    comptime for i in 0..(P { ..b }.n) { }
+    comptime for i in 0..f(P { ..b }) { }
+    comptime for i in 0..[P { ..b }][0].n { }
+    comptime for i in 0..if (c) { P { ..b }.n } else { 2 } { }
+    comptime for i in 0..match (c) { _ => P { ..b }.n, } { }
+    comptime for i in (P { ..b }.n)..N { }
+    r := P { count: r.count +% 1, ..r };
+    return true;
+}

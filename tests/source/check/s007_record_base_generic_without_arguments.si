@@ -1,0 +1,11 @@
+// S007: a generic struct without its arguments stays an error with a base, because the head
+// infers no argument (#845).
+// TOP M()
+struct V(comptime T: Type) { data: T, valid: Bool, }
+module M() domains() {
+    input v: V[UInt[4]];
+    output o: V[UInt[4]];
+    // expected-error S007 @+2
+    // expected-message: `V` takes 1 argument(s), but it has 0; pass one argument for each `comptime` parameter of `V`
+    o := V { valid: true, ..v };
+}

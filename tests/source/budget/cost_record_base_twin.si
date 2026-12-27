@@ -1,0 +1,12 @@
+// The twin of `cost_record_base.si`: the positional constructor reads each field of the base
+// with a selection of its own (ADR 0052, F85). The fuel equal to the total of `cost` succeeds,
+// and one unit less gives `S015`.
+// FUEL 129
+// TOP M()
+struct P { a: UInt[8], b: UInt[8], c: UInt[8], }
+module M() domains() {
+    input x: UInt[8];
+    input b: P;
+    output o: P;
+    o := P(x, b.b, b.c);
+}

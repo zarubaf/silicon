@@ -1,0 +1,11 @@
+// S010: a base with a base of its own: the inner literal gets the typed use of its base first.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+struct Q { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: expected P, but the value is hardware Q
+    o := P { a: x, ..P { b: 1, ..Q(x, 3) } };
+}

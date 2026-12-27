@@ -1,0 +1,10 @@
+// S010: `[]` as the base of a record literal takes the type of the literal, which is no list.
+// TOP M()
+struct P { a: Bool, b: UInt[4], }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: expected P, but the value is `[]`
+    o := P { a: x, ..[] };
+}

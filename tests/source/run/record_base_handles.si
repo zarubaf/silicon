@@ -1,0 +1,21 @@
+// The base of a record literal of a struct with the handle flag is `raw` (ADR 0052, F85), so it
+// keeps its handles. `H { n: 2, ..h }` keeps the register of `h` and changes the number.
+// TOP M()
+struct H { r: Reg[UInt[4]], n: UInt[4], }
+fn bump(h: H) -> UInt[4] {
+    return read(h.r) +% h.n;
+}
+module M() {
+    input y: UInt[4];
+    output o: UInt[4];
+    output p: UInt[4];
+    reg r: UInt[4] = 0;
+    r := y;
+    let h = H { r, n: 1 };
+    let g = H { n: 2, ..h };
+    o := bump(h);
+    p := bump(g);
+}
+// STEP in=(clock$0rst true y 3) out=(o 1 p 2)
+// STEP in=(clock$0rst false y 7) out=(o 1 p 2)
+// STEP in=(clock$0rst false y 15) out=(o 8 p 9)
