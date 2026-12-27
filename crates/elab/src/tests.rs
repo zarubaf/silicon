@@ -850,3 +850,69 @@ fn the_bits_of_a_static_uint() {
         assert_eq!(message("", e), want, "{e}");
     }
 }
+
+/// The concatenation `a ## b` of two static operands (ADR 0049, F86): a new `UInt[A + B]` with
+/// `a` high, as the Lean pins give it. Each other operand is `S010` at that operand, the left one
+/// first, and a width above 65536 is `S012` at the node.
+#[test]
+fn the_concatenation_of_static_operands() {
+    let cat = |e: &str| out("", e, 100_000_000, 1000);
+    assert_eq!(cat("UInt[4](10) ## UInt[4](5)"), "(uint 8 165)");
+    assert_eq!(cat("true ## UInt[2](1)"), "(uint 3 5)");
+    assert_eq!(cat("true ## false"), "(uint 2 2)");
+    assert_eq!(cat("UInt[1](1) ## UInt[2](0) ## true"), "(uint 4 9)");
+    assert_eq!(
+        cat("UInt[8](165)[7:4] ## UInt[8](165)[3:0]"),
+        "(uint 8 165)"
+    );
+    assert_eq!(cat("(UInt[4](1) ## UInt[4](2))[4]"), "(bool true)");
+    assert_eq!(cat("UInt[65535](0) ## true"), "(uint 65536 1)");
+    exact("", "UInt[4](10) ## UInt[4](5)", 26);
+    for (e, want) in [
+        ("UInt[4](1) ## 0", "S010 1:15"),
+        ("0 ## UInt[4](1)", "S010 1:1"),
+        ("SInt[4](1) ## 0", "S010 1:1"),
+        ("true ## \"ab\"", "S010 1:9"),
+        ("[] ## true", "S010 1:1"),
+        ("UInt[65536](0) ## true", "S012 1:1"),
+    ] {
+        assert_eq!(cat(e), want, "{e}");
+    }
+    let width = "give the value a width first, for example `n.u(8)`";
+    for (e, want) in [
+        (
+            "UInt[4](1) ## 0",
+            format!("an operand of `##` needs a UInt or a Bool, not Int; {width}"),
+        ),
+        (
+            "SInt[4](1) ## UInt[4](1)",
+            "an operand of `##` needs a UInt or a Bool, not SInt[4]; write \
+             `reinterpret(UInt[4], x)`"
+                .to_owned(),
+        ),
+        (
+            "[UInt[4](1), UInt[4](2)] ## true",
+            "an operand of `##` needs a UInt or a Bool, not [UInt[4]; 2]; write \
+             `reinterpret(UInt[8], x)`"
+                .to_owned(),
+        ),
+        (
+            "[1, 2] ## true",
+            format!("an operand of `##` needs a UInt or a Bool, not [Int; 2]; {width}"),
+        ),
+        (
+            "() ## true",
+            format!("an operand of `##` needs a UInt or a Bool, not Unit; {width}"),
+        ),
+        (
+            "true ## \"ab\"",
+            format!("an operand of `##` needs a UInt or a Bool, not a string; {width}"),
+        ),
+        (
+            "UInt[65536](0) ## true",
+            "the width 65537 is not 1 to 65536".to_owned(),
+        ),
+    ] {
+        assert_eq!(message("", e), want, "{e}");
+    }
+}
