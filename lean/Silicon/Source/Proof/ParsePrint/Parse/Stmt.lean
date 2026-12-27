@@ -328,7 +328,8 @@ theorem Expr.isWild_of_toks {v : Expr} (h : v.toks 0 = [.ident "_"]) : v.isWild 
   | select => exact absurd (hm (.symbol ".") (by simp [Expr.toks])) (by simp)
   | method => exact absurd (hm (.symbol ".") (by simp [Expr.toks])) (by simp)
   | path => exact absurd (hm (.symbol "::") (by simp [Expr.toks])) (by simp)
-  | record => exact absurd (hm (.symbol "{") (by simp [Expr.toks])) (by simp)
+  | record p h fs b =>
+    exact absurd (hm (.symbol "{") (by cases b <;> simp [Expr.toks])) (by simp)
 
 /-!
 A present reset value that is not the name `_` does not start with `_` and `;`. Its kinds start

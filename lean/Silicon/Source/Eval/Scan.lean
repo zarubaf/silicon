@@ -52,9 +52,10 @@ mutual
       for a in as do scanArm a
     | .builtin f => scanForm f
     | .range _ b h l => do scanExpr b; scanExpr h; scanExpr l
-    | .record _ h fs => do
+    | .record _ h fs b => do
       scanExpr h
       for f in fs do scanEntry f
+      if let some b := b then scanExpr b
     | .num .. | .bool .. | .str .. | .name .. | .unit _ => pure ()
 
   /-- An entry of a record literal: the name of its field, then its value (F85). -/

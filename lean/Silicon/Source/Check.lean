@@ -692,10 +692,12 @@ mutual
       let _ ← visit true false h
       let _ ← visit true false l
       return none
-    | .record _ h fs => do
-      -- The head is a callee, and the checks of the fields wait for pass 5 (F85).
+    | .record _ h fs b => do
+      -- The head is a callee, and the checks of the fields wait for pass 5 (F85). The base is an
+      -- argument of a constructor, as an entry value is.
       let _ ← visit true false h
       for f in fs do entry static f
+      if let some b := b then let _ ← visit static false b
       return none
 
   /-- The operands of a builtin form. -/

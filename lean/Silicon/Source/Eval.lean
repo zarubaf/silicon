@@ -294,7 +294,7 @@ mutual
         | .field p b f => return some (← fieldPart p (← need b (← onPlace place (eval n b))) f)
         | .range p b h l =>
           return some (← rangeOf (eval n) (do need b (← onPlace place (eval n b))) p b h l)
-        | .record p h fs => return some (← record n p h fs)
+        | .record p h fs b => return some (← record n p h fs b)
         | .unit p => do charge p Value.unit.size; return some ⟨.static .unit, false, none⟩
         | .tuple p xs => do
           let es ← operands n xs fun x o => argElement x.pos o.value
@@ -708,23 +708,27 @@ mutual
   termination_by (n + 1, 1)
 
   /--
-  A record literal at `p` with the head `h` and the entries `fs` in written order (F85, section
-  5.6). The head evaluates as the callee of a constructor and needs a struct type, else `S010`
-  "Record literal of no struct". It waits while the entry values evaluate, and each value waits
-  while the later ones evaluate (`operands`). Then their copies charge, and `recordLit` runs the
-  checks and the construction.
+  A record literal at `p` with the head `h`, the entries `fs` in written order, and the base `b`
+  (F85, section 5.6). The head evaluates as the callee of a constructor and needs a struct type,
+  else `S010` "Record literal of no struct". It waits while the entry values and then the base
+  evaluate, and each value waits while the later ones evaluate (`operands`). Then their copies
+  charge, and `recordLit` runs the checks and the construction.
   -/
-  def record (n : Nat) (p : Pos) (h : Resolve.Expr) (fs : List Resolve.RecordEntry) : M Out := do
+  def record (n : Nat) (p : Pos) (h : Resolve.Expr) (fs : List Resolve.RecordEntry)
+      (b : Option Resolve.Expr) : M Out := do
     let o ← need h (← eval n h)
     let .static (.type t@(.struct ..)) := o.value
       | fail .S010 h.pos (noStructText (strText (h.source.print Print.postfixLevel)))
     let some ts := (← get).specs.parts t | fail .S010 p s!"{t.text} has no specialization"
     hold o
-    let vs ← operands n (fs.map (·.value)) fun _ o => pure o.value
+    let vs ← operands n (fs.map (·.value) ++ b.toList) fun _ o => pure o.value
     release o
     charge p (vs.map Val.size).sum
     let es := (fs.zip vs).map fun (f, v) => (f.name, f.value.pos, v)
-    return ⟨(← recordLit p t ts es).val, false, none⟩
+    let base := match b, vs.drop fs.length with
+      | some x, [v] => some (x.pos, v)
+      | _, _ => none
+    return ⟨(← recordLit p t ts es base).val, false, none⟩
   termination_by (n + 1, 1)
 
   /--

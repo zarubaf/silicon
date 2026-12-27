@@ -258,8 +258,8 @@ of a builtin, so each builtin has its own form (`BuiltinForm`). `typeOf` holds t
 `@Struct`, `atField` holds the base and the key of `@field`, and `ports` holds the place of
 `@ports`. A builtin in an expression and a builtin in a type position (`builtin`) hold the same
 form. A call in a type position (`call`) holds its parsed form for a message, and the resolved
-call expression of the same text (section 5.6). A `record` holds its head and its entries in
-written order (F85). The name of an entry stays a name: pass 5 finds its field.
+call expression of the same text (section 5.6). A `record` holds its head, its entries in
+written order, and its base (F85). The name of an entry stays a name: pass 5 finds its field.
 -/
 mutual
   inductive Expr where
@@ -286,7 +286,7 @@ mutual
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (form : BuiltinForm)
     | range (pos : Pos) (base hi lo : Expr)
-    | record (pos : Pos) (head : Expr) (fields : List RecordEntry)
+    | record (pos : Pos) (head : Expr) (fields : List RecordEntry) (base : Option Expr)
 
   inductive BuiltinForm where
     | typeOf (pos : Pos) (place : Expr)
@@ -380,7 +380,11 @@ mutual
     | .«match» p x as => .«match» p x.source (as.map Arm.source)
     | .builtin f => .builtin f.pos f.source
     | .range p b h l => .range p b.source h.source l.source
-    | .record p h fs => .record p h.source (fs.map RecordEntry.source)
+    | .record p h fs b =>
+      let b := match b with
+        | none => none
+        | some b => some b.source
+      .record p h.source (fs.map RecordEntry.source) b
 
   /-- The parsed operands of a builtin form. -/
   def BuiltinForm.source : BuiltinForm → Source.BuiltinArgs
@@ -541,7 +545,10 @@ mutual
     | .«match» _ x as => x.namesLocal ps || Arm.anyLocal ps as
     | .builtin f => f.namesLocal ps
     | .range _ b h l => b.namesLocal ps || h.namesLocal ps || l.namesLocal ps
-    | .record _ h fs => h.namesLocal ps || RecordEntry.anyLocal ps fs
+    | .record _ h fs b =>
+      h.namesLocal ps || RecordEntry.anyLocal ps fs || match b with
+        | none => false
+        | some b => b.namesLocal ps
 
   def BuiltinForm.namesLocal (ps : Ids) : BuiltinForm → Bool
     | .typeOf _ x | .typeInfo _ x | .atStruct _ x | .ports _ x => x.namesLocal ps
@@ -1357,9 +1364,12 @@ mutual
       return .«match» p x (← as.mapM arm)
     | .builtin p a => return .builtin (← builtinForm p a)
     | .range p b h l => return .range p (← expr b) (← expr h) (← expr l)
-    | .record p h fs => do
+    | .record p h fs b => do
       let h ← expr h
-      return .record p h (← fs.mapM entry)
+      let fs ← fs.mapM entry
+      match b with
+      | none => return .record p h fs none
+      | some b => return .record p h fs (some (← expr b))
 
   /-- An entry of a record literal: its name stays, and its value resolves. -/
   def entry : Source.RecordEntry → M RecordEntry
