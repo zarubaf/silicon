@@ -126,7 +126,7 @@ position can hold a type, so only `Elab` checks it.
 #guard fails (fnBody "comptime for i in 0..2 {}\nreturn i;") .S003 3 8
 #guard fails (fnBody "comptime for i in 0..i {}\nreturn p;") .S003 2 22
 #guard fails (modBody "w := 1;\nwire w: Bool;") .S003 2 1
-#guard fails (modBody "let y = u.a;\ninstance u = M(1);") .S003 2 9
+#guard fails (modBody "let y = v.a;\ninstance v = M(1);") .S003 2 9
 
 /-! `S003`: a parameter is visible in the later types and the body, not in its own type. -/
 #guard ok "fn f(comptime W: Nat, x: UInt[W]) -> UInt[W] { return x; }"
@@ -1359,5 +1359,21 @@ when the ordinary scoping declares it. Else it gets the text of an undeclared na
 #guard message ("type T = Bool;\n" ++ fnBody "return p.T();") ==
   "`T` is a type, not a function; a receiver call `a.f()` names only a function, so " ++
     "name a function after the dot"
+
+
+/-!
+The width calls `u` and `s` are prelude functions (F84). A receiver call names them in the
+prelude, so a local `u` does not hide them, and a function `u` of the file does.
+-/
+#guard rcvMethod "return 3.u(8);" == some (.fn .u, some 0, 0)
+#guard rcvMethod "return 3.s(8);" == some (.fn .s, some 0, 0)
+#guard rcvMethod "return 3.std::prelude::u(8);" == some (.fn .u, some 0, 0)
+#guard rcvMethod "let u = 1;\nreturn 3.u(8);" == some (.fn .u, some 0, 0)
+#guard retRef "fn f() -> Nat { return u; }" == some (.fn .u)
+#guard rcvMethod ("return 3.u(8); }\nfn u(x: Int, comptime W: Nat) -> UInt[W] " ++
+  "{ return UInt[W](x);") == some (.item 2, some 0, 0)
+#guard messageW (ws "import axi as u;\nfn g(p: Bool) -> Bool { return p.u(8); }" [rcv]) ==
+  "`u` names a package, not a function; a receiver call `a.f()` names only a function, so " ++
+    "name a function of its package by a path, as in `a.u::f()`"
 
 end Silicon.Source.Test.Resolve

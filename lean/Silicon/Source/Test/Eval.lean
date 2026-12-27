@@ -4654,4 +4654,82 @@ def fitFirst : String := "  let t: (UInt[2], UInt[2]) = (if (c) { 1 } else { 4 }
 #guard coreOf (selMod (fitFirst ++ "\n  y := x;")) ==
   "S012 7:52 4 does not fit UInt[2]; use a value in the range of UInt[2]"
 
+
+/-!
+The width calls `u` and `s` of the prelude (section 5.6, F84). `x.u(W)` is the static value
+`UInt[W](x)`, and `x.s(W)` is `SInt[W](x)`. The plain call and the path form are the same call.
+-/
+#guard out "" "0x13.u(7)" == "(uint 7 19)"
+#guard out "" "0b101.u(3)" == "(uint 3 5)"
+#guard out "" "0.u(32)" == "(uint 32 0)"
+#guard out "" "(-5).s(8)" == "(sint 8 -5)"
+#guard out "" "u(5, 8)" == "(uint 8 5)"
+#guard out "" "5.std::prelude::u(8)" == "(uint 8 5)"
+#guard out "" "255.u(8)" == "(uint 8 255)"
+#guard out "" "(-1).s(1)" == "(sint 1 -1)"
+#guard out "" "0.s(1)" == "(sint 1 0)"
+#guard out "" "127.s(8)" == "(sint 8 127)"
+#guard out "" "(-128).s(8)" == "(sint 8 -128)"
+#guard out "" "1.u(65536)" == "(uint 65536 1)"
+-- A minus before a call of `u` applies after the call: `-(1.u(8))` wraps, as `-UInt[8](1)` does.
+#guard out "" "-(1.u(8))" == "(uint 8 255)"
+#guard out "const X: Int = 1;" "-X.u(8)" == "(uint 8 255)"
+
+-- The charges: the node, the name, the arguments, their copies, and the conversion.
+#guard exact "" "5.u(8)" 10
+#guard exact "" "u(5, 8)" 10
+#guard exact "" "(-5).s(8)" 12
+#guard exact "" "1.u(65536)" 1033
+
+-- The fit check is at the call, with the text of `UInt[W](v)`.
+#guard msg "" "0xFF.u(4)" == "255 does not fit UInt[4]; use a value in the range of UInt[4]"
+#guard out "" "0xFF.u(4)" == "S012 1:1"
+#guard msg "" "256.u(8)" == "256 does not fit UInt[8]; use a value in the range of UInt[8]"
+#guard msg "" "(-1).u(8)" == "-1 does not fit UInt[8]; use a value in the range of UInt[8]"
+#guard msg "" "128.s(8)" == "128 does not fit SInt[8]; use a value in the range of SInt[8]"
+#guard msg "" "(-129).s(8)" == "-129 does not fit SInt[8]; use a value in the range of SInt[8]"
+#guard msg "" "1.s(1)" == "1 does not fit SInt[1]; use a value in the range of SInt[1]"
+#guard msg "" "(1 << 300).u(8)" == "an integer of 301 bits does not fit UInt[8]; " ++
+  "use a value in the range of UInt[8]"
+#guard exact "" "0xFF.u(4)" 0 == false
+#guard cost "" "0xFF.u(4)" == 0
+
+-- `W` comes first: a static `Nat`, then a width of 1 to 65536.
+#guard msg "" "1.u(0)" == "the width 0 is not 1 to 65536"
+#guard msg "" "1.u(65537)" == "the width 65537 is not 1 to 65536"
+#guard msg "" "1.u(true)" == "expected Nat, but the value is Bool"
+#guard msg "" "1.u(-2)" == "-2 is not a Nat; use an integer that is 0 or more"
+#guard msg "" "true.u(0)" == "the width 0 is not 1 to 65536"
+
+-- The receiver is a static integer. A literal that waits gives its own error.
+#guard msg "" "true.u(8)" == "`u` gives a width only to a static integer, not to a value of " ++
+  "`Bool`; change the width of a finite value with `resize`"
+#guard msg "" "\"a\".s(8)" == "`s` gives a width only to a static integer, not to a value of " ++
+  "`String`; change the width of a finite value with `resize`"
+#guard msg "" "UInt[4](3).u(8)" == "`u` gives a width only to a static integer, not to a " ++
+  "value of `UInt[4]`; change the width of a finite value with `resize`"
+#guard msg "" "(1, 2).u(8)" == "`u` gives a width only to a static integer, not to a value of " ++
+  "`(Int, Int)`; change the width of a finite value with `resize`"
+#guard out "" "true.u(8)" == "S010 1:1"
+#guard msg "" "[].u(8)" == "`[]` needs the type [T; 0] from its context"
+#guard msg "" "5.u(8, 1)" == "`u` takes 2 argument(s), but it has 3"
+
+-- In a module: the core text equals the text of the typed form, and the call makes no node.
+#guard coreOf (selMod "  y := 3.u(4);") == coreOf (selMod "  y := UInt[4](3);")
+#guard coreHas (selMod "  z := x ## 0.u(2);\n  y := x;" "  output z: UInt[6];\n")
+  "(assign z (concat x (const 2 0)))"
+#guard top (selMod "  y := 3.u(4);") "M" == "total 100\nM 72\n"
+#guard coreOf (selMod "  y := if (c) { 1.u(4) } else { 2.u(4) };") ==
+  coreOf (selMod "  y := if (c) { 1 } else { 2 };")
+#guard coreOf (selMod "  y := x.u(4);") == "S010 7:8 `u` gives a width only to a static " ++
+  "integer, not to a value of `UInt[4]`; change the width of a finite value with `resize`"
+#guard coreOf (selMod "  y := (if (c) { 1 } else { 2 }).u(4);") ==
+  s!"S011 7:9 {noTypeText "if" 1 2}"
+#guard coreOf (selMod "  let w = x;\n  y := 1.u(w);") == "S011 8:8 a static position needs a " ++
+  "static value, not a value of `UInt[4]`; compute the value from static values, for example " ++
+  "from constants and `comptime` parameters"
+#guard coreOf (selMod "  y := 1.u(8);") == "S010 7:3 expected UInt[4], but the value is UInt[8]"
+#guard coreOf ("fn z(comptime N: Nat) -> UInt[N] { return 0.u(N); }\n" ++
+  selMod "  y := z(4);") == coreOf (selMod "  y := 0;")
+
 end Silicon.Source.Test.Eval

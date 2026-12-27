@@ -523,4 +523,14 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 #guard exprText (bin .concat (.unary p .not (v "a")) (v "b")) == "!a ## b"
 #guard exprText (.range p (bin .concat (v "a") (v "b")) (n 3) (n 0)) == "(a ## b)[3:0]"
 
+
+-- A `-` before a postfix form that starts with a number prints its operand in parentheses (F84).
+#guard exprText (.unary p .neg (.method p (n 1) (fn "u") [n 8])) == "-(1.u(8))"
+#guard exprText (.unary p .neg (.index p (.method p (n 1) (fn "s") [n 8]) [n 0])) ==
+  "-(1.s(8)[0])"
+#guard exprText (.unary p .neg (n 1)) == "-1"
+#guard exprText (.unary p .neg (.method p (v "x") (fn "u") [n 8])) == "-x.u(8)"
+#guard exprText (.unary p .inv (.method p (n 1) (fn "u") [n 8])) == "~1.u(8)"
+#guard exprText (.method p (.unary p .neg (n 1)) (fn "s") [n 8]) == "(-1).s(8)"
+
 end Silicon.Source.Test.Print

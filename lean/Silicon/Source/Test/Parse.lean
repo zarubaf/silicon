@@ -1419,4 +1419,41 @@ weaker than `+%` and `<<`, stronger than `==` and `&`, and it is left-associativ
     .unary p .not (bin .concat (v "a") (v "b")),
     .range p (bin .concat (v "a") (v "b")) (n 3) (n 0)].all constRoundtrip
 
+
+/-!
+A unary `-` directly before a number literal whose postfix is a call of `u` or `s` is `S001`
+"Minus before a width call" at the `-` (section 1, F84). The rule reads only the tokens.
+-/
+#guard ex "-1.u(8)" == "error S001 1:14"
+#guard ex "- 1.u(8)" == "error S001 1:14"
+#guard ex "-1.s(8)" == "error S001 1:14"
+#guard ex "-0x13.u(8)" == "error S001 1:14"
+#guard ex "-1.std::prelude::u(8)" == "error S001 1:14"
+#guard ex "-1.b::s(8)" == "error S001 1:14"
+#guard ex "--1.u(8)" == "error S001 1:15"
+#guard ex "a + -1.u(8)" == "error S001 1:18"
+#guard ex "(-1.u(8))" == "error S001 1:15"
+#guard (match constValue "-1.u(8)" with
+  | .error e => e.msg == minusWidthText
+  | .ok _ => false)
+#guard ex "-(1.u(8))" ==
+  "(unary neg (method (num 1) \"u\" ((num 8))))"
+#guard ex "(-1).s(8)" ==
+  "(method (unary neg (num 1)) \"s\" ((num 8)))"
+#guard ex "-x.u(8)" == "(unary neg (method (name \"x\") \"u\" ((num 8))))"
+#guard ex "a - 1.u(8)" ==
+  "(binary sub (name \"a\") (method (num 1) \"u\" ((num 8))))"
+#guard ex "-1.f(8)" == "(unary neg (method (num 1) \"f\" ((num 8))))"
+#guard ex "-1.u" == "(unary neg (field (num 1) \"u\"))"
+#guard ex "-1" == "(unary neg (num 1))"
+#guard ex "~1.u(8)" == "(unary inv (method (num 1) \"u\" ((num 8))))"
+-- A pattern takes no call: `-1.u(8)` there is the `S001` of a pattern at the `.`.
+#guard fails "fn f(x: Int) -> Int { return match (x) { -1.u(8) => 1, _ => 0 }; }" .S001 1 44
+-- The printer writes the operand in parentheses, so the text parses again.
+#guard [.unary p .neg (.method p (n 1) (.name (nm "u")) [n 8]),
+    .unary p .neg (.method p (n 1) (.path p (some (nm "std")) (nm "prelude") (nm "s")) [n 8]),
+    .unary p .neg (.range p (.method p (n 1) (.name (nm "u")) [n 8]) (n 3) (n 0)),
+    .unary p .neg (.unary p .neg (.method p (n 1) (.name (nm "u")) [n 8])),
+    .unary p .neg (.method p (v "x") (.name (nm "u")) [n 8])].all constRoundtrip
+
 end Silicon.Source.Test.Parse
