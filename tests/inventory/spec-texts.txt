@@ -298,7 +298,7 @@ unlisted | S019 two instantiations have the emitted name `{}` | 354
 unlisted | S021 the `match` has no arm | 354
 unlisted | S021 the `match` has no arm for its value | 354
 unlisted | S021 the `match` has no arm {} | 354
-unlisted | S001 unscannable lean/Silicon/Source/Parse.lean | 354 | 4
+unlisted | S001 unscannable lean/Silicon/Source/Parse.lean | 354 | 6
 # #480: the pins of the rows of S001 and S002 that no test pins yet.
 pin | S001 Comparison chain | 480
 pin | S001 Bracket depth | 480
@@ -352,3 +352,11 @@ rust | S023 Digest of a directory | 840
 pin | S023 Digest of a directory | 840
 # The text "Bit range of a type" names no fix after a `; ` in ADR 0049 (#835).
 fix | S010 Bit range of a type | 835
+rust | S001 Entry of a record literal | 841
+pin | S001 Entry of a record literal | 841
+rust | S007 Field twice in a record literal | 841
+pin | S007 Field twice in a record literal | 841
+rust | S007 Field without a value | 841
+pin | S007 Field without a value | 841
+rust | S010 Record literal of no struct | 841
+pin | S010 Record literal of no struct | 841
