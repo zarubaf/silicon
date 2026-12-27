@@ -84,11 +84,17 @@ fn sx(e: &Expr) -> String {
         Expr::ArrayType { elem, len, .. } => format!("(arraytype {} {})", tx(elem), sx(len)),
         Expr::FnType { params, ret, .. } => format!("(fntype {})", fx(params, ret)),
         Expr::Range { base, hi, lo, .. } => format!("(range {} {} {})", sx(base), sx(hi), sx(lo)),
-        Expr::Record { head, fields, .. } => {
+        Expr::Record {
+            head, fields, base, ..
+        } => {
             let entries = fields
                 .iter()
                 .map(|f| format!("{}={}", f.name.name, sx(&f.value)));
-            let parts: Vec<String> = std::iter::once(sx(head)).chain(entries).collect();
+            let base = base.iter().map(|b| format!("..{}", sx(b)));
+            let parts: Vec<String> = std::iter::once(sx(head))
+                .chain(entries)
+                .chain(base)
+                .collect();
             format!("(record {})", parts.join(" "))
         }
     }
@@ -3002,7 +3008,11 @@ fn record_literal_errors_match_lean() {
         ("const X: T = x.f { a: 1 };", 18),
         ("const X: T = x[1:0] { a: 1 };", 21),
         ("const X: T = P { a: x ..b };", 23),
-        ("const X: T = P { a: x, ..b };", 24),
+        ("const X: T = P { ..b, };", 21),
+        ("const X: T = P { ..b, a: x };", 21),
+        ("const X: T = P { ..b c };", 22),
+        ("const X: T = P { .. };", 21),
+        ("const X: T = P { , };", 18),
         ("const X: T = P { x + 1 };", 20),
         ("const X: T = P { 1 };", 18),
         ("const X: T = P { a: x b: y };", 23),
@@ -3015,9 +3025,49 @@ fn record_literal_errors_match_lean() {
         parse("const X: T = P { a: x ..b };").errors[0].message,
         "expected `,` or `}`"
     );
-    for input in ["const X: T = P { x + 1 };", "const X: T = P { a: x, ..b };"] {
+    for input in ["const X: T = P { x + 1 };", "const X: T = P { , };"] {
         assert_eq!(parse(input).errors[0].message, ENTRY_TEXT, "{input}");
     }
+    assert_eq!(
+        parse("const X: T = P { ..b, };").errors[0].message,
+        "expected `}`"
+    );
+}
+
+#[test]
+fn record_literal_bases_dump_like_lean() {
+    assert_eq!(
+        expr_dump("P { a: x, ..b }"),
+        "(record (name \"P\") ((\"a\" (name \"x\"))) (some (name \"b\")))"
+    );
+    assert_eq!(
+        expr_dump("P { ..P() }"),
+        "(record (name \"P\") () (some (call (name \"P\") ())))"
+    );
+    assert_eq!(
+        shape("P { a, b: 1, ..Q { ..r } }"),
+        "(record P a=a b=1 ..(record Q ..r))"
+    );
+    assert_eq!(
+        shape("P { ..if (c) { x } else { y } }"),
+        "(record P ..(if c x y))"
+    );
+    assert_eq!(shape("P { ..a + b }"), "(record P ..(add a b))");
+    assert_eq!(shape("(P) { ..b }.n"), "(field (record P ..b) n)");
+    assert!(
+        parse("comptime fn f() -> T {\ncomptime for i in 0..(P { ..b }.n) { }\n}")
+            .errors
+            .is_empty()
+    );
+    // The base node keeps the position of its first token.
+    let parsed = parse("const X: T = P { a: 1, ..bb };");
+    let Some([Item::Const { value, .. }]) = parsed.ast.as_deref() else {
+        panic!("no const");
+    };
+    let Expr::Record { base: Some(b), .. } = value else {
+        panic!("no base");
+    };
+    assert_eq!(b.pos(), pos(1, 26));
 }
 
 #[test]
