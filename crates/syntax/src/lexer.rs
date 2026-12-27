@@ -246,22 +246,19 @@ impl Lexer<'_> {
 
     fn number(&mut self) -> Scanned {
         let rest = self.rest();
-        let radix = |prefix: &str, digit: fn(&char) -> bool| {
-            let body = rest.strip_prefix(prefix)?;
-            let len = body.find(|c: char| !digit(&c)).unwrap_or(body.len());
+        let radix = |prefix: &str, digit: fn(u8) -> bool| {
+            let len = digits_len(rest.strip_prefix(prefix)?, digit);
             (len > 0).then_some(prefix.len() + len)
         };
-        let hex = |c: &char| c.is_ascii_hexdigit();
-        let bin = |c: &char| matches!(c, '0' | '1');
-        if let Some(len) = radix("0x", hex) {
+        if let Some(len) = radix("0x", |b| b.is_ascii_hexdigit()) {
             self.pos += len;
             return (SyntaxKind::Hex, None);
         }
-        if let Some(len) = radix("0b", bin) {
+        if let Some(len) = radix("0b", |b| matches!(b, b'0' | b'1')) {
             self.pos += len;
             return (SyntaxKind::Bin, None);
         }
-        self.eat_while(|c| c.is_ascii_digit());
+        self.pos += digits_len(rest, |b| b.is_ascii_digit());
         (SyntaxKind::Dec, None)
     }
 
@@ -335,6 +332,23 @@ fn fault_text(fault: Fault) -> &'static str {
     match fault {
         Fault::Escape => "invalid escape",
         Fault::Control => "control character",
+    }
+}
+
+/// The length of the digits at the start of `body`, with each separator `_` that stands between
+/// two digits (F87). A `_` that no digit follows ends the number, as in the Lean lexer.
+fn digits_len(body: &str, digit: fn(u8) -> bool) -> usize {
+    let bytes = body.as_bytes();
+    let is_digit = |i: usize| bytes.get(i).copied().is_some_and(digit);
+    let mut len = 0;
+    loop {
+        if is_digit(len) {
+            len += 1;
+        } else if len > 0 && bytes.get(len) == Some(&b'_') && is_digit(len + 1) {
+            len += 2;
+        } else {
+            return len;
+        }
     }
 }
 
