@@ -109,7 +109,7 @@ def tyStep (t : Ty) : QueryStep → M Ty
       return .bool
     | _ =>
       if otherData t then fail .S010 q (bitIndexText (partText t) t.info.width)
-      fail .S010 q s!"an index needs an array, a list, or a tuple, not {partText t}"
+      fail .S010 q (indexText (partText t))
   | .range q hp lp hi lo => do
     match t with
     | .uint w => return .uint (← rangeBounds hp lp w hi lo).2

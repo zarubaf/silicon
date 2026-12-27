@@ -477,13 +477,17 @@ def otherData : Ty → Bool
 def bitIndexText (v : String) (n : Nat) : String :=
   s!"an index of {v} needs a UInt; write `reinterpret(UInt[{n}], x)[i]`"
 
+/-! The `S010` text "Index of a value" of section 6.2 for the value `v`, which takes no index. -/
+def indexText (v : String) : String :=
+  s!"an index needs an array, a list, a tuple, or a UInt, not {v}; remove the index"
+
 /-!
 The `S010` error of check 2 of an index at `pos` (section 5.2) for the value `v`, which takes no
 index. A value of other data (`otherData`) gets the fix of ADR 0049.
 -/
 def noIndex (pos : Pos) (v : Val) : M α := do
   if let some t := v.ty?.filter otherData then fail .S010 pos (bitIndexText v.text t.info.width)
-  fail .S010 pos s!"an index needs an array, a list, or a tuple, not {v.text}"
+  fail .S010 pos (indexText v.text)
 
 /-!
 The static index `i` at `q` of an array, a list, or a tuple at `pos`. The result is the number
