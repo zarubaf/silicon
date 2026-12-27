@@ -84,6 +84,13 @@ fn sx(e: &Expr) -> String {
         Expr::ArrayType { elem, len, .. } => format!("(arraytype {} {})", tx(elem), sx(len)),
         Expr::FnType { params, ret, .. } => format!("(fntype {})", fx(params, ret)),
         Expr::Range { base, hi, lo, .. } => format!("(range {} {} {})", sx(base), sx(hi), sx(lo)),
+        Expr::Record { head, fields, .. } => {
+            let entries = fields
+                .iter()
+                .map(|f| format!("{}={}", f.name.name, sx(&f.value)));
+            let parts: Vec<String> = std::iter::once(sx(head)).chain(entries).collect();
+            format!("(record {})", parts.join(" "))
+        }
     }
 }
 
@@ -2939,4 +2946,107 @@ proptest! {
         let wrapped = format!("const X: T = -({n}.{g}(8));");
         prop_assert!(parse(&wrapped).errors.is_empty());
     }
+}
+
+/// The `S001` text "Entry of a record literal" of design section 6.2 (F85).
+const ENTRY_TEXT: &str = "an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of the field before its value";
+
+#[test]
+fn record_literals_dump_like_lean() {
+    assert_eq!(
+        expr_dump("P { a: x, b }"),
+        "(record (name \"P\") ((\"a\" (name \"x\")) (\"b\" (name \"b\"))) none)"
+    );
+    assert_eq!(expr_dump("P {}"), "(record (name \"P\") () none)");
+    assert_eq!(
+        expr_dump("P { a: 1, }"),
+        "(record (name \"P\") ((\"a\" (num 1))) none)"
+    );
+    assert_eq!(
+        expr_dump("b::Valid[T] { data: x, valid }"),
+        "(record (index (path \"b\" \"Valid\") ((name \"T\"))) ((\"data\" (name \"x\")) \
+         (\"valid\" (name \"valid\"))) none)"
+    );
+    assert_eq!(shape("P { a: 1 }.a"), "(field (record P a=1) a)");
+    assert_eq!(
+        shape("P { a: Q { b: R { c } } }"),
+        "(record P a=(record Q b=(record R c=c)))"
+    );
+    assert_eq!(
+        shape("P { a: x[7:4], b: y ## z }"),
+        "(record P a=(range x 7 4) b=(concat y z))"
+    );
+    assert_eq!(
+        shape("if (P { a: x }.a) { y } else { z }"),
+        "(if (field (record P a=x) a) y z)"
+    );
+    // A short entry holds the name at the position of the field name.
+    let parsed = parse("const X: T = P { b };");
+    let Some([Item::Const { value, .. }]) = parsed.ast.as_deref() else {
+        panic!("no const");
+    };
+    let Expr::Record {
+        pos: at, fields, ..
+    } = value
+    else {
+        panic!("no record");
+    };
+    assert_eq!(*at, pos(1, 14));
+    assert_eq!(fields[0].value.pos(), pos(1, 18));
+}
+
+#[test]
+fn record_literal_errors_match_lean() {
+    for (input, col) in [
+        ("const X: T = f(x) { a: 1 };", 19),
+        ("const X: T = x.f { a: 1 };", 18),
+        ("const X: T = x[1:0] { a: 1 };", 21),
+        ("const X: T = P { a: x ..b };", 23),
+        ("const X: T = P { a: x, ..b };", 24),
+        ("const X: T = P { x + 1 };", 20),
+        ("const X: T = P { 1 };", 18),
+        ("const X: T = P { a: x b: y };", 23),
+        ("const X: P { a: 1 } = 0;", 12),
+        ("const X: T = @TypeOf(P { a: x });", 22),
+    ] {
+        assert_eq!(first_error(input), Some((Code::S001, 1, col)), "{input}");
+    }
+    assert_eq!(
+        parse("const X: T = P { a: x ..b };").errors[0].message,
+        "expected `,` or `}`"
+    );
+    for input in ["const X: T = P { x + 1 };", "const X: T = P { a: x, ..b };"] {
+        assert_eq!(parse(input).errors[0].message, ENTRY_TEXT, "{input}");
+    }
+}
+
+#[test]
+fn a_comptime_for_bound_reads_a_record_literal_only_in_brackets() {
+    let body = |s: &str| format!("comptime fn f() -> T {{\n{s}\n}}");
+    for ok in [
+        "comptime for i in 0..N { }",
+        "comptime for i in 0..(P { n: 2 }.n) { }",
+        "comptime for i in 0..[P { n: 2 }][0].n { }",
+        "comptime for i in 0..f(P { n: 2 }) { }",
+        "comptime for i in 0..if (c) { P { n: 1 }.n } else { 2 } { }",
+        "comptime for i in 0..(if (c) { P { n: 2 }.n } else { 3 }) { }",
+        "comptime for i in (P { n: 0 }.n)..N { }",
+    ] {
+        assert!(parse(&body(ok)).errors.is_empty(), "{ok}");
+    }
+    assert_eq!(
+        first_error(&body("comptime for i in 0..P { n: 2 }.n { }")),
+        Some((Code::S001, 2, 27))
+    );
+    assert_eq!(
+        first_error(&body("comptime for i in P { n: 0 }.n..N { }")),
+        Some((Code::S001, 2, 21))
+    );
+}
+
+#[test]
+fn a_const_with_a_bad_record_literal_reports_one_error() {
+    // The recovery ends the `const` at its `;`, not at the `}` of the record literal.
+    let parsed = parse("const X: T = P { a: x b };\nconst Y: T = 1;");
+    assert_eq!(parsed.errors.len(), 1);
 }

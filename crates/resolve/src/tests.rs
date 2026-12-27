@@ -280,6 +280,16 @@ impl Ids {
                     self.expr(operand);
                 }
             }
+            Expr::Record { head, fields, .. } => {
+                self.expr(head);
+                for f in fields {
+                    // The value of a short entry `f` is a name node at the position of `f`.
+                    if f.value.pos() != f.name.pos {
+                        self.ident(&f.name);
+                    }
+                    self.expr(&f.value);
+                }
+            }
             Expr::Match { scrut, arms, .. } => {
                 self.expr(scrut);
                 for arm in arms {
