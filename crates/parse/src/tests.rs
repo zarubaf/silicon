@@ -2806,3 +2806,42 @@ fn a_receiver_call_names_its_function_by_a_path() {
         Some((Code::S001, 2, 10))
     );
 }
+
+#[test]
+fn a_concatenation_binds_between_the_comparisons_and_the_shifts() {
+    assert_eq!(shape("a ## b ## c"), "(concat (concat a b) c)");
+    assert_eq!(shape("a ## (b ## c)"), "(concat a (concat b c))");
+    assert_eq!(shape("a ## b +% c"), "(concat a (addw b c))");
+    assert_eq!(shape("a +% b ## c"), "(concat (addw a b) c)");
+    assert_eq!(shape("a << 1 ## b"), "(concat (shl a 1) b)");
+    assert_eq!(shape("a ## b >> 1"), "(concat a (shr b 1))");
+    assert_eq!(shape("a ## b == c"), "(eq (concat a b) c)");
+    assert_eq!(shape("a == b ## c"), "(eq a (concat b c))");
+    assert_eq!(shape("a ## b & c"), "(and (concat a b) c)");
+    assert_eq!(shape("!a ## b"), "(concat (not a) b)");
+    assert_eq!(shape("a ## b < c ## d"), "(lt (concat a b) (concat c d))");
+    let parsed = parse("const X: T = a ## b;");
+    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    assert_eq!(
+        parsed.dump().unwrap().unwrap(),
+        "(const \"X\" (name \"T\") (binary concat (name \"a\") (name \"b\")))\n"
+    );
+}
+
+#[test]
+fn a_concatenation_needs_two_operands_and_a_single_hash_is_no_token() {
+    for (input, col) in [
+        ("const X: T = a # b;", 16),
+        ("const X: T = a ## ;", 19),
+        ("const X: T = ## a;", 14),
+    ] {
+        assert_eq!(first_error(input), Some((Code::S001, 1, col)), "{input}");
+    }
+    let body = "comptime fn f() -> T {\nif (c) { a } else { b } ## x;\n}";
+    assert_eq!(first_error(body), Some((Code::S001, 2, 25)));
+    assert_eq!(
+        parse(body).errors[0].message,
+        "the `if` expression ends at its `}`, and an operator cannot follow it; put the whole \
+         `if` expression in parentheses to use it as an operand"
+    );
+}
