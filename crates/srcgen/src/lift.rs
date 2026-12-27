@@ -195,6 +195,8 @@ fn checked<T>(expected: usize, values: &[T]) -> Result<&[T], VectorLen> {
 /// after the groups chooses the spelling of an `extract` and a `concat`: an odd
 /// number gives the bit range `x[hi:lo]` and `a ## b`, else the lift writes a
 /// `resize` and a shift with an `or`.
+/// The third number after the groups, when it is odd, binds each leaf of a
+/// group with a part binding (ADR 0052), else the group has one `:=`.
 ///
 /// # Errors
 /// Returns the first core form that source cannot express.
@@ -228,9 +230,11 @@ pub fn lift(design: &Design, tape: &[u32]) -> Result<Lifted, Unsupported> {
     }
     let ranges = numbers.next().is_some_and(|n| n % 2 == 1);
     let width_calls = numbers.next().is_some_and(|n| n % 2 == 1);
+    let parts = numbers.next().is_some_and(|n| n % 2 == 1);
     for shape in shapes.values_mut() {
         shape.ranges = ranges;
         shape.width_calls = width_calls;
+        shape.parts = parts;
     }
     lift_shaped(design, &shapes)
 }
@@ -417,6 +421,7 @@ fn env_of<'a>(
         width_calls: shapes
             .get(m.name.text.as_str())
             .is_some_and(|s| s.width_calls),
+        parts: shapes.get(m.name.text.as_str()).is_some_and(|s| s.parts),
     };
     for p in &m.ports {
         // The reset of a clocked module is its domain, not a value.
@@ -579,9 +584,7 @@ fn group_lines(
                 Stmt::Assign { out, expr, .. } => Some((out.text.as_str(), expr)),
                 _ => None,
             })?;
-            sections
-                .assigns
-                .push(format!("    {gname} := {};", g.literal(&parts)));
+            sections.assigns.extend(g.binds(gname, &parts, env.parts));
         }
         Home::Wire => {
             let parts = leaves(g, m, env, |s| match s {
@@ -591,9 +594,7 @@ fn group_lines(
             sections
                 .wires
                 .push(format!("    wire {gname}: {};", g.ty()));
-            sections
-                .assigns
-                .push(format!("    {gname} := {};", g.literal(&parts)));
+            sections.assigns.extend(g.binds(gname, &parts, env.parts));
         }
         Home::Reg | Home::RegNoReset => {
             let value = if g.home == Home::RegNoReset {
@@ -628,9 +629,7 @@ fn group_lines(
                 Stmt::Next { reg, expr, .. } => Some((reg.text.as_str(), expr)),
                 _ => None,
             })?;
-            sections
-                .assigns
-                .push(format!("    {gname} := {};", g.literal(&parts)));
+            sections.assigns.extend(g.binds(gname, &parts, env.parts));
         }
     }
     Ok(())
@@ -769,11 +768,8 @@ fn statement(s: &Stmt, env: &Env<'_>, out: &mut Sections) -> Result<(), Unsuppor
                         element(env, &conn.expr, g.leaf_width(i))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                out.assigns.push(format!(
-                    "    {n}.{} := {};",
-                    name(&g.name)?,
-                    g.literal(&parts)
-                ));
+                let target = format!("{n}.{}", name(&g.name)?);
+                out.assigns.extend(g.binds(&target, &parts, env.parts));
             }
         }
         Stmt::Mem { name, .. } | Stmt::Write { mem: name, .. } => {
@@ -1057,6 +1053,7 @@ mod tests {
             groups: Vec::new(),
             ranges: true,
             width_calls: false,
+            parts: false,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1087,6 +1084,7 @@ mod tests {
             groups: Vec::new(),
             ranges: true,
             width_calls: false,
+            parts: false,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1106,6 +1104,7 @@ mod tests {
             groups: Vec::new(),
             ranges: false,
             width_calls: true,
+            parts: false,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1415,6 +1414,7 @@ mod tests {
                         groups,
                         ranges,
                         width_calls,
+                        parts: false,
                     },
                 )
             })
@@ -1550,6 +1550,7 @@ mod tests {
         let shape = Shape {
             ranges: false,
             width_calls: false,
+            parts: false,
             groups: vec![
                 group(
                     "b",
@@ -1590,6 +1591,7 @@ mod tests {
         let shape = Shape {
             ranges: false,
             width_calls: false,
+            parts: false,
             groups: vec![group(
                 "p",
                 Home::Port(Dir::Input),

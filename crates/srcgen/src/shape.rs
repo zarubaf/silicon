@@ -99,6 +99,21 @@ impl Group {
         }
     }
 
+    /// The `:=` lines that bind the group at `target` to the leaf values `parts`: one whole
+    /// binding of its literal, or with `split` one part binding for each leaf (ADR 0052).
+    pub fn binds(&self, target: &str, parts: &[String], split: bool) -> Vec<String> {
+        if !split {
+            return vec![format!("    {target} := {};", self.literal(parts))];
+        }
+        let part = |i: usize| match self.kind {
+            Kind::Tuple => format!(".{i}"),
+            Kind::Array => format!("[{i}]"),
+            Kind::Record { .. } => format!(".f{i}"),
+        };
+        let line = |(i, p): (usize, &String)| format!("    {target}{} := {p};", part(i));
+        parts.iter().enumerate().map(line).collect()
+    }
+
     /// The name of the struct item of a record port.
     pub fn struct_name(&self) -> Option<String> {
         match self.kind {
@@ -165,6 +180,8 @@ pub(super) struct Shape {
     pub ranges: bool,
     /// The lift spells a constant as a width call `v.u(w)` of ADR 0050, else as `UInt[w](v)`.
     pub width_calls: bool,
+    /// The lift binds each leaf of a group with its own part binding, else the whole group.
+    pub parts: bool,
 }
 
 impl Shape {
@@ -261,5 +278,6 @@ pub(super) fn draw(
         groups,
         ranges: false,
         width_calls: false,
+        parts: false,
     }
 }
