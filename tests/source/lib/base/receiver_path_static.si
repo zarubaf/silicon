@@ -1,0 +1,20 @@
+// The package `base` in the receiver form with a path, with an explicit static argument and an inferred width. `index.b::index_to_onehot(5)` gives `N` as its argument, and the deduction of ADR 0043 gives `W` from the receiver. The plain call gives the same flags. The index 5 to 7 gives no flag.
+// TOP Receiver()
+// DEPS ../../../../lib/base.deps
+import base as b;
+module Receiver() domains() {
+    input index: UInt[3];
+    output onehot: [Bool; 5];
+    output onehot_plain: [Bool; 5];
+    onehot := index.b::index_to_onehot(5);
+    onehot_plain := b::index_to_onehot(5, index);
+}
+// STEP in=(index 0) out=(onehot.0 true onehot.1 false onehot.2 false onehot.3 false onehot.4 false onehot_plain.0 true onehot_plain.1 false onehot_plain.2 false onehot_plain.3 false onehot_plain.4 false)
+// STEP in=(index 1) out=(onehot.0 false onehot.1 true onehot.2 false onehot.3 false onehot.4 false onehot_plain.0 false onehot_plain.1 true onehot_plain.2 false onehot_plain.3 false onehot_plain.4 false)
+// STEP in=(index 2) out=(onehot.0 false onehot.1 false onehot.2 true onehot.3 false onehot.4 false onehot_plain.0 false onehot_plain.1 false onehot_plain.2 true onehot_plain.3 false onehot_plain.4 false)
+// STEP in=(index 3) out=(onehot.0 false onehot.1 false onehot.2 false onehot.3 true onehot.4 false onehot_plain.0 false onehot_plain.1 false onehot_plain.2 false onehot_plain.3 true onehot_plain.4 false)
+// STEP in=(index 4) out=(onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 true onehot_plain.0 false onehot_plain.1 false onehot_plain.2 false onehot_plain.3 false onehot_plain.4 true)
+// STEP in=(index 5) out=(onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false onehot_plain.0 false onehot_plain.1 false onehot_plain.2 false onehot_plain.3 false onehot_plain.4 false)
+// STEP in=(index 6) out=(onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false onehot_plain.0 false onehot_plain.1 false onehot_plain.2 false onehot_plain.3 false onehot_plain.4 false)
+// STEP in=(index 7) out=(onehot.0 false onehot.1 false onehot.2 false onehot.3 false onehot.4 false onehot_plain.0 false onehot_plain.1 false onehot_plain.2 false onehot_plain.3 false onehot_plain.4 false)
+// STEP in=(index 2) out=(onehot.0 false onehot.1 false onehot.2 true onehot.3 false onehot.4 false onehot_plain.0 false onehot_plain.1 false onehot_plain.2 true onehot_plain.3 false onehot_plain.4 false)
