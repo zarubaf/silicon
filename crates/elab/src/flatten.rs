@@ -1838,7 +1838,7 @@ impl<'d> Lower<'d> {
         }
     }
 
-    /// The leaf fields of the steps `part` of a part of a resource.
+    /// The leaf fields of the steps `part` of a part of a resource (ADR 0052).
     fn part_fields(&self, part: &[Step]) -> Vec<Field> {
         part.iter().map(|s| s.field(&self.design.texts)).collect()
     }

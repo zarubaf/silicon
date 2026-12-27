@@ -7,6 +7,7 @@ use super::design::{ChildDecl, Mem, RegDecl, WireDecl};
 use super::entry_text;
 use crate::Code;
 use crate::agg::Agg;
+use crate::eval::target::Aim;
 use crate::eval::typed::Whole;
 use crate::eval::{Evaluator, Mode, Out, Res, Slot, fail, need, need_at};
 use crate::hw::{Handle, Kind, Op, Seen, Val};
@@ -389,11 +390,11 @@ impl Evaluator<'_> {
                 let t = self.connect_target(target)?;
                 let o = self.eval(value)?;
                 let o = need(value, o)?;
-                let ty = t.piece().ty;
+                let ty = t.part_ty();
                 let copies = o.is_ref();
                 let v = self.typed_use(*pos, ty, copies, o, Whole)?;
                 let v = self.sink_value(*pos, ty, v)?;
-                self.bind_target(*pos, t, v);
+                self.bind_target(*pos, t, v)?;
             }
             Stmt::Inst {
                 pos,
@@ -650,11 +651,14 @@ impl Evaluator<'_> {
         Ok(())
     }
 
-    /// The target of a `:=` binding: a register, a wire, an own output, or a child input. A handle
-    /// alias and the steps of `target_part` can select it. Each other part is `S017` at the start
-    /// of the target. `S018` counts the target by its resource.
+    /// The target of a `:=` binding: a register, a wire, an own output, or a child input, or a
+    /// part of one. A handle alias and the steps of `target_part` can select it. Each other part
+    /// is `S017` at the start of the target. `S018` counts the leaves of the part by its resource.
     pub(super) fn connect_target(&mut self, e: &Expr) -> Res<Target> {
-        let part = self.target_part(e)?;
+        let part = match self.target_part(e)? {
+            Aim::Part(t) => return Ok(t),
+            Aim::Val(part) => part,
+        };
         let seen = self.store.seen(&part);
         match Self::resource_target(seen) {
             Some(t) => Ok(t),
