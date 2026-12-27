@@ -1,0 +1,4 @@
+// S001: a separator before a `.` is a name, so `1_.u(8)` has the name `_` after the number (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 1_.u(8);

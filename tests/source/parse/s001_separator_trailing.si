@@ -1,0 +1,4 @@
+// S001: a `_` with no digit after it ends the number, so `0xFF_` is a number and the name `_` (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 0xFF_;
