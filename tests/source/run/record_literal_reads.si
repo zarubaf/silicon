@@ -1,0 +1,37 @@
+// The entries of a record literal read in a data context, as the arguments of the positional
+// constructor do (F85): a register, a wire, an input, a `const`, and a parameter in the short
+// form, a select of integers that the field types, a literal as a function argument and in an
+// array literal, and literals nested three deep.
+// TOP M(2)
+struct P { a: Bool, b: UInt[4], }
+struct Q { p: P, n: UInt[4], }
+struct R { q: Q, last: Bool, }
+const b: UInt[4] = 7;
+fn flip(p: P) -> P {
+    return P { b: p.b +% 1, a: !p.a };
+}
+module M(comptime n: Nat) {
+    input x: Bool;
+    input y: UInt[4];
+    output o: P;
+    output w2: P;
+    output arr: [P; 2];
+    output deep: R;
+    output sel: P;
+    output short: Q;
+    reg r: P = P { a: false, b: 0 };
+    wire w: P;
+    r := P { a: !r.a, b: r.b +% 1 };
+    w := P { a: x, b };
+    o := P { a: r.a, b: r.b };
+    w2 := flip(w);
+    arr := [P { a: x, b: y }, flip(P { b: y, a: x })];
+    deep := R { last: x, q: Q { n: UInt[4](n), p: P { a: x, b: y } } };
+    sel := P { a: x, b: if (x) { 1 } else { 2 } };
+    let a = x;
+    short := Q { p: P { a, b }, n: UInt[4](n) };
+}
+// STEP in=(clock$0rst true x false y 0) out=(arr.0.a false arr.0.b 0 arr.1.a true arr.1.b 1 deep.q.p.a false deep.q.p.b 0 deep.q.n 2 deep.last false o.a false o.b 0 sel.a false sel.b 2 short.p.a false short.p.b 7 short.n 2 w2.a true w2.b 8)
+// STEP in=(clock$0rst false x true y 5) out=(arr.0.a true arr.0.b 5 arr.1.a false arr.1.b 6 deep.q.p.a true deep.q.p.b 5 deep.q.n 2 deep.last true o.a false o.b 0 sel.a true sel.b 1 short.p.a true short.p.b 7 short.n 2 w2.a false w2.b 8)
+// STEP in=(clock$0rst false x false y 15) out=(arr.0.a false arr.0.b 15 arr.1.a true arr.1.b 0 deep.q.p.a false deep.q.p.b 15 deep.q.n 2 deep.last false o.a true o.b 1 sel.a false sel.b 2 short.p.a false short.p.b 7 short.n 2 w2.a true w2.b 8)
+// STEP in=(clock$0rst false x true y 3) out=(arr.0.a true arr.0.b 3 arr.1.a false arr.1.b 4 deep.q.p.a true deep.q.p.b 3 deep.q.n 2 deep.last true o.a false o.b 2 sel.a true sel.b 1 short.p.a true short.p.b 7 short.n 2 w2.a false w2.b 8)

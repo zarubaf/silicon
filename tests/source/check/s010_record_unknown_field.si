@@ -1,0 +1,11 @@
+// S010 "No field": an entry names no field of the struct. It keeps the text of `x.f`, at the
+// name of the entry.
+// TOP M()
+struct P { a: Bool, b: Bool, }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: `P` has no field `c`; select a field that `P` declares
+    o := P { a: x, c: x, b: x };
+}

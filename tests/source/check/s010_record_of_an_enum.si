@@ -1,0 +1,9 @@
+// S010 "Record literal of no struct": an enum has no record literal.
+// TOP M()
+enum E: UInt[1] { A = 0, B = 1, }
+module M() domains() {
+    output o: E;
+    // expected-error S010 @+2
+    // expected-message: `E` is not a struct type; a record literal needs a struct before `{`
+    o := E { tag: 0 };
+}

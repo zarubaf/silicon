@@ -1,0 +1,10 @@
+// S007: `P {}` gives no field a value, so it is valid only for a struct without fields. The zero
+// of a struct is `P()`.
+// TOP M()
+struct P { a: Bool, }
+module M() domains() {
+    output o: P;
+    // expected-error S007 @+2
+    // expected-message: the record literal of `P` has no value for `a`; give it a value, or take the rest from a value with `..v`
+    o := P {};
+}

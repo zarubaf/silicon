@@ -1,0 +1,4 @@
+// S001: the update form `..b` comes with #841, so `..` is no entry yet.
+// expected-error S001 @+2
+// expected-message: an entry of a record literal is `f: e`, or a name `f` for `f: f`; write the name of the field before its value
+const X: T = P { a: x, ..b };

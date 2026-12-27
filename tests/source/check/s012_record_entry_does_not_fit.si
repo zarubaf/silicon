@@ -1,0 +1,8 @@
+// S012: a static entry value that does not fit the type of its field.
+// TOP M()
+struct P { a: UInt[4], b: Bool, }
+module M() domains() {
+    output o: P;
+    // expected-error S012 @+1
+    o := P { b: true, a: 16 };
+}

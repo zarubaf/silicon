@@ -1,0 +1,10 @@
+// S010: an entry value gets its typed use at the type of its field.
+// TOP M()
+struct Parcel { pc: UInt[32], bits: UInt[16], }
+module M() domains() {
+    input pc: UInt[16];
+    input bits: UInt[16];
+    output o: Parcel;
+    // expected-error S010 @+1
+    o := Parcel { bits, pc };
+}

@@ -1,0 +1,13 @@
+// S010: a head that is no value keeps the text of its name, so a generic function there is not
+// "Record literal of no struct".
+// TOP M()
+fn g(comptime T: Type, x: T) -> T {
+    return x;
+}
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `g` is generic; a generic function is not a value
+    o := g { a: x };
+}

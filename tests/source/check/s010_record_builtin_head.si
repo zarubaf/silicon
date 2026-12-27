@@ -1,0 +1,10 @@
+// S010: a head that is no value keeps the text of its name, so a builtin there is not "Record
+// literal of no struct".
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `read` is a builtin; a builtin is not a value
+    o := read { a: x };
+}

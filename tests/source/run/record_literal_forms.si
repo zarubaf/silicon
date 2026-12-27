@@ -1,0 +1,35 @@
+// More forms of a record literal (F85): a `const`, a generic struct with its arguments, a
+// generated record type of `@Struct` through a local head, a prelude struct, a value of a part
+// binding, entries with a bit range and `##`, and a record of a handle in a helper.
+// TOP M()
+struct P { a: UInt[4], b: UInt[8], }
+struct V(comptime T: Type) { data: T, valid: Bool, }
+struct H { r: Reg[UInt[4]], }
+struct Out { v: V[UInt[4]], p: P, }
+const C: P = P { b: 255, a: 1 };
+fn width(info: FieldInfo) -> Nat {
+    return data_bits(info.ty);
+}
+fn value(h: H) -> UInt[4] {
+    return read(h.r);
+}
+module M() {
+    input x: UInt[8];
+    input y: UInt[4];
+    output o: Out;
+    output c: P;
+    output g: UInt[4];
+    output k: UInt[4];
+    reg r: UInt[4] = 0;
+    r := y;
+    let T = @Struct([FieldInfo { name: "lo", ty: UInt[4] }]);
+    let t = T { lo: x[3:0] };
+    o.v := V[UInt[4]] { valid: true, data: t.lo };
+    o.p := P { a: x[7:4], b: y ## UInt[4](3) };
+    c := C;
+    g := value(H { r });
+    k := UInt[4](width(FieldInfo { ty: UInt[6], name: "w" }));
+}
+// STEP in=(clock$0rst true x 90 y 3) out=(c.a 1 c.b 255 g 0 k 6 o.v.data 10 o.v.valid true o.p.a 5 o.p.b 51)
+// STEP in=(clock$0rst false x 90 y 9) out=(c.a 1 c.b 255 g 0 k 6 o.v.data 10 o.v.valid true o.p.a 5 o.p.b 147)
+// STEP in=(clock$0rst false x 165 y 0) out=(c.a 1 c.b 255 g 9 k 6 o.v.data 5 o.v.valid true o.p.a 10 o.p.b 3)

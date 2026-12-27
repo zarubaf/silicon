@@ -1,0 +1,10 @@
+// S007 "Field twice in a record literal": the second entry of a field, at its name.
+// TOP M()
+struct P { a: Bool, b: Bool, }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S007 @+2
+    // expected-message: the field `a` has a value here and at 9:14; give each field one value
+    o := P { a: x, a: !x, b: x };
+}

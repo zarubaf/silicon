@@ -1,0 +1,42 @@
+// A record literal names the fields of a struct value (ADR 0052, F85): the entries come in any
+// order, a short entry reads the name of its field, and a field can be hardware, static, a nested
+// struct, an array, a tuple, an enum, or of an empty type.
+// TOP M(3)
+enum Op: UInt[2] { Add = 0, Sub = 1, Xor = 2, Load(UInt[2]) = 3, }
+struct Empty {}
+struct Inner { v: UInt[4], ok: Bool, }
+struct P {
+    a: Bool,
+    b: UInt[4],
+    inner: Inner,
+    arr: [UInt[2]; 2],
+    pair: (Bool, UInt[2]),
+    op: Op,
+    none: Empty,
+    unit: (),
+}
+const K: UInt[4] = 9;
+fn mk(a: Bool, b: UInt[4]) -> P {
+    return P {
+        unit: (), none: Empty {}, op: Op::Sub, pair: (a, 2), arr: [1, 2],
+        inner: Inner { ok: !a, v: b }, b, a,
+    };
+}
+module M(comptime n: Nat) {
+    input x: Bool;
+    input y: UInt[4];
+    output o: P;
+    output q: P;
+    output s: P;
+    let b = y +% 1;
+    o := P {
+        a: x, b, inner: Inner { v: K, ok: x }, arr: [UInt[2](n), 0], pair: (x, 1),
+        op: Op::Add, none: Empty {}, unit: (),
+    };
+    q := mk(x, y);
+    s := P {
+        op: Op::Xor, unit: (), none: Empty {}, pair: (true, 3), arr: [3, UInt[2](n)],
+        inner: Inner { ok: true, v: UInt[4](n) }, b: K, a: false,
+    };
+}
+// STEP in=(clock$0rst false x false y 3) out=(o.a false o.b 4 o.inner.v 9 o.inner.ok false o.arr.0 3 o.arr.1 0 o.pair.0 false o.pair.1 1 o.op.tag 0 o.op.payload 0 q.a false q.b 3 q.inner.v 3 q.inner.ok true q.arr.0 1 q.arr.1 2 q.pair.0 false q.pair.1 2 q.op.tag 1 q.op.payload 0 s.a false s.b 9 s.inner.v 3 s.inner.ok true s.arr.0 3 s.arr.1 3 s.pair.0 true s.pair.1 3 s.op.tag 2 s.op.payload 0)

@@ -1,0 +1,6 @@
+// S001: the low bound of a `comptime for` ends before the `{` after `P`.
+fn f() -> Bool {
+    // expected-error S001 @+1
+    comptime for i in P { n: 0 }.n..N { }
+    return true;
+}

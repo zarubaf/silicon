@@ -1,0 +1,4 @@
+// S001: a `,` separates two entries of a record literal.
+// expected-error S001 @+2
+// expected-message: expected `,` or `}`
+const X: T = P { a: x b: y };
