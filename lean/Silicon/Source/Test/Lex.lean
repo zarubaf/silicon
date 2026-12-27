@@ -53,7 +53,6 @@ def failsAt (s : String) (line col : Nat) (depth : Nat := defaultSyntaxDepth) : 
 #guard kinds "0xg" == [.number 0, .ident "xg", .eof]
 #guard kinds "0b2" == [.number 0, .ident "b2", .eof]
 #guard kinds "0b102" == [.number 2, .number 2, .eof]
-#guard kinds "1_000" == [.number 1, .ident "_000", .eof]
 #guard kinds "@foo" == [.symbol "@", .ident "foo", .eof]
 #guard kinds "fn()->UInt" ==
   [.keyword "fn", .symbol "(", .symbol ")", .symbol "->", .ident "UInt", .eof]
@@ -136,6 +135,36 @@ above it is `S001`. A closing bracket at the depth 0 keeps the depth at 0.
 #guard error? (lex defaultSyntaxDepth ("".pushn '(' 4096)) == none
 #guard failsAt ("".pushn '(' 4097) 1 4097
 #guard failsAt ("".pushn '{' 1000000) 1 4097
+
+/-!
+A `_` between two digits of the radix is a separator (F87). It does not change the value. A `_`
+with no digit of the radix after it ends the number, so a name starts there, as before F87.
+-/
+#guard kinds "1_000 1_0_0 0_8" == [.number 1000, .number 100, .number 8, .eof]
+#guard kinds "0xFFFF_F000 0xff_ff 0xE_1 0x1_b" ==
+  [.number 0xFFFFF000, .number 0xFFFF, .number 0xE1, .number 0x1B, .eof]
+#guard kinds "0b0110_0011 0b1_0" == [.number 0x63, .number 2, .eof]
+#guard kinds "1__0" == [.number 1, .ident "__0", .eof]
+#guard kinds "1_" == [.number 1, .ident "_", .eof]
+#guard kinds "_1" == [.ident "_1", .eof]
+#guard kinds "0x_FF" == [.number 0, .ident "x_FF", .eof]
+#guard kinds "0b_1" == [.number 0, .ident "b_1", .eof]
+#guard kinds "0xFF_" == [.number 255, .ident "_", .eof]
+#guard kinds "0b1_2" == [.number 1, .ident "_2", .eof]
+#guard kinds "1_a 0x13_u7" == [.number 1, .ident "_a", .number 0x13, .ident "_u7", .eof]
+#guard kinds "1_0x5" == [.number 10, .ident "x5", .eof]
+#guard kinds "1_.u" == [.number 1, .ident "_", .symbol ".", .ident "u", .eof]
+#guard kinds "0x0000_1000.u(32)" ==
+  [.number 0x1000, .symbol ".", .ident "u", .symbol "(", .number 32, .symbol ")", .eof]
+#guard kinds "t.1_0" == [.ident "t", .symbol ".", .number 10, .eof]
+#guard positions "1_000 x" == [(1, 1), (1, 7), (1, 8)]
+#guard positions "1__0" == [(1, 1), (1, 2), (1, 5)]
+
+/-! A separator counts for no digit of the bound, and the error is at the literal. -/
+#guard kinds ("0b" ++ "".intercalate (List.replicate 65536 "1_") ++ "1") ==
+  [.error "number literal is not below 2^65536"]
+#guard kinds ("0x" ++ "_".intercalate (List.replicate 16384 "f")) == [.number top, .eof]
+#guard failsAt ("x 0x1" ++ "".intercalate (List.replicate 16384 "_0")) 1 3
 
 /-! The concatenation `##` of ADR 0049 (F86) is one token. A single `#` is no token. -/
 #guard kinds "a##b" == [.ident "a", .symbol "##", .ident "b", .eof]
