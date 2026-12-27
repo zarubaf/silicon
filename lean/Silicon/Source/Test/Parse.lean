@@ -1458,14 +1458,30 @@ A unary `-` directly before a number literal whose postfix is a call of `u` or `
 
 /-!
 The record literal of ADR 0052 (F85): a head, then the entries in braces in written order. A
-short entry holds the name of its field. The update form comes with #841, so `..` is no entry yet.
+short entry holds the name of its field. The base `..b` of the update form comes last.
 -/
 #guard ex "P { a: x, b }" ==
   "(record (name \"P\") ((\"a\" (name \"x\")) (\"b\" (name \"b\"))) none)"
 #guard ex "P {}" == "(record (name \"P\") () none)"
 #guard ex "P { a: 1, }" == "(record (name \"P\") ((\"a\" (num 1))) none)"
-#guard fails "const X: T = P { a: x, ..b };" .S001 1 24
-#guard fails "const X: T = P { ..P() };" .S001 1 18
+#guard ex "P { a: x, ..b }" ==
+  "(record (name \"P\") ((\"a\" (name \"x\"))) (some (name \"b\")))"
+#guard ex "P { ..P() }" == "(record (name \"P\") () (some (call (name \"P\") ())))"
+#guard ex "P { a, b: 1, ..Q { ..r } }" ==
+  "(record (name \"P\") ((\"a\" (name \"a\")) (\"b\" (num 1))) " ++
+  "(some (record (name \"Q\") () (some (name \"r\")))))"
+#guard ex "P { ..if (c) { x } else { y } }" ==
+  "(record (name \"P\") () (some (cond (name \"c\") (name \"x\") (name \"y\"))))"
+#guard ex "P { ..a + b }" ==
+  "(record (name \"P\") () (some (binary add (name \"a\") (name \"b\"))))"
+/-! The base comes last: no `,` follows it, and a `,` stands before it after an entry. -/
+#guard fails "const X: T = P { ..b, };" .S001 1 21
+#guard fails "const X: T = P { ..b, a: x };" .S001 1 21
+#guard fails "const X: T = P { ..b c };" .S001 1 22
+#guard fails "const X: T = P { .. };" .S001 1 21
+#guard (match constValue "P { ..b, }" with
+  | .error e => e.msg
+  | .ok _ => "") == "expected `}`"
 #guard ex "b::Valid[T] { data: x, valid }" ==
   "(record (index (path \"b\" \"Valid\") ((name \"T\"))) ((\"data\" (name \"x\")) " ++
   "(\"valid\" (name \"valid\"))) none)"
@@ -1490,7 +1506,7 @@ short entry holds the name of its field. The update form comes with #841, so `..
 #guard (match constValue "P { a: x ..b }" with
   | .error e => e.msg
   | .ok _ => "") == "expected `,` or `}`"
-#guard (match constValue "P { a: x, ..b }" with
+#guard (match constValue "P { , }" with
   | .error e => e.msg == entryText
   | .ok _ => false)
 #guard (match constValue "P { x + 1 }" with
@@ -1538,13 +1554,24 @@ opens the body. Parentheses, brackets, and the braces of an arm hold a record li
     .field p (.record p (v "P") [.mk (nm "a") (n 1)] none) (nm "a"),
     .unary p .neg (.field p (.record p (v "P") [.mk (nm "a") (n 1)] none) (nm "a")),
     bin .add (.record p (v "P") [] none) (n 1), bin .concat (v "a") (.record p (v "P") [] none),
-    .call p (.record p (v "P") [] none) [n 1]].all constRoundtrip
+    .call p (.record p (v "P") [] none) [n 1],
+    .record p (v "P") [.mk (nm "a") (v "x")] (some (v "b")),
+    .record p (v "P") [] (some (.call p (v "P") [])),
+    .record p (v "P") [.mk (nm "a") (v "a")] (some (.cond p (v "c") (v "x") (v "y"))),
+    .record p (v "P") [] (some (.record p (v "Q") [] (some (v "r")))),
+    .record p (v "P") [] (some (bin .add (v "a") (v "b"))),
+    .record p (v "P") [] (some (.unary p .neg (v "b"))),
+    .record p (v "P") [] (some (.«match» p (v "s") [.mk (.wild p) (v "x")]))].all constRoundtrip
 #guard fnRoundtrip [.ctFor p (nm "i") (n 0)
     (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none) (nm "n")) [],
   .ctFor p (nm "i") (bin .add (.record p (v "P") [] none) (n 1)) (v "N") [],
   .ctFor p (nm "i") (n 0) (bin .concat (v "a") (.record p (v "P") [] none)) [],
   .ctFor p (nm "i") (n 0) (.index p (.record p (v "P") [] none) [n 0]) [],
   .ctFor p (nm "i") (.cond p (v "c") (.record p (v "P") [] none) (n 2)) (v "N") [],
-  .connect p (v "y") (.record p (v "P") [.mk (nm "a") (v "x")] none)]
+  .connect p (v "y") (.record p (v "P") [.mk (nm "a") (v "x")] none),
+  .ctFor p (nm "i") (n 0) (.field p (.record p (v "P") [] (some (v "b"))) (nm "n")) [],
+  .ctFor p (nm "i") (.cond p (v "c") (.record p (v "P") [] (some (v "b"))) (n 2)) (v "N") [],
+  .connect p (v "r") (.record p (v "P") [.mk (nm "n") (bin .addw (.field p (v "r") (nm "n"))
+    (n 1))] (some (v "r")))]
 
 end Silicon.Source.Test.Parse
