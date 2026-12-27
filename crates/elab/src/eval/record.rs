@@ -6,6 +6,7 @@
 //! value only after it paid for it. The zero charges its size from the metadata before it
 //! exists, and `data_bits` reads the width from the metadata, so neither walks the field types.
 
+use super::container::Piece;
 use super::typed::Field;
 use super::{Evaluator, Names, Opnd, Out, Res, at, fail, need};
 use crate::Code;
@@ -364,6 +365,19 @@ impl Evaluator<'_> {
             seen[k] = Some(f.name.pos);
             pieces[k] = Some(self.typed_use(pos, types[k], false, arg, Field(f.value.pos()))?);
         }
+        let done = self.record_parts(pos, ty, pieces)?;
+        Ok(Some(Out::Made(self.made_pieces(pos, ty, done)?.into_val())))
+    }
+
+    /// The fields of a record literal of the struct type `ty` at `pos`, in declaration order: the
+    /// piece of the entry of each field (Lean `recordLit`). The first field without an entry is
+    /// `S007` "Field without a value" at `pos`.
+    fn record_parts<'x>(
+        &self,
+        pos: Pos,
+        ty: TyId,
+        pieces: Vec<Option<Piece<'x>>>,
+    ) -> Res<Vec<Piece<'x>>> {
         let mut done = Vec::with_capacity(pieces.len());
         for (k, piece) in pieces.into_iter().enumerate() {
             let Some(piece) = piece else {
@@ -383,7 +397,7 @@ impl Evaluator<'_> {
             };
             done.push(piece);
         }
-        Ok(Some(Out::Made(self.made_pieces(pos, ty, done)?.into_val())))
+        Ok(done)
     }
 
     /// A field `.f` or a selector `.N` of an enum is `S010` (section 6.2). `f` is the field name
