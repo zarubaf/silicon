@@ -9,10 +9,10 @@ use crate::ops::binop_text;
 use parse::ast::{Arm, BinOp, BuiltinArgs, Expr, FnParam, Pattern, TypeExpr, UnOp};
 
 /// The level of a postfix form or a primary: the context of a base.
-pub(super) const POSTFIX: u8 = 11;
+pub(super) const POSTFIX: u8 = 12;
 
 /// The level of a prefix operator and of a function type.
-const UNARY: u8 = 10;
+const UNARY: u8 = 11;
 
 /// The text of `e` in a context that needs at least the level `ctx`.
 pub(super) fn print(e: &Expr, ctx: u8) -> String {
@@ -36,9 +36,9 @@ fn binary_level(op: BinOp) -> u8 {
         BinOp::Xor => 4,
         BinOp::And => 5,
         BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 6,
-        BinOp::Shl | BinOp::Shr => 7,
-        BinOp::Add | BinOp::Sub | BinOp::Addw | BinOp::Subw => 8,
-        BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Mulw => 9,
+        BinOp::Shl | BinOp::Shr => 8,
+        BinOp::Add | BinOp::Sub | BinOp::Addw | BinOp::Subw => 9,
+        BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Mulw => 10,
     }
 }
 
