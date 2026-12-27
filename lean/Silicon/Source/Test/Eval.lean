@@ -4488,4 +4488,39 @@ def bits (e : String) : String := said "" e 100000000
 #guard bits "SInt[8](5)[SInt[2](1):0]" == "S010 1:1 a bit range `[hi:lo]` needs a UInt, not " ++
   "SInt[8]; write `reinterpret(UInt[8], x)[hi:lo]`"
 
+/-!
+The concatenation `a ## b` of two static operands (ADR 0049, F86): a new `UInt[A + B]` with `a`
+high. A `Bool` gives 1 bit. Each other operand is `S010` at that operand, the left one first. A
+width above 65536 is `S012` at the node.
+-/
+#guard bits "UInt[4](10) ## UInt[4](5)" == "(uint 8 165)"
+#guard bits "true ## UInt[2](1)" == "(uint 3 5)"
+#guard bits "true ## false" == "(uint 2 2)"
+#guard bits "UInt[1](1) ## UInt[2](0) ## true" == "(uint 4 9)"
+#guard bits "UInt[8](165)[7:4] ## UInt[8](165)[3:0]" == "(uint 8 165)"
+#guard bits "(UInt[4](1) ## UInt[4](2)) == UInt[8](18)" == "(bool true)"
+#guard bits "(UInt[4](1) ## UInt[4](2))[4]" == "(bool true)"
+#guard bits "UInt[4](1) ## 0" == "S010 1:15 an operand of `##` needs a UInt or a Bool, not Int; " ++
+  "give the value a width first, for example `n.u(8)`"
+#guard bits "0 ## UInt[4](1)" == "S010 1:1 an operand of `##` needs a UInt or a Bool, not Int; " ++
+  "give the value a width first, for example `n.u(8)`"
+#guard bits "SInt[4](1) ## UInt[4](1)" == "S010 1:1 an operand of `##` needs a UInt or a Bool, " ++
+  "not SInt[4]; write `reinterpret(UInt[4], x)`"
+#guard bits "SInt[4](1) ## 0" == "S010 1:1 an operand of `##` needs a UInt or a Bool, " ++
+  "not SInt[4]; write `reinterpret(UInt[4], x)`"
+#guard bits "[UInt[4](1), UInt[4](2)] ## true" == "S010 1:1 an operand of `##` needs a UInt or " ++
+  "a Bool, not [UInt[4]; 2]; write `reinterpret(UInt[8], x)`"
+#guard bits "[1, 2] ## true" == "S010 1:1 an operand of `##` needs a UInt or a Bool, " ++
+  "not [Int; 2]; give the value a width first, for example `n.u(8)`"
+#guard bits "true ## \"ab\"" == "S010 1:9 an operand of `##` needs a UInt or a Bool, " ++
+  "not a string; give the value a width first, for example `n.u(8)`"
+#guard bits "[] ## true" == "S010 1:1 `[]` needs the type [T; 0] from its context"
+#guard bits "UInt[65536](0) ## true" == "S012 1:1 the width 65537 is not 1 to 65536"
+#guard bits "UInt[65535](0) ## true" != "S012 1:1 the width 65536 is not 1 to 65536"
+/-! The node and both operands charge, then the size of the result: one word here. -/
+#guard cost "" "UInt[4](10)" == 12
+#guard bits "() ## true" == "S010 1:1 an operand of `##` needs a UInt or a Bool, not Unit; " ++
+  "give the value a width first, for example `n.u(8)`"
+#guard exact "" "UInt[4](10) ## UInt[4](5)" 26
+
 end Silicon.Source.Test.Eval

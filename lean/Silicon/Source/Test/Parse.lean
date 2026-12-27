@@ -1366,4 +1366,57 @@ range of a place is a place. A bit index is an index.
 #guard fnRoundtrip [.assign p (.range p (v "v") (n 3) (n 0)) (v "p"),
   .connect p (.range p (.field p (v "r") (nm "f")) (n 1) (n 0)) (v "b")]
 
+/-!
+The concatenation `##` of ADR 0049 (F86): a level between the comparisons and the shifts. It binds
+weaker than `+%` and `<<`, stronger than `==` and `&`, and it is left-associative.
+-/
+#guard ex "a ## b" == "(binary concat (name \"a\") (name \"b\"))"
+#guard ex "a ## b ## c" ==
+  "(binary concat (binary concat (name \"a\") (name \"b\")) (name \"c\"))"
+#guard ex "a ## (b ## c)" ==
+  "(binary concat (name \"a\") (binary concat (name \"b\") (name \"c\")))"
+#guard ex "a ## b +% c" ==
+  "(binary concat (name \"a\") (binary addw (name \"b\") (name \"c\")))"
+#guard ex "a +% b ## c" ==
+  "(binary concat (binary addw (name \"a\") (name \"b\")) (name \"c\"))"
+#guard ex "a << 1 ## b" ==
+  "(binary concat (binary shl (name \"a\") (num 1)) (name \"b\"))"
+#guard ex "a ## b >> 1" ==
+  "(binary concat (name \"a\") (binary shr (name \"b\") (num 1)))"
+#guard ex "a ## b == c" ==
+  "(binary eq (binary concat (name \"a\") (name \"b\")) (name \"c\"))"
+#guard ex "a == b ## c" ==
+  "(binary eq (name \"a\") (binary concat (name \"b\") (name \"c\")))"
+#guard ex "a ## b & c" ==
+  "(binary and (binary concat (name \"a\") (name \"b\")) (name \"c\"))"
+#guard ex "!a ## b" == "(binary concat (unary not (name \"a\")) (name \"b\"))"
+#guard ex "c[12] ## c[10:9] ## x" ==
+  "(binary concat (binary concat (index (name \"c\") ((num 12))) " ++
+  "(range (name \"c\") (num 10) (num 9))) (name \"x\"))"
+#guard ex "a ## b < c ## d" ==
+  "(binary lt (binary concat (name \"a\") (name \"b\")) " ++
+  "(binary concat (name \"c\") (name \"d\")))"
+/-! A single `#` is no token, and `##` needs both operands. -/
+#guard ex "a # b" == "error S001 1:16"
+#guard ex "a ## " == "error S001 1:19"
+#guard ex "## a" == "error S001 1:14"
+/-! `##` after an `if` expression in a statement gets the text "Operator after a conditional". -/
+#guard stFails "if (c) { a } else { b } ## x;" .S001 25
+#guard (match parseSource defaultSyntaxDepth (ctBody "if (c) { a } else { b } ## x;") with
+  | .error e => e.msg
+  | .ok _ => "") == operatorText "if"
+#guard [bin .concat (v "a") (v "b"), bin .concat (bin .concat (v "a") (v "b")) (v "c"),
+    bin .concat (v "a") (bin .concat (v "b") (v "c")),
+    bin .concat (v "a") (bin .addw (v "b") (v "c")),
+    bin .addw (bin .concat (v "a") (v "b")) (v "c"),
+    bin .concat (bin .shl (v "a") (n 1)) (v "b"),
+    bin .shl (v "a") (bin .concat (n 1) (v "b")),
+    bin .eq (bin .concat (v "a") (v "b")) (v "c"),
+    bin .concat (bin .eq (v "a") (v "b")) (v "c"),
+    bin .and (bin .concat (v "a") (v "b")) (v "c"),
+    bin .concat (bin .and (v "a") (v "b")) (v "c"),
+    bin .concat (.unary p .not (v "a")) (v "b"),
+    .unary p .not (bin .concat (v "a") (v "b")),
+    .range p (bin .concat (v "a") (v "b")) (n 3) (n 0)].all constRoundtrip
+
 end Silicon.Source.Test.Parse
