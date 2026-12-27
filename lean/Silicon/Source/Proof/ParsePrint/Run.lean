@@ -368,7 +368,10 @@ theorem run_number_end {D d rad : Nat} {s p : Pos} {acc : List Char} {ts : List 
       cases hc : isDigitOf rad c
       · rfl
       · rw [isDigitOf_identChar hc] at h; cases h
-    rw [run, run]; simp only [hd, hp, Bool.false_eq_true, ite_false]; rfl
+    have hu : separates rad c cs = false := by
+      have : c ≠ '_' := by rintro rfl; simp [identChar] at h
+      simp [separates, this]
+    rw [run, run]; simp only [hd, hu, hp, Bool.false_eq_true, ite_false]; rfl
 
 theorem two_pow_lt : 2 ^ 65536 < 10 ^ 19729 := by decide +kernel
 

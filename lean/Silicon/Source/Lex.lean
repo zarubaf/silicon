@@ -7,6 +7,9 @@ later slices, so the parser can reject their syntax with `S004` instead of `S001
 takes the longest match. The lexer checks no rule between tokens: `12ab` is a number and an
 identifier. `@` is a symbol, so the parser checks the builtin name after it.
 
+A number can have one `_` between two of its digits (F87, ADR 0050): `0xFFFF_F000`. A `_` that
+no digit of the radix follows ends the number, so `1__0` and `0xFF_` stay a number and a name.
+
 The input is a `String`, so it is valid UTF-8. The command line rejects other bytes as a
 usage error before it calls the lexer.
 
@@ -98,6 +101,14 @@ def digitValue (c : Char) : Nat :=
 
 def isDigitOf (radix : Nat) (c : Char) : Bool :=
   (c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')) && digitValue c < radix
+
+/-!
+A separator `_` inside a number: the next character is a digit of the radix. The number has a
+digit before it, because the mode `number` holds at least one digit. The accumulator keeps no
+separator, so the value and the bound see only the digits.
+-/
+def separates (radix : Nat) (c : Char) (rest : List Char) : Bool :=
+  c == '_' && rest.head?.any (isDigitOf radix)
 
 /-! The accumulators hold their characters in reverse order. -/
 def numberValue (radix : Nat) (digits : List Char) : Nat :=
@@ -224,6 +235,7 @@ def run (depth : Nat) : Nat → Mode → Pos → List Token → List Char → Li
       else start tokens (some (wordToken s acc))
     | .number s r acc =>
       if isDigitOf r c then run depth d (.number s r (c :: acc)) q tokens cs
+      else if separates r c cs then run depth d (.number s r acc) q tokens cs
       else start tokens (some (numberToken s r acc))
     | .string s acc true => match escaped c with
       | some e => run depth d (.string s (e :: acc) false) q tokens cs
