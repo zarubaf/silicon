@@ -1,0 +1,10 @@
+// S005: the head of a record literal is a static position, as the callee of a constructor is.
+// TOP M()
+struct P { a: Bool, }
+module M() domains() {
+    output o: P;
+    reg r: P = P(false);
+    r := r;
+    // expected-error S005 @+1
+    o := r { a: true };
+}

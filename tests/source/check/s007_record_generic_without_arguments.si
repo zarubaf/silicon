@@ -1,0 +1,10 @@
+// S007: a struct with parameters needs its arguments before the braces, as before parentheses.
+// A record literal infers no argument (#845).
+// TOP M()
+struct V(comptime T: Type) { data: T, valid: Bool, }
+module M() domains() {
+    input x: UInt[8];
+    output o: V[UInt[8]];
+    // expected-error S007 @+1
+    o := V { data: x, valid: true };
+}

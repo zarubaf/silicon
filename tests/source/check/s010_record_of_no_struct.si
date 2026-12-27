@@ -1,0 +1,9 @@
+// S010 "Record literal of no struct": the head of a record literal is a struct type.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `UInt[8]` is not a struct type; a record literal needs a struct before `{`
+    o := UInt[8] { a: x };
+}

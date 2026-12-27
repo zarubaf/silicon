@@ -1,0 +1,11 @@
+// S010 before S007: the checks of the entries run before the check of a missing field, so a
+// misspelled name gives its `S010`, not the `S007` of the field that it misses.
+// TOP M()
+struct P { valid: Bool, data: Bool, }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: `P` has no field `vaild`; select a field that `P` declares
+    o := P { vaild: x, data: x };
+}

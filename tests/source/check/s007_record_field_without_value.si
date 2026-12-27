@@ -1,0 +1,11 @@
+// S007 "Field without a value": a record literal gives each field a value, so a forgotten field
+// is no silent zero. The error is at the head.
+// TOP M()
+struct Parcel { pc: UInt[8], bits: UInt[16], replay: Bool, }
+module M() domains() {
+    input pc: UInt[8];
+    output o: Parcel;
+    // expected-error S007 @+2
+    // expected-message: the record literal of `Parcel` has no value for `bits`; give it a value, or take the rest from a value with `..v`
+    o := Parcel { pc, replay: false };
+}

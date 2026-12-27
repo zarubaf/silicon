@@ -1,0 +1,22 @@
+// A record literal gives the core IR of the positional constructor with the same values (ADR 0052,
+// F85). `u`, `y`, and `z` get the same `assign` lines, also with the entries in another order.
+// TOP M()
+// CHECK: (assign u$a x)
+// CHECK-NEXT: (assign u$b (xor x (const 1 1)))
+// CHECK-NEXT: (assign y$a x)
+// CHECK-NEXT: (assign y$b (xor x (const 1 1)))
+// CHECK-NEXT: (assign z$a x)
+// CHECK-NEXT: (assign z$b (xor x (const 1 1)))
+struct P {
+    a: Bool,
+    b: Bool,
+}
+module M() domains() {
+    input x: Bool;
+    output y: P;
+    output z: P;
+    output u: P;
+    y := P(x, !x);
+    z := P { a: x, b: !x };
+    u := P { b: !x, a: x };
+}

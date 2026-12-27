@@ -1,0 +1,10 @@
+// The second entry of a field is `S007` before the typed use of its value.
+// TOP M()
+struct P { a: Bool, b: Bool, }
+module M() domains() {
+    input x: Bool;
+    input y: UInt[8];
+    output o: P;
+    // expected-error S007 @+1
+    o := P { a: x, a: y, b: x };
+}

@@ -1,0 +1,11 @@
+// Several faults in one literal: the entries check in written order, so the unknown `c` comes
+// before the second `a`, and both come before the missing `b`.
+// TOP M()
+struct P { a: Bool, b: Bool, }
+module M() domains() {
+    input x: Bool;
+    output o: P;
+    // expected-error S010 @+2
+    // expected-message: `P` has no field `c`; select a field that `P` declares
+    o := P { a: x, c: x, a: x };
+}

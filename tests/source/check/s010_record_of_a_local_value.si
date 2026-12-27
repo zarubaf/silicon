@@ -1,0 +1,9 @@
+// S010 "Record literal of no struct": a local head that holds no type.
+// TOP M()
+module M() domains() {
+    output o: Bool;
+    let n = 5;
+    // expected-error S010 @+2
+    // expected-message: `n` is not a struct type; a record literal needs a struct before `{`
+    o := n { a: true };
+}

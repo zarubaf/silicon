@@ -1,0 +1,5 @@
+// S001: the head of an `if` stands in parentheses, so a record literal after the `)` is no
+// arm.
+// expected-error S001 @+2
+// expected-message: expected `{`
+const X: T = if (c) P { a: x } else { y };

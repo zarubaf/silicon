@@ -1,0 +1,7 @@
+// S001: a bound of a `comptime for` reads no record literal outside a pair of brackets, so the
+// body starts at the `{` after `P`, and `n: 2` is no statement.
+fn f() -> Bool {
+    // expected-error S001 @+1
+    comptime for i in 0..P { n: 2 }.n { }
+    return true;
+}
