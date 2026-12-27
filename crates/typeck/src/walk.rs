@@ -821,8 +821,10 @@ impl<'a> Walker<'a> {
                 self.expr(true, lo);
                 None
             }
-            Expr::Record { head, fields, .. } => {
-                self.record(is_static, head, fields);
+            Expr::Record {
+                head, fields, base, ..
+            } => {
+                self.record(is_static, head, fields, base.as_deref());
                 None
             }
             Expr::Tuple { elems, .. } | Expr::Array { elems, .. } => {
@@ -874,11 +876,17 @@ impl<'a> Walker<'a> {
     }
 
     /// A record literal (F85): the head is a static position, as a callee is, and the checks of
-    /// the fields wait for pass 5.
-    fn record(&mut self, is_static: bool, head: &Expr, fields: &[RecordEntry]) {
+    /// the fields wait for pass 5. The base is an argument of a constructor, as an entry value is.
+    fn record(
+        &mut self,
+        is_static: bool,
+        head: &Expr,
+        fields: &[RecordEntry],
+        base: Option<&Expr>,
+    ) {
         self.visit(true, false, head);
-        for field in fields {
-            self.expr(is_static, &field.value);
+        for value in fields.iter().map(|f| &f.value).chain(base) {
+            self.expr(is_static, value);
         }
     }
 
