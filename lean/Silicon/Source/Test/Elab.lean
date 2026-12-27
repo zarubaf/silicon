@@ -427,11 +427,11 @@ def doubling (k : Nat) : String :=
 /-! `S017`: the resource rule. -/
 #guard cost "module M() {\n  input x: Bool;\n  x := true;\n}\n" "M" == "S017 3:3"
 #guard cost "module M() domains() {\n  reg r: Bool = false;\n}\n" "M" == "S017 2:3"
-#guard cost "module M() domains() {\n  wire w: UInt[8];\n  w.0 := 1;\n}\n" "M" == "S017 3:3"
+#guard cost "module M() domains() {\n  wire w: UInt[8];\n  w.0 := 1;\n}\n" "M" == "S010 3:3"
 #guard cost "module M() domains() {\n  wire w: UInt[8];\n  w[1 / 0] := 1;\n}\n" "M" ==
   "S013 3:5"
 #guard cost ("module C() {\n  input a: Bool;\n}\nmodule M() {\n  instance c = C();\n" ++
-  "  c.a[0] := true;\n}\n") "M" == "S017 6:3"
+  "  c.a[0] := true;\n}\n") "M" == "S010 6:3"
 #guard cost ("module C() {\n}\nmodule M() domains() {\n  instance c = C();\n}\n") "M" == "S017 4:3"
 #guard cost ("module C() domains() {\n  input a: Bool;\n  output q: Bool;\n  q := a;\n}\n" ++
   "module M() domains() {\n  output y: Bool;\n  instance c = C();\n  c.a := false;\n" ++
@@ -583,7 +583,7 @@ a value that does not fit is `S012`. Another type is `S010` at the statement.
 -/
 #guard ((topBody (agg "  output y: P[8];\n  y := x;\n") "M").map fun b =>
   b.binds.toList.map fun d => match d.sink, d.value with
-    | .own .output t _, .ref _ u => t.same u
+    | .own .output t _ _, .ref _ u => t.same u
     | _, _ => false) == some [true]
 #guard (elabOnly (agg "  output y: (UInt[8], UInt[8]);\n  y := (x.a, 1);\n") "M").startsWith "ok"
 #guard elabOnly (agg "  output y: (UInt[8], UInt[8]);\n  y := (x.a, 256);\n") "M" == "S012 5:3"
@@ -603,12 +603,12 @@ def viaWire (y : String) : String :=
 #guard elabUnits (viaWire "x") "M" > 0
 
 /-!
-A `:=` target is a whole resource. A part of a register, an output, or a child input is `S017`
-at the start of the target. An input is never a target. A hardware index of a reference is
-`S011`, and a static index out of range is `S013` at the index.
+A `:=` target is a resource or a part of one (ADR 0052). Each leaf needs one binding, so a part
+of a register or an output alone is `S018` at the declaration. An input is never a target. A
+hardware index of a reference is `S011`, and a static index out of range is `S013` at the index.
 -/
-#guard elabOnly (agg "  reg r: P[8] = P[8]();\n  r.a := 1;\n") "M" == "S017 5:3"
-#guard elabOnly (agg "  output y: P[8];\n  y.b := true;\n") "M" == "S017 5:3"
+#guard elabOnly (agg "  reg r: P[8] = P[8]();\n  r.a := 1;\n") "M" == "S018 4:3"
+#guard elabOnly (agg "  output y: P[8];\n  y.b := true;\n") "M" == "S018 4:3"
 #guard elabOnly (agg "  output y: P[8];\n  y := x;\n  x := y;\n") "M" == "S017 6:3"
 #guard elabOnly (agg "  input z: [Bool; 4];\n  output y: Bool;\n  let k = x.a;\n  y := z[k];\n")
   "M" == "S011 7:10"
@@ -696,8 +696,9 @@ def emptyChild (bind : String) : String :=
 
 /-!
 A child port can have an aggregate type. A `:=` of a child input is one binding, and its sink
-holds the port type for the leaves. A child output gives a reference. A part of a child input is
-`S017`, and an input without a binding is `S018` at the `instance` statement.
+holds the port type for the leaves. A child output gives a reference. A part of a child input
+alone leaves a part without a binding, and an input without a binding is `S018` at the `instance`
+statement.
 -/
 def aggChild (bind : String) : String :=
   ps ++ "module C() {\n  input p: P[8];\n  output q: P[8];\n  q := p;\n}\n" ++
@@ -708,7 +709,7 @@ def aggChild (bind : String) : String :=
   b.binds.toList.filterMap fun d => match d.sink with
     | .child _ _ q t => some (Names.encode q, t.text)
     | _ => none) == some [("p", "P[8]")]
-#guard elabOnly (aggChild "  c.p.a := x.a;\n") "M" == "S017 11:3"
+#guard elabOnly (aggChild "  c.p.a := x.a;\n") "M" == "S018 10:3"
 #guard elabOnly (aggChild "") "M" == "S018 10:3"
 #guard elabOnly (aggChild "  c.p := (x.a, x.b);\n") "M" == "S010 11:3"
 
@@ -2704,8 +2705,8 @@ index evaluated. A child output and a selected part of another kind are `S017` t
 #guard cost (targets "  u.x := i;\n  let rs = [r, q];\n  rs[2] := i;\n") "M" (fuel := 154) ==
   "S015 21:6"
 def partAt : String :=
-  "a `:=` target is a whole resource, not a part of a value; bind the whole resource, for " ++
-    "example `r := P(a, b);`"
+  "a `:=` target is a resource or a part of one, not a part of a local value; assign the local " ++
+    "with `=`"
 #guard said (targets "  u.x := i;\n  r[5] := i;\n") == Eval.bitTargetText
 #guard cost (targets "  u.x := i;\n  r[5] := i;\n") "M" (fuel := 142) == "S017 20:3"
 #guard cost (targets "  u.x := i;\n  r[5] := i;\n") "M" (fuel := 141) == "S015 20:5"
@@ -3204,8 +3205,9 @@ def sel (ss : String) : String :=
 
 /-!
 The targets of section 5.2. The first index of an own family takes the key checks of a
-selection. An own output entry is a target, and an own input entry is not. A part of an entry
-is `S017`. A family root without a key is "Family as a value".
+selection. An own output entry is a target, and an own input entry is not. A part of an output
+entry is a target too, and each leaf of the entry needs a binding. A family root without a key is
+"Family as a value".
 -/
 #guard fam "  output g[0]: Bool;\n  g[0] := a;\n" == "ok"
 #guard fam "  output g[0]: Bool;\n  g[1] := a;\n" == s!"S013 4:5 {undeclared "g" "1"}"
@@ -3219,7 +3221,9 @@ is `S017`. A family root without a key is "Family as a value".
 #guard fam "  output g[0]: Bool;\n  g.x := a;\n" == s!"S010 4:3 {famValue "g"}"
 #guard fam "  input req[0]: Bool;\n  req[0] := a;\n" ==
   s!"S017 4:3 {Elab.kindText "a value of `Bool`"}"
-#guard fam "  output g[0]: (Bool, Bool);\n  g[0].0 := a;\n" == s!"S017 4:3 {Elab.partText}"
+#guard fam "  output g[0]: (Bool, Bool);\n  g[0].0 := a;\n" ==
+  "S018 3:3 `g[0].1` has no binding; bind it with `g[0].1 := ...;`, or bind the whole `g[0]` once"
+#guard fam "  output g[0]: (Bool, Bool);\n  g[0].0 := a;\n  g[0].1 := !a;\n" == "ok"
 
 /-!
 Each index of a `:=` target evaluates in a structural context (sections 5.2 and 9.4), also
@@ -4100,10 +4104,11 @@ The order of an `@field` step in a target (section 6.2, **`@field` order**). Its
 of the target: it evaluates in a structural context of the kind `index` (`S016`), and it is
 static (`S011`). All keys evaluate first, so an `S016` of a later key wins over the kind of an
 earlier key. Then the walk runs check 1 on the base before the checks of the key. A base that
-is no container of handles and no `Instance` handle is `S017` at the start of the target. This
-holds also for a key that the base does not take. A part of a selected register is `S017` too.
-Then the key kinds, the look-up, and the range are at the key. Of two bad keys, the first in the
-walk wins.
+is no resource, no container of handles, and no `Instance` handle is `S017` at the start of the
+target. This holds also for a key that the base does not take. On a resource or a part of one,
+`@field` selects a part, so a `UInt` base is "Base of `@field`" at the base (ADR 0052). Then the
+key kinds, the look-up, and the range are at the key. Of two bad keys, the first in the walk
+wins.
 -/
 #guard ftRun (ftBody 6 "  let rs = [r, s];\n  @field(rs, diagnostic(\"k\", 0)) := x;\n") ==
   s!"S016 25:14 {indexEffect}"
@@ -4117,10 +4122,12 @@ walk wins.
   "S010 25:21 `@field` on a value of `[Reg[UInt[4]]; 2]` takes `Nat`, not a value of " ++
     "`String`; give a static `Nat`"
 #guard ftRun (ftBody 6 "  let y = 1;\n  @field(y, \"a\") := 0;\n") == s!"S017 25:3 {Elab.partText}"
-#guard ftRun (ftBody 6 "  @field(r, \"a\") := x;\n") == s!"S017 24:3 {Elab.partText}"
-#guard ftRun (ftBody 6 "  @field(o, 0) := x;\n") == s!"S017 24:3 {Elab.partText}"
+#guard ftRun (ftBody 6 "  @field(r, \"a\") := x;\n") ==
+  s!"S010 24:10 {Eval.fieldBaseText "a value of `UInt[4]`"}"
+#guard ftRun (ftBody 6 "  @field(o, 0) := x;\n") ==
+  s!"S010 24:10 {Eval.fieldBaseText "a value of `UInt[4]`"}"
 #guard ftRun (ftBody 6 "  let rs = [r, s];\n  @field(rs, 0).0 := x;\n") ==
-  s!"S017 25:3 {Elab.partText}"
+  "S010 25:3 the selector `.0` needs a tuple, not hardware UInt[4]"
 #guard ftRun (ftBody 6 "  @field(u, \"q\") := x;\n") == s!"S017 24:3 {Elab.outputText "q"}"
 #guard ftRun (ftBody 6 "  @field(u, PortKey(\"gnt\", true, 0)) := x;\n") ==
   s!"S017 24:3 {Elab.outputText "gnt[0]"}"
@@ -4630,5 +4637,115 @@ node and "Call as a type" stay at the `(`.
 #guard cost (variantIn "let y: (E::V)(1) = x;") "M" (fuel := 43) == "S015 5:13"
 #guard cost (variantIn "let y = (E::V)(1);") "M" (fuel := 42) == "S015 5:14"
 #guard cost (variantIn "let y: (E::V)(1) = x;") "M" == "S010 5:12"
+
+/-!
+Part bindings (ADR 0052, section 5.6 of the front-end spec). A module `M` with the inputs
+`x: Bool` and `n: N` from line 4 on. A `:=` target can name a part of a resource with static
+steps, and each leaf has exactly one binding. Each text of section 6.2 is in full, with its code
+and its position.
+-/
+def pbTypes : String :=
+  "struct Q { a: Bool, b: Bool }\nstruct N { a: Q, c: (Bool, Bool, Bool), u: () }\n"
+def pb (body : String) (pre : String := "") : String :=
+  failure (pbTypes ++ pre ++ "module M() domains(clk) {\n  input x: Bool;\n  input n: N;\n" ++
+    body ++ "}\n") 100000000
+def pbCore (body : String) : Option String :=
+  match Cli.elabText {} (pbTypes ++ "module M() domains(clk) {\n  input x: Bool;\n" ++
+      "  input n: N;\n" ++ body ++ "}\n") "M()" with
+  | .ok t => some t
+  | _ => none
+def overlaps (p q b d r : String) : String :=
+  s!"`{p}` overlaps the binding of `{q}` at {b}, and the declaration is at {d}; bind each part " ++
+    s!"of `{r}` once"
+def unboundPart (p r : String) : String :=
+  s!"`{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once"
+def regPart (p r : String) : String :=
+  s!"the register part `{p}` has no binding and does not hold; bind it, keep it with " ++
+    s!"`{p} := {p};`, or write `..{r}` in a whole binding"
+
+-- Disjoint parts that cover each leaf are valid, in any order, also nested.
+#guard pb "  output o: N;\n  o.a.a := x;\n  o.a.b := x;\n  o.c := n.c;\n" == "ok"
+#guard pb "  output o: N;\n  o.c := n.c;\n  o.a.b := x;\n  o.a.a := !x;\n" == "ok"
+-- `y.a := x; y.b := !x;` gives the core IR of `y := P(x, !x);`.
+#guard (pbCore "  output y: Q;\n  y.a := x;\n  y.b := !x;\n").isSome
+#guard pbCore "  output y: Q;\n  y.a := x;\n  y.b := !x;\n" ==
+  pbCore "  output y: Q;\n  y := Q(x, !x);\n"
+#guard pbCore "  output y: Q;\n  y.b := !x;\n  y.a := x;\n" ==
+  pbCore "  output y: Q;\n  y := Q(x, !x);\n"
+-- A whole binding and a part binding conflict, in each order, at the later `:=`.
+#guard pb "  output o: N;\n  o := n;\n  o.a := n.a;\n" ==
+  s!"S018 8:3 {overlaps "o.a" "o" "7:3" "6:3" "o"}"
+#guard pb "  output o: N;\n  o.a := n.a;\n  o := n;\n" ==
+  s!"S018 8:3 {overlaps "o" "o.a" "7:3" "6:3" "o"}"
+-- Nested parts overlap. A part without a leaf needs no binding, but it overlaps too.
+#guard pb "  output o: N;\n  o.a := n.a;\n  o.a.b := x;\n  o.c := n.c;\n" ==
+  s!"S018 8:3 {overlaps "o.a.b" "o.a" "7:3" "6:3" "o"}"
+#guard pb "  output o: N;\n  o.a := n.a;\n  o.c := n.c;\n" == "ok"
+#guard pb "  output o: N;\n  o := n;\n  o.u := ();\n" ==
+  s!"S018 8:3 {overlaps "o.u" "o" "7:3" "6:3" "o"}"
+-- Two bindings of one path are a second binding of the part.
+#guard pb "  output o: Q;\n  o.a := x;\n  o.b := x;\n  o.a := x;\n" ==
+  s!"S018 9:3 {twice "o.a" "7:3" "6:3"}"
+-- Only the first overlap of a resource records its error, as only the second binding did.
+#guard pb "  output o: N;\n  o := n;\n  o.a := n.a;\n  o := n;\n" ==
+  s!"S018 8:3 {overlaps "o.a" "o" "7:3" "6:3" "o"}"
+def pbDrive : String := "fn drive(w: Wire[Bool], x: Bool) -> () {\n  w := x;\n  return ();\n}\n"
+#guard pb "  wire w: Bool;\n  drive(w, x);\n  w := x;\n  drive(w, x);\n" pbDrive ==
+  s!"S018 12:3 {twice "w" "4:3" "10:3"}"
+-- A helper binds a part through a handle. The same `:=` twice is a second binding in a helper.
+def pbHelp : String :=
+  "fn half(r: Reg[Q], v: Bool) -> () {\n  r.a := v;\n  return ();\n}\n"
+#guard pb "  reg r: Q = Q();\n  half(r, x);\n  r.b := x;\n" pbHelp == "ok"
+#guard pb "  reg r: Q = Q();\n  half(r, x);\n  half(r, x);\n  r.b := x;\n" pbHelp ==
+  s!"S018 4:3 {twiceIn "r.a" "half"}"
+-- A free part is the largest part with no bound leaf, first in declaration order.
+#guard pb "  output o: N;\n  o.a.a := x;\n" == s!"S018 6:3 {unboundPart "o.a.b" "o"}"
+#guard pb "  output o: N;\n  o.a := n.a;\n  o.c.1 := x;\n" ==
+  s!"S018 6:3 {unboundPart "o.c.0" "o"}"
+#guard pb "  output o: N;\n  o.a := n.a;\n" == s!"S018 6:3 {unboundPart "o.c" "o"}"
+-- A resource with no bound leaf keeps the text of today, also when a part without a leaf has one.
+#guard pb "  output o: N;\n  o.u := ();\n" ==
+  "S018 6:3 `o` has no binding; bind it with `o := ...;`, or remove its declaration"
+-- A register leaf without a binding does not hold.
+#guard pb "  reg r: Q = Q();\n  r.a := x;\n" == s!"S018 6:3 {regPart "r.b" "r"}"
+#guard pb "  reg r: Q = Q();\n  r.a := !r.a;\n  r.b := r.b;\n" == "ok"
+-- A static index names an element, also in a `comptime for`.
+#guard pb "  reg line: [Bool; 2] = _;\n  line[0] := x;\n  line[1] := line[0];\n" == "ok"
+#guard pb "  reg line: [Bool; 3] = _;\n  line[0] := x;\n  line[2] := x;\n" ==
+  s!"S018 6:3 {regPart "line[1]" "line"}"
+#guard pb "  output t: [Bool; 4];\n  comptime for i in 0..4 {\n    t[i] := x;\n  }\n" == "ok"
+#guard pb "  output t: [Bool; 2];\n  t[2] := x;\n" ==
+  "S013 7:5 the index 2 is out of range for 2 element(s)"
+#guard pb "  output t: [Bool; 2];\n  let k = x;\n  t[k] := x;\n  t[1] := x;\n" |>.startsWith
+  "S011 8:5"
+-- `@field` names a part as a field and an index do.
+#guard pb "  output o: Q;\n  @field(o, \"a\") := x;\n  @field(o, \"b\") := x;\n" == "ok"
+#guard pb "  output o: Q;\n  @field(o, \"a\") := x;\n  o.a := x;\n  o.b := x;\n" ==
+  s!"S018 8:3 {twice "o.a" "7:3" "6:3"}"
+-- A step on a part has the checks of a read of the part: a field of a struct, and an enum.
+#guard pb "  output o: Q;\n  o.c := x;\n" ==
+  "S010 7:3 `Q` has no field `c`; select a field that `Q` declares"
+#guard pb "  output o: E;\n  o.a := x;\n" "enum E: UInt[1] { A = 0, B = 1 }\n" ==
+  "S010 8:3 `E` is an enum and has no field `a`; read a payload with `match`, or the bits " ++
+    "with `reinterpret(UInt[1], e)`"
+-- A bit is no part, also of a part.
+#guard pb "  output o: (UInt[4], Bool);\n  o.0[1] := x;\n" == s!"S017 7:3 {Eval.bitTargetText}"
+-- An own input and a memory are no target, also by a step; a local value is a part of a value.
+#guard pb "  n.a := n.a;\n" == s!"S017 6:3 {Elab.kindText "a value of `N`"}"
+#guard pb "  @field(n, \"a\") := n.a;\n" == s!"S017 6:3 {Elab.kindText "a value of `N`"}"
+#guard pb "  mem m: [Bool; 4];\n  m[0] := x;\n" ==
+  s!"S017 7:3 {Elab.kindText "a handle of `Mem[Bool, 4]`"}"
+#guard pb "  let s = Q(x, x);\n  s.a := x;\n" == s!"S017 7:3 {Elab.partText}"
+-- A child input takes parts. A free part of it is at the `instance` statement.
+def pbKid : String := "module C() {\n  input p: Q;\n  output q: Q;\n  q := p;\n}\n"
+#guard pb "  instance c = C();\n  c.p.a := x;\n  c.p.b := x;\n" pbKid == "ok"
+#guard pb "  instance c = C();\n  c.p.a := x;\n" pbKid ==
+  s!"S018 11:3 {unboundPart "c.p.b" "c.p"}"
+#guard pb "  instance c = C();\n  c.p := n.a;\n  c.p.b := x;\n" pbKid ==
+  s!"S018 13:3 {overlaps "c.p.b" "c.p" "12:3" "11:3" "c.p"}"
+-- A part binding charges 1 for a field step, then the leaf count of its part after its value.
+-- A whole binding charges as before.
+#guard elabUnits (pbTypes ++ "module M() domains(clk) {\n  output o: N;\n  o.a.a := true;\n" ++
+  "  o.a.b := true;\n  o.c := (true, true, true);\n}\n") "M" == 116
 
 end Silicon.Source.Test.Elab
