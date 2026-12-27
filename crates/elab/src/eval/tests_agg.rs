@@ -363,7 +363,10 @@ fn an_implicit_read_of_an_aggregate_register_is_a_reference_and_each_step_adds_a
         sel("X", f, reg(|ev| ev.tys.mk(Ty::UInt(8)))),
         "a register true 1"
     );
-    assert_eq!(sel("X[0]", f, reg(|ev| ev.tys.mk(Ty::UInt(8)))), "S010 1:1");
+    assert_eq!(
+        sel("X[0]", f, reg(|ev| ev.tys.mk(Ty::UInt(8)))),
+        "hw Bool  2 false 6"
+    );
 }
 
 fn bytes(ev: &mut Evaluator<'_>, len: u64) -> TyId {
