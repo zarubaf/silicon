@@ -893,7 +893,7 @@ def entryK : Package.Extern :=
 def runX (s : String) : Except Error (Array Resolve.Item) := do
   let items ← Parse.parseSource defaultSyntaxDepth s
   let w : Package.Workspace (List Item) :=
-    { root := items, externs := ({} : Package.Externs).insert "k" entryK }
+    { root := #[{ file := items }], externs := ({} : Package.Externs).insert "k" entryK }
   Check.check (← Resolve.resolve w)
 def extFails (s : String) (line col : Nat) (what : String) : Bool :=
   match runX (extBody s) with
