@@ -4515,7 +4515,7 @@ width above 65536 is `S012` at the node.
   "not a string; give the value a width first, for example `n.u(8)`"
 #guard bits "[] ## true" == "S010 1:1 `[]` needs the type [T; 0] from its context"
 #guard bits "UInt[65536](0) ## true" == "S012 1:1 the width 65537 is not 1 to 65536"
-#guard bits "UInt[65535](0) ## true" != "S012 1:1 the width 65536 is not 1 to 65536"
+#guard bits "UInt[65535](0) ## true" == "(uint 65536 1)"
 /-! The node and both operands charge, then the size of the result: one word here. -/
 #guard cost "" "UInt[4](10)" == 12
 #guard bits "() ## true" == "S010 1:1 an operand of `##` needs a UInt or a Bool, not Unit; " ++

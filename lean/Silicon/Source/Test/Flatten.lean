@@ -1323,6 +1323,7 @@ def catLines (o : String) : String := text [
 #guard sil (catsOf "  o := a ## (b ## c);") "M" == catLines "(concat a (concat b c))"
 #guard sil (catsOf "  o := a ## UInt[4](5);") "M" == catLines "(concat a (const 4 5))"
 #guard sil (catsOf "  o := UInt[4](1) ## true ## c;") "M" == catLines "(concat (const 5 3) c)"
+#guard sil (catsOf "  o := a ## true ## c;") "M" == catLines "(concat (concat a (const 1 1)) c)"
 #guard sil (catsOf "  o := a ## b ## c +% c;") "M" ==
   catLines "(concat (concat a b) (add c c))"
 #guard sil (catsOf "  o := b ## c ## a;") "M" == catLines "(concat (concat b c) a)"
