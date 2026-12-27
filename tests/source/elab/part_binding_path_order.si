@@ -1,0 +1,30 @@
+// The path of a part runs from the resource outward. `y.a.c` has the path `a`, then `c`, and `y.d` has the path `d`.
+// In the reverse order, the path of `y.a.c` would start with the number of `c`, the number of `d`, so the bindings
+// below would overlap. Both orders of the statements are valid, and each leaf has one `assign`.
+// TOP M()
+// CHECK: (assign v$a$b x)
+// CHECK: (assign v$a$c z)
+// CHECK: (assign v$d x)
+// CHECK: (assign y$a$b x)
+// CHECK: (assign y$a$c z)
+// CHECK: (assign y$d x)
+struct C {
+    b: Bool,
+    c: Bool,
+}
+struct A {
+    a: C,
+    d: Bool,
+}
+module M() {
+    input x: Bool;
+    input z: Bool;
+    output y: A;
+    output v: A;
+    y.a.c := z;
+    y.d := x;
+    y.a.b := x;
+    v.d := x;
+    v.a.c := z;
+    v.a.b := x;
+}

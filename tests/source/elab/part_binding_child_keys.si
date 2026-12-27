@@ -1,0 +1,32 @@
+// A part of a child input through `@field` with a name and with a `PortKey`, and through a container of instances. Each
+// leaf of the inputs has one binding.
+// TOP M()
+// CHECK: (inst u C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a (xor x (const 1 1))) (p$b x) (req$0f$a x) (req$0f$b x))
+// CHECK: (inst v C (clock$0clk clock$0clk) (clock$0rst clock$0rst) (p$a x) (p$b x) (req$0f$a (const 1 1)) (req$0f$b (const 1 0)))
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    input req[0]: Q;
+    output q: Bool;
+    q := p.a && p.b && req[0].a && req[0].b;
+}
+module M() {
+    input x: Bool;
+    output o: Bool;
+    output r: Bool;
+    instance u = C();
+    instance v = C();
+    @field(u, "p").b := x;
+    let us = [u, v];
+    us[0].p.a := !x;
+    @field(u, PortKey("req", true, 0)).a := x;
+    us[0].req[0].b := x;
+    v.p := Q(x, x);
+    @field(us, 1).req[0].a := true;
+    v.req[0].b := false;
+    o := u.q;
+    r := v.q;
+}

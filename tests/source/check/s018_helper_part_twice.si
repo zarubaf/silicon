@@ -1,0 +1,21 @@
+// S018: a helper binds a part of a register, and two calls run its `:=` twice for one part.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+fn half(r: Reg[Q], v: Bool) -> () {
+    // expected-error S018 @+2
+    // expected-message: `r.a` has a second binding, because the `:=` in `half` runs again for it; run the `:=` once for each resource, for example with one call of `half` for each
+    r.a := v;
+    return ();
+}
+module M() {
+    input x: Bool;
+    output o: Q;
+    reg r: Q = Q(false, false);
+    half(r, x);
+    half(r, !x);
+    r.b := x;
+    o := r;
+}

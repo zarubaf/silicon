@@ -1,0 +1,9 @@
+// S013: a static index of an array part is in range, at the index.
+// TOP M()
+module M() {
+    input x: Bool;
+    output t: [Bool; 2];
+    // expected-error S013 @+2
+    // expected-message: the index 2 is out of range for 2 element(s)
+    t[2] := x;
+}

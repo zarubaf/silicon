@@ -1,8 +1,8 @@
-// S017: a := target is a whole resource, never a part such as an index.
+// S017: a step on a local value is no `:=` target; a `:=` target is a resource or a part of one.
 // TOP M()
 module M() {
     let a = [1];
     // expected-error S017 @+2
-    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
+    // expected-message: a `:=` target is a resource or a part of one, not a part of a local value; assign the local with `=`
     a[0] := 1;
 }

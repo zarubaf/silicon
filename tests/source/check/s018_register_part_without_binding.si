@@ -1,0 +1,15 @@
+// S018: a register leaf without a binding does not hold its value. The text names the two forms of a hold.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() {
+    input x: Bool;
+    output o: Q;
+    // expected-error S018 @+2
+    // expected-message: the register part `r.b` has no binding and does not hold; bind it, keep it with `r.b := r.b;`, or write `..r` in a whole binding
+    reg r: Q = Q(false, false);
+    r.a := x;
+    o := r;
+}

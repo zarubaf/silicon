@@ -1,0 +1,13 @@
+// S012: a select of integers takes the type of the part at its typed use, and 9 does not fit `UInt[3]`.
+// TOP M()
+struct P {
+    a: UInt[3],
+    b: Bool,
+}
+module M() {
+    input c: Bool;
+    output y: P;
+    // expected-error S012 @+1
+    y.a := if (c) { 1 } else { 9 };
+    y.b := c;
+}

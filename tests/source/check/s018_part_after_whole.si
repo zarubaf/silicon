@@ -1,0 +1,14 @@
+// S018: a part binding after a whole binding of an output overlaps it, at the later `:=` (ADR 0052).
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() {
+    input x: Q;
+    output o: Q;
+    o := x;
+    // expected-error S018 @+2
+    // expected-message: `o.a` overlaps the binding of `o` at 10:5, and the declaration is at 9:5; bind each part of `o` once
+    o.a := x.a;
+}

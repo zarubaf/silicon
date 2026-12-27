@@ -1,0 +1,13 @@
+// S017: a step on a memory is the text of the `:=` target kind, with the handle of the memory.
+// TOP M()
+module M() {
+    input x: Bool;
+    output o: Bool;
+    mem m: [Bool; 4];
+    let r = read_port(m, 0, true);
+    write_port(m, 0, x, true);
+    o := r.data;
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a wire, a register, an own output, or a child input, not a handle of `Mem[Bool, 4]`; select one of these, or assign a local with `=`
+    m[0] := x;
+}

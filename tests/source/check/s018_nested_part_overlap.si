@@ -1,0 +1,20 @@
+// S018: a part below a bound part of a register overlaps it. The nested parts `o.a` and `o.a.b` share the leaf `o.a.b`.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+struct N {
+    a: Q,
+    c: (Bool, Bool, Bool),
+    u: (),
+}
+module M() {
+    input n: N;
+    reg r: N = _;
+    r.a := n.a;
+    r.c := n.c;
+    // expected-error S018 @+2
+    // expected-message: `r.a.b` overlaps the binding of `r.a` at 15:5, and the declaration is at 14:5; bind each part of `r` once
+    r.a.b := n.a.b;
+}

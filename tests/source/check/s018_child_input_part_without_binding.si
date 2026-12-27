@@ -1,0 +1,20 @@
+// S018: a part of a child input alone leaves a free part. The error is at the `instance` statement.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    output q: Q;
+    q := p;
+}
+module M() {
+    input x: Bool;
+    output o: Q;
+    // expected-error S018 @+2
+    // expected-message: `c.p.b` has no binding; bind it with `c.p.b := ...;`, or bind the whole `c.p` once
+    instance c = C();
+    c.p.a := x;
+    o := c.q;
+}

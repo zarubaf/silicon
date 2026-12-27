@@ -1,0 +1,17 @@
+// S018: a binding of a part without a leaf binds no leaf, so the output keeps the text of a missing binding.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+struct N {
+    a: Q,
+    c: (Bool, Bool, Bool),
+    u: (),
+}
+module M() {
+    // expected-error S018 @+2
+    // expected-message: `o` has no binding; bind it with `o := ...;`, or remove its declaration
+    output o: N;
+    o.u := ();
+}
