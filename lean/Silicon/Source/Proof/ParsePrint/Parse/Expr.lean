@@ -483,13 +483,21 @@ theorem Runs.primary_path3 {ctx : Ctx} {i f : Nat} {a n v : String} {t : Kind} {
 /-! ## Suffixes -/
 
 theorem Runs.suffixes_stop {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
-    (h : suffixStart (tokenAt ctx.input i).kind = false) :
+    (h : suffixStart ctx.records (tokenAt ctx.input i).kind = false) :
     Runs (suffixes (f + 1) start n pl) ctx i i (· = (n, pl)) := by
   rw [Parse.suffixes]
   refine Runs.peek_bind ?_
   simp only [suffixStart, Bool.or_eq_false_iff] at h
-  simp only [isSym, h.1.1, h.1.2, h.2, Bool.false_eq_true, ite_false]
-  exact Runs.pure rfl
+  simp only [isSym, h.1.1.1, h.1.1.2, h.1.2, Bool.false_eq_true, ite_false]
+  by_cases hb : (tokenAt ctx.input i).kind = .symbol "{"
+  · have hr : ctx.records = false := by simpa [hb] using h.2
+    simp only [hb, beq_self_eq_true, ite_true]
+    refine Runs.bind (Q := (· = ctx)) (fun _ => ⟨ctx, rfl, rfl⟩) fun c hc => ?_
+    subst hc
+    simp only [hr, Bool.false_and, Bool.false_eq_true, ite_false]
+    exact Runs.pure rfl
+  · simp only [beq_iff_eq, hb, ite_false]
+    exact Runs.pure rfl
 
 theorem Runs.suffixes_call {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
     {xs : List Expr} (hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true) {R : List Kind}
@@ -1918,6 +1926,204 @@ theorem Runs.postfix_base {ctx : Ctx} {i f T l : Nat} {u : Expr} {pl : Bool}
   exact hk n f hres rfl
 
 
+/-! ## Record literals -/
+
+/-! The kinds inside the braces of a record literal: its entries, with a `,` between two (F85). -/
+def recordBody (fs : List RecordEntry) : List Kind := argToks (fs.map RecordEntry.toks)
+
+theorem Expr.toks11_record (p : Pos) (h : Expr) (fs : List RecordEntry) :
+    (Expr.record p h fs).toks 12 =
+      h.toks 12 ++ .symbol "{" :: (recordBody fs ++ [.symbol "}"]) := by
+  simp [Expr.toks, Expr.level, postfixLevel, recordBody]
+
+theorem recordBody_nil : recordBody [] = [] := by simp [recordBody, Print.argToks]
+
+theorem recordBody_last (e : RecordEntry) : recordBody [e] = e.toks := by
+  simp [recordBody, Print.argToks]
+
+theorem recordBody_cons (e g : RecordEntry) (fs : List RecordEntry) :
+    recordBody (e :: g :: fs) = e.toks ++ .symbol "," :: recordBody (g :: fs) := by
+  simp only [recordBody, List.map_cons]
+  rw [argToks_cons_cons]
+
+theorem RecordEntry.toks_head (f : Ident) (v : Expr) :
+    ∃ ks, (RecordEntry.mk f v).toks = .ident f.name :: ks := by
+  rw [RecordEntry.toks]
+  split
+  · exact ⟨[], rfl⟩
+  · exact ⟨_, rfl⟩
+
+/-! A short entry holds the plain name of its field. -/
+theorem Expr.erase_of_short {v : Expr} {f : String} (h : v.short f = true) :
+    v.erase = .name Pos.zero f := by
+  cases v <;> simp_all [Expr.short, Expr.erase]
+
+theorem After.rbrace {c : Nat} : After c (.symbol "}") :=
+  After.sym (fun op => by cases op <;> decide) (by decide)
+
+/-!
+`entryValue` reads the value of an entry of a record literal after its name. The value is `:`
+and an expression, or nothing when it is the name of the field. The kind `t` after it is `,` or
+`}`.
+-/
+theorem Runs.entryValue {ctx : Ctx} {i f : Nat} {fn : Ident} {v : Expr} {t : Kind}
+    {R : List Kind} {p : Pos} (hEv : EGoal v) (hp : v.printable = true)
+    (hw : Win ctx.input i ((RecordEntry.mk fn v).toks ++ t :: R))
+    (ht : t = .symbol "," ∨ t = .symbol "}")
+    (hf : 4 * (RecordEntry.mk fn v).toks.length + 2 ≤ f) :
+    Runs (Parse.entryValue f p fn.name) ctx (i + 1) (i + (RecordEntry.mk fn v).toks.length)
+      (fun n => n.expr.erase = v.erase ∧ n.height ≤ (RecordEntry.mk fn v).toks.length) := by
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.entryValue]
+  refine Runs.peek_bind ?_
+  by_cases hs : v.short fn.name = true
+  · have hT : (RecordEntry.mk fn v).toks = [.ident fn.name] := by simp [RecordEntry.toks, hs]
+    rw [hT] at hw ⊢
+    have h1 : (tokenAt ctx.input (i + 1)).kind = t := by simpa using hw.tail.head
+    have hc : isSym ":" (tokenAt ctx.input (i + 1)) = false ∧
+        (isSym "," (tokenAt ctx.input (i + 1)) || isSym "}" (tokenAt ctx.input (i + 1))) = true :=
+      by rcases ht with rfl | rfl <;> simp [isSym, h1]
+    simp only [hc.1, hc.2, Bool.false_eq_true, ite_false, ite_true]
+    refine Runs.idx (by simp) (Runs.pure ⟨?_, by simp [leaf]⟩)
+    simp [leaf, Expr.erase, Expr.erase_of_short hs]
+  · have hT : (RecordEntry.mk fn v).toks = .ident fn.name :: .symbol ":" :: v.toks 0 := by
+      simp [RecordEntry.toks, hs]
+    rw [hT] at hw hf ⊢
+    have h1 : (tokenAt ctx.input (i + 1)).kind = .symbol ":" := by simpa using hw.tail.head
+    simp only [isSym, h1, beq_self_eq_true, ite_true]
+    refine Runs.bump_bind ?_
+    have hw2 : Win ctx.input (i + 1 + 1) (v.toks 0 ++ t :: R) := by simpa using hw.tail.tail
+    have hat : After 0 t := by
+      rcases ht with rfl | rfl
+      · exact After.comma
+      · exact After.rbrace
+    simp only [List.length_cons] at hf ⊢
+    refine Runs.mono (Runs.idx (by omega) (hEv hp ctx (i + 1 + 1) t R f hw2 hat (by omega))) ?_
+    intro n hn
+    exact ⟨hn.1, by have := hn.2; omega⟩
+
+/-! `entries` reads the entries `fs` of a record literal up to its `}`. -/
+theorem Runs.entries : ∀ (fs : List RecordEntry), (∀ f v, RecordEntry.mk f v ∈ fs → EGoal v ∧
+      (RecordEntry.mk f v).printable = true) →
+    ∀ (ctx : Ctx) (i f B : Nat) (R : List Kind) (acc : List (RecordEntry × Nat)),
+    Win ctx.input i (recordBody fs ++ .symbol "}" :: R) →
+    4 * (recordBody fs).length + 3 ≤ f → (recordBody fs).length ≤ B → (∀ x ∈ acc, x.2 ≤ B) →
+    Runs (Parse.entries f acc) ctx i (i + (recordBody fs).length + 1)
+      (fun r => r.map (·.1.erase) = acc.reverse.map (·.1.erase) ++ fs.map RecordEntry.erase ∧
+        ∀ x ∈ r, x.2 ≤ B)
+  | [], _, ctx, i, f, B, R, acc, hw, hf, _, hacc => by
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.entries]
+    refine Runs.peek_bind ?_
+    rw [recordBody_nil] at hw ⊢
+    simp only [List.nil_append] at hw
+    simp only [isSym, hw.head, beq_self_eq_true, ite_true]
+    refine Runs.bump_bind (Runs.idx (by simp) (Runs.pure ?_))
+    exact ⟨by simp, fun x hx => hacc x (by simpa using hx)⟩
+  | .mk fn v :: fs, hE, ctx, i, f, B, R, acc, hw, hf, hB', hacc => by
+    obtain ⟨hEv, hpe⟩ := hE fn v (by simp)
+    simp only [RecordEntry.printable, Bool.and_eq_true] at hpe
+    obtain ⟨ks, hks⟩ := RecordEntry.toks_head fn v
+    have hk0 : (tokenAt ctx.input i).kind = .ident fn.name := by
+      cases fs with
+      | nil => rw [recordBody_last, hks] at hw; exact hw.head
+      | cons g gs => rw [recordBody_cons, hks] at hw; exact hw.head
+    obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+    rw [Parse.entries]
+    refine Runs.peek_bind ?_
+    simp only [isSym, hk0, beq_iff_eq, reduceCtorEq, ite_false]
+    refine Runs.bump_bind ?_
+    cases fs with
+    | nil =>
+      rw [recordBody_last] at hw hf hB' ⊢
+      refine Runs.bind (Runs.entryValue hEv hpe.2 hw (Or.inr rfl) (by omega)) fun n hn => ?_
+      have hc : (tokenAt ctx.input (i + (RecordEntry.mk fn v).toks.length)).kind =
+          .symbol "}" := hw.drop.head
+      refine Runs.bind (Runs.acceptSym_true hc) fun x hx => ?_
+      subst hx
+      simp only [ite_true]
+      refine Runs.idx (by simp) (Runs.pure ⟨?_, ?_⟩)
+      · simp [RecordEntry.erase, Ident.erase, hn.1]
+      · intro x hx
+        simp only [List.reverse_cons, List.mem_append, List.mem_reverse, List.mem_singleton] at hx
+        rcases hx with hx | rfl
+        · exact hacc x hx
+        · have := hn.2; simp only; omega
+    | cons g gs =>
+      have ih := Runs.entries (g :: gs) fun f' v' h => hE f' v' (by simp [h])
+      rw [recordBody_cons] at hw hf hB' ⊢
+      simp only [List.append_assoc, List.cons_append, List.length_append,
+        List.length_cons] at hw hf hB' ⊢
+      refine Runs.bind (Runs.entryValue hEv hpe.2 hw (Or.inl rfl) (by omega)) fun n hn => ?_
+      have hc : (tokenAt ctx.input (i + (RecordEntry.mk fn v).toks.length)).kind =
+          .symbol "," := hw.drop.head
+      refine Runs.bind (Runs.acceptSym_false (by rw [hc]; decide)) fun x hx => ?_
+      subst hx
+      simp only [Bool.false_eq_true, ite_false]
+      refine Runs.peek_bind ?_
+      simp only [hc, ite_true]
+      refine Runs.bump_bind ?_
+      refine Runs.idx (by omega) (Runs.mono (ih ctx _ f B R
+        ((.mk ⟨(tokenAt ctx.input i).pos, fn.name⟩ n.expr, n.height) :: acc) hw.drop.tail
+        (by omega) (by omega) ?_) ?_)
+      · intro x hx
+        simp only [List.mem_cons] at hx
+        rcases hx with rfl | hx
+        · have := hn.2; simp only; omega
+        · exact hacc x hx
+      · rintro r ⟨h1, h2⟩
+        refine ⟨?_, h2⟩
+        rw [h1]
+        simp [RecordEntry.erase, Ident.erase, hn.1]
+
+/-!
+A record literal suffix (F85): `{`, the entries, and `}`. The suffix needs a context with record
+literals and a head before it.
+-/
+theorem Runs.suffixes_record {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
+    {fs : List RecordEntry} (hr : ctx.records = true) (hh : n.expr.isHead = true)
+    (hE : ∀ f v, RecordEntry.mk f v ∈ fs → EGoal v ∧ (RecordEntry.mk f v).printable = true)
+    {R : List Kind} (hw : Win ctx.input i (.symbol "{" :: (recordBody fs ++ .symbol "}" :: R)))
+    (hf : 4 * (recordBody fs).length + 3 ≤ f) {l : Nat} {Q : Node × Bool → Prop}
+    (hk : ∀ es : List (RecordEntry × Nat), es.map (·.1.erase) = fs.map RecordEntry.erase →
+      (∀ x ∈ es, x.2 ≤ (recordBody fs).length) →
+      Runs (suffixes f start ⟨.record start n.expr (es.map (·.1)),
+        height (n.height :: es.map (·.2))⟩ false) ctx (i + (recordBody fs).length + 2) l Q) :
+    Runs (suffixes (f + 1) start n pl) ctx i l Q := by
+  rw [Parse.suffixes]
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw.head, beq_iff_eq, Kind.symbol.injEq]
+  simp only [show ("{" : String) ≠ "(" by decide, show ("{" : String) ≠ "[" by decide,
+    show ("{" : String) ≠ "." by decide, ite_false, ite_true]
+  refine Runs.bind (Q := (· = ctx)) (fun _ => ⟨ctx, rfl, rfl⟩) fun c hc => ?_
+  subst hc
+  simp only [hr, hh, Bool.and_self, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (Runs.entries fs hE c (i + 1) f (recordBody fs).length R [] hw.tail
+    (by omega) (Nat.le_refl _) (by simp)) ?_
+  rintro es ⟨h1, h2⟩
+  simp only [List.reverse_nil, List.map_nil, List.nil_append] at h1
+  exact Runs.start (by omega) (hk es h1 h2)
+
+/-! A head of a record literal has no record literal on its spine. -/
+theorem Expr.bare_of_isHead {e : Expr} (h : e.isHead = true) : e.bare = false := by
+  induction e using Expr.ind with
+  | case4 | case18 => rfl
+  | case9 p b xs ihb _ => simp only [Expr.isHead, Expr.bare] at h ⊢; exact ihb h
+  | _ => simp [Expr.isHead] at h
+
+theorem RecordEntry.value_length (f : Ident) (v : Expr) :
+    (v.toks 0).length ≤ (RecordEntry.mk f v).toks.length := by
+  rw [RecordEntry.toks]
+  split
+  · rename_i hs
+    cases v <;> simp_all [Expr.short, Expr.toks, Expr.level, postfixLevel]
+  · simp only [List.length_cons]; omega
+
+theorem recordBody_mem {fs : List RecordEntry} {e : RecordEntry} (he : e ∈ fs) :
+    e.toks.length ≤ (recordBody fs).length :=
+  argToks_length_le (List.mem_map_of_mem he)
+
 /-- The suffix continuation of `Runs.postfix`. -/
 def SufK (u : Expr) (ctx : Ctx) (i f l : Nat) (Q : Node × Bool → Prop) : Prop :=
   ∀ n f', Res u (u.toks 12).length n → 2 * f ≤ 2 * f' + (u.toks 12).length + 1 →
@@ -1927,13 +2133,14 @@ def SufK (u : Expr) (ctx : Ctx) (i f l : Nat) (Q : Node × Bool → Prop) : Prop
 def PGoal (u : Expr) : Prop :=
   u.printable = true → (∀ x, (x.toks 0).length < (u.toks 12).length → EGoal x) →
     ∀ (ctx : Ctx) (i f : Nat) (t : Kind) (R : List Kind),
-    Win ctx.input i (u.toks 12 ++ t :: R) → t ≠ .symbol "::" →
+    Win ctx.input i (u.toks 12 ++ t :: R) → (ctx.records = false → u.bare = false) →
+    t ≠ .symbol "::" →
     (∀ p b m, u = .field p b m → t ≠ .symbol "(") →
     4 * (u.toks 12).length ≤ f + 2 →
     ∀ (l : Nat) (Q : Node × Bool → Prop), SufK u ctx i f l Q → Runs (postfixExpr f) ctx i l Q
 
 theorem Runs.postfix_paren (u : Expr) (hl : u.level < 12) (hpl : u.place = false) : PGoal u := by
-  intro hp hIH ctx i f t R hw _ _ hf l Q hk
+  intro hp hIH ctx i f t R hw hb _ _ hf l Q hk
   unfold SufK at hk
   rw [Expr.toks11_paren u hl] at hw hf hk hIH
   simp only [List.length_cons, List.length_append] at hf hk hIH
@@ -1949,7 +2156,7 @@ theorem Runs.postfix_paren (u : Expr) (hl : u.level < 12) (hpl : u.place = false
 theorem Runs.postfix (u : Expr) : PGoal u := by
   induction u using Expr.ind with
   | case20 p a _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true, BuiltinArgs.printable_eq, List.all_eq_true]
       at hp
@@ -1971,7 +2178,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · intro n f' hn hf'; exact hk n f' hn (by omega)
   | case17 => exact Runs.postfix_paren _ (by simp [Expr.level, unaryLevel]) rfl
   | case16 p r m xs ihr _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true, Expr.printableAll_eq, List.all_eq_true] at hp
     obtain ⟨⟨hpr, -⟩, hpxs⟩ := hp
@@ -1980,7 +2187,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
     have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx =>
       ⟨hIH x (by have := argToks_mem hx; omega), hpxs x hx⟩
-    refine ihr hpr (fun x hx => hIH x (by omega)) ctx i f (.symbol ".") _ hw (by decide)
+    refine ihr hpr (fun x hx => hIH x (by omega)) ctx i f (.symbol ".") _ hw hb (by decide)
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2001,7 +2208,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · have := hn.2; omega
     · have := hh m' hm'; omega
   | case15 p t n _ =>
-    intro hp hIH ctx i f u R hw ht _ hf l Q hk
+    intro hp hIH ctx i f u R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true] at hp
     have hT : (Expr.arrayType p t n).toks 12 =
@@ -2023,7 +2230,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       exact ⟨⟨by simp [h2, Expr.erase], by omega⟩, h1⟩
     · intro n' f' hn hf'; exact hk n' f' hn (by omega)
   | case11 p =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     have hT : (Expr.unit p).toks 12 = [.symbol "(", .symbol ")"] := by
       simp [Expr.toks, Expr.level, postfixLevel]
@@ -2040,7 +2247,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       exact ⟨⟨by simp [h2 rfl, Expr.erase], by simp [Print.argToks] at h4; omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
   | case12 p xs _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true, Expr.printableAll_eq, List.all_eq_true,
       Bool.not_eq_true', List.isEmpty_eq_false_iff] at hp
@@ -2101,7 +2308,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
         exact ⟨⟨hres r (h3 (by simp)), by omega⟩, h1⟩
       · intro n f' hn hf'; exact hk n f' hn (by omega)
   | case13 p xs _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Expr.printableAll_eq, List.all_eq_true] at hp
     have hT : (Expr.array p xs).toks 12 =
@@ -2124,7 +2331,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       exact ⟨⟨by simp [h2, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by omega)
   | case14 p b q k ihb =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true] at hp
     have hT : (Expr.select p b q k).toks 12 = b.toks 12 ++ [.symbol ".", .number k] := by
@@ -2132,7 +2339,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     rw [hT] at hw hf hk hIH
     simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
     simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
-    refine ihb hp.1 (fun x hx => hIH x (by omega)) ctx i f (.symbol ".") _ hw (by decide)
+    refine ihb hp.1 (fun x hx => hIH x (by omega)) ctx i f (.symbol ".") _ hw hb (by decide)
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2142,7 +2349,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       simp [Expr.erase, hn.1]
     exact Runs.start (by omega) (hk _ f'' ⟨hres, by have := hn.2; simp only; omega⟩ (by omega))
   | case1 p v =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     have hT : (Expr.num p v).toks 12 = [.number v] := by
       simp [Expr.toks, Expr.level, postfixLevel]
@@ -2153,7 +2360,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
   | case2 p v =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     have hT : (Expr.bool p v).toks 12 = [.keyword (boolean v)] := by
       simp [Expr.toks, Expr.level, postfixLevel]
@@ -2164,7 +2371,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
   | case3 p v =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     have hT : (Expr.str p v).toks 12 = [.string v] := by
       simp [Expr.toks, Expr.level, postfixLevel]
@@ -2175,7 +2382,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
   | case4 p v =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     have hT : (Expr.name p v).toks 12 = [.ident v] := by
       simp [Expr.toks, Expr.level, postfixLevel]
@@ -2186,7 +2393,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase], by omega⟩, h1⟩
     · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
   | case18 p h ty v =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     cases h with
     | none =>
@@ -2213,7 +2420,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     exact Runs.postfix_paren _ (by simp [Expr.level]; have := BinOp.level_lt op; omega) rfl
   | case7 | case19 => exact Runs.postfix_paren _ (by simp [Expr.level]) rfl
   | case8 p g xs ihg _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true, Expr.printableAll_eq, List.all_eq_true] at hp
     obtain ⟨hpg, hpxs⟩ := hp
@@ -2253,7 +2460,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
       have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx =>
         ⟨hIH x (by have := argToks_mem hx; omega), hpxs x hx⟩
-      refine ihg hpg (fun x hx => hIH x (by omega)) ctx i f (.symbol "(") _ hw (by decide)
+      refine ihg hpg (fun x hx => hIH x (by omega)) ctx i f (.symbol "(") _ hw hb (by decide)
         (fun q b m h => absurd h (hg' q b m)) (by omega) l Q ?_
       intro n f' hn hf'
       obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2268,7 +2475,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       · have := hn.2; omega
       · have := hh m' hm'; omega
   | case9 p b xs ihb _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true, Expr.printableAll_eq, List.all_eq_true,
       Bool.not_eq_true', List.isEmpty_eq_false_iff] at hp
@@ -2278,7 +2485,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
     have hE : ∀ x ∈ xs, EGoal x ∧ x.printable = true := fun x hx =>
       ⟨hIH x (by have := argToks_mem hx; omega), hpxs x hx⟩
-    refine ihb hpb (fun x hx => hIH x (by omega)) ctx i f (.symbol "[") _ hw (by decide)
+    refine ihb hpb (fun x hx => hIH x (by omega)) ctx i f (.symbol "[") _ hw hb (by decide)
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2297,14 +2504,14 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · have := hn.2; omega
     · have := hh m' hm'; omega
   | case21 p b x y ihb _ _ =>
-    intro hp hIH ctx i f t R hw ht _ hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true] at hp
     obtain ⟨⟨hpb, hpx⟩, hpy⟩ := hp
     rw [Expr.toks11_range] at hw hf hk hIH
     simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
     simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
-    refine ihb hpb (fun z hz => hIH z (by omega)) ctx i f (.symbol "[") _ hw (by decide)
+    refine ihb hpb (fun z hz => hIH z (by omega)) ctx i f (.symbol "[") _ hw hb (by decide)
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2323,13 +2530,13 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · have := ha.2; omega
     · have := hc.2; omega
   | case10 p b m ihb =>
-    intro hp hIH ctx i f t R hw ht hfield hf l Q hk
+    intro hp hIH ctx i f t R hw hb ht hfield hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true] at hp
     rw [Expr.toks11_field] at hw hf hk hIH
     simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
     simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
-    refine ihb hp.1 (fun x hx => hIH x (by omega)) ctx i f (.symbol ".") _ hw (by decide)
+    refine ihb hp.1 (fun x hx => hIH x (by omega)) ctx i f (.symbol ".") _ hw hb (by decide)
       (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2339,6 +2546,43 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       simp [Expr.erase, hn.1, Ident.erase]
     exact Runs.start (by omega) (hk _ f'' ⟨hres, by have := hn.2; simp only; omega⟩ (by omega))
 
+  | case22 p h fs ihh _ =>
+    intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
+    unfold SufK at hk
+    have hr : ctx.records = true := by
+      cases hc : ctx.records
+      · exact absurd (hb hc) (by simp [Expr.bare])
+      · rfl
+    simp only [Expr.printable, Bool.and_eq_true, RecordEntry.printableAll_eq,
+      List.all_eq_true] at hp
+    obtain ⟨⟨hhd, hph⟩, hpf⟩ := hp
+    rw [Expr.toks11_record] at hw hf hk hIH
+    simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
+    simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
+    have hE : ∀ f v, RecordEntry.mk f v ∈ fs →
+        EGoal v ∧ (RecordEntry.mk f v).printable = true := fun f v hm =>
+      ⟨hIH v (by have := recordBody_mem hm; have := RecordEntry.value_length f v; omega),
+        hpf _ hm⟩
+    refine ihh hph (fun x hx => hIH x (by omega)) ctx i f (.symbol "{") _ hw
+      (fun _ => Expr.bare_of_isHead hhd) (by decide) (fun q b m _ => by decide) (by omega) l Q ?_
+    intro n f' hn hf'
+    obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
+    have hnh : n.expr.isHead = true := by
+      rw [← Expr.isHead_erase, hn.1, Expr.isHead_erase]; exact hhd
+    refine Runs.suffixes_record hr hnh hE hw.drop (by omega) ?_
+    intro es h1 h2
+    have hres : (Expr.record (tokenAt ctx.input i).pos n.expr (es.map (·.1))).erase =
+        (Expr.record p h fs).erase := by
+      simp only [Expr.erase, hn.1, List.map_map]
+      rw [← h1]; rfl
+    refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
+    refine Nat.le_trans (height_le (B := (h.toks 12).length + (recordBody fs).length) ?_)
+      (by omega)
+    intro x hx
+    simp only [List.mem_cons, List.mem_map] at hx
+    rcases hx with rfl | ⟨y, hy, rfl⟩
+    · have := hn.2; omega
+    · have := h2 y hy; omega
 
 theorem Expr.toks11_length (u : Expr) : 1 ≤ (u.toks 12).length := by
   obtain ⟨k, hk, -⟩ := Expr.toks_head11 u
@@ -2349,11 +2593,13 @@ theorem Expr.toks11_length (u : Expr) : 1 ≤ (u.toks 12).length := by
 theorem Runs.postfix_end (u : Expr) (hp : u.printable = true)
     (hIH : ∀ x, (x.toks 0).length < (u.toks 12).length → EGoal x) (ctx : Ctx) (i f : Nat)
     (t : Kind) (R : List Kind) (hw : Win ctx.input i (u.toks 12 ++ t :: R))
-    (ht : suffixStart t = false) (ht2 : t ≠ .symbol "::") (hf : 4 * (u.toks 12).length ≤ f + 2) :
+    (hb : ctx.records = false → u.bare = false)
+    (ht : suffixStart ctx.records t = false) (ht2 : t ≠ .symbol "::")
+    (hf : 4 * (u.toks 12).length ≤ f + 2) :
     Runs (postfixExpr f) ctx i (i + (u.toks 12).length)
       (fun r => Res u (u.toks 12).length r.1 ∧ r.2 = u.place) := by
   have h1 := Expr.toks11_length u
-  refine Runs.postfix u hp hIH ctx i f t R hw ht2 (fun _ _ _ _ h => ?_) hf _ _ ?_
+  refine Runs.postfix u hp hIH ctx i f t R hw hb ht2 (fun _ _ _ _ h => ?_) hf _ _ ?_
   · subst h; simp [suffixStart] at ht
   · intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
@@ -2412,6 +2658,11 @@ theorem Expr.numLead_of_head (e : Expr) :
     obtain ⟨k, hk, -⟩ := Expr.toks_head11 b
     simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
     subst h; simp [Expr.numLead, ihb v hk]
+  | case22 p hd fs ihh _ =>
+    intro v h
+    obtain ⟨k, hk, -⟩ := Expr.toks_head11 hd
+    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    subst h; simp [Expr.numLead, ihh v hk]
   | case18 p h t v =>
     intro w hw
     cases h <;> simp [Expr.toks, Expr.level, postfixLevel, Print.headToks] at hw
@@ -2457,7 +2708,8 @@ theorem widthAt_of {inp : Input} {i : Nat} {k0 k1 : Kind} {rest : List Kind}
 no number, or it is a number, and a kind that starts no suffix follows it.
 -/
 theorem widthAt_unary {inp : Input} {i : Nat} {a : Expr} {t : Kind} {R : List Kind}
-    (hw : Win inp i (.symbol "-" :: (a.toks 11 ++ t :: R))) (ht : suffixStart t = false)
+    {r : Bool} (hw : Win inp i (.symbol "-" :: (a.toks 11 ++ t :: R)))
+    (ht : suffixStart r t = false)
     (hl : UnOp.argLevel .neg a = 11) : widthAt inp i = false := by
   obtain ⟨k, hk, -⟩ := Expr.toks_head a 11
   obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
@@ -2524,13 +2776,14 @@ def UGoal (u : Expr) : Prop :=
   ∀ cu, cu ≤ 11 → (u.level < cu ∨ 11 ≤ u.level) → u.printable = true →
     (∀ x, (x.toks 0).length < (u.toks cu).length → EGoal x) →
     ∀ (ctx : Ctx) (i f : Nat) (t : Kind) (R : List Kind) (ops : List (Pos × UnOp)),
-    Win ctx.input i (u.toks cu ++ t :: R) → suffixStart t = false → t ≠ .symbol "::" →
+    Win ctx.input i (u.toks cu ++ t :: R) → (ctx.records = false → u.bare = false) →
+    suffixStart ctx.records t = false → t ≠ .symbol "::" →
     4 * (u.toks cu).length ≤ f + 1 →
     Runs (unary f ops) ctx i (i + (u.toks cu).length)
       (fun n => n.expr.erase = (wrap ops u).erase ∧ n.height ≤ (u.toks cu).length + ops.length)
 
 theorem Runs.unary_post (u : Expr) (hl : u.level ≠ 11) : UGoal u := by
-  intro cu hcu hseed hp hIH ctx i f t R ops hw ht ht2 hf
+  intro cu hcu hseed hp hIH ctx i f t R ops hw hb ht ht2 hf
   have h11 : u.toks cu = u.toks 12 := by
     rw [Expr.toks_paren, Expr.toks_paren (ctx := 12)]
     by_cases h : u.level < cu
@@ -2546,7 +2799,7 @@ theorem Runs.unary_post (u : Expr) (hl : u.level ≠ 11) : UGoal u := by
   rw [Parse.unary]
   refine Runs.peek_bind ?_
   simp only [unOp_pstart (hk0 ▸ hpk), isKw_pstart (hk0 ▸ hpk), Bool.false_eq_true, ite_false]
-  refine Runs.bind (Runs.postfix_end u hp hIH ctx i f t R hw ht ht2 (by omega)) ?_
+  refine Runs.bind (Runs.postfix_end u hp hIH ctx i f t R hw hb ht ht2 (by omega)) ?_
   rintro ⟨n, pl⟩ ⟨hn, _⟩
   simp only at hn
   refine Runs.pure ?_
@@ -2556,7 +2809,7 @@ theorem Runs.unary_post (u : Expr) (hl : u.level ≠ 11) : UGoal u := by
 theorem Runs.unary (u : Expr) : UGoal u := by
   induction u using Expr.ind with
   | case5 p op a iha =>
-    intro cu hcu hseed hp hIH ctx i f t R ops hw ht ht2 hf
+    intro cu hcu hseed hp hIH ctx i f t R ops hw hb ht ht2 hf
     have hT : (Expr.unary p op a).toks cu = .symbol op.text :: a.toks (op.argLevel a) := by
       rw [Expr.toks_paren, ite_eq_right (by simp [Expr.level, unaryLevel]; omega)]
       simp [Expr.toks]
@@ -2582,7 +2835,7 @@ theorem Runs.unary (u : Expr) : UGoal u := by
         · cases op <;> first | rfl | exact absurd rfl hop
       refine Runs.bump_bind ?_
       refine Runs.mono (Runs.idx (by omega) (iha 11 (Nat.le_refl _) (by omega) hp
-        (fun x hx => hIH x (by omega)) ctx (i + 1) f t R _ hw.tail ht ht2 (by omega))) ?_
+        (fun x hx => hIH x (by omega)) ctx (i + 1) f t R _ hw.tail hb ht ht2 (by omega))) ?_
       intro n hn
       refine ⟨?_, by simp only [List.length_cons] at hn; omega⟩
       rw [hn.1]
@@ -2628,7 +2881,7 @@ theorem Runs.unary (u : Expr) : UGoal u := by
         exact wrap_congr ops _ _ (by simp [Expr.erase])
   | case6 p op => exact Runs.unary_post _ (by simp [Expr.level]; have := BinOp.level_lt op; omega)
   | case17 p ps r =>
-    intro cu hcu _ hp hIH ctx i f t R ops hw ht ht2 hf
+    intro cu hcu _ hp hIH ctx i f t R ops hw _ ht ht2 hf
     have hT : (Expr.fnType p ps r).toks cu = (TypeExpr.fn p ps r).toks := by
       rw [Expr.toks_paren, ite_eq_right (by simp [Expr.level, unaryLevel]; omega)]
       simp [Expr.toks, TypeExpr.toks]
@@ -2662,7 +2915,7 @@ theorem Runs.unary (u : Expr) : UGoal u := by
     have hr := hty r (by omega)
     refine Runs.idx (j := i + (argToks (ps.map FnParam.toks)).length + 4 + r.toks.length)
       (by omega) (Runs.bind (Runs.fnTypes_any hr.1 hr.2 hp.2 ctx _ f t R []
-      hw2 (TAfter.of_ne ht.1.2 ht.1.1 ht2) (by omega)) ?_)
+      hw2 (TAfter.of_ne ht.1.1.2 ht.1.1.1 ht2) (by omega)) ?_)
     rintro res ⟨⟨xr, xh⟩, hx, hx1, hx2⟩
     simp only [fnFold, List.foldl_nil] at hx
     subst hx
@@ -2780,7 +3033,8 @@ theorem spine_spec (e : Expr) : ∀ c, 1 ≤ c → c ≤ 11 →
 
 /-! `operand` reads the kinds of `e` in the context `c` back to `e`. -/
 def OGoal (e : Expr) (c : Nat) : Prop :=
-  e.printable = true → ∀ ctx i t R f, Win ctx.input i (e.toks c ++ t :: R) → After c t →
+  e.printable = true → ∀ ctx i t R f, Win ctx.input i (e.toks c ++ t :: R) →
+    (ctx.records = false → e.bare = false) → AfterR ctx.records c t →
     4 * (e.toks c).length ≤ f →
     Runs (operand f c) ctx i (i + (e.toks c).length) (Res e (e.toks c).length)
 
@@ -2789,33 +3043,45 @@ theorem pairToks_cons (q : Pair) (ps : List Pair) :
   simp [pairToks]
 
 /-! The kind after the pairs `ps`: the next operator or `t`. -/
-theorem pairToks_next (k : Nat) (ps : List Pair) (t : Kind) (R : List Kind)
-    (hl : ∀ q ∈ ps, q.2.1.level < k) (ht : After k t) :
-    ∃ t' R', pairToks ps ++ t :: R = t' :: R' ∧ After k t' := by
+theorem pairToks_next {r : Bool} (k : Nat) (ps : List Pair) (t : Kind) (R : List Kind)
+    (hl : ∀ q ∈ ps, q.2.1.level < k) (ht : AfterR r k t) :
+    ∃ t' R', pairToks ps ++ t :: R = t' :: R' ∧ AfterR r k t' := by
   cases ps with
   | nil => exact ⟨t, R, rfl, ht⟩
   | cons q ps =>
-    refine ⟨_, _, by rw [pairToks_cons]; rfl, After.op (hl q (by simp))⟩
+    refine ⟨_, _, by rw [pairToks_cons]; rfl, AfterR.of_true (After.op (hl q (by simp)))⟩
+
+/-! The left spine of `bfold u ps` holds a record literal if `u` or a right operand holds one. -/
+theorem bfold_bare (u : Expr) (ps : List Pair) :
+    (bfold u ps).bare = (u.bare || ps.any (·.2.2.bare)) := by
+  induction ps generalizing u with
+  | nil => simp [bfold]
+  | cons q ps ih =>
+    have := ih (.binary q.1 q.2.1 u q.2.2)
+    simp only [bfold, List.foldl_cons] at this ⊢
+    rw [this]
+    simp [Expr.bare, Bool.or_assoc]
 
 theorem Runs.infixOps (k : Nat) (hk1 : 1 ≤ k) (hk : k ≤ 10) (ps : List Pair)
     (hl : ∀ q ∈ ps, q.2.1.level = k) (h6 : k = 6 → ps.length ≤ 1)
     (hO : ∀ q ∈ ps, OGoal q.2.2 (k + 1) ∧ q.2.2.printable = true) :
     ∀ (x : Node) (x0 : Expr) (ctx : Ctx) (i f : Nat) (start : Pos) (t : Kind) (R : List Kind),
-    x.expr.erase = x0.erase → Win ctx.input i (pairToks ps ++ t :: R) → After k t →
+    x.expr.erase = x0.erase → Win ctx.input i (pairToks ps ++ t :: R) →
+    (ctx.records = false → ∀ q ∈ ps, q.2.2.bare = false) → AfterR ctx.records k t →
     4 * (pairToks ps).length + 1 ≤ f →
     Runs (Parse.infixOps f k start x) ctx i (i + (pairToks ps).length)
       (fun n => n.expr.erase = (bfold x0 ps).erase ∧
         n.height ≤ x.height + (pairToks ps).length) := by
   induction ps with
   | nil =>
-    intro x x0 ctx i f start t R hx hw ht hf
+    intro x x0 ctx i f start t R hx hw _ ht hf
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
     rw [Parse.infixOps]
     refine Runs.peek_bind ?_
     rw [opAt_none (by rw [hw.head]; exact ht)]
     exact Runs.pure ⟨hx, by simp [pairToks]⟩
   | cons q ps ih =>
-    intro x x0 ctx i f start t R hx hw ht hf
+    intro x x0 ctx i f start t R hx hw hbs ht hf
     obtain ⟨p, op, r⟩ := q
     have hop : op.level = k := hl (p, op, r) (by simp)
     obtain ⟨hOr, hpr⟩ := hO (p, op, r) (by simp)
@@ -2837,7 +3103,8 @@ theorem Runs.infixOps (k : Nat) (hk1 : 1 ≤ k) (hk : k ≤ 10) (ps : List Pair)
       (fun q hq => by have := hl q (by simp [hq]); omega) (ht.mono (by omega))
     have hw1 := hw.tail
     rw [hR] at hw1
-    refine Runs.bind (hOr hpr ctx (i + 1) t' R' f hw1 ht' (by omega)) fun rhs hrhs => ?_
+    refine Runs.bind (hOr hpr ctx (i + 1) t' R' f hw1 (fun h => hbs h (p, op, r) (by simp)) ht'
+      (by omega)) fun rhs hrhs => ?_
     have hres : (Expr.binary start op x.expr rhs.expr).erase = (Expr.binary p op x0 r).erase := by
       simp [Expr.erase, hx, hrhs.1]
     have hh : height [x.height, rhs.height] ≤ x.height + (r.toks (op.level + 1)).length + 1 := by
@@ -2847,8 +3114,8 @@ theorem Runs.infixOps (k : Nat) (hk1 : 1 ≤ k) (hk : k ≤ 10) (ps : List Pair)
     by_cases ha : op.associative = true
     · simp only [ha, ite_true]
       have hw2 := (hR ▸ hw1).drop
-      refine Runs.idx (by omega) (Runs.mono (ih _ (.binary p op x0 r) ctx _ f start t R hres hw2 ht
-        (by omega)) ?_)
+      refine Runs.idx (by omega) (Runs.mono (ih _ (.binary p op x0 r) ctx _ f start t R hres hw2
+        (fun h q hq => hbs h q (by simp [hq])) ht (by omega)) ?_)
       intro n hn
       refine ⟨by simpa [bfold] using hn.1, ?_⟩
       have := hn.2; simp only at this
@@ -2918,7 +3185,8 @@ theorem Runs.levels (c : Nat) (hc : 1 ≤ c) (j : Nat) (hcj : c ≤ j) (hj : j �
     (R : List Kind),
     (∀ q ∈ ps, c ≤ q.2.1.level ∧ q.2.1.level < j) → Desc ps →
     (∀ q ∈ ps, OGoal q.2.2 (q.2.1.level + 1) ∧ q.2.2.printable = true) →
-    x.expr.erase = x0.erase → Win ctx.input i (pairToks ps ++ t :: R) → After c t →
+    x.expr.erase = x0.erase → Win ctx.input i (pairToks ps ++ t :: R) →
+    (ctx.records = false → ∀ q ∈ ps, q.2.2.bare = false) → AfterR ctx.records c t →
     4 * (pairToks ps).length + 1 ≤ f →
     Runs ((levels j c).foldlM (fun e k => Parse.infixOps f k start e) x) ctx i
       (i + (pairToks ps).length)
@@ -2928,7 +3196,7 @@ theorem Runs.levels (c : Nat) (hc : 1 ≤ c) (j : Nat) (hcj : c ≤ j) (hj : j �
   clear hcj
   induction d with
   | zero =>
-    intro ps x x0 ctx i f start t R hl _ _ hx _ _ _
+    intro ps x x0 ctx i f start t R hl _ _ hx _ _ _ _
     have : ps = [] := by
       cases ps with
       | nil => rfl
@@ -2938,7 +3206,7 @@ theorem Runs.levels (c : Nat) (hc : 1 ≤ c) (j : Nat) (hcj : c ≤ j) (hj : j �
       List.foldlM_nil]
     exact Runs.pure ⟨hx, by simp [pairToks]⟩
   | succ d ih =>
-    intro ps x x0 ctx i f start t R hl hd hO hx hw ht hf
+    intro ps x x0 ctx i f start t R hl hd hO hx hw hbs ht hf
     specialize ih (by omega)
     have hcj : c ≤ c + d := by omega
     generalize hj' : c + d = j at ih hcj
@@ -2972,10 +3240,12 @@ theorem Runs.levels (c : Nat) (hc : 1 ≤ c) (j : Nat) (hcj : c ≤ j) (hj : j �
         omega
     refine Runs.bind (Runs.infixOps j (by omega) (by omega) ps1 h1 h6
       (fun q hq => by have := hO q (by simp [hq]); rw [h1 q hq] at this; exact this)
-      x x0 ctx i f start t' R' hx hw1 ht' (by omega)) fun y hy => ?_
+      x x0 ctx i f start t' R' hx hw1 (fun h q hq => hbs h q (by simp [hq])) ht' (by omega))
+      fun y hy => ?_
     refine Runs.idx (by omega) (Runs.mono (ih ps2 y (bfold x0 ps1) ctx _ f start t R
       (fun q hq => ⟨(hl q (by simp [hq])).1, h2 q hq⟩) hd.2.1
-      (fun q hq => hO q (by simp [hq])) hy.1 hw.drop ht (by omega)) ?_)
+      (fun q hq => hO q (by simp [hq])) hy.1 hw.drop (fun h q hq => hbs h q (by simp [hq])) ht
+      (by omega)) ?_)
     intro n hn
     refine ⟨by simpa [bfold, List.foldl_append] using hn.1, by have := hy.2; omega⟩
 
@@ -3367,13 +3637,20 @@ theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 11)
     (hIH : ∀ x, (x.toks 0).length < (e.toks c).length → EGoal x)
     (hO : ∀ x c', 1 ≤ c' → c' ≤ 11 → (x.toks c').length < (e.toks c).length → OGoal x c') :
     OGoal e c := by
-  intro hp ctx i t R f hw ht hf
+  intro hp ctx i t R f hw hb ht hf
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := spine_spec e c hc1 hc
   generalize spine e c = s at h1 h2 h3 h4 h5 h6 h7
   obtain ⟨u, cu, ps⟩ := s
   simp only at h1 h2 h3 h4 h5 h6 h7
   obtain ⟨hpu, hpq⟩ := h7 hp
   subst h1
+  have hbu : ctx.records = false → u.bare = false := fun h => by
+    have := hb h; rw [bfold_bare] at this
+    simp only [Bool.or_eq_false_iff] at this; exact this.1
+  have hbs : ctx.records = false → ∀ q ∈ ps, q.2.2.bare = false := fun h q hq => by
+    have := hb h; rw [bfold_bare] at this
+    simp only [Bool.or_eq_false_iff, List.any_eq_false] at this
+    exact Bool.eq_false_iff.mpr (this.2 q hq)
   rw [h2] at hw hf hIH hO ⊢
   simp only [List.length_append] at hf hIH hO ⊢
   rw [List.append_assoc] at hw
@@ -3388,7 +3665,7 @@ theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 11)
   rw [Parse.operand]
   refine Runs.peek_bind ?_
   refine Runs.bind (Runs.unary u cu h6 h5 hpu (fun x hx => hIH x (by omega)) ctx i f t' R' []
-    hw1 ht'.1 ht'.2.1 (by omega)) fun n hn => ?_
+    hw1 hbu ht'.1 ht'.2.1 (by omega)) fun n hn => ?_
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   rw [climb_eq]
   have hO' : ∀ q ∈ ps, OGoal q.2.2 (q.2.1.level + 1) ∧ q.2.2.printable = true := by
@@ -3397,7 +3674,7 @@ theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 11)
     have := pairToks_mem hq; omega
   refine Runs.idx (by omega) (Runs.mono (Runs.levels c hc1 11 hc (Nat.le_refl _) ps n u ctx _ f
     _ t R (fun q hq => ⟨h3 q hq, BinOp.level_lt _⟩) h4 hO' (by simpa [wrap] using hn.1) hw.drop
-    ht (by omega)) ?_)
+    hbs ht (by omega)) ?_)
   intro m hm
   refine ⟨hm.1, ?_⟩
   have := hn.2; have := hm.2; simp only [List.length_nil] at *; omega
@@ -3460,7 +3737,9 @@ theorem Runs.expr_cond (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).l
     Runs (expr f) ctx i (i + (e.toks 0).length) (Res e (e.toks 0).length) := by
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   rw [Parse.expr]
+  refine Runs.withReader ?_
   refine Runs.peek_bind ?_
+  try dsimp only
   by_cases hm : ∃ p s as, e = .match p s as
   · obtain ⟨p, s, as, rfl⟩ := hm
     simp only [Expr.printable, Bool.and_eq_true, Arm.printableAll_eq, List.all_eq_true] at hp
@@ -3474,14 +3753,14 @@ theorem Runs.expr_cond (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).l
     simp only [isKw, hw.head, beq_self_eq_true, ite_true]
     refine Runs.bump_bind (Runs.sym_bind hw.tail.head ?_)
     have w1 := hw.tail.tail
-    refine Runs.bind (hIH s (by omega) hps ctx _ _ _ f w1 (After.close (Or.inl rfl)) (by omega))
+    refine Runs.bind (hIH s (by omega) hps _ _ _ _ f w1 (After.close (Or.inl rfl)) (by omega))
       fun ns hns => ?_
     have w2 := w1.drop
     refine Runs.sym_bind w2.head (Runs.sym_bind w2.tail.head ?_)
     have w3 := w2.tail.tail
     have hEa : ∀ q v, Arm.mk q v ∈ as → EGoal v ∧ (Arm.mk q v).printable = true :=
       fun q v h => ⟨hIH v (by have := armsToks_mem h; omega), hpa _ h⟩
-    refine Runs.bind (Runs.arms as hEa ctx _ f ((s.toks 0).length +
+    refine Runs.bind (Runs.arms as hEa _ _ f ((s.toks 0).length +
       (as.map Arm.toks).flatten.length) _ [] w3 (by omega) (by omega) (by simp))
       fun ms hms => ?_
     refine Runs.idx (by omega) (Runs.pure ⟨?_, ?_⟩)
@@ -3517,15 +3796,15 @@ theorem Runs.expr_cond (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).l
       · exact After.sym (fun op => by cases op <;> decide) (by decide)
     refine Runs.bump_bind (Runs.sym_bind hw.tail.head ?_)
     have w1 := hw.tail.tail
-    refine Runs.bind (hEc hpc ctx _ _ _ f w1 (hcl _ (Or.inl rfl)) (by omega)) fun nc hnc => ?_
+    refine Runs.bind (hEc hpc _ _ _ _ f w1 (hcl _ (Or.inl rfl)) (by omega)) fun nc hnc => ?_
     have w2 := w1.drop
     refine Runs.sym_bind w2.head (Runs.sym_bind w2.tail.head ?_)
     have w3 := w2.tail.tail
-    refine Runs.bind (hEy hpy ctx _ _ _ f w3 (hcl _ (Or.inr rfl)) (by omega)) fun ny hny => ?_
+    refine Runs.bind (hEy hpy _ _ _ _ f w3 (hcl _ (Or.inr rfl)) (by omega)) fun ny hny => ?_
     have w4 := w3.drop
     refine Runs.sym_bind w4.head (Runs.kw_bind w4.tail.head (Runs.symOr_bind w4.tail.tail.head ?_))
     have w5 := w4.tail.tail.tail
-    refine Runs.bind (hEn hpn ctx _ _ _ f w5 (hcl _ (Or.inr rfl)) (by omega)) fun nn hnn => ?_
+    refine Runs.bind (hEn hpn _ _ _ _ f w5 (hcl _ (Or.inr rfl)) (by omega)) fun nn hnn => ?_
     have w6 := w5.drop
     refine Runs.sym_bind w6.head (Runs.idx (by omega) (Runs.pure ⟨?_, ?_⟩))
     · simp [Expr.erase, hnc.1, hny.1, hnn.1]
@@ -3547,7 +3826,9 @@ theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length
   have hl : 1 ≤ e.level := by omega
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
   rw [Parse.expr]
+  refine Runs.withReader ?_
   refine Runs.peek_bind ?_
+  try dsimp only
   have h1 := Expr.toks_one e hl
   obtain ⟨k, hk, -⟩ := Expr.toks_head e 0
   obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
@@ -3559,7 +3840,8 @@ theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length
       1 (Nat.le_refl _)
     rw [h1, hks] at this; simpa using this
   simp only [isKw, hk0, beq_iff_eq, hne "if" (by simp), hne "match" (by simp), ite_false]
-  have := hO hl hp ctx i t R f (by rw [h1]; exact hw) (ht.mono (by omega)) (by rw [h1]; omega)
+  have := hO hl hp { ctx with records := true } i t R f (by rw [h1]; exact hw)
+    (fun h => by simp at h) (ht.mono (by omega)) (by rw [h1]; omega)
   rw [h1] at this
   exact this
 
@@ -3644,7 +3926,7 @@ form, then the infix operators with `climb`.
 theorem Runs.postfix_climb (e : Expr) (hp : e.printable = true)
     (hid : ∃ k, (e.toks 0).head? = some k ∧ PostHead k) (ctx : Ctx) (i f : Nat) (t : Kind)
     (R : List Kind) (hw : Win ctx.input i (e.toks 0 ++ t :: R)) (ht : After 1 t)
-    (hf : 4 * (e.toks 0).length ≤ f) :
+    (hf : 4 * (e.toks 0).length ≤ f) (hRec : ctx.records = true) :
     ∃ T1, T1 ≤ (e.toks 0).length ∧
       ((tokenAt ctx.input (i + T1)).kind = t ∨
         ∃ op : BinOp, (tokenAt ctx.input (i + T1)).kind = .symbol op.text) ∧
@@ -3708,7 +3990,7 @@ theorem Runs.postfix_climb (e : Expr) (hp : e.printable = true)
     | cons q ps => right; rw [pairToks_cons] at hR; obtain ⟨rfl, -⟩ := List.cons.inj hR
                    exact ⟨q.2.1, this⟩
   · refine Runs.mono (Runs.postfix_end u hpu (fun x _ => Runs.expr_print x) ctx i f t' R' hw1
-      ht'.1 ht'.2.1 (by omega)) ?_
+      (fun h => by simp [hRec] at h) (by rw [hRec]; exact ht'.1) ht'.2.1 (by omega)) ?_
     rintro ⟨n, pl⟩ ⟨hn, -⟩
     refine ⟨hn.2, fun start => ?_⟩
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by
@@ -3718,7 +4000,8 @@ theorem Runs.postfix_climb (e : Expr) (hp : e.printable = true)
       ⟨Runs.operand_print _ _ (by omega) (by have := BinOp.level_lt q.2.1; omega), hpq q hq⟩
     refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 11 (by decide)
       (Nat.le_refl _) ps n u ctx _ f start t R (fun q hq => ⟨h3 q hq, BinOp.level_lt _⟩) h4 hO'
-      hn.1 hw.drop ht (by have := Expr.toks11_length u; omega)) ?_)
+      hn.1 hw.drop (fun h => by simp [hRec] at h) (AfterR.of_true ht)
+      (by have := Expr.toks11_length u; omega)) ?_)
     intro m hm
     refine ⟨hm.1, ?_⟩
     have := hn.2; have := hm.2; simp only at *; omega

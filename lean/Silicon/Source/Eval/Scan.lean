@@ -52,7 +52,16 @@ mutual
       for a in as do scanArm a
     | .builtin f => scanForm f
     | .range _ b h l => do scanExpr b; scanExpr h; scanExpr l
+    | .record _ h fs => do
+      scanExpr h
+      for f in fs do scanEntry f
     | .num .. | .bool .. | .str .. | .name .. | .unit _ => pure ()
+
+  /-- An entry of a record literal: the name of its field, then its value (F85). -/
+  def scanEntry : Resolve.RecordEntry → ScanM Unit
+    | .mk f v => do
+      modify fun s => { s with fields := (f.pos, f.name) :: s.fields }
+      scanExpr v
 
   def scanArm : Resolve.Arm → ScanM Unit
     | .mk q v => do

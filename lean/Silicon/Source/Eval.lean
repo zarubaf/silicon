@@ -42,6 +42,9 @@ The operators follow v0.1 section 3. These rules of the walk settle open points 
 - A receiver call `x.m(a)` is the call of `m` with `x` at the first parameter without a written
   `comptime` mark (section 5.6). Its name `m` charges 1, as the callee name of a call does. `x`
   evaluates first, then the arguments. The copies then charge in the order of the parameters.
+- A record literal (F85) evaluates its head as the callee of a constructor, then its entry
+  values in written order. Their copies charge, then each entry finds its field and gets its
+  typed use in written order (`record`).
 - A `mut` actual resolves its place by the steps of an assignment target, in the evaluation
   order of the arguments. Its copy charges with the other copies, in the order of the
   parameters. The place has exactly the type of the formal, else `S010` at the call. In a
@@ -291,6 +294,7 @@ mutual
         | .field p b f => return some (← fieldPart p (← need b (← onPlace place (eval n b))) f)
         | .range p b h l =>
           return some (← rangeOf (eval n) (do need b (← onPlace place (eval n b))) p b h l)
+        | .record p h fs => return some (← record n p h fs)
         | .unit p => do charge p Value.unit.size; return some ⟨.static .unit, false, none⟩
         | .tuple p xs => do
           let es ← operands n xs fun x o => argElement x.pos o.value
@@ -701,6 +705,26 @@ mutual
         return some ⟨(← selectUse p t q kw cs ps as).val, false, none⟩
       return some ⟨.static (← conform p t (← static p a.value)), false, none⟩
     | _, _ => fail .S007 p "a constructor takes 0 or 1 argument(s)"
+  termination_by (n + 1, 1)
+
+  /--
+  A record literal at `p` with the head `h` and the entries `fs` in written order (F85, section
+  5.6). The head evaluates as the callee of a constructor and needs a struct type, else `S010`
+  "Record literal of no struct". It waits while the entry values evaluate, and each value waits
+  while the later ones evaluate (`operands`). Then their copies charge, and `recordLit` runs the
+  checks and the construction.
+  -/
+  def record (n : Nat) (p : Pos) (h : Resolve.Expr) (fs : List Resolve.RecordEntry) : M Out := do
+    let o ← need h (← eval n h)
+    let .static (.type t@(.struct ..)) := o.value
+      | fail .S010 h.pos (noStructText (strText (h.source.print Print.postfixLevel)))
+    let some ts := (← get).specs.parts t | fail .S010 p s!"{t.text} has no specialization"
+    hold o
+    let vs ← operands n (fs.map (·.value)) fun _ o => pure o.value
+    release o
+    charge p (vs.map Val.size).sum
+    let es := (fs.zip vs).map fun (f, v) => (f.name, f.value.pos, v)
+    return ⟨(← recordLit p t ts es).val, false, none⟩
   termination_by (n + 1, 1)
 
   /--

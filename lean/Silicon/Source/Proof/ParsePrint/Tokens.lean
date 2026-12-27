@@ -102,6 +102,8 @@ mutual
         [.symbol "@", .ident a.builtin.name, .symbol "("] ++ argToks a.toks ++ [.symbol ")"]
       | .range _ b h l =>
         b.toks postfixLevel ++ .symbol "[" :: h.toks 0 ++ .symbol ":" :: l.toks 0 ++ [.symbol "]"]
+      | .record _ h fs =>
+        h.toks postfixLevel ++ .symbol "{" :: argToks (fs.map RecordEntry.toks) ++ [.symbol "}"]
     if e.level < ctx then .symbol "(" :: body ++ [.symbol ")"] else body
 
   /-- The kinds of each operand of a builtin, in source order. -/
@@ -135,6 +137,11 @@ mutual
   /-- The kinds of an arm with the `,` after it. -/
   def Arm.toks : Arm → List Kind
     | .mk q v => q.toks ++ .symbol "=>" :: v.toks 0 ++ [.symbol ","]
+
+  /-- The kinds of an entry of a record literal: its name, then `:` and its value if not short. -/
+  def RecordEntry.toks : RecordEntry → List Kind
+    | .mk f v =>
+      if v.short f.name then [.ident f.name] else .ident f.name :: .symbol ":" :: v.toks 0
 end
 
 @[simp] theorem BuiltinArgs.toks_eq (a : BuiltinArgs) : a.toks = a.list.map (Expr.toks 0) := by
@@ -191,8 +198,8 @@ mutual
       [.keyword "comptime", .keyword "if", .symbol "("] ++ c.toks 0
         ++ .symbol ")" :: Stmt.bodyToks y ++ .keyword "else" :: Stmt.bodyToks n
     | .ctFor _ i lo hi b =>
-      [.keyword "comptime", .keyword "for", .ident i.name, .keyword "in"] ++ lo.toks 0
-        ++ .symbol ".." :: hi.toks 0 ++ Stmt.bodyToks b
+      [.keyword "comptime", .keyword "for", .ident i.name, .keyword "in"] ++ lo.toks lo.boundLevel
+        ++ .symbol ".." :: hi.toks hi.boundLevel ++ Stmt.bodyToks b
     | .block _ b => Stmt.bodyToks b
     | .expr _ v => v.toks 0 ++ [.symbol ";"]
     | .alias _ n ty => [.keyword "type", .ident n.name, .symbol "="] ++ ty.toks ++ [.symbol ";"]

@@ -32,7 +32,8 @@ at the name. These are the static positions:
    not a static position (section 5.6).
 9. The argument of a constructor `T(n)`: a call whose callee is a prelude type, an index of
    one, or an array type `[T; N]`. The arguments of a struct constructor and of a variant
-   constructor are not static positions.
+   constructor are not static positions. The head of a record literal is a callee (rule 6),
+   and its entries are not static positions (F85).
 10. Each part of an expression in a static position. A static expression is thus built only of
    static parts, also in a branch that a static condition does not select.
 11. From slice 4 on, the key of an indexed `input` or `output` (section 5.6). The key of a family
@@ -691,6 +692,11 @@ mutual
       let _ ← visit true false h
       let _ ← visit true false l
       return none
+    | .record _ h fs => do
+      -- The head is a callee, and the checks of the fields wait for pass 5 (F85).
+      let _ ← visit true false h
+      for f in fs do entry static f
+      return none
 
   /-- The operands of a builtin form. -/
   def builtinForm (static : Bool) : Resolve.BuiltinForm → M Unit
@@ -698,6 +704,10 @@ mutual
     | .atField _ b k => do
       let _ ← visit static false b
       let _ ← visit true false k
+
+  /-- An entry of a record literal: its value, as an argument of a struct constructor. -/
+  def entry (static : Bool) : Resolve.RecordEntry → M Unit
+    | .mk _ v => do let _ ← visit static false v
 
   /-- An arm: the arity of its pattern, then its value. A binder is a plain local. -/
   def arm (static : Bool) : Resolve.Arm → M Unit

@@ -127,7 +127,9 @@ the first name in `head` (slice 5). A constructor `E::V(args)` is a `call` of a 
 names the builtin and holds its operands in source order: one for `@TypeOf`, `@typeInfo`,
 `@Struct`, and `@ports`, and two for `@field`. Thus each builtin node has the number of operands
 of its name. A `range` is the bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is
-an `index`.
+an `index`. A `record` is the record literal `head { f: e }` of ADR 0052 (F85), at the position of
+its head. A `RecordEntry` holds the name of a field and its value in written order. A short entry
+`f` holds the value `name f`.
 
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
@@ -161,6 +163,7 @@ mutual
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (pos : Pos) (args : BuiltinArgs)
     | range (pos : Pos) (base hi lo : Expr)
+    | record (pos : Pos) (head : Expr) (fields : List RecordEntry)
 
   inductive BuiltinArgs where
     | typeOf (place : Expr)
@@ -185,9 +188,12 @@ mutual
 
   inductive Arm where
     | mk (pat : Pattern) (value : Expr)
+
+  inductive RecordEntry where
+    | mk (name : Ident) (value : Expr)
 end
 
-deriving instance Repr, BEq, Inhabited for Expr, BuiltinArgs, TypeExpr, FnParam, Arm
+deriving instance Repr, BEq, Inhabited for Expr, BuiltinArgs, TypeExpr, FnParam, Arm, RecordEntry
 
 /-!
 A place: a name, or a field, an index, a selector, or an `@field` selection of a place (section
@@ -197,6 +203,12 @@ def Expr.place : Expr → Bool
   | .name .. => true
   | .field _ b _ | .index _ b _ | .select _ b .. | .range _ b .. => b.place
   | .builtin _ (.field b _) => b.place
+  | _ => false
+
+/-! A head of a record literal (F85): a name, a path, or an index of a head. -/
+def Expr.isHead : Expr → Bool
+  | .name .. | .path .. => true
+  | .index _ b _ => b.isHead
   | _ => false
 
 /-! The builtin of the operands `a`. -/

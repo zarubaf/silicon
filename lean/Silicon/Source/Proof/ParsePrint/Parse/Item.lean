@@ -22,9 +22,6 @@ theorem Runs.seqRight {α β : Type} {a : P α} {b : P β} {ctx : Ctx} {i j l : 
   rw [seqRight_eq_bind]
   exact Runs.bind ha fun _ _ => hb
 
-theorem Runs.withReader {α : Type} {m : P α} {g : Ctx → Ctx} {ctx : Ctx} {i j : Nat}
-    {Q : α → Prop} (h : Runs m (g ctx) i j Q) : Runs (withReader g m) ctx i j Q := fun s => h s
-
 theorem Runs.kw {ctx : Ctx} {i : Nat} {s : String}
     (hs : (tokenAt ctx.input i).kind = .keyword s) : Runs (Parse.kw s) ctx i (i + 1)
       (fun _ => True) := by
