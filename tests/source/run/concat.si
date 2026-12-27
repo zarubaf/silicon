@@ -1,0 +1,36 @@
+// The concatenation `a ## b` of ADR 0049: the first operand takes the high bits, a chain lists its
+// parts from the high end, and a `Bool` gives one bit. `##` binds weaker than `+%` and `<<`, and
+// stronger than `==` and `&`. A static operand next to a hardware operand keeps its width.
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    input b: Bool;
+    input c: UInt[3];
+    input x: UInt[8];
+    output three: UInt[8];
+    output grouped: UInt[8];
+    output mixed: UInt[9];
+    output prec_add: UInt[7];
+    output prec_shl: UInt[7];
+    output prec_eq: Bool;
+    output prec_and: UInt[8];
+    output stat: UInt[8];
+    output statb: UInt[5];
+    output range: UInt[4];
+    output ranges: UInt[8];
+    three := a ## b ## c;
+    grouped := a ## (b ## c);
+    mixed := b ## x;
+    prec_add := a ## c +% c;
+    prec_shl := a << 1 ## c;
+    prec_eq := a ## c == x[6:0];
+    prec_and := a ## a & x;
+    stat := UInt[4](9) ## a;
+    statb := true ## a;
+    range := (a ## c)[5:2];
+    ranges := x[3:0] ## x[7:4];
+}
+// STEP in=(a 9 b true c 5 x 165) out=(grouped 157 mixed 421 prec_add 74 prec_and 129 prec_eq false prec_shl 21 range 3 ranges 90 stat 153 statb 25 three 157)
+// STEP in=(a 0 b false c 0 x 0) out=(grouped 0 mixed 0 prec_add 0 prec_and 0 prec_eq true prec_shl 0 range 0 ranges 0 stat 144 statb 16 three 0)
+// STEP in=(a 15 b true c 7 x 255) out=(grouped 255 mixed 511 prec_add 126 prec_and 255 prec_eq true prec_shl 119 range 15 ranges 255 stat 159 statb 31 three 255)
+// STEP in=(a 6 b false c 2 x 18) out=(grouped 98 mixed 18 prec_add 52 prec_and 2 prec_eq false prec_shl 98 range 12 ranges 33 stat 150 statb 22 three 98)

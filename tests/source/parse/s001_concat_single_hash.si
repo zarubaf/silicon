@@ -1,0 +1,4 @@
+// S001: `##` is one token, and a single `#` is no token.
+// expected-error S001 @+2
+// expected-message: invalid character; outside a string or a comment, the source has only names, numbers, and symbols, and a name has only ASCII letters, digits, and `_`; remove the character
+const X: T = a # b;

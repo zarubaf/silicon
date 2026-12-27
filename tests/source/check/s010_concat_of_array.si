@@ -1,0 +1,10 @@
+// S010: an array operand of `##` takes a `reinterpret` to its bits first.
+// TOP M()
+module M() domains() {
+    input r: [UInt[4]; 2];
+    input x: UInt[4];
+    output o: UInt[12];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not hardware [UInt[4]; 2]; write `reinterpret(UInt[8], x)`
+    o := r ## x;
+}

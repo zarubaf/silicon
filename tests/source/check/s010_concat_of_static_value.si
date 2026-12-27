@@ -1,0 +1,9 @@
+// S010: `##` gives no type to an operand, so a number without a width is no operand.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    output o: UInt[9];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not Int; give the value a width first, for example `n.u(8)`
+    o := x ## 0;
+}

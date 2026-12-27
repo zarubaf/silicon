@@ -1,0 +1,9 @@
+// S010: the left operand of `##` gets its check first, after both operands evaluate.
+// TOP M()
+module M() domains() {
+    input s: SInt[4];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not hardware SInt[4]; write `reinterpret(UInt[4], x)`
+    o := s ## 0;
+}

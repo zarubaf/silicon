@@ -1,0 +1,12 @@
+// S010: a struct above 65536 bits has no bits type, so its operand of `##` gets the text of a
+// value without a width.
+// TOP M()
+struct Big {
+    a: [[[[UInt[65536]; 4611686018427387904]; 4611686018427387904]; 4611686018427387904]; 4611686018427387904],
+}
+module M() {
+    input p: Big;
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not hardware Big; give the value a width first, for example `n.u(8)`
+    let r = p ## true;
+}

@@ -1,0 +1,10 @@
+// S010: the width of `a ## c` is the sum of the widths, so a target of another width rejects it.
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    input c: UInt[3];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: expected UInt[8], but the value is UInt[7]
+    o := a ## c;
+}

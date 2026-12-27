@@ -1,0 +1,11 @@
+// S012: the result of `##` has at most 65536 bits, so a `UInt[65536]` and a `Bool` are too wide.
+// TOP M()
+module M() domains() {
+    input x: UInt[65536];
+    input b: Bool;
+    output o: Bool;
+    // expected-error S012 @+2
+    // expected-message: the width 65537 is not 1 to 65536
+    let w = x ## b;
+    o := b;
+}

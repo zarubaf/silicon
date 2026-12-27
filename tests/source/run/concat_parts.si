@@ -1,0 +1,20 @@
+// The operands of `##` can be fields of a record port and a register. A register that shifts in
+// a `Bool` from the low end joins its low bits and the new bit.
+// TOP M()
+struct P {
+    f: UInt[3],
+    g: Bool,
+}
+module M() {
+    input p: P;
+    output q: UInt[4];
+    output o: UInt[4];
+    reg r: UInt[4] = 0;
+    r := r[2:0] ## true;
+    q := p.f ## p.g;
+    o := r;
+}
+// STEP in=(clock$0rst true p.f 5 p.g true) out=(o 0 q 11)
+// STEP in=(clock$0rst false p.f 2 p.g false) out=(o 0 q 4)
+// STEP in=(clock$0rst false p.f 7 p.g false) out=(o 1 q 14)
+// STEP in=(clock$0rst false p.f 0 p.g true) out=(o 3 q 1)

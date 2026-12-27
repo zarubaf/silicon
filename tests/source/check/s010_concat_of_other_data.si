@@ -1,0 +1,10 @@
+// S010: an operand of `##` is a UInt or a Bool, so a signed value takes a `reinterpret` first.
+// TOP M()
+module M() domains() {
+    input x: UInt[4];
+    input s: SInt[4];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: an operand of `##` needs a UInt or a Bool, not hardware SInt[4]; write `reinterpret(UInt[4], x)`
+    o := x ## s;
+}
