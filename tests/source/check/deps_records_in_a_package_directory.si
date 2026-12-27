@@ -1,0 +1,23 @@
+// A package directory with one member `cfg.si` (ADR 0051, F83). A record in the member names its file as `one_member/cfg.si`. A struct and an enum of the member serialize with the stem `cfg`, also in the digest name of `Wide`. A module keeps its bare name. The `static_assert` at the end stops the design after the records, so the source counts as a source with an error.
+// TOP T()
+// DEPS ../packages/one_member.deps
+// OBSERVE: (record (file "one_member/cfg.si") 14 5 one$1_0_0r$0h{{[0-9a-f]+}}$Wide$0h{{[0-9a-f]+}} () (string "wide") (record (struct (package "one" "1.0.0" "path+one" 39f1be147d89600a22da802efb15d9e97c6cd61d584d077122b6c45c3a1d73c5) cfg::Cfg ()) ((int 5))))
+// OBSERVE-NEXT: (record 15 5 T () (string "cfg") (record (struct (package "one" "1.0.0" "path+one" 39f1be147d89600a22da802efb15d9e97c6cd61d584d077122b6c45c3a1d73c5) cfg::Cfg ()) ((int 8))))
+// OBSERVE-NEXT: (record 16 5 T () (string "mode") (enum (enum (package "one" "1.0.0" "path+one" 39f1be147d89600a22da802efb15d9e97c6cd61d584d077122b6c45c3a1d73c5) cfg::Mode ()) 1))
+// OBSERVE-NOT: (record
+import one as a;
+module T() domains() {
+    input x: UInt[4];
+    output y: UInt[4];
+    instance p = a::Leaf(5);
+    instance w = a::Wide(a::Cfg(5));
+    instance g = a::Gate(a::Mode::On);
+    diagnostic("cfg", a::Cfg(8));
+    diagnostic("mode", a::Mode::On);
+    p.a := x;
+    w.a := p.q;
+    g.a := w.q;
+    y := g.q;
+    // expected-error S014 @+1
+    static_assert(false, "stop");
+}

@@ -1,0 +1,4 @@
+; A package directory with one member (ADR 0051, F83). Its digest is the SHA-256 of its listing.
+(deps
+  (root (aliases (one 0)))
+  (package 0 "one" "1.0.0" "path+one" 39f1be147d89600a22da802efb15d9e97c6cd61d584d077122b6c45c3a1d73c5 "one_member/" (aliases)))
