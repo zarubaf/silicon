@@ -280,6 +280,13 @@ impl Resolved {
         self.table.get(file).map_or(0, |f| f.package)
     }
 
+    /// The stem of the file with the index `file` when it is a member of a directory (section
+    /// 11.6, F83). A struct, an enum, and a function of a member serialize with it (section 7.1).
+    #[must_use]
+    pub fn stem(&self, file: usize) -> Option<&str> {
+        self.table.get(file)?.stem.as_deref()
+    }
+
     /// The extern entry of the map for the extern module item `i` of [`Resolved::ast`]. It is
     /// `None` for an item that is no extern module.
     #[must_use]
