@@ -409,9 +409,16 @@ def loadInputs (file map : String) : IO (Except Error Inputs) := do
     return (Package.checkDigests m (files.map (·.1)) (leans.map (·.1))).map fun _ =>
       { map := m, mapBytes := mapText.toUTF8, root, files, leans }
 
-/-! Pass 0 on the map at the host path `map` and the root file `file`: the workspace. -/
-def loadFiles (file map : String) : IO (Except Error Files) :=
-  return (← loadInputs file map).map (·.workspace)
+/-!
+The inputs of the root file `file`: the root alone without a map, or pass 0 on the map at the host
+path `deps`. Each command and `certify` read their inputs here.
+-/
+def readInputs (file : String) (deps : Option String) : IO (Except Error Inputs) := do
+  match deps with
+  | none =>
+    return .ok { map := default, mapBytes := .empty, root := ← IO.FS.readFile file, files := #[],
+                 leans := #[] }
+  | some map => loadInputs file map
 
 /-!
 Runs `k` on the source files of the root file `file`: the root only, or the workspace of the map
@@ -419,12 +426,9 @@ of `--deps`. An `S023` of pass 0 prints without a file.
 -/
 def withFiles (o : Opts) (file : String) (k : Files → IO (Except String UInt32)) :
     IO (Except String UInt32) := do
-  match o.deps with
-  | none => k (← IO.FS.readFile file)
-  | some map =>
-    match ← loadFiles file map with
-    | .ok w => k w
-    | .error e => emit ({ root := "" } : Files) (.error e)
+  match ← readInputs file o.deps with
+  | .ok i => k i.workspace
+  | .error e => emit ({ root := "" } : Files) (.error e)
 
 /-! Runs the front-end command `cmd`. The result is the exit code, or a usage error. -/
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
