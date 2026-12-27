@@ -1,0 +1,4 @@
+; A package directory whose member has an S003.
+(deps
+  (root (aliases (bad 0)))
+  (package 0 "bad" "1.0.0" "path+bad" 871849ce7f985ac9eee75f574def42ec630485b013a879c666708b75896722c6 "member_error/" (aliases)))
