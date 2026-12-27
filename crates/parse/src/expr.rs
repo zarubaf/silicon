@@ -7,6 +7,11 @@ use crate::parser::{Parser, Res, TypeForm};
 use crate::tree::Checkpoint;
 use syntax::SyntaxKind::{self, *};
 
+/// The `S001` text "Minus before a width call" of design section 6.2 (F84).
+const MINUS_WIDTH_TEXT: &str = "a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to \
+    the number; write the value, for example `255.u(8)`, or a signed value, for example \
+    `(-1).s(8)`";
+
 /// The binding power of an infix operator. A higher number binds tighter.
 fn binding_power(kind: SyntaxKind) -> Option<u8> {
     Some(match kind {
@@ -418,11 +423,34 @@ impl Parser<'_> {
         Some(())
     }
 
+    /// Whether the tokens after the current one are a number, `.`, a name or a path of two or
+    /// three parts whose last part is `u` or `s`, and `(` (design section 1, F84). Lean
+    /// `widthAt`.
+    fn width_ahead(&self) -> bool {
+        let kind = |n: usize| self.token_at(n).map(|t| t.0);
+        let call = |n: usize| {
+            self.token_at(n)
+                .is_some_and(|t| t.0 == Ident && matches!(t.1, "u" | "s"))
+                && kind(n + 1) == Some(LParen)
+        };
+        matches!(kind(1), Some(Dec | Hex | Bin))
+            && kind(2) == Some(Dot)
+            && kind(3) == Some(Ident)
+            && (call(3)
+                || kind(4) == Some(ColonColon)
+                    && kind(5) == Some(Ident)
+                    && (call(5) || kind(6) == Some(ColonColon) && call(7)))
+    }
+
     /// A chain of unary operators. The loop opens one node for each operator, so the
-    /// recursion does not grow with the length of the chain.
+    /// recursion does not grow with the length of the chain. A `-` directly before a number
+    /// literal whose postfix is a call of `u` or `s` is `S001` at the `-` (F84).
     fn unary(&mut self) -> Res {
         let mut ops = 0;
         while matches!(self.cur(), Some(Bang | Tilde | Minus)) {
+            if self.is(Minus) && self.width_ahead() {
+                self.syntax_error(MINUS_WIDTH_TEXT);
+            }
             self.start(UnaryExpr);
             self.bump();
             ops += 1;

@@ -168,6 +168,12 @@ impl<'a> Parser<'a> {
             .map_or("", |t| &self.input[t.range.clone()])
     }
 
+    /// The kind and the text of the token `n` places after the current one.
+    pub(crate) fn token_at(&self, n: usize) -> Option<(SyntaxKind, &'a str)> {
+        self.significant(n)
+            .map(|t| (t.kind, &self.input[t.range.clone()]))
+    }
+
     /// The byte offset of the current token, or the end of the input.
     pub(crate) fn offset(&self) -> usize {
         self.offset_of(0)
