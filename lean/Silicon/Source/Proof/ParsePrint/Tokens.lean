@@ -102,8 +102,12 @@ mutual
         [.symbol "@", .ident a.builtin.name, .symbol "("] ++ argToks a.toks ++ [.symbol ")"]
       | .range _ b h l =>
         b.toks postfixLevel ++ .symbol "[" :: h.toks 0 ++ .symbol ":" :: l.toks 0 ++ [.symbol "]"]
-      | .record _ h fs =>
-        h.toks postfixLevel ++ .symbol "{" :: argToks (fs.map RecordEntry.toks) ++ [.symbol "}"]
+      | .record _ h fs b =>
+        let base := match b with
+          | none => []
+          | some b => [.symbol ".." :: b.toks 0]
+        h.toks postfixLevel ++ .symbol "{" :: argToks (fs.map RecordEntry.toks ++ base) ++
+          [.symbol "}"]
     if e.level < ctx then .symbol "(" :: body ++ [.symbol ")"] else body
 
   /-- The kinds of each operand of a builtin, in source order. -/

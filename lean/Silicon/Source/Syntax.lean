@@ -129,7 +129,7 @@ names the builtin and holds its operands in source order: one for `@TypeOf`, `@t
 of its name. A `range` is the bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is
 an `index`. A `record` is the record literal `head { f: e }` of ADR 0052 (F85), at the position of
 its head. A `RecordEntry` holds the name of a field and its value in written order. A short entry
-`f` holds the value `name f`.
+`f` holds the value `name f`. The `base` is the value `b` of the update form `..b`, if any.
 
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
@@ -163,7 +163,7 @@ mutual
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (pos : Pos) (args : BuiltinArgs)
     | range (pos : Pos) (base hi lo : Expr)
-    | record (pos : Pos) (head : Expr) (fields : List RecordEntry)
+    | record (pos : Pos) (head : Expr) (fields : List RecordEntry) (base : Option Expr)
 
   inductive BuiltinArgs where
     | typeOf (place : Expr)

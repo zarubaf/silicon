@@ -1532,19 +1532,19 @@ opens the body. Parentheses, brackets, and the braces of an arm hold a record li
 #guard st "y := P { a: x, b };" ==
   "(connect (name \"y\") (record (name \"P\") ((\"a\" (name \"x\")) (\"b\" (name \"b\"))) none))"
 /-! The printer writes each form back, and a bound with a record literal in parentheses. -/
-#guard [.record p (v "P") [.mk (nm "a") (v "x"), .mk (nm "b") (v "b")],
-    .record p (v "P") [], .record p (v "P") [.mk (nm "a") (.record p (v "Q") [])],
-    .record p (.index p (.path p none (nm "b") (nm "Valid")) [v "T"]) [.mk (nm "d") (n 1)],
-    .field p (.record p (v "P") [.mk (nm "a") (n 1)]) (nm "a"),
-    .unary p .neg (.field p (.record p (v "P") [.mk (nm "a") (n 1)]) (nm "a")),
-    bin .add (.record p (v "P") []) (n 1), bin .concat (v "a") (.record p (v "P") []),
-    .call p (.record p (v "P") []) [n 1]].all constRoundtrip
+#guard [.record p (v "P") [.mk (nm "a") (v "x"), .mk (nm "b") (v "b")] none,
+    .record p (v "P") [] none, .record p (v "P") [.mk (nm "a") (.record p (v "Q") [] none)] none,
+    .record p (.index p (.path p none (nm "b") (nm "Valid")) [v "T"]) [.mk (nm "d") (n 1)] none,
+    .field p (.record p (v "P") [.mk (nm "a") (n 1)] none) (nm "a"),
+    .unary p .neg (.field p (.record p (v "P") [.mk (nm "a") (n 1)] none) (nm "a")),
+    bin .add (.record p (v "P") [] none) (n 1), bin .concat (v "a") (.record p (v "P") [] none),
+    .call p (.record p (v "P") [] none) [n 1]].all constRoundtrip
 #guard fnRoundtrip [.ctFor p (nm "i") (n 0)
-    (.field p (.record p (v "P") [.mk (nm "n") (n 2)]) (nm "n")) [],
-  .ctFor p (nm "i") (bin .add (.record p (v "P") []) (n 1)) (v "N") [],
-  .ctFor p (nm "i") (n 0) (bin .concat (v "a") (.record p (v "P") [])) [],
-  .ctFor p (nm "i") (n 0) (.index p (.record p (v "P") []) [n 0]) [],
-  .ctFor p (nm "i") (.cond p (v "c") (.record p (v "P") []) (n 2)) (v "N") [],
-  .connect p (v "y") (.record p (v "P") [.mk (nm "a") (v "x")])]
+    (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none) (nm "n")) [],
+  .ctFor p (nm "i") (bin .add (.record p (v "P") [] none) (n 1)) (v "N") [],
+  .ctFor p (nm "i") (n 0) (bin .concat (v "a") (.record p (v "P") [] none)) [],
+  .ctFor p (nm "i") (n 0) (.index p (.record p (v "P") [] none) [n 0]) [],
+  .ctFor p (nm "i") (.cond p (v "c") (.record p (v "P") [] none) (n 2)) (v "N") [],
+  .connect p (v "y") (.record p (v "P") [.mk (nm "a") (v "x")] none)]
 
 end Silicon.Source.Test.Parse

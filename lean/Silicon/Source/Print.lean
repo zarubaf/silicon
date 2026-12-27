@@ -40,8 +40,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   `(range (name "x") (num 7) (num 4))`. A bit index is an `index`.
 - A record literal prints as `(record <head> <entries> <base>)` (F85). Its entries are a `List` in
   written order, and an entry prints as a pair `(<name> <value>)`, for example `("a" (name "x"))`.
-  The base is an `Option`, and it is `none` until the update form of #841:
-  `(record (name "P") (("a" (name "x"))) none)`.
+  The base is an `Option`: `(record (name "P") (("a" (name "x"))) (some (name "b")))` for
+  `P { a: x, ..b }`, and `(record (name "P") () none)` for `P {}`.
 - An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`. An
   `extern module` prints as `(extern <name> <domains> <key> <body>)`.
 - A `module` prints as `(module <name> <params> <domains> <attach> <body>)`. An attachment
@@ -156,7 +156,11 @@ mutual
     | .«match» _ s arms => Arm.dumpsTo (s.dumpTo (acc ++ "(match ") ++ " (") arms ++ "))"
     | .builtin _ a => a.dumpTo (acc ++ "(builtin " ++ a.builtin.name ++ " (") ++ "))"
     | .range _ b h l => l.dumpTo (h.dumpTo (b.dumpTo (acc ++ "(range ") ++ " ") ++ " ") ++ ")"
-    | .record _ h fs => RecordEntry.dumpsTo (h.dumpTo (acc ++ "(record ") ++ " (") fs ++ ") none)"
+    | .record _ h fs b =>
+      let acc := RecordEntry.dumpsTo (h.dumpTo (acc ++ "(record ") ++ " (") fs ++ ") "
+      match b with
+      | none => acc ++ "none)"
+      | some b => b.dumpTo (acc ++ "(some ") ++ "))"
 
   /-- The operands of a builtin, as `Expr.dumpsTo` dumps the list of them. -/
   def BuiltinArgs.dumpTo (acc : String) : BuiltinArgs → String
@@ -354,8 +358,10 @@ after it needs no parentheses.
 
 A record literal `P { f: e, g }` is a postfix form (F85). It prints on one line, with a space inside
 each brace, and `P {}` without an entry. An entry whose value is the name of its field prints in the
-short form `f`. A bound of a `comptime for` prints in parentheses when a record literal is on its
-spine (`Expr.bare`), because the parser reads no record literal there outside brackets.
+short form `f`. The base `..b` prints last, after a `,` when an entry comes before it, and `b`
+prints at the level 0, because the parser reads an expression after `..`. A bound of a
+`comptime for` prints in parentheses when a record literal is on its spine (`Expr.bare`), because
+the parser reads no record literal there outside brackets.
 
 A path prints its parts with `::` between them. An import prints as `import dep as name;`, and a
 `pub` item as `pub ` and its item.
@@ -397,7 +403,7 @@ def Expr.numLead : Expr → Bool
   | .num .. => true
   | .call _ f _ => !(f matches .field ..) && f.numLead
   | .index _ b _ | .field _ b _ | .select _ b _ _ | .method _ b _ _ | .range _ b _ _
-  | .record _ b _ => b.numLead
+  | .record _ b _ _ => b.numLead
   | _ => false
 
 /-!
@@ -492,7 +498,11 @@ mutual
         "match (" ++ s.print 0 ++ ") {" ++ armsText (arms.map Arm.print) ++ " }"
       | .builtin _ a => "@" ++ a.builtin.name ++ "(" ++ args a.print ++ ")"
       | .range _ b h l => b.print postfixLevel ++ "[" ++ h.print 0 ++ ":" ++ l.print 0 ++ "]"
-      | .record _ h fs => recordText (h.print postfixLevel) (fs.map RecordEntry.print)
+      | .record _ h fs b =>
+        let base := match b with
+          | none => []
+          | some b => [".." ++ b.print 0]
+        recordText (h.print postfixLevel) (fs.map RecordEntry.print ++ base)
     if e.level < ctx then "(" ++ text ++ ")" else text
 
   def TypeExpr.print : TypeExpr → String

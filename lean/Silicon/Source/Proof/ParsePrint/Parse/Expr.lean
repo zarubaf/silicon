@@ -1928,23 +1928,55 @@ theorem Runs.postfix_base {ctx : Ctx} {i f T l : Nat} {u : Expr} {pl : Bool}
 
 /-! ## Record literals -/
 
-/-! The kinds inside the braces of a record literal: its entries, with a `,` between two (F85). -/
-def recordBody (fs : List RecordEntry) : List Kind := argToks (fs.map RecordEntry.toks)
+/-! The kinds of the base `..b` of a record literal as one more part of its list (F85). -/
+def baseToks : Option Expr → List (List Kind)
+  | none => []
+  | some b => [.symbol ".." :: b.toks 0]
 
-theorem Expr.toks11_record (p : Pos) (h : Expr) (fs : List RecordEntry) :
-    (Expr.record p h fs).toks 12 =
-      h.toks 12 ++ .symbol "{" :: (recordBody fs ++ [.symbol "}"]) := by
-  simp [Expr.toks, Expr.level, postfixLevel, recordBody]
+/-!
+The kinds inside the braces of a record literal: its entries and its base, with a `,` between two
+(F85).
+-/
+def recordBody (fs : List RecordEntry) (b : Option Expr) : List Kind :=
+  argToks (fs.map RecordEntry.toks ++ baseToks b)
 
-theorem recordBody_nil : recordBody [] = [] := by simp [recordBody, Print.argToks]
+theorem Expr.toks11_record (p : Pos) (h : Expr) (fs : List RecordEntry) (b : Option Expr) :
+    (Expr.record p h fs b).toks 12 =
+      h.toks 12 ++ .symbol "{" :: (recordBody fs b ++ [.symbol "}"]) := by
+  cases b <;> simp [Expr.toks, Expr.level, postfixLevel, recordBody, baseToks]
 
-theorem recordBody_last (e : RecordEntry) : recordBody [e] = e.toks := by
-  simp [recordBody, Print.argToks]
+theorem recordBody_nil : recordBody [] none = [] := by
+  simp [recordBody, baseToks, Print.argToks]
 
-theorem recordBody_cons (e g : RecordEntry) (fs : List RecordEntry) :
-    recordBody (e :: g :: fs) = e.toks ++ .symbol "," :: recordBody (g :: fs) := by
-  simp only [recordBody, List.map_cons]
+theorem recordBody_base (x : Expr) : recordBody [] (some x) = .symbol ".." :: x.toks 0 := by
+  simp [recordBody, baseToks, Print.argToks]
+
+theorem recordBody_last (e : RecordEntry) : recordBody [e] none = e.toks := by
+  simp [recordBody, baseToks, Print.argToks]
+
+/-! An entry with a part after it: its kinds, a `,`, and the kinds of the rest. -/
+theorem recordBody_cons (e : RecordEntry) (fs : List RecordEntry) (b : Option Expr)
+    (h : fs ≠ [] ∨ b.isSome = true) :
+    recordBody (e :: fs) b = e.toks ++ .symbol "," :: recordBody fs b := by
+  obtain ⟨y, ys, hy⟩ : ∃ y ys, fs.map RecordEntry.toks ++ baseToks b = y :: ys := by
+    cases fs with
+    | cons g gs => exact ⟨g.toks, _, rfl⟩
+    | nil =>
+      cases b with
+      | none => simp at h
+      | some x => exact ⟨_, [], rfl⟩
+  simp only [recordBody, List.map_cons, List.cons_append, hy]
   rw [argToks_cons_cons]
+
+/-! The kinds of a record body with an entry first start with the kinds of the entry. -/
+theorem recordBody_head (e : RecordEntry) (fs : List RecordEntry) (b : Option Expr) :
+    ∃ ks, recordBody (e :: fs) b = e.toks ++ ks := by
+  cases hy : fs.map RecordEntry.toks ++ baseToks b with
+  | nil => exact ⟨[], by simp [recordBody, Print.argToks, hy]⟩
+  | cons y ys =>
+    refine ⟨.symbol "," :: argToks (y :: ys), ?_⟩
+    simp only [recordBody, List.map_cons, List.cons_append, hy]
+    rw [argToks_cons_cons]
 
 theorem RecordEntry.toks_head (f : Ident) (v : Expr) :
     ∃ ks, (RecordEntry.mk f v).toks = .ident f.name :: ks := by
@@ -2002,16 +2034,39 @@ theorem Runs.entryValue {ctx : Ctx} {i f : Nat} {fn : Ident} {v : Expr} {t : Kin
     intro n hn
     exact ⟨hn.1, by have := hn.2; omega⟩
 
-/-! `entries` reads the entries `fs` of a record literal up to its `}`. -/
-theorem Runs.entries : ∀ (fs : List RecordEntry), (∀ f v, RecordEntry.mk f v ∈ fs → EGoal v ∧
-      (RecordEntry.mk f v).printable = true) →
+/-! `entries` reads the base `..x` of a record literal and its `}`. -/
+theorem Runs.entries_base {ctx : Ctx} {i f : Nat} {x : Expr} {R : List Kind}
+    {acc : List (RecordEntry × Nat)} (hEv : EGoal x) (hp : x.printable = true)
+    (hw : Win ctx.input i (recordBody [] (some x) ++ .symbol "}" :: R))
+    (hf : 4 * (recordBody [] (some x)).length + 3 ≤ f) :
+    Runs (Parse.entries f acc) ctx i (i + (recordBody [] (some x)).length + 1)
+      (fun r => r.1 = acc.reverse ∧ ∃ n, r.2 = some n ∧ Res x (x.toks 0).length n) := by
+  rw [recordBody_base] at hw hf ⊢
+  simp only [List.cons_append, List.length_cons] at hw hf ⊢
+  obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
+  rw [Parse.entries]
+  refine Runs.peek_bind ?_
+  simp only [isSym, hw.head, beq_iff_eq, Kind.symbol.injEq,
+    show (".." : String) ≠ "}" by decide, ite_false, ite_true]
+  refine Runs.bump_bind ?_
+  refine Runs.bind (hEv hp ctx (i + 1) (.symbol "}") R f hw.tail After.rbrace (by omega))
+    fun n hn => ?_
+  refine Runs.sym_bind hw.tail.drop.head ?_
+  exact Runs.idx (by omega) (Runs.pure ⟨rfl, n, rfl, hn⟩)
+
+/-! `entries` reads the entries `fs` and the base `b` of a record literal up to its `}`. -/
+theorem Runs.entries : ∀ (fs : List RecordEntry) (b : Option Expr),
+    (∀ f v, RecordEntry.mk f v ∈ fs → EGoal v ∧ (RecordEntry.mk f v).printable = true) →
+    (∀ x, b = some x → EGoal x ∧ x.printable = true) →
     ∀ (ctx : Ctx) (i f B : Nat) (R : List Kind) (acc : List (RecordEntry × Nat)),
-    Win ctx.input i (recordBody fs ++ .symbol "}" :: R) →
-    4 * (recordBody fs).length + 3 ≤ f → (recordBody fs).length ≤ B → (∀ x ∈ acc, x.2 ≤ B) →
-    Runs (Parse.entries f acc) ctx i (i + (recordBody fs).length + 1)
-      (fun r => r.map (·.1.erase) = acc.reverse.map (·.1.erase) ++ fs.map RecordEntry.erase ∧
-        ∀ x ∈ r, x.2 ≤ B)
-  | [], _, ctx, i, f, B, R, acc, hw, hf, _, hacc => by
+    Win ctx.input i (recordBody fs b ++ .symbol "}" :: R) →
+    4 * (recordBody fs b).length + 3 ≤ f → (recordBody fs b).length ≤ B →
+    (∀ x ∈ acc, x.2 ≤ B) →
+    Runs (Parse.entries f acc) ctx i (i + (recordBody fs b).length + 1)
+      (fun r => r.1.map (·.1.erase) = acc.reverse.map (·.1.erase) ++ fs.map RecordEntry.erase ∧
+        (∀ x ∈ r.1, x.2 ≤ B) ∧ r.2.map (·.expr.erase) = b.map Expr.erase ∧
+        ∀ n ∈ r.2, n.height ≤ B)
+  | [], none, _, _, ctx, i, f, B, R, acc, hw, hf, _, hacc => by
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
     rw [Parse.entries]
     refine Runs.peek_bind ?_
@@ -2019,39 +2074,52 @@ theorem Runs.entries : ∀ (fs : List RecordEntry), (∀ f v, RecordEntry.mk f v
     simp only [List.nil_append] at hw
     simp only [isSym, hw.head, beq_self_eq_true, ite_true]
     refine Runs.bump_bind (Runs.idx (by simp) (Runs.pure ?_))
-    exact ⟨by simp, fun x hx => hacc x (by simpa using hx)⟩
-  | .mk fn v :: fs, hE, ctx, i, f, B, R, acc, hw, hf, hB', hacc => by
+    exact ⟨by simp, fun x hx => hacc x (by simpa using hx), rfl, by simp⟩
+  | [], some x, _, hb, ctx, i, f, B, R, acc, hw, hf, hB', hacc => by
+    obtain ⟨hEv, hp⟩ := hb x rfl
+    refine Runs.mono (Runs.entries_base hEv hp hw hf) ?_
+    rintro r ⟨h1, n, h2, h3⟩
+    rw [recordBody_base] at hB'
+    simp only [List.length_cons] at hB'
+    refine ⟨by simp [h1], fun y hy => hacc y (by simpa [h1] using hy), by simp [h2, h3.1], ?_⟩
+    intro m hm
+    rw [h2] at hm
+    cases hm
+    have := h3.2
+    omega
+  | .mk fn v :: fs, b, hE, hb, ctx, i, f, B, R, acc, hw, hf, hB', hacc => by
     obtain ⟨hEv, hpe⟩ := hE fn v (by simp)
     simp only [RecordEntry.printable, Bool.and_eq_true] at hpe
     obtain ⟨ks, hks⟩ := RecordEntry.toks_head fn v
     have hk0 : (tokenAt ctx.input i).kind = .ident fn.name := by
-      cases fs with
-      | nil => rw [recordBody_last, hks] at hw; exact hw.head
-      | cons g gs => rw [recordBody_cons, hks] at hw; exact hw.head
+      obtain ⟨rs, hrs⟩ := recordBody_head (.mk fn v) fs b
+      rw [hrs, hks] at hw
+      exact hw.head
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by omega⟩
     rw [Parse.entries]
     refine Runs.peek_bind ?_
     simp only [isSym, hk0, beq_iff_eq, reduceCtorEq, ite_false]
     refine Runs.bump_bind ?_
-    cases fs with
-    | nil =>
-      rw [recordBody_last] at hw hf hB' ⊢
+    rcases (show (fs = [] ∧ b = none) ∨ (fs ≠ [] ∨ b.isSome = true) by
+      cases fs <;> cases b <;> simp) with ⟨rfl, rfl⟩ | hne
+    · rw [recordBody_last] at hw hf hB' ⊢
       refine Runs.bind (Runs.entryValue hEv hpe.2 hw (Or.inr rfl) (by omega)) fun n hn => ?_
       have hc : (tokenAt ctx.input (i + (RecordEntry.mk fn v).toks.length)).kind =
           .symbol "}" := hw.drop.head
       refine Runs.bind (Runs.acceptSym_true hc) fun x hx => ?_
       subst hx
       simp only [ite_true]
-      refine Runs.idx (by simp) (Runs.pure ⟨?_, ?_⟩)
+      refine Runs.idx (by simp) (Runs.pure ⟨?_, ?_, rfl, by simp⟩)
       · simp [RecordEntry.erase, Ident.erase, hn.1]
       · intro x hx
-        simp only [List.reverse_cons, List.mem_append, List.mem_reverse, List.mem_singleton] at hx
+        simp only [List.reverse_cons, List.mem_append, List.mem_reverse,
+          List.mem_singleton] at hx
         rcases hx with hx | rfl
         · exact hacc x hx
         · have := hn.2; simp only; omega
-    | cons g gs =>
-      have ih := Runs.entries (g :: gs) fun f' v' h => hE f' v' (by simp [h])
-      rw [recordBody_cons] at hw hf hB' ⊢
+    · -- An entry with a part after it: its value, a `,`, and the rest.
+      have ih := Runs.entries fs b (fun f' v' h => hE f' v' (by simp [h])) hb
+      rw [recordBody_cons _ _ _ hne] at hw hf hB' ⊢
       simp only [List.append_assoc, List.cons_append, List.length_append,
         List.length_cons] at hw hf hB' ⊢
       refine Runs.bind (Runs.entryValue hEv hpe.2 hw (Or.inl rfl) (by omega)) fun n hn => ?_
@@ -2071,24 +2139,29 @@ theorem Runs.entries : ∀ (fs : List RecordEntry), (∀ f v, RecordEntry.mk f v
         rcases hx with rfl | hx
         · have := hn.2; simp only; omega
         · exact hacc x hx
-      · rintro r ⟨h1, h2⟩
-        refine ⟨?_, h2⟩
+      · rintro r ⟨h1, h2, h3, h4⟩
+        refine ⟨?_, h2, h3, h4⟩
         rw [h1]
         simp [RecordEntry.erase, Ident.erase, hn.1]
 
 /-!
-A record literal suffix (F85): `{`, the entries, and `}`. The suffix needs a context with record
-literals and a head before it.
+A record literal suffix (F85): `{`, the entries, the base, and `}`. The suffix needs a context
+with record literals and a head before it.
 -/
 theorem Runs.suffixes_record {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {pl : Bool}
-    {fs : List RecordEntry} (hr : ctx.records = true) (hh : n.expr.isHead = true)
+    {fs : List RecordEntry} {b : Option Expr} (hr : ctx.records = true)
+    (hh : n.expr.isHead = true)
     (hE : ∀ f v, RecordEntry.mk f v ∈ fs → EGoal v ∧ (RecordEntry.mk f v).printable = true)
-    {R : List Kind} (hw : Win ctx.input i (.symbol "{" :: (recordBody fs ++ .symbol "}" :: R)))
-    (hf : 4 * (recordBody fs).length + 3 ≤ f) {l : Nat} {Q : Node × Bool → Prop}
-    (hk : ∀ es : List (RecordEntry × Nat), es.map (·.1.erase) = fs.map RecordEntry.erase →
-      (∀ x ∈ es, x.2 ≤ (recordBody fs).length) →
-      Runs (suffixes f start ⟨.record start n.expr (es.map (·.1)),
-        height (n.height :: es.map (·.2))⟩ false) ctx (i + (recordBody fs).length + 2) l Q) :
+    (hB : ∀ x, b = some x → EGoal x ∧ x.printable = true)
+    {R : List Kind} (hw : Win ctx.input i (.symbol "{" :: (recordBody fs b ++ .symbol "}" :: R)))
+    (hf : 4 * (recordBody fs b).length + 3 ≤ f) {l : Nat} {Q : Node × Bool → Prop}
+    (hk : ∀ (es : List (RecordEntry × Nat)) (bn : Option Node),
+      es.map (·.1.erase) = fs.map RecordEntry.erase →
+      (∀ x ∈ es, x.2 ≤ (recordBody fs b).length) → bn.map (·.expr.erase) = b.map Expr.erase →
+      (∀ m ∈ bn, m.height ≤ (recordBody fs b).length) →
+      Runs (suffixes f start ⟨.record start n.expr (es.map (·.1)) (bn.map (·.expr)),
+        height (n.height :: es.map (·.2) ++ bn.toList.map (·.height))⟩ false) ctx
+        (i + (recordBody fs b).length + 2) l Q) :
     Runs (suffixes (f + 1) start n pl) ctx i l Q := by
   rw [Parse.suffixes]
   refine Runs.peek_bind ?_
@@ -2099,11 +2172,11 @@ theorem Runs.suffixes_record {ctx : Ctx} {i f : Nat} {start : Pos} {n : Node} {p
   subst hc
   simp only [hr, hh, Bool.and_self, ite_true]
   refine Runs.bump_bind ?_
-  refine Runs.bind (Runs.entries fs hE c (i + 1) f (recordBody fs).length R [] hw.tail
+  refine Runs.bind (Runs.entries fs b hE hB c (i + 1) f (recordBody fs b).length R [] hw.tail
     (by omega) (Nat.le_refl _) (by simp)) ?_
-  rintro es ⟨h1, h2⟩
+  rintro ⟨es, bn⟩ ⟨h1, h2, h3, h4⟩
   simp only [List.reverse_nil, List.map_nil, List.nil_append] at h1
-  exact Runs.start (by omega) (hk es h1 h2)
+  exact Runs.start (by omega) (hk es bn h1 h2 h3 h4)
 
 /-! A head of a record literal has no record literal on its spine. -/
 theorem Expr.bare_of_isHead {e : Expr} (h : e.isHead = true) : e.bare = false := by
@@ -2120,9 +2193,16 @@ theorem RecordEntry.value_length (f : Ident) (v : Expr) :
     cases v <;> simp_all [Expr.short, Expr.toks, Expr.level, postfixLevel]
   · simp only [List.length_cons]; omega
 
-theorem recordBody_mem {fs : List RecordEntry} {e : RecordEntry} (he : e ∈ fs) :
-    e.toks.length ≤ (recordBody fs).length :=
-  argToks_length_le (List.mem_map_of_mem he)
+theorem recordBody_mem {fs : List RecordEntry} {b : Option Expr} {e : RecordEntry}
+    (he : e ∈ fs) : e.toks.length ≤ (recordBody fs b).length :=
+  argToks_length_le (List.mem_append_left _ (List.mem_map_of_mem he))
+
+/-! The base of a record literal, with its `..`, is in its body. -/
+theorem recordBody_base_le (fs : List RecordEntry) (x : Expr) :
+    (x.toks 0).length + 1 ≤ (recordBody fs (some x)).length := by
+  have := argToks_length_le (l := fs.map RecordEntry.toks ++ baseToks (some x))
+    (x := .symbol ".." :: x.toks 0) (by simp [baseToks])
+  simpa [recordBody] using this
 
 /-- The suffix continuation of `Runs.postfix`. -/
 def SufK (u : Expr) (ctx : Ctx) (i f l : Nat) (Q : Node × Bool → Prop) : Prop :=
@@ -2546,7 +2626,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       simp [Expr.erase, hn.1, Ident.erase]
     exact Runs.start (by omega) (hk _ f'' ⟨hres, by have := hn.2; simp only; omega⟩ (by omega))
 
-  | case22 p h fs ihh _ =>
+  | case22 p h fs b ihh _ _ =>
     intro hp hIH ctx i f t R hw hb ht _ hf l Q hk
     unfold SufK at hk
     have hr : ctx.records = true := by
@@ -2554,35 +2634,40 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       · exact absurd (hb hc) (by simp [Expr.bare])
       · rfl
     simp only [Expr.printable, Bool.and_eq_true, RecordEntry.printableAll_eq,
-      List.all_eq_true] at hp
-    obtain ⟨⟨hhd, hph⟩, hpf⟩ := hp
+      Expr.printableBase_eq, List.all_eq_true] at hp
+    obtain ⟨⟨⟨hhd, hph⟩, hpf⟩, hpb⟩ := hp
     rw [Expr.toks11_record] at hw hf hk hIH
     simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
     simp only [List.cons_append, List.append_assoc, List.nil_append] at hw
     have hE : ∀ f v, RecordEntry.mk f v ∈ fs →
         EGoal v ∧ (RecordEntry.mk f v).printable = true := fun f v hm =>
-      ⟨hIH v (by have := recordBody_mem hm; have := RecordEntry.value_length f v; omega),
+      ⟨hIH v (by
+        have := recordBody_mem (b := b) hm; have := RecordEntry.value_length f v; omega),
         hpf _ hm⟩
+    have hB : ∀ x, b = some x → EGoal x ∧ x.printable = true := by
+      rintro x rfl
+      exact ⟨hIH x (by have := recordBody_base_le fs x; omega), hpb⟩
     refine ihh hph (fun x hx => hIH x (by omega)) ctx i f (.symbol "{") _ hw
       (fun _ => Expr.bare_of_isHead hhd) (by decide) (fun q b m _ => by decide) (by omega) l Q ?_
     intro n f' hn hf'
     obtain ⟨f'', rfl⟩ : ∃ g, f' = g + 1 := ⟨f' - 1, by omega⟩
     have hnh : n.expr.isHead = true := by
       rw [← Expr.isHead_erase, hn.1, Expr.isHead_erase]; exact hhd
-    refine Runs.suffixes_record hr hnh hE hw.drop (by omega) ?_
-    intro es h1 h2
-    have hres : (Expr.record (tokenAt ctx.input i).pos n.expr (es.map (·.1))).erase =
-        (Expr.record p h fs).erase := by
-      simp only [Expr.erase, hn.1, List.map_map]
-      rw [← h1]; rfl
+    refine Runs.suffixes_record hr hnh hE hB hw.drop (by omega) ?_
+    intro es bn h1 h2 h3 h4
+    have hres : (Expr.record (tokenAt ctx.input i).pos n.expr (es.map (·.1))
+        (bn.map (·.expr))).erase = (Expr.record p h fs b).erase := by
+      simp only [Expr.erase, Expr.eraseBase_eq, hn.1, List.map_map, Option.map_map]
+      rw [← h1, ← h3]; rfl
     refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
-    refine Nat.le_trans (height_le (B := (h.toks 12).length + (recordBody fs).length) ?_)
+    refine Nat.le_trans (height_le (B := (h.toks 12).length + (recordBody fs b).length) ?_)
       (by omega)
     intro x hx
-    simp only [List.mem_cons, List.mem_map] at hx
-    rcases hx with rfl | ⟨y, hy, rfl⟩
+    simp only [List.mem_append, List.mem_cons, List.mem_map, Option.mem_toList] at hx
+    rcases hx with (rfl | ⟨y, hy, rfl⟩) | ⟨m, hm, rfl⟩
     · have := hn.2; omega
     · have := h2 y hy; omega
+    · have := h4 m hm; omega
 
 theorem Expr.toks11_length (u : Expr) : 1 ≤ (u.toks 12).length := by
   obtain ⟨k, hk, -⟩ := Expr.toks_head11 u
@@ -2658,10 +2743,11 @@ theorem Expr.numLead_of_head (e : Expr) :
     obtain ⟨k, hk, -⟩ := Expr.toks_head11 b
     simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
     subst h; simp [Expr.numLead, ihb v hk]
-  | case22 p hd fs ihh _ =>
+  | case22 p hd fs b ihh _ _ =>
     intro v h
     obtain ⟨k, hk, -⟩ := Expr.toks_head11 hd
-    simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, hk] at h
+    rw [Expr.toks11_record] at h
+    simp [List.head?_append, hk] at h
     subst h; simp [Expr.numLead, ihh v hk]
   | case18 p h t v =>
     intro w hw

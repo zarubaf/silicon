@@ -535,23 +535,24 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 
 
 -- The record literal (F85): one line and the short form.
-#guard exprText (.record p (v "P") [.mk (nm "a") (v "x"), .mk (nm "b") (v "b")]) == "P { a: x, b }"
-#guard exprText (.record p (v "P") []) == "P {}"
-#guard exprText (.field p (.record p (v "P") [.mk (nm "a") (n 1)]) (nm "a")) == "P { a: 1 }.a"
-#guard exprDump (.record p (v "P") [.mk (nm "a") (v "x")]) ==
+#guard exprText (.record p (v "P") [.mk (nm "a") (v "x"), .mk (nm "b") (v "b")] none) ==
+  "P { a: x, b }"
+#guard exprText (.record p (v "P") [] none) == "P {}"
+#guard exprText (.field p (.record p (v "P") [.mk (nm "a") (n 1)] none) (nm "a")) == "P { a: 1 }.a"
+#guard exprDump (.record p (v "P") [.mk (nm "a") (v "x")] none) ==
   "(record (name \"P\") ((\"a\" (name \"x\"))) none)"
-#guard exprDump (.record p (v "P") [.mk (nm "a") (v "a")]) ==
+#guard exprDump (.record p (v "P") [.mk (nm "a") (v "a")] none) ==
   "(record (name \"P\") ((\"a\" (name \"a\"))) none)"
-#guard exprDump (.record p (v "P") []) == "(record (name \"P\") () none)"
+#guard exprDump (.record p (v "P") [] none) == "(record (name \"P\") () none)"
 -- A bound of a `comptime for` with a record literal on its spine prints in parentheses.
-#guard (Stmt.ctFor p (nm "i") (n 0) (.field p (.record p (v "P") [.mk (nm "n") (n 2)])
+#guard (Stmt.ctFor p (nm "i") (n 0) (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none)
     (nm "n")) []).print 0 == "comptime for i in 0 .. (P { n: 2 }.n) {}\n"
-#guard (Stmt.ctFor p (nm "i") (n 0) (bin .concat (.record p (v "P") []) (v "b")) []).print 0 ==
+#guard (Stmt.ctFor p (nm "i") (n 0) (bin .concat (.record p (v "P") [] none) (v "b")) []).print 0 ==
   "comptime for i in 0 .. (P {} ## b) {}\n"
 #guard (Stmt.ctFor p (nm "i") (n 0) (.cond p (v "c") (.field p (.record p (v "P")
-    [.mk (nm "n") (n 2)]) (nm "n")) (n 3)) []).print 0 ==
+    [.mk (nm "n") (n 2)] none) (nm "n")) (n 3)) []).print 0 ==
   "comptime for i in 0 .. if (c) { P { n: 2 }.n } else { 3 } {}\n"
-#guard (Stmt.ctFor p (nm "i") (.call p (v "f") [.record p (v "P") []]) (v "N") []).print 0 ==
+#guard (Stmt.ctFor p (nm "i") (.call p (v "f") [.record p (v "P") [] none]) (v "N") []).print 0 ==
   "comptime for i in f(P {}) .. N {}\n"
 
 end Silicon.Source.Test.Print

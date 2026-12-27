@@ -170,16 +170,35 @@ def noValueText (t f : String) : String :=
     "from a value with `..v`"
 
 /-!
+The field `k` of the base `a` of a record literal of the struct type `t` at `pos` (F85, section
+5.6). The field has the name `x` and the type `ft`. It is the part that the selection `b.x` gives
+(`fieldKeyBy`). A part of a reference is a reference to the part in its normal form. Thus a part
+without a hardware leaf charges its zero size. A part of a node or of a static record has no
+charge.
+-/
+def basePart (pos : Pos) (t : Ty) (k : Nat) (x : String) (ft : Ty) (a : Agg) : M Agg := do
+  match a with
+  | .record _ xs =>
+    if let some y := xs[k]? then return ← Agg.normal pos y
+  | .static (.record _ xs) =>
+    if let some y := xs[k]? then return .static y
+  | .ref b _ => return ← Agg.normal pos (.ref (b.sub (partsIn (← get).specs) t k (.user x)) ft)
+  | _ => pure ()
+  fail .S010 pos s!"{a.val.text} has no field `{x}`"
+
+/-!
 Steps 5 to 8 of a record literal of the struct type `t` with the fields `fs` at `pos` (F85,
 section 5.6). `es` holds each entry in written order: the name of its field, the position of its
-value, and its value. The copies paid before. Each entry finds its field by the symbol of its name
-(`fieldBy`, `S010` "No field"). A second entry of a field is `S007`. Then the value gets its typed
-use at the field, as an argument of a constructor does. A field without an entry is `S007`
-at `pos`. The record then takes its fields in declaration order, and it checks its depth and
-charges its size (`made`). The update form `..b` comes with #841.
+value, and its value. `base` holds the position and the value of the base, if any. The copies
+paid before. Each entry finds its field by the symbol of its name (`fieldBy`, `S010` "No field").
+A second entry of a field is `S007`. Then the value gets its typed use at the field, as an
+argument of a constructor does. The base then gets its typed use at `t`, as an argument does. A
+field without an entry takes the field of the base (`basePart`), and without a base it is
+`S007` at `pos`. The record then takes its fields in declaration order, and it checks its depth
+and charges its size (`made`).
 -/
-def recordLit (pos : Pos) (t : Ty) (fs : Array (String × Ty)) (es : List (Ident × Pos × Val)) :
-    M Agg := do
+def recordLit (pos : Pos) (t : Ty) (fs : Array (String × Ty)) (es : List (Ident × Pos × Val))
+    (base : Option (Pos × Val)) : M Agg := do
   let mut seen : Array (Option Pos) := .replicate fs.size none
   let mut parts : Array (Option Agg) := .replicate fs.size none
   for (f, q, v) in es do
@@ -187,10 +206,13 @@ def recordLit (pos : Pos) (t : Ty) (fs : Array (String × Ty)) (es : List (Ident
     if let some b := seen[k]?.join then fail .S007 f.pos (fieldTwiceText f.name b)
     seen := seen.set! k (some f.pos)
     parts := parts.set! k (some (← typedUse pos ft false v (.field q)))
+  let b ← base.mapM fun (q, v) => typedUse pos t false v (.field q)
   let mut xs := #[]
-  for ((x, _), k) in fs.zipIdx do
-    let some a := parts[k]?.join | fail .S007 pos (noValueText t.text x)
-    xs := xs.push a
+  for ((x, ft), k) in fs.zipIdx do
+    match parts[k]?.join, b with
+    | some a, _ => xs := xs.push a
+    | none, some a => xs := xs.push (← basePart pos t k x ft a)
+    | none, none => fail .S007 pos (noValueText t.text x)
   made pos (.mkRecord t xs)
 
 /-!

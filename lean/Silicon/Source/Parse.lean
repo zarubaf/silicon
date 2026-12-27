@@ -109,8 +109,9 @@ These rules settle the open points of the grammar:
 - A `{` after a head starts a record literal when `Ctx.records` holds (F85). A head is a name, a
   path, or an index of a head (`Expr.isHead`). The bounds of a `comptime for` read no record
   literal outside brackets (`bound`), and `expr` reads one again. An entry that does not start
-  with a name is `S001` "Entry of a record literal" at its first token. So is the token after
-  the name of an entry when it is not `:`, `,`, or `}`.
+  with a name or with `..` is `S001` "Entry of a record literal" at its first token. So is the
+  token after the name of an entry when it is not `:`, `,`, or `}`. The base `..b` of the update
+  form is an expression after `..`. It comes last, and a `}` must follow it.
 - A function type `fn (T, mut U) -> V` is a type, and in an expression a unary operand. Its
   result type takes each suffix after it: `fn () -> UInt[8]` indexes `UInt`. A `,` can end the
   parameters. A `comptime` mark on a parameter is `S001` at the mark. `(fn () -> T)[8]` parses
@@ -766,27 +767,33 @@ mutual
       else if isSym "{" t then
         if (← read).records && e.expr.isHead then
           bump
-          let fs ← entries f []
-          let h := height (e.height :: fs.map (·.2))
-          suffixes f start ⟨.record start e.expr (fs.map (·.1)), h⟩ false
+          let (fs, b) ← entries f []
+          let h := height (e.height :: fs.map (·.2) ++ b.toList.map (·.height))
+          suffixes f start ⟨.record start e.expr (fs.map (·.1)) (b.map (·.expr)), h⟩ false
         else return (e, place)
       else return (e, place)
 
   /--
-  The entries of a record literal after its `{`, up to its `}`, each with the height of its value
-  (F85). An entry is `f: e`, or a name `f` with the value `name f`. A `,` separates two entries,
-  and a `,` can end them. The update form `..b` comes with #841, so `..` is no entry yet.
+  The entries of a record literal after its `{`, up to its `}`, each with the height of its value,
+  and its base (F85). An entry is `f: e`, or a name `f` with the value `name f`. A `,` separates
+  two entries, and a `,` can end them. The base `..b` comes in place of an entry, and a `}` must
+  follow it, so it is last and no `,` follows it.
   -/
-  def entries : Nat → List (RecordEntry × Nat) → P (List (RecordEntry × Nat))
+  def entries : Nat → List (RecordEntry × Nat) → P (List (RecordEntry × Nat) × Option Node)
     | 0, _ => exhausted
     | f + 1, acc => do
       let t ← peek
-      if isSym "}" t then bump; return acc.reverse
+      if isSym "}" t then bump; return (acc.reverse, none)
+      if isSym ".." t then
+        bump
+        let b ← expr f
+        sym "}"
+        return (acc.reverse, some b)
       let .ident n := t.kind | badEntry t
       bump
       let v ← entryValue f t.pos n
       let acc := (.mk ⟨t.pos, n⟩ v.expr, v.height) :: acc
-      if ← acceptSym "}" then return acc.reverse
+      if ← acceptSym "}" then return (acc.reverse, none)
       let w ← peek
       if isSym "," w then bump; entries f acc else unexpected w "`,` or `}`"
 

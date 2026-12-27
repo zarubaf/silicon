@@ -318,8 +318,9 @@ theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 12).head? = some k ∧ PSta
   | case21 p b _ _ ihb _ _ =>
     obtain ⟨k, h, hk⟩ := ihb
     exact ⟨k, by simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, h], hk⟩
-  | case22 p hd fs ihh _ =>
+  | case22 p hd fs b ihh _ _ =>
     obtain ⟨k, h, hk⟩ := ihh
+    cases b <;>
     exact ⟨k, by simp [Expr.toks, Expr.level, postfixLevel, List.head?_append, h], hk⟩
 
 /-! The first kind of an expression is no closing bracket. -/
