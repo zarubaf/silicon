@@ -149,14 +149,22 @@ def Extern.fields (x : Extern) : List (Option (String × Pos) × Option (String 
 abbrev Externs := Std.TreeMap String Extern compare
 
 /-!
-A package of a workspace: its `PackageId`, the path of its file in the map, its alias table, and
-the content of its file. The package `i` has the file index `i + 1`.
+A file of a package or of the root (section 11.6, F83). It holds the name of a member of a
+directory and the content of the file. A package file and a one-file root have no name.
+-/
+structure Member (α : Type) where
+  name : Option String := none
+  file : α
+
+/-!
+A package of a workspace: its `PackageId`, the path of its entry in the map, its alias table, and
+its files in member order. A package file has one file.
 -/
 structure Pkg (α : Type) where
   id : Id
   path : String
   aliases : Aliases
-  file : α
+  members : Array (Member α)
 
 /-!
 The entry of a file in the file table of a workspace (section 9.7). It holds the number of its
@@ -170,42 +178,49 @@ structure FileInfo where
   deriving Repr, BEq, Inhabited
 
 /-!
-A workspace (section 9.7): the root file with its alias table, the packages in index order, and
-the extern entries. `namespaces` maps the index of each package with a `lean` entry to its Lean
-namespace (slice 6a). `members` maps the file index of each member of a root directory or of a
-package directory to its name (section 11.6, F83). The root has the file index 0. `α` is the
-content of a file, for example its parsed items. A command without a dependency map has a
-workspace with the root only.
+A workspace (section 9.7): the files of the root with its alias table, the packages in index
+order, and the extern entries. `namespaces` maps the index of each package with a `lean` entry to
+its Lean namespace (slice 6a). `α` is the content of a file, for example its parsed items. A
+command without a dependency map has a workspace with the root only.
 -/
 structure Workspace (α : Type) where
-  root : α
+  root : Array (Member α)
   aliases : Aliases := {}
   packages : Array (Pkg α) := #[]
   externs : Externs := {}
   namespaces : Std.TreeMap Nat String compare := {}
-  members : Std.TreeMap Nat String compare := {}
 
 /-! A single file is the workspace of its root. -/
-instance : Coe α (Workspace α) := ⟨fun root => { root }⟩
+instance : Coe α (Workspace α) := ⟨fun root => { root := #[{ file := root }] }⟩
 
-/-! The content of each file in index order: the root, then the packages. -/
-def Workspace.files (w : Workspace α) : List α := w.root :: w.packages.toList.map (·.file)
+/-!
+The content of each file of `w` in index order (section 9.7). The files of the root come first,
+then the files of each package in the order of the map. The files of a directory are in member
+order.
+-/
+def Workspace.files (w : Workspace α) : List α :=
+  (w.root ++ w.packages.flatMap (·.members)).toList.map (·.file)
+
+/-! The content of each file of the root, in member order. -/
+def Workspace.rootFiles (w : Workspace α) : List α := w.root.toList.map (·.file)
 
 /-! The `PackageId` of each package in index order: the package tokens of a serialization. -/
 def Workspace.ids (w : Workspace α) : Array Id := w.packages.map (·.id)
 
 /-!
 The file table of `w` by file index (section 9.7): the package of each file, the path of its
-error line, and its stem. The root file has the package 0, and the file of the package `i` has the
-package `i + 1`. A package file has its path in the map. A member has the path of its directory
-in the map and then its name. A member of a root directory has its name (section 6.2, F83).
+error line, and its stem. The files of the root have the package 0, and the files of the package
+`i` have the package `i + 1`. A package file has its path in the map. A member has the path of its
+directory in the map and then its name. A member of a root directory has its name (section 6.2,
+F83).
 -/
 def Workspace.table (w : Workspace α) : Array FileInfo :=
-  let info (file pkg : Nat) (dir : Option String) : FileInfo :=
-    match w.members.get? file with
-    | some m => ⟨pkg, some ((dir.getD "") ++ m), some (dropEnd m 3)⟩
+  let info (pkg : Nat) (dir : Option String) (m : Member α) : FileInfo :=
+    match m.name with
+    | some n => ⟨pkg, some ((dir.getD "") ++ n), some (dropEnd n 3)⟩
     | none => ⟨pkg, dir, none⟩
-  #[info 0 0 none] ++ w.packages.mapIdx fun i p => info (i + 1) (i + 1) (some p.path)
+  w.root.map (info 0 none) ++
+    (w.packages.mapIdx fun i p => p.members.map (info (i + 1) (some p.path))).flatten
 
 /-! The path of the error line of the file `file` in the file table `files`, if it has one. -/
 def pathOf (files : Array FileInfo) (file : Nat) : Option String :=
@@ -232,10 +247,12 @@ def itemName (files : Array FileInfo) (file : Nat) (x : String) : String :=
 /-! The path of the error line of the file `file` of the workspace `w`. -/
 def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.table file
 
+def Member.map (f : α → β) (m : Member α) : Member β := ⟨m.name, f m.file⟩
+
 def Workspace.map (f : α → β) (w : Workspace α) : Workspace β :=
-  { root := f w.root, aliases := w.aliases,
-    packages := w.packages.map (fun p => (⟨p.id, p.path, p.aliases, f p.file⟩ : Pkg β)),
-    externs := w.externs, namespaces := w.namespaces, members := w.members }
+  { root := w.root.map (·.map f), aliases := w.aliases,
+    packages := w.packages.map fun p => ⟨p.id, p.path, p.aliases, p.members.map (·.map f)⟩,
+    externs := w.externs, namespaces := w.namespaces }
 
 /-!
 The prefix of the package with the number `pkg` at the level `level` (section 5.6, message form
@@ -274,14 +291,19 @@ def Workspace.expand (w : Workspace α) (s : String) : String :=
 
 /-! Applies `f` to the file index and the content of each file, in index order. -/
 def Workspace.mapM [Monad m] (f : Nat → α → m β) (w : Workspace α) : m (Workspace β) := do
-  let root ← f 0 w.root
+  let mut next := 0
+  let mut root : Array (Member β) := #[]
+  for u in w.root do
+    root := root.push ⟨u.name, ← f next u.file⟩
+    next := next + 1
   let mut packages : Array (Pkg β) := #[]
   for p in w.packages do
-    let file ← f (packages.size + 1) p.file
-    packages := packages.push ⟨p.id, p.path, p.aliases, file⟩
-  return { root, aliases := w.aliases, packages, externs := w.externs, namespaces := w.namespaces,
-           members := w.members }
-
+    let mut members : Array (Member β) := #[]
+    for u in p.members do
+      members := members.push ⟨u.name, ← f next u.file⟩
+      next := next + 1
+    packages := packages.push ⟨p.id, p.path, p.aliases, members⟩
+  return { root, aliases := w.aliases, packages, externs := w.externs, namespaces := w.namespaces }
 
 /-! The tokens of the map (section 11.6). A string without its end is `badString`. -/
 inductive MapKind where
@@ -1059,8 +1081,9 @@ def checkDigests (m : Map) (bytes leanBytes : Array ByteArray) : Except Error Un
 def aliasMap (as : Array Alias) : Aliases :=
   as.foldl (fun t a => t.insert a.name a.index) {}
 
-/-! The workspace of a checked map with the content of the root and of each package file. -/
-def workspace (m : Map) (root : α) (files : Array α) : Workspace α :=
+/-! The workspace of a checked map with the files of the root and of each package. -/
+def workspace (m : Map) (root : Array (Member α)) (files : Array (Array (Member α))) :
+    Workspace α :=
   { root, aliases := aliasMap m.root,
     packages := (m.entries.zip files).map (fun (e, f) =>
       (⟨⟨e.name, e.version, e.source, e.digest⟩, e.path, aliasMap e.aliases, f⟩ : Pkg α)),

@@ -107,7 +107,8 @@ The top selection `t` (section 8). It parses as one expression: a module name, o
 module name with literal arguments. A name alone has no argument, so `M` selects as `M()`. The
 parser drops white space and parentheses around an expression, so `(M)` and `M ()` select `M` too.
 The result is the position of the selection, the module item, its parameters, and the arguments.
-The module is an item of the root file `items.root`. Else a usage error.
+The module is an item of a file of the root, and the items of the root come first in `checked`.
+Else a usage error.
 -/
 def topSelection (depth : Nat) (items : Package.Workspace (List Item))
     (checked : Array Resolve.Item) (t : String) :
@@ -122,7 +123,7 @@ def topSelection (depth : Nat) (items : Package.Workspace (List Item))
   let isTop (it : Item) : Bool := match (Resolve.unpub it).1 with
     | .module _ n .. => n.name == m
     | _ => false
-  match items.root.findIdx? isTop with
+  match items.rootFiles.flatten.findIdx? isTop with
   | some i =>
     match checked[i]? with
     | some (.module _ _ ps _ _ _ _) => return (p, i, ps, xs)
@@ -338,7 +339,7 @@ def evalOutcome (o : Opts) (source : Files) (expr : String) :
 /-! The parse result of `parse`: pass 1 over all files, then the AST dump of the root. -/
 def parseOutcome (o : Opts) (source : Files) : Outcome :=
   match source.mapM fun file s => Parse.parseSource o.syntaxDepth s file with
-  | .ok items => .ok (Print.dump items.root)
+  | .ok items => .ok (Print.dump items.rootFiles.flatten)
   | .error e => .error e
 
 /-!
@@ -455,42 +456,39 @@ def discover (dir : System.FilePath) : IO (Array (String × ByteArray × String)
     return (n, b, t)
 
 /-!
-A directory of a command (section 11.6, F83): the listing to hash, the text of its member, and the
-name of the member.
+A directory of a command (section 11.6, F83). The result is the listing to hash and the members
+in member order, each with its name and its text.
 -/
-def readDirectory (dir : System.FilePath) : IO (ByteArray × String × Option String) := do
-  match (← discover dir).toList with
-  | [(n, b, t)] => return (Package.listing #[(n, b)], t, some n)
-  | _ => discoveryError dir noMemberText
+def readDirectory (dir : System.FilePath) : IO (ByteArray × Array (Package.Member String)) := do
+  let ms ← discover dir
+  return (Package.listing (ms.map fun (n, b, _) => (n, b)), ms.map fun (n, _, t) => ⟨some n, t⟩)
 
 /-!
-The inputs that pass 0 reads: the map, its bytes, and the root with its text. Also the bytes of
-each package file, or the listing of each package directory, with the text of its file. Then the
-bytes and the text of each Lean file of the map. A member of a directory has its name in `names`
-by its file index (`Package.Workspace.members`).
+The inputs that pass 0 reads: the map, its bytes, and the root with the text of its files. Also
+the bytes of each package file, or the listing of each package directory, with the text of its
+files. Then the bytes and the text of each Lean file of the map. A member of a directory has its
+name (`Package.Member`).
 -/
 structure Inputs where
   map : Package.Map
   mapBytes : ByteArray
-  root : String
+  root : Array (Package.Member String)
   rootBytes : ByteArray
-  files : Array (ByteArray × String)
+  files : Array (ByteArray × Array (Package.Member String))
   leans : Array (ByteArray × String)
-  names : Std.TreeMap Nat String compare := {}
 
 /-! The workspace of the inputs of pass 0. -/
-def Inputs.workspace (i : Inputs) : Files :=
-  { Package.workspace i.map i.root (i.files.map (·.2)) with members := i.names }
+def Inputs.workspace (i : Inputs) : Files := Package.workspace i.map i.root (i.files.map (·.2))
 
 /-!
 The root of a command: a file, or a root directory (section 9.7, F83). The type of the path in
 the file system decides, and a link to a directory names a directory.
 -/
-def readRoot (file : String) : IO (ByteArray × String × Option String) := do
+def readRoot (file : String) : IO (ByteArray × Array (Package.Member String)) := do
   if ← System.FilePath.isDir file then readDirectory file
   else
     let t ← IO.FS.readFile file
-    return (t.toUTF8, t, none)
+    return (t.toUTF8, #[{ file := t }])
 
 /-!
 Pass 0 (section 6.2) on the map at the host path `map` and the root `file`. An IO error is a
@@ -504,7 +502,7 @@ def loadInputs (file map : String) : IO (Except Error Inputs) := do
   match Package.check mapText with
   | .error e => return .error e
   | .ok m =>
-    let (rootBytes, root, rootName) ← readRoot file
+    let (rootBytes, root) ← readRoot file
     let read (f : String) : IO (ByteArray × String) := do
       let b ← IO.FS.readBinFile (underMap map f)
       let some t := String.fromUTF8? b
@@ -514,15 +512,10 @@ def loadInputs (file map : String) : IO (Except Error Inputs) := do
       if e.path.endsWith "/" then readDirectory (underMap map e.path)
       else
         let (b, t) ← read e.path
-        return (b, t, none)
+        return (b, #[{ file := t }])
     let leans ← m.leanModules.mapM (read ·.path)
-    let mut names : Std.TreeMap Nat String compare := {}
-    if let some n := rootName then names := names.insert 0 n
-    for ((_, _, n), i) in files.zipIdx do
-      if let some n := n then names := names.insert (i + 1) n
     return (Package.checkDigests m (files.map (·.1)) (leans.map (·.1))).map fun _ =>
-      { map := m, mapBytes := mapText.toUTF8, root, rootBytes,
-        files := files.map fun (b, t, _) => (b, t), leans, names }
+      { map := m, mapBytes := mapText.toUTF8, root, rootBytes, files, leans }
 
 /-!
 The inputs of the root file `file`: the root alone without a map, or pass 0 on the map at the host
@@ -531,12 +524,8 @@ path `deps`. Each command and `certify` read their inputs here.
 def readInputs (file : String) (deps : Option String) : IO (Except Error Inputs) := do
   match deps with
   | none =>
-    let (rootBytes, root, rootName) ← readRoot file
-    let names := match rootName with
-      | some n => ({} : Std.TreeMap Nat String compare).insert 0 n
-      | none => {}
-    return .ok { map := default, mapBytes := .empty, root, rootBytes, files := #[], leans := #[],
-                 names }
+    let (rootBytes, root) ← readRoot file
+    return .ok { map := default, mapBytes := .empty, root, rootBytes, files := #[], leans := #[] }
   | some map => loadInputs file map
 
 /-!
@@ -547,7 +536,7 @@ def withFiles (o : Opts) (file : String) (k : Files → IO (Except String UInt32
     IO (Except String UInt32) := do
   match ← readInputs file o.deps with
   | .ok i => k i.workspace
-  | .error e => emit ({ root := "" } : Files) (.error e)
+  | .error e => emit (("" : String) : Files) (.error e)
 
 /-! Runs the front-end command `cmd`. The result is the exit code, or a usage error. -/
 def execute (cmd : String) (rest : List String) : IO (Except String UInt32) := do
