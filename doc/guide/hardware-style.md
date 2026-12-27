@@ -90,7 +90,9 @@ let xcpt0 = if (buf_valid) { buf.xcpt } else { resp.xcpt };
 
 ## One constructor for each record
 
-Build a record with one constructor. Give each argument a local with the name of its field. Do not write the fields of a `let mut` local one by one.
+Build a record with one constructor. Do not write the fields of a `let mut` local one by one.
+
+Write a record literal `P { f: e }` (ADR 0052) for a record of three or more fields, and for a record of two fields of one type. The names of the fields make a swap of two values visible. Give a value a local with the name of its field, and write the short entry `f` for `f: f`. The positional form `P(a, b)` stays valid. Use it for a record of one or two fields of different types, and for the rows of a table.
 
 Before:
 
@@ -104,12 +106,18 @@ out.raw = raw;
 After:
 
 ```text
-let data = Instruction(xcpt0, xcpt1, replay, rvc, expand(raw), raw);
+let data = Instruction { xcpt0, xcpt1, replay, rvc, inst: expand(raw), raw };
 let valid = n_valid >= 1 && full_insn;
 inst := b::Valid[Instruction](data, valid);
 ```
 
-When a port has the name of a field, a short call can stand for the local. In `IBuf`, the port `inst` has the name of the field `inst`, so the argument is `expand(raw)`.
+In `IBuf`, the port `inst` has the name of the field `inst`, so its entry has a value: `inst: expand(raw)`.
+
+To change some fields of a register and keep the other fields, write the register as the base of the update form. Each field without an entry keeps its value:
+
+```text
+r := Counter { count: r.count +% 1, ..r };
+```
 
 ## Functions for repeated logic
 
@@ -167,7 +175,6 @@ These gaps make the source longer than necessary. Each issue removes one gap:
 
 | Issue | Gap | Form until then |
 | -- | -- | -- |
-| #841 | A constructor takes no field names | Locals with the names of the fields, in the order of the fields |
 | #845 | A generic constructor does not infer its type argument | `b::Valid[Instruction](data, valid)` |
 | #846 | No `else if` | An `if` in the `else` arm, or a local for each step |
 | #847 | No direct conversion of a `Bool` to a count | `let n_buf: Parcels = if (buf_valid) { 1 } else { 0 };` |
