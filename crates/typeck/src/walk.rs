@@ -5,7 +5,7 @@
 use crate::{Code, Error};
 use parse::ast::{
     Arm, Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Param, ParamMode, Pattern,
-    PortForm, Pos, Stmt, TypeExpr,
+    PortForm, Pos, RecordEntry, Stmt, TypeExpr,
 };
 use resolve::{DeclId, Form, Kind, Prelude, Resolved, ResolvedExpr, Target};
 use std::collections::{BTreeMap, BTreeSet};
@@ -821,6 +821,10 @@ impl<'a> Walker<'a> {
                 self.expr(true, lo);
                 None
             }
+            Expr::Record { head, fields, .. } => {
+                self.record(is_static, head, fields);
+                None
+            }
             Expr::Tuple { elems, .. } | Expr::Array { elems, .. } => {
                 for elem in elems {
                     self.expr(is_static, elem);
@@ -867,6 +871,15 @@ impl<'a> Walker<'a> {
             self.expr(static_at(is_static, callee.as_ref(), j), arg);
         }
         self.release(&held);
+    }
+
+    /// A record literal (F85): the head is a static position, as a callee is, and the checks of
+    /// the fields wait for pass 5.
+    fn record(&mut self, is_static: bool, head: &Expr, fields: &[RecordEntry]) {
+        self.visit(true, false, head);
+        for field in fields {
+            self.expr(is_static, &field.value);
+        }
     }
 
     /// A call at `pos` of `callee` with the arguments `args`, in a static position if
