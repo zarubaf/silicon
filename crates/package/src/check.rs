@@ -1257,6 +1257,154 @@ mod tests {
         );
     }
 
+    /// A map with the package path `f`, as Lean `pathMap`.
+    fn path_map(f: &str) -> String {
+        format!(
+            "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" {} \"{f}\" \
+             (aliases)))",
+            "a".repeat(64)
+        )
+    }
+
+    /// The forms of a directory path (section 11.6, F83), as the Lean tests of `pathMap`.
+    #[test]
+    fn a_path_with_a_last_slash_names_a_package_directory() {
+        for f in ["a/", "a/b/", "a.si/"] {
+            assert_eq!(run(&path_map(f)), "ok", "{f}");
+        }
+        for f in ["./", "a/./", "a//", "a/b//"] {
+            assert_eq!(run(&path_map(f)), err_at(2, 98, &no_file_text(f)), "{f}");
+        }
+        for f in ["../a/", "/a/"] {
+            assert_eq!(run(&path_map(f)), err_at(2, 98, &root_path_text(f)), "{f}");
+        }
+    }
+
+    /// The SHA-256 of the listing of one member `a.si` with the bytes `abc` (section 11.6).
+    const ABC_LISTING: &str = "18d00d6d27ae969731b30ee778e23245cbe66f398ca1e3cc5d675285cb31ac3c";
+
+    /// A map of a package directory `a/` and a package file `b.si`, as Lean `dirMap`.
+    fn dir_map(d0: &str, d1: &str) -> String {
+        format!(
+            "(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"s\" {d0} \"a/\" \
+             (aliases (x 1)))\n(package 1 \"b\" \"1.0.0\" \"s\" {d1} \"b.si\" (aliases)))"
+        )
+    }
+
+    /// Step 7 on `dir_map` with the listing of `a.si` and the bytes `abc`, as Lean
+    /// `dirDigestRun`.
+    fn dir_digest_run(d0: &str, d1: &str) -> String {
+        let bytes = [
+            crate::listing(&[("a.si", b"abc".as_slice())]),
+            b"abc".to_vec(),
+        ];
+        match check(&dir_map(d0, d1)).and_then(|m| m.check_digests(&bytes, &[])) {
+            Ok(()) => "ok".to_owned(),
+            Err(e) => format!(
+                "{} {}:{}:{} {}",
+                e.code, e.pos.file, e.pos.line, e.pos.col, e.message
+            ),
+        }
+    }
+
+    #[test]
+    fn a_package_directory_has_the_digest_of_its_listing() {
+        let listing = crate::listing(&[("a.si", b"abc".as_slice())]);
+        assert_eq!(listing, format!("{ABC}  a.si\n").into_bytes());
+        assert_eq!(sha256::hex(&sha256::hash(&listing)), ABC_LISTING);
+        assert!(crate::listing(&[]).is_empty());
+        let zeros = "0".repeat(64);
+        assert_eq!(dir_digest_run(ABC_LISTING, ABC), "ok");
+        assert_eq!(
+            dir_digest_run(&zeros, ABC),
+            format!(
+                "S023 0:2:28 the files of `a/` have the digest {ABC_LISTING}, but the map gives \
+                 {zeros}; lock the packages again, or restore the files"
+            )
+        );
+        assert_eq!(
+            dir_digest_run(ABC_LISTING, &zeros),
+            format!(
+                "S023 0:3:28 the bytes of `b.si` have the digest {ABC}, but the map gives {zeros}; \
+                 lock the packages again, or restore the file"
+            )
+        );
+    }
+
+    /// Rules 1, 2, and 3 of the discovery (section 11.6, F83), as the Lean tests of
+    /// `isMember` and `memberForm`.
+    #[test]
+    fn a_member_has_a_lowercase_name_that_ends_with_si() {
+        for n in [
+            "alu.si",
+            "csr_file.si",
+            "a1.si",
+            "alu.SI",
+            "Alu.si",
+            "lib.si",
+            "x-y.si",
+        ] {
+            assert!(crate::is_member(n.as_bytes()), "{n}");
+        }
+        for n in [
+            "._csr.si",
+            ".#alu.si",
+            "_draft.si",
+            "README.md",
+            "si",
+            "a.sx",
+        ] {
+            assert!(!crate::is_member(n.as_bytes()), "{n}");
+        }
+        assert!(crate::is_member(b"a\xff.si"));
+        let a64 = format!("{}.si", "a".repeat(64));
+        for n in ["alu.si", "csr_file.si", "a1.si", "a_.si", a64.as_str()] {
+            assert!(crate::member_form(n), "{n}");
+        }
+        let a65 = format!("{}.si", "a".repeat(65));
+        for n in [
+            "alu.SI",
+            "Alu.si",
+            "csr-file.si",
+            "lib.si",
+            "std.si",
+            "fn.si",
+            "module.si",
+            "1a.si",
+            "_a.si",
+            ".si",
+            "a.b.si",
+            "a\u{fffd}.si",
+            a65.as_str(),
+        ] {
+            assert!(!crate::member_form(n), "{n}");
+        }
+    }
+
+    /// The file table of a workspace with a root directory and a package directory (F83), as
+    /// the Lean test of `Workspace.table`.
+    #[test]
+    fn the_file_table_gives_the_path_and_the_stem_of_a_member() {
+        let map = check(&dir_map(ABC, ABC)).unwrap();
+        let mut w = map.workspace("r", vec!["f0", "f1"]);
+        w.members.insert(0, "top.si".to_owned());
+        w.members.insert(1, "csr.si".to_owned());
+        let info = |package: usize, path: &str, stem: Option<&str>| crate::FileInfo {
+            package,
+            path: Some(path.to_owned()),
+            stem: stem.map(str::to_owned),
+        };
+        assert_eq!(
+            w.table(),
+            [
+                info(0, "top.si", Some("top")),
+                info(1, "a/csr.si", Some("csr")),
+                info(2, "b.si", None)
+            ]
+        );
+        assert_eq!(w.path(0).as_deref(), Some("top.si"));
+    }
+
     /// A map of two packages with the `lean` entries `rest`, as Lean `lean2`.
     fn lean2(rest: &str) -> String {
         let a64 = "a".repeat(64);
