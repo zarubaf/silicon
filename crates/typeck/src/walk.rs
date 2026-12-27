@@ -602,7 +602,10 @@ impl<'a> Walker<'a> {
                         Target::Prelude(_) => None,
                     };
                 }
-                Expr::Index { base, .. } | Expr::Select { base, .. } | Expr::Field { base, .. } => {
+                Expr::Index { base, .. }
+                | Expr::Select { base, .. }
+                | Expr::Field { base, .. }
+                | Expr::Range { base, .. } => {
                     cur = base;
                 }
                 Expr::Builtin {
@@ -824,6 +827,14 @@ impl<'a> Walker<'a> {
             }
             Expr::Field { base, .. } | Expr::Select { base, .. } => {
                 self.expr(is_static, base);
+                None
+            }
+            // Each bound of a bit range is a static position (F82). A type base has no arity
+            // check here: pass 5 gives "Bit range of a type".
+            Expr::Range { base, hi, lo, .. } => {
+                self.visit(is_static, true, base);
+                self.expr(true, hi);
+                self.expr(true, lo);
                 None
             }
             Expr::Tuple { elems, .. } | Expr::Array { elems, .. } => {
