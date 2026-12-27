@@ -108,8 +108,11 @@ theorem run_length (D : Nat) (cs : List Char) : ∀ (d : Nat) (m : Mode) (p : Po
       split
       · have := ih d (.number s r (c :: acc)) (advance p c) ts
         simp only [List.length_cons, owed] at this ⊢; omega
-      · have := hs ts (some (numberToken s r acc)); simp only [List.length_cons, owed]
-        simp at this; omega
+      · split
+        · have := ih d (.number s r acc) (advance p c) ts
+          simp only [List.length_cons, owed] at this ⊢; omega
+        · have := hs ts (some (numberToken s r acc)); simp only [List.length_cons, owed]
+          simp at this; omega
     | string s acc e =>
       cases e with
       | true =>
