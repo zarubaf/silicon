@@ -173,7 +173,7 @@ pub fn last_beat(comptime P: Params, size: UInt[P.size], data: Bool) -> UInt[bea
     }
     let mut bytes: UInt[M] = 0;
     comptime for i in 0..M {
-        bytes = bytes | (if (size > i) { UInt[M](1 << i) } else { 0 });
+        bytes = bytes | (if (size > i) { 1 << i } else { 0 });
     }
     let index = resize(UInt[W], bytes >> L);
     return if (data) { index } else { 0 };
