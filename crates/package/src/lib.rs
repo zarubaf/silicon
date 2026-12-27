@@ -240,20 +240,19 @@ impl<T> Workspace<T> {
     /// of the package `i` has the package `i + 1` and its path in the map.
     #[must_use]
     pub fn table(&self) -> Vec<FileInfo> {
-        (0..=self.packages.len())
-            .map(|file| FileInfo {
-                package: file,
-                path: self.path(file).map(str::to_owned),
-            })
+        std::iter::once(FileInfo::default())
+            .chain(self.packages.iter().enumerate().map(|(i, p)| FileInfo {
+                package: i + 1,
+                path: Some(p.path.clone()),
+            }))
             .collect()
     }
 
     /// The path of the error line of the file with the index `file`, as Lean
-    /// `Workspace.path?`: the path in the map of its package file. The root file has none.
+    /// `Workspace.path?`: its path in the file table. The root file has none.
     #[must_use]
-    pub fn path(&self, file: usize) -> Option<&str> {
-        let package = self.packages.get(file.checked_sub(1)?)?;
-        Some(&package.path)
+    pub fn path(&self, file: usize) -> Option<String> {
+        self.table().into_iter().nth(file)?.path
     }
 
     /// The prefix of the package with the number `pkg` at the level `level` (section 5.6,

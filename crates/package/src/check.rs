@@ -1395,7 +1395,12 @@ mod tests {
         let w = map.workspace("r", vec!["f0", "f1"]);
         assert_eq!(w.files().copied().collect::<Vec<_>>(), ["r", "f0", "f1"]);
         assert_eq!(
-            (w.path(0), w.path(1), w.path(2), w.path(3)),
+            (
+                w.path(0).as_deref(),
+                w.path(1).as_deref(),
+                w.path(2).as_deref(),
+                w.path(3).as_deref()
+            ),
             (None, Some("a.si"), Some("b.si"), None)
         );
         let names: Vec<&str> = w.packages.iter().map(|p| p.id.name.as_str()).collect();
