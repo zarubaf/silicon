@@ -572,11 +572,11 @@ The `S010` text "Bit range as a place" and the `S017` text "Bit range as a targe
 -/
 def bitPlaceText : String :=
   "a bit range or a bit index is not a place; assign the whole value, for example " ++
-    "`v = b::cat(v[7:4], x);`"
+    "`v = v[7:4] ## x;`"
 
 def bitTargetText : String :=
   "a bit range or a bit index is not a `:=` target; drive the whole value, for example " ++
-    "`r := b::cat(r[7:4], x);`"
+    "`r := r[7:4] ## x;`"
 
 /-!
 Check 2 of a bit range at `pos` (F82, section 5.2) for an operand that is no `UInt`. The text
