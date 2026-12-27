@@ -492,6 +492,21 @@ impl Walk<'_> {
         calls
     }
 
+    /// Walks a bit range (F82), and tells whether it holds a call. A bound with a call can
+    /// change a local of a place while it evaluates, as the index of a place does.
+    fn range(&mut self, base: &Expr, bounds: [&Expr; 2], depth: usize) -> bool {
+        let mut calls = self.expr(base, depth);
+        for bound in bounds {
+            if self.expr(bound, depth) {
+                self.call_args
+                    .0
+                    .insert(CallArgs::key(std::slice::from_ref(bound)));
+                calls = true;
+            }
+        }
+        calls
+    }
+
     /// Walks the expression, and tells whether it holds a call, a receiver call, or a type
     /// expression.
     fn expr(&mut self, e: &Expr, depth: usize) -> bool {
@@ -574,6 +589,7 @@ impl Walk<'_> {
                 self.expr(base, d)
             }
             Expr::Select { base, .. } => self.expr(base, d),
+            Expr::Range { base, hi, lo, .. } => self.range(base, [&**hi, &**lo], d),
             Expr::Match { scrut, arms, .. } => {
                 let mut calls = self.expr(scrut, d);
                 for arm in arms {

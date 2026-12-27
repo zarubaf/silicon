@@ -4,6 +4,7 @@
 //! result is the copy. An assignment to a place updates the one element in the local, because
 //! no other binding shares the container. A read and a place each walk their path once.
 
+use super::bits::Bounds;
 use super::field::{At, InstInfo};
 use super::handle::same_form;
 use super::store::{Mark, OldAt, Source};
@@ -24,31 +25,39 @@ use std::borrow::Cow;
 /// A step of a place or a read after its root: an index at the position with its arguments,
 /// a selector `.N` with the positions of its node and of its number literal, a field `.f`, or an
 /// `@field` selection with its base and its key. The key of an `@field` is an index with a call
-/// for the scan (`CallArgs`), which marks the address of the key.
+/// for the scan (`CallArgs`), which marks the address of the key. A bit range of a place or a
+/// target holds its bounds `hi` and `lo` (F82); a read takes a bit range as a node of its own.
 #[derive(Clone, Copy)]
 pub(super) enum Sel<'a> {
     Index(Pos, &'a [Expr]),
     Select(Pos, Pos, &'a Nat),
     Field(Pos, &'a Ident),
     Key(Pos, &'a Expr, &'a Expr),
+    Range(Pos, &'a Expr, &'a Expr),
 }
 
 impl Sel<'_> {
     /// The position of the node of the step, where the step charges.
     pub(super) fn pos(&self) -> Pos {
-        let (Sel::Index(q, _) | Sel::Select(q, ..) | Sel::Field(q, _) | Sel::Key(q, ..)) = *self;
+        let (Sel::Index(q, _)
+        | Sel::Select(q, ..)
+        | Sel::Field(q, _)
+        | Sel::Key(q, ..)
+        | Sel::Range(q, ..)) = *self;
         q
     }
 }
 
 /// A step of a place whose index evaluated: an index at its node, with the position of its
 /// index expression and the index, or a selector `.N` as in `Sel`. The key of an `@field` step
-/// waits as a static result, because its kind checks need the base (`Named`).
+/// waits as a static result, because its kind checks need the base (`Named`). A bit range holds
+/// its static bounds.
 pub(super) enum Key<'a> {
     Index(Pos, Pos, Index),
     Select(Pos, Pos, &'a Nat),
     Field(Pos, &'a Ident),
     Named(Named<'a>),
+    Range(Box<Bounds>),
 }
 
 /// An `@field` step at `pos` after its key evaluated and passed the static check. The base is the
@@ -74,8 +83,8 @@ pub(super) struct Followed {
     pub(super) out: Out,
     /// The container after the last step is a type.
     at_type: bool,
-    /// The last step is the index of a string.
-    string_last: bool,
+    /// The last step makes a new value: the index of a string or the bit of a `UInt`.
+    made_last: bool,
 }
 
 impl Opnd {
@@ -91,11 +100,11 @@ impl Opnd {
 }
 
 impl Followed {
-    fn new(out: Out, at_type: bool, string_last: bool) -> Followed {
+    fn new(out: Out, at_type: bool, made_last: bool) -> Followed {
         Followed {
             out,
             at_type,
-            string_last,
+            made_last,
         }
     }
 }
@@ -244,6 +253,7 @@ pub(super) fn key_pos(key: &Key<'_>) -> Pos {
     match key {
         Key::Index(q, ..) | Key::Select(q, ..) | Key::Field(q, _) => *q,
         Key::Named(n) => n.pos,
+        Key::Range(b) => b.pos,
     }
 }
 
@@ -297,6 +307,10 @@ pub(super) fn chain(e: &Expr) -> Option<(&Expr, Vec<Sel<'_>>)> {
             }
             Expr::Field { pos, base, field } => {
                 steps.push(Sel::Field(*pos, field));
+                cur = base;
+            }
+            Expr::Range { pos, base, hi, lo } => {
+                steps.push(Sel::Range(*pos, hi, lo));
                 cur = base;
             }
             Expr::Builtin {
@@ -383,22 +397,18 @@ impl Evaluator<'_> {
             _ => None,
         };
         let Some(len) = len else {
-            return fail(
-                Code::S010,
-                pos,
-                format!(
-                    "an index needs an array, a list, or a tuple, not {}",
-                    self.text(base)
-                ),
-            );
+            return self.no_index(pos, base);
         };
         Self::within(q, len, i)
     }
 
     /// The number of the part that the evaluated step `key` takes from `base`, after its checks,
     /// and the declared type of the part when the step names a field (Lean `placeStep`).
+    /// A bit range or a bit index of a `UInt` is no place (F82).
     pub(super) fn step_at(&self, key: &Key<'_>, base: Seen<'_>) -> Res<(usize, Option<TyId>)> {
         match key {
+            Key::Index(q, ..) if self.uint_width(base).is_some() => self.bit_place(*q, base, false),
+            Key::Range(b) => self.bit_place(b.pos, base, true),
             Key::Index(q, xp, i) => Ok((self.pick_at(*q, *xp, base, i)?, None)),
             Key::Select(q, r, index) => Ok((self.select_at(*q, *r, index, base)?, None)),
             Key::Field(q, f) => {
@@ -762,10 +772,10 @@ impl Evaluator<'_> {
         let Followed {
             out,
             at_type,
-            string_last,
+            made_last,
         } = self.settle_early(&keyed, passed, followed)?;
         let out = match moved {
-            Some(q) if !string_last => self.renewed(q, out)?,
+            Some(q) if !made_last => self.renewed(q, out)?,
             _ => out,
         };
         if let Some(e) = stop {
@@ -883,7 +893,7 @@ impl Evaluator<'_> {
             Key::Field(..) | Key::Named(_) => {
                 return matches!(ty, Ty::Struct(_)) && self.key_ty(t, key).is_some();
             }
-            Key::Index(..) => return false,
+            Key::Index(..) | Key::Range(_) => return false,
         };
         match ty {
             Ty::Array(_, len) => len.to_u64().is_some_and(|len| (number as u64) < len),
@@ -916,6 +926,10 @@ impl Evaluator<'_> {
         match step {
             Sel::Index(_, args) => self.call_args.has_call(args),
             Sel::Key(_, _, key) => self.call_args.has_call(std::slice::from_ref(key)),
+            Sel::Range(_, hi, lo) => {
+                self.call_args.has_call(std::slice::from_ref(hi))
+                    || self.call_args.has_call(std::slice::from_ref(lo))
+            }
             Sel::Select(..) | Sel::Field(..) => false,
         }
     }
@@ -936,7 +950,7 @@ impl Evaluator<'_> {
     /// charge comes before the next key evaluates. A part of the type `after` that is a handle
     /// ends it, because the next step reads the handle before its index evaluates. A string
     /// container ends it at an index, because the scan of the string charges before a later
-    /// index evaluates. A step on a base of unknown type ends it too: that base is a new value,
+    /// index evaluates. So does a `UInt`, whose bit index charges for its new value (F82). A step on a base of unknown type ends it too: that base is a new value,
     /// and its part can be an instance, which the next step reads as a handle before it applies.
     /// This one rule covers the index, the selector, and the field.
     fn ends_segment(
@@ -953,9 +967,9 @@ impl Evaluator<'_> {
         }
         match step {
             Sel::Index(..) | Sel::Key(..) => {
-                known.is_none_or(|t| matches!(self.tys.get(t), Ty::String))
+                known.is_none_or(|t| matches!(self.tys.get(t), Ty::String | Ty::UInt(_)))
             }
-            Sel::Select(..) | Sel::Field(..) => known.is_none(),
+            Sel::Select(..) | Sel::Field(..) | Sel::Range(..) => known.is_none(),
         }
     }
 
@@ -1004,8 +1018,10 @@ impl Evaluator<'_> {
         key: &Key<'_>,
     ) -> Option<(usize, Option<TyId>)> {
         let k = match key {
+            // A bit of a `UInt` is a new value, not a part (F82).
+            Key::Index(..) if ty.is_some_and(|t| matches!(self.tys.get(t), Ty::UInt(_))) => None,
             Key::Index(_, _, Index::Number(k)) => Some(*k),
-            Key::Index(..) => None,
+            Key::Index(..) | Key::Range(_) => None,
             Key::Select(_, _, index) => index.as_str().parse::<usize>().ok(),
             Key::Field(_, f) => ty
                 .and_then(|t| self.tys.parts(t))
@@ -1042,7 +1058,7 @@ impl Evaluator<'_> {
     pub(super) fn key_ty(&self, t: TyId, key: &Key<'_>) -> Option<TyId> {
         match key {
             Key::Index(_, _, Index::Number(k)) => self.part_ty(t, *k),
-            Key::Index(..) => None,
+            Key::Index(..) | Key::Range(_) => None,
             Key::Select(_, _, index) => self.part_ty(t, index.as_str().parse().ok()?),
             Key::Field(_, f) => {
                 let parts = self.tys.parts(t)?;
@@ -1054,12 +1070,12 @@ impl Evaluator<'_> {
 
     /// The walk of a read along the evaluated indices `keyed`, in one pass: the result, and
     /// whether the container after the last step is a type. A string container ends a segment:
-    /// its index makes a new string, which is the base of the next segment. `passed` gains the
-    /// steps that passed.
+    /// its index makes a new string, which is the base of the next segment. A bit index of a
+    /// `UInt` makes a new value too (F82). `passed` gains the steps that passed.
     fn follow(&mut self, base: Opnd, keyed: &[Key<'_>], passed: &mut usize) -> Res<Followed> {
         let start = *passed;
         let mut base = base;
-        let mut string_last = false;
+        let mut made_last = false;
         let mut rest = keyed;
         let followed = 'walk: loop {
             // An `@field` step that needs its whole base takes it as a result: a handle, or a name
@@ -1087,6 +1103,7 @@ impl Evaluator<'_> {
             // along a path. A part that is not an aggregate ends them.
             while let Some(key) = rest.first()
                 && matches!(self.opnd_seen(&base), Seen::Agg(_))
+                && self.uint_width(self.opnd_seen(&base)).is_none()
             {
                 *passed = start + keyed.len() - rest.len();
                 let out = match key {
@@ -1101,7 +1118,7 @@ impl Evaluator<'_> {
             }
             let mut cur = self.opnd_seen(&base);
             let mut numbers = Vec::with_capacity(rest.len());
-            let mut string_step = None;
+            let mut made_step = None;
             let mut name_step = None;
             let from = start + keyed.len() - rest.len();
             for (at, key) in rest.iter().enumerate() {
@@ -1110,8 +1127,11 @@ impl Evaluator<'_> {
                     Key::Index(q, ..) if matches!(cur, Seen::Static(Value::Type(_))) => {
                         return fail_type_index(*q);
                     }
-                    Key::Index(..) if matches!(cur, Seen::Static(Value::Str(_))) => {
-                        string_step = Some(at);
+                    Key::Index(..)
+                        if matches!(cur, Seen::Static(Value::Str(_)))
+                            || self.uint_width(cur).is_some() =>
+                    {
+                        made_step = Some(at);
                         break;
                     }
                     // A name that waits for its charge pays in `named_step`, after its checks and
@@ -1143,16 +1163,20 @@ impl Evaluator<'_> {
                 rest = rest.get(at..).unwrap_or_default();
                 continue;
             }
-            let Some(at) = string_step else {
-                break 'walk Followed::new(out, at_type, string_last);
+            let Some(at) = made_step else {
+                break 'walk Followed::new(out, at_type, made_last);
             };
             let Some(Key::Index(q, xp, i)) = rest.get(at) else {
-                break 'walk Followed::new(out, at_type, string_last);
+                break 'walk Followed::new(out, at_type, made_last);
             };
             *passed = from + at;
-            base = Opnd::Static(self.str_at(*q, *xp, &out, i)?);
+            base = if self.uint_width(self.store.seen(&out)).is_some() {
+                Opnd::of_out(self.bit_at(*q, *xp, &out, i)?)
+            } else {
+                Opnd::Static(self.str_at(*q, *xp, &out, i)?)
+            };
             rest = rest.get(at + 1..).unwrap_or_default();
-            string_last = rest.is_empty();
+            made_last = rest.is_empty();
         };
         *passed = start + keyed.len();
         Ok(followed)
@@ -1475,6 +1499,10 @@ impl Evaluator<'_> {
             Key::Select(q, r, index) => self.agg_select(*q, *r, index, b),
             Key::Field(q, f) => self.agg_field(*q, f, b),
             Key::Named(n) => self.named_step(b, n),
+            Key::Range(_) => {
+                let checked = self.step_at(key, self.store.seen(&b));
+                checked.map(|_| b)
+            }
         }
     }
 
@@ -1805,6 +1833,17 @@ impl Evaluator<'_> {
             Sel::Select(q, r, index) => Ok(Key::Select(q, r, index)),
             Sel::Field(q, f) => Ok(Key::Field(q, f)),
             Sel::Key(q, base, key) => self.named_key(q, base, key, None),
+            Sel::Range(q, hi, lo) => {
+                let h = self.bound_at(hi)?;
+                let l = self.bound_at(lo)?;
+                Ok(Key::Range(Box::new(Bounds {
+                    pos: q,
+                    hp: hi.pos(),
+                    lp: lo.pos(),
+                    hi: h,
+                    lo: l,
+                })))
+            }
         }
     }
 
