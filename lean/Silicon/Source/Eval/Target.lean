@@ -56,6 +56,14 @@ def Val.uintBase : Val → Bool
   | v => v.uintWidth?.isSome
 
 /-!
+The part that a `:=` target selects so far: a value, or a part of a resource (section 5.2,
+case 3). A part keeps its resource, the path of the part, and the type of the part.
+-/
+inductive Aim where
+  | val (v : Val)
+  | part (t : Elab.Target)
+
+/-!
 The target of the whole resource behind the handle `v`: a register, a wire, an own output, or a
 child input. Another value has none.
 -/
@@ -64,6 +72,50 @@ def Val.resource? : Val → Option Elab.Target
   | .handle (.input k path q) => some (.child k path q { ty := q.ty })
   | _ => none
 
+/-!
+An own input or an entry of an own input family (section 5.2, case 4). Its value is the read of
+the name of an input port of the body. Another value names no such port.
+-/
+def ownInput (v : Val) : M Bool := do
+  let path? := match v with
+    | .agg (.ref (.name p) _) => some p
+    | .hw (.node _ _ _ (.ref p) []) => some p
+    | _ => none
+  match path? with
+  | some p => return (← get).inst.work.body.ports.any fun d => d.input && d.path == p
+  | none => return false
+
+/-!
+The step `step` of a `:=` target that starts at `s`, on the part `p` of a resource (section 5.2,
+case 3). A field and a selector charge 1, and an index step charged with its index. Then the step
+selects in the type of the part, with the checks and the texts of a read of the part
+(`tyStepKey`). An `@field` step gives its key the checks of `@field` on the part first
+(`fieldKeyOf`). The part adds the number of the selected part and its leaf field. A bit range
+fails check 2.
+-/
+def partStep (s : Pos) (p : Elab.Piece) (step : TargetStep) : M Elab.Piece := do
+  let t := p.ty
+  let into (f : Nat → Names.Field) (r : Nat × Ty) : Elab.Piece :=
+    { keys := r.1 :: p.keys, fields := f r.1 :: p.fields, ty := r.2 }
+  let elem := into .elem
+  let named (x : String) := into fun _ => .user x
+  match step with
+  | .index q kp k => return elem (← tyStepKey t (.index q kp k))
+  | .range q =>
+    rangeKind q (partText t) (some t) (t matches .array .. | .tuple _) false
+  | .select q r i =>
+    charge q 1
+    return elem (← tyStepKey t (.select q r i))
+  | .field q f =>
+    charge q 1
+    return named f.name (← tyStepKey t (.field q ((← read).field f.pos) f.name f.name))
+  | .key q b kp k =>
+    let some base := Ty.fieldBase? t | fail .S010 b.pos (fieldBaseText (Ty.about t))
+    match ← fieldKeyOf kp base (fun _ => Ty.about t) k with
+    | .index j => return elem (← tyStepKey t (.index q kp j))
+    | .field y name => return named name (← tyStepKey t (.field kp y name (strText name)))
+    | .port .. => fail .S017 s Elab.partText
+
 /-! A container of a type with the handle flag. -/
 def Val.handles : Val → Bool
   | .agg a => a.ty?.any (·.info.handles)
@@ -71,11 +123,11 @@ def Val.handles : Val → Bool
 
 /-!
 The step `step` of a `:=` target that starts at `s`, on an `Instance` handle or a container of
-handles `v` (section 5.2). A field of an `Instance` handle selects the child port with no charge
-(`targetPort`). On a container of a type with the handle flag, a field and a selector charge 1,
-and an index step charged with its index. Then the step selects the part with its checks (`S010`
-and `S013`). An `@field` step selects in `fieldTarget`. A bit range of a container fails check
-2. Another step on an `Instance` handle is `S017` "Part as a `:=` target" at `s`.
+handles `v` (section 5.2, case 2). A field of an `Instance` handle selects the child port with no
+charge (`targetPort`). On a container of a type with the handle flag, a field and a selector
+charge 1, and an index step charged with its index. Then the step selects the part with its
+checks (`S010` and `S013`). An `@field` step selects in `fieldTarget`. A bit range of a container
+fails check 2. Another step on an `Instance` handle is `S017` "Part as a `:=` target" at `s`.
 -/
 def handleStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
   let container : M Unit := do unless v.handles do fail .S017 s Elab.partText
@@ -101,15 +153,30 @@ def handleStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
     return (← fieldKey q f v).2.1
 
 /-!
-The step `step` of a `:=` target that starts at `s`, on the base `v` (sections 5.2 and 9.4).
-A bit range or a bit index of a `UInt` is `S017` "Bit range as a target" at `s` (F82). An
-`Instance` handle and a container of handles select in `handleStep`. Each other base, also
-another handle, is `S017` "Part as a `:=` target" at `s`.
+The step `step` of a `:=` target that starts at `s`, on the base `a` (sections 5.2 and 9.4).
+The cases of **Base of a target step** decide in their order:
+
+1. A bit range or a bit index of a `UInt` is `S017` "Bit range as a target" at `s` (F82).
+2. An `Instance` handle and a container of handles select in `handleStep`.
+3. A register, a wire, an own output, or a child input, or a part of one, selects a part
+   (`partStep`).
+4. An own input, an entry of an own input family, and a memory are `S017` "`:=` target kind"
+   at `s`, with the base of the step.
+5. Each other base is `S017` "Part as a `:=` target" at `s`.
 -/
-def targetStep (s : Pos) (v : Val) (step : TargetStep) : M Val := do
-  if (step matches .index .. | .range _) && v.uintBase then fail .S017 s bitTargetText
-  unless v.handles || v matches .handle (.inst ..) do fail .S017 s Elab.partText
-  handleStep s v step
+def targetStep (s : Pos) (a : Aim) (step : TargetStep) : M Aim := do
+  let uint := match a with
+    | .part t => (t.piece.ty matches .uint _)
+    | .val v => v.uintBase
+  if (step matches .index .. | .range _) && uint then fail .S017 s bitTargetText
+  let v ← match a with
+    | .part t => return .part (t.withPiece (← partStep s t.piece step))
+    | .val v => pure v
+  if let some t := v.resource? then return .part (t.withPiece (← partStep s t.piece step))
+  unless v.handles || v matches .handle (.inst ..) do
+    if v matches .handle (.mem ..) || (← ownInput v) then fail .S017 s (Elab.kindText v.about)
+    fail .S017 s Elab.partText
+  return .val (← handleStep s v step)
 
 /-!
 The entry of the family `f` of the child behind the `Instance` handle `v`, with the static key
@@ -130,27 +197,27 @@ of a child keeps it for the next step, so the walk does not start again from the
 is an index, and its key selects the entry (`childTarget`). Else it is `S010` "Family as a
 value" at `s`. Each other step selects in `targetStep`.
 -/
-def walkStep (s : Pos) (v : Val) (fam : Option Ident) (step : TargetStep) :
-    M (Val × Option Ident) := do
-  match fam, step with
-  | some f, .index _ kp k => return (← childTarget s v f kp k, none)
-  | some f, _ => fail .S010 s (Elab.familyValueText f.name)
-  | none, .field _ f =>
-    if (← Elab.childFamily v f).isSome then return (v, some f)
-    else return (← targetStep s v step, none)
-  | none, _ => return (← targetStep s v step, none)
+def walkStep (s : Pos) (a : Aim) (fam : Option Ident) (step : TargetStep) :
+    M (Aim × Option Ident) := do
+  match fam, step, a with
+  | some f, .index _ kp k, .val v => return (.val (← childTarget s v f kp k), none)
+  | some f, _, _ => fail .S010 s (Elab.familyValueText f.name)
+  | none, .field _ f, .val v =>
+    if (← Elab.childFamily v f).isSome then return (a, some f)
+    else return (← targetStep s a step, none)
+  | none, _, _ => return (← targetStep s a step, none)
 
 /-!
 The walk of the steps `steps` of a `:=` target that starts at `s`, from the base `v` outward,
 with a pending family `fam` of a child (`walkStep`). A family without its key at the end is
 `S010` "Family as a value" at `s`.
 -/
-def targetWalk (s : Pos) (v : Val) (fam : Option Ident) : List TargetStep → M Val
+def targetWalk (s : Pos) (a : Aim) (fam : Option Ident) : List TargetStep → M Aim
   | [] => match fam with
     | some f => fail .S010 s (Elab.familyValueText f.name)
-    | none => pure v
+    | none => pure a
   | step :: rest => do
-    let (w, fam) ← walkStep s v fam step
+    let (w, fam) ← walkStep s a fam step
     targetWalk s w fam rest
 
 /-!
@@ -206,13 +273,13 @@ entry, as a local root gives its value. A family root without a first index is `
 as a value" at the root, after the indices.
 -/
 def familyTarget (ev : Resolve.Expr → M (Option Out)) (s rp : Pos) (x : String) (id : Nat) :
-    List Sel → M Val
+    List Sel → M Aim
   | .index q [i] :: rest => do
     charge q 1
     let v ← guardedBy .key do return (← need i (← ev i)).value
     let k ← selectionKey rp i.pos x v
     let keys ← targetKeys ev rest
-    targetWalk s (← entryVal i.pos x id k) none keys
+    targetWalk s (.val (← entryVal i.pos x id k)) none keys
   | sels => do
     let _ ← targetKeys ev sels
     fail .S010 rp (Elab.familyValueText x)
@@ -224,7 +291,7 @@ runs the steps from the root outward (`targetWalk`). Another root has no slot, a
 names it in the text of `S017`. The target is an identity, so it opens no window and charges
 no held root.
 -/
-def targetPart (ev : Resolve.Expr → M (Option Out)) (e : Resolve.Expr) : M Val := do
+def targetPart (ev : Resolve.Expr → M (Option Out)) (e : Resolve.Expr) : M Aim := do
   let (root, sels) := (chain e).getD (e, [])
   if let .name rp x (.family id _) := root then return ← familyTarget ev e.pos rp x id sels
   let early ← match root with
@@ -234,17 +301,19 @@ def targetPart (ev : Resolve.Expr → M (Option Out)) (e : Resolve.Expr) : M Val
   let v ← match early with
     | some v => pure v
     | none => targetRoot ev root
-  targetWalk e.pos v none keys
+  targetWalk e.pos (.val v) none keys
 
 /-!
-The target of a `:=` binding: a register, a wire, an own output, or a child input. A handle
-alias and the steps of `targetPart` can select it. Each other part is `S017` at the start of
-the target. `S018` counts the target by its resource.
+The target of a `:=` binding: a register, a wire, an own output, or a child input, or a part of
+one. A handle alias and the steps of `targetPart` can select it. Each other part is `S017` at
+the start of the target. `S018` counts the leaves of the part by its resource.
 -/
 def target (ev : Resolve.Expr → M (Option Out)) (e : Resolve.Expr) : M Elab.Target := do
-  let v ← targetPart ev e
-  match v.resource? with
-  | some t => return t
-  | none => fail .S017 e.pos (Elab.kindText v.about)
+  match ← targetPart ev e with
+  | .part t => return t
+  | .val v =>
+    match v.resource? with
+    | some t => return t
+    | none => fail .S017 e.pos (Elab.kindText v.about)
 
 end Silicon.Source.Eval
