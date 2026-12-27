@@ -39,10 +39,14 @@ inductive UnOp where
   | not | inv | neg
   deriving Repr, DecidableEq, BEq, Inhabited
 
-/-! The infix operators. A name ending in `w` is the wrapping form: `+%`, `-%`, `*%`. -/
+/-!
+The infix operators. A name ending in `w` is the wrapping form: `+%`, `-%`, `*%`. `concat` is the
+concatenation `##` of ADR 0049 (F86).
+-/
 inductive BinOp where
   | lor | land | or | xor | and
   | eq | ne | lt | le | gt | ge
+  | concat
   | shl | shr
   | add | sub | addw | subw
   | mul | div | rem | mulw

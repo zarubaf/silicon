@@ -88,7 +88,7 @@ def UnOp.name : UnOp → String
 def BinOp.name : BinOp → String
   | .lor => "lor" | .land => "land" | .or => "or" | .xor => "xor" | .and => "and"
   | .eq => "eq" | .ne => "ne" | .lt => "lt" | .le => "le" | .gt => "gt" | .ge => "ge"
-  | .shl => "shl" | .shr => "shr"
+  | .concat => "concat" | .shl => "shl" | .shr => "shr"
   | .add => "add" | .sub => "sub" | .addw => "addw" | .subw => "subw"
   | .mul => "mul" | .div => "div" | .rem => "rem" | .mulw => "mulw"
 
@@ -344,13 +344,14 @@ A path prints its parts with `::` between them. An import prints as `import dep 
 def BinOp.text : BinOp → String
   | .lor => "||" | .land => "&&" | .or => "|" | .xor => "^" | .and => "&"
   | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
-  | .shl => "<<" | .shr => ">>"
+  | .concat => "##" | .shl => "<<" | .shr => ">>"
   | .add => "+" | .sub => "-" | .addw => "+%" | .subw => "-%"
   | .mul => "*" | .div => "/" | .rem => "%" | .mulw => "*%"
 
 def BinOp.level : BinOp → Nat
   | .lor => 1 | .land => 2 | .or => 3 | .xor => 4 | .and => 5
   | .eq | .ne | .lt | .le | .gt | .ge => 6
+  | .concat => 7
   | .shl | .shr => 8
   | .add | .sub | .addw | .subw => 9
   | .mul | .div | .rem | .mulw => 10

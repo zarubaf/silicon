@@ -22,7 +22,7 @@ open Lex
 def pairs : List (Char × Char) :=
   [('/', '/'), ('/', '*'), (':', '='), (':', ':'), ('-', '>'), ('=', '>'), ('.', '.'),
    ('+', '%'), ('-', '%'), ('*', '%'), ('=', '='), ('!', '='), ('<', '='), ('>', '='),
-   ('<', '<'), ('>', '>'), ('&', '&'), ('|', '|')]
+   ('<', '<'), ('>', '>'), ('&', '&'), ('|', '|'), ('#', '#')]
 
 /-! The condition on the character after a part. `none` is the end of the text. -/
 inductive Follow where
@@ -218,12 +218,18 @@ theorem Lexes.ws {D : Nat} {c : Char} (h : whitespace c = true) : Lexes D .any [
   have hb : begin p c r = (.top, none) := by simp [begin, h]
   exact run_top hb rfl rfl
 
-/-! A symbol. `shortOk` and `longOk` hold for the symbols that `begin` reads as such. -/
-def shortOk (c : Char) : Bool :=
-  shortSymbols.contains c && !whitespace c && c != '"' && !identStart c && !c.isDigit
+/-!
+A symbol. `shortOk` and `longOk` hold for the symbols that `begin` reads as such. `symStart`
+holds for a character that starts no other token. The first character of `##` is no short
+symbol, so `longOk` needs only `symStart`.
+-/
+def symStart (c : Char) : Bool :=
+  !whitespace c && c != '"' && !identStart c && !c.isDigit
+
+def shortOk (c : Char) : Bool := shortSymbols.contains c && symStart c
 
 def longOk (c d : Char) : Bool :=
-  longSymbols.contains (String.ofList [c, d]) && c != '/' && shortOk c
+  longSymbols.contains (String.ofList [c, d]) && c != '/' && symStart c
 
 /-! The condition after a short symbol: only a pair that starts with it is a risk. -/
 def symFollow (c : Char) : Follow := if pairs.any (·.1 == c) then .sym c else .any
@@ -237,12 +243,17 @@ theorem nest_some {D d : Nat} {t : Token} (hd : d < D) :
     · exact ⟨d - 1, by simp [ho, hc], by omega⟩
     · exact ⟨d, by simp [ho, hc], by omega⟩
 
+theorem symStart_facts {c : Char} (h : symStart c = true) :
+    whitespace c = false ∧ c ≠ '"' ∧ identStart c = false ∧ c.isDigit = false := by
+  simp only [symStart, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨⟨h2, h3⟩, h4⟩, h5⟩ := h
+  exact ⟨h2, h3, h4, h5⟩
+
 theorem shortOk_facts {c : Char} (h : shortOk c = true) :
     shortSymbols.contains c = true ∧ whitespace c = false ∧ c ≠ '"' ∧ identStart c = false ∧
       c.isDigit = false := by
-  simp only [shortOk, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  exact ⟨h1, h2, h3, h4, h5⟩
+  simp only [shortOk, Bool.and_eq_true] at h
+  exact ⟨h.1, symStart_facts h.2⟩
 
 theorem not_pair_follow {c : Char} {r : List Char} (h : (symFollow c).ok r.head? = true) :
     ∀ x, r.head? = some x → pairs.contains (c, x) = false := by
@@ -285,7 +296,7 @@ theorem Lexes.long {D : Nat} {c x : Char} (hc : longOk c x = true) :
   intro d p acc r _ hd
   simp only [longOk, Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
   obtain ⟨⟨hl, hsl⟩, hs⟩ := hc
-  obtain ⟨-, hw, hq, hi, hdg⟩ := shortOk_facts hs
+  obtain ⟨hw, hq, hi, hdg⟩ := symStart_facts hs
   have h0 : c ≠ '0' := by rintro rfl; simp at hdg
   have hb : begin p c (x :: r) = (.skip .top, some ⟨p, .symbol (String.ofList [c, x])⟩) := by
     have h1 := pair_ne (o := some x) hsl

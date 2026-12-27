@@ -64,6 +64,10 @@ exactly as its operand (`RetypeAgrees`). The statements take the leaves as given
 The bit range `x[hi:lo]` and the bit index `x[i]` of a static `UInt` use the function of the core
 `extract` (ADR 0049, F82). These are `Eval.bitsOf` and `Eval.bitOf`. Their rows are
 `extract x lo (hi - lo + 1)` and `extract x i 1` on a constant `x` (`RangeAgrees`, `BitAgrees`).
+
+The concatenation `a ## b` of two static operands uses the function of the core `concat` (ADR
+0049, F86). This is `Eval.concatOf`. Each operand is a `UInt[w]` or a `Bool` (`CatArg`), and the
+row is `concat a b` on the two constants (`CatAgrees`).
 -/
 namespace Silicon.Source.StaticOps
 
@@ -647,6 +651,30 @@ def BitAgrees : Prop :=
     let e (q : Core.Pos) : Ex ctx 1 := .extract q (.const q n x.toNat) i 1 h
     (∀ q, ∃ r, bitOf x i = .bool r ∧ ev vals mems (e q) = BitVec.ofBool r) ∧
       ∀ p, Lowers (Hw.mk p .bool (.extract i 1) [leaf p false n x]) 2 (e (cpos p)).erase
+
+/--
+An operand of `##` (F86): a `UInt[w]` or a `Bool`, with the type of its literal node, its bits,
+and the value of its constant.
+-/
+inductive CatArg : Value → Ty → (w : Nat) → BitVec w → Nat → Prop
+  | uint (w : Nat) (x : BitVec w) : CatArg (.uint w x) (.uint w) w x x.toNat
+  | bool (b : Bool) : CatArg (.bool b) .bool 1 (BitVec.ofBool b) (bit b)
+
+/--
+The concatenation `a ## b` of two static operands (F86): the row `concat a b`. The static result
+`Eval.concatOf` is the function of the core `concat`, and `lower` emits the row for the node
+`concat` that `Eval.catOf` makes of two literals.
+-/
+def CatAgrees : Prop :=
+  ∀ (a b : Value) (ta tb : Ty) (wa wb : Nat) (x : BitVec wa) (y : BitVec wb) (ka kb : Nat)
+    (st : Step) (v : Value) (hw : wa + wb ≤ 65536),
+    CatArg a ta wa x ka → CatArg b tb wb y kb →
+    binary .concat a b = .ok st → st.run () = .ok v →
+    ∀ {ctx} (vals : Valuation ctx) (mems : Memories ctx),
+    let e (q : Core.Pos) : Ex ctx (wa + wb) := .concat q (.const q wa ka) (.const q wb kb) hw
+    (∀ q, v = .uint (wa + wb) (ev vals mems (e q))) ∧
+      ∀ p, Lowers (Hw.mk p (.uint (wa + wb)) (.bin .concat) [litHw p ta a, litHw p tb b]) 3
+        (e (cpos p)).erase
 
 /-! Facts about the lift and the operands. -/
 
@@ -1813,6 +1841,18 @@ theorem static_bit_agrees : BitAgrees := by
   · simp [Core.Semantics.evalExpr, Core.Semantics.evalExtract, ofBool_beq_self]
   · lowers [lowerPack, Flatten.bounded]
 
+/-! The constant of a bit is its `BitVec`. -/
+private theorem ofNat_bit (b : Bool) : BitVec.ofNat 1 (bit b) = BitVec.ofBool b := by
+  cases b <;> rfl
+
+theorem static_cat_agrees : CatAgrees := by
+  intro a b ta tb wa wb x y ka kb st v hw ha hb h1 h2 ctx vals mems
+  refine ⟨fun q => ?_, fun p => ?_⟩
+  · cases ha <;> cases hb <;> simp [binary, concatOf, catBits] at h1 <;> subst h1 <;>
+      simp at h2 <;> subst h2 <;>
+      simp [Core.Semantics.evalExpr, Core.Semantics.evalConcat, ofNat_bit]
+  · cases ha <;> cases hb <;> lowers
+
 /-! A run of `FM` that succeeds splits at its first bind. -/
 private theorem run_bind_ok {x : FM α} {k : α → FM β} {st : Flatten.St} {r : β × Flatten.St}
     (h : (x >>= k).run st = .ok r) :
@@ -1880,7 +1920,7 @@ theorem static_op_agrees :
       ResizeSextAgrees ∧ ReinterpretAgrees ∧ EqLeavesAgrees ∧ NeLeavesAgrees ∧ IfLeafAgrees ∧
       UnpackEnumAgrees ∧ BinderLeafAgrees ∧ BinderBoolAgrees ∧ SelectAgrees ∧ SelectBoolAgrees ∧
       RestAgrees ∧ OnehotAgrees ∧ PackAgrees ∧ PackEnumAgrees ∧ PackDataAgrees ∧
-      UnpackDataAgrees ∧ RetypeAgrees ∧ RangeAgrees ∧ BitAgrees :=
+      UnpackDataAgrees ∧ RetypeAgrees ∧ RangeAgrees ∧ BitAgrees ∧ CatAgrees :=
   ⟨static_bin_agrees, static_cmp_agrees, static_bool_cmp_agrees, static_logic_agrees,
     static_inv_agrees, static_neg_agrees, static_not_agrees, static_shift_agrees,
     static_resize_same_agrees, static_resize_trunc_agrees, static_resize_zext_agrees,
@@ -1889,6 +1929,6 @@ theorem static_op_agrees :
     static_binder_leaf_agrees, static_binder_bool_agrees, static_select_agrees,
     static_select_bool_agrees, static_rest_agrees, static_onehot_agrees, static_pack_agrees,
     static_pack_enum_agrees, static_pack_data_agrees, static_unpack_data_agrees,
-    static_retype_agrees, static_range_agrees, static_bit_agrees⟩
+    static_retype_agrees, static_range_agrees, static_bit_agrees, static_cat_agrees⟩
 
 end Silicon.Source.StaticOps

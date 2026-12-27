@@ -29,10 +29,12 @@ def keywords : List String :=
 
 /-!
 The two-character operators. Longest match prefers them to the one-character ones. `=>` is the
-arrow of a `match` arm (slice 3).
+arrow of a `match` arm (slice 3). `##` is the concatenation of ADR 0049 (F86). `#` alone is no
+token.
 -/
 def longSymbols : List String :=
-  [":=", "::", "->", "=>", "..", "+%", "-%", "*%", "==", "!=", "<=", ">=", "<<", ">>", "&&", "||"]
+  [":=", "::", "->", "=>", "..", "+%", "-%", "*%", "==", "!=", "<=", ">=", "<<", ">>", "&&", "||",
+   "##"]
 
 def shortSymbols : List Char :=
   ['(', ')', '[', ']', '{', '}', ',', ';', ':', '.', '=', '+', '-', '*', '/', '%', '<', '>',
