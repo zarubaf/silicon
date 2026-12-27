@@ -307,7 +307,7 @@ theorem hwStmt_f (he : ∀ e, Follows m (eval k e) (eval m e))
   rw [hwStmt.eq_def k, hwStmt.eq_def m]
   follows [he, ht, instantiate_f he hb, arguments_f he ht, need_f, copy_f, conform_f, static_f,
     lit_f, fresh_f, bindLocal_f, dataType_f, memWord_f, memDepth_f, port_f, resource_f,
-    modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, settle_f, structural_f,
+    modifyBody_f, target_f he, bindTarget_f, sinkValue_f, typedUse_f, staticAt_f, structural_f,
     entryDecl_f he ht, guardedBy_f, keyed_f, externPort_f, declDomain_f he, domainMap_f he]
 
 end walk

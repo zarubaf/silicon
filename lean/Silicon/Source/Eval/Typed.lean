@@ -24,7 +24,7 @@ open Resolve Names
 
 /-! `[]` outside a typed use has no type: `S010` at the `[]`. -/
 def known : Val → M Unit
-  | .pending q _ => fail .S010 q "`[]` needs the type [T; 0] from its context"
+  | .pending q _ => untyped q
   | _ => pure ()
 
 /-!

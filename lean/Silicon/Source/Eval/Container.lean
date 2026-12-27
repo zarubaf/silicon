@@ -312,7 +312,7 @@ value, and an aggregate a lazy reference with no charge (section 9.2). A contain
 passes, so the selection reads only the part that it selects.
 -/
 def baseData (pos : Pos) : Val → M Val
-  | .pending q _ => fail .S010 q "`[]` needs the type [T; 0] from its context"
+  | .pending q _ => untyped q
   | .handle h => do return (← readHandle pos 0 h).val
   | v => pure v
 
@@ -1144,7 +1144,7 @@ def element (pos : Pos) : Val → M (Part × Option Pos)
 def item (pos : Pos) (v : Val) : M Agg := do
   match ← element pos v with
   | (.value v, _) => pure v
-  | (_, q) => fail .S010 (q.getD pos) "`[]` needs the type [T; 0] from its context"
+  | (_, q) => untyped (q.getD pos)
 
 /-! The first `[]` of the elements of a literal that waits for its type. -/
 def waiting (es : List (Part × Option Pos)) : Option Pos := (es.filterMap (·.2)).head?
