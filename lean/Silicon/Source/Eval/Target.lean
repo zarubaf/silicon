@@ -158,8 +158,8 @@ The cases of **Base of a target step** decide in their order:
 
 1. A bit range or a bit index of a `UInt` is `S017` "Bit range as a target" at `s` (F82).
 2. An `Instance` handle and a container of handles select in `handleStep`.
-3. A register, a wire, or an own output, or a part of one, selects a part (`partStep`). A
-   child input is no base of a part yet (#841), so it falls to case 5.
+3. A register, a wire, an own output, or a child input, or a part of one, selects a part
+   (`partStep`).
 4. An own input, an entry of an own input family, and a memory are `S017` "`:=` target kind"
    at `s`, with the base of the step.
 5. Each other base is `S017` "Part as a `:=` target" at `s`.
@@ -172,8 +172,7 @@ def targetStep (s : Pos) (a : Aim) (step : TargetStep) : M Aim := do
   let v ← match a with
     | .part t => return .part (t.withPiece (← partStep s t.piece step))
     | .val v => pure v
-  if let some t@(.own ..) := v.resource? then
-    return .part (t.withPiece (← partStep s t.piece step))
+  if let some t := v.resource? then return .part (t.withPiece (← partStep s t.piece step))
   unless v.handles || v matches .handle (.inst ..) do
     if v matches .handle (.mem ..) || (← ownInput v) then fail .S017 s (Elab.kindText v.about)
     fail .S017 s Elab.partText
