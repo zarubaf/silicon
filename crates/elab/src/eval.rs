@@ -43,6 +43,7 @@ mod place;
 mod ports;
 mod record;
 mod reflect;
+mod select;
 mod source;
 mod store;
 mod string;
@@ -70,6 +71,7 @@ pub use inst::Design;
 use inst::family_value;
 pub(crate) use inst::{Bind, Elab, Inst, Literal, Mem, Sink, elaborate};
 pub(crate) use mem::addr_width;
+use select::untyped;
 use store::{ConstStatus, Slot, Store};
 use typed::Whole;
 use types::prim;
@@ -534,15 +536,6 @@ fn const_ref(i: usize) -> Out {
     })
 }
 
-/// `[]` outside a typed use has no type: `S010` at the `[]`.
-fn no_type<T>(q: Pos) -> Res<T> {
-    fail(
-        Code::S010,
-        q,
-        "`[]` needs the type [T; 0] from its context".to_owned(),
-    )
-}
-
 /// The value of `e`. Only `static_assert` and `error` give no value.
 fn need(e: &Expr, out: Option<Out>) -> Res<Out> {
     need_at(e.pos(), out)
@@ -643,6 +636,11 @@ impl Evaluator<'_> {
                 crate::counters::searched(ps.len() as u64);
                 1 + ps.iter().map(|p| self.part_size(p)).sum::<u64>()
             }
+            Part::Select(s) => {
+                #[cfg(test)]
+                crate::counters::searched(s.arms.len() as u64);
+                1 + s.arms.iter().map(|p| self.part_size(p)).sum::<u64>()
+            }
         }
     }
 
@@ -680,6 +678,28 @@ impl Evaluator<'_> {
         Ok(d)
     }
 
+    /// An operand of a binary operator or an arm of a hardware `if` (Lean `binOperand` and
+    /// `armData`). A select of integers stays, so the operand rule or the arms give its type.
+    fn select_operand(&mut self, pos: Pos, e: &Expr) -> Res<Opnd> {
+        let o = self.eval(e)?;
+        let o = need(e, o)?;
+        if select::is_select_out(&o) {
+            return Ok(Opnd::Static(o));
+        }
+        let d = self.data(pos, o)?;
+        self.arg_hw_opnd(e.pos(), &d)?;
+        Ok(d)
+    }
+
+    /// The operand `e` of the node at `pos` (`select_operand`), which evaluates after the operand
+    /// `a`. The operand `a` waits in the store, so that `e` cannot change the value that `a` read.
+    fn select_operand_after(&mut self, pos: Pos, a: Opnd, e: &Expr) -> Res<(Opnd, Opnd)> {
+        let at = self.store.park(a.into_out());
+        let b = self.select_operand(pos, e)?;
+        let a = Opnd::of_out(self.store.resume_one(at));
+        Ok((a, b))
+    }
+
     /// The root of a read. The root of a place that is the whole argument of a builtin reads no
     /// value, so it has the record `Place`.
     fn eval_root(&mut self, root: &Expr, place: bool) -> Res<Option<Out>> {
@@ -698,15 +718,6 @@ impl Evaluator<'_> {
         r
     }
 
-    /// The operand `e` of the node at `pos`, which evaluates after the operand `a`. The
-    /// operand `a` waits in the store, so that `e` cannot change the value that `a` read.
-    fn operand_after(&mut self, pos: Pos, a: Opnd, e: &Expr) -> Res<(Opnd, Opnd)> {
-        let at = self.store.park(a.into_out());
-        let b = self.operand(pos, e)?;
-        let a = Opnd::of_out(self.store.resume_one(at));
-        Ok((a, b))
-    }
-
     /// A static condition.
     fn test(&self, pos: Pos, s: Seen<'_>) -> Res<bool> {
         match s {
@@ -716,7 +727,7 @@ impl Evaluator<'_> {
                 pos,
                 format!("a condition is a Bool, not {}", v.text(&self.tys)),
             ),
-            Seen::Pending(q, _) => no_type(q),
+            Seen::Pending(q, p) => untyped(q, p),
             s => fail(
                 Code::S011,
                 pos,
@@ -737,7 +748,7 @@ impl Evaluator<'_> {
                 pos,
                 format!("a loop bound is a static Int, not {}", v.text(&self.tys)),
             ),
-            Seen::Pending(q, _) => no_type(q),
+            Seen::Pending(q, p) => untyped(q, p),
             s => fail(
                 Code::S011,
                 pos,
@@ -750,7 +761,7 @@ impl Evaluator<'_> {
     /// no type.
     fn known(&self, out: &Out) -> Res<()> {
         match self.store.seen(out) {
-            Seen::Pending(q, _) => no_type(q),
+            Seen::Pending(q, p) => untyped(q, p),
             _ => Ok(()),
         }
     }
@@ -969,8 +980,10 @@ impl Evaluator<'_> {
 
     /// A binary operator, other than `&&` and `||`, at `pos` on the operands `lhs` and `rhs`.
     fn binary_expr(&mut self, pos: Pos, op: BinOp, lhs: &Expr, rhs: &Expr) -> Res<Option<Out>> {
-        let a = self.operand(pos, lhs)?;
-        let (a, b) = self.operand_after(pos, a, rhs)?;
+        let a = self.select_operand(pos, lhs)?;
+        let (a, b) = self.select_operand_after(pos, a, rhs)?;
+        // The operand rule of a select of integers runs before the checks of the operator.
+        let (a, b) = self.select_pair(pos, op, a, b)?;
         self.comparable(pos, op, &a, &b)?;
         if matches!(op, BinOp::Eq | BinOp::Ne) && (self.opnd_is_agg(&a) || self.opnd_is_agg(&b)) {
             return Ok(Some(Out::Made(self.agg_eq(pos, op, &a, &b)?)));
@@ -1126,11 +1139,12 @@ impl Evaluator<'_> {
                     callee: None,
                 });
                 let arms = self
-                    .operand(pos, yes)
-                    .and_then(|a| self.operand_after(pos, a, no));
+                    .select_operand(pos, yes)
+                    .and_then(|a| self.select_operand_after(pos, a, no));
                 self.guard = saved;
-                let (a, b) = arms?;
-                Ok(Some(Out::Made(self.mux(pos, c, &a, &b)?)))
+                let arms = arms?;
+                let spots = [yes.pos(), no.pos()];
+                Ok(Some(Out::Made(self.if_arms(pos, c, arms, spots)?)))
             }
             Opnd::Static(c) => {
                 if self.test(pos, self.store.seen(&c))? {
@@ -1427,6 +1441,7 @@ impl Evaluator<'_> {
                         ev.copy(*cp, &o)?;
                         ev.static_position(*cp, "a const", &o)?;
                         ev.static_handle(*cp, "a const", t)?;
+                        ev.wait_static(&o)?;
                         let o = ev.settle(*cp, t, o)?;
                         Ok((ev.conform(*cp, t, o)?, t))
                     }

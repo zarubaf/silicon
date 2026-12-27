@@ -2051,7 +2051,7 @@ impl Evaluator<'_> {
     fn item(&self, pos: Pos, v: Val) -> Res<Agg> {
         match Agg::of_val(v) {
             Ok(a) => Ok(a),
-            Err(Val::Pending(q, _)) => super::no_type(q),
+            Err(Val::Pending(q, p)) => super::untyped(q, &p),
             Err(v) => fail(
                 Code::S010,
                 pos,

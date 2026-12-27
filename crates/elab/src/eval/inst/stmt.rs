@@ -497,6 +497,7 @@ impl Evaluator<'_> {
                 let out = self.eval(init)?;
                 let out = need(init, out)?;
                 self.copy(pos, &out)?;
+                self.wait_static(&out)?;
                 let out = self.settle(pos, tid, out)?;
                 Some(self.conform(pos, tid, out)?)
             }

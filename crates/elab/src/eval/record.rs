@@ -105,6 +105,11 @@ impl Evaluator<'_> {
                 let a = need(x, a)?;
                 self.store.resume_one(at);
                 self.charge(pos, self.size(&a))?;
+                // `T(n)` is a typed use of a select of integers (section 5.1).
+                if super::select::is_select_out(&a) {
+                    let p = self.store.part(a);
+                    return Ok(Some(Out::Made(self.select_use(pos, ty, &p)?.into_val())));
+                }
                 Val::Static(self.conform(pos, ty, a)?)
             }
             _ => {

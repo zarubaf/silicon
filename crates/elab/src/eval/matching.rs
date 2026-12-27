@@ -13,11 +13,12 @@ use super::arms::onehot_leaf;
 use super::container::Piece;
 use super::hwops::{Side, share};
 use super::pack::Leaf;
+use super::select::{int_arm, ints_select, pending_select};
 use super::{Evaluator, Guard, GuardKind, Names, Opnd, Out, Res, Slot, at, fail, need};
 use crate::Code;
 use crate::cover::{Cover, all_keys, key_bits, key_lo};
 use crate::hw::Graph;
-use crate::hw::{HwId, Op, Seen, Val};
+use crate::hw::{HwId, Op, Part, Seen, Val};
 use crate::int::{Int, words};
 use crate::limit;
 use crate::ops::{self, Fuel, int_text};
@@ -603,7 +604,8 @@ impl Evaluator<'_> {
             Some(only) if outs.is_empty() => Ok(Some(only)),
             Some(last) => {
                 outs.push(last);
-                let val = self.match_join(pos, sel, keys, outs)?;
+                let spots = arms.iter().map(|a| a.value.pos()).collect();
+                let val = self.match_join(pos, sel, keys, outs, spots)?;
                 Ok(Some(Out::Made(val)))
             }
             None => fail(Code::S021, pos, "the `match` has no arm".to_owned()),
@@ -645,6 +647,11 @@ impl Evaluator<'_> {
             self.bind_binders(payload, bs)?;
             let o = self.eval(&arm.value)?;
             let o = need(&arm.value, o)?;
+            // A select of integers stays, so the arms can make one select (section 5.1).
+            if super::select::is_select_out(&o) {
+                self.store.park(o);
+                continue;
+            }
             let was_ref = o.is_ref();
             let o = match self.data(pos, o)? {
                 Opnd::Hw(h) if was_ref => Out::Named(Val::Hw(h)),
@@ -683,56 +690,15 @@ impl Evaluator<'_> {
         }
     }
 
-    /// Steps 3 to 6 of a hardware `match` at `pos` (section 5.4). `sel` is the selector leaf with
-    /// its mark, `keys` the key of each arm in arm order (none for `_`), and `outs` the arm
-    /// values:
-    ///
-    /// 3. The arm types join as the elements of an array literal, with the join charge (`S010`
-    ///    without a join). Then each arm converts to the joined type.
-    /// 4. The selects `(icmp eq sel k)` build in arm order. Each select first charges the size of
-    ///    a finite value of the type of `sel`, for its key constant, before the constant exists. A
-    ///    select has `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of the
-    ///    joined type. At `u >= 2` it then gets a mark.
-    /// 5. The select of `_` is one node `rest` over the selects, charged `1 + n` before it
-    ///    exists. Then it gets a mark at `L >= 2`.
-    /// 6. The walk over the arms (`arm_walk`), with one `onehot` node for each leaf
-    ///    (`onehot_leaf`). A root of a scalar type gets no walk charge.
-    pub(super) fn match_join(
+    /// Steps 4 and 5 of a hardware `match` at `pos`: the select of each arm in arm order, with
+    /// the select of `_` for an arm `_`. `leaves` is the leaf count `L` of the joined type.
+    fn arm_selects(
         &mut self,
         pos: Pos,
         sel: HwId,
         keys: &[Option<Int>],
-        outs: Vec<Out>,
-    ) -> Res<Val> {
-        let pieces: Vec<Piece<'_>> = outs.into_iter().map(Piece::Out).collect();
-        let mut types = Vec::with_capacity(pieces.len());
-        for p in &pieces {
-            types.push(self.piece_ty(pos, p)?);
-        }
-        let (units, common, clash) =
-            ops::common_of(types, |t, _| *t, &mut self.tys, self.fuel.left());
-        self.fuel.pay_joins(&units).map_err(at(pos))?;
-        if let Some(fault) = clash {
-            return Err(at(pos)(fault));
-        }
-        let Some(joined) = common else {
-            return fail(
-                Code::S010,
-                pos,
-                "the arms of a hardware `match` have no common type; convert each arm to one type"
-                    .to_owned(),
-            );
-        };
-        let mut opnds = Vec::with_capacity(pieces.len());
-        for p in pieces {
-            let p = self.conform_piece(pos, joined, p)?;
-            opnds.push(match p {
-                Piece::Out(o) => Opnd::of_out(o),
-                Piece::New(a) => Opnd::of_out(Out::Made(a.into_val())),
-                Piece::Part(a) => Opnd::of_out(Out::Made(a.clone().into_val())),
-            });
-        }
-        let leaves = self.tys.meta(joined).leaves.to_u64().unwrap_or(u64::MAX);
+        leaves: u64,
+    ) -> Res<Vec<HwId>> {
         #[cfg(test)]
         crate::counters::searched(keys.len() as u64);
         let wild = keys.iter().any(Option::is_none);
@@ -765,6 +731,104 @@ impl Evaluator<'_> {
                 return fail(Code::S010, pos, "an arm has no select".to_owned());
             };
             selected.push(s);
+        }
+        Ok(selected)
+    }
+
+    /// Steps 3 to 6 of a hardware `match` at `pos` (section 5.4). `sel` is the selector leaf with
+    /// its mark, `keys` the key of each arm in arm order (none for `_`), and `outs` the arm
+    /// values:
+    ///
+    /// 3. The arm types join as the elements of an array literal, with the join charge (`S010`
+    ///    without a join). Then each arm converts to the joined type.
+    /// 4. The selects `(icmp eq sel k)` build in arm order. Each select first charges the size of
+    ///    a finite value of the type of `sel`, for its key constant, before the constant exists. A
+    ///    select has `u = L + 1` uses with an arm `_`, else `L`, with `L` the leaf count of the
+    ///    joined type. At `u >= 2` it then gets a mark.
+    /// 5. The select of `_` is one node `rest` over the selects, charged `1 + n` before it
+    ///    exists. Then it gets a mark at `L >= 2`.
+    /// 6. The walk over the arms (`arm_walk`), with one `onehot` node for each leaf
+    ///    (`onehot_leaf`). A root of a scalar type gets no walk charge.
+    ///
+    /// A select of integers has the type `Int` in the join of step 3, and it builds at the joined
+    /// type. Arms that make a select of integers (`ints_select`) join at `Int`, which converts no
+    /// static integer. Their marks count `L = 1`, the leaf count of a scalar type. Step 6 is then
+    /// the compares of the arms, and the `match` waits for its type as a select of integers.
+    /// `spots` holds the positions of the arms (Lean `matchHw`).
+    pub(super) fn match_join(
+        &mut self,
+        pos: Pos,
+        sel: HwId,
+        keys: &[Option<Int>],
+        outs: Vec<Out>,
+        spots: Vec<Pos>,
+    ) -> Res<Val> {
+        let arms: Vec<_> = outs.iter().map(|o| int_arm(self.store.seen(o))).collect();
+        let ints = ints_select(&arms);
+        let compares = if ints {
+            self.compare_data(&outs.iter().collect::<Vec<_>>())
+        } else {
+            Vec::new()
+        };
+        let int = self.tys.mk(Ty::Int);
+        let pieces: Vec<Piece<'_>> = outs.into_iter().map(Piece::Out).collect();
+        let mut types = Vec::with_capacity(pieces.len());
+        for p in &pieces {
+            types.push(match p {
+                Piece::Out(o)
+                    if matches!(self.store.seen(o), Seen::Pending(_, Part::Select(_))) =>
+                {
+                    int
+                }
+                p => self.piece_ty(pos, p)?,
+            });
+        }
+        let (units, common, clash) =
+            ops::common_of(types, |t, _| *t, &mut self.tys, self.fuel.left());
+        self.fuel.pay_joins(&units).map_err(at(pos))?;
+        if let Some(fault) = clash {
+            return Err(at(pos)(fault));
+        }
+        let Some(joined) = common else {
+            return fail(
+                Code::S010,
+                pos,
+                "the arms of a hardware `match` have no common type; convert each arm to one type"
+                    .to_owned(),
+            );
+        };
+        let mut opnds = Vec::with_capacity(pieces.len());
+        let mut parts = Vec::new();
+        for p in pieces {
+            if ints {
+                if let Piece::Out(o) = p {
+                    parts.push(self.store.part(o));
+                }
+                continue;
+            }
+            let p = match p {
+                Piece::Out(o) if matches!(self.store.seen(&o), Seen::Pending(..)) => {
+                    let part = self.store.part(o);
+                    Piece::New(self.select_use(pos, joined, &part)?)
+                }
+                p => p,
+            };
+            let p = self.conform_piece(pos, joined, p)?;
+            opnds.push(match p {
+                Piece::Out(o) => Opnd::of_out(o),
+                Piece::New(a) => Opnd::of_out(Out::Made(a.into_val())),
+                Piece::Part(a) => Opnd::of_out(Out::Made(a.clone().into_val())),
+            });
+        }
+        let leaves = if ints {
+            1
+        } else {
+            self.tys.meta(joined).leaves.to_u64().unwrap_or(u64::MAX)
+        };
+        let selected = self.arm_selects(pos, sel, keys, leaves)?;
+        if ints {
+            self.select_compares(pos, &compares)?;
+            return Ok(pending_select(pos, "match", selected, parts, spots));
         }
         let leaf = |t: &Ty, sides: &[Side<'_>], env: (&mut Fuel, &mut Graph, &mut Types)| {
             onehot_leaf(pos, &selected, t, sides, env)

@@ -115,6 +115,7 @@ impl Evaluator<'_> {
     /// The `S010` of the kind check at the argument `at_arg` (step 4). A user struct
     /// `FieldInfo` has its own text. Each other value is "Argument of `@Struct`".
     fn struct_arg_error<T>(&self, at_arg: Pos, out: &Out) -> Res<T> {
+        self.wait_first(out)?;
         let seen = self.store.seen(out);
         let user = match seen {
             Seen::Static(Value::Array(t, _) | Value::List(t, _)) => {

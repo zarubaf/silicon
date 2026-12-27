@@ -8,7 +8,7 @@
 //! nothing before the charge. The size, the depth, and the number of hardware leaves of an
 //! element come from its stored numbers.
 
-use super::{Evaluator, Out, Res, Store, at, fail, need, no_type};
+use super::{Evaluator, Out, Res, Store, at, fail, need, untyped};
 use crate::Code;
 use crate::agg::Agg;
 use crate::hw::{Graph, Handle, Kind as Resource, Part, Seen, Val};
@@ -200,7 +200,7 @@ impl Evaluator<'_> {
         match p {
             Piece::Out(o) => match Agg::of_val(self.store.take(o)) {
                 Ok(a) => Ok(a),
-                Err(Val::Pending(q, _)) => no_type(q),
+                Err(Val::Pending(q, p)) => untyped(q, &p),
                 Err(v) => fail(
                     Code::S010,
                     pos,
@@ -363,7 +363,8 @@ impl Evaluator<'_> {
     /// A literal that waits, at a typed use of the type `t` at `pos`. The type flows into each
     /// element: `[]` takes the type `[T; 0]`, and a literal of the shape of `t` makes its
     /// elements at the element types of `t`. Then the literal charges as it does at its node.
-    /// Another shape is `S010` at `pos`.
+    /// Another shape is `S010` at `pos`. A select of integers builds when the walk reaches it, in
+    /// source order (`select_use`).
     fn build<'x>(&mut self, pos: Pos, ty: TyId, part: &'x Part) -> Res<Piece<'x>> {
         match part {
             Part::Value(a) => Ok(Piece::Part(a)),
@@ -409,6 +410,7 @@ impl Evaluator<'_> {
                     self.note.as_ref(),
                 ),
             },
+            Part::Select(_) => self.select_use(pos, ty, part).map(Piece::New),
         }
     }
 
@@ -483,6 +485,11 @@ impl Evaluator<'_> {
             Expr::Array { pos, elems } => {
                 let (outs, waiting) = self.elements(elems)?;
                 if let Some(q) = waiting {
+                    // Only selects wait, next to an element of another type: the operand rule.
+                    if self.joins_now(&outs) {
+                        let a = self.array_parts(*pos, outs)?;
+                        return Ok(Some(Out::Made(a.into_val())));
+                    }
                     let parts = outs.into_iter().map(|o| self.store.part(o)).collect();
                     let part = Box::new(Part::Array(*pos, parts));
                     return Ok(Some(Out::Made(Val::Pending(q, part))));
