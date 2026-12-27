@@ -150,7 +150,7 @@ pub fn onehot_to_index(comptime N: Nat, onehot: [Bool; N]) -> UInt[index_width(N
     let W = index_width(N);
     let mut result: UInt[W] = 0;
     comptime for i in 1..N {
-        result = result | (if (onehot[i]) { UInt[W](i) } else { 0 });
+        result = result | (if (onehot[i]) { i } else { 0 });
     }
     return result;
 }
