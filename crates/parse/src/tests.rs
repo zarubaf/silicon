@@ -83,6 +83,7 @@ fn sx(e: &Expr) -> String {
         Expr::Builtin { args, .. } => bx(args),
         Expr::ArrayType { elem, len, .. } => format!("(arraytype {} {})", tx(elem), sx(len)),
         Expr::FnType { params, ret, .. } => format!("(fntype {})", fx(params, ret)),
+        Expr::Range { base, hi, lo, .. } => format!("(range {} {} {})", sx(base), sx(hi), sx(lo)),
     }
 }
 
@@ -1103,6 +1104,55 @@ fn container_expressions() {
     ] {
         assert_eq!(shape(input), want, "{input}");
     }
+}
+
+#[test]
+fn bit_ranges_dump_like_lean() {
+    let dump = |source: &str| {
+        let parsed = parse(source);
+        assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
+        parsed.dump().unwrap().unwrap()
+    };
+    let e = |x: &str| {
+        dump(&format!("const X: T = {x};"))
+            .strip_prefix("(const \"X\" (name \"T\") ")
+            .and_then(|d| d.strip_suffix(")\n"))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(e("x[7:4]"), "(range (name \"x\") (num 7) (num 4))");
+    assert_eq!(e("x[3]"), "(index (name \"x\") ((num 3)))");
+    assert_eq!(
+        e("x[b::W - 1:0]"),
+        "(range (name \"x\") (binary sub (path \"b\" \"W\") (num 1)) (num 0))"
+    );
+    assert_eq!(
+        e("insn[19:15][1:0]"),
+        "(range (range (name \"insn\") (num 19) (num 15)) (num 1) (num 0))"
+    );
+    assert_eq!(shape("f(x)[3:0] + 1"), "(add (range (call f x) 3 0) 1)");
+    assert_eq!(
+        shape("x[if (c) { 1 } else { 2 }:0]"),
+        "(range x (if c 1 2) 0)"
+    );
+    assert_eq!(shape("regs[3][7:0]"), "(range (index regs 3) 7 0)");
+    assert_eq!(shape("x.f[3:0]"), "(range (field x f) 3 0)");
+}
+
+#[test]
+fn a_bit_range_has_two_bounds_and_no_type_takes_one() {
+    for (input, col) in [
+        ("const X: T = x[1:0, 2];", 19),
+        ("const X: T = x[1:0:2];", 19),
+        ("const X: T = x[1:];", 18),
+        ("const X: T = x[:0];", 16),
+        ("const X: T = x[7::0];", 17),
+        ("const X: UInt[7:0] = 0;", 16),
+    ] {
+        assert_eq!(first_error(input), Some((Code::S001, 1, col)), "{input}");
+    }
+    let parsed = parse("const X: T = x[1:0, 2];");
+    assert_eq!(parsed.errors[0].message, "expected `,` or `]`");
 }
 
 #[test]
