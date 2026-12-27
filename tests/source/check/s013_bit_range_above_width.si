@@ -1,0 +1,9 @@
+// S013: the high bound of a bit range is below the width of its operand, at that bound.
+// TOP M()
+module M() domains() {
+    input insn: UInt[32];
+    output y: UInt[4];
+    // expected-error S013 @+2
+    // expected-message: the bit range [33:30] is out of range for UInt[32]; use bounds from 31 down to 0
+    y := insn[33:30];
+}
