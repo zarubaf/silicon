@@ -1,0 +1,12 @@
+// S013: the low bound of a bit range is at least 0, at that bound.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    // expected-error S013 @+2
+    // expected-message: the bit range [3:-1] is out of range for UInt[8]; use bounds from 7 down to 0
+    o := x[3:-1][3:0];
+    b := x[3];
+}

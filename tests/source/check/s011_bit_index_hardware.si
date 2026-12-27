@@ -1,0 +1,12 @@
+// S011: a bit index is static; a selection by a signal is explicit in the library.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    let i = x;
+    o := x[3:0];
+    // expected-error S011 @+1
+    b := x[i];
+}

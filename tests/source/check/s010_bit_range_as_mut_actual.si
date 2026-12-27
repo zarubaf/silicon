@@ -1,0 +1,17 @@
+// S010: a bit range of a `UInt` is no place, also as the actual of a `mut` parameter.
+// TOP M()
+fn g(mut a: UInt[4]) -> Bool {
+    return true;
+}
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    let mut v = x;
+    // expected-error S010 @+2
+    // expected-message: a bit range or a bit index is not a place; assign the whole value, for example `v = b::cat(v[7:4], x);`
+    let t = g(v[3:0]);
+    o := v[7:4];
+    b := t;
+}

@@ -3,6 +3,6 @@
 module M() {
     mem m: [UInt[8]; 4];
     // expected-error S010 @+2
-    // expected-message: an index needs an array, a list, or a tuple, not a memory
+    // expected-message: an index needs an array, a list, a tuple, or a UInt, not a memory; remove the index
     let t = @TypeOf(m[0]);
 }

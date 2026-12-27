@@ -1,0 +1,12 @@
+// S010: a bit index needs a UInt, so a signed value takes a `reinterpret` first.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    o := x[3:0];
+    // expected-error S010 @+2
+    // expected-message: an index of hardware SInt[8] needs a UInt; write `reinterpret(UInt[8], x)[i]`
+    b := s[3];
+}

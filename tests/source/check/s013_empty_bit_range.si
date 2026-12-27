@@ -1,0 +1,9 @@
+// S013: a range of no bits, as `x[N - 1:0]` with `N = 0`, has its own text at `hi`.
+// TOP M(0)
+module M(comptime N: Nat) domains() {
+    input x: UInt[8];
+    output o: UInt[8];
+    // expected-error S013 @+2
+    // expected-message: the bit range [-1:0] has no bits; a range has at least one bit, so guard the case with `comptime if`
+    o := resize(UInt[8], x[N - 1:0]);
+}

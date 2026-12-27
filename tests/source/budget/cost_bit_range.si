@@ -1,0 +1,12 @@
+// A bit range and a bit index of a hardware `UInt` each make one `extract` node. The fuel equal
+// to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 108
+// TOP M()
+module M() {
+    input x: UInt[8];
+    input s: SInt[8];
+    output o: UInt[4];
+    output b: Bool;
+    o := x[7:4];
+    b := x[3];
+}

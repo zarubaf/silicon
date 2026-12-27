@@ -1,0 +1,27 @@
+// The bit range `x[hi:lo]` and the bit index `x[i]` of a `UInt` (ADR 0049): a range gives
+// `UInt[hi - lo + 1]`, an index gives `Bool`, and a chain reads from left to right.
+// TOP M()
+module M() domains() {
+    input x: UInt[8];
+    input r: [UInt[8]; 2];
+    output hi: UInt[4];
+    output lo: UInt[4];
+    output top: Bool;
+    output low: Bool;
+    output mid: UInt[2];
+    output elem: UInt[3];
+    output one: UInt[1];
+    output s: UInt[4];
+    hi := x[7:4];
+    lo := x[3:0];
+    top := x[7];
+    low := x[0];
+    mid := x[7:2][3:2];
+    elem := r[1][6:4];
+    one := x[2:2];
+    s := UInt[8](165)[7:4] +% x[3:0];
+}
+// STEP in=(r.0 0 r.1 112 x 165) out=(elem 7 hi 10 lo 5 low true mid 2 one 1 s 15 top true)
+// STEP in=(r.0 0 r.1 0 x 0) out=(elem 0 hi 0 lo 0 low false mid 0 one 0 s 10 top false)
+// STEP in=(r.0 0 r.1 255 x 255) out=(elem 7 hi 15 lo 15 low true mid 3 one 1 s 9 top true)
+// STEP in=(r.0 255 r.1 80 x 18) out=(elem 5 hi 1 lo 2 low false mid 1 one 0 s 12 top false)

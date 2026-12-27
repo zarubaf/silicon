@@ -1,0 +1,18 @@
+// A `:` after the first expression in the `[` of a postfix form makes a bit range (ADR 0049). A
+// bound is a full expression, a chain reads from left to right, and a bit index is an index.
+const A: T = x[7:4];
+const B: T = x[3];
+const C: T = x[N - 1:0];
+const D: T = x[b::W - 1:0];
+const E: T = x[if (c) { 1 } else { 2 }:0];
+const F: T = regs[3][7:0];
+const G: T = insn[19:15][1:0];
+const H: T = f(x)[3:0] + 1;
+const I: T = x.f[3:0];
+const J: T = @TypeOf(x[3:0]);
+fn f() -> Bool {
+    v[3:0] = p;
+    r[3] := b;
+    a.f[7:4][1:0] := b;
+    return true;
+}

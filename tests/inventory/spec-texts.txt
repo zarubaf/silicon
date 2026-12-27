@@ -158,7 +158,6 @@ unlisted | S010 an element of the tuple has no type | 354
 unlisted | S010 an extract is hardware | 354
 unlisted | S010 an index is a static integer, not {} | 354
 unlisted | S010 an index needs a string | 354
-unlisted | S010 an index needs an array, a list, or a tuple, not | 354
 unlisted | S010 an index of a value has one argument | 354
 unlisted | S010 an instance needs a module | 354
 unlisted | S010 enum {} has no entry | 354
@@ -349,24 +348,8 @@ pin | S003 No item in the file | 840
 lean | S023 Digest of a directory | 840
 rust | S023 Digest of a directory | 840
 pin | S023 Digest of a directory | 840
-# The texts of a bit range and a bit index (#835, ADR 0049): the spec slice adds the rows and
-# the new text of "Index of a value". The implementation slice removes the `lean`, `rust`, and
-# `pin` lines, and the `unlisted` line of the old index text. The text "Bit range of a type"
-# names no fix after a `; ` in ADR 0049.
+# The text "Bit range of a type" names no fix after a `; ` in ADR 0049 (#835).
 fix | S010 Bit range of a type | 835
-lean | S010 Index of a value | 835
-pin | S010 Index of a value | 835
-pin | S010 Bit index of other data | 835
-pin | S010 Bit range of a container | 835
-pin | S010 Bit range of other data | 835
-pin | S010 Bit range of a static value | 835
-pin | S010 Bit range of a type | 835
-pin | S010 Bit range as a place | 835
-pin | S017 Bit range as a target | 835
-pin | S013 Bit out of range | 835
-pin | S013 Bit range out of range | 835
-pin | S013 Reversed bit range | 835
-pin | S013 Empty bit range | 835
 # The texts of a select of integers and of a width call (#836, ADR 0050): the spec slice adds four
 # rows. The slices of inference and of the width form bring them into Lean and Rust and pin them,
 # and they remove these lines.
