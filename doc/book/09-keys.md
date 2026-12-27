@@ -394,7 +394,7 @@ Neither module has an array port in the SystemVerilog. Here, the two forms give 
 | Which types do the parts have? | One element type | A type for each entry |
 | Which keys exist? | 0 to `N - 1` | The keys of the declarations, in any order and with gaps |
 | Is the whole a value? | Yes: a `let` and a register can hold it, and a function can take it as an argument | No: the error `S010` |
-| How many `:=` bind an output or an input of a child? | One for the whole port. A `:=` to one element is the error `S017` (`group_part.si`) | One for each entry |
+| How many `:=` bind an output or an input of a child? | One for the whole port, or one for each element (`group_part.si`) | One for each entry |
 | What does `len(w)` give? | `N`. For a static position, hold it in a `let` first (`group_len_fixed.si`) | The error `S010` |
 | What does `@ports(u)` give for a child `u`? | One `PortInfo` with the type `[T; N]` (`group_ports.si`) | One `PortInfo` for each entry, with its key |
 | Can a signal select a part? | No: an index is static | No: a key is static |
@@ -408,10 +408,10 @@ The length of an array is static, and a parameter can give it. An array thus als
 
 ### Three rows of the table as tests
 
-**One `:=` for an array input.** [`group_part.si`](../../tests/source/book/ch09/group_part.si) binds the elements of an array input of a child one by one:
+**The elements of an array input.** [`group_part.si`](../../tests/source/book/ch09/group_part.si) binds the elements of an array input of a child one by one:
 
 ```si ch09/group_part.si
-// Chapter 9: a `:=` binds the whole array input of a child, not one element.
+// Chapter 9: a `:=` can bind one element of an array input of a child, and each element has one binding.
 // TOP Both()
 module ArraySum() domains() {
     input word: [UInt[8]; 2];
@@ -422,15 +422,15 @@ module Both() domains() {
     input x: UInt[8];
     output y: UInt[8];
     instance a = ArraySum();
-    // expected-error S017 @+2
-    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
     a.word[0] := x;
     a.word[1] := x;
     y := a.sum;
 }
+// STEP in=(x 3) out=(y 6)
+// STEP in=(x 200) out=(y 144)
 ```
 
-`S017` is the code of the resource rule. Chapter 5 showed it for a register, and an input of a child follows the same rule. Build the array first, and bind the input one time: `a.word := [x, x];`.
+Each element of the input has exactly one binding, as chapter 5 shows for a register. One `:=` of the whole array binds the same leaves: `a.word := [x, x];`.
 
 **The length in a loop.** `len(word)` gives the length of an array port. The bound of a `comptime for` is a static position, and a static position does not name a port. [`group_len.si`](../../tests/source/book/ch09/group_len.si) has the call in the bound:
 
@@ -707,7 +707,6 @@ Note: the v0.1 language proposal has the port families, the keys, and the five b
 | `S005` | A key of a family and the bound of a loop are static positions | `family_index.si`, `group_len.si` |
 | `S010` | A handle type is not hardware data, and a key names a part that exists | `typeof_register.si`, `field_missing.si` |
 | `S013` | A selection names a key that the body declared before it | `family_key.si` |
-| `S017` | A `:=` binds the whole array input of a child | `group_part.si` |
 | `S022` | A public name is an identifier, and it is not a keyword | `keyed_name.si` |
 
 Chapter 10 puts modules into packages, and it brings a module that has no Silicon body: the `extern module`.
