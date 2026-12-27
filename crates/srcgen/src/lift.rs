@@ -1995,7 +1995,7 @@ mod tests {
     fn each_memory_and_aggregate_kind_occurs_in_a_tenth_of_the_designs() {
         type Has = fn(&str) -> bool;
         let texts = lifted_sample();
-        let kinds: [(&str, Has); 8] = [
+        let kinds: [(&str, Has); 10] = [
             ("memory", |t| t.contains("    mem ")),
             ("tuple", |t| t.contains(": (UInt[")),
             ("array", |t| {
@@ -2016,6 +2016,8 @@ mod tests {
                     l.contains(" := ") && target.starts_with("g_") && target.contains(['.', '['])
                 })
             }),
+            ("record literal", |t| t.contains(" { f")),
+            ("update form", |t| t.contains(", ..") || t.contains("{ ..")),
         ];
         for (kind, has) in kinds {
             let count = texts.iter().filter(|t| has(t)).count();
