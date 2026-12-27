@@ -641,7 +641,7 @@ impl Evaluator<'_> {
         for key in keys {
             #[cfg(test)]
             crate::counters::add(crate::counters::Count::Queried, 1);
-            ty = self.ty_step(ty, key)?;
+            ty = self.ty_step_key(ty, key)?.1;
         }
         walk.part = Part::Type(ty);
         walk.known = Known::Not;
@@ -727,16 +727,17 @@ impl Evaluator<'_> {
     /// The step `key` on a part of the data type `ty` (section 9.3). A field selects the field
     /// type of a struct, a selector the element type of a tuple, and an index the element type of
     /// an array or a tuple, with the range of the type. The text of an error names the part as a
-    /// reference of `ty` does.
-    fn ty_step(&mut self, ty: TyId, key: &Key<'_>) -> Res<TyId> {
+    /// reference of `ty` does. The result is the number of the part and its type (Lean
+    /// `tyStepKey`). A bit and a bit range give the low bit as the number.
+    pub(super) fn ty_step_key(&mut self, ty: TyId, key: &Key<'_>) -> Res<(usize, TyId)> {
         match key {
             Key::Field(pos, field) => self.field_ty(ty, *pos, field),
             Key::Select(pos, lit, number) => self.select_ty(ty, (*pos, *lit), number),
             Key::Named(n) => self.named_ty(n, ty),
             // A bit index of a `UInt` gives a `Bool` (F82).
             Key::Index(_, key_pos, index) if let Ty::UInt(w) = *self.tys.get(ty) => {
-                bit_index(*key_pos, w, index)?;
-                Ok(self.tys.mk(Ty::Bool))
+                let bit = bit_index(*key_pos, w, index)?;
+                Ok((bit as usize, self.tys.mk(Ty::Bool)))
             }
             Key::Index(pos, key_pos, index) => self.index_ty(ty, (*pos, *key_pos), index),
             Key::Range(b) => self.range_ty(ty, b),
@@ -745,15 +746,15 @@ impl Evaluator<'_> {
 
     /// The index `index` at the node `pos`, with its key at `key_pos`, of a part of the data type
     /// `ty`: the element type of an array or a tuple, with the range of the type.
-    fn index_ty(&self, ty: TyId, (pos, key_pos): (Pos, Pos), index: &Index) -> Res<TyId> {
+    fn index_ty(&self, ty: TyId, (pos, key_pos): (Pos, Pos), index: &Index) -> Res<(usize, TyId)> {
         let part = match self.tys.get(ty) {
             Ty::Array(elem, count) => {
-                Self::within(key_pos, count.to_u64().unwrap_or(u64::MAX), index)?;
-                Some(*elem)
+                let at = Self::within(key_pos, count.to_u64().unwrap_or(u64::MAX), index)?;
+                Some((at, *elem))
             }
             Ty::Tuple(parts) => {
                 let at = Self::within(key_pos, parts.len() as u64, index)?;
-                parts.get(at).copied()
+                parts.get(at).map(|t| (at, *t))
             }
             _ => None,
         };
@@ -768,16 +769,16 @@ impl Evaluator<'_> {
     }
 
     /// The field `field` at `pos` of a part of the data type `ty`.
-    fn field_ty(&self, ty: TyId, pos: Pos, field: &Ident) -> Res<TyId> {
+    fn field_ty(&self, ty: TyId, pos: Pos, field: &Ident) -> Res<(usize, TyId)> {
         self.field_ty_by(ty, pos, self.field_name(field))
     }
 
     /// The field `f` at `pos` of a part of the data type `ty`.
-    fn field_ty_by(&self, ty: TyId, pos: Pos, f: FieldName<'_>) -> Res<TyId> {
+    fn field_ty_by(&self, ty: TyId, pos: Pos, f: FieldName<'_>) -> Res<(usize, TyId)> {
         match self.tys.get(ty) {
             Ty::Enum(_) => self.enum_field_error(pos, &f.shown(), ty),
             Ty::Struct(_) => match self.struct_field_by(ty, f) {
-                Some((_, field_ty)) => Ok(field_ty),
+                Some(found) => Ok(found),
                 None => super::record::no_field(pos, &self.tys.text(ty), &f.shown()),
             },
             _ => fail(
@@ -791,7 +792,7 @@ impl Evaluator<'_> {
     /// The `@field` step `n` of a query operand on the part of the data type `ty` (Lean
     /// `queryField`). The checks of its key charge the size of a name that the step did not pay
     /// yet, and the selection is the step of a field or an index in the type.
-    fn named_ty(&mut self, n: &Named<'_>, ty: TyId) -> Res<TyId> {
+    fn named_ty(&mut self, n: &Named<'_>, ty: TyId) -> Res<(usize, TyId)> {
         let plan = self.named_plan(n, At::Ty(ty), self.store.value(&n.key))?;
         Self::pay_unpaid(&mut self.fuel, n, &plan)?;
         self.named_ty_by(n, ty, &plan)
@@ -799,7 +800,12 @@ impl Evaluator<'_> {
 
     /// The part type of the `@field` step `n` on the part of the data type `ty`, after the checks
     /// of its key (`plan`) and the charge of its name.
-    fn named_ty_by(&self, n: &Named<'_>, ty: TyId, plan: &super::field::Plan<'_>) -> Res<TyId> {
+    fn named_ty_by(
+        &self,
+        n: &Named<'_>,
+        ty: TyId,
+        plan: &super::field::Plan<'_>,
+    ) -> Res<(usize, TyId)> {
         match *plan {
             super::field::Plan::Name(name) => {
                 let f = FieldName {
@@ -847,17 +853,13 @@ impl Evaluator<'_> {
 
     /// The selector `.number` at `pos`, with its literal at `lit`, of a part of the data type
     /// `ty`.
-    fn select_ty(&self, ty: TyId, (pos, lit): (Pos, Pos), number: &Nat) -> Res<TyId> {
+    fn select_ty(&self, ty: TyId, (pos, lit): (Pos, Pos), number: &Nat) -> Res<(usize, TyId)> {
         match self.tys.get(ty) {
             Ty::Enum(_) => self.enum_field_error(pos, &selector_text(number), ty),
             Ty::Tuple(parts) => {
-                match number
-                    .as_str()
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|at| parts.get(at))
-                {
-                    Some(part) => Ok(*part),
+                let at = number.as_str().parse::<usize>().ok();
+                match at.and_then(|at| Some((at, *parts.get(at)?))) {
+                    Some(part) => Ok(part),
                     None => fail(
                         Code::S013,
                         lit,
