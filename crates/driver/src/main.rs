@@ -2,6 +2,7 @@
 //! The `silicon` command-line tool.
 
 mod cli;
+mod discover;
 mod validate;
 
 use std::io::{self, Write};

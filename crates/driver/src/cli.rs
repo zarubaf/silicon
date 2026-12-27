@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The commands of `silicon` and their exit codes (spec section 6.4.2).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, BufRead, Read, Write};
@@ -19,6 +20,7 @@ use core_ir::vectors::{parse_input, print_output};
 use core_ir::{ast, typed};
 use parse::ast::Pos;
 
+use crate::discover;
 use crate::validate::{Elaborated, Verdict, certify, validate, validate_elaboration};
 
 #[derive(Parser)]
@@ -462,7 +464,7 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
             top,
             out: prefix,
         } => with_sources(file, deps, out, |sources| {
-            let prefix = prefix.clone().unwrap_or_else(|| file.with_extension(""));
+            let prefix = prefix.clone().unwrap_or_else(|| default_prefix(file));
             named(&prefix)?;
             build_source(sources, deps, top, budget, validation, &prefix)
         }),
@@ -530,6 +532,26 @@ fn dispatch(command: &Command, input: impl BufRead, out: &mut impl Write) -> Res
     }
 }
 
+/// The path of the root of `sources` when it is a root directory (F83).
+fn root_directory(sources: &Sources) -> Option<&Path> {
+    if sources.files.members.contains_key(&0) {
+        sources.paths.first().map(PathBuf::as_path)
+    } else {
+        None
+    }
+}
+
+/// The prefix of the artifacts of `build` without `--out` (section 8.1): the root file without
+/// its extension, or a root directory without its last `/` (F83). Thus `lib/rocket/` gives
+/// `lib/rocket.sil`, next to the directory and outside it.
+fn default_prefix(file: &Path) -> PathBuf {
+    if file.is_dir() {
+        file.components().collect()
+    } else {
+        file.with_extension("")
+    }
+}
+
 /// The source files of a command: the root alone, or the workspace of a dependency map.
 type Files = package::Workspace<String>;
 
@@ -572,16 +594,44 @@ fn with_sources<W: Write>(
     write_output(output, out)
 }
 
-/// The source files of the root file `file`: the root alone, or the workspace of the map of
+/// A directory of a command (section 11.6, F83), as Lean `Cli.readDirectory`: the listing to
+/// hash, the text of its member, and the name of the member.
+fn read_directory(dir: &Path) -> Result<(Vec<u8>, String, String), Usage> {
+    let members = discover::members(dir).map_err(Usage)?;
+    let [m] = members.as_slice() else {
+        return Err(Usage(format!(
+            "{}: the directory has no member (rule 8)",
+            dir.display()
+        )));
+    };
+    let listing = package::listing(&[(m.name.as_str(), m.bytes.as_slice())]);
+    Ok((listing, m.text.clone(), m.name.clone()))
+}
+
+/// The root of a command, as Lean `Cli.readRoot`: a file, or a root directory (section 9.7,
+/// F83). The type of the path in the file system decides, and a link to a directory names a
+/// directory. The result is the text and the name of the member of a directory.
+fn read_root(file: &Path) -> Result<(String, Option<String>), Usage> {
+    if file.is_dir() {
+        let (_, text, name) = read_directory(file)?;
+        return Ok((text, Some(name)));
+    }
+    Ok((read_source(file)?, None))
+}
+
+/// The source files of the root `file`: the root alone, or the workspace of the map of
 /// `--deps` after pass 0 (section 6.2), as Lean `Cli.withFiles`. The steps come in order: the
-/// map file, the checks of the map, the root file, the package files in index order, the Lean
-/// files in file order (slice 6a), and the digests. A missing file and a file that is not valid
-/// UTF-8 are usage errors. An `S023`
-/// prints without a file. A path of the map is relative to the directory of the map.
+/// map file, the checks of the map, the root, the packages in index order, the Lean files in
+/// file order (slice 6a), and the digests. A missing file, a file that is not valid UTF-8, and a
+/// broken rule of the discovery are usage errors. An `S023` prints without a file. A path of the
+/// map is relative to the directory of the map.
 fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage> {
     let Some(map_path) = &deps.deps else {
+        let (root, name) = read_root(file)?;
+        let mut files = Files::from(root);
+        files.members.extend(name.map(|n| (0, n)));
         return Ok(Ok(Sources {
-            files: Files::from(read_source(file)?),
+            files,
             paths: vec![file.to_path_buf()],
         }));
     };
@@ -589,7 +639,7 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
         Ok(map) => map,
         Err(e) => return Ok(Err(report_line(None, e.code, e.pos, &e.message))),
     };
-    let root = read_source(file)?;
+    let (root, root_name) = read_root(file)?;
     let dir = map_path.parent().unwrap_or(Path::new(""));
     let read = |path: &str| {
         let path = dir.join(path);
@@ -599,12 +649,20 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
             .to_owned();
         Ok((read, text))
     };
-    let (bytes, texts): (Vec<_>, Vec<_>) = map
-        .paths()
-        .map(read)
-        .collect::<Result<Vec<_>, Usage>>()?
-        .into_iter()
-        .unzip();
+    let mut bytes = Vec::new();
+    let mut texts = Vec::new();
+    let mut members: BTreeMap<usize, String> = root_name.into_iter().map(|n| (0, n)).collect();
+    for (i, path) in map.paths().enumerate() {
+        let (b, t) = if path.ends_with('/') {
+            let (listing, text, name) = read_directory(&dir.join(path))?;
+            members.insert(i + 1, name);
+            (listing, text)
+        } else {
+            read(path)?
+        };
+        bytes.push(b);
+        texts.push(t);
+    }
     let leans: Vec<_> = map
         .lean_paths()
         .map(|path| read(path).map(|(bytes, _)| bytes))
@@ -613,10 +671,9 @@ fn read_files(file: &Path, deps: &Deps) -> Result<Result<Sources, Output>, Usage
         return Ok(Err(report_line(None, e.code, e.pos, &e.message)));
     }
     let paths = map_inputs(file, map_path, map.paths().chain(map.lean_paths()));
-    Ok(Ok(Sources {
-        files: map.workspace(root, texts),
-        paths,
-    }))
+    let mut files = map.workspace(root, texts);
+    files.members = members;
+    Ok(Ok(Sources { files, paths }))
 }
 
 /// The input files that the arguments of a command name, before pass 0 runs: the root file,
@@ -887,7 +944,7 @@ fn canonical(design: &ast::Design) -> String {
 }
 
 /// The name map of the checked design `c` of `files` (section 7.1). A position in a dependency
-/// names the path of its file in the file table (`Workspace::table`).
+/// or a member names the path of its error line (`Workspace::table`).
 fn name_map(files: &Files, c: &Checked) -> String {
     c.design.name_map(&files.table())
 }
@@ -1019,6 +1076,7 @@ fn build_source(
     }
     let verdict = validate_elaboration(
         files.root.as_bytes(),
+        root_directory(sources),
         top,
         &artifacts.sil,
         &artifacts.names,
@@ -1074,6 +1132,7 @@ fn certify_source(
         }
         let verdict = validate_elaboration(
             files.root.as_bytes(),
+            root_directory(sources),
             top,
             &artifacts.sil,
             &artifacts.names,
