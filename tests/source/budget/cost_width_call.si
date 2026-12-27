@@ -1,0 +1,13 @@
+// A width call charges as a call of a builtin: its node, its name, its arguments, and their copies.
+// Then the conversion charges the size of the receiver plus the size of the result (cost spec, ADR 0050).
+// The fuel equal to the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 110
+// TOP M()
+module M() domains() {
+    output a: UInt[8];
+    output b: SInt[8];
+    output c: UInt[128];
+    a := 0x13.u(8);
+    b := (-5).s(8);
+    c := u(1 << 100, 128);
+}

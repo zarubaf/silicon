@@ -1,0 +1,8 @@
+// S012: a width call checks the fit at the call, with the text of `UInt[4](255)` (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[4];
+    // expected-error S012 @+2
+    // expected-message: 255 does not fit UInt[4]; use a value in the range of UInt[4]
+    o := 0xFF.u(4);
+}

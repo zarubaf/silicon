@@ -1,0 +1,8 @@
+// S010: the width of a width call is a `Nat`, not a `Bool` (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: expected Nat, but the value is Bool
+    o := 1.u(true);
+}

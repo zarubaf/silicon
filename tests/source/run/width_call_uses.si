@@ -1,0 +1,22 @@
+// A width call next to the other forms: a concatenation, a bit range, `~`, the arms of a hardware `if`, and a minus in parentheses (ADR 0050).
+// A minus before a name with a width call keeps its meaning: `-X.u(8)` is `-(X.u(8))`, which wraps.
+// TOP M()
+const X: Int = 1;
+module M() domains() {
+    input c: Bool;
+    input x: UInt[4];
+    output a: UInt[6];
+    output b: UInt[4];
+    output d: UInt[32];
+    output e: UInt[8];
+    output f: UInt[8];
+    output g: UInt[8];
+    a := x ## 0.u(2);
+    b := 0x13.u(7)[3:0];
+    d := ~3.u(32);
+    e := if (c) { 1.u(8) } else { 2.u(8) };
+    f := -(1.u(8));
+    g := -X.u(8);
+}
+// STEP in=(c true x 5) out=(a 20 b 3 d 4294967292 e 1 f 255 g 255)
+// STEP in=(c false x 15) out=(a 60 b 3 d 4294967292 e 2 f 255 g 255)

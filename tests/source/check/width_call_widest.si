@@ -1,0 +1,6 @@
+// The widest width call: `W` is 65536 (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[65536];
+    o := 1.u(65536);
+}

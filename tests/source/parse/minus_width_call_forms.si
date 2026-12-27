@@ -1,0 +1,7 @@
+// A minus keeps its meaning where no number stands directly after it, or where a binary `-` stands (ADR 0050).
+const A: UInt[8] = -(1.u(8));
+const B: SInt[8] = (-1).s(8);
+const C: UInt[8] = -x.u(8);
+const D: UInt[8] = a - 1.u(8);
+const E: UInt[8] = -1.f(8);
+const F: UInt[8] = ~1.u(8);

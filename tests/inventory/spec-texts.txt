@@ -351,11 +351,3 @@ rust | S023 Digest of a directory | 840
 pin | S023 Digest of a directory | 840
 # The text "Bit range of a type" names no fix after a `; ` in ADR 0049 (#835).
 fix | S010 Bit range of a type | 835
-# The texts of a select of integers and of a width call (#836, ADR 0050): the spec slice adds four
-# rows. The slices of inference and of the width form bring them into Lean and Rust and pin them,
-# and they remove these lines.
-rust | S001 Minus before a width call | 836
-pin | S001 Minus before a width call | 836
-rust | S010 Width of a value that is no integer | 836
-pin | S010 Width of a value that is no integer {g}=u | 836
-pin | S010 Width of a value that is no integer {g}=s | 836

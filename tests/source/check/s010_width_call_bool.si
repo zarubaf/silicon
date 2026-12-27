@@ -1,0 +1,8 @@
+// S010: the receiver of a width call is a static integer, not a `Bool` (ADR 0050).
+// TOP M()
+module M() domains() {
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `u` gives a width only to a static integer, not to a value of `Bool`; change the width of a finite value with `resize`
+    o := true.u(8);
+}

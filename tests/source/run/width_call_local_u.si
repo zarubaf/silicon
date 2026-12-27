@@ -1,0 +1,9 @@
+// A local `u` does not hide the prelude function `u` after the dot, so `3.u(8)` is the width call (section 5.6).
+// TOP M()
+module M() domains() {
+    input c: Bool;
+    output o: UInt[8];
+    let u = 1;
+    o := 3.u(8);
+}
+// STEP in=(c false) out=(o 3)

@@ -1,0 +1,10 @@
+// S011: the width of a width call is static, so a hardware local there is `S011` at the call (ADR 0050).
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    output o: UInt[8];
+    let b = a;
+    // expected-error S011 @+2
+    // expected-message: a static position needs a static value, not a value of `UInt[4]`; compute the value from static values, for example from constants and `comptime` parameters
+    o := 1.u(b);
+}

@@ -1,0 +1,9 @@
+// S010: a hardware port is no receiver of a width call (ADR 0050).
+// TOP M()
+module M() domains() {
+    input a: UInt[4];
+    output o: UInt[8];
+    // expected-error S010 @+2
+    // expected-message: `u` gives a width only to a static integer, not to a value of `UInt[4]`; change the width of a finite value with `resize`
+    o := a.u(8);
+}
