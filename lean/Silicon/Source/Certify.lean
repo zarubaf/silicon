@@ -307,13 +307,9 @@ def buildAll (dir : System.FilePath) (files : Array LeanFile) (actual : Lean.Nam
 def run (o : Cli.Opts) (file top out : String) : M Unit := do
   let cert : System.FilePath := out ++ ".cert"
   -- Step 1: pass 0 and the elaboration.
-  let inputs : Cli.Inputs ← match o.deps with
-    | some map => match ← Cli.loadInputs file map with
-      | .ok i => pure i
-      | .error e => throw (.outcome { root := "" } (.error e))
-    | none =>
-      pure { map := default, mapBytes := .empty, root := ← IO.FS.readFile file, files := #[],
-             leans := #[] }
+  let inputs ← match ← Cli.readInputs file o.deps with
+    | .ok i => pure i
+    | .error e => throw (.outcome { root := "" } (.error e))
   let w := inputs.workspace
   let c ← match Cli.elabChecked o w top Names.sha16 with
     | .ok c => pure c
