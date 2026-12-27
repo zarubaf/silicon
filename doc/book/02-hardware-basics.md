@@ -319,21 +319,22 @@ module Select() domains() {
 
 Use `resize` on the narrow arm, as for an operator.
 
-A literal in an arm gets the type of the other arm. In `select.si`, the `0` of the last arm becomes a `UInt[8]`. Two literal arms have no hardware arm that gives them a type. [`if_literals.si`](../../tests/source/book/ch02/if_literals.si) shows this case:
+A literal in an arm gets the type of the other arm. In `select.si`, the `0` of the last arm becomes a `UInt[8]`. Two literal arms that differ have no hardware arm that gives them a type. Such an `if` waits for its type, as a literal does. The use of the `if` gives the type. Thus `step := if (fast) { 2 } else { 1 };` is valid, because `step` has the type `UInt[8]`. A `let` without a type gives no type, as [`if_literals.si`](../../tests/source/book/ch02/if_literals.si) shows:
 
 ```si ch02/if_literals.si
-// Chapter 2: two literal arms are static values, and a hardware `if` cannot select one of them.
+// Chapter 2: two literal arms wait for a type, and a `let` without a type gives them none.
 // TOP Step()
 module Step() domains() {
     input fast: Bool;
     output step: UInt[8];
     // expected-error S011 @+2
-    // expected-message: the arms of a hardware `if` differ in a static part: 2 and 1; give each number a hardware type, for example `UInt[8](1)`, or move the part out of the `if`
-    step := if (fast) { 2 } else { 1 };
+    // expected-message: the arms of a hardware `if` are the integers 2 and 1, and no use gives them a type; give the `let` a type, or give one arm a width, for example `1.u(8)`
+    let s = if (fast) { 2 } else { 1 };
+    step := s;
 }
 ```
 
-The message speaks of a static part. A static value is a value that elaboration knows completely, and a literal is such a value. A multiplexer cannot select between two values that exist only in the compiler. `S011` is the code of this stage rule, and chapter 3 explains the two stages. The fix is a type on each literal, as [`if_literals_fixed.si`](../../tests/source/book/ch02/if_literals_fixed.si) shows:
+A hardware value needs a width, and a literal has none. `S011` is the code of this stage rule, and chapter 3 explains the two stages. The fix is a type on the `let`, or a type on the literals, as [`if_literals_fixed.si`](../../tests/source/book/ch02/if_literals_fixed.si) shows:
 
 ```si ch02/if_literals_fixed.si#step
 module Step() domains() {
