@@ -160,7 +160,8 @@ impl Group {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Shape {
     pub groups: Vec<Group>,
-    /// The lift spells an `extract` as a bit range `x[hi:lo]`, else as a `resize`.
+    /// The lift spells an `extract` as a bit range `x[hi:lo]` and a `concat` as `a ## b` of ADR
+    /// 0049, else as a `resize` and as a shift with an `or`.
     pub ranges: bool,
 }
 
