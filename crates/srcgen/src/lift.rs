@@ -1993,7 +1993,7 @@ mod tests {
     fn each_memory_and_aggregate_kind_occurs_in_a_tenth_of_the_designs() {
         type Has = fn(&str) -> bool;
         let texts = lifted_sample();
-        let kinds: [(&str, Has); 8] = [
+        let kinds: [(&str, Has); 10] = [
             ("memory", |t| t.contains("    mem ")),
             ("tuple", |t| t.contains(": (UInt[")),
             ("array", |t| {
@@ -2014,7 +2014,13 @@ mod tests {
                     l.contains(" := ") && target.starts_with("g_") && target.contains(['.', '['])
                 })
             }),
+            ("record literal", |t| t.contains(" { f")),
+            ("zero base", |t| t.contains(", ..R") || t.contains("{ ..R")),
         ];
+        // The base of a register, `..g_r`, needs a core register that holds its value, `(next r
+        // r)`, in a record group. The generator makes few, so it comes in about 3 of 1,000 seeds
+        // and has no floor here; `a_record_is_a_literal_when_the_tape_chooses_it` pins it. The
+        // short entry has no floor either (#890).
         for (kind, has) in kinds {
             let count = texts.iter().filter(|t| has(t)).count();
             assert!(count * 10 >= texts.len(), "{kind}: {count} of 256");
