@@ -1,0 +1,10 @@
+// S017: an `@field` step on an own scalar input is the text of the `:=` target kind.
+// TOP M()
+module M() {
+    input x: (Bool, Bool);
+    output o: Bool;
+    o := x.0;
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a wire, a register, an own output, or a child input, not a value of `(Bool, Bool)`; select one of these, or assign a local with `=`
+    @field(x, 0) := true;
+}

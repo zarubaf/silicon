@@ -1,0 +1,15 @@
+// S018: two bindings of one part are a second binding of the part, with the part in the text.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() {
+    input x: Bool;
+    output o: Q;
+    o.a := x;
+    o.b := x;
+    // expected-error S018 @+2
+    // expected-message: `o.a` has a second binding; the first binding is at 10:5, and the declaration is at 9:5; remove one of the two bindings
+    o.a := !x;
+}

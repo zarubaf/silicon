@@ -1,0 +1,20 @@
+// A part binding charges 1 for each field step and selector, then the leaf count of its part, after its value. An index
+// step charges with its index, and a whole binding charges as before (cost spec, **Part binding**). The fuel equal to
+// the total of `cost` succeeds, and one unit less gives `S015`.
+// FUEL 216
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() domains() {
+    input x: Bool;
+    input n: (Q, Bool);
+    output o: (Q, [Bool; 2]);
+    output w: Q;
+    o.0.a := x;
+    o.0.b := !x;
+    o.1[0] := n.1;
+    o.1[1] := n.0.a;
+    w := n.0;
+}

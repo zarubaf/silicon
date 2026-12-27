@@ -1,0 +1,10 @@
+// S010: a field of an enum part is the text of a read of the part (ADR 0052).
+// TOP M()
+enum E: UInt[1] { A = 0, B = 1 }
+module M() {
+    input x: Bool;
+    output o: E;
+    // expected-error S010 @+2
+    // expected-message: `E` is an enum and has no field `a`; read a payload with `match`, or the bits with `reinterpret(UInt[1], e)`
+    o.a := x;
+}

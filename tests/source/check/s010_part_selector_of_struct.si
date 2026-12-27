@@ -1,0 +1,13 @@
+// S010: a selector on a struct part of an output needs a tuple. The text names the part as a read does.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() {
+    input x: Bool;
+    output o: (Q, Bool);
+    // expected-error S010 @+2
+    // expected-message: the selector `.0` needs a tuple, not hardware Q
+    o.0.0 := x;
+}

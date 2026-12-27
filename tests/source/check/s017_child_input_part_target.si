@@ -1,0 +1,22 @@
+// S017: a field step on a child input is no `:=` target until the child input takes a part (#841), so it keeps the text
+// of "Part as a `:=` target" of today.
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module C() {
+    input p: Q;
+    output q: Q;
+    q := p;
+}
+module M() {
+    input x: Bool;
+    output o: Q;
+    instance c = C();
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a whole resource, not a part of a value; bind the whole resource, for example `r := P(a, b);`
+    c.p.a := x;
+    c.p.b := x;
+    o := c.q;
+}

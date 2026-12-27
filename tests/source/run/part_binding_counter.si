@@ -1,0 +1,24 @@
+// A register of a record with part bindings: the count steps when `en` holds, and the flag keeps its value by its own
+// part binding. Each leaf has one binding, so the register has no implicit hold (ADR 0052).
+// TOP M()
+struct S {
+    count: UInt[4],
+    flag: Bool,
+}
+module M() {
+    input en: Bool;
+    input set: Bool;
+    output count: UInt[4];
+    output flag: Bool;
+    reg r: S = S(0, false);
+    r.count := if (en) { r.count +% 1 } else { r.count };
+    r.flag := r.flag || set;
+    count := r.count;
+    flag := r.flag;
+}
+// STEP in=(clock$0rst true en false set false) out=(count 0 flag false)
+// STEP in=(clock$0rst false en true set false) out=(count 0 flag false)
+// STEP in=(clock$0rst false en true set true) out=(count 1 flag false)
+// STEP in=(clock$0rst false en false set false) out=(count 2 flag true)
+// STEP in=(clock$0rst false en true set false) out=(count 2 flag true)
+// STEP in=(clock$0rst false en false set false) out=(count 3 flag true)

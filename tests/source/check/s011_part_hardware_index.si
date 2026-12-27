@@ -1,0 +1,10 @@
+// S011: an index of a part binding is static.
+// TOP M()
+module M() {
+    input x: Bool;
+    output t: [Bool; 2];
+    let k = x;
+    // expected-error S011 @+1
+    t[k] := x;
+    t[1] := x;
+}

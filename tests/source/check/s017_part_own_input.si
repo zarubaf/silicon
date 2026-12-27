@@ -1,0 +1,14 @@
+// S017: a step on an own input is the text of the `:=` target kind, as for the whole input (ADR 0052).
+// TOP M()
+struct Q {
+    a: Bool,
+    b: Bool,
+}
+module M() {
+    input x: Q;
+    output o: Q;
+    o := x;
+    // expected-error S017 @+2
+    // expected-message: a `:=` target is a wire, a register, an own output, or a child input, not a value of `Q`; select one of these, or assign a local with `=`
+    x.a := true;
+}

@@ -1,0 +1,10 @@
+// A `:=` binds each element of a tuple output, one part at a time (ADR 0052).
+// TOP M()
+// CHECK: (assign o$0e x)
+// CHECK: (assign o$1e x)
+module M() {
+    input x: Bool;
+    output o: (Bool, Bool);
+    o.0 := x;
+    o.1 := x;
+}
