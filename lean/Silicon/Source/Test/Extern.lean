@@ -24,7 +24,7 @@ def entry (k n : String) (clock reset : Option String := none)
         Package.Dep)).toArray }
 
 def files (src : String) (es : List Package.Extern) : Cli.Files :=
-  { root := src, externs := es.foldl (fun t x => t.insert x.key x) {} }
+  { root := #[{ file := src }], externs := es.foldl (fun t x => t.insert x.key x) {} }
 
 def outcome : Cli.Outcome → String
   | .ok text => text
