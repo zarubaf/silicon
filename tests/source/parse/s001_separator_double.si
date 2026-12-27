@@ -1,0 +1,4 @@
+// S001: a separator is exactly one `_` between two digits, so `1__0` is the number 1 and the name `__0` (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 1__0;

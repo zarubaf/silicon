@@ -1,0 +1,4 @@
+// S001: the prefix `0b` is no digit, so `0b_1` is the number 0 and the name `b_1`, with the error at the `b` (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 0b_1;

@@ -1,0 +1,4 @@
+// S001: a decimal number takes no letter after a separator, so `1_a` is the number 1 and the name `_a` (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 1_a;

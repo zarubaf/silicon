@@ -1,0 +1,3 @@
+// A `_` that starts a token starts a name, also before a digit, so `_1` is a name (F87).
+const A: T = _1;
+const B: T = x._0;

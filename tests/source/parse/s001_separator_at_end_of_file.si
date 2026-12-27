@@ -1,0 +1,4 @@
+// S001: a `_` at the end of the file after a number is a name, and the file has no `;` (F87).
+// expected-error S001 @+2
+// expected-message: expected `;`
+const A: T = 1_
