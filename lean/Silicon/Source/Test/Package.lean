@@ -425,13 +425,24 @@ def noFile0 : String :=
   "S023 0:2:98 the path `` names no file; give the relative path of the package file, " ++
   "such as `fifo/lib.si`"
 
-/-! "Path without a file": `a/`. -/
+/-! "Path without a file": `a//`. A path `a/` names a package directory (F83). -/
 def noFile1 : String :=
   "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
-  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a/\" (aliases)))"
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"a//\" (aliases)))"
 #guard run noFile1 ==
-  "S023 0:2:98 the path `a/` names no file; give the relative path of the package file, " ++
+  "S023 0:2:98 the path `a//` names no file; give the relative path of the package file, " ++
   "such as `fifo/lib.si`"
+
+/-! A map with the package path `f`. -/
+def pathMap (f : String) : String :=
+  "(deps (root (aliases))\n(package 0 \"a\" \"1.0.0\" \"path+x\" " ++
+  s!"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \"{f}\" (aliases)))"
+
+/-! The forms of a directory path (section 11.6, F83). -/
+#guard run (pathMap "a/") == "ok" && run (pathMap "a/b/") == "ok" && run (pathMap "a.si/") == "ok"
+#guard ["./", "a/./", "a//", "a/b//"].all fun f => run (pathMap f) == s!"S023 0:2:98 {noFileText f}"
+#guard run (pathMap "../a/") == s!"S023 0:2:98 {rootPathText "../a/"}"
+#guard run (pathMap "/a/") == s!"S023 0:2:98 {rootPathText "/a/"}"
 
 /-! "Path without a file": `.`. -/
 def noFile2 : String :=
@@ -685,6 +696,58 @@ def digestRun (d0 d1 : String) : String :=
 #guard digestRun (zeros '1') (zeros '0') ==
   s!"S023 0:2:28 the bytes of `a.si` have the digest {abc}, but the map gives {zeros '1'}; " ++
     "lock the packages again, or restore the file"
+
+/-! The SHA-256 of the listing of one member `a.si` with the bytes `abc` (section 11.6). -/
+def abcListing : String := "18d00d6d27ae969731b30ee778e23245cbe66f398ca1e3cc5d675285cb31ac3c"
+
+#guard (listing #[("a.si", "abc".toUTF8)]).toList == (s!"{abc}  a.si\n").toUTF8.toList
+#guard Sha256.hex (Sha256.hash (listing #[("a.si", "abc".toUTF8)])) == abcListing
+#guard (listing #[]).size == 0
+
+/-! A map of a package directory `a/` and a package file `b.si` with the digests `d0` and `d1`. -/
+def dirMap (d0 d1 : String) : String :=
+  s!"(deps (root (aliases (a 0)))\n(package 0 \"a\" \"1.0.0\" \"s\" {d0} \"a/\" " ++
+    s!"(aliases (x 1)))\n(package 1 \"b\" \"1.0.0\" \"s\" {d1} \"b.si\" (aliases)))"
+
+/-! Step 7 on `dirMap` with the listing of `a.si` and the bytes `abc`. -/
+def dirDigestRun (d0 d1 : String) : String :=
+  let bytes := #[listing #[("a.si", "abc".toUTF8)], "abc".toUTF8]
+  match check (dirMap d0 d1) >>= fun m => checkDigests m bytes #[] with
+  | .ok _ => "ok"
+  | .error e => s!"{e.code} {e.pos.file}:{e.pos.line}:{e.pos.col} {e.msg}"
+
+#guard dirDigestRun abcListing abc == "ok"
+/-! "Digest of a directory" at the digest of the entry, with the path of the entry. -/
+#guard dirDigestRun (zeros '0') abc ==
+  s!"S023 0:2:28 the files of `a/` have the digest {abcListing}, but the map gives " ++
+    s!"{zeros '0'}; lock the packages again, or restore the files"
+#guard dirDigestRun abcListing (zeros '0') ==
+  s!"S023 0:3:28 the bytes of `b.si` have the digest {abc}, but the map gives {zeros '0'}; " ++
+    "lock the packages again, or restore the file"
+
+/-! The names of members: rules 1, 2, and 3 of the discovery (section 11.6, F83). -/
+#guard ["alu.si", "csr_file.si", "a1.si", "alu.SI", "Alu.si", "lib.si", "x-y.si"].all isMember
+#guard !(["._csr.si", ".#alu.si", "_draft.si", "README.md", "si", "a.sx"].any isMember)
+#guard ["alu.si", "csr_file.si", "a1.si", "a_.si", String.ofList (List.replicate 64 'a') ++ ".si"]
+  |>.all memberForm
+#guard !(["alu.SI", "Alu.si", "csr-file.si", "lib.si", "std.si", "fn.si", "module.si", "1a.si",
+  "_a.si", ".si", "a.b.si", "a\uFFFD.si", String.ofList (List.replicate 65 'a') ++ ".si"]
+  |>.any memberForm)
+
+/-!
+The file table of a workspace with a root directory and a package directory (F83). The path of a
+member is the path of its entry and its name. A struct, an enum, or a function of a member gets
+its stem.
+-/
+#guard match check (dirMap abc abc) with
+  | .ok m =>
+    let w := { workspace m "r" #["f0", "f1"] with
+      members := (({} : Std.TreeMap Nat String compare).insert 0 "top.si").insert 1 "csr.si" }
+    w.table == #[⟨0, some "top.si", some "top"⟩, ⟨1, some "a/csr.si", some "csr"⟩,
+      ⟨2, some "b.si", none⟩] &&
+      itemName w.table 0 "S" == "top::S" && itemName w.table 1 "S" == mark 1 "csr::S" &&
+      itemName w.table 2 "S" == mark 2 "S" && w.path? 0 == some "top.si"
+  | .error _ => false
 
 /-!
 The `lean` entries of slice 6a and their checks in step 3, in the order of section 6.2.
