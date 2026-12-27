@@ -887,10 +887,9 @@ fn canonical(design: &ast::Design) -> String {
 }
 
 /// The name map of the checked design `c` of `files` (section 7.1). A position in a dependency
-/// names the path of its entry in the map.
+/// names the path of its file in the file table (`Workspace::table`).
 fn name_map(files: &Files, c: &Checked) -> String {
-    let paths: Vec<&str> = files.packages.iter().map(|p| p.path.as_str()).collect();
-    c.design.name_map(&paths)
+    c.design.name_map(&files.table())
 }
 
 /// The output and the exit code of `names` (section 8): the name map of the top selection
@@ -1642,7 +1641,12 @@ fn first_line<E, C: fmt::Display>(
 /// A name of a dependency in the message prints with the prefix of its package
 /// (`Workspace::expand`).
 fn error_line(files: &Files, code: impl fmt::Display, pos: Pos, message: &str) -> Output {
-    report_line(files.path(pos.file), code, pos, &files.expand(message))
+    report_line(
+        files.path(pos.file).as_deref(),
+        code,
+        pos,
+        &files.expand(message),
+    )
 }
 
 /// The line of an error with the path `file` of its file in the map, or none for the root file
@@ -1758,7 +1762,7 @@ fn start<'d>(
                 col: usize::try_from(e.span.col).unwrap_or(usize::MAX),
             };
             let file = files.and_then(|files| files.path(pos.file));
-            let (line, exit) = report_line(file, e.code, pos, &e.message);
+            let (line, exit) = report_line(file.as_deref(), e.code, pos, &e.message);
             out.write_all(line.as_bytes())?;
             Ok(Err(exit))
         }
