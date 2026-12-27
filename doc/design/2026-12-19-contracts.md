@@ -1049,6 +1049,7 @@ These rules apply:
   `map` is the SHA-256 of the bytes of the dependency map.
 - A `file` line gives the SHA-256 of a source file.
   The root file has the token `root`, and a dependency has its path from the map.
+  For a root directory and a package directory, the line gives the SHA-256 of its listing (front-end spec, section 11.6).
   A `lean` line gives the SHA-256 of a Lean source file of the map.
   The `file` lines cover each file of the workspace, and the `lean` lines cover each Lean module of the map, also a skipped module.
   Pass 0 compares each of these digests with the map.
