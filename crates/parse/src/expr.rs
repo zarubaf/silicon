@@ -16,6 +16,7 @@ fn binding_power(kind: SyntaxKind) -> Option<u8> {
         Caret => 4,
         Amp => 5,
         EqEq | BangEq | Lt | LtEq | Gt | GtEq => 6,
+        HashHash => 7,
         Shl | Shr => 8,
         Plus | Minus | PlusPercent | MinusPercent => 9,
         Star | Slash | Percent | StarPercent => 10,

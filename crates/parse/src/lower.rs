@@ -90,6 +90,7 @@ fn binop(kind: SyntaxKind) -> Option<BinOp> {
         LtEq => BinOp::Le,
         Gt => BinOp::Gt,
         GtEq => BinOp::Ge,
+        HashHash => BinOp::Concat,
         Shl => BinOp::Shl,
         Shr => BinOp::Shr,
         Plus => BinOp::Add,
