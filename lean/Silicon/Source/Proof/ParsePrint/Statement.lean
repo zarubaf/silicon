@@ -78,6 +78,12 @@ example : Printable [.fn p false (nm "f") [] (t "T")
 example : Printable [.fn p false (nm "f") [] (t "T")
     [.assign p (.select p (v "a") p 0) (v "x")]] := by decide +kernel
 
+/-! A bit range in an expression, after an index, and as a place (F82). -/
+example : Printable [.fn p false (nm "f") [] (t "T")
+    [.assign p (.range p (v "a") (.num p 7) (.num p 4)) (v "x"),
+      .expr p (.range p (.index p (v "r") [.num p 3]) (.binary p .sub (v "N") (.num p 1))
+        (.num p 0))]] := by decide +kernel
+
 /-! The unit value, tuples of one and two elements, arrays, and a selector of a call. -/
 example : Printable [.const p (nm "X") (t "T")
     (.tuple p [.unit p, .tuple p [v "a"], .array p [], .array p [.num p 1, v "b"],

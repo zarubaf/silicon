@@ -36,6 +36,8 @@ The Rust front end copies the dump byte for byte, so these rules fix each byte:
   `quals`, else as `(path <quals> <module>)`, for example `(path "a" "M")`.
 - The function of a `method` prints as its name when it is a name, else as the node `path` of an
   expression (ADR 0046), for example `(method (name "insn") (path "b" "bits") ((num 7)))`.
+- A bit range prints as `(range <base> <hi> <lo>)` (F82), for example
+  `(range (name "x") (num 7) (num 4))`. A bit index is an `index`.
 - An `import` prints as `(import <dep> <name>)`. A `pub` item prints as `(pub <item>)`. An
   `extern module` prints as `(extern <name> <domains> <key> <body>)`.
 - A `module` prints as `(module <name> <params> <domains> <attach> <body>)`. An attachment
@@ -149,6 +151,7 @@ mutual
     | .path _ h t v => headTo (acc ++ "(path ") h ++ ident t ++ " " ++ ident v ++ ")"
     | .«match» _ s arms => Arm.dumpsTo (s.dumpTo (acc ++ "(match ") ++ " (") arms ++ "))"
     | .builtin _ a => a.dumpTo (acc ++ "(builtin " ++ a.builtin.name ++ " (") ++ "))"
+    | .range _ b h l => l.dumpTo (h.dumpTo (b.dumpTo (acc ++ "(range ") ++ " ") ++ " ") ++ ")"
 
   /-- The operands of a builtin, as `Expr.dumpsTo` dumps the list of them. -/
   def BuiltinArgs.dumpTo (acc : String) : BuiltinArgs → String
@@ -317,7 +320,8 @@ higher level. A `field` prints in parentheses also as the callee of a `call`.
 
 A `tuple` of one element prints as `(a,)`, so that it differs from `a` in parentheses. A
 `select` is a postfix form, and its selector prints in decimal. An array type `[T; N]` in an
-expression is a primary. A receiver call `x.m(a)` is a postfix form.
+expression is a primary. A receiver call `x.m(a)` is a postfix form. A bit range `x[hi:lo]` is a
+postfix form too (F82).
 
 A function type in an expression is a unary operand, because its result type takes each postfix
 after it. Thus it prints in parentheses as the base of a postfix form. A function type as the
@@ -420,6 +424,7 @@ mutual
       | .«match» _ s arms =>
         "match (" ++ s.print 0 ++ ") {" ++ armsText (arms.map Arm.print) ++ " }"
       | .builtin _ a => "@" ++ a.builtin.name ++ "(" ++ args a.print ++ ")"
+      | .range _ b h l => b.print postfixLevel ++ "[" ++ h.print 0 ++ ":" ++ l.print 0 ++ "]"
     if e.level < ctx then "(" ++ text ++ ")" else text
 
   def TypeExpr.print : TypeExpr → String

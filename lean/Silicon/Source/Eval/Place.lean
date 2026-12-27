@@ -15,17 +15,26 @@ at its node before it applies. Then the index of an index step evaluates by `ev`
 against `cur`. The key of an `@field` step evaluates by `ev` with no guard of its own, after the
 window of the root opened (section 9.1). It is static (`S011`), then it gets the checks of
 `@field` (`fieldKeyOf`) and selects as an index or a field of a place. A port key of an
-`Instance` handle is "Port in a place" after its look-up (`keyPort`). The result is the number of
-the part, the part, and its type.
+`Instance` handle is "Port in a place" after its look-up (`keyPort`). A bit range or a bit index
+of a `UInt` is no place (F82). After its bounds, it is `S010` "Bit range as a place" at the node
+of the step, the start of the place. A bit range of another value fails check 2 there. The result
+is the number of the part, the part, and its type.
 -/
 def placeStep (ev : Resolve.Expr → M (Option Out)) (cur : Val) (ty : Option Ty) (sel : Sel) :
     M (Nat × Val × Option Ty) := do
   charge sel.pos 1
   let (k, w, ft) ← match sel with
     | .index q [i] => do
-      let (k, w) ← pickKey q i.pos cur (← static i.pos (← need i (← ev i)).value)
+      let k ← static i.pos (← need i (← ev i)).value
+      if cur.uintWidth?.isSome then fail .S010 q bitPlaceText
+      let (k, w) ← pickKey q i.pos cur k
       pure (k, w, none)
     | .index q _ => fail .S010 q "an index of a value has one argument"
+    | .range q h l => do
+      let _ ← static h.pos (← need h (← ev h)).value
+      let _ ← static l.pos (← need l (← ev l)).value
+      let _ ← rangeOperand q cur
+      fail .S010 q bitPlaceText
     | .select q r i => do
       let (k, w) ← selectKey q r i cur
       pure (k, w, none)
@@ -77,6 +86,47 @@ def placePort (ev : Resolve.Expr → M (Option Out)) (v : Val) (iface : Iface) (
       charge fp 1
       portFind fp iface t ((← read).field f.pos) f.name
   fail .S010 fp (Elab.portPlaceText t.text port.text port.input)
+
+/-!
+The base `b` of a bit range at `p` (F82): its result and its data (`baseData`), by `base`. A type
+name or a struct item charges its name node and gives `none`: it makes no type.
+-/
+def rangeBase (base : M Out) (p : Pos) (b : Resolve.Expr) : M (Option (Out × Val)) := do
+  let data : M (Option (Out × Val)) := do
+    let o ← base
+    return some (o, ← baseData p o.value)
+  match b with
+  | .name bp _ (.type _) => do charge bp 1; return none
+  | .name bp _ (.item i) =>
+    if let some (.struct ..) := (← read).items[i]? then do charge bp 1; return none
+    else data
+  | _ => data
+
+/-! The base of a bit range waits while its bounds evaluate (`hold`, `release`). -/
+def holdBase : Option (Out × Val) → M Unit
+  | some (o, _) => hold o
+  | none => pure ()
+
+def releaseBase : Option (Out × Val) → M Unit
+  | some (o, _) => release o
+  | none => pure ()
+
+/-!
+The bit range `b[hi:lo]` at `p` in an expression (F82, sections 5.1 and 5.2). The base evaluates
+first (`rangeBase`), then each bound by `ev` with check 1, then the checks 2 to 4. A type base is
+"Bit range of a type" after the bounds.
+-/
+def rangeOf (ev : Resolve.Expr → M (Option Out)) (base : M Out) (p : Pos)
+    (b h l : Resolve.Expr) : M Out := do
+  let r ← rangeBase base p b
+  holdBase r
+  let hi ← static h.pos (← need h (← ev h)).value
+  let lo ← static l.pos (← need l (← ev l)).value
+  releaseBase r
+  let some (_, v) := r | fail .S010 p rangeTypeText
+  let w ← rangeOperand p v
+  let (k, m) ← rangeBounds h.pos l.pos w hi lo
+  return ⟨← selectBits p v k m false, false, none⟩
 
 /-! A list, static or a node. -/
 def Val.isList : Val → Bool

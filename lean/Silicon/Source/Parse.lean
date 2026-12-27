@@ -91,9 +91,10 @@ These rules settle the open points of the grammar:
 - `(a)` groups, `(a,)` is a tuple of one element, and `()` is the unit value. The same holds
   for a type: `(T)` groups, `(T,)` is a tuple type, and `()` is the unit type. A type suffix
   can follow each type form.
-- A place is a name, or a field, an index, a selector `.N`, or an `@field` selection of a
-  place. The parser accepts an index with more than one argument as a place. The type rules
-  reject it.
+- A place is a name, or a field, an index, a selector `.N`, a bit range, or an `@field`
+  selection of a place. The parser accepts an index with more than one argument as a place.
+  The type rules reject it. The evaluator rejects a bit range or a bit index of a `UInt` as a
+  place (F82).
 - `x.m(args)` is a receiver call: a `method` node at the position of `x`. `t.0(x)` is a call of
   the element `t.0`, not a receiver call: a selector is no method name. `(x.m)(args)` calls the
   field `x.m`. After `.` and a name, `::` starts a path of two or three parts (ADR 0046), and the
@@ -676,9 +677,13 @@ mutual
         suffixes f start ⟨.call start e.expr (xs.map (·.expr)), h⟩ false
       else if isSym "[" t then
         bump
-        let xs ← args f "]" false false
-        let h := height (e.height :: xs.map (·.height))
-        suffixes f start ⟨.index start e.expr (xs.map (·.expr)), h⟩ place
+        match ← bracket f with
+        | .inl (x, y) =>
+          let h := height [e.height, x.height, y.height]
+          suffixes f start ⟨.range start e.expr x.expr y.expr, h⟩ place
+        | .inr xs =>
+          let h := height (e.height :: xs.map (·.height))
+          suffixes f start ⟨.index start e.expr (xs.map (·.expr)), h⟩ place
       else if isSym "." t then
         bump
         let s ← peek
@@ -748,6 +753,25 @@ mutual
         let e := Expr.builtin t.pos a
         return (⟨e, height (xs.map (·.height))⟩, e.place)
       | _ => unexpected t "an expression"
+
+  /--
+  The inside of the `[` of a postfix form, up to its `]` (F82). It is the bounds `hi:lo` of a bit
+  range, or the arguments of an index. The token after the first expression decides: only `:`
+  starts a range. A range has exactly two bounds, so a `,` after `lo` is `S001` with the text of
+  an index.
+  -/
+  def bracket : Nat → P ((Node × Node) ⊕ List Node)
+    | 0 => exhausted
+    | f + 1 => do
+      let x ← argument f false
+      if ← acceptSym ":" then
+        let y ← argument f false
+        let t ← peek
+        if isSym "]" t then
+          bump
+          return .inl (x, y)
+        else unexpected t "`,` or `]`"
+      else return .inr (← argsRest f "]" false [x])
 
   /--
   A list of expressions up to `close`. A `,` can end the list. Each is an outermost expression

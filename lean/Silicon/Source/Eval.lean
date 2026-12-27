@@ -269,6 +269,9 @@ mutual
           hold o
           let i ← static x.pos (← need x (← eval n x)).value
           release o
+          -- A bit index of a `UInt` makes a new value (F82, section 5.1).
+          if let some w := v.uintWidth? then
+            return some ⟨← selectBits p v (← bitIndex x.pos w i) 1 true, false, none⟩
           if let .static (.str s) := v then
             return some ⟨.static (← strAt p x.pos s i), false, none⟩
           let r := part o v (← pick p x.pos v i)
@@ -278,6 +281,8 @@ mutual
           charge p r.value.size
           return some ⟨r.value, false, none⟩
         | .field p b f => return some (← fieldPart p (← need b (← onPlace place (eval n b))) f)
+        | .range p b h l =>
+          return some (← rangeOf (eval n) (do need b (← onPlace place (eval n b))) p b h l)
         | .unit p => do charge p Value.unit.size; return some ⟨.static .unit, false, none⟩
         | .tuple p xs => do
           let es ← operands n xs fun x o => argElement x.pos o.value

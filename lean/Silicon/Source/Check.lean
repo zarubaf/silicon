@@ -17,7 +17,7 @@ at the name. These are the static positions:
 
 1. Each argument of an index: `T[e]` in a type and `b[e]` in an expression. Thus each argument
    of a struct specialization `P[e]`. Also the length `N` of an array type `[T; N]`, in a type
-   and in an expression.
+   and in an expression. Each bound of a bit range `b[hi:lo]` is one too (F82).
 2. The value of a `const` item, and the tag value of each variant of an `enum` item.
 3. The condition of a `comptime if`, and both bounds of a `comptime for`.
 4. Each argument of an `instance`.
@@ -543,7 +543,8 @@ def receiver (pos : Pos) (m : Ident) (r : Ref) (b : Option Nat) (got : Nat) :
 /-! The local of the root of a place, if the expression is a place with a local root. -/
 def root : Resolve.Expr → Option Nat
   | .name _ _ (.local id) | .name _ _ (.family id _) => some id
-  | .index _ b _ | .select _ b .. | .field _ b _ | .builtin (.atField _ b _) => root b
+  | .index _ b _ | .select _ b .. | .field _ b _ | .builtin (.atField _ b _) | .range _ b .. =>
+    root b
   | _ => none
 
 /-! Makes the local `id` pending for one more window. `release` ends the windows. -/
@@ -683,6 +684,12 @@ mutual
       return none
     | .builtin f => do
       builtinForm static f
+      return none
+    | .range _ b h l => do
+      -- A type base has no arity check here: pass 5 gives "Bit range of a type" (F82).
+      let _ ← visit static true b
+      let _ ← visit true false h
+      let _ ← visit true false l
       return none
 
   /-- The operands of a builtin form. -/

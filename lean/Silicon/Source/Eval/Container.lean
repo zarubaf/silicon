@@ -466,13 +466,33 @@ def indexOf (q : Pos) : Value → M Int
   | i => fail .S010 q s!"an index is a static integer, not {i.text}"
 
 /-!
+Hardware data that takes a bit selection only after a `reinterpret` (F82, section 6.2). It is an
+`SInt`, a `Bool`, a struct, or an enum.
+-/
+def otherData : Ty → Bool
+  | .sint _ | .bool | .struct .. | .enum .. => true
+  | _ => false
+
+/-! The `S010` text "Bit index of other data" of section 6.2 for the operand `v` of `n` bits. -/
+def bitIndexText (v : String) (n : Nat) : String :=
+  s!"an index of {v} needs a UInt; write `reinterpret(UInt[{n}], x)[i]`"
+
+/-!
+The `S010` error of check 2 of an index at `pos` (section 5.2) for the value `v`, which takes no
+index. A value of other data (`otherData`) gets the fix of ADR 0049.
+-/
+def noIndex (pos : Pos) (v : Val) : M α := do
+  if let some t := v.ty?.filter otherData then fail .S010 pos (bitIndexText v.text t.info.width)
+  fail .S010 pos s!"an index needs an array, a list, or a tuple, not {v.text}"
+
+/-!
 The static index `i` at `q` of an array, a list, or a tuple at `pos`. The result is the number
 of the element and the element.
 -/
 def pickAt (pos q : Pos) (v : Val) (i : Value) : M (Nat × Value) := do
   let xs ← match v with
     | .static (.array _ xs) | .static (.tuple xs) | .static (.list _ xs) => pure xs
-    | v => fail .S010 pos s!"an index needs an array, a list, or a tuple, not {v.text}"
+    | v => noIndex pos v
   let k ← indexOf q i
   if h : 0 ≤ k ∧ k.toNat < xs.size then return (k.toNat, xs[k.toNat])
   else fail .S013 q s!"the index {intText k} is out of range for {xs.size} element(s)"
@@ -505,6 +525,128 @@ def within (q : Pos) (n : Nat) (i : Value) : M (Fin n) := do
   let k ← indexOf q i
   if h : 0 ≤ k ∧ k.toNat < n then return ⟨k.toNat, h.2⟩
   else fail .S013 q s!"the index {intText k} is out of range for {n} element(s)"
+
+/-! The width `W` of a `UInt[W]` value, static or hardware: the operand of a bit selection (F82). -/
+def Val.uintWidth? : Val → Option Nat
+  | .static (.uint w _) => some w
+  | .hw h => match h.ty with
+    | .uint w => some w
+    | _ => none
+  | _ => none
+
+/-! An array, a tuple, or a list, static, as a node, or as a reference. -/
+def Val.container : Val → Bool
+  | .static (.array ..) | .static (.tuple _) | .static (.list ..) => true
+  | .agg (.array ..) | .agg (.tuple ..) | .agg (.list ..) => true
+  | .agg (.ref _ (.array ..)) | .agg (.ref _ (.tuple _)) => true
+  | _ => false
+
+/-! The `S010` texts of a bit range of an operand that is no `UInt` (section 6.2). -/
+def rangeContainerText (v : String) : String :=
+  s!"a bit range `[hi:lo]` needs a UInt, not {v}; select each element with a static index"
+
+def rangeDataText (v : String) (n : Nat) : String :=
+  s!"a bit range `[hi:lo]` needs a UInt, not {v}; write `reinterpret(UInt[{n}], x)[hi:lo]`"
+
+def rangeStaticText (v : String) : String :=
+  s!"a bit range `[hi:lo]` needs a UInt, not {v}; give the value a width first, for example " ++
+    "`n.u(8)[3:0]`"
+
+def rangeTypeText : String :=
+  "a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`"
+
+/-!
+The `S010` text "Bit range as a place" and the `S017` text "Bit range as a target" (section
+6.2). They also hold for a bit index of a `UInt`.
+-/
+def bitPlaceText : String :=
+  "a bit range or a bit index is not a place; assign the whole value, for example " ++
+    "`v = b::cat(v[7:4], x);`"
+
+def bitTargetText : String :=
+  "a bit range or a bit index is not a `:=` target; drive the whole value, for example " ++
+    "`r := b::cat(r[7:4], x);`"
+
+/-!
+Check 2 of a bit range at `pos` (F82, section 5.2) for an operand that is no `UInt`. The text
+names `shown`, the operand in the form of "Index of a value". The kind of the operand selects the
+text: a container, a type, other data (`otherData`) of the type `t`, or another value.
+-/
+def rangeKind (pos : Pos) (shown : String) (t : Option Ty) (container type : Bool) : M α := do
+  if container then fail .S010 pos (rangeContainerText shown)
+  if type then fail .S010 pos rangeTypeText
+  if let some t := t.filter otherData then fail .S010 pos (rangeDataText shown t.info.width)
+  fail .S010 pos (rangeStaticText shown)
+
+/-! Check 2 of a bit range at `pos` on the value `v`: the width of a `UInt`, else `rangeKind`. -/
+def rangeOperand (pos : Pos) (v : Val) : M Nat := do
+  if let some w := v.uintWidth? then return w
+  rangeKind pos v.text v.ty? v.container (v matches .static (.type _))
+
+/-! The `S013` texts of a bit index and a bit range of the type `t` (section 6.2). -/
+def bitOutText (i : Int) (t : Ty) (m : Nat) : String :=
+  s!"the bit {intText i} is out of range for {t.text}; use a bit from {m} down to 0"
+
+def rangeOutText (hi lo : Int) (t : Ty) (m : Nat) : String :=
+  s!"the bit range [{intText hi}:{intText lo}] is out of range for {t.text}; use bounds from " ++
+    s!"{m} down to 0"
+
+def reversedText (hi lo : Int) : String :=
+  s!"the bit range [{intText hi}:{intText lo}] has its high bound below its low bound; write " ++
+    s!"[{intText lo}:{intText hi}]"
+
+def emptyRangeText (hi lo : Int) : String :=
+  s!"the bit range [{intText hi}:{intText lo}] has no bits; a range has at least one bit, so " ++
+    "guard the case with `comptime if`"
+
+/-!
+Checks 3 and 4 of the bit index `i` at `q` of a `UInt[w]` (F82, section 5.2). The index is a
+static integer, then `0 ≤ i < w`. The result is the bit.
+-/
+def bitIndex (q : Pos) (w : Nat) (i : Value) : M Nat := do
+  let k ← indexOf q i
+  unless 0 ≤ k ∧ k < w do fail .S013 q (bitOutText k (.uint w) (w - 1))
+  return k.toNat
+
+/-!
+Checks 3 and 4 of the bit range `[hi:lo]` with its bounds at `hp` and `lp` of a `UInt[w]` (F82,
+section 5.2). Each bound is a static integer, `hi` first. Then the order: `hi < lo - 1` is
+"Reversed bit range" and `hi = lo - 1` is "Empty bit range", both at `hi`. Then `hi < w`, then
+`0 ≤ lo`. The result is the low bit and the width `hi - lo + 1`.
+-/
+def rangeBounds (hp lp : Pos) (w : Nat) (hi lo : Value) : M (Nat × Nat) := do
+  let h ← indexOf hp hi
+  let l ← indexOf lp lo
+  if h < l - 1 then fail .S013 hp (reversedText h l)
+  if h = l - 1 then fail .S013 hp (emptyRangeText h l)
+  unless h < w do fail .S013 hp (rangeOutText h l (.uint w) (w - 1))
+  unless 0 ≤ l do fail .S013 lp (rangeOutText h l (.uint w) (w - 1))
+  return (l.toNat, (h - l + 1).toNat)
+
+/-!
+The static bits of `x` from the bit `lo` with the width `w`, and the static bit `i` of `x`. Each
+uses the function of the core `extract` (section 7.4), so `static_op_agrees` covers them.
+-/
+def bitsOf (x : BitVec n) (lo w : Nat) : Value := .uint w (Core.Semantics.evalExtract x lo w)
+
+def bitOf (x : BitVec n) (i : Nat) : Value := .bool (Core.Semantics.evalExtract x i 1 == 1#1)
+
+/-!
+The selection of the `w` bits from the bit `lo` of the `UInt` `v` at `pos`, after its checks
+(F82). A static operand makes a new value, so it charges the size of its result. A hardware
+operand makes one `extract` node, which charges 1 plus its one operand, as `hwNode` does. A
+bit index gives a `Bool` (`bit`).
+-/
+def selectBits (pos : Pos) (v : Val) (lo w : Nat) (bit : Bool) : M Val := do
+  match v with
+  | .static (.uint _ x) =>
+    let r := if bit then bitOf x lo else bitsOf x lo w
+    charge pos r.size
+    return .static r
+  | .hw h =>
+    charge pos 2
+    return .hw (Hw.mk pos (if bit then .bool else .uint w) (.extract lo w) [h])
+  | v => rangeKind pos v.text v.ty? v.container false
 
 /-!
 A static index refers to an element. An index of a list node refers to its element too (section
@@ -540,17 +682,18 @@ def partTy : Ty → Nat → Option Ty
 /-!
 A step of a place after its root: an index at `pos`, a selector `.i` with its literal at `q`, or
 a field `.f`. An `@field` selection at `pos` holds its base, for the base position and a message,
-and its key (section 9.3).
+and its key (section 9.3). A bit range at `pos` holds its two bounds (F82).
 -/
 inductive Sel where
   | index (pos : Pos) (args : List Resolve.Expr)
   | select (pos q : Pos) (i : Nat)
   | field (pos : Pos) (f : Ident)
   | key (pos : Pos) (base key : Resolve.Expr)
+  | range (pos : Pos) (hi lo : Resolve.Expr)
 
 /-! The position of the node of a step, where the step charges. -/
 def Sel.pos : Sel → Pos
-  | .index p _ | .select p _ _ | .field p _ | .key p .. => p
+  | .index p _ | .select p _ _ | .field p _ | .key p .. | .range p .. => p
 
 /-! The root of a place and its steps from the root outward. Another target has no place. -/
 def chain (e : Resolve.Expr) (acc : List Sel := []) : Option (Resolve.Expr × List Sel) :=
@@ -559,6 +702,7 @@ def chain (e : Resolve.Expr) (acc : List Sel := []) : Option (Resolve.Expr × Li
   | .select p b q i => chain b (.select p q i :: acc)
   | .field p b f => chain b (.field p f :: acc)
   | .builtin (.atField p b k) => chain b (.key p b k :: acc)
+  | .range p b h l => chain b (.range p h l :: acc)
   | .name .. => some (e, acc)
   | _ => none
 

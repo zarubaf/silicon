@@ -174,7 +174,7 @@ theorem fieldTarget_f (s q : Pos) (v : Val) (b : Resolve.Expr) (kp : Pos) (k : V
 theorem targetStep_f (s : Pos) (v : Val) (step : TargetStep) :
     Follows cap (targetStep s v step) (targetStep s v step) := by
   unfold targetStep
-  follows [pickKey_f, selectKey_f, fieldKey_f, targetPort_f, fieldTarget_f]
+  follows [pickKey_f, selectKey_f, fieldKey_f, targetPort_f, fieldTarget_f, rangeKind_f]
 
 theorem childTarget_f (s : Pos) (v : Val) (f : Ident) (kp : Pos) (k : Value) :
     Follows cap (childTarget s v f kp k) (childTarget s v f kp k) := by
@@ -341,6 +341,7 @@ theorem follows_all : ∀ n,
           hwUnary_f, test_f, hwBinary_f, unify_f, mux_f, static_f, pick_f, element_f, tupleOf_f,
           arrayOf_f, select_f, containerOp_f, arrayTy_f, field_f, strAt_f, hold_f, release_f,
           changesOf_f, normalize_f, readRef_f, aggEq_f, fieldPart_f, indexBase_f (he k),
+          selectBits_f, bitIndex_f, rangeOf_f (he k),
           enumUse_f (he k) (ht k), variantOf_f,
           operands_f (he k), comparable_f, params_f (ht k), fnTy_f, structural_f, scrutTy_f,
           matchArms_f, binderTys_f, bindArm_f, scrutParts_f, shared_f, matchHw_f,
@@ -355,6 +356,7 @@ theorem follows_all : ∀ n,
           hwUnary_f, test_f, hwBinary_f, unify_f, mux_f, static_f, pick_f, element_f, tupleOf_f,
           arrayOf_f, select_f, containerOp_f, arrayTy_f, field_f, strAt_f, hold_f, release_f,
           changesOf_f, normalize_f, readRef_f, aggEq_f, fieldPart_f, indexBase_f (he m),
+          selectBits_f, bitIndex_f, rangeOf_f (he m),
           enumUse_f (he m) (ht m), variantOf_f,
           operands_f (he m), comparable_f, params_f (ht m), fnTy_f, structural_f, scrutTy_f,
           matchArms_f, binderTys_f, bindArm_f, scrutParts_f, shared_f, matchHw_f,

@@ -60,6 +60,10 @@ is `Value.pack`, so the row of `pack n` over the leaves of the value gives it (`
 A static unpack is `Value.unpack` from the bit 0, and each given leaf is the value of its row
 `extract b o w` (`UnpackDataAgrees`). A `retype` node of a pack or an unpack with one leaf lowers
 exactly as its operand (`RetypeAgrees`). The statements take the leaves as given (#286).
+
+The bit range `x[hi:lo]` and the bit index `x[i]` of a static `UInt` use the function of the core
+`extract` (ADR 0049, F82). These are `Eval.bitsOf` and `Eval.bitOf`. Their rows are
+`extract x lo (hi - lo + 1)` and `extract x i 1` on a constant `x` (`RangeAgrees`, `BitAgrees`).
 -/
 namespace Silicon.Source.StaticOps
 
@@ -623,6 +627,26 @@ def RetypeAgrees : Prop :=
     Lowers (Hw.retype p t (leaf p s w x)) 1 (.const (cpos p) w x.toNat)) ∧
   ∀ (p : Pos) (t : Ty) (b : Bool), width t = 1 →
     Lowers (Hw.retype p t (litHw p .bool (.bool b))) 1 (.const (cpos p) 1 (bit b))
+
+/--
+A bit range `x[hi:lo]` of a static `UInt[n]` (F82): the row `extract x lo w` with
+`w = hi - lo + 1`. The static result `Eval.bitsOf` is the function of the core `extract`, and
+`lower` emits the row for the node `extract lo w` that `Eval.selectBits` makes.
+-/
+def RangeAgrees : Prop :=
+  ∀ (n lo w : Nat) (h : lo + w ≤ n) (x : BitVec n) {ctx} (vals : Valuation ctx)
+    (mems : Memories ctx),
+    let e (q : Core.Pos) : Ex ctx w := .extract q (.const q n x.toNat) lo w h
+    (∀ q, bitsOf x lo w = .uint w (ev vals mems (e q))) ∧
+      ∀ p, Lowers (Hw.mk p (.uint w) (.extract lo w) [leaf p false n x]) 2 (e (cpos p)).erase
+
+/-- A bit index `x[i]` of a static `UInt[n]` (F82): the row `extract x i 1`, as a `Bool`. -/
+def BitAgrees : Prop :=
+  ∀ (n i : Nat) (h : i + 1 ≤ n) (x : BitVec n) {ctx} (vals : Valuation ctx)
+    (mems : Memories ctx),
+    let e (q : Core.Pos) : Ex ctx 1 := .extract q (.const q n x.toNat) i 1 h
+    (∀ q, ∃ r, bitOf x i = .bool r ∧ ev vals mems (e q) = BitVec.ofBool r) ∧
+      ∀ p, Lowers (Hw.mk p .bool (.extract i 1) [leaf p false n x]) 2 (e (cpos p)).erase
 
 /-! Facts about the lift and the operands. -/
 
@@ -1769,6 +1793,26 @@ theorem static_unpack_data_agrees : UnpackDataAgrees := by
     rw [hr1, hr2]
     cases r <;> rfl
 
+/-! A bit is the `Bool` of its test against 1. -/
+private theorem ofBool_beq_self (y : BitVec 1) : BitVec.ofBool (y == 1#1) = y := by
+  obtain ⟨⟨k, hk⟩⟩ := y
+  match k, hk with
+  | 0, _ => rfl
+  | 1, _ => rfl
+  | k + 2, hk => exact absurd hk (by omega)
+
+theorem static_range_agrees : RangeAgrees := by
+  intro n lo w h x ctx vals mems
+  refine ⟨fun q => ?_, fun p => ?_⟩
+  · simp [bitsOf, Core.Semantics.evalExpr, Core.Semantics.evalExtract]
+  · lowers [lowerPack, Flatten.bounded]
+
+theorem static_bit_agrees : BitAgrees := by
+  intro n i h x ctx vals mems
+  refine ⟨fun q => ⟨_, rfl, ?_⟩, fun p => ?_⟩
+  · simp [Core.Semantics.evalExpr, Core.Semantics.evalExtract, ofBool_beq_self]
+  · lowers [lowerPack, Flatten.bounded]
+
 /-! A run of `FM` that succeeds splits at its first bind. -/
 private theorem run_bind_ok {x : FM α} {k : α → FM β} {st : Flatten.St} {r : β × Flatten.St}
     (h : (x >>= k).run st = .ok r) :
@@ -1836,7 +1880,7 @@ theorem static_op_agrees :
       ResizeSextAgrees ∧ ReinterpretAgrees ∧ EqLeavesAgrees ∧ NeLeavesAgrees ∧ IfLeafAgrees ∧
       UnpackEnumAgrees ∧ BinderLeafAgrees ∧ BinderBoolAgrees ∧ SelectAgrees ∧ SelectBoolAgrees ∧
       RestAgrees ∧ OnehotAgrees ∧ PackAgrees ∧ PackEnumAgrees ∧ PackDataAgrees ∧
-      UnpackDataAgrees ∧ RetypeAgrees :=
+      UnpackDataAgrees ∧ RetypeAgrees ∧ RangeAgrees ∧ BitAgrees :=
   ⟨static_bin_agrees, static_cmp_agrees, static_bool_cmp_agrees, static_logic_agrees,
     static_inv_agrees, static_neg_agrees, static_not_agrees, static_shift_agrees,
     static_resize_same_agrees, static_resize_trunc_agrees, static_resize_zext_agrees,
@@ -1845,6 +1889,6 @@ theorem static_op_agrees :
     static_binder_leaf_agrees, static_binder_bool_agrees, static_select_agrees,
     static_select_bool_agrees, static_rest_agrees, static_onehot_agrees, static_pack_agrees,
     static_pack_enum_agrees, static_pack_data_agrees, static_unpack_data_agrees,
-    static_retype_agrees⟩
+    static_retype_agrees, static_range_agrees, static_bit_agrees⟩
 
 end Silicon.Source.StaticOps

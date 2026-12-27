@@ -632,9 +632,32 @@ theorem select_f (p q : Pos) (i : Nat) (v : Val) :
 theorem indexOf_f (q : Pos) (i : Value) : Follows cap (indexOf q i) (indexOf q i) := by
   unfold indexOf; follows
 
+theorem noIndex_f (p : Pos) (v : Val) : Follows cap (noIndex (α := α) p v) (noIndex p v) := by
+  unfold noIndex; follows
+
 theorem pickAt_f (p q : Pos) (v : Val) (i : Value) :
     Follows cap (pickAt p q v i) (pickAt p q v i) := by
-  unfold pickAt; follows [indexOf_f]
+  unfold pickAt; follows [indexOf_f, noIndex_f]
+
+theorem rangeKind_f (p : Pos) (shown : String) (t : Option Ty) (c y : Bool) :
+    Follows cap (rangeKind (α := α) p shown t c y) (rangeKind p shown t c y) := by
+  unfold rangeKind; follows
+
+theorem rangeOperand_f (p : Pos) (v : Val) :
+    Follows cap (rangeOperand p v) (rangeOperand p v) := by
+  unfold rangeOperand; follows [rangeKind_f]
+
+theorem bitIndex_f (q : Pos) (w : Nat) (i : Value) :
+    Follows cap (bitIndex q w i) (bitIndex q w i) := by
+  unfold bitIndex; follows [indexOf_f]
+
+theorem rangeBounds_f (hp lp : Pos) (w : Nat) (hi lo : Value) :
+    Follows cap (rangeBounds hp lp w hi lo) (rangeBounds hp lp w hi lo) := by
+  unfold rangeBounds; follows [indexOf_f]
+
+theorem selectBits_f (p : Pos) (v : Val) (lo w : Nat) (bit : Bool) :
+    Follows cap (selectBits p v lo w bit) (selectBits p v lo w bit) := by
+  unfold selectBits; follows [rangeKind_f]
 
 theorem chargeScan_f (p : Pos) (v : Value) :
     Follows cap (chargeScan p v) (chargeScan p v) := by
@@ -680,12 +703,14 @@ theorem field_f (p : Pos) (f : Ident) (v : Val) :
   unfold field; follows [fieldKey_f]
 
 theorem tyStep_f (t : Ty) (s : QueryStep) : Follows cap (tyStep t s) (tyStep t s) := by
-  unfold tyStep; follows [noEnumField_f, fieldBy_f, within_f]
+  unfold tyStep
+  follows [noEnumField_f, fieldBy_f, within_f, bitIndex_f, rangeBounds_f, rangeKind_f]
 
 theorem valueStep_f (g : QueryOp) (v : Val) (s : QueryStep) :
     Follows cap (valueStep g v s) (valueStep g v s) := by
   unfold valueStep
-  follows [noEnumField_f, fieldBy_f, within_f, pickKey_f, selectKey_f, fieldKeyBy_f]
+  follows [noEnumField_f, fieldBy_f, within_f, pickKey_f, selectKey_f, fieldKeyBy_f,
+    rangeKind_f]
 
 theorem queryStep_f (g : QueryOp) (q : Query) (s : QueryStep) :
     Follows cap (queryStep g q s) (queryStep g q s) := by
@@ -1175,7 +1200,7 @@ theorem placeStep_f {ev ev' : Resolve.Expr → M (Option Out)}
     Follows cap (placeStep ev v t s) (placeStep ev' v t s) := by
   unfold placeStep
   follows [he, need_f, static_f, pickKey_f, selectKey_f, fieldKey_f, staticValue_f, fieldKeyOf_f,
-    fieldKeyBy_f, keyPort_f]
+    fieldKeyBy_f, keyPort_f, rangeOperand_f]
 
 theorem placePort_f {ev ev' : Resolve.Expr → M (Option Out)}
     (he : ∀ e, Follows cap (ev e) (ev' e)) (v : Val) (i : Iface) (t : Ty) (fp : Pos) (f : Ident)
@@ -1183,6 +1208,24 @@ theorem placePort_f {ev ev' : Resolve.Expr → M (Option Out)}
     Follows cap (placePort (α := α) ev v i t fp f rest) (placePort ev' v i t fp f rest) := by
   unfold placePort
   follows [he, need_f, guardedBy_f, selectionKey_f, childPort_f, portFind_f, childFamily_f]
+
+theorem rangeBase_f {base base' : M Out} (hb : Follows cap base base') (p : Pos)
+    (b : Resolve.Expr) : Follows cap (rangeBase base p b) (rangeBase base' p b) := by
+  unfold rangeBase; follows [hb, baseData_f]
+
+theorem holdBase_f (r : Option (Out × Val)) : Follows cap (holdBase r) (holdBase r) := by
+  unfold holdBase; follows [hold_f]
+
+theorem releaseBase_f (r : Option (Out × Val)) :
+    Follows cap (releaseBase r) (releaseBase r) := by
+  unfold releaseBase; follows [release_f]
+
+theorem rangeOf_f {ev ev' : Resolve.Expr → M (Option Out)} {base base' : M Out}
+    (he : ∀ e, Follows cap (ev e) (ev' e)) (hb : Follows cap base base') (p : Pos)
+    (b h l : Resolve.Expr) : Follows cap (rangeOf ev base p b h l) (rangeOf ev' base' p b h l) := by
+  unfold rangeOf
+  follows [he, rangeBase_f hb, holdBase_f, releaseBase_f, need_f, static_f, rangeOperand_f,
+    rangeBounds_f, selectBits_f]
 
 theorem placeWalk_f {ev ev' : Resolve.Expr → M (Option Out)}
     (he : ∀ e, Follows cap (ev e) (ev' e)) :

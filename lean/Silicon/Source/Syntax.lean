@@ -122,7 +122,8 @@ the first name in `head` (slice 5). A constructor `E::V(args)` is a `call` of a 
 (slice 3). A `builtin` is `@name(args)` at the position of its `@` (slice 4). Its `BuiltinArgs`
 names the builtin and holds its operands in source order: one for `@TypeOf`, `@typeInfo`,
 `@Struct`, and `@ports`, and two for `@field`. Thus each builtin node has the number of operands
-of its name.
+of its name. A `range` is the bit range `base[hi:lo]` of ADR 0049 (F82). A bit index `x[i]` is
+an `index`.
 
 A type expression is a type name, a type family with its static arguments, or the unit type
 `()`. It can also be a tuple type, an array type `[T; N]`, or a function type
@@ -155,6 +156,7 @@ mutual
     | path (pos : Pos) (head : Option Ident) (ty variant : Ident)
     | «match» (pos : Pos) (scrut : Expr) (arms : List Arm)
     | builtin (pos : Pos) (args : BuiltinArgs)
+    | range (pos : Pos) (base hi lo : Expr)
 
   inductive BuiltinArgs where
     | typeOf (place : Expr)
@@ -185,11 +187,11 @@ deriving instance Repr, BEq, Inhabited for Expr, BuiltinArgs, TypeExpr, FnParam,
 
 /-!
 A place: a name, or a field, an index, a selector, or an `@field` selection of a place (section
-9.3). The base of `@field` is its first operand.
+9.3). The base of `@field` is its first operand. A bit range of a place is a place too (F82).
 -/
 def Expr.place : Expr → Bool
   | .name .. => true
-  | .field _ b _ | .index _ b _ | .select _ b .. => b.place
+  | .field _ b _ | .index _ b _ | .select _ b .. | .range _ b .. => b.place
   | .builtin _ (.field b _) => b.place
   | _ => false
 

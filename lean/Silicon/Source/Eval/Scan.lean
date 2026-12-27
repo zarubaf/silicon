@@ -51,6 +51,7 @@ mutual
       scanExpr x
       for a in as do scanArm a
     | .builtin f => scanForm f
+    | .range _ b h l => do scanExpr b; scanExpr h; scanExpr l
     | .num .. | .bool .. | .str .. | .name .. | .unit _ => pure ()
 
   def scanArm : Resolve.Arm → ScanM Unit
