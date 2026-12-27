@@ -75,8 +75,8 @@ def tupleEnd (n : Nat) : String := if n == 1 then ",)" else ")"
 def fnText (params : List String) (ret : String) : String :=
   "fn (" ++ args params ++ ") -> " ++ ret
 
-def unaryLevel : Nat := 10
-def postfixLevel : Nat := 11
+def unaryLevel : Nat := 11
+def postfixLevel : Nat := 12
 
 end Print
 
@@ -314,7 +314,7 @@ The source printer. Its text parses back to the same AST up to positions, if the
 give that AST. Thus each name is a valid identifier, each `index` has an argument, and each
 module parameter and each struct parameter has `comptime`. The printer does not keep comments.
 
-The binding power of an expression follows the levels of the grammar, from 0 for `if` to 11
+The binding power of an expression follows the levels of the grammar, from 0 for `if` to 12
 for a postfix form or a primary. A form prints in parentheses where its context needs a
 higher level. A `field` prints in parentheses also as the callee of a `call`.
 
@@ -351,9 +351,9 @@ def BinOp.text : BinOp → String
 def BinOp.level : BinOp → Nat
   | .lor => 1 | .land => 2 | .or => 3 | .xor => 4 | .and => 5
   | .eq | .ne | .lt | .le | .gt | .ge => 6
-  | .shl | .shr => 7
-  | .add | .sub | .addw | .subw => 8
-  | .mul | .div | .rem | .mulw => 9
+  | .shl | .shr => 8
+  | .add | .sub | .addw | .subw => 9
+  | .mul | .div | .rem | .mulw => 10
 
 /-! A comparison is not associative, so neither of its operands can be a comparison. -/
 def BinOp.associative (op : BinOp) : Bool := op.level != 6

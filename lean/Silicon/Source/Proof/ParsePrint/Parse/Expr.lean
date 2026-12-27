@@ -766,20 +766,20 @@ theorem Runs.primary_builtin {p : Pos} {a : BuiltinArgs}
   · simp only
     rw [← Expr.place_erase, he, Expr.place_erase]
 
-theorem Expr.toks11_paren (u : Expr) (hl : u.level < 11) :
-    u.toks 11 = .symbol "(" :: (u.toks 0 ++ [.symbol ")"]) := by
+theorem Expr.toks11_paren (u : Expr) (hl : u.level < 12) :
+    u.toks 12 = .symbol "(" :: (u.toks 0 ++ [.symbol ")"]) := by
   rw [Expr.toks_paren]; simp [hl]
 
 theorem Expr.toks11_call_field (p q : Pos) (b : Expr) (m : Ident) (xs : List Expr) :
-    (Expr.call p (.field q b m) xs).toks 11 = .symbol "(" :: ((Expr.field q b m).toks 0 ++
+    (Expr.call p (.field q b m) xs).toks 12 = .symbol "(" :: ((Expr.field q b m).toks 0 ++
       .symbol ")" :: .symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"])) := by
   rw [Expr.toks.eq_def]
   simp [Expr.level, postfixLevel]
 
 theorem Expr.toks11_call (p : Pos) (g : Expr) (xs : List Expr)
     (hg : ∀ q b m, g ≠ .field q b m) :
-    (Expr.call p g xs).toks 11 =
-      g.toks 11 ++ .symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]) := by
+    (Expr.call p g xs).toks 12 =
+      g.toks 12 ++ .symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]) := by
   rw [Expr.toks.eq_def]
   simp only [Expr.level, postfixLevel, Nat.lt_irrefl, ite_false]
   split
@@ -789,22 +789,22 @@ theorem Expr.toks11_call (p : Pos) (g : Expr) (xs : List Expr)
   · simp
 
 theorem Expr.toks11_index (p : Pos) (b : Expr) (xs : List Expr) :
-    (Expr.index p b xs).toks 11 =
-      b.toks 11 ++ .symbol "[" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"]) := by
+    (Expr.index p b xs).toks 12 =
+      b.toks 12 ++ .symbol "[" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"]) := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
 theorem Expr.toks11_range (p : Pos) (b h l : Expr) :
-    (Expr.range p b h l).toks 11 =
-      b.toks 11 ++ .symbol "[" :: (h.toks 0 ++ .symbol ":" :: (l.toks 0 ++ [.symbol "]"])) := by
+    (Expr.range p b h l).toks 12 =
+      b.toks 12 ++ .symbol "[" :: (h.toks 0 ++ .symbol ":" :: (l.toks 0 ++ [.symbol "]"])) := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
 theorem Expr.toks11_method (p : Pos) (r : Expr) (m : Callee) (xs : List Expr) :
-    (Expr.method p r m xs).toks 11 = r.toks 11 ++ .symbol "." :: (m.toks ++ .symbol "(" ::
+    (Expr.method p r m xs).toks 12 = r.toks 12 ++ .symbol "." :: (m.toks ++ .symbol "(" ::
       (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"])) := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
 theorem Expr.toks11_field (p : Pos) (b : Expr) (m : Ident) :
-    (Expr.field p b m).toks 11 = b.toks 11 ++ [.symbol ".", .ident m.name] := by
+    (Expr.field p b m).toks 12 = b.toks 12 ++ [.symbol ".", .ident m.name] := by
   simp [Expr.toks, Expr.level, postfixLevel]
 
 /-! ## Containers -/
@@ -1918,19 +1918,19 @@ theorem Runs.postfix_base {ctx : Ctx} {i f T l : Nat} {u : Expr} {pl : Bool}
 
 /-- The suffix continuation of `Runs.postfix`. -/
 def SufK (u : Expr) (ctx : Ctx) (i f l : Nat) (Q : Node × Bool → Prop) : Prop :=
-  ∀ n f', Res u (u.toks 11).length n → 2 * f ≤ 2 * f' + (u.toks 11).length + 1 →
-    Runs (suffixes f' (tokenAt ctx.input i).pos n u.place) ctx (i + (u.toks 11).length) l Q
+  ∀ n f', Res u (u.toks 12).length n → 2 * f ≤ 2 * f' + (u.toks 12).length + 1 →
+    Runs (suffixes f' (tokenAt ctx.input i).pos n u.place) ctx (i + (u.toks 12).length) l Q
 
 /-- The precondition of `Runs.postfix` on `u`. -/
 def PGoal (u : Expr) : Prop :=
-  u.printable = true → (∀ x, (x.toks 0).length < (u.toks 11).length → EGoal x) →
+  u.printable = true → (∀ x, (x.toks 0).length < (u.toks 12).length → EGoal x) →
     ∀ (ctx : Ctx) (i f : Nat) (t : Kind) (R : List Kind),
-    Win ctx.input i (u.toks 11 ++ t :: R) → t ≠ .symbol "::" →
+    Win ctx.input i (u.toks 12 ++ t :: R) → t ≠ .symbol "::" →
     (∀ p b m, u = .field p b m → t ≠ .symbol "(") →
-    4 * (u.toks 11).length ≤ f + 2 →
+    4 * (u.toks 12).length ≤ f + 2 →
     ∀ (l : Nat) (Q : Node × Bool → Prop), SufK u ctx i f l Q → Runs (postfixExpr f) ctx i l Q
 
-theorem Runs.postfix_paren (u : Expr) (hl : u.level < 11) (hpl : u.place = false) : PGoal u := by
+theorem Runs.postfix_paren (u : Expr) (hl : u.level < 12) (hpl : u.place = false) : PGoal u := by
   intro hp hIH ctx i f t R hw _ _ hf l Q hk
   unfold SufK at hk
   rw [Expr.toks11_paren u hl] at hw hf hk hIH
@@ -1952,7 +1952,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     simp only [Expr.printable, Bool.and_eq_true, BuiltinArgs.printable_eq, List.all_eq_true]
       at hp
     obtain ⟨hok, hpxs⟩ := hp
-    have hT : (Expr.builtin p a).toks 11 = .symbol "@" :: .ident a.builtin.name :: .symbol "(" ::
+    have hT : (Expr.builtin p a).toks 12 = .symbol "@" :: .ident a.builtin.name :: .symbol "(" ::
         (argToks (a.list.map (Expr.toks 0)) ++ [.symbol ")"]) := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk hIH
@@ -1991,7 +1991,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       simp only [Expr.erase, hn.1, List.map_map, Function.comp_def, hm']
       rw [← hns]
     refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
-    refine Nat.le_trans (height_le (B := (Expr.toks 11 r).length +
+    refine Nat.le_trans (height_le (B := (Expr.toks 12 r).length +
       (argToks (List.map (Expr.toks 0) xs)).length + 3) ?_) (by omega)
     intro x hx
     simp only [List.mem_cons, List.mem_map] at hx
@@ -2002,7 +2002,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     intro hp hIH ctx i f u R hw ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true] at hp
-    have hT : (Expr.arrayType p t n).toks 11 =
+    have hT : (Expr.arrayType p t n).toks 12 =
         .symbol "[" :: (t.toks ++ .symbol ";" :: (n.toks 0 ++ [.symbol "]"])) := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk hIH
@@ -2023,7 +2023,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
   | case11 p =>
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
-    have hT : (Expr.unit p).toks 11 = [.symbol "(", .symbol ")"] := by
+    have hT : (Expr.unit p).toks 12 = [.symbol "(", .symbol ")"] := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk
     simp only [List.length_cons, List.length_nil] at hf
@@ -2050,7 +2050,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     · obtain ⟨x, rfl⟩ : ∃ x, xs = [x] := by
         match xs, h1 with
         | [x], _ => exact ⟨x, rfl⟩
-      have hT : (Expr.tuple p [x]).toks 11 =
+      have hT : (Expr.tuple p [x]).toks 12 =
           .symbol "(" :: (x.toks 0 ++ [.symbol ",", .symbol ")"]) := by
         simp [Expr.toks, Expr.level, postfixLevel, Print.argToks]
       rw [hT] at hw hf hk hIH
@@ -2069,7 +2069,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       · rintro r ⟨h1, -, h3, h4⟩
         exact ⟨⟨hres r (h3 (by simp)), by omega⟩, h1⟩
       · intro n f' hn hf'; exact hk n f' hn (by omega)
-    · have hT : (Expr.tuple p xs).toks 11 =
+    · have hT : (Expr.tuple p xs).toks 12 =
           .symbol "(" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol ")"]) := by
         have : (xs.length == 1) = false := by simpa using h1
         simp [Expr.toks, Expr.level, postfixLevel, this]
@@ -2102,7 +2102,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Expr.printableAll_eq, List.all_eq_true] at hp
-    have hT : (Expr.array p xs).toks 11 =
+    have hT : (Expr.array p xs).toks 12 =
         .symbol "[" :: (argToks (xs.map (Expr.toks 0)) ++ [.symbol "]"]) := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk hIH
@@ -2125,7 +2125,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
     simp only [Expr.printable, Bool.and_eq_true] at hp
-    have hT : (Expr.select p b q k).toks 11 = b.toks 11 ++ [.symbol ".", .number k] := by
+    have hT : (Expr.select p b q k).toks 12 = b.toks 12 ++ [.symbol ".", .number k] := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk hIH
     simp only [List.length_cons, List.length_append, List.length_nil] at hf hk hIH
@@ -2142,7 +2142,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
   | case1 p v =>
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
-    have hT : (Expr.num p v).toks 11 = [.number v] := by
+    have hT : (Expr.num p v).toks 12 = [.number v] := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
@@ -2153,7 +2153,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
   | case2 p v =>
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
-    have hT : (Expr.bool p v).toks 11 = [.keyword (boolean v)] := by
+    have hT : (Expr.bool p v).toks 12 = [.keyword (boolean v)] := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
@@ -2164,7 +2164,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
   | case3 p v =>
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
-    have hT : (Expr.str p v).toks 11 = [.string v] := by
+    have hT : (Expr.str p v).toks 12 = [.string v] := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
@@ -2175,7 +2175,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
   | case4 p v =>
     intro hp hIH ctx i f t R hw ht _ hf l Q hk
     unfold SufK at hk
-    have hT : (Expr.name p v).toks 11 = [.ident v] := by
+    have hT : (Expr.name p v).toks 12 = [.ident v] := by
       simp [Expr.toks, Expr.level, postfixLevel]
     rw [hT] at hw hf hk
     obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
@@ -2188,7 +2188,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     unfold SufK at hk
     cases h with
     | none =>
-      have hT : (Expr.path p none ty v).toks 11 = [.ident ty.name, .symbol "::", .ident v.name] :=
+      have hT : (Expr.path p none ty v).toks 12 = [.ident ty.name, .symbol "::", .ident v.name] :=
         by simp [Expr.toks, Expr.level, postfixLevel, Print.headToks]
       rw [hT] at hw hf hk
       obtain ⟨f, rfl⟩ : ∃ g, f = g + 2 := ⟨f - 2, by simp at hf; omega⟩
@@ -2197,7 +2197,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       · rintro r ⟨h1, h2, h3⟩; exact ⟨⟨by simp [h3, Expr.erase, Ident.erase], by omega⟩, h1⟩
       · intro n f' hn hf'; exact hk n f' hn (by simp; omega)
     | some a =>
-      have hT : (Expr.path p (some a) ty v).toks 11 =
+      have hT : (Expr.path p (some a) ty v).toks 12 =
           [.ident a.name, .symbol "::", .ident ty.name, .symbol "::", .ident v.name] := by
         simp [Expr.toks, Expr.level, postfixLevel, Print.headToks]
       rw [hT] at hw hf hk
@@ -2258,7 +2258,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       refine Runs.suffixes_call hE hw.drop (by omega) ?_
       intro ns hns hh
       refine Runs.start (by omega) (hk _ f'' ⟨hres n ns _ hn.1 hns, ?_⟩ (by omega))
-      refine Nat.le_trans (height_le (B := (Expr.toks 11 g).length +
+      refine Nat.le_trans (height_le (B := (Expr.toks 12 g).length +
         (argToks (List.map (Expr.toks 0) xs)).length + 1) ?_) (by omega)
       intro x hx
       simp only [List.mem_cons, List.mem_map] at hx
@@ -2287,7 +2287,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
       simp only [Expr.erase, hn.1, List.map_map, Function.comp_def]
       rw [← hns]
     refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
-    refine Nat.le_trans (height_le (B := (Expr.toks 11 b).length +
+    refine Nat.le_trans (height_le (B := (Expr.toks 12 b).length +
       (argToks (List.map (Expr.toks 0) xs)).length + 1) ?_) (by omega)
     intro x hx
     simp only [List.mem_cons, List.mem_map] at hx
@@ -2312,7 +2312,7 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
         (Expr.range p b x y).erase := by
       simp only [Expr.erase, hn.1, ha.1, hc.1]
     refine Runs.start (by omega) (hk _ f'' ⟨hres, ?_⟩ (by omega))
-    refine Nat.le_trans (height_le (B := (Expr.toks 11 b).length + (x.toks 0).length +
+    refine Nat.le_trans (height_le (B := (Expr.toks 12 b).length + (x.toks 0).length +
       (y.toks 0).length + 1) ?_) (by omega)
     intro z hz
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
@@ -2338,18 +2338,18 @@ theorem Runs.postfix (u : Expr) : PGoal u := by
     exact Runs.start (by omega) (hk _ f'' ⟨hres, by have := hn.2; simp only; omega⟩ (by omega))
 
 
-theorem Expr.toks11_length (u : Expr) : 1 ≤ (u.toks 11).length := by
+theorem Expr.toks11_length (u : Expr) : 1 ≤ (u.toks 12).length := by
   obtain ⟨k, hk, -⟩ := Expr.toks_head11 u
   obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
   simp [hks]
 
 /-! A postfix form, then a kind that starts no suffix. -/
 theorem Runs.postfix_end (u : Expr) (hp : u.printable = true)
-    (hIH : ∀ x, (x.toks 0).length < (u.toks 11).length → EGoal x) (ctx : Ctx) (i f : Nat)
-    (t : Kind) (R : List Kind) (hw : Win ctx.input i (u.toks 11 ++ t :: R))
-    (ht : suffixStart t = false) (ht2 : t ≠ .symbol "::") (hf : 4 * (u.toks 11).length ≤ f + 2) :
-    Runs (postfixExpr f) ctx i (i + (u.toks 11).length)
-      (fun r => Res u (u.toks 11).length r.1 ∧ r.2 = u.place) := by
+    (hIH : ∀ x, (x.toks 0).length < (u.toks 12).length → EGoal x) (ctx : Ctx) (i f : Nat)
+    (t : Kind) (R : List Kind) (hw : Win ctx.input i (u.toks 12 ++ t :: R))
+    (ht : suffixStart t = false) (ht2 : t ≠ .symbol "::") (hf : 4 * (u.toks 12).length ≤ f + 2) :
+    Runs (postfixExpr f) ctx i (i + (u.toks 12).length)
+      (fun r => Res u (u.toks 12).length r.1 ∧ r.2 = u.place) := by
   have h1 := Expr.toks11_length u
   refine Runs.postfix u hp hIH ctx i f t R hw ht2 (fun _ _ _ _ h => ?_) hf _ _ ?_
   · subst h; simp [suffixStart] at ht
@@ -2391,7 +2391,7 @@ theorem wrap_congr (ops : List (Pos × UnOp)) :
 
 /-! The precondition of `Runs.unary` on `u`. -/
 def UGoal (u : Expr) : Prop :=
-  ∀ cu, cu ≤ 10 → (u.level < cu ∨ 10 ≤ u.level) → u.printable = true →
+  ∀ cu, cu ≤ 11 → (u.level < cu ∨ 11 ≤ u.level) → u.printable = true →
     (∀ x, (x.toks 0).length < (u.toks cu).length → EGoal x) →
     ∀ (ctx : Ctx) (i f : Nat) (t : Kind) (R : List Kind) (ops : List (Pos × UnOp)),
     Win ctx.input i (u.toks cu ++ t :: R) → suffixStart t = false → t ≠ .symbol "::" →
@@ -2399,13 +2399,13 @@ def UGoal (u : Expr) : Prop :=
     Runs (unary f ops) ctx i (i + (u.toks cu).length)
       (fun n => n.expr.erase = (wrap ops u).erase ∧ n.height ≤ (u.toks cu).length + ops.length)
 
-theorem Runs.unary_post (u : Expr) (hl : u.level ≠ 10) : UGoal u := by
+theorem Runs.unary_post (u : Expr) (hl : u.level ≠ 11) : UGoal u := by
   intro cu hcu hseed hp hIH ctx i f t R ops hw ht ht2 hf
-  have h11 : u.toks cu = u.toks 11 := by
-    rw [Expr.toks_paren, Expr.toks_paren (ctx := 11)]
+  have h11 : u.toks cu = u.toks 12 := by
+    rw [Expr.toks_paren, Expr.toks_paren (ctx := 12)]
     by_cases h : u.level < cu
-    · simp [h, (by omega : u.level < 11)]
-    · have : ¬ u.level < 11 := by omega
+    · simp [h, (by omega : u.level < 12)]
+    · have : ¬ u.level < 12 := by omega
       simp [h, this]
   rw [h11] at hw hf hIH ⊢
   obtain ⟨f, rfl⟩ : ∃ g, f = g + 1 := ⟨f - 1, by have := Expr.toks11_length u; omega⟩
@@ -2427,7 +2427,7 @@ theorem Runs.unary (u : Expr) : UGoal u := by
   induction u using Expr.ind with
   | case5 p op a iha =>
     intro cu hcu hseed hp hIH ctx i f t R ops hw ht ht2 hf
-    have hT : (Expr.unary p op a).toks cu = .symbol op.text :: a.toks 10 := by
+    have hT : (Expr.unary p op a).toks cu = .symbol op.text :: a.toks 11 := by
       rw [Expr.toks_paren, ite_eq_right (by simp [Expr.level, unaryLevel]; omega)]
       simp [Expr.toks, unaryLevel]
     rw [hT] at hw hf hIH ⊢
@@ -2438,7 +2438,7 @@ theorem Runs.unary (u : Expr) : UGoal u := by
     simp only [unOp_text hw.head]
     refine Runs.bump_bind ?_
     simp only [Expr.printable] at hp
-    refine Runs.mono (Runs.idx (by omega) (iha 10 (Nat.le_refl _) (by omega) hp
+    refine Runs.mono (Runs.idx (by omega) (iha 11 (Nat.le_refl _) (by omega) hp
       (fun x hx => hIH x (by omega)) ctx (i + 1) f t R _ hw.tail ht ht2 (by omega))) ?_
     intro n hn
     refine ⟨?_, by simp only [List.length_cons] at hn; omega⟩
@@ -2536,15 +2536,15 @@ def Desc (ps : List Pair) : Prop := ps.Pairwise fun a b => lhsLevel b.2.1 ≤ a.
 theorem lhsLevel_ge (op : BinOp) : op.level ≤ lhsLevel op := by
   unfold lhsLevel; split <;> omega
 
-theorem lhsLevel_le (op : BinOp) : lhsLevel op ≤ 10 := by
+theorem lhsLevel_le (op : BinOp) : lhsLevel op ≤ 11 := by
   have := BinOp.level_lt op; unfold lhsLevel; split <;> omega
 
-theorem spine_spec (e : Expr) : ∀ c, 1 ≤ c → c ≤ 10 →
+theorem spine_spec (e : Expr) : ∀ c, 1 ≤ c → c ≤ 11 →
     bfold (spine e c).1 (spine e c).2.2 = e ∧
     e.toks c = (spine e c).1.toks (spine e c).2.1 ++ pairToks (spine e c).2.2 ∧
     (∀ q ∈ (spine e c).2.2, c ≤ q.2.1.level) ∧ Desc (spine e c).2.2 ∧
-    ((spine e c).1.level < (spine e c).2.1 ∨ 10 ≤ (spine e c).1.level) ∧
-    (spine e c).2.1 ≤ 10 ∧
+    ((spine e c).1.level < (spine e c).2.1 ∨ 11 ≤ (spine e c).1.level) ∧
+    (spine e c).2.1 ≤ 11 ∧
     (e.printable = true → (spine e c).1.printable = true ∧
       ∀ q ∈ (spine e c).2.2, q.2.2.printable = true) := by
   induction e using Expr.ind with
@@ -2615,7 +2615,7 @@ theorem pairToks_next (k : Nat) (ps : List Pair) (t : Kind) (R : List Kind)
   | cons q ps =>
     refine ⟨_, _, by rw [pairToks_cons]; rfl, After.op (hl q (by simp))⟩
 
-theorem Runs.infixOps (k : Nat) (hk1 : 1 ≤ k) (hk : k ≤ 9) (ps : List Pair)
+theorem Runs.infixOps (k : Nat) (hk1 : 1 ≤ k) (hk : k ≤ 10) (ps : List Pair)
     (hl : ∀ q ∈ ps, q.2.1.level = k) (h6 : k = 6 → ps.length ≤ 1)
     (hO : ∀ q ∈ ps, OGoal q.2.2 (k + 1) ∧ q.2.2.printable = true) :
     ∀ (x : Node) (x0 : Expr) (ctx : Ctx) (i f : Nat) (start : Pos) (t : Kind) (R : List Kind),
@@ -2703,7 +2703,7 @@ theorem levels_succ (j c : Nat) (h : c ≤ j) : levels (j + 1) c = j :: levels j
   omega
 
 theorem climb_eq (f c : Nat) (start : Pos) (x : Node) :
-    climb (f + 1) c start x = (levels 10 c).foldlM (fun e k => Parse.infixOps f k start e) x := by
+    climb (f + 1) c start x = (levels 11 c).foldlM (fun e k => Parse.infixOps f k start e) x := by
   rw [Parse.climb]; rfl
 
 theorem split_level (j : Nat) : ∀ ps : List Pair, (∀ q ∈ ps, q.2.1.level ≤ j) → Desc ps →
@@ -2731,7 +2731,7 @@ theorem split_level (j : Nat) : ∀ ps : List Pair, (∀ q ∈ ps, q.2.1.level �
       · exact hq'
       · have := hd.1 b hb; have := lhsLevel_ge b.2.1; omega
 
-theorem Runs.levels (c : Nat) (hc : 1 ≤ c) (j : Nat) (hcj : c ≤ j) (hj : j ≤ 10) :
+theorem Runs.levels (c : Nat) (hc : 1 ≤ c) (j : Nat) (hcj : c ≤ j) (hj : j ≤ 11) :
     ∀ (ps : List Pair) (x : Node) (x0 : Expr) (ctx : Ctx) (i f : Nat) (start : Pos) (t : Kind)
     (R : List Kind),
     (∀ q ∈ ps, c ≤ q.2.1.level ∧ q.2.1.level < j) → Desc ps →
@@ -3181,9 +3181,9 @@ theorem Runs.arms (as : List Arm)
 
 /-! ## Expressions -/
 
-theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 10)
+theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 11)
     (hIH : ∀ x, (x.toks 0).length < (e.toks c).length → EGoal x)
-    (hO : ∀ x c', 1 ≤ c' → c' ≤ 10 → (x.toks c').length < (e.toks c).length → OGoal x c') :
+    (hO : ∀ x c', 1 ≤ c' → c' ≤ 11 → (x.toks c').length < (e.toks c).length → OGoal x c') :
     OGoal e c := by
   intro hp ctx i t R f hw ht hf
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := spine_spec e c hc1 hc
@@ -3198,7 +3198,7 @@ theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 10)
   obtain ⟨k, hk, -⟩ := Expr.toks_head u cu
   have hTu : 1 ≤ (u.toks cu).length := by
     obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk; simp [hks]
-  obtain ⟨t', R', hR, ht'⟩ := pairToks_next 10 ps t R (fun q _ => BinOp.level_lt _)
+  obtain ⟨t', R', hR, ht'⟩ := pairToks_next 11 ps t R (fun q _ => BinOp.level_lt _)
     (ht.mono hc)
   have hw1 := hw
   rw [hR] at hw1
@@ -3213,7 +3213,7 @@ theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 10)
     intro q hq
     refine ⟨hO _ _ (by omega) (by have := BinOp.level_lt q.2.1; omega) ?_, hpq q hq⟩
     have := pairToks_mem hq; omega
-  refine Runs.idx (by omega) (Runs.mono (Runs.levels c hc1 10 hc (Nat.le_refl _) ps n u ctx _ f
+  refine Runs.idx (by omega) (Runs.mono (Runs.levels c hc1 11 hc (Nat.le_refl _) ps n u ctx _ f
     _ t R (fun q hq => ⟨h3 q hq, BinOp.level_lt _⟩) h4 hO' (by simpa [wrap] using hn.1) hw.drop
     ht (by omega)) ?_)
   intro m hm
@@ -3224,7 +3224,7 @@ theorem Runs.operand (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 10)
 The first kind of an expression is no keyword `w` outside the starts `true`, `false`, and `fn`.
 At a level of 1 or more, a conditional has parentheses. Thus `if` and `match` are not first.
 -/
-theorem Expr.head_post_ne_kw (e : Expr) (hl : e.level = 11) (c : Nat) {w : String}
+theorem Expr.head_post_ne_kw (e : Expr) (hl : e.level = 12) (c : Nat) {w : String}
     (hw : w ∉ ["true", "false", "fn"]) : (e.toks c).head? ≠ some (.keyword w) := by
   obtain ⟨k, hk, hpk⟩ := Expr.toks_head11 e
   rw [Expr.toks_paren] at hk ⊢
@@ -3366,12 +3366,12 @@ theorem Runs.expr (e : Expr) (hIH : ∀ x, (x.toks 0).length < (e.toks 0).length
 /-! Each expression satisfies `EGoal` and `OGoal`, by induction on the number of its kinds. -/
 theorem goals (n : Nat) :
     (∀ x, (x.toks 0).length < n → EGoal x) ∧
-    (∀ x c, 1 ≤ c → c ≤ 10 → (x.toks c).length < n → OGoal x c) := by
+    (∀ x c, 1 ≤ c → c ≤ 11 → (x.toks c).length < n → OGoal x c) := by
   induction n with
   | zero =>
     exact ⟨fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | succ n ih =>
-    have hO : ∀ x c, 1 ≤ c → c ≤ 10 → (x.toks c).length ≤ n → OGoal x c := by
+    have hO : ∀ x c, 1 ≤ c → c ≤ 11 → (x.toks c).length ≤ n → OGoal x c := by
       intro x c hc1 hc hn
       exact Runs.operand x c hc1 hc (fun y hy => ih.1 y (by omega))
         (fun y c' h1 h2 hy => ih.2 y c' h1 h2 (by omega))
@@ -3386,7 +3386,7 @@ positions. It reads exactly its kinds. Its height is at most the number of its k
 -/
 theorem Runs.expr_print (e : Expr) : EGoal e := (goals _).1 e (Nat.lt_succ_self _)
 
-theorem Runs.operand_print (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 10) : OGoal e c :=
+theorem Runs.operand_print (e : Expr) (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ 11) : OGoal e c :=
   (goals _).2 e c hc1 hc (Nat.lt_succ_self _)
 
 
@@ -3428,7 +3428,7 @@ theorem Runs.typeTop (ty : TypeExpr) (hp : ty.printable = true) (ctx : Ctx) (i f
 
 /-! ## Expression statements -/
 
-theorem Expr.level_le (e : Expr) : e.level ≤ 11 := by
+theorem Expr.level_le (e : Expr) : e.level ≤ 12 := by
   cases e with
   | binary _ op => have := BinOp.level_lt op; simp [Expr.level]; omega
   | _ => simp [Expr.level, unaryLevel, postfixLevel]
@@ -3478,15 +3478,15 @@ theorem Runs.postfix_climb (e : Expr) (hp : e.printable = true)
   obtain ⟨ks, hks⟩ := List.head?_eq_some_iff.1 hk
   rw [hks, List.cons_append, List.head?_cons] at hnm
   cases hnm
-  have hu11 : u.toks cu = u.toks 11 := by
+  have hu11 : u.toks cu = u.toks 12 := by
     have hlv := Expr.level_le u
     rw [Expr.toks_paren] at hks ⊢
-    rw [Expr.toks_paren (ctx := 11)]
+    rw [Expr.toks_paren (ctx := 12)]
     by_cases hlt : u.level < cu
     · simp [hlt] at hks
       obtain ⟨rfl, -⟩ := hks
       exact absurd hpk.sym (by decide)
-    · have h10 : u.level ≠ 10 := by
+    · have h10 : u.level ≠ 11 := by
         intro h10
         cases u with
         | unary _ op =>
@@ -3501,11 +3501,11 @@ theorem Runs.postfix_climb (e : Expr) (hp : e.printable = true)
         | _ => simp [Expr.level, postfixLevel] at h10
       rw [ite_eq_right hlt, ite_eq_right (by omega)]
   rw [hu11] at hw hf ⊢
-  obtain ⟨t', R', hR, ht'⟩ := pairToks_next 10 ps t R (fun q _ => BinOp.level_lt _)
+  obtain ⟨t', R', hR, ht'⟩ := pairToks_next 11 ps t R (fun q _ => BinOp.level_lt _)
     (ht.mono (by decide))
   have hw1 := hw
   rw [hR] at hw1
-  refine ⟨(u.toks 11).length, by omega, ?_, ?_⟩
+  refine ⟨(u.toks 12).length, by omega, ?_, ?_⟩
   · have := hw1.drop.head
     cases ps with
     | nil => left; simp only [pairToks, List.flatMap_nil, List.nil_append] at hR
@@ -3521,7 +3521,7 @@ theorem Runs.postfix_climb (e : Expr) (hp : e.printable = true)
     rw [climb_eq]
     have hO' : ∀ q ∈ ps, OGoal q.2.2 (q.2.1.level + 1) ∧ q.2.2.printable = true := fun q hq =>
       ⟨Runs.operand_print _ _ (by omega) (by have := BinOp.level_lt q.2.1; omega), hpq q hq⟩
-    refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 10 (by decide)
+    refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 11 (by decide)
       (Nat.le_refl _) ps n u ctx _ f start t R (fun q hq => ⟨h3 q hq, BinOp.level_lt _⟩) h4 hO'
       hn.1 hw.drop ht (by have := Expr.toks11_length u; omega)) ?_)
     intro m hm
