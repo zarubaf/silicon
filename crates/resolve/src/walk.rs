@@ -34,11 +34,24 @@ pub(crate) fn run(
     };
     let ids: Vec<Vec<DeclId>> = files
         .iter()
-        .map(|items| {
+        .enumerate()
+        .map(|(file, items)| {
             let ids: Vec<DeclId> = items.iter().map(|item| walker.declare_item(item)).collect();
-            let table = items.iter().zip(&ids);
-            let table = table.map(|(item, &id)| (item.name().name.clone(), id));
-            walker.paths.tables.push(table.collect());
+            let k = walker
+                .paths
+                .package_of
+                .get(file)
+                .copied()
+                .unwrap_or_default();
+            let pubs = &walker.paths.pubs;
+            if let Some(table) = walker.paths.exports.get_mut(k) {
+                for (item, &id) in items.iter().zip(&ids) {
+                    let name = &item.name().name;
+                    if pubs.get(id.0).copied().unwrap_or(false) || !table.contains_key(name) {
+                        table.insert(name.clone(), id);
+                    }
+                }
+            }
             walker.steps += items.len() as u64;
             ids
         })
@@ -1416,7 +1429,7 @@ impl Walker {
         let index = *self.paths.aliases.get(self.file)?.get(dep)?;
         let found = self
             .paths
-            .tables
+            .exports
             .get(index + 1)
             .and_then(|table| table.get(&name.name))
             .copied();

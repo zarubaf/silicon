@@ -190,8 +190,12 @@ pub(crate) struct Paths {
     aliases: Vec<package::Aliases>,
     /// The name of each package, by its index.
     packages: Vec<String>,
-    /// The items of each file by name. A later item of one name wins, as in Lean `names`.
-    tables: Vec<BTreeMap<String, DeclId>>,
+    /// The package number of each file, by its index.
+    package_of: Vec<usize>,
+    /// The items of each package by its number for a path `a::x`, as Lean `Space.exports`: a
+    /// `pub` item wins over an item without the mark, so the look-up finds the `pub` item of a
+    /// name in each file of the package.
+    exports: Vec<BTreeMap<String, DeclId>>,
     /// The dependency name of each import item.
     deps: BTreeMap<DeclId, String>,
     /// The Lean namespace of each package with a `lean` entry, by the index of the package.
@@ -376,7 +380,7 @@ impl Resolved {
 pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
     let parsed = workspace.try_map(|_, parse| parse.into_ast().map_err(Failed::Parse))?;
     let depth = parsed.files().map(|(_, d)| *d).max().unwrap_or(1);
-    let roots = parsed.root.0.len();
+    let roots = parsed.root_files().map(|(items, _)| items.len()).sum();
     let ids = parsed.packages.iter().map(|p| p.id.clone()).collect();
     let file_table = parsed.table();
     let externs = parsed.externs;
@@ -392,13 +396,18 @@ pub fn resolve_files(workspace: Workspace<Parse>) -> Result<Resolved, Failed> {
                 None => parsed.aliases.clone(),
             })
             .collect(),
+        package_of: file_table.iter().map(|f| f.package).collect(),
+        exports: vec![BTreeMap::new(); parsed.packages.len() + 1],
         packages: parsed.packages.iter().map(|p| p.id.name.clone()).collect(),
         namespaces: parsed.namespaces,
         ..Paths::default()
     };
     // A `pub` item is the item after the mark, and `pubs` keeps the mark.
-    let mut files: Vec<Vec<Item>> = std::iter::once(parsed.root.0)
-        .chain(parsed.packages.into_iter().map(|p| p.file.0))
+    let mut files: Vec<Vec<Item>> = parsed
+        .root
+        .into_iter()
+        .chain(parsed.packages.into_iter().flat_map(|p| p.members))
+        .map(|m| m.file.0)
         .map(|items| {
             items
                 .into_iter()
