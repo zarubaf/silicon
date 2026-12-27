@@ -613,14 +613,19 @@ impl Evaluator<'_> {
         }
     }
 
+    /// The symbol of the name of the named part number `k` of the type `t`. An enum has the parts
+    /// `tag` and `payload`.
+    pub(super) fn part_sym(&self, t: TyId, k: usize) -> Option<Sym> {
+        self.tys.parts(t).and_then(|parts| match parts.names {
+            PartNames::Enum => [self.syms.tag, self.syms.payload].get(k).copied(),
+            _ => parts.names.order(&self.syms.field_order)?.get(k).copied(),
+        })
+    }
+
     /// The step of the named part number `k` of the type `t`: a user field, with the symbol of
     /// its name. An enum has the parts `tag` and `payload`.
     fn field_step(&self, t: TyId, k: usize, pos: Pos) -> Res<Step> {
-        let sym = self.tys.parts(t).and_then(|parts| match parts.names {
-            PartNames::Enum => [self.syms.tag, self.syms.payload].get(k).copied(),
-            _ => parts.names.order(&self.syms.field_order)?.get(k).copied(),
-        });
-        match sym {
+        match self.part_sym(t, k) {
             Some(sym) => Ok(Step::User(sym)),
             None => fail(
                 Code::S010,

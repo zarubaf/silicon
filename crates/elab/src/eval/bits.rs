@@ -302,11 +302,11 @@ impl Evaluator<'_> {
 
     /// The type that the bit range `b` selects in a part of the data type `t` of a query (Lean
     /// `tyStep`): `UInt[hi - lo + 1]` of a `UInt`, else check 2 fails.
-    pub(super) fn range_ty(&mut self, t: TyId, b: &Bounds) -> Res<TyId> {
+    pub(super) fn range_ty(&mut self, t: TyId, b: &Bounds) -> Res<(usize, TyId)> {
         match self.tys.get(t) {
             Ty::UInt(w) => {
-                let (_, n) = range_bounds(b, *w)?;
-                Ok(self.tys.mk(Ty::UInt(n)))
+                let (lo, n) = range_bounds(b, *w)?;
+                Ok((lo as usize, self.tys.mk(Ty::UInt(n))))
             }
             ty => {
                 let kind = (
