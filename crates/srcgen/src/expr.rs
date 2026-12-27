@@ -34,6 +34,8 @@ pub(super) struct Env<'a> {
     pub width_calls: bool,
     /// A group binds each leaf with a part binding (`Shape::parts`).
     pub parts: bool,
+    /// The spelling of a record value (`Shape::literals`).
+    pub literals: u32,
 }
 
 impl Env<'_> {
