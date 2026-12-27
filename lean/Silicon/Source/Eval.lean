@@ -573,7 +573,7 @@ mutual
       copy cp o
       staticValue cp "a const" o.value
       staticHandle cp "a const" t
-      return (← conform cp t (← static cp (← settle cp t o.value)), t)
+      return (← staticAt cp t o.value, t)
   termination_by (n + 1, 0)
 
   /--
@@ -907,7 +907,7 @@ mutual
         | some e => do
           let o ← need e (← eval n e)
           copy p o
-          pure (some (← conform p t (← static p (← settle p t o.value))))
+          pure (some (← staticAt p t o.value))
       let path ← fresh x.id x.name.name
       Elab.modifyBody fun b => { b with regs := b.regs.push ⟨path, t, v, p, j⟩ }
       bindLocal x.id ⟨some (.reg t), false, ← Elab.resource .reg path t p x.name.name, true⟩
