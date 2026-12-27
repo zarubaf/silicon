@@ -4743,6 +4743,13 @@ def pbKid : String := "module C() {\n  input p: Q;\n  output q: Q;\n  q := p;\n}
   s!"S018 11:3 {unboundPart "c.p.b" "c.p"}"
 #guard pb "  instance c = C();\n  c.p := n.a;\n  c.p.b := x;\n" pbKid ==
   s!"S018 13:3 {overlaps "c.p.b" "c.p" "12:3" "11:3" "c.p"}"
+-- The first input with a free leaf gives the text, also when it has no bound leaf.
+def pbKids (first second : String) : String :=
+  s!"module C() \{\n  input {first};\n  input {second};\n  output q: Q;\n  q := p;\n}\n"
+#guard pb "  instance c = C();\n  c.p.a := x;\n" (pbKids "i: Bool" "p: Q") ==
+  "S018 12:3 the input `i` of the instance `c` has no binding; bind it with `c.i := ...;`"
+#guard pb "  instance c = C();\n  c.p.a := x;\n" (pbKids "p: Q" "i: Bool") ==
+  s!"S018 12:3 {unboundPart "c.p.b" "c.p"}"
 -- A part binding charges 1 for a field step, then the leaf count of its part after its value.
 -- A whole binding charges as before.
 #guard elabUnits (pbTypes ++ "module M() domains(clk) {\n  output o: N;\n  o.a.a := true;\n" ++
