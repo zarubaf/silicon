@@ -1,0 +1,21 @@
+// S012: a negative arm below the range of an `SInt` is the error, at the arm.
+// TOP M()
+module C() {
+    output o: UInt[4];
+    o := 0;
+}
+module M() {
+    input c: Bool;
+    input d: Bool;
+    input x: UInt[4];
+    output y: UInt[4];
+    reg r: UInt[4] = 0;
+    wire w: UInt[4];
+    instance u = C();
+    r := x;
+    w := x;
+    // expected-error S012 @+2
+    // expected-message: -9 does not fit SInt[4]; use a value in the range of SInt[4]
+    let v: SInt[4] = if (c) { -9 } else { 1 };
+    y := x;
+}
