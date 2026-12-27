@@ -1121,6 +1121,11 @@ impl Walker {
                 self.index_args(inst, args);
             }
             Expr::Field { base, .. } | Expr::Select { base, .. } => self.expr(base),
+            Expr::Range { base, hi, lo, .. } => {
+                self.expr(base);
+                self.expr(hi);
+                self.expr(lo);
+            }
             Expr::ArrayType { elem, len, .. } => {
                 self.ty(elem);
                 self.expr(len);
