@@ -4766,4 +4766,26 @@ def longText : String := "".pushn 'A' 64
   s!"`{longText}... (80 characters)` is not a struct type; a record literal needs a " ++
     "struct before `{`"
 
+/-!
+The update form `..b` (F85): each field without an entry takes the field of the base. The base
+evaluates after the entries, also when each field has an entry. Its typed use at the type of the
+literal comes after the checks of the entries.
+-/
+def base2 : String := rec2 ++ "\nstruct Q { a: UInt[8], b: Bool }\nconst B: P = P(7, true);"
+#guard out base2 "P { a: 3, ..B }" == out base2 "P(3, true)"
+#guard out base2 "P { ..B }" == out base2 "P(7, true)"
+#guard out base2 "P { b: false, ..P() }" == out base2 "P(0, false)"
+#guard out base2 "P { ..P { a: 1, ..B } }" == out base2 "P(1, true)"
+#guard out base2 "P { ..if (B.b) { B } else { P() } }" == out base2 "P(7, true)"
+#guard out base2 "P { a: 3, b: false, ..B }" == out base2 "P(3, false)"
+#guard msg base2 "P { a: 3, b: false, ..Q(1, true) }" == "expected P, but the value is Q"
+#guard out base2 "P { a: 3, ..Q(1, true) }" == "S010 1:1"
+#guard msg base2 "P { a: 3, ..5 }" == "expected P, but the value is Int"
+#guard msg base2 "P { a: 3, ..[] }" == "expected P, but the value is `[]`"
+#guard msg base2 "P { ..B.a }" == "expected P, but the value is UInt[8]"
+#guard out base2 "P { c: 1, ..5 }" == "S010 1:5"
+#guard out base2 "P { a: 1, a: 2, ..B }" == "S007 1:11"
+#guard out base2 "P { a: 300, ..5 }" == "S012 1:1"
+#guard out "struct E {}" "E { ..E() }" == out "struct E {}" "E()"
+
 end Silicon.Source.Test.Eval

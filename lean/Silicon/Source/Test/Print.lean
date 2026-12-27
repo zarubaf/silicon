@@ -544,6 +544,16 @@ def bi (a : BuiltinArgs) : Expr := .builtin p a
 #guard exprDump (.record p (v "P") [.mk (nm "a") (v "a")] none) ==
   "(record (name \"P\") ((\"a\" (name \"a\"))) none)"
 #guard exprDump (.record p (v "P") [] none) == "(record (name \"P\") () none)"
+-- The base prints last, after a `,` when an entry comes before it, at the level 0.
+#guard exprText (.record p (v "P") [.mk (nm "a") (v "x")] (some (v "b"))) == "P { a: x, ..b }"
+#guard exprText (.record p (v "P") [] (some (.call p (v "P") []))) == "P { ..P() }"
+#guard exprText (.record p (v "P") [] (some (.cond p (v "c") (v "x") (v "y")))) ==
+  "P { ..if (c) { x } else { y } }"
+#guard exprText (.record p (v "P") [] (some (bin .add (v "a") (v "b")))) == "P { ..a + b }"
+#guard exprDump (.record p (v "P") [.mk (nm "a") (v "x")] (some (v "b"))) ==
+  "(record (name \"P\") ((\"a\" (name \"x\"))) (some (name \"b\")))"
+#guard (Stmt.ctFor p (nm "i") (n 0) (.field p (.record p (v "P") [] (some (v "b"))) (nm "n"))
+    []).print 0 == "comptime for i in 0 .. (P { ..b }.n) {}\n"
 -- A bound of a `comptime for` with a record literal on its spine prints in parentheses.
 #guard (Stmt.ctFor p (nm "i") (n 0) (.field p (.record p (v "P") [.mk (nm "n") (n 2)] none)
     (nm "n")) []).print 0 == "comptime for i in 0 .. (P { n: 2 }.n) {}\n"
