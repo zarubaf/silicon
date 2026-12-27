@@ -25,6 +25,13 @@ a `,` directly in the bracket: these give `()` or a tuple, else the bracket grou
 expression, it looks for a `;` directly in the bracket: this is an array type `[T; N]`. Both
 scans count brackets of the three kinds as one depth.
 
+A unary `-` needs a look ahead too (section 1, F84). A `-` directly before a number literal whose
+postfix is a call of `u` or `s` is `S001` "Minus before a width call" at the `-`. The parser
+checks the tokens after the `-` before it reads the operand (`widthAt`): a number, `.`, a name or
+a path whose last part is `u` or `s`, and `(`. Thus the rule also holds with a space after the
+`-`, for the path form `-1.std::prelude::u(8)`, and for a function `u` of the file. The printer
+writes such an operand in parentheses, so `-(1.u(8))` parses again.
+
 The flag of the bracket pass decides the form at `[` in an expression, and the parser never
 reads a token again. With a `;` directly in the bracket, the element `T` of `[T; N]` is a type.
 The first token that is not part of a type is `S001`: `[0; 4]` is `S001` at the `0`, and
@@ -192,6 +199,34 @@ def tokenAt (inp : Input) (i : Nat) : Token :=
   inp.tokens.getD i (inp.tokens.getD (inp.tokens.size - 1) ⟨⟨0, 1, 1⟩, .eof⟩)
 
 def peekAt (k : Nat) : P Token := return tokenAt (← read).input ((← get).next + k)
+
+/-! A name of a width call after the dot: `u` or `s` (F84). -/
+def widthName (k : Kind) : Bool := k == .ident "u" || k == .ident "s"
+
+/-!
+True when these tokens come after the token `i`: a number, `.`, the name of the function, and
+`(` (section 1, F84). The name is `u` or `s`, or a path of two or three parts that ends in one.
+-/
+def widthAt (inp : Input) (i : Nat) : Bool :=
+  let k (j : Nat) := (tokenAt inp (i + j)).kind
+  let call (j : Nat) := widthName (k j) && k (j + 1) == .symbol "("
+  let name (j : Nat) := k j matches .ident _
+  (k 1 matches .number _) && k 2 == .symbol "." && name 3 &&
+    (call 3 || k 4 == .symbol "::" && name 5 && (call 5 || k 6 == .symbol "::" && call 7))
+
+/-! The `S001` text "Minus before a width call" of section 6.2 (F84). -/
+def minusWidthText : String :=
+  "a `-` before `1.u(8)` or `1.s(8)` applies after the call, not to the number; write the " ++
+    "value, for example `255.u(8)`, or a signed value, for example `(-1).s(8)`"
+
+/-!
+`S001` "Minus before a width call" at the next token `t`, if it is the unary operator `op` `-`
+and `widthAt` holds.
+-/
+def minusCheck (op : UnOp) (t : Token) : P Unit := do
+  let s ← get
+  let c ← read
+  if op == .neg && widthAt c.input s.next then throw ⟨.S001, t.pos, minusWidthText⟩
 
 def peek : P Token := peekAt 0
 
@@ -643,6 +678,7 @@ mutual
       let t ← peek
       match unOp t with
       | some op =>
+        minusCheck op t
         bump
         unary f ((t.pos, op) :: ops)
       | none =>

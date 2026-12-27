@@ -144,7 +144,7 @@ The prelude functions of slice 1, and `len`, `data_bits`, `list`, `push`, `pop`,
 -/
 inductive PrimFn where
   | resize | reinterpret | staticAssert | error | len | dataBits | list | push | pop | str
-  | readPort | writePort | diagnostic | read | reset
+  | readPort | writePort | diagnostic | read | reset | u | s
   deriving Repr, DecidableEq, BEq, Inhabited
 
 /-!
@@ -166,6 +166,7 @@ inductive Ref where
 /-! The parameter modes of a prelude function (section 5.6). -/
 def fnModes : PrimFn → Array ParamMode
   | .resize | .reinterpret => #[.comptime, .none]
+  | .u | .s => #[.none, .comptime]
   | .list => #[.comptime]
   | .push => #[.mut, .none]
   | .pop => #[.mut]
@@ -202,6 +203,7 @@ The names of the strings and the lists are `String`, `List`, `list`, `push`, `po
 The memory ports are `read_port` and `write_port`, and `diagnostic` makes a record. The handle
 type families are `Reg`, `Wire`, `Input`, `Mem`, and `Instance`, and `read` reads a handle.
 `Domain` is the type of a domain value, and `reset` reads the reset of a domain (slice 6b).
+`u` and `s` give a static integer a width (F84).
 `true` and `false` are keywords, and `T(n)` is syntax, so they need no name. The prelude structs
 are items (`preludeStructs`).
 -/
@@ -215,7 +217,7 @@ def prelude : List (String × PreludeDecl) :=
    ("write_port", .fn .writePort), ("diagnostic", .fn .diagnostic), ("Reg", .type .reg),
    ("Wire", .type .wire), ("Input", .type .input), ("Mem", .type .mem),
    ("Instance", .type .instance), ("Domain", .type .domain), ("read", .fn .read),
-   ("reset", .fn .reset)]
+   ("reset", .fn .reset), ("u", .fn .u), ("s", .fn .s)]
 
 /-! The name of the built-in package `std` of the prelude, with the namespace `prelude` (F46). -/
 def stdName : String := "std"

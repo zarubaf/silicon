@@ -1091,11 +1091,15 @@ theorem resetOf_f (p : Pos) (q : Option Pos) (vs : List Val) :
     Follows cap (resetOf p q vs) (resetOf p q vs) := by
   unfold resetOf; follows
 
+theorem widthOf_f (p : Pos) (h : PrimFn) (x w : Val) :
+    Follows cap (widthOf p h x w) (widthOf p h x w) := by
+  unfold widthOf; follows [static_f, conform_f, untyped_f]
+
 theorem primCall_f (p : Pos) (g : String) (h : PrimFn) (vs : List Val) :
     Follows cap (primCall p g h vs) (primCall p g h vs) := by
   unfold primCall
   follows [lenOf_f, dataBitsOf_f, static_f, data_f, apply_f, hwConvert_f, bounded_f,
-    diagnose_f, recast_f, readOf_f, notInside_f]
+    diagnose_f, recast_f, readOf_f, notInside_f, widthOf_f]
 
 theorem bindParams_f {ty ty' : Resolve.TypeExpr → M Ty} (h : ∀ t, Follows cap (ty t) (ty' t))
     (p : Pos) (s : String) (ps : List Resolve.Param) (args : List Val) :

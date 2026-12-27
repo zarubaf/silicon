@@ -640,7 +640,7 @@ private theorem lexes_all (D : Nat) :
     simp only [Expr.printable] at h
     rw [Expr.print, Expr.toks]
     obtain ⟨f, hf, hu⟩ := UnOp.lexes (D := D) op
-    have := hu.append (iha h unaryLevel) (Expr.starts hf a h _)
+    have := hu.append (iha h (op.argLevel a)) (Expr.starts hf a h _)
     simpa using this
   case case6 =>
     intro p op l r ihl ihr h; apply Lexes.wrap
