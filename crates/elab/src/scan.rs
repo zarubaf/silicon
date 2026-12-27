@@ -507,9 +507,15 @@ impl Walk<'_> {
         calls
     }
 
-    /// Walks a record literal (F85): the head, then each entry. The name of an entry is a field
-    /// name, before its value.
-    fn record(&mut self, head: &Expr, fields: &[RecordEntry], d: usize) -> bool {
+    /// Walks a record literal (F85): the head, then each entry, then the base. The name of an
+    /// entry is a field name, before its value.
+    fn record(
+        &mut self,
+        head: &Expr,
+        fields: &[RecordEntry],
+        base: Option<&Expr>,
+        d: usize,
+    ) -> bool {
         let mut calls = self.expr(head, d);
         for f in fields {
             if self.top.is_none() {
@@ -517,6 +523,9 @@ impl Walk<'_> {
                 self.syms.fields.insert(f.name.id, s);
             }
             calls |= self.expr(&f.value, d);
+        }
+        if let Some(b) = base {
+            calls |= self.expr(b, d);
         }
         calls
     }
@@ -604,7 +613,9 @@ impl Walk<'_> {
             }
             Expr::Select { base, .. } => self.expr(base, d),
             Expr::Range { base, hi, lo, .. } => self.range(base, [&**hi, &**lo], d),
-            Expr::Record { head, fields, .. } => self.record(head, fields, d),
+            Expr::Record {
+                head, fields, base, ..
+            } => self.record(head, fields, base.as_deref(), d),
             Expr::Match { scrut, arms, .. } => {
                 let mut calls = self.expr(scrut, d);
                 for arm in arms {

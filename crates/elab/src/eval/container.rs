@@ -196,7 +196,7 @@ impl Evaluator<'_> {
 
     /// The part that a piece gives. A result or a part that waits copies now: the caller paid
     /// the charge of the node that holds the part.
-    fn part_of_piece(&self, pos: Pos, p: Piece<'_>) -> Res<Agg> {
+    pub(super) fn part_of_piece(&self, pos: Pos, p: Piece<'_>) -> Res<Agg> {
         match p {
             Piece::Out(o) => match Agg::of_val(self.store.take(o)) {
                 Ok(a) => Ok(a),

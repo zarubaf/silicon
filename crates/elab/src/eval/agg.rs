@@ -624,7 +624,7 @@ impl Evaluator<'_> {
 
     /// The step of the named part number `k` of the type `t`: a user field, with the symbol of
     /// its name. An enum has the parts `tag` and `payload`.
-    fn field_step(&self, t: TyId, k: usize, pos: Pos) -> Res<Step> {
+    pub(super) fn field_step(&self, t: TyId, k: usize, pos: Pos) -> Res<Step> {
         match self.part_sym(t, k) {
             Some(sym) => Ok(Step::User(sym)),
             None => fail(

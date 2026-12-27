@@ -299,17 +299,18 @@ impl Evaluator<'_> {
         self.made_pieces(pos, ty, pieces)
     }
 
-    /// A record literal at `pos` with the head `head` and the entries `fields` in written order
-    /// (F85, section 5.6, Lean `Eval.record` and `recordLit`). The head evaluates as the callee
-    /// of a constructor and needs a struct type, else `S010` "Record literal of no struct". It
-    /// waits while the entry values evaluate. Their copies charge, then each entry finds its
-    /// field (`S010` "No field"), is the only entry of it (`S007`), and gets its typed use. A
-    /// field without an entry is `S007`. The update form `..b` comes with #841.
+    /// A record literal at `pos` with the head `head`, the entries `fields` in written order, and
+    /// the base `base` (F85, section 5.6, Lean `Eval.record` and `recordLit`). The head evaluates
+    /// as the callee of a constructor and needs a struct type, else `S010` "Record literal of no
+    /// struct". It waits while the entry values and then the base evaluate. Their copies charge,
+    /// then each entry finds its field (`S010` "No field"), is the only entry of it (`S007`), and
+    /// gets its typed use. Then the base gets its typed use at the type of the literal.
     pub(super) fn record_literal(
         &mut self,
         pos: Pos,
         head: &Expr,
         fields: &[RecordEntry],
+        base: Option<&Expr>,
     ) -> Res<Option<Out>> {
         let callee = self.eval(head)?;
         let callee = need(head, callee)?;
@@ -335,13 +336,17 @@ impl Evaluator<'_> {
         };
         let types = copy_list(parts.types);
         let at = self.store.park(callee);
-        let args = self.args(fields.iter().map(|f| &f.value))?;
+        let mut args = self.args(fields.iter().map(|f| &f.value).chain(base))?;
         self.store.resume_one(at);
         let mut sizes = 0u128;
         for a in &args {
             sizes += self.size(a);
         }
         self.charge(pos, sizes)?;
+        let base = match base {
+            Some(b) => args.pop().map(|v| (b.pos(), v)),
+            None => None,
+        };
         let mut seen: Vec<Option<Pos>> = vec![None; types.len()];
         let mut pieces: Vec<Option<_>> = (0..types.len()).map(|_| None).collect();
         for (f, arg) in fields.iter().zip(args) {
@@ -365,21 +370,36 @@ impl Evaluator<'_> {
             seen[k] = Some(f.name.pos);
             pieces[k] = Some(self.typed_use(pos, types[k], false, arg, Field(f.value.pos()))?);
         }
-        let done = self.record_parts(pos, ty, pieces)?;
+        let base = match base {
+            Some((q, v)) => {
+                let p = self.typed_use(pos, ty, false, v, Field(q))?;
+                Some(self.part_of_piece(pos, p)?)
+            }
+            None => None,
+        };
+        let done = self.record_parts(pos, ty, pieces, base)?;
         Ok(Some(Out::Made(self.made_pieces(pos, ty, done)?.into_val())))
     }
 
     /// The fields of a record literal of the struct type `ty` at `pos`, in declaration order: the
-    /// piece of the entry of each field (Lean `recordLit`). The first field without an entry is
-    /// `S007` "Field without a value" at `pos`.
+    /// piece of the entry of each field (Lean `recordLit`). A field without an entry takes the
+    /// field of the base (`base_part`). Without a base, the first such field is `S007` "Field
+    /// without a value" at `pos`.
     fn record_parts<'x>(
-        &self,
+        &mut self,
         pos: Pos,
         ty: TyId,
         pieces: Vec<Option<Piece<'x>>>,
+        mut base: Option<Agg>,
     ) -> Res<Vec<Piece<'x>>> {
         let mut done = Vec::with_capacity(pieces.len());
         for (k, piece) in pieces.into_iter().enumerate() {
+            if piece.is_none()
+                && let Some(b) = &mut base
+            {
+                done.push(Piece::New(self.base_part(pos, ty, k, b)?));
+                continue;
+            }
             let Some(piece) = piece else {
                 let field = self
                     .part_sym(ty, k)
@@ -398,6 +418,41 @@ impl Evaluator<'_> {
             done.push(piece);
         }
         Ok(done)
+    }
+
+    /// The field `k` of the base `a` of a record literal of the struct type `ty` at `pos` (F85,
+    /// Lean `basePart`): the part that the selection `b.f` gives. A part of a reference is a
+    /// reference to the part in its normal form, so a part without a hardware leaf charges its
+    /// zero size. A part of a node or of a static record moves out with no charge, and each field
+    /// moves out at most once.
+    fn base_part(&mut self, pos: Pos, ty: TyId, k: usize, a: &mut Agg) -> Res<Agg> {
+        let ft = self.tys.parts(ty).and_then(|p| p.types.get(k).copied());
+        match (a, ft) {
+            (Agg::Record(_, parts), _) if k < parts.0.len() => {
+                let part = std::mem::replace(&mut parts.0[k], Agg::Static(Value::Unit));
+                self.normal(pos, part)
+            }
+            (Agg::Static(Value::Record(_, xs)), _) if k < xs.len() => {
+                Ok(Agg::Static(std::mem::replace(&mut xs[k], Value::Unit)))
+            }
+            (Agg::Ref(b, _), Some(ft)) => {
+                let step = self.field_step(ty, k, pos)?;
+                let offset = self.tys.offset(ty, k as u64);
+                let sub = b.sub(&mut self.paths, step, offset);
+                self.normal(pos, Agg::Ref(sub, ft))
+            }
+            (a, _) => {
+                let field = self
+                    .part_sym(ty, k)
+                    .and_then(|sym| self.syms.texts.get(sym))
+                    .map_or("", String::as_str);
+                fail(
+                    Code::S010,
+                    pos,
+                    format!("{} has no field `{field}`", self.text(a.seen())),
+                )
+            }
+        }
     }
 
     /// A field `.f` or a selector `.N` of an enum is `S010` (section 6.2). `f` is the field name
