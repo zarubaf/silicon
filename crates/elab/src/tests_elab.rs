@@ -1351,7 +1351,17 @@ fn the_name_map_of_two_sources() {
         ("path+two", "path+one")
     };
     assert_eq!(
-        d.name_map(&["path+one/lib.si", "path+two/lib.si"]),
+        d.name_map(&[
+            package::FileInfo::default(),
+            package::FileInfo {
+                package: 1,
+                path: Some("path+one/lib.si".to_owned()),
+            },
+            package::FileInfo {
+                package: 2,
+                path: Some("path+two/lib.si".to_owned()),
+            },
+        ]),
         format!(
             "(module Leaf$5 root Leaf ((int 5)) root 3 1)\n(module T root T () root 5 1)\n{}\n{}\n",
             line(p),
