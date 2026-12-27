@@ -1206,7 +1206,7 @@ impl Types {
         match p {
             PackageToken::Root => "root",
             PackageToken::Std => "std",
-            PackageToken::Package(file) => file
+            PackageToken::Package(pkg) => pkg
                 .checked_sub(1)
                 .and_then(|k| self.tokens.get(k))
                 .map_or("", String::as_str),
