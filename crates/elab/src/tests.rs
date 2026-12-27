@@ -772,3 +772,81 @@ fn a_literal_pays_before_its_copy() {
     let src = format!("comptime fn f() -> Int {{ return {lit}; }}");
     assert_eq!(out(&src, "f()", 10, 1000), "S015 1:33");
 }
+
+/// The bit index and the bit range of a static `UInt` (ADR 0049, F82): a new `Bool` and a new
+/// `UInt[hi - lo + 1]`, by the function of the core `extract`. The checks run in the order of
+/// section 5.2, at the bound that fails.
+#[test]
+fn the_bits_of_a_static_uint() {
+    let bits = |e: &str| out("", e, 100_000_000, 1000);
+    assert_eq!(bits("UInt[8](5)[0]"), "(bool true)");
+    assert_eq!(bits("UInt[8](5)[1]"), "(bool false)");
+    assert_eq!(bits("UInt[8](165)[7:4]"), "(uint 4 10)");
+    assert_eq!(bits("UInt[8](165)[3:3]"), "(uint 1 0)");
+    assert_eq!(bits("UInt[8](165)[7:0]"), "(uint 8 165)");
+    exact("", "UInt[8](5)[0]", 16);
+    exact("", "UInt[8](165)[7:4]", 18);
+    for (e, want) in [
+        ("UInt[8](5)[8]", "S013 1:12"),
+        ("UInt[8](5)[-1]", "S013 1:12"),
+        ("UInt[8](5)[8:0]", "S013 1:12"),
+        ("UInt[8](5)[3:-1]", "S013 1:14"),
+        ("UInt[8](5)[1:3]", "S013 1:12"),
+        ("UInt[8](5)[1:2]", "S013 1:12"),
+        ("SInt[8](5)[0]", "S010 1:1"),
+        ("[1, 2][1:0]", "S010 1:1"),
+        ("UInt[7:0]", "S010 1:1"),
+        ("UInt[8](5)[SInt[2](1):0]", "S010 1:12"),
+        ("UInt[8](5)[1:SInt[2](1)]", "S010 1:14"),
+        ("SInt[8](5)[SInt[2](1):0]", "S010 1:1"),
+    ] {
+        assert_eq!(bits(e), want, "{e}");
+    }
+    for (e, want) in [
+        (
+            "UInt[8](5)[8]",
+            "the bit 8 is out of range for UInt[8]; use a bit from 7 down to 0",
+        ),
+        (
+            "UInt[8](5)[8:0]",
+            "the bit range [8:0] is out of range for UInt[8]; use bounds from 7 down to 0",
+        ),
+        (
+            "UInt[8](5)[1:3]",
+            "the bit range [1:3] has its high bound below its low bound; write [3:1]",
+        ),
+        (
+            "UInt[8](5)[1:2]",
+            "the bit range [1:2] has no bits; a range has at least one bit, so guard the case \
+             with `comptime if`",
+        ),
+        (
+            "SInt[8](5)[0]",
+            "an index of SInt[8] needs a UInt; write `reinterpret(UInt[8], x)[i]`",
+        ),
+        (
+            "true[0:0]",
+            "a bit range `[hi:lo]` needs a UInt, not Bool; write `reinterpret(UInt[1], x)[hi:lo]`",
+        ),
+        (
+            "(1, 2)[1:0]",
+            "a bit range `[hi:lo]` needs a UInt, not (Int, Int); select each element with a \
+             static index",
+        ),
+        (
+            "5[1:0]",
+            "a bit range `[hi:lo]` needs a UInt, not Int; give the value a width first, for \
+             example `n.u(8)[3:0]`",
+        ),
+        (
+            "Bool[0:0]",
+            "a type takes its arguments as `[a, b]`, not as a bit range `[hi:lo]`",
+        ),
+        (
+            "5[0]",
+            "an index needs an array, a list, a tuple, or a UInt, not Int; remove the index",
+        ),
+    ] {
+        assert_eq!(message("", e), want, "{e}");
+    }
+}

@@ -813,3 +813,93 @@ fn an_enum_memory_word_packs_the_tag_in_the_low_bits() {
         ]
     );
 }
+
+/// A module with the operands of a bit range and a bit index (ADR 0049, F82).
+fn bits_of(body: &str) -> String {
+    format!(
+        "module M() {{\n  input x: UInt[8];\n  input s: SInt[8];\n  output o: UInt[4];\n  \
+         output b: Bool;\n{body}\n}}"
+    )
+}
+
+#[test]
+fn a_bit_range_and_a_bit_index_lower_to_one_extract_each() {
+    assert_eq!(
+        sil(&bits_of("  o := x[7:4];\n  b := x[3];"), "M"),
+        text(&[
+            "(design M",
+            "  (module M",
+            "    (input clock$0clk clock)",
+            "    (input clock$0rst (bits 1))",
+            "    (input s (bits 8))",
+            "    (input x (bits 8))",
+            "    (output b (bits 1))",
+            "    (output o (bits 4))",
+            "    (assign b (extract x 3 1))",
+            "    (assign o (extract x 4 4))))"
+        ])
+    );
+    assert_eq!(
+        sil(
+            &bits_of("  let v = x[7:0];\n  o := v[5:2];\n  b := x[7:0][7];"),
+            "M"
+        ),
+        text(&[
+            "(design M",
+            "  (module M",
+            "    (input clock$0clk clock)",
+            "    (input clock$0rst (bits 1))",
+            "    (input s (bits 8))",
+            "    (input x (bits 8))",
+            "    (output b (bits 1))",
+            "    (output o (bits 4))",
+            "    (let v (bits 8) (extract x 0 8))",
+            "    (assign b (extract (extract x 0 8) 7 1))",
+            "    (assign o (extract v 2 4))))"
+        ])
+    );
+    assert_eq!(
+        lowered_cost(&bits_of("  o := x[7:4];\n  b := x[3];"), "M"),
+        "total 108\nM 80\n"
+    );
+}
+
+#[test]
+fn a_bit_selection_is_no_place_and_no_target_and_its_bounds_are_static() {
+    let cases = [
+        ("  o := x[7:4];\n  b := x[3];\n  o[3] := true;", "S017 8:3"),
+        (
+            "  o := x[7:4];\n  b := x[3];\n  o[3:2] := x[1:0];",
+            "S017 8:3",
+        ),
+        (
+            "  let v = x;\n  v[3] := true;\n  o := x[7:4];\n  b := x[3];",
+            "S017 7:3",
+        ),
+        (
+            "  let mut v = x;\n  v[3] = true;\n  o := v[7:4];\n  b := x[3];",
+            "S010 7:3",
+        ),
+        (
+            "  let mut v = x;\n  v[3:0] = x[3:0];\n  o := v[7:4];\n  b := x[3];",
+            "S010 7:3",
+        ),
+        ("  o := x[x:0];\n  b := x[3];", "S005 6:10"),
+        ("  let i = x;\n  o := x[i:0];\n  b := x[3];", "S011 7:10"),
+        ("  let i = x;\n  o := x[3:0];\n  b := x[i];", "S011 8:10"),
+        ("  o := s[3:0];\n  b := x[3];", "S010 6:8"),
+        ("  o := x[3:0];\n  b := s[3];", "S010 7:8"),
+        (
+            "  let a = [x, x];\n  o := a[1:0];\n  b := x[3];",
+            "S010 7:8",
+        ),
+    ];
+    for (body, want) in cases {
+        assert_eq!(sil(&bits_of(body), "M"), want, "{body}");
+    }
+    let mut_bits = format!(
+        "fn g(mut a: UInt[4]) -> Bool {{ return true; }}\n{}",
+        bits_of("  let mut v = x;\n  let t = g(v[3:0]);\n  o := v[7:4];\n  b := t;")
+    );
+    assert_eq!(sil(&mut_bits, "M"), "S010 8:13");
+}
