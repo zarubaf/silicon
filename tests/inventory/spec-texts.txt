@@ -402,4 +402,5 @@ rust | S001 Minus before a width call | 836
 pin | S001 Minus before a width call | 836
 lean | S010 Width of a value that is no integer | 836
 rust | S010 Width of a value that is no integer | 836
-pin | S010 Width of a value that is no integer | 836
+pin | S010 Width of a value that is no integer {g}=u | 836
+pin | S010 Width of a value that is no integer {g}=s | 836
