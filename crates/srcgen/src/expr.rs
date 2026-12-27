@@ -27,7 +27,8 @@ pub(super) struct Env<'a> {
     pub alias: HashMap<&'a str, String>,
     /// The groups of each module, by module name.
     pub shapes: &'a HashMap<&'a str, Shape>,
-    /// An `extract` is a bit range `x[hi:lo]`, else a `resize` (`Shape::ranges`).
+    /// An `extract` is a bit range `x[hi:lo]` and a `concat` is `a ## b`, else a `resize` and a
+    /// shift with an `or` (`Shape::ranges`).
     pub ranges: bool,
 }
 
@@ -150,6 +151,7 @@ impl Env<'_> {
                 let w = self.width(lhs)?;
                 format!("reinterpret(UInt[{w}], (reinterpret(SInt[{w}], {a}) >> {b}))")
             }
+            BinOp::Concat if self.ranges => format!("({a} ## {b})"),
             BinOp::Concat => {
                 let (wl, total) = (self.width(rhs)?, self.width(lhs)? + self.width(rhs)?);
                 format!("((resize(UInt[{total}], {a}) << {wl}) | resize(UInt[{total}], {b}))")

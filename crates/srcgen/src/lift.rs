@@ -192,8 +192,9 @@ fn checked<T>(expected: usize, values: &[T]) -> Result<&[T], VectorLen> {
 /// then one source module per core module, in item order. The numbers of
 /// `tape` choose which adjacent ports of a module become one tuple, array,
 /// or record port. An empty tape or zeros give scalar ports only. The number
-/// after the groups chooses the spelling of an `extract`: an odd number gives
-/// the bit range `x[hi:lo]`, else the lift writes a `resize`.
+/// after the groups chooses the spelling of an `extract` and a `concat`: an odd
+/// number gives the bit range `x[hi:lo]` and `a ## b`, else the lift writes a
+/// `resize` and a shift with an `or`.
 ///
 /// # Errors
 /// Returns the first core form that source cannot express.
