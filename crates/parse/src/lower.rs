@@ -920,6 +920,11 @@ impl<'a> Lower<'a> {
                     .filter(|n| n.kind() == RecordEntry)
                     .map(|entry| self.record_entry(&entry))
                     .collect::<Option<_>>()?,
+                // The base is the expression child after the head.
+                base: match node.children().filter(is_expr).nth(1) {
+                    Some(base) => Some(Box::new(self.expr(&base)?)),
+                    None => None,
+                },
             }),
             FieldExpr => Some(Expr::Field {
                 pos,

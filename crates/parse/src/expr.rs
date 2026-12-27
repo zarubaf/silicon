@@ -614,11 +614,18 @@ impl Parser<'_> {
 
     /// The entries of a record literal in its braces (F85, Lean `entries`): `f: e`, or a name `f`
     /// for `f: f`, with a `,` between two and an optional `,` at the end. Another entry is `S001`
-    /// "Entry of a record literal". The update form `..b` comes with #841.
+    /// "Entry of a record literal". The base `..b` comes in place of an entry, and a `}` must
+    /// follow it. Its expression is the second expression child of the node, after the head.
     fn record_body(&mut self) -> Res {
         self.expect(LBrace, "`{`")?;
         let mut height = 0;
         while !self.eat(RBrace) {
+            if self.eat(DotDot) {
+                self.expr()?;
+                height = height.max(self.height);
+                self.expect(RBrace, "`}`")?;
+                break;
+            }
             if !self.is(Ident) {
                 return self.bad_entry();
             }
