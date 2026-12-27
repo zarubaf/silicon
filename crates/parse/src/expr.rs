@@ -496,13 +496,14 @@ impl Parser<'_> {
         let checkpoint = self.checkpoint();
         let at_builtin = self.is(At);
         let mut place = self.is(Ident) && self.next() != Some(ColonColon);
-        // A head of a record literal: a name, a path, or an index of a head (F85).
-        let mut head = self.is(Ident);
         self.primary()?;
         if at_builtin {
             place = self.ast.place;
         }
         let mut ast_place = self.ast.place;
+        // A head of a record literal: a name, a path, or an index of a head (F85). A group has
+        // the head of its expression, as the AST holds no group.
+        let mut head = self.ast.head;
         let mut height = self.height;
         loop {
             let suffix = self.cur();
@@ -577,7 +578,10 @@ impl Parser<'_> {
         }
         self.height = height;
         self.place = place;
-        self.ast.place = ast_place;
+        self.ast = AstForm {
+            place: ast_place,
+            head,
+        };
         Some(())
     }
 
@@ -686,15 +690,19 @@ impl Parser<'_> {
         })
     }
 
-    /// A primary expression. It sets `ast`: a name is a place, a group has the place of
-    /// its expression, and a builtin sets its own.
+    /// A primary expression. It sets `ast`: a name is a place and a head, a path is a head, a
+    /// group has the form of its expression, and a builtin sets its own.
     fn primary(&mut self) -> Res {
         let name = self.is(Ident) && self.next() != Some(ColonColon);
+        let path = self.is(Ident) && self.next() == Some(ColonColon);
         let keeps = self.is(At) || (self.is(LParen) && !self.at_unit_or_tuple());
         self.ast = AstForm::default();
         self.primary_form()?;
-        if name {
-            self.ast.place = true;
+        if name || path {
+            self.ast = AstForm {
+                place: name,
+                head: true,
+            };
         } else if !keeps {
             self.ast = AstForm::default();
         }
@@ -815,7 +823,10 @@ impl Parser<'_> {
         }
         self.height += 1;
         // The `@field` of a place is a place, so it can be a target.
-        self.ast.place = builtin == Builtin::Field && operands.first().is_some_and(|o| o.1);
+        self.ast = AstForm {
+            place: builtin == Builtin::Field && operands.first().is_some_and(|o| o.1),
+            head: false,
+        };
         Some(())
     }
 

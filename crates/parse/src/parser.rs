@@ -28,12 +28,15 @@ pub(crate) enum TypeForm {
     Other,
 }
 
-/// The form in the AST of the last expression, which a group keeps (Lean `Expr.place`).
+/// The form in the AST of the last expression, which a group keeps (Lean `Expr.place` and
+/// `Expr.isHead`).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AstForm {
     /// A place of the AST: a name, or a field, an index, a selector, or an `@field` selection of
     /// a place. A group is transparent here, unlike in `Parser::place`.
     pub place: bool,
+    /// A head of a record literal (F85): a name, a path, or an index of a head.
+    pub head: bool,
 }
 
 pub(crate) struct Parser<'a> {
