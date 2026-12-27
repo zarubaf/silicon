@@ -61,7 +61,8 @@ fn num_lead(e: &Expr) -> bool {
         Expr::Index { base, .. }
         | Expr::Field { base, .. }
         | Expr::Select { base, .. }
-        | Expr::Range { base, .. } => num_lead(base),
+        | Expr::Range { base, .. }
+        | Expr::Record { head: base, .. } => num_lead(base),
         Expr::Method { recv, .. } => num_lead(recv),
         _ => false,
     }
@@ -137,6 +138,25 @@ fn expr(e: &Expr, ctx: u8, out: &mut String) {
             out.push('[');
             args(xs, out);
             out.push(']');
+        }
+        Expr::Record { head, fields, .. } => {
+            expr(head, POSTFIX, out);
+            if fields.is_empty() {
+                out.push_str(" {}");
+            } else {
+                out.push_str(" { ");
+                for (i, f) in fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&f.name.name);
+                    if !matches!(&f.value, Expr::Name { name, .. } if *name == f.name.name) {
+                        out.push_str(": ");
+                        expr(&f.value, 0, out);
+                    }
+                }
+                out.push_str(" }");
+            }
         }
         Expr::Range { base, hi, lo, .. } => {
             expr(base, POSTFIX, out);

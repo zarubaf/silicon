@@ -17,8 +17,8 @@ use crate::int::Int;
 use crate::names::Sym;
 use parse::NestedStack;
 use parse::ast::{
-    Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Pattern, PortForm, Pos, Stmt,
-    TypeExpr,
+    Builtin, BuiltinArgs, Expr, FnParam, Ident, Item, NodeId, Pattern, PortForm, Pos, RecordEntry,
+    Stmt, TypeExpr,
 };
 use resolve::{DeclId, Kind, Resolved, ResolvedExpr, Target};
 use std::collections::{BTreeMap, BTreeSet};
@@ -507,6 +507,20 @@ impl Walk<'_> {
         calls
     }
 
+    /// Walks a record literal (F85): the head, then each entry. The name of an entry is a field
+    /// name, before its value.
+    fn record(&mut self, head: &Expr, fields: &[RecordEntry], d: usize) -> bool {
+        let mut calls = self.expr(head, d);
+        for f in fields {
+            if self.top.is_none() {
+                let s = self.intern(&f.name.name);
+                self.syms.fields.insert(f.name.id, s);
+            }
+            calls |= self.expr(&f.value, d);
+        }
+        calls
+    }
+
     /// Walks the expression, and tells whether it holds a call, a receiver call, or a type
     /// expression.
     fn expr(&mut self, e: &Expr, depth: usize) -> bool {
@@ -590,6 +604,7 @@ impl Walk<'_> {
             }
             Expr::Select { base, .. } => self.expr(base, d),
             Expr::Range { base, hi, lo, .. } => self.range(base, [&**hi, &**lo], d),
+            Expr::Record { head, fields, .. } => self.record(head, fields, d),
             Expr::Match { scrut, arms, .. } => {
                 let mut calls = self.expr(scrut, d);
                 for arm in arms {

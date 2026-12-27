@@ -1081,6 +1081,7 @@ impl Evaluator<'_> {
             } => self.method(*pos, *id, recv, callee.name(), args),
             Expr::Index { pos, base, args } => self.index_expr(e, *pos, base, args, place),
             Expr::Range { pos, base, hi, lo } => self.range_expr(*pos, (base, hi, lo), place),
+            Expr::Record { pos, head, fields } => self.record_literal(*pos, head, fields),
             Expr::Unit { .. } | Expr::Tuple { .. } | Expr::Array { .. } => self.container(e),
             Expr::Select { .. } | Expr::Field { .. } => self.read(e, place),
             Expr::ArrayType { pos, elem, len } => {

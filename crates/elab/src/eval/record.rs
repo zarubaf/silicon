@@ -17,7 +17,7 @@ use crate::names::Sym;
 use crate::ops::{int_text, str_text};
 use crate::types::{PartNames, Ty, TyId};
 use crate::value::{Value, copy_list, int_size, width_size};
-use parse::ast::{Expr, Ident, Pos};
+use parse::ast::{Expr, Ident, Pos, RecordEntry};
 
 /// A field name at a selection: its symbol, if the file or the run has one, and its text. A name
 /// that comes from a key has the limit of a string in a message (section 5.5), and a name of the
@@ -296,6 +296,94 @@ impl Evaluator<'_> {
             pieces.push(self.typed_use(pos, field, false, arg, Field(x.pos()))?);
         }
         self.made_pieces(pos, ty, pieces)
+    }
+
+    /// A record literal at `pos` with the head `head` and the entries `fields` in written order
+    /// (F85, section 5.6, Lean `Eval.record` and `recordLit`). The head evaluates as the callee
+    /// of a constructor and needs a struct type, else `S010` "Record literal of no struct". It
+    /// waits while the entry values evaluate. Their copies charge, then each entry finds its
+    /// field (`S010` "No field"), is the only entry of it (`S007`), and gets its typed use. A
+    /// field without an entry is `S007`. The update form `..b` comes with #841.
+    pub(super) fn record_literal(
+        &mut self,
+        pos: Pos,
+        head: &Expr,
+        fields: &[RecordEntry],
+    ) -> Res<Option<Out>> {
+        let callee = self.eval(head)?;
+        let callee = need(head, callee)?;
+        let ty = match self.store.seen(&callee) {
+            Seen::Static(Value::Type(t)) if matches!(self.tys.get(*t), Ty::Struct(_)) => *t,
+            _ => {
+                let x = str_text(&super::source::print(head, super::source::POSTFIX));
+                return fail(
+                    Code::S010,
+                    head.pos(),
+                    format!(
+                        "`{x}` is not a struct type; a record literal needs a struct before `{{`"
+                    ),
+                );
+            }
+        };
+        let Some(parts) = self.tys.parts(ty) else {
+            return fail(
+                Code::S010,
+                pos,
+                format!("{} has no specialization", self.tys.text(ty)),
+            );
+        };
+        let types = copy_list(parts.types);
+        let at = self.store.park(callee);
+        let args = self.args(fields.iter().map(|f| &f.value))?;
+        self.store.resume_one(at);
+        let mut sizes = 0u128;
+        for a in &args {
+            sizes += self.size(a);
+        }
+        self.charge(pos, sizes)?;
+        let mut seen: Vec<Option<Pos>> = vec![None; types.len()];
+        let mut pieces: Vec<Option<_>> = (0..types.len()).map(|_| None).collect();
+        for (f, arg) in fields.iter().zip(args) {
+            let k = self
+                .tys
+                .parts(ty)
+                .and_then(|p| self.field_number(p.names, &f.name));
+            let Some(k) = k else {
+                return no_field(f.name.pos, &self.tys.text(ty), &f.name.name);
+            };
+            if let Some(b) = seen[k] {
+                return fail(
+                    Code::S007,
+                    f.name.pos,
+                    format!(
+                        "the field `{}` has a value here and at {}:{}; give each field one value",
+                        f.name.name, b.line, b.col
+                    ),
+                );
+            }
+            seen[k] = Some(f.name.pos);
+            pieces[k] = Some(self.typed_use(pos, types[k], false, arg, Field(f.value.pos()))?);
+        }
+        let mut done = Vec::with_capacity(pieces.len());
+        for (k, piece) in pieces.into_iter().enumerate() {
+            let Some(piece) = piece else {
+                let field = self
+                    .part_sym(ty, k)
+                    .and_then(|sym| self.syms.texts.get(sym))
+                    .map_or("", String::as_str);
+                return fail(
+                    Code::S007,
+                    pos,
+                    format!(
+                        "the record literal of `{}` has no value for `{field}`; give it a value, \
+                         or take the rest from a value with `..v`",
+                        self.tys.text(ty)
+                    ),
+                );
+            };
+            done.push(piece);
+        }
+        Ok(Some(Out::Made(self.made_pieces(pos, ty, done)?.into_val())))
     }
 
     /// A field `.f` or a selector `.N` of an enum is `S010` (section 6.2). `f` is the field name
