@@ -18,7 +18,7 @@ Hardware values follow v0.1 sections 1 and 3:
   leaf is its static zero with no charge. `render` is pure.
   A record names the emitted name of its instantiation (`Ctx.inst`) and its call frames
   (`Ctx.calls`). `invoke` adds a frame in one step, so the records share the frame list. A
-  position in a dependency file prints its path in the map (`Ctx.paths`), and the byte charge pays
+  position in a dependency file prints its path in the map (`Ctx.files`), and the byte charge pays
   for it.
 -/
 namespace Silicon.Source.Eval
@@ -83,11 +83,11 @@ def Val.measureCharge (specs : Specs) : Val → Nat
 
 /-!
 The fields of the position `p` in a record (section 8.2): the line and the column. A position in a
-dependency file has the field `(file "<path>")` first, with the path in the map from `paths`.
+dependency file has the field `(file "<path>")` first, with the path in the map from `files`.
 -/
-def posFields (paths : Array String) (p : Pos) : List String :=
+def posFields (files : Array Package.FileInfo) (p : Pos) : List String :=
   let lc := [toString p.line, toString p.col]
-  match Package.pathOf paths p.file with
+  match Package.pathOf files p.file with
   | some f => Print.node "file" [Print.quote f] :: lc
   | none => lc
 
@@ -95,12 +95,12 @@ def posFields (paths : Array String) (p : Pos) : List String :=
 The line of a record (section 8.2) at the call `p`. `inst` is the emitted name of the
 instantiation, and `calls` holds the call frames, innermost first. The line gives them outermost
 first, each as `(call <name> <position>)`. `m` is the message, and `v` is the text of the value.
-`paths` gives the file field of each position in a dependency.
+`files` gives the file field of each position in a dependency.
 -/
-def recordLine (paths : Array String) (p : Pos) (inst : String) (calls : List (String × Pos))
-    (m v : String) : Record :=
-  let frames := calls.reverse.map fun (g, q) => Print.node "call" (g :: posFields paths q)
-  Print.node "record" (posFields paths p ++
+def recordLine (files : Array Package.FileInfo) (p : Pos) (inst : String)
+    (calls : List (String × Pos)) (m v : String) : Record :=
+  let frames := calls.reverse.map fun (g, q) => Print.node "call" (g :: posFields files q)
+  Print.node "record" (posFields files p ++
     [inst, Print.list frames, (Value.str m).serialize #[], v])
 
 /-!
@@ -120,7 +120,7 @@ def diagnose (p : Pos) (g : String) (m v : Val) : M (Option Out) := do
   if over v.size then fail .S015 p recordLimitText
   charge p (v.measureCharge specs)
   let ctx ← read
-  let line := recordLine ctx.paths p ctx.inst ctx.calls m (render ctx.ids specs v)
+  let line := recordLine ctx.files p ctx.inst ctx.calls m (render ctx.ids specs v)
   charge p line.utf8ByteSize
   modify fun s => { s with records := s.records.push line }
   return some ⟨.static .unit, false, none⟩

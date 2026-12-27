@@ -783,7 +783,7 @@ def two (a b : Pkg String) : Workspace String := { root := "", packages := #[a, 
 #guard mark 2 "S" == "\x012\x02S"
 #guard unmark (mark 2 "S") == (2, "S")
 #guard unmark "S" == (0, "S")
-#guard Token.ofFile 0 == .root && Token.ofFile 3 == .package 3
+#guard Token.ofPackage 0 == .root && Token.ofPackage 3 == .package 3
 #guard (two (pkgAt "a" "1" "s") (pkgAt "b" "1" "s")).expand
     ("`" ++ mark 1 "S" ++ "` and `" ++ mark 2 "T" ++ "`") == "`a::S` and `b::T`"
 #guard (two (pkgAt "a" "1" "s") (pkgAt "a" "2" "s")).expand

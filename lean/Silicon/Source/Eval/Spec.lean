@@ -71,7 +71,7 @@ def instanceTy (ev : Resolve.Expr → M (Option Out)) (ty : Resolve.TypeExpr →
   if ps.length != xs.length then
     fail .S007 p (familyArity "Instance" "Instance[M, args]" (1 + ps.length) (1 + xs.length))
   let tvs ← arguments ev ty p i xs
-  let t := Ty.inst i (Package.mark x.pos.file x.name) (tvs.map (·.2)).toArray
+  let t := Ty.inst i (Package.mark ((← read).package x.pos.file) x.name) (tvs.map (·.2)).toArray
   bounded p t.depth
   charge p t.size
   return t
@@ -95,7 +95,7 @@ def specOf (ty : Resolve.TypeExpr → M Ty) (p : Pos) (i : Nat) (x : Ident)
     let keys ← withReader (fun c => { c with binding := i :: c.binding }) <|
       bindParams ty p "a comptime parameter" ps args
     let o : Origin := if pre then .prelude else .user
-    let item := Package.mark x.pos.file x.name
+    let item := Package.mark ((← read).package x.pos.file) x.name
     let st := Ty.struct 0 item (keys.map (·.2)).toArray Meta.static o
     specialize p item i o (keys.map (·.2)) <| fs.mapM fun f => do
       let u ← ty f.ty
@@ -168,7 +168,7 @@ def enumOf (ty : Resolve.TypeExpr → M Ty) (ev : Resolve.Expr → M Val) (p : P
       fail .S012 ep s!"the payload of `{x}` has {width} bits, above 65536; use smaller payloads"
     let m := Meta.enum w width
     sums p (Meta.enumParts w width) m
-    let t := Ty.enum i (Package.mark ep.file x) m
+    let t := Ty.enum i (Package.mark ((← read).package ep.file) x) m
     setEnum i (.done t w width out tags)
     return t
 

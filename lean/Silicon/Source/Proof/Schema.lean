@@ -399,9 +399,9 @@ theorem schema_leaves : Leaves := by
 Each design of `Elab.observe` has the leaf fields and the parts of one table of specializations.
 -/
 theorem observe_parts {budget : Budget} {items : Array Resolve.Item} {digest : String → String}
-    {ids : Array Package.Id} {paths : Array String} {pos : Pos} {top : Nat}
+    {ids : Array Package.Id} {files : Array Package.FileInfo} {pos : Pos} {top : Nat}
     {xs : List Resolve.Expr} {d : Design} {u : Nat}
-    (h : (observe budget items digest ids paths pos top xs).2 = .ok (d, u)) :
+    (h : (observe budget items digest ids files pos top xs).2 = .ok (d, u)) :
     ∃ specs : Specs, d.fields = fieldsOf specs (leafFields specs) ∧ d.parts = specs.parts := by
   simp only [observe, observeRun] at h
   split at h

@@ -901,8 +901,9 @@ adds its frame in one step, and the records share the list. `call` is the number
 the current call, and a module body has 0. It tells two calls of one function apart (section
 6.2). `digest` makes the digest of an emitted name (section 7.1), so a test can replace it.
 `ids` holds the `PackageId` of each package in index order, for the package tokens.
-`prefixes` holds the prefix of each package in the same order (section 7.1). `paths` holds the
-path in the map of each package in the same order, for the file field of a record (section 8.2).
+`prefixes` holds the prefix of each package in the same order (section 7.1). `files` is the file
+table of the workspace (section 9.7). The package of a file gives the mark of its items. The path
+of a file gives the file field of a record (section 8.2).
 `note` is the note of the typed use of a parameter of a short call (section 6.2), else `none`.
 `forms` holds the short form of each item (`Resolve.forms`), made once for the run.
 -/
@@ -925,9 +926,12 @@ structure Ctx where
   digest : String → String
   ids : Array Package.Id
   prefixes : Array Names.Prefix
-  paths : Array String
+  files : Array Package.FileInfo
   note : Option Note
   forms : Array (Option Resolve.Form)
+
+/-! The package number of the file `file`, for the mark and the token of its items. -/
+def Ctx.package (c : Ctx) (file : Nat) : Nat := Package.packageOf c.files file
 
 /-! The source name of the item `i`, for an error text. -/
 def Ctx.itemName (c : Ctx) (i : Nat) : String := (c.items[i]?.map Eval.itemName).getD ""
