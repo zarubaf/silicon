@@ -15,6 +15,7 @@ method package::Workspace::borrowed
 method package::Workspace::expand
 method package::Workspace::files
 method package::Workspace::path
+method package::Workspace::table
 method package::Workspace::try_map
 mod package::sha256
 struct package::Crossing
@@ -22,6 +23,7 @@ struct package::Dep
 struct package::DomainField
 struct package::Error
 struct package::Extern
+struct package::FileInfo
 struct package::Map
 struct package::PackageId
 struct package::Pkg
