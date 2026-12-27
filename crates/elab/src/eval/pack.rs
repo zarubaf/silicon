@@ -42,7 +42,7 @@ fn data_type(tys: &Types, t: TyId) -> bool {
 }
 
 /// Whether the type `t` has a bits type `UInt[data_bits(t)]`: its width is 1 to 65536.
-fn has_bits(tys: &Types, t: TyId) -> bool {
+pub(super) fn has_bits(tys: &Types, t: TyId) -> bool {
     (tys.meta(t).width.to_u64()).is_some_and(|w| (1..=MAX_WIDTH).contains(&w))
 }
 

@@ -151,6 +151,7 @@ pub(crate) fn binop_text(op: BinOp) -> &'static str {
         BinOp::Le => "<=",
         BinOp::Gt => ">",
         BinOp::Ge => ">=",
+        BinOp::Concat => "##",
         BinOp::Shl => "<<",
         BinOp::Shr => ">>",
         BinOp::Add => "+",
@@ -461,7 +462,51 @@ pub(crate) fn binary(
             Ok(Value::Bool(crate::int::bit(&holds, 0)))
         }
         BinOp::Shl | BinOp::Shr => shift(op, a, b, fuel, tys),
+        BinOp::Concat => concat(a, b, fuel, tys),
         BinOp::Land | BinOp::Lor => type_error(format!("`{text}` selects; it has no step")),
+    }
+}
+
+/// The width of an operand of `##` (F86, Lean `catBits`): `w` of a `UInt[w]`, and 1 of a
+/// `Bool`. Each other value has none.
+pub(crate) fn cat_width(v: &Value) -> Option<u32> {
+    match v {
+        Value::UInt(x) => Some(x.width()),
+        Value::Bool(_) => Some(1),
+        _ => None,
+    }
+}
+
+/// The bits of an operand of `##`: a `UInt[w]` gives its bits, and a `Bool` gives 1 bit.
+fn cat_bits(v: &Value) -> Option<Bits> {
+    match v {
+        Value::UInt(x) => Some(copy_bits(x)),
+        Value::Bool(b) => crate::int::finite(1, u64::from(*b)),
+        _ => None,
+    }
+}
+
+/// The text of a static `##` on operands that are no `UInt` and no `Bool`. The operand checks
+/// of `##` come first, so no run reaches it.
+fn cat_pair_text(a: &Value, b: &Value, tys: &Types) -> String {
+    format!(
+        "`##` needs a UInt or a Bool, not {} and {}",
+        a.text(tys),
+        b.text(tys)
+    )
+}
+
+/// The static concatenation `a ## b` (F86, Lean `concatOf`): the bits of `a` above the bits of
+/// `b`, by the function of the core `concat`. It makes a new finite value, so it charges the
+/// size of its result before it builds it.
+fn concat(a: &Value, b: &Value, fuel: &mut Fuel, tys: &Types) -> Result<Value, Fault> {
+    let (Some(wa), Some(wb)) = (cat_width(a), cat_width(b)) else {
+        return type_error(cat_pair_text(a, b, tys));
+    };
+    fuel.pay(u128::from(width_size(wa + wb)))?;
+    match (cat_bits(a), cat_bits(b)) {
+        (Some(x), Some(y)) => Ok(Value::UInt(x.concat(&y))),
+        _ => type_error(cat_pair_text(a, b, tys)),
     }
 }
 
