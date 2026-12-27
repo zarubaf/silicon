@@ -100,17 +100,18 @@ fn the_copy_of_an_aggregate_charges_its_zero_size() {
     assert!(units(&via("x")) > 0);
 }
 
-/// A `:=` target is a whole resource. A part of a register, an output, or a child input is
-/// `S017` at the start of the target. A hardware index is `S011`.
+/// A `:=` target is a resource or a part of one (ADR 0052). Each leaf needs one binding, so a
+/// part of a register or an output alone is `S018` at the declaration. A hardware index is
+/// `S011`.
 #[test]
 fn a_part_of_a_resource_is_no_target() {
     assert_eq!(
         elab(&agg("  reg r: P[8] = P[8]();\n  r.a := 1;\n")),
-        "S017 5:3"
+        "S018 4:3"
     );
     assert_eq!(
         elab(&agg("  output y: P[8];\n  y.b := true;\n")),
-        "S017 5:3"
+        "S018 4:3"
     );
     assert_eq!(
         elab(&agg("  output y: P[8];\n  y := x;\n  x := y;\n")),
@@ -225,11 +226,12 @@ fn agg_child(bind: &str) -> String {
 }
 
 /// A child port can have an aggregate type. A `:=` of a child input is one binding. A child
-/// output gives a reference, and a part of it is read. A part of a child input is `S017`.
+/// output gives a reference, and a part of it is read. A part of a child input alone leaves a
+/// part without a binding, `S018` at the `instance` statement.
 #[test]
 fn a_child_port_can_be_an_aggregate() {
     ok(&agg_child("  c.p := x;\n"));
-    assert_eq!(elab(&agg_child("  c.p.a := x.a;\n")), "S017 11:3");
+    assert_eq!(elab(&agg_child("  c.p.a := x.a;\n")), "S018 10:3");
     assert_eq!(elab(&agg_child("")), "S018 10:3");
     assert_eq!(elab(&agg_child("  c.p := (x.a, x.b);\n")), "S010 11:3");
     let whole = format!(
@@ -374,5 +376,301 @@ fn a_memory_without_a_port_call_is_s018_at_its_statement() {
     ];
     for (body, want) in cases {
         assert_eq!(cost(&mem_body(body), "M"), want, "{body}");
+    }
+}
+
+/// The part bindings of ADR 0052, as in `Silicon.Source.Test.Elab` in Lean (section 5.6 of the
+/// front-end spec). A `:=` target names a part of a resource with static steps, and each leaf has
+/// exactly one binding. The values are those of the Lean binary, and each text of section 6.2 is
+/// pinned in full, with its code and its position.
+mod parts {
+    use crate::tests_elab::{elab_only, load};
+    use crate::tests_flatten::sil;
+    use crate::{Budget, elaborate_with};
+
+    const TYPES: &str =
+        "struct Q { a: Bool, b: Bool }\nstruct N { a: Q, c: (Bool, Bool, Bool), u: () }\n";
+
+    /// The module `M` with the inputs `x: Bool` and `n: N` from line 4 on, after the items `pre`.
+    fn module(body: &str, pre: &str) -> String {
+        format!(
+            "{TYPES}{pre}module M() domains(clk) {{\n  input x: Bool;\n  input n: N;\n{body}}}\n"
+        )
+    }
+
+    /// The code, the position, and the message of the first error of `body`, or `ok`.
+    fn pb(body: &str, pre: &str) -> String {
+        let file = load(&module(body, pre)).unwrap();
+        let run = elaborate_with(
+            &file,
+            "M",
+            parse::DEFAULT_SYNTAX_DEPTH,
+            Budget::default(),
+            crate::names::sha16,
+        );
+        match run {
+            Ok(Ok(_)) => "ok".to_owned(),
+            Ok(Err(e)) => format!("{} {}:{} {}", e.code, e.pos.line, e.pos.col, e.message),
+            Err(_) => "usage".to_owned(),
+        }
+    }
+
+    fn overlaps(part: &str, earlier: &str, (at, decl): (&str, &str), res: &str) -> String {
+        format!(
+            "`{part}` overlaps the binding of `{earlier}` at {at}, and the declaration is at {decl}; \
+             bind each part of `{res}` once"
+        )
+    }
+
+    fn unbound_part(p: &str, r: &str) -> String {
+        format!("`{p}` has no binding; bind it with `{p} := ...;`, or bind the whole `{r}` once")
+    }
+
+    fn reg_part(p: &str, r: &str) -> String {
+        format!(
+            "the register part `{p}` has no binding and does not hold; bind it, keep it with \
+             `{p} := {p};`, or write `..{r}` in a whole binding"
+        )
+    }
+
+    fn twice(r: &str, b: &str, d: &str) -> String {
+        format!(
+            "`{r}` has a second binding; the first binding is at {b}, and the declaration is at \
+             {d}; remove one of the two bindings"
+        )
+    }
+
+    #[test]
+    fn disjoint_parts_cover_each_leaf() {
+        let body = "  output o: N;\n  o.a.a := x;\n  o.a.b := x;\n  o.c := n.c;\n";
+        assert_eq!(pb(body, ""), "ok");
+        let body = "  output o: N;\n  o.c := n.c;\n  o.a.b := x;\n  o.a.a := !x;\n";
+        assert_eq!(pb(body, ""), "ok");
+        assert_eq!(
+            pb("  output o: N;\n  o.a := n.a;\n  o.c := n.c;\n", ""),
+            "ok"
+        );
+    }
+
+    /// `y.a := x; y.b := !x;` gives the core IR of `y := Q(x, !x);`, in either order.
+    #[test]
+    fn a_part_binding_gives_the_core_ir_of_a_whole_binding() {
+        let whole = sil(&module("  output y: Q;\n  y := Q(x, !x);\n", ""), "M");
+        assert!(whole.contains("(assign y$a x)"), "{whole}");
+        let parts = sil(
+            &module("  output y: Q;\n  y.a := x;\n  y.b := !x;\n", ""),
+            "M",
+        );
+        assert_eq!(parts, whole);
+        let swapped = sil(
+            &module("  output y: Q;\n  y.b := !x;\n  y.a := x;\n", ""),
+            "M",
+        );
+        assert_eq!(swapped, whole);
+    }
+
+    #[test]
+    fn a_whole_binding_and_a_part_binding_overlap() {
+        assert_eq!(
+            pb("  output o: N;\n  o := n;\n  o.a := n.a;\n", ""),
+            format!("S018 8:3 {}", overlaps("o.a", "o", ("7:3", "6:3"), "o"))
+        );
+        assert_eq!(
+            pb("  output o: N;\n  o.a := n.a;\n  o := n;\n", ""),
+            format!("S018 8:3 {}", overlaps("o", "o.a", ("7:3", "6:3"), "o"))
+        );
+        assert_eq!(
+            pb(
+                "  output o: N;\n  o.a := n.a;\n  o.a.b := x;\n  o.c := n.c;\n",
+                ""
+            ),
+            format!("S018 8:3 {}", overlaps("o.a.b", "o.a", ("7:3", "6:3"), "o"))
+        );
+        assert_eq!(
+            pb("  output o: N;\n  o := n;\n  o.u := ();\n", ""),
+            format!("S018 8:3 {}", overlaps("o.u", "o", ("7:3", "6:3"), "o"))
+        );
+        assert_eq!(
+            pb(
+                "  output o: Q;\n  o.a := x;\n  o.b := x;\n  o.a := x;\n",
+                ""
+            ),
+            format!("S018 9:3 {}", twice("o.a", "7:3", "6:3"))
+        );
+    }
+
+    /// Only the first overlap of a resource records its error, as only the second binding did.
+    #[test]
+    fn only_the_first_overlap_records() {
+        assert_eq!(
+            pb("  output o: N;\n  o := n;\n  o.a := n.a;\n  o := n;\n", ""),
+            format!("S018 8:3 {}", overlaps("o.a", "o", ("7:3", "6:3"), "o"))
+        );
+        let drive = "fn drive(w: Wire[Bool], x: Bool) -> () {\n  w := x;\n  return ();\n}\n";
+        assert_eq!(
+            pb(
+                "  wire w: Bool;\n  drive(w, x);\n  w := x;\n  drive(w, x);\n",
+                drive
+            ),
+            format!("S018 12:3 {}", twice("w", "4:3", "10:3"))
+        );
+    }
+
+    #[test]
+    fn a_helper_binds_a_part_through_a_handle() {
+        let half = "fn half(r: Reg[Q], v: Bool) -> () {\n  r.a := v;\n  return ();\n}\n";
+        assert_eq!(
+            pb("  reg r: Q = Q();\n  half(r, x);\n  r.b := x;\n", half),
+            "ok"
+        );
+        assert_eq!(
+            pb(
+                "  reg r: Q = Q();\n  half(r, x);\n  half(r, x);\n  r.b := x;\n",
+                half
+            ),
+            "S018 4:3 `r.a` has a second binding, because the `:=` in `half` runs again for it; run \
+             the `:=` once for each resource, for example with one call of `half` for each"
+        );
+    }
+
+    #[test]
+    fn a_free_part_is_the_largest_part_without_a_bound_leaf() {
+        assert_eq!(
+            pb("  output o: N;\n  o.a.a := x;\n", ""),
+            format!("S018 6:3 {}", unbound_part("o.a.b", "o"))
+        );
+        assert_eq!(
+            pb("  output o: N;\n  o.a := n.a;\n  o.c.1 := x;\n", ""),
+            format!("S018 6:3 {}", unbound_part("o.c.0", "o"))
+        );
+        assert_eq!(
+            pb("  output o: N;\n  o.a := n.a;\n", ""),
+            format!("S018 6:3 {}", unbound_part("o.c", "o"))
+        );
+        assert_eq!(
+            pb("  output o: N;\n  o.u := ();\n", ""),
+            "S018 6:3 `o` has no binding; bind it with `o := ...;`, or remove its declaration"
+        );
+    }
+
+    #[test]
+    fn a_register_leaf_without_a_binding_does_not_hold() {
+        assert_eq!(
+            pb("  reg r: Q = Q();\n  r.a := x;\n", ""),
+            format!("S018 6:3 {}", reg_part("r.b", "r"))
+        );
+        assert_eq!(
+            pb("  reg r: Q = Q();\n  r.a := !r.a;\n  r.b := r.b;\n", ""),
+            "ok"
+        );
+    }
+
+    #[test]
+    fn a_static_index_names_an_element() {
+        let body = "  reg line: [Bool; 2] = _;\n  line[0] := x;\n  line[1] := line[0];\n";
+        assert_eq!(pb(body, ""), "ok");
+        assert_eq!(
+            pb(
+                "  reg line: [Bool; 3] = _;\n  line[0] := x;\n  line[2] := x;\n",
+                ""
+            ),
+            format!("S018 6:3 {}", reg_part("line[1]", "line"))
+        );
+        let body = "  output t: [Bool; 4];\n  comptime for i in 0..4 {\n    t[i] := x;\n  }\n";
+        assert_eq!(pb(body, ""), "ok");
+        assert_eq!(
+            pb("  output t: [Bool; 2];\n  t[2] := x;\n", ""),
+            "S013 7:5 the index 2 is out of range for 2 element(s)"
+        );
+        let body = "  output t: [Bool; 2];\n  let k = x;\n  t[k] := x;\n  t[1] := x;\n";
+        assert!(pb(body, "").starts_with("S011 8:5"), "{}", pb(body, ""));
+    }
+
+    #[test]
+    fn a_step_on_a_part_has_the_checks_of_a_read() {
+        let body = "  output o: Q;\n  @field(o, \"a\") := x;\n  @field(o, \"b\") := x;\n";
+        assert_eq!(pb(body, ""), "ok");
+        assert_eq!(
+            pb(
+                "  output o: Q;\n  @field(o, \"a\") := x;\n  o.a := x;\n  o.b := x;\n",
+                ""
+            ),
+            format!("S018 8:3 {}", twice("o.a", "7:3", "6:3"))
+        );
+        assert_eq!(
+            pb("  output o: Q;\n  o.c := x;\n", ""),
+            "S010 7:3 `Q` has no field `c`; select a field that `Q` declares"
+        );
+        assert_eq!(
+            pb(
+                "  output o: E;\n  o.a := x;\n",
+                "enum E: UInt[1] { A = 0, B = 1 }\n"
+            ),
+            "S010 8:3 `E` is an enum and has no field `a`; read a payload with `match`, or the bits \
+             with `reinterpret(UInt[1], e)`"
+        );
+        assert_eq!(
+            pb("  output o: (UInt[4], Bool);\n  o.0[1] := x;\n", ""),
+            "S017 7:3 a bit range or a bit index is not a `:=` target; drive the whole value, for \
+             example `r := r[7:4] ## x;`"
+        );
+    }
+
+    #[test]
+    fn an_own_input_a_memory_and_a_local_are_no_target() {
+        let kind = |a: &str| {
+            format!(
+                "a `:=` target is a wire, a register, an own output, or a child input, not {a}; \
+                 select one of these, or assign a local with `=`"
+            )
+        };
+        assert_eq!(
+            pb("  n.a := n.a;\n", ""),
+            format!("S017 6:3 {}", kind("a value of `N`"))
+        );
+        assert_eq!(
+            pb("  @field(n, \"a\") := n.a;\n", ""),
+            format!("S017 6:3 {}", kind("a value of `N`"))
+        );
+        assert_eq!(
+            pb("  mem m: [Bool; 4];\n  m[0] := x;\n", ""),
+            format!("S017 7:3 {}", kind("a handle of `Mem[Bool, 4]`"))
+        );
+        assert_eq!(
+            pb("  let s = Q(x, x);\n  s.a := x;\n", ""),
+            "S017 7:3 a `:=` target is a resource or a part of one, not a part of a local value; \
+             assign the local with `=`"
+        );
+    }
+
+    #[test]
+    fn a_child_input_takes_parts() {
+        let kid = "module C() {\n  input p: Q;\n  output q: Q;\n  q := p;\n}\n";
+        assert_eq!(
+            pb("  instance c = C();\n  c.p.a := x;\n  c.p.b := x;\n", kid),
+            "ok"
+        );
+        assert_eq!(
+            pb("  instance c = C();\n  c.p.a := x;\n", kid),
+            format!("S018 11:3 {}", unbound_part("c.p.b", "c.p"))
+        );
+        assert_eq!(
+            pb("  instance c = C();\n  c.p := n.a;\n  c.p.b := x;\n", kid),
+            format!(
+                "S018 13:3 {}",
+                overlaps("c.p.b", "c.p", ("12:3", "11:3"), "c.p")
+            )
+        );
+    }
+
+    /// A part binding charges 1 for a field step, then the leaf count of its part after its value.
+    #[test]
+    fn the_charges_of_a_part_binding() {
+        let src = format!(
+            "{TYPES}module M() domains(clk) {{\n  output o: N;\n  o.a.a := true;\n  o.a.b := true;\n  \
+             o.c := (true, true, true);\n}}\n"
+        );
+        let b = Budget::default();
+        assert_eq!(elab_only(&src, "M", b.fuel, b.depth), "ok 116");
     }
 }
