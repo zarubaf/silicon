@@ -7,7 +7,7 @@ use crate::agg::Agg;
 use crate::eval::Let;
 use crate::hw::{Graph, Kind, Port, PortId};
 use crate::layout;
-use crate::names::{Name, PathId, Paths, Sym, encode};
+use crate::names::{Name, PathId, Paths, Step, Sym, encode};
 use crate::types::{Ty, TyId, Types};
 use crate::value::{InstantiationId, Value, copy_list};
 use parse::StackError;
@@ -75,12 +75,14 @@ pub(crate) struct ChildDecl {
 }
 
 /// The target of a `:=` binding: an own resource, or an input of the child number `index`. The
-/// input names its port by symbol, so a binding copies no name; the lowering renders it.
+/// input names its port by symbol, so a binding copies no name; the lowering renders it. `part`
+/// holds the leaf steps of a part from the resource, and `ty` is the type of the part.
 pub(crate) enum Sink {
     Own {
         kind: Kind,
         ty: Ty,
         path: PathId,
+        part: Vec<Step>,
     },
     Child {
         index: usize,
@@ -88,6 +90,7 @@ pub(crate) enum Sink {
         port: Sym,
         key: Option<u32>,
         ty: Ty,
+        part: Vec<Step>,
     },
 }
 

@@ -58,6 +58,7 @@ mod stmt;
 #[cfg(test)]
 mod tests_attach;
 mod work;
+pub(super) use bind::{Piece, Target};
 pub use design::Design;
 pub(crate) use design::{Bind, Inst, Mem, Sink};
 use design::{Iface, PortDecl};

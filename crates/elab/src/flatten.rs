@@ -41,7 +41,7 @@ use crate::eval::{Bind, Design, Inst, Mem, Sink, addr_width};
 use crate::hw::{HwId, Kind, Op, port_name};
 use crate::int::{Nat, constant, nat};
 use crate::layout::{self, Env, Leaves, Shapes};
-use crate::names::{Field, Name, PathId, Role, Sym, encode};
+use crate::names::{Field, Name, PathId, Role, Step, Sym, encode};
 use crate::tags::{self, Child, Info, Memory, Request};
 use crate::types::{Ty, TyId};
 use crate::value::{Value, copy_text, int_size};
@@ -1769,8 +1769,13 @@ impl<'d> Lower<'d> {
         let at = span(bind.pos);
         let src = Src::of(&bind.value, 0);
         match bind.sink {
-            Sink::Own { kind, ref ty, path } => {
-                let base = self.path(path);
+            Sink::Own {
+                kind,
+                ref ty,
+                path,
+                ref part,
+            } => {
+                let base = with_fields(&self.path(path), &self.part_fields(part));
                 let mut cursor = self.leaves(ty, src)?;
                 while let Some((t, src)) = self.next_leaf(&mut cursor, parts)? {
                     self.charge(bind.pos, 1)?;
@@ -1805,9 +1810,10 @@ impl<'d> Lower<'d> {
                 port,
                 key,
                 ref ty,
+                ref part,
             } => {
                 let text = self.design.texts.get(port).map_or("", String::as_str);
-                let port = &port_name(text, key);
+                let port = &with_fields(&port_name(text, key), &self.part_fields(part));
                 let Some(conns) = conns.get_mut(index) else {
                     return defect("a connection names no child");
                 };
@@ -1830,6 +1836,11 @@ impl<'d> Lower<'d> {
                 Ok(())
             }
         }
+    }
+
+    /// The leaf fields of the steps `part` of a part of a resource.
+    fn part_fields(&self, part: &[Step]) -> Vec<Field> {
+        part.iter().map(|s| s.field(&self.design.texts)).collect()
     }
 
     /// The cursor over the leaves of the type `ty` in packing order. `src` is the source of the

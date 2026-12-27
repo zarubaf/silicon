@@ -389,10 +389,7 @@ impl Evaluator<'_> {
                 let t = self.connect_target(target)?;
                 let o = self.eval(value)?;
                 let o = need(value, o)?;
-                let ty = match &t {
-                    Target::Own { ty, .. } => *ty,
-                    Target::Child { port, .. } => port.ty,
-                };
+                let ty = t.piece().ty;
                 let copies = o.is_ref();
                 let v = self.typed_use(*pos, ty, copies, o, Whole)?;
                 let v = self.sink_value(*pos, ty, v)?;
@@ -658,19 +655,10 @@ impl Evaluator<'_> {
     /// of the target. `S018` counts the target by its resource.
     pub(super) fn connect_target(&mut self, e: &Expr) -> Res<Target> {
         let part = self.target_part(e)?;
-        match self.store.seen(&part) {
-            Seen::Handle(Handle::Res { kind, id, ty, path }) => Ok(Target::Own {
-                kind: *kind,
-                id: *id,
-                ty: *ty,
-                path: *path,
-            }),
-            Seen::Handle(Handle::Input { inst, path, port }) => Ok(Target::Child {
-                inst: *inst,
-                path: *path,
-                port: port.clone(),
-            }),
-            seen => fail(Code::S017, e.pos(), Self::kind_text(&self.about(seen))),
+        let seen = self.store.seen(&part);
+        match Self::resource_target(seen) {
+            Some(t) => Ok(t),
+            None => fail(Code::S017, e.pos(), Self::kind_text(&self.about(seen))),
         }
     }
 
