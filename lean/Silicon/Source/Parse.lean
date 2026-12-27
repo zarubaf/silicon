@@ -184,7 +184,7 @@ structure St where
 abbrev P := ReaderT Ctx (StateT St (Except Error))
 
 def allBinOps : List BinOp :=
-  [.lor, .land, .or, .xor, .and, .eq, .ne, .lt, .le, .gt, .ge, .shl, .shr,
+  [.lor, .land, .or, .xor, .and, .eq, .ne, .lt, .le, .gt, .ge, .concat, .shl, .shr,
    .add, .sub, .addw, .subw, .mul, .div, .rem, .mulw]
 
 /-! The lexer ends the tokens with `eof` or `error`. The parser never reads past that token. -/
@@ -556,7 +556,7 @@ def builtinOf (operands : P (List Node)) : P (BuiltinArgs × List Node) := do
 
 /-!
 Each function takes one unit of fuel from its caller. The argument `l` is the binding level of
-`Print`: 1 for `||` to 10 for `*`, and 11 for a prefix operator.
+`Print`: 1 for `||` to 10 for `*`, and 11 for a prefix operator. `##` has the level 7 (F86).
 -/
 mutual
   def expr : Nat → P Node

@@ -24,6 +24,25 @@ namespace Silicon.Source.Eval
 
 open Resolve Names
 
+/-!
+The bits of an operand of the concatenation `##` (F86): a `UInt[w]` gives its `w` bits, and a
+`Bool` gives 1 bit. Each other value has none.
+-/
+def catBits : Value → Option ((w : Nat) × BitVec w)
+  | .uint w x => some ⟨w, x⟩
+  | .bool b => some ⟨1, BitVec.ofBool b⟩
+  | _ => none
+
+/-!
+The static concatenation `a ## b` (F86): the bits of `a` above the bits of `b`, by the function of
+the core `concat`. It makes a new finite value, so it charges the size of its result.
+-/
+def concatOf (a b : Value) : Except Fault Step :=
+  match catBits a, catBits b with
+  | some ⟨wa, x⟩, some ⟨wb, y⟩ =>
+    .ok ⟨widthSize (wa + wb), fun _ => .ok (.uint (wa + wb) (Core.Semantics.evalConcat x y))⟩
+  | _, _ => typeError s!"`##` needs a UInt or a Bool, not {a.text} and {b.text}"
+
 /-! A binary operator other than `&&` and `||`, after its operands and the typed uses. -/
 def binary (op : BinOp) (a b : Value) : Except Fault Step :=
   let sum := a.size + b.size
@@ -58,6 +77,7 @@ def binary (op : BinOp) (a b : Value) : Except Fault Step :=
     let r ← order op a b
     .ok ⟨sum, fun u => .ok (.bool (r u))⟩
   | .shl | .shr => shift op a b
+  | .concat => concatOf a b
   | .land | .lor => typeError s!"`{op.text}` selects; it has no step"
 
 /-!

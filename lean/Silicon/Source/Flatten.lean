@@ -197,7 +197,7 @@ def binOp (op : BinOp) (signed : Bool) : Option (Core.BinOp ⊕ Core.Pred) :=
   match op with
   | .addw => some (.inl .add) | .subw => some (.inl .sub) | .mulw => some (.inl .mul)
   | .and | .land => some (.inl .and) | .or | .lor => some (.inl .or)
-  | .xor => some (.inl .xor)
+  | .xor => some (.inl .xor) | .concat => some (.inl .concat)
   | .eq => some (.inr .eq) | .ne => some (.inr .ne)
   | .lt | .le | .gt | .ge => some (.inr (pred op signed))
   | _ => none

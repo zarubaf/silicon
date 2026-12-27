@@ -81,6 +81,51 @@ def hwShift (pos : Pos) (op : BinOp) (a b : Val) : M Val := do
   if left.ty.finite then node pos left.ty (.bin op) [left, count]
   else fail .S010 pos s!"`{op.text}` does not accept {left.ty.text}"
 
+/-! The width of an operand of `##` (F86): `W` of a `UInt[W]`, and 1 of a `Bool`. -/
+def Val.catWidth? : Val → Option Nat
+  | .static (.uint w _) => some w
+  | .static (.bool _) => some 1
+  | .hw h => match h.ty with
+    | .uint w => some w
+    | .bool => some 1
+    | _ => none
+  | _ => none
+
+/-! The `S010` texts of an operand of `##` that is no `UInt` and no `Bool` (section 6.2). -/
+def catDataText (v : String) (n : Nat) : String :=
+  s!"an operand of `##` needs a UInt or a Bool, not {v}; write `reinterpret(UInt[{n}], x)`"
+
+def catStaticText (v : String) : String :=
+  s!"an operand of `##` needs a UInt or a Bool, not {v}; give the value a width first, for " ++
+    "example `n.u(8)`"
+
+/-!
+The check of an operand `v` of `##` at its position `q` (F86, section 5.2). The result is its
+width. Hardware data with a bits type (`hasBits`) gets the fix `reinterpret`, and each other
+value gets the fix of a width.
+-/
+def catOperand (q : Pos) (v : Val) : M Nat := do
+  if let some w := v.catWidth? then return w
+  if let some t := v.ty?.filter fun t => t.info.data && hasBits t then
+    fail .S010 q (catDataText v.text t.info.width)
+  fail .S010 q (catStaticText v.text)
+
+/-!
+The concatenation `a ## b` at `pos` with its operands at `lp` and `rp`, after both operands
+evaluate (F86, section 5.2). The checks of `a` and `b` come first, then the width `A + B` (`S012`).
+Two static operands give a static `UInt` (`concatOf`). Else one hardware `concat` node with `a`
+as its high operand, and a static operand becomes a literal of its own width.
+-/
+def catOf (pos lp rp : Pos) (a b : Val) : M Val := do
+  let wa ← catOperand lp a
+  let wb ← catOperand rp b
+  if 65536 < wa + wb then fail .S012 pos s!"the width {wa + wb} is not 1 to 65536"
+  match a, b with
+  | .static x, .static y => return .static (← apply pos (binary .concat x y))
+  | a, b =>
+    let (x, y) ← hwPair pos a b
+    node pos (.uint (wa + wb)) (.bin .concat) [x, y]
+
 /-! A binary operator with at least one hardware operand. Both operands are data. -/
 def hwBinary (pos : Pos) (op : BinOp) (a b : Val) : M Val := do
   match op with

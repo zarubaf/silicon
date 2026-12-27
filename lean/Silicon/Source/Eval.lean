@@ -216,6 +216,13 @@ mutual
           | a => do
             let b ← operand p r (← need r (← eval n r)).value
             return some ⟨← hwBinary p op a b, false, none⟩
+        | .binary p .concat l r => do
+          let o ← need l (← eval n l)
+          let a ← operand p l o.value
+          hold o
+          let b ← operand p r (← need r (← eval n r)).value
+          release o
+          return some ⟨← catOf p l.pos r.pos a b, false, none⟩
         | .binary p op l r => do
           let o ← need l (← eval n l)
           let a ← operand p l o.value

@@ -497,6 +497,13 @@ theorem hwBinary_f (p : Pos) (op : BinOp) (a b : Val) :
     Follows cap (hwBinary p op a b) (hwBinary p op a b) := by
   unfold hwBinary; follows [hwShift_f, hwPair_f, node_f]
 
+theorem catOperand_f (q : Pos) (v : Val) : Follows cap (catOperand q v) (catOperand q v) := by
+  unfold catOperand; follows
+
+theorem catOf_f (p lp rp : Pos) (a b : Val) :
+    Follows cap (catOf p lp rp a b) (catOf p lp rp a b) := by
+  unfold catOf; follows [catOperand_f, apply_f, hwPair_f, node_f]
+
 theorem comparable_f (p : Pos) (op : BinOp) (a b : Val) :
     Follows cap (comparable p op a b) (comparable p op a b) := by
   unfold comparable; follows
