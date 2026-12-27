@@ -67,7 +67,7 @@ def EHead (k : Kind) : Bool :=
     | _ => false
 
 theorem Expr.headKind (e : Expr) : ∀ c, ∃ k, (e.toks c).head? = some k ∧ EHead k := by
-  have post : ∀ e : Expr, e.level = 11 → ∀ c, ∃ k, (e.toks c).head? = some k ∧ EHead k := by
+  have post : ∀ e : Expr, e.level = 12 → ∀ c, ∃ k, (e.toks c).head? = some k ∧ EHead k := by
     intro e hl c
     obtain ⟨k, h, hk⟩ := Expr.toks_head11 e
     rw [Expr.toks_paren] at h ⊢
@@ -421,7 +421,7 @@ theorem Runs.value_paren (x : Expr) (hp : x.printable = true) (ctx : Ctx) (i f :
       simpa [pairToks] using hw3
     have hp0 : (pairToks []).length = 0 := by
       simp only [pairToks, List.flatMap_nil, List.length_nil]
-    refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 10 (by decide)
+    refine Runs.idx (by omega) (Runs.mono (Runs.levels 1 (Nat.le_refl _) 11 (by decide)
       (Nat.le_refl _) [] n x ctx _ f _ t R (by simp) List.Pairwise.nil (by simp) hn.1 hw4
       (ht.mono (by decide)) (by omega)) ?_)
     intro m hm
@@ -1127,10 +1127,10 @@ theorem Runs.stmt_expr (p : Pos) (v : Expr) : SGoal (.expr p v) := by
     refine Runs.symOr_bind hw.drop.head (Runs.pure ?_)
     simp [Stmt.erase, hv']
 
-theorem Expr.place_level {e : Expr} (h : e.place = true) : e.level = 11 := by
+theorem Expr.place_level {e : Expr} (h : e.place = true) : e.level = 12 := by
   cases e <;> simp_all [Expr.place, Expr.level, postfixLevel]
 
-theorem Expr.toks_place {e : Expr} (h : e.place = true) (c : Nat) (hc : c ≤ 11) :
+theorem Expr.toks_place {e : Expr} (h : e.place = true) (c : Nat) (hc : c ≤ 12) :
     e.toks c = e.toks 0 :=
   Expr.toks_noparen (by rw [Expr.place_level h]; omega)
 
@@ -1144,33 +1144,33 @@ theorem Expr.place_head (e : Expr) :
     simp only [Expr.place] at h
     obtain ⟨k, hn, hk⟩ := ihb h
     refine ⟨k, ?_, hk⟩
-    rw [← Expr.toks_place (e := .field p b m) (by simpa [Expr.place] using h) 11 (Nat.le_refl _),
-      Expr.toks11_field, Expr.toks_place h 11 (Nat.le_refl _)]
+    rw [← Expr.toks_place (e := .field p b m) (by simpa [Expr.place] using h) 12 (Nat.le_refl _),
+      Expr.toks11_field, Expr.toks_place h 12 (Nat.le_refl _)]
     exact head?_append_of hn
   | case9 p b xs ihb _ =>
     intro h
     simp only [Expr.place] at h
     obtain ⟨k, hn, hk⟩ := ihb h
     refine ⟨k, ?_, hk⟩
-    rw [← Expr.toks_place (e := .index p b xs) (by simpa [Expr.place] using h) 11
-      (Nat.le_refl _), Expr.toks11_index, Expr.toks_place h 11 (Nat.le_refl _)]
+    rw [← Expr.toks_place (e := .index p b xs) (by simpa [Expr.place] using h) 12
+      (Nat.le_refl _), Expr.toks11_index, Expr.toks_place h 12 (Nat.le_refl _)]
     exact head?_append_of hn
   | case21 p b x y ihb _ _ =>
     intro h
     simp only [Expr.place] at h
     obtain ⟨k, hn, hk⟩ := ihb h
     refine ⟨k, ?_, hk⟩
-    rw [← Expr.toks_place (e := .range p b x y) (by simpa [Expr.place] using h) 11
-      (Nat.le_refl _), Expr.toks11_range, Expr.toks_place h 11 (Nat.le_refl _)]
+    rw [← Expr.toks_place (e := .range p b x y) (by simpa [Expr.place] using h) 12
+      (Nat.le_refl _), Expr.toks11_range, Expr.toks_place h 12 (Nat.le_refl _)]
     exact head?_append_of hn
   | case14 p b q k ihb =>
     intro h
     simp only [Expr.place] at h
     obtain ⟨k', hn, hk⟩ := ihb h
     refine ⟨k', ?_, hk⟩
-    have h11 : (Expr.select p b q k).toks 0 = b.toks 11 ++ [.symbol ".", .number k] := by
+    have h11 : (Expr.select p b q k).toks 0 = b.toks 12 ++ [.symbol ".", .number k] := by
       simp [Expr.toks, Expr.level, postfixLevel]
-    rw [h11, Expr.toks_place h 11 (Nat.le_refl _)]
+    rw [h11, Expr.toks_place h 12 (Nat.le_refl _)]
     exact head?_append_of hn
   | case20 p a _ =>
     intro _
@@ -1190,7 +1190,7 @@ theorem Runs.stmt_place {ctx : Ctx} {i f : Nat} {t : Kind} {R : List Kind} (p : 
   obtain ⟨k, hn, hpk⟩ := Expr.place_head tg hpl
   have hk0 := hw.head' hn
   have hsy' : (tokenAt ctx.input (i + (tg.toks 0).length)).kind = .symbol sy := hw.drop.head
-  have h11 := Expr.toks_place hpl 11 (Nat.le_refl _)
+  have h11 := Expr.toks_place hpl 12 (Nat.le_refl _)
   have hpost := Runs.postfix_end tg hpt (fun x _ => Runs.expr_print x) ctx i f (.symbol sy) _
     (by rw [h11]; exact hw) (by rcases hsy with rfl | rfl <;> decide)
     (by rcases hsy with rfl | rfl <;> decide) (by rw [h11]; omega)

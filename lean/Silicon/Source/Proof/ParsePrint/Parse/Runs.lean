@@ -245,9 +245,9 @@ theorem PStart.ne {k : Kind} (h : PStart k) : k ≠ .symbol ")" ∧ k ≠ .symbo
 
 theorem BinOp.level_pos (op : BinOp) : 1 ≤ op.level := by cases op <;> decide
 
-theorem BinOp.level_lt (op : BinOp) : op.level < 10 := by cases op <;> decide
+theorem BinOp.level_lt (op : BinOp) : op.level < 11 := by cases op <;> decide
 
-theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 11).head? = some k ∧ PStart k := by
+theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 12).head? = some k ∧ PStart k := by
   induction e using Expr.ind with
   | case1 p v => exact ⟨.number v, by simp [Expr.toks, Expr.level, postfixLevel], rfl⟩
   | case2 p v => exact ⟨.keyword (boolean v), by simp [Expr.toks, Expr.level, postfixLevel], by
@@ -262,7 +262,7 @@ theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 11).head? = some k ∧ PSta
       exact ⟨.ident a.name, by simp [Expr.toks, Expr.level, postfixLevel, Print.headToks], rfl⟩
   | case5 | case17 => exact ⟨.symbol "(", by simp [Expr.toks, Expr.level, unaryLevel], rfl⟩
   | case6 p op => exact ⟨.symbol "(", by
-      simp [Expr.toks, Expr.level, (by have := BinOp.level_lt op; omega : op.level < 11)], rfl⟩
+      simp [Expr.toks, Expr.level, (by have := BinOp.level_lt op; omega : op.level < 12)], rfl⟩
   | case7 | case19 => exact ⟨.symbol "(", by simp [Expr.toks, Expr.level], rfl⟩
   | case8 p f xs ihf _ =>
     rw [Expr.toks.eq_def]
@@ -293,7 +293,7 @@ theorem Expr.toks_head11 (e : Expr) : ∃ k, (e.toks 11).head? = some k ∧ PSta
 /-! The first kind of an expression is no closing bracket. -/
 def NotClose (k : Kind) : Prop := k ≠ .symbol ")" ∧ k ≠ .symbol "]"
 
-theorem Expr.toks_head_post (e : Expr) (hl : e.level = 11) (c : Nat) :
+theorem Expr.toks_head_post (e : Expr) (hl : e.level = 12) (c : Nat) :
     ∃ k, (e.toks c).head? = some k ∧ NotClose k := by
   obtain ⟨k, h, hk⟩ := Expr.toks_head11 e
   rw [Expr.toks_paren] at h ⊢

@@ -556,7 +556,7 @@ def builtinOf (operands : P (List Node)) : P (BuiltinArgs × List Node) := do
 
 /-!
 Each function takes one unit of fuel from its caller. The argument `l` is the binding level of
-`Print`: 1 for `||` to 9 for `*`, and 10 for a prefix operator.
+`Print`: 1 for `||` to 10 for `*`, and 11 for a prefix operator.
 -/
 mutual
   def expr : Nat → P Node
