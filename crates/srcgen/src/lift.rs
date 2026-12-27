@@ -1123,6 +1123,66 @@ mod tests {
     }
 
     #[test]
+    fn a_group_binds_its_leaves_when_the_tape_chooses_it() {
+        let core = "(design m0 (module m0 (input i0 (bits 4)) (output o0 (bits 4)) \
+                    (output o1 (bits 4)) (output o2 (bits 4)) (output o3 (bits 4)) \
+                    (assign o0 i0) (assign o1 (add i0 i0)) (assign o2 i0) (assign o3 i0)))";
+        let shape = Shape {
+            groups: vec![
+                group(
+                    "t",
+                    Home::Port(Dir::Output),
+                    Kind::Tuple,
+                    &[("o0", 4), ("o1", 4)],
+                ),
+                group(
+                    "a",
+                    Home::Port(Dir::Output),
+                    Kind::Array,
+                    &[("o2", 4), ("o3", 4)],
+                ),
+            ],
+            parts: true,
+            ..Shape::default()
+        };
+        let shapes = HashMap::from([("m0", shape)]);
+        let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
+        for line in ["    t.0 := ", "    t.1 := ", "    a[0] := ", "    a[1] := "] {
+            assert!(text.contains(line), "{text}");
+        }
+        assert!(!text.contains("    t := "), "{text}");
+        let shapes = HashMap::from([(
+            "m0",
+            Shape {
+                parts: false,
+                ..shapes["m0"].clone()
+            },
+        )]);
+        let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
+        assert!(text.contains("    t := ("), "{text}");
+        assert!(!text.contains("    t.0 := "), "{text}");
+    }
+
+    #[test]
+    fn a_record_group_binds_each_field_by_its_name() {
+        let g = group(
+            "p",
+            Home::Port(Dir::Output),
+            Kind::Record {
+                id: 0,
+                param: false,
+            },
+            &[("y", 4), ("x", 4)],
+        );
+        let parts = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(
+            g.binds("u.p", &parts, true),
+            ["    u.p.f0 := a;", "    u.p.f1 := b;"]
+        );
+        assert_eq!(g.binds("p", &parts, false), ["    p := R0(a, b);"]);
+    }
+
+    #[test]
     fn nested_forms_take_the_width_of_their_operands() {
         let one = "UInt[1](1)";
         let zero = "UInt[1](0)";
