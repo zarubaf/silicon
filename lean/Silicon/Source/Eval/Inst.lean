@@ -381,7 +381,7 @@ def contractArgText (a : String) : String :=
 
 /-!
 The part `(contract TOKEN "N.C" ARGS)` of the line of the command `contract` (section 8), with the
-serialized arguments `args`. The package `k` has the file `k + 1`.
+serialized arguments `args`. The package `k` has the number `k + 1`.
 -/
 def applicationText (kind : String) (ids : Array Package.Id) (k : Nat) (name : String)
     (args : List String) : String :=

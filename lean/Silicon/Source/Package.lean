@@ -200,11 +200,12 @@ def pathOf (files : Array FileInfo) (file : Nat) : Option String :=
   (files[file]?).bind (·.path)
 
 /-!
-The package number of the file `file` in the file table `files`. A file outside the table keeps
-its index, so a test without a table names each package by its file index.
+The package number of the file `file` in the file table `files`. The table of a workspace covers
+each of its files, so no file is outside it. A command without a table has the root file alone,
+and the root has the package 0. Thus the value 0 for a missing entry names no other package.
 -/
 def packageOf (files : Array FileInfo) (file : Nat) : Nat :=
-  ((files[file]?).map (·.pkg)).getD file
+  ((files[file]?).map (·.pkg)).getD 0
 
 /-! The path of the error line of the file `file` of the workspace `w`. -/
 def Workspace.path? (w : Workspace α) (file : Nat) : Option String := pathOf w.table file
