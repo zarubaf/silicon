@@ -227,8 +227,10 @@ pub fn lift(design: &Design, tape: &[u32]) -> Result<Lifted, Unsupported> {
         }
     }
     let ranges = numbers.next().is_some_and(|n| n % 2 == 1);
+    let width_calls = numbers.next().is_some_and(|n| n % 2 == 1);
     for shape in shapes.values_mut() {
         shape.ranges = ranges;
+        shape.width_calls = width_calls;
     }
     lift_shaped(design, &shapes)
 }
@@ -412,6 +414,9 @@ fn env_of<'a>(
         alias: HashMap::new(),
         shapes,
         ranges: shapes.get(m.name.text.as_str()).is_some_and(|s| s.ranges),
+        width_calls: shapes
+            .get(m.name.text.as_str())
+            .is_some_and(|s| s.width_calls),
     };
     for p in &m.ports {
         // The reset of a clocked module is its domain, not a value.
@@ -1051,6 +1056,7 @@ mod tests {
         let shape = Shape {
             groups: Vec::new(),
             ranges: true,
+            width_calls: false,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1080,6 +1086,7 @@ mod tests {
         let shape = Shape {
             groups: Vec::new(),
             ranges: true,
+            width_calls: false,
         };
         let shapes = HashMap::from([("m0", shape)]);
         let text = lift_shaped(&parse(core).unwrap(), &shapes).unwrap().text;
@@ -1376,7 +1383,15 @@ mod tests {
         list.into_iter()
             .map(|(module, groups)| {
                 let ranges = false;
-                (module, Shape { groups, ranges })
+                let width_calls = false;
+                (
+                    module,
+                    Shape {
+                        groups,
+                        ranges,
+                        width_calls,
+                    },
+                )
             })
             .collect()
     }
@@ -1509,6 +1524,7 @@ mod tests {
     fn the_vector_map_follows_the_layout_not_the_byte_order() {
         let shape = Shape {
             ranges: false,
+            width_calls: false,
             groups: vec![
                 group(
                     "b",
@@ -1548,6 +1564,7 @@ mod tests {
     fn a_record_leaf_has_a_field_entry_after_the_reset() {
         let shape = Shape {
             ranges: false,
+            width_calls: false,
             groups: vec![group(
                 "p",
                 Home::Port(Dir::Input),
