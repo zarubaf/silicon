@@ -32,6 +32,8 @@ pub(super) struct Env<'a> {
     pub ranges: bool,
     /// A constant is a width call `v.u(w)`, else `UInt[w](v)` (`Shape::width_calls`).
     pub width_calls: bool,
+    /// A group binds each leaf with a part binding (`Shape::parts`).
+    pub parts: bool,
 }
 
 impl Env<'_> {
