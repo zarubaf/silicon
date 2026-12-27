@@ -171,10 +171,14 @@ theorem fieldTarget_f (s q : Pos) (v : Val) (b : Resolve.Expr) (kp : Pos) (k : V
     Follows cap (fieldTarget s q v b kp k) (fieldTarget s q v b kp k) := by
   unfold fieldTarget; follows [fieldKeyOf_f, pickKey_f, fieldKeyBy_f, keyPort_f, targetPort_f]
 
+theorem handleStep_f (s : Pos) (v : Val) (step : TargetStep) :
+    Follows cap (handleStep s v step) (handleStep s v step) := by
+  unfold handleStep
+  follows [pickKey_f, selectKey_f, fieldKey_f, targetPort_f, fieldTarget_f, rangeKind_f]
+
 theorem targetStep_f (s : Pos) (v : Val) (step : TargetStep) :
     Follows cap (targetStep s v step) (targetStep s v step) := by
-  unfold targetStep
-  follows [pickKey_f, selectKey_f, fieldKey_f, targetPort_f, fieldTarget_f, rangeKind_f]
+  unfold targetStep; follows [handleStep_f]
 
 theorem childTarget_f (s : Pos) (v : Val) (f : Ident) (kp : Pos) (k : Value) :
     Follows cap (childTarget s v f kp k) (childTarget s v f kp k) := by

@@ -20,7 +20,7 @@ has its `binder` for its `S018` text. The result is its handle.
 def resource (k : Kind) (path : Path) (t : Ty) (p : Pos) (x : String) (key : Option Nat := none)
     (binder : Option String := none) : Eval.M Val := do
   let id := (← get).inst.work.needs.size
-  let n : Need := { name := x, key, port := k == .output, binder, pos := p, count := 0 }
+  let n : Need := { name := x, key, kind := k, binder, pos := p }
   modify fun s => { s with inst.work.needs := s.inst.work.needs.push n }
   return .handle (.res k id t path)
 
@@ -34,10 +34,24 @@ def again (p : Pos) (b : Pos × Nat) : Eval.M (Option Nat) := do
   let c ← read
   if b.1 == p && b.2 != c.call then return c.helper else return none
 
-/-! The target of a `:=` binding: an own resource, or the input `port` of the child `inst`. -/
+/-!
+A part of a resource that a `:=` target selects: the numbers of its path from the resource, and
+its type. The whole resource has the empty path.
+-/
+structure Piece where
+  keys : List Nat := []
+  ty : Ty
+
+/-!
+The target of a `:=` binding: a part of an own resource of the type `ty`, or of the input `port`
+of the child `inst`.
+-/
 inductive Target where
-  | own (kind : Kind) (id : Nat) (ty : Ty) (path : Path)
-  | child (inst : Nat) (path : Path) (port : Port)
+  | own (kind : Kind) (id : Nat) (ty : Ty) (path : Path) (part : Piece)
+  | child (inst : Nat) (path : Path) (port : Port) (part : Piece)
+
+def Target.piece : Target → Piece
+  | .own _ _ _ _ p | .child _ _ _ p => p
 
 /-! The `S017` text "Part as a `:=` target" of section 6.2. -/
 def partText : String :=
@@ -71,58 +85,73 @@ def second (p : Pos) (r : Res) (b : Pos × Nat) (d : Pos) : Eval.M Breach := do
   | some h => return .secondIn r h
   | none => return .second r b.1 d
 
+/-! The first binding of `parts` in evaluation order whose part overlaps the part `keys`. -/
+def overlapOf (keys : List Nat) (parts : Array Bound) : Option Bound :=
+  parts.find? fun b => b.keys.isPrefixOf keys || keys.isPrefixOf b.keys
+
 /-!
-Records the binding of `t` to `h` at `p`. The second binding of one target is an `S018`, and
-the first binding keeps its position for its text.
+Records the binding of `t` to `h` at `p`. A binding whose part overlaps an earlier binding of its
+resource is an `S018`, the second binding of the part. Only the first such binding of a resource
+records it, so a third binding of one resource records nothing.
 -/
 def bindTarget (p : Pos) (t : Target) (h : Agg) : Eval.M Unit := do
   let w := (← get).inst.work
-  let here := (p, (← read).call)
+  let keys := t.piece.keys.reverse
+  let b : Bound := ⟨keys, (p, (← read).call)⟩
   match t with
-  | .own r k t path =>
+  | .own r k t path _ =>
     if let some n := w.needs[k]? then
-      if n.count == 1 then
-        breach p (← second p (.own n.name n.key n.port) (n.first.getD here) n.pos)
+      let mut c := n.clash
+      if !c then
+        if let some e := overlapOf keys n.parts then
+          breach p (← second p (.own n.name n.key (n.kind == .output) "") e.site n.pos)
+          c := true
       modify fun s => { s with inst.work.needs := s.inst.work.needs.modify k fun r =>
-        { r with count := n.count + 1, first := r.first <|> some here } }
-    modifyBody fun b => { b with binds := b.binds.push ⟨.own r t path, h, p⟩ }
-  | .child k path q =>
-    let (c, b) := w.inputs.getD (k, q.id) (0, here)
-    if c == 0 then
-      modify fun s => { s with inst.work.bound := s.inst.work.bound.modify k (· + 1) }
-    if c == 1 then
-      let (u, d) := ((w.body.children[k]?).map fun c => (c.name, c.pos)).getD ("", p)
-      breach p (← second p (.input u q.name q.key) b d)
-    modify fun s => { s with inst.work.inputs := s.inst.work.inputs.insert (k, q.id) (c + 1, b) }
-    modifyBody fun b =>
-      { b with binds := b.binds.push ⟨.child k path q.core q.ty, h, p⟩ }
+        { r with parts := r.parts.push b, clash := c } }
+    modifyBody fun d => { d with binds := d.binds.push ⟨.own r t path, h, p⟩ }
+  | .child k path q _ =>
+    let (parts, c) := w.inputs.getD (k, q.id) (#[], false)
+    let mut c := c
+    if !c then
+      if let some e := overlapOf keys parts then
+        let (u, d) := ((w.body.children[k]?).map fun c => (c.name, c.pos)).getD ("", p)
+        breach p (← second p (.input u q.name q.key "") e.site d)
+        c := true
+    modify fun s =>
+      { s with inst.work.inputs := s.inst.work.inputs.insert (k, q.id) (parts.push b, c) }
+    modifyBody fun d => { d with binds := d.binds.push ⟨.child k path q.core q.ty, h, p⟩ }
 
 /-!
 The binding rule at the end of a body. A missing binding of an own resource is at its
-declaration, and one of a child input is at the `instance` statement. The counts select the
-first child with a free input, so only the interface of that child is searched. The name is
-that of its free input with the first source position. The records compete by position, and the
-text of the winner renders once (section 6.2).
+declaration, and one of a child input is at the `instance` statement. At the end of the body,
+the inputs with a binding of each child select the first child with a free input. Thus the
+search reads only the interface of that child. The name is that of its free input with the first
+source position. The records compete by position, and the text of the winner renders once
+(section 6.2).
 -/
 def bindings : Eval.M Unit := do
   let w := (← get).inst.work
   let mems := (← get).naming.mems
   let mut err := w.dup
   for r in w.needs do
-    if r.count == 0 then
-      err := firstBreach err r.pos (.unbound (.own r.name r.key r.port) r.binder)
+    if r.parts.isEmpty then
+      err := firstBreach err r.pos (.unbound (.own r.name r.key (r.kind == .output) "") r.binder)
   for m in mems do
     if m.read.isNone then err := firstBreach err m.pos (.noPort m.name false)
     else if m.write.isNone then err := firstBreach err m.pos (.noPort m.name true)
+  -- Whether the input `q` of the child number `k` has a binding.
+  let bound (k : Nat) (q : Port) : Bool := w.inputs.contains (k, q.id)
+  let covered : Array Nat := w.inputs.fold (init := Array.replicate w.body.children.size 0)
+    fun acc (k, _) _ => acc.modify k (· + 1)
   let mut first : Option (ChildDecl × Nat) := none
   for (c, k) in w.body.children.zipIdx do
-    if w.bound.getD k 0 < c.iface.inputs then
+    if covered.getD k 0 < c.iface.inputs then
       if first.all fun (d, _) => before c.pos d.pos then first := some (c, k)
   if let some (c, k) := first then
     -- Entries of one declaration have one position, so the declaration order decides.
     let earlier (q f : Port) := before q.pos f.pos || (q.pos == f.pos && q.order < f.order)
     let free := c.iface.ports.fold (init := none) fun f _ q =>
-      if q.input && !w.inputs.contains (k, q.id) && f.all (earlier q ·) then some q else f
+      if q.input && !bound k q && f.all (earlier q ·) then some q else f
     err := firstBreach err c.pos <| match free with
       | some q => .input c.name q.name q.key
       | none => .input c.name "" none
