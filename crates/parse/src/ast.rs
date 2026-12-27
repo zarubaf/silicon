@@ -272,6 +272,8 @@ pub enum BinOp {
     Le,
     Gt,
     Ge,
+    /// The concatenation `##` of ADR 0049 (F86): the left operand takes the high bits.
+    Concat,
     Shl,
     Shr,
     Add,
