@@ -68,6 +68,10 @@ def staticText (n a : String) : String :=
   staticText "r" "a register"
 #guard fails "module A(comptime N: Nat) {\ninput a: UInt[8];\ninstance u = A(a);\n}" .S005 3 16
 #guard fails (modBody "wire w: Bool;\nlet x: UInt[w] = 0;") .S005 3 13
+-- The width `W` of `u` and `s` is a `comptime` parameter, and their receiver is no static position.
+#guard fails (modBody "input a: UInt[4];\nlet y = 1.u(a);") .S005 3 13
+#guard fails (modBody "input a: UInt[4];\nlet y = 1.std::prelude::s(a);") .S005 3 27
+#guard ok (modBody "input a: UInt[4];\nlet y = a.u(8);")
 #guard fails (modBody "input a: Bool;\nreg r: Bool = a;") .S005 3 15
 #guard fails (modBody "wire w: Bool;\ncomptime for i in 0..w {}") .S005 3 22
 #guard fails (modBody "reg r: Bool = false;\nlet x = r(1);") .S005 3 9
