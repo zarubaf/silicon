@@ -8,7 +8,7 @@
 // `../NOTICE` holds the upstream licenses. `README.md` states what each port keeps and what is
 // proven.
 import base as b;
-import util as u;
+import util as util;
 
 // `MulDiv`: a port of src/main/scala/rocket/Multiplier.scala (Apache-2.0 AND BSD-3-Clause).
 
@@ -2371,7 +2371,7 @@ module LLWBArbiter() domains() {
     output io_out_bits_tag: UInt[5];
     let none = b::Valid[UInt[37]](0, false);
     let inputs = [b::Valid[UInt[37]](io_in_0_bits_data ## io_in_0_bits_tag, io_in_0_valid), none, none];
-    let a = u::priority_arbiter(UInt[37], 3, inputs, io_out_ready);
+    let a = util::priority_arbiter(UInt[37], 3, inputs, io_out_ready);
     io_in_0_ready := a.ready[0];
     io_out_valid := a.out.valid;
     io_out_bits_data := a.out.data[36:5];
