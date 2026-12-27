@@ -788,23 +788,7 @@ impl<'a> Walker<'a> {
                 callee,
                 args,
             } => {
-                let name = callee.name();
-                // The receiver evaluates first. It binds to the parameter `bound`, so the
-                // argument `k` binds to the parameter `k` before `bound` and to `k + 1` from
-                // `bound` on.
-                self.port_call(*pos, name.id);
-                let bound = self.receiver(*pos, *id, name.id, &name.name, args.len());
-                let callee = bound.map(|(c, _)| c);
-                let at = bound.map_or(0, |(_, b)| b);
-                let mut held = Vec::new();
-                held.extend(self.pre(callee.as_ref(), at, recv));
-                self.expr(static_at(is_static, callee.as_ref(), at), recv);
-                for (k, arg) in args.iter().enumerate() {
-                    let j = if k < at { k } else { k + 1 };
-                    held.extend(self.pre(callee.as_ref(), j, arg));
-                    self.expr(static_at(is_static, callee.as_ref(), j), arg);
-                }
-                self.release(&held);
+                self.method_call(is_static, *pos, *id, recv, callee.name(), args);
                 None
             }
             Expr::Index { pos, base, args } => {
@@ -855,6 +839,34 @@ impl<'a> Walker<'a> {
             }
             Expr::FnType { params, ret, .. } => Some(self.fn_type_head(params, ret)),
         }
+    }
+
+    /// A receiver call `recv.name(args)` at `pos` with the node `id`, in a static position if
+    /// `is_static`.
+    fn method_call(
+        &mut self,
+        is_static: bool,
+        pos: Pos,
+        id: NodeId,
+        recv: &Expr,
+        name: &Ident,
+        args: &[Expr],
+    ) {
+        // The receiver evaluates first. It binds to the parameter `bound`, so the argument `k`
+        // binds to the parameter `k` before `bound` and to `k + 1` from `bound` on.
+        self.port_call(pos, name.id);
+        let bound = self.receiver(pos, id, name.id, &name.name, args.len());
+        let callee = bound.map(|(c, _)| c);
+        let at = bound.map_or(0, |(_, b)| b);
+        let mut held = Vec::new();
+        held.extend(self.pre(callee.as_ref(), at, recv));
+        self.expr(static_at(is_static, callee.as_ref(), at), recv);
+        for (k, arg) in args.iter().enumerate() {
+            let j = if k < at { k } else { k + 1 };
+            held.extend(self.pre(callee.as_ref(), j, arg));
+            self.expr(static_at(is_static, callee.as_ref(), j), arg);
+        }
+        self.release(&held);
     }
 
     /// A call at `pos` of `callee` with the arguments `args`, in a static position if
