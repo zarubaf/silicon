@@ -409,12 +409,14 @@ pub enum Expr {
         hi: Box<Expr>,
         lo: Box<Expr>,
     },
-    /// The record literal `head { f: e, g }` of ADR 0052 (F85), at the position of its head. The
-    /// entries keep their written order. A short entry `f` holds the value `name f`.
+    /// The record literal `head { f: e, g, ..b }` of ADR 0052 (F85), at the position of its head.
+    /// The entries keep their written order. A short entry `f` holds the value `name f`. The
+    /// `base` is the value `b` of the update form, if any.
     Record {
         pos: Pos,
         head: Box<Expr>,
         fields: Vec<RecordEntry>,
+        base: Option<Box<Expr>>,
     },
 }
 
@@ -922,9 +924,12 @@ impl Expr {
                 take_expr(scrut, work);
                 work.extend(arms.drain(..).map(|arm| Pending::Expr(arm.value)));
             }
-            Expr::Record { head, fields, .. } => {
+            Expr::Record {
+                head, fields, base, ..
+            } => {
                 take_expr(head, work);
                 work.extend(fields.drain(..).map(|f| Pending::Expr(f.value)));
+                work.extend(base.take().map(|b| Pending::Expr(*b)));
             }
             Expr::ArrayType { elem, len, .. } => {
                 take_type(elem, work);

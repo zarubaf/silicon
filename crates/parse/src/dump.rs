@@ -192,7 +192,9 @@ fn expr(e: &Expr, out: &mut String) {
             head, ty, variant, ..
         } => path(head.as_ref(), ty, variant, out),
         Expr::Match { scrut, arms, .. } => match_expr(scrut, arms, out),
-        Expr::Record { head, fields, .. } => record(head, fields, out),
+        Expr::Record {
+            head, fields, base, ..
+        } => record(head, fields, base.as_deref(), out),
         Expr::Builtin { args, .. } => builtin(args, out),
         Expr::ArrayType { .. } | Expr::FnType { .. } => type_expr_in_expr(e, out),
     }
@@ -255,7 +257,7 @@ fn match_expr(scrut: &Expr, arms: &[Arm], out: &mut String) {
     });
 }
 
-fn record(head: &Expr, fields: &[RecordEntry], out: &mut String) {
+fn record(head: &Expr, fields: &[RecordEntry], base: Option<&Expr>, out: &mut String) {
     node("record", out, |out| {
         out.push(' ');
         expr(head, out);
@@ -267,8 +269,8 @@ fn record(head: &Expr, fields: &[RecordEntry], out: &mut String) {
             expr(&f.value, out);
             out.push(')');
         });
-        // The base of the update form comes with #841.
-        out.push_str(" none");
+        out.push(' ');
+        option(base, out, expr);
     });
 }
 
