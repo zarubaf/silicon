@@ -1186,6 +1186,52 @@ mod tests {
         assert!(text.contains("    g_o0 := ("), "{text}");
     }
 
+    /// The fourth number after the groups spells a record as a record literal of ADR 0052 when it
+    /// is odd: the entries turn by half the number, an entry with the name of its field is short,
+    /// a held field of a register comes from the base `..g`, and `n = 3` adds the base of the
+    /// zero. An even number or no number keeps the positional constructor.
+    #[test]
+    fn a_record_is_a_literal_when_the_tape_chooses_it() {
+        let core = "(design m0 (module m0 (input i0 (bits 4)) (input f1 (bits 4)) \
+                    (output o0 (bits 4)) (output o1 (bits 4)) (assign o0 i0) (assign o1 f1)))";
+        let design = parse(core).unwrap();
+        // `i0` and `f1` are scalar (0, 0), `o0` and `o1` a record (1, 2, 0, 0). Then come the
+        // ranges (0), the width calls (0), the parts (0), and the spelling of a record.
+        let tape = [0, 0, 1, 2, 0, 0, 0, 0, 0, 1];
+        let text = lift(&design, &tape).unwrap().text;
+        assert!(
+            text.contains("    g_o0 := R0 { f0: resize(UInt[4], i0), f1 };"),
+            "{text}"
+        );
+        let tape = [0, 0, 1, 2, 0, 0, 0, 0, 0, 3];
+        let text = lift(&design, &tape).unwrap().text;
+        assert!(
+            text.contains("    g_o0 := R0 { f1, f0: resize(UInt[4], i0), ..R0() };"),
+            "{text}"
+        );
+        let text = lift(&design, &tape[..9]).unwrap().text;
+        assert!(
+            text.contains("    g_o0 := R0(resize(UInt[4], i0), resize(UInt[4], f1));"),
+            "{text}"
+        );
+        let core = "(design m0 (module m0 (input clk clock) (input rst (bits 1)) \
+                    (input i0 (bits 4)) (reg r0 (bits 4) clk (reset sync rst (const 4 0))) \
+                    (reg r1 (bits 4) clk (reset sync rst (const 4 1))) \
+                    (next r0 i0) (next r1 r1)))";
+        let design = parse(core).unwrap();
+        // `i0` is scalar (0), and `r0` and `r1` a record (1, 2, 0, 0).
+        let tape = [0, 1, 2, 0, 0, 0, 0, 0, 1];
+        let text = lift(&design, &tape).unwrap().text;
+        assert!(
+            text.contains("    g_r0 := R0 { f0: resize(UInt[4], i0), ..g_r0 };"),
+            "{text}"
+        );
+        assert!(
+            text.contains("= R0 { f0: UInt[4](0), f1: UInt[4](1) };"),
+            "{text}"
+        );
+    }
+
     #[test]
     fn a_record_group_binds_each_field_by_its_name() {
         let g = group(
